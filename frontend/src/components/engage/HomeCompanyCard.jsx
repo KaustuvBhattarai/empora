@@ -3,6 +3,7 @@ import { IconBalloon, IconClipboardList, IconConfetti, IconPin, IconUserPlus } f
 import { Link } from 'react-router-dom';
 import { engage } from '../../api/engage';
 import { fmtDate } from '../../lib/format';
+import { ExpandableText } from '../ExpandableText';
 import { useQuery } from '../../lib/useQuery';
 
 const ICON = { size: 16, stroke: 1.6 };
@@ -26,8 +27,8 @@ export function HomeCompanyCard() {
       <Stack gap="md">
         {d.announcement ? (
           <div>
-            <Group gap={6} mb={2}>
-              <IconPin size={14} stroke={1.6} color="var(--hj-hydro)" />
+            <Group gap={6} mb={2} wrap="wrap">
+              <IconPin size={14} stroke={1.6} color="var(--hj-accent)" aria-hidden />
               <Text size="sm" fw={600}>
                 {d.announcement.title}
               </Text>
@@ -37,9 +38,9 @@ export function HomeCompanyCard() {
                 </Badge>
               ) : null}
             </Group>
-            <Text size="sm" c="dimmed" lineClamp={2}>
+            <ExpandableText size="sm" c="dimmed" lines={2}>
               {d.announcement.body}
-            </Text>
+            </ExpandableText>
           </div>
         ) : null}
         {d.celebrations.length ? (

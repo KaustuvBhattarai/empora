@@ -726,9 +726,11 @@ export function ProfileSections({ employeeId, mode, onRequested }) {
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
         {ORDER.map((section) => (
           <Paper key={section} withBorder p="lg">
-            <Group justify="space-between" mb="md" wrap="nowrap">
-              <Group gap="xs">
-                <Text fw={600}>{SECTION_LABEL[section]}</Text>
+            <Group justify="space-between" mb="md" wrap="wrap" gap="xs" align="flex-start">
+              <Group gap="xs" style={{ minWidth: 0 }}>
+                <Text fw={600} component="h3" fz="md" m={0}>
+                  {SECTION_LABEL[section]}
+                </Text>
                 {pending.has(section) ? (
                   <Badge size="sm" variant="light" color="yellow">
                     Change waiting for approval
@@ -741,6 +743,8 @@ export function ProfileSections({ employeeId, mode, onRequested }) {
                 disabled={mode === 'self' && pending.has(section)}
                 leftSection={mode === 'hr' ? <IconPencil size={14} stroke={1.6} /> : <IconSend size={14} stroke={1.6} />}
                 onClick={() => open(section)}
+                aria-label={`${mode === 'hr' ? 'Edit' : 'Request a change to'} ${SECTION_LABEL[section].toLowerCase()}`}
+                style={{ flex: 'none' }}
               >
                 {mode === 'hr' ? 'Edit' : 'Request a change'}
               </Button>

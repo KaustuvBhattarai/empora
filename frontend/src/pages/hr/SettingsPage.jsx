@@ -88,7 +88,8 @@ function Locked({ children, cite }) {
   );
 }
 
-const CONTROL_W = 200;
+/** Controls fill the row on phones (the row stacks) and are wide enough for the longest choice elsewhere (T23). */
+const CONTROL_W = { base: '100%', sm: 280 };
 
 function AttendanceRules({ value, onSaved }) {
   const [p, setP] = useState(value);

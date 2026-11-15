@@ -17,13 +17,13 @@ function PersonTile({ p, onOpen }) {
         <Group gap="md" wrap="nowrap" align="flex-start">
           <PersonAvatar id={p.id} name={p.name_en} hasAvatar={p.has_avatar} size={44} />
           <div style={{ minWidth: 0 }}>
-            <Text fw={600} size="sm" truncate>
+            <Text fw={600} size="sm" style={{ overflowWrap: 'anywhere' }}>
               {p.name_en}
             </Text>
-            <Text size="xs" c="dimmed" truncate>
+            <Text size="xs" c="dimmed">
               {p.designation ?? '—'}
             </Text>
-            <Text size="xs" c="dimmed" truncate>
+            <Text size="xs" c="dimmed">
               {[p.unit_name, p.branch_name].filter(Boolean).join(' · ') || ' '}
             </Text>
             {p.temp_assignment ? (
@@ -32,7 +32,7 @@ function PersonTile({ p, onOpen }) {
               </Badge>
             ) : null}
             {p.work_email ? (
-              <Text size="xs" truncate mt={4}>
+              <Text size="xs" mt={4} style={{ overflowWrap: 'anywhere' }}>
                 {p.work_email}
               </Text>
             ) : null}

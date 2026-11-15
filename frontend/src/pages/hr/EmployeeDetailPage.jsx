@@ -13,6 +13,7 @@ import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, fmtTime, NPT_OFFSET_MIN } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { LeaveApplyForm } from '../employee/LeavePage';
 import { EmployeeDocumentsTab } from '../documents/EmployeeDocumentsTab';
@@ -48,6 +49,7 @@ function humanize(v) {
 export default function EmployeeDetailPage() {
   const { id = '' } = useParams();
   const { hasRole } = useAuth();
+  const canOpen = useCanOpen();
   const emp = useQuery(() => empApi.get(id), [id]);
   const balances = useQuery(() => leaveApi.balances(id), [id]);
   const assignments = useQuery(() => empApi.assignments(id), [id]);
@@ -83,6 +85,7 @@ export default function EmployeeDetailPage() {
     <Stack gap="md">
       <PageHeader
         back={back}
+        documentTitle={e.name_en}
         title={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
             <Avatar component="span" name={e.name_en} size={40} radius="xl" color="brand" variant="light" />
@@ -93,14 +96,16 @@ export default function EmployeeDetailPage() {
         actions={
           <>
             <StatusBadge status={e.status} />
-            <Button
-              component={Link}
-              to={`/me/payslips?employeeId=${id}`}
-              variant="default"
-              leftSection={<IconReceipt size={16} stroke={1.6} />}
-            >
-              Payslips
-            </Button>
+            {canOpen('/me/payslips') ? (
+              <Button
+                component={Link}
+                to={`/me/payslips?employeeId=${id}`}
+                variant="default"
+                leftSection={<IconReceipt size={16} stroke={1.6} />}
+              >
+                Payslips
+              </Button>
+            ) : null}
             <Button leftSection={<IconPencil size={16} stroke={1.6} />} onClick={() => setEditing(true)}>
               Edit profile
             </Button>
@@ -283,12 +288,16 @@ export default function EmployeeDetailPage() {
         <Tabs.Panel value="pay" pt="lg">
           <Stack gap="md">
             <Group gap="xs">
-              <Button component={Link} to={`/payroll/assignments?employeeId=${id}`} variant="default">
-                Salary assignments
-              </Button>
-              <Button component={Link} to={`/payroll/loans?employeeId=${id}`} variant="default">
-                Loans
-              </Button>
+              {canOpen('/payroll/assignments') ? (
+                <Button component={Link} to={`/payroll/assignments?employeeId=${id}`} variant="default">
+                  Salary assignments
+                </Button>
+              ) : null}
+              {canOpen('/payroll/loans') ? (
+                <Button component={Link} to={`/payroll/loans?employeeId=${id}`} variant="default">
+                  Loans
+                </Button>
+              ) : null}
             </Group>
             <DataTable
               rows={payslips.data?.payslips ?? []}
@@ -319,11 +328,12 @@ export default function EmployeeDetailPage() {
                   key: 'open',
                   header: '',
                   align: 'right',
-                  render: (r) => (
-                    <Button component={Link} to={`/me/payslips/${r.id}`} size="xs" variant="subtle">
-                      Open
-                    </Button>
-                  ),
+                  render: (r) =>
+                    canOpen(`/me/payslips/${r.id}`) ? (
+                      <Button component={Link} to={`/me/payslips/${r.id}`} size="xs" variant="subtle">
+                        Open
+                      </Button>
+                    ) : null,
                 },
               ]}
             />

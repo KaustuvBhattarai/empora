@@ -103,8 +103,8 @@ function NeedsAttention({ items }) {
     <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
       {groups.map((g) => (
         <Paper withBorder p="md" key={g.companyId}>
-          <Group justify="space-between" mb="xs">
-            <Text fw={600} size="sm">
+          <Group justify="space-between" mb="xs" wrap="nowrap" align="flex-start">
+            <Text fw={600} size="sm" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
               {g.companyName}
             </Text>
             {g.active ? (
@@ -122,13 +122,21 @@ function NeedsAttention({ items }) {
               const Ico = ICON[i.kind] ?? IconAlertTriangle;
               return (
                 <Group key={i.kind} justify="space-between" wrap="nowrap" gap="sm">
-                  <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
-                    <ThemeIcon size={26} radius="md" variant="light" color={TONE_COLOR[i.tone] ?? 'gray'}>
+                  <Group gap={8} wrap="nowrap" style={{ minWidth: 0, flex: 1 }}>
+                    <ThemeIcon size={26} radius="md" variant="light" color={TONE_COLOR[i.tone] ?? 'gray'} style={{ flex: 'none' }}>
                       <Ico size={15} stroke={1.7} />
                     </ThemeIcon>
-                    <Text size="sm">{i.label}</Text>
+                    <Text size="sm" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                      {i.label}
+                    </Text>
                   </Group>
-                  <SwitchLink companyId={i.companyId} to={i.next} button>
+                  <SwitchLink
+                    companyId={i.companyId}
+                    to={i.next}
+                    button
+                    style={{ flex: 'none' }}
+                    aria-label={`Open: ${i.label} (${g.companyName})`}
+                  >
                     Open
                   </SwitchLink>
                 </Group>

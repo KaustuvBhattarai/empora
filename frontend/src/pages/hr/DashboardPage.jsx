@@ -16,6 +16,7 @@ import { StatStrip, TrendBars } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
 import { liveStatus, StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../auth/AuthProvider';
+import { useCanOpen } from '../../lib/useAccess';
 import { bsMonthLabel, fmtDateLong, fmtMoney, fmtTime, greeting, minutesToHm, todayNpt } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
 
@@ -28,6 +29,8 @@ const ATTENTION = {
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  // Executives see this page too: only link to pages the person can open (audit 03 NAV-5).
+  const canOpen = useCanOpen();
   const today = todayNpt();
   const q = useQuery(() => dashApi.executive(), []);
   const team = useQuery(() => attendance.today(today), [today]);
@@ -51,12 +54,16 @@ export default function DashboardPage() {
         subtitle={fmtDateLong(today)}
         actions={
           <>
-            <Button variant="default" component={Link} to="/reports">
-              Reports
-            </Button>
-            <Button component={Link} to="/attendance" leftSection={<IconUsersGroup size={16} stroke={1.8} />}>
-              See who's in
-            </Button>
+            {canOpen('/reports') ? (
+              <Button variant="default" component={Link} to="/reports">
+                Reports
+              </Button>
+            ) : null}
+            {canOpen('/attendance') ? (
+              <Button component={Link} to="/attendance" leftSection={<IconUsersGroup size={16} stroke={1.8} />}>
+                See who's in
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -91,9 +98,11 @@ export default function DashboardPage() {
               Each mark is one person's first clock-in.
             </Text>
           </div>
-          <Anchor component={Link} to="/attendance" size="sm">
-            Open list
-          </Anchor>
+          {canOpen('/attendance') ? (
+            <Anchor component={Link} to="/attendance" size="sm">
+              Open list
+            </Anchor>
+          ) : null}
         </Group>
         {team.loading && !team.data ? (
           <Skeleton h={90} />
@@ -141,9 +150,11 @@ export default function DashboardPage() {
                       <Text size="sm" lh={1.35}>
                         {n.label}
                       </Text>
-                      <Anchor component={Link} to={a.to} size="xs">
-                        {a.action}
-                      </Anchor>
+                      {canOpen(a.to) ? (
+                        <Anchor component={Link} to={a.to} size="xs">
+                          {a.action}
+                        </Anchor>
+                      ) : null}
                     </div>
                   </Group>
                 );
@@ -186,9 +197,15 @@ export default function DashboardPage() {
                           .slice(0, 2)
                           .join('')}
                       </Avatar>
-                      <Anchor component={Link} to={`/employees/${r.employee_id}`} c="inherit" size="sm" fw={500} truncate>
-                        {r.name_en}
-                      </Anchor>
+                      {canOpen(`/employees/${r.employee_id}`) ? (
+                        <Anchor component={Link} to={`/employees/${r.employee_id}`} c="inherit" size="sm" fw={500} truncate>
+                          {r.name_en}
+                        </Anchor>
+                      ) : (
+                        <Text size="sm" fw={500} truncate>
+                          {r.name_en}
+                        </Text>
+                      )}
                     </Group>
                     <Group gap="md" wrap="nowrap">
                       <StatusBadge
@@ -236,9 +253,11 @@ export default function DashboardPage() {
                 <Text size="sm" c="dimmed">
                   No pay run yet. Start one when the month's attendance is final.
                 </Text>
-                <Anchor component={Link} to="/payroll" size="sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                  Go to pay runs <IconArrowUpRight size={14} />
-                </Anchor>
+                {canOpen('/payroll') ? (
+                  <Anchor component={Link} to="/payroll" size="sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                    Go to pay runs <IconArrowUpRight size={14} />
+                  </Anchor>
+                ) : null}
               </Stack>
             )}
             <Text size="xs" c="dimmed" mt="lg">
