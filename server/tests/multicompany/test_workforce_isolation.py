@@ -31,6 +31,22 @@ CASES = [
 ]
 
 
+def worker_category(w):
+    return m.WorkerCategory.objects.create(company=w.beta, code='BETA-CAS', name_en='Beta casual')
+
+
+def contractor(w):
+    return m.Contractor.objects.create(company=w.beta, code='BETA-S1', name='Beta supplier')
+
+
+CASES += [
+    ('worker category update', 'patch', '/api/v1/workforce/worker-categories/{id}', worker_category, {'nameEn': 'Renamed'}),
+    ('worker category delete', 'delete', '/api/v1/workforce/worker-categories/{id}', worker_category, None),
+    ('contractor update', 'patch', '/api/v1/workforce/contractors/{id}', contractor, {'name': 'Renamed'}),
+    ('contractor delete', 'delete', '/api/v1/workforce/contractors/{id}', contractor, None),
+]
+
+
 def _call(client, method, url, body):
     if method in ('get', 'delete'):
         return getattr(client, method)(url)

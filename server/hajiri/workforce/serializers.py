@@ -4,7 +4,8 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from hajiri.core.validation import IsoDateField
-from hajiri.people.serializers import StrictSerializer, nullish, nullish_text, text
+from hajiri.db.models import Contractor, EmployeeAssignment
+from hajiri.people.serializers import StrictSerializer, nullish, nullish_text, regex, text
 
 
 class _Strict(StrictSerializer):
@@ -27,7 +28,38 @@ class CostCentreIn(_Strict):
     note = nullish_text(500)
 
 
+class CategoryIn(_Strict):
+    code = text(20)
+    nameEn = text(120)
+    nameNe = nullish_text(120)
+    description = nullish_text(500)
+    payrollEligible = serializers.BooleanField(required=False)
+    otEligible = serializers.BooleanField(required=False, allow_null=True)
+    leaveCodes = serializers.ListField(child=serializers.CharField(max_length=20), required=False, allow_null=True,
+                                       max_length=50)
+    active = serializers.BooleanField(required=False)
+
+
+class ContractorIn(_Strict):
+    code = text(20)
+    name = text(200)
+    pan = regex(r'^\d{9}$', 'PAN is 9 digits', required=False, allow_null=True)
+    licenceNo = nullish_text(60)
+    licenceValidFrom = nullish(IsoDateField)
+    licenceValidTo = nullish(IsoDateField)
+    contactName = nullish_text(120)
+    phone = nullish_text(30)
+    email = serializers.EmailField(required=False, allow_null=True, allow_blank=True, max_length=200)
+    address = nullish_text(300)
+    payrollIncluded = serializers.BooleanField(required=False)
+    status = serializers.ChoiceField(Contractor.Status.values, required=False)
+    note = nullish_text(500)
+
+
 class PlacementIn(_Strict):
     """Workforce fields of the dated assignment, from a date. A key left out keeps its value; null clears it."""
     costCentreId = nullish(serializers.UUIDField)
+    workerCategoryId = nullish(serializers.UUIDField)
+    engagementType = serializers.ChoiceField(EmployeeAssignment.EngagementType.values, required=False)
+    contractorId = nullish(serializers.UUIDField)
     keyword_fields = {'from': IsoDateField}

@@ -251,6 +251,14 @@ export default function EmployeesPage() {
                         <NepaliName fw={400}>{r.name_ne}</NepaliName>
                       </>
                     ) : null}
+                    {r.engagement_type === 'contract_labour' ? (
+                      <>
+                        {' '}
+                        <Pill size="xs" title="Supplied by a labour supplier; not paid through payroll unless the supplier is set so">
+                          Contract
+                        </Pill>
+                      </>
+                    ) : null}
                   </Text>
                   {r.designation || r.email ? (
                     <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>

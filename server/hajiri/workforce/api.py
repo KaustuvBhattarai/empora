@@ -12,8 +12,8 @@ from rest_framework.views import APIView
 
 from hajiri.core.api import SameOriginAuthentication
 
-from . import org, placement
-from .serializers import CostCentreIn, PlacementIn
+from . import catalog, org, placement, reports
+from .serializers import CategoryIn, ContractorIn, CostCentreIn, PlacementIn
 
 OK = {'ok': True}
 
@@ -59,3 +59,65 @@ class PlacementView(ApiView):
     @extend_schema(operation_id='workforce_placement_set', request=PlacementIn, responses=dict)
     def put(self, request, id):
         return Response(placement.set_placement(request.user, id, request.data))
+
+
+# ---------------------------------------------------------------- worker categories
+
+class CategoriesView(ApiView):
+    @extend_schema(operation_id='workforce_categories', responses=dict)
+    def get(self, request):
+        return Response({'categories': catalog.list_categories(request.user)})
+
+    @extend_schema(operation_id='workforce_category_create', request=CategoryIn, responses={201: dict})
+    def post(self, request):
+        return _created({'category': catalog.create_category(request.user, request.data)})
+
+
+class CategoryStarterView(ApiView):
+    @extend_schema(operation_id='workforce_category_starter', request=None, responses=dict)
+    def post(self, request):
+        """Add the usual categories the company does not have yet, with neutral settings."""
+        return Response({'categories': catalog.add_starter_categories(request.user)})
+
+
+class CategoryView(ApiView):
+    @extend_schema(operation_id='workforce_category_update', request=CategoryIn, responses=dict)
+    def patch(self, request, id):
+        return Response({'category': catalog.update_category(request.user, id, request.data)})
+
+    @extend_schema(operation_id='workforce_category_delete', responses=dict)
+    def delete(self, request, id):
+        catalog.delete_category(request.user, id)
+        return Response(OK)
+
+
+# ---------------------------------------------------------------- labour suppliers
+
+class ContractorsView(ApiView):
+    @extend_schema(operation_id='workforce_contractors', responses=dict)
+    def get(self, request):
+        return Response({'contractors': catalog.list_contractors(request.user)})
+
+    @extend_schema(operation_id='workforce_contractor_create', request=ContractorIn, responses={201: dict})
+    def post(self, request):
+        return _created({'contractor': catalog.create_contractor(request.user, request.data)})
+
+
+class ContractorView(ApiView):
+    @extend_schema(operation_id='workforce_contractor_update', request=ContractorIn, responses=dict)
+    def patch(self, request, id):
+        return Response({'contractor': catalog.update_contractor(request.user, id, request.data)})
+
+    @extend_schema(operation_id='workforce_contractor_delete', responses=dict)
+    def delete(self, request, id):
+        catalog.delete_contractor(request.user, id)
+        return Response(OK)
+
+
+# ---------------------------------------------------------------- reports
+
+class HeadcountView(ApiView):
+    @extend_schema(operation_id='workforce_headcount', responses=dict)
+    def get(self, request):
+        """Headcount on ?date= by cost centre, worker category and engagement (direct and contract side by side)."""
+        return Response(reports.headcount(request.user, request.query_params.dict()))

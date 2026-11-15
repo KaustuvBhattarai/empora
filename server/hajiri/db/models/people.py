@@ -213,6 +213,10 @@ class EmployeeAssignment(models.Model):
         CASUAL = 'casual', 'Casual'
         PART_TIME = 'part_time', 'Part time'
 
+    class EngagementType(models.TextChoices):
+        DIRECT = 'direct', 'Direct'
+        CONTRACT_LABOUR = 'contract_labour', 'Contract labour'
+
     pk = models.CompositePrimaryKey('employee_id', 'valid')
     employee = models.ForeignKey(Employee, models.DO_NOTHING, related_name='employee_assignments')
     valid = DateRangeField()
@@ -223,6 +227,11 @@ class EmployeeAssignment(models.Model):
     probation_end = models.DateField(blank=True, null=True)
     # Industrial baseline (docs/industrial-baseline.md). Optional: an assignment with none of them works as before.
     cost_centre = models.ForeignKey('CostCentre', models.DO_NOTHING, related_name='employee_assignments', blank=True, null=True)
+    worker_category = models.ForeignKey('WorkerCategory', models.DO_NOTHING, related_name='employee_assignments', blank=True,
+                                        null=True)
+    engagement_type = models.TextField(choices=EngagementType, db_default='direct')
+    # Set exactly when engagement_type is contract_labour (the database checks it).
+    contractor = models.ForeignKey('Contractor', models.DO_NOTHING, related_name='employee_assignments', blank=True, null=True)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()

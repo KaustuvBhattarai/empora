@@ -4,6 +4,7 @@
 Written by hand (not generated): the tables are created by the migrations 0017 onwards with raw SQL, as the other
 tables are. Foreign keys use DO_NOTHING: the database enforces ON DELETE itself.
 """
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models.functions import Now
 
@@ -32,3 +33,69 @@ class CostCentre(models.Model):
 
     def __str__(self):
         return f'{self.code} {self.name_en}'
+
+
+class WorkerCategory(models.Model):
+    """A company-defined worker category (permanent, temporary, casual, trainee, apprentice, substitute...). Named on
+    the dated employee assignment (worker_category_id); its settings drive payroll eligibility, overtime eligibility
+    and which leave types apply. Every setting is the company's own configuration, not a statutory rule."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='worker_categories')
+    code = models.TextField()
+    name_en = models.TextField()
+    name_ne = models.TextField(blank=True, null=True)
+    description = models.TextField(blank=True, null=True)
+    # False: people of this category are left out of payroll runs (paid some other way).
+    payroll_eligible = models.BooleanField(db_default=True)
+    # None: the employee's own overtime flag applies; True or False overrides it for the category.
+    ot_eligible = models.BooleanField(blank=True, null=True)
+    # None: every leave type applies; a list: only the leave types with these codes.
+    leave_codes = ArrayField(models.TextField(), blank=True, null=True)
+    active = models.BooleanField(db_default=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'worker_category'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return f'{self.code} {self.name_en}'
+
+
+class Contractor(models.Model):
+    """A labour supplier whose workers work at the company (engagement_type 'contract_labour' on the assignment). Their
+    workers are not paid through the company's payroll unless `payroll_included` is set."""
+
+    class Status(models.TextChoices):
+        ACTIVE = 'active', 'Active'
+        INACTIVE = 'inactive', 'Inactive'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='contractors')
+    code = models.TextField()
+    name = models.TextField()
+    pan = models.TextField(blank=True, null=True)
+    licence_no = models.TextField(blank=True, null=True)
+    licence_valid_from = models.DateField(blank=True, null=True)
+    licence_valid_to = models.DateField(blank=True, null=True)
+    contact_name = models.TextField(blank=True, null=True)
+    phone = models.TextField(blank=True, null=True)
+    email = models.TextField(blank=True, null=True)
+    address = models.TextField(blank=True, null=True)
+    payroll_included = models.BooleanField(db_default=False)
+    status = models.TextField(choices=Status, db_default='active')
+    note = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'contractor'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return f'{self.code} {self.name}'

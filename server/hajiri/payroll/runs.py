@@ -165,7 +165,26 @@ def active_employees(company_id: str, p: dict, run: dict) -> list[dict]:
         row['join_date'], row['exit_date'] = iso(e.join_date), iso(e.exit_date)
         row['assignment'], row['segments'] = _window_segments(e.in_window, start, end)
         out.append(row)
+    if run.get('run_type'):
+        # Contract labour of a supplier not paid through payroll, and worker categories marked not paid through
+        # payroll, are not in pay runs (docs/industrial-baseline.md §2); pre-flight lists them.
+        from hajiri.workforce.eligibility import ot_overrides, payroll_exclusions
+        left_out = payroll_exclusions(company_id, out, end)
+        out = [r for r in out if r['id'] not in left_out]
+        # A worker category may override overtime eligibility; attendance applied the same rule day by day.
+        over = ot_overrides(company_id, out, end)
+        for r in out:
+            r['ot_eligible'] = over.get(r['id'], r['ot_eligible'])
     return out
+
+
+def left_out_of_payroll(company_id: str, p: dict, run: dict) -> dict[str, str]:
+    """{emp_code: reason} for the people employed in the period whom pay runs leave out (worker category or contract
+    labour; workforce/eligibility.py)."""
+    from hajiri.workforce.eligibility import payroll_exclusions
+    rows = active_employees(company_id, p, {**run, 'run_type': None})
+    reasons = payroll_exclusions(company_id, rows, date.fromisoformat(p['end_ad']))
+    return {r['emp_code']: reasons[r['id']] for r in rows if r['id'] in reasons}
 
 
 def settlement_exit(company_id: str, run: dict) -> str | None:
@@ -275,6 +294,11 @@ def preflight(company_id: str, run: dict) -> dict:
                              'message': 'Leavers paid by their final settlement are not in this run'})
     if run['run_type'] == RunType.ARREARS:
         _arrears_checks(company_id, run, blockers, warnings)
+    left_out = left_out_of_payroll(company_id, p, run)
+    if left_out:
+        warnings.append({'code': 'not_paid_through_payroll', 'count': len(left_out),
+                         'employees': [f'{code}: {why}' for code, why in sorted(left_out.items())],
+                         'message': 'Contract labour and worker categories not paid through payroll are not in this run'})
 
     unlocked = days.filter(locked_at__isnull=True).count()
     if unlocked > 0 and run['run_type'] == RunType.REGULAR:
