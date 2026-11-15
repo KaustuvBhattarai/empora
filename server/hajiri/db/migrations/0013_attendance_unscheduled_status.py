@@ -23,7 +23,7 @@ BACKWARD = [
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('hajiri', '0011_payroll_run_cancel_and_reversal_lines'),
+        ('hajiri', '0012_payroll_run_cancel_and_reversal_lines'),
     ]
 
     operations = [

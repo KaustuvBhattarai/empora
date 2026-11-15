@@ -10,7 +10,7 @@ from engines.payroll import DEFAULT_COMPONENTS, DEFAULT_RULES, TAX_SCHEDULE_2082
 from hajiri.db.models import RuleVersion, SalaryComponent, SalaryStructure, SalaryStructureVersion
 from hajiri.worker.registry import company_seeder
 
-# Statutory corrections and labour rules of wave 2 (docs/payroll-corrections.md §4 and §5). Migration 0014 proposes the
+# Statutory corrections and labour rules of wave 2 (docs/payroll-corrections.md §4 and §5). Migration 0015 proposes the
 # same values, pending approval by a platform administrator, on installs that already have rule versions. Each source is
 # the primary text audit 07 read (its source list, P9 to P15).
 FA_2083_DEDUCTIONS = {**DEFAULT_RULES['tax.deductions'], 'donationCap': '300000'}

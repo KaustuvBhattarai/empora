@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('hajiri', '0014_statutory_corrections_proposed'),
+        ('hajiri', '0015_statutory_corrections_proposed'),
     ]
 
     operations = [

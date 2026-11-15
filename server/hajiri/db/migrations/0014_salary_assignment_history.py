@@ -57,7 +57,7 @@ DROP FUNCTION public.salary_assignment_history_append_only();
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('hajiri', '0012_attendance_unscheduled_status'),
+        ('hajiri', '0013_attendance_unscheduled_status'),
     ]
 
     operations = [

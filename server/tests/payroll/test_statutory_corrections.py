@@ -2,7 +2,7 @@
 Statutory corrections (B9, B11; audit 07 §3.3, §3.5, §4.2; docs/payroll-corrections.md §4):
 
 - new installs ship the SST reading of 07 and the Finance Act 2083 donation cap as approved seed rule versions;
-- an existing install gets them as PENDING proposals (migration 0014) that change nothing until a platform
+- an existing install gets them as PENDING proposals (migration 0015) that change nothing until a platform
   administrator approves them, and pre-flight lists them meanwhile;
 - a period in a projected BS year (2084 onwards) gets a pre-flight warning naming the source;
 - labour rules (§5): a final settlement shows when the dues are due (Labour Act Sec 148) and warns when late.
@@ -22,7 +22,7 @@ from hajiri.payroll.services import approve_rule_version
 
 from .helpers import execute, get, master_data, one, post
 
-proposals = importlib.import_module('hajiri.db.migrations.0014_statutory_corrections_proposed')
+proposals = importlib.import_module('hajiri.db.migrations.0015_statutory_corrections_proposed')
 
 
 def versions(key):
@@ -62,7 +62,7 @@ def test_the_upgrade_proposes_them_pending_and_nothing_changes_until_approval(de
     assert [(len(v), v[0]['approved_at']) for v in labour] == [(1, None), (1, None)]
     assert labour[0][0]['value'] == {'days': 15} and labour[1][0]['value']['recoveryRate'] == '0.33'
     trail = one("SELECT count(*)::int AS n FROM audit_log WHERE table_name = 'rule_version' AND actor_id IS NULL "
-                "AND after->>'source' = 'migration 0014'")
+                "AND after->>'source' = 'migration 0015'")
     assert trail['n'] == 4
     # Pending: payroll keeps the old waiver and cap, and pre-flight says what waits.
     rules, _ = resolve_rules('2026-08-01')

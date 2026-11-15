@@ -24,7 +24,7 @@ from datetime import date
 from django.db import migrations
 from django.db.models import Q
 
-PROPOSED = 'Proposed by the upgrade (migration 0014; docs/payroll-corrections.md §4), pending a platform administrator\'s approval. '
+PROPOSED = 'Proposed by the upgrade (migration 0015; docs/payroll-corrections.md §4), pending a platform administrator\'s approval. '
 NEW_RULES = [
     {'key': 'tax.sst_exemptions', 'from': date(2025, 7, 17), 'fromBs': '2082-04-01',
      'value': {'regimes': ['ssf'], 'retirementContributors': False},
@@ -61,7 +61,7 @@ DEDUCTIONS = {
 
 def _audit(AuditLog, r, why: str) -> None:
     AuditLog.objects.create(actor_id=None, action='create', table_name='rule_version', row_id=str(r.pk), before=None,
-                            after={'source': 'migration 0014', 'ruleKey': r.rule_key, 'validFromAd': r.valid_from_ad.isoformat(),
+                            after={'source': 'migration 0015', 'ruleKey': r.rule_key, 'validFromAd': r.valid_from_ad.isoformat(),
                                    'status': 'pending', 'why': why},
                             prev_hash='', row_hash='')
 
@@ -100,7 +100,7 @@ def backward(apps, schema_editor):
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('hajiri', '0013_salary_assignment_history'),
+        ('hajiri', '0014_salary_assignment_history'),
     ]
 
     operations = [

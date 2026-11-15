@@ -27,7 +27,7 @@ BACKWARD = [
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('hajiri', '0010_approval_action_override'),
+        ('hajiri', '0011_attendance_change_request'),
     ]
 
     operations = [
