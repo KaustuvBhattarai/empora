@@ -209,6 +209,8 @@ class PayrollRun(models.Model):
         LOCKED = 'locked', 'Locked'
         DISBURSED = 'disbursed', 'Disbursed'
         FILED = 'filed', 'Filed'
+        # Withdrawn before lock (with a reason, audited); its payslips are removed and it pays nobody.
+        CANCELLED = 'cancelled', 'Cancelled'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='payroll_runs')
@@ -348,6 +350,9 @@ class SalaryComponent(models.Model):
     rounding = models.TextField(choices=Rounding, db_default='paisa')
     sort_order = models.IntegerField(db_default=0)
     active = models.BooleanField(db_default=True)
+    # An earning that may carry a negative one-time amount: a reversal or recovery line that reduces gross and taxable
+    # pay (ARREARS by default). Statutory components never do.
+    allow_negative = models.BooleanField(db_default=False)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

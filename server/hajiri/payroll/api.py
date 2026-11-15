@@ -295,6 +295,19 @@ def run_inputs(request, id):
     return Response(services.list_inputs(request.user, id))
 
 
+@extend_schema(methods=['PATCH'], request=s.InputPatchIn, responses=dict)
+@extend_schema(methods=['DELETE'], responses=dict)
+@api_view(['PATCH', 'DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_input(request, id, input_id):
+    """Correct or remove a one-time input before the run is approved."""
+    if request.method == 'DELETE':
+        return Response(services.delete_input(request.user, id, input_id))
+    return Response(services.update_input(request.user, id, input_id, _body(request)))
+
+
 @extend_schema(request=s.ComputeIn, responses=dict)
 @api_view(['POST'])
 @authentication_classes(AUTH)
@@ -335,6 +348,56 @@ def run_lock(request, id):
 @permission_classes(PAYROLL)
 def run_publish(request, id):
     return Response(services.publish(request.user, id))
+
+
+@extend_schema(request=s.ReasonIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_reject(request, id):
+    """The approver sends a reviewed run back to the preparers, with a reason."""
+    return Response(services.reject(request.user, id, _body(request)))
+
+
+@extend_schema(request=s.ReasonIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_reopen(request, id):
+    """An approved run that is not locked goes back to computed (the approval is withdrawn), with a reason."""
+    return Response(services.reopen(request.user, id, _body(request)))
+
+
+@extend_schema(request=s.ReasonIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_cancel(request, id):
+    """Withdraw a run before it is locked, with a reason."""
+    return Response(services.cancel(request.user, id, _body(request)))
+
+
+@extend_schema(request=s.MarkIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_mark_disbursed(request, id):
+    """Record that the locked run's net pay was transferred."""
+    return Response(services.mark(request.user, id, 'disbursed', _body(request)))
+
+
+@extend_schema(request=s.MarkIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_mark_filed(request, id):
+    """Record that the paid run's TDS and contributions were filed."""
+    return Response(services.mark(request.user, id, 'filed', _body(request)))
 
 
 @extend_schema(request=s.HoldIn, responses={201: dict})

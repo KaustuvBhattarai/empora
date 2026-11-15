@@ -24,6 +24,8 @@ BUILTIN = frozenset({'OT', 'FESTIVAL', 'LEAVE_ENCASH', 'SSF_EE', 'SSF_ER', 'PF_E
 # Earnings that do not recur every month (not projected for TDS).
 ONE_OFF = frozenset({'OT', 'FESTIVAL', 'BONUS', 'ARREARS', 'LEAVE_ENCASH', 'NOTICE_PAY', 'ABSENCE', 'ADVANCE'})
 STATUTORY_PHASE = frozenset({'SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT'})
+# Built-in earnings that HR may also pay or correct with a one-time input (added to the computed amount).
+ONE_TIME_BUILTIN = frozenset({'OT', 'FESTIVAL', 'LEAVE_ENCASH'})
 RETIREMENT_CODES = ('SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT')
 
 
@@ -152,7 +154,9 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
     def base(code: str) -> Decimal:
         return D(nullish(js_get(input['baseAmounts'], code), 0))
 
-    basic_full = base('BASIC')
+    # A payslip without salary lines (a final settlement after the regular run already paid the month) still works out
+    # overtime, festival allowance and leave encashment on the monthly basic (service input; absent in recorded cases).
+    basic_full = D(extras['settlementBasic']) if 'settlementBasic' in extras else base('BASIC')
 
     def inputs_for(code: str) -> Decimal:
         return dsum(D(i['amount']) for i in input['inputs'] if i['code'] == code)
@@ -216,9 +220,27 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
     def pct(rate: str) -> str:
         return js_str(D(rate) * 100)
 
+    # Basic pay inside an arrears line (service input; absent in the recorded cases): statutory shares are due on it too.
+    arrears_basic = D(nullish(extras.get('arrearsBasic'), 0))
+
+    def with_inputs(c: ComponentDef, b: tuple[Decimal, dict[str, Any], str] | None) -> tuple[Decimal, dict[str, Any], str] | None:
+        """A one-time input on OT, FESTIVAL or LEAVE_ENCASH is added to the computed amount instead of being dropped."""
+        iv = inputs_for(c['code'])
+        if iv.is_zero():
+            return b
+        if b is None:
+            return iv, {'base': _fx(ZERO), 'inputs': _fx(iv)}, f"{c['nameEn']} one-time {_fx(iv)}"
+        amount, basis, text = b
+        return amount + iv, {**basis, 'inputs': _fx(iv)}, f'{text}; plus one-time {_fx(iv)}'
+
     def builtin(c: ComponentDef) -> tuple[Decimal, dict[str, Any], str] | None:
+        if c['code'] in ONE_TIME_BUILTIN:
+            return with_inputs(c, computed(c))
+        return computed(c)
+
+    def computed(c: ComponentDef) -> tuple[Decimal, dict[str, Any], str] | None:
         nonlocal tax
-        basic = amounts.get('BASIC', ZERO)
+        basic = amounts.get('BASIC', ZERO) + arrears_basic
         code = c['code']
         if code == 'OT':
             if not employee['otEligible'] or ot_hours.is_zero():
@@ -386,7 +408,9 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 basis_days = (period['daysInMonth'] if policy['prorationBasis'] == 'bs_calendar_days'
                               else 30 if policy['prorationBasis'] == 'fixed_30' else 26)
                 text = f'{_fx(before)} × {_fx(paid_days)}/{js_num_str(basis_days)} paid days = {_fx(paisa(amount * 1))}'
-            if is_neg(amount) and c['type'] != 'statistical':
+            # A reversal or recovery line (an earning whose component allows negative amounts) stays negative, so it
+            # reduces gross and taxable pay; any other negative amount is a mistake and is dropped with a flag.
+            if is_neg(amount) and c['type'] != 'statistical' and not (c['type'] == 'earning' and js_truthy(c.get('allowNegative'))):
                 flags.append(f'NegativeAmount:{code}')
                 amount = ZERO
             if not amount.is_finite():
@@ -425,7 +449,10 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             and (basic_full < D(mw['basic']) or basic_full + base('DA') < D(mw['total']))):
         flags.append('BelowMinimumWage')
 
-    ssf_allocation = ({k: _fx(paisa(amounts.get('BASIC', ZERO) * D(r))) for k, r in ssf['allocation'].items()}
+    allocation_basic = amounts.get('BASIC', ZERO) + arrears_basic
+    if is_neg(allocation_basic):
+        allocation_basic = ZERO
+    ssf_allocation = ({k: _fx(paisa(allocation_basic * D(r))) for k, r in ssf['allocation'].items()}
                       if employee['regime'] == 'ssf' and 'SSF_ER' in amounts else None)
 
     employee_statutory = amounts.get('SSF_EE', ZERO) + amounts.get('PF_EE', ZERO)

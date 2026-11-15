@@ -27,6 +27,8 @@ class ComponentDef(TypedDict):
     dependsOnPaymentDays: bool
     taxable: bool
     statutory: NotRequired[bool]
+    # An earning whose amount may be negative (a reversal or recovery line that reduces gross and taxable pay).
+    allowNegative: NotRequired[bool]
     rounding: Literal['paisa', 'rupee']
     sortOrder: int
 
@@ -173,6 +175,11 @@ class ExtrasInput(TypedDict, total=False):
     # For one-off runs (supplementary, arrears, bonus) in a period whose regular run is already locked: the regular
     # run's recurring monthly figures, so the annual projection stays correct without salary lines.
     recurringOverride: RecurringOverride
+    # Arrears: the basic-pay part of the ARREARS line, on which SSF, PF and gratuity are also due (may be negative).
+    arrearsBasic: str
+    # A final settlement whose month a locked regular run already paid: no salary lines, but overtime, festival
+    # allowance and leave encashment are worked out on this monthly basic.
+    settlementBasic: str
 
 
 class OneTimeInput(TypedDict):

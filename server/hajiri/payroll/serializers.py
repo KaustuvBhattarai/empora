@@ -121,6 +121,8 @@ class ComponentIn(serializers.Serializer):
     rounding = serializers.ChoiceField(ROUNDINGS, default=SalaryComponent.Rounding.PAISA)
     sortOrder = serializers.IntegerField(default=100)
     active = serializers.BooleanField(default=True)
+    # An earning that may carry a negative one-time amount (a reversal that reduces gross and taxable pay).
+    allowNegative = serializers.BooleanField(required=False)
 
 
 class ComponentPatchIn(ComponentIn):
@@ -213,6 +215,8 @@ class RunIn(serializers.Serializer):
     periodId = serializers.UUIDField()
     runType = serializers.ChoiceField(RUN_TYPES, default=PayrollRun.RunType.REGULAR)
     referencesRunId = serializers.UUIDField(required=False)
+    # Arrears covering several locked months at once (each a regular or final settlement run).
+    referencesRunIds = uuid_list(required=False, min_length=1, max_length=24)
     employeeIds = uuid_list(required=False)
     noticePay = money(required=False)
     notes = text(max=1000, required=False)
@@ -233,6 +237,21 @@ class InputLineIn(serializers.Serializer):
 
 class InputsIn(serializers.Serializer):
     inputs = InputLineIn(many=True, allow_empty=False, max_length=5000)
+
+
+class InputPatchIn(serializers.Serializer):
+    amount = money(required=False)
+    note = text(max=200, required=False, null=True)
+
+
+class ReasonIn(serializers.Serializer):
+    """Why a run is rejected, reopened or cancelled (kept in the audit log)."""
+    reason = text(trim=True, min=5, max=500)
+
+
+class MarkIn(serializers.Serializer):
+    """The bank batch or filing reference, optional."""
+    reference = text(trim=True, max=200, required=False)
 
 
 class ComputeIn(serializers.Serializer):
