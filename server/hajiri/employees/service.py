@@ -42,6 +42,20 @@ _IDS = ('id', 'company_id', 'branch_id', 'org_unit_id', 'manager_id', 'shift_id'
 # Specialist admins need the employee list and cards (not PAN, bank or edits) to do payroll and attendance work.
 READ_ALL = ('payroll_admin', 'attendance_admin')
 
+# SEC-A-18 (WP9): statutory ids, bank details and the personal fields tax and the law need (date of birth, marital
+# status, disability) go to HR and payroll, and to the employee themselves; managers and attendance admins read the
+# work fields of the list and the employee page.
+PERSONAL_FIELDS = frozenset({'dob', 'marital_status', 'disability', 'ssf_id', 'pf_id', 'cit_id', 'bank_code', 'bank_branch',
+                             'bank_account_last4', 'has_pan', 'regime', 'is_resident', 'remote_area_class', 'festival_month'})
+PERSONAL_ROLES = ('hr', 'payroll_admin')
+
+
+def shaped(user: AuthUser, row: dict) -> dict:
+    """An employee row as this user may read it (PERSONAL_FIELDS only for HR, payroll and the employee)."""
+    if has_role(user, *PERSONAL_ROLES) or (user.employee_id and str(user.employee_id) == row.get('id')):
+        return row
+    return {k: v for k, v in row.items() if k not in PERSONAL_FIELDS}
+
 
 def _row(r: dict | None) -> dict | None:
     if r is None:
@@ -181,7 +195,7 @@ def list_employees(user: AuthUser, query: dict | None = None) -> list[dict]:
     """HR (and the payroll and attendance admins, read-only) list the whole company; a manager lists the people they
     manage and themselves."""
     qs = employees_queryset(user, query)
-    out = [_row(r) for r in qs]
+    out = [shaped(user, _row(r)) for r in qs]
     if (query or {}).get('pan'):
         audit('pan_lookup', 'employee', actor_id=user.id, after={'matches': len(out)})
     return out
@@ -201,7 +215,7 @@ def get_employee(user: AuthUser, id_: str) -> dict:
     emp = _public(id_, user.company_id)
     if not emp:
         raise NotFoundError('employee not found')
-    return {**emp, **placement_names(user.company_id, emp)}
+    return {**shaped(user, emp), **placement_names(user.company_id, emp)}
 
 
 def placement_names(company_id: str, emp: dict) -> dict:

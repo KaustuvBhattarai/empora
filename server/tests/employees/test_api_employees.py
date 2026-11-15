@@ -129,6 +129,28 @@ def test_manager_sees_reports_only_and_other_tenants_are_not_found(w):
     assert r.status_code == 400 and r.json()['error'] == 'validation'
 
 
+def test_personal_and_statutory_fields_go_to_hr_payroll_and_the_employee_only(w):
+    """SEC-A-18 (WP9): managers and attendance admins read the work fields of the employee list and page; HR, payroll
+    admins and the employee themselves also read the statutory ids, bank details and the fields tax needs."""
+    from hajiri.employees.service import PERSONAL_FIELDS
+    execute("UPDATE employee SET dob = '1990-01-01', marital_status = 'couple', ssf_id = 'SSF1', bank_code = 'NIC' "
+            "WHERE id = %s", [w.sita_id])
+    att = make_user(w.company, roles=['attendance_admin'])
+    pay = make_user(w.company, roles=['payroll_admin'])
+    for user, sees in ((w.ram, False), (att, False), (pay, True), (w.hr, True), (w.sita, True)):
+        row = Api(user).get(f'/employees/{w.sita_id}').json()['employee']
+        assert (PERSONAL_FIELDS <= set(row) if sees else not PERSONAL_FIELDS & set(row)), user.roles
+        assert {'emp_code', 'designation', 'branch_name', 'manager_id'} <= set(row)
+        if sees:
+            assert (row['dob'], row['ssf_id'], row['bank_code']) == ('1990-01-01', 'SSF1', 'NIC')
+    listed = Api(w.ram).get('/employees').json()['employees']
+    assert not PERSONAL_FIELDS & set(next(e for e in listed if e['id'] == w.sita_id))
+    mine = next(e for e in listed if e['id'] == w.ram_id)                 # a manager's own row keeps everything
+    assert PERSONAL_FIELDS <= set(mine)
+    assert not PERSONAL_FIELDS & set(Api(att).get('/employees').json()['employees'][0])
+    assert PERSONAL_FIELDS <= set(Api(pay).get('/employees').json()['employees'][0])
+
+
 def test_patch_changes_only_fields_sent_and_exit_dates(w):
     hr = Api(w.hr)
     execute("UPDATE employee SET ot_eligible = false, name_ne = 'पुरानो' WHERE id = %s", [w.ram_id])

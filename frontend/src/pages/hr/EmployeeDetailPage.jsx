@@ -153,7 +153,8 @@ export default function EmployeeDetailPage() {
                 <Field label="Email">{e.email ?? '—'}</Field>
                 <Field label="Phone">{e.phone ?? '—'}</Field>
                 <Field label="Gender">{humanize(e.gender)}</Field>
-                <Field label="Date of birth">{fmtAd(e.dob)}</Field>
+                {/* Personal and statutory fields come only to HR, payroll and the employee (SEC-A-18). */}
+                {'dob' in e ? <Field label="Date of birth">{fmtAd(e.dob)}</Field> : null}
                 <Field label="Join date">{fmtAd(e.join_date)}</Field>
                 <Field label="Probation ends">{fmtAd(e.probation_end)}</Field>
                 <Field label="Employment type">
@@ -165,7 +166,7 @@ export default function EmployeeDetailPage() {
                 </Field>
                 <Field label="Overtime">{e.ot_eligible ? 'Eligible' : 'Not eligible'}</Field>
                 <Field label="Work from home">{e.work_from_home ? 'Allowed' : 'Office only'}</Field>
-                <Field label="Retirement scheme">{REGIME[e.regime] ?? e.regime}</Field>
+                {'regime' in e ? <Field label="Retirement scheme">{REGIME[e.regime] ?? e.regime}</Field> : null}
                 <Field label="Exit date">{fmtAd(e.exit_date)}</Field>
               </SimpleGrid>
             </Paper>
