@@ -299,8 +299,9 @@ function OfficialList({ year, q, onImport, importing, onApply, applying }) {
 
 /**
  * Labour Act Sec 41 (as audit 07 reads it): at least 13 paid public holidays a year including May Day, 14 for women
- * including Women's Day; the numbers come from the approved rule. The server counts the days that apply to each
- * employee (a draft calendar as if published). `version` changes whenever the holiday list reloads.
+ * including Women's Day; the numbers come from the approved Labour Act rule, with its source and what still needs a
+ * labour lawyer's confirmation. The server counts the days that apply to each employee (a draft calendar as if
+ * published). `version` changes whenever the holiday list reloads.
  */
 function Sec41Panel({ year, version, show }) {
   const q = useQuery(() => (show ? shiftApi.holidaySec41(year) : Promise.resolve(null)), [year, version, show]);
@@ -313,7 +314,7 @@ function Sec41Panel({ year, version, show }) {
       <Text size="xs" c="dimmed">
         {d.ruleIssue === 'malformed'
           ? 'Labour Act Sec 41 check not run: the approved minimum (rule labour.public_holiday_min) cannot be read. A platform administrator should add a corrected version.'
-          : 'Labour Act Sec 41 check not run: no approved minimum (rule labour.public_holiday_min) is in force.'}
+          : 'Labour Act Sec 41 check not run: no approved minimum (rule labour.public_holiday_min) is in force. After an upgrade it waits for a platform administrator to approve it in Payroll setup, Tax & SSF rules.'}
       </Text>
     );
   }
@@ -325,11 +326,19 @@ function Sec41Panel({ year, version, show }) {
     (d.rule.requiredFemale.length ? `, and for women ${named(d.rule.requiredFemale)}` : '');
   const weekly = d.employees.reduce((n, r) => Math.max(n, r.onWeeklyOff), 0);
   const weeklyNote = weekly ? ` Up to ${weekly} of an employee's days fall on their weekly day off; they are counted.` : '';
+  const confirm = d.rule.confirm ? (
+    <Text size="xs" c="dimmed">
+      Needs confirmation: {d.rule.confirm}
+    </Text>
+  ) : null;
   if (!flagged.length) {
     return (
-      <Text size="xs" c="dimmed">
-        Labour Act Sec 41: all {d.summary.employees} employees get {rule}.{weeklyNote}
-      </Text>
+      <Stack gap={2}>
+        <Text size="xs" c="dimmed">
+          {d.rule.citation ?? 'Labour Act Sec 41'}: all {d.summary.employees} employees get {rule}.{weeklyNote}
+        </Text>
+        {confirm}
+      </Stack>
     );
   }
   return (
@@ -348,6 +357,7 @@ function Sec41Panel({ year, version, show }) {
           Sec 41 asks for {rule}. Optional days count only for those who take them; a draft calendar is checked as if published.
           {weeklyNote}
         </Text>
+        {confirm}
         {flagged.slice(0, 12).map((r) => (
           <Text key={r.employeeId} size="sm">
             {r.nameEn} ({r.empCode}): {r.days} of {r.required} days

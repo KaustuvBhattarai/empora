@@ -24,6 +24,8 @@ from tests.support.sql import execute, one
 proposals = importlib.import_module('hajiri.db.migrations.0022_labour_rules_proposed')
 KEYS = ['labour.notice_days', 'labour.probation_months', 'labour.show_cause_days', 'labour.discipline_months',
         'labour.resignation_accept_days', 'labour.retirement_age']
+# The Sec 41 minimum read by the holiday calendar check, in the same scheme (tests/shifts/test_holiday_sec41.py).
+HOLIDAY_MIN = 'labour.public_holiday_min'
 
 
 @pytest.fixture
@@ -39,9 +41,9 @@ def _version(key: str, value, *, start: date, approved: bool = True) -> RuleVers
 
 
 def test_the_rules_are_in_payrolls_scheme_and_shipped_with_their_source():
-    assert sorted(labour.KEYS) == sorted(KEYS) and labour.KEYS <= STATUTORY_KEYS
+    assert sorted(labour.KEYS) == sorted(KEYS + [HOLIDAY_MIN]) and labour.KEYS <= STATUTORY_KEYS
     shipped = {r['key']: r for r in RULES if r['key'] in labour.KEYS}
-    assert sorted(shipped) == sorted(KEYS)
+    assert sorted(shipped) == sorted(KEYS + [HOLIDAY_MIN])
     for r in shipped.values():
         assert r['source'] == 'https://faolex.fao.org/docs/pdf/NEP225978.pdf' and r['fromAd'] == '2017-09-04' and r['note']
         assert rule_value_issues(r['key'], r['value']) == []

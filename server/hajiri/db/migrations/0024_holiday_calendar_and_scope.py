@@ -15,9 +15,10 @@ Schema:
 
 Data, so that nothing anyone is paid or recorded changes:
 - Every (company, BS year) that already has holidays gets a calendar that is published by the system (published_by
-  empty, the note says it was this migration), so its holidays keep applying exactly as before. No audit row is
-  written here: after the audit-chain cut-over every audit row carries a keyed MAC that only the application's audit
-  helper computes, and a migration has no business holding that key (docs/security/AUDIT_CHAIN.md).
+  empty, the note says it was this migration), so its holidays keep applying exactly as before. Each such calendar
+  gets one audit entry (actor: none, i.e. the system) listing its holidays and what they became, written through the
+  audit helper as every row after the audit-chain cut-over must be (hj_audit_append, keyed MAC;
+  docs/security/AUDIT_CHAIN.md), never through the historical AuditLog model.
 - Existing holidays are confirmed, fixed-date, source 'existing' (entered before sources were recorded). Their kind is
   'company' unless the date and name match the BS 2083 official list as shipped with this change (frozen below), in
   which case they get that entry's kind, key and observance codes (the Sec 41 check looks for Labour Day and Women's
@@ -200,6 +201,29 @@ DATA = [
 ]
 
 
+MIGRATED_NOTE = 'Holidays entered before calendars existed (migration holiday_calendar_and_scope)'
+
+
+def audit_calendars(apps, schema_editor):
+    """One audit entry per calendar the data step published, with its holidays' new provenance."""
+    from hajiri.core.audit import audit
+    using = schema_editor.connection.alias
+    HolidayCalendar = apps.get_model('hajiri', 'HolidayCalendar')
+    Holiday = apps.get_model('hajiri', 'Holiday')
+    cals = (HolidayCalendar.objects.using(using).filter(published_by__isnull=True, note__startswith=MIGRATED_NOTE)
+            .order_by('company_id', 'bs_year'))
+    for cal in cals:
+        hols = (Holiday.objects.using(using).filter(calendar_id=cal.pk).order_by('local_date', 'id')
+                .values('id', 'local_date', 'name_en', 'kind', 'catalog_key'))
+        audit('publish', 'holiday_calendar', actor_id=None, row_id=str(cal.pk), using=using,
+              after={'source': 'migration holiday_calendar_and_scope', 'companyId': str(cal.company_id),
+                     'bsYear': cal.bs_year, 'status': 'published',
+                     'why': 'Holidays entered before calendars existed keep applying as they were',
+                     'holidays': [{'id': str(h['id']), 'localDate': h['local_date'].isoformat(), 'nameEn': h['name_en'],
+                                   'kind': h['kind'], 'catalogKey': h['catalog_key'], 'source': 'existing',
+                                   'status': 'confirmed'} for h in hols]})
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -354,4 +378,5 @@ class Migration(migrations.Migration):
             ],
         ),
         migrations.RunSQL(DATA, migrations.RunSQL.noop),
+        migrations.RunPython(audit_calendars, migrations.RunPython.noop),
     ]

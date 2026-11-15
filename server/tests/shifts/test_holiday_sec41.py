@@ -1,19 +1,34 @@
 """
 The Labour Act Sec 41 check of a holiday calendar (audit 07 H1, section 6 item 3): per employee and BS year, at least 13
-paid public holidays (14 for women) including May Day, and Women's Day for women; the minimum is the approved rule
-version labour.public_holiday_min (migration labour_public_holiday_min).
+paid public holidays (14 for women) including May Day, and Women's Day for women. The minimum is the Labour Act rule
+labour.public_holiday_min in the HR modules' scheme (hajiri/people/labour.py): shipped approved, proposed pending on
+upgraded installs (migration labour_public_holiday_min), used only once approved.
 """
 from __future__ import annotations
 
+import importlib
 import json
 from datetime import date
 
 import pytest
+from django.apps import apps
+from django.db import connection
 from django.test import Client
 
+from hajiri.core import audit_chain
 from hajiri.db.models import Branch, Company, Holiday, RuleVersion
+from hajiri.payroll.rule_schemas import rule_value_issues
+from hajiri.payroll.rules import STATUTORY_KEYS
+from hajiri.payroll.seeds import RULES
+from hajiri.payroll.services import approve_rule_version
+from hajiri.people import labour
 from hajiri.shifts import sec41
+from tests.support.sql import execute, one
+from tests.support.sql import rows as sql_rows
 from tests.web.factories import bearer, make_employee
+
+proposal = importlib.import_module('hajiri.db.migrations.0025_labour_public_holiday_min')
+SHIPPED = next(r for r in labour.SHIPPED if r['key'] == sec41.RULE_KEY)
 
 
 @pytest.fixture
@@ -35,11 +50,54 @@ def _rows(report):
     return {r['empCode']: r for r in report['employees']}
 
 
-def test_the_rule_is_shipped_approved(db):
-    rule = RuleVersion.objects.get(rule_key='labour.public_holiday_min', valid_from_ad='2017-09-04')
-    assert rule.value == sec41.SHIPPED == {'total': 13, 'female': 14, 'required': ['may_day'], 'requiredFemale': ['womens_day']}
-    assert (rule.approval_source, rule.approved_at is not None, rule.valid_to_ad) == ('seed', True, None)
-    assert 'Sec 41(1)' in rule.note
+def migrate(step) -> None:
+    """Run a step of the migration the way `migrate` does, with a schema editor on the default connection."""
+    with connection.schema_editor() as editor:
+        step(apps, editor)
+
+
+def test_the_minimum_is_a_labour_act_rule_shipped_with_its_source_and_what_needs_confirmation(db):
+    assert sec41.RULE_KEY in labour.KEYS and sec41.RULE_KEY in STATUTORY_KEYS
+    assert SHIPPED in RULES                                                   # payroll's seeds ship it approved
+    assert SHIPPED['value'] == {'total': 13, 'female': 14, 'required': ['may_day'], 'requiredFemale': ['womens_day']}
+    assert (SHIPPED['source'], SHIPPED['fromAd'], SHIPPED['toAd']) == ('https://faolex.fao.org/docs/pdf/NEP225978.pdf', '2017-09-04', None)
+    assert 'Sec 41(1)' in SHIPPED['note'] and 'labour lawyer' in SHIPPED['note']
+    assert labour.META[sec41.RULE_KEY]['section'] == 'Sec 41' and 'weekly day off' in labour.META[sec41.RULE_KEY]['confirm']
+    assert rule_value_issues(sec41.RULE_KEY, SHIPPED['value']) == []
+    for bad in ({'total': 13}, {'total': -1, 'female': 14}, {'total': 13, 'female': 14, 'required': 'may_day'},
+                {'total': 13, 'female': 14, 'requiredFemale': ['Women Day']}, [13, 14]):
+        assert rule_value_issues(sec41.RULE_KEY, bad), bad
+    # The migration keeps its own copy of the value, the same as shipped.
+    assert proposal.VALUE == SHIPPED['value'] and proposal.SOURCE == SHIPPED['source']
+
+
+def test_the_upgrade_proposes_it_pending_and_the_check_waits_for_approval(api, demo):
+    hr = api(['hr'])
+    hr('post', '/holidays/import-default', {'bsYear': 2083})
+    execute('DELETE FROM rule_version WHERE rule_key = %s', [sec41.RULE_KEY])    # an install seeded before this release
+    start = one('SELECT coalesce(max(id), 0)::bigint AS n FROM audit_log')['n']
+    migrate(proposal.forward)
+    migrate(proposal.forward)                                                        # idempotent
+    pending = RuleVersion.objects.get(rule_key=sec41.RULE_KEY)
+    assert (pending.approved_at, pending.value, pending.note.startswith(proposal.PROPOSED)) == (None, SHIPPED['value'], True)
+    # One audit entry, written through hj_audit_append after the cut-over: it carries its keyed MAC and the chain verifies.
+    trail = sql_rows("SELECT row_id, row_mac FROM audit_log WHERE id > %s AND table_name = 'rule_version' AND actor_id IS NULL "
+                 "AND after->>'source' = 'migration labour_public_holiday_min'", [start])
+    assert [r['row_id'] for r in trail] == [str(pending.pk)] and audit_chain.MAC_RE.match(trail[0]['row_mac'] or '')
+    assert audit_chain.verify_chain(from_id=start).ok
+    waiting = hr('get', '/holiday-calendars/2083/sec41').json()
+    assert (waiting['rule'], waiting['ruleIssue']) == (None, 'missing') and {r['ok'] for r in waiting['employees']} == {None}
+    approve_rule_version(str(pending.pk), actor_id=None, source=RuleVersion.ApprovalSource.CLI)
+    done = hr('get', '/holiday-calendars/2083/sec41').json()
+    assert (done['rule']['total'], done['rule']['citation'], done['rule']['versionId'], done['summary']['ok']) == (
+        13, 'Labour Act 2074 Sec 41', str(pending.pk), 2)
+    assert 'weekly day off' in done['rule']['confirm']
+    # Going back removes only a proposal that is still pending; a fresh install gets none.
+    migrate(proposal.backward)
+    assert RuleVersion.objects.filter(rule_key=sec41.RULE_KEY).count() == 1
+    execute('DELETE FROM rule_version')
+    migrate(proposal.forward)
+    assert RuleVersion.objects.count() == 0
 
 
 def test_a_calendar_without_enough_days_or_without_may_day_is_flagged(api, demo):
@@ -75,10 +133,14 @@ def test_the_minimum_comes_from_the_approved_rule(api, demo):
     RuleVersion.objects.filter(rule_key='labour.public_holiday_min').update(value={'total': 34, 'female': 36})
     rows = _rows(hr('get', '/holiday-calendars/2083/sec41').json())
     assert (rows['E002']['required'], rows['E002']['ok'], rows['E001']['required'], rows['E001']['ok']) == (34, False, 36, False)
-    RuleVersion.objects.filter(rule_key='labour.public_holiday_min').update(value={'total': '13'})
+    # Whole numbers stored as text are read as numbers; a value without the women's minimum cannot be used.
+    RuleVersion.objects.filter(rule_key='labour.public_holiday_min').update(value={'total': '30', 'female': '31'})
+    as_text = _rows(hr('get', '/holiday-calendars/2083/sec41').json())
+    assert (as_text['E002']['required'], as_text['E002']['ok'], as_text['E001']['required']) == (30, True, 31)
+    RuleVersion.objects.filter(rule_key='labour.public_holiday_min').update(value={'total': 13})
     bad = hr('get', '/holiday-calendars/2083/sec41').json()
     assert (bad['rule'], bad['ruleIssue'], bad['summary']['ok']) == (None, 'malformed', 0)
-    RuleVersion.objects.filter(rule_key='labour.public_holiday_min').update(value=sec41.SHIPPED, approved_at=None)
+    RuleVersion.objects.filter(rule_key='labour.public_holiday_min').update(value=SHIPPED['value'], approved_at=None)
     unset = hr('get', '/holiday-calendars/2083/sec41').json()
     assert (unset['rule'], unset['ruleIssue']) == (None, 'missing') and {r['ok'] for r in unset['employees']} == {None}
     assert api(['employee'], demo['sita'])('get', '/holiday-calendars/2083/sec41').status_code == 403

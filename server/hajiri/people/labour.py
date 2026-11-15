@@ -1,7 +1,8 @@
 """
 Labour Act 2074 rules the HR modules apply (audit 07 §2.8; audit 04 §1 and §6): notice by length of service
 (Sec 144), the probation ceiling (Sec 13), the show-cause window (Sec 135), the disciplinary decision deadline
-(Sec 137), resignation acceptance (Sec 141) and compulsory retirement (Sec 147).
+(Sec 137), resignation acceptance (Sec 141) and compulsory retirement (Sec 147); and the minimum of paid public holidays
+(Sec 41, audit 07 §2.2 H1) that the holiday calendar check reads (hajiri/shifts/sec41.py).
 
 They are statutory rule data in the scheme payroll uses for its Labour Act rules (labour.final_settlement_days,
 labour.deduction_caps; docs/payroll-corrections.md §5): a RuleVersion per rule key with the official text as its source,
@@ -10,9 +11,11 @@ added by one platform administrator and approved by another, with its value chec
 dated version, not a code change.
 
 - New installs get SHIPPED approved as seeds (hajiri.payroll.seeds includes them).
-- Upgraded installs get them PENDING from migration 0017, and until a platform administrator approves a rule it is not
-  applied: the behaviour before it is kept (the company's own notice figure, no probation ceiling, no show-cause
-  minimum, no acceptance by law, retirement at the policy's age without a statutory comparison).
+- Upgraded installs get them PENDING from migration labour_rules_proposed, and until a platform administrator
+  approves a rule it is not applied: the behaviour before it is kept (the company's own notice figure, no probation
+  ceiling, no show-cause minimum, no acceptance by law, retirement at the policy's age without a statutory
+  comparison). The Sec 41 minimum comes PENDING from migration labour_public_holiday_min; until it is approved the
+  holiday calendar check is not run and says why.
 - Only approved versions in force on the date count (payroll's approved_in_force); a stored value the checks refuse is
   ignored and logged.
 
@@ -24,6 +27,7 @@ from __future__ import annotations
 
 import calendar
 import logging
+import re
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -37,6 +41,8 @@ log = logging.getLogger(__name__)
 ACT = 'Labour Act 2074'
 SOURCE = 'https://faolex.fao.org/docs/pdf/NEP225978.pdf'
 UNITS = ('days', 'weeks', 'months', 'years')
+# A holiday observance code (Holiday.observances, e.g. may_day): lower case, digits and underscores.
+OBSERVANCE_CODE = re.compile(r'[a-z][a-z0-9_]{0,39}')
 
 # What each rule means; the values are in its rule versions.
 META: dict[str, dict] = {
@@ -81,11 +87,20 @@ META: dict[str, dict] = {
                     'Nepal Gazette copy, so 58 stays until a labour lawyer confirms the age in force; a new version then '
                     'changes it.'),
     },
+    'labour.public_holiday_min': {
+        'section': 'Sec 41',
+        'summary': ('13 paid public holidays a year including May Day; women 14 including International Women\'s Day '
+                    '(41(1)). The days are set by the sector regulator, or else by the employer (41(2)).'),
+        'confirm': ('Audit 07 does not settle whether a holiday on a weekly day off counts toward the minimum, or how the '
+                    'minimum applies to someone employed for part of the year. The check counts such days, shows how many '
+                    'fall on a weekly day off, and does not pro-rate.'),
+    },
 }
 KEYS = frozenset(META)
 
-# The versions a new install ships approved (hajiri.payroll.seeds) and migration 0017 proposes, from the Act's
-# commencement like payroll's Labour Act rules. The migration keeps its own copy, so editing these changes neither.
+# The versions a new install ships approved (hajiri.payroll.seeds) and migrations labour_rules_proposed and
+# labour_public_holiday_min propose, from the Act's commencement like payroll's Labour Act rules. The migrations keep
+# their own copy, so editing these changes neither.
 _FROM = {'fromAd': '2017-09-04', 'toAd': None, 'fromBs': '2074-05-19', 'toBs': None, 'source': SOURCE}
 SHIPPED = [
     {**_FROM, 'key': 'labour.notice_days',
@@ -118,6 +133,12 @@ SHIPPED = [
               'particular nature needs a bye-law approved by the Labour Council. A 2025 ordinance was reported to raise it to '
               '60 but was not found in the Law Commission text or a Nepal Gazette copy: 58 stays until a labour lawyer '
               'confirms the age in force. It is the default retirement age; a company age that differs is flagged.')},
+    {**_FROM, 'key': 'labour.public_holiday_min',
+     'value': {'total': 13, 'female': 14, 'required': ['may_day'], 'requiredFemale': ['womens_day']},
+     'note': ('Labour Act 2074 Sec 41(1): 13 paid public holidays a year including May Day; women 14 including '
+              "International Women's Day. Sec 41(2): the days are set by the sector regulator, or else by the employer. "
+              'Read only by the Sec 41 check of holiday calendars, which warns HR and never blocks. Whether a holiday on a '
+              'weekly day off counts, and how the minimum applies to part of a year, are for a labour lawyer to confirm.')},
 ]
 
 
@@ -166,6 +187,18 @@ def _discipline(c, v: Any) -> None:
         c.number(o, 'decideWithin', '', lo='1', hi='24', integer=True)
 
 
+def _holiday_min(c, v: Any) -> None:
+    o = c.obj(v, '')
+    if o is None:
+        return
+    c.number(o, 'total', '', lo='0', hi='366', integer=True)
+    c.number(o, 'female', '', lo='0', hi='366', integer=True)
+    for key in ('required', 'requiredFemale'):
+        codes = o.get(key, [])
+        if not (isinstance(codes, list) and all(isinstance(x, str) and OBSERVANCE_CODE.fullmatch(x) for x in codes)):
+            c.add(key, 'must be a list of observance codes, such as may_day')
+
+
 CHECKS = {
     'labour.notice_days': _notice_tiers,
     'labour.probation_months': lambda c, v: _one(c, v, 'months', '1', '24'),
@@ -173,6 +206,7 @@ CHECKS = {
     'labour.discipline_months': _discipline,
     'labour.resignation_accept_days': lambda c, v: _one(c, v, 'days', '1', '90'),
     'labour.retirement_age': lambda c, v: _one(c, v, 'age', '40', '80'),
+    'labour.public_holiday_min': _holiday_min,
 }
 
 

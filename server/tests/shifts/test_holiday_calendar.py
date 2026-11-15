@@ -5,14 +5,19 @@ published, applicability by place, disability and employment type, and what all 
 """
 from __future__ import annotations
 
+import importlib
 import json
 from datetime import date
 
 import pytest
+from django.apps import apps
+from django.db import connection
 from django.db.backends.postgresql.psycopg_any import DateRange
 from django.test import Client
+from django.utils import timezone
 
 from hajiri.attendance.service import recompute_day
+from hajiri.core import audit_chain
 from hajiri.db.models import AuditLog, EmployeeAssignment, Holiday, HolidayCalendar, OtSlip, RecomputeQueue
 from tests.core.punches import insert_punch
 from tests.support.sql import execute, one
@@ -185,3 +190,25 @@ def test_holiday_status_scope_and_calendar_decide_the_overtime_day_type(api, dem
     holiday_slips = OtSlip.objects.filter(employee_id=sita, day_type='holiday').values_list('local_date', 'multiplier')
     assert {str(d) for d, _m in holiday_slips} <= {'2026-12-01', '2026-12-02', '2026-12-08', '2027-04-20'}
     assert len({m for _d, m in holiday_slips}) <= 1                                 # one holiday multiplier
+
+
+def test_calendars_made_by_the_upgrade_are_audited_through_the_audit_helper(demo):
+    """Migration holiday_calendar_and_scope publishes a calendar for every year that already had holidays; each gets one
+    audit entry through hj_audit_append (keyed MAC), never through the historical AuditLog model."""
+    step = importlib.import_module('hajiri.db.migrations.0024_holiday_calendar_and_scope')
+    cal = HolidayCalendar.objects.create(company_id=demo['company_id'], bs_year=2083, status='published', published_at=timezone.now(),
+                                         note=step.MIGRATED_NOTE + '; published as they were.')
+    hol = Holiday.objects.create(company_id=demo['company_id'], calendar=cal, local_date=date(2026, 10, 21), bs_date='2083-07-04',
+                                 name_en='Dashain (Vijaya Dashami)', source='existing')
+    HolidayCalendar.objects.create(company_id=demo['company_id'], bs_year=2084, status='published', published_at=timezone.now(),
+                                   note='made by HR')
+    start = one('SELECT coalesce(max(id), 0)::bigint AS n FROM audit_log')['n']
+    with connection.schema_editor() as editor:
+        step.audit_calendars(apps, editor)
+    trail = list(AuditLog.objects.filter(id__gt=start, table_name='holiday_calendar').values('row_id', 'action', 'actor_id',
+                                                                                            'after', 'row_mac'))
+    assert [(t['row_id'], t['action'], t['actor_id']) for t in trail] == [(str(cal.id), 'publish', None)]
+    assert trail[0]['after']['holidays'] == [{'id': str(hol.id), 'localDate': '2026-10-21', 'nameEn': 'Dashain (Vijaya Dashami)',
+                                             'kind': hol.kind, 'catalogKey': None, 'source': 'existing',
+                                             'status': 'confirmed'}]
+    assert audit_chain.MAC_RE.match(trail[0]['row_mac'] or '') and audit_chain.verify_chain(from_id=start).ok

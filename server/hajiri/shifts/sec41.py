@@ -3,9 +3,11 @@ The Labour Act Sec 41 check of a holiday calendar (audit 07 section 2.2 H1 and s
 and BS year, a warning when the calendar gives fewer paid public holidays than the minimum (13; 14 for women), or
 leaves out May Day, or International Women's Day for women.
 
-The minimum is the rule version `labour.public_holiday_min` (install-wide, approved like every statutory value; the
-shipped version is SHIPPED, stored by migration labour_public_holiday_min). The check reads it and never blocks
-anything. Without an approved, well-formed version the check is not run and the report says why. How days are counted:
+The minimum is the Labour Act rule `labour.public_holiday_min` (hajiri/people/labour.py, the scheme of the HR modules'
+Labour Act rules: install-wide, added and approved by platform administrators, its value checked, its source and what
+needs a labour lawyer's confirmation stated). New installs ship it approved; upgraded installs get it pending from
+migration labour_public_holiday_min. The check reads the approved version in force at the end of the year and never
+blocks anything. Without an approved, usable version it is not run and the report says why. How days are counted:
 
 - a holiday counts for an employee when it applies to them on its date by the attendance rule (branch, gender,
   applicability, and for an optional holiday their election), is not cancelled and counts toward Sec 41
@@ -17,7 +19,8 @@ anything. Without an approved, well-formed version the check is not run and the 
   not how much of it someone who joined late could use. A day outside the person's assignments takes the nearest
   one (branch, employment type). No pro-rating: audit 07 records none;
 - days that fall on the employee's weekly day off (roster first, then the weekly-off days, as attendance decides) are
-  counted and also reported as `onWeeklyOff`: audit 07 does not say whether they count, so HR sees them.
+  counted and also reported as `onWeeklyOff`: audit 07 does not say whether they count, so HR sees them. Both readings
+  are in the rule's `confirm`.
 """
 from __future__ import annotations
 
@@ -29,41 +32,30 @@ from engines.bs_calendar import weekday_of
 from hajiri.core.auth import AuthUser
 from hajiri.core.errors import NotFoundError
 from hajiri.db.models import Employee, Holiday, HolidayCalendar, Roster
+from hajiri.people import labour
 
 from .holiday_calendars import _year, year_bounds
 from .holiday_rules import HOLIDAY_FIELDS, holiday_map
 from .holidays import CANCELLED, _require_attendance, employees_on
 
 RULE_KEY = 'labour.public_holiday_min'
-# The version shipped with this release (Labour Act 2074 Sec 41(1) as audit 07 H1 reads it); migration
-# labour_public_holiday_min stores a frozen copy of it, approved (source 'seed'), and a test keeps the two equal.
-SHIPPED = {'total': 13, 'female': 14, 'required': ['may_day'], 'requiredFemale': ['womens_day']}
 # Observances that are a fixed Gregorian day: any counted holiday on that day is the observance.
 FIXED_DAYS = {'may_day': (5, 1), 'womens_day': (3, 8)}
 LABELS = {'may_day': 'May Day (1 May)', 'womens_day': "International Women's Day (8 March)"}
 
 
-def _codes(v) -> list[str] | None:
-    if v is None:
-        return []
-    return [str(x) for x in v] if isinstance(v, list) and all(isinstance(x, str) for x in v) else None
-
-
 def rule_on(as_of) -> tuple[dict | None, str | None]:
-    """(the approved minimum in force on the date, None) or (None, 'missing' | 'malformed'). A value the check cannot
-    read is reported, never guessed."""
-    from hajiri.payroll.rules import approved_value     # read-only use of the statutory rule store
-    v = approved_value(RULE_KEY, as_of)
-    if v is None:
-        return None, 'missing'
-    if not isinstance(v, dict):
-        return None, 'malformed'
-    total, female = v.get('total'), v.get('female', v.get('total'))
-    required, required_female = _codes(v.get('required')), _codes(v.get('requiredFemale'))
-    if (not all(isinstance(n, int) and not isinstance(n, bool) and 0 <= n <= 366 for n in (total, female))
-            or required is None or required_female is None):
-        return None, 'malformed'
-    return {'total': total, 'female': female, 'required': required, 'requiredFemale': required_female}, None
+    """(the approved minimum in force on the date with its provenance, None) or (None, 'missing' | 'malformed'). A
+    value the check cannot read is reported, never guessed."""
+    r = labour.rule(RULE_KEY, as_of)
+    if r is None:
+        from hajiri.payroll.rules import approved_in_force    # read-only use of the statutory rule store
+        stored = approved_in_force(as_of).filter(jurisdiction='NP', rule_key=RULE_KEY).exists()
+        return None, ('malformed' if stored else 'missing')
+    v = r['value']
+    return {'total': v['total'], 'female': v['female'], 'required': list(v.get('required') or []),
+            'requiredFemale': list(v.get('requiredFemale') or []), 'citation': labour.cite(r), 'summary': r['summary'],
+            'confirm': r['confirm'], 'source': r['source'], 'versionId': r['versionId']}, None
 
 
 def _observes(rows: list[dict], code: str) -> bool:
