@@ -16,7 +16,7 @@ from hajiri.people import service as ppl
 from hajiri.relations import services as rel
 from hajiri.workflow import service as wf
 from tests.support.sql import execute, one, rows
-from tests.web.factories import make_user, set_safeguards
+from tests.web.factories import make_employee, make_user, set_safeguards
 
 from .conftest import Api, add_days, build_world, switch_off
 
@@ -76,6 +76,25 @@ def test_the_maker_never_decides_is_not_asked_and_withdraws_instead(world):
     assert str(ev.created_by_id) == w.hr2.id
     assert one("SELECT title FROM notification_outbox WHERE template = 'grade_change.approved' AND user_id = %s", [w.hr.id])['title'] \
         == 'Grade change approved'
+
+
+def test_the_handler_checks_the_same_rules_again_where_the_change_is_applied(world):
+    """Defence in depth, as attendance_tools.second_approval does: even called directly, the decision handler applies
+    nothing for the maker, someone who is not HR, or the person the change is about."""
+    from types import SimpleNamespace
+    from hajiri.people import change_requests as cr
+    w = world
+    officer = make_employee(w.company, code='E090', name='HR Officer', branch=w.branch_id)
+    officer_account = make_user(w.company, roles=['hr'], employee=officer)
+    r = ppl.record_career(w.hr, str(officer.id), {'kind': 'grade_change', 'effectiveDate': npt_today().isoformat(),
+                                                  'details': {'grade': 'G8'}})
+    manager = make_user(w.company, roles=['manager'])
+    for actor, message in ((w.hr, 'a different HR person'), (manager, 'only HR or an administrator'),
+                           (officer_account, 'this change is about you')):
+        with pytest.raises(ForbiddenError, match=message):
+            cr.decided(r['requestId'], 'approved', SimpleNamespace(actor_id=actor.id, reason=None, payload={}))
+    assert ProfileChangeRequest.objects.get(pk=r['requestId']).status == 'pending'
+    assert not CareerEvent.objects.filter(employee_id=officer.id, kind='grade_change').exists()
 
 
 def test_hr_actions_are_hidden_from_the_subject_and_their_manager_while_they_wait(world):

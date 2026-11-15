@@ -48,6 +48,15 @@ def test_cards_for_every_built_in_type():
 
 
 @pytest.mark.usefixtures('leave_handler')
+def test_attendance_change_card_has_its_own_label():
+    c = card(_item('attendance_change_request', {'kind': 'upload', 'filename': 'march.csv', 'rows': 30, 'employees': 12,
+                                                 'days': 3, 'over': ['rows', 'employees'],
+                                                 'limits': {'rows': 20, 'employees': 10, 'days': 5},
+                                                 'reason': 'Terminal was down', 'requestedBy': 'Hari'}))
+    assert c['label'] == 'Attendance change' and c['tone'] == 'warn' and c['main'] == 'Attendance upload march.csv'
+    assert ("Over the day's limit of 20 rows and 10 people", 'warn') in c['extra'] and ('Entered by Hari', None) in c['extra']
+
+
 def test_sla_reminder_goes_to_the_line_manager(demo, login_as):
     from hajiri.worker.tasks import sla_reminders
     execute('UPDATE employee_assignment SET manager_id = %s WHERE employee_id = %s', [demo['ram'], demo['sita']])

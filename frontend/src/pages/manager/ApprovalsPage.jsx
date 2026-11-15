@@ -43,6 +43,7 @@ const TYPE_LABEL = {
   training_nomination: 'Training',
   tax_declaration: 'Tax savings',
   device_command_request: 'Terminal command',
+  attendance_change_request: 'Attendance change',
   ...HR_ACTION_LABEL,
   ...EXPENSE_TYPE_LABEL,
 };
@@ -62,6 +63,7 @@ const TYPE_COLOR = {
   training_nomination: 'lime',
   tax_declaration: 'yellow',
   device_command_request: 'red',
+  attendance_change_request: 'orange',
   ...HR_ACTION_COLOR,
   ...EXPENSE_TYPE_COLOR,
 };
@@ -359,6 +361,38 @@ function Summary({ item }) {
         </Text>,
       );
       break;
+    case 'attendance_change_request': {
+      // Hand-entered attendance past the day's limits waits for a second person (hajiri/attendance_tools/second_approval.py).
+      const over = { rows: `${s.limits?.rows} rows`, employees: `${s.limits?.employees} people`, days: `${s.limits?.days} dates` };
+      main =
+        s.kind === 'manual_punch' ? (
+          <>
+            Manual {String(s.direction).toLowerCase() === 'in' ? 'clock-in' : 'clock-out'} for {String(s.employeeName ?? 'an employee')} on{' '}
+            {fmtDateShort(s.localDate)} at {String(s.time ?? '')}
+          </>
+        ) : (
+          <>Attendance upload {s.filename ? String(s.filename) : ''}</>
+        );
+      extra.push(
+        <Text key="c" size="xs" c="dimmed">
+          {Number(s.rows ?? 0)} rows, {Number(s.employees ?? 0)} people, {Number(s.days ?? 0)} dates, entered by{' '}
+          {String(s.requestedBy ?? 'HR')}
+        </Text>,
+      );
+      if (Array.isArray(s.over) && s.over.length)
+        extra.push(
+          <Text key="o" size="xs" c="orange">
+            Over the day&apos;s limit of {s.over.map((k) => over[k] ?? k).join(' and ')}
+          </Text>,
+        );
+      if (s.reason)
+        extra.push(
+          <Text key="r" size="xs" c="dimmed">
+            “{String(s.reason)}”
+          </Text>,
+        );
+      break;
+    }
     case 'probation_review':
     case 'resignation':
       // The lifecycle module words these itself (hajiri/lifecycle/api.py probation_summary, resignation_summary).

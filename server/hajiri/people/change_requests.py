@@ -128,6 +128,14 @@ def pending_exit_exists(company_id: str, employee_id: str) -> bool:
         Q(section='exit') | Q(section='career', summary__kind='separation')).exists()
 
 
+def accounts_of(employee_id: str) -> set[str]:
+    """Every account that works as the employee: their home account and group memberships in other companies."""
+    from hajiri.db.models import AppUser, CompanyMembership
+    homes = AppUser.objects.filter(employee_id=employee_id).values_list('id', flat=True)
+    members = CompanyMembership.objects.filter(employee_id=employee_id).values_list('user_id', flat=True)
+    return {str(u) for u in homes} | {str(u) for u in members}
+
+
 def second_approvers(company_id: str, requested_by: str, employee_id: str) -> list[str]:
     """HR users and administrators who could approve an HR-raised change: not its maker, not the employee it is about."""
     subject = user_id_for_employee(str(employee_id))
@@ -193,10 +201,17 @@ def decided(object_id: str, state: str, ctx) -> None:
         raise NotFoundError('change request not found')
     if row.status != Status.PENDING:
         raise ConflictError(f'this change request is already {row.status}')
-    # Maker-checker: whoever proposed a change can never be the one who approves it.
-    if state == 'approved' and str(row.requested_by_id) == str(ctx.actor_id):
-        raise ForbiddenError('a different HR person must approve this change')
     if state == 'approved':
+        # The WP3 rules, checked again where the change is applied (as attendance_tools.second_approval does; the inbox
+        # already never offers it to these people): never whoever proposed it, never the person it is about, and only
+        # HR or an administrator.
+        actor = str(ctx.actor_id)
+        if actor == str(row.requested_by_id):
+            raise ForbiddenError('a different HR person must approve this change')
+        if actor not in user_ids_with_role(str(row.company_id), 'hr'):
+            raise ForbiddenError('only HR or an administrator may approve this change')
+        if actor in accounts_of(str(row.employee_id)):
+            raise ForbiddenError('this change is about you, so another HR user must approve it')
         _apply(row, ctx.actor_id)
     ProfileChangeRequest.objects.filter(pk=row.pk).update(status=state, decided_by_id=ctx.actor_id, decided_at=Now(),
                                                           decision_reason=ctx.reason)
