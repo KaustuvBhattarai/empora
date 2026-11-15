@@ -15,7 +15,7 @@ from django.db import transaction
 from django.db.backends.postgresql.psycopg_any import DateRange
 from django.db.models import (BooleanField, Case, Count, DecimalField, Exists, ExpressionWrapper, F, OuterRef, Prefetch, Q,
                               Subquery, Sum, UUIDField, Value, When)
-from django.db.models.functions import Coalesce, Now
+from django.db.models.functions import Coalesce, Greatest, Now
 
 from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of, is_projected_bs_year
 from engines.payroll import PayrollError, compute_payslip
@@ -116,6 +116,11 @@ def payroll_policy(company_id: str) -> dict:
         # How working days with no shift, roster or shift assignment are paid (SEC-C-05; completeness.py). Every company
         # is 'undecided' until HR chooses, and pre-flight stops while such days exist.
         'unscheduledDays': v['unscheduledDays'] if v.get('unscheduledDays') in completeness.POLICIES else 'undecided',
+        # Daily and hourly wages (docs/industrial-baseline.md §6; defaults for the company to confirm): the days a daily
+        # wage pays ('paid_days': the days a monthly salary pays, weekly offs and holidays included; 'worked_days':
+        # without them) and the hours of a wage day (an hourly rate's day, a daily rate's hour).
+        'dailyWageDays': 'worked_days' if v.get('dailyWageDays') == 'worked_days' else 'paid_days',
+        'dailyWageHours': num('dailyWageHours', 8) if 0 < num('dailyWageHours', 8) <= 24 else 8,
     }
 
 
@@ -136,9 +141,100 @@ def _window_segments(assignments, start: date, end: date) -> tuple[dict | None, 
     for a in sorted(assignments, key=lambda a: a.valid.lower or date.min):
         lo = max(a.valid.lower or start, start)
         hi = min(a.valid.upper or stop, stop)
-        segs.append({'base_amounts': a.base_amounts, 'from': lo.isoformat(), 'days': (hi - lo).days})
+        segs.append({'base_amounts': a.base_amounts, 'from': lo.isoformat(), 'days': (hi - lo).days,
+                     'wage_basis': a.wage_basis, 'wage_rate': _rate(a.wage_rate)})
     return {'structure_version_id': str(pick.structure_version_id), 'base_amounts': pick.base_amounts,
-            'valid': range_text(pick.valid)}, segs
+            'valid': range_text(pick.valid), 'wage_basis': pick.wage_basis, 'wage_rate': _rate(pick.wage_rate)}, segs
+
+
+def _rate(v) -> str | None:
+    return None if v is None else to_fixed(D(v), 2)
+
+
+def mixed_wage(segments: list[dict] | None) -> bool:
+    """Whether the salary in a period changes to, from or within a daily or hourly wage (pay runs refuse it)."""
+    segs = [s for s in segments or [] if s['days'] > 0]
+    return len(segs) > 1 and any((s.get('wage_basis') or 'monthly') != 'monthly' for s in segs)
+
+
+def wage_rates(assignment: dict, base_amounts: dict, policy: dict) -> tuple[Decimal, Decimal]:
+    """(hourly wage, day's wage) as overtime uses them: a monthly salary's basic ÷ the hourly divisor, a daily rate ÷ the
+    hours of a wage day, an hourly rate; the day's wage is the hourly wage times the hours of a wage day, or the daily
+    rate (docs/industrial-baseline.md §6)."""
+    hours = D(policy['dailyWageHours'])
+    basis = assignment.get('wage_basis') or 'monthly'
+    if basis == 'daily':
+        rate = D(assignment['wage_rate'])
+        return rate / hours, rate
+    if basis == 'hourly':
+        rate = D(assignment['wage_rate'])
+        return rate, rate * hours
+    hourly = D(base_amounts.get('BASIC') or 0) / D(policy['hourlyDivisor'])
+    return hourly, hourly * hours
+
+
+# Paid leave days of a period (for an hourly wage): leave and half-day leave that is not unpaid.
+PAID_LEAVE = Coalesce(Sum(Case(
+    When(status=AttendanceDay.Status.ON_LEAVE, flags__contains=[{'kind': 'UnpaidLeave'}], then=Value(Decimal('0'))),
+    When(status=AttendanceDay.Status.ON_LEAVE, then=Value(Decimal('1'))),
+    When(status=AttendanceDay.Status.HALF_DAY_LEAVE, flags__contains=[{'kind': 'UnpaidLeave'}], then=Value(Decimal('0'))),
+    When(status=AttendanceDay.Status.HALF_DAY_LEAVE, then=Value(Decimal('0.5'))),
+    When(status=AttendanceDay.Status.ABSENT, flags__contains=[{'kind': 'HalfDayLeave'}],
+         then=Case(When(flags__contains=[{'kind': 'UnpaidLeave'}], then=Value(Decimal('0'))), default=Value(Decimal('0.5')))),
+    default=Value(Decimal('0')), output_field=DecimalField())), Value(Decimal('0')), output_field=DecimalField())
+
+
+def wage_units(employee_id: str, basis: str, from_: str, to: str, paid_days: Decimal, policy: dict) -> Decimal:
+    """
+    The days or hours a daily or hourly wage pays in [from, to] (docs/industrial-baseline.md §6):
+    - daily: the paid days of a monthly salary (days employed less loss of pay); with dailyWageDays 'worked_days', less
+      the weekly offs, holidays and off-shift days among them (work on those days is overtime, paid by day type).
+    - hourly: the hours worked in normal time (worked minutes less the overtime minutes, which overtime pays) plus paid
+      leave at the hours of a wage day.
+    """
+    days = latest_days().filter(employee_id=employee_id, local_date__range=(from_, to))
+    if basis == 'daily':
+        if policy['dailyWageDays'] != 'worked_days':
+            return max(D(0), paid_days)
+        off = days.filter(status__in=(Day.WEEKLY_OFF, Day.HOLIDAY, Day.OFF_SHIFT)).count()
+        return max(D(0), paid_days - D(off))
+    a = days.aggregate(normal=Coalesce(Sum(Greatest(F('worked_min') - F('ot_min'), Value(0))), Value(0)), leave=PAID_LEAVE)
+    return to_dp(D(a['normal']) / D(60) + D(a['leave']) * D(policy['dailyWageHours']), 2)
+
+
+def run_placements(company_id: str, emps: list[dict], end_ad: str) -> dict[str, dict]:
+    """Where each person worked on their last employed day of the period (docs/industrial-baseline.md §1): the
+    placement a payslip keeps, so labour cost stays with the cost centre it was paid under. Someone with no assignment
+    that day gets a placement with no cost centre."""
+    from hajiri.db.models import Contractor, CostCentre, WorkerCategory
+    from hajiri.workforce.placement import placements
+    by_day: dict[str, list[str]] = {}
+    for e in emps:
+        last = min(end_ad, e['exit_date']) if e['exit_date'] else end_ad
+        by_day.setdefault(last, []).append(e['id'])
+    found: dict[str, dict] = {}
+    for day, ids in by_day.items():
+        for eid, p in placements(company_id, date.fromisoformat(day), ids).items():
+            found[eid] = {**p, 'on': day}
+    names = lambda model, col, ids: {str(i): (c, n) for i, c, n in model.objects.for_company(company_id)  # noqa: E731
+                                     .filter(pk__in=ids).values_list('id', 'code', col)}
+    cc = names(CostCentre, 'name_en', {p['cost_centre_id'] for p in found.values() if p['cost_centre_id']})
+    cat = names(WorkerCategory, 'name_en', {p['worker_category_id'] for p in found.values() if p['worker_category_id']})
+    sup = names(Contractor, 'name', {p['contractor_id'] for p in found.values() if p['contractor_id']})
+    out = {}
+    for day, ids in by_day.items():
+        for eid in ids:
+            found.setdefault(eid, {'on': day, 'org_unit_id': None, 'branch_id': None, 'cost_centre_id': None,
+                                   'cost_centre_source': None, 'worker_category_id': None, 'engagement_type': None,
+                                   'contractor_id': None})
+    for eid, p in found.items():
+        c, k, s = cc.get(p['cost_centre_id']), cat.get(p['worker_category_id']), sup.get(p['contractor_id'])
+        out[eid] = {'on': p['on'], 'orgUnitId': p['org_unit_id'], 'branchId': p['branch_id'],
+                    'costCentreId': p['cost_centre_id'], 'costCentreCode': c[0] if c else None, 'costCentreName': c[1] if c else None,
+                    'costCentreSource': p['cost_centre_source'], 'workerCategoryId': p['worker_category_id'],
+                    'workerCategory': k[1] if k else None, 'engagementType': p['engagement_type'],
+                    'contractorId': p['contractor_id'], 'contractor': s[1] if s else None}
+    return out
 
 
 def active_employees(company_id: str, p: dict, run: dict) -> list[dict]:
@@ -165,7 +261,26 @@ def active_employees(company_id: str, p: dict, run: dict) -> list[dict]:
         row['join_date'], row['exit_date'] = iso(e.join_date), iso(e.exit_date)
         row['assignment'], row['segments'] = _window_segments(e.in_window, start, end)
         out.append(row)
+    if run.get('run_type'):
+        # Contract labour of a supplier not paid through payroll, and worker categories marked not paid through
+        # payroll, are not in pay runs (docs/industrial-baseline.md §2); pre-flight lists them.
+        from hajiri.workforce.eligibility import ot_overrides, payroll_exclusions
+        left_out = payroll_exclusions(company_id, out, end)
+        out = [r for r in out if r['id'] not in left_out]
+        # A worker category may override overtime eligibility; attendance applied the same rule day by day.
+        over = ot_overrides(company_id, out, end)
+        for r in out:
+            r['ot_eligible'] = over.get(r['id'], r['ot_eligible'])
     return out
+
+
+def left_out_of_payroll(company_id: str, p: dict, run: dict) -> dict[str, str]:
+    """{emp_code: reason} for the people employed in the period whom pay runs leave out (worker category or contract
+    labour; workforce/eligibility.py)."""
+    from hajiri.workforce.eligibility import payroll_exclusions
+    rows = active_employees(company_id, p, {**run, 'run_type': None})
+    reasons = payroll_exclusions(company_id, rows, date.fromisoformat(p['end_ad']))
+    return {r['emp_code']: reasons[r['id']] for r in rows if r['id'] in reasons}
 
 
 def settlement_exit(company_id: str, run: dict) -> str | None:
@@ -275,6 +390,24 @@ def preflight(company_id: str, run: dict) -> dict:
                              'message': 'Leavers paid by their final settlement are not in this run'})
     if run['run_type'] == RunType.ARREARS:
         _arrears_checks(company_id, run, blockers, warnings)
+    if run['run_type'] in OT_RUNS:
+        mixed = [e['emp_code'] for e in emps if e['assignment'] and mixed_wage(e['segments'])]
+        if mixed:
+            blockers.append({'code': 'wage_basis_changes', 'count': len(mixed), 'employees': mixed,
+                             'message': 'The salary changes to, from or within a daily or hourly wage inside the period. Start '
+                                        'the new salary on the first day of a period, or pay the difference as a one-time input'})
+        from hajiri.workforce import allowances
+        night_rules = [r for r in allowances.rules_in_force(company_id, date.fromisoformat(p['start_ad']),
+                                                            date.fromisoformat(p['end_ad'])) if r['kind'] == 'night']
+        if night_rules and not allowances.night_window(company_id):
+            warnings.append({'code': 'night_window_off', 'count': len(night_rules), 'employees': [r['code'] for r in night_rules],
+                             'message': 'Night allowance rules are in force, but the night window is off in Settings > '
+                                        'Attendance, so no night allowance is paid'})
+    left_out = left_out_of_payroll(company_id, p, run)
+    if left_out:
+        warnings.append({'code': 'not_paid_through_payroll', 'count': len(left_out),
+                         'employees': [f'{code}: {why}' for code, why in sorted(left_out.items())],
+                         'message': 'Contract labour and worker categories not paid through payroll are not in this run'})
 
     unlocked = days.filter(locked_at__isnull=True).count()
     if unlocked > 0 and run['run_type'] == RunType.REGULAR:
@@ -664,6 +797,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     settled_fy = fiscal_year_of(ad_to_bs(pp['start_ad']))
     month_index = ((p['bs_month'] - 4 + 12) % 12) + 1
     emps = active_employees(company_id, pp, run)
+    # Shift and night allowances of the days paid, and where each person worked (docs/industrial-baseline.md §6, §1).
+    from hajiri.workforce import allowances
+    alw_rules = (allowances.rules_in_force(company_id, date.fromisoformat(pp['start_ad']), date.fromisoformat(pp['end_ad']))
+                 if run['run_type'] in OT_RUNS else [])
+    placed = run_placements(company_id, emps, pp['end_ad'])
     prev = previous_nets(company_id, run)
 
     results: list[dict] = []
@@ -784,6 +922,29 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             base_amounts = {} if not carries_salary else blend_segments(segs) if revised else base
             if revised and base.get('BASIC') is not None:
                 extras['lastBasic'] = fx(base['BASIC'])
+            # A daily or hourly wage: the days or hours paid (docs/industrial-baseline.md §6). A settlement carrying no
+            # salary days still pays late overtime at the wage's hourly rate.
+            if carries_salary and mixed_wage(segs):
+                raise ConflictError(f"{emp['emp_code']}: the salary changes to, from or within a daily or hourly wage inside "
+                                    f'{pp_label}. Start the new salary on the first day of a period, or pay the difference '
+                                    'as a one-time input')
+            wage_basis = emp['assignment'].get('wage_basis') or 'monthly'
+            wage_in = None
+            if wage_basis != 'monthly' and (carries_salary or is_final):
+                units = wage_units(emp['id'], wage_basis, from_, to, paid_days, policy) if carries_salary else D(0)
+                wage_in = {'basis': wage_basis, 'rate': emp['assignment']['wage_rate'], 'units': to_fixed(units, 2),
+                           'hoursPerDay': policy['dailyWageHours']}
+            alw = None
+            if carries_salary and alw_rules:
+                hourly_wage, day_wage = wage_rates(emp['assignment'], base_amounts, policy)
+                # Minutes the run pays the overtime night premium on earn no night allowance as well.
+                night_ot = ({s['date']: int(s['nightMin']) for s in ot_slips if s.get('nightMin')}
+                            if emp['ot_eligible'] else {})
+                alw = allowances.for_payslip(company_id, alw_rules, emp['id'], from_, to, hourly=hourly_wage, day=day_wage,
+                                             night_ot=night_ot, components=components)
+                if alw:
+                    inputs.extend(alw['inputs'])
+                    components = alw['components']
             employee = {'id': emp['id'], 'code': emp['emp_code'], 'nameEn': emp['name_en'], 'nameNe': emp['name_ne'], 'gender': emp['gender'],
                         'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
                         'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
@@ -816,6 +977,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 'loans': loan_inputs if run['run_type'] == RunType.REGULAR or is_final else [], 'rules': rules, 'policy': dict(policy),
                 'extras': extras,
             }
+            if wage_in:
+                input_['wage'] = wage_in
             if not carries_salary and run['run_type'] not in (RunType.ARREARS, RunType.BONUS) and not is_final and not inputs:
                 continue  # nothing to pay in a one-off run
             arrears = None
@@ -834,6 +997,9 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                     continue
                 input_['inputs'] = [{'code': 'BONUS', 'amount': fx(bonus), 'note': 'Bonus Act 2030'}]
             result = compute_payslip(input_)
+            if alw:
+                paid_as = {i['code'] for i in alw['inputs']}
+                result['explain'] = [e for e in result['explain'] if e['code'] not in paid_as] + alw['explain']
             if revised:
                 parts = '; '.join(f"{', '.join(f'{c} {v}' for c, v in sg['base_amounts'].items())} for {sg['days']} days from {sg['from']}" for sg in segs)
                 result['explain'].insert(0, {'code': 'SALARY_REVISION',
@@ -894,6 +1060,10 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if run['run_type'] in OT_RUNS:
                 # Exactly the overtime this payslip pays; the lock marks these slips (and only these) as posted.
                 snapshot['otSlips'] = ot_slips
+            if alw:
+                snapshot['allowances'] = alw['detail']
+            if emp['id'] in placed:
+                snapshot['placement'] = placed[emp['id']]
             if is_final:
                 snapshot['settlement'] = {'periodId': pp['id'], 'exitDate': emp['exit_date'], 'salaryCarried': carries_salary,
                                           **({'paidByRunId': str(paid_by['run_id'])} if paid_by else {})}
@@ -1031,6 +1201,13 @@ def arrears_for(company_id: str, run: dict, emp: dict) -> dict | None:
         if not pick:
             continue
         ri = ref['input']
+        # A daily or hourly wage is paid again at the rate in force now on the days or hours paid then; a change of
+        # basis (or within the month) is not worked out here: pay it as a one-time input.
+        basis = pick.get('wage_basis') or 'monthly'
+        recorded = ri.get('wage')
+        if mixed_wage(segs) or (basis != 'monthly') != bool(recorded) or (recorded and recorded['basis'] != basis):
+            continue
+        wage = {'wage': {**recorded, 'rate': pick['wage_rate']}} if recorded else {}
         base = blend_segments(segs) if len(segs) > 1 else pick['base_amounts']
         comps = components_for(company_id, pick['structure_version_id'])
         have = {c['code'] for c in comps}
@@ -1038,7 +1215,7 @@ def arrears_for(company_id: str, run: dict, emp: dict) -> dict | None:
         extras = {k: v for k, v in (ri.get('extras') or {}).items() if k not in ('recurringOverride', 'arrearsBasic', 'lastBasic')}
         if len(segs) > 1 and pick['base_amounts'].get('BASIC') is not None:
             extras['lastBasic'] = fx(pick['base_amounts']['BASIC'])
-        as_if = compute_payslip({**ri, 'components': comps, 'baseAmounts': base, 'loans': [], 'extras': extras})
+        as_if = compute_payslip({**ri, 'components': comps, 'baseAmounts': base, 'loans': [], 'extras': extras, **wage})
         due, due_basic = _earned(as_if)
         diff = due - D(ref['gross'])
         if diff.is_zero():

@@ -41,6 +41,13 @@ DEDUCTION_CAPS_NOTE = ('Labour Rules 2075 Rule 19: recovery for employer-provide
                        'for a labour lawyer to confirm. The start date is the first fiscal year Hajiri covers, not the date '
                        'of the Rules.')
 
+WORKING_TIME = {'dailyHours': 8, 'weeklyHours': 48, 'otDayMin': 240, 'otWeekMin': 1440, 'weeklyRestDays': 1}
+WORKING_TIME_SOURCE = 'https://faolex.fao.org/docs/pdf/NEP225978.pdf'
+WORKING_TIME_NOTE = ('Labour Act 2074 Sec 28 (8 h a day, 48 h a week), Sec 30(1) (overtime at most 4 h a day and 24 h a week) and '
+                     'Sec 40 (one day of weekly leave; the English translation says "one day in each month", read as weekly '
+                     'as the heading says; the Nepali original was not checked). Used only for roster warnings '
+                     '(docs/industrial-baseline.md §4); nothing is blocked. Nepali counsel should confirm the readings.')
+
 RULES = [
     {'key': 'tax.schedule', 'fromAd': '2025-07-17', 'toAd': '2026-07-16', 'fromBs': '2082-04-01', 'toBs': '2083-03-32', 'value': TAX_SCHEDULE_2082,
      'source': 'https://lawalpine.com/blog/salary-tax-calculator-nepal-2082-83', 'note': 'Finance Act 2082: six bands, single and couple'},
@@ -60,7 +67,9 @@ RULES = [
      'value': SETTLEMENT_DAYS, 'source': SETTLEMENT_DAYS_SOURCE, 'note': SETTLEMENT_DAYS_NOTE},
     {'key': 'labour.deduction_caps', 'fromAd': '2025-07-17', 'toAd': None, 'fromBs': '2082-04-01', 'toBs': None,
      'value': DEDUCTION_CAPS, 'source': DEDUCTION_CAPS_SOURCE, 'note': DEDUCTION_CAPS_NOTE},
-    # The Labour Act rules the HR modules read (hajiri/people/labour.py; migration 0017 proposes them on upgraded installs).
+    {'key': 'labour.working_time', 'fromAd': '2017-09-04', 'toAd': None, 'fromBs': '2074-05-19', 'toBs': None,
+     'value': WORKING_TIME, 'source': WORKING_TIME_SOURCE, 'note': WORKING_TIME_NOTE},
+    # The Labour Act rules the HR modules read (hajiri/people/labour.py; migration 0022 proposes them on upgraded installs).
     *LABOUR_HR_RULES,
     {'key': 'ssf.rates', 'fromAd': '2019-07-17', 'toAd': None, 'fromBs': '2076-04-01', 'toBs': None, 'value': DEFAULT_RULES['ssf.rates'],
      'source': 'https://pioneerlaw.com/?p=198'},

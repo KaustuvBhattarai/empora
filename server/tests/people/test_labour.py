@@ -1,15 +1,16 @@
 """
 Labour Act 2074 rules of the HR modules (hajiri.people.labour) as statutory rule data, in payroll's scheme: shipped
-approved, proposed pending on upgraded installs (migration 0017), checked like every rule version, applied only once
+approved, proposed pending on upgraded installs (migration 0022), checked like every rule version, applied only once
 approved, and the date arithmetic the HR modules rely on.
 """
-import importlib
 from datetime import date, timedelta
 
 import pytest
 from django.apps import apps
+from django.db import connection
 from django.utils import timezone
 
+from hajiri.core import audit_chain
 from hajiri.core.clock import npt_today
 from hajiri.core.errors import ValidationError
 from hajiri.db.models import RuleVersion
@@ -19,9 +20,10 @@ from hajiri.payroll.seeds import RULES
 from hajiri.payroll.services import approve_rule_version, create_rule_version
 from hajiri.people import labour
 from tests.support.labour import seed_labour_rules, withdraw_labour_rules
-from tests.support.sql import execute, one
+from tests.support.migrations import migration_module
+from tests.support.sql import execute, one, rows
 
-proposals = importlib.import_module('hajiri.db.migrations.0022_labour_rules_proposed')
+proposals = migration_module('labour_rules_proposed')
 KEYS = ['labour.notice_days', 'labour.probation_months', 'labour.show_cause_days', 'labour.discipline_months',
         'labour.resignation_accept_days', 'labour.retirement_age']
 
@@ -152,19 +154,29 @@ def as_before_the_upgrade():
     execute('DELETE FROM rule_version WHERE rule_key = ANY(%s)', [KEYS])
 
 
+def migrate(step) -> None:
+    """Run a step of the migration the way `migrate` does, with a schema editor on the default connection."""
+    with connection.schema_editor() as editor:
+        step(apps, editor)
+
+
 def test_the_upgrade_proposes_them_pending_and_nothing_changes_until_approval(db):
     from hajiri.payroll.seeds import seed_payroll_defaults
     from tests.web.factories import make_company
     seed_payroll_defaults(str(make_company().id))
     as_before_the_upgrade()
-    proposals.forward(apps, None)
-    proposals.forward(apps, None)   # idempotent
-    rows = list(RuleVersion.objects.filter(rule_key__in=KEYS).values('rule_key', 'approved_at', 'value', 'note'))
-    assert sorted(r['rule_key'] for r in rows) == sorted(KEYS) and all(r['approved_at'] is None for r in rows)
-    assert all(r['note'].startswith('Proposed by the upgrade (migration 0017') for r in rows)
-    trail = one("SELECT count(*)::int AS n FROM audit_log WHERE table_name = 'rule_version' AND actor_id IS NULL "
-                "AND after->>'source' = 'migration 0017'")
-    assert trail['n'] == 6
+    start = one('SELECT coalesce(max(id), 0)::bigint AS n FROM audit_log')['n']
+    migrate(proposals.forward)
+    migrate(proposals.forward)   # idempotent
+    found = list(RuleVersion.objects.filter(rule_key__in=KEYS).values('rule_key', 'approved_at', 'value', 'note'))
+    assert sorted(r['rule_key'] for r in found) == sorted(KEYS) and all(r['approved_at'] is None for r in found)
+    assert all(r['note'].startswith('Proposed by the upgrade (migration 0022') for r in found)
+    trail = rows("SELECT row_mac FROM audit_log WHERE id > %s AND table_name = 'rule_version' AND actor_id IS NULL "
+                 "AND after->>'source' = 'migration 0022'", [start])
+    assert len(trail) == 6
+    # Written through hj_audit_append after the cut-over: each row carries its keyed MAC and the chain verifies.
+    assert all(audit_chain.MAC_RE.match(r['row_mac'] or '') for r in trail)
+    assert audit_chain.verify_chain(from_id=start).ok
     assert labour.retirement_age() is None and labour.accept_by(date(2026, 11, 1)) is None
     for v in RuleVersion.objects.filter(rule_key__in=KEYS):
         approve_rule_version(str(v.pk), actor_id=None, source=RuleVersion.ApprovalSource.CLI)
@@ -173,10 +185,10 @@ def test_the_upgrade_proposes_them_pending_and_nothing_changes_until_approval(db
 
 def test_a_fresh_database_gets_no_proposals_and_going_back_removes_pending_ones(db):
     execute('DELETE FROM rule_version')
-    proposals.forward(apps, None)
+    migrate(proposals.forward)
     assert RuleVersion.objects.count() == 0
     _version('tax.schedule', {'x': 1}, start=date(2026, 1, 1))
-    proposals.forward(apps, None)
+    migrate(proposals.forward)
     assert RuleVersion.objects.filter(rule_key__in=KEYS).count() == 6
-    proposals.backward(apps, None)
+    migrate(proposals.backward)
     assert RuleVersion.objects.filter(rule_key__in=KEYS).count() == 0 and RuleVersion.objects.count() == 1

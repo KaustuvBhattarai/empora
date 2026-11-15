@@ -688,7 +688,8 @@ def _leave_summaries(company_id: str, ids) -> dict[str, dict]:
              .annotate(balance=Coalesce(Subquery(balance), Value(Decimal(0)), output_field=DecimalField()),
                        overlap=ArraySubquery(overlap))
              .values('id', 'from_date', 'to_date', 'half_day', 'days_requested', 'reason', 'from_time', 'to_time', 'hours',
-                     'balance', 'overlap', type_code=F('leave_type__code'), type_name=F('leave_type__name_en')))
+                     'balance', 'overlap', 'attachment_key', type_code=F('leave_type__code'),
+                     type_name=F('leave_type__name_en')))
     out = {}
     for lr in found:
         balance_now = _num(lr['balance'])
@@ -698,6 +699,8 @@ def _leave_summaries(company_id: str, ids) -> dict[str, dict]:
             'to': lr['to_date'].isoformat(), 'halfDay': lr['half_day'], 'days': days, 'reason': lr['reason'],
             'balanceNow': balance_now, 'balanceAfter': _num(Decimal(str(balance_now)) - Decimal(str(days))),
             'teamOverlap': list(lr['overlap'] or []),
+            # The approver opens the certificate from /api/v1/leave/requests/<id>/attachment (SEC-A-13); never the key.
+            'hasAttachment': bool(lr['attachment_key']),
         }
         if lr['from_time']:
             s.update({'fromTime': _hhmm(lr['from_time']), 'toTime': _hhmm(lr['to_time']), 'hours': _num(lr['hours'])})

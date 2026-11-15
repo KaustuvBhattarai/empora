@@ -6,8 +6,9 @@ rostered on the usual day off is an ordinary working day, not all overtime). Wit
 weekly-off weekdays (`Employee.weekly_off_days`, 0 = Sunday ... 6 = Saturday) decide.
 
 Approved shift-change corrections change the shift a day is measured with, never whether it is a day off. Rotation
-patterns (the industrial wave) are meant to plug in here as one more source between the roster and the weekdays, so
-every caller (attendance engine inputs, clock-in rules, field visits, leave day counting, calendars) asks this module.
+patterns (workforce/rotation.py) write their days into the roster (roster.source 'pattern'), an off day as an "Off"
+cell, so the roster rule above covers them and every caller (attendance engine inputs, clock-in rules, field visits,
+leave day counting, calendars) still asks only this module.
 """
 from __future__ import annotations
 

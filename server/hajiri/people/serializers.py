@@ -136,6 +136,7 @@ class UnitIn(StrictSerializer):
     branchId = nullish(serializers.UUIDField)
     headEmployeeId = nullish(serializers.UUIDField)
     description = nullish_text(500)
+    costCentreId = nullish(serializers.UUIDField)
 
 
 class DesignationIn(StrictSerializer):

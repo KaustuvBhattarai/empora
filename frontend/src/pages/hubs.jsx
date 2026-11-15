@@ -14,6 +14,8 @@ const LeaveTypesPage = lazy(() => import('./hr/LeaveTypesPage'));
 const PayrollHubPage = lazy(() => import('./payroll/PayrollHubPage'));
 const StructuresPage = lazy(() => import('./payroll/StructuresPage'));
 const AssignmentsPage = lazy(() => import('./payroll/AssignmentsPage'));
+const AllowanceRulesPage = lazy(() => import('./payroll/AllowanceRulesPage'));
+const CostCentreTotalsPage = lazy(() => import('./payroll/CostCentreTotalsPage'));
 const DeclarationsPage = lazy(() => import('./payroll/DeclarationsPage'));
 const LoansPage = lazy(() => import('./payroll/LoansPage'));
 const RulesPage = lazy(() => import('./payroll/RulesPage'));
@@ -54,6 +56,7 @@ const ProjectsPage = lazy(() => import('./time/ProjectsPage'));
 const FieldVisitsPage = lazy(() => import('./field/FieldVisitsPage'));
 const MyFieldVisitsPage = lazy(() => import('./field/MyFieldVisitsPage'));
 const RostersPage = lazy(() => import('./field/RostersPage'));
+const RotationsPage = lazy(() => import('./field/RotationsPage'));
 const MyRosterPage = lazy(() => import('./field/MyRosterPage'));
 const MyKioskPage = lazy(() => import('./field/MyKioskPage'));
 const KiosksPage = lazy(() => import('./field/KiosksPage'));
@@ -61,6 +64,7 @@ const LocationsPage = lazy(() => import('./field/LocationsPage'));
 const PeopleDirectoryPage = lazy(() => import('./people/PeopleDirectoryPage'));
 const OrgChartPage = lazy(() => import('./people/OrgChartPage'));
 const OrgStructurePage = lazy(() => import('./people/OrgStructurePage'));
+const WorkforceSetupPage = lazy(() => import('./people/WorkforceSetupPage'));
 const ChangeRequestsPage = lazy(() => import('./people/ChangeRequestsPage'));
 const MyDocumentsPage = lazy(() => import('./documents/MyDocumentsPage'));
 const DocumentsAdminPage = lazy(() => import('./documents/DocumentsAdminPage'));
@@ -143,6 +147,7 @@ export function AttendanceHub() {
         { path: '/attendance/overtime', element: <OtSlipsPage /> },
         { path: '/attendance/timesheets', element: <TimesheetsReviewPage /> },
         { path: '/attendance/rosters', element: <RostersPage /> },
+        { path: '/attendance/rotations', element: <RotationsPage /> },
         { path: '/attendance/visits', element: <FieldVisitsPage /> },
         { path: '/attendance/projects', element: <ProjectsPage /> },
         { path: '/attendance/kiosks', element: <KiosksPage /> },
@@ -177,6 +182,8 @@ export function PayrollHub() {
         { path: '/payroll', element: <PayrollHubPage /> },
         { path: '/payroll/structures', element: <StructuresPage /> },
         { path: '/payroll/assignments', element: <AssignmentsPage /> },
+        { path: '/payroll/allowances', element: <AllowanceRulesPage /> },
+        { path: '/payroll/cost-centres', element: <CostCentreTotalsPage /> },
         { path: '/payroll/declarations', element: <DeclarationsPage /> },
         { path: '/payroll/loans', element: <LoansPage /> },
         { path: '/payroll/reports', element: <PayrollReportsPage /> },
@@ -304,6 +311,7 @@ export function EngageHub() {
 export const EMPLOYEES_HUB_PATHS = [
   '/employees',
   '/employees/structure',
+  '/employees/workforce',
   '/employees/onboarding',
   '/employees/exits',
   '/employees/documents',
@@ -316,6 +324,7 @@ export function EmployeesHub() {
       pages={[
         { path: '/employees', element: <EmployeesPage /> },
         { path: '/employees/structure', element: <OrgStructurePage /> },
+        { path: '/employees/workforce', element: <WorkforceSetupPage /> },
         { path: '/employees/onboarding', element: <OnboardingPage /> },
         { path: '/employees/exits', element: <ExitsPage /> },
         { path: '/employees/documents', element: <DocumentsAdminPage /> },

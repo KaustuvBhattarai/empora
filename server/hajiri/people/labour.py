@@ -10,7 +10,7 @@ added by one platform administrator and approved by another, with its value chec
 dated version, not a code change.
 
 - New installs get SHIPPED approved as seeds (hajiri.payroll.seeds includes them).
-- Upgraded installs get them PENDING from migration 0017, and until a platform administrator approves a rule it is not
+- Upgraded installs get them PENDING from migration 0022, and until a platform administrator approves a rule it is not
   applied: the behaviour before it is kept (the company's own notice figure, no probation ceiling, no show-cause
   minimum, no acceptance by law, retirement at the policy's age without a statutory comparison).
 - Only approved versions in force on the date count (payroll's approved_in_force); a stored value the checks refuse is
@@ -84,7 +84,7 @@ META: dict[str, dict] = {
 }
 KEYS = frozenset(META)
 
-# The versions a new install ships approved (hajiri.payroll.seeds) and migration 0017 proposes, from the Act's
+# The versions a new install ships approved (hajiri.payroll.seeds) and migration 0022 proposes, from the Act's
 # commencement like payroll's Labour Act rules. The migration keeps its own copy, so editing these changes neither.
 _FROM = {'fromAd': '2017-09-04', 'toAd': None, 'fromBs': '2074-05-19', 'toBs': None, 'source': SOURCE}
 SHIPPED = [
