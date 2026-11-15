@@ -1,0 +1,306 @@
+"""
+The raw archive keeps no biometric or credential payloads, is private on disk, and can be cleaned and purged (SEC-B-07).
+Everything here runs in pytest's temporary folders, on synthetic payloads; nothing touches a real archive.
+"""
+import os
+import stat
+import time
+
+import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
+
+from hajiri.db.models import AuditLog, GatewayAuditEvent
+from hajiri.devices.jobs import append_gateway_audit
+from hajiri.gateway.app import Gateway
+from hajiri.gateway.archive import RawArchive, archive_folder, read_records, redact, safe_serial, scrub_bytes
+from hajiri.gateway.config import load_config
+from hajiri.gateway.jsutil import iso_ms, utc_ms
+from hajiri.gateway.store import MemoryStore
+
+from .conftest import SIGNER
+
+#: A synthetic "template": 720 characters of base64 that no real template has.
+TEMPLATE = 'U1lOVEhFVElDLVRFU1Q' * 38
+NOW = utc_ms(2026, 11, 16, 6)
+DAY = 86_400_000
+
+
+def utc_day(days_ago: int = 0) -> str:
+    return iso_ms(int(time.time() * 1000) - days_ago * DAY)[:10]
+
+
+def mode(path) -> int:
+    return stat.S_IMODE(os.stat(path).st_mode)
+
+
+def legacy_record(at: str, kind: str, body: bytes) -> bytes:
+    """A record as the archive wrote it before SEC-B-07: the body verbatim."""
+    return f'--- {at} {kind} {len(body)}B\n'.encode() + body + b'\n'
+
+
+HIK_MULTIPART = (
+    b'--MIME_boundary\r\nContent-Disposition: form-data; name="event_log"\r\nContent-Type: application/json\r\n\r\n'
+    b'{"ipAddress":"10.0.0.5","AccessControllerEvent":{"employeeNoString":"7","cardNo":"12345678","name":"Test"}}\r\n'
+    b'--MIME_boundary\r\nContent-Disposition: form-data; name="Picture"; filename="p.jpg"\r\nContent-Type: image/jpeg'
+    b'\r\n\r\n\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\r\nmore\x00picture\r\n--MIME_boundary--\r\n')
+
+
+class TestRedaction:
+    def test_template_values_are_removed_and_the_rest_of_each_line_kept(self):
+        body = (f'FP PIN=1\tFID=6\tSize=1234\tValid=1\tTMP={TEMPLATE}\n'
+                f'FACE PIN=2\tFID=0\tSIZE=99\tVALID=1\tTMP={TEMPLATE}\n'
+                f'BIODATA Pin=3\tNo=0\tIndex=0\tValid=1\tDuress=0\tType=9\tMajorVer=5\tMinorVer=8\tFormat=0\tTmp={TEMPLATE}\n')
+        out, n = redact('cdata:OPERLOG', body)
+        text = out.decode()
+        assert n == 3 and TEMPLATE[:16] not in text
+        assert text == ('FP PIN=1\tFID=6\tSize=1234\tValid=1\tTMP=[removed template 722B]\n'
+                        'FACE PIN=2\tFID=0\tSIZE=99\tVALID=1\tTMP=[removed template 722B]\n'
+                        'BIODATA Pin=3\tNo=0\tIndex=0\tValid=1\tDuress=0\tType=9\tMajorVer=5\tMinorVer=8\tFormat=0\t'
+                        'Tmp=[removed template 722B]\n')
+
+    def test_user_lines_lose_device_passwords_and_card_numbers_only(self):
+        out, n = redact('cdata:OPERLOG', 'USER PIN=7\tName=Test Person\tPri=0\tPasswd=4321\tCard=[0012345]\tGrp=1\tTZ=0\n')
+        assert n == 2
+        assert out == b'USER PIN=7\tName=Test Person\tPri=0\tPasswd=[removed password 4B]\tCard=[removed card 9B]\tGrp=1\tTZ=0\n'
+
+    def test_attendance_and_operation_lines_are_kept_byte_for_byte(self):
+        body = '7\t2026-11-16 10:17:03\t0\t1\t0\t0\t0\r\n8\t2026-11-16 10:18:00\t1\t15\t0\nOPLOG 4\t0\t2026-11-16 10:00:00\t0\t0\t0\t0\n'
+        assert redact('cdata:ATTLOG', body) == (body.encode(), 0)
+        assert redact('devicecmd', 'ID=12&Return=0&CMD=DATA\n') == (b'ID=12&Return=0&CMD=DATA\n', 0)
+
+    def test_photo_bodies_keep_only_their_text_header(self):
+        # The gateway decodes the body as text, so the picture's bytes arrive as replacement characters.
+        jpeg = b'\xff\xd8\xff\xe0\x00\x10JFIF\n\x01\x02 face bytes\n'.decode('utf-8', 'replace')
+        out, n = redact('fdata:ATTPHOTO', f'PIN=20261116101703-7.jpg\nSN=DEMO-01\nsize=32\nCMD=uploadphoto\n{jpeg}')
+        assert n == 1
+        assert out.startswith(b'PIN=20261116101703-7.jpg\nSN=DEMO-01\nsize=32\nCMD=uploadphoto\n[removed binary ')
+        assert b'face bytes' not in out and b'JFIF' not in out
+        # Declared in a single-byte charset, the same bytes arrive as control characters instead.
+        out, n = redact('cdata:ATTPHOTO', 'PIN=7.jpg\n' + bytes(range(0x80, 0xa0)).decode('latin-1') + 'tail')
+        assert out == b'PIN=7.jpg\n[removed binary 68B]' and n == 1
+        out, n = redact('fdata:USERPIC', f'USERPIC PIN=7\tFileName=7.jpg\tSize=540\tContent={TEMPLATE}\n')
+        assert (out, n) == (b'USERPIC PIN=7\tFileName=7.jpg\tSize=540\tContent=[removed picture 722B]\n', 1)
+
+    def test_hikvision_pictures_and_card_numbers_are_removed(self):
+        out, n = redact('hikvision', HIK_MULTIPART)
+        assert n == 2
+        assert b'"cardNo":"[removed card 8B]"' in out and b'"name":"Test"' in out and b'"employeeNoString":"7"' in out
+        assert b'JFIF' not in out and b'picture\r\n' not in out
+        assert out.endswith(b'Content-Type: image/jpeg\r\n\r\n[removed picture 26B]\r\n--MIME_boundary--\r\n')
+        xml = b'<EventNotificationAlert><cardNo>998877</cardNo><name>Test</name></EventNotificationAlert>'
+        assert redact('hikvision', xml) == (
+            b'<EventNotificationAlert><cardNo>[removed card 6B]</cardNo><name>Test</name></EventNotificationAlert>', 1)
+        out, n = redact('hikvision', b'{"faceURL":"http://10.0.0.5/pic/1.jpg","blob":"' + TEMPLATE.encode() + b'"}')
+        assert out == b'{"faceURL":"[removed picture 25B]","blob":"[removed blob 722B]"}' and n == 2
+
+    def test_base64_no_field_rule_names_is_removed_too(self):
+        wrapped = '\n'.join(TEMPLATE[i:i + 76] for i in range(0, 380, 76))
+        out, n = redact('fdata:SOMETHING', f'X=1\tBlob={TEMPLATE}\n{wrapped}\n')
+        assert TEMPLATE[:64] not in out.decode()
+        assert out.decode().startswith('X=1\tBlob=[removed blob 722B]\n[removed blob 76B]\n')
+        assert n == 6
+
+    @pytest.mark.parametrize('kind,body', [
+        ('cdata:OPERLOG', f'FP PIN=1\tTMP={TEMPLATE}\nUSER PIN=1\tPasswd=1\tCard=2\n'),
+        ('fdata:ATTPHOTO', 'PIN=1.jpg\n\ufffd\ufffd\x00binary'),
+        ('hikvision', HIK_MULTIPART),
+        ('hikvision', b'\xff\xd8\xff not text at all'),
+        ('cdata:ATTLOG', '7\t2026-11-16 10:17:03\t0\t1\t0\n'),
+    ])
+    def test_redacting_twice_changes_nothing(self, kind, body):
+        once, _ = redact(kind, body)
+        assert redact(kind, once) == (once, 0)
+
+
+class TestFolders:
+    def test_serials_never_share_a_folder_or_leave_the_archive(self):
+        assert len({archive_folder(s) for s in ('A.B', 'A:B', 'A_B', 'A-B', 'AB')}) == 5
+        assert archive_folder('DEMO-01') == 'DEMO-01' == safe_serial('DEMO-01')    # common serials keep their folder
+        assert archive_folder('A_B') == 'A_5FB' and archive_folder('-x') == '_2Dx'
+        for hostile in ('..', '.', '../../etc', 'a/b', 'a\\b', '\x00'):
+            folder = archive_folder(hostile)
+            assert '.' not in folder and '/' not in folder and '\\' not in folder and folder
+
+    def test_files_and_folders_are_private_whatever_the_umask(self, tmp_path):
+        root = tmp_path / 'raw'
+        old = os.umask(0)
+        try:
+            written = RawArchive(str(root)).append('DEMO-01', 'cdata:ATTLOG', '7\t2026-11-16 10:17:03\t0\t1\t0\n', NOW)
+        finally:
+            os.umask(old)
+        assert (mode(root), mode(root / 'DEMO-01'), mode(written)) == (0o700, 0o700, 0o600)
+
+    def test_files_and_folders_from_before_are_tightened_on_the_next_write(self, tmp_path):
+        folder = tmp_path / 'DEMO-01'
+        folder.mkdir()
+        day_file = folder / '2026-11-16.log'
+        day_file.write_bytes(b'')
+        os.chmod(tmp_path, 0o755)
+        os.chmod(folder, 0o755)
+        os.chmod(day_file, 0o644)
+        RawArchive(str(tmp_path)).append('DEMO-01', 'cdata:ATTLOG', 'x', NOW)
+        assert (mode(tmp_path), mode(folder), mode(day_file)) == (0o700, 0o700, 0o600)
+
+    def test_the_header_counts_the_bytes_written_and_the_values_removed(self, tmp_path):
+        path = RawArchive(str(tmp_path)).append('DEMO-01', 'fdata:FINGERTMP', f'PIN=1\tTMP={TEMPLATE}\n', NOW)
+        data = open(path, 'rb').read()
+        body = b'PIN=1\tTMP=[removed template 722B]\n'
+        assert data == f'--- {iso_ms(NOW)} fdata:FINGERTMP {len(body)}B redacted=1\n'.encode() + body + b'\n'
+        [r] = list(read_records(data))
+        assert (r.kind, r.redacted, r.body) == ('fdata:FINGERTMP', 1, body)
+
+    def test_kinds_cannot_break_the_header(self, tmp_path):
+        path = RawArchive(str(tmp_path)).append('DEMO-01', 'cdata:A B\nC', 'x', NOW)
+        assert open(path, 'rb').read().split(b'\n')[0].endswith(b' cdata:A_B_C 1B')
+
+
+class TestGatewayArchive:
+    def test_an_uploaded_template_reaches_the_store_but_not_the_archive(self, make_app, tmp_path):
+        store = MemoryStore()
+        store.add_device('DEMO-01')
+        app = make_app(store, archive=RawArchive(str(tmp_path)))
+        assert app.post('/iclock/fdata?SN=DEMO-01&table=FINGERTMP', f'PIN=1\tFID=0\tSize=8\tValid=1\tTMP={TEMPLATE}\n').status == 200
+        [day_file] = os.listdir(tmp_path / 'DEMO-01')
+        content = (tmp_path / 'DEMO-01' / day_file).read_text()
+        assert 'fdata:FINGERTMP' in content and 'TMP=[removed template 722B]' in content and TEMPLATE[:16] not in content
+
+
+def _old_archive(root):
+    """A legacy archive: verbatim bodies, umask permissions, a write cut short, and today's file."""
+    legacy = root / 'DEMO_01'          # a folder named the old way (safe_serial)
+    legacy.mkdir(parents=True)
+    attlog = legacy_record('2026-11-10T04:00:00.000Z', 'cdata:ATTLOG', b'7\t2026-11-10 09:45:00\t0\t1\t0\n')
+    day = (legacy_record('2026-11-10T04:01:00.000Z', 'fdata:FINGERTMP', f'PIN=7\tFID=0\tTMP={TEMPLATE}\n'.encode())
+           + attlog + legacy_record('2026-11-10T04:02:00.000Z', 'hikvision', HIK_MULTIPART)
+           + f'--- 2026-11-10T04:03:00.000Z fdata:FACE 9000B\nFACE PIN=8\tTMP={TEMPLATE}\n'.encode())
+    (legacy / '2026-11-10.log').write_bytes(day)
+    today = legacy / f'{utc_day()}.log'             # the command's "today" is the real one
+    today.write_bytes(legacy_record('2026-11-16T04:00:00.000Z', 'fdata:FINGERTMP', f'PIN=9\tTMP={TEMPLATE}\n'.encode()))
+    (legacy / 'notes.txt').write_text(TEMPLATE)          # not a day file: never touched
+    for p, m in ((root, 0o755), (legacy, 0o755), (legacy / '2026-11-10.log', 0o644), (today, 0o644)):
+        os.chmod(p, m)
+    return legacy, attlog, today
+
+
+@pytest.mark.django_db
+class TestScrubCommand:
+    def test_a_dry_run_reports_and_changes_nothing(self, tmp_path, capsys):
+        legacy, _, _ = _old_archive(tmp_path)
+        before = (legacy / '2026-11-10.log').read_bytes()
+        call_command('raw_archive', 'scrub', '--dir', str(tmp_path))
+        out = capsys.readouterr().out
+        assert '1 files need cleaning (4 values to remove, 1 damaged stretches checked)' in out
+        assert '2 folders and 2 files readable by others' in out and 'Dry run: nothing was changed' in out
+        assert (legacy / '2026-11-10.log').read_bytes() == before and mode(legacy / '2026-11-10.log') == 0o644
+        assert not GatewayAuditEvent.objects.filter(action='raw_archive.scrub').exists()
+
+    def test_apply_cleans_every_record_keeps_the_rest_and_audits_first(self, tmp_path, capsys):
+        legacy, attlog, today = _old_archive(tmp_path)
+        call_command('raw_archive', 'scrub', '--dir', str(tmp_path), '--apply')
+        data = (legacy / '2026-11-10.log').read_bytes()
+        assert TEMPLATE[:16].encode() not in data and b'12345678' not in data and b'JFIF' not in data
+        assert attlog in data                                             # attendance kept byte for byte
+        records = list(read_records(data))
+        assert [r.kind for r in records[:3]] == ['fdata:FINGERTMP', 'cdata:ATTLOG', 'hikvision']
+        assert [r.redacted for r in records[:3]] == [1, 0, 2]
+        assert isinstance(records[3], bytes) and b'FACE PIN=8\tTMP=[removed template 722B]' in records[3]
+        assert TEMPLATE[:16].encode() in today.read_bytes()                # today's file is the running gateway's
+        assert (legacy / 'notes.txt').read_text() == TEMPLATE
+        assert (mode(tmp_path), mode(legacy), mode(legacy / '2026-11-10.log'), mode(today)) == (0o700, 0o700, 0o600, 0o600)
+        [event] = GatewayAuditEvent.objects.filter(action='raw_archive.scrub')
+        assert event.table_name == 'raw_archive' and event.after['changedFiles'] == 1
+        assert event.after['removedValues'] == 4 and event.after['skippedToday'] == 1
+        assert TEMPLATE[:16] not in str(event.after)
+        assert append_gateway_audit() >= 1
+        assert AuditLog.objects.filter(action='raw_archive.scrub', table_name='raw_archive').exists()
+        capsys.readouterr()
+        call_command('raw_archive', 'scrub', '--dir', str(tmp_path), '--apply')
+        assert 'Nothing to do.' in capsys.readouterr().out
+        call_command('raw_archive', 'scrub', '--dir', str(tmp_path), '--include-today', '--apply')
+        assert TEMPLATE[:16].encode() not in today.read_bytes()
+
+    def test_scrubbing_is_idempotent_and_leaves_clean_files_alone(self):
+        clean = legacy_record('2026-11-10T04:00:00.000Z', 'cdata:ATTLOG', b'7\t2026-11-10 09:45:00\t0\t1\t0\n')
+        assert scrub_bytes(clean) == (clean, {'records': 1, 'redactedRecords': 0, 'removedValues': 0, 'unparsedChunks': 0})
+        once, _ = scrub_bytes(clean + legacy_record('2026-11-10T04:01:00.000Z', 'fdata:FP', f'TMP={TEMPLATE}'.encode()))
+        assert scrub_bytes(once)[0] == once
+
+
+def _day_files(root, folder, days):
+    (root / folder).mkdir(parents=True, exist_ok=True)
+    for d in days:
+        (root / folder / f'{d}.log').write_bytes(b'--- x cdata:ATTLOG 1B\nx\n')
+
+
+@pytest.mark.django_db
+class TestPurge:
+    def test_a_dry_run_lists_and_deletes_nothing(self, tmp_path, capsys):
+        _day_files(tmp_path, 'DEMO-01', [utc_day(40), utc_day(1)])
+        call_command('raw_archive', 'purge', '--keep-days', '30', '--dir', str(tmp_path))
+        out = capsys.readouterr().out
+        assert '1 day files' in out and 'Dry run: nothing was deleted' in out
+        assert len(os.listdir(tmp_path / 'DEMO-01')) == 2
+        assert not GatewayAuditEvent.objects.filter(action='raw_archive.purge').exists()
+
+    def test_apply_deletes_only_old_day_files_after_queueing_the_audit_entry(self, tmp_path):
+        old, recent = utc_day(40), utc_day(1)
+        _day_files(tmp_path, 'DEMO-01', [old, recent])
+        _day_files(tmp_path, 'GONE_2E1', [old])
+        (tmp_path / 'DEMO-01' / 'keep.txt').write_text('not a day file')
+        call_command('raw_archive', 'purge', '--keep-days', '30', '--dir', str(tmp_path), '--apply')
+        assert sorted(os.listdir(tmp_path / 'DEMO-01')) == sorted([f'{recent}.log', 'keep.txt'])
+        assert not (tmp_path / 'GONE_2E1').exists()                      # left empty, so removed
+        [event] = GatewayAuditEvent.objects.filter(action='raw_archive.purge')
+        assert event.after['files'] == 2 and event.after['keepDays'] == 30
+        assert {f['folder'] for f in event.after['folders']} == {'DEMO-01', 'GONE_2E1'}
+
+    def test_purge_needs_a_number_of_days(self, tmp_path):
+        with pytest.raises(CommandError, match='--keep-days'):
+            call_command('raw_archive', 'purge', '--dir', str(tmp_path))
+        with pytest.raises(CommandError, match='--keep-days'):
+            call_command('raw_archive', 'purge', '--keep-days', '0', '--dir', str(tmp_path))
+
+
+class TestAutomaticRetention:
+    def _setup(self, root):
+        _day_files(root, 'DEMO-01', [iso_ms(NOW - 10 * DAY)[:10], iso_ms(NOW - 2 * DAY)[:10]])
+
+    def test_off_by_default(self, tmp_path):
+        self._setup(tmp_path)
+        assert load_config({}).GATEWAY_RAW_RETENTION_DAYS == 0
+        RawArchive(str(tmp_path), on_purge=lambda s: None).append('DEMO-01', 'cdata:ATTLOG', 'x', NOW)
+        assert len(os.listdir(tmp_path / 'DEMO-01')) == 3
+
+    def test_old_day_files_go_once_a_day_after_the_audit_entry(self, tmp_path):
+        self._setup(tmp_path)
+        seen = []
+        a = RawArchive(str(tmp_path), retention_days=5, on_purge=seen.append)
+        a.append('DEMO-01', 'cdata:ATTLOG', 'x', NOW)
+        assert sorted(os.listdir(tmp_path / 'DEMO-01')) == [f'{iso_ms(NOW - 2 * DAY)[:10]}.log', f'{iso_ms(NOW)[:10]}.log']
+        assert len(seen) == 1 and seen[0]['files'] == 1 and seen[0]['keepDays'] == 5 and seen[0]['automatic'] is True
+        a.append('DEMO-01', 'cdata:ATTLOG', 'x', NOW + 60_000)
+        assert len(seen) == 1
+
+    def test_nothing_is_deleted_when_the_audit_entry_fails(self, tmp_path):
+        self._setup(tmp_path)
+
+        def broken(summary):
+            raise RuntimeError('database down')
+        assert RawArchive(str(tmp_path), retention_days=5, on_purge=broken).append('DEMO-01', 'cdata:ATTLOG', 'x', NOW)
+        assert RawArchive(str(tmp_path), retention_days=5).append('DEMO-01', 'cdata:ATTLOG', 'x', NOW)
+        assert len(os.listdir(tmp_path / 'DEMO-01')) == 3
+
+    def test_the_gateway_audits_through_its_store(self, tmp_path):
+        self._setup(tmp_path)
+        store = MemoryStore()
+        gw = Gateway(store=store, signer=SIGNER, archive=RawArchive(str(tmp_path), retention_days=5))
+        gw.archive.append('DEMO-01', 'cdata:ATTLOG', 'x', NOW)
+        [(action, table, after)] = store.audit_events
+        assert (action, table, after['files']) == ('raw_archive.purge', 'raw_archive', 1)
+
+    def test_the_setting_is_a_number_of_days(self):
+        assert load_config({'GATEWAY_RAW_RETENTION_DAYS': '90'}).GATEWAY_RAW_RETENTION_DAYS == 90
+        assert load_config({'GATEWAY_RAW_RETENTION_DAYS': ''}).GATEWAY_RAW_RETENTION_DAYS == 0
+        with pytest.raises(ValueError, match='GATEWAY_RAW_RETENTION_DAYS'):
+            load_config({'GATEWAY_RAW_RETENTION_DAYS': '-1'})

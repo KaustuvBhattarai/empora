@@ -67,7 +67,7 @@ class TestAdmsHardening:
             {'employeeId': 'emp-1', 'localDate': '2026-09-20', 'reason': 'punch:zkteco'},
             {'employeeId': 'emp-1', 'localDate': '2026-09-21', 'reason': 'punch:zkteco'}]
 
-    def test_archives_raw_bodies_per_device_per_day_and_never_logs_templates_elsewhere(self, hs, make_app, tmp_path):
+    def test_archives_bodies_per_device_per_day_without_templates(self, hs, make_app, tmp_path):
         store, _ = hs
         app = make_app(store, archive=RawArchive(str(tmp_path)))
         attlog(app, '1\t2026-09-21 10:17:03\t0\t1\t0\n')
@@ -78,7 +78,9 @@ class TestAdmsHardening:
         content = (tmp_path / 'DEMO-01' / files[0]).read_text('utf-8')
         assert 'cdata:ATTLOG' in content
         assert 'fdata:FINGERTMP' in content
-        assert 'TMP=AAAA' in content
+        # The template's value never reaches the archive (SEC-B-07); the record and its other fields do.
+        assert 'PIN=1\tFID=0\tSize=4\tValid=1\tTMP=[removed template 4B]' in content
+        assert 'AAAA' not in content
 
     def test_returns_plain_text_errors_for_oversized_bodies(self, hs, make_app):
         store, _ = hs

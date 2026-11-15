@@ -238,6 +238,11 @@ class Gateway:
     request_log: bool = True
     _key_recorded: bool = field(default=False, init=False, repr=False)
 
+    def __post_init__(self):
+        # The archive's own deletions (GATEWAY_RAW_RETENTION_DAYS) are audited through the store's queue first.
+        if self.archive.on_purge is None and hasattr(self.store, 'audit_archive'):
+            self.archive.on_purge = lambda summary: self.store.audit_archive('raw_archive.purge', summary)
+
     @property
     def max_skew_ms(self) -> int:
         return self.max_clock_skew_min * 60_000
@@ -401,7 +406,8 @@ class Gateway:
                 discarded += 1
                 continue
             # A template is kept only for a mapped employee with an active consent for that modality; after a
-            # withdrawal (or before consent is given) the device's upload is dropped. The raw archive is unaffected.
+            # withdrawal (or before consent is given) the device's upload is dropped. The raw archive never holds
+            # the template either: its value is removed before the body is written (archive.redact, SEC-B-07).
             employee_id = self.store.resolve_employee(device.id, t.pin, iso_ms(now_ms())[:10])
             consent_id = self.store.active_consent_id(employee_id, t.modality) if employee_id else None
             if not employee_id or not consent_id:

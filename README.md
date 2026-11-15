@@ -168,6 +168,7 @@ readable by the owner only. Never commit them.
 | `GATEWAY_TRUSTED_PROXIES` | addresses or networks of reverse proxies in front of the gateway whose `X-Forwarded-For` is believed (default none) |
 | `GATEWAY_RATE_LIMIT_PER_MIN` / `GATEWAY_FAILURE_LIMIT_PER_MIN` | requests, and refused requests, a minute per source address before HTTP 429 (defaults 600 and 60) |
 | `GATEWAY_RAW_DIR` | raw archive directory; a relative path is relative to `server/` (default `data/raw`) |
+| `GATEWAY_RAW_RETENTION_DAYS` | delete raw archive day files older than this many days, with an audit entry (default 0: keep them; preview with `manage.py raw_archive purge --keep-days N`) |
 | `GATEWAY_ALLOW_DANGEROUS_COMMANDS` | `CLEAR DATA` is refused unless `true`; `SHELL`, firmware and file verbs are never allowed |
 | `HAJIRI_GATEWAY_HOST` | interface the gateway listens on (default `0.0.0.0`): set the address of the network card on the terminals' network |
 | `GATEWAY_ALLOWED_HOSTS` | host names or addresses the terminals use for the gateway (default: any) |
@@ -491,6 +492,9 @@ and payroll in each company, a transfer, leave approvals, and every group figure
   page load.
 - Logs are written to `logs/<service>.log` (`web`, `worker` or `scheduler` and `tasks*`, `gateway`; owner-only: they
   hold employee names and request details).
+- The gateway's raw archive (`server/data/raw`) no longer keeps templates, pictures, device passwords or card numbers,
+  and its files are owner-only. Clean the files written before that with `manage.py raw_archive scrub` (a report;
+  `--apply` cleans them), and see [docs/gateway.md](docs/gateway.md#raw-archive) for retention.
 - Back up the database and the gateway's raw archive (`server/data/raw`), and keep `server/.env` and
   `server/gateway.env` in the password manager: without `DATA_ENCRYPTION_KEY` (and every version in
   `DATA_ENCRYPTION_KEYS`) a database backup cannot be read. Keep a retired key version as long as a backup uses it.

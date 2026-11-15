@@ -53,6 +53,15 @@ def forget_data_keys() -> None:
     crypto.field_cipher.cache_clear()
 
 
+def raw_archive_dir(cfg, origin: dict) -> Path:
+    """GATEWAY_RAW_DIR as an absolute path: a relative one is relative to the env file that set it, otherwise to
+    server/ (manage.py raw_archive reads the same folder)."""
+    raw_dir = Path(cfg.GATEWAY_RAW_DIR)
+    if not raw_dir.is_absolute():
+        raw_dir = Path(origin.get('GATEWAY_RAW_DIR') or settings.BASE_DIR) / raw_dir
+    return raw_dir.resolve()
+
+
 def build_gateway(env: dict | None = None, *, memory: bool = False) -> Gateway:
     """Build the gateway from `env`, or by default from the process environment plus the gateway's own env file
     (server/gateway.env, see config.gateway_environ)."""
@@ -99,11 +108,8 @@ def build_gateway(env: dict | None = None, *, memory: bool = False) -> Gateway:
         log.warning('in-memory store with device DEMO-01 (PIN 1 mapped); nothing is saved')
     else:
         store = PostgresStore(**opts)
-    raw_dir = Path(cfg.GATEWAY_RAW_DIR)
-    if not raw_dir.is_absolute():
-        # Relative to the env file that set it, otherwise to server/.
-        raw_dir = Path(origin.get('GATEWAY_RAW_DIR') or settings.BASE_DIR) / raw_dir
-    return Gateway(store=store, signer=signer, cipher=cipher, archive=RawArchive(str(raw_dir.resolve())),
+    archive = RawArchive(str(raw_archive_dir(cfg, origin)), retention_days=cfg.GATEWAY_RAW_RETENTION_DAYS)
+    return Gateway(store=store, signer=signer, cipher=cipher, archive=archive,
                    max_clock_skew_min=cfg.GATEWAY_MAX_CLOCK_SKEW_MIN, max_punch_age_days=cfg.GATEWAY_PUNCH_MAX_AGE_DAYS,
                    trusted_proxies=parse_networks(cfg.GATEWAY_TRUSTED_PROXIES),
                    limiter=SourceLimiter(cfg.GATEWAY_RATE_LIMIT_PER_MIN, cfg.GATEWAY_FAILURE_LIMIT_PER_MIN))
