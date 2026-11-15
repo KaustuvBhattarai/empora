@@ -10,6 +10,7 @@ import pytest
 from django.db import connection
 from django.test import Client
 
+from hajiri.devices.jobs import append_gateway_audit
 from hajiri.gateway import app as gateway_app
 from hajiri.gateway import runtime
 from hajiri.gateway.app import Gateway
@@ -44,16 +45,21 @@ GATEWAY_ROLE = os.environ.get('HAJIRI_TEST_GATEWAY_ROLE', '')
 
 @contextlib.contextmanager
 def gateway_role(store):
-    if not GATEWAY_ROLE or not isinstance(store, PostgresStore):
+    """Around one request: as the gateway's role in the proof, and afterwards what the worker does next for a
+    PostgreSQL-backed gateway (its queued audit events appended to the audit log, hajiri.devices.jobs)."""
+    if not isinstance(store, PostgresStore):
         yield
         return
-    with connection.cursor() as cur:
-        cur.execute(f'SET ROLE {connection.ops.quote_name(GATEWAY_ROLE)}')
+    if GATEWAY_ROLE:
+        with connection.cursor() as cur:
+            cur.execute(f'SET ROLE {connection.ops.quote_name(GATEWAY_ROLE)}')
     try:
         yield
     finally:
-        with connection.cursor() as cur:
-            cur.execute('RESET ROLE')
+        if GATEWAY_ROLE:
+            with connection.cursor() as cur:
+                cur.execute('RESET ROLE')
+    append_gateway_audit()
 
 
 class GwClient:

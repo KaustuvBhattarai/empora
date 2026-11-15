@@ -17,8 +17,8 @@ from django.db.models.functions import Now
 from psycopg import errors as psycopg_errors
 
 from hajiri.db.models import (
-    AttendanceDay, AuditLog, BiometricTemplate, ConsentRecord, Device, DeviceCommand, DeviceUserMap, PayrollPeriod, PunchEvent,
-    PunchQuarantine, RecomputeQueue,
+    AttendanceDay, BiometricTemplate, ConsentRecord, Device, DeviceCommand, DeviceUserMap, GatewayAuditEvent,
+    PayrollPeriod, PunchEvent, PunchQuarantine, RecomputeQueue,
 )
 
 from .jsutil import dt_from_ms, ms_from_dt
@@ -425,9 +425,9 @@ class PostgresStore:
             self._qs(Device).filter(serial_no=serial_no).update(**patch)
 
     def _audit(self, action: str, device: DeviceRecord, after: dict) -> None:
-        # The gateway acts for no person; prev_hash and row_hash are filled in by the audit_log_chain trigger.
-        self._qs(AuditLog).create(actor_id=None, action=action, table_name='device', row_id=device.id, after=after,
-                                  prev_hash='', row_hash='')
+        # The gateway acts for no person. Queued for the worker, which appends it to the audit log (the audit MAC needs
+        # the data keyring, which the gateway does not hold; SEC-B-08, SEC-C-08), in this same transaction.
+        self._qs(GatewayAuditEvent).create(action=action, table_name='device', row_id=str(device.id), after=after)
 
     def learn_source(self, device: DeviceRecord, ip: str) -> str | None:
         """Trust on first use for a device with no binding (a terminal registered or approved before binding existed):

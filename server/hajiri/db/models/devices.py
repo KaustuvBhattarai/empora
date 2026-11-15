@@ -179,3 +179,19 @@ class DeviceCommandRequest(models.Model):
 
     def __str__(self):
         return f'DeviceCommandRequest {self.id}'
+
+
+class GatewayAuditEvent(models.Model):
+    """What the device gateway would audit (a learned or refused source address). The worker appends each to the audit
+    log and removes it (hajiri.devices.jobs): the audit MAC needs the data keyring, which the gateway does not hold, and
+    the gateway's database role has no access to audit_log (SEC-B-08, SEC-C-08)."""
+    id = models.BigAutoField(primary_key=True)
+    occurred_at = models.DateTimeField(db_default=Now())
+    action = models.TextField()
+    table_name = models.TextField()
+    row_id = models.TextField(blank=True, null=True)
+    after = models.JSONField(blank=True, null=True)
+
+    class Meta:
+        db_table = 'gateway_audit_event'
+

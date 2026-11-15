@@ -60,8 +60,14 @@ def test_the_runtime_role_cannot_change_the_schema_or_rewrite_history(db):
                 'UPDATE punch_event SET raw = raw WHERE false', 'DELETE FROM punch_event WHERE false',
                 "DELETE FROM django_migrations WHERE app = 'probe'"):
         assert refused(sql), sql
-    if one("SELECT count(*) FROM pg_proc WHERE proname = 'hj_audit_append'") != (0,):
-        assert refused("INSERT INTO audit_log (action, table_name) VALUES ('probe', 'probe')")
+    for sql in ("INSERT INTO audit_log (action, table_name, prev_hash, row_hash) VALUES ('probe', 'probe', '', '')",
+                "INSERT INTO security_alert (kind) VALUES ('probe')", 'DELETE FROM security_alert WHERE false',
+                'UPDATE security_alert SET kind = kind WHERE false', 'DELETE FROM audit_chain_checkpoint WHERE false',
+                "INSERT INTO audit_chain_checkpoint (kind, audit_id) VALUES ('accepted', 1)"):
+        assert refused(sql), sql
+    # What it may do instead: append through the owner's functions, add an alert, mark alerts notified.
+    assert not refused("SELECT public.hj_security_alert('probe', '{}')")
+    assert not refused('UPDATE security_alert SET notified_at = now() WHERE false')
 
 
 def test_new_punch_partitions_are_append_only_for_the_runtime_role_too(db):
@@ -83,9 +89,28 @@ def test_the_gateway_role_reads_no_user_salary_or_personal_data(db):
                 'SELECT ciphertext FROM biometric_template', 'SELECT * FROM attendance_day',
                 'TRUNCATE punch_event', 'UPDATE punch_event SET raw = raw WHERE false',
                 'DELETE FROM device WHERE false', 'UPDATE device SET status = status WHERE false',
-                'UPDATE audit_log SET action = action WHERE false', 'CREATE TABLE public.probe (id int)'):
+                'UPDATE audit_log SET action = action WHERE false', 'CREATE TABLE public.probe (id int)',
+                'SELECT 1 FROM audit_log', 'SELECT * FROM public.hj_audit_head()', 'SELECT 1 FROM security_alert',
+                'SELECT action FROM gateway_audit_event'):
         assert gateway_refused(sql), sql
     for sql in ('SELECT id, company_id, status FROM employee LIMIT 1', 'SELECT serial_no FROM device LIMIT 1',
                 'SELECT id, device_user_pin, key_version FROM biometric_template LIMIT 1',
                 'SELECT employee_id, local_date, version, locked_at FROM attendance_day LIMIT 1'):
         assert not gateway_refused(sql), sql
+
+
+def test_ddl_by_the_owner_on_the_audit_tables_raises_an_alert(db):
+    """The event triggers the provisioning script created as a superuser fire for the owner too, which cannot drop
+    them. Checked inside a transaction that is rolled back."""
+    with psycopg.connect(OWNER_URL) as owner:
+        owner.execute('ALTER TABLE audit_log DISABLE TRIGGER audit_log_immutable')
+        got = owner.execute("SELECT command_tag, object_identity, actor FROM security_alert WHERE kind = 'ddl' "
+                            'ORDER BY id DESC LIMIT 1').fetchone()
+        owner.rollback()
+    assert got[:2] == ('ALTER TABLE', 'public.audit_log') and got[2] == unquote(urlparse(OWNER_URL).username)
+
+
+def test_the_runtime_role_shows_no_privilege_drift(db):
+    from hajiri.core.audit_chain import privilege_drift
+    assert privilege_drift() == []
+

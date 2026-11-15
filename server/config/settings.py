@@ -100,6 +100,11 @@ PAN_INDEX_SCHEME = env_choice('PAN_INDEX_SCHEME', 'legacy', ('legacy', 'derived'
 KIOSK_BADGE_SCHEME = env_choice('KIOSK_BADGE_SCHEME', 'legacy', ('legacy', 'derived'))
 KIOSK_LEGACY_BADGES = env_bool('KIOSK_LEGACY_BADGES', True)
 SURVEY_RESPONDENT_KEY_SCHEME = env_choice('SURVEY_RESPONDENT_KEY_SCHEME', 'legacy', ('legacy', 'derived'))
+# The audit chain's nightly anchor outside the database (SEC-B-08, docs/security/AUDIT_CHAIN.md): a file the head is
+# appended to (best on another machine or a write-once mount) and/or addresses that get it by e-mail ('admins': the
+# administrators' own addresses). Unset: no anchor (`check --deploy` warns, hajiri.W014).
+AUDIT_ANCHOR_FILE = os.environ.get('AUDIT_ANCHOR_FILE', '').strip()
+AUDIT_ANCHOR_EMAILS = [e.strip() for e in os.environ.get('AUDIT_ANCHOR_EMAILS', '').split(',') if e.strip()]
 PASSWORD_PEPPER = os.environ.get('PASSWORD_PEPPER', '')
 # Pepper ids (SEC-B-17, docs/security/KEY_MANAGEMENT.md §3): the id of PASSWORD_PEPPER (0, the original pepper,
 # until an operator introduces a new one) and the peppers of earlier ids, '0:<old pepper>' ('0:' for none), so hashes

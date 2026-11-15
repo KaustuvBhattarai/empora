@@ -14,7 +14,8 @@
 --                  DELETE on tables, nothing else; audit_log only through the SECURITY DEFINER functions; punch_event
 --                  append-only; never TRUNCATE; owns nothing.
 --   gateway role:  the device gateway (GATEWAY_DATABASE_URL): only the tables and columns it reads and writes; no user,
---                  salary or personal tables; no template ciphertexts.
+--                  salary or personal tables, no template ciphertexts, no audit_log (its audit events are queued in
+--                  gateway_audit_event for the worker).
 
 DO $provision$
 DECLARE
@@ -23,13 +24,15 @@ DECLARE
   gw text := nullif(current_setting('hajiri.gateway_role', true), '');
   super boolean := (SELECT rolsuper FROM pg_roles WHERE rolname = current_user);
   managed text;
-  audit_fn boolean := EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-                              WHERE n.nspname = 'public' AND p.proname = 'hj_audit_append' AND p.prosecdef);
   r record;
   kind text;
 BEGIN
   IF owner = '' OR app = '' OR owner = app OR owner = gw OR app = gw THEN
     RAISE EXCEPTION 'owner_role, runtime_role and gateway_role must be set and different';
+  END IF;
+  IF to_regprocedure('public.hj_audit_append(bigint, timestamptz, uuid, text, text, text, jsonb, jsonb, text)') IS NULL
+     OR to_regclass('public.gateway_audit_event') IS NULL THEN
+    RAISE EXCEPTION 'the schema is older than this script: run manage.py migrate first';
   END IF;
 
   -- 1. Roles. The owner is created if missing (a new dedicated owner) and otherwise left as it is.
@@ -86,26 +89,19 @@ BEGIN
   EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', app);
   EXECUTE format('REVOKE TRUNCATE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public FROM %I', app);
   EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', app);
-  -- The audit log is appended to only through hj_audit_append (owned by the owner); a schema without it (an older
-  -- release) keeps INSERT, so audits never fail.
-  IF audit_fn THEN
-    EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.audit_log FROM %I', app);
-  ELSE
-    EXECUTE format('REVOKE UPDATE, DELETE ON public.audit_log FROM %I', app);
-  END IF;
+  -- The audit log is appended to only through hj_audit_append (SECURITY DEFINER, owned by the owner).
+  EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.audit_log FROM %I', app);
   EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.django_migrations FROM %I', app);
   FOR r IN SELECT 'public.punch_event'::regclass AS rel
            UNION ALL SELECT inhrelid::regclass FROM pg_inherits WHERE inhparent = 'public.punch_event'::regclass
   LOOP
     EXECUTE format('REVOKE UPDATE, DELETE ON %s FROM %I', r.rel, app);
   END LOOP;
-  IF to_regclass('public.audit_chain_checkpoint') IS NOT NULL THEN
-    EXECUTE format('REVOKE UPDATE, DELETE ON public.audit_chain_checkpoint FROM %I', app);
-  END IF;
-  IF to_regclass('public.security_alert') IS NOT NULL THEN
-    EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.security_alert FROM %I', app);
-    EXECUTE format('GRANT UPDATE (notified_at) ON public.security_alert TO %I', app);
-  END IF;
+  -- The verifier's checkpoints come from the migrations and hj_accept_audit_row; alerts only from SECURITY DEFINER
+  -- functions (event triggers, hj_security_alert). The runtime role may read both and only mark alerts notified.
+  EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.audit_chain_checkpoint FROM %I', app);
+  EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.security_alert FROM %I', app);
+  EXECUTE format('GRANT UPDATE (notified_at) ON public.security_alert TO %I', app);
   -- Tables the owner creates in later migrations get the same DML grants (the migrations narrow their own), and its
   -- new functions are executable by the runtime role even when their migration revokes them from PUBLIC (as each
   -- SECURITY DEFINER function's does), so an upgrade never needs this script to keep the application working.
@@ -114,16 +110,14 @@ BEGIN
   EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO %I', owner, app);
   EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO %I', owner, app);
 
-  -- 5. The SECURITY DEFINER entry points (owned by the owner): only the application's roles may call them.
+  -- 5. The SECURITY DEFINER entry points (owned by the owner): only the runtime role may call them. The gateway calls
+  -- none (the worker appends its audit events).
   FOR r IN
-    SELECT p.oid::regprocedure AS fn, p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public' AND p.prosecdef
+    SELECT p.oid::regprocedure AS fn FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.prosecdef AND p.prorettype <> 'event_trigger'::regtype
   LOOP
     EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', r.fn);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', r.fn, app);
-    IF gw IS NOT NULL AND r.proname IN ('hj_audit_head', 'hj_audit_append') THEN
-      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', r.fn, gw);
-    END IF;
   END LOOP;
 
   -- 6. Gateway role: its own tables, and only the columns it needs of the others.
@@ -147,10 +141,8 @@ BEGIN
     EXECUTE format('GRANT SELECT (id, company_id, status) ON public.employee TO %I', gw);
     EXECUTE format('GRANT SELECT (id, company_id, start_ad, end_ad, attendance_locked_at) ON public.payroll_period TO %I', gw);
     EXECUTE format('GRANT SELECT (id, employee_id, local_date, version, locked_at) ON public.attendance_day TO %I', gw);
-    EXECUTE format('GRANT SELECT ON public.audit_log TO %I', gw);
-    IF NOT audit_fn THEN
-      EXECUTE format('GRANT INSERT ON public.audit_log TO %I', gw);
-    END IF;
+    -- What it would audit goes to a queue the worker appends to the audit log (it has no access to audit_log).
+    EXECUTE format('GRANT INSERT, SELECT (id) ON public.gateway_audit_event TO %I', gw);
   END IF;
 END
 $provision$;

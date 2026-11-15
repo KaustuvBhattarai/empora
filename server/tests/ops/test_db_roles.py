@@ -72,6 +72,8 @@ def test_the_provisioning_sql_grants_the_runtime_role_dml_only_and_the_gateway_i
     gateway = SQL.split('-- 6. Gateway role', 1)[1].split('-- 7.', 1)[0]
     for table in ('app_user', 'salary', 'payslip', 'notification_outbox', 'company_membership'):
         assert table not in gateway
+    assert 'ON public.audit_log' not in gateway and 'ON public.gateway_audit_event' in gateway
+    assert "REVOKE INSERT, UPDATE, DELETE ON public.security_alert FROM %I', app" in SQL
     assert 'ciphertext' not in gateway.split('SELECT (id, employee_id, device_user_pin', 1)[1].split(')', 1)[0]
     assert 'TRUNCATE' not in SQL.split('GRANT', 1)[1].split('REVOKE TRUNCATE', 1)[0]
     assert 'CREATE EVENT TRIGGER hj_ddl_alert ON ddl_command_end' in SQL

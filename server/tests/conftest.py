@@ -45,23 +45,25 @@ def company(db):
 
 
 @pytest.fixture(autouse=True, scope='session')
-def _owner_flush():
-    """TransactionTestCase tests empty every table with TRUNCATE afterwards. In the run as the least-privileged runtime
-    role (SEC-B-13; docs/security/DATABASE_ROLES.md, "Proving it"), that role may not TRUNCATE, so the flush goes over
-    the owner's connection, HAJIRI_TEST_FLUSH_DATABASE_URL, instead: test infrastructure only, the role gets no right."""
+def _test_flush():
+    """TransactionTestCase tests empty every table with TRUNCATE afterwards. The audit and punch tables refuse TRUNCATE
+    (SEC-B-08) unless hajiri.maintenance_truncate is on for the transaction, which only a role allowed to TRUNCATE can
+    use, so the flush turns it on. In the run as the least-privileged runtime role (SEC-B-13; DATABASE_ROLES.md,
+    "Proving it") that role may not TRUNCATE at all, so the flush goes over the owner's connection,
+    HAJIRI_TEST_FLUSH_DATABASE_URL, instead: test infrastructure only, the role gets no right."""
     import os
 
     from django.db.backends.postgresql.operations import DatabaseOperations
     url = os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL')
-    if not url:
-        yield
-        return
-    import psycopg
+    allow = "SELECT set_config('hajiri.maintenance_truncate', 'on', true)"
     original = DatabaseOperations.execute_sql_flush
 
     def execute_sql_flush(self, sql_list):
+        if not url:
+            return original(self, [allow, *sql_list])
+        import psycopg
         with psycopg.connect(url) as owner:
-            for sql in sql_list:
+            for sql in (allow, *sql_list):
                 owner.execute(sql)
 
     DatabaseOperations.execute_sql_flush = execute_sql_flush

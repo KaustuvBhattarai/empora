@@ -11,8 +11,8 @@ from django.db.backends.postgresql.psycopg_any import DateRange
 
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, ValidationError
 from hajiri.db.models import (AttendanceDay, AuditLog, Company, Device, DeviceCommand, DeviceCommandRequest,
-                              DeviceUserMap, NotificationOutbox, PayrollPeriod, PunchEvent, PunchQuarantine,
-                              WorkflowInstance)
+                              DeviceUserMap, GatewayAuditEvent, NotificationOutbox, PayrollPeriod, PunchEvent,
+                              PunchQuarantine, WorkflowInstance)
 from hajiri.devices import services as dev
 from hajiri.gateway.fleet import fleet_warnings
 from hajiri.gateway.jsutil import dt_from_ms
@@ -83,6 +83,9 @@ def test_a_terminal_added_on_the_devices_page_is_bound_at_first_contact_and_then
     assert d.source_refused_ip == '10.20.0.99' and d.source_refused_at is not None
     assert PunchEvent.objects.filter(device_id=did).count() == 1
     assert device_actions(did) == ['register', 'learn_source', 'activate', 'source_refused']
+    # The gateway queued its two; the worker appended them with a MAC, keeping the gateway's own time (SEC-B-08).
+    queued = AuditLog.objects.filter(table_name='device', row_id=str(did), action__in=['learn_source', 'source_refused'])
+    assert all(r.row_mac and 'gatewayAt' in r.after for r in queued) and not GatewayAuditEvent.objects.exists()
     # The worker tells HR (the gateway's database role reads no user data), once per recorded refusal.
     from hajiri.devices.jobs import notify_source_refusals
     assert notify_source_refusals() == 1 and notify_source_refusals() == 0

@@ -1,8 +1,10 @@
-"""Device alerts the worker sends for the gateway (SEC-C-08: the gateway's database role reads no user data)."""
+"""What the worker does for the device gateway, whose database role reads no user data and holds no data key
+(SEC-C-08, SEC-B-08): telling HR about refused terminal requests, and appending the gateway's audit events."""
 from django.db import transaction
 from django.db.models import F, Q
 
-from hajiri.db.models import Device
+from hajiri.core.audit import audit
+from hajiri.db.models import Device, GatewayAuditEvent
 from hajiri.worker.registry import periodic_job
 
 
@@ -33,3 +35,22 @@ def notify_source_refusals(now=None) -> int:
 @periodic_job('deviceSourceRefusalAlerts', every_seconds=60)
 def device_source_refusal_alerts(now):
     return notify_source_refusals(now)
+
+
+def append_gateway_audit(limit: int = 500) -> int:
+    """Append the gateway's queued audit events to the audit log, oldest first, each removed in the same transaction
+    (two workers never append one twice). The event's own time is kept in the row as gatewayAt."""
+    n = 0
+    with transaction.atomic():
+        for e in GatewayAuditEvent.objects.order_by('id').select_for_update(skip_locked=True)[:limit]:
+            after = {**e.after, 'gatewayAt': e.occurred_at.isoformat()} if isinstance(e.after, dict) else e.after
+            audit(e.action, e.table_name, row_id=e.row_id, after=after)
+            e.delete()
+            n += 1
+    return n
+
+
+@periodic_job('gatewayAuditEvents', every_seconds=60)
+def gateway_audit_events(now):
+    return append_gateway_audit()
+

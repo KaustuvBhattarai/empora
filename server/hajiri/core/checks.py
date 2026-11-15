@@ -89,3 +89,15 @@ def database_roles(app_configs, **kwargs):
                              'Docker). See docs/security/DATABASE_ROLES.md.', id='hajiri.W013')]
     return []
 
+
+@register(Tags.security, deploy=True)
+def audit_anchor(app_configs, **kwargs):
+    """SEC-B-08: without a copy of the head outside the database, cutting the log short goes unnoticed."""
+    if not settings.AUDIT_ANCHOR_FILE and not settings.AUDIT_ANCHOR_EMAILS:
+        return [Warning('The audit log head is not anchored outside the database: someone who controls the database '
+                        'could cut the log short without the nightly check noticing.',
+                        hint='Set AUDIT_ANCHOR_FILE to a file on another machine or a write-once mount, and/or '
+                             'AUDIT_ANCHOR_EMAILS=admins (or e-mail addresses). See docs/security/AUDIT_CHAIN.md.',
+                        id='hajiri.W014')]
+    return []
+
