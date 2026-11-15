@@ -250,6 +250,7 @@ def sla_reminders(now: datetime | None = None) -> dict:
                        reminded_today=Exists(_outbox_for('workflow.sla', 'instanceId').filter(created_at__gt=day_ago)),
                        escalated_today=Exists(_outbox_for('workflow.escalation', 'instanceId').filter(created_at__gt=day_ago))))
     approvers = registry.hook('workflow.approvers_for_step')
+    keep = registry.hook('workflow.reminder_targets')      # only people who may decide it (parties and HR-only requests)
     reminded = escalated = 0
     for w in found:
         company = str(w.company_id)
@@ -262,6 +263,8 @@ def sla_reminders(now: datetime | None = None) -> dict:
         if age_h >= w.sla_hours and not w.reminded_today:
             # The same resolution as the inbox (line manager, heads, groups, named people, delegates); HR as the last resort.
             targets = list(approvers(company, w.employee_id and str(w.employee_id), step)) if (step and approvers) else []
+            if targets and keep:
+                targets = list(keep(str(w.id), targets))
             if not targets:
                 targets = user_ids_with_role(company, 'hr')
             for uid in targets:

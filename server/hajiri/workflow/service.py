@@ -42,9 +42,10 @@ from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, N
 from hajiri.core.scoping import as_uuid, is_uuid
 from hajiri.db.models import (ApprovalAction, Employee, LeaveLedger, LeaveRequest, LetterRequest, LrnEnrollment, OtRequest, PayrollRun,
                               RegularisationRequest, WorkflowInstance)
-from hajiri.notifications.service import notify
+from hajiri.notifications.service import notify, user_ids_with_role
 
-from .flows import choose_flow, fell_back_to_hr, kind_of, resolve_step, steps_for_amount, visible_notes
+from .flows import (choose_flow, employee_users, fell_back_to_hr, kind_of, resolve_step, step_label, steps_for_amount,
+                    visible_notes)
 
 log = logging.getLogger('hajiri.workflow')
 
@@ -95,6 +96,111 @@ _restricted: dict[str, Callable[[dict], bool]] = {}
 
 def register_restricted(object_type: str, fn: Callable[[dict], bool]) -> None:
     _restricted[object_type] = fn
+
+
+def _hr_only(inst: dict, cache: dict | None = None) -> bool:
+    """A restricted request (register_restricted): HR decides it, never a line manager."""
+    fn = _restricted.get(inst['object_type'])
+    if fn is None:
+        return False
+    key = ('restricted', inst['id'])
+    if cache is not None and key in cache:
+        return cache[key]
+    out = bool(fn(inst))
+    if cache is not None:
+        cache[key] = out
+    return out
+
+
+# fn(instance) -> employee ids who are a party to the request besides its subject (the colleague of a shift swap).
+# A party never decides the request (SEC-A-10), even when they are the step's approver; HR does instead.
+_parties: dict[str, Callable[[dict], set]] = {}
+
+
+def register_parties(object_type: str, fn: Callable[[dict], set]) -> None:
+    _parties[object_type] = fn
+
+
+def party_users(inst: dict, cache: dict | None = None) -> set[str]:
+    """The accounts of the request's other parties (register_parties)."""
+    fn = _parties.get(inst['object_type'])
+    if fn is None:
+        return set()
+    key = ('parties', inst['id'])
+    if cache is not None and key in cache:
+        return cache[key]
+    emps = [str(e) for e in (fn(inst) or ()) if e]
+    users = {str(u) for u in employee_users(emps, active_only=False).values_list('id', flat=True)} if emps else set()
+    if cache is not None:
+        cache[key] = users
+    return users
+
+
+def _decided_steps(user_id: str, company_id: str) -> dict[str, set[int]]:
+    """{instance id: steps} the user decided (or someone decided for them) among the company's pending approvals."""
+    out: dict[str, set[int]] = {}
+    for iid, step in (ApprovalAction.objects.filter(Q(actor_id=user_id) | Q(on_behalf_of=user_id), instance__company_id=company_id,
+                                                    instance__state=State.PENDING).values_list('instance_id', 'step')):
+        out.setdefault(str(iid), set()).add(step)
+    return out
+
+
+def decided_earlier_step(user_id: str, inst: dict, cache: dict | None = None) -> bool:
+    """
+    SEC-A-05: the person already decided an earlier step of this request, as its approver or by being acted for. A
+    chain such as manager -> HR exists to get two different people, so nobody decides two of its steps.
+    """
+    if not inst['current_step']:
+        return False
+    if cache is not None:
+        key = ('decided', str(user_id))
+        if key not in cache:
+            cache[key] = _decided_steps(str(user_id), str(inst['company_id']))
+        return any(s < inst['current_step'] for s in cache[key].get(str(inst['id']), ()))
+    return ApprovalAction.objects.filter(Q(actor_id=user_id) | Q(on_behalf_of=user_id), instance_id=inst['id'],
+                                         step__lt=inst['current_step']).exists()
+
+
+def step_approvers(inst: dict, cache: dict | None = None) -> list[str]:
+    """Who the current step belongs to (approvers_for_step), without the request's other parties, and only HR users
+    for a request that is HR's alone."""
+    step = _current_step(inst)
+    if not step:
+        return []
+    parties = party_users(inst, cache)
+    out = [u for u in approvers_for_step(inst['company_id'], inst.get('employee_id'), step, cache) if u not in parties]
+    if out and _hr_only(inst, cache):
+        hr = set(user_ids_with_role(inst['company_id'], 'hr'))
+        out = [u for u in out if u in hr]
+    return out
+
+
+def step_recipients(inst: dict, users) -> list[str]:
+    """
+    Who is asked to decide the current step, from the people it resolves to: never the request's other parties, only
+    HR for a request that is HR's alone, and HR when nobody of the step's own is left (never the subject or a party).
+    The approval notices and the SLA reminders (workflow.jobs) both use it.
+    """
+    users = [str(u) for u in users]
+    parties = party_users(inst)
+    out = [u for u in users if u not in parties]
+    hr_only = _hr_only(inst)
+    if hr_only or (users and not out):
+        hr = user_ids_with_role(inst['company_id'], 'hr')
+        if hr_only:
+            out = [u for u in out if u in set(hr)]
+        if not out:
+            # A swap with one's own manager, or a manager step on a request that is HR's alone: HR decides it.
+            subject = {str(u) for u in employee_users([inst.get('employee_id')], active_only=False).values_list('id', flat=True)}
+            out = [u for u in hr if u not in parties and u not in subject]
+    return out
+
+
+def is_override(user: AuthUser, inst: dict, cache: dict | None = None) -> bool:
+    """Deciding a step that belongs to someone else (HR over a line manager, an administrator anywhere): allowed with a
+    reason and recorded as an override (SEC-A-05). Not an override when the step has nobody of its own."""
+    approvers = step_approvers(inst, cache)
+    return bool(approvers) and user.id not in approvers
 
 
 def npt_today() -> str:
@@ -188,12 +294,18 @@ def _current_step(inst: dict) -> dict | None:
 
 
 def can_act(user: AuthUser, inst: dict, cache: dict | None = None) -> bool:
-    """Admins may act anywhere, nobody may decide their own request."""
+    """Admins may act anywhere (with a reason when the step is someone else's, see is_override). Nobody decides their
+    own request, a request they are a party to, or two steps of the same request; a request that is HR's alone is
+    decided by HR."""
     if inst['state'] != State.PENDING:
         return False
     if inst.get('employee_id') and user.employee_id == str(inst['employee_id']):
         return False
     if user.company_id != str(inst['company_id']):
+        return False
+    if user.id in party_users(inst, cache) or decided_earlier_step(user.id, inst, cache):
+        return False
+    if not has_role(user, 'hr') and _hr_only(inst, cache):
         return False
     if has_role(user, 'admin'):
         return True
@@ -275,7 +387,7 @@ def _notify_step_approvers(inst: dict, title: str, body: str) -> None:
     # Approver away, delegated or nobody set: say so on the request so the requester and HR can see why it went where it did.
     if notes or fell_back_to_hr(res):
         _append_routing(inst['id'], [{'step': inst['current_step'], 'at': _iso_ms(datetime.now(timezone.utc)), 'notes': notes}])
-    for user_id in res.users:
+    for user_id in step_recipients(inst, res.users):
         notify(company_id=inst['company_id'], user_id=user_id, template=f"{inst['object_type']}.pending", title=title, body=body,
                payload={'instanceId': inst['id'], 'objectType': inst['object_type'], 'objectId': inst['object_id'],
                         'step': inst['current_step']},
@@ -301,24 +413,35 @@ def act(*, instance_id: str, user: AuthUser, decision: str, reason: str | None =
     if inst['state'] != State.PENDING:
         raise ConflictError(f"request already {inst['state']}")
     if not can_act(user, inst):
+        if decided_earlier_step(user.id, inst):
+            raise ForbiddenError('you already decided an earlier step of this request; someone else must decide this step')
+        if user.id in party_users(inst):
+            raise ForbiddenError('you are a party to this request, so someone else must decide it')
         raise ForbiddenError('you are not an approver for this step')
     reason = (reason or '').strip() or None
     if decision == ApprovalAction.Decision.REJECT and not reason:
         raise BadRequestError('a reason is required to reject')
+    approvers = step_approvers(inst)
     if on_behalf_of:
         # Delegation is recorded, never assumed: only HR/admin may act on behalf of someone, and only for a real approver of this step.
         if not has_role(user, 'hr'):
             raise ForbiddenError('only HR may act on behalf of another approver')
-        step = _current_step(inst)
-        ids = approvers_for_step(inst['company_id'], inst.get('employee_id'), step) if step else []
-        if str(on_behalf_of) not in ids or str(on_behalf_of) == user.id:
+        if str(on_behalf_of) not in approvers or str(on_behalf_of) == user.id:
             raise BadRequestError('onBehalfOf must be an approver for this step')
+        if decided_earlier_step(str(on_behalf_of), inst):
+            raise ForbiddenError('that approver already decided an earlier step of this request; someone else must decide this step')
+    # HR over a line manager, or an administrator anywhere: an explicit, reasoned override, recorded as such (SEC-A-05).
+    override = not on_behalf_of and bool(approvers) and user.id not in approvers
+    if override and len(reason or '') < 3:
+        step = _current_step(inst)
+        raise BadRequestError(f"this step belongs to its own approver ({step_label(step) if step else 'someone else'}): give a "
+                              'reason (at least 3 characters) to decide it instead; it is recorded as an override')
 
     acted_at = _now_ms()
     signature = signature_of(inst['id'], inst['current_step'], user.id, decision, acted_at)
     ApprovalAction.objects.create(instance_id=inst['id'], step=inst['current_step'], actor_id=user.id, decision=decision,
                                   reason=reason, on_behalf_of_id=on_behalf_of and str(on_behalf_of), signature=signature,
-                                  acted_at=acted_at)
+                                  acted_at=acted_at, override=override)
 
     row = WorkflowInstance.objects.filter(pk=inst['id'])
     if decision == ApprovalAction.Decision.REJECT:
@@ -334,7 +457,8 @@ def act(*, instance_id: str, user: AuthUser, decision: str, reason: str | None =
         _notify_step_approvers({**inst, 'current_step': inst['current_step'] + 1}, 'Approval needed',
                                f"{inst['object_type'].replace('_', ' ', 1)} awaiting your decision (step {inst['current_step'] + 2})")
     audit(decision, inst['object_type'], actor_id=user.id, row_id=inst['object_id'],
-          after={'instanceId': inst['id'], 'step': inst['current_step'], 'reason': reason, 'signature': signature})
+          after={'instanceId': inst['id'], 'step': inst['current_step'], 'reason': reason, 'signature': signature,
+                 **({'override': True} if override else {})})
 
     if state != State.PENDING:
         handler = _handlers.get(inst['object_type'])
@@ -388,9 +512,10 @@ def decide(user: AuthUser, instance_id: str, decision: str, *, reason: str | Non
 
 
 def bulk_approve(user: AuthUser, ids: list[str]) -> list[dict]:
-    """Approve several at once; each one commits or fails on its own: [{'id', 'state'} | {'id', 'error'}]."""
+    """Approve several at once; each one commits or fails on its own: [{'id', 'state'} | {'id', 'error'}]. A repeated
+    id counts once (it used to decide two steps of one request), and an override needs a reason, so it fails here."""
     results = []
-    for i in ids:
+    for i in dict.fromkeys(str(x) for x in ids):
         existing = instance_in(user.company_id, i)
         if not existing:
             results.append({'id': i, 'error': 'approval not found'})
@@ -443,11 +568,14 @@ def inbox_for(user: AuthUser) -> list[dict]:
     cards = summaries(rows)
     items = []
     for row in rows:
+        step = _current_step(row)
         items.append({
             'instanceId': row['id'], 'objectType': row['object_type'], 'objectId': row['object_id'],
             'step': row['current_step'], 'totalSteps': len(row['steps']), 'createdAt': row['created_at'],
             'employee': _employee_of(row), 'summary': cards[row['id']],
             'routing': [n for x in row['routing'] if x.get('step') == row['current_step'] for n in x.get('notes', [])],
+            # Deciding it would be an override: the Approvals page asks for a reason and leaves it out of "approve all".
+            'override': is_override(user, row, cache), 'stepLabel': step_label(step) if step else None,
         })
     return items
 
@@ -611,5 +739,5 @@ def summarise(inst: dict) -> dict:
 
 def timeline(inst: dict) -> list[dict]:
     return list(ApprovalAction.objects.filter(instance_id=inst['id']).order_by('acted_at', 'id')
-                .values('step', 'decision', 'reason', 'acted_at', 'signature', 'on_behalf_of', 'actor_id',
+                .values('step', 'decision', 'reason', 'acted_at', 'signature', 'on_behalf_of', 'actor_id', 'override',
                         actor_name=F('actor__name')))

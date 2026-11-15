@@ -22,6 +22,9 @@ class ApprovalAction(models.Model):
     on_behalf_of = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='approval_actions_as_on_behalf_of', db_column='on_behalf_of', blank=True, null=True)
     signature = models.TextField(blank=True, null=True)
     acted_at = models.DateTimeField(db_default=Now())
+    # Decided by someone who is not this step's approver (HR over a line manager, an administrator anywhere), with a
+    # reason (SEC-A-05). False for every decision made before it was recorded.
+    override = models.BooleanField(db_default=False)
 
     company_scope = 'actor__company'
     objects = CompanyQuerySet.as_manager()
