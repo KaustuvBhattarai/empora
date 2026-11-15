@@ -116,6 +116,8 @@ export const shifts = {
   holidayCalendars: () => get('/shifts/holiday-calendars'),
   holidayCalendar: (bsYear) => get(`/shifts/holiday-calendars/${bsYear}`),
   createHolidayCalendar: (bsYear, note) => post('/shifts/holiday-calendars', note ? { bsYear, note } : { bsYear }),
+  /** The Labour Act Sec 41 check of a year's calendar, per employee (a draft is checked as if published). */
+  holidaySec41: (bsYear) => get(`/shifts/holiday-calendars/${bsYear}/sec41`),
   /** Publishes a draft calendar: its holidays start to apply and their days are recalculated. */
   publishHolidayCalendar: (bsYear, note) => post(`/shifts/holiday-calendars/${bsYear}/publish`, note ? { note } : {}),
   /** Who elected an optional holiday (HR). */

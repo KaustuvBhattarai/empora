@@ -13,7 +13,7 @@ from rest_framework.response import Response
 
 from hajiri.core.api import IsSignedIn
 
-from . import elections, holiday_calendars, holidays, services
+from . import elections, holiday_calendars, holidays, sec41, services
 from .serializers import (
     ApplyDefaultsIn, AssignIn, CalendarQueryIn, CopyWeekIn, ElectionIn, ElectionQueryIn, HolidayCalendarIn,
     HolidayCancelIn, HolidayIn, HolidayQueryIn, ImportDefaultIn, LocationIn, PublishCalendarIn, PublishIn,
@@ -137,6 +137,12 @@ class HolidayCalendarViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['post'])
     def publish(self, request, pk=None):
         return Response(holiday_calendars.publish_calendar(request.user, pk, request.data))
+
+    @extend_schema(responses=dict)
+    @action(detail=True, methods=['get'])
+    def sec41(self, request, pk=None):
+        """The Labour Act Sec 41 check of the year's calendar, per employee (a draft is checked as if published)."""
+        return Response(sec41.report(request.user, pk))
 
 
 class HolidayElectionViewSet(viewsets.ViewSet):

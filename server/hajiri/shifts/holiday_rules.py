@@ -157,8 +157,21 @@ def _with_disability(people: list[dict]) -> list[dict]:
     return [p if 'disability' in p else {**p, 'disability': flags.get(str(p['id']), False)} for p in people]
 
 
-def day_context(employee_ids, lo, hi) -> Callable[[str, date], dict]:
-    """A function (employee_id, date) -> {branch_id, employment_type, branch: {province, district, municipality}}."""
+def _distance(rng, d: date) -> int:
+    """Days from the date to the range: 0 inside it, a large number for an empty range."""
+    if rng is None or rng.isempty:
+        return 1 << 30
+    if _in_range(rng, d):
+        return 0
+    if rng.lower is not None and d <= rng.lower:
+        return (rng.lower - d).days + (0 if rng.lower_inc else 1)
+    return (d - rng.upper).days + (0 if rng.upper_inc else 1)
+
+
+def day_context(employee_ids, lo, hi, *, nearest: bool = False) -> Callable[[str, date], dict]:
+    """A function (employee_id, date) -> {branch_id, employment_type, branch: {province, district, municipality}}.
+    With `nearest`, a day no assignment covers (before joining, after leaving) takes the closest assignment in
+    [lo, hi]: what the calendar would give the person there (the Sec 41 check of a whole year)."""
     span = DateRange(_day(lo), _day(hi), '[]')
     rows = list(EmployeeAssignment.objects.filter(employee_id__in=[str(e) for e in employee_ids], valid__overlap=span)
                 .values_list('employee_id', 'branch_id', 'employment_type', 'valid'))
@@ -169,19 +182,24 @@ def day_context(employee_ids, lo, hi) -> Callable[[str, date], dict]:
                 .values('id', 'province', 'district', 'municipality')}
 
     def get(employee_id: str, d: date) -> dict:
-        branch, etype = next(((b, t) for b, t, v in by_emp.get(str(employee_id), ()) if _in_range(v, d)), (None, None))
+        mine = by_emp.get(str(employee_id), ())
+        hit = next(((b, t) for b, t, v in mine if _in_range(v, d)), None)
+        if hit is None and nearest and mine:
+            b, t, _v = min(mine, key=lambda r: _distance(r[2], d))
+            hit = (b, t)
+        branch, etype = hit or (None, None)
         return {'branch_id': branch, 'employment_type': etype, 'branch': branches.get(str(branch)) if branch else None}
     return get
 
 
 def holiday_map(company_id: str, people: list[dict] | None, lo, hi, *, employee_ids=None,
-                include_unelected: bool = False, holidays=None) -> dict[tuple[str, str], list[dict]]:
+                include_unelected: bool = False, holidays=None, nearest: bool = False) -> dict[tuple[str, str], list[dict]]:
     """
     {(employee_id, 'YYYY-MM-DD'): [holiday rows]} for every holiday that applies to each person in [lo, hi], in a fixed
     number of queries. `people` are dicts with 'id' and 'gender' (disability is loaded when missing), or pass
     `employee_ids`. With `include_unelected`, optional holidays the person could elect but has not are included too,
     with `applies` False (for calendars that show them); every row carries `applies` and `elected`. `holidays`
-    replaces the holidays in force (to work out what a change would do).
+    replaces the holidays in force (to work out what a change would do). `nearest`: see day_context.
     """
     hols = holidays if holidays is not None else list(
         candidate_holidays(company_id, lo, hi).order_by('local_date', 'id').values(*HOLIDAY_FIELDS))
@@ -195,7 +213,7 @@ def holiday_map(company_id: str, people: list[dict] | None, lo, hi, *, employee_
     ids = [str(p['id']) for p in people]
     scopes = applicability_of([h['id'] for h in hols])
     need_days = any(h['branch_id'] for h in hols) or any(_PER_DAY & set(s) for s in scopes.values())
-    context = day_context(ids, lo, hi) if need_days else (lambda _e, _d: {'branch_id': None})
+    context = day_context(ids, lo, hi, nearest=nearest) if need_days else (lambda _e, _d: {'branch_id': None})
     elections = active_elections(ids) if any(h['optional'] for h in hols) else {}
     out: dict[tuple[str, str], list[dict]] = {}
     for p in people:

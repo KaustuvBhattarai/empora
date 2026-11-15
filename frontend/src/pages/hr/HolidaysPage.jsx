@@ -297,6 +297,74 @@ function OfficialList({ year, q, onImport, importing, onApply, applying }) {
   );
 }
 
+/**
+ * Labour Act Sec 41 (as audit 07 reads it): at least 13 paid public holidays a year including May Day, 14 for women
+ * including Women's Day; the numbers come from the approved rule. The server counts the days that apply to each
+ * employee (a draft calendar as if published). `version` changes whenever the holiday list reloads.
+ */
+function Sec41Panel({ year, version, show }) {
+  const q = useQuery(() => (show ? shiftApi.holidaySec41(year) : Promise.resolve(null)), [year, version, show]);
+  const d = q.data;
+  if (!show) return null;
+  if (q.error) return <ErrorState error={q.error} title="Could not run the Sec 41 check" onRetry={q.reload} compact />;
+  if (!d) return null;
+  if (!d.rule) {
+    return (
+      <Text size="xs" c="dimmed">
+        {d.ruleIssue === 'malformed'
+          ? 'Labour Act Sec 41 check not run: the approved minimum (rule labour.public_holiday_min) cannot be read. A platform administrator should add a corrected version.'
+          : 'Labour Act Sec 41 check not run: no approved minimum (rule labour.public_holiday_min) is in force.'}
+      </Text>
+    );
+  }
+  const flagged = d.employees.filter((r) => r.ok === false);
+  const named = (codes) => codes.map((c) => d.labels?.[c] ?? c).join(', ');
+  const rule =
+    `at least ${d.rule.total} paid public holidays a year (${d.rule.female} for women)` +
+    (d.rule.required.length ? `, including ${named(d.rule.required)}` : '') +
+    (d.rule.requiredFemale.length ? `, and for women ${named(d.rule.requiredFemale)}` : '');
+  const weekly = d.employees.reduce((n, r) => Math.max(n, r.onWeeklyOff), 0);
+  const weeklyNote = weekly ? ` Up to ${weekly} of an employee's days fall on their weekly day off; they are counted.` : '';
+  if (!flagged.length) {
+    return (
+      <Text size="xs" c="dimmed">
+        Labour Act Sec 41: all {d.summary.employees} employees get {rule}.{weeklyNote}
+      </Text>
+    );
+  }
+  return (
+    <Paper withBorder p="md" style={{ borderColor: 'var(--mantine-color-orange-5)' }}>
+      <Stack gap={6}>
+        <Group gap={6} wrap="nowrap" align="flex-start">
+          <Badge variant="light" color="orange" size="sm">
+            Sec 41
+          </Badge>
+          <Text size="sm" fw={600}>
+            {flagged.length} of {d.summary.employees} employees get fewer public holidays than Labour Act Sec 41 asks, or miss a required
+            day
+          </Text>
+        </Group>
+        <Text size="xs" c="dimmed">
+          Sec 41 asks for {rule}. Optional days count only for those who take them; a draft calendar is checked as if published.
+          {weeklyNote}
+        </Text>
+        {flagged.slice(0, 12).map((r) => (
+          <Text key={r.employeeId} size="sm">
+            {r.nameEn} ({r.empCode}): {r.days} of {r.required} days
+            {r.missing.length ? `; missing ${named(r.missing)}` : ''}
+            {r.onWeeklyOff ? `; ${r.onWeeklyOff} on a weekly day off` : ''}
+          </Text>
+        ))}
+        {flagged.length > 12 ? (
+          <Text size="xs" c="dimmed">
+            and {flagged.length - 12} more.
+          </Text>
+        ) : null}
+      </Stack>
+    </Paper>
+  );
+}
+
 /** Who takes an optional holiday; HR records it for employees who do not use the app. */
 function Electors({ holiday, onClose }) {
   const q = useQuery(() => (holiday ? shiftApi.holidayElectors(holiday.id) : Promise.resolve(null)), [holiday?.id]);
@@ -521,6 +589,7 @@ export default function HolidaysPage() {
         </Group>
       </Group>
       <CalendarBar year={year} calendar={calendar} onPublish={() => setConfirmPublish(true)} publishing={publishing} />
+      <Sec41Panel year={year} version={q.data} show={live.length > 0} />
       <OfficialList
         year={year}
         q={official}
