@@ -145,7 +145,7 @@ describe('visibleNav per role', () => {
     expect(p.attendance).toBeUndefined();
 
     const a = menu(ROLE.attendance);
-    expect(a.attendance).toHaveLength(7);
+    expect(a.attendance).toHaveLength(8); // includes Punch review (SEC-B-05)
     expect(a.leave).toEqual(['/leave', '/leave/history', '/leave/balances', '/leave/policies']);
     expect(a.schedules).toEqual(['/attendance/rosters', '/attendance/timesheets', '/attendance/projects']);
     // Shifts, terminals, phones and locations are HR-only routes (/settings, /relations): not offered.

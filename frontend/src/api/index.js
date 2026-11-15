@@ -102,15 +102,27 @@ export const shifts = {
 
 export const devices = {
   list: () => get('/devices'),
+  /** Add a terminal before its first contact: {serialNo, vendor, name?, branchId?, sourceCidr?, expiresInHours?}. */
+  register: (b) => post('/devices', b),
   activate: (id, b) => post(`/devices/${id}/activate`, b),
+  /** Bind the terminal to an address or network, or clear the binding with null (learned again at its next contact). */
+  setSource: (id, cidr) => put(`/devices/${id}/source`, { cidr }),
   disable: (id) => post(`/devices/${id}/disable`),
   mappings: (id) => get(`/devices/${id}/mappings`),
   map: (id, b) => post(`/devices/${id}/map`, b),
   unmapped: () => get('/devices/punches/unmapped'),
   commands: (id) => get(`/devices/${id}/commands`),
   command: (id, command) => post(`/devices/${id}/commands`, { command }),
+  /** CLEAR LOG: becomes a request a second person approves in the Approvals inbox. */
+  requestCommand: (id, command, reason) => post(`/devices/${id}/commands`, { command, reason }),
+  commandRequests: (id) => get(`/devices/${id}/command-requests`),
   syncUsers: (id) => post(`/devices/${id}/sync-users`),
   issueKey: (id) => post(`/devices/${id}/key`),
+  /** Punches the gateway held back (clock ahead, older than the window, locked day). */
+  quarantine: (q) => get('/devices/punches/quarantine', q),
+  acceptPunch: (id, note) => post(`/devices/punches/quarantine/${id}/accept`, note ? { note } : {}),
+  acceptPunches: (ids, note) => post('/devices/punches/quarantine/accept', note ? { ids, note } : { ids }),
+  rejectPunch: (id, note) => post(`/devices/punches/quarantine/${id}/reject`, { note }),
 };
 
 export const notifications = {

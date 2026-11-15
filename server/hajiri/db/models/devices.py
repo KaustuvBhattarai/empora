@@ -74,6 +74,19 @@ class Device(models.Model):
     last_seen_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     clock_drift_sec = models.IntegerField(blank=True, null=True)
+    # Source binding (SEC-B-01): the address or network the terminal must push from. Learned from the first contact
+    # (source_learned_at) until an administrator confirms or edits it (source_confirmed_at/by).
+    source_cidr = models.TextField(blank=True, null=True)
+    source_learned_at = models.DateTimeField(blank=True, null=True)
+    source_confirmed_at = models.DateTimeField(blank=True, null=True)
+    source_confirmed_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='devices_source_confirmed',
+                                            db_column='source_confirmed_by', blank=True, null=True)
+    last_source_ip = models.TextField(blank=True, null=True)
+    # The latest request refused because it came from outside the binding (shown on the Devices page).
+    source_refused_ip = models.TextField(blank=True, null=True)
+    source_refused_at = models.DateTimeField(blank=True, null=True)
+    # A pending registration accepts the terminal's first contact only until then (SEC-B-06).
+    pending_expires_at = models.DateTimeField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -101,6 +114,9 @@ class DeviceCommand(models.Model):
     sent_at = models.DateTimeField(blank=True, null=True)
     acked_at = models.DateTimeField(blank=True, null=True)
     attempts = models.IntegerField(db_default=0)
+    # The command id sent with the latest delivery ("C:<nonce>:<command>"); only an acknowledgement that echoes it
+    # completes the command (SEC-B-04).
+    delivery_nonce = models.BigIntegerField(blank=True, null=True)
 
     company_scope = 'device__company'
     objects = CompanyQuerySet.as_manager()
@@ -127,3 +143,37 @@ class DeviceUserMap(models.Model):
 
     def __str__(self):
         return f'DeviceUserMap {self.pk}'
+
+
+class DeviceCommandRequest(models.Model):
+    """A terminal command that needs a second person's approval before it is queued (CLEAR LOG, SEC-B-20)."""
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='device_command_requests')
+    device = models.ForeignKey(Device, models.DO_NOTHING, related_name='command_requests')
+    command = models.TextField()
+    reason = models.TextField()
+    requested_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='device_command_requests',
+                                     db_column='requested_by')
+    status = models.TextField(choices=Status, db_default='pending')
+    decided_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='device_command_requests_decided',
+                                   db_column='decided_by', blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_reason = models.TextField(blank=True, null=True)
+    queued_command = models.ForeignKey(DeviceCommand, models.DO_NOTHING, related_name='requests', db_column='command_id',
+                                       blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'device_command_request'
+
+    def __str__(self):
+        return f'DeviceCommandRequest {self.id}'

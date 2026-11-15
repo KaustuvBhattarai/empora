@@ -8,7 +8,8 @@
 # Safe to re-run: every step is idempotent.
 #
 # Options:
-#   --no-demo      do not load the demo company/employees/device
+#   --with-demo    also load the demo company's sample employees and terminal (for a trial; never on a live install)
+#   --no-demo      the default: no demo employees or terminal (kept for older instructions)
 #   --with-tests   install the test tools and run the Python test suite at the end
 #   --pg-port N    PostgreSQL port (default 5433 on macOS, 5432 on Linux)
 #   --company CODE --company-name "Name"   create your real company instead of the demo one (implies --no-demo)
@@ -16,15 +17,16 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$ROOT"
 
-WITH_DEMO=1; WITH_TESTS=0; PG_PORT="${HAJIRI_PG_PORT:-$DEFAULT_PG_PORT}"; COMPANY_CODE="${HAJIRI_COMPANY_CODE:-DEMO}"; COMPANY_NAME="${HAJIRI_COMPANY_NAME:-My Company}"
+WITH_DEMO=0; WITH_TESTS=0; PG_PORT="${HAJIRI_PG_PORT:-$DEFAULT_PG_PORT}"; COMPANY_CODE="${HAJIRI_COMPANY_CODE:-DEMO}"; COMPANY_NAME="${HAJIRI_COMPANY_NAME:-My Company}"
 while [ $# -gt 0 ]; do
   case "$1" in
+    --with-demo) WITH_DEMO=1 ;;
     --no-demo) WITH_DEMO=0 ;;
     --with-tests) WITH_TESTS=1 ;;
     --pg-port) PG_PORT="$2"; shift ;;
     --company) COMPANY_CODE="$2"; shift ;;
     --company-name) COMPANY_NAME="$2"; shift ;;
-    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) fail "unknown option $1" ;;
   esac
   shift
@@ -127,7 +129,7 @@ if [ -f "$LEGACY_ENV" ] || [ -f "$LEGACY_GW_ENV" ]; then
     if ! env_has_value "$WEB_ENV" "$k"; then env_set "$WEB_ENV" "$k" "$v"; ok "$k copied from apps/api/.env to server/.env"
     elif [ "$(env_get "$WEB_ENV" "$k")" != "$v" ]; then warn "$k in server/.env differs from apps/api/.env; server/.env is used (check which one your data was written with)"; fi
   done
-  for k in PORT GATEWAY_SIGNING_KEY GATEWAY_MAX_PENDING_DEVICES GATEWAY_MAX_CLOCK_SKEW_MIN; do
+  for k in PORT GATEWAY_SIGNING_KEY GATEWAY_MAX_CLOCK_SKEW_MIN; do
     v="$(env_get "$LEGACY_GW_ENV" "$k")"
     if [ -n "$v" ] && ! env_has_value "$GW_ENV" "$k"; then env_set "$GW_ENV" "$k" "$v"; ok "$k copied from apps/gateway/.env to server/gateway.env"; fi
   done
@@ -228,8 +230,8 @@ if ! env_has_value "$GW_ENV" GATEWAY_SIGNING_KEY; then
 fi
 # The gateway must share the web app's data-encryption key so templates it stores can be read by the web app.
 [ "$(env_get "$GW_ENV" DATA_ENCRYPTION_KEY)" = "$(env_get "$WEB_ENV" DATA_ENCRYPTION_KEY)" ] || env_set "$GW_ENV" DATA_ENCRYPTION_KEY "$(env_get "$WEB_ENV" DATA_ENCRYPTION_KEY)"
-env_has_value "$GW_ENV" GATEWAY_MAX_PENDING_DEVICES || env_set "$GW_ENV" GATEWAY_MAX_PENDING_DEVICES 50
 env_has_value "$GW_ENV" GATEWAY_MAX_CLOCK_SKEW_MIN || env_set "$GW_ENV" GATEWAY_MAX_CLOCK_SKEW_MIN 10
+env_has_value "$GW_ENV" GATEWAY_PUNCH_MAX_AGE_DAYS || env_set "$GW_ENV" GATEWAY_PUNCH_MAX_AGE_DAYS 35
 env_has_value "$GW_ENV" GATEWAY_RAW_DIR || env_set "$GW_ENV" GATEWAY_RAW_DIR data/raw
 env_has_value "$GW_ENV" GATEWAY_ALLOW_DANGEROUS_COMMANDS || env_set "$GW_ENV" GATEWAY_ALLOW_DANGEROUS_COMMANDS false
 if [ "$NEW_GW" = 1 ]; then ok "wrote server/gateway.env (signing key generated; encryption key shared with the web app)"
@@ -246,12 +248,12 @@ if [ "$COMPANY_CODE" != "DEMO" ]; then
 fi
 if [ "$WITH_DEMO" = 1 ]; then
   manage seed_demo --database-name "$(ops db-name)" --yes >/dev/null
-  ok "demo data loaded"
+  ok "demo data loaded (terminal DEMO-01 stays pending until you activate it on the Devices page)"
 fi
 if ops has-company "$COMPANY_CODE"; then
   manage seed_defaults --company "$COMPANY_CODE" >/dev/null
 else
-  # --no-demo without --company: create the demo company itself (no people) so there is somewhere to sign in.
+  # No demo data and no --company: create the DEMO company itself (no people) so there is somewhere to sign in.
   ops ensure-company "$COMPANY_CODE" "$COMPANY_NAME" >/dev/null
   manage seed_defaults --company "$COMPANY_CODE" >/dev/null
 fi

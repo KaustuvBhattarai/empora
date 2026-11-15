@@ -19,7 +19,10 @@ EVIL = {'HTTP_ORIGIN': 'http://evil.example'}
 
 DEVICE_KEYS = {'id', 'company_id', 'branch_id', 'serial_no', 'vendor', 'protocol', 'name', 'status', 'fw_version',
                'push_version', 'tz_offset_min', 'last_handshake_at', 'last_seen_at', 'created_at', 'offline',
-               'mapped_users', 'queued_commands'}
+               'mapped_users', 'queued_commands',
+               # source binding and registration (SEC-B-01, B-06), added
+               'source_cidr', 'source_learned_at', 'source_confirmed_at', 'source_confirmed', 'last_source_ip',
+               'source_refused_ip', 'source_refused_at', 'pending_expires_at', 'registration_open', 'has_key'}
 PUNCH_KEYS = {'id', 'device_id', 'device_sn', 'device_user_pin', 'punched_at', 'local_date', 'verify_mode', 'total_for_pin'}
 MAPPING_KEYS = {'device_user_pin', 'employee_id', 'emp_code', 'name_en', 'valid'}
 COMMAND_KEYS = {'id', 'command', 'status', 'return_code', 'queued_at', 'sent_at', 'acked_at'}
@@ -123,8 +126,10 @@ def test_devices_page_calls_with_the_cookie_session(demo, hr):
     k = hr.post(f'/devices/{isapi}/key')
     assert k.status_code == 201 and set(k.json()) == {'key'} and len(k.json()['key']) >= 32
 
-    # activate(): {} or {name}; disable(): no body; both {id, serial_no, status}
-    pending = str(one("INSERT INTO device (serial_no, vendor, protocol) VALUES ('ZK-NEW', 'zkteco', 'adms') RETURNING id")['id'])
+    # activate(): {} or {name}; disable(): no body; both {id, serial_no, status}. A pending terminal of the company that
+    # has made contact (so its address is bound).
+    pending = str(one("INSERT INTO device (company_id, serial_no, vendor, protocol, source_cidr) "
+                      "VALUES (%s, 'ZK-NEW', 'zkteco', 'adms', '10.0.0.9/32') RETURNING id", [demo['company_id']])['id'])
     a = hr.post(f'/devices/{pending}/activate', {})
     assert a.status_code == 200 and a.json() == {'id': pending, 'serial_no': 'ZK-NEW', 'status': 'active'}
     a = hr.post(f'/devices/{pending}/activate', {'name': 'Front door'})

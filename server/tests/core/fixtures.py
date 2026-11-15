@@ -29,9 +29,13 @@ def platform_caches():
 
 @pytest.fixture
 def demo(db):
-    """Company DEMO with a branch, the GEN shift, Sita and Ram, device DEMO-01, the BS calendar and the defaults."""
+    """Company DEMO with a branch, the GEN shift, Sita and Ram, device DEMO-01, the BS calendar and the defaults.
+    The seed leaves DEMO-01 pending (SEC-B-09); here it is active and bound to the test client's address, as an
+    administrator would have activated a real terminal."""
     from hajiri.company_settings.demo import DEMO, seed_demo
+    from hajiri.db.models import Device
     seed_demo()
+    Device.objects.filter(pk=DEMO['device_id']).update(status='active', source_cidr='127.0.0.1/32')
     return DEMO
 
 

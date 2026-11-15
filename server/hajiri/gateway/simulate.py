@@ -1,9 +1,10 @@
 """Terminal simulator (plan §15.3). Port of apps/gateway/src/simulate.ts. ZKTeco ADMS (default) or Hikvision ISAPI.
 
     manage.py gateway_simulate --url http://localhost:8080 --sn DEMO-01 --pin 1 --time "2026-09-21 10:17:03"
-    manage.py gateway_simulate --vendor hikvision --sn HIK-01 --pin 1 --time "2026-09-21 10:17:03"
+    manage.py gateway_simulate --vendor hikvision --sn HIK-01 --key <device key> --pin 1 --time "2026-09-21 10:17:03"
 Repeat --pin/--time pairs to send several records; --poll N polls getrequest N times (ADMS only);
---template sends a fake fingerprint template line in an OPERLOG upload (ADMS only).
+--template sends a fake fingerprint template line in an OPERLOG upload (ADMS only); --key sends the device key that the
+Devices page issued (X-Device-Key header; Hikvision terminals have one).
 """
 from __future__ import annotations
 
@@ -62,9 +63,10 @@ def simulate(args: list[str], fetch: Fetch = http_fetch, out=None) -> None:
     def time_at(i: int) -> str:
         return times[i] if i < len(times) else (times[0] if times else '2026-09-21 10:00:00')
 
+    key = opt('key')
     if vendor == 'hikvision':
         target = f'{url}/hikvision/event?sn={_enc(sn)}'
-        hdr = {'Content-Type': 'application/json'}
+        hdr = {'Content-Type': 'application/json', **({'X-Device-Key': key} if key else {})}
         hb = {'ipAddress': '10.0.0.5', 'dateTime': iso_ms(int(time.time() * 1000)), 'eventType': 'heartBeat'}
         log('heartbeat', fetch('POST', target, hdr, json.dumps(hb).encode()))
         for i, pin in enumerate(pins):

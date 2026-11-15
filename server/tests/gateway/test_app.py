@@ -11,6 +11,8 @@ from hajiri.gateway.punch import Signer, device_time_to_utc, idempotency_key
 from hajiri.gateway.jsutil import iso_ms
 from hajiri.gateway.store import CommandRefused, MemoryStore
 
+from .conftest import FIXED_NOW_MS
+
 
 @pytest.fixture
 def env(make_app):
@@ -24,14 +26,26 @@ def attlog(app, sn, body, extra=''):
     return app.post(f'/iclock/cdata?SN={sn}&table=ATTLOG{extra}', body)
 
 
+def register(store, sn='NEW-99', **kw):
+    """What an administrator's "Add terminal" creates: a pending registration open for a day."""
+    return store.add_device(sn, status='pending', pending_expires_ms=FIXED_NOW_MS + 86_400_000, **kw)
+
+
+def nonce_of(text: str) -> int:
+    return int(re.match(r'C:([0-9]+):', text).group(1))
+
+
 class TestHandshake:
-    def test_unknown_sn_is_stored_as_pending_and_gets_no_options(self, env):
+    def test_unknown_sn_creates_nothing_and_a_registered_pending_device_gets_no_options(self, env):
         store, _, app = env
         r = app.get('/iclock/cdata?SN=NEW-99&options=all&pushver=2.4.1')
-        assert r.status == 200
-        assert r.text == 'OK'
+        assert (r.status, r.text) == (403, 'ERROR: device not registered')
+        assert 'NEW-99' not in store.devices
+        register(store)
+        r = app.get('/iclock/cdata?SN=NEW-99&options=all&pushver=2.4.1')
+        assert (r.status, r.text) == (200, 'OK')
         d = store.devices['NEW-99']
-        assert (d.status, d.push_version) == ('pending', '2.4.1')
+        assert (d.status, d.push_version, d.source_cidr, d.source_confirmed) == ('pending', '2.4.1', '127.0.0.1/32', False)
 
     def test_active_device_gets_the_options_block_with_stamps(self, env):
         store, _, app = env
@@ -93,18 +107,20 @@ class TestAttlogUpload:
 class TestCommandChannel:
     def test_delivers_queued_commands_once_and_records_results(self, env):
         store, device_id, app = env
-        cid = store.enqueue_command(device_id, 'DATA UPDATE USERINFO PIN=3\tName=Hari\tPri=0')
+        store.enqueue_command(device_id, 'DATA UPDATE USERINFO PIN=3\tName=Hari\tPri=0')
         first = app.get('/iclock/getrequest?SN=DEMO-01')
-        assert first.text == f'C:{cid}:DATA UPDATE USERINFO PIN=3\tName=Hari\tPri=0\n'
+        nonce = nonce_of(first.text)
+        assert nonce == store.commands[0].nonce
+        assert first.text == f'C:{nonce}:DATA UPDATE USERINFO PIN=3\tName=Hari\tPri=0\n'
         assert app.get('/iclock/getrequest?SN=DEMO-01').text == 'OK'
-        app.post('/iclock/devicecmd?SN=DEMO-01', f'ID={cid}&Return=0&CMD=DATA')
+        app.post('/iclock/devicecmd?SN=DEMO-01', f'ID={nonce}&Return=0&CMD=DATA')
         assert (store.commands[0].status, store.commands[0].return_code) == ('acked', 0)
 
     def test_marks_failed_results(self, env):
         store, device_id, app = env
-        cid = store.enqueue_command(device_id, 'CHECK')
-        app.get('/iclock/getrequest?SN=DEMO-01')
-        app.post('/iclock/devicecmd?SN=DEMO-01', f'ID={cid}&Return=-1002&CMD=CHECK')
+        store.enqueue_command(device_id, 'CHECK')
+        nonce = nonce_of(app.get('/iclock/getrequest?SN=DEMO-01').text)
+        app.post('/iclock/devicecmd?SN=DEMO-01', f'ID={nonce}&Return=-1002&CMD=CHECK')
         assert (store.commands[0].status, store.commands[0].return_code) == ('failed', -1002)
 
     def test_shell_can_never_be_queued(self, env):
@@ -115,9 +131,11 @@ class TestCommandChannel:
             store.enqueue_command(device_id, '  shell ls')
 
     def test_pending_devices_get_ok_with_no_commands_unknown_devices_404(self, env):
-        _, _, app = env
-        app.get('/iclock/cdata?SN=NEW-99&options=all')
+        store, _, app = env
+        register(store)
+        store.enqueue_command(store.devices['NEW-99'].id, 'INFO')
         assert app.get('/iclock/getrequest?SN=NEW-99').text == 'OK'
+        assert store.commands[0].status == 'queued'
         assert app.get('/iclock/getrequest?SN=GHOST').status == 404
 
 

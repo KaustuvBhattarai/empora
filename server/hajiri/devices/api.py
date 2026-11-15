@@ -15,7 +15,8 @@ from hajiri.core.api import SameOriginAuthentication
 
 from . import biometrics as bio
 from . import services
-from .serializers import ActivateIn, CommandIn, ConsentIn, MapIn, RetentionRunIn
+from .serializers import (ActivateIn, CommandIn, ConsentIn, DeviceIn, MapIn, QuarantineBulkIn, QuarantineDecisionIn,
+                          RetentionRunIn, SourceIn)
 
 # The React app sends the session cookie with fetch() and no CSRF token: the Origin is checked instead (the TS
 # sameOriginGuard). Bearer requests pass unchanged.
@@ -32,12 +33,22 @@ def _body(request) -> dict:
 
 # ---------------------------------------------------------------- devices (HR and admin)
 
-@extend_schema(responses=dict)
-@api_view(['GET'])
+@extend_schema(request=DeviceIn, responses={200: dict, 201: dict})
+@api_view(['GET', 'POST'])
 @authentication_classes(AUTH)
 def devices(request):
+    if request.method == 'POST':
+        # Add a terminal before its first contact (SEC-B-06); a Hikvision terminal's key is in the answer, once.
+        return Response(services.register_device(request.user, _body(request)), status=201)
     rows = services.list_devices(request.user)
     return Response({'devices': [_text(d, 'mapped_users', 'queued_commands') for d in rows]})
+
+
+@extend_schema(request=SourceIn, responses=dict)
+@api_view(['PUT'])
+@authentication_classes(AUTH)
+def source(request, id):
+    return Response(services.set_source(request.user, id, _body(request)))
 
 
 @extend_schema(request=ActivateIn, responses=dict)
@@ -82,13 +93,52 @@ def unmapped_punches(request):
     return Response({'punches': [_text(p, 'total_for_pin') for p in services.unmapped_punches(request.user)]})
 
 
-@extend_schema(request=CommandIn, responses={201: dict})
+@extend_schema(request=CommandIn, responses={201: dict, 202: dict})
 @api_view(['GET', 'POST'])
 @authentication_classes(AUTH)
 def commands(request, id):
     if request.method == 'POST':
-        return Response(services.queue_command(request.user, id, _body(request)), status=201)
+        out = services.queue_command(request.user, id, _body(request))
+        # CLEAR LOG is not queued yet: it waits for a second person's approval (SEC-B-20).
+        return Response(out, status=202 if 'requestId' in out else 201)
     return Response({'commands': [_text(c, 'id') for c in services.commands(request.user, id)]})
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+def command_requests(request, id):
+    return Response({'requests': services.command_requests(request.user, id)})
+
+
+# ---------------------------------------------------------------- punches held back by the gateway (SEC-B-05)
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+def quarantine(request):
+    return Response(services.quarantine(request.user, request.query_params.dict()))
+
+
+@extend_schema(request=QuarantineDecisionIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+def quarantine_accept(request, id):
+    return Response(services.accept_punch(request.user, id, _body(request)))
+
+
+@extend_schema(request=QuarantineBulkIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+def quarantine_accept_many(request):
+    return Response(services.accept_punches(request.user, _body(request)))
+
+
+@extend_schema(request=QuarantineDecisionIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+def quarantine_reject(request, id):
+    return Response(services.reject_punch(request.user, id, _body(request)))
 
 
 @extend_schema(request=None, responses=dict)

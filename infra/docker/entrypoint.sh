@@ -2,6 +2,8 @@
 # Container entrypoint:  web | worker | scheduler | tasks | gateway | manage <args...>
 #   web:       wait for PostgreSQL, apply migrations and idempotent seeds, create the first admin if HAJIRI_ADMIN_EMAIL
 #              and HAJIRI_ADMIN_PASSWORD are set and no such user exists, then serve the web app with waitress.
+#              It never loads demo data (SEC-B-09); for a trial install, load it on purpose:
+#                docker compose ... run --rm web manage seed_demo --database-name hajiri --yes
 #   worker:    background jobs: the scheduler and a task worker in one process (start it after web has migrated).
 #   scheduler: only the scheduler; it enqueues the due jobs as tasks (the split deployment; run exactly one).
 #   tasks:     a task worker (django_tasks_db db_worker) that runs queued tasks; run as many as needed.
@@ -25,11 +27,9 @@ case "$svc" in
     python manage.py migrate --noinput
     python manage.py seed_bs_calendar
     COMPANY_CODE="${COMPANY_CODE:-DEMO}"
-    if [ "$COMPANY_CODE" = "DEMO" ]; then
-      python manage.py seed_demo --database-name "$(python /app/scripts/django_ops.py db-name)" --yes
-    else
-      python /app/scripts/django_ops.py ensure-company "$COMPANY_CODE" "${COMPANY_NAME:-$COMPANY_CODE}" >/dev/null
-    fi
+    # The company to sign in to (kept when it exists). No demo people or terminals: a published demo serial would be a
+    # terminal anyone on the network could push punches for.
+    python /app/scripts/django_ops.py ensure-company "$COMPANY_CODE" "${COMPANY_NAME:-$COMPANY_CODE}" >/dev/null
     python manage.py seed_defaults --company "$COMPANY_CODE" || true
     if [ -n "${HAJIRI_ADMIN_EMAIL:-}" ] && [ -n "${HAJIRI_ADMIN_PASSWORD:-}" ] && ! python /app/scripts/django_ops.py has-user "$HAJIRI_ADMIN_EMAIL"; then
       # The password stays in the environment (HAJIRI_PASSWORD), never on a command line.
