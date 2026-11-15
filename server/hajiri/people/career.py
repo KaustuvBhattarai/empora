@@ -175,7 +175,8 @@ _ASSIGNMENT_COLS = ('valid', 'branch_id', 'org_unit_id', 'manager_id', 'employme
 def split_assignment(employee_id: str, from_: date, changes: dict) -> None:
     """
     Split the employee's effective-dated assignment at `from_` and apply `changes` (branch_id, org_unit_id, manager_id,
-    employment_type) to the period that starts there. Later periods (already planned) keep their own values.
+    employment_type) to the period that starts there. Only the changed columns differ; the period keeps the rest,
+    probation_end included. Later periods (already planned) keep their own values.
     """
     periods = EmployeeAssignment.objects.filter(employee_id=employee_id)
     c = periods.filter(valid__contains=from_).values(*_ASSIGNMENT_COLS).first()
@@ -190,6 +191,9 @@ def split_assignment(employee_id: str, from_: date, changes: dict) -> None:
         return
     merged = {k: (changes[k] if k in changes else c[k]) for k in ('branch_id', 'org_unit_id', 'manager_id')}
     merged['employment_type'] = changes.get('employment_type') or c['employment_type']
+    # Nothing actually changes: no new history period (audit 04 §13 A1).
+    if all(_s(merged[k]) == _s(c[k]) for k in merged):
+        return
     if c['valid'].lower == from_:
         periods.filter(valid__startswith=from_).update(**merged)
         return

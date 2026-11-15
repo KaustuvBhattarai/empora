@@ -190,13 +190,22 @@ def _public(id_: str, company_id: str | None = None) -> dict | None:
 
 
 def get_employee(user: AuthUser, id_: str) -> dict:
+    """One employee for the employee page: the list row plus the names of today's branch, department and manager
+    (audit 04 §13 B9: the page showed ids, and no current manager or department)."""
     id_ = parse_uuid(str(id_))
     if not has_role(user, *READ_ALL):
         assert_manages(user, id_)
     emp = _public(id_, user.company_id)
     if not emp:
         raise NotFoundError('employee not found')
-    return emp
+    return {**emp, **placement_names(user.company_id, emp)}
+
+
+def placement_names(company_id: str, emp: dict) -> dict:
+    def name(model, pk):
+        return model.objects.for_company(company_id).filter(pk=pk).values_list('name_en', flat=True).first() if pk else None
+    return {'branch_name': name(Branch, emp['branch_id']), 'org_unit_name': name(OrgUnit, emp['org_unit_id']),
+            'manager_name': name(Employee, emp['manager_id'])}
 
 
 def _require_hr(user: AuthUser) -> None:
@@ -510,9 +519,10 @@ def assignments(user: AuthUser, id_: str) -> list[dict]:
     id_ = parse_uuid(str(id_))
     assert_manages(user, id_)
     qs = (EmployeeAssignment.objects.for_company(company_id_of(user)).filter(employee_id=id_)
-          .annotate(branch_name=F('branch__name_en'), manager_name=F('manager__name_en')).order_by('valid__startswith')
+          .annotate(branch_name=F('branch__name_en'), manager_name=F('manager__name_en'), org_unit_name=F('org_unit__name_en'))
+          .order_by('valid__startswith')
           .values('employee_id', 'valid', 'branch_id', 'org_unit_id', 'manager_id', 'employment_type', 'probation_end',
-                  'branch_name', 'manager_name'))
+                  'branch_name', 'manager_name', 'org_unit_name'))
     out = []
     for r in qs:
         v = r.pop('valid')

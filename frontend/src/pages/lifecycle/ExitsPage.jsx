@@ -53,7 +53,8 @@ export const exitStatusBadge = (s) => <StatusPill tone={STATUS[s]?.tone}>{STATUS
 const lwdOf = (x) => x.accepted_lwd ?? x.proposed_lwd;
 
 /** The list's filters in the URL (audit 03 §4): which exits, and the stage a count above the list opens. */
-const EXIT_FILTERS = { tab: 'exits', status: 'open', filter: '' };
+// `record` (an employee id) opens "Record an exit" for that person: the employee page's edit form links here.
+const EXIT_FILTERS = { tab: 'exits', status: 'open', filter: '', record: '' };
 const STAGES = {
   pending: (r) => r.status === 'pending',
   accepted: (r) => r.status === 'accepted',
@@ -468,6 +469,11 @@ function ExitsList() {
   const [openId, setOpenId] = useState(null);
   const [rec, setRec] = useState(null);
   const [confirmRec, setConfirmRec] = useState(false);
+  useEffect(() => {
+    if (!f.record) return;
+    setRec({ employeeId: f.record, kind: 'resignation', lwd: null, voluntary: true, reasonCategory: null, reason: '' });
+    setFilters({ record: '' });
+  }, [f.record]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = q.data?.exits ?? [];
   const rows = stage ? all.filter(STAGES[stage]) : all;
   const count = (k) => all.filter(STAGES[k]).length;

@@ -1,8 +1,14 @@
-import { Button, Divider, Group, MultiSelect, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconLock } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { Button, Divider, Group, MultiSelect, Paper, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { IconDoorExit, IconLock, IconTimelineEvent } from '@tabler/icons-react';
+import { useEffect, useMemo, useState } from 'react';
 import { settings as settingsApi, shifts as shiftApi } from '../api';
+import { people } from '../api/people';
+import { createBody, editBody, offDays, toForm } from '../lib/employeeForm';
+import { fmtAd } from '../lib/format';
+import { toast } from '../lib/toast';
 import { DateField } from './BsDatePicker';
+import { EmployeePicker } from './EmployeePicker';
+import { Field } from './Kpi';
 
 const DOW = [
   ['0', 'Sunday'],
@@ -28,6 +34,15 @@ const FISCAL_MONTHS = [
   'Chaitra',
 ];
 
+const EMPLOYMENT_TYPES = [
+  { value: 'regular', label: 'Regular' },
+  { value: 'work_based', label: 'Work-based' },
+  { value: 'time_based', label: 'Time-based' },
+  { value: 'casual', label: 'Casual (up to 7 days a month)' },
+  { value: 'part_time', label: 'Part-time (under 35 h a week)' },
+];
+const NEW_EMPLOYEE = { regime: 'ssf', otEligible: true, weeklyOffDays: [6], employmentType: 'regular', isResident: true };
+
 function Section({ title, hint, children }) {
   return (
     <Stack gap="sm">
@@ -48,11 +63,18 @@ function Section({ title, hint, children }) {
   );
 }
 
-/** Employee master form. PAN and bank account are write-only here; HR reveals them from the profile when needed. */
-export function EmployeeForm({ initial, onSubmit, busy, submitLabel = 'Save changes' }) {
-  const [d, setD] = useState({});
+/**
+ * Employee master form. PAN and bank account are write-only here; HR reveals them from the profile when needed.
+ * Adding someone sets their job, branch, department and manager. On an edit those, and the exit date, are shown
+ * read-only: they change through career events and Exits (`onRecordJobChange`, `onRecordExit`), which keep them
+ * effective-dated and, with maker-checker on, approved by a second HR user. An edit sends only what changed.
+ */
+export function EmployeeForm({ initial, onSubmit, busy, submitLabel = 'Save changes', onRecordJobChange, onRecordExit }) {
+  const base = useMemo(() => (initial ? toForm(initial) : null), [initial]);
+  const [d, setD] = useState(() => base ?? NEW_EMPLOYEE);
   const [branches, setBranches] = useState([]);
   const [shifts, setShifts] = useState([]);
+  const [units, setUnits] = useState([]);
   useEffect(() => {
     settingsApi
       .branches()
@@ -62,59 +84,42 @@ export function EmployeeForm({ initial, onSubmit, busy, submitLabel = 'Save chan
       .list()
       .then((r) => setShifts(r.shifts.map((s) => ({ value: s.id, label: `${s.code}, ${s.start.slice(0, 5)} to ${s.end.slice(0, 5)}` }))))
       .catch(() => undefined);
-  }, []);
-  useEffect(() => {
-    if (!initial) {
-      setD({ regime: 'ssf', otEligible: true, weeklyOffDays: [6], employmentType: 'regular', isResident: true });
-      return;
-    }
-    setD({
-      empCode: initial.emp_code,
-      nameEn: initial.name_en,
-      gender: initial.gender ?? undefined,
-      dob: initial.dob ?? undefined,
-      maritalStatus: initial.marital_status ?? undefined,
-      joinDate: initial.join_date ?? undefined,
-      exitDate: initial.exit_date ?? undefined,
-      designation: initial.designation ?? '',
-      grade: initial.grade ?? '',
-      phone: initial.phone ?? '',
-      email: initial.email ?? '',
-      otEligible: initial.ot_eligible,
-      workFromHome: !!initial.work_from_home,
-      weeklyOffDays: initial.weekly_off_days,
-      regime: initial.regime,
-      ssfId: initial.ssf_id ?? '',
-      pfId: initial.pf_id ?? '',
-      citId: initial.cit_id ?? '',
-      bankCode: initial.bank_code ?? '',
-      bankBranch: initial.bank_branch ?? '',
-      isResident: initial.is_resident,
-      remoteAreaClass: initial.remote_area_class ?? undefined,
-      disability: initial.disability,
-      festivalMonth: initial.festival_month ?? undefined,
-      probationEnd: initial.probation_end ?? undefined,
-      branchId: initial.branch_id ?? undefined,
-      managerId: initial.manager_id ?? undefined,
-      employmentType: initial.employment_type ?? 'regular',
-      shiftId: initial.shift_id ?? undefined,
-    });
+    if (!initial)
+      people
+        .structure()
+        .then((r) => setUnits(r.units.map((u) => ({ value: u.id, label: u.kind === 'team' ? `${u.name_en} (team)` : u.name_en }))))
+        .catch(() => undefined);
   }, [initial]);
+  useEffect(() => {
+    setD(base ?? NEW_EMPLOYEE);
+  }, [base]);
   const s = (k) => (v) => setD((p) => ({ ...p, [k]: v }));
   const str = (k) => d[k] ?? '';
   const submit = async () => {
-    const out = {};
-    for (const [k, v] of Object.entries(d)) {
-      if (v === '' || v === undefined) continue;
-      out[k] = v;
+    if (!initial) {
+      await onSubmit(createBody(d));
+      return;
     }
-    if (initial && d.exitDate === undefined && initial.exit_date) out.exitDate = null;
-    await onSubmit(out);
+    const body = editBody(base, d);
+    if (!Object.keys(body).length) {
+      toast.ok('Nothing to save: no field was changed.');
+      return;
+    }
+    await onSubmit(body);
   };
+  const employment = EMPLOYMENT_TYPES.find((t) => t.value === initial?.employment_type)?.label ?? initial?.employment_type ?? '—';
   return (
     <Stack gap="lg">
       <Section title="Personal details">
         <TextInput label="Full name" required value={str('nameEn')} onChange={(e) => s('nameEn')(e.currentTarget.value)} />
+        <TextInput
+          label="Name in Nepali"
+          description="As on the citizenship certificate. Used on Nepali letters."
+          lang="ne"
+          value={str('nameNe')}
+          onChange={(e) => s('nameNe')(e.currentTarget.value)}
+          maxLength={120}
+        />
         <TextInput
           label="Employee code"
           required
@@ -149,41 +154,80 @@ export function EmployeeForm({ initial, onSubmit, busy, submitLabel = 'Save chan
         />
       </Section>
       <Divider />
-      <Section title="Job">
-        <TextInput label="Designation" value={str('designation')} onChange={(e) => s('designation')(e.currentTarget.value)} />
-        <TextInput label="Grade" value={str('grade')} onChange={(e) => s('grade')(e.currentTarget.value)} />
-        <DateField label="Join date" value={d.joinDate ?? null} onChange={s('joinDate')} />
-        <DateField label="Probation ends" value={d.probationEnd ?? null} onChange={s('probationEnd')} />
-        <Select
-          label="Employment type"
-          value={d.employmentType ?? 'regular'}
-          onChange={s('employmentType')}
-          allowDeselect={false}
-          data={[
-            { value: 'regular', label: 'Regular' },
-            { value: 'work_based', label: 'Work-based' },
-            { value: 'time_based', label: 'Time-based' },
-            { value: 'casual', label: 'Casual (up to 7 days a month)' },
-            { value: 'part_time', label: 'Part-time (under 35 h a week)' },
-          ]}
-        />
-        <Select label="Branch" value={d.branchId ?? null} onChange={s('branchId')} data={branches} clearable />
-        {initial ? (
-          <DateField
-            label="Exit date"
-            value={d.exitDate ?? null}
-            onChange={s('exitDate')}
-            description="Setting this marks the employee as exited."
+      {initial ? (
+        <Stack gap="sm">
+          <Section title="Job">
+            <DateField label="Join date" value={d.joinDate ?? null} onChange={s('joinDate')} />
+            <DateField label="Probation ends" value={d.probationEnd ?? null} onChange={s('probationEnd')} />
+          </Section>
+          <Paper withBorder p="sm">
+            <Stack gap="sm">
+              <Text size="xs" c="dimmed">
+                Job, placement and leaving are recorded as dated events in the career history (with a second HR approval when that safeguard
+                is on), so the history and payroll stay correct.
+              </Text>
+              <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md" verticalSpacing="sm">
+                <Field label="Designation">{initial.designation || '—'}</Field>
+                <Field label="Grade">{initial.grade || '—'}</Field>
+                <Field label="Employment type">{employment}</Field>
+                <Field label="Branch">{initial.branch_name ?? '—'}</Field>
+                <Field label="Department">{initial.org_unit_name ?? '—'}</Field>
+                <Field label="Reports to">{initial.manager_name ?? '—'}</Field>
+                <Field label="Exit date">{initial.exit_date ? fmtAd(initial.exit_date) : '—'}</Field>
+              </SimpleGrid>
+              <Group gap="xs">
+                {onRecordJobChange ? (
+                  <Button
+                    size="xs"
+                    variant="default"
+                    leftSection={<IconTimelineEvent size={14} stroke={1.6} />}
+                    onClick={onRecordJobChange}
+                  >
+                    Record a job change
+                  </Button>
+                ) : null}
+                {onRecordExit ? (
+                  <Button size="xs" variant="default" leftSection={<IconDoorExit size={14} stroke={1.6} />} onClick={onRecordExit}>
+                    Record an exit
+                  </Button>
+                ) : null}
+              </Group>
+            </Stack>
+          </Paper>
+        </Stack>
+      ) : (
+        <Section title="Job">
+          <TextInput label="Designation" value={str('designation')} onChange={(e) => s('designation')(e.currentTarget.value)} />
+          <TextInput label="Grade" value={str('grade')} onChange={(e) => s('grade')(e.currentTarget.value)} />
+          <DateField label="Join date" value={d.joinDate ?? null} onChange={s('joinDate')} />
+          <DateField label="Probation ends" value={d.probationEnd ?? null} onChange={s('probationEnd')} />
+          <Select
+            label="Employment type"
+            value={d.employmentType ?? 'regular'}
+            onChange={s('employmentType')}
+            allowDeselect={false}
+            data={EMPLOYMENT_TYPES}
           />
-        ) : null}
-      </Section>
+          <Select label="Branch" value={d.branchId ?? null} onChange={s('branchId')} data={branches} clearable />
+          <Select
+            label="Department"
+            value={d.orgUnitId ?? null}
+            onChange={s('orgUnitId')}
+            data={units}
+            clearable
+            searchable
+            nothingFoundMessage="No department or team by that name"
+          />
+          <EmployeePicker label="Reports to" value={d.managerId ?? null} onChange={(v) => s('managerId')(v)} />
+        </Section>
+      )}
       <Divider />
       <Section title="Schedule">
         <Select label="Shift" value={d.shiftId ?? null} onChange={s('shiftId')} data={shifts} clearable />
         <MultiSelect
           label="Weekly off days"
           value={(d.weeklyOffDays ?? [6]).map(String)}
-          onChange={(v) => s('weeklyOffDays')(v.map(Number))}
+          onChange={(v) => s('weeklyOffDays')(offDays(v))}
           data={DOW.map(([v, l]) => ({ value: v, label: l }))}
         />
         <Switch
@@ -235,7 +279,7 @@ export function EmployeeForm({ initial, onSubmit, busy, submitLabel = 'Save chan
           label="Festival allowance month"
           description="Defaults to Ashwin (Dashain). The employee may choose another month."
           value={d.festivalMonth ? String(d.festivalMonth) : null}
-          onChange={(v) => s('festivalMonth')(v ? Number(v) : undefined)}
+          onChange={(v) => s('festivalMonth')(v ? Number(v) : null)}
           data={FISCAL_MONTHS.map((m, i) => ({ value: String(i + 1), label: m }))}
           clearable
         />

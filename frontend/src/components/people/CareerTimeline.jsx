@@ -9,7 +9,7 @@ import {
   IconTrendingUp,
   IconUserPlus,
 } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { people } from '../../api/people';
 import { useFeatures } from '../../lib/features';
 import { fmtAd, todayNpt } from '../../lib/format';
@@ -65,7 +65,7 @@ const SEPARATION = [
 ];
 
 /** The employee's career, newest first. HR records promotions, transfers, confirmations and separations from here. */
-export function CareerTimeline({ employeeId, canEdit, onChanged }) {
+export function CareerTimeline({ employeeId, canEdit, onChanged, startWith, onStarted }) {
   const q = useQuery(() => people.career(employeeId), [employeeId]);
   const structure = useQuery(() => people.structure(), [], { enabled: canEdit });
   const [form, setForm] = useState(null);
@@ -73,6 +73,12 @@ export function CareerTimeline({ employeeId, canEdit, onChanged }) {
   const setD = (k, v) => setForm((f) => f && { ...f, details: { ...f.details, [k]: v === null || v === '' ? undefined : v } });
   const today = todayNpt();
   const exitsOn = useFeatures().on('lifecycle');
+  // Opened from elsewhere (the edit form's "Record a job change" or "Record an exit"): start the recorder on that kind.
+  useEffect(() => {
+    if (!startWith || !canEdit) return;
+    setForm({ kind: startWith, effectiveDate: todayNpt(), details: {}, note: '' });
+    onStarted?.();
+  }, [startWith, canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async () => {
     if (!form?.effectiveDate) return;

@@ -1,7 +1,7 @@
 import { Avatar, Button, Drawer, Group, Paper, SimpleGrid, Stack, Table, Tabs, Text } from '@mantine/core';
 import { IconEye, IconFingerprint, IconLock, IconPencil, IconReceipt, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { biometrics as bioApi, employees as empApi, leave as leaveApi, payroll as payApi } from '../../api';
 import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -9,12 +9,15 @@ import { DataTable } from '../../components/DataTable';
 import { EmployeeForm } from '../../components/EmployeeForm';
 import { EmptyState } from '../../components/EmptyState';
 import { Field } from '../../components/Kpi';
+import { NepaliName } from '../../components/NepaliName';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, fmtTime, NPT_OFFSET_MIN } from '../../lib/format';
+import { useFeatures } from '../../lib/features';
 import { toast } from '../../lib/toast';
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { LeaveApplyForm } from '../employee/LeavePage';
 import { EmployeeDocumentsTab } from '../documents/EmployeeDocumentsTab';
 import { LifecycleSection } from '../lifecycle/LifecycleSection';
@@ -61,6 +64,11 @@ export default function EmployeeDetailPage() {
   const [busy, setBusy] = useState(false);
   const [shred, setShred] = useState(false);
   const [editing, setEditing] = useState(false);
+  // The open tab is in the URL (?tab=career), so a link can open the career history; `careerStart` opens its recorder.
+  const [{ tab }, setFilters] = useUrlFilters({ tab: 'overview' });
+  const [careerStart, setCareerStart] = useState(null);
+  const nav = useNavigate();
+  const exitsOn = useFeatures().on('lifecycle');
   const e = emp.data?.employee;
   const back = { to: '/employees', label: 'Employees' };
   if (emp.error)
@@ -90,6 +98,7 @@ export default function EmployeeDetailPage() {
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
             <Avatar component="span" name={e.name_en} size={40} radius="xl" color="brand" variant="light" />
             {e.name_en}
+            <NepaliName size="md">{e.name_ne}</NepaliName>
           </span>
         }
         subtitle={subtitle}
@@ -112,7 +121,7 @@ export default function EmployeeDetailPage() {
           </>
         }
       />
-      <Tabs defaultValue="overview" keepMounted={false}>
+      <Tabs value={tab} onChange={(v) => setFilters({ tab: v ?? 'overview' })} keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="overview">Overview</Tabs.Tab>
           <Tabs.Tab value="profile">Profile</Tabs.Tab>
@@ -132,6 +141,19 @@ export default function EmployeeDetailPage() {
           <Stack gap="lg">
             <Paper withBorder p="lg">
               <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="lg" verticalSpacing="md">
+                <Field label="Branch">{e.branch_name ?? '—'}</Field>
+                <Field label="Department">{e.org_unit_name ?? '—'}</Field>
+                <Field label="Reports to">
+                  {e.manager_id && e.manager_name ? (
+                    canOpen(`/employees/${e.manager_id}`) ? (
+                      <Link to={`/employees/${e.manager_id}`}>{e.manager_name}</Link>
+                    ) : (
+                      e.manager_name
+                    )
+                  ) : (
+                    '—'
+                  )}
+                </Field>
                 <Field label="Email">{e.email ?? '—'}</Field>
                 <Field label="Phone">{e.phone ?? '—'}</Field>
                 <Field label="Gender">{humanize(e.gender)}</Field>
@@ -196,6 +218,8 @@ export default function EmployeeDetailPage() {
           <CareerTimeline
             employeeId={id}
             canEdit={hasRole('hr')}
+            startWith={careerStart}
+            onStarted={() => setCareerStart(null)}
             onChanged={() => {
               void emp.reload();
               void assignments.reload();
@@ -264,7 +288,7 @@ export default function EmployeeDetailPage() {
             loading={assignments.loading}
             error={assignments.error}
             emptyTitle="No employment history yet"
-            emptyHint="Changes to branch, manager or employment type are recorded here."
+            emptyHint="Changes to branch, department, manager or employment type are recorded here."
             columns={[
               { key: 'valid', header: 'Period', render: (r) => <span className="num">{fmtRange(r.valid)}</span> },
               {
@@ -272,8 +296,9 @@ export default function EmployeeDetailPage() {
                 header: 'Type',
                 render: (r) => EMPLOYMENT[String(r.employment_type)] ?? humanize(r.employment_type),
               },
-              { key: 'branch_id', header: 'Branch', render: (r) => String(r.branch_id ?? '—') },
-              { key: 'manager_id', header: 'Manager', render: (r) => String(r.manager_id ?? '—') },
+              { key: 'branch', header: 'Branch', render: (r) => r.branch_name ?? '—' },
+              { key: 'unit', header: 'Department', render: (r) => r.org_unit_name ?? '—' },
+              { key: 'manager', header: 'Manager', render: (r) => r.manager_name ?? '—' },
             ]}
           />
         </Tabs.Panel>
@@ -455,7 +480,7 @@ export default function EmployeeDetailPage() {
                   </Text>
                 ),
               },
-              { key: 'actor_id', header: 'By', render: (r) => r.actor_id ?? 'System' },
+              { key: 'actor', header: 'By', render: (r) => r.actor_name ?? (r.actor_id ? 'A removed user' : 'System') },
             ]}
           />
         </Tabs.Panel>
@@ -465,6 +490,28 @@ export default function EmployeeDetailPage() {
         <EmployeeForm
           initial={e}
           busy={busy}
+          onRecordJobChange={
+            hasRole('hr')
+              ? () => {
+                  setEditing(false);
+                  setFilters({ tab: 'career' });
+                  setCareerStart('promotion');
+                }
+              : undefined
+          }
+          onRecordExit={
+            hasRole('hr')
+              ? () => {
+                  setEditing(false);
+                  if (exitsOn) {
+                    nav(`/employees/exits?record=${id}`);
+                    return;
+                  }
+                  setFilters({ tab: 'career' });
+                  setCareerStart('separation');
+                }
+              : undefined
+          }
           onSubmit={async (draft) => {
             setBusy(true);
             try {

@@ -125,6 +125,39 @@ def test_a_save_that_changes_nothing_writes_nothing_and_fields_can_be_cleared(wo
         emp.update_employee(w.hr, w.peer_id, {'probationEnd': '2024-06-01'})
 
 
+def test_the_employee_page_names_the_current_branch_department_and_manager(world):
+    """Audit 04 §13 B9: names, not ids, and the current manager and department; a new employee can be given both."""
+    w = world
+    unit = str(one("INSERT INTO org_unit (company_id, kind, code, name_en) VALUES (%s, 'department', 'ENG', 'Engineering') "
+                   'RETURNING id', [w.company.id])['id'])
+    sita = emp.get_employee(w.hr, w.sita_id)
+    assert (sita['branch_name'], sita['manager_name'], sita['org_unit_name']) == ('Kathmandu', 'Ram Bahadur', None)
+    new_id = emp.create_employee(w.hr, {'empCode': 'E900', 'nameEn': 'New Joiner', 'nameNe': 'नयाँ कर्मचारी', 'joinDate': '2026-01-01',
+                                        'branchId': w.branch_id, 'orgUnitId': unit, 'managerId': w.ram_id, 'probationEnd': '2026-06-30'})
+    e = emp.get_employee(w.hr, new_id)
+    assert (e['name_ne'], e['org_unit_name'], e['manager_name']) == ('नयाँ कर्मचारी', 'Engineering', 'Ram Bahadur')
+    assert [a['manager_name'] for a in emp.assignments(w.hr, new_id)] == ['Ram Bahadur']
+    # A foreign manager or department is refused, not named.
+    with pytest.raises(BadRequestError, match='org unit does not exist in your company'):
+        emp.create_employee(w.foreign_hr, {'empCode': 'X9', 'nameEn': 'Other', 'orgUnitId': unit})
+
+
+def test_a_career_event_that_changes_nothing_adds_no_history_period_and_a_change_keeps_probation_end(world):
+    """Audit 04 §13 A1, through the career path the placement fields now take."""
+    from hajiri.people import service as ppl
+    from tests.support.sql import execute
+    w = world
+    execute("UPDATE employee_assignment SET probation_end = '2025-07-01' WHERE employee_id = %s", [w.peer_id])
+    today = npt_today().isoformat()
+    ppl.record_career(w.hr, w.peer_id, {'kind': 'transfer', 'effectiveDate': today, 'details': {'branchId': w.branch_id}})
+    assert len(rows('SELECT 1 FROM employee_assignment WHERE employee_id = %s', [w.peer_id])) == 1
+    ppl.record_career(w.hr, w.peer_id, {'kind': 'manager_change', 'effectiveDate': today, 'details': {'managerId': w.ram_id}})
+    periods = rows('SELECT branch_id, manager_id, probation_end FROM employee_assignment WHERE employee_id = %s '
+                   'ORDER BY lower(valid)', [w.peer_id])
+    assert len(periods) == 2 and str(periods[1]['manager_id']) == w.ram_id and str(periods[1]['branch_id']) == w.branch_id
+    assert all(str(p['probation_end']) == '2025-07-01' for p in periods)
+
+
 def test_update_pan_history_masks_it(world):
     w = world
     emp.update_employee(w.hr, w.sita_id, {'pan': '111222333'})

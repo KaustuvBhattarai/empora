@@ -125,7 +125,9 @@ def summary(user: AuthUser) -> dict:
     today = npt_today()
     active = Q(status=ACTIVE)
     t = (with_current_assignment(Employee.objects.for_company(company_id), today)
-         .annotate(probation=Coalesce(F('a__probation_end'), F('probation_end')))
+         # The employee's probation end is the one the form, confirmation and extension keep current; an assignment
+         # period's own value (older data) only fills a gap.
+         .annotate(probation=Coalesce(F('probation_end'), F('a__probation_end')))
          .aggregate(active=Count('id', filter=active),
                     joined_30d=Count('id', filter=active & Q(join_date__gt=today - timedelta(days=30))),
                     on_probation=Count('id', filter=active & Q(confirmed_on__isnull=True, probation__gte=today)),
