@@ -119,12 +119,25 @@ class PeriodInput(TypedDict):
     monthIndexInFy: int
 
 
+class NightOt(TypedDict):
+    # Overtime minutes worked in the night window on one day, and the premium rate recorded for that day.
+    minutes: int
+    rate: str
+
+
 class AttendanceInput(TypedDict):
     # Days paid in this period (calendar days of the BS month minus unpaid days).
     paidDays: str
     lopDays: str
     otHours: str
     otDayType: NotRequired[Literal['working', 'weekly_off', 'holiday']]
+    # Days of employment in the period (26-day proration of joiners and leavers).
+    employedDays: NotRequired[str]
+    # Overtime minutes by day type, paid at each day type's ot.multiplier (adds up to otHours); without it all
+    # overtime is paid at the otDayType (default working) rate, as the recorded cases are.
+    otMinutesByDayType: NotRequired[dict[str, int]]
+    # Night premium on overtime: hourly basic x rate for each hour in the night window.
+    nightOt: NotRequired[list[NightOt]]
 
 
 class YtdInput(TypedDict):

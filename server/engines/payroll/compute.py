@@ -11,7 +11,7 @@ from ._js import js_get, js_member, js_mod, js_truthy, nullish
 from .formula import EvalEnv, FormulaError, evaluate_formula, formula_references
 from .numeric import (
     UNDEFINED, ZERO, D, Decimal, dmax, dmin, dsum, engine_context, is_neg, js_num_str, js_str, max0, paisa, rupee,
-    to_fixed,
+    to_dp, to_fixed,
 )
 from .tax import compute_tds
 from .types import ComponentDef, Line, PayrollInput, PayrollResult, ProrationBasis
@@ -35,6 +35,48 @@ class PayrollError(Exception):
 
 # One below the numeric(14,2) ceiling of payslip lines.
 MAX_LINE_AMOUNT = Decimal('1e12')
+
+
+def _hours(minutes: int) -> Decimal:
+    return to_dp(D(minutes) / D(60), 2)
+
+
+def _ot_by_day_type(ot_hours: Decimal, hourly: Decimal, mult: Decimal, by_type: dict[str, int] | None, night: list,
+                    multipliers: dict, basic_full: Decimal, divisor: Any) -> tuple[Decimal, dict[str, Any], str]:
+    """Overtime paid at each day type's multiplier (05 §6.1 #6) plus the night premium (#5). Minutes are grouped by
+    multiplier before they become hours, so with one multiplier for every day type the amount is exactly the single-rate
+    amount."""
+    groups: dict[Decimal, int] = {}
+    if by_type:
+        for day_type, minutes in by_type.items():
+            if int(minutes) > 0:
+                m = D(js_get(multipliers, day_type))
+                groups[m] = groups.get(m, 0) + int(minutes)
+        if _hours(sum(groups.values())) != ot_hours:
+            raise PayrollError('otMinutesByDayType does not add up to otHours')
+        parts = [(_hours(n), m) for m, n in groups.items()]
+    else:
+        parts = [(ot_hours, mult)]
+    rates: dict[Decimal, int] = {}
+    for n in night:
+        rates[D(n['rate'])] = rates.get(D(n['rate']), 0) + int(n['minutes'])
+    premium = [(_hours(n), r) for r, n in rates.items()]
+    exact = dsum(h * hourly * m for h, m in parts) + dsum(h * hourly * r for h, r in premium)
+    amt = rupee(exact)
+    per = f'(basic {_fx(basic_full)} ÷ {js_num_str(divisor)})'
+    text = ' + '.join(f'{_fx(h)} h × {per} × {_fx(m)}' for h, m in parts)
+    if premium:
+        text += ' + night premium ' + ' + '.join(f'{_fx(h)} h × {per} × {_fx(r)}' for h, r in premium)
+    basis: dict[str, Any] = {'hours': _fx(ot_hours), 'hourlyBasic': _fx(paisa(hourly)), 'divisor': divisor,
+                             'byMultiplier': [{'hours': _fx(h), 'multiplier': _fx(m)} for h, m in parts]}
+    if by_type:
+        basis['minutesByDayType'] = {k: int(v) for k, v in by_type.items() if int(v) > 0}
+    if premium:
+        basis['nightPremium'] = [{'hours': _fx(h), 'rate': _fx(r)} for h, r in premium]
+    if len(parts) == 1:
+        basis['multiplier'] = _fx(parts[0][1])
+    return (amt, basis, f'{text} = {_fx(amt)} (Labour Act Sec 31(1); night premium: company policy)' if premium
+            else f'{text} = {_fx(amt)} (Labour Act Sec 31(1))')
 
 
 def _fx(v: Decimal) -> str:
@@ -262,10 +304,14 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             mult = D(js_get(rules['ot.multiplier'], nullish(attendance.get('otDayType'), 'working')))
             divisor = policy['hourlyDivisor']
             hourly = basic_full / D(divisor)
-            amt = rupee(ot_hours * hourly * mult)
-            return (amt, {'hours': _fx(ot_hours), 'hourlyBasic': _fx(paisa(hourly)), 'multiplier': _fx(mult), 'divisor': divisor},
-                    f'{_fx(ot_hours)} h × (basic {_fx(basic_full)} ÷ {js_num_str(divisor)}) × {_fx(mult)} = {_fx(amt)} '
-                    f'(Labour Act Sec 31(1))')
+            by_type = attendance.get('otMinutesByDayType')
+            night = [n for n in attendance.get('nightOt') or [] if int(n['minutes']) > 0 and D(n['rate']) > 0]
+            if not by_type and not night:
+                amt = rupee(ot_hours * hourly * mult)
+                return (amt, {'hours': _fx(ot_hours), 'hourlyBasic': _fx(paisa(hourly)), 'multiplier': _fx(mult), 'divisor': divisor},
+                        f'{_fx(ot_hours)} h × (basic {_fx(basic_full)} ÷ {js_num_str(divisor)}) × {_fx(mult)} = {_fx(amt)} '
+                        f'(Labour Act Sec 31(1))')
+            return _ot_by_day_type(ot_hours, hourly, mult, by_type, night, rules['ot.multiplier'], basic_full, divisor)
         if code == 'FESTIVAL':
             due = js_truthy(extras.get('forceFestivalAllowance')) or (period['bsMonth'] == festival_month and not ytd['festivalPaid'])
             if not due:

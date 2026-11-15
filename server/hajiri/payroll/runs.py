@@ -519,8 +519,45 @@ def payable_ot_slips(employee_id: str, from_: str, to: str, eligible: bool) -> l
     ids = set(approved.filter(local_date__range=(from_, to)).values_list('id', flat=True))
     if eligible:
         ids |= set(late_ot_slips(approved, from_).values_list('id', flat=True))
-    return [{'id': str(i), 'min': m, 'dayType': t, 'date': iso(d)}
-            for i, m, t, d in approved.filter(pk__in=ids).order_by('local_date').values_list('id', 'approved_min', 'day_type', 'local_date')]
+    out = []
+    for i, m, t, d, ot in (approved.filter(pk__in=ids).order_by('local_date')
+                           .values_list('id', 'approved_min', 'day_type', 'local_date', 'attendance_day__ot')):
+        slip = {'id': str(i), 'min': m, 'dayType': t, 'date': iso(d)}
+        night, rate = _night_ot(ot, m)
+        if night:
+            slip.update(nightMin=night, nightRate=rate)
+        out.append(slip)
+    return out
+
+
+def _night_ot(ot, approved_min: int) -> tuple[int, str | None]:
+    """The night overtime of one slip: the night-window minutes attendance recorded for the day (only when the
+    company's night window is on, with the premium rate then in force), at most the approved overtime minutes, so the
+    premium is never paid on more minutes than the overtime paid."""
+    if not isinstance(ot, dict):
+        return 0, None
+    try:
+        minutes, rate = int(ot.get('nightMinutes') or 0), D(str(ot.get('nightPremiumRate') or 0))
+    except (TypeError, ValueError, ArithmeticError):
+        return 0, None
+    if minutes <= 0 or not rate > 0:
+        return 0, None
+    return min(minutes, approved_min), to_fixed(rate, 4)
+
+
+def ot_split(slips: list[dict]) -> dict:
+    """Engine inputs for overtime by day type and the night premium, only where they change something: all-working
+    overtime without a night premium is paid as before."""
+    out: dict[str, Any] = {}
+    by_type: dict[str, int] = {}
+    for sl in slips:
+        by_type[sl['dayType']] = by_type.get(sl['dayType'], 0) + int(sl['min'])
+    if any(t != 'working' and n > 0 for t, n in by_type.items()):
+        out['otMinutesByDayType'] = by_type
+    night = [{'minutes': int(sl['nightMin']), 'rate': sl['nightRate']} for sl in slips if sl.get('nightMin')]
+    if night:
+        out['nightOt'] = night
+    return out
 
 
 def _loans(employee_id: str, bs_year: int, bs_month: int) -> list[dict]:
@@ -711,10 +748,10 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 # employedDays lets the engine prorate a joiner's or leaver's month correctly on the 26-day basis
                 # (docs/payroll-corrections.md §3.1); payslips locked before it was passed keep their recorded input.
                 attendance = {'paidDays': to_fixed(paid_days, 2), 'lopDays': to_fixed(lop, 2), 'otHours': ot_text,
-                              'employedDays': to_fixed(D(employed_days), 2)}
+                              'employedDays': to_fixed(D(employed_days), 2), **ot_split(ot_slips)}
             elif is_final:
                 # Settlement items only: no salary days (the regular run paid them), late overtime still paid.
-                attendance = {'paidDays': '0', 'lopDays': '0', 'otHours': ot_text}
+                attendance = {'paidDays': '0', 'lopDays': '0', 'otHours': ot_text, **ot_split(ot_slips)}
             else:
                 attendance = {'paidDays': str(p['days']), 'lopDays': '0', 'otHours': '0'}
             input_: dict[str, Any] = {
