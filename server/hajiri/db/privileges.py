@@ -68,8 +68,16 @@ FULL: frozenset[str] = frozenset({
     'time_activity', 'time_client', 'time_entry', 'time_project', 'time_project_member', 'timesheet', 'travel_bill',
     'travel_request', 'travel_settlement', 'user_group', 'user_group_member', 'user_recovery_code', 'work_break',
     'workflow_definition', 'workflow_instance',
-    'retention_review',                         # WP6 part 1: dry runs and HR sign-offs of the retention schedule
-    'survey_participation',                     # WP6 part 1: who answered a survey, apart from the answers
+}) | frozenset({
+    # Industrial baseline (docs/industrial-baseline.md): organisation, worker categories and labour suppliers, rotations
+    # shop-floor access and allowance rules. The gateway also reads branch_device_user (its column grant is in
+    # provision-roles.sql).
+    'allowance_rule', 'branch_device_user', 'contractor', 'cost_centre', 'crew', 'crew_member', 'employee_badge', 'shift_pattern',
+    'shift_pattern_day', 'sign_in_pin', 'worker_category',
+}) | frozenset({
+    # WP6 part 1 (data protection).
+    'retention_review',                         # dry runs and HR sign-offs of the retention schedule
+    'survey_participation',                     # who answered a survey, apart from the answers
 })
 
 

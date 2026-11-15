@@ -175,6 +175,7 @@ class LetterLinkIn(serializers.Serializer):
     letterId = serializers.UUIDField()
 
 
+@extend_schema_serializer(component_name='RelationsReasonIn')
 class ReasonIn(serializers.Serializer):
     reason = Text(1000)
 
@@ -243,6 +244,7 @@ class DismissIn(serializers.Serializer):
     acknowledge = serializers.BooleanField(default=False)
 
 
+@extend_schema_serializer(component_name='PushDeviceIn')
 class DeviceIn(serializers.Serializer):
     token = serializers.RegexField(r'^[A-Za-z0-9_-]+$', min_length=16, max_length=200, trim_whitespace=False,
                                    error_messages={'invalid': 'Invalid string'})

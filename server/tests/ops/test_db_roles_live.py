@@ -95,7 +95,8 @@ def test_the_gateway_role_reads_no_user_salary_or_personal_data(db):
                 'DELETE FROM device WHERE false', 'UPDATE device SET status = status WHERE false',
                 'UPDATE audit_log SET action = action WHERE false', 'CREATE TABLE public.probe (id int)',
                 'SELECT 1 FROM audit_log', 'SELECT * FROM public.hj_audit_head()', 'SELECT 1 FROM security_alert',
-                'SELECT action FROM gateway_audit_event', 'SELECT 1 FROM kiosk_ticket_use'):
+                'SELECT action FROM gateway_audit_event', 'SELECT 1 FROM kiosk_ticket_use',
+                'SELECT 1 FROM sign_in_pin', 'SELECT 1 FROM employee_badge', 'SELECT created_by FROM branch_device_user'):
         assert gateway_refused(sql), sql
     gateway = unquote(urlparse(GATEWAY_URL).username)
     assert one(f"SELECT has_table_privilege('{gateway}', 'punch_signing_key', 'INSERT'), "      # only the gateway records
@@ -104,7 +105,8 @@ def test_the_gateway_role_reads_no_user_salary_or_personal_data(db):
     for sql in ('SELECT id, company_id, status FROM employee LIMIT 1', 'SELECT serial_no FROM device LIMIT 1',
                 'SELECT key_id, public_key FROM punch_signing_key LIMIT 1',
                 'SELECT id, device_user_pin, key_version FROM biometric_template LIMIT 1',
-                'SELECT employee_id, local_date, version, locked_at FROM attendance_day LIMIT 1'):
+                'SELECT employee_id, local_date, version, locked_at FROM attendance_day LIMIT 1',
+                'SELECT branch_id, device_user_pin, valid, employee_id FROM branch_device_user LIMIT 1'):
         assert not gateway_refused(sql), sql
 
 

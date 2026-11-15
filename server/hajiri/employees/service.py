@@ -37,8 +37,8 @@ PUBLIC_FIELDS = ('id', 'company_id', 'emp_code', 'name_en', 'name_ne', 'gender',
                  'designation', 'grade', 'phone', 'email', 'ot_eligible', 'work_from_home', 'weekly_off_days', 'status', 'regime',
                  'ssf_id', 'pf_id', 'cit_id', 'bank_code', 'bank_branch', 'bank_account_last4', 'is_resident', 'remote_area_class',
                  'disability', 'festival_month', 'probation_end', 'created_at', 'has_pan', 'branch_id', 'org_unit_id',
-                 'manager_id', 'employment_type', 'shift_id')
-_IDS = ('id', 'company_id', 'branch_id', 'org_unit_id', 'manager_id', 'shift_id')
+                 'manager_id', 'employment_type', 'shift_id', 'worker_category_id', 'engagement_type', 'contractor_id')
+_IDS = ('id', 'company_id', 'branch_id', 'org_unit_id', 'manager_id', 'shift_id', 'worker_category_id', 'contractor_id')
 
 # Specialist admins need the employee list and cards (not PAN, bank or edits) to do payroll and attendance work.
 READ_ALL = ('payroll_admin', 'attendance_admin')
@@ -77,7 +77,10 @@ def public_rows(qs=None, today: date | None = None):
     return (qs.annotate(a=FilteredRelation('employee_assignments', condition=Q(employee_assignments__valid__contains=today)))
             .annotate(has_pan=ExpressionWrapper(Q(pan_enc__isnull=False), output_field=BooleanField()),
                       branch_id=F('a__branch_id'), org_unit_id=F('a__org_unit_id'), manager_id=F('a__manager_id'),
-                      employment_type=F('a__employment_type'), shift_id=Subquery(shift))
+                      employment_type=F('a__employment_type'), shift_id=Subquery(shift),
+                      # Industrial baseline: contract labour and the worker category stay visible in lists.
+                      worker_category_id=F('a__worker_category_id'), engagement_type=F('a__engagement_type'),
+                      contractor_id=F('a__contractor_id'))
             .values(*PUBLIC_FIELDS))
 
 

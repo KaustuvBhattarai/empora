@@ -260,6 +260,11 @@ GENERIC = {
          'hint': 'Days with no shift, roster or shift assignment. Until you choose, pay runs stop at pre-flight while there are any. '
                  'Payroll > Employees without a shift lists them.',
          'options': [('undecided', 'Not decided yet (pre-flight stops)'), ('paid', 'Paid as worked'), ('unpaid', 'Not paid (deducted)')]},
+        {'key': 'dailyWageDays', 'label': 'Days a daily wage pays', 'type': 'select',
+         'hint': 'For people on a daily wage. A default for your company to confirm.',
+         'options': [('paid_days', 'Paid days, weekly offs and holidays included'), ('worked_days', 'Days worked only')]},
+        {'key': 'dailyWageHours', 'label': 'Hours in a wage day', 'type': 'number', 'suffix': 'h',
+         'hint': "Turns a daily wage into an hourly rate for overtime, and an hourly wage into a day's pay. Default 8."},
     ]),
     'notify': ('notifications.policy', 'Notifications', 'When reminders and digests go out.', [
         {'key': 'quietHoursStart', 'label': 'Quiet hours start', 'type': 'text', 'hint': 'HH:MM. No push notifications during quiet hours.'},

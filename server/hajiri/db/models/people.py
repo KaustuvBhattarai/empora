@@ -213,6 +213,10 @@ class EmployeeAssignment(models.Model):
         CASUAL = 'casual', 'Casual'
         PART_TIME = 'part_time', 'Part time'
 
+    class EngagementType(models.TextChoices):
+        DIRECT = 'direct', 'Direct'
+        CONTRACT_LABOUR = 'contract_labour', 'Contract labour'
+
     pk = models.CompositePrimaryKey('employee_id', 'valid')
     employee = models.ForeignKey(Employee, models.DO_NOTHING, related_name='employee_assignments')
     valid = DateRangeField()
@@ -221,6 +225,13 @@ class EmployeeAssignment(models.Model):
     manager = models.ForeignKey(Employee, models.DO_NOTHING, related_name='employee_assignments_as_manager', blank=True, null=True)
     employment_type = models.TextField(choices=EmploymentType)
     probation_end = models.DateField(blank=True, null=True)
+    # Industrial baseline (docs/industrial-baseline.md). Optional: an assignment with none of them works as before.
+    cost_centre = models.ForeignKey('CostCentre', models.DO_NOTHING, related_name='employee_assignments', blank=True, null=True)
+    worker_category = models.ForeignKey('WorkerCategory', models.DO_NOTHING, related_name='employee_assignments', blank=True,
+                                        null=True)
+    engagement_type = models.TextField(choices=EngagementType, db_default='direct')
+    # Set exactly when engagement_type is contract_labour (the database checks it).
+    contractor = models.ForeignKey('Contractor', models.DO_NOTHING, related_name='employee_assignments', blank=True, null=True)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -549,6 +560,9 @@ class OrgUnit(models.Model):
     class Kind(models.TextChoices):
         DEPARTMENT = 'department', 'Department'
         TEAM = 'team', 'Team'
+        SECTION = 'section', 'Section'
+        LINE = 'line', 'Production line'
+        CELL = 'cell', 'Cell'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='org_units')
@@ -561,6 +575,8 @@ class OrgUnit(models.Model):
     head_employee = models.ForeignKey(Employee, models.DO_NOTHING, related_name='org_units_as_head', blank=True, null=True)
     description = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # The default cost centre of the people in this unit (and the units below it that name none).
+    cost_centre = models.ForeignKey('CostCentre', models.DO_NOTHING, related_name='org_units', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

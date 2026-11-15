@@ -80,5 +80,7 @@
  "worker/tasks.py": 9,
  "workflow/flow_admin.py": 9,
  "workflow/flows.py": 9,
- "workflow/service.py": 10
+ "workflow/service.py": 10,
+ "workforce/eligibility.py": 1,
+ "workforce/shopfloor.py": 1
 }

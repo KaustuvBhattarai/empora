@@ -201,6 +201,14 @@ class OneTimeInput(TypedDict):
     note: NotRequired[str]
 
 
+class WageInput(TypedDict):
+    """A daily or hourly wage (docs/industrial-baseline.md §6): units are the days or hours paid in the period."""
+    basis: Literal['daily', 'hourly']
+    rate: str
+    units: str
+    hoursPerDay: int | str
+
+
 class PayrollInput(TypedDict):
     employee: EmployeeInput
     period: PeriodInput
@@ -214,6 +222,7 @@ class PayrollInput(TypedDict):
     rules: RuleSet
     policy: PayrollPolicy
     extras: NotRequired[ExtrasInput]
+    wage: NotRequired[WageInput]
 
 
 class Line(TypedDict):

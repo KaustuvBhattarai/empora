@@ -380,6 +380,9 @@ def create_request(user: AuthUser, body: dict) -> dict:
                             'can adjust your leave balance and correct pay in a later pay run')
     if t['gender_scope'] != LeaveType.GenderScope.ALL and t['gender_scope'] != emp['gender']:
         raise BadRequestError(f"{t['name_en']} is not available for this employee")
+    from hajiri.workforce.eligibility import leave_allowed
+    if not leave_allowed(employee_id, b['from'], t['code']):
+        raise BadRequestError(f"{t['name_en']} is not available for this employee's worker category")
     policy = leave_policy(emp['company_id'])
     if emp['join_date']:
         service_days = (date.fromisoformat(b['from']) - date.fromisoformat(emp['join_date'])).days
