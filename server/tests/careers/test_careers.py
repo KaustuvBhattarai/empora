@@ -31,11 +31,16 @@ def _open_job(**extra):
     return co, hr, jid
 
 
-def test_rate_limiter_window():
-    lim = careers.RateLimiter(2, 60)
-    assert lim.allow('a', 0) and lim.allow('a', 1) and not lim.allow('a', 2)
-    assert lim.allow('b', 2)
-    assert lim.allow('a', 61.5)
+def test_apply_limiter_window_is_shared_and_slides():
+    """The limiter lives in the database (every process sees it) and forgets an application after an hour."""
+    from tests.support.sql import execute
+    lim = careers.ApplyLimiter()
+    for _ in range(lim.limit):
+        assert not lim.over('198.51.100.1')
+        lim.hit('198.51.100.1')
+    assert lim.over('198.51.100.1') and not lim.over('198.51.100.2')
+    execute("UPDATE rate_limit_event SET created_at = now() - interval '61 minutes'")
+    assert not lim.over('198.51.100.1')
 
 
 def test_single_company_install_needs_no_code_and_hides_salary_unless_shown():
@@ -72,7 +77,8 @@ def test_api_apply_creates_candidate_events_and_watchers_once():
     assert n['payload'] == {'applicationId': w.app_id, 'jobId': w.job_id}
     mail = one("SELECT title, body, user_id FROM notification_outbox WHERE template = 'hiring.received'")
     assert mail['title'] == 'We received your application for Backend engineer' and mail['user_id'] is None
-    assert mail['body'].startswith('Dear Anita Gurung,\n\nThank you for applying for the Backend engineer role at Demo Company.')
+    assert mail['body'].startswith('Thank you for applying for the Backend engineer role at Demo Company.')
+    assert 'Anita' not in mail['body'] and 'Anita' not in mail['title']
 
 
 def test_answer_keys_longer_than_twenty_characters_are_refused():

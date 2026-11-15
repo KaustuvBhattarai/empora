@@ -14,8 +14,9 @@ from tests.support.sql import one
 API = '/api/v1/auth'
 
 
-def post(path, token=None, body=None):
-    return Client().post(path, json.dumps(body or {}), content_type='application/json', **(bearer(token) if token else {}))
+def post(path, token=None, body=None, **extra):
+    return Client().post(path, json.dumps(body or {}), content_type='application/json', **(bearer(token) if token else {}),
+                         **extra)
 
 
 def patch(path, token, body):
@@ -42,7 +43,8 @@ def test_a_created_user_must_change_the_temporary_password_before_using_the_api(
     created = post(f'{API}/users', admin.token, {'email': 'temp@test.local', 'name': 't',
                                                  'password': 'temporary-passphrase-1', 'roles': ['hr']})
     assert created.status_code == 201
-    login = post(f'{API}/login', body={'email': 'temp@test.local', 'password': 'temporary-passphrase-1'})
+    login = post(f'{API}/login', body={'email': 'temp@test.local', 'password': 'temporary-passphrase-1', 'returnToken': True},
+                 HTTP_SEC_FETCH_SITE=None)
     assert login.json()['user']['mustChangePassword'] is True
     tok = login.json()['token']
     blocked = get('/api/v1/employees', tok)
@@ -50,7 +52,8 @@ def test_a_created_user_must_change_the_temporary_password_before_using_the_api(
     changed = post(f'{API}/change-password', tok, {'currentPassword': 'temporary-passphrase-1',
                                                     'newPassword': 'my-own-long-passphrase'})
     assert changed.status_code == 200
-    relogin = post(f'{API}/login', body={'email': 'temp@test.local', 'password': 'my-own-long-passphrase'})
+    relogin = post(f'{API}/login', body={'email': 'temp@test.local', 'password': 'my-own-long-passphrase', 'returnToken': True},
+                   HTTP_SEC_FETCH_SITE=None)
     assert get('/api/v1/employees', relogin.json()['token']).status_code == 200
 
 

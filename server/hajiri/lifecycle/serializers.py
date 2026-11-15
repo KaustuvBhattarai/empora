@@ -26,8 +26,9 @@ def _nullish_raw(n: int) -> serializers.CharField:
 
 
 def _page_link(**kw) -> PatternField:
-    """A page inside Hajiri (z.string().max(200).regex(...))."""
-    return PatternField(r'^/[A-Za-z0-9/_?=&-]*$', max_length=200, trim_whitespace=False,
+    """A page inside Hajiri (z.string().max(200).regex(...)): one leading slash, never '//host', which a browser reads
+    as another site (SEC-A-27 note 9)."""
+    return PatternField(r'^/(?!/)[A-Za-z0-9/_?=&-]*$', max_length=200, trim_whitespace=False,
                         error_messages={'invalid': 'a page inside Hajiri, starting with /'}, **kw)
 
 

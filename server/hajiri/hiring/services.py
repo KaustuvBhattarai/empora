@@ -364,6 +364,49 @@ def _purge_due(company_id: str, cutoff: datetime):
             .filter(Exists(apps)).exclude(Exists(still_held)).values_list('id', flat=True))
 
 
+def _stale_due(company_id: str, cutoff: datetime):
+    """
+    Candidates of a company held only by stale applications to jobs that may still be open: still active, never moved
+    past the first stage, applied and last moved before `cutoff`, and nothing done by a person at HR since (SEC-B-10).
+    Any other application (closed before `cutoff` aside) keeps the candidate, and so does a hire.
+    """
+    touched = HiringEvent.objects.filter(application_id=OuterRef('pk'), actor__isnull=False, created_at__gte=cutoff)
+    stale = Q(status=App.Status.ACTIVE, furthest_stage=0, created_at__lt=cutoff, stage_changed_at__lt=cutoff) & ~Exists(touched)
+    apps = App.objects.filter(candidate=OuterRef('pk')).annotate(last=Coalesce('closed_at', 'created_at'))
+    held = apps.exclude(stale | (Q(status__in=CLOSED_APP) & Q(last__lte=cutoff)))
+    return (HiringCandidate.objects.for_company(company_id).filter(purged_at=None)
+            .filter(Exists(apps.filter(stale))).exclude(Exists(held)).values_list('id', flat=True))
+
+
+def _purge_candidate(co: str, cand_id: str, now: datetime) -> None:
+    """Remove a candidate's name, contact details, CVs, cover notes, answers and notes; counts and stage history stay.
+    Applications still open are closed as withdrawn."""
+    with transaction.atomic():
+        apps = App.objects.for_company(co).filter(candidate_id=cand_id)
+        files = list(apps.values_list('id', 'cv_file_id'))
+        for _, file_id in files:
+            if file_id:
+                delete_file(co, str(file_id))
+        HiringCandidate.objects.filter(pk=cand_id).update(name='Removed candidate', email=None, phone=None, purged_at=now)
+        apps.filter(status=App.Status.ACTIVE).update(status=App.Status.WITHDRAWN, closed_at=now)
+        apps.update(cv_file=None, cover_note=None, answers={}, current_employer=None, tags=[], score_detail=[])
+        app_ids = [a for a, _ in files]
+        (HiringEvent.objects.for_company(co).filter(application_id__in=app_ids, kind__in=('note', 'email', 'rejected', 'applied'))
+         .update(body=None))
+        HiringScorecard.objects.filter(interview__application_id__in=app_ids).update(notes=None)
+        (NotificationOutbox.objects.for_company(co).filter(channel=NotificationOutbox.Channel.EMAIL)
+         .alias(app=KT('payload__applicationId')).filter(app__in=[str(a) for a in app_ids])
+         .update(to_email=None, body=''))
+
+
+def _companies_with_candidates() -> list[str]:
+    return [str(c) for c in HiringCandidate.objects.filter(purged_at=None).order_by().values_list('company_id', flat=True).distinct()]
+
+
+def _cutoff(company_id: str, now: datetime) -> datetime:
+    return now - timedelta(days=int(hiring_policy(company_id)['retentionDays']))
+
+
 def purge_rejected_candidates(now: datetime | None = None) -> int:
     """
     Daily: once a candidate has had no open application for the retention period (rejected or withdrawn), their name,
@@ -372,27 +415,38 @@ def purge_rejected_candidates(now: datetime | None = None) -> int:
     """
     now = now or datetime.now(timezone.utc)
     n = 0
-    companies = HiringCandidate.objects.filter(purged_at=None).order_by().values_list('company_id', flat=True).distinct()
-    for co in [str(c) for c in companies]:
-        cutoff = now - timedelta(days=int(hiring_policy(co)['retentionDays']))
-        for cand_id in [str(c) for c in _purge_due(co, cutoff)]:
-            with transaction.atomic():
-                apps = App.objects.for_company(co).filter(candidate_id=cand_id)
-                files = list(apps.values_list('id', 'cv_file_id'))
-                for _, file_id in files:
-                    if file_id:
-                        delete_file(co, str(file_id))
-                HiringCandidate.objects.filter(pk=cand_id).update(name='Removed candidate', email=None, phone=None, purged_at=now)
-                apps.update(cv_file=None, cover_note=None, answers={}, current_employer=None, tags=[], score_detail=[])
-                app_ids = [a for a, _ in files]
-                (HiringEvent.objects.for_company(co).filter(application_id__in=app_ids, kind__in=('note', 'email', 'rejected', 'applied'))
-                 .update(body=None))
-                HiringScorecard.objects.filter(interview__application_id__in=app_ids).update(notes=None)
-                (NotificationOutbox.objects.for_company(co).filter(channel=NotificationOutbox.Channel.EMAIL)
-                 .alias(app=KT('payload__applicationId')).filter(app__in=[str(a) for a in app_ids])
-                 .update(to_email=None, body=''))
+    for co in _companies_with_candidates():
+        for cand_id in [str(c) for c in _purge_due(co, _cutoff(co, now))]:
+            _purge_candidate(co, cand_id, now)
             n += 1
     return n
+
+
+def purge_stale_applications(now: datetime | None = None, *, dry_run: bool = False) -> int:
+    """
+    Daily (HIRING_PURGE_STALE_APPLICATIONS, on by default): candidates whose applications, to jobs that may still be
+    open, sat untouched in the first stage for longer than the retention period are removed as above and their
+    applications closed. `dry_run` only counts them (manage.py purge_candidates --dry-run).
+    """
+    now = now or datetime.now(timezone.utc)
+    n = 0
+    for co in _companies_with_candidates():
+        for cand_id in [str(c) for c in _stale_due(co, _cutoff(co, now))]:
+            if not dry_run:
+                _purge_candidate(co, cand_id, now)
+            n += 1
+    return n
+
+
+def purge_preview(now: datetime | None = None) -> list[dict]:
+    """Per company: how many candidates the nightly purge would remove now (both kinds), for a dry run."""
+    now = now or datetime.now(timezone.utc)
+    out = []
+    for co in _companies_with_candidates():
+        cutoff = _cutoff(co, now)
+        out.append({'companyId': co, 'retentionDays': int(hiring_policy(co)['retentionDays']),
+                    'closed': _purge_due(co, cutoff).count(), 'stale': _stale_due(co, cutoff).count()})
+    return out
 
 
 def upsert_candidate(company_id: str, name: str, email: str, phone: str | None) -> str:

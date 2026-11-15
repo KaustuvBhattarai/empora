@@ -27,7 +27,14 @@ def env(name: str, default: str | None = None) -> str:
 
 
 def env_bool(name: str, default: bool) -> bool:
-    return env(name, 'true' if default else 'false').lower() == 'true'
+    """true/1/yes/on; unset or blank (Compose passes `${VAR:-}` as an empty string) keeps the default."""
+    raw = os.environ.get(name, '').strip().lower()
+    return default if not raw else raw in ('true', '1', 'yes', 'on')
+
+
+def env_int(name: str, default: int) -> int:
+    raw = os.environ.get(name, '').strip()
+    return int(raw) if raw else default
 
 
 def database_from_url(url: str) -> dict:
@@ -59,13 +66,35 @@ PASSWORD_PEPPER = os.environ.get('PASSWORD_PEPPER', '')
 RUN_WORKER = env_bool('RUN_WORKER', True)
 SMTP_URL = os.environ.get('SMTP_URL', '')
 SMS_WEBHOOK_URL = os.environ.get('SMS_WEBHOOK_URL', '')
+# Public careers form (SEC-B-10): applications one job, and one company, accept per Nepal day before answering 429.
+CAREERS_DAILY_CAP_PER_JOB = env_int('CAREERS_DAILY_CAP_PER_JOB', 200)
+CAREERS_DAILY_CAP_PER_COMPANY = env_int('CAREERS_DAILY_CAP_PER_COMPANY', 1000)
+# The nightly hiring purge also removes candidates whose applications to still-open jobs sat untouched in the first
+# stage for longer than the company's retention period (manage.py purge_candidates --dry-run shows who).
+HIRING_PURGE_STALE_APPLICATIONS = env_bool('HIRING_PURGE_STALE_APPLICATIONS', True)
+# More passwords to refuse, one per line (plain text, or .gz), on top of the built-in list of common passwords.
+PASSWORD_BLOCKLIST_FILE = os.environ.get('PASSWORD_BLOCKLIST_FILE', '')
 # Other origins (comma separated) allowed to call the API with credentials, as the TS CORS_ORIGINS setting did.
 CORS_ORIGINS = os.environ.get('CORS_ORIGINS', '')
-# Page form posts from those origins (and any listed here) pass Django's CSRF origin check.
+# Other origins whose cookie writes are accepted (exact origins such as https://hr.example.com): the CORS origins and
+# any listed here. hajiri.core.api.same_origin checks them; Django's CSRF middleware is not installed.
 CSRF_TRUSTED_ORIGINS = sorted({o.strip() for o in (CORS_ORIGINS + ',' + os.environ.get('CSRF_TRUSTED_ORIGINS', '')).split(',')
                                if o.strip()})
-# Behind an HTTPS reverse proxy that sets X-Forwarded-Proto.
-if env_bool('TRUST_X_FORWARDED_PROTO', False):
+# Reverse proxies whose X-Forwarded-For and X-Forwarded-Proto are believed: comma-separated addresses or networks
+# (127.0.0.1 for Caddy or nginx on this machine; the bundled Caddy container is 172.30.57.10). Empty: no proxy is
+# trusted, and the client address is the connection's own (hajiri.core.net). A wildcard is refused here.
+from hajiri.core.net import parse_trusted_proxies  # noqa: E402
+
+TRUSTED_PROXIES = parse_trusted_proxies(os.environ.get('TRUSTED_PROXIES', ''))
+# The site is served only over HTTPS (the bundled Caddy, or your own TLS proxy): Secure cookies, the redirect to HTTPS,
+# HSTS (an hour unless SECURE_HSTS_SECONDS says otherwise) and X-Forwarded-Proto from the proxy, each still
+# overridable on its own.
+HTTPS_ONLY = env_bool('HTTPS_ONLY', False)
+# Behind an HTTPS reverse proxy that sets X-Forwarded-Proto. With TRUSTED_PROXIES set, the header counts only from
+# those proxies (hajiri.web.middleware.TrustedProxyMiddleware); without it, from any peer, as before (check --deploy
+# warns).
+TRUST_X_FORWARDED_PROTO = env_bool('TRUST_X_FORWARDED_PROTO', HTTPS_ONLY)
+if TRUST_X_FORWARDED_PROTO:
     SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 INSTALLED_APPS = [
@@ -121,6 +150,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # First: proxy headers count only from TRUSTED_PROXIES (before SecurityMiddleware reads X-Forwarded-Proto).
+    'hajiri.web.middleware.TrustedProxyMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'hajiri.web.middleware.SecurityHeadersMiddleware',
     # Serves /static/ and the React build itself (inside the security headers), so a single-machine install needs no
@@ -131,12 +162,11 @@ MIDDLEWARE = [
     'hajiri.web.middleware.ApiCorsMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     'hajiri.web.middleware.AuthMiddleware',
-    # The TS sameOriginGuard instead of Django's CSRF token check (the React app sends no token).
+    # Cookie writes must come from this site (Origin, or Sec-Fetch-Site: same-origin) instead of carrying a CSRF token
+    # (the React app sends none); Django's CSRF middleware is not installed.
     'hajiri.web.middleware.SameOriginMiddleware',
     'hajiri.web.middleware.HttpErrorMiddleware',
 ]
-CSRF_FAILURE_VIEW = 'hajiri.web.middleware.csrf_failure'
-CSRF_COOKIE_SAMESITE = 'Lax'
 X_FRAME_OPTIONS = 'DENY'
 
 ROOT_URLCONF = env('DJANGO_ROOT_URLCONF', 'config.urls')
@@ -191,12 +221,12 @@ def _static_headers(headers, path, url):
 
 WHITENOISE_ADD_HEADERS_FUNCTION = _static_headers
 
-SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = env_bool('COOKIE_SECURE', False)
-# HTTPS-only installs: redirect plain HTTP (the /health probe is exempt) and send HSTS. Off by default because most
-# installs run on a LAN over plain HTTP, as the TS server did.
-SECURE_SSL_REDIRECT = env_bool('SECURE_SSL_REDIRECT', False)
+SESSION_COOKIE_SECURE = env_bool('COOKIE_SECURE', HTTPS_ONLY)
+# HTTPS-only installs: redirect plain HTTP (the /health probe is exempt) and send HSTS. Off unless HTTPS_ONLY (or the
+# setting itself) is on, because many installs still run on a LAN over plain HTTP; the start scripts warn about that.
+SECURE_SSL_REDIRECT = env_bool('SECURE_SSL_REDIRECT', HTTPS_ONLY)
 SECURE_REDIRECT_EXEMPT = [r'^health$']
-SECURE_HSTS_SECONDS = int(env('SECURE_HSTS_SECONDS', '0'))
+SECURE_HSTS_SECONDS = env_int('SECURE_HSTS_SECONDS', 3600 if HTTPS_ONLY else 0)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = env_bool('SECURE_HSTS_INCLUDE_SUBDOMAINS', False)
 SECURE_HSTS_PRELOAD = env_bool('SECURE_HSTS_PRELOAD', False)
 SESSION_COOKIE_HTTPONLY = True

@@ -21,7 +21,8 @@ APPLY_MAX_BYTES = 6 * 1024 * 1024   # a 4 MB PDF as base64 JSON (the TS API's ex
 
 
 def _ip(request) -> str:
-    return request.META.get('REMOTE_ADDR') or 'unknown'
+    from hajiri.core.net import client_address
+    return client_address(request)
 
 
 def _no_store(res):

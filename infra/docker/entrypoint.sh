@@ -35,6 +35,12 @@ case "$svc" in
       # The password stays in the environment (HAJIRI_PASSWORD), never on a command line.
       HAJIRI_PASSWORD="$HAJIRI_ADMIN_PASSWORD" python manage.py create_admin --email "$HAJIRI_ADMIN_EMAIL" --company "$COMPANY_CODE" || true
     fi
+    # SEC-B-11: this port speaks plain HTTP. The compose file publishes it on 127.0.0.1 only, for Caddy (--profile
+    # tls) or another HTTPS proxy; HTTPS_ONLY=true says such a proxy is in front.
+    case "$(printf '%s' "${HTTPS_ONLY:-}" | tr '[:upper:]' '[:lower:]')" in
+      true|1|yes|on) ;;
+      *) echo "WARNING: the web app serves plain HTTP on port ${PORT:-3000}. Keep HAJIRI_WEB_BIND=127.0.0.1 and use the bundled Caddy (--profile tls) or your own HTTPS proxy, then set HTTPS_ONLY=true. Published on a network interface, sign-in passwords and sessions can be read on the wire." >&2 ;;
+    esac
     exec python -m waitress --host=0.0.0.0 --port="${PORT:-3000}" --threads="${WEB_THREADS:-8}" --ident=hajiri --channel-timeout=120 \
       config.wsgi:application
     ;;

@@ -23,12 +23,12 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from django.db import models, transaction
-from django.db.models import Case, Count, Exists, ExpressionWrapper, F, OuterRef, Q, Subquery, Value, When
+from django.db.models import Count, Exists, ExpressionWrapper, F, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Lower, Now
 
 from .audit import audit
 from .clock import now, npt_today
-from .crypto import field_cipher, hash_password, random_token, sha256_hex, verify_password
+from .crypto import DUMMY_PASSWORD_HASH, field_cipher, hash_password, random_token, sha256_hex, verify_password
 from .scoping import as_uuid
 from .errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError
 from .totp import match_totp, new_recovery_codes, new_totp_secret, normalise_recovery_code, otpauth_uri
@@ -42,15 +42,19 @@ SESSION_COOKIE = 'hajiri_session'
 TWO_FACTOR_SETUP_MESSAGE = 'two-step sign-in setup required'
 SESSION_TTL = timedelta(hours=12)      # overall (plan §12.4 AAL3 ceiling)
 SESSION_IDLE = timedelta(hours=1)
+# After MAX_FAILED failed sign-ins in a row the account is locked for LOCK, but only against addresses it has not
+# signed in from within KNOWN_ADDRESS_DAYS: someone guessing elsewhere cannot lock the owner out (SEC-A-08). A locked
+# account answers exactly like a wrong password, and the owner is told (SEC-A-14).
 MAX_FAILED = 10
 LOCK = timedelta(minutes=15)
+KNOWN_ADDRESS_DAYS = 90
+INVALID_LOGIN = 'invalid email or password'
 # The second sign-in step must follow the password within 5 minutes and allows 5 tries.
 CHALLENGE_TTL = timedelta(minutes=5)
 CHALLENGE_MAX_ATTEMPTS = 5
-_DUMMY_HASH = ('scrypt$32768$8$1$AAAAAAAAAAAAAAAAAAAAAA==$'
-               'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=')
+_DUMMY_HASH = DUMMY_PASSWORD_HASH
 _EXPIRED = 'This sign-in has expired. Enter your password again.'
-_LOCKED = 'account temporarily locked; try again later'
+_WRONG_CODE = 'That code is not correct. Use the newest code from your authenticator app, or a recovery code.'
 
 # Who may work in each HR area besides hr and admin. Specialist roles never see other areas; executive is read-only.
 MODULE_ROLES: dict[str, tuple[str, ...]] = {
@@ -233,11 +237,14 @@ def _auth_user(u, *, is_head: bool, required: list[str], company_id=None, roles=
     active = str(company_id) if company_id else home
     raw_roles = list(roles if roles is not None else u.roles)
     emp = employee_id if roles is not None else u.employee_id
+    # The requirement follows the roles the person acts with, so a head (manager by position) counts as a manager
+    # (SEC-A-15).
+    effective = _effective_roles(raw_roles, is_head)
     return AuthUser(
         id=str(u.id), company_id=active, employee_id=emp and str(emp), email=u.email, name=u.name,
-        roles=_effective_roles(raw_roles, is_head), must_change_password=u.must_change_password,
+        roles=effective, must_change_password=u.must_change_password,
         two_factor_enabled=u.totp_enabled_at is not None,
-        must_set_up_two_factor=u.totp_enabled_at is None and (is_two_factor_required(raw_roles, required) or also_required),
+        must_set_up_two_factor=u.totp_enabled_at is None and (is_two_factor_required(effective, required) or also_required),
         home_company_id=home, company_ids=company_ids or ((home,) if home else ()), companies=tuple(companies),
         group_id=group_id, group_roles=tuple(group_roles))
 
@@ -266,7 +273,15 @@ def _user_in(u, requested_company, today=None, hints: dict | None = None) -> Aut
         policy = {str(c): _policy_roles(v) for c, v in m.CompanySetting.objects
                   .filter(company_id__in=wanted, key='security.policy').values_list('company_id', 'value__require2faRoles')}
         head = bool(active.employee_id) and m.Employee.objects.filter(pk=active.employee_id).filter(IsHeadExpr(F('id'))).exists()
-    also = bool(home_ref and home_ref.id != active.id and is_two_factor_required(home_ref.roles, policy.get(home_ref.id, [])))
+    also = False
+    if home_ref and home_ref.id != active.id:
+        # Working in another company: the home company's requirement still applies, for the roles held at home
+        # (a head there counts as a manager).
+        if 'home_head' in hints:
+            home_head = bool(hints['home_head'])
+        else:
+            home_head = bool(u.employee_id) and m.Employee.objects.filter(pk=u.employee_id).filter(IsHeadExpr(F('id'))).exists()
+        also = is_two_factor_required(_effective_roles(home_ref.roles, home_head), policy.get(home_ref.id, []))
     return _auth_user(u, is_head=head, required=policy.get(active.id, []), company_id=active.id, roles=active.roles,
                       employee_id=active.employee_id, company_ids=company_ids, also_required=also, companies=refs,
                       group_id=active.group_id, group_roles=groups.get(active.group_id, ()) if active.group_id else ())
@@ -299,17 +314,59 @@ def _start_session(u, meta: SessionMeta, two_factor: bool) -> LoginResult:
     return LoginResult(user=_user_in(u, active, today), token=token)
 
 
-def _record_failed_login(user_id: str, action: str) -> None:
-    # One UPDATE with F() so parallel guesses cannot undercount and slip past the lockout.
-    _models().AppUser.objects.filter(pk=user_id).update(
-        failed_logins=F('failed_logins') + 1,
-        locked_until=Case(When(failed_logins__gte=MAX_FAILED - 1, then=ExpressionWrapper(Now() + LOCK, output_field=models.DateTimeField())),
-                          default=F('locked_until')))
-    audit(action, 'app_user', actor_id=str(user_id), row_id=str(user_id))
+_LOCK_NOTICE = ('There were {n} failed attempts to sign in to your Hajiri account in a row. Signing in from places you '
+                'have not used before is paused for {mins} minutes; where you signed in before, it still works. If this '
+                'was not you, change your password and tell your administrator.')
+
+
+def _record_failed_login(u, action: str) -> None:
+    """Count one failed sign-in. The count restarts after a lock has run out (a single failure no longer locks again),
+    and the MAX_FAILED-th failure in a row locks the account for LOCK and tells the owner. Not atomic, so the count
+    stays when the caller raises."""
+    from django.db import connection
+    # Raw SQL: one UPDATE ... RETURNING, so parallel guesses neither undercount nor tell the owner twice. Every
+    # right-hand side reads the row as it was before this UPDATE.
+    with connection.cursor() as cur:
+        cur.execute("""
+            UPDATE app_user SET
+              failed_logins = CASE WHEN locked_until IS NOT NULL AND locked_until <= now() THEN 1 ELSE failed_logins + 1 END,
+              locked_until = CASE
+                WHEN locked_until IS NOT NULL AND locked_until <= now() THEN NULL
+                WHEN locked_until > now() THEN locked_until
+                WHEN failed_logins + 1 >= %s THEN now() + %s
+                ELSE locked_until END
+            WHERE id = %s
+            RETURNING failed_logins, locked_until IS NOT NULL AND locked_until > now()""", [MAX_FAILED, LOCK, u.pk])
+        row = cur.fetchone()
+    audit(action, 'app_user', actor_id=str(u.pk), row_id=str(u.pk))
+    if row and row[1] and row[0] == MAX_FAILED:
+        audit('login_locked', 'app_user', actor_id=None, row_id=str(u.pk), after={'failedLogins': row[0]})
+        from hajiri.notifications.service import notify
+        notify(company_id=u.company_id and str(u.company_id), user_id=str(u.pk), template='security.sign_in_paused',
+               title='Failed sign-in attempts on your account',
+               body=_LOCK_NOTICE.format(n=MAX_FAILED, mins=int(LOCK.total_seconds() // 60)), channels=('email',),
+               to_email=u.email)
 
 
 def _is_locked(u) -> bool:
     return u.locked_until is not None and u.locked_until > now()
+
+
+def known_address(user_id, ip: str | None) -> bool:
+    """Did this account sign in from this client network (the IPv4 address, or the IPv6 /64) in the last
+    KNOWN_ADDRESS_DAYS? The account lock does not apply there."""
+    from .net import client_network
+    if not ip:
+        return False
+    net = client_network(ip)
+    recent = (_models().Session.objects.filter(user_id=user_id, ip__isnull=False,
+                                               created_at__gt=now() - timedelta(days=KNOWN_ADDRESS_DAYS))
+              .order_by('-created_at').values_list('ip', flat=True)[:50])
+    return any(client_network(x) == net for x in recent)
+
+
+def _locked_here(u, meta: 'SessionMeta') -> bool:
+    return _is_locked(u) and not known_address(u.pk, meta.ip)
 
 
 def create_user(*, company_id: str | None, email: str, name: str, password: str, roles: list[str],
@@ -325,22 +382,24 @@ def create_user(*, company_id: str | None, email: str, name: str, password: str,
 
 
 # Not atomic: failed attempts must stay counted when the error is raised.
-def login(email: str, password: str, meta: SessionMeta = SessionMeta(), pepper: str | None = None) -> LoginResult:
+def login(email: str, password: str, meta: SessionMeta = SessionMeta(), pepper: str | None = None, *,
+          refuse: bool = False) -> LoginResult:
     """
     Password step. With two-step sign-in on, no session is created: the caller gets a single-use challenge for the
     second step, and failed logins are only cleared once the second step succeeds.
+
+    Every refusal is the same 'invalid email or password': an unknown address, a wrong password, an account locked
+    against this address, and `refuse` (the caller's limiter for this account and network, SEC-A-08). The password is
+    checked in every case, against a dummy hash when there is no account, so the answer takes as long either way.
     """
     m = _models()
     u = m.AppUser.objects.select_related('company__group', 'employee').filter(email=Lower(Value(email))).first()
-    # Constant-ish time: verify against a dummy hash when the user does not exist.
     ok = verify_password(password, u.password_hash if u else _DUMMY_HASH, pepper) and u is not None
     if not u or u.status != m.AppUser.Status.ACTIVE:
-        raise UnauthorizedError('invalid email or password')
-    if _is_locked(u):
-        raise UnauthorizedError(_LOCKED)
-    if not ok:
-        _record_failed_login(u.pk, 'login_failed')
-        raise UnauthorizedError('invalid email or password')
+        raise UnauthorizedError(INVALID_LOGIN)
+    if refuse or not ok or _locked_here(u, meta):
+        _record_failed_login(u, 'login_failed')
+        raise UnauthorizedError(INVALID_LOGIN)
     # Someone who has left (exit date before today, Nepal time) can no longer sign in; HR clears the exit date to
     # restore access. A person of a group keeps signing in while they still work in another company.
     if _home_left(u, npt_today()) and not company_access(u)[0]:
@@ -368,12 +427,13 @@ def complete_two_factor_login(challenge: str, code: str, meta: SessionMeta = Ses
     u = m.AppUser.objects.select_related('company__group', 'employee').filter(pk=user_id).first()
     if not u or u.status != m.AppUser.Status.ACTIVE or not u.totp_enabled_at:
         raise UnauthorizedError(_EXPIRED)
-    if _is_locked(u):
-        raise UnauthorizedError(_LOCKED)
+    if _locked_here(u, meta):
+        _record_failed_login(u, 'login_2fa_failed')
+        raise UnauthorizedError(_WRONG_CODE)
     method = consume_code(u.pk, code)
     if not method:
-        _record_failed_login(u.pk, 'login_2fa_failed')
-        raise UnauthorizedError('That code is not correct. Use the newest code from your authenticator app, or a recovery code.')
+        _record_failed_login(u, 'login_2fa_failed')
+        raise UnauthorizedError(_WRONG_CODE)
     if m.LoginChallenge.objects.filter(token_hash=h, used_at__isnull=True).update(used_at=Now()) == 0:
         raise UnauthorizedError(_EXPIRED)
     s = _start_session(u, meta, True)

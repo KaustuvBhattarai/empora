@@ -45,6 +45,7 @@ if [ "$OS" = mac ]; then
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>5</integer>
+  <key>Umask</key><integer>63</integer>
   <key>StandardOutPath</key><string>$LOG_DIR/$s.log</string>
   <key>StandardErrorPath</key><string>$LOG_DIR/$s.log</string>
 </dict></plist>
@@ -83,6 +84,25 @@ KillSignal=SIGTERM
 TimeoutStopSec=30
 StandardOutput=append:$LOG_DIR/$s.log
 StandardError=append:$LOG_DIR/$s.log
+# Sandboxing (SEC-B-19): no privilege gain, a private /tmp and /dev, new files readable by this user only, system
+# directories read-only, and no kernel, clock or namespace changes. Hajiri writes only under $ROOT.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+UMask=0077
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
 
 [Install]
 WantedBy=multi-user.target

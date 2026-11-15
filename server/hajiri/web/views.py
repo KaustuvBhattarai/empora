@@ -26,12 +26,10 @@ the committed build with <code>git checkout -- server/frontend_build</code>.</p>
 
 
 def client_ip(request) -> str:
-    """REMOTE_ADDR, or the first X-Forwarded-For hop when the request came through a proxy on this machine."""
-    remote = request.META.get('REMOTE_ADDR') or 'unknown'
-    fwd = request.META.get('HTTP_X_FORWARDED_FOR')
-    if fwd and remote in ('127.0.0.1', '::1'):
-        return fwd.split(',')[0].strip() or remote
-    return remote
+    """The client's address behind the proxies in TRUSTED_PROXIES (hajiri.core.net.client_address). X-Forwarded-For
+    from any other peer, loopback included, is ignored: a client cannot pick the address that is recorded."""
+    from hajiri.core.net import client_address
+    return client_address(request)
 
 
 def index_html() -> bytes | None:

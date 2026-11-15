@@ -8,21 +8,24 @@ public fields ever leaves this module.
 """
 from __future__ import annotations
 
-import threading
-import time
 import uuid
+from datetime import datetime, time, timedelta
 
 import django_filters
+from django.conf import settings
 from django.db import transaction
 from django.db.models import Case, F, Q, When
 from django.db.models.functions import Now
 
-from hajiri.core.clock import npt_today
-from hajiri.core.errors import NotFoundError, TooManyRequestsError
+from hajiri.core import ratelimit
+from hajiri.core.clock import NPT, npt_today
+from hajiri.core.errors import BadRequestError, NotFoundError, TooManyRequestsError
+from hajiri.core.net import client_network
 from hajiri.core.scoping import is_uuid
 from hajiri.core.validation import plain, validate
 from hajiri.db.models import Company, HiringApplication, HiringJob
 from hajiri.features.service import feature_on
+from hajiri.files.pdf_scan import pdf_problem
 from hajiri.files.store import ParsedFile, check_file, parse_upload, save_file
 from hajiri.hiring.serializers import ApplyFormIn, ApplyIn, CareersQueryIn
 from hajiri.hiring.services import (add_event, clean_answers, company_name, email_candidate, hiring_policy, job_watchers,
@@ -34,34 +37,53 @@ GONE = 'This job is no longer accepting applications.'
 PAGE_GONE = 'careers page not found'
 
 
-class RateLimiter:
-    """In-memory sliding window per client address: enough to blunt scripted floods on a single-server install."""
+TOO_MANY = 'Too many applications from this connection. Please try again later.'
+FULL_TODAY = 'This job has received as many applications as it can take today. Please try again tomorrow.'
 
-    def __init__(self, limit: int, window_s: float):
-        self.limit, self.window_s = limit, window_s
-        self._hits: dict[str, list[float]] = {}
-        self._lock = threading.Lock()
 
-    def allow(self, key: str, now: float | None = None) -> bool:
-        now = time.time() if now is None else now
-        with self._lock:
-            recent = [t for t in self._hits.get(key, []) if now - t < self.window_s]
-            if len(recent) >= self.limit:
-                self._hits[key] = recent
-                return False
-            recent.append(now)
-            self._hits[key] = recent
-            if len(self._hits) > 10_000:
-                for k in [k for k, v in self._hits.items() if not any(now - t < self.window_s for t in v)]:
-                    del self._hits[k]
-            return True
+class ApplyLimiter:
+    """
+    Applications per client network (the address behind trusted proxies; an IPv6 /64 counts as one) in the shared
+    limiter, so every web process and restart sees the same count (SEC-B-10). Only posts to a real, open job are
+    counted (valid or not).
+    """
+    limit = 5
+    window = timedelta(hours=1)
+
+    def bucket(self, ip: str | None) -> str:
+        return ratelimit.digest('careers-apply', client_network(ip))
+
+    def over(self, ip: str | None) -> bool:
+        return ratelimit.count(ratelimit.Scope.CAREERS_APPLY, self.bucket(ip), self.window) >= self.limit
+
+    def hit(self, ip: str | None) -> None:
+        ratelimit.hit(ratelimit.Scope.CAREERS_APPLY, self.bucket(ip))
 
     def reset(self) -> None:
-        with self._lock:
-            self._hits.clear()
+        """Forget every counted application (tests)."""
+        from hajiri.db.models import RateLimitEvent
+        RateLimitEvent.objects.filter(scope=ratelimit.Scope.CAREERS_APPLY).delete()
 
 
-apply_limiter = RateLimiter(5, 60 * 60)
+apply_limiter = ApplyLimiter()
+
+
+def _today_start() -> datetime:
+    return datetime.combine(npt_today(), time.min, tzinfo=NPT)
+
+
+def _check_daily_caps(job: dict) -> None:
+    """Per job and per company, a Nepal day takes at most CAREERS_DAILY_CAP_PER_JOB / _PER_COMPANY applications."""
+    today = HiringApplication.objects.for_company(job['company_id']).filter(created_at__gte=_today_start())
+    if (today.filter(job_id=job['id']).count() >= settings.CAREERS_DAILY_CAP_PER_JOB
+            or today.count() >= settings.CAREERS_DAILY_CAP_PER_COMPANY):
+        raise TooManyRequestsError(FULL_TODAY)
+
+
+def _cv_filename(name: str) -> str:
+    """The stored name of a CV ends in .pdf, whatever was typed, so it always opens as the PDF it was checked to be."""
+    stem = name.rsplit('.', 1)[0] if name.lower().endswith('.pdf') else name
+    return f"{stem.strip() or 'cv'}.pdf"
 
 
 def _public_salary(field: str) -> Case:
@@ -189,17 +211,24 @@ def apply(job_id: str, body: dict, ip: str | None, company_code: str | None = No
     """Store an application (or pretend to, for a bot or a repeat). The answer is always the same 201 message.
     JSON clients send the CV as `cvDataUrl`; the careers page passes the uploaded file as `cv_upload`."""
     ok = {'ok': True, 'message': OK_MESSAGE}
-    if not apply_limiter.allow(ip or 'unknown'):
-        raise TooManyRequestsError('Too many applications from this connection. Please try again later.')
     if not is_uuid(job_id):
         raise NotFoundError(GONE)
+    # The job first: posts to jobs that do not exist (or are closed) never use up anyone's budget. Every post to an
+    # open job counts, valid or not, as in Phase 1, so invalid bodies cannot probe without limit.
+    job = open_job(job_id, _company_id_for(company_code))
+    if apply_limiter.over(ip):
+        raise TooManyRequestsError(TOO_MANY)
+    apply_limiter.hit(ip)
     b = plain(validate(ApplyIn if cv_upload is None else ApplyFormIn, body))
     if b.get('website') and b['website'].strip() != '':
         return ok   # a bot filled the hidden field: pretend, store nothing
-    job = open_job(job_id, _company_id_for(company_code))
+    _check_daily_caps(job)
     answers = clean_answers(job['questions'], b.get('answers'))
     cv = (parse_upload(b['cvDataUrl'], allowed=('application/pdf',)) if cv_upload is None
           else check_file(cv_upload.mime, cv_upload.data, allowed=('application/pdf',)))
+    problem = pdf_problem(cv.data)
+    if problem:
+        raise BadRequestError(problem)
     co = job['company_id']
     with transaction.atomic():
         cand = upsert_candidate(co, b['name'], b['email'], b['phone'])
@@ -208,7 +237,7 @@ def apply(job_id: str, body: dict, ip: str | None, company_code: str | None = No
             transaction.set_rollback(True)
             return ok
         app_id = str(uuid.uuid4())   # the CV is stored attached to the application, so the id comes first
-        f = save_file(company_id=co, purpose='hiring_cv', filename=b['cvFilename'], file=cv, uploaded_by=None,
+        f = save_file(company_id=co, purpose='hiring_cv', filename=_cv_filename(b['cvFilename']), file=cv, uploaded_by=None,
                       attached_to=f'hiring_application:{app_id}')
         score = score_application(job, b.get('experienceYears'), answers)
         HiringApplication.objects.create(
@@ -220,11 +249,14 @@ def apply(job_id: str, body: dict, ip: str | None, company_code: str | None = No
         add_event(company_id=co, application_id=app_id, actor_id=None, kind='applied',
                   body=f"Applied through the careers page ({b['source'].replace('_', ' ', 1)})")
         company = company_name(co)
+        # Fixed text written by the company only: nothing the applicant typed goes into a mail to an address nobody
+        # has verified, so the form cannot relay someone else's message (SEC-B-10).
         email_candidate(
             company_id=co, application_id=app_id, to=b['email'].lower(), actor_id=None, template='hiring.received',
             title=f"We received your application for {job['title']}",
-            body=(f"Dear {b['name']},\n\nThank you for applying for the {job['title']} role at {company}. Our team will review your "
-                  f"application and contact you if your profile matches what we are looking for.\n\n{company}"))
+            body=(f"Thank you for applying for the {job['title']} role at {company}. Our team will review your "
+                  f"application and contact you if your profile matches what we are looking for.\n\n"
+                  f"If you did not apply, you can ignore this message.\n\n{company}"))
         for user_id in job_watchers(co, job['hiring_manager_id'] and str(job['hiring_manager_id'])):
             notify(company_id=co, user_id=user_id, template='hiring.applied', title=f"New application: {job['title']}",
                    body=f"{b['name']} applied for {job['title']}.", payload={'applicationId': app_id, 'jobId': job['id']})

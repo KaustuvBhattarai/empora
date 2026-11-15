@@ -37,7 +37,8 @@ def test_request_logging_never_writes_session_tokens_or_passwords(demo):
     root.addHandler(sink)
     root.setLevel(logging.DEBUG)
     try:
-        login = post(Client(), '/api/v1/auth/login', {'email': 'log@test.local', 'password': PW})
+        login = post(Client(), '/api/v1/auth/login', {'email': 'log@test.local', 'password': PW, 'returnToken': True},
+                     HTTP_SEC_FETCH_SITE=None)
         token = login.json()['token']
         Client().get('/api/v1/auth/me', HTTP_COOKIE=f'{auth.SESSION_COOKIE}={token}', **bearer(token))
         # A refused request is logged too; it must not echo the credentials either.

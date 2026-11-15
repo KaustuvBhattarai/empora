@@ -97,7 +97,8 @@ export default function MyKioskPage() {
           </Group>
           {lockedUntil ? (
             <Alert color="red" variant="light" mb="sm">
-              Your PIN is locked after too many wrong tries until {fmtTime(lockedUntil)}. Setting a new PIN unlocks it.
+              After too many wrong tries your PIN is paused on a kiosk tablet until {fmtTime(lockedUntil)}. Your QR badge and other tablets
+              still work; setting a new PIN lifts the pause.
             </Alert>
           ) : null}
           <Text size="sm" c="dimmed" mb="sm">

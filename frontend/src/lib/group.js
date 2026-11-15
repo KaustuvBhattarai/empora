@@ -40,9 +40,14 @@ export function pathAfterSwitch(pathname, search = '') {
   return `/${segs.join('/')}${q}`;
 }
 
-/** Only a same-site path is followed after a switch (a needs-attention link's `next`). */
+/**
+ * Only a same-site path is followed after a switch (a needs-attention link's `next`). Control characters and
+ * backslashes are refused anywhere: browsers drop tabs and line breaks and read `\` as `/`, so `/<tab>/host` or
+ * `/\host` would become the other site `//host`.
+ */
+const UNSAFE_IN_PATH = /[\u0000-\u001f\u007f\\]/;
 export function safeNext(next) {
-  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || next.includes('\\')) return '/';
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || UNSAFE_IN_PATH.test(next)) return '/';
   return next;
 }
 

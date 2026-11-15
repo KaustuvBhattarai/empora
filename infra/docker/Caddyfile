@@ -1,0 +1,16 @@
+# Caddy in front of Hajiri (docker compose ... --profile tls up -d; SEC-B-11).
+#   HAJIRI_SITE_ADDRESS  the name or address people open, e.g. hr.example.com or 192.168.1.20 (also in ALLOWED_HOSTS)
+#   HAJIRI_TLS           internal: Caddy's own local certificate authority. Install its root certificate on office
+#                        computers and phones once (README, "HTTPS with the bundled Caddy").
+#                        an e-mail address: a public Let's Encrypt certificate (the name must be in public DNS and
+#                        ports 80 and 443 reachable from the internet).
+# Caddy replaces any X-Forwarded-For a client sends with the client's own address and sets X-Forwarded-Proto: https;
+# the web app believes those headers only from Caddy's fixed address (TRUSTED_PROXIES in the compose file).
+{
+	admin off
+}
+
+{$HAJIRI_SITE_ADDRESS} {
+	tls {$HAJIRI_TLS}
+	reverse_proxy web:3000
+}

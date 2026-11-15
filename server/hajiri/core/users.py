@@ -98,7 +98,7 @@ def admin_create_user(actor: AuthUser, body: dict, pepper: str | None = None) ->
     b = _plain(validate(CreateUserIn, body))
     assert_employee_in_company(b.get('employeeId'), actor.company_id)
     assert_employee_not_linked(b.get('employeeId'))
-    err = password_policy_error(b['password'])
+    err = password_policy_error(b['password'], context=(b['email'], b['name']))
     if err:
         raise BadRequestError(err)
     return create_user(company_id=actor.company_id, employee_id=b.get('employeeId'), email=b['email'], name=b['name'],
@@ -176,7 +176,7 @@ def admin_update_user(actor: AuthUser, user_id: str, body: dict) -> dict:
 
 def reset_password(email: str, password: str, pepper: str | None = None) -> str:
     """CLI reset: new password, lockout cleared, every session revoked. Returns the user id."""
-    err = password_policy_error(password)
+    err = password_policy_error(password, context=(email,))
     if err:
         raise BadRequestError(err)
     m = _m()
@@ -185,6 +185,9 @@ def reset_password(email: str, password: str, pepper: str | None = None) -> str:
         raise NotFoundError('user not found')
     m.AppUser.objects.filter(pk=uid).update(password_hash=hash_password(password, pepper), failed_logins=0, locked_until=None)
     m.Session.objects.filter(user_id=uid).update(revoked_at=models.functions.Now())
+    # The sign-in limiter's count for this account, from every network, goes too.
+    from . import ratelimit
+    ratelimit.clear(ratelimit.Scope.LOGIN_ACCOUNT, subject=ratelimit.digest('login-account', email.strip().lower()))
     return str(uid)
 
 

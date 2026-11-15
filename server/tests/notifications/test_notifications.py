@@ -112,15 +112,16 @@ def _row(**kw):
 
 
 def test_webhook_sender_posts_json_and_fails_on_error_status():
+    import json
     calls = []
-    s = WebhookSender('sms', 'http://gw.local/sms', post=lambda url, body: (calls.append((url, body)), 200)[1])
+    s = WebhookSender('sms', 'https://gw.local/sms', post=lambda url, data, headers: (calls.append((url, json.loads(data))), 200)[1])
     s.send(_row())
-    assert calls[0] == ('http://gw.local/sms', {'channel': 'sms', 'to': '9800000000', 'title': 'T', 'body': 'B', 'template': 't',
-                                                 'payload': {}, 'id': '1'})
+    assert calls[0] == ('https://gw.local/sms', {'channel': 'sms', 'to': '9800000000', 'title': 'T', 'body': 'B', 'template': 't',
+                                                  'payload': {}, 'id': '1'})
     with pytest.raises(RuntimeError, match='sms gateway responded 502'):
-        WebhookSender('sms', 'http://x', post=lambda u, b: 502).send(_row())
+        WebhookSender('sms', 'https://x', post=lambda u, d, h: 502).send(_row())
     with pytest.raises(RuntimeError, match='no recipient for sms'):
-        WebhookSender('sms', 'http://x', post=lambda u, b: 200).send(_row(recipient_phone=None))
+        WebhookSender('sms', 'https://x', post=lambda u, d, h: 200).send(_row(recipient_phone=None))
 
 
 def test_smtp_sender_sends_mail_from_smtp_url():
@@ -145,7 +146,7 @@ def test_smtp_sender_sends_mail_from_smtp_url():
 
 
 def test_senders_from_environment():
-    s = {x.channel: x for x in senders_from_env({'SMTP_URL': 'smtps://u:p@smtp.local', 'SMS_WEBHOOK_URL': 'http://sms.local'})}
+    s = {x.channel: x for x in senders_from_env({'SMTP_URL': 'smtps://u:p@smtp.local', 'SMS_WEBHOOK_URL': 'https://sms.local'})}
     assert isinstance(s['email'], SmtpSender) and s['email'].port == 465
-    assert isinstance(s['sms'], WebhookSender)
+    assert isinstance(s['sms'], WebhookSender) and s['sms'].problem is None
     assert isinstance(s['push'], LogSender) and isinstance(s['webhook'], LogSender)

@@ -8,6 +8,15 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
        "base-uri 'self'")
 
 
+# Browser features the web app may use: the camera (clock-in photo, QR badge) and location (field visits, geofenced
+# punches) for this site only; every other powerful feature is off (SEC-B-21).
+PERMISSIONS_POLICY = ', '.join([
+    'camera=(self)', 'geolocation=(self)', 'microphone=()', 'payment=()', 'usb=()', 'serial=()', 'bluetooth=()',
+    'hid=()', 'midi=()', 'display-capture=()', 'magnetometer=()', 'gyroscope=()', 'accelerometer=()',
+    'browsing-topics=()',
+])
+
+
 class SecurityHeadersMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
@@ -19,4 +28,5 @@ class SecurityHeadersMiddleware:
         res.headers.setdefault('X-Frame-Options', 'DENY')
         res.headers.setdefault('Referrer-Policy', 'no-referrer')
         res.headers.setdefault('Cross-Origin-Opener-Policy', 'same-origin')
+        res.headers.setdefault('Permissions-Policy', PERMISSIONS_POLICY)
         return res
