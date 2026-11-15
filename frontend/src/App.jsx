@@ -4,7 +4,7 @@ import { Layout } from './components/Layout';
 import { RequireEmployee, RequireRole } from './auth/RequireRole';
 import { AREA } from './lib/access';
 import { useAuth } from './auth/AuthProvider';
-import { FeatureRoute, FeaturesProvider } from './lib/features';
+import { FeatureRoute, FeaturesProvider, useFeatures } from './lib/features';
 import { CompaniesProvider, useCompanies } from './auth/CompaniesProvider';
 import {
   AttendanceHub,
@@ -38,6 +38,8 @@ const LeavePage = lazy(() => import('./pages/employee/LeavePage'));
 const PayslipDetailPage = lazy(() => import('./pages/employee/PayslipDetailPage'));
 const NotificationsPage = lazy(() => import('./pages/employee/NotificationsPage'));
 const ApprovalsPage = lazy(() => import('./pages/manager/ApprovalsPage'));
+// Grievances stay reachable when the help desk is switched off (SEC-C-06): a statutory channel, not a help desk add-on.
+const MyGrievancesPage = lazy(() => import('./pages/relations/MyGrievancesPage'));
 const DashboardPage = lazy(() => import('./pages/hr/DashboardPage'));
 const EmployeeDetailPage = lazy(() => import('./pages/hr/EmployeeDetailPage'));
 
@@ -92,6 +94,13 @@ const LEGACY = [
   ['/me/data', '/me/profile/privacy'],
 ];
 
+/** The grievance page inside the Help desk while it is on, and on its own while it is off: grievances are a statutory
+ * channel, not a help desk add-on (SEC-C-06), so "Raise a grievance" keeps working whatever the switch says. */
+function GrievancesRoute() {
+  const { on, loaded } = useFeatures();
+  return !loaded || on('helpdesk') ? <HelpHub /> : <MyGrievancesPage />;
+}
+
 export function App() {
   return (
     <Routes>
@@ -120,6 +129,7 @@ export function App() {
             <Route path="/me/payslips" element={<MyPayHub />} />
             <Route path="/me/payslips/tax" element={<MyPayHub />} />
           </Route>
+          <Route path="/me/help/grievances" element={<GrievancesRoute />} />
           <Route
             path="/me/help/*"
             element={

@@ -314,12 +314,46 @@ def company_users(user: AuthUser) -> list[dict]:
     return people
 
 
+def handlers_for_filing(user: AuthUser) -> dict:
+    """
+    GET /relations/grievances/handlers: who would receive and handle a grievance the user files (HR and the grievance
+    committee), by name only, so the complainant can leave out anyone the complaint is about or who has a conflict of
+    interest (SEC-C-06). Any signed-in employee.
+    """
+    company_id = company_id_of(user)
+    if not user.employee_id:
+        raise _not_linked()
+    ids = set(grievance_handlers(company_id, user.id, []))
+    committee_ids = {str(u) for u in committee_members(company_id).values_list('user_id', flat=True)}
+    people = [{'id': str(p['id']), 'name': p['name'], 'committee': str(p['id']) in committee_ids}
+              for p in _company_people(company_id) if str(p['id']) in ids]
+    people.sort(key=lambda p: collate_key(p['name']))
+    return {'handlers': people}
+
+
+def _exclusions(company_id: str, user: AuthUser, ids: list[str]) -> list[str]:
+    """The people the complainant leaves out: users of the company only; at least one handler must remain."""
+    wanted = [i for i in dict.fromkeys(str(x) for x in ids) if i != user.id]
+    if not wanted:
+        return []
+    people = {str(p['id']) for p in _company_people(company_id)}
+    if any(i not in people for i in wanted):
+        raise BadRequestError('you can only leave out people who work in your company')
+    if grievance_handlers(company_id, user.id, []) and not grievance_handlers(company_id, user.id, wanted):
+        raise BadRequestError('that leaves nobody to handle your grievance; leave at least one HR user or committee member in, '
+                              'or ask HR to add someone to the grievance committee')
+    return wanted
+
+
 def file_grievance(user: AuthUser, body: dict) -> dict:
+    """POST /relations/grievances. The people the complainant leaves out (excludeUserIds, checked here) are never told
+    about the grievance and cannot open it; the arrival notice goes to the remaining handlers only."""
     from hajiri.files.store import attach_file
     company_id = company_id_of(user)
     if not user.employee_id:
         raise _not_linked()
     b = plain(validate(GrievanceIn, body))
+    b['excludeUserIds'] = _exclusions(company_id, user, b['excludeUserIds'])
     with transaction.atomic():
         id_ = new_id()
         number = next_number(Grievance, company_id)
