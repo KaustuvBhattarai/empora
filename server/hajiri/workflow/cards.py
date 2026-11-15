@@ -199,5 +199,22 @@ def card(item: dict) -> dict:
         extra.append(('. '.join(item['routing']), 'warn'))
     out_extra = [x if isinstance(x, tuple) else (x, None) for x in extra]
     wfh = t == 'regularisation_request' and s.get('kind') == 'wfh'
-    return {'label': 'Work from home' if wfh else TYPE_LABEL.get(t, t), 'tone': 'info' if wfh else TYPE_TONE.get(t, 'idle'),
+    return {'label': 'Work from home' if wfh else _type_label(t), 'tone': 'info' if wfh else TYPE_TONE.get(t, _hr_tone(t)),
             'main': main, 'extra': out_extra}
+
+
+def _type_label(t: str) -> str:
+    """The badge text: the inbox's short label, else the request type's name (flows.REQUEST_TYPES), else the key."""
+    if t in TYPE_LABEL:
+        return TYPE_LABEL[t]
+    from hajiri.workflow.flows import REQUEST_TYPE_BY_KEY
+    rt = REQUEST_TYPE_BY_KEY.get(t)
+    return rt.label if rt else t
+
+
+def _hr_tone(t: str) -> str:
+    """HR actions waiting for a second HR user: exits and disciplinary decisions stand out, the other request types are accent."""
+    if t in ('separation', 'termination', 'disciplinary_decision'):
+        return 'bad'
+    from hajiri.workflow.flows import REQUEST_TYPE_BY_KEY
+    return 'accent' if t in REQUEST_TYPE_BY_KEY else 'idle'

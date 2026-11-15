@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { approveInBatches, BULK_LIMIT, humanize, inBulk, summaryFields } from './approvals';
+import { approveInBatches, BULK_LIMIT, HR_ACTION_LABEL, humanize, inBulk, isHrAction, summaryFields } from './approvals';
 
 const ids = (n) => Array.from({ length: n }, (_, i) => `id-${i}`);
 const allOk = async (batch) => ({ results: batch.map((id) => ({ id, state: 'approved' })) });
@@ -74,5 +74,16 @@ describe('inBulk', () => {
     expect(inBulk({ objectType: 'leave_request' })).toBe(true);
     expect(inBulk({ objectType: 'device_command_request' })).toBe(false);
     expect(inBulk({ objectType: 'leave_request', override: true, stepLabel: 'Line manager' })).toBe(false);
+  });
+});
+
+describe('HR actions waiting for a second HR user', () => {
+  it('has a label per kind and keeps exits and disciplinary decisions out of "Approve all"', () => {
+    expect(isHrAction('termination')).toBe(true);
+    expect(isHrAction('profile_change')).toBe(false);
+    expect(HR_ACTION_LABEL.calibration_override).toBe('Calibration override');
+    for (const t of ['separation', 'termination', 'disciplinary_decision']) expect(inBulk({ objectType: t })).toBe(false);
+    expect(inBulk({ objectType: 'promotion' })).toBe(true);
+    expect(inBulk({ objectType: 'promotion', override: true })).toBe(false);
   });
 });

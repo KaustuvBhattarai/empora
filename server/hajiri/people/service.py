@@ -28,8 +28,8 @@ from hajiri.db.models import (Branch, CareerEvent, Designation, Employee, Employ
                               EmployeeTempAssignment, OrgUnit, ProfileChangeRequest, WorkflowInstance)
 
 from . import career as career_mod
-from .change_requests import (HR_ONLY_SECTIONS, PROFILE_CHANGE, REQ_COLS, create_change_request, decrypt_payload, req_row,
-                              req_values)
+from .change_requests import (CHANGE_TYPES, HR_ONLY_SECTIONS, REQ_COLS, cancel_request, create_change_request, decrypt_payload,
+                              req_row, req_values)
 from .filters import DirectoryFilter
 from .profile import SECRET_FIELDS, SECTION_LABEL, SENSITIVE_SECTIONS, apply_section, diff_section, parse_section, read_profile
 from .serializers import (REQUEST_STATUSES, AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, PolicyIn, UnitIn,
@@ -469,7 +469,8 @@ def set_policy(user: AuthUser, body: dict) -> dict:
 # ---------------------------------------------------------------- my change requests and photo
 
 def _with_label(r: dict) -> dict:
-    return {**r, 'sectionLabel': SECTION_LABEL.get(r['section'], r['section'])}
+    from .change_requests import REQUEST_LABEL, type_of
+    return {**r, 'sectionLabel': REQUEST_LABEL.get(type_of(r)) or SECTION_LABEL.get(r['section'], r['section'])}
 
 
 def request_change(user: AuthUser, body: dict) -> dict:
@@ -503,9 +504,9 @@ def my_requests(user: AuthUser) -> list[dict]:
 
 
 def cancel_my_request(user: AuthUser, id_: str) -> None:
-    """Withdraw a pending change: the person who asked for it can. The employee cannot cancel a change HR raised about
-    them (maker-checker, SEC-A-27 note 4); the HR user who raised it, or the approver rejecting it, ends it."""
-    from hajiri.workflow.services import cancel_workflow
+    """Withdraw a pending change: the person who asked for it can (an HR user withdraws the HR actions they raised this
+    way too). The employee cannot cancel a change HR raised about them (maker-checker, SEC-A-27 note 4); the HR user who
+    raised it, or the approver rejecting it, ends it."""
     id_ = parse_uuid(str(id_))
     company_id = company_id_of(user)
     with transaction.atomic():
@@ -517,8 +518,9 @@ def cancel_my_request(user: AuthUser, id_: str) -> None:
             raise ForbiddenError('HR raised this change and it waits for a second HR approval; ask HR to withdraw it')
         if x.status != RequestStatus.PENDING:
             raise ConflictError(f'this request is already {x.status}')
-        ProfileChangeRequest.objects.filter(pk=id_).update(status=RequestStatus.CANCELLED, decided_at=Now(), decided_by_id=user.id)
-        cancel_workflow(PROFILE_CHANGE, id_)
+        cancel_request(x, user.id)
+        if mine and x.section in HR_ONLY_SECTIONS:
+            audit('withdraw', 'profile_change_request', actor_id=user.id, row_id=id_, after={'section': x.section})
 
 
 def set_avatar(user: AuthUser, employee_id: str, file_id: str | None) -> None:
@@ -560,7 +562,8 @@ def change_requests(user: AuthUser, status: str = 'pending') -> list[dict]:
         qs = qs.exclude(employee_id=user.employee_id, section__in=HR_ONLY_SECTIONS)
     if status != 'all':
         qs = qs.filter(status=status)
-    instance = WorkflowInstance.objects.filter(object_type=PROFILE_CHANGE, object_id=OuterRef('pk')).values('id')[:1]
+    instance = (WorkflowInstance.objects.filter(object_type__in=CHANGE_TYPES, object_id=OuterRef('pk'))
+                .order_by('-created_at').values('id')[:1])
     qs = (qs.annotate(employee_name=F('employee__name_en'), emp_code=F('employee__emp_code'),
                       requested_by_name=F('requested_by__name'), instance_id=Subquery(instance))
           .order_by('-created_at').values(*REQ_COLS, 'employee_name', 'emp_code', 'requested_by_name', 'instance_id'))
@@ -639,8 +642,11 @@ def profile(user: AuthUser, id_: str, *, reveal: bool = False) -> dict:
     self_or_hr(user, id_)
     if reveal:
         audit('read_sensitive', 'employee_profile', actor_id=user.id, row_id=id_)
-    pending = [_sid(r, 'id') for r in ProfileChangeRequest.objects.for_company(company_id)
-               .filter(employee_id=id_, status=RequestStatus.PENDING).values('id', 'section', 'created_at')]
+    pending_qs = ProfileChangeRequest.objects.for_company(company_id).filter(employee_id=id_, status=RequestStatus.PENDING)
+    if user.employee_id == id_ or not has_role(user, 'hr'):
+        # HR's pending pay, job, exit and conduct actions stay HR's until they take effect (SEC-A-02).
+        pending_qs = pending_qs.exclude(section__in=HR_ONLY_SECTIONS)
+    pending = [_sid(r, 'id') for r in pending_qs.values('id', 'section', 'created_at')]
     return {'profile': read_profile(id_, reveal=reveal), 'pending': pending, 'secretFields': list(SECRET_FIELDS)}
 
 
@@ -739,13 +745,30 @@ def career(user: AuthUser, id_: str) -> list[dict]:
 
 
 def record_career(user: AuthUser, id_: str, body: dict) -> dict:
-    """POST /people/:id/career. With maker-checker on, an event with a pay or status effect (career.FOUR_EYES_KINDS)
-    waits for a different HR user's approval (SEC-C-03): {'pending': True, 'requestId'}."""
+    """
+    POST /people/:id/career. With maker-checker on, an event with a pay, status or reporting effect
+    (career.FOUR_EYES_KINDS) waits for a different HR user's approval (SEC-C-03): {'pending': True, 'requestId'}.
+
+    A separation while the lifecycle module is on is an exit (lifecycle.api.hr_exit): the clearance checklist runs and
+    the person stays active until the exit is completed, so it returns {'exitId'} (or the pending request) instead of an
+    event; the separation goes on the timeline when the exit completes.
+    """
+    from hajiri.features.service import feature_on
     _hr(user)
     company_id = company_id_of(user)
     id_ = parse_uuid(str(id_))
     assert_not_self(user, id_, 'another HR user must record events in your own career history')
     b = career_mod.parse_career(body)
+    if b['kind'] == career_mod.Kind.SEPARATION and feature_on(company_id, 'lifecycle'):
+        from hajiri.lifecycle.api import hr_exit
+        kind = b['details'].get('separationType')
+        if not kind:
+            raise BadRequestError('choose the type of separation')
+        out = hr_exit(user, company_id, id_, kind=kind, voluntary=kind in ('resignation', 'retirement'),
+                      lwd=career_mod._d(b['effectiveDate']), reason=b['details'].get('reason') or b.get('note'))
+        if out.get('pending'):
+            return {**out, 'request': _with_label(out['request'])}
+        return {'exitId': out['id']}
     if b['kind'] in career_mod.FOUR_EYES_KINDS and people_policy(company_id)['makerChecker']:
         if b['kind'] == career_mod.Kind.SEPARATION:
             # Refused now rather than after a second HR user approves it (SEC-A-07); the approver is checked again.

@@ -123,6 +123,22 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
     RequestType('probation_review', 'Probation review'),
     RequestType('job_requisition', 'Hiring request', subject='requester'),
     RequestType('job_offer', 'Job offer', subject='requester'),
+    # HR's high-impact actions about someone else, one type per kind so each can have its own chain (SEC-C-03, audit 04
+    # §1 "Control"). They are raised with people.policy.makerChecker on and are HR's alone (register_restricted): the
+    # subject and their line manager never see them while they wait, and the HR user who raised one never decides it.
+    RequestType('promotion', 'Promotion'),
+    RequestType('transfer', 'Transfer'),
+    RequestType('designation_change', 'Designation change'),
+    RequestType('grade_change', 'Grade change'),
+    RequestType('manager_change', 'Manager change'),
+    RequestType('employment_type_change', 'Employment type change'),
+    RequestType('salary_revision', 'Salary revision note'),
+    RequestType('confirmation', 'Confirmation'),
+    RequestType('rehire', 'Rejoining'),
+    RequestType('separation', 'Exit (recorded by HR)'),
+    RequestType('termination', 'Termination'),
+    RequestType('disciplinary_decision', 'Disciplinary decision'),
+    RequestType('calibration_override', 'Calibration override'),
 )
 REQUEST_TYPE_SET = frozenset(t.type for t in REQUEST_TYPES)
 REQUEST_TYPE_BY_KEY = {t.type: t for t in REQUEST_TYPES}

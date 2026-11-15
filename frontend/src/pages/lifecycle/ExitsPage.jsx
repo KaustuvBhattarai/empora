@@ -483,8 +483,13 @@ function ExitsList() {
         reasonCategory: rec.reasonCategory,
         reason: rec.reason || null,
       });
-      toast.ok('Exit recorded and clearance started.');
       setRec(null);
+      if (r.pending) {
+        // Maker-checker: the exit (and its clearance) starts once another HR user approves it in Approvals.
+        toast.ok('Sent for a second HR approval. The exit and clearance start once another HR user approves it.');
+        return;
+      }
+      toast.ok('Exit recorded and clearance started.');
       await q.reload();
       setOpenId(r.id);
     } catch (e) {

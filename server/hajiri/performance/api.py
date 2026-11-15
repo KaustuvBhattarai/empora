@@ -267,7 +267,10 @@ class ReviewManagerView(_View):
 class ReviewCalibrateView(_HrView):
     @extend_schema(operation_id='performance_review_calibrate', request=s.CalibrateIn, responses=dict)
     def post(self, request, review_id):
-        services.calibrate(request.user, review_id, request.data)
+        r = services.calibrate(request.user, review_id, request.data)
+        # With maker-checker on, the override waits for a second HR user: 202 with the request.
+        if r.get('pending'):
+            return Response({**OK, **r}, status=202)
         return Response(OK)
 
 

@@ -136,6 +136,30 @@ def party_users(inst: dict, cache: dict | None = None) -> set[str]:
     return users
 
 
+# fn(instance) -> user ids who made the request (an HR user's change awaiting a second HR user, a probation review's
+# submitter while maker-checker is on). Whoever made a request never decides it and is not asked to: they withdraw it
+# instead (SEC-C-03, nobody approves their own action).
+_makers: dict[str, Callable[[dict], set]] = {}
+
+
+def register_makers(object_type: str, fn: Callable[[dict], set]) -> None:
+    _makers[object_type] = fn
+
+
+def maker_users(inst: dict, cache: dict | None = None) -> set[str]:
+    """The accounts that made the request (register_makers)."""
+    fn = _makers.get(inst['object_type'])
+    if fn is None:
+        return set()
+    key = ('makers', inst['id'])
+    if cache is not None and key in cache:
+        return cache[key]
+    users = {str(u) for u in (fn(inst) or ()) if u}
+    if cache is not None:
+        cache[key] = users
+    return users
+
+
 def _decided_steps(user_id: str, company_id: str) -> dict[str, set[int]]:
     """{instance id: steps} the user decided (or someone decided for them) among the company's pending approvals."""
     out: dict[str, set[int]] = {}
@@ -167,7 +191,7 @@ def step_approvers(inst: dict, cache: dict | None = None) -> list[str]:
     step = _current_step(inst)
     if not step:
         return []
-    parties = party_users(inst, cache)
+    parties = party_users(inst, cache) | maker_users(inst, cache)
     out = [u for u in approvers_for_step(inst['company_id'], inst.get('employee_id'), step, cache) if u not in parties]
     if out and _hr_only(inst, cache):
         hr = set(user_ids_with_role(inst['company_id'], 'hr'))
@@ -182,7 +206,8 @@ def step_recipients(inst: dict, users) -> list[str]:
     The approval notices and the SLA reminders (workflow.jobs) both use it.
     """
     users = [str(u) for u in users]
-    parties = party_users(inst)
+    # The request's maker is left out like a party: nobody is asked to approve their own action.
+    parties = party_users(inst) | maker_users(inst)
     out = [u for u in users if u not in parties]
     hr_only = _hr_only(inst)
     if hr_only or (users and not out):
@@ -295,8 +320,8 @@ def _current_step(inst: dict) -> dict | None:
 
 def can_act(user: AuthUser, inst: dict, cache: dict | None = None) -> bool:
     """Admins may act anywhere (with a reason when the step is someone else's, see is_override). Nobody decides their
-    own request, a request they are a party to, or two steps of the same request; a request that is HR's alone is
-    decided by HR."""
+    own request (as its subject or as the HR user who made it), a request they are a party to, or two steps of the same
+    request; a request that is HR's alone is decided by HR."""
     if inst['state'] != State.PENDING:
         return False
     if inst.get('employee_id') and user.employee_id == str(inst['employee_id']):
@@ -304,6 +329,8 @@ def can_act(user: AuthUser, inst: dict, cache: dict | None = None) -> bool:
     if user.company_id != str(inst['company_id']):
         return False
     if user.id in party_users(inst, cache) or decided_earlier_step(user.id, inst, cache):
+        return False
+    if user.id in maker_users(inst, cache):
         return False
     if not has_role(user, 'hr') and _hr_only(inst, cache):
         return False
@@ -417,6 +444,8 @@ def act(*, instance_id: str, user: AuthUser, decision: str, reason: str | None =
             raise ForbiddenError('you already decided an earlier step of this request; someone else must decide this step')
         if user.id in party_users(inst):
             raise ForbiddenError('you are a party to this request, so someone else must decide it')
+        if user.id in maker_users(inst):
+            raise ForbiddenError('you made this request, so a different person must decide it; you can withdraw it instead')
         raise ForbiddenError('you are not an approver for this step')
     reason = (reason or '').strip() or None
     if decision == ApprovalAction.Decision.REJECT and not reason:

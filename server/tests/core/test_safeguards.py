@@ -196,15 +196,17 @@ def test_career_events_with_a_pay_or_status_effect_wait_for_a_second_hr_user(dem
     r = call('post', maker, f"/people/{demo['sita']}/career", {'kind': 'grade_change', 'effectiveDate': today, 'details': {'grade': 'G9'}})
     assert r.status_code == 202 and r.body['pending'] is True
     assert not CareerEvent.objects.filter(employee_id=demo['sita'], kind='grade_change').exists()
-    inst = one("SELECT id FROM workflow_instance WHERE object_type = 'profile_change' AND object_id = %s", [r.body['requestId']])['id']
+    # Each kind of HR action has its own request type, so a company can give it its own chain.
+    inst = one("SELECT id FROM workflow_instance WHERE object_type = 'grade_change' AND object_id = %s", [r.body['requestId']])['id']
     assert call('post', checker, f'/workflow/{inst}/approve').status_code == 200
     ev = CareerEvent.objects.get(employee_id=demo['sita'], kind='grade_change')
     assert ev.status == 'applied' and str(ev.created_by_id) == checker.user_id
     assert Employee.objects.get(pk=demo['sita']).grade == 'G9'
-    # A manager change has no pay or status effect: it applies at once.
+    # A manager change decides who approves the person's requests: it waits for a second HR user too (audit 04 §1).
     other = call('post', maker, f"/people/{demo['sita']}/career", {'kind': 'manager_change', 'effectiveDate': today,
                                                                    'details': {'managerId': demo['ram']}})
-    assert other.status_code == 201 and other.body['event']['status'] == 'applied'
+    assert other.status_code == 202 and other.body['pending'] is True
+    assert one("SELECT 1 AS x FROM workflow_instance WHERE object_type = 'manager_change' AND object_id = %s", [other.body['requestId']])
 
 
 def test_the_employee_cannot_cancel_a_bank_change_hr_raised_about_them(demo, login_as):

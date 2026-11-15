@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
 from tests.support.sql import execute, one
-from tests.web.factories import make_company, make_employee, make_user
+from tests.web.factories import make_company, make_employee, make_user, set_safeguards
 
 
 def today() -> str:
@@ -41,6 +41,9 @@ class World:
 
 def build() -> World:
     co = make_company('DEMO', 'Demo Pvt. Ltd.')
+    # One HR user runs these cycles from end to end: the second-HR-approval switch is off as test setup (calibration
+    # overrides under maker-checker are tested in tests/relations/test_four_eyes_decisions.py).
+    set_safeguards(co, maker_checker=False)
     ram_e = make_employee(co, name='Ram Thapa', designation='Engineer')
     sita_e = make_employee(co, name='Sita Sharma', designation='Engineer', manager=ram_e)
     hari_e = make_employee(co, code='E101', name='Hari Karki', designation='Engineer', manager=ram_e)

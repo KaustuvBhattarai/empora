@@ -3,15 +3,45 @@
  * page has no dedicated renderer for (never raw JSON or ids).
  */
 
+/**
+ * HR's high-impact actions that wait for a second HR user (hajiri/people/change_requests.py HR_ACTION_TYPES): one
+ * request type per kind, so each can have its own approval chain. The inbox words them like a profile change.
+ */
+export const HR_ACTION_LABEL = {
+  promotion: 'Promotion',
+  transfer: 'Transfer',
+  designation_change: 'Designation change',
+  grade_change: 'Grade change',
+  manager_change: 'Manager change',
+  employment_type_change: 'Employment type change',
+  salary_revision: 'Salary revision note',
+  confirmation: 'Confirmation',
+  rehire: 'Rejoining',
+  separation: 'Exit',
+  termination: 'Termination',
+  disciplinary_decision: 'Disciplinary decision',
+  calibration_override: 'Calibration override',
+};
+export const HR_ACTION_COLOR = Object.fromEntries(
+  Object.keys(HR_ACTION_LABEL).map((k) => [
+    k,
+    ['separation', 'termination', 'disciplinary_decision'].includes(k) ? 'red' : k === 'calibration_override' ? 'grape' : 'indigo',
+  ]),
+);
+export const isHrAction = (objectType) => Object.prototype.hasOwnProperty.call(HR_ACTION_LABEL, objectType);
+
 /** The most requests one bulk-approve call accepts (hajiri/workflow/serializers.py BulkApproveIn.ids). */
 export const BULK_LIMIT = 200;
 
-/** Requests "Approve all" leaves out: each needs its own look (CLEAR LOG deletes a terminal's stored punches). */
-export const NOT_IN_BULK = new Set(['device_command_request']);
+/**
+ * Requests "Approve all" leaves out: each needs its own look (CLEAR LOG deletes a terminal's stored punches; exits,
+ * terminations and disciplinary decisions end or mark someone's employment).
+ */
+export const NOT_IN_BULK = new Set(['device_command_request', 'separation', 'termination', 'disciplinary_decision']);
 
 /**
- * Whether "Approve all" may include an inbox item: not a terminal command, and not a step the viewer would decide for
- * someone else (`override`), which needs its own reason.
+ * Whether "Approve all" may include an inbox item: not one that needs its own look, and not a step the viewer would
+ * decide for someone else (`override`), which needs its own reason.
  */
 export function inBulk(item) {
   return !NOT_IN_BULK.has(item.objectType) && !item.override;

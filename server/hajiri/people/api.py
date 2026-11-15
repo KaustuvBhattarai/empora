@@ -233,6 +233,9 @@ class CareerView(ApiView):
         # With maker-checker on, an event with a pay or status effect waits for a second HR user: 202 with the request.
         if r.get('pending'):
             return Response(r, status=202)
+        # A separation while the lifecycle module is on is recorded as an exit (its clearance runs first).
+        if r.get('exitId'):
+            return _created(r)
         return _created({'event': r})
 
 

@@ -326,7 +326,8 @@ def test_hr_records_exit_and_daily_job_completes_it(world):
     new_id = emp.create_employee(w.hr, {'empCode': 'TMP1', 'nameEn': 'Contract Worker', 'joinDate': plus(-100)})
     with pytest.raises(ForbiddenError):
         api.create_exit(w.ram, {'employeeId': new_id, 'kind': 'contract_end', 'lastWorkingDay': plus(-2)})
-    xid = api.create_exit(w.hr, {'employeeId': new_id, 'kind': 'contract_end', 'lastWorkingDay': plus(-2), 'reasonCategory': 'Contract ended'})
+    xid = api.create_exit(w.hr, {'employeeId': new_id, 'kind': 'contract_end', 'lastWorkingDay': plus(-2),
+                                 'reasonCategory': 'Contract ended'})['id']
     detail = api.exit_detail(w.hr, xid)
     case = api.case_detail(w.hr, detail['exit']['case_id'])
     for t in case['tasks']:
@@ -345,7 +346,7 @@ def test_employee_withdraws_pending_resignation_hr_cancels_accepted_exit(world):
     r = api.resign(w.ram, {'proposedLastWorkingDay': plus(40)})
     api.withdraw_exit(w.ram, r['id'])
     assert one("SELECT state FROM workflow_instance WHERE object_type = 'resignation' AND object_id = %s", [r['id']])['state'] == 'cancelled'
-    xid = api.create_exit(w.hr, {'employeeId': w.ram_id, 'kind': 'termination', 'lastWorkingDay': plus(20)})
+    xid = api.create_exit(w.hr, {'employeeId': w.ram_id, 'kind': 'termination', 'lastWorkingDay': plus(20)})['id']
     with pytest.raises(BadRequestError):
         api.cancel_exit(w.hr, xid, {'reason': 'no'})
     api.cancel_exit(w.hr, xid, {'reason': 'Decision reversed'})

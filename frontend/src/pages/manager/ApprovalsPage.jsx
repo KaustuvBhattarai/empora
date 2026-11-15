@@ -9,7 +9,16 @@ import { DelegateApprovals } from '../../components/DelegateApprovals';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { NepaliName } from '../../components/NepaliName';
 import { PageHeader } from '../../components/PageHeader';
-import { approveInBatches, humanize, inBulk, NOT_IN_BULK, summaryFields } from '../../lib/approvals';
+import {
+  approveInBatches,
+  HR_ACTION_COLOR,
+  HR_ACTION_LABEL,
+  humanize,
+  inBulk,
+  isHrAction,
+  NOT_IN_BULK,
+  summaryFields,
+} from '../../lib/approvals';
 import { bsMonthLabel, fmtDateShort, fmtMoney, fmtTime, minutesToHm, plural, relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useCanOpen } from '../../lib/useAccess';
@@ -34,6 +43,7 @@ const TYPE_LABEL = {
   training_nomination: 'Training',
   tax_declaration: 'Tax savings',
   device_command_request: 'Terminal command',
+  ...HR_ACTION_LABEL,
   ...EXPENSE_TYPE_LABEL,
 };
 const TYPE_COLOR = {
@@ -52,6 +62,7 @@ const TYPE_COLOR = {
   training_nomination: 'lime',
   tax_declaration: 'yellow',
   device_command_request: 'red',
+  ...HR_ACTION_COLOR,
   ...EXPENSE_TYPE_COLOR,
 };
 
@@ -366,6 +377,11 @@ function Summary({ item }) {
         );
       break;
     default: {
+      // HR actions waiting for a second HR user carry the same from/to lines as a profile change.
+      if (isHrAction(item.objectType)) {
+        main = <ProfileChangeSummary summary={s} />;
+        break;
+      }
       const x = expenseSummary(item.objectType, item.objectId, s);
       if (x) {
         main = x.main;
@@ -435,12 +451,14 @@ export default function ApprovalsPage() {
   if (kind !== 'all' && !counts.has(kind)) kinds.push(kind); // keep the chosen filter visible when nothing is left
   const shown = kind === 'all' ? items : items.filter((i) => i.objectType === kind);
   // "Approve all" approves exactly the list on screen, minus the requests that need their own look: terminal commands,
-  // and steps you would decide for someone else (each needs its own reason).
+  // exits, terminations and disciplinary decisions, and steps you would decide for someone else (each needs its own reason).
   const bulkable = shown.filter(inBulk);
-  const leftOutCommands = shown.filter((i) => NOT_IN_BULK.has(i.objectType)).length;
+  const leftOutCommands = shown.filter((i) => i.objectType === 'device_command_request').length;
+  const leftOutHr = shown.filter((i) => NOT_IN_BULK.has(i.objectType) && i.objectType !== 'device_command_request').length;
   const leftOutOverrides = shown.filter((i) => !NOT_IN_BULK.has(i.objectType) && i.override).length;
   const leftOut = [
     leftOutCommands ? plural(leftOutCommands, 'terminal command') : null,
+    leftOutHr ? plural(leftOutHr, 'exit or disciplinary decision', 'exits or disciplinary decisions') : null,
     leftOutOverrides ? `${plural(leftOutOverrides, 'request')} you would decide for someone else's step` : null,
   ]
     .filter(Boolean)

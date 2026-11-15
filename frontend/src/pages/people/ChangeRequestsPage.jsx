@@ -21,6 +21,9 @@ const STATUS = {
   cancelled: { label: 'Cancelled', color: 'gray' },
 };
 const nptDate = (iso) => new Date(Date.parse(iso) + NPT_OFFSET_MIN * 60_000).toISOString().slice(0, 10);
+// Requests HR raised that wait for a second HR user (hajiri/people/change_requests.py HR_ONLY_SECTIONS): pay, job and
+// status changes, exits, disciplinary decisions and calibration overrides. The employee is not told about these.
+const HR_ACTION_SECTIONS = ['salary', 'career', 'exit', 'disciplinary', 'calibration'];
 
 function RequestCard({ r, onDone }) {
   const { user } = useAuth();
@@ -29,12 +32,15 @@ function RequestCard({ r, onDone }) {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const ownRequest = r.requested_by === user?.id;
+  const hrAction = HR_ACTION_SECTIONS.includes(r.section);
   const approve = async () => {
     if (!r.instance_id) return;
     setBusy(true);
     try {
       await wfApi.approve(r.instance_id);
-      toast.ok(`${r.sectionLabel} updated for ${r.employee_name}.`);
+      toast.ok(
+        hrAction ? `${r.sectionLabel} for ${r.employee_name} approved and applied.` : `${r.sectionLabel} updated for ${r.employee_name}.`,
+      );
       onDone();
     } catch (e) {
       toast.err(e, 'Not approved');
@@ -48,11 +54,21 @@ function RequestCard({ r, onDone }) {
     try {
       await wfApi.reject(r.instance_id, reason.trim());
       toast.ok(
-        ['salary', 'career'].includes(r.section)
-          ? 'Request declined. The HR user who raised it has been told why.'
-          : 'Request declined. The employee has been told why.',
+        hrAction ? 'Request declined. The HR user who raised it has been told why.' : 'Request declined. The employee has been told why.',
       );
       setRejecting(false);
+      onDone();
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const withdraw = async () => {
+    setBusy(true);
+    try {
+      await people.cancelRequest(r.id);
+      toast.ok('Request withdrawn. Nothing was changed.');
       onDone();
     } catch (e) {
       toast.err(e);
@@ -76,7 +92,7 @@ function RequestCard({ r, onDone }) {
             {r.sectionLabel}
             {r.summary.byHr ? (
               <Badge ml={6} size="xs" variant="light" color="grape">
-                HR edit, needs second approval
+                {hrAction ? 'Needs a second HR approval' : 'HR edit, needs second approval'}
               </Badge>
             ) : null}
           </Text>
@@ -132,9 +148,14 @@ function RequestCard({ r, onDone }) {
         </Group>
         {r.status === 'pending' && r.instance_id ? (
           ownRequest ? (
-            <Text size="xs" c="dimmed">
-              You made this change; another HR person must approve it.
-            </Text>
+            <Group gap="xs">
+              <Text size="xs" c="dimmed">
+                You made this change; another HR person must approve it.
+              </Text>
+              <Button size="xs" variant="default" onClick={withdraw} loading={busy}>
+                Withdraw
+              </Button>
+            </Group>
           ) : (
             <Group gap="xs">
               <Button
@@ -158,7 +179,7 @@ function RequestCard({ r, onDone }) {
         <Stack>
           <Textarea
             label="Reason"
-            description="The employee sees this."
+            description={hrAction ? 'The HR user who raised it sees this.' : 'The employee sees this.'}
             required
             autosize
             minRows={2}
@@ -180,7 +201,10 @@ function RequestCard({ r, onDone }) {
   );
 }
 
-/** HR reviews profile changes that employees asked for (and bank or ID edits waiting for a second HR approval). */
+/**
+ * HR reviews profile changes that employees asked for, and HR's own changes waiting for a second HR approval: bank or
+ * ID edits, job and status changes, exits, disciplinary decisions and calibration overrides.
+ */
 export default function ChangeRequestsPage() {
   const [status, setStatus] = useState('pending');
   const q = useQuery(() => people.requests(status), [status]);
@@ -188,7 +212,7 @@ export default function ChangeRequestsPage() {
     <Stack gap="lg">
       <PageHeader
         title="Profile change requests"
-        subtitle="Check each change against the proof, then approve it to update the employee's record."
+        subtitle="Check each change against the proof, then approve it to update the employee's record. HR's own job, exit and disciplinary actions wait here for a second HR user."
         actions={
           <SegmentedControl
             size="xs"

@@ -8,7 +8,7 @@ import pytest
 from django.test import Client
 
 from hajiri.db.models import Branch
-from tests.web.factories import make_company, make_employee, make_user, sign_in
+from tests.web.factories import make_company, make_employee, make_user, set_safeguards, sign_in
 from tests.web.fixtures import *  # noqa: F401,F403
 
 PDF_DATA_URL = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF').decode()
@@ -23,6 +23,9 @@ def client_for(user) -> Client:
 @pytest.fixture
 def world(db):
     co = make_company('DEMO', 'Demo Company')
+    # These suites act as one HR user from end to end, so the second-HR-approval switch is off as test setup; the
+    # maker-checker tests (test_four_eyes_decisions.py) switch it on.
+    set_safeguards(co, maker_checker=False)
     branch = str(Branch.objects.create(company=co, code='HQ', name_en='Head Office').id)
 
     def new_employee(code: str, **extra):

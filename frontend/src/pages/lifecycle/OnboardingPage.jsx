@@ -241,8 +241,12 @@ export function ProbationPanel() {
   const doConfirm = async () => {
     if (!confirm?.on) return;
     try {
-      await lifecycle.confirm(confirm.row.id, confirm.on);
-      toast.ok(`${confirm.row.name_en} is confirmed.`);
+      const r = await lifecycle.confirm(confirm.row.id, confirm.on);
+      toast.ok(
+        r?.pending
+          ? `Sent for a second HR approval. ${confirm.row.name_en} is confirmed once another HR user approves it.`
+          : `${confirm.row.name_en} is confirmed.`,
+      );
       setConfirm(null);
       await q.reload();
     } catch (e) {

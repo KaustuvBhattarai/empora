@@ -495,6 +495,12 @@ def submit_review(user: AuthUser, body: dict) -> str:
             raise BadRequestError('choose the last working day')
         if e['join_date'] and date.fromisoformat(b['lastWorkingDay']) < e['join_date']:
             raise BadRequestError('the last working day cannot be before the join date')
+    if _maker_checked(company_id):
+        # The submitter never approves their own review (probation_makers); say so now if nobody else could.
+        from hajiri.core.safeguards import no_one_else
+        from hajiri.people.change_requests import second_approvers
+        if not second_approvers(company_id, user.id, b['employeeId']):
+            raise ConflictError(no_one_else('makerChecker', 'approve this review'))
     try:
         with transaction.atomic():
             rid = str(ProbationReview.objects.create(
@@ -513,7 +519,12 @@ def submit_review(user: AuthUser, body: dict) -> str:
     return rid
 
 
-def confirm(user: AuthUser, body: dict) -> str:
+def confirm(user: AuthUser, body: dict) -> dict:
+    """POST /lifecycle/probation/confirm: HR confirms without a review. A confirmation is a status change, so with
+    people.policy.makerChecker on it waits for a different HR user (as a confirmation in the career history does):
+    {'pending': True, 'requestId'}; otherwise {'id'} of the confirmation record."""
+    from hajiri.people.change_requests import create_change_request
+    from hajiri.people.service import people_policy
     _require(user, 'hr')
     company_id = company_id_of(user)
     b = plain(validate(ConfirmIn, body))
@@ -523,9 +534,19 @@ def confirm(user: AuthUser, body: dict) -> str:
         raise ConflictError(f"already confirmed on {bs_label(e['confirmed_on'])}")
     if e['join_date'] and date.fromisoformat(b['confirmedOn']) < e['join_date']:
         raise BadRequestError('confirmation cannot be before the join date')
+    if people_policy(company_id)['makerChecker']:
+        value = {'kind': 'confirmation', 'effectiveDate': b['confirmedOn'], 'details': {}, 'note': None, 'source': 'probation'}
+        changes = [{'field': 'kind', 'label': 'Event', 'from': None, 'to': 'Confirmed'},
+                   {'field': 'effectiveDate', 'label': 'Confirmed from', 'from': None, 'to': b['confirmedOn']}]
+        with transaction.atomic():
+            created = create_change_request(company_id=company_id, employee_id=b['employeeId'], requested_by=user.id, section='career',
+                                            value=value, reason='Probation confirmed by HR', by_hr=True, changes=changes)
+            audit('create', 'profile_change_request', actor_id=user.id, row_id=created['id'],
+                  after={'section': 'career', 'kind': 'confirmation', 'effectiveDate': b['confirmedOn'], 'byHr': True})
+        return {'pending': True, 'requestId': created['id']}
     with transaction.atomic():
-        return apply_confirmation(company_id=company_id, employee_id=b['employeeId'], confirmed_on=b['confirmedOn'], review_id=None,
-                                  actor_id=user.id)
+        return {'id': apply_confirmation(company_id=company_id, employee_id=b['employeeId'], confirmed_on=b['confirmedOn'],
+                                         review_id=None, actor_id=user.id)}
 
 
 # ------------------------------------------------------------ exits
@@ -612,23 +633,61 @@ def resign(user: AuthUser, body: dict) -> dict:
     return {'id': xid, 'noticeDays': policy['noticeDays'], 'shortfallDays': shortfall}
 
 
-def create_exit(user: AuthUser, body: dict) -> str:
+def _exit_changes(kind: str, lwd: date, voluntary: bool, reason_category: str | None) -> list[dict]:
+    """The lines a second HR user reads before approving an exit."""
+    out = [{'field': 'kind', 'label': 'Exit', 'from': None, 'to': EXIT_KIND_LABEL.get(kind, kind.replace('_', ' ').capitalize())},
+           {'field': 'lastWorkingDay', 'label': 'Last working day', 'from': None, 'to': lwd.isoformat()},
+           {'field': 'voluntary', 'label': 'Voluntary', 'from': None, 'to': 'Yes' if voluntary else 'No'}]
+    if reason_category:
+        out.append({'field': 'reasonCategory', 'label': 'Reason', 'from': None, 'to': reason_category})
+    return out
+
+
+def hr_exit(user: AuthUser, company_id: str, employee_id: str, *, kind: str, voluntary: bool, lwd: date,
+            reason_category: str | None = None, reason: str | None = None, template_id: str | None = None) -> dict:
+    """
+    An exit recorded by HR: from Exits, or a separation in the career history while this module is on. With
+    people.policy.makerChecker on it waits for a different HR user's approval (SEC-C-03): {'pending': True,
+    'requestId', 'request'}. Otherwise it is accepted at once: {'id'}. Either way the last working day becomes the exit
+    date only once accepted, and the employee stays active until clearance is done and the exit is completed.
+    """
+    from hajiri.people.change_requests import create_change_request
+    from hajiri.people.service import people_policy
+    e = employee_in(company_id, employee_id)
+    if e['status'] != Employee.Status.ACTIVE:
+        raise BadRequestError('this employee has already left')
+    if e['join_date'] and lwd < e['join_date']:
+        raise BadRequestError('the last working day cannot be before the join date')
+    if employee_id == user.employee_id:
+        raise ForbiddenError('another HR user must record your own exit')
+    if EmployeeExit.objects.filter(employee_id=employee_id, status__in=OPEN_EXIT).exists():
+        raise ConflictError('an exit is already in progress for this employee')
+    if people_policy(company_id)['makerChecker']:
+        # Refused now rather than after a second HR user approves it (SEC-A-07); the approver is checked again.
+        assert_may_close_account(user, company_id, employee_id, lwd)
+        value = {'kind': kind, 'voluntary': voluntary, 'lastWorkingDay': lwd.isoformat(), 'reasonCategory': reason_category,
+                 'reason': reason, 'templateId': template_id}
+        with transaction.atomic():
+            created = create_change_request(company_id=company_id, employee_id=employee_id, requested_by=user.id, section='exit',
+                                            value=value, reason=reason or 'Recorded by HR', by_hr=True,
+                                            changes=_exit_changes(kind, lwd, voluntary, reason_category))
+            audit('create', 'profile_change_request', actor_id=user.id, row_id=created['id'],
+                  after={'section': 'exit', 'kind': kind, 'lastWorkingDay': lwd.isoformat(), 'byHr': True})
+        return {'pending': True, 'requestId': created['id'], 'request': created}
+    with transaction.atomic():
+        return {'id': record_exit(company_id=company_id, employee_id=employee_id, kind=kind, voluntary=voluntary,
+                                  reason_category=reason_category, reason=reason, last_working_day=lwd, actor_id=user.id,
+                                  template_id=template_id)}
+
+
+def create_exit(user: AuthUser, body: dict) -> dict:
+    """POST /lifecycle/exits: {'id'} when recorded, {'pending': True, 'requestId'} when it waits for a second HR user."""
     _require(user, 'hr')
     company_id = company_id_of(user)
     b = plain(validate(RecordExitIn, body))
-    e = employee_in(company_id, b['employeeId'])
-    if e['status'] != Employee.Status.ACTIVE:
-        raise BadRequestError('this employee has already left')
-    lwd = date.fromisoformat(b['lastWorkingDay'])
-    if e['join_date'] and lwd < e['join_date']:
-        raise BadRequestError('the last working day cannot be before the join date')
-    if b['employeeId'] == user.employee_id:
-        raise ForbiddenError('another HR user must record your own exit')
     voluntary = b['voluntary'] if 'voluntary' in b else b['kind'] in ('resignation', 'retirement')
-    with transaction.atomic():
-        return record_exit(company_id=company_id, employee_id=b['employeeId'], kind=b['kind'], voluntary=voluntary,
-                           reason_category=b.get('reasonCategory'), reason=b.get('reason'), last_working_day=lwd, actor_id=user.id,
-                           template_id=b.get('templateId'))
+    return hr_exit(user, company_id, b['employeeId'], kind=b['kind'], voluntary=voluntary, lwd=date.fromisoformat(b['lastWorkingDay']),
+                   reason_category=b.get('reasonCategory'), reason=b.get('reason'), template_id=b.get('templateId'))
 
 
 def load_exit(user: AuthUser, id_: str) -> dict:
@@ -1011,9 +1070,24 @@ def _card(item: dict) -> dict:
     return {'main': s.get('headline') or '', 'extra': extra}
 
 
+def _maker_checked(company_id: str) -> bool:
+    from hajiri.people.service import people_policy
+    return bool(people_policy(company_id)['makerChecker'])
+
+
+def probation_makers(inst: dict) -> set:
+    """With maker-checker on, whoever submitted a probation review does not approve it (an HR user's own review of a
+    termination, extension or confirmation goes to another HR user)."""
+    if not _maker_checked(inst['company_id']):
+        return set()
+    by = ProbationReview.objects.filter(pk=inst['object_id']).values_list('submitted_by_id', flat=True).first()
+    return {str(by)} if by else set()
+
+
 def register() -> None:
     """Decision handlers, inbox summaries and cards for probation reviews and resignations (LifecycleConfig.ready)."""
-    from hajiri.workflow.services import register_card, register_handler, register_summary
+    from hajiri.workflow.services import register_card, register_handler, register_makers, register_summary
+    register_makers('probation_review', probation_makers)
     register_handler('probation_review', svc.apply_probation_decision)
     register_handler('resignation', svc.apply_resignation_decision)
     register_summary('probation_review', probation_summary)

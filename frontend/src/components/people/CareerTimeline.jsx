@@ -11,6 +11,7 @@ import {
 } from '@tabler/icons-react';
 import { useState } from 'react';
 import { people } from '../../api/people';
+import { useFeatures } from '../../lib/features';
 import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -71,6 +72,7 @@ export function CareerTimeline({ employeeId, canEdit, onChanged }) {
   const [busy, setBusy] = useState(false);
   const setD = (k, v) => setForm((f) => f && { ...f, details: { ...f.details, [k]: v === null || v === '' ? undefined : v } });
   const today = todayNpt();
+  const exitsOn = useFeatures().on('lifecycle');
 
   const save = async () => {
     if (!form?.effectiveDate) return;
@@ -83,12 +85,15 @@ export function CareerTimeline({ employeeId, canEdit, onChanged }) {
         details,
         ...(form.note.trim() ? { note: form.note.trim() } : {}),
       });
+      // A separation with the lifecycle module on is an exit with clearance ({exitId}); the rest are career events.
       toast.ok(
         r.pending
           ? 'Sent for a second HR approval. It is recorded once another HR user approves it.'
-          : r.event.status === 'scheduled'
-            ? `Scheduled for ${fmtAd(form.effectiveDate)}. It applies automatically on that day.`
-            : 'Recorded and applied.',
+          : r.exitId
+            ? 'Exit recorded and clearance started under Employees, Exits.'
+            : r.event?.status === 'scheduled'
+              ? `Scheduled for ${fmtAd(form.effectiveDate)}. It applies automatically on that day.`
+              : 'Recorded and applied.',
       );
       setForm(null);
       await q.reload();
@@ -195,7 +200,11 @@ export function CareerTimeline({ employeeId, canEdit, onChanged }) {
               value={form.kind}
               allowDeselect={false}
               onChange={(v) => setForm({ ...form, kind: v ?? 'note', details: {} })}
-              description={KINDS.find((x) => x.value === form.kind)?.hint}
+              description={
+                form.kind === 'separation' && exitsOn
+                  ? 'Starts the exit and its clearance checklist under Employees, Exits. Sign-in stops the day after the last working day.'
+                  : KINDS.find((x) => x.value === form.kind)?.hint
+              }
             />
             <DateField
               label={k === 'separation' ? 'Last working day' : 'Effective from'}

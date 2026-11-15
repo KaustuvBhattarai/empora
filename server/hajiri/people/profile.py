@@ -31,7 +31,8 @@ SECTION_LABEL = {
     'emergency': 'Emergency contacts', 'family': 'Family and nominees', 'education': 'Education',
     'experience': 'Previous employment', 'skills': 'Skills and languages',
     # HR-raised maker-checker requests about pay and employment (change_requests.HR_ONLY_SECTIONS), not profile sections.
-    'salary': 'Salary', 'career': 'Job and status',
+    'salary': 'Salary', 'career': 'Job and status', 'exit': 'Exit', 'disciplinary': 'Disciplinary decision',
+    'calibration': 'Calibration override',
 }
 # Sections whose direct edits by HR need a second HR's approval when people.policy.makerChecker is on.
 SENSITIVE_SECTIONS = ('bank', 'ids')

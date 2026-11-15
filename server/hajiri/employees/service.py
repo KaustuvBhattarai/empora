@@ -244,7 +244,7 @@ def create_employee(user: AuthUser, body: dict) -> str:
     from hajiri.people.career import record_career_event
     _require_hr(user)
     company_id = company_id_of(user)
-    b = plain(validate(EmployeeIn, body))
+    b = clean_body(plain(validate(EmployeeIn, body)))
     validate_refs(company_id, b)
     if b.get('pan'):
         assert_pan_free(company_id, b['pan'])
@@ -286,106 +286,125 @@ _PATCH_MAP = [
 ]
 
 
-def _move_assignment(id_: str, b: dict, today: date) -> None:
-    """Effective-dated: close the current assignment today and open a new one (plan §9.1 decision 2)."""
-    periods = EmployeeAssignment.objects.filter(employee_id=id_)
-    cur = periods.filter(valid__contains=today).values('valid', 'branch_id', 'org_unit_id', 'manager_id', 'employment_type').first()
-    nxt = {
-        'branch_id': b.get('branchId') or (cur and cur['branch_id']) or None,
-        'org_unit_id': b['orgUnitId'] if 'orgUnitId' in b else (cur and cur['org_unit_id']) or None,
-        'manager_id': b['managerId'] if 'managerId' in b else (cur and cur['manager_id']) or None,
-        'employment_type': b.get('employmentType') or (cur and cur['employment_type']) or EmployeeAssignment.EmploymentType.REGULAR,
-    }
-    if cur:
-        if cur['valid'].lower == today:
-            periods.filter(valid__contains=today).delete()
-        else:
-            periods.filter(valid__contains=today).update(valid=DateRange(cur['valid'].lower, today))
-    EmployeeAssignment.objects.create(employee_id=id_, valid=DateRange(today, None), **nxt)
-
-
-def _move_shift(id_: str, shift_id: str, today: date) -> None:
+def _move_shift(id_: str, shift_id: str | None, today: date) -> None:
+    """Effective-dated: the current shift ends yesterday and the new one starts today (no new one when cleared)."""
     periods = ShiftAssignment.objects.filter(employee_id=id_)
     cur = periods.filter(valid__contains=today, valid__startswith__lt=today).values_list('valid', flat=True).first()
     if cur:
         periods.filter(valid__contains=today, valid__startswith__lt=today).update(valid=DateRange(cur.lower, today))
     periods.filter(valid__startswith=today).delete()
-    ShiftAssignment.objects.create(employee_id=id_, shift_id=shift_id, valid=DateRange(today, None))
-
-
-def update_employee(user: AuthUser, id_: str, body: dict) -> dict:
-    from hajiri.people.history import diff_employee_rows, record_field_changes
-    from hajiri.people.service import people_policy
-    _require_hr(user)
-    id_ = parse_uuid(str(id_))
-    company_id = company_id_of(user)
-    assert_not_self(user, id_, "another HR user must change your own employee record (use My profile to request a change)")
-    b = plain(validate(EmployeeIn, body, partial=True))
-    validate_refs(company_id, b, id_)
-    before = _public(id_, company_id)
-    if not before:
-        raise NotFoundError('employee not found')
-    if b.get('exitDate') and _norm(b['exitDate']) != _norm(before['exit_date']):
-        # An exit date closes the linked account once it passes (SEC-A-07).
-        assert_may_close_account(user, company_id, id_, b['exitDate'])
-    if people_policy(company_id)['makerChecker']:
-        _maker_checked(b, before)
-    stored_join = before['join_date']
-    if b.get('exitDate') and stored_join and not b.get('joinDate') and _d(b['exitDate']) < stored_join:
-        raise BadRequestError('exit date cannot be before join date')
-    with transaction.atomic():
-        sets = {col: b[k] for k, col in _PATCH_MAP if k in b}
-        if b.get('exitDate'):
-            sets['status'] = Status.EXITED
-        elif 'exitDate' in b and b['exitDate'] is None:
-            sets['status'] = Status.ACTIVE
-        if b.get('pan'):
-            assert_pan_free(company_id, b['pan'], id_)
-        sets.update(_secrets(id_, b))
-        if sets:
-            Employee.objects.filter(pk=id_).update(**sets, updated_at=Now())
-        today = npt_today()
-        if any(k in b for k in ('branchId', 'orgUnitId', 'managerId', 'employmentType')):
-            _move_assignment(id_, b, today)
-        if b.get('shiftId'):
-            _move_shift(id_, b['shiftId'], today)
-        if 'designation' in b:
-            link_designation(id_)
-        after_row = _public(id_)
-        changes = diff_employee_rows(before, after_row)
-        if b.get('pan'):
-            changes.append({'field': 'pan', 'label': 'PAN', 'from': 'Recorded' if before['has_pan'] else None, 'to': f"•••• {b['pan'][-4:]}"})
-            changes = [x for x in changes if x['field'] != 'has_pan']
-        record_field_changes(company_id=company_id, employee_id=id_, changes=changes, source='hr_edit', actor_id=user.id)
-        audit('update', 'employee', actor_id=user.id, row_id=id_, before=before, after=_masked(b))
-        if b.get('bankAccount') or any(_norm(b[k]) != _norm(before[col]) for k, col in (('bankCode', 'bank_code'), ('bankBranch', 'bank_branch'))
-                                       if k in b):
-            from hajiri.people.profile import notify_bank_change
-            notify_bank_change(company_id, id_)
-    return _public(id_)
+    if shift_id:
+        ShiftAssignment.objects.create(employee_id=id_, shift_id=shift_id, valid=DateRange(today, None))
 
 
 def _norm(v) -> str | None:
     return None if v in (None, '') else str(v)
 
 
-# Employee-form fields that need a second HR approval while people.policy.makerChecker is on (SEC-A-04, SEC-C-03), and
-# where to make the change instead: bank and ID details as profile requests, job and status as career events.
+# Optional text and choice fields: an empty string clears them, as null does (audit 04 §13 A2).
+_CLEARABLE = ('nameNe', 'designation', 'grade', 'phone', 'email', 'ssfId', 'pfId', 'citId', 'bankCode', 'bankBranch', 'gender',
+              'maritalStatus')
+
+
+def clean_body(b: dict) -> dict:
+    return {k: (None if k in _CLEARABLE and v == '' else v) for k, v in b.items()}
+
+
+# Job and placement are changed through effective-dated career events (people.career), never by editing the record, so
+# the history stays dated, the assignment keeps what did not change (its probation end too) and maker-checker applies
+# (SEC-C-03, audit 04 §1 and §13 A1). The exit date is set by recording an exit, so clearance runs first.
+_PLACEMENT = (('designation', 'designation', 'Designation'), ('grade', 'grade', 'Grade'),
+              ('employmentType', 'employment_type', 'Employment type'), ('branchId', 'branch_id', 'Branch'),
+              ('orgUnitId', 'org_unit_id', 'Department'), ('managerId', 'manager_id', 'Manager'))
+
+
+def _refuse_placement_and_exit(company_id: str, b: dict, before: dict) -> None:
+    from hajiri.features.service import feature_on
+    job = [label for k, col, label in _PLACEMENT if k in b and _norm(b[k]) != _norm(before[col])]
+    if job:
+        raise ConflictError(f"{', '.join(job)} {'is' if len(job) == 1 else 'are'} changed in the employee's career history, so the "
+                            'change is dated and, with maker-checker on, gets a second HR approval: record a promotion, transfer '
+                            'or designation, grade, manager or employment type change there')
+    if 'exitDate' in b and _norm(b['exitDate']) != _norm(before['exit_date']):
+        if b['exitDate'] is None:
+            raise ConflictError('to undo an exit, cancel it under Exits (or cancel the scheduled separation in the career history); '
+                                'someone who has left comes back with a rejoining in the career history')
+        if feature_on(company_id, 'lifecycle'):
+            raise ConflictError('the exit date is set by recording an exit under Exits, so clearance runs before the person leaves '
+                                'and, with maker-checker on, a second HR approval is needed')
+        raise ConflictError("the exit date is set by recording a separation in the employee's career history (with maker-checker "
+                            'on, a second HR approval is needed)')
+
+
+def update_employee(user: AuthUser, id_: str, body: dict) -> dict:
+    """PATCH /employees/:id: only the fields sent, and of those only what changed, is written and goes to field history
+    (a save that changes nothing writes nothing). Job, placement and exit date changes are refused with where to make
+    them (_refuse_placement_and_exit); unchanged values sent back are fine."""
+    from hajiri.people.history import diff_employee_rows, record_field_changes
+    from hajiri.people.service import people_policy
+    _require_hr(user)
+    id_ = parse_uuid(str(id_))
+    company_id = company_id_of(user)
+    assert_not_self(user, id_, "another HR user must change your own employee record (use My profile to request a change)")
+    b = clean_body(plain(validate(EmployeeIn, body, partial=True)))
+    validate_refs(company_id, b, id_)
+    before = _public(id_, company_id)
+    if not before:
+        raise NotFoundError('employee not found')
+    _refuse_placement_and_exit(company_id, b, before)
+    if people_policy(company_id)['makerChecker']:
+        _maker_checked(b, before)
+    join = _d(b['joinDate']) if b.get('joinDate') else (before['join_date'] if 'joinDate' not in b else None)
+    if join and before['exit_date'] and before['exit_date'] < join:
+        raise BadRequestError('join date cannot be after the exit date')
+    probation_end = _d(b['probationEnd']) if b.get('probationEnd') else (before['probation_end'] if 'probationEnd' not in b else None)
+    if join and probation_end and probation_end < join:
+        raise BadRequestError('probation end cannot be before join date')
+    with transaction.atomic():
+        sets = {col: b[k] for k, col in _PATCH_MAP if k in b and k != 'exitDate' and _norm(b[k]) != _norm(before[col])}
+        if b.get('pan'):
+            assert_pan_free(company_id, b['pan'], id_)
+        sets.update(_secrets(id_, b))
+        today = npt_today()
+        shift_changed = 'shiftId' in b and _norm(b['shiftId']) != _norm(before['shift_id'])
+        if not sets and not shift_changed:
+            return before
+        if sets:
+            Employee.objects.filter(pk=id_).update(**sets, updated_at=Now())
+        if shift_changed:
+            _move_shift(id_, b['shiftId'], today)
+        after_row = _public(id_)
+        changes = diff_employee_rows(before, after_row)
+        if b.get('pan'):
+            changes.append({'field': 'pan', 'label': 'PAN', 'from': 'Recorded' if before['has_pan'] else None, 'to': f"•••• {b['pan'][-4:]}"})
+            changes = [x for x in changes if x['field'] != 'has_pan']
+        record_field_changes(company_id=company_id, employee_id=id_, changes=changes, source='hr_edit', actor_id=user.id)
+        audit('update', 'employee', actor_id=user.id, row_id=id_, before=before,
+              after=_masked({k: v for k, v in b.items() if k in ('pan', 'bankAccount') or _changed(k, v, before)}))
+        if b.get('bankAccount') or any(_norm(b[k]) != _norm(before[col]) for k, col in (('bankCode', 'bank_code'), ('bankBranch', 'bank_branch'))
+                                       if k in b):
+            from hajiri.people.profile import notify_bank_change
+            notify_bank_change(company_id, id_)
+    return after_row
+
+
+_COLUMN = {**dict(_PATCH_MAP), 'shiftId': 'shift_id'}
+
+
+def _changed(key: str, value, before: dict) -> bool:
+    col = _COLUMN.get(key)
+    return col is not None and _norm(value) != _norm(before.get(col))
+
+
+# Employee-form fields that need a second HR approval while people.policy.makerChecker is on (SEC-A-04): PAN and bank
+# details, changed as profile requests instead. (Job, placement and exit date are refused for everyone above.)
 _BANK_FIELDS = (('bankCode', 'bank_code'), ('bankBranch', 'bank_branch'))
-_JOB_FIELDS = (('designation', 'designation'), ('grade', 'grade'), ('employmentType', 'employment_type'), ('branchId', 'branch_id'),
-               ('orgUnitId', 'org_unit_id'), ('exitDate', 'exit_date'))
-_JOB_LABEL = {'designation': 'Designation', 'grade': 'Grade', 'employmentType': 'Employment type', 'branchId': 'Branch',
-              'orgUnitId': 'Department', 'exitDate': 'Exit date'}
 
 
 def _maker_checked(b: dict, before: dict) -> None:
     if b.get('pan') or b.get('bankAccount') or any(k in b and _norm(b[k]) != _norm(before[col]) for k, col in _BANK_FIELDS):
         raise ConflictError("PAN and bank account changes need a second HR approval: edit them under the employee's profile (ID "
                             'documents, Bank account)')
-    job = [_JOB_LABEL[k] for k, col in _JOB_FIELDS if k in b and _norm(b[k]) != _norm(before[col])]
-    if job:
-        raise ConflictError(f"{', '.join(job)} changes need a second HR approval: record a promotion, transfer, employment type "
-                            "change or separation in the employee's career history instead")
 
 
 def parse_csv(text: str) -> list[list[str]]:

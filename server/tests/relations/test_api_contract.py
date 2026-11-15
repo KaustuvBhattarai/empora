@@ -27,6 +27,8 @@ CASE_KEYS = {
     'showCauseAt', 'responseDue', 'response', 'respondedAt', 'stageId', 'stageName', 'stageEffect', 'stageLetter',
     'decisionNote', 'suspensionFrom', 'suspensionTo', 'letterId', 'letterRef', 'exitId', 'decidedAt', 'createdAt', 'updatedAt',
 }
+# HR's view adds the decision waiting for a second HR approval (null when none); the employee's view never has it.
+HR_CASE_KEYS = CASE_KEYS | {'pendingDecision'}
 ASSIGNMENT_KEYS = {
     'id', 'employee_id', 'employee_name', 'emp_code', 'kind', 'designation', 'designation_id', 'branch_id', 'branch_name',
     'org_unit_id', 'unit_name', 'start_date', 'end_date', 'note', 'status', 'created_at',
@@ -142,7 +144,8 @@ def test_case_shapes_and_the_react_decide_and_stage_bodies(world):
 
     cid = _open_case(w)
     k = Api(w.hr).get(f'/disciplinary/{cid}').json()['case']
-    assert set(k) == CASE_KEYS and k['incidentDate'] == '2026-10-01' and isinstance(k['number'], int)
+    assert set(k) == HR_CASE_KEYS and k['incidentDate'] == '2026-10-01' and isinstance(k['number'], int)
+    assert k['pendingDecision'] is None
     assert k['showCause'] is None and k['showCauseAt'] is None and k['responseDue'] is None
     _ts(k['createdAt']), _ts(k['updatedAt'])
     due = (npt_today() + timedelta(days=5)).isoformat()
@@ -157,7 +160,7 @@ def test_case_shapes_and_the_react_decide_and_stage_bodies(world):
     written = next(s for s in stages if s['code'] == 'written_warning')
     assert Api(w.hr).post(f'/disciplinary/{cid}/decide', {'stageId': written['id'], 'note': 'Warning', 'force': False}).json() == {'ok': True}
     hr_view = Api(w.hr).get('/disciplinary', employeeId=str(w.sita_e.id)).json()['cases'][0]
-    assert set(hr_view) == CASE_KEYS
+    assert set(hr_view) == HR_CASE_KEYS
     assert (hr_view['stageName'], hr_view['stageEffect'], hr_view['stageLetter']) == ('Written warning', 'none', 'warning')
     _ts(hr_view['decidedAt']), _ts(hr_view['respondedAt'])
     own = Api(w.sita).get(f'/disciplinary/{cid}').json()['case']

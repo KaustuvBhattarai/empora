@@ -334,19 +334,39 @@ IN_PROGRESS = (ExitStatus.PENDING, ExitStatus.ACCEPTED)
 
 
 def record_exit(*, company_id: str, employee_id: str, kind: str, voluntary: bool, last_working_day, actor_id: str | None,
-                reason_category: str | None = None, reason: str | None = None, template_id: str | None = None) -> str:
+                reason_category: str | None = None, reason: str | None = None, template_id: str | None = None,
+                initiated_by: str | None = None) -> str:
     """
     An accepted exit: the last working day becomes the employee's exit date (sign-in stops the day after) and the exit
-    clearance checklist starts. Used for HR-initiated exits and terminations after a failed probation.
+    clearance checklist starts; the employee stays active until the exit is completed. Used for HR-initiated exits and
+    terminations (after a failed probation or a disciplinary decision). `initiated_by` is the HR user who raised it when
+    someone else approved it (maker-checker); `actor_id` accepts it.
     """
     if EmployeeExit.objects.filter(employee_id=employee_id, status__in=IN_PROGRESS).exists():
         raise ConflictError('an exit is already in progress for this employee')
     x = EmployeeExit.objects.create(company_id=company_id, employee_id=employee_id, kind=kind, voluntary=voluntary,
                                     reason_category=reason_category, reason=reason, submitted_on=npt_today(), notice_days=0,
                                     proposed_lwd=last_working_day, accepted_lwd=last_working_day, status=ExitStatus.ACCEPTED,
-                                    initiated_by_id=actor_id, decided_at=Now())
+                                    initiated_by_id=initiated_by or actor_id, decided_at=Now())
     exit_id = str(x.pk)
     accept_exit(exit_id, last_working_day, actor_id, template_id)
+    return exit_id
+
+
+def apply_exit_request(*, company_id: str, employee_id: str, value: dict, actor_id: str, requested_by: str,
+                       request_id: str) -> str:
+    """An exit HR recorded, approved by a second HR user (people.change_requests, section 'exit'): accepted against
+    the approver, with the maker kept as who initiated it."""
+    status = Employee.objects.filter(pk=employee_id).values_list('status', flat=True).first()
+    if status != Employee.Status.ACTIVE:
+        raise ConflictError('this employee has already left')
+    exit_id = record_exit(company_id=company_id, employee_id=employee_id, kind=value['kind'], voluntary=value['voluntary'],
+                          reason_category=value.get('reasonCategory'), reason=value.get('reason'),
+                          last_working_day=date.fromisoformat(value['lastWorkingDay']), actor_id=actor_id,
+                          template_id=value.get('templateId'), initiated_by=requested_by)
+    audit('create', 'employee_exit', actor_id=actor_id, row_id=exit_id,
+          after={'employeeId': employee_id, 'kind': value['kind'], 'lastWorkingDay': value['lastWorkingDay'],
+                 'requestedBy': requested_by, 'requestId': request_id})
     return exit_id
 
 

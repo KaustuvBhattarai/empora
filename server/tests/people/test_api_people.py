@@ -11,7 +11,7 @@ from hajiri.workflow import services as wf
 from tests.support.sql import one, rows
 from tests.web.factories import make_user
 
-from .conftest import PDF, PNG, Api, add_days, upload
+from .conftest import PDF, PNG, Api, add_days, switch_off, upload
 
 TODAY = lambda: npt_today().isoformat()  # noqa: E731
 
@@ -174,6 +174,7 @@ def test_future_event_is_scheduled_then_applied(world):
 def test_scheduled_separation_cancel_and_validation(world):
     a = apis(world)
     w = world
+    switch_off(w.company, 'lifecycle')       # without the exit flow a separation is a scheduled career event
     lwd = add_days(npt_today(), 20)
     assert a['hr'].post(f'/people/{w.peer_id}/career', {'kind': 'separation', 'effectiveDate': lwd, 'details': {}}).status_code == 400
     ev = a['hr'].post(f'/people/{w.peer_id}/career', {'kind': 'separation', 'effectiveDate': lwd,
@@ -191,6 +192,17 @@ def test_scheduled_separation_cancel_and_validation(world):
     assert a['hr'].post(f'/people/{w.peer_id}/career', {'kind': 'grade_change', 'effectiveDate': '2020-01-01',
                                                         'details': {'grade': 'X'}}).status_code == 400
     assert a['foreign_hr'].post(f"/people/{w.peer_id}/career/{ev.json()['event']['id']}/cancel").status_code == 404
+
+
+def test_a_separation_is_recorded_as_an_exit_while_the_lifecycle_module_is_on(world):
+    a = apis(world)
+    w = world
+    lwd = add_days(npt_today(), 20)
+    r = a['hr'].post(f'/people/{w.peer_id}/career', {'kind': 'separation', 'effectiveDate': lwd,
+                                                     'details': {'separationType': 'termination'}})
+    assert r.status_code == 201 and set(r.json()) == {'exitId'}
+    x = a['hr'].get(f"/lifecycle/exits/{r.json()['exitId']}").json()['exit']
+    assert (x['kind'], x['status'], x['lwd']) == ('termination', 'accepted', lwd)
 
 
 def test_timeline_visibility(world):
@@ -441,8 +453,10 @@ def test_creating_an_employee_records_hire_and_links_designation(world):
 def test_hr_edits_through_employee_form_are_in_history(world):
     a = apis(world)
     w = world
-    p = a['hr'].patch(f'/employees/{w.peer_id}', {'phone': '9801111111', 'managerId': w.ram_id})
+    p = a['hr'].patch(f'/employees/{w.peer_id}', {'phone': '9801111111'})
     assert p.status_code == 200
+    m = a['hr'].post(f'/people/{w.peer_id}/career', {'kind': 'manager_change', 'effectiveDate': TODAY(), 'details': {'managerId': w.ram_id}})
+    assert m.status_code == 201
     h = a['hr'].get(f'/people/{w.peer_id}/history').json()['history']
     assert {'Phone', 'Manager'} <= {x['field'] for x in h}
     assert next(x for x in h if x['field'] == 'Manager')['new_value'] == 'Ram Bahadur'

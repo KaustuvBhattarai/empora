@@ -42,10 +42,11 @@ TEMPORARY_KINDS = frozenset({Kind.SUSPENSION, Kind.LEAVE_OF_ABSENCE, Kind.ACTING
 # Events that are a record only: applied as soon as they are written.
 RECORD_KINDS = frozenset({Kind.HIRE, Kind.NOTE, Kind.SALARY_REVISION})
 
-# Events with a pay or employment-status effect: with people.policy.makerChecker on, HR's entry waits for a different HR
-# user's approval (SEC-C-03, people.service.record_career). Notes, hires, manager changes and temporary assignments do not.
-FOUR_EYES_KINDS = frozenset({Kind.PROMOTION, Kind.TRANSFER, Kind.DESIGNATION_CHANGE, Kind.GRADE_CHANGE, Kind.EMPLOYMENT_TYPE_CHANGE,
-                             Kind.SALARY_REVISION, Kind.CONFIRMATION, Kind.SEPARATION, Kind.REHIRE})
+# Events with a pay, employment-status or reporting-line effect: with people.policy.makerChecker on, HR's entry waits for a
+# different HR user's approval (SEC-C-03, people.service.record_career). A manager change is one too (it decides who
+# approves the person's leave and sees their reviews). Notes, hires and temporary assignments are not.
+FOUR_EYES_KINDS = frozenset({Kind.PROMOTION, Kind.TRANSFER, Kind.DESIGNATION_CHANGE, Kind.GRADE_CHANGE, Kind.MANAGER_CHANGE,
+                             Kind.EMPLOYMENT_TYPE_CHANGE, Kind.SALARY_REVISION, Kind.CONFIRMATION, Kind.SEPARATION, Kind.REHIRE})
 
 EMPLOYMENT = {'regular': 'Regular', 'work_based': 'Work-based', 'time_based': 'Time-based', 'casual': 'Casual', 'part_time': 'Part-time'}
 _EVENT_COLS = ('id', 'company_id', 'employee_id', 'kind', 'effective_date', 'details', 'before', 'note', 'status', 'applied_at',
@@ -328,8 +329,18 @@ def career_request(company_id: str, employee_id: str, b: dict) -> tuple[dict, li
 
 
 def apply_career_request(*, company_id: str, employee_id: str, value: dict, actor_id: str, requested_by: str,
-                         request_id: str) -> dict:
-    """An approved maker-checker career event: recorded (and applied when due) against the approver, maker audited."""
+                         request_id: str) -> dict | None:
+    """An approved maker-checker career event: recorded (and applied when due) against the approver, maker audited. A
+    direct probation confirmation (lifecycle.api.confirm) is applied as the lifecycle module does it."""
+    if value.get('source') == 'probation':
+        from hajiri.lifecycle.service import apply_confirmation
+        if Employee.objects.filter(pk=employee_id).values_list('confirmed_on', flat=True).first():
+            raise ConflictError('this employee is already confirmed')
+        apply_confirmation(company_id=company_id, employee_id=employee_id, confirmed_on=_d(value['effectiveDate']), review_id=None,
+                           actor_id=actor_id)
+        audit('confirm_request', 'employee', actor_id=actor_id, row_id=employee_id,
+              after={'confirmedOn': value['effectiveDate'], 'requestedBy': requested_by, 'requestId': request_id})
+        return None
     ev = record_career_event(company_id=company_id, employee_id=employee_id, kind=value['kind'], effective_date=value['effectiveDate'],
                              details=value.get('details'), note=value.get('note'), actor_id=actor_id)
     audit('create', 'career_event', actor_id=actor_id, row_id=ev['id'],

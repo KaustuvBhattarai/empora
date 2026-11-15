@@ -138,9 +138,10 @@ def test_patch_changes_only_fields_sent_and_exit_dates(w):
     assert (e['name_ne'], e['ot_eligible'], e['weekly_off_days'], e['regime']) == ('राम', False, [6], 'ssf')
     assert hr.patch(f'/employees/{w.ram_id}', {'joinDate': '2026-03-01', 'exitDate': '2026-02-01'}).status_code == 400
     hr.patch(f'/employees/{w.ram_id}', {'joinDate': '2026-01-01'})
-    assert hr.patch(f'/employees/{w.ram_id}', {'exitDate': '2025-12-31'}).status_code == 400
-    assert hr.patch(f'/employees/{w.ram_id}', {'exitDate': '2026-12-31'}).json()['employee']['status'] == 'exited'
-    assert hr.patch(f'/employees/{w.ram_id}', {'exitDate': None}).json()['employee']['status'] == 'active'
+    # The exit date is set by recording an exit (clearance runs first), never from the form.
+    r = hr.patch(f'/employees/{w.ram_id}', {'exitDate': '2026-12-31'})
+    assert r.status_code == 409 and 'recording an exit under Exits' in r.json()['error']
+    assert hr.get(f'/employees/{w.ram_id}').json()['employee']['status'] == 'active'
     # Work from home (work-from-home.test.ts).
     assert hr.patch(f'/employees/{w.ram_id}', {'workFromHome': True}).status_code == 200
     assert hr.get(f'/employees/{w.ram_id}').json()['employee']['work_from_home'] is True
@@ -148,7 +149,8 @@ def test_patch_changes_only_fields_sent_and_exit_dates(w):
 
 def test_assignment_history(w):
     hr = Api(w.hr)
-    hr.patch(f'/employees/{w.peer_id}', {'managerId': w.ram_id})
+    assert hr.post(f'/people/{w.peer_id}/career', {'kind': 'manager_change', 'effectiveDate': '2026-01-01',
+                                                   'details': {'managerId': w.ram_id}}).status_code == 201
     r = hr.get(f'/employees/{w.peer_id}/assignments')
     assert r.status_code == 200 and set(r.json()) == {'assignments'}
     a = r.json()['assignments']

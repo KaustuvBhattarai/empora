@@ -22,6 +22,7 @@ import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
+import { PendingHrAction } from '../../components/people/PendingHrAction';
 import { StatusPill } from '../../components/StatusBadge';
 import { addDays, fmtAd, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -97,11 +98,12 @@ export function CaseDetail({ id, onChanged }) {
   const k = q.data.case;
   const stage = stages.data?.stages.find((s) => s.id === decide?.stageId) ?? null;
   const decidedStage = stages.data?.stages.find((s) => s.id === k.stageId) ?? null;
+  // `msg` is the toast text, or a function of the response (a decision may wait for a second HR user).
   const run = async (fn, msg) => {
     setBusy(true);
     try {
-      await fn();
-      toast.ok(msg);
+      const r = await fn();
+      toast.ok(typeof msg === 'function' ? msg(r) : msg);
       await q.reload();
       onChanged?.();
       return true;
@@ -130,6 +132,7 @@ export function CaseDetail({ id, onChanged }) {
     }, 'Letter issued and linked to the case.');
   };
   const open = ['open', 'show_cause', 'responded'].includes(k.status);
+  const waiting = k.pendingDecision ?? null;
   return (
     <Stack gap="md">
       <Group justify="space-between" align="flex-start" wrap="nowrap">
@@ -210,18 +213,31 @@ export function CaseDetail({ id, onChanged }) {
         </Paper>
       ) : null}
 
+      {waiting ? (
+        <PendingHrAction
+          pending={waiting}
+          title="Decision waiting for a second HR approval"
+          onDone={async () => {
+            await q.reload();
+            onChanged?.();
+          }}
+        />
+      ) : null}
       {open ? (
         <Group gap="xs">
-          {k.status === 'open' ? (
+          {/* While a decision waits for a second HR user, only withdrawing the case (which ends that request) is open. */}
+          {k.status === 'open' && !waiting ? (
             <Button size="xs" variant="default" onClick={() => setShowCause({ text: '', due: addDays(todayNpt(), 7) })}>
               Send show-cause notice
             </Button>
           ) : null}
-          <Button size="xs" onClick={() => setDecide({ stageId: null, note: '', from: null, to: null, lwd: null, force: false })}>
-            Decide
-          </Button>
+          {waiting ? null : (
+            <Button size="xs" onClick={() => setDecide({ stageId: null, note: '', from: null, to: null, lwd: null, force: false })}>
+              Decide
+            </Button>
+          )}
           <Button size="xs" variant="subtle" color="gray" onClick={() => setWithdraw('')}>
-            Withdraw
+            Withdraw case
           </Button>
         </Group>
       ) : null}
@@ -336,7 +352,10 @@ export function CaseDetail({ id, onChanged }) {
                         ...(decide.to ? { suspensionTo: decide.to } : {}),
                         ...(decide.lwd ? { lastWorkingDay: decide.lwd } : {}),
                       }),
-                    'Decision recorded. The employee was told.',
+                    (r) =>
+                      r?.pending
+                        ? 'Sent for a second HR approval. Nothing reaches the employee until another HR user approves it.'
+                        : 'Decision recorded. The employee was told.',
                   );
                   if (ok) setDecide(null);
                 }}
@@ -599,7 +618,16 @@ export default function DisciplinaryPage() {
           { key: 'c', header: 'Category', render: (r) => CASE_CATEGORY_LABEL[r.category] },
           { key: 'd', header: 'Incident', render: (r) => fmtAd(r.incidentDate) },
           { key: 's', header: 'Status', render: (r) => <CaseStatusBadge status={r.status} /> },
-          { key: 'o', header: 'Outcome', render: (r) => r.stageName ?? (r.status === 'decided' ? 'No action' : '') },
+          {
+            key: 'o',
+            header: 'Outcome',
+            render: (r) =>
+              r.pendingDecision ? (
+                <StatusPill tone="warning">Decision awaiting approval</StatusPill>
+              ) : (
+                (r.stageName ?? (r.status === 'decided' ? 'No action' : ''))
+              ),
+          },
         ]}
       />
       <OpenCase

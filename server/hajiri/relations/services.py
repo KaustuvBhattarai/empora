@@ -46,7 +46,7 @@ from hajiri.db.models import (
     Announcement, AnnouncementAck, AnnouncementPopupSeen, Branch, Company, Designation, DisciplinaryCase,
     DisciplinaryStage, Employee, EmployeeAssignment, EmployeeEducation, EmployeeEmergencyContact, EmployeeExperience,
     EmployeeFamily, EmployeeTempAssignment, Grievance, GrievanceCommitteeMember, GrievanceFile, GrievanceNote,
-    IssuedLetter, KyeCampaign, KyeResponse, OrgUnit, RegisteredDevice, RelationsReminderSent, StoredFile,
+    IssuedLetter, KyeCampaign, KyeResponse, OrgUnit, ProfileChangeRequest, RegisteredDevice, RelationsReminderSent, StoredFile,
 )
 from hajiri.notifications.service import notify, user_id_for_employee
 
@@ -793,10 +793,19 @@ def _case_order(qs):
 def list_cases(user: AuthUser, query: dict | None = None) -> dict:
     _require_hr(user)
     q = plain(validate(CasesQueryIn, _q(query)))
-    rs = apply(CaseFilter, q, cases(company_id_of(user)))
+    company_id = company_id_of(user)
+    rs = apply(CaseFilter, q, cases(company_id))
     if user.employee_id:
         rs = rs.exclude(employee_id=user.employee_id)    # never the HR user's own case (SEC-A-02)
-    return {'cases': [case_view(_case_row(k), False) for k in _case_order(rs)[:500]]}
+    from hajiri.people.change_requests import pending_requests
+    waiting = {(p['summary'] or {}).get('refId'): p for p in pending_requests(company_id).filter(section='disciplinary')
+               .values('id', 'summary', 'requested_by_id', 'created_at', requested_by_name=F('requested_by__name'))}
+    out = []
+    for k in _case_order(rs)[:500]:
+        v = case_view(_case_row(k), False)
+        v['pendingDecision'] = _pending_view(company_id, waiting.get(v['id']), user, False)
+        out.append(v)
+    return {'cases': out}
 
 
 def my_cases(user: AuthUser) -> dict:
@@ -808,6 +817,20 @@ def my_cases(user: AuthUser) -> dict:
     return {'cases': [case_view(_case_row(k), True) for k in rs]}
 
 
+def _pending_view(company_id: str, p: dict | None, user: AuthUser, with_note: bool) -> dict | None:
+    """The decision waiting for a second HR user, for HR: who proposed it and what, and whether this user may decide it."""
+    if not p:
+        return None
+    from hajiri.people.change_requests import decrypt_payload, instance_id_of
+    out = {'requestId': str(p['id']), 'instanceId': instance_id_of({'id': p['id'], 'summary': p['summary']}),
+           'requestedBy': p['requested_by_name'], 'requestedAt': p['created_at'], 'changes': (p['summary'] or {}).get('changes') or [],
+           'mine': str(p['requested_by_id']) == user.id}
+    if with_note:
+        row = ProfileChangeRequest.objects.filter(pk=p['id']).values('company_id', 'employee_id', 'payload_enc').first()
+        out['note'] = decrypt_payload(row).get('note') if row else None
+    return out
+
+
 def case_detail(user: AuthUser, id_: str) -> dict:
     k = load_case(user, parse_uuid(id_))
     own = user.employee_id == k['employee_id']
@@ -816,7 +839,10 @@ def case_detail(user: AuthUser, id_: str) -> dict:
         raise NotFoundError('case not found')
     if not own:
         audit('view', 'disciplinary_case', actor_id=user.id, row_id=k['id'])
-    return {'case': case_view(k, own)}
+    view = case_view(k, own)
+    if not own:
+        view['pendingDecision'] = _pending_view(k['company_id'], pending_decision(k['company_id'], k['id']), user, True)
+    return {'case': view}
 
 
 def open_case(user: AuthUser, body: dict) -> dict:
@@ -855,6 +881,8 @@ def show_cause(user: AuthUser, id_: str, body: dict) -> dict:
         k = load_hr_case(user, id_, lock=True)
         if k['status'] != CStatus.OPEN:
             raise ConflictError('a show-cause notice was already sent' if k['status'] == CStatus.SHOW_CAUSE else f"this case is {k['status']}")
+        if pending_decision(k['company_id'], k['id']):
+            raise ConflictError('a decision on this case is waiting for a second HR approval; withdraw it before sending a notice')
         _update_case(k, status=CStatus.SHOW_CAUSE, show_cause_at=Now(), response_due=b['responseDue'],
                      show_cause_enc=enc_text(b['text'], case_aad(k['company_id'], k['id'], 'show_cause')))
         audit('show_cause', 'disciplinary_case', actor_id=user.id, row_id=k['id'], after={'responseDue': b['responseDue']})
@@ -896,8 +924,53 @@ def log_suspension(*, company_id: str, employee_id: str, from_: str, to: str, st
                      details={'endDate': to, 'reason': stage_name}, note='Recorded from a disciplinary case', actor_id=actor_id)
 
 
+def _decision_stage(k: dict, b: dict) -> dict | None:
+    """The stage a decision applies, checked with its dates (the active stage, suspension dates, last working day)."""
+    stage = None
+    if b.get('stageId'):
+        stage = stages_of(k['company_id']).filter(pk=b['stageId'], active=True).values('id', 'name', 'effect').first()
+        if not stage:
+            raise BadRequestError('choose an active stage')
+        stage['id'] = str(stage['id'])
+    effect = stage['effect'] if stage else None
+    if effect == Effect.SUSPENSION:
+        if not b.get('suspensionFrom') or not b.get('suspensionTo'):
+            raise BadRequestError('enter the suspension dates')
+        if b['suspensionTo'] < b['suspensionFrom']:
+            raise BadRequestError('the suspension ends before it starts')
+    if effect == Effect.TERMINATION and not b.get('lastWorkingDay'):
+        raise BadRequestError('enter the last working day')
+    return stage
+
+
+def _decision_lines(k: dict, stage: dict | None, b: dict) -> list[dict]:
+    """What a second HR user reads before approving a decision (never the decision note, which stays encrypted)."""
+    out = [{'field': 'case', 'label': 'Case', 'from': None, 'to': f"D-{k['number']} ({CASE_CATEGORY_LABEL.get(k['category'], k['category'])})"},
+           {'field': 'stage', 'label': 'Decision', 'from': None, 'to': stage['name'] if stage else 'Close with no action'}]
+    effect = stage['effect'] if stage else None
+    if effect == Effect.SUSPENSION:
+        out.append({'field': 'suspension', 'label': 'Suspended', 'from': None, 'to': f"{b['suspensionFrom']} to {b['suspensionTo']}"})
+    if effect == Effect.TERMINATION:
+        out.append({'field': 'lastWorkingDay', 'label': 'Last working day', 'from': None, 'to': b['lastWorkingDay']})
+    return out
+
+
+def pending_decision(company_id: str, case_id: str) -> dict | None:
+    """A decision on the case waiting for a second HR user (people.change_requests, section 'disciplinary')."""
+    from hajiri.people.change_requests import pending_for_ref
+    return (pending_for_ref(company_id, 'disciplinary', case_id)
+            .values('id', 'summary', 'requested_by_id', 'created_at', requested_by_name=F('requested_by__name')).first())
+
+
 def decide_case(user: AuthUser, id_: str, body: dict) -> dict:
-    from hajiri.lifecycle.service import record_exit
+    """
+    POST /relations/disciplinary/:id/decide. With people.policy.makerChecker on (the default), the decision waits for a
+    different HR user's approval (SEC-C-03): {'ok': True, 'pending': True, 'requestId'}; it is applied when approved
+    (apply_decision_request), with the approver as the decider and the maker in the audit trail.
+    """
+    from hajiri.core.users import assert_may_close_account
+    from hajiri.people.change_requests import create_change_request
+    from hajiri.people.service import people_policy
     _require_hr(user)
     id_ = parse_uuid(id_)
     b = plain(validate(CaseDecisionIn, body))
@@ -907,45 +980,70 @@ def decide_case(user: AuthUser, id_: str, body: dict) -> dict:
             raise ConflictError(f"this case is {k['status']}")
         if user.employee_id == k['employee_id']:
             raise ForbiddenError('you cannot decide a case about yourself')
+        if pending_decision(k['company_id'], k['id']):
+            raise ConflictError('a decision on this case is already waiting for a second HR approval')
         if k['status'] == CStatus.SHOW_CAUSE and k['response_due'] and k['response_due'] >= today() and not b['force']:
             raise ConflictError(f"the employee has until {bs_label(k['response_due'])} to respond; decide after that, or confirm you want to decide now")
-        stage = None
-        if b['stageId']:
-            stage = stages_of(k['company_id']).filter(pk=b['stageId'], active=True).values('id', 'name', 'effect').first()
-            if not stage:
-                raise BadRequestError('choose an active stage')
-            stage['id'] = str(stage['id'])
-        exit_id = None
-        effect = stage['effect'] if stage else None
-        if effect == Effect.SUSPENSION:
-            if not b.get('suspensionFrom') or not b.get('suspensionTo'):
-                raise BadRequestError('enter the suspension dates')
-            if b['suspensionTo'] < b['suspensionFrom']:
-                raise BadRequestError('the suspension ends before it starts')
-            log_suspension(company_id=k['company_id'], employee_id=k['employee_id'], from_=b['suspensionFrom'], to=b['suspensionTo'],
-                           stage_name=stage['name'], actor_id=user.id)
-        if effect == Effect.TERMINATION:
-            if not b.get('lastWorkingDay'):
-                raise BadRequestError('enter the last working day')
-            exit_id = record_exit(company_id=k['company_id'], employee_id=k['employee_id'], kind='termination', voluntary=False,
-                                  reason_category='disciplinary', reason=f"Disciplinary case D-{k['number']}",
-                                  last_working_day=b['lastWorkingDay'], actor_id=user.id)
-        suspended = effect == Effect.SUSPENSION
-        _update_case(k, status=CStatus.DECIDED, stage_id=stage['id'] if stage else None,
-                     decision_note_enc=enc_text(b['note'], case_aad(k['company_id'], k['id'], 'decision')),
-                     suspension_from=b.get('suspensionFrom') if suspended else None,
-                     suspension_to=b.get('suspensionTo') if suspended else None,
-                     exit_id=exit_id, decided_by_id=user.id, decided_at=Now())
-        audit('decide', 'disciplinary_case', actor_id=user.id, row_id=k['id'],
-              after={'stage': stage['name'] if stage else 'no action', 'exitId': exit_id})
-        uid = user_id_for_employee(k['employee_id'])
-        if uid:
-            notify(company_id=k['company_id'], user_id=uid, employee_id=k['employee_id'], template='relations.disciplinary.decided',
-                   title='Outcome of a disciplinary case',
-                   body=(f"HR decided: {stage['name']}. See Profile, Conduct for details." if stage
-                         else 'HR closed the case with no action. See Profile, Conduct.'),
-                   payload={'caseId': k['id']}, channels=('push',))
+        stage = _decision_stage(k, b)
+        if people_policy(k['company_id'])['makerChecker']:
+            if stage and stage['effect'] == Effect.TERMINATION:
+                # Refused now rather than after a second HR user approves it (SEC-A-07); the approver is checked again.
+                assert_may_close_account(user, k['company_id'], k['employee_id'], b['lastWorkingDay'])
+            value = {'caseId': k['id'], 'stageId': stage['id'] if stage else None, 'note': b['note'],
+                     'suspensionFrom': b.get('suspensionFrom'), 'suspensionTo': b.get('suspensionTo'),
+                     'lastWorkingDay': b.get('lastWorkingDay')}
+            created = create_change_request(company_id=k['company_id'], employee_id=k['employee_id'], requested_by=user.id,
+                                            section='disciplinary', value=value, reason=f"Decision on case D-{k['number']}",
+                                            by_hr=True, changes=_decision_lines(k, stage, b), ref_id=k['id'])
+            audit('request_decision', 'disciplinary_case', actor_id=user.id, row_id=k['id'],
+                  after={'stage': stage['name'] if stage else 'no action', 'requestId': created['id']})
+            return {'ok': True, 'pending': True, 'requestId': created['id']}
+        _apply_decision(k, stage, b, actor_id=user.id)
     return {'ok': True}
+
+
+def apply_decision_request(*, company_id: str, employee_id: str, value: dict, actor_id: str, requested_by: str,
+                           request_id: str) -> None:
+    """A disciplinary decision approved by a second HR user: applied against the approver (the decider), maker audited."""
+    k = cases(company_id).select_for_update(of=('self',)).filter(pk=value['caseId']).first()
+    if not k:
+        raise NotFoundError('case not found')
+    k = _case_row(k)
+    if k['status'] not in OPEN_CASE:
+        raise ConflictError(f"this case is {k['status']}")
+    stage = _decision_stage(k, value)
+    _apply_decision(k, stage, value, actor_id=actor_id, requested_by=requested_by, request_id=request_id)
+
+
+def _apply_decision(k: dict, stage: dict | None, b: dict, *, actor_id: str, requested_by: str | None = None,
+                    request_id: str | None = None) -> None:
+    """Put a decision into effect: a suspension on the timeline, a termination as an exit with clearance, the case decided."""
+    from hajiri.lifecycle.service import record_exit
+    exit_id = None
+    effect = stage['effect'] if stage else None
+    if effect == Effect.SUSPENSION:
+        log_suspension(company_id=k['company_id'], employee_id=k['employee_id'], from_=b['suspensionFrom'], to=b['suspensionTo'],
+                       stage_name=stage['name'], actor_id=actor_id)
+    if effect == Effect.TERMINATION:
+        exit_id = record_exit(company_id=k['company_id'], employee_id=k['employee_id'], kind='termination', voluntary=False,
+                              reason_category='disciplinary', reason=f"Disciplinary case D-{k['number']}",
+                              last_working_day=b['lastWorkingDay'], actor_id=actor_id, initiated_by=requested_by)
+    suspended = effect == Effect.SUSPENSION
+    _update_case(k, status=CStatus.DECIDED, stage_id=stage['id'] if stage else None,
+                 decision_note_enc=enc_text(b['note'], case_aad(k['company_id'], k['id'], 'decision')),
+                 suspension_from=b.get('suspensionFrom') if suspended else None,
+                 suspension_to=b.get('suspensionTo') if suspended else None,
+                 exit_id=exit_id, decided_by_id=actor_id, decided_at=Now())
+    audit('decide', 'disciplinary_case', actor_id=actor_id, row_id=k['id'],
+          after={'stage': stage['name'] if stage else 'no action', 'exitId': exit_id,
+                 **({'requestedBy': requested_by, 'requestId': request_id} if request_id else {})})
+    uid = user_id_for_employee(k['employee_id'])
+    if uid:
+        notify(company_id=k['company_id'], user_id=uid, employee_id=k['employee_id'], template='relations.disciplinary.decided',
+               title='Outcome of a disciplinary case',
+               body=(f"HR decided: {stage['name']}. See Profile, Conduct for details." if stage
+                     else 'HR closed the case with no action. See Profile, Conduct.'),
+               payload={'caseId': k['id']}, channels=('push',))
 
 
 def link_letter(user: AuthUser, id_: str, body: dict) -> dict:
@@ -972,6 +1070,11 @@ def withdraw_case(user: AuthUser, id_: str, body: dict) -> dict:
         k = load_hr_case(user, id_, lock=True)
         if k['status'] not in OPEN_CASE:
             raise ConflictError(f"this case is {k['status']}")
+        waiting = pending_decision(k['company_id'], k['id'])
+        if waiting:
+            # A withdrawn case leaves nothing to decide: the decision waiting for approval ends with it.
+            from hajiri.people.change_requests import cancel_request
+            cancel_request({'id': waiting['id'], 'summary': waiting['summary']}, user.id)
         _update_case(k, status=CStatus.WITHDRAWN, decided_by_id=user.id, decided_at=Now(),
                      decision_note_enc=enc_text(b['reason'], case_aad(k['company_id'], k['id'], 'decision')))
         audit('withdraw', 'disciplinary_case', actor_id=user.id, row_id=k['id'])
