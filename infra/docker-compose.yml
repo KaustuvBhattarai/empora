@@ -25,6 +25,12 @@ x-app: &app
   restart: unless-stopped
 x-env: &env
   DATABASE_URL: postgres://hajiri:${POSTGRES_PASSWORD}@postgres:5432/hajiri
+  # Least-privileged roles (docs/security/DATABASE_ROLES.md): set both passwords (openssl rand -hex 24) to migrate as the
+  # owner above and serve as these roles; the web container creates them on its next start.
+  HAJIRI_APP_DB_PASSWORD: ${HAJIRI_APP_DB_PASSWORD:-}
+  HAJIRI_RUNTIME_DATABASE_URL: postgres://hajiri_app:${HAJIRI_APP_DB_PASSWORD:-}@postgres:5432/hajiri
+  HAJIRI_GATEWAY_DB_PASSWORD: ${HAJIRI_GATEWAY_DB_PASSWORD:-}
+  HAJIRI_GATEWAY_DATABASE_URL: postgres://hajiri_gateway:${HAJIRI_GATEWAY_DB_PASSWORD:-}@postgres:5432/hajiri
   DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?set DATA_ENCRYPTION_KEY}
   DATA_ENCRYPTION_KEYS: ${DATA_ENCRYPTION_KEYS:-}
   DATA_ENCRYPTION_KEY_ACTIVE: ${DATA_ENCRYPTION_KEY_ACTIVE:-}

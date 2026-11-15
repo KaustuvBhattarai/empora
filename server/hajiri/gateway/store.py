@@ -447,10 +447,10 @@ class PostgresStore:
         return self._qs(Device).filter(pk=device.id).values_list('source_cidr', flat=True).first()
 
     def record_source_refusal(self, device: DeviceRecord, ip: str) -> bool:
-        """The first refusal for a device in an hour is recorded on it (address and time, shown on the Devices page),
-        audited, and reported to the company's HR; later ones in that hour, from any address, write nothing (the gateway
-        logs each). Returns whether this one raised the alert."""
-        from hajiri.notifications.service import notify_role
+        """The first refusal for a device in an hour is recorded on it (address and time, shown on the Devices page) and
+        audited; the worker reports it to the company's HR (hajiri.devices.jobs), so the gateway's database role reads no
+        user data (SEC-C-08). Later ones in that hour, from any address, write nothing (the gateway logs each). Returns
+        whether this one raised the alert."""
         cutoff = _now_dt() - REFUSAL_ALERT_INTERVAL
         with transaction.atomic(using=self.using):
             alert = self._qs(Device).filter(pk=device.id).filter(
@@ -460,13 +460,6 @@ class PostgresStore:
                 return False     # already alerted for this device within the hour: no write at all
             self._audit('source_refused', device, {'serialNo': device.serial_no, 'sourceIp': ip,
                                                    'sourceCidr': device.source_cidr})
-            if device.company_id:
-                notify_role(device.company_id, 'hr', template='device.source_refused',
-                            title=f'Terminal {device.serial_no}: request from an unexpected address',
-                            body=(f'The gateway refused a request for terminal {device.serial_no} from {ip}, outside its '
-                                  f'bound address {device.source_cidr}. If the terminal moved, update its address on the '
-                                  'Devices page; otherwise someone may be impersonating it.'),
-                            payload={'serialNo': device.serial_no, 'deviceId': device.id, 'sourceIp': ip})
         return True
 
     def resolve_employee(self, device_id: str, pin: str, local_date: str) -> str | None:

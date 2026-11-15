@@ -70,3 +70,22 @@ def password_pepper_present(app_configs, **kwargs):
                              'PASSWORD_PEPPER_HISTORY=0: (docs/security/KEY_MANAGEMENT.md section 3).',
                         id='hajiri.W012')]
     return []
+
+
+@register(Tags.security, deploy=True)
+def database_roles(app_configs, **kwargs):
+    """SEC-B-13: serving as the schema owner lets a compromised process alter, truncate or rewrite any table."""
+    roles = getattr(settings, 'DATABASE_SEPARATE_ROLES', {})
+    if not roles.get('owner'):
+        return [Warning('The application serves as the database owner (no MIGRATE_DATABASE_URL): a compromised web, '
+                        'worker or gateway process could change the schema, truncate tables or rewrite the audit log.',
+                        hint='Set up the least-privileged roles: scripts/provision-db-roles.sh on script installs, '
+                             'HAJIRI_APP_DB_PASSWORD and HAJIRI_GATEWAY_DB_PASSWORD in Docker. See '
+                             'docs/security/DATABASE_ROLES.md.', id='hajiri.W013')]
+    if not roles.get('gateway'):
+        return [Warning('The device gateway connects as the runtime role (no GATEWAY_DATABASE_URL), which can read '
+                        'user, salary and personal data.',
+                        hint='Give it its own role: scripts/provision-db-roles.sh (or HAJIRI_GATEWAY_DB_PASSWORD in '
+                             'Docker). See docs/security/DATABASE_ROLES.md.', id='hajiri.W013')]
+    return []
+

@@ -8,6 +8,7 @@ apps/api/.env, which is no longer read: setup.sh copies them into server/.env (s
 TypeScript stack").
 """
 import os
+import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -229,7 +230,24 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
-DATABASES = {'default': database_from_url(env('DATABASE_URL', 'postgres://localhost:5433/hajiri'))}
+# Least-privileged database roles (SEC-B-13, docs/security/DATABASE_ROLES.md). DATABASE_URL is what the application
+# serves with: the runtime role once scripts/provision-db-roles.sh has run (DML only, owns nothing). `manage.py migrate`
+# connects with MIGRATE_DATABASE_URL (the owner role) and `manage.py run_gateway` with GATEWAY_DATABASE_URL (the
+# gateway role) when they are set; unset, the single DATABASE_URL does everything, as before. Every launch path runs
+# those two commands, so each migrates as the owner and serves as the runtime role without further changes. Every
+# other process drops MIGRATE_DATABASE_URL (and GATEWAY_DATABASE_URL) from its environment.
+_COMMAND = sys.argv[1] if len(sys.argv) > 1 and Path(sys.argv[0]).name == 'manage.py' else ''
+DATABASE_ROLE = {'migrate': 'owner', 'provision_db_roles': 'owner', 'run_gateway': 'gateway'}.get(_COMMAND, 'runtime')
+_ROLE_URL = {'owner': os.environ.get('MIGRATE_DATABASE_URL', '').strip(),
+             'gateway': os.environ.get('GATEWAY_DATABASE_URL', '').strip()}.get(DATABASE_ROLE, '')
+#: Whether least-privileged roles are configured (`check --deploy` warns otherwise, hajiri.W013).
+DATABASE_SEPARATE_ROLES = {'owner': bool(os.environ.get('MIGRATE_DATABASE_URL', '').strip()),
+                           'gateway': bool(os.environ.get('GATEWAY_DATABASE_URL', '').strip())}
+if DATABASE_ROLE != 'owner':
+    os.environ.pop('MIGRATE_DATABASE_URL', None)
+if DATABASE_ROLE != 'gateway':
+    os.environ.pop('GATEWAY_DATABASE_URL', None)
+DATABASES = {'default': database_from_url(_ROLE_URL or env('DATABASE_URL', 'postgres://localhost:5433/hajiri'))}
 # The test runner drops and recreates this database; give each parallel pytest process its own name.
 DATABASES['default']['TEST'] = {'NAME': env('DJANGO_TEST_DATABASE', 'hajiri_test')}
 

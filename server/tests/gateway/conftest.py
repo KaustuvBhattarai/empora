@@ -2,9 +2,12 @@
 plays the part of supertest's request(app)."""
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 
 import pytest
+from django.db import connection
 from django.test import Client
 
 from hajiri.gateway import app as gateway_app
@@ -13,6 +16,7 @@ from hajiri.gateway.app import Gateway
 from hajiri.gateway.archive import RawArchive
 from hajiri.gateway.jsutil import iso_ms, utc_ms
 from hajiri.gateway.punch import Signer
+from hajiri.gateway.store import PostgresStore
 from hajiri.gateway.wsgi import GATEWAY_MIDDLEWARE, GATEWAY_URLCONF
 
 SIGNER = Signer.ephemeral_key()
@@ -33,6 +37,25 @@ class Resp:
         return json.loads(self.text)
 
 
+#: The least-privileged roles proof (docs/security/DATABASE_ROLES.md, "Proving it"): each request to a PostgreSQL-backed
+#: gateway runs as this database role, so a query the gateway's role may not run fails the test.
+GATEWAY_ROLE = os.environ.get('HAJIRI_TEST_GATEWAY_ROLE', '')
+
+
+@contextlib.contextmanager
+def gateway_role(store):
+    if not GATEWAY_ROLE or not isinstance(store, PostgresStore):
+        yield
+        return
+    with connection.cursor() as cur:
+        cur.execute(f'SET ROLE {connection.ops.quote_name(GATEWAY_ROLE)}')
+    try:
+        yield
+    finally:
+        with connection.cursor() as cur:
+            cur.execute('RESET ROLE')
+
+
 class GwClient:
     """request(app) for one configured Gateway."""
 
@@ -43,7 +66,8 @@ class GwClient:
     def get(self, path: str, headers: dict | None = None, **environ) -> Resp:
         """`environ` sets WSGI keys such as REMOTE_ADDR (the terminal's address; the test client's is 127.0.0.1)."""
         runtime.configure(self.gw)
-        return Resp(self.c.get(path, headers=headers or {}, **environ))
+        with gateway_role(self.gw.store):
+            return Resp(self.c.get(path, headers=headers or {}, **environ))
 
     def post(self, path: str, body: str | bytes | dict = b'', content_type: str = 'text/plain',
              headers: dict | None = None, **environ) -> Resp:
@@ -51,7 +75,8 @@ class GwClient:
         if isinstance(body, dict):
             body, content_type = json.dumps(body), 'application/json'
         data = body.encode('utf-8') if isinstance(body, str) else body
-        return Resp(self.c.generic('POST', path, data, content_type=content_type, headers=headers or {}, **environ))
+        with gateway_role(self.gw.store):
+            return Resp(self.c.generic('POST', path, data, content_type=content_type, headers=headers or {}, **environ))
 
 
 @pytest.fixture(autouse=True)

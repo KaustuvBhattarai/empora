@@ -16,6 +16,25 @@ export HAJIRI_SERVICE="$svc"
 # back to PASSWORD_PEPPER only when DJANGO_SECRET_KEY is unset), and an empty ALLOWED_HOSTS refuses every request.
 [ -n "${DJANGO_SECRET_KEY:-}" ] || unset DJANGO_SECRET_KEY
 [ -n "${ALLOWED_HOSTS:-}" ] || unset ALLOWED_HOSTS
+# SEC-B-13, least-privileged database roles (docs/security/DATABASE_ROLES.md): with HAJIRI_APP_DB_PASSWORD set, the
+# web container migrates as the owner (the compose DATABASE_URL) and provisions the runtime and gateway roles, and every
+# process serves as the runtime role; the gateway connects as its own role when HAJIRI_GATEWAY_DB_PASSWORD is set. The
+# owner's URL stays only in the web container's migrate step.
+if [ -n "${HAJIRI_APP_DB_PASSWORD:-}" ] && [ -n "${HAJIRI_RUNTIME_DATABASE_URL:-}" ]; then
+  export MIGRATE_DATABASE_URL="${MIGRATE_DATABASE_URL:-${DATABASE_URL:-}}"
+  export DATABASE_URL="$HAJIRI_RUNTIME_DATABASE_URL"
+fi
+if [ -n "${HAJIRI_GATEWAY_DB_PASSWORD:-}" ] && [ -n "${HAJIRI_GATEWAY_DATABASE_URL:-}" ]; then
+  export GATEWAY_DATABASE_URL="$HAJIRI_GATEWAY_DATABASE_URL"
+fi
+unset HAJIRI_APP_DB_PASSWORD HAJIRI_GATEWAY_DB_PASSWORD HAJIRI_RUNTIME_DATABASE_URL HAJIRI_GATEWAY_DATABASE_URL
+case "$svc" in
+  web|manage) ;;
+  gateway) unset MIGRATE_DATABASE_URL
+           # Even the wait for the database uses the gateway's role.
+           [ -z "${GATEWAY_DATABASE_URL:-}" ] || export DATABASE_URL="$GATEWAY_DATABASE_URL" ;;
+  *) unset MIGRATE_DATABASE_URL GATEWAY_DATABASE_URL ;;
+esac
 
 wait_db() {
   python /app/scripts/django_ops.py wait-db 120 || { echo "database not reachable"; exit 1; }
@@ -25,6 +44,10 @@ case "$svc" in
   web)
     wait_db
     python manage.py migrate --noinput
+    if [ -n "${MIGRATE_DATABASE_URL:-}" ]; then
+      python manage.py provision_db_roles --create-roles
+    fi
+    unset MIGRATE_DATABASE_URL GATEWAY_DATABASE_URL
     python manage.py seed_bs_calendar
     COMPANY_CODE="${COMPANY_CODE:-DEMO}"
     # The company to sign in to (kept when it exists). No demo people or terminals: a published demo serial would be a

@@ -85,6 +85,8 @@ class Device(models.Model):
     # The latest request refused because it came from outside the binding (shown on the Devices page).
     source_refused_ip = models.TextField(blank=True, null=True)
     source_refused_at = models.DateTimeField(blank=True, null=True)
+    # The refusal HR was last told about (the worker's deviceSourceRefusalAlerts job; the gateway reads no user data).
+    source_refusal_notified_at = models.DateTimeField(blank=True, null=True)
     # A pending registration accepts the terminal's first contact only until then (SEC-B-06).
     pending_expires_at = models.DateTimeField(blank=True, null=True)
 

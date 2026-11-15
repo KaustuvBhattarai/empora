@@ -1,0 +1,174 @@
+-- Least-privileged database roles for Hajiri (SEC-B-13, SEC-C-08, SEC-B-08). docs/security/DATABASE_ROLES.md.
+--
+-- Plain SQL, run connected to the Hajiri database after `manage.py migrate`, with three settings naming the roles:
+--   hajiri.owner_role, hajiri.runtime_role, hajiri.gateway_role (empty: no gateway role)
+-- Runners: scripts/provision-db-roles.sh (psql as a PostgreSQL superuser, settings through PGOPTIONS) and
+-- `manage.py provision_db_roles` (the Docker entrypoint, whose owner role is the container's superuser). Idempotent: run
+-- it again after an upgrade that adds tables. It never drops anything, never changes a password and never alters the
+-- owner role; it refuses a runtime or gateway role that is privileged or owns objects. Run by the owner alone (not a
+-- superuser) it applies the grants and skips what needs a superuser (creating roles, moving ownership, DDL alerts).
+--
+--   owner role:    owns every table, sequence and function in schema public; `manage.py migrate` connects with it
+--                  (MIGRATE_DATABASE_URL). Usually the role the install already uses.
+--   runtime role:  what the web app, worker and task workers connect with (DATABASE_URL): SELECT, INSERT, UPDATE and
+--                  DELETE on tables, nothing else; audit_log only through the SECURITY DEFINER functions; punch_event
+--                  append-only; never TRUNCATE; owns nothing.
+--   gateway role:  the device gateway (GATEWAY_DATABASE_URL): only the tables and columns it reads and writes; no user,
+--                  salary or personal tables; no template ciphertexts.
+
+DO $provision$
+DECLARE
+  owner text := current_setting('hajiri.owner_role');
+  app text := current_setting('hajiri.runtime_role');
+  gw text := nullif(current_setting('hajiri.gateway_role', true), '');
+  super boolean := (SELECT rolsuper FROM pg_roles WHERE rolname = current_user);
+  managed text;
+  audit_fn boolean := EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+                              WHERE n.nspname = 'public' AND p.proname = 'hj_audit_append' AND p.prosecdef);
+  r record;
+  kind text;
+BEGIN
+  IF owner = '' OR app = '' OR owner = app OR owner = gw OR app = gw THEN
+    RAISE EXCEPTION 'owner_role, runtime_role and gateway_role must be set and different';
+  END IF;
+
+  -- 1. Roles. The owner is created if missing (a new dedicated owner) and otherwise left as it is.
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = owner) THEN
+    EXECUTE format('CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS', owner);
+  ELSIF NOT super AND current_user <> owner THEN
+    RAISE EXCEPTION 'run this as a superuser or as the owner role %', owner;
+  END IF;
+  FOREACH managed IN ARRAY array_remove(ARRAY[app, gw], NULL) LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = managed) THEN
+      EXECUTE format('CREATE ROLE %I LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT',
+                     managed);
+    ELSIF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = managed
+                  AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)) THEN
+      RAISE EXCEPTION 'role % is privileged (superuser, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS); choose a new role name', managed;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_class WHERE relowner = (SELECT oid FROM pg_roles WHERE rolname = managed))
+       OR EXISTS (SELECT 1 FROM pg_proc WHERE proowner = (SELECT oid FROM pg_roles WHERE rolname = managed)) THEN
+      RAISE EXCEPTION 'role % owns objects; the runtime and gateway roles must own nothing', managed;
+    END IF;
+  END LOOP;
+
+  -- 2. Ownership: every relation and function of schema public belongs to the owner (extension members excepted).
+  -- Only a superuser can move objects owned by others; run by the owner alone, there is nothing it may move.
+  IF super THEN
+    FOR r IN
+      SELECT c.oid, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f') AND c.relowner <> owner::regrole
+        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype IN ('e', 'a', 'i'))
+    LOOP
+      kind := CASE r.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' WHEN 'm' THEN 'MATERIALIZED VIEW'
+                             WHEN 'f' THEN 'FOREIGN TABLE' ELSE 'TABLE' END;
+      EXECUTE format('ALTER %s %s OWNER TO %I', kind, r.oid::regclass, owner);
+    END LOOP;
+    FOR r IN
+      SELECT p.oid FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proowner <> owner::regrole
+        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+    LOOP
+      EXECUTE format('ALTER ROUTINE %s OWNER TO %I', r.oid::regprocedure, owner);
+    END LOOP;
+  END IF;
+
+  -- 3. Database and schema access. Nobody but the owner creates objects in public.
+  EXECUTE 'REVOKE CREATE ON SCHEMA public FROM PUBLIC';
+  EXECUTE format('GRANT USAGE, CREATE ON SCHEMA public TO %I', owner);
+  FOREACH managed IN ARRAY array_remove(ARRAY[app, gw], NULL) LOOP
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), managed);
+    EXECUTE format('GRANT USAGE ON SCHEMA public TO %I', managed);
+    EXECUTE format('REVOKE CREATE ON SCHEMA public FROM %I', managed);
+  END LOOP;
+
+  -- 4. Runtime role: DML on every table, then the append-only and owner-only tables narrowed.
+  EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %I', app);
+  EXECUTE format('REVOKE TRUNCATE, REFERENCES, TRIGGER ON ALL TABLES IN SCHEMA public FROM %I', app);
+  EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', app);
+  -- The audit log is appended to only through hj_audit_append (owned by the owner); a schema without it (an older
+  -- release) keeps INSERT, so audits never fail.
+  IF audit_fn THEN
+    EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.audit_log FROM %I', app);
+  ELSE
+    EXECUTE format('REVOKE UPDATE, DELETE ON public.audit_log FROM %I', app);
+  END IF;
+  EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.django_migrations FROM %I', app);
+  FOR r IN SELECT 'public.punch_event'::regclass AS rel
+           UNION ALL SELECT inhrelid::regclass FROM pg_inherits WHERE inhparent = 'public.punch_event'::regclass
+  LOOP
+    EXECUTE format('REVOKE UPDATE, DELETE ON %s FROM %I', r.rel, app);
+  END LOOP;
+  IF to_regclass('public.audit_chain_checkpoint') IS NOT NULL THEN
+    EXECUTE format('REVOKE UPDATE, DELETE ON public.audit_chain_checkpoint FROM %I', app);
+  END IF;
+  IF to_regclass('public.security_alert') IS NOT NULL THEN
+    EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.security_alert FROM %I', app);
+    EXECUTE format('GRANT UPDATE (notified_at) ON public.security_alert TO %I', app);
+  END IF;
+  -- Tables the owner creates in later migrations get the same DML grants (the migrations narrow their own), and its
+  -- new functions are executable by the runtime role even when their migration revokes them from PUBLIC (as each
+  -- SECURITY DEFINER function's does), so an upgrade never needs this script to keep the application working.
+  EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I',
+                 owner, app);
+  EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO %I', owner, app);
+  EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO %I', owner, app);
+
+  -- 5. The SECURITY DEFINER entry points (owned by the owner): only the application's roles may call them.
+  FOR r IN
+    SELECT p.oid::regprocedure AS fn, p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.prosecdef
+  LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION %s FROM PUBLIC', r.fn);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', r.fn, app);
+    IF gw IS NOT NULL AND r.proname IN ('hj_audit_head', 'hj_audit_append') THEN
+      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO %I', r.fn, gw);
+    END IF;
+  END LOOP;
+
+  -- 6. Gateway role: its own tables, and only the columns it needs of the others.
+  IF gw IS NOT NULL THEN
+    EXECUTE format('REVOKE ALL ON ALL TABLES IN SCHEMA public FROM %I', gw);
+    EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO %I', gw);
+    EXECUTE format('GRANT SELECT ON public.device, public.device_user_map, public.consent_record TO %I', gw);
+    EXECUTE format('GRANT UPDATE (last_seen_at, last_handshake_at, push_version, fw_version, attlog_stamp, oplog_stamp, '
+                   'clock_drift_sec, last_source_ip, source_cidr, source_learned_at, source_confirmed_at, '
+                   'source_confirmed_by, source_refused_ip, source_refused_at) ON public.device TO %I', gw);
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE ON public.device_command, public.recompute_queue TO %I', gw);
+    EXECUTE format('GRANT SELECT, INSERT ON public.punch_quarantine TO %I', gw);
+    FOR r IN SELECT 'public.punch_event'::regclass AS rel
+             UNION ALL SELECT inhrelid::regclass FROM pg_inherits WHERE inhparent = 'public.punch_event'::regclass
+    LOOP
+      EXECUTE format('GRANT SELECT, INSERT ON %s TO %I', r.rel, gw);
+    END LOOP;
+    EXECUTE format('GRANT INSERT ON public.biometric_template TO %I', gw);
+    EXECUTE format('GRANT SELECT (id, employee_id, device_user_pin, modality, vendor_format, key_version, aad_hash, '
+                   'enrolled_on_device_id, consent_id, created_at, shredded_at) ON public.biometric_template TO %I', gw);
+    EXECUTE format('GRANT SELECT (id, company_id, status) ON public.employee TO %I', gw);
+    EXECUTE format('GRANT SELECT (id, company_id, start_ad, end_ad, attendance_locked_at) ON public.payroll_period TO %I', gw);
+    EXECUTE format('GRANT SELECT (id, employee_id, local_date, version, locked_at) ON public.attendance_day TO %I', gw);
+    EXECUTE format('GRANT SELECT ON public.audit_log TO %I', gw);
+    IF NOT audit_fn THEN
+      EXECUTE format('GRANT INSERT ON public.audit_log TO %I', gw);
+    END IF;
+  END IF;
+END
+$provision$;
+
+-- 7. DDL alerts (SEC-B-08): schema changes to the audit and punch tables, their triggers and the integrity functions are
+-- recorded in security_alert (the worker tells the administrators). Event triggers need a superuser; the functions they
+-- call come from the migrations (hj_record_ddl, hj_record_drop).
+DO $alerts$
+BEGIN
+  IF NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    RAISE NOTICE 'not a superuser: DDL alerts (event triggers) skipped; run scripts/provision-db-roles.sh as a superuser';
+  ELSIF to_regprocedure('public.hj_record_ddl()') IS NULL THEN
+    RAISE NOTICE 'hj_record_ddl() is missing: run manage.py migrate first, then this again for the DDL alerts';
+  ELSE
+    DROP EVENT TRIGGER IF EXISTS hj_ddl_alert;
+    DROP EVENT TRIGGER IF EXISTS hj_drop_alert;
+    CREATE EVENT TRIGGER hj_ddl_alert ON ddl_command_end EXECUTE FUNCTION public.hj_record_ddl();
+    CREATE EVENT TRIGGER hj_drop_alert ON sql_drop EXECUTE FUNCTION public.hj_record_drop();
+  END IF;
+END
+$alerts$;

@@ -83,6 +83,9 @@ def test_a_terminal_added_on_the_devices_page_is_bound_at_first_contact_and_then
     assert d.source_refused_ip == '10.20.0.99' and d.source_refused_at is not None
     assert PunchEvent.objects.filter(device_id=did).count() == 1
     assert device_actions(did) == ['register', 'learn_source', 'activate', 'source_refused']
+    # The worker tells HR (the gateway's database role reads no user data), once per recorded refusal.
+    from hajiri.devices.jobs import notify_source_refusals
+    assert notify_source_refusals() == 1 and notify_source_refusals() == 0
     assert NotificationOutbox.objects.filter(company_id=demo['company_id'], template='device.source_refused',
                                              user_id=hr.user.id).count() == 1
 

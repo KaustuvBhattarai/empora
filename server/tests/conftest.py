@@ -42,3 +42,28 @@ def _browser_fetch_metadata():
 def company(db):
     from hajiri.db.models import Company
     return Company.objects.create(code='ACME', name_en='Acme Pvt. Ltd.')
+
+
+@pytest.fixture(autouse=True, scope='session')
+def _owner_flush():
+    """TransactionTestCase tests empty every table with TRUNCATE afterwards. In the run as the least-privileged runtime
+    role (SEC-B-13; docs/security/DATABASE_ROLES.md, "Proving it"), that role may not TRUNCATE, so the flush goes over
+    the owner's connection, HAJIRI_TEST_FLUSH_DATABASE_URL, instead: test infrastructure only, the role gets no right."""
+    import os
+
+    from django.db.backends.postgresql.operations import DatabaseOperations
+    url = os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL')
+    if not url:
+        yield
+        return
+    import psycopg
+    original = DatabaseOperations.execute_sql_flush
+
+    def execute_sql_flush(self, sql_list):
+        with psycopg.connect(url) as owner:
+            for sql in sql_list:
+                owner.execute(sql)
+
+    DatabaseOperations.execute_sql_flush = execute_sql_flush
+    yield
+    DatabaseOperations.execute_sql_flush = original
