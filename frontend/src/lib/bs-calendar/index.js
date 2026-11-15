@@ -19,9 +19,27 @@ export {
   LIBRARY_KNOWN_ERRORS,
 };
 
-/** True when the BS year's month lengths are still a projection. */
+/** True when the BS year's month lengths are still a projection (the list shipped with this release). */
 export function isProjectedBsYear(year) {
   return PROJECTED_BS_YEARS.includes(year);
+}
+
+/**
+ * Each month's provenance as the server holds it (GET /shifts/bs-calendar: 'official' | 'secondary' | 'projected'),
+ * once setBsCalendar has loaded it; until then a month of a PROJECTED_BS_YEARS year is 'projected' and any other is
+ * unknown (null).
+ */
+let MONTH_STATUS = null;
+
+export function bsMonthStatus(year, month) {
+  const s = MONTH_STATUS?.[year]?.[month - 1];
+  if (s) return s;
+  return isProjectedBsYear(year) ? 'projected' : null;
+}
+
+/** True when no official source gives the month's length yet (its dates may still move). */
+export function isProjectedBsMonth(year, month) {
+  return bsMonthStatus(year, month) === 'projected';
 }
 
 const DAY_MS = 86_400_000;
@@ -78,7 +96,31 @@ function ordinal(bs) {
   return n + (bs.day - 1);
 }
 
-const ANCHOR_ORDINAL = ordinal(ANCHOR.bs);
+let ANCHOR_ORDINAL = ordinal(ANCHOR.bs);
+
+/**
+ * Use the server's calendar (GET /shifts/bs-calendar, hajiri/core/bs_months.py): the month lengths in force, which an
+ * approved correction may have changed since this build, and each month's status. The same years as shipped, 12
+ * months of 29 to 32 days, 365 or 366 days a year; anything else is ignored (returns false) and the shipped table
+ * stays. BS_MONTH_DAYS is updated in place, so every importer sees the new lengths.
+ */
+export function setBsCalendar({ months, status } = {}) {
+  if (status && typeof status === 'object') MONTH_STATUS = status;
+  if (!months || typeof months !== 'object') return false;
+  const years = Object.keys(months)
+    .map(Number)
+    .sort((a, b) => a - b);
+  if (years.length !== YEARS.length || years.some((y, i) => y !== YEARS[i])) return false;
+  for (const y of years) {
+    const m = months[y];
+    if (!Array.isArray(m) || m.length !== 12 || m.some((d) => !Number.isInteger(d) || d < 29 || d > 32)) return false;
+    const total = m.reduce((a, b) => a + b, 0);
+    if (total !== 365 && total !== 366) return false;
+  }
+  for (const y of years) BS_MONTH_DAYS[y] = [...months[y]];
+  ANCHOR_ORDINAL = ordinal(ANCHOR.bs);
+  return true;
+}
 
 function toIsoDate(utcMs) {
   return new Date(utcMs).toISOString().slice(0, 10);

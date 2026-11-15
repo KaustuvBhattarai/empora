@@ -425,8 +425,10 @@ def run_daily_module_jobs(now: datetime) -> dict:
 
 def run_once(jobs=JOB_NAMES, now: datetime | None = None, senders: list | None = None) -> dict:
     """Run the given jobs once, now, in this process, regardless of schedule (tests, `run_worker --once`, run_job)."""
+    from hajiri.core.bs_months import sync_quietly
     now = now or _now()
     out: dict = {}
+    sync_quietly()      # an approved BS calendar correction reaches the worker before its jobs convert dates
     for job in jobs:
         try:
             if job == 'queue':

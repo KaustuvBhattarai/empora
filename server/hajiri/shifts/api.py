@@ -13,10 +13,10 @@ from rest_framework.response import Response
 
 from hajiri.core.api import IsSignedIn
 
-from . import elections, holiday_adjustments, holiday_calendars, holidays, sec41, services
+from . import bs_calendar_api, elections, holiday_adjustments, holiday_calendars, holidays, sec41, services
 from .serializers import (
-    AdjustmentDismissIn, AdjustmentQueryIn, AdjustmentSettleIn, ApplyDefaultsIn, AssignIn, CalendarQueryIn, CopyWeekIn,
-    ElectionIn, ElectionQueryIn, HolidayCalendarIn,
+    AdjustmentDismissIn, AdjustmentQueryIn, AdjustmentSettleIn, ApplyDefaultsIn, AssignIn, BsMonthsQueryIn, CalendarQueryIn,
+    CopyWeekIn, CorrectionIn, CorrectionPreviewIn, ElectionIn, ElectionQueryIn, HolidayCalendarIn,
     HolidayCancelIn, HolidayIn, HolidayQueryIn, ImportDefaultIn, LocationIn, PublishCalendarIn, PublishIn,
     RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
 )
@@ -165,6 +165,41 @@ class HolidayAdjustmentViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['post'])
     def settle(self, request, pk=None):
         return Response(holiday_adjustments.settle(request.user, pk, request.data))
+
+
+class BsCalendarViewSet(viewsets.ViewSet):
+    """/api/v1/shifts/bs-calendar[/months|/corrections[/preview|/<id>[/cancel]]]: the BS month lengths in force with
+    their provenance (official, secondary or projected), and their corrections (a platform administrator proposes, a
+    second one approves in Approvals; hajiri/core/bs_corrections.py)."""
+    permission_classes = [IsSignedIn]
+
+    @extend_schema(responses=dict)
+    def calendar(self, request):
+        return Response(bs_calendar_api.calendar(request.user))
+
+    @extend_schema(parameters=[BsMonthsQueryIn], responses=dict)
+    def months(self, request):
+        return Response(bs_calendar_api.months(request.user, _query(request)))
+
+    @extend_schema(responses=dict)
+    def corrections(self, request):
+        return Response(bs_calendar_api.corrections(request.user))
+
+    @extend_schema(request=CorrectionIn, responses={201: dict})
+    def propose(self, request):
+        return Response(bs_calendar_api.propose(request.user, request.data), status=status.HTTP_201_CREATED)
+
+    @extend_schema(request=CorrectionPreviewIn, responses=dict)
+    def preview(self, request):
+        return Response(bs_calendar_api.preview(request.user, request.data))
+
+    @extend_schema(responses=dict)
+    def correction(self, request, pk=None):
+        return Response(bs_calendar_api.correction(request.user, pk))
+
+    @extend_schema(request=None, responses=dict)
+    def cancel(self, request, pk=None):
+        return Response(bs_calendar_api.cancel(request.user, pk))
 
 
 class HolidayElectionViewSet(viewsets.ViewSet):

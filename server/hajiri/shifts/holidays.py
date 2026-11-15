@@ -433,10 +433,14 @@ def defaults(user: AuthUser, query: dict) -> dict:
 
 
 def import_defaults(user: AuthUser, body: dict) -> dict:
-    """POST /shifts/holidays/import-default {bsYear}: add the year's official holidays the company does not have yet,
-    each with its source and scope. Into a year without a calendar they go as a draft (published with
+    """POST /shifts/holidays/import-default {bsYear, projectedOverride?}: add the year's official holidays the company
+    does not have yet, each with its source and scope. Into a year without a calendar they go as a draft (published with
     POST /shifts/holiday-calendars/<bsYear>/publish); into a published calendar they apply at once. Holidays that
-    already exist, cancelled ones included, are left as they are (see `defaults` for the differences)."""
+    already exist, cancelled ones included, are left as they are (see `defaults` for the differences).
+
+    A holiday whose AD date is not fixed by official months yet (a day of a projected BS month, bs_months.unfixed_days)
+    is held back and listed in `heldProjected`, unless projectedOverride {reason} is given; that override is audited."""
+    from hajiri.core.bs_months import require_projected_override, unfixed_days
     _require_attendance(user)
     b = validate(ImportDefaultIn, body)
     entries = catalog_for(b['bsYear'])
@@ -449,6 +453,15 @@ def import_defaults(user: AuthUser, body: dict) -> dict:
         cal = ensure_calendar(cid, b['bsYear'], user.id, DRAFT)
         have = _company_rows(cid, listed, cancelled=True)
         todo = [e for e in listed if (e.ad, e.name_en) not in have]
+        unfixed = {d['ad']: d for d in unfixed_days(sorted({e.ad for e in todo}))}
+        held = [e for e in todo if e.ad in unfixed]
+        if held and b.get('projectedOverride'):
+            for y, m in sorted({(unfixed[e.ad]['bsYear'], unfixed[e.ad]['bsMonth']) for e in held}):
+                require_projected_override(actor_id=user.id, company_id=cid, bs_year=y, bs_month=m,
+                                           override=b['projectedOverride'], action='holiday_import',
+                                           context={'holidayYear': b['bsYear'], 'holidays': [e.key for e in held]})
+            held = []
+        todo = [e for e in todo if e not in held]
         bs = dict(BsCalendar.objects.filter(ad_date__in=[date.fromisoformat(e.ad) for e in todo]).values_list('ad_date', 'bs_date'))
         new = Holiday.objects.bulk_create([
             Holiday(company_id=cid, calendar=cal, branch=None, local_date=date.fromisoformat(e.ad),
@@ -459,11 +472,16 @@ def import_defaults(user: AuthUser, body: dict) -> dict:
             HolidayApplicability(holiday_id=h.pk, dimension=s['dimension'], value=s['value'])
             for h, e in zip(new, todo) for s in _entry_scope(e)])
         audit('import', 'holiday', actor_id=user.id, after={'bsYear': b['bsYear'], 'inserted': len(new),
-                                                            'calendarStatus': cal.status})
+                                                            'calendarStatus': cal.status,
+                                                            **({'heldProjected': [e.key for e in held]} if held else {})})
         if cal.status == PUBLISHED:
             holiday_changed(cid, [e.ad for e in todo], 'holiday_import')
     # The days awaiting a notice are in GET /holidays/defaults.
-    return {'inserted': len(new), 'total': len(listed), 'calendarStatus': cal.status}
+    out = {'inserted': len(new), 'total': len(listed), 'calendarStatus': cal.status}
+    if held:
+        out['heldProjected'] = [{'key': e.key, 'nameEn': e.name_en, 'localDate': e.ad, 'bsDate': unfixed[e.ad]['label']}
+                                for e in held]
+    return out
 
 
 def apply_defaults(user: AuthUser, body: dict) -> dict:

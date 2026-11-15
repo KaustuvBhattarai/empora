@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { auth as authApi } from '../api';
+import { auth as authApi, shifts as shiftsApi } from '../api';
+import { setBsCalendar } from '../lib/bs-calendar';
 import { onPasswordChangeRequired, onTwoFactorSetupRequired, onUnauthorized } from '../api/client';
 import { security } from '../api/security';
 /** The password was right and two-step sign-in is on: the code from the app completes the sign-in. */
@@ -36,6 +37,16 @@ export function AuthProvider({ children }) {
     void refresh();
   }, [refresh]);
   useEffect(() => onUnauthorized(() => setUser(null)), []);
+  // The server's BS calendar (lengths an approved correction may have changed, and each month's status) once someone
+  // is signed in; the shipped table stays if it cannot be loaded.
+  const signedIn = !!user && !user.mustChangePassword && !user.mustSetUpTwoFactor;
+  useEffect(() => {
+    if (!signedIn) return;
+    shiftsApi
+      .bsCalendar()
+      .then((c) => setBsCalendar(c))
+      .catch(() => undefined);
+  }, [signedIn]);
   useEffect(() => onPasswordChangeRequired(() => setUser((u) => (u ? { ...u, mustChangePassword: true } : u))), []);
   useEffect(() => onTwoFactorSetupRequired(() => setUser((u) => (u ? { ...u, mustSetUpTwoFactor: true } : u))), []);
 

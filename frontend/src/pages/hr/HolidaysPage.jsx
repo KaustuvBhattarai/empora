@@ -39,6 +39,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
 import { HolidayAdjustmentsPanel } from './HolidayAdjustments';
+import { BsCalendarPanel } from './BsCalendarPanel';
 import { dualDate, fmtGregorian, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -473,6 +474,9 @@ export default function HolidaysPage() {
   const [electors, setElectors] = useState(null);
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
+  // Holidays the last import held back: their AD dates are not fixed by official months yet (a projected BS month).
+  const [held, setHeld] = useState(null);
+  const [heldWhy, setHeldWhy] = useState('');
   const [applying, setApplying] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [confirmPublish, setConfirmPublish] = useState(false);
@@ -531,15 +535,17 @@ export default function HolidaysPage() {
       setPublishing(false);
     }
   };
-  const importDefaults = async () => {
+  const importDefaults = async (projectedOverride) => {
     setImporting(true);
     try {
-      const r = await shiftApi.importHolidays(year);
+      const r = await shiftApi.importHolidays(year, projectedOverride);
       toast.ok(
         r.calendarStatus === 'draft'
           ? `${r.inserted} of ${r.total} public holidays for ${year} added to a draft. Review them, then publish the calendar.`
           : `${r.inserted} of ${r.total} public holidays for ${year} added.`,
       );
+      setHeld(r.heldProjected?.length ? { year, items: r.heldProjected } : null);
+      setHeldWhy('');
       await reloadAll();
     } catch (e) {
       toast.err(e);
@@ -569,7 +575,7 @@ export default function HolidaysPage() {
         actions={
           <>
             {hasList ? (
-              <Button variant="default" leftSection={<IconDownload {...ICON} />} loading={importing} onClick={importDefaults}>
+              <Button variant="default" leftSection={<IconDownload {...ICON} />} loading={importing} onClick={() => importDefaults()}>
                 Import public holidays {year}
               </Button>
             ) : null}
@@ -602,10 +608,44 @@ export default function HolidaysPage() {
       <CalendarBar year={year} calendar={calendar} onPublish={() => setConfirmPublish(true)} publishing={publishing} />
       <Sec41Panel year={year} version={q.data} show={live.length > 0} />
       <HolidayAdjustmentsPanel version={q.data} />
+      {held?.year === year ? (
+        <Paper withBorder p="md" style={{ borderColor: 'var(--mantine-color-orange-5)' }}>
+          <Stack gap={8}>
+            <Text size="sm" fw={600}>
+              {held.items.length} {held.items.length === 1 ? 'holiday was' : 'holidays were'} not added:{' '}
+              {held.items.length === 1 ? 'its date is' : 'their dates are'} in a projected BS month
+            </Text>
+            <Text size="xs" c="dimmed">
+              {held.items.map((h) => `${h.nameEn} (${h.bsDate}, ${h.localDate})`).join('; ')}. No official calendar fixes these AD dates
+              yet. Add them anyway only if the holiday notice confirms the dates; the reason is kept in the audit log.
+            </Text>
+            <Group align="flex-end" wrap="nowrap">
+              <Textarea
+                label="Why add them now?"
+                style={{ flex: 1 }}
+                autosize
+                minRows={1}
+                maxLength={500}
+                value={heldWhy}
+                onChange={(e) => setHeldWhy(e.currentTarget.value)}
+              />
+              <Button
+                variant="light"
+                loading={importing}
+                disabled={heldWhy.trim().length < 5}
+                onClick={() => importDefaults({ reason: heldWhy.trim() })}
+              >
+                Add them
+              </Button>
+            </Group>
+          </Stack>
+        </Paper>
+      ) : null}
+      <BsCalendarPanel year={year} />
       <OfficialList
         year={year}
         q={official}
-        onImport={importDefaults}
+        onImport={() => importDefaults()}
         importing={importing}
         onApply={applyCorrections}
         applying={applying}
@@ -622,7 +662,7 @@ export default function HolidaysPage() {
               ? `Import the government list for ${year}, then remove the days your company does not observe.`
               : 'Add the days your company observes this year.'
           }
-          {...(hasList ? { action: { label: `Import public holidays ${year}`, onClick: importDefaults } } : {})}
+          {...(hasList ? { action: { label: `Import public holidays ${year}`, onClick: () => importDefaults() } } : {})}
         />
       ) : (
         <Stack gap="md">

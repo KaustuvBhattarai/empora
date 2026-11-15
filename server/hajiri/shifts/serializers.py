@@ -163,8 +163,38 @@ class AdjustmentSettleIn(serializers.Serializer):
     note = serializers.CharField(max_length=200, required=False, allow_null=True, allow_blank=True)
 
 
+class ProjectedOverrideIn(serializers.Serializer):
+    """An explicit reason to use dates of a projected BS month (audited; hajiri/core/bs_months.py)."""
+    reason = serializers.CharField(min_length=5, max_length=500, trim_whitespace=True)
+
+
+class BsMonthsQueryIn(serializers.Serializer):
+    year = serializers.IntegerField()
+
+
+class CorrectionMonthIn(serializers.Serializer):
+    """One month of a BS calendar correction (hajiri/core/bs_corrections.py): what changes; the rest stays."""
+    bsYear = StrictIntegerField()
+    bsMonth = StrictIntegerField(min_value=1, max_value=12)
+    days = StrictIntegerField(min_value=29, max_value=32, required=False)
+    status = serializers.ChoiceField(['official', 'secondary', 'projected'], required=False)
+    sourceRef = serializers.CharField(max_length=300, required=False, trim_whitespace=True)
+    sourceUrl = serializers.URLField(max_length=500, required=False)
+    note = serializers.CharField(max_length=1000, required=False, trim_whitespace=True)
+
+
+class CorrectionPreviewIn(serializers.Serializer):
+    months = CorrectionMonthIn(many=True, min_length=1, max_length=24)
+
+
+class CorrectionIn(CorrectionPreviewIn):
+    reason = serializers.CharField(min_length=10, max_length=1000, trim_whitespace=True)
+
+
 class ImportDefaultIn(serializers.Serializer):
     bsYear = StrictIntegerField()
+    # Holidays whose AD date is not fixed by official months yet (bs_months.unfixed_days) are held back without one.
+    projectedOverride = ProjectedOverrideIn(required=False)
 
 
 class ApplyDefaultsIn(serializers.Serializer):

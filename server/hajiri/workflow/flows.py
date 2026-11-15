@@ -156,6 +156,9 @@ FALLBACK_STEPS: dict[str, list[dict]] = {
     # A terminal command that deletes data (CLEAR LOG, SEC-B-20): HR or an administrator; the devices app refuses an
     # approval by the requester.
     'device_command_request': [{'kind': 'role', 'role': 'hr'}],
+    # A BS calendar correction (hajiri/core/bs_corrections.py) changes every company's calendar: an administrator,
+    # and the decision handler accepts only a platform administrator who did not propose it.
+    'bs_calendar_correction': [{'kind': 'role', 'role': 'admin'}],
 }
 DEFAULT_STEPS: list[dict] = [{'kind': 'role', 'role': 'hr'}]
 

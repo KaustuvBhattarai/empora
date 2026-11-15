@@ -9,6 +9,7 @@
  "company_settings/seed.py": 2,
  "company_settings/service.py": 2,
  "core/audit_chain.py": 1,
+ "core/bs_corrections.py": 17,
  "core/signing.py": 3,
  "dashboard/services.py": 9,
  "db/management/commands/rekey_pan_index.py": 3,

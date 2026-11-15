@@ -226,9 +226,16 @@ class LoanPatchIn(serializers.Serializer):
 
 # ---------------------------------------------------------------- periods and runs
 
+class ProjectedOverrideIn(serializers.Serializer):
+    """An explicit reason to pay a projected BS month (no official source for its length yet; audited, see
+    hajiri/core/bs_months.py require_projected_override)."""
+    reason = text(min=5, max=500, trim=True)
+
+
 class PeriodIn(serializers.Serializer):
     bsYear = serializers.IntegerField()
     bsMonth = bs_month()
+    projectedOverride = ProjectedOverrideIn(required=False)
 
 
 class RunIn(serializers.Serializer):
@@ -240,12 +247,14 @@ class RunIn(serializers.Serializer):
     employeeIds = uuid_list(required=False)
     noticePay = money(required=False)
     notes = text(max=1000, required=False)
+    projectedOverride = ProjectedOverrideIn(required=False)
 
 
 class BonusRunIn(serializers.Serializer):
     periodId = serializers.UUIDField()
     fiscalYearStart = serializers.IntegerField()
     netProfit = amount()
+    projectedOverride = ProjectedOverrideIn(required=False)
 
 
 class InputLineIn(serializers.Serializer):

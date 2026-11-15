@@ -15,7 +15,7 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { IconCalendar, IconChevronLeft, IconChevronRight, IconX } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BS_MONTH_NAMES_EN, bsToAd, formatBs, isProjectedBsYear, supportedBsYears } from '@/lib/bs-calendar';
+import { BS_MONTH_NAMES_EN, bsToAd, formatBs, isProjectedBsMonth, supportedBsYears } from '@/lib/bs-calendar';
 import { bsMonthGrid, nextMonth, prevMonth, safe, shiftAd } from '../lib/bs';
 import { fmtAd, fmtDateLong, fmtGregorian, todayNpt } from '../lib/format';
 
@@ -361,8 +361,8 @@ export function DateField({ value, onChange, label, description, holidays, minDa
           />
           <Group justify="space-between" mt={10} wrap="nowrap" gap="xs">
             <Text size="xs" c="dimmed" lh={1.3}>
-              {isProjectedBsYear(view.year)
-                ? 'Projected year: may shift when the official calendar is published'
+              {isProjectedBsMonth(view.year, view.month)
+                ? 'Projected month: may shift when the official calendar is published'
                 : value
                   ? `${fmtGregorian(value)} in the Gregorian calendar`
                   : 'Saturdays in red, holidays dotted'}

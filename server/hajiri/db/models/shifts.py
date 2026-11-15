@@ -24,6 +24,84 @@ class BsCalendar(models.Model):
         return f'BsCalendar {self.pk}'
 
 
+class BsCalendarMonth(models.Model):
+    """
+    The length of one BS month and where it comes from (audit 07 section 6 item 5, B11; hajiri/core/bs_months.py).
+    Append-only: a correction adds rows and the newest row of a month (highest id) is the one in force, so earlier
+    values stay on record. Install-wide data, like the bs_calendar day table it describes.
+
+    status: official (checked against a Government of Nepal source, `source_ref` names it), secondary (historical
+    lengths from published tables, not checked against an official source) or projected (no official source yet:
+    payroll periods, runs and holiday imports in such a month need an explicit, audited override).
+    """
+    class Status(models.TextChoices):
+        OFFICIAL = 'official', 'Official'
+        SECONDARY = 'secondary', 'Secondary source'
+        PROJECTED = 'projected', 'Projected'
+
+    id = models.BigAutoField(primary_key=True)
+    bs_year = models.SmallIntegerField()
+    bs_month = models.SmallIntegerField()
+    days = models.SmallIntegerField()
+    start_ad = models.DateField()
+    status = models.TextField(choices=Status)
+    source_ref = models.TextField(blank=True, null=True)
+    source_url = models.TextField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    verified_at = models.DateTimeField(blank=True, null=True)
+    verified_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='bs_calendar_months_as_verified_by',
+                                    db_column='verified_by', blank=True, null=True)
+    correction = models.ForeignKey('hajiri.BsCalendarCorrection', models.DO_NOTHING, related_name='month_rows', blank=True,
+                                   null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = 'bs_calendar_month'
+
+    def __str__(self):
+        return f'BsCalendarMonth {self.bs_year}-{self.bs_month:02d} ({self.status})'
+
+
+class BsCalendarCorrection(models.Model):
+    """
+    A proposed change to BS month lengths or their status and source (hajiri/core/bs_corrections.py): its diff and
+    impact report are worked out before anyone approves it, a second platform administrator approves it through the
+    approval workflow (signed decision), and only then is it applied. `company` is the company whose approval inbox
+    carries it; the calendar itself is install-wide.
+    """
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Waiting for approval'
+        APPLIED = 'applied', 'Approved and applied'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='bs_calendar_corrections')
+    status = models.TextField(choices=Status, db_default='pending')
+    months = models.JSONField()
+    reason = models.TextField()
+    report = models.JSONField()
+    result = models.JSONField(blank=True, null=True)
+    requested_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='bs_calendar_corrections',
+                                     db_column='requested_by')
+    workflow_instance = models.ForeignKey('hajiri.WorkflowInstance', models.DO_NOTHING, related_name='bs_calendar_corrections',
+                                          blank=True, null=True)
+    decided_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='bs_calendar_corrections_as_decided_by',
+                                   db_column='decided_by', blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_reason = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'bs_calendar_correction'
+
+    def __str__(self):
+        return f'BsCalendarCorrection {self.id} ({self.status})'
+
+
 class HolidayCalendar(models.Model):
     """
     A company's public holidays for one BS year, built (draft), reviewed and published (audit 07 section 6 item 1).
