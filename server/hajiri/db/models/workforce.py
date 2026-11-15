@@ -4,7 +4,7 @@
 Written by hand (not generated): the tables are created by the migrations 0017 onwards with raw SQL, as the other
 tables are. Foreign keys use DO_NOTHING: the database enforces ON DELETE itself.
 """
-from django.contrib.postgres.fields import ArrayField
+from django.contrib.postgres.fields import ArrayField, DateRangeField
 from django.db import models
 from django.db.models.functions import Now
 
@@ -99,3 +99,85 @@ class Contractor(models.Model):
 
     def __str__(self):
         return f'{self.code} {self.name}'
+
+
+class ShiftPattern(models.Model):
+    """A rotation: a cycle of `cycle_days` days, each a shift or off (shift_pattern_day). Crews follow it from their
+    anchor date; applying a crew's pattern to a date range writes roster rows (workforce/rotation.py)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='shift_patterns')
+    code = models.TextField()
+    name = models.TextField()
+    description = models.TextField(blank=True, null=True)
+    cycle_days = models.SmallIntegerField()
+    active = models.BooleanField(db_default=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'shift_pattern'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return f'{self.code} {self.name}'
+
+
+class ShiftPatternDay(models.Model):
+    """Day `day_index` (0-based) of a pattern's cycle: a shift, or off when shift is empty."""
+    pk = models.CompositePrimaryKey('pattern_id', 'day_index')
+    pattern = models.ForeignKey(ShiftPattern, models.DO_NOTHING, related_name='days')
+    day_index = models.SmallIntegerField()
+    shift = models.ForeignKey('hajiri.Shift', models.DO_NOTHING, related_name='pattern_days', blank=True, null=True)
+
+    company_scope = 'pattern__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'shift_pattern_day'
+
+    def __str__(self):
+        return f'ShiftPatternDay {self.pk}'
+
+
+class Crew(models.Model):
+    """A group of people who work the same rotation together. On `anchor_date` the crew is on day 0 of its pattern;
+    crews of a 3- or 4-crew operation share a pattern with anchors a few days apart."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='crews')
+    code = models.TextField()
+    name = models.TextField()
+    pattern = models.ForeignKey(ShiftPattern, models.DO_NOTHING, related_name='crews')
+    anchor_date = models.DateField()
+    branch = models.ForeignKey('hajiri.Branch', models.DO_NOTHING, related_name='crews', blank=True, null=True)
+    org_unit = models.ForeignKey('hajiri.OrgUnit', models.DO_NOTHING, related_name='crews', blank=True, null=True)
+    active = models.BooleanField(db_default=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'crew'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return f'{self.code} {self.name}'
+
+
+class CrewMember(models.Model):
+    """Who is in a crew when: one crew per person at a time (WITHOUT OVERLAPS key)."""
+    pk = models.CompositePrimaryKey('employee_id', 'valid')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='crew_memberships')
+    valid = DateRangeField()
+    crew = models.ForeignKey(Crew, models.DO_NOTHING, related_name='members')
+
+    company_scope = 'crew__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'crew_member'
+
+    def __str__(self):
+        return f'CrewMember {self.pk}'

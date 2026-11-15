@@ -53,6 +53,7 @@ const ProjectsPage = lazy(() => import('./time/ProjectsPage'));
 const FieldVisitsPage = lazy(() => import('./field/FieldVisitsPage'));
 const MyFieldVisitsPage = lazy(() => import('./field/MyFieldVisitsPage'));
 const RostersPage = lazy(() => import('./field/RostersPage'));
+const RotationsPage = lazy(() => import('./field/RotationsPage'));
 const MyRosterPage = lazy(() => import('./field/MyRosterPage'));
 const MyKioskPage = lazy(() => import('./field/MyKioskPage'));
 const KiosksPage = lazy(() => import('./field/KiosksPage'));
@@ -143,6 +144,7 @@ export function AttendanceHub() {
         { path: '/attendance/overtime', element: <OtSlipsPage /> },
         { path: '/attendance/timesheets', element: <TimesheetsReviewPage /> },
         { path: '/attendance/rosters', element: <RostersPage /> },
+        { path: '/attendance/rotations', element: <RotationsPage /> },
         { path: '/attendance/visits', element: <FieldVisitsPage /> },
         { path: '/attendance/projects', element: <ProjectsPage /> },
         { path: '/attendance/kiosks', element: <KiosksPage /> },

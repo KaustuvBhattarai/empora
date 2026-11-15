@@ -14,4 +14,11 @@ urlpatterns = [
     path(f'{P}/contractors', api.ContractorsView.as_view(), name='api_contractors'),
     path(f'{P}/contractors/<str:id>', api.ContractorView.as_view(), name='api_contractor'),
     path(f'{P}/headcount', api.HeadcountView.as_view(), name='api_headcount'),
+    path(f'{P}/shift-patterns', api.PatternsView.as_view(), name='api_patterns'),
+    path(f'{P}/shift-patterns/<str:id>', api.PatternView.as_view(), name='api_pattern'),
+    path(f'{P}/crews', api.CrewsView.as_view(), name='api_crews'),
+    path(f'{P}/crews/<str:id>', api.CrewView.as_view(), name='api_crew'),
+    path(f'{P}/crews/<str:id>/members', api.CrewMembersView.as_view(), name='api_crew_members'),
+    path(f'{P}/crews/<str:id>/members/remove', api.CrewMembersRemoveView.as_view(), name='api_crew_members_remove'),
+    path(f'{P}/rotations/apply', api.RotationApplyView.as_view(), name='api_rotation_apply'),
 ]

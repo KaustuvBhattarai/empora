@@ -51,10 +51,16 @@ class Holiday(models.Model):
 
 
 class Roster(models.Model):
+    class Source(models.TextChoices):
+        MANUAL = 'manual', 'Set by hand'
+        PATTERN = 'pattern', 'From a rotation pattern'
+
     pk = models.CompositePrimaryKey('employee_id', 'local_date')
     employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='rosters')
     local_date = models.DateField()
     shift = models.ForeignKey('Shift', models.DO_NOTHING, related_name='rosters', blank=True, null=True)
+    # A cell written by applying a rotation is 'pattern'; re-applying keeps cells set by hand (workforce/rotation.py).
+    source = models.TextField(choices=Source, db_default='manual')
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()

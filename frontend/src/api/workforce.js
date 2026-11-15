@@ -18,6 +18,18 @@ export const workforce = {
   updateContractor: (id, b) => patch(`/workforce/contractors/${id}`, b),
   deleteContractor: (id) => del(`/workforce/contractors/${id}`),
   headcount: (date) => get('/workforce/headcount', date ? { date } : {}),
+  patterns: () => get('/workforce/shift-patterns'),
+  createPattern: (b) => post('/workforce/shift-patterns', b),
+  updatePattern: (id, b) => patch(`/workforce/shift-patterns/${id}`, b),
+  deletePattern: (id) => del(`/workforce/shift-patterns/${id}`),
+  crews: () => get('/workforce/crews'),
+  createCrew: (b) => post('/workforce/crews', b),
+  updateCrew: (id, b) => patch(`/workforce/crews/${id}`, b),
+  deleteCrew: (id) => del(`/workforce/crews/${id}`),
+  crewMembers: (id) => get(`/workforce/crews/${id}/members`),
+  addCrewMembers: (id, employeeIds, from) => post(`/workforce/crews/${id}/members`, { employeeIds, from }),
+  removeCrewMembers: (id, employeeIds, from) => post(`/workforce/crews/${id}/members/remove`, { employeeIds, from }),
+  applyRotation: (b) => post('/workforce/rotations/apply', b),
 };
 
 export const ENGAGEMENT_LABEL = { direct: 'Direct', contract_labour: 'Contract labour' };

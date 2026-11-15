@@ -12,8 +12,8 @@ from rest_framework.views import APIView
 
 from hajiri.core.api import SameOriginAuthentication
 
-from . import catalog, org, placement, reports
-from .serializers import CategoryIn, ContractorIn, CostCentreIn, PlacementIn
+from . import catalog, org, placement, reports, rotation
+from .serializers import ApplyIn, CategoryIn, ContractorIn, CostCentreIn, CrewIn, MembersIn, PatternIn, PlacementIn
 
 OK = {'ok': True}
 
@@ -121,3 +121,70 @@ class HeadcountView(ApiView):
     def get(self, request):
         """Headcount on ?date= by cost centre, worker category and engagement (direct and contract side by side)."""
         return Response(reports.headcount(request.user, request.query_params.dict()))
+
+
+# ---------------------------------------------------------------- rotations
+
+class PatternsView(ApiView):
+    @extend_schema(operation_id='workforce_patterns', responses=dict)
+    def get(self, request):
+        return Response({'patterns': rotation.list_patterns(request.user)})
+
+    @extend_schema(operation_id='workforce_pattern_create', request=PatternIn, responses={201: dict})
+    def post(self, request):
+        return _created({'pattern': rotation.create_pattern(request.user, request.data)})
+
+
+class PatternView(ApiView):
+    @extend_schema(operation_id='workforce_pattern_update', request=PatternIn, responses=dict)
+    def patch(self, request, id):
+        return Response({'pattern': rotation.update_pattern(request.user, id, request.data)})
+
+    @extend_schema(operation_id='workforce_pattern_delete', responses=dict)
+    def delete(self, request, id):
+        rotation.delete_pattern(request.user, id)
+        return Response(OK)
+
+
+class CrewsView(ApiView):
+    @extend_schema(operation_id='workforce_crews', responses=dict)
+    def get(self, request):
+        return Response({'crews': rotation.list_crews(request.user)})
+
+    @extend_schema(operation_id='workforce_crew_create', request=CrewIn, responses={201: dict})
+    def post(self, request):
+        return _created({'crew': rotation.create_crew(request.user, request.data)})
+
+
+class CrewView(ApiView):
+    @extend_schema(operation_id='workforce_crew_update', request=CrewIn, responses=dict)
+    def patch(self, request, id):
+        return Response({'crew': rotation.update_crew(request.user, id, request.data)})
+
+    @extend_schema(operation_id='workforce_crew_delete', responses=dict)
+    def delete(self, request, id):
+        rotation.delete_crew(request.user, id)
+        return Response(OK)
+
+
+class CrewMembersView(ApiView):
+    @extend_schema(operation_id='workforce_crew_members', responses=dict)
+    def get(self, request, id):
+        return Response({'members': rotation.crew_members(request.user, id)})
+
+    @extend_schema(operation_id='workforce_crew_members_add', request=MembersIn, responses=dict)
+    def post(self, request, id):
+        return Response({'members': rotation.add_members(request.user, id, request.data)})
+
+
+class CrewMembersRemoveView(ApiView):
+    @extend_schema(operation_id='workforce_crew_members_remove', request=MembersIn, responses=dict)
+    def post(self, request, id):
+        return Response({'members': rotation.remove_members(request.user, id, request.data)})
+
+
+class RotationApplyView(ApiView):
+    @extend_schema(operation_id='workforce_rotation_apply', request=ApplyIn, responses=dict)
+    def post(self, request):
+        """Write the crews' patterns into the roster over a date range (dryRun: true previews without writing)."""
+        return Response(rotation.apply_rotation(request.user, request.data))

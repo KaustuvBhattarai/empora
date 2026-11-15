@@ -47,6 +47,37 @@ CASES += [
 ]
 
 
+
+def pattern(w):
+    return m.ShiftPattern.objects.create(company=w.beta, code='BETA-P', name='Beta pattern', cycle_days=1)
+
+
+def crew(w):
+    from datetime import date
+    return m.Crew.objects.create(company=w.beta, code='BETA-A', name='Beta crew', pattern=pattern(w),
+                                 anchor_date=date(2030, 1, 1))
+
+
+def crew_with_member(w):
+    from datetime import date
+    from django.db.backends.postgresql.psycopg_any import DateRange
+    c = crew(w)
+    m.CrewMember.objects.create(crew=c, employee_id=w.admin_b.employee_id, valid=DateRange(date(2030, 1, 1), None))
+    return c
+
+
+CASES += [
+    ('pattern update', 'patch', '/api/v1/workforce/shift-patterns/{id}', pattern, {'name': 'Renamed'}),
+    ('pattern delete', 'delete', '/api/v1/workforce/shift-patterns/{id}', pattern, None),
+    ('crew update', 'patch', '/api/v1/workforce/crews/{id}', crew, {'name': 'Renamed'}),
+    ('crew delete', 'delete', '/api/v1/workforce/crews/{id}', crew, None),
+    ('crew members', 'get', '/api/v1/workforce/crews/{id}/members', crew, None),
+    ('crew members add', 'post', '/api/v1/workforce/crews/{id}/members', crew,
+     {'employeeIds': ['{emp}'], 'from': '2030-01-01'}),
+    ('crew members remove', 'post', '/api/v1/workforce/crews/{id}/members/remove', crew_with_member,
+     {'employeeIds': ['{emp}'], 'from': '2030-02-01'}),
+]
+
 def _call(client, method, url, body):
     if method in ('get', 'delete'):
         return getattr(client, method)(url)
@@ -57,6 +88,9 @@ def _call(client, method, url, body):
 def test_workforce_ids_of_another_company_are_not_found(world, case):
     name, method, url, maker, body = case
     target = url.format(id=maker(world).id)
+    emp = str(world.admin_b.employee_id)
+    if body:
+        body = {k: ([x.format(emp=emp) for x in v] if isinstance(v, list) else v) for k, v in body.items()}
     for outsider in (world.signed_in(world.admin_c), world.signed_in(world.admin_a)):
         r = _call(outsider, method, target, body)
         assert r.status_code == 404, f'{name}: got {r.status_code} {r.content[:200]}'

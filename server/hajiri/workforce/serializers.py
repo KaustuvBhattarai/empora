@@ -63,3 +63,34 @@ class PlacementIn(_Strict):
     engagementType = serializers.ChoiceField(EmployeeAssignment.EngagementType.values, required=False)
     contractorId = nullish(serializers.UUIDField)
     keyword_fields = {'from': IsoDateField}
+
+
+class PatternIn(_Strict):
+    code = text(20)
+    name = text(120)
+    description = nullish_text(500)
+    # One entry per day of the cycle: a shift id, or null for a day off.
+    days = serializers.ListField(child=serializers.UUIDField(allow_null=True), min_length=1, max_length=56)
+    active = serializers.BooleanField(required=False)
+
+
+class CrewIn(_Strict):
+    code = text(20)
+    name = text(120)
+    patternId = serializers.UUIDField()
+    anchorDate = IsoDateField()
+    branchId = nullish(serializers.UUIDField)
+    orgUnitId = nullish(serializers.UUIDField)
+    active = serializers.BooleanField(required=False)
+
+
+class MembersIn(_Strict):
+    employeeIds = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=1000)
+    keyword_fields = {'from': IsoDateField}
+
+
+class ApplyIn(_Strict):
+    crewIds = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=200)
+    dryRun = serializers.BooleanField(default=True)
+    overwriteManual = serializers.BooleanField(default=False)
+    keyword_fields = {'from': IsoDateField, 'to': IsoDateField}

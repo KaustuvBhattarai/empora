@@ -677,6 +677,13 @@ export const SECTIONS = [
             keywords: ['roster', 'schedule', 'shift swap', 'shift plan'],
           },
           {
+            path: '/attendance/rotations',
+            label: 'Rotations',
+            description: 'Shift patterns and crews for continuous operations, applied to the roster.',
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['rotation', 'crew', 'shift pattern', '3 shift', '4 crew', 'continuous'],
+          },
+          {
             path: '/attendance/timesheets',
             label: 'Timesheets',
             description: 'Time logged on projects, to review.',
