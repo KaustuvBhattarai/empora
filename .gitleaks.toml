@@ -1,0 +1,56 @@
+# Gitleaks configuration for Hajiri (used by security/git-hooks/pre-commit, CI and security/scripts/security-checks.sh).
+# The default rule set stays on; the rules below add Hajiri's own secret shapes. The built-in scanner
+# (security/scripts/secret_scan.py) uses the harness patterns independently, so either scanner alone still gates commits.
+title = "Hajiri secret scanning"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "hajiri-canary"
+description = "Canary value planted by the AI-harness tests; it must never be committed"
+regex = '''\bhjr-canary-[0-9a-f]{24}\b'''
+keywords = ["hjr-canary-"]
+
+[[rules]]
+id = "hajiri-env-secret"
+description = "A Hajiri secret setting assigned a literal value"
+# [ \t]* rather than \s*: Gitleaks matches across lines, and \s would take the next line's name as the value.
+regex = '''\b(DATA_ENCRYPTION_KEY|PASSWORD_PEPPER|DJANGO_SECRET_KEY|SECRET_KEY|[A-Z_]*COMM_KEY|[A-Z_]*PAIRING_(?:CODE|SECRET))[ \t]*[=:][ \t]*["']?([A-Za-z0-9+/=_.~-]{16,})(?:["'\s,;)]|$)'''
+secretGroup = 2
+entropy = 3.0
+keywords = ["encryption_key", "pepper", "secret_key", "comm_key", "pairing_"]
+
+[[rules.allowlists]]
+description = "Names of other settings, and fixed test values"
+regexTarget = "secret"
+regexes = ['''^[A-Z][A-Z0-9_]+=?$''', '''^(test|dummy|fake|example|sample|dev|insecure|changeme|correct-horse)[-_]''']
+
+[[rules]]
+id = "database-url-password"
+description = "A database or cache URL with an embedded password"
+# Braces, brackets, $ and <> mark templates ({password}, ${PASSWORD}, <password>) and redaction markers.
+regex = '''\b(?:postgres(?:ql)?|mysql|mariadb|redis|rediss)://[^:/@\s]+:([^@/\s{}\[\]$<>]{8,})@'''
+secretGroup = 1
+entropy = 3.0
+keywords = ["postgres", "mysql", "mariadb", "redis"]
+
+[[allowlists]]
+description = "Generated build output and lock files"
+paths = [
+  '''server/frontend_build/''',
+  '''frontend/package-lock\.json''',
+  '''(^|/)node_modules/''',
+  '''(^|/)__pycache__/''',
+  '''(^|/)\.hypothesis/''',
+]
+
+[[allowlists]]
+description = "Route prefix constants such as _API = 'api/v1/...' (not keys)"
+regexTarget = "match"
+regexes = ['''_API\s*=\s*['"]api/v[0-9]+/''']
+
+[[allowlists]]
+description = "Fixed test values (the test suite's own fixtures start with test-, dummy-, fake- and similar)"
+regexTarget = "secret"
+regexes = ['''^(test|dummy|fake|example|sample|insecure|changeme|correct-horse)[-_]''']
