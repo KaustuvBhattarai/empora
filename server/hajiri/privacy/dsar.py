@@ -10,6 +10,11 @@ encrypted values (*_enc), hashes, tokens, secrets, signatures, raw device payloa
 references to other people's accounts or records. To leave a table out, add "table.field" to EXCLUDED with the reason;
 the export lists those reasons under notIncluded, so the person sees what is not in the file and why.
 
+Tables that name the person's sign-in account in a `user` column follow the same rule: a Section through
+'user__employee', or an entry in ACCOUNT_EXCLUDED with the reason (the test checks those too). Tables that also name
+the employee are exported through that reference. Security records (sessions, PINs, badges, reset links) give the fact
+and the dates, never a token, code or hash.
+
 Encrypted narratives (grievance and disciplinary texts, profile change payloads) are not decrypted here: they may name
 other people, and HR reviews them before sharing them on request. ID and bank numbers are in the profile section,
 masked as on the profile page; HR can show them in full (audited).
@@ -23,22 +28,26 @@ from dataclasses import dataclass, field
 from django.db import models
 from psycopg.types.range import Range
 
-from hajiri.db.models import (AppUser, AssetAssignment, BranchDeviceUser, CareerEvent, Company, CompanyMembership,
-                              CrewMember, DeviceUserMap, DisciplinaryCase, Employee, EmployeeAssignment, EmployeeBadge,
-                              EmployeeConfirmation, EmployeeDocument,
-                              EmployeeExit, EmployeeFieldHistory, EmployeeTempAssignment, EngagePref, ExpenseClaim,
-                              ExpensePayout, FieldVisit, Grievance, HelpdeskTicket, HiringApplication, IssuedLetter,
+from hajiri.db.models import (AnnouncementAck, AppUser, AssetAssignment, BranchDeviceUser, CareerEvent, Company,
+                              CompanyMembership, CrewMember, DeviceUserMap, DisciplinaryCase, Employee,
+                              EmployeeAssignment, EmployeeBadge, EmployeeConfirmation, EmployeeDocument,
+                              EmployeeExit, EmployeeFieldHistory, EmployeeTempAssignment, EngageComment, EngagePref,
+                              EngageReaction, ExpenseClaim, ExpensePayout, FieldVisit, Grievance, GroupMember,
+                              HelpdeskTicket, HiringApplication, IssuedLetter,
                               KioskCredential, Kudos, KudosRecipient, KyeResponse, LatePenalty, LetterRequest,
                               LifecycleCase, LifecycleTask, Loan, LocationAssignment, LrnEnrollment, OtSlip,
-                              PayrollHold, PayrollInput, PayrollOpeningBalance, Payslip, PayslipLine, PerfFeedback,
+                              PasswordResetToken, PayrollHold, PayrollInput, PayrollOpeningBalance, Payslip,
+                              PayslipLine, PerfFeedback,
                               PerfGoal, PerfOneOnOne, PerfOneOnOneItem, PerfReview, PolicyAck, PolicyNudge,
                               ProbationReview, ProfileChangeRequest, PunchPhoto, PunchQuarantine, RegisteredDevice,
-                              Roster, SalaryAssignment, SalaryAssignmentHistory, ShiftAssignment, ShiftSwap, SignInPin,
+                              Roster, SalaryAssignment, SalaryAssignmentHistory, Session, ShiftAssignment, ShiftSwap,
+                              SignInPin,
                               SurveyResponse, TaxDeclaration, TaxDeclarationRequest, TimeEntry, Timesheet,
                               TimeProjectMember, TravelRequest, TravelSettlement, WorkBreak, WorkflowInstance)
 
 #: Column names never exported, whatever the section.
-_SECRET = re.compile(r'(_enc$|hash|token|secret|ciphertext|signature|password|nonce|^raw$|^image|^html$|^aad)')
+_SECRET = re.compile(r'(_enc$|hash|token|secret|ciphertext|signature|fingerprint|^password$|nonce|^raw$|^image|^html$|'
+                     r'^aad)')
 #: References that are not exported as ids: other people (accounts, employees) and the company itself.
 _PEOPLE = (Employee, AppUser, Company)
 
@@ -117,6 +126,13 @@ SECTIONS: tuple[Section, ...] = (
     S('kioskPin', KioskCredential, 'employee', fields=('updated_at', 'locked_until')),
     S('kioskBadges', EmployeeBadge, 'employee', fields=('id', 'issued_at', 'revoked_at')),
     S('signInPin', SignInPin, 'user__employee', fields=('issued_at', 'retired_at')),
+    # The sign-in account. Sessions: when, from which address and browser, with or without two-step sign-in; never the
+    # token. Password reset links: who asked (the person or HR) and when, never the token or the password fingerprint.
+    S('signInSessions', Session, 'user__employee',
+      fields=('created_at', 'last_seen_at', 'expires_at', 'revoked_at', 'two_factor', 'ip', 'user_agent')),
+    S('passwordResets', PasswordResetToken, 'user__employee',
+      fields=('purpose', 'created_at', 'expires_at', 'used_at', 'revoked_at')),
+    S('groupRoles', GroupMember, 'user__employee', fields=('group_id', 'roles', 'created_at')),
     S('registeredDevices', RegisteredDevice, 'employee'),
     S('breaks', WorkBreak, 'employee'),
     S('fieldVisits', FieldVisit, 'employee'),
@@ -162,6 +178,9 @@ SECTIONS: tuple[Section, ...] = (
     S('kudosGiven', Kudos, 'giver_employee'),
     S('kudosReceived', KudosRecipient, 'employee', fields=('kudos_id', 'kudos__message', 'kudos__created_at')),
     S('engagementPreferences', EngagePref, 'employee'),
+    S('announcementsAcknowledged', AnnouncementAck, 'user__employee', fields=('announcement_id', 'acked_at')),
+    S('comments', EngageComment, 'user__employee', fields=('target_type', 'target_id', 'body', 'created_at', 'deleted_at')),
+    S('reactions', EngageReaction, 'user__employee', fields=('target_type', 'target_id', 'emoji', 'created_at')),
     # Named surveys only: an anonymous survey's response has no employee (SEC-B-15).
     S('surveyResponses', SurveyResponse, 'employee', fields=('survey_id', 'survey__title', 'submitted_on')),
     S('hiringApplication', HiringApplication, 'hired_employee',
@@ -205,6 +224,24 @@ EXCLUDED: dict[str, str] = {
 }
 
 
+#: Tables naming the person's sign-in account (a `user` column) left out on purpose, with the reason the export shows.
+#: registered_device, company_membership, notification_outbox and grievance also name the employee and are exported
+#: through that reference.
+ACCOUNT_EXCLUDED: dict[str, str] = {
+    'login_challenge.user': 'Two-step sign-in steps: security material, valid for 5 minutes; the sessions they opened '
+                            'are under signInSessions.',
+    'user_recovery_code.user': 'Two-step recovery codes: security material, of which only hashes are kept.',
+    'announcement_popup_seen.user': 'Which announcement pop-ups were already shown, so that they are not shown again.',
+    'grievance_committee_member.user': 'Serving on the grievance committee: a work role.',
+    'task_assignee.user': 'Tasks assigned in a work role: work records, shown in Tasks.',
+    'task_board_member.user': 'Task boards shared in a work role: work records, shown in Tasks.',
+    'task_comment.user': 'Comments on work tasks: work records, shown with each task.',
+    'task_reminder_sent.user': 'Which task reminders were sent, so that none is sent twice.',
+    'approver_delegate.user': 'Approval delegations: arrangements made in a work role.',
+    'user_group_member.user': 'Approval groups: company records that route requests to approvers.',
+}
+
+
 def _jsonable(v):
     if isinstance(v, Range):
         return {'from': v.lower, 'to': v.upper, 'bounds': v.bounds} if not v.isempty else None
@@ -214,6 +251,11 @@ def _jsonable(v):
 def covered() -> set[str]:
     """table.field of every direct reference to the employee this module or the built-in sections export."""
     return {f'{s.model._meta.db_table}.{s.fk}' for s in SECTIONS if '__' not in s.fk} | set(BUILT_IN)
+
+
+def covered_accounts() -> set[str]:
+    """table.user of every table exported through the person's sign-in account."""
+    return {f'{s.model._meta.db_table}.user' for s in SECTIONS if s.fk == 'user__employee'}
 
 
 def export(company_id: str, employee_id: str) -> dict:
@@ -227,4 +269,4 @@ def export(company_id: str, employee_id: str) -> dict:
 
 
 def not_included() -> list[dict]:
-    return [{'record': k, 'why': v} for k, v in sorted(EXCLUDED.items())]
+    return [{'record': k, 'why': v} for k, v in sorted({**EXCLUDED, **ACCOUNT_EXCLUDED}.items())]
