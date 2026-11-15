@@ -70,9 +70,16 @@ register_dimension('district', 'District (branch)', _branch_field('district'), _
 register_dimension('municipality', 'Municipality (branch)', _branch_field('municipality'), _place)
 register_dimension('employment_type', 'Employment type',
                    lambda p, d: {d['employment_type']} if d.get('employment_type') else set())
+# The industrial workforce's worker category (by id) and engagement type (direct or contract labour), from the dated
+# assignment (hajiri/workforce/placement.py).
+register_dimension('worker_category', 'Worker category',
+                   lambda p, d: {str(d['worker_category_id'])} if d.get('worker_category_id') else set(),
+                   lambda v: v.strip().lower())
+register_dimension('engagement_type', 'Engagement type',
+                   lambda p, d: {d['engagement_type']} if d.get('engagement_type') else set())
 
-# Dimensions read from the employee's assignment on the day (branch, employment type).
-_PER_DAY = {'province', 'district', 'municipality', 'employment_type'}
+# Dimensions read from the employee's assignment on the day (branch, employment type, worker category, engagement).
+_PER_DAY = {'province', 'district', 'municipality', 'employment_type', 'worker_category', 'engagement_type'}
 
 
 def _day(v) -> date:
@@ -170,27 +177,28 @@ def _distance(rng, d: date) -> int:
 
 
 def day_context(company_id: str, employee_ids, lo, hi, *, nearest: bool = False) -> Callable[[str, date], dict]:
-    """A function (employee_id, date) -> {branch_id, employment_type, branch: {province, district, municipality}}.
+    """A function (employee_id, date) -> {branch_id, employment_type, worker_category_id, engagement_type, branch:
+    {province, district, municipality}}.
     With `nearest`, a day no assignment covers (before joining, after leaving) takes the closest assignment in
     [lo, hi]: what the calendar would give the person there (the Sec 41 check of a whole year)."""
     span = DateRange(_day(lo), _day(hi), '[]')
     rows = list(EmployeeAssignment.objects.for_company(company_id)
                 .filter(employee_id__in=[str(e) for e in employee_ids], valid__overlap=span)
-                .values_list('employee_id', 'branch_id', 'employment_type', 'valid'))
+                .values_list('employee_id', 'branch_id', 'employment_type', 'worker_category_id', 'engagement_type', 'valid'))
     by_emp: dict[str, list] = defaultdict(list)
-    for eid, branch, etype, valid in rows:
-        by_emp[str(eid)].append((branch, etype, valid))
-    branches = {str(b['id']): b for b in Branch.objects.for_company(company_id).filter(pk__in={b for _e, b, _t, _v in rows if b})
+    for eid, branch, etype, category, engagement, valid in rows:
+        by_emp[str(eid)].append(((branch, etype, category, engagement), valid))
+    branches = {str(b['id']): b for b in Branch.objects.for_company(company_id).filter(pk__in={r[1] for r in rows if r[1]})
                 .values('id', 'province', 'district', 'municipality')}
 
     def get(employee_id: str, d: date) -> dict:
         mine = by_emp.get(str(employee_id), ())
-        hit = next(((b, t) for b, t, v in mine if _in_range(v, d)), None)
+        hit = next((a for a, v in mine if _in_range(v, d)), None)
         if hit is None and nearest and mine:
-            b, t, _v = min(mine, key=lambda r: _distance(r[2], d))
-            hit = (b, t)
-        branch, etype = hit or (None, None)
-        return {'branch_id': branch, 'employment_type': etype, 'branch': branches.get(str(branch)) if branch else None}
+            hit = min(mine, key=lambda r: _distance(r[1], d))[0]
+        branch, etype, category, engagement = hit or (None, None, None, None)
+        return {'branch_id': branch, 'employment_type': etype, 'worker_category_id': category, 'engagement_type': engagement,
+                'branch': branches.get(str(branch)) if branch else None}
     return get
 
 
@@ -253,7 +261,7 @@ def is_holiday_for(company_id: str, employee_id: str | None, local_date, *, gend
         return any(not h['optional'] and not scopes.get(str(h['id']))
                    and matches_scope(h, {'gender': gender}, {'branch_id': branch_id}, None) for h in hols)
     person = _with_disability(company_id, [{'id': employee_id, 'gender': gender}])[0]
-    day = {'branch_id': branch_id, 'employment_type': None, 'branch': None}
+    day = {'branch_id': branch_id, 'employment_type': None, 'worker_category_id': None, 'engagement_type': None, 'branch': None}
     if any(_PER_DAY & set(s) for s in scopes.values()):
         day = {**day_context(company_id, [employee_id], d, d)(employee_id, d), 'branch_id': branch_id,
                'branch': Branch.objects.for_company(company_id).filter(pk=branch_id)

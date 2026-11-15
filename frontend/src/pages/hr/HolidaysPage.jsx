@@ -32,6 +32,7 @@ import {
 import { BS_MONTH_NAMES_EN } from '@/lib/bs-calendar';
 import { useState } from 'react';
 import { shifts as shiftApi } from '../../api';
+import { ENGAGEMENT_LABEL, workforce } from '../../api/workforce';
 import { DateField } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmployeePicker } from '../../components/EmployeePicker';
@@ -61,13 +62,25 @@ const DIMENSION_LABEL = {
   province: 'Provinces',
   municipality: 'Municipalities',
   employment_type: 'Employment types',
+  worker_category: 'Worker categories',
+  engagement_type: 'Engagement',
   gender: 'Gender',
 };
 
+/** A scope value in words: a worker category by its name (`categories`: id -> name, null until the list has loaded or
+ * when it cannot be read), an engagement type by its label. */
+function scopeValue(dimension, value, categories) {
+  if (dimension === 'worker_category') return categories ? (categories[value] ?? 'a removed category') : 'a worker category';
+  if (dimension === 'engagement_type') return ENGAGEMENT_LABEL[value] ?? value;
+  return value;
+}
+
 /** Who a holiday is limited to, in words ("Districts: Kathmandu, Lalitpur; persons with disabilities"). */
-function scopeText(rows) {
+function scopeText(rows, categories) {
   const by = new Map();
-  for (const r of rows ?? []) by.set(r.dimension, [...(by.get(r.dimension) ?? []), r.value]);
+  for (const r of rows ?? []) {
+    by.set(r.dimension, [...(by.get(r.dimension) ?? []), scopeValue(r.dimension, r.value, categories)]);
+  }
   return [...by.entries()]
     .map(([d, values]) => (d === 'disability' ? 'Persons with disabilities' : `${DIMENSION_LABEL[d] ?? d}: ${values.join(', ')}`))
     .join('; ');
@@ -108,6 +121,10 @@ const EMPLOYMENT_TYPES = [
 ];
 const OFFICIAL = new Set(['rajpatra', 'moha_notice', 'cabinet', 'province', 'local_level']);
 
+// The dimensions the edit form sets.
+const FORM_DIMENSIONS = ['district', 'province', 'employment_type', 'worker_category', 'engagement_type', 'disability'];
+const ENGAGEMENT_TYPES = Object.entries(ENGAGEMENT_LABEL).map(([value, label]) => ({ value, label }));
+
 /** The edit form's fields from a holiday row (or a new one). */
 function formOf(h) {
   const values = (d) => (h?.applicability ?? []).filter((r) => r.dimension === d).map((r) => r.value);
@@ -129,9 +146,11 @@ function formOf(h) {
     districts: values('district'),
     provinces: values('province'),
     employmentTypes: values('employment_type'),
+    workerCategories: values('worker_category'),
+    engagementTypes: values('engagement_type'),
     disability: values('disability').includes('true'),
     // Dimensions the form does not edit (another module's) are kept as they are.
-    otherScope: (h?.applicability ?? []).filter((r) => !['district', 'province', 'employment_type', 'disability'].includes(r.dimension)),
+    otherScope: (h?.applicability ?? []).filter((r) => !FORM_DIMENSIONS.includes(r.dimension)),
   };
 }
 
@@ -141,6 +160,8 @@ function bodyOf(f) {
     ...f.districts.map((value) => ({ dimension: 'district', value })),
     ...f.provinces.map((value) => ({ dimension: 'province', value })),
     ...f.employmentTypes.map((value) => ({ dimension: 'employment_type', value })),
+    ...f.workerCategories.map((value) => ({ dimension: 'worker_category', value })),
+    ...f.engagementTypes.map((value) => ({ dimension: 'engagement_type', value })),
     ...(f.disability ? [{ dimension: 'disability', value: 'true' }] : []),
     ...f.otherScope,
   ];
@@ -453,6 +474,10 @@ export default function HolidaysPage() {
   const [showCancelled, setShowCancelled] = useState(false);
   const q = useQuery(() => shiftApi.holidays(showCancelled ? { includeCancelled: true } : undefined), [showCancelled]);
   const cals = useQuery(() => shiftApi.holidayCalendars(), []);
+  // Worker categories (Workforce setup) a holiday can be limited to; none set up means the field is not shown.
+  const cats = useQuery(() => workforce.categories().catch(() => null), []);
+  const categoryRows = cats.data?.categories ?? [];
+  const categoryName = cats.data ? Object.fromEntries(categoryRows.map((c) => [c.id, c.name_en])) : null;
   const today = todayNpt();
   const [year, setYear] = useState(() => safeAdToBs(today)?.year ?? 2083);
   const official = useQuery(() => shiftApi.holidayDefaults(year), [year]);
@@ -685,7 +710,7 @@ export default function HolidaysPage() {
                 const b = safeAdToBs(h.local_date);
                 const past = h.local_date < today;
                 const cancelled = h.status === 'cancelled';
-                const scope = scopeText(h.applicability);
+                const scope = scopeText(h.applicability, categoryName);
                 return (
                   <Group
                     key={h.id}
@@ -849,6 +874,32 @@ export default function HolidaysPage() {
               data={EMPLOYMENT_TYPES}
               value={edit.employmentTypes}
               onChange={(v) => setEdit({ ...edit, employmentTypes: v })}
+              clearable
+            />
+            {(categoryRows.length > 0 || edit.workerCategories.length > 0) && (
+              <MultiSelect
+                label="Worker categories"
+                description="Only employees placed in these categories on the day (Workforce setup)"
+                data={[
+                  ...categoryRows.map((c) => ({
+                    value: c.id,
+                    label: `${c.code} · ${c.name_en}${c.active === false ? ' (inactive)' : ''}`,
+                  })),
+                  ...edit.workerCategories
+                    .filter((id) => !categoryName?.[id])
+                    .map((id) => ({ value: id, label: categoryName ? 'A removed category' : 'A worker category' })),
+                ]}
+                value={edit.workerCategories}
+                onChange={(v) => setEdit({ ...edit, workerCategories: v })}
+                clearable
+              />
+            )}
+            <MultiSelect
+              label="Engagement"
+              description="Direct employees, contract labour, or both when left empty"
+              data={ENGAGEMENT_TYPES}
+              value={edit.engagementTypes}
+              onChange={(v) => setEdit({ ...edit, engagementTypes: v })}
               clearable
             />
             <Switch

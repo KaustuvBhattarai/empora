@@ -18,7 +18,7 @@ from django.utils import timezone
 
 from hajiri.attendance.service import recompute_day
 from hajiri.core import audit_chain
-from hajiri.db.models import AuditLog, EmployeeAssignment, Holiday, HolidayCalendar, OtSlip, RecomputeQueue
+from hajiri.db.models import AuditLog, EmployeeAssignment, Holiday, HolidayCalendar, OtSlip, RecomputeQueue, WorkerCategory
 from tests.core.punches import insert_punch
 from tests.support.sql import execute, one
 from tests.web.factories import bearer
@@ -190,6 +190,33 @@ def test_holiday_status_scope_and_calendar_decide_the_overtime_day_type(api, dem
     holiday_slips = OtSlip.objects.filter(employee_id=sita, day_type='holiday').values_list('local_date', 'multiplier')
     assert {str(d) for d, _m in holiday_slips} <= {'2026-12-01', '2026-12-02', '2026-12-08', '2027-04-20'}
     assert len({m for _d, m in holiday_slips}) <= 1                                 # one holiday multiplier
+
+
+def test_worker_category_and_engagement_limit_a_holiday(api, demo):
+    """A holiday limited to a worker category (by id, one of the company's) or an engagement type applies to the people
+    whose assignment that day has it, and decides the overtime day type the same way as the other dimensions."""
+    hr, sita, ram = api(['hr']), demo['sita'], demo['ram']
+    casual = WorkerCategory.objects.create(company_id=demo['company_id'], code='CAS', name_en='Casual (daily wage)')
+    for value, message in (('nope', 'not a worker category of this company'),
+                           ('0190aaaa-0000-7000-8000-000000000000', 'not a worker category of this company')):
+        r = hr('post', '/holidays', {'localDate': '2026-12-10', 'nameEn': 'Check',
+                                     'applicability': [{'dimension': 'worker_category', 'value': value}]})
+        assert r.status_code == 400 and message in r.json()['error'], r.json()
+    r = hr('post', '/holidays', {'localDate': '2026-12-10', 'nameEn': 'Check',
+                                 'applicability': [{'dimension': 'engagement_type', 'value': 'agency'}]})
+    assert r.status_code == 400 and 'engagement_type must be one of' in r.json()['error']
+    day = _add(hr, '2026-12-10', 'Casual workers day', applicability=[{'dimension': 'worker_category', 'value': str(casual.id).upper()}])
+    _add(hr, '2026-12-11', 'Contract labour day', applicability=[{'dimension': 'engagement_type', 'value': 'contract_labour'}])
+    _add(hr, '2026-12-14', 'Direct staff day', applicability=[{'dimension': 'engagement_type', 'value': 'direct'}])
+    row = next(h for h in hr('get', '/holidays').json()['holidays'] if h['id'] == day)
+    assert row['applicability'] == [{'dimension': 'worker_category', 'value': str(casual.id)}]
+    # Placed in the casual category from December.
+    execute("""UPDATE employee_assignment SET valid = daterange(lower(valid), '2026-12-01') WHERE employee_id = %s""", [ram])
+    EmployeeAssignment.objects.create(employee_id=ram, branch_id=demo['branch_id'], employment_type='regular',
+                                      worker_category=casual, valid=DateRange(date(2026, 12, 1), None))
+    assert (_ot_day(ram, '2026-12-10'), _ot_day(sita, '2026-12-10')) == ('holiday', 'working')
+    assert (_ot_day(ram, '2026-12-11'), _ot_day(sita, '2026-12-11')) == ('working', 'working')   # both direct
+    assert (_ot_day(ram, '2026-12-14'), _ot_day(sita, '2026-12-14')) == ('holiday', 'holiday')
 
 
 def test_calendars_made_by_the_upgrade_are_audited_through_the_audit_helper(demo):

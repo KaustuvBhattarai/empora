@@ -31,7 +31,7 @@ from hajiri.core.auth import MODULE_ROLES, AuthUser, has_role
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (
-    Branch, BsCalendar, Company, Employee, EmployeeAssignment, Holiday, HolidayApplicability, HolidayCalendar,
+    Branch, BsCalendar, Company, Employee, EmployeeAssignment, Holiday, HolidayApplicability, HolidayCalendar, WorkerCategory,
 )
 
 from .filters import HolidayFilter
@@ -47,7 +47,8 @@ OFFICIAL_SOURCES = {Holiday.Source.RAJPATRA, Holiday.Source.MOHA_NOTICE, Holiday
                     Holiday.Source.LOCAL_LEVEL}
 # Values a dimension accepts, where there is a fixed set (places are free text, compared ignoring case and spacing).
 DIMENSION_VALUES = {'gender': Employee.Gender.values, 'disability': ['true'],
-                    'employment_type': EmployeeAssignment.EmploymentType.values}
+                    'employment_type': EmployeeAssignment.EmploymentType.values,
+                    'engagement_type': EmployeeAssignment.EngagementType.values}
 LOCATION_DIMENSIONS = ('province', 'district', 'municipality')
 
 # One holiday in GET /shifts/holidays: the TS keys, then provenance, status and scope.
@@ -124,8 +125,9 @@ def _snapshot(company_id: str, holiday_id) -> dict:
     return {k: _json(v) for k, v in r.items()} | {'applicability': scopes_of(company_id, [holiday_id]).get(str(holiday_id), [])}
 
 
-def _clean_applicability(items) -> list[tuple[str, str]]:
-    """Validated (dimension, value) pairs, without duplicates. Religion is never a dimension."""
+def _clean_applicability(items, company_id: str) -> list[tuple[str, str]]:
+    """Validated (dimension, value) pairs, without duplicates. Religion is never a dimension. A worker category is
+    named by its id, which must be one of the company's (hajiri/workforce: categories can be renamed, the id stays)."""
     out = set()
     for it in items or []:
         dim, value = it['dimension'], ' '.join(str(it['value']).split())
@@ -136,8 +138,25 @@ def _clean_applicability(items) -> list[tuple[str, str]]:
             raise BadRequestError(f"applicability {dim} must be one of: {', '.join(allowed)}")
         if not value:
             raise BadRequestError(f'applicability {dim} needs a value')
+        if dim == 'worker_category':
+            value = value.lower()
         out.add((dim, value))
+    categories = {v for d, v in out if d == 'worker_category'}
+    if categories:
+        ids = {v for v in categories if _is_uuid(v)}
+        known = {str(i) for i in WorkerCategory.objects.for_company(company_id).filter(pk__in=ids).values_list('id', flat=True)}
+        unknown = sorted(categories - known)
+        if unknown:
+            raise BadRequestError(f"applicability worker_category: not a worker category of this company: {', '.join(unknown)}")
     return sorted(out)
+
+
+def _is_uuid(v: str) -> bool:
+    try:
+        UUID(v)
+    except ValueError:
+        return False
+    return True
 
 
 def _set_applicability(company_id: str, holiday_id, pairs: list[tuple[str, str]]) -> None:
@@ -248,7 +267,7 @@ def create_holiday(user: AuthUser, body: dict) -> dict:
     _require_attendance(user)
     b = plain(validate(HolidayIn, body))
     cid = user.company_id
-    pairs = _clean_applicability(b.get('applicability'))
+    pairs = _clean_applicability(b.get('applicability'), cid)
     cols = _columns(b, partial=False)
     _check(cols)
     with transaction.atomic():
@@ -282,7 +301,7 @@ def update_holiday(user: AuthUser, holiday_id: str, body: dict) -> dict:
     hid = parse_uuid(holiday_id)
     b = plain(validate(HolidayIn, body, partial=True))
     cid = user.company_id
-    pairs = _clean_applicability(b['applicability']) if 'applicability' in b else None
+    pairs = _clean_applicability(b['applicability'], cid) if 'applicability' in b else None
     with transaction.atomic():
         _assert_branch(cid, b.get('branchId'))
         _lock_company(cid)
