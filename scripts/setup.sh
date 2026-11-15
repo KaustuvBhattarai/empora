@@ -40,11 +40,9 @@ setup_path
 # ------------------------------------------------------------------ package manager
 if [ "$OS" = mac ]; then
   step "Homebrew"
-  if ! command -v brew >/dev/null 2>&1; then
-    warn "Homebrew not found; installing (you may be asked for your password)"
-    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-    setup_path
-  fi
+  # Not installed from here: piping a downloaded script into a shell runs whatever the server sends (SEC-B-19).
+  command -v brew >/dev/null 2>&1 \
+    || fail "Homebrew is needed. Install it as https://brew.sh describes (read the script first), then run this again."
   ok "brew $(brew --version | head -1 | awk '{print $2}')"
 else
   step "APT"
@@ -149,7 +147,8 @@ else
     # own throw-away database.
     if ! sudo -u postgres psql -p "$PG_PORT" -Atc "select 1 from pg_roles where rolname='hajiri'" | grep -q 1; then
       DB_PASS="$(openssl rand -hex 16)"
-      sudo -u postgres psql -p "$PG_PORT" -qc "CREATE ROLE hajiri LOGIN CREATEDB PASSWORD '$DB_PASS'"
+      # The statement goes in on standard input, so the password never appears in the process list (SEC-B-19).
+      printf "CREATE ROLE hajiri LOGIN CREATEDB PASSWORD '%s';\n" "$DB_PASS" | sudo -u postgres psql -p "$PG_PORT" -q -v ON_ERROR_STOP=1 >/dev/null
       DB_AUTH="hajiri:$DB_PASS@"
     else
       fail "role hajiri exists but server/.env is missing; drop the role or restore server/.env"
@@ -174,13 +173,15 @@ if [ ! -x "$VENV_PY" ]; then
   "$PY" -m venv "$VENV"
   "$VENV_PY" -m pip install -q --upgrade pip >/dev/null 2>&1 || warn "could not upgrade pip; continuing with $("$VENV_PY" -m pip --version | awk '{print $2}')"
 fi
-REQS="$SERVER/requirements.txt"; [ "$WITH_TESTS" = 1 ] && REQS="$SERVER/requirements-dev.txt"
-if ! "$VENV_PY" -m pip install -q -r "$REQS" >/tmp/hajiri-pip.log 2>&1; then
-  tail -20 /tmp/hajiri-pip.log
-  fail "pip install failed (full log: /tmp/hajiri-pip.log)"
+# Exactly the locked versions and file hashes (server/requirements.lock), waitress included; a test install adds the
+# test tools from requirements-dev.txt, which is not hash-locked.
+PIP_LOG="$(tmp_log pip)"
+if [ "$WITH_TESTS" = 1 ]; then PIP_ARGS=(-r "$SERVER/requirements-dev.txt"); else PIP_ARGS=(--require-hashes -r "$SERVER/requirements.lock"); fi
+if ! "$VENV_PY" -m pip install -q "${PIP_ARGS[@]}" >"$PIP_LOG" 2>&1; then
+  tail -20 "$PIP_LOG"
+  fail "pip install failed (full log: $PIP_LOG)"
 fi
-# The web server and the gateway are served by waitress (pure Python, works the same on macOS and Linux).
-"$VENV_PY" -c 'import waitress' 2>/dev/null || "$VENV_PY" -m pip install -q 'waitress==3.0.2' >/dev/null
+rm -f "$PIP_LOG"
 ok "$("$VENV_PY" --version), Django $("$VENV_PY" -c 'import django; print(django.get_version())') in server/.venv"
 
 # ------------------------------------------------------------------ env files
@@ -238,7 +239,9 @@ for f in "$WEB_ENV" "$GW_ENV"; do chmod 600 "$f"; done
 
 # ------------------------------------------------------------------ schema + seeds
 step "Database schema and seeds"
-manage migrate --noinput >/tmp/hajiri-migrate.log 2>&1 || { tail -20 /tmp/hajiri-migrate.log; fail "migrate failed (full log: /tmp/hajiri-migrate.log)"; }
+MIGRATE_LOG="$(tmp_log migrate)"
+manage migrate --noinput >"$MIGRATE_LOG" 2>&1 || { tail -20 "$MIGRATE_LOG"; fail "migrate failed (full log: $MIGRATE_LOG)"; }
+rm -f "$MIGRATE_LOG"
 manage seed_bs_calendar >/dev/null
 if [ "$COMPANY_CODE" != "DEMO" ]; then
   ops ensure-company "$COMPANY_CODE" "$COMPANY_NAME" >/dev/null

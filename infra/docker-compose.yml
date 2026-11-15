@@ -1,9 +1,19 @@
 # Hajiri with Docker (alternative to scripts/setup.sh on a machine that has Docker).
-#   cp infra/docker/env.example infra/docker/.env        # fill the secrets
-#   docker compose -f infra/docker-compose.yml --env-file infra/docker/.env up -d --build
+#   cp infra/docker/env.example infra/docker/.env        # fill the secrets and HAJIRI_GATEWAY_BIND
+#   docker compose -f infra/docker-compose.yml --env-file infra/docker/.env --profile tls up -d --build
 # On every start the web container applies migrations and idempotent seeds, and creates the admin user named in
 # HAJIRI_ADMIN_EMAIL / HAJIRI_ADMIN_PASSWORD if it does not exist yet. The worker and the gateway start once the web
-# container is healthy (so the schema is in place). Web app: http://<host>:3000, terminals: http://<host>:8080/iclock
+# container is healthy (so the schema is in place).
+#
+# Network exposure (SEC-B-11): nothing is published on every interface by default.
+#   - With --profile tls, Caddy serves the web app over HTTPS on ports 443 and 80 (redirect) at HAJIRI_SITE_ADDRESS,
+#     with its own local CA (HAJIRI_TLS=internal) or a public certificate (HAJIRI_TLS=<your e-mail>). Set
+#     HTTPS_ONLY=true and ALLOWED_HOSTS to the site address. The web app trusts X-Forwarded-For/-Proto only from
+#     Caddy's fixed address (TRUSTED_PROXIES).
+#   - The web container's own port 3000 is published on 127.0.0.1 only (HAJIRI_WEB_BIND). Setting HAJIRI_WEB_BIND to
+#     0.0.0.0 serves plain HTTP to the network: sign-in passwords and sessions can then be read on the wire.
+#   - The gateway's port 8080 is published only on HAJIRI_GATEWAY_BIND, which must be set: the address of the network
+#     card the terminals reach (ideally a separate device network), or 127.0.0.1 without terminals.
 #
 # Background work: by default one `worker` container runs the scheduler and a task worker. For more throughput run the
 # split profile instead: one `scheduler` plus any number of `tasks` workers (django_tasks_db), and no worker:
@@ -19,9 +29,21 @@ x-env: &env
   PASSWORD_PEPPER: ${PASSWORD_PEPPER:?set PASSWORD_PEPPER}
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-}
   LOG_LEVEL: info
+  # Outgoing notifications (README, "Notification webhooks"). Webhooks must be https (or loopback / listed hosts) and
+  # are signed with their secret.
+  SMTP_URL: ${SMTP_URL:-}
+  SMS_WEBHOOK_URL: ${SMS_WEBHOOK_URL:-}
+  SMS_WEBHOOK_SECRET: ${SMS_WEBHOOK_SECRET:-}
+  EMAIL_WEBHOOK_URL: ${EMAIL_WEBHOOK_URL:-}
+  EMAIL_WEBHOOK_SECRET: ${EMAIL_WEBHOOK_SECRET:-}
+  PUSH_WEBHOOK_URL: ${PUSH_WEBHOOK_URL:-}
+  PUSH_WEBHOOK_SECRET: ${PUSH_WEBHOOK_SECRET:-}
+  WEBHOOK_URL: ${WEBHOOK_URL:-}
+  WEBHOOK_SECRET: ${WEBHOOK_SECRET:-}
+  WEBHOOK_ALLOW_HTTP_HOSTS: ${WEBHOOK_ALLOW_HTTP_HOSTS:-}
 services:
   postgres:
-    image: postgres:18
+    image: postgres:18@sha256:2ea8630df176ad090ec92136dee850397c5af8781e4bcf2e4162593691c61bbc
     environment:
       POSTGRES_DB: hajiri
       POSTGRES_USER: hajiri
@@ -38,13 +60,38 @@ services:
       PORT: "3000"
       RUN_WORKER: "false"
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:-}
+      # true behind the bundled Caddy (or your own TLS proxy): Secure cookies, HTTPS redirect, HSTS.
+      HTTPS_ONLY: ${HTTPS_ONLY:-false}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
+      # The bundled Caddy's fixed address on the edge network; X-Forwarded-For/-Proto count only from here.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.30.57.10}
       COMPANY_CODE: ${COMPANY_CODE:-DEMO}
       COMPANY_NAME: ${COMPANY_NAME:-}
       HAJIRI_ADMIN_EMAIL: ${HAJIRI_ADMIN_EMAIL:-}
       HAJIRI_ADMIN_PASSWORD: ${HAJIRI_ADMIN_PASSWORD:-}
-    ports: ["3000:3000"]
+    ports: ["${HAJIRI_WEB_BIND:-127.0.0.1}:3000:3000"]
+    networks: [default, edge]
     depends_on: { postgres: { condition: service_healthy } }
+  caddy:
+    # HTTPS in front of the web app (docker compose ... --profile tls up -d). infra/docker/Caddyfile.
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    profiles: ["tls"]
+    restart: unless-stopped
+    environment:
+      HAJIRI_SITE_ADDRESS: ${HAJIRI_SITE_ADDRESS:-localhost}
+      HAJIRI_TLS: ${HAJIRI_TLS:-internal}
+    ports:
+      - "${HAJIRI_TLS_BIND:-0.0.0.0}:443:443"
+      - "${HAJIRI_TLS_BIND:-0.0.0.0}:80:80"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      edge: { ipv4_address: 172.30.57.10 }
+    depends_on:
+      web: { condition: service_healthy }
   worker:
     <<: *app
     command: ["worker"]
@@ -86,11 +133,22 @@ services:
       GATEWAY_MAX_CLOCK_SKEW_MIN: ${GATEWAY_MAX_CLOCK_SKEW_MIN:-10}
       GATEWAY_RAW_DIR: /app/server/data/raw
       GATEWAY_ALLOW_DANGEROUS_COMMANDS: "false"
-    ports: ["8080:8080"]
+      GATEWAY_ALLOWED_HOSTS: ${GATEWAY_ALLOWED_HOSTS:-*}
+    ports: ["${HAJIRI_GATEWAY_BIND:?set HAJIRI_GATEWAY_BIND to the address of the network card the terminals reach (127.0.0.1 without terminals)}:8080:8080"]
     volumes: ["gateway-raw:/app/server/data"]
     depends_on:
       postgres: { condition: service_healthy }
       web: { condition: service_healthy }
+networks:
+  default: {}
+  # Only the web app and Caddy. The fixed subnet gives Caddy the fixed address that TRUSTED_PROXIES names; change both
+  # (HAJIRI_EDGE_SUBNET, TRUSTED_PROXIES and the ipv4_address above) if it clashes with a local network.
+  edge:
+    ipam:
+      config:
+        - subnet: ${HAJIRI_EDGE_SUBNET:-172.30.57.0/24}
 volumes:
   pgdata:
   gateway-raw:
+  caddy-data:
+  caddy-config:

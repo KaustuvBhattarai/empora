@@ -19,7 +19,13 @@ if ! git diff --quiet -- server/frontend_build || [ -n "$(git ls-files --others 
   ok "local web app build reset to the committed one"
 fi
 OLD_HEAD="$(git rev-parse HEAD)"
-git pull --ff-only
+# Signed releases (SEC-B-19): with UPDATE_VERIFY_SIGNATURES=true (environment or server/.env) the pulled commit must be
+# signed by a key you trust (in your GPG or SSH allowed-signers setup), or nothing is updated.
+VERIFY="${UPDATE_VERIFY_SIGNATURES:-$(env_get "$WEB_ENV" UPDATE_VERIFY_SIGNATURES)}"
+case "$(printf '%s' "$VERIFY" | tr '[:upper:]' '[:lower:]')" in
+  true|1|yes|on) git pull --ff-only --verify-signatures || fail "the update is not signed by a trusted key; nothing was changed" ;;
+  *) git pull --ff-only ;;
+esac
 ok "$(git log -1 --format='%h %s')"
 
 step "Web app"
@@ -35,11 +41,15 @@ fi
 check_frontend_build
 
 step "Python dependencies"
-if ! "$VENV_PY" -m pip install -q -r "$SERVER/requirements.txt" >/tmp/hajiri-pip.log 2>&1; then
-  tail -20 /tmp/hajiri-pip.log
-  fail "pip install failed (full log: /tmp/hajiri-pip.log)"
+# The locked versions and hashes (server/requirements.lock); an install with the test tools keeps using
+# requirements-dev.txt.
+PIP_LOG="$(tmp_log pip)"
+if "$VENV_PY" -c 'import pytest' 2>/dev/null; then PIP_ARGS=(-r "$SERVER/requirements-dev.txt"); else PIP_ARGS=(--require-hashes -r "$SERVER/requirements.lock"); fi
+if ! "$VENV_PY" -m pip install -q "${PIP_ARGS[@]}" >"$PIP_LOG" 2>&1; then
+  tail -20 "$PIP_LOG"
+  fail "pip install failed (full log: $PIP_LOG)"
 fi
-"$VENV_PY" -c 'import waitress' 2>/dev/null || "$VENV_PY" -m pip install -q 'waitress==3.0.2' >/dev/null
+rm -f "$PIP_LOG"
 ok "server/.venv ready"
 
 step "Migrations"
