@@ -382,7 +382,10 @@ def test_a_termination_stage_records_the_exit(world):
     term = next(s for s in stages if s['effect'] == 'termination')
     no_day = Api(w.hr).post(f'/disciplinary/{k}/decide', {'stageId': term['id'], 'note': 'Gross misconduct'})
     assert no_day.status_code == 400 and no_day.json() == {'error': 'enter the last working day'}
-    assert Api(w.hr).post(f'/disciplinary/{k}/decide', {'stageId': term['id'], 'note': 'Gross misconduct', 'lastWorkingDay': '2026-10-30'}).status_code == 200
+    unnoticed = Api(w.hr).post(f'/disciplinary/{k}/decide', {'stageId': term['id'], 'note': 'Gross misconduct', 'lastWorkingDay': '2026-10-30'})
+    assert unnoticed.status_code == 409 and 'Labour Act 2074 Sec 135' in unnoticed.json()['error']
+    assert Api(w.hr).post(f'/disciplinary/{k}/decide', {'stageId': term['id'], 'note': 'Gross misconduct', 'lastWorkingDay': '2026-10-30',
+                                                         'force': True}).status_code == 200
     ex = one('SELECT kind, voluntary, status FROM employee_exit WHERE employee_id = %s', [emp.id])
     assert (ex['kind'], ex['voluntary'], ex['status']) == ('termination', False, 'accepted')
     assert Api(w.hr).get(f'/disciplinary/{k}').json()['case']['exitId']

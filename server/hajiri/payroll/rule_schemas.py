@@ -13,6 +13,8 @@ from __future__ import annotations
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from hajiri.people.labour import CHECKS as LABOUR_HR_CHECKS
+
 Issue = dict
 
 
@@ -245,6 +247,8 @@ CHECKS = {
     'tax.sst_exemptions': _sst_exemptions,
     'labour.final_settlement_days': lambda c, v: _deposit_days(c, v),
     'labour.deduction_caps': _deduction_caps,
+    # The Labour Act rules the HR modules read (notice, probation, show-cause, discipline, resignation, retirement).
+    **LABOUR_HR_CHECKS,
 }
 
 

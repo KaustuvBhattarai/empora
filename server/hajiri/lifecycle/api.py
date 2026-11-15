@@ -31,6 +31,7 @@ from hajiri.db.models import (AppUser, Asset, AssetAssignment, AssetType, Branch
                               ExitInterview, ExitInterviewQuestion, LifecycleCase, LifecycleTask, LifecycleTaskComment,
                               LifecycleTemplate, LifecycleTemplateTask, OrgUnit, ProbationReview)
 from hajiri.notifications.service import notify
+from hajiri.people import labour
 from hajiri.people.accounts import user_id_for_employee
 from hajiri.people.serializers import one_of
 
@@ -499,6 +500,8 @@ def submit_review(user: AuthUser, body: dict) -> str:
             raise BadRequestError('choose the new probation end date')
         if date.fromisoformat(b['extendTo']) <= (e['probation_end'] or npt_today()):
             raise BadRequestError('the new end date must be after the current probation end')
+        # Labour Act 2074 Sec 13: an extension still ends within six months of joining.
+        labour.check_probation_end(e['join_date'], date.fromisoformat(b['extendTo']), path='extendTo')
     if b['recommendation'] == Rec.TERMINATE:
         if not b.get('lastWorkingDay'):
             raise BadRequestError('choose the last working day')
@@ -581,11 +584,22 @@ def exit_rows(qs):
         .values(*EXIT_FIELDS))
 
 
-def _exit(r):
+def _exit(r, accept_within: int | None = None):
+    """An exit row with its last working day, the notice it fell short of what the Labour Act asks (notice_days is that
+    notice, Sec 144) and, for a resignation still waiting, the last day to accept it (Sec 141)."""
     r = _s(r, 'id', 'employee_id', 'case_id')
     if r is not None:
         r['lwd'] = r['accepted_lwd'] or r['proposed_lwd']
+        r['notice_short_days'] = max(0, (r['notice_days'] or 0) - diff_days(r['lwd'], r['submitted_on']))
+        waiting = r['kind'] == EmployeeExit.Kind.RESIGNATION and r['status'] == ExitStatus.PENDING
+        r['accept_by'] = (r['submitted_on'] + timedelta(days=accept_within)).isoformat() if waiting and accept_within else None
     return r
+
+
+def _accept_within() -> int | None:
+    """Days to accept a resignation (Labour Act Sec 141), None while the rule is not approved."""
+    r = labour.rule('labour.resignation_accept_days')
+    return r['value']['days'] if r else None
 
 
 def exits(user: AuthUser, status: str | None = None) -> list[dict]:
@@ -597,15 +611,21 @@ def exits(user: AuthUser, status: str | None = None) -> list[dict]:
     lwd = Coalesce(F('accepted_lwd'), F('proposed_lwd'))
     qs = (qs.filter(_managed(user, Least(Value(npt_today()), lwd)))
           .order_by(_flag(Q(status__in=OPEN_EXIT)).desc(), lwd.desc()))
-    return [_exit(r) for r in exit_rows(qs)[:500]]
+    within = _accept_within()
+    return [_exit(r, within) for r in exit_rows(qs)[:500]]
 
 
 def my_exits(user: AuthUser) -> dict:
+    """The employee's exits, the company's settings and what the Labour Act asks of them today: `notice` (Sec 144, by
+    their length of service) and `acceptWithinDays` (Sec 141), each None while its rule is not approved."""
     policy = lifecycle_policy(company_id_of(user))
+    within = _accept_within()
     if not user.employee_id:
-        return {'exits': [], 'policy': policy}
+        return {'exits': [], 'policy': policy, 'notice': None, 'acceptWithinDays': within}
+    e = employee_in(company_id_of(user), user.employee_id)
     qs = EmployeeExit.objects.for_company(company_id_of(user)).filter(employee_id=user.employee_id).order_by('-created_at')
-    return {'exits': [_exit(r) for r in exit_rows(qs)], 'policy': policy}
+    return {'exits': [_exit(r, within) for r in exit_rows(qs)], 'policy': policy, 'notice': labour.notice(e['join_date']),
+            'acceptWithinDays': within}
 
 
 def resign(user: AuthUser, body: dict) -> dict:
@@ -625,31 +645,60 @@ def resign(user: AuthUser, body: dict) -> dict:
     if diff_days(lwd, today) > 365:
         raise BadRequestError('the last working day must be within a year')
     policy = lifecycle_policy(company_id)
+    # The notice the Labour Act asks for by length of service (Sec 144) is the one recorded: a shortfall against it is
+    # what may be deducted in lieu (144(3)). The company's own figure is shown next to it as a request. While the rule is
+    # not approved, the company's figure is recorded, as before.
+    due = labour.notice_shortfall(e['join_date'], today, lwd)
+    notice_days = due['requiredDays'] if due else policy['noticeDays']
+    accept_by = labour.accept_by(today)
+    answer = f" Answer by {bs_label(accept_by)}: after that it counts as accepted (Labour Act 2074 Sec 141)." if accept_by else ''
     try:
         with transaction.atomic():
             xid = str(EmployeeExit.objects.create(
                 company_id=company_id, employee_id=employee_id, kind=EmployeeExit.Kind.RESIGNATION, voluntary=True,
-                reason_category=b.get('reasonCategory'), reason=b.get('reason'), submitted_on=today, notice_days=policy['noticeDays'],
+                reason_category=b.get('reasonCategory'), reason=b.get('reason'), submitted_on=today, notice_days=notice_days,
                 proposed_lwd=lwd, initiated_by_id=user.id).pk)
             start_workflow(company_id=company_id, object_type='resignation', object_id=xid, employee_id=employee_id, title='Resignation submitted',
-                           body=f"{e['name_en']} has resigned. Proposed last working day {bs_label(lwd)}.")
-            audit('resign', 'employee_exit', actor_id=user.id, row_id=xid, after={'proposedLwd': b['proposedLastWorkingDay']})
+                           body=f"{e['name_en']} has resigned. Proposed last working day {bs_label(lwd)}.{answer}")
+            audit('resign', 'employee_exit', actor_id=user.id, row_id=xid,
+                  after={'proposedLwd': b['proposedLastWorkingDay'], 'noticeDays': notice_days,
+                         'acceptBy': accept_by and accept_by.isoformat()})
     except IntegrityError as ex:
         if _unique(ex):
             raise ConflictError('you already have a resignation in progress') from ex
         raise
-    shortfall = max(0, policy['noticeDays'] - diff_days(lwd, today))
-    return {'id': xid, 'noticeDays': policy['noticeDays'], 'shortfallDays': shortfall}
+    return {'id': xid, 'noticeDays': notice_days, 'shortfallDays': max(0, notice_days - diff_days(lwd, today)), 'notice': due,
+            'companyNoticeDays': policy['noticeDays'], 'acceptBy': accept_by and accept_by.isoformat()}
 
 
-def _exit_changes(kind: str, lwd: date, voluntary: bool, reason_category: str | None) -> list[dict]:
+def _exit_changes(kind: str, lwd: date, voluntary: bool, reason_category: str | None, due: dict | None = None) -> list[dict]:
     """The lines a second HR user reads before approving an exit."""
     out = [{'field': 'kind', 'label': 'Exit', 'from': None, 'to': EXIT_KIND_LABEL.get(kind, kind.replace('_', ' ').capitalize())},
            {'field': 'lastWorkingDay', 'label': 'Last working day', 'from': None, 'to': lwd.isoformat()},
            {'field': 'voluntary', 'label': 'Voluntary', 'from': None, 'to': 'Yes' if voluntary else 'No'}]
     if reason_category:
         out.append({'field': 'reasonCategory', 'label': 'Reason', 'from': None, 'to': reason_category})
+    if due:
+        out.append({'field': 'notice', 'label': 'Notice', 'from': None, 'to': notice_line(kind, due)})
     return out
+
+
+# Exits the notice of the Labour Act (Sec 144) is worked out for: the worker's resignation and the employer's
+# termination. Whether it also applies to a fixed-term contract's end and to compulsory retirement awaits a labour
+# lawyer (hajiri.people.labour), so those carry none.
+NOTICE_KINDS = (EmployeeExit.Kind.RESIGNATION, EmployeeExit.Kind.TERMINATION)
+
+
+def notice_line(kind: str, due: dict) -> str:
+    """'30 days given of the 30 the Labour Act asks...' with what a shortfall means for this kind of exit."""
+    head = (f"{due['givenDays']} {'day' if due['givenDays'] == 1 else 'days'} given; the Labour Act asks {due['requiredDays']} "
+            f"for {due['service']} ({due['citation']})")
+    if not due['shortfallDays']:
+        return head
+    short = f"{due['shortfallDays']} {'day' if due['shortfallDays'] == 1 else 'days'} short"
+    if kind == EmployeeExit.Kind.TERMINATION:
+        return f"{head}. {short}: the remuneration for them is paid in lieu (144(2)), unless the employment ends for misconduct"
+    return f"{head}. {short}: the remuneration for them may be deducted (144(3))"
 
 
 def hr_exit(user: AuthUser, company_id: str, employee_id: str, *, kind: str, voluntary: bool, lwd: date,
@@ -671,22 +720,25 @@ def hr_exit(user: AuthUser, company_id: str, employee_id: str, *, kind: str, vol
         raise ForbiddenError('another HR user must record your own exit')
     if EmployeeExit.objects.filter(employee_id=employee_id, status__in=OPEN_EXIT).exists():
         raise ConflictError('an exit is already in progress for this employee')
+    # Notice by length of service (Labour Act 2074 Sec 144), counted from today, when the notice is given.
+    due = labour.notice_shortfall(e['join_date'], npt_today(), lwd) if kind in NOTICE_KINDS else None
+    notice_days = due['requiredDays'] if due else 0
     if people_policy(company_id)['makerChecker']:
         # Refused now rather than after a second HR user approves it (SEC-A-07); the approver is checked again.
         assert_may_close_account(user, company_id, employee_id, lwd)
         value = {'kind': kind, 'voluntary': voluntary, 'lastWorkingDay': lwd.isoformat(), 'reasonCategory': reason_category,
-                 'reason': reason, 'templateId': template_id}
+                 'reason': reason, 'templateId': template_id, 'noticeDays': notice_days}
         with transaction.atomic():
             created = create_change_request(company_id=company_id, employee_id=employee_id, requested_by=user.id, section='exit',
                                             value=value, reason=reason or 'Recorded by HR', by_hr=True,
-                                            changes=_exit_changes(kind, lwd, voluntary, reason_category))
+                                            changes=_exit_changes(kind, lwd, voluntary, reason_category, due))
             audit('create', 'profile_change_request', actor_id=user.id, row_id=created['id'],
                   after={'section': 'exit', 'kind': kind, 'lastWorkingDay': lwd.isoformat(), 'byHr': True})
-        return {'pending': True, 'requestId': created['id'], 'request': created}
+        return {'pending': True, 'requestId': created['id'], 'request': created, 'notice': due}
     with transaction.atomic():
         return {'id': record_exit(company_id=company_id, employee_id=employee_id, kind=kind, voluntary=voluntary,
                                   reason_category=reason_category, reason=reason, last_working_day=lwd, actor_id=user.id,
-                                  template_id=template_id)}
+                                  template_id=template_id, notice_days=notice_days), 'notice': due}
 
 
 def create_exit(user: AuthUser, body: dict) -> dict:
@@ -717,7 +769,7 @@ def load_exit(user: AuthUser, id_: str) -> dict:
 
 def exit_detail(user: AuthUser, id_: str) -> dict:
     x = load_exit(user, id_)
-    row = _exit(exit_rows(EmployeeExit.objects.filter(pk=x['id'])).get())
+    row = _exit(exit_rows(EmployeeExit.objects.filter(pk=x['id'])).get(), _accept_within())
     return {'exit': row, 'blockers': clearance_blockers(x['id'], x['employee_id']),
             'settlement': settlement_status(x['company_id'], x['employee_id'], x['accepted_lwd'] or x['proposed_lwd']) if _is_hr(user) else None}
 
@@ -1044,9 +1096,11 @@ def return_asset(user: AuthUser, id_: str, body: dict) -> None:
 
 def probation_summary(inst: dict) -> dict:
     x = (ProbationReview.objects.filter(pk=inst['object_id'])
-         .values('rating', 'recommendation', 'extend_to', 'last_working_day', 'probation_end', 'comments').first())
+         .values('rating', 'recommendation', 'extend_to', 'last_working_day', 'probation_end', 'comments',
+                 join_date=F('employee__join_date')).first())
     if not x:
         return {}
+    join = x.pop('join_date')
     if x['recommendation'] == 'confirm':
         rec = 'confirm'
     elif x['recommendation'] == 'extend':
@@ -1054,20 +1108,35 @@ def probation_summary(inst: dict) -> dict:
     else:
         rec = f"end employment on {bs_label(x['last_working_day'])}"
     detail = f"Rating {x['rating']} of 5" + (f", probation ends {bs_label(x['probation_end'])}" if x['probation_end'] else '')
+    due = labour.notice_shortfall(join, npt_today(), x['last_working_day']) if x['recommendation'] == 'terminate' else None
+    if due:
+        # Notice counted from today, when an approval would give it (Labour Act 2074 Sec 144).
+        detail += '. Notice: ' + notice_line(EmployeeExit.Kind.TERMINATION, due)
     return {'headline': f'Probation review: {rec}', 'detail': detail, 'note': x['comments'], **x}
 
 
 def resignation_summary(inst: dict) -> dict:
+    """What an approver reads: the notice against the Labour Act's for the length of service (Sec 144; worked out again,
+    so a resignation recorded with the company's figure is read against the Act too) and the day to answer by (Sec 141).
+    Without those rules approved, the recorded notice and no deadline, as before."""
     x = (EmployeeExit.objects.filter(pk=inst['object_id'])
-         .values('proposed_lwd', 'accepted_lwd', 'reason', 'reason_category', 'notice_days', 'submitted_on').first())
+         .values('proposed_lwd', 'accepted_lwd', 'reason', 'reason_category', 'notice_days', 'submitted_on',
+                 join_date=F('employee__join_date')).first())
     if not x:
         return {}
+    join = x.pop('join_date')
     lwd = x['accepted_lwd'] or x['proposed_lwd']
-    shortfall = max(0, x['notice_days'] - diff_days(lwd, x['submitted_on']))
+    due = labour.notice_shortfall(join, x['submitted_on'], lwd)
+    short = due['shortfallDays'] if due else max(0, x['notice_days'] - diff_days(lwd, x['submitted_on']))
+    notice = f"Notice short by {short} {'day' if short == 1 else 'days'}" if short else 'Full notice given'
+    if short and due:
+        notice += f" of the {due['requiredDays']} the Labour Act asks ({due['citation']})"
+    by = labour.accept_by(x['submitted_on'])
+    if by:
+        notice += f". Answer by {bs_label(by)}: after that it counts as accepted (Labour Act 2074 Sec 141)"
     return {
-        'headline': f'Resignation, last working day {bs_label(lwd)}',
-        'detail': f"Notice short by {shortfall} {'day' if shortfall == 1 else 'days'}" if shortfall else 'Full notice given',
-        'note': ': '.join(p for p in (x['reason_category'], x['reason']) if p) or None, **x,
+        'headline': f'Resignation, last working day {bs_label(lwd)}', 'detail': notice,
+        'note': ': '.join(p for p in (x['reason_category'], x['reason']) if p) or None, 'acceptBy': by and by.isoformat(), **x,
     }
 
 

@@ -20,6 +20,7 @@ from hajiri.core.auth import AuthUser, assert_manages, assert_not_self, company_
 from hajiri.core.clock import NPT, npt_today
 from hajiri.core.crypto import field_cipher
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
+from hajiri.people import labour
 from hajiri.core.users import assert_may_close_account
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (AppUser, AuditLog, Branch, Designation, Employee, EmployeeAssignment, OrgUnit, Shift,
@@ -83,6 +84,8 @@ def validate_refs(company_id: str, b: dict, self_id: str | None = None) -> None:
         raise BadRequestError('exit date cannot be before join date')
     if b.get('probationEnd') and b.get('joinDate') and b['probationEnd'] < b['joinDate']:
         raise BadRequestError('probation end cannot be before join date')
+    # Labour Act 2074 Sec 13: at most six months of probation (hajiri.people.labour).
+    labour.check_probation_end(_d(b.get('joinDate')), _d(b.get('probationEnd')))
 
 
 def link_designation(employee_id: str) -> None:
@@ -369,6 +372,9 @@ def update_employee(user: AuthUser, id_: str, body: dict) -> dict:
     probation_end = _d(b['probationEnd']) if b.get('probationEnd') else (before['probation_end'] if 'probationEnd' not in b else None)
     if join and probation_end and probation_end < join:
         raise BadRequestError('probation end cannot be before join date')
+    if 'probationEnd' in b or 'joinDate' in b:
+        # Only when either date changes, so a probation end recorded before the rule never blocks other edits.
+        labour.check_probation_end(join, probation_end)
     with transaction.atomic():
         sets = {col: b[k] for k, col in _PATCH_MAP if k in b and k != 'exitDate' and _norm(b[k]) != _norm(before[col])}
         if b.get('pan'):

@@ -184,10 +184,13 @@ def test_a_disciplinary_decision_waits_and_is_applied_by_the_second_hr_user(worl
     case = rel.open_case(w.hr, {'employeeId': w.peer_id, 'category': 'conduct', 'incidentDate': npt_today().isoformat(),
                                 'incident': 'Left the line unattended'})
     lwd = add_days(npt_today(), 30)
-    body = {'stageId': stages['termination']['id'], 'note': 'Repeated after a final warning', 'lastWorkingDay': lwd, 'force': False}
+    # The show-cause notice was served on paper: HR confirms it (Labour Act 2074 Sec 135) and the approver sees that.
+    body = {'stageId': stages['termination']['id'], 'note': 'Repeated after a final warning', 'lastWorkingDay': lwd, 'force': True}
     resp = Api(w.hr).post(f"/relations/disciplinary/{case['id']}/decide", body)
     assert resp.status_code == 202 and resp.json()['pending'] is True
     rid = resp.json()['requestId']
+    lines = ProfileChangeRequest.objects.get(pk=rid).summary['changes']
+    assert lines[-1]['field'] == 'showCause' and 'served outside' in lines[-1]['to']
     k = DisciplinaryCase.objects.get(pk=case['id'])
     assert k.status == 'open' and k.decided_by_id is None
     # HR sees what waits (the note only in the case detail); the maker cannot decide or decide again.
@@ -215,7 +218,7 @@ def test_withdrawing_a_case_ends_the_decision_waiting_on_it(world):
     stages = {s['code']: s for s in rel.list_stages(w.hr)['stages']}
     case = rel.open_case(w.hr, {'employeeId': w.peer_id, 'category': 'attendance', 'incidentDate': npt_today().isoformat(),
                                 'incident': 'Late three times'})
-    r = rel.decide_case(w.hr, case['id'], {'stageId': stages['verbal_warning']['id'], 'note': 'Warned', 'force': False})
+    r = rel.decide_case(w.hr, case['id'], {'stageId': stages['verbal_warning']['id'], 'note': 'Warned', 'force': True})
     rel.withdraw_case(w.hr2, case['id'], {'reason': 'Clock fault, not lateness'})
     assert ProfileChangeRequest.objects.get(pk=r['requestId']).status == 'cancelled'
     assert one('SELECT state FROM workflow_instance WHERE object_id = %s', [r['requestId']])['state'] == 'cancelled'

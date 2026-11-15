@@ -496,6 +496,24 @@ def act(*, instance_id: str, user: AuthUser, decision: str, reason: str | None =
     return str(state)
 
 
+def conclude_by_rule(object_type: str, object_id: str, *, note: str) -> dict | None:
+    """
+    End a pending approval as approved with no person's decision, because a rule decided it (a resignation not
+    accepted within fifteen days is accepted by law, Labour Act 2074 Sec 141(3)). Call inside a transaction. The note
+    is kept on the request (routing) and in the audit log; the object's handler is not called, the caller applies the
+    outcome. Returns the instance, or None when nothing was pending.
+    """
+    inst = _inst(instances().select_for_update().filter(object_type=object_type, object_id=as_uuid(object_id), state=State.PENDING)
+                 .values(*INSTANCE_FIELDS).first())
+    if not inst:
+        return None
+    WorkflowInstance.objects.filter(pk=inst['id']).update(state=State.APPROVED, completed_at=Now())
+    _append_routing(inst['id'], [{'step': inst['current_step'], 'at': _iso_ms(datetime.now(timezone.utc)), 'notes': [note]}])
+    audit('approve', object_type, actor_id=None, row_id=str(object_id),
+          after={'instanceId': inst['id'], 'step': inst['current_step'], 'byRule': note})
+    return inst
+
+
 def cancel_workflow(object_type: str, object_id: str) -> None:
     """The requester withdrew (or HR cancelled) the request: a pending approval ends as 'cancelled'."""
     (instances().filter(object_type=object_type, object_id=as_uuid(object_id), state=State.PENDING)

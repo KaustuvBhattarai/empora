@@ -71,7 +71,7 @@ from .flows import (APPROVER_KINDS, DEFAULT_STEPS, REQUEST_TYPE_BY_KEY, REQUEST_
                     ChosenFlow, FlowChooser, Resolution, choose_flow, employee_users, fell_back_to_hr, kind_of, match_score, normalise_step,
                     parse_steps, resolve_step, step_label, steps_for_amount, visible_notes)
 from .service import (DecisionContext, DecisionHandler, Summariser, act, approvers_for, approvers_for_step,  # noqa: F401
-                      as_member_of, assert_manages, bulk_approve, can_act, can_view, cancel_workflow, decide, detail,
+                      as_member_of, assert_manages, bulk_approve, can_act, can_view, cancel_workflow, conclude_by_rule, decide, detail,
                       get_instance, handler_for, inbox_count, inbox_elsewhere, inbox_for, instance_for_object, instance_in,
                       instances, is_override, maker_users, npt_today, party_users, pending_older_than, register_handler,
                       register_makers, register_parties,

@@ -57,9 +57,17 @@ class StrictSerializer(serializers.Serializer):
 
 # ---------------------------------------------------------------- policy
 
+def _statutory_retirement_age() -> int:
+    """The Labour Act's age (Sec 147) once its rule is approved; 58 before that, as this policy always defaulted."""
+    from hajiri.people.labour import retirement_age
+    return retirement_age() or 58
+
+
 @extend_schema_serializer(component_name='RelationsPolicyIn')
 class PolicyIn(serializers.Serializer):
-    retirementAge = serializers.IntegerField(min_value=40, max_value=80, default=58)
+    # Compulsory retirement age; the default is the Labour Act's (Sec 147, rule labour.retirement_age), 58 until another
+    # dated version is approved.
+    retirementAge = serializers.IntegerField(min_value=40, max_value=80, default=_statutory_retirement_age)
     serviceYears = serializers.ListField(child=serializers.IntegerField(min_value=1, max_value=60), max_length=20,
                                          default=lambda: list(DEFAULT_SERVICE_YEARS))
     registeredDevicesOnly = serializers.BooleanField(default=False)
@@ -157,7 +165,9 @@ class CaseDecisionIn(serializers.Serializer):
     suspensionFrom = IsoDateField(required=False)
     suspensionTo = IsoDateField(required=False)
     lastWorkingDay = IsoDateField(required=False)
-    # Decide before the response deadline (e.g. the employee admitted the incident in a hearing).
+    # HR confirms the employee had the Labour Act's chance to explain (Sec 135) where the case does not show it: deciding
+    # before the reply deadline because they already explained (e.g. admitted the incident in a hearing), or deciding an
+    # action with no show-cause notice in Hajiri because one was served outside it and its time to explain has passed.
     force = serializers.BooleanField(default=False)
 
 

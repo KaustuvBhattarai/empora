@@ -8,6 +8,7 @@ import pytest
 from django.test import Client
 
 from hajiri.db.models import Branch
+from tests.support.labour import seed_labour_rules
 from tests.web.factories import make_company, make_employee, make_user, set_safeguards, sign_in
 from tests.web.fixtures import *  # noqa: F401,F403
 
@@ -26,6 +27,7 @@ def world(db):
     # These suites act as one HR user from end to end, so the second-HR-approval switch is off as test setup; the
     # maker-checker tests (tests/people/test_hr_action_approvals.py) switch it on.
     set_safeguards(co, maker_checker=False)
+    seed_labour_rules()     # the Labour Act rules approved, as a new install ships them (show-cause window, retirement age)
     branch = str(Branch.objects.create(company=co, code='HQ', name_en='Head Office').id)
 
     def new_employee(code: str, **extra):

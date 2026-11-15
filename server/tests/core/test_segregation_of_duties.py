@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+from datetime import timedelta
 
 import pytest
 from django.test import Client
@@ -48,8 +49,8 @@ def test_hr_cannot_change_their_own_employee_record_profile_or_career(w):
     assert call('put', me, f'/api/v1/people/{ram}/profile/bank', bank).status_code == 403
     career = {'kind': 'grade_change', 'effectiveDate': npt_today().isoformat(), 'details': {'grade': 'G9'}}
     assert call('post', me, f'/api/v1/people/{ram}/career', career).status_code == 403
-    # Someone else in HR still can.
-    assert call('patch', w['hr2'], f'/api/v1/employees/{ram}', {'grade': 'G2'}).status_code == 200
+    # Someone else in HR still can (the grade itself changes through a career event, not the record).
+    assert call('patch', w['hr2'], f'/api/v1/employees/{ram}', {'phone': '9800000099'}).status_code == 200
     assert call('put', w['hr2'], f'/api/v1/people/{ram}/profile/bank', bank).status_code == 200
 
 
@@ -93,7 +94,9 @@ def test_hr_never_sees_or_handles_the_disciplinary_case_about_them(w):
     assert call('post', me, f'/api/v1/relations/disciplinary/{cid}/show-cause',
                 {'text': 'Explain', 'responseDue': npt_today().isoformat()}).status_code == 404
     # Once HR asks him to respond, he sees the employee view only (no HR fields).
-    call('post', w['hr2'], f'/api/v1/relations/disciplinary/{cid}/show-cause', {'text': 'Please explain', 'responseDue': npt_today().isoformat()})
+    # Seven days to respond, as the Labour Act gives (Sec 135).
+    call('post', w['hr2'], f'/api/v1/relations/disciplinary/{cid}/show-cause',
+         {'text': 'Please explain', 'responseDue': (npt_today() + timedelta(days=7)).isoformat()})
     view = call('get', me, f'/api/v1/relations/disciplinary/{cid}')
     assert view.status_code == 200 and view.body['case']['exitId'] is None and view.body['case']['stageLetter'] is None
     assert one('SELECT status FROM disciplinary_case WHERE id = %s', [cid])['status'] == 'show_cause'

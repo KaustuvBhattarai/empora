@@ -6,7 +6,7 @@ import pytest
 from hajiri.core import auth
 from hajiri.core.clock import npt_today
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 from hajiri.employees import service as emp
 from hajiri.lifecycle import api
 from hajiri.lifecycle.service import lifecycle_daily
@@ -214,7 +214,14 @@ def test_probation_list_reminders_review_and_confirmation(world):
 
 def test_probation_extend_and_terminate_outcomes(world):
     w = world
-    execute('UPDATE employee SET probation_end = %s WHERE id = %s', [plus(10), w.sita_id])
+    # Joined 60 days ago: probation can run to six months from then (Labour Act 2074 Sec 13), not beyond.
+    execute('UPDATE employee SET join_date = %s, probation_end = %s WHERE id = %s', [plus(-60), plus(10), w.sita_id])
+    with pytest.raises(ValidationError) as e:
+        api.submit_review(w.ram, {'employeeId': w.sita_id, 'rating': 3, 'recommendation': 'extend', 'extendTo': plus(200),
+                                  'comments': 'More time'})
+    assert e.value.issues[0]['path'] == 'extendTo'
+    assert e.value.issues[0]['message'].startswith('probation can last at most 6 months, so it must end by ')
+    assert e.value.issues[0]['message'].endswith('(Labour Act 2074 Sec 13)')
     rid = api.submit_review(w.ram, {'employeeId': w.sita_id, 'rating': 3, 'recommendation': 'extend', 'extendTo': plus(60), 'comments': 'More time'})
     wf.decide(w.hr, _item(w.hr, rid)['instanceId'], 'approve')
     assert one('SELECT probation_end FROM employee WHERE id = %s', [w.sita_id])['probation_end'].isoformat() == plus(60)
@@ -223,12 +230,16 @@ def test_probation_extend_and_terminate_outcomes(world):
     wf.decide(w.hr, _item(w.hr, rid)['instanceId'], 'reject', reason='Give it time')
     n = one("SELECT body FROM notification_outbox WHERE template = 'lifecycle.probation_review.rejected' AND user_id = %s", [w.ram.id])
     assert n['body'] == 'Your review was not approved: Give it time.'
-    rid = api.submit_review(w.ram, {'employeeId': w.sita_id, 'rating': 1, 'recommendation': 'terminate', 'lastWorkingDay': plus(15),
+    rid = api.submit_review(w.ram, {'employeeId': w.sita_id, 'rating': 1, 'recommendation': 'terminate', 'lastWorkingDay': plus(3),
                                     'comments': 'Not a fit'})
-    wf.decide(w.hr, _item(w.hr, rid)['instanceId'], 'approve')
-    x = one("SELECT kind, status, accepted_lwd, reason_category FROM employee_exit WHERE employee_id = %s", [w.sita_id])
-    assert x['kind'] == 'termination' and x['status'] == 'accepted' and x['accepted_lwd'].isoformat() == plus(15)
-    assert x['reason_category'] == 'Probation not successful'
+    # 60 days of service: 7 days of notice (Sec 144(1)(b)); the approver sees what a shorter notice costs.
+    item = _item(w.hr, rid)
+    assert 'Notice: 3 days given; the Labour Act asks 7 for service of 4 weeks to 1 year' in item['summary']['detail']
+    assert 'paid in lieu (144(2))' in item['summary']['detail']
+    wf.decide(w.hr, item['instanceId'], 'approve')
+    x = one("SELECT kind, status, accepted_lwd, reason_category, notice_days FROM employee_exit WHERE employee_id = %s", [w.sita_id])
+    assert x['kind'] == 'termination' and x['status'] == 'accepted' and x['accepted_lwd'].isoformat() == plus(3)
+    assert x['reason_category'] == 'Probation not successful' and x['notice_days'] == 7
 
 
 def test_hr_confirms_directly(world):
@@ -246,8 +257,10 @@ def test_resignation_exit_interview_assets_and_completion(world):
     w = world
     with pytest.raises(BadRequestError, match='the last working day cannot be in the past'):
         api.resign(w.sita, {'proposedLastWorkingDay': plus(-1)})
-    r = api.resign(w.sita, {'proposedLastWorkingDay': plus(10), 'reasonCategory': 'Further studies', 'reason': 'Masters abroad'})
-    assert r['noticeDays'] == 30 and r['shortfallDays'] == 20
+    r = api.resign(w.sita, {'proposedLastWorkingDay': plus(5), 'reasonCategory': 'Further studies', 'reason': 'Masters abroad'})
+    # 200 days of service: the Labour Act asks 7 days of notice (Sec 144(1)(b)); the company's 30 is a request.
+    assert r['noticeDays'] == 7 and r['shortfallDays'] == 2 and r['companyNoticeDays'] == 30
+    assert r['acceptBy'] == plus(15)
     exit_id = r['id']
     with pytest.raises(ConflictError, match='you already have a resignation in progress'):
         api.resign(w.sita, {'proposedLastWorkingDay': plus(30)})
@@ -255,15 +268,17 @@ def test_resignation_exit_interview_assets_and_completion(world):
 
     # Manager then HR approve; the exit date is set and clearance starts.
     mi = _item(w.ram, exit_id)
-    assert 'short by 20 days' in mi['summary']['detail']
+    assert 'short by 2 days of the 7 the Labour Act asks' in mi['summary']['detail']
+    assert mi['summary']['acceptBy'] == plus(15) and 'Sec 141' in mi['summary']['detail']
     assert wf.decide(w.ram, mi['instanceId'], 'approve') == 'pending'
     hi = _item(w.hr, exit_id)
     assert wf.decide(w.hr, hi['instanceId'], 'approve') == 'approved'
     x = api.exit_detail(w.hr, exit_id)
-    assert x['exit']['status'] == 'accepted' and x['exit']['accepted_lwd'].isoformat() == plus(10)
+    assert x['exit']['status'] == 'accepted' and x['exit']['accepted_lwd'].isoformat() == plus(5)
+    assert x['exit']['notice_short_days'] == 2 and x['exit']['accept_by'] is None
     assert x['exit']['tasks_total'] > 3 and len(x['settlement']['steps']) > 0
     e = one('SELECT exit_date, status FROM employee WHERE id = %s', [w.sita_id])
-    assert e['exit_date'].isoformat() == plus(10) and e['status'] == 'active'
+    assert e['exit_date'].isoformat() == plus(5) and e['status'] == 'active'
     with pytest.raises(ConflictError, match='your resignation was already accepted; ask HR to cancel it'):
         api.withdraw_exit(w.sita, exit_id)
     assert api.exit_detail(w.sita, exit_id)['settlement'] is None
@@ -383,6 +398,8 @@ def test_settings_policy(world):
     assert not rows('SELECT 1 FROM lifecycle_case WHERE employee_id = %s', [new_id])
     api.ensure_defaults(w.sita)
     r = api.resign(w.sita, {'proposedLastWorkingDay': plus(10)})
-    assert r['noticeDays'] == 15 and r['shortfallDays'] == 5
+    # The notice recorded is the Labour Act's by length of service (7 days after 200 days, Sec 144); the company's 15
+    # is what it asks on top.
+    assert r['noticeDays'] == 7 and r['shortfallDays'] == 0 and r['companyNoticeDays'] == 15
     with pytest.raises(ForbiddenError, match='HR will hold your exit interview in person'):
         api.record_interview(w.sita, r['id'], {'answers': [{'questionId': api.questions(w.sita)[0]['id'], 'answer': 'Other'}]})

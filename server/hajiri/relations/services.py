@@ -35,7 +35,7 @@ from django.db.models.functions import Coalesce, Now
 from hajiri.core.audit import audit
 from hajiri.core.auth import AuthUser, assert_not_self, company_id_of, has_role
 from hajiri.core.bsdate import bs_label
-from hajiri.core.clock import now as _now, npt_today
+from hajiri.core.clock import NPT, now as _now, npt_today
 from hajiri.core.collation import collate_key
 from hajiri.core.crypto import field_cipher, sha256_hex
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
@@ -49,6 +49,7 @@ from hajiri.db.models import (
     IssuedLetter, KyeCampaign, KyeResponse, OrgUnit, ProfileChangeRequest, RegisteredDevice, RelationsReminderSent, StoredFile,
 )
 from hajiri.notifications.service import notify, user_id_for_employee
+from hajiri.people import labour
 
 from .filters import AssignmentFilter, CaseFilter, DeviceFilter, GrievanceFilter, apply
 from .serializers import (
@@ -205,9 +206,30 @@ def add_years(d: date, years: int) -> date:
 
 # ================================================================ policy routes
 
+def retirement_rule(age: int) -> dict:
+    """The Labour Act's retirement age next to the company's (Sec 147), with what a different age needs and the reading
+    a labour lawyer should confirm: {age, statutoryAge, citation, source, warning, confirm}; the statutory fields are None
+    while the rule is not approved."""
+    r = labour.rule('labour.retirement_age')
+    if not r:
+        return {'age': age, 'statutoryAge': None, 'citation': None, 'source': None, 'warning': None, 'confirm': None}
+    statutory = r['value']['age']
+    if age < statutory:
+        warning = (f'Below the {statutory} years of {labour.cite(r)}: a lower age for work of a particular nature needs a '
+                   'bye-law approved by the Labour Council.')
+    elif age > statutory:
+        warning = (f'Above the {statutory} years of {labour.cite(r)}, which retires regular employees at {statutory}. Keep it '
+                   'only on professional advice.')
+    else:
+        warning = None
+    return {'age': age, 'statutoryAge': statutory, 'citation': labour.cite(r), 'source': r['source'], 'warning': warning,
+            'confirm': r['confirm']}
+
+
 def get_policy(user: AuthUser) -> dict:
     _require_hr(user)
-    return {'policy': relations_policy(company_id_of(user))}
+    p = relations_policy(company_id_of(user))
+    return {'policy': p, 'retirement': retirement_rule(p['retirementAge'])}
 
 
 def save_policy(user: AuthUser, body: dict) -> dict:
@@ -215,10 +237,12 @@ def save_policy(user: AuthUser, body: dict) -> dict:
     company_id = company_id_of(user)
     p = validate(PolicyIn, body)
     p['serviceYears'] = sorted(set(p['serviceYears']))
+    rule = retirement_rule(p['retirementAge'])
     with transaction.atomic():
         put_setting(company_id, 'relations.policy', p)
-        audit('update', 'company_setting', actor_id=user.id, row_id=None, after={'key': 'relations.policy', **p})
-    return {'policy': p}
+        audit('update', 'company_setting', actor_id=user.id, row_id=None,
+              after={'key': 'relations.policy', **p, **({'retirementWarning': rule['warning']} if rule['warning'] else {})})
+    return {'policy': p, 'retirement': rule}
 
 
 # ================================================================ grievances
@@ -840,9 +864,28 @@ def case_detail(user: AuthUser, id_: str) -> dict:
     if not own:
         audit('view', 'disciplinary_case', actor_id=user.id, row_id=k['id'])
     view = case_view(k, own)
-    if not own:
-        view['pendingDecision'] = _pending_view(k['company_id'], pending_decision(k['company_id'], k['id']), user, True)
-    return {'case': view}
+    if own:
+        return {'case': view}
+    view['pendingDecision'] = _pending_view(k['company_id'], pending_decision(k['company_id'], k['id']), user, True)
+    return {'case': view, 'labour': case_rules(k)}
+
+
+def case_rules(k: dict) -> dict:
+    """What the Labour Act asks of a case (Sec 135, 137): the days a show-cause notice gives, the earliest deadline one
+    sent today may set, and the day a decision is due (three months from opening the case); None where a rule is not
+    approved."""
+    window = labour.rule('labour.show_cause_days')
+    deadline = labour.rule('labour.discipline_months')
+    created = k['created_at']
+    if isinstance(created, str):
+        created = datetime.fromisoformat(created.replace('Z', '+00:00'))
+    opened = created.astimezone(NPT).date()
+    by = labour.decide_by(opened)
+    secs = [r['section'].removeprefix('Sec ') for r in (window, deadline) if r]
+    return {'responseDays': window['value']['days'] if window else None,
+            'earliestResponseDue': labour.earliest_response_due().isoformat() if window else None,
+            'decideBy': by and by.isoformat(),
+            'citation': f"{labour.ACT} Sec {', '.join(secs)}" if secs else None, 'source': labour.SOURCE}
 
 
 def open_case(user: AuthUser, body: dict) -> dict:
@@ -881,6 +924,11 @@ def show_cause(user: AuthUser, id_: str, body: dict) -> dict:
         k = load_hr_case(user, id_, lock=True)
         if k['status'] != CStatus.OPEN:
             raise ConflictError('a show-cause notice was already sent' if k['status'] == CStatus.SHOW_CAUSE else f"this case is {k['status']}")
+        # Labour Act 2074 Sec 135: the notice gives seven days to submit a clarification.
+        earliest = labour.earliest_response_due(npt_today())
+        if earliest and str(b['responseDue']) < earliest.isoformat():
+            raise BadRequestError(f"the Labour Act gives the employee {(earliest - npt_today()).days} days to respond to a "
+                                  f"show-cause notice (Labour Act 2074 Sec 135): set the deadline to {bs_label(earliest)} or later")
         if pending_decision(k['company_id'], k['id']):
             raise ConflictError('a decision on this case is waiting for a second HR approval; withdraw it before sending a notice')
         _update_case(k, status=CStatus.SHOW_CAUSE, show_cause_at=Now(), response_due=b['responseDue'],
@@ -952,7 +1000,18 @@ def _decision_lines(k: dict, stage: dict | None, b: dict) -> list[dict]:
         out.append({'field': 'suspension', 'label': 'Suspended', 'from': None, 'to': f"{b['suspensionFrom']} to {b['suspensionTo']}"})
     if effect == Effect.TERMINATION:
         out.append({'field': 'lastWorkingDay', 'label': 'Last working day', 'from': None, 'to': b['lastWorkingDay']})
+    if b.get('confirmed'):
+        out.append({'field': 'showCause', 'label': 'Show-cause', 'from': None, 'to': CONFIRMED_LABEL[b['confirmed']]})
     return out
+
+
+# What the HR user confirmed when the case's own record does not show the employee had seven days to explain (Sec 135).
+CONFIRMED_LABEL = {
+    'notice_outside': 'No notice in Hajiri: the proposer confirmed one was served outside it and the time to explain has passed '
+                      '(Labour Act 2074 Sec 135)',
+    'explained_early': 'Decided before the reply deadline: the proposer confirmed the employee has already explained '
+                       '(Labour Act 2074 Sec 135)',
+}
 
 
 def pending_decision(company_id: str, case_id: str) -> dict | None:
@@ -982,16 +1041,28 @@ def decide_case(user: AuthUser, id_: str, body: dict) -> dict:
             raise ForbiddenError('you cannot decide a case about yourself')
         if pending_decision(k['company_id'], k['id']):
             raise ConflictError('a decision on this case is already waiting for a second HR approval')
-        if k['status'] == CStatus.SHOW_CAUSE and k['response_due'] and k['response_due'] >= today() and not b['force']:
-            raise ConflictError(f"the employee has until {bs_label(k['response_due'])} to respond; decide after that, or confirm you want to decide now")
+        window = labour.rule('labour.show_cause_days')
+        early = k['status'] == CStatus.SHOW_CAUSE and k['response_due'] and k['response_due'] >= today()
+        if early and not b['force']:
+            raise ConflictError(f"the employee has until {bs_label(k['response_due'])} to respond; decide after that, or confirm "
+                                + ('they have already given their explanation (Labour Act 2074 Sec 135)' if window
+                                   else 'you want to decide now'))
         stage = _decision_stage(k, b)
+        # Labour Act 2074 Sec 135: before any punishment the employee gets a notice giving seven days to explain. With no
+        # show-cause notice in Hajiri, HR confirms one was served outside it (force); a decision with no action needs none.
+        unnoticed = window is not None and stage is not None and k['status'] == CStatus.OPEN
+        if unnoticed and not b['force']:
+            raise ConflictError(f"no show-cause notice was sent: the Labour Act requires one giving the employee "
+                                f"{window['value']['days']} days to explain before any punishment ({labour.cite(window)}). Send "
+                                'one first, or confirm a notice was served outside Hajiri and its time to explain has passed')
+        b['confirmed'] = 'notice_outside' if unnoticed else 'explained_early' if early and stage and window else None
         if people_policy(k['company_id'])['makerChecker']:
             if stage and stage['effect'] == Effect.TERMINATION:
                 # Refused now rather than after a second HR user approves it (SEC-A-07); the approver is checked again.
                 assert_may_close_account(user, k['company_id'], k['employee_id'], b['lastWorkingDay'])
             value = {'caseId': k['id'], 'stageId': stage['id'] if stage else None, 'note': b['note'],
                      'suspensionFrom': b.get('suspensionFrom'), 'suspensionTo': b.get('suspensionTo'),
-                     'lastWorkingDay': b.get('lastWorkingDay')}
+                     'lastWorkingDay': b.get('lastWorkingDay'), 'confirmed': b['confirmed']}
             created = create_change_request(company_id=k['company_id'], employee_id=k['employee_id'], requested_by=user.id,
                                             section='disciplinary', value=value, reason=f"Decision on case D-{k['number']}",
                                             by_hr=True, changes=_decision_lines(k, stage, b), ref_id=k['id'])
@@ -1036,6 +1107,7 @@ def _apply_decision(k: dict, stage: dict | None, b: dict, *, actor_id: str, requ
                  exit_id=exit_id, decided_by_id=actor_id, decided_at=Now())
     audit('decide', 'disciplinary_case', actor_id=actor_id, row_id=k['id'],
           after={'stage': stage['name'] if stage else 'no action', 'exitId': exit_id,
+                 **({'confirmed': b['confirmed']} if b.get('confirmed') else {}),
                  **({'requestedBy': requested_by, 'requestId': request_id} if request_id else {})})
     uid = user_id_for_employee(k['employee_id'])
     if uid:

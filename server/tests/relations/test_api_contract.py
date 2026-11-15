@@ -29,6 +29,8 @@ CASE_KEYS = {
 }
 # HR's view adds the decision waiting for a second HR approval (null when none); the employee's view never has it.
 HR_CASE_KEYS = CASE_KEYS | {'pendingDecision'}
+RETIREMENT_KEYS = {'age', 'statutoryAge', 'citation', 'source', 'warning', 'confirm'}
+CASE_RULE_KEYS = {'responseDays', 'earliestResponseDue', 'decideBy', 'citation', 'source'}
 ASSIGNMENT_KEYS = {
     'id', 'employee_id', 'employee_name', 'emp_code', 'kind', 'designation', 'designation_id', 'branch_id', 'branch_name',
     'org_unit_id', 'unit_name', 'start_date', 'end_date', 'note', 'status', 'created_at',
@@ -143,12 +145,15 @@ def test_case_shapes_and_the_react_decide_and_stage_bodies(world):
     assert [s['code'] for s in _stages(w)][-1] == 'counselling'
 
     cid = _open_case(w)
-    k = Api(w.hr).get(f'/disciplinary/{cid}').json()['case']
+    got = Api(w.hr).get(f'/disciplinary/{cid}').json()
+    k = got['case']
+    assert set(got) == {'case', 'labour'} and set(got['labour']) == CASE_RULE_KEYS and got['labour']['responseDays'] == 7
+    assert got['labour']['earliestResponseDue'] == (npt_today() + timedelta(days=7)).isoformat()
     assert set(k) == HR_CASE_KEYS and k['incidentDate'] == '2026-10-01' and isinstance(k['number'], int)
     assert k['pendingDecision'] is None
     assert k['showCause'] is None and k['showCauseAt'] is None and k['responseDue'] is None
     _ts(k['createdAt']), _ts(k['updatedAt'])
-    due = (npt_today() + timedelta(days=5)).isoformat()
+    due = (npt_today() + timedelta(days=7)).isoformat()      # the Labour Act's seven days (Sec 135)
     assert Api(w.hr).post(f'/disciplinary/{cid}/show-cause', {'text': 'Explain', 'responseDue': due}).json() == {'ok': True}
     k = Api(w.sita).get('/disciplinary/mine').json()['cases'][0]
     assert set(k) == CASE_KEYS and k['responseDue'] == due and k['stageLetter'] is None and k['exitId'] is None
@@ -189,8 +194,12 @@ def test_milestones_contract_and_completeness_shapes(world):
     assert set(comp) == {'employees', 'sectionLabels'} and set(comp['employees'][0]) == COMPLETENESS_KEYS
     assert all(isinstance(e['percent'], int) for e in comp['employees'])
     # MilestonesPage savePolicy(p): the whole policy back.
-    pol = Api(w.hr).get('/policy').json()['policy']
-    assert Api(w.hr).put('/policy', {**pol, 'retirementAge': 60}).json() == {'policy': {**pol, 'retirementAge': 60}}
+    got = Api(w.hr).get('/policy').json()
+    pol = got['policy']
+    assert pol['retirementAge'] == 58 and set(got['retirement']) == RETIREMENT_KEYS and got['retirement']['warning'] is None
+    saved = Api(w.hr).put('/policy', {**pol, 'retirementAge': 60}).json()
+    assert saved['policy'] == {**pol, 'retirementAge': 60} and set(saved['retirement']) == RETIREMENT_KEYS
+    assert saved['retirement']['statutoryAge'] == 58 and saved['retirement']['warning'].startswith('Above the 58 years')
 
 
 def test_assignment_shapes_and_the_react_form_bodies(world):

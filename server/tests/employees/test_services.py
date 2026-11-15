@@ -2,7 +2,7 @@
 import pytest
 
 from hajiri.core.clock import npt_today
-from tests.support.sql import one, rows
+from tests.support.sql import execute, one, rows
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 from hajiri.employees import service as emp
 from tests.people.conftest import build_world
@@ -123,6 +123,23 @@ def test_a_save_that_changes_nothing_writes_nothing_and_fields_can_be_cleared(wo
     assert len(a) == 1 and str(a[0]['probation_end']) == '2025-07-01'
     with pytest.raises(BadRequestError, match='probation end cannot be before join date'):
         emp.update_employee(w.hr, w.peer_id, {'probationEnd': '2024-06-01'})
+
+
+def test_probation_ends_at_most_six_months_after_joining(world):
+    """Labour Act 2074 Sec 13 (hajiri.people.labour): checked on create and when either date changes, so a probation end
+    recorded before the rule never blocks other edits."""
+    w = world
+    with pytest.raises(ValidationError) as e:
+        emp.create_employee(w.hr, {'empCode': 'P1', 'nameEn': 'P', 'joinDate': '2026-01-10', 'probationEnd': '2026-08-01'})
+    assert e.value.issues[0]['path'] == 'probationEnd' and e.value.issues[0]['message'].endswith('(Labour Act 2074 Sec 13)')
+    pid = emp.create_employee(w.hr, {'empCode': 'P1', 'nameEn': 'P', 'joinDate': '2026-01-10', 'probationEnd': '2026-07-10'})
+    execute("UPDATE employee SET probation_end = '2026-12-31' WHERE id = %s", [pid])
+    emp.update_employee(w.hr, pid, {'phone': '9800000001'})
+    with pytest.raises(ValidationError):
+        emp.update_employee(w.hr, pid, {'probationEnd': '2026-12-30'})
+    with pytest.raises(ValidationError):
+        emp.update_employee(w.hr, pid, {'joinDate': '2026-01-11'})
+    assert emp.update_employee(w.hr, pid, {'probationEnd': '2026-07-01'})['probation_end'].isoformat() == '2026-07-01'
 
 
 def test_the_employee_page_names_the_current_branch_department_and_manager(world):

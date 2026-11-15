@@ -40,6 +40,7 @@ from hajiri.db.models import (
 from hajiri.files.store import attach_file, delete_file, read_file
 from hajiri.integrations.hooks import HireEvent, on_candidate_hired, run_hire_hooks  # noqa: F401  (re-exported)
 from hajiri.notifications.service import notify, user_id_for_employee
+from hajiri.people import labour
 from hajiri.workflow.service import DecisionContext, cancel_workflow, register_handler, register_summariser, start_workflow
 
 from . import serializers as S
@@ -1282,6 +1283,8 @@ def hire(user: AuthUser, app_id: str, body: dict) -> str:
         join_date = b.get('joinDate') or offer['join_date'].isoformat()
         if b.get('probationEnd') and b['probationEnd'] < join_date:
             raise BadRequestError('probation end cannot be before join date')
+        # Labour Act 2074 Sec 13: at most six months of probation.
+        labour.check_probation_end(date.fromisoformat(join_date), b.get('probationEnd') and date.fromisoformat(b['probationEnd']))
         emp = Employee.objects.create(
             company_id=company_id, emp_code=b['empCode'], name_en=app['name'], gender=b.get('gender'), join_date=join_date,
             designation=b.get('designation') or offer['designation'], phone=app['phone'], email=app['email'],
