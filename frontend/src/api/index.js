@@ -50,6 +50,8 @@ export const leave = {
   adjust: (b) => post('/leave/adjust', b),
   ledger: (employeeId) => get('/leave/ledger', { employeeId }),
   teamCalendar: (from, to) => get('/leave/team-calendar', { from, to }),
+  // The certificate file of a request (opens in a new tab; the server checks who may read it).
+  attachmentUrl: (requestId) => `/api/v1/leave/requests/${requestId}/attachment`,
   yearEnd: (asOf) => get('/leave/year-end', { asOf }),
   applyYearEnd: (asOf) => post('/leave/year-end', { asOf }),
 };

@@ -1,10 +1,26 @@
-import { Alert, Button, Drawer, Group, Modal, Select, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Timeline } from '@mantine/core';
+import {
+  Alert,
+  Anchor,
+  Button,
+  Drawer,
+  Group,
+  Modal,
+  Select,
+  SimpleGrid,
+  Stack,
+  Switch,
+  Text,
+  Textarea,
+  TextInput,
+  Timeline,
+} from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { leave as leaveApi, shifts as shiftApi } from '../../api';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
+import { FileUpload } from '../../components/FileUpload';
 import { DataTable } from '../../components/DataTable';
 import { Field, StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
@@ -14,6 +30,9 @@ import { fmtAd, fmtDateShort, fmtTime, NPT_OFFSET_MIN, todayNpt, addDays } from 
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
+
+/** A certificate uploaded as a file (older requests carry a reference text instead). */
+const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fmtDays = (n) => `${Number.isInteger(n) ? n : n.toFixed(1)} ${n === 1 ? 'day' : 'days'}`;
 
@@ -46,7 +65,7 @@ export function LeaveApplyForm({ employeeId, onDone }) {
   const byHours = hourly && canHourly;
   const hourWindow = byHours ? { fromTime, toTime } : {};
   const [reason, setReason] = useState('');
-  const [attachment, setAttachment] = useState('');
+  const [attachment, setAttachment] = useState(null); // the uploaded certificate {id, filename, ...}
   const [preview, setPreview] = useState(null);
   const [suggestion, setSuggestion] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -82,7 +101,7 @@ export function LeaveApplyForm({ employeeId, onDone }) {
         ...(half && !byHours ? { halfDay: halfWhich } : {}),
         ...hourWindow,
         ...(reason ? { reason } : {}),
-        ...(attachment ? { attachmentKey: attachment } : {}),
+        ...(attachment ? { attachmentKey: attachment.id } : {}),
       });
       toast.ok(
         `${r.explanation}${r.teamOverlap.length ? ` ${r.teamOverlap.join(', ')} are also off; your manager will see this.` : ''}`,
@@ -221,12 +240,17 @@ export function LeaveApplyForm({ employeeId, onDone }) {
         autosize
         minRows={2}
       />
-      <TextInput
-        label="Attachment reference"
-        description="Optional. For example a medical certificate number; required for sick leave over 3 days."
-        value={attachment}
-        onChange={(e) => setAttachment(e.currentTarget.value)}
-      />
+      <Stack gap={4}>
+        <Text size="sm" fw={500}>
+          Medical certificate
+        </Text>
+        <Text size="xs" c="dimmed">
+          {selectedType?.certificate_after_days != null
+            ? `Required for more than ${selectedType.certificate_after_days} consecutive days of ${selectedType.name_en}. A PDF or photo, up to 4 MB; only you, your manager, the approvers and HR can open it.`
+            : 'Optional. A PDF or photo, up to 4 MB; only you, your manager, the approvers and HR can open it.'}
+        </Text>
+        <FileUpload purpose="leave_certificate" value={attachment} onChange={setAttachment} label="Upload certificate" />
+      </Stack>
       <Group justify="flex-end">
         <Button loading={busy} disabled={!typeId || !from || !to} onClick={submit}>
           Send request
@@ -321,6 +345,23 @@ export default function LeavePage() {
                 </span>
               ),
               align: 'right',
+            },
+            {
+              key: 'cert',
+              header: 'Certificate',
+              hideOnMobile: true,
+              render: (r) =>
+                FILE_ID.test(r.attachment_key ?? '') ? (
+                  <Anchor
+                    size="sm"
+                    href={leaveApi.attachmentUrl(r.id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    Open
+                  </Anchor>
+                ) : null,
             },
             { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
             {

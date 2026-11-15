@@ -29,14 +29,16 @@ from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_not_self, has_module
 from hajiri.core.bsdate import bs_range
 from hajiri.core.clock import npt_today as _npt_today
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from hajiri.core.scoping import as_uuid
+from hajiri.core.scoping import as_uuid, get_or_404, is_uuid
 from hajiri.core.settings_store import get_setting
 from hajiri.core.validation import plain, validate
 from hajiri.db.models import (
     AttendanceDay, Employee, EmployeeAssignment, LeaveLedger, LeaveRequest, LeaveType,
 )
+from hajiri.files.store import attach_file, file_meta, read_file
 from hajiri.notifications.service import notify, user_id_for_employee  # noqa: F401 (user_id_for_employee: callers)
-from hajiri.workflow.service import DecisionContext, assert_manages, cancel_workflow, register_handler, start_workflow
+from hajiri.workflow.service import (DecisionContext, assert_manages, can_view, cancel_workflow, instance_in,
+                                     register_handler, start_workflow)
 
 from .accrual import allocate_annual_leave, expire_substitute_leave, run_leave_catch_up, run_monthly_accrual  # noqa: F401
 from .filters import LeaveRequestFilter
@@ -420,6 +422,12 @@ def create_request(user: AuthUser, body: dict) -> dict:
     if t['certificate_after_days'] is not None and days > t['certificate_after_days'] and not b.get('attachmentKey'):
         raise BadRequestError(f"a medical certificate is required for more than {t['certificate_after_days']} consecutive days "
                               f"of {t['name_en']} (Sec 44(2))")
+    if b.get('attachmentKey'):
+        # SEC-A-13: the certificate is a file the requester uploaded for it (POST /files, purpose leave_certificate), not
+        # free text; attach_file below checks the owner, the purpose and that it is attached only once.
+        if not is_uuid(b['attachmentKey']):
+            raise BadRequestError('Upload the certificate as a file; attachmentKey is the id the upload returned.')
+        b['attachmentKey'] = str(as_uuid(b['attachmentKey']))
     if t['paid'] and t['event_days'] is None:
         allocate_annual_leave(emp['company_id'], npt_today(), employee_id)
     overlap = list(LeaveRequest.objects.for_company(emp['company_id'])
@@ -442,6 +450,9 @@ def create_request(user: AuthUser, body: dict) -> dict:
             bridge_type_id=bridge['typeId'] if bridge else None, bridge_from=day(bridge['from']) if bridge else None,
             bridge_to=day(bridge['to']) if bridge else None)
         request_id = str(lr.pk)
+        if b.get('attachmentKey'):
+            attach_file(company_id=emp['company_id'], file_id=b['attachmentKey'], user_id=user.id, purpose=CERTIFICATE,
+                        attached_to=f'leave_request:{request_id}')
         when = f"{bs_range(b['from'], b['to'])} {hourly['fromTime']}–{hourly['toTime']}" if hourly else bs_range(b['from'], b['to'])
         hours_part = f'{js(hours)} hour(s), ' if hourly else ''
         reason_part = f": {b['reason']}" if b.get('reason') else ''
@@ -470,6 +481,28 @@ def _check_balance(employee_id: str, t: dict, days: float, own_bridge: float, br
                 f"You have {fixed(available, 1)} days of {t['name_en']} left but this request needs {js(days)}. Change the dates, "
                 f'or apply {fixed(days - paid_days, 1)} day(s) as unpaid leave.',
                 {'paidDays': out(paid_days), 'lwpDays': out(days - paid_days)})
+
+
+CERTIFICATE = 'leave_certificate'
+
+
+def request_attachment(user: AuthUser, request_id: str) -> dict:
+    """GET /leave/requests/:id/attachment: the certificate file of a request, for the people who may read the request's
+    approval (the employee, their line manager, HR, the approvers and anyone who acted on it) and whoever filed it.
+    Each opening is audited (a medical certificate is sensitive). Requests filed before uploads were required carry
+    only a reference text and have no file."""
+    company_id = _company_of(user)
+    lr = get_or_404(LeaveRequest.objects.only('id', 'employee_id', 'attachment_key', 'workflow_instance_id', 'created_by_id'),
+                    company_id, 'leave request not found', pk=request_id)
+    inst = instance_in(company_id, str(lr.workflow_instance_id)) if lr.workflow_instance_id else None
+    filed_it = bool(lr.created_by_id) and str(lr.created_by_id) == str(user.id)
+    if not filed_it and not (inst is not None and can_view(user, inst)):
+        assert_manages(user, str(lr.employee_id), 'attendance')
+    meta = file_meta(company_id, lr.attachment_key) if lr.attachment_key and is_uuid(lr.attachment_key) else None
+    if not meta or meta['purpose'] != CERTIFICATE or meta['attached_to'] != f'leave_request:{lr.pk}':
+        raise NotFoundError('this request has no certificate file')
+    audit('view_attachment', 'leave_request', actor_id=user.id, row_id=str(lr.pk), after={'fileId': meta['id']})
+    return read_file(company_id, meta['id'])
 
 
 _LIST_FIELDS = ('id', 'employee_id', 'leave_type_id', 'from_date', 'to_date', 'half_day', 'days_requested', 'reason',

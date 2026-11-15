@@ -13,6 +13,7 @@ from rest_framework.views import APIView
 from hajiri.core.api import HasModule, HasRole, IsSignedIn
 from hajiri.core.api import exception_handler as default_handler
 from hajiri.core.validation import parse_uuid, plain, validate
+from hajiri.files.store import stored_file_response
 
 from . import services
 from .serializers import (
@@ -104,6 +105,15 @@ class CancelView(LeaveApiView):
     def post(self, request, id):
         services.cancel_request(request.user, parse_uuid(id), request.data or {})
         return Response({'ok': True})
+
+
+class AttachmentView(LeaveApiView):
+    """/api/v1/leave/requests/<id>/attachment: the request's certificate file (employee, manager, HR, approvers)."""
+
+    @extend_schema(responses={(200, 'application/octet-stream'): bytes})
+    def get(self, request, id):
+        return stored_file_response(services.request_attachment(request.user, parse_uuid(id)),
+                                    download=request.query_params.get('download') == '1')
 
 
 class AccrualRunView(LeaveApiView):
