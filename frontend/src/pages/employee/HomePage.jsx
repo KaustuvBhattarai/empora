@@ -207,14 +207,15 @@ export default function HomePage() {
     }
     setBusy(true);
     // One idempotency key per attempted punch; reused only when retrying the same direction so a failed IN never swallows a later OUT.
+    // Kept for this tab only (sessionStorage), so it does not stay behind on a shared computer.
     let key = crypto.randomUUID();
     try {
-      const saved = JSON.parse(localStorage.getItem('hajiri.punchKey') ?? 'null');
+      const saved = JSON.parse(sessionStorage.getItem('hajiri.punchKey') ?? 'null');
       if (saved && saved.direction === direction) key = saved.key;
+      sessionStorage.setItem('hajiri.punchKey', JSON.stringify({ key, direction }));
     } catch {
-      /* ignore */
+      /* storage unavailable: the key still covers this attempt */
     }
-    localStorage.setItem('hajiri.punchKey', JSON.stringify({ key, direction }));
     try {
       const pos = await getPosition();
       const res = await punchApi.create({
@@ -226,7 +227,7 @@ export default function HomePage() {
         ...(why ? { reason: why } : {}),
         ...(photo ? { selfie: photo } : {}),
       });
-      localStorage.removeItem('hajiri.punchKey');
+      sessionStorage.removeItem('hajiri.punchKey');
       if (res.duplicate)
         toast.info(`Already recorded: ${directionLabel(res.punch.direction).toLowerCase()} at ${fmtTime(res.punch.punched_at)}.`);
       else toast.ok(res.message ?? `${directionLabel(direction)} at ${fmtTime(res.punch.punched_at)}.`);
@@ -237,7 +238,7 @@ export default function HomePage() {
       await Promise.all([today.reload(), me.reload()]);
     } catch (e) {
       if (isOfflineError(e)) {
-        localStorage.removeItem('hajiri.punchKey');
+        sessionStorage.removeItem('hajiri.punchKey');
         saveOffline();
         return;
       }

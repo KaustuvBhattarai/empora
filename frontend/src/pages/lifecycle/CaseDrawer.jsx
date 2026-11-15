@@ -24,6 +24,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
 import { fmtAd, relativeTime, todayNpt } from '../../lib/format';
+import { safeNext } from '../../lib/group';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
@@ -115,7 +116,7 @@ export function TaskRow({ task, onChanged, canSkip }) {
         />
         <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
           <Text size="sm" fw={500} {...(task.status !== 'open' ? { td: 'line-through', c: 'dimmed' } : {})}>
-            {task.link && task.status === 'open' ? (
+            {task.link && task.status === 'open' && safeNext(task.link) === task.link ? (
               <Anchor component={Link} to={task.link} inherit>
                 {task.title}
               </Anchor>
