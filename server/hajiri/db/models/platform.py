@@ -237,8 +237,9 @@ class LoginChallenge(models.Model):
     user_agent = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
 
-    company_scope = 'user__company'
-    objects = CompanyQuerySet.as_manager()
+    # Sign-in data of an account, which can work in several companies: not company data, so no for_company()
+    # (the old scope, the account's home company, would have been a trap; SEC-C-01).
+    objects = models.Manager()
 
     class Meta:
         db_table = 'login_challenge'
@@ -394,8 +395,9 @@ class UserRecoveryCode(models.Model):
     used_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
 
-    company_scope = 'user__company'
-    objects = CompanyQuerySet.as_manager()
+    # Sign-in data of an account, which can work in several companies: not company data, so no for_company()
+    # (the old scope, the account's home company, would have been a trap; SEC-C-01).
+    objects = models.Manager()
 
     class Meta:
         db_table = 'user_recovery_code'

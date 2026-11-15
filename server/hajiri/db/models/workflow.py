@@ -26,7 +26,8 @@ class ApprovalAction(models.Model):
     # reason (SEC-A-05). False for every decision made before it was recorded.
     override = models.BooleanField(db_default=False)
 
-    company_scope = 'actor__company'
+    # The request's company, not the actor's home company (SEC-C-01): an approver may work in several companies.
+    company_scope = 'instance__company'
     objects = CompanyQuerySet.as_manager()
 
     class Meta:

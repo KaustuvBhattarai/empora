@@ -195,7 +195,7 @@ class GrievanceNote(models.Model):
     body_enc = models.BinaryField()
     created_at = models.DateTimeField(db_default=Now())
 
-    company_scope = 'author__company'
+    company_scope = 'grievance__company'     # the grievance's company, not the author's home (SEC-C-01)
     objects = CompanyQuerySet.as_manager()
 
     class Meta:
