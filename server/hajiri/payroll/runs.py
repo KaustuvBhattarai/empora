@@ -28,7 +28,8 @@ from hajiri.core.bsdate import bs_month_name
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnprocessableError
 from hajiri.core.scoping import as_uuid
 from hajiri.core.settings_store import get_setting
-from hajiri.db.models import (AttendanceDay, AuditLog, Employee, LeaveLedger, LeaveRequest, Loan, LoanInstallment, OtSlip, PayrollInput,
+from hajiri.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, Employee, LeaveLedger, LeaveRequest, Loan, LoanInstallment,
+                              OtSlip, PayrollInput,
                               PayrollPeriod, PayrollRun, Payslip, PayslipLine, RegularisationRequest, SalaryAssignment,
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from hajiri.notifications.service import notify, user_id_for_employee
@@ -312,6 +313,11 @@ def preflight(company_id: str, run: dict) -> dict:
                                                        **in_period).count()
     if pending_reg > 0:
         warnings.append({'code': 'pending_regularisations', 'message': 'Regularisation requests still pending', 'count': pending_reg})
+    waiting = changes_waiting(company_id, ids, p)
+    if waiting:
+        warnings.append({'code': 'attendance_changes_pending', 'count': waiting, 'to': '/approvals?kind=attendance_change_request',
+                         'message': 'Attendance entered by hand is waiting for a second approval. Pay includes it only once it is '
+                                    'approved; until then its days can show as missing or absent'})
     pending_leave = LeaveRequest.objects.filter(employee_id__in=ids, status=LeaveRequest.Status.PENDING, from_date__lte=p['end_ad'],
                                                 to_date__gte=p['start_ad']).count()
     if pending_leave > 0:
@@ -507,6 +513,20 @@ def _attendance(employee_id: str, from_: str, to: str) -> dict:
         lop=LOSS_OF_PAY, unscheduled=Count('id', filter=Q(status=Day.UNSCHEDULED)), rows=Count('id', filter=Q(local_date__lte=now)))
     past = _days_between(from_, min(to, now)) + 1 if from_ <= now else 0
     return {'lop': a['lop'], 'unscheduled': a['unscheduled'], 'missing': max(0, past - a['rows'])}
+
+
+def changes_waiting(company_id: str, ids, p: dict) -> int:
+    """Hand-entered attendance (manual punches, uploads) past the daily limits that waits for a second HR user
+    (SEC-C-03) and touches one of the run's employees on a day it pays. It reaches attendance, and pay, only once
+    approved."""
+    lo, hi, people = str(p['start_ad']), str(p['end_ad']), {str(i) for i in ids}
+    n = 0
+    for summary in (AttendanceChangeRequest.objects.for_company(company_id)
+                    .filter(status=AttendanceChangeRequest.Status.PENDING).values_list('summary', flat=True)):
+        summary = summary if isinstance(summary, dict) else {}
+        if people & {str(e) for e in summary.get('employeeIds') or []} and any(lo <= str(d) <= hi for d in summary.get('dates') or []):
+            n += 1
+    return n
 
 
 def late_ot_slips(qs, before: str):
@@ -1225,18 +1245,21 @@ def mark_run(company_id: str, run_id: str, actor_id: str, roles, to: str, refere
 
 
 def _assert_overtime_unchanged(run_id: str) -> None:
-    """Lock: the overtime a payslip pays must still be approved with the same minutes (not rejected, re-approved or paid
-    by another run since the calculation)."""
+    """Lock: the overtime a payslip pays must still be approved with the same minutes (not rejected, re-approved,
+    turned into substitute leave or paid by another run since the calculation)."""
     want: dict[str, int] = {}
     for snap in Payslip.objects.filter(run_id=run_id).values_list('inputs_snapshot', flat=True):
         for sl in (snap or {}).get('otSlips') or []:
             want[sl['id']] = sl['min']
     if not want:
         return
-    now = dict(OtSlip.objects.filter(pk__in=list(want), status=OtSlip.Status.APPROVED).values_list('id', 'approved_min'))
-    if {str(k): v for k, v in now.items()} != want:
-        raise ConflictError('overtime included in this run changed (rejected, re-approved or paid by another run) since it was '
-                            'calculated; calculate the run again')
+    # Row locks (SEC-A-22): a decision on one of these slips while the run locks (a rejection, or substitute leave given
+    # instead of pay: the overtime screens lock the slip too) waits for the lock, then finds the slip posted.
+    now = {str(i): m for i, st, m in OtSlip.objects.select_for_update().filter(pk__in=list(want))
+           .values_list('id', 'status', 'approved_min') if st == OtSlip.Status.APPROVED}
+    if now != want:
+        raise ConflictError('overtime included in this run changed (rejected, re-approved, turned into substitute leave or paid '
+                            'by another run) since it was calculated; calculate the run again')
 
 
 def _post_overtime(run: dict, pp: dict) -> int:
