@@ -102,7 +102,15 @@ describe('visibleNav per role', () => {
 
   it('adds the team pages for a manager, without the attendance-admin ones', () => {
     const m = menu(ROLE.manager);
-    expect(m.attendance).toEqual(['/attendance', '/attendance/from-home', '/attendance/visits', '/attendance/issues', '/attendance/fix']);
+    // Overtime: a line manager decides their team's pre-approvals and overtime slips.
+    expect(m.attendance).toEqual([
+      '/attendance',
+      '/attendance/from-home',
+      '/attendance/visits',
+      '/attendance/issues',
+      '/attendance/fix',
+      '/attendance/overtime',
+    ]);
     expect(m.leave).toEqual(['/leave']);
     expect(m.schedules).toEqual(['/attendance/rosters', '/attendance/timesheets']);
     expect(m.expenses).toEqual(['/expenses', '/expenses/travel']);

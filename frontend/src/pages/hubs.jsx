@@ -40,6 +40,7 @@ const TempAssignmentsPage = lazy(() => import('./relations/TempAssignmentsPage')
 const KyePage = lazy(() => import('./relations/KyePage'));
 const RegisteredDevicesPage = lazy(() => import('./relations/RegisteredDevicesPage'));
 const MyAttendancePage = lazy(() => import('./employee/MyAttendancePage'));
+const MyOvertimePage = lazy(() => import('./employee/MyOvertimePage'));
 const PayslipsPage = lazy(() => import('./employee/PayslipsPage'));
 const EmployeesPage = lazy(() => import('./hr/EmployeesPage'));
 const SecurityPage = lazy(() => import('./employee/SecurityPage'));
@@ -222,6 +223,7 @@ export function MyAttendanceHub() {
       pages={[
         { path: '/me/attendance', element: <MyAttendancePage /> },
         { path: '/me/attendance/roster', element: <MyRosterPage /> },
+        { path: '/me/attendance/overtime', element: <MyOvertimePage /> },
         { path: '/me/attendance/visits', element: <MyFieldVisitsPage /> },
         { path: '/me/attendance/kiosk', element: <MyKioskPage /> },
         { path: '/me/attendance/devices', element: <MyDevicesPage /> },

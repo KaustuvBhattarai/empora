@@ -66,15 +66,27 @@ export const regularisation = {
   cancel: (id) => post(`/regularisation/${id}/cancel`),
 };
 
+// `expectedStatus` is the slip status the reviewer saw: a slip someone else decided meanwhile answers 409 (SEC-A-22).
+const withExpected = (b, expectedStatus) => (expectedStatus ? { ...b, expectedStatus } : b);
 export const ot = {
+  policy: () => get('/ot/policy'),
   request: (b) => post('/ot/requests', b),
+  requestMany: (b) => post('/ot/requests/bulk', b),
+  updateRequest: (id, b) => patch(`/ot/requests/${id}`, b),
   requests: (q) => get('/ot/requests', q),
   cancelRequest: (id) => post(`/ot/requests/${id}/cancel`),
+  unapproved: (q) => get('/ot/unapproved', q),
   slips: (q) => get('/ot/slips', q),
-  approveSlip: (id, approvedMin) => post(`/ot/slips/${id}/approve`, approvedMin !== undefined ? { approvedMin } : {}),
-  rejectSlip: (id, reason) => post(`/ot/slips/${id}/reject`, { reason }),
-  compOff: (id) => post(`/ot/slips/${id}/comp-off`),
-  registerCsv: (from, to) => download(`/ot/register?from=${from}&to=${to}&format=csv`, `ot-register-${from}_${to}.csv`),
+  approveSlip: (id, approvedMin, expectedStatus) =>
+    post(`/ot/slips/${id}/approve`, withExpected(approvedMin !== undefined ? { approvedMin } : {}, expectedStatus)),
+  bulkApproveSlips: (ids, expectedStatus) => post('/ot/slips/bulk-approve', withExpected({ ids }, expectedStatus)),
+  rejectSlip: (id, reason, expectedStatus) => post(`/ot/slips/${id}/reject`, withExpected({ reason }, expectedStatus)),
+  compOff: (id, expectedStatus) => post(`/ot/slips/${id}/comp-off`, withExpected({}, expectedStatus)),
+  registerCsv: (from, to, status) =>
+    download(
+      `/ot/register?from=${from}&to=${to}&format=csv${status ? `&status=${status}` : ''}`,
+      `ot-register-${from}_${to}${status ? `-${status}` : ''}.csv`,
+    ),
 };
 
 export const shifts = {
