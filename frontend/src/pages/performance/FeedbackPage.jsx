@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider';
 import { performance as perfApi } from '../../api/performance';
 import { EmptyState } from '../../components/EmptyState';
-import { SectionTitle } from '../../components/PageHeader';
+import { ErrorState, LoadingState } from '../../components/feedback';
+import { PageHeader } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { ColleaguePicker, fmtDateTime, ICON } from './parts';
@@ -22,8 +23,9 @@ export default function FeedbackPage() {
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Feedback goes to the person and their manager. Mark it private to share it with their manager only."
+      <PageHeader
+        title="Feedback"
+        subtitle="Feedback goes to the person and their manager. Mark it private to share it with their manager only."
         actions={
           <Group gap="xs" wrap="wrap">
             <SegmentedControl
@@ -44,10 +46,12 @@ export default function FeedbackPage() {
             </Button>
           </Group>
         }
-      >
-        Feedback
-      </SectionTitle>
-      {!q.loading && rows.length === 0 ? (
+      />
+      {q.error ? (
+        <ErrorState error={q.error} title="Feedback could not be loaded" onRetry={() => void q.reload()} />
+      ) : q.loading && !q.data ? (
+        <LoadingState label="Loading feedback" lines={3} height={72} />
+      ) : rows.length === 0 ? (
         <EmptyState
           icon={<IconMessageCircle size={20} stroke={1.6} />}
           title={box === 'received' ? 'No feedback yet' : box === 'given' ? 'You have not given feedback yet' : 'No open requests'}

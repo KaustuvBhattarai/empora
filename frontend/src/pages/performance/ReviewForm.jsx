@@ -18,6 +18,8 @@ import { IconCheck, IconPrinter, IconX } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { learning as lrnApi, performance as perfApi } from '../../api/performance';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
+import { ExpandableText } from '../../components/ExpandableText';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { fmtDateShort } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -35,9 +37,11 @@ export function ReviewForm({ reviewId, onClose, onChanged }) {
   return (
     <Drawer opened={!!reviewId} onClose={onClose} position="right" size="xl" title={d ? `${d.cycle.name}: ${d.review.name_en}` : 'Review'}>
       {!d ? (
-        <Text c="dimmed" size="sm">
-          {q.loading ? 'Loading…' : (q.error ?? '')}
-        </Text>
+        q.error ? (
+          <ErrorState error={q.error} title="This review could not be loaded" onRetry={() => void q.reload()} />
+        ) : (
+          <LoadingState label="Loading the review" lines={4} />
+        )
       ) : (
         <ReviewBody
           key={d.review.id}
@@ -227,9 +231,9 @@ function ReviewBody({ d, reload }) {
                           {i.title}
                         </Text>
                         {i.detail ? (
-                          <Text size="xs" c="dimmed" lineClamp={2}>
+                          <ExpandableText size="xs" c="dimmed" lines={2}>
                             {i.detail}
-                          </Text>
+                          </ExpandableText>
                         ) : null}
                       </div>
                       {type === 'goal' ? (

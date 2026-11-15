@@ -18,8 +18,10 @@ import { IconCertificate, IconSchool } from '@tabler/icons-react';
 import { useState } from 'react';
 import { learning as lrnApi } from '../../api/performance';
 import { EmptyState } from '../../components/EmptyState';
+import { ExpandableText } from '../../components/ExpandableText';
 import { FileUpload } from '../../components/FileUpload';
-import { SectionTitle } from '../../components/PageHeader';
+import { ErrorState, LoadingState } from '../../components/feedback';
+import { PageHeader } from '../../components/PageHeader';
 import { fmtDateShort, fmtMoney, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -69,24 +71,28 @@ export default function MyLearningPage() {
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Courses you are enrolled in, assessments to take and your certificates. Request a course from the catalogue; your manager approves it."
+      <PageHeader
+        title="Learning"
+        subtitle="Courses you are enrolled in, assessments to take and your certificates. Request a course from the catalogue; your manager approves it."
         actions={
           <SegmentedControl
             size="xs"
             value={view}
             onChange={(v) => setView(v)}
+            aria-label="Show"
             data={[
               { value: 'mine', label: 'My learning' },
               { value: 'catalogue', label: 'Catalogue' },
             ]}
           />
         }
-      >
-        Learning
-      </SectionTitle>
+      />
       {view === 'mine' ? (
-        !mine.loading && rows.length === 0 ? (
+        mine.error ? (
+          <ErrorState error={mine.error} title="Your training could not be loaded" onRetry={() => void mine.reload()} />
+        ) : mine.loading && !mine.data ? (
+          <LoadingState label="Loading your training" lines={2} height={96} />
+        ) : rows.length === 0 ? (
           <EmptyState
             icon={<IconSchool size={20} stroke={1.6} />}
             title="No training yet"
@@ -173,7 +179,11 @@ export default function MyLearningPage() {
             ))}
           </SimpleGrid>
         )
-      ) : !cat.loading && (cat.data?.courses ?? []).length === 0 ? (
+      ) : cat.error ? (
+        <ErrorState error={cat.error} title="The catalogue could not be loaded" onRetry={() => void cat.reload()} />
+      ) : cat.loading && !cat.data ? (
+        <LoadingState label="Loading the catalogue" lines={2} height={96} />
+      ) : (cat.data?.courses ?? []).length === 0 ? (
         <EmptyState icon={<IconSchool size={20} stroke={1.6} />} title="The catalogue is empty" hint="HR adds courses here." />
       ) : (
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
@@ -198,9 +208,9 @@ export default function MyLearningPage() {
                       .join(' · ')}
                   </Text>
                   {c.description ? (
-                    <Text size="sm" lineClamp={3}>
+                    <ExpandableText size="sm" lines={3}>
                       {c.description}
-                    </Text>
+                    </ExpandableText>
                   ) : null}
                   {c.next_session ? (
                     <Text size="xs" c="dimmed">
@@ -286,7 +296,7 @@ function JoinModal({ course, onClose, onDone }) {
         ) : null}
         {course && Number(course.cost) > 0 ? (
           <Text size="sm" c="dimmed">
-            Cost to the company: NPR {fmtMoney(course.cost)}
+            Cost to the company: {fmtMoney(course.cost)}
           </Text>
         ) : null}
         <Textarea label="Why this course?" autosize minRows={2} value={reason} onChange={(e) => setReason(e.currentTarget.value)} />
