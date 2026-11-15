@@ -29,6 +29,8 @@ export function signInError(e, step = 'password') {
   }
   if (/invalid email or password|incorrect (email|password)|wrong password/i.test(msg))
     return { message: 'The email or password is not right. Check both and try again.' };
+  if (/temporary password has expired/i.test(msg))
+    return { message: 'This temporary password has expired. Ask your HR team to reset your password again.' };
   if (/temporarily locked|account (is )?locked/i.test(msg))
     return {
       message: 'This account is locked for a short while after too many failed sign-ins. Try again later, or ask your administrator.',

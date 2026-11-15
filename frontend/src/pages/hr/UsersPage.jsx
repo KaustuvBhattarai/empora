@@ -1,19 +1,23 @@
 import {
+  Alert,
   Avatar,
   Badge,
   Button,
+  Code,
+  CopyButton,
   Drawer,
   Group,
   Modal,
   MultiSelect,
   PasswordInput,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
   Text,
   TextInput,
 } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
+import { IconCheck, IconCopy, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { auth as authApi, employees as empApi } from '../../api';
 import { security } from '../../api/security';
@@ -24,16 +28,92 @@ import { ROLE_HELP, ROLE_LABEL } from '../../lib/access';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
 import { relativeTime } from '../../lib/format';
+import { RESET_METHODS, validUntil } from '../../lib/recovery';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
 const ROLES = ['admin', 'hr', 'manager', 'employee', 'payroll_admin', 'attendance_admin', 'recruiter', 'executive'];
 const ROLE_OPTIONS = ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }));
 
+/** What HR hands over after a password reset: shown once, never kept by Hajiri or e-mailed. */
+function ResetSecret({ result }) {
+  const temporary = result.method === 'temporary';
+  const secret = temporary ? result.temporaryPassword : result.resetUrl;
+  return (
+    <Stack gap="sm">
+      <Alert color="yellow" variant="light" radius="md">
+        Shown only now. Hajiri does not keep it and does not send it anywhere, so give it to {result.user.name} in person or by a message
+        only they can read.
+      </Alert>
+      <Text size="sm" fw={500}>
+        {temporary ? 'Temporary password' : 'Reset link'}
+      </Text>
+      <Code
+        block
+        style={{
+          fontSize: temporary ? 20 : 13,
+          letterSpacing: temporary ? '0.06em' : undefined,
+          whiteSpace: 'pre-wrap',
+          overflowWrap: 'anywhere',
+        }}
+      >
+        {secret}
+      </Code>
+      <CopyButton value={secret}>
+        {({ copied, copy }) => (
+          <Button
+            variant="default"
+            size="xs"
+            style={{ alignSelf: 'flex-start' }}
+            leftSection={copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+            onClick={copy}
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </Button>
+        )}
+      </CopyButton>
+      <Text size="sm" c="dimmed">
+        {temporary
+          ? `Works until ${validUntil(result.expiresAt)}. They sign in with ${result.user.email} and this password, then choose their own.`
+          : `Works once, until ${validUntil(result.expiresAt)}. It opens a page where they choose their own password, then they sign in with ${result.user.email}.`}{' '}
+        If they use two-step sign-in, they still need their code.
+      </Text>
+    </Stack>
+  );
+}
+
 export default function UsersPage() {
   const { hasRole, user: me } = useAuth();
   const [resetFor, setResetFor] = useState(null);
   const [resetReason, setResetReason] = useState('');
+  // Password reset (docs/security/remediation/account-recovery.md): the row, the method, the reason, the one-time answer.
+  const [pwFor, setPwFor] = useState(null);
+  const [pwMethod, setPwMethod] = useState('temporary');
+  const [pwReason, setPwReason] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwResult, setPwResult] = useState(null);
+  const openPasswordReset = (u) => {
+    setPwFor(u);
+    setPwMethod('temporary');
+    setPwReason('');
+    setPwResult(null);
+  };
+  const closePasswordReset = () => {
+    setPwFor(null);
+    setPwResult(null);
+  };
+  const submitPasswordReset = async () => {
+    if (!pwFor) return;
+    setPwBusy(true);
+    try {
+      setPwResult(await authApi.resetUserPassword(pwFor.id, pwMethod, pwReason.trim()));
+      await q.reload();
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setPwBusy(false);
+    }
+  };
   const q = useQuery(() => authApi.users(), []);
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState('');
@@ -197,24 +277,32 @@ export default function UsersPage() {
             key: 'a',
             header: '',
             align: 'right',
-            render: (u) =>
-              isAdmin ? (
-                <Button
-                  size="xs"
-                  variant="subtle"
-                  color={u.status === 'active' ? 'red' : 'gray'}
-                  onClick={async () => {
-                    try {
-                      await authApi.updateUser(u.id, { status: u.status === 'active' ? 'disabled' : 'active' });
-                      await q.reload();
-                    } catch (e) {
-                      toast.err(e);
-                    }
-                  }}
-                >
-                  {u.status === 'active' ? 'Disable' : 'Activate'}
-                </Button>
-              ) : null,
+            render: (u) => (
+              <Group gap={4} justify="flex-end" wrap="nowrap">
+                {u.can_reset_password ? (
+                  <Button size="xs" variant="subtle" onClick={() => openPasswordReset(u)}>
+                    Reset password
+                  </Button>
+                ) : null}
+                {isAdmin ? (
+                  <Button
+                    size="xs"
+                    variant="subtle"
+                    color={u.status === 'active' ? 'red' : 'gray'}
+                    onClick={async () => {
+                      try {
+                        await authApi.updateUser(u.id, { status: u.status === 'active' ? 'disabled' : 'active' });
+                        await q.reload();
+                      } catch (e) {
+                        toast.err(e);
+                      }
+                    }}
+                  >
+                    {u.status === 'active' ? 'Disable' : 'Activate'}
+                  </Button>
+                ) : null}
+              </Group>
+            ),
           },
         ]}
       />
@@ -251,6 +339,54 @@ export default function UsersPage() {
             </Button>
           </Group>
         </Stack>
+      </Modal>
+      <Modal
+        opened={!!pwFor}
+        onClose={closePasswordReset}
+        closeOnClickOutside={!pwResult}
+        title={<Text fw={600}>{pwResult ? `New password for ${pwFor?.name}` : 'Reset password'}</Text>}
+        centered
+      >
+        {pwResult ? (
+          <Stack>
+            <ResetSecret result={pwResult} />
+            <Group justify="flex-end">
+              <Button onClick={closePasswordReset}>Done</Button>
+            </Group>
+          </Stack>
+        ) : (
+          <Stack>
+            <Text size="sm" c="dimmed">
+              For someone who forgot their password and cannot reset it by email. {pwFor?.name}&apos;s current password stops working at
+              once and they are signed out everywhere. Their two-step sign-in is not changed.
+            </Text>
+            <SegmentedControl
+              fullWidth
+              value={pwMethod}
+              onChange={setPwMethod}
+              aria-label="How to reset"
+              data={RESET_METHODS.map((m) => ({ value: m.value, label: m.label }))}
+            />
+            <Text size="xs" c="dimmed">
+              {RESET_METHODS.find((m) => m.value === pwMethod)?.help}
+            </Text>
+            <TextInput
+              label="Reason"
+              description="Kept in the audit log, with how you checked who they are."
+              value={pwReason}
+              onChange={(e) => setPwReason(e.currentTarget.value)}
+              placeholder="Forgot password; checked their ID card at the HR desk"
+            />
+            <Group justify="flex-end" gap="xs">
+              <Button variant="default" onClick={closePasswordReset}>
+                Cancel
+              </Button>
+              <Button color="red" loading={pwBusy} disabled={pwReason.trim().length < 3} onClick={submitPasswordReset}>
+                Reset password
+              </Button>
+            </Group>
+          </Stack>
+        )}
       </Modal>
       <Drawer opened={open} onClose={() => setOpen(false)} title="Add user" position="right" size="md">
         <Stack gap="md">

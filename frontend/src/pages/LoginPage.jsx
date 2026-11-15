@@ -1,7 +1,8 @@
 import { Alert, Anchor, Button, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
 import { IconAlertCircle, IconArrowLeft } from '@tabler/icons-react';
-import { useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { auth as authApi } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { AuthLayout } from '../components/AuthLayout';
 import { signInError } from '../lib/errors';
@@ -29,7 +30,8 @@ function useCapsLock() {
  * Sign in (BRIEF §4.6, audit 03 §2.12): email and password, then the authenticator code or a recovery code when the
  * account has two-step sign-in. The flows are the existing ones in auth/AuthProvider (login, completeTwoFactor);
  * this page never handles a token. Errors are said in plain words (lib/errors signInError). Nothing about the company
- * or the server is shown before sign-in.
+ * or the server is shown before sign-in. "Forgot password?" leads to the e-mailed reset link where the server sends
+ * e-mail; otherwise, and for people without a work email, HR resets the password (pages/ForgotPasswordPage).
  */
 export default function LoginPage() {
   const { user, login, completeTwoFactor, loading } = useAuth();
@@ -43,6 +45,18 @@ export default function LoginPage() {
   const [code, setCode] = useState('');
   const [useRecovery, setUseRecovery] = useState(false);
   const [capsLock, capsProps] = useCapsLock();
+  const [resetByEmail, setResetByEmail] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    authApi
+      .recovery()
+      .then((r) => live && setResetByEmail(!!r.byEmail))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const next = (u) => (u.mustChangePassword ? '/change-password' : u.mustSetUpTwoFactor ? '/setup-two-step' : (loc.state?.from ?? '/'));
   if (!loading && user) return <Navigate to={next(user)} replace />;
@@ -213,9 +227,20 @@ export default function LoginPage() {
         <Button type="submit" loading={busy} size="md" fullWidth>
           Sign in
         </Button>
-        <Text size="sm" c="dimmed">
-          Forgot your password? Ask your administrator to reset it.
-        </Text>
+        {resetByEmail ? (
+          <Stack gap={4}>
+            <Anchor component={Link} to="/forgot-password" size="sm" style={{ alignSelf: 'flex-start' }}>
+              Forgot password?
+            </Anchor>
+            <Text size="xs" c="dimmed">
+              No work email? Ask your HR team to reset your password.
+            </Text>
+          </Stack>
+        ) : (
+          <Text size="sm" c="dimmed">
+            Forgot your password? Ask your HR team to reset it.
+          </Text>
+        )}
       </Stack>
     </AuthLayout>
   );

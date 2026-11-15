@@ -999,7 +999,7 @@ export const SECTIONS = [
             path: '/settings/users',
             label: 'Users & roles',
             description: 'Who can sign in, and what each person may do.',
-            keywords: ['users', 'roles', 'permissions', 'access', 'two-step reset'],
+            keywords: ['users', 'roles', 'permissions', 'access', 'two-step reset', 'password reset'],
           },
           {
             path: '/settings/approvals',
