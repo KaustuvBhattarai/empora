@@ -1,0 +1,82 @@
+"""
+The data-subject export covers every table that refers to the employee, or says why not (hajiri.privacy.dsar), and
+never carries a secret column. Synthetic data only.
+"""
+import json
+from datetime import date
+
+import pytest
+from django.apps import apps
+
+from hajiri.db.models import AppUser, Employee, KioskCredential, PayrollPeriod, PayrollRun, Payslip, PayslipLine, PerfFeedback
+from hajiri.privacy import dsar
+from tests.devices.jsonapi import Api
+
+B = '/api/v1/biometrics'
+
+
+def references_to_employee() -> set[str]:
+    return {f'{m._meta.db_table}.{f.name}' for m in apps.get_models() for f in m._meta.concrete_fields
+            if f.is_relation and f.related_model is Employee}
+
+
+def test_every_reference_to_the_employee_is_exported_or_excluded_with_a_reason():
+    refs = references_to_employee()
+    missing = sorted(refs - dsar.covered() - set(dsar.EXCLUDED))
+    assert not missing, (
+        'The data-subject export does not cover these references to the employee: ' + ', '.join(missing) + '. Add a '
+        'Section for each in hajiri/privacy/dsar.py, or list it in EXCLUDED there with the reason.')
+    # Nothing listed twice, nothing listed that no longer exists.
+    assert not (dsar.covered() & set(dsar.EXCLUDED))
+    stale = sorted((set(dsar.EXCLUDED) | dsar.covered()) - refs - {'employee'})
+    assert not stale, f'Listed in hajiri/privacy/dsar.py but no longer a reference to the employee: {stale}'
+    assert all(len(why) > 20 for why in dsar.EXCLUDED.values())
+
+
+def test_no_section_exports_a_secret_column():
+    for s in dsar.SECTIONS:
+        for c in s.columns():
+            assert not dsar._SECRET.search(c.split('__')[-1]), (s.key, c)
+    cols = {s.key: s.columns() for s in dsar.SECTIONS}
+    assert 'pin_hash' not in cols['kioskCredential'] and 'token_hash' not in cols['registeredDevices']
+    assert not {'password_hash', 'totp_secret_enc', 'totp_pending_enc'} & set(cols['account'])
+    assert 'image_enc' not in cols['punchPhotos'] and 'payload_enc' not in cols['profileChangeRequests']
+    assert 'manager_private_notes' not in cols['oneOnOnes'] and 'giver_employee_id' not in cols['feedbackReceived']
+    assert not any(c.endswith('_enc') for c in cols['grievances'] + cols['disciplinaryCases'])
+
+
+@pytest.fixture
+def sita_api(login_as, demo):
+    return Api(login_as(['employee'], demo['sita']).token)
+
+
+def test_the_export_holds_the_records_and_the_reasons(demo, sita_api, login_as):
+    sita = demo['sita']
+    period = PayrollPeriod.objects.create(company_id=demo['company_id'], bs_year=2083, bs_month=1,
+                                          start_ad=date(2026, 4, 14), end_ad=date(2026, 5, 14), days=31)
+    run = PayrollRun.objects.create(company_id=demo['company_id'], period=period, params={})
+    slip = Payslip.objects.create(run=run, employee_id=sita, inputs_snapshot={}, bs_days_in_month=31, paid_days=31,
+                                  gross=50000, taxable=50000, tds=500, total_deductions=500, net=49500)
+    PayslipLine.objects.create(payslip=slip, component_code='BASIC', type='earning', name_en='Basic', amount=50000,
+                               sort_order=1)
+    KioskCredential.objects.update_or_create(employee_id=sita, defaults={'pin_hash': 'scrypt$secret-hash',
+                                                                         'company_id': demo['company_id']})
+    PerfFeedback.objects.create(company_id=demo['company_id'], giver_employee_id=demo['ram'], subject_employee_id=sita,
+                                status='given', body='Great handover notes', private_to_manager=False)
+    PerfFeedback.objects.create(company_id=demo['company_id'], giver_employee_id=demo['ram'], subject_employee_id=sita,
+                                status='given', body='For the manager only', private_to_manager=True)
+    r = sita_api.get(f'{B}/dsar', {'employeeId': sita})
+    assert r.status_code == 200
+    body = r.json()
+    rec = body['records']
+    assert [p['net'] for p in rec['payslips']] == ['49500.00'] and rec['payslipLines'][0]['component_code'] == 'BASIC'
+    assert [f['body'] for f in rec['feedbackReceived']] == ['Great handover notes']
+    assert rec['account'] and 'email' in rec['account'][0]
+    assert body['profile']['ids'].keys() >= {'pan', 'citizenshipNo'}
+    assert {x['record'] for x in body['notIncluded']} == set(dsar.EXCLUDED)
+    text = json.dumps(body)
+    for secret in ('secret-hash', 'password_hash', 'pin_hash', 'For the manager only', 'ciphertext', 'totp_secret'):
+        assert secret not in text, secret
+    # A colleague's export is not reachable by Sita.
+    assert sita_api.get(f'{B}/dsar', {'employeeId': demo['ram']}).status_code == 403
+    assert AppUser.objects.filter(employee_id=sita).exists()

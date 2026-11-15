@@ -94,7 +94,7 @@ def test_dsar_export_contains_only_the_requesters_own_data_and_is_audited(demo, 
     assert demo['sita'] not in own.content.decode()
     assert 'pan_enc' not in body['employee'] and body['employee']['has_pan'] in (True, False)
     assert set(body) == {'generatedAt', 'employee', 'consents', 'templates', 'attendance', 'punches', 'leaveLedger',
-                         'requests', 'notifications', 'retention'}
+                         'requests', 'notifications', 'retention', 'profile', 'records', 'notIncluded'}
     assert one("SELECT count(*)::int AS n FROM audit_log WHERE action = 'dsar_export' AND row_id = %s", [demo['ram']])['n'] == 1
 
 

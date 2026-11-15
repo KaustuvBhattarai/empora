@@ -192,7 +192,11 @@ def _requests(eid: str) -> list[dict]:
 
 
 def dsar(user: AuthUser, query: dict) -> dict:
-    """Data-subject access request export: the employee's own data, nothing else (plan §12.11 DSAR)."""
+    """Data-subject access request export: the employee's own data, nothing else (plan §12.11 DSAR). Besides the
+    sections below: the profile (ID and bank numbers masked), every other record that refers to the employee
+    (hajiri.privacy.dsar, under records), and what is left out on purpose with the reason (notIncluded)."""
+    from hajiri.people.profile import read_profile
+    from hajiri.privacy import dsar as dsar_sections
     eid = _employee_query(user, query)
     emp = (Employee.objects.for_company(user.company_id).filter(pk=eid)
            .values(*DSAR_EMPLOYEE_FIELDS, has_pan=ExpressionWrapper(Q(pan_enc__isnull=False), output_field=BooleanField()))
@@ -218,6 +222,9 @@ def dsar(user: AuthUser, query: dict) -> dict:
         'notifications': list(NotificationOutbox.objects.filter(employee_id=eid).order_by('created_at')
                               .values('created_at', 'channel', 'template', 'title', 'body')),
         'retention': RETENTION,
+        'profile': read_profile(eid),
+        'records': dsar_sections.export(user.company_id, eid),
+        'notIncluded': dsar_sections.not_included(),
     }
     audit('dsar_export', 'employee', actor_id=user.id, row_id=eid)
     return out
