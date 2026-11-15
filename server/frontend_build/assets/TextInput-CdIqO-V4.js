@@ -1,0 +1,1 @@
+import{L as e,N as t,w as n}from"./createReactComponent-LWLvikTQ.js";import{t as r}from"./InputBase-DANmmH6t.js";var i=e(),a=n(e=>{let n=t([`Input`,`InputWrapper`,`TextInput`],null,e);return(0,i.jsx)(r,{component:`input`,...n,__staticSelector:`TextInput`})});a.classes=r.classes,a.displayName=`@mantine/core/TextInput`;export{a as t};
