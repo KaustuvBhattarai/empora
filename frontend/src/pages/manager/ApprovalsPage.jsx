@@ -9,7 +9,7 @@ import { DelegateApprovals } from '../../components/DelegateApprovals';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { NepaliName } from '../../components/NepaliName';
 import { PageHeader } from '../../components/PageHeader';
-import { approveInBatches, humanize, NOT_IN_BULK, summaryFields } from '../../lib/approvals';
+import { approveInBatches, humanize, inBulk, NOT_IN_BULK, summaryFields } from '../../lib/approvals';
 import { bsMonthLabel, fmtDateShort, fmtMoney, fmtTime, minutesToHm, plural, relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useCanOpen } from '../../lib/useAccess';
@@ -417,6 +417,9 @@ export default function ApprovalsPage() {
   const canOpen = useCanOpen();
   const [reject, setReject] = useState(null);
   const [reason, setReason] = useState('');
+  // Deciding instead of the step's own approver (HR over a line manager, an admin anywhere) needs a reason.
+  const [override, setOverride] = useState(null);
+  const [overrideReason, setOverrideReason] = useState('');
   const [detail, setDetail] = useState(null);
   const [busy, setBusy] = useState(null);
   const [progress, setProgress] = useState(null);
@@ -431,17 +434,31 @@ export default function ApprovalsPage() {
   const kinds = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a) || typeLabel(a).localeCompare(typeLabel(b)));
   if (kind !== 'all' && !counts.has(kind)) kinds.push(kind); // keep the chosen filter visible when nothing is left
   const shown = kind === 'all' ? items : items.filter((i) => i.objectType === kind);
-  // "Approve all" approves exactly the list on screen, minus the requests that need their own look.
-  const bulkable = shown.filter((i) => !NOT_IN_BULK.has(i.objectType));
-  const leftOut = shown.length - bulkable.length;
+  // "Approve all" approves exactly the list on screen, minus the requests that need their own look: terminal commands,
+  // and steps you would decide for someone else (each needs its own reason).
+  const bulkable = shown.filter(inBulk);
+  const leftOutCommands = shown.filter((i) => NOT_IN_BULK.has(i.objectType)).length;
+  const leftOutOverrides = shown.filter((i) => !NOT_IN_BULK.has(i.objectType) && i.override).length;
+  const leftOut = [
+    leftOutCommands ? plural(leftOutCommands, 'terminal command') : null,
+    leftOutOverrides ? `${plural(leftOutOverrides, 'request')} you would decide for someone else's step` : null,
+  ]
+    .filter(Boolean)
+    .join(' and ');
   const byId = new Map(items.map((i) => [i.instanceId, i]));
   const what = kind === 'all' ? 'requests' : `${typeLabel(kind).toLowerCase()} requests`;
 
-  const approve = async (it) => {
+  const approve = async (it, why) => {
+    if (it.override && !why) {
+      setOverrideReason('');
+      setOverride(it);
+      return;
+    }
     setBusy(it.instanceId);
     try {
-      await wfApi.approve(it.instanceId);
+      await wfApi.approve(it.instanceId, why ? { reason: why } : undefined);
       toast.ok('Approved.');
+      setOverride(null);
       await q.reload();
     } catch (e) {
       toast.err(e);
@@ -595,6 +612,16 @@ export default function ApprovalsPage() {
                       Sent {relativeTime(it.createdAt)}
                       {it.totalSteps > 1 ? `, step ${it.step + 1} of ${it.totalSteps}` : ''}
                     </Text>
+                    {it.override ? (
+                      <Badge
+                        variant="light"
+                        color="orange"
+                        size="sm"
+                        title="You would decide instead of the approver for this step; a reason is required."
+                      >
+                        Deciding for {it.stepLabel ?? 'the approver'}
+                      </Badge>
+                    ) : null}
                     <Group gap={6} wrap="nowrap">
                       <Button
                         variant="subtle"
@@ -671,6 +698,37 @@ export default function ApprovalsPage() {
         </Stack>
       </Modal>
 
+      <Modal opened={!!override} onClose={() => setOverride(null)} title="Approve instead of the approver" centered>
+        <Stack>
+          <Text size="sm" c="dimmed">
+            This step belongs to {override?.stepLabel ?? 'someone else'}. Approving it for them is recorded as an override with your reason.
+          </Text>
+          <Textarea
+            label="Reason"
+            description="At least 3 characters."
+            value={overrideReason}
+            onChange={(e) => setOverrideReason(e.currentTarget.value)}
+            autosize
+            minRows={2}
+            required
+            data-autofocus
+          />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setOverride(null)}>
+              Cancel
+            </Button>
+            <Button
+              leftSection={<IconCheck size={16} stroke={1.6} />}
+              loading={!!override && busy === override.instanceId}
+              disabled={overrideReason.trim().length < 3}
+              onClick={() => approve(override, overrideReason.trim())}
+            >
+              Approve
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
       <ConfirmDialog
         opened={confirmBulk}
         onClose={() => setConfirmBulk(false)}
@@ -678,7 +736,7 @@ export default function ApprovalsPage() {
         title={`Approve ${plural(bulkable.length, kind === 'all' ? 'request' : `${typeLabel(kind).toLowerCase()} request`)}?`}
         confirmLabel={`Approve ${bulkable.length}`}
         message={`Every ${kind === 'all' ? 'request' : `${typeLabel(kind).toLowerCase()} request`} in the list is approved in one go${
-          leftOut ? `, except ${plural(leftOut, 'terminal command')}, which you approve one at a time` : ''
+          leftOut ? `, except ${leftOut}, which you open one at a time` : ''
         }. Reject any that need it first.`}
         onConfirm={bulk}
       />

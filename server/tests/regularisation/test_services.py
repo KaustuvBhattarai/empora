@@ -205,9 +205,13 @@ def test_manual_punch_guards(demo, reg, login_as, other_company):
     with pytest.raises(ForbiddenError, match='someone else must add punches to your own attendance'):
         services.manual_punch(hr_self.user, {'employeeId': me, 'localDate': d, 'time': '10:00', 'direction': 'in',
                                              'reason': 'mine'})
+    # SEC-A-02 / SEC-C-03: an administrator no longer adds punches to their own attendance either.
     admin_self = login_as(['admin'], me2)
-    assert services.manual_punch(admin_self.user, {'employeeId': me2, 'localDate': d, 'time': '10:00', 'direction': 'in',
-                                                   'reason': 'admin may'})['duplicate'] is False
+    with pytest.raises(ForbiddenError, match='someone else must add punches to your own attendance'):
+        services.manual_punch(admin_self.user, {'employeeId': me2, 'localDate': d, 'time': '10:00', 'direction': 'in',
+                                                'reason': 'admin may not'})
+    assert services.manual_punch(admin_self.user, {'employeeId': me, 'localDate': d, 'time': '10:00', 'direction': 'in',
+                                                   'reason': 'for someone else'})['duplicate'] is False
     from tests.web.factories import make_employee
     e = make_employee(other_company)
     with pytest.raises(NotFoundError, match='employee not found'):

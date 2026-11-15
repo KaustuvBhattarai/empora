@@ -9,6 +9,7 @@ from hajiri.core.clock import npt_today
 from hajiri.people.career import apply_due_career_events
 from hajiri.workflow import services as wf
 from tests.support.sql import one, rows
+from tests.web.factories import make_user
 
 from .conftest import PDF, PNG, Api, add_days, upload
 
@@ -111,15 +112,24 @@ def test_structure_lists_headcounts_to_company_only(world):
 
 
 def test_policy_is_hr_only(world):
+    """HR reads the policy; only an administrator changes it, and switching it off needs a reason (SEC-A-03/A-04: the
+    old test had HR switching the safeguard itself)."""
     a = apis(world)
+    admin = Api(make_user(world.company, roles=['admin']))
     assert a['hr'].get('/people/policy').json() == {'policy': {'makerChecker': False}}
     assert a['sita'].get('/people/policy').status_code == 403
     assert a['sita'].put('/people/policy', {'makerChecker': True}).status_code == 403
     r = a['hr'].put('/people/policy', {'makerChecker': True})
+    assert r.status_code == 403 and "only an administrator can change" in r.json()['error']
+    r = admin.put('/people/policy', {'makerChecker': True})
     assert r.status_code == 200 and r.json() == {'policy': {'makerChecker': True}}
-    r = a['hr'].put('/people/policy', {'makerChecker': True, 'x': 1})          # zod .strict()
+    r = admin.put('/people/policy', {'makerChecker': True, 'x': 1})          # zod .strict()
     assert r.status_code == 400 and r.json()['error'] == 'validation'
-    assert a['foreign_hr'].get('/people/policy').json() == {'policy': {'makerChecker': False}}
+    assert admin.put('/people/policy', {'makerChecker': False}).status_code == 400            # no reason
+    r = admin.put('/people/policy', {'makerChecker': False, 'reason': 'one HR officer until March'})
+    assert r.status_code == 200 and r.json() == {'policy': {'makerChecker': False}}
+    # A company that never saved the policy has the safeguard on.
+    assert a['foreign_hr'].get('/people/policy').json() == {'policy': {'makerChecker': True}}
 
 
 # ---------------------------------------------------------------- career events
@@ -329,7 +339,8 @@ def test_rejected_bank_change_not_applied(world):
 def test_maker_checker_bank_edit_waits_for_second_hr(world):
     a = apis(world)
     w = world
-    assert a['hr'].put('/people/policy', {'makerChecker': True}).status_code == 200
+    # An administrator switches the safeguard on (SEC-A-03: HR no longer changes it; the old test did it as HR).
+    assert Api(make_user(w.company, roles=['admin'])).put('/people/policy', {'makerChecker': True}).status_code == 200
     edit = a['hr'].put(f'/people/{w.ram_id}/profile/bank', {'bankCode': 'NIC', 'bankAccount': '9988776655'})
     assert edit.status_code == 202 and edit.json()['pending'] is True
     via_employees = a['hr'].patch(f'/employees/{w.ram_id}', {'bankAccount': '1111222233'})

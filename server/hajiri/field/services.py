@@ -243,6 +243,12 @@ SWAP_SHIFTS = {'requester_shift_code': F('requester_shift__code'), 'requester_sh
                'colleague_shift_code': F('colleague_shift__code'), 'colleague_shift_name': F('colleague_shift__name_en')}
 
 
+def swap_parties(inst: dict) -> set:
+    """The colleague of a swap is a party to it: never its approver, even when they manage the requester (SEC-A-10)."""
+    col = Swap.objects.filter(pk=inst['object_id']).values_list('colleague_id', flat=True).first()
+    return {str(col)} if col else set()
+
+
 def swap_summary(inst: dict) -> dict:
     return (Swap.objects.filter(pk=inst['object_id'])
             .annotate(colleague_name=F('colleague__name_en'), **SWAP_SHIFTS)

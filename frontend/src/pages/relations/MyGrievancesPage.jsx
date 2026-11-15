@@ -1,4 +1,19 @@
-import { Alert, Badge, Button, Drawer, Group, Modal, Paper, Select, Stack, Text, Textarea, TextInput, UnstyledButton } from '@mantine/core';
+import {
+  Alert,
+  Badge,
+  Button,
+  Drawer,
+  Group,
+  Modal,
+  MultiSelect,
+  Paper,
+  Select,
+  Stack,
+  Text,
+  Textarea,
+  TextInput,
+  UnstyledButton,
+} from '@mantine/core';
 import { IconLock, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { GRIEVANCE_CATEGORY_LABEL, relations } from '../../api/relations';
@@ -19,7 +34,14 @@ function FileGrievance({ opened, onClose, onCreated }) {
   const [description, setDescription] = useState('');
   const [concerns, setConcerns] = useState('');
   const [files, setFiles] = useState([]);
+  const [exclude, setExclude] = useState([]);
   const [busy, setBusy] = useState(false);
+  // Who would handle it (HR and the committee), so anyone the complaint is about can be left out (SEC-C-06).
+  const handlers = useQuery(() => relations.grievanceHandlers(), [opened], { enabled: opened });
+  const handlerOptions = (handlers.data?.handlers ?? []).map((h) => ({
+    value: h.id,
+    label: h.committee ? `${h.name} (committee)` : h.name,
+  }));
   const submit = async () => {
     if (!category) return;
     setBusy(true);
@@ -30,6 +52,7 @@ function FileGrievance({ opened, onClose, onCreated }) {
         description: description.trim(),
         concerns: concerns.trim() || null,
         fileIds: files.map((f) => f.id),
+        excludeUserIds: exclude,
       });
       toast.ok(`Grievance G-${r.number} filed. The committee will be in touch.`);
       setCategory(null);
@@ -37,6 +60,7 @@ function FileGrievance({ opened, onClose, onCreated }) {
       setDescription('');
       setConcerns('');
       setFiles([]);
+      setExclude([]);
       onCreated(r.id);
     } catch (e) {
       toast.err(e);
@@ -75,6 +99,18 @@ function FileGrievance({ opened, onClose, onCreated }) {
           value={concerns}
           onChange={(e) => setConcerns(e.currentTarget.value)}
           maxLength={500}
+        />
+        <MultiSelect
+          label="Keep it away from (optional)"
+          description="People who handle grievances. Anyone you choose is not told about it and cannot open it, for example the person it is about. At least one must remain."
+          data={handlerOptions}
+          value={exclude}
+          onChange={setExclude}
+          searchable
+          clearable
+          maxValues={10}
+          disabled={!handlerOptions.length}
+          placeholder={handlers.loading ? 'Loading…' : handlerOptions.length ? 'Choose people' : 'Nobody to choose'}
         />
         <Group gap="xs">
           {files.map((f) => (

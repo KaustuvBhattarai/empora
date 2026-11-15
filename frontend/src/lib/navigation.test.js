@@ -117,7 +117,8 @@ describe('visibleNav per role', () => {
     for (const own of ['home', 'my-attendance', 'time-off', 'timesheet', 'my-pay', 'my-claims', 'growth'])
       expect(m[own], own).toBeUndefined();
     expect(m.tasks).toEqual(['/tasks']);
-    expect(m['ask-hr']).toEqual(['/me/help', '/me/help/grievances']);
+    // Filing a grievance needs an employee record (the server refuses otherwise), so HR without one is not offered it.
+    expect(m['ask-hr']).toEqual(['/me/help']);
     expect(m.employees).toContain('/relations/kye');
     expect(m['attendance-setup']).toEqual([
       '/settings/shifts',
@@ -177,6 +178,8 @@ describe('visibleNav per role', () => {
     expect(menu(ctxFor(['employee'], { employee: true, featureOn: off('performance') })).growth).toEqual(['/me/growth/learning']);
     expect(menu(ctxFor(['hr'], { featureOn: off('helpdesk') })).helpdesk).toBeUndefined();
     expect(menu(ctxFor(['hr'], { featureOn: off('helpdesk') }))['ask-hr']).toBeUndefined();
+    // Grievances stay open to employees with the Help desk off (SEC-C-06).
+    expect(menu(ctxFor(['employee'], { employee: true, featureOn: off('helpdesk') }))['ask-hr']).toEqual(['/me/help/grievances']);
   });
 
   it('never shows a page the person cannot open, and shows every menu page they can', () => {

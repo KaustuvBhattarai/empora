@@ -119,7 +119,10 @@ def test_beta_admin_reads_and_decides_the_beta_approval(world, beta_request):
     inst = beta_request['inst']
     api = _bearer(world, world.admin_b)
     assert api.get(f"/api/v1/workflow/{inst['id']}").status_code == 200
-    assert api.post(f"/api/v1/workflow/{inst['id']}/approve").json()['state'] == 'approved'
+    # The step is the line manager's: the administrator decides it with a reason, as a recorded override (SEC-A-05).
+    assert api.post(f"/api/v1/workflow/{inst['id']}/approve").status_code == 400
+    assert api.post(f"/api/v1/workflow/{inst['id']}/approve", {'reason': 'Dipak is away'}).json()['state'] == 'approved'
+    assert [a['override'] for a in service.timeline(inst)] == [True]
 
 
 def test_a_flow_condition_or_delegate_from_another_company_is_refused(world):
@@ -185,7 +188,8 @@ def test_beta_approval_is_not_found_from_elsewhere(world, beta_request, who):
 def test_group_admin_decides_after_switching_to_beta(world, beta_request):
     inst = beta_request['inst']
     c = world.signed_in(world.admin_a, world.beta)
-    r = c.post(f"/api/v1/workflow/{inst['id']}/approve", {}, content_type='application/json')
+    # Not the step's own approver (the line manager): a reason, recorded as an override (SEC-A-05).
+    r = c.post(f"/api/v1/workflow/{inst['id']}/approve", {'reason': 'Dipak is away'}, content_type='application/json')
     assert r.status_code == 200, r.content
     assert service.get_instance(inst['id'])['state'] != 'pending'
 

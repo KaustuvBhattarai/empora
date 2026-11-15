@@ -143,7 +143,9 @@ def structure_versions(request, id):
 @parser_classes(JSON)
 def assignments(request):
     if request.method == 'POST':
-        return _created(services.create_assignment(request.user, _body(request)))
+        r = services.create_assignment(request.user, _body(request))
+        # With maker-checker on, the salary waits for a second HR user: 202 with the request id.
+        return Response(r, status=202) if r.get('pending') else _created(r)
     return Response(services.list_assignments(request.user, _query(request)))
 
 

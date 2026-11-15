@@ -3,6 +3,7 @@ import { IconChevronLeft, IconChevronRight, IconCopy, IconSend } from '@tabler/i
 import { useMemo, useState } from 'react';
 import { shifts as shiftApi } from '../../api';
 import { field as fieldApi } from '../../api/field';
+import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { SectionTitle } from '../../components/PageHeader';
@@ -24,9 +25,11 @@ const SWAP_LABEL = {
 
 /**
  * Weekly roster: pick a shift (or off) per person per day. Blank cells follow the person's normal shift and weekly off.
- * Managers roster their own team, HR everyone. Publishing tells everyone on the roster.
+ * Managers roster their own team, HR everyone, and nobody themselves: their own row is read-only here and refused by
+ * the server (a day rostered off is never loss of pay). Publishing tells everyone on the roster.
  */
 export default function RostersPage() {
+  const { user } = useAuth();
   const [weekStart, setWeekStart] = useState(sundayOf(todayNpt()));
   const weekEnd = addDays(weekStart, 6);
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
@@ -107,6 +110,7 @@ export default function RostersPage() {
               <Table.Tbody>
                 {employees.map((e) => {
                   const def = e.default_shift_id ? byId.get(e.default_shift_id) : undefined;
+                  const own = !!user?.employeeId && e.id === user.employeeId;
                   return (
                     <Table.Tr key={e.id}>
                       <Table.Td style={{ position: 'sticky', left: 0, background: 'var(--mantine-color-body)', zIndex: 1 }}>
@@ -116,6 +120,11 @@ export default function RostersPage() {
                         <Text size="xs" c="dimmed">
                           {e.emp_code}
                         </Text>
+                        {own ? (
+                          <Text size="xs" c="dimmed">
+                            Your manager or HR changes your roster
+                          </Text>
+                        ) : null}
                       </Table.Td>
                       {days.map((d) => {
                         const key = `${e.id}|${d}`;
@@ -127,7 +136,7 @@ export default function RostersPage() {
                             <NativeSelect
                               size="xs"
                               value={v}
-                              disabled={saving === key}
+                              disabled={own || saving === key}
                               aria-label={`${e.name_en} on ${d}`}
                               styles={{ input: { fontWeight: has ? 600 : 400, color: v === 'off' ? 'var(--hj-muted)' : undefined } }}
                               onChange={(ev) => void setCell(e.id, d, ev.currentTarget.value)}

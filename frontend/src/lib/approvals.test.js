@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { approveInBatches, BULK_LIMIT, humanize, summaryFields } from './approvals';
+import { approveInBatches, BULK_LIMIT, humanize, inBulk, summaryFields } from './approvals';
 
 const ids = (n) => Array.from({ length: n }, (_, i) => `id-${i}`);
 const allOk = async (batch) => ({ results: batch.map((id) => ({ id, state: 'approved' })) });
@@ -66,5 +66,13 @@ describe('summaryFields', () => {
   it('humanizes camel and snake case keys', () => {
     expect(humanize('salaryMin')).toBe('Salary min');
     expect(humanize('reason_category')).toBe('Reason category');
+  });
+});
+
+describe('inBulk', () => {
+  it('leaves out terminal commands and steps decided for someone else', () => {
+    expect(inBulk({ objectType: 'leave_request' })).toBe(true);
+    expect(inBulk({ objectType: 'device_command_request' })).toBe(false);
+    expect(inBulk({ objectType: 'leave_request', override: true, stepLabel: 'Line manager' })).toBe(false);
   });
 });

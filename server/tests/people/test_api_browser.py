@@ -28,8 +28,9 @@ def test_cookie_writes_from_the_app_origin_work(world):
     c, h = _browser(w.hr)
     r = _send(c, 'post', '/people/structure/branches', {'code': 'BRT', 'nameEn': 'Biratnagar'}, h)
     assert r.status_code == 201, r.json()
-    r = _send(c, 'put', '/people/policy', {'makerChecker': True}, h)
-    assert r.status_code == 200 and r.json() == {'policy': {'makerChecker': True}}
+    # Saved unchanged: switching the safeguard is an administrator's since SEC-A-03 (the old test switched it as HR).
+    r = _send(c, 'put', '/people/policy', {'makerChecker': False}, h)
+    assert r.status_code == 200 and r.json() == {'policy': {'makerChecker': False}}
     r = _send(c, 'patch', f'/employees/{w.sita_id}', {'phone': '9800000001'}, h)
     assert r.status_code == 200 and r.json()['employee']['phone'] == '9800000001'
     r = _send(c, 'post', '/employees', {'empCode': 'BR1', 'nameEn': 'Browser One'}, h)

@@ -47,7 +47,11 @@ function RequestCard({ r, onDone }) {
     setBusy(true);
     try {
       await wfApi.reject(r.instance_id, reason.trim());
-      toast.ok('Request declined. The employee has been told why.');
+      toast.ok(
+        ['salary', 'career'].includes(r.section)
+          ? 'Request declined. The HR user who raised it has been told why.'
+          : 'Request declined. The employee has been told why.',
+      );
       setRejecting(false);
       onDone();
     } catch (e) {

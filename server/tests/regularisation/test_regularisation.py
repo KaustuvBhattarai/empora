@@ -103,7 +103,8 @@ def test_wfh_approval_turns_an_absent_day_into_wfh(demo, reg):
     r, body = post(reg['sita'], {'localDate': d3, 'kind': 'wfh', 'reason': 'worked from home'})
     assert r.status_code == 201
     inst = one('SELECT workflow_instance_id FROM regularisation_request WHERE id = %s', [body['id']])
-    post(reg['hr'], {}, url=f"/api/v1/workflow/{inst['workflow_instance_id']}/approve")
+    approved, _ = post(reg['ram'], {}, url=f"/api/v1/workflow/{inst['workflow_instance_id']}/approve")   # her line manager
+    assert approved.status_code == 200
     assert recompute_day(demo['sita'], d3).day.status == 'WFH'
 
 

@@ -24,6 +24,7 @@ approvers for SLA reminders):
     register_hook('leave.monthly_accrual', run_monthly_accrual)   # fn(company_id, bs_year, bs_month) -> dict
     register_hook('leave.catch_up', run_leave_catch_up)           # fn(company_id, today_iso) -> Any
     register_hook('workflow.approvers_for_step', approvers)       # fn(company_id, employee_id, step) -> list[user_id]
+    register_hook('workflow.reminder_targets', keep)              # fn(instance_id, user_ids) -> the ones who may decide
 """
 from __future__ import annotations
 

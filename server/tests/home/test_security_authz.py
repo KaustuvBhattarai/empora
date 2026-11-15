@@ -141,9 +141,17 @@ def test_declarations_and_salary_amounts_cannot_be_negative(w):
 
 
 def test_rule_sources_must_be_http_links(w):
+    from tests.web.factories import make_platform_admin
+    token, _ = make_platform_admin(w['demo']['company_id'])
     body = {'ruleKey': 'test.rule', 'validFromAd': '2026-01-01', 'validFromBs': '2082-09-17', 'value': {'x': 1}}
-    assert send('post', w['admin'], '/api/v1/payroll/rules', {**body, 'sourceUrl': 'javascript:alert(1)'}).status_code == 400
-    assert send('post', w['admin'], '/api/v1/payroll/rules', {**body, 'sourceUrl': 'https://ird.gov.np/'}).status_code == 201
+    # A company admin no longer adds install-wide rules (SEC-A-01); a platform administrator does.
+    assert send('post', w['admin'], '/api/v1/payroll/rules', {**body, 'sourceUrl': 'https://ird.gov.np/'}).status_code == 403
+    r = Client().post('/api/v1/payroll/rules', json.dumps({**body, 'sourceUrl': 'javascript:alert(1)'}), content_type='application/json',
+                      HTTP_AUTHORIZATION=f'Bearer {token}')
+    assert r.status_code == 400
+    r = Client().post('/api/v1/payroll/rules', json.dumps({**body, 'sourceUrl': 'https://ird.gov.np/'}), content_type='application/json',
+                      HTTP_AUTHORIZATION=f'Bearer {token}')
+    assert r.status_code == 201
 
 
 # ---------------------------------------------------------------- overtime

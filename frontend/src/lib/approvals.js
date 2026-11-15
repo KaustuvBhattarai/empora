@@ -10,6 +10,14 @@ export const BULK_LIMIT = 200;
 export const NOT_IN_BULK = new Set(['device_command_request']);
 
 /**
+ * Whether "Approve all" may include an inbox item: not a terminal command, and not a step the viewer would decide for
+ * someone else (`override`), which needs its own reason.
+ */
+export function inBulk(item) {
+  return !NOT_IN_BULK.has(item.objectType) && !item.override;
+}
+
+/**
  * Approve `ids` in batches of `size` through `send(batchIds)` (which resolves to {results: [{id, state} | {id, error}]}),
  * one batch after another. Never fails silently: every id ends up approved, failed (with the server's reason) or
  * not tried (a batch call itself failed, so it and the batches after it were not sent).

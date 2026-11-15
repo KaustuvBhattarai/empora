@@ -229,7 +229,11 @@ class CareerView(ApiView):
 
     @extend_schema(operation_id='people_career_record', request=dict, responses={201: dict})
     def post(self, request, id):
-        return _created({'event': svc.record_career(request.user, id, request.data)})
+        r = svc.record_career(request.user, id, request.data)
+        # With maker-checker on, an event with a pay or status effect waits for a second HR user: 202 with the request.
+        if r.get('pending'):
+            return Response(r, status=202)
+        return _created({'event': r})
 
 
 class CareerCancelView(ApiView):

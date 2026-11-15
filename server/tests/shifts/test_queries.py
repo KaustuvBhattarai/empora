@@ -99,8 +99,10 @@ def test_a_manager_rosters_only_their_people(setup):
     report = make_employee(company, manager=boss)
     other = make_employee(company)
     mgr = make_user(company, roles=['manager'], employee=boss)
-    assert svc.save_roster(mgr, {'rows': [{'employeeId': str(report.id), 'localDate': '2026-11-05', 'shiftId': None},
-                                          {'employeeId': str(boss.id), 'localDate': '2026-11-05', 'shiftId': None}]}) == {'upserted': 2}
+    assert svc.save_roster(mgr, {'rows': [{'employeeId': str(report.id), 'localDate': '2026-11-05', 'shiftId': None}]}) == {'upserted': 1}
+    # Never their own row (SEC-A-10: a day rostered off is never loss of pay).
+    with pytest.raises(ForbiddenError, match='someone else must change your own roster'):
+        svc.save_roster(mgr, {'rows': [{'employeeId': str(boss.id), 'localDate': '2026-11-05', 'shiftId': None}]})
     with pytest.raises(ForbiddenError, match='not allowed to act for this employee'):
         svc.save_roster(mgr, {'rows': [{'employeeId': str(report.id), 'localDate': '2026-11-06', 'shiftId': None},
                                        {'employeeId': str(other.id), 'localDate': '2026-11-06', 'shiftId': None}]})

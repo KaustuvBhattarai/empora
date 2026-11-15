@@ -1,5 +1,6 @@
 import {
   ActionIcon,
+  Alert,
   Anchor,
   Badge,
   Box,
@@ -21,6 +22,7 @@ import { IconBuilding, IconPencil, IconPlus, IconSitemap, IconTrash } from '@tab
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { people } from '../../api/people';
+import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
@@ -111,6 +113,10 @@ export default function OrgStructurePage() {
     document.getElementById(loc.hash.slice(1))?.scrollIntoView({ block: 'start' });
   }, [q.data, loc.hash]);
   const policy = useQuery(() => people.policy(), []);
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('admin');
+  // Turning the bank/ID second approval off needs a reason (recorded and sent to the other administrators).
+  const [mcOff, setMcOff] = useState(null);
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -388,22 +394,63 @@ export default function OrgStructurePage() {
       </div>
 
       <Paper withBorder p="lg">
+        {policy.data && !policy.data.policy.makerChecker ? (
+          <Alert color="orange" variant="light" mb="md" title="Second approval is off">
+            One HR person can change anyone's bank account, PAN, salary or job record on their own.
+            {isAdmin ? '' : ' Only an administrator can switch it back on.'}
+          </Alert>
+        ) : null}
         <Switch
           checked={!!policy.data?.policy.makerChecker}
-          disabled={!policy.data}
-          label="Second HR approval for bank and ID changes"
-          description="When on, a change to someone's bank account, PAN or ID numbers made by one HR person waits until a different HR person approves it."
+          disabled={!policy.data || !isAdmin}
+          label="Second HR approval for bank, ID, salary and job changes"
+          description={`When on, a change to someone's bank account, PAN or ID numbers, a new salary, or a promotion, salary revision or separation recorded by one HR person waits until a different HR person approves it.${isAdmin ? '' : ' Only an administrator can change this.'}`}
           onChange={async (e) => {
             const on = e.currentTarget.checked;
+            if (!on) {
+              setMcOff('');
+              return;
+            }
             try {
-              await people.setPolicy({ makerChecker: on });
-              toast.ok(on ? 'Second approval turned on.' : 'Second approval turned off.');
+              await people.setPolicy({ makerChecker: true });
+              toast.ok('Second approval turned on.');
               await policy.reload();
             } catch (err) {
               toast.err(err);
             }
           }}
         />
+        {mcOff !== null ? (
+          <Stack gap="sm" mt="md">
+            <TextInput
+              label="Why switch the second approval off?"
+              description="Required. The reason is recorded in the audit log and sent to the other administrators."
+              value={mcOff}
+              onChange={(e) => setMcOff(e.currentTarget.value)}
+            />
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => setMcOff(null)}>
+                Keep it on
+              </Button>
+              <Button
+                color="red"
+                disabled={mcOff.trim().length < 10}
+                onClick={async () => {
+                  try {
+                    await people.setPolicy({ makerChecker: false, reason: mcOff.trim() });
+                    toast.ok('Second approval turned off.');
+                    setMcOff(null);
+                    await policy.reload();
+                  } catch (err) {
+                    toast.err(err);
+                  }
+                }}
+              >
+                Switch off
+              </Button>
+            </Group>
+          </Stack>
+        ) : null}
       </Paper>
 
       <Drawer

@@ -25,7 +25,7 @@ from django.db.models.functions import Coalesce, Now
 
 from engines.bs_calendar import ad_to_bs, bs_month_bounds
 from hajiri.core.audit import audit
-from hajiri.core.auth import AuthUser, company_id_of, has_role, is_manager_of
+from hajiri.core.auth import AuthUser, assert_not_self, company_id_of, has_role, is_manager_of
 from hajiri.core.bsdate import bs_label, bs_range
 from hajiri.core.clock import npt_today as _npt_today
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
@@ -838,6 +838,7 @@ def pay_claim_outside(user: AuthUser, id: str, body: dict) -> dict:
     company_id = company_id_of(user)
     with transaction.atomic():
         c = _claim(company_id, id, lock=True)
+        assert_not_self(user, c.employee_id, 'another HR user must pay your own claim')
         if c.status != Claim.APPROVED:
             raise ConflictError(f'claim is {c.status}')
         ExpenseClaim.objects.filter(pk=id).update(payment_method=ExpenseClaim.PaymentMethod.CASH)
@@ -1010,6 +1011,7 @@ def pay_advance_outside(user: AuthUser, id: str, body: dict) -> dict:
     company_id = company_id_of(user)
     with transaction.atomic():
         t = _trip(company_id, id, lock=True)
+        assert_not_self(user, t.employee_id, 'another HR user must pay your own travel advance')
         if t.advance_status != Advance.PENDING:
             raise ConflictError('there is no advance waiting to be paid')
         _pay_outside(company_id, Source.TRAVEL_ADVANCE, id)

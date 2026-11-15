@@ -10,6 +10,7 @@ from hajiri.employees import service as emp
 from hajiri.people import service as ppl
 from hajiri.people.career import apply_due_career_events
 from hajiri.workflow import services as wf
+from tests.web.factories import make_user
 
 from .conftest import PDF, PNG, add_days, upload
 
@@ -310,7 +311,10 @@ def test_request_detail_reveals_numbers_for_hr_only(world):
 
 def test_maker_checker_hr_bank_edits_wait_for_a_different_hr(world):
     w = world
-    assert ppl.set_policy(w.hr, {'makerChecker': True}) == {'makerChecker': True}
+    admin = make_user(w.company, roles=['admin'])
+    with pytest.raises(ForbiddenError):                      # SEC-A-03: HR no longer switches its own safeguard
+        ppl.set_policy(w.hr, {'makerChecker': True})
+    assert ppl.set_policy(admin, {'makerChecker': True}) == {'makerChecker': True}
     edit = ppl.save_section(w.hr, w.ram_id, 'bank', {'bankCode': 'NIC', 'bankAccount': '9988776655'})
     assert edit['pending'] is True
     with pytest.raises(ConflictError, match='PAN and bank account changes need a second HR approval'):
@@ -324,7 +328,9 @@ def test_maker_checker_hr_bank_edits_wait_for_a_different_hr(world):
     assert e == {'bank_code': 'NIC', 'bank_account_last4': '6655'}
     # Non-sensitive sections still apply at once.
     assert ppl.save_section(w.hr, w.ram_id, 'personal', {'bloodGroup': 'B+'})['pending'] is False
-    ppl.set_policy(w.hr, {'makerChecker': False})
+    with pytest.raises(ForbiddenError):
+        ppl.set_policy(w.hr, {'makerChecker': False})
+    ppl.set_policy(admin, {'makerChecker': False, 'reason': 'one HR officer until March'})
     assert 'update' in [r['action'] for r in rows("SELECT action FROM audit_log WHERE table_name = 'company_setting'")]
 
 

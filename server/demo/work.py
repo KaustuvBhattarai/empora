@@ -159,7 +159,9 @@ def seed_roster(ctx: DemoContext) -> None:
     late_id = kit.call('POST /shifts', shifts.create_shift, hr.user, {'code': 'LATE', 'nameEn': 'Late 13:00-21:00', 'start': '13:00', 'end': '21:00', 'graceInMin': 10})['id']
     g = company_shifts.filter(code='GEN').values_list('id', flat=True).first()
     gen = str(g) if g else None
-    team = [e for e in ctx.employees if re.search(r'reliab|network|datacenter|technician|support|success|office', e.designation or '', re.I)][:6]
+    # Never the seeder's own row: nobody rosters themselves (SEC-A-10).
+    team = [e for e in ctx.employees
+            if e.id != hr.employee_id and re.search(r'reliab|network|datacenter|technician|support|success|office', e.designation or '', re.I)][:6]
     if len(team) < 2:
         return
     ws = add_days_iso(week_start(ctx.today), 7)
