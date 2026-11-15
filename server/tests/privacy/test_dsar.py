@@ -8,7 +8,8 @@ from datetime import date
 import pytest
 from django.apps import apps
 
-from hajiri.db.models import AppUser, Employee, KioskCredential, PayrollPeriod, PayrollRun, Payslip, PayslipLine, PerfFeedback
+from hajiri.db.models import (AppUser, Employee, EmployeeBadge, KioskCredential, PayrollPeriod, PayrollRun, Payslip,
+                              PayslipLine, PerfFeedback, SignInPin)
 from hajiri.privacy import dsar
 from tests.devices.jsonapi import Api
 
@@ -38,7 +39,10 @@ def test_no_section_exports_a_secret_column():
         for c in s.columns():
             assert not dsar._SECRET.search(c.split('__')[-1]), (s.key, c)
     cols = {s.key: s.columns() for s in dsar.SECTIONS}
-    assert 'pin_hash' not in cols['kioskCredential'] and 'token_hash' not in cols['registeredDevices']
+    assert cols['kioskPin'] == ['updated_at', 'locked_until'] and 'token_hash' not in cols['registeredDevices']
+    assert cols['kioskBadges'] == ['id', 'issued_at', 'revoked_at'] and cols['signInPin'] == ['issued_at', 'retired_at']
+    assert 'contractor__name' in cols['jobAssignments'] and not any('pan' in c or 'licence' in c for c in cols['jobAssignments'])
+    assert {'wage_basis', 'wage_rate'} <= set(cols['salaryAssignments']) & set(cols['salaryHistory'])
     assert not {'password_hash', 'totp_secret_enc', 'totp_pending_enc'} & set(cols['account'])
     assert 'image_enc' not in cols['punchPhotos'] and 'payload_enc' not in cols['profileChangeRequests']
     assert 'manager_private_notes' not in cols['oneOnOnes'] and 'giver_employee_id' not in cols['feedbackReceived']
@@ -65,6 +69,9 @@ def test_the_export_holds_the_records_and_the_reasons(demo, sita_api, login_as):
                                 status='given', body='Great handover notes', private_to_manager=False)
     PerfFeedback.objects.create(company_id=demo['company_id'], giver_employee_id=demo['ram'], subject_employee_id=sita,
                                 status='given', body='For the manager only', private_to_manager=True)
+    EmployeeBadge.objects.create(company_id=demo['company_id'], employee_id=sita, selector='7K3M9QXR',
+                                 secret_hash='scrypt$badge-secret-hash')
+    SignInPin.objects.create(user=AppUser.objects.filter(employee_id=sita).first(), pin_hash='scrypt$pin-secret-hash')
     r = sita_api.get(f'{B}/dsar', {'employeeId': sita})
     assert r.status_code == 200
     body = r.json()
@@ -75,7 +82,9 @@ def test_the_export_holds_the_records_and_the_reasons(demo, sita_api, login_as):
     assert body['profile']['ids'].keys() >= {'pan', 'citizenshipNo'}
     assert {x['record'] for x in body['notIncluded']} == set(dsar.EXCLUDED)
     text = json.dumps(body)
-    for secret in ('secret-hash', 'password_hash', 'pin_hash', 'For the manager only', 'ciphertext', 'totp_secret'):
+    assert len(rec['kioskBadges']) == 1 and rec['kioskBadges'][0]['revoked_at'] is None and len(rec['signInPin']) == 1
+    for secret in ('secret-hash', 'password_hash', 'pin_hash', 'For the manager only', 'ciphertext', 'totp_secret',
+                   '7K3M9QXR'):
         assert secret not in text, secret
     # A colleague's export is not reachable by Sita.
     assert sita_api.get(f'{B}/dsar', {'employeeId': demo['ram']}).status_code == 403

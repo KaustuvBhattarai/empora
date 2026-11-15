@@ -23,8 +23,9 @@ from dataclasses import dataclass, field
 from django.db import models
 from psycopg.types.range import Range
 
-from hajiri.db.models import (AppUser, AssetAssignment, CareerEvent, Company, CompanyMembership, DeviceUserMap,
-                              DisciplinaryCase, Employee, EmployeeAssignment, EmployeeConfirmation, EmployeeDocument,
+from hajiri.db.models import (AppUser, AssetAssignment, BranchDeviceUser, CareerEvent, Company, CompanyMembership,
+                              CrewMember, DeviceUserMap, DisciplinaryCase, Employee, EmployeeAssignment, EmployeeBadge,
+                              EmployeeConfirmation, EmployeeDocument,
                               EmployeeExit, EmployeeFieldHistory, EmployeeTempAssignment, EngagePref, ExpenseClaim,
                               ExpensePayout, FieldVisit, Grievance, HelpdeskTicket, HiringApplication, IssuedLetter,
                               KioskCredential, Kudos, KudosRecipient, KyeResponse, LatePenalty, LetterRequest,
@@ -32,7 +33,7 @@ from hajiri.db.models import (AppUser, AssetAssignment, CareerEvent, Company, Co
                               PayrollHold, PayrollInput, PayrollOpeningBalance, Payslip, PayslipLine, PerfFeedback,
                               PerfGoal, PerfOneOnOne, PerfOneOnOneItem, PerfReview, PolicyAck, PolicyNudge,
                               ProbationReview, ProfileChangeRequest, PunchPhoto, PunchQuarantine, RegisteredDevice,
-                              Roster, SalaryAssignment, SalaryAssignmentHistory, ShiftAssignment, ShiftSwap,
+                              Roster, SalaryAssignment, SalaryAssignmentHistory, ShiftAssignment, ShiftSwap, SignInPin,
                               SurveyResponse, TaxDeclaration, TaxDeclarationRequest, TimeEntry, Timesheet,
                               TimeProjectMember, TravelRequest, TravelSettlement, WorkBreak, WorkflowInstance)
 
@@ -61,6 +62,8 @@ class Section:
     exclude: tuple[str, ...] = ()
     where: dict = field(default_factory=dict)
     post: Callable[[dict], dict] | None = None
+    #: Values through a reference added to the default columns, e.g. a name next to its id.
+    extra: tuple[str, ...] = ()
 
     def columns(self) -> list[str]:
         if self.fields is not None:
@@ -74,7 +77,7 @@ class Section:
                     out.append(f.attname)
             else:
                 out.append(f.name)
-        return out
+        return out + list(self.extra)
 
 
 S = Section
@@ -82,7 +85,13 @@ SECTIONS: tuple[Section, ...] = (
     # The person and the job
     S('account', AppUser, 'employee', exclude=('totp_last_step', 'failed_logins')),
     S('companyMemberships', CompanyMembership, 'employee'),
-    S('jobAssignments', EmployeeAssignment, 'employee'),
+    # With the names of the worker category, cost centre and labour supplier. A supplier (contractor) is a company
+    # record, so its PAN, licence and contacts stay out. Its name goes on the assignments it engages this employee
+    # through: that is who they work for, which they already know. For a sole proprietor the name is a person's (the
+    # borderline case); it still goes in, as it reaches only the people engaged through that supplier.
+    S('jobAssignments', EmployeeAssignment, 'employee',
+      extra=('worker_category__name_en', 'cost_centre__name_en', 'contractor__name')),
+    S('crews', CrewMember, 'employee', fields=('crew_id', 'crew__code', 'crew__name', 'valid')),
     S('careerEvents', CareerEvent, 'employee'),
     S('confirmations', EmployeeConfirmation, 'employee'),
     S('temporaryAssignments', EmployeeTempAssignment, 'employee'),
@@ -100,8 +109,14 @@ SECTIONS: tuple[Section, ...] = (
     S('shiftAssignments', ShiftAssignment, 'employee'),
     S('roster', Roster, 'employee'),
     S('locations', LocationAssignment, 'employee'),
+    # Terminal user numbers (per terminal, and branch-wide): the number the terminal shows for the person, not a
+    # secret (models/workforce.py BranchDeviceUser); no hash is stored for them.
     S('terminalPins', DeviceUserMap, 'employee'),
-    S('kioskCredential', KioskCredential, 'employee'),
+    S('branchTerminalNumbers', BranchDeviceUser, 'employee', fields=('branch_id', 'device_user_pin', 'valid', 'created_at')),
+    # Credentials: that they exist and when, never the hash, nor the badge's printed selector (half of the credential).
+    S('kioskPin', KioskCredential, 'employee', fields=('updated_at', 'locked_until')),
+    S('kioskBadges', EmployeeBadge, 'employee', fields=('id', 'issued_at', 'revoked_at')),
+    S('signInPin', SignInPin, 'user__employee', fields=('issued_at', 'retired_at')),
     S('registeredDevices', RegisteredDevice, 'employee'),
     S('breaks', WorkBreak, 'employee'),
     S('fieldVisits', FieldVisit, 'employee'),
