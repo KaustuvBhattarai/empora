@@ -141,7 +141,9 @@ class Holiday(models.Model):
     `source_ref`, `source_url`, `source_date`), whether its date is fixed or an expected date that waits for a notice
     (`date_rule` tentative, never confirmed), and whether it is confirmed, provisional or cancelled (`status`;
     cancelling keeps the row). Who it applies to beyond the branch and `gender_scope` is data: HolidayApplicability
-    rows. Every holiday is a paid day off for the employees it applies to (payroll pays a Holiday like a working day).
+    rows. There is no `paid` flag: payroll pays a Holiday like a working day on a monthly salary and on a daily wage
+    that pays the paid days; a daily wage on worked days and an hourly wage pay the hours or days worked
+    (docs/calendar-holidays.md section 2.3).
     """
     class GenderScope(models.TextChoices):
         ALL = 'all', 'All'

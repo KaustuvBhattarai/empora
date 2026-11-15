@@ -120,7 +120,7 @@ class HolidayCalendarViewSet(viewsets.ViewSet):
     """/api/v1/shifts/holiday-calendars[/<bsYear>[/publish]]: the company's holiday calendar per BS year, built as a
     draft and then published (HR and attendance admins)."""
     permission_classes = [IsSignedIn]
-    lookup_value_regex = '[0-9]{4}'
+    lookup_value_regex = '[0-9]+'      # the year itself is checked by the service (404 outside 2000-2200)
 
     @extend_schema(responses=dict)
     def list(self, request):

@@ -15,6 +15,7 @@ import pytest
 from django.apps import apps
 from django.db import DatabaseError, connection, transaction
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from engines.bs_calendar import BsDate, BsRangeError, bs_to_ad, days_in_bs_month, shipped_month_days, use_month_days
@@ -296,6 +297,10 @@ def test_the_engine_follows_a_corrected_table(db):
     bs_months.ensure_rows()
     row = BsCalendarMonth.objects.filter(bs_year=2083, bs_month=12).order_by('-id').values().first()
     BsCalendarMonth.objects.create(bs_year=2083, bs_month=12, days=31, start_ad=row['start_ad'], status='projected')
+    # The request and job hook never adopts lengths that are not committed, and inside a transaction runs no query.
+    with CaptureQueriesContext(connection) as ctx:
+        bs_months.sync_quietly()
+    assert len(ctx.captured_queries) == 0 and days_in_bs_month(2083, 12) == 30
     assert bs_months.sync_engine(force=True) is True
     assert days_in_bs_month(2083, 12) == 31 and bs_to_ad(BsDate(2084, 1, 1)) == '2027-04-15'
     assert bs_months.sync_engine(force=True) is False             # nothing new

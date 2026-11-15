@@ -13,7 +13,7 @@ Government of Nepal source), secondary (historical, from published tables) or pr
   length, every process switches to the table's lengths: sync_engine() runs when a request starts and before each
   background job (at most every SYNC_SECONDS), and right away in the process that applied the correction.
 
-The provenance shipped with this release (SHIPPED_* below, audit 07 section 4) is what migration 0027 wrote; a test
+The provenance shipped with this release (SHIPPED_* below, audit 07 section 4) is what migration 0033 wrote; a test
 keeps the two equal. A database whose table is empty (a test database after a flush) answers from it too.
 """
 from __future__ import annotations
@@ -21,6 +21,8 @@ from __future__ import annotations
 import logging
 import time
 from datetime import date, datetime, timedelta, timezone
+
+from django.db import transaction
 
 from engines.bs_calendar import (
     ANCHOR_AD, ANCHOR_BS, BS_MONTH_DAYS, BS_MONTH_NAMES_EN, BsRangeError, ad_to_bs, shipped_month_days, use_month_days,
@@ -104,7 +106,7 @@ def shipped_rows() -> list[dict]:
 
 
 def ensure_rows() -> int:
-    """Write the shipped rows into an empty table (a test database after a flush; migration 0027 fills it on every
+    """Write the shipped rows into an empty table (a test database after a flush; migration 0033 fills it on every
     install), so that a correction always adds to a complete table. Returns the rows written."""
     if BsCalendarMonth.objects.exists():
         return 0
@@ -231,8 +233,12 @@ def sync_engine(*, force: bool = False) -> bool:
 
 def sync_quietly(**_kwargs) -> None:
     """request_started receiver and background-job hook: a correction applied by another process reaches this one
-    within SYNC_SECONDS. Never fails the request or the job; the next one tries again."""
+    within SYNC_SECONDS. Only outside a transaction, so the engine never takes lengths that are not committed (a
+    request or job that starts inside one, which only tests do, leaves the check to the next one; it then adds no query
+    to what a test counts). Never fails the request or the job; the next one tries again."""
     try:
+        if transaction.get_connection().in_atomic_block:
+            return
         sync_engine()
     except Exception:
         log.debug('BS calendar sync skipped', exc_info=True)
