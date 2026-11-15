@@ -3,6 +3,7 @@ import { IconLock, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { GRIEVANCE_CATEGORY_LABEL, relations } from '../../api/relations';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { FileUpload } from '../../components/FileUpload';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { relativeTime } from '../../lib/format';
@@ -108,7 +109,7 @@ export function GrievanceRow({ g, onOpen, showName }) {
     <UnstyledButton onClick={onOpen} p="sm" style={{ borderRadius: 8, display: 'block', width: '100%' }} className="hj-row-hover">
       <Group justify="space-between" wrap="nowrap" gap="sm">
         <div style={{ minWidth: 0 }}>
-          <Text size="sm" fw={500} truncate>
+          <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
             {g.subject}
           </Text>
           <Text size="xs" c="dimmed">
@@ -141,7 +142,8 @@ export default function MyGrievancesPage() {
           </Button>
         }
       />
-      {q.error ? <EmptyState title="Could not load your grievances" hint={q.error} /> : null}
+      {q.loading && !q.data ? <LoadingState label="Loading your grievances" lines={2} /> : null}
+      {q.error ? <ErrorState title="Could not load your grievances" error={q.error} onRetry={() => void q.reload()} /> : null}
       {!q.loading && !q.error && !mine.length ? (
         <EmptyState
           title="No grievances"
@@ -161,7 +163,11 @@ export default function MyGrievancesPage() {
       {committee.data?.isMember ? (
         <div>
           <SectionTitle hint="You are on the grievance committee. Keep these confidential.">Cases for the committee</SectionTitle>
-          {(handle.data?.grievances ?? []).length ? (
+          {handle.error ? (
+            <ErrorState compact title="Could not load the committee's cases" error={handle.error} onRetry={() => void handle.reload()} />
+          ) : handle.loading && !handle.data ? (
+            <LoadingState label="Loading the committee's cases" lines={2} />
+          ) : (handle.data?.grievances ?? []).length ? (
             <Paper withBorder p={4}>
               <Stack gap={0}>
                 {handle.data.grievances.map((g) => (

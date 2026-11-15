@@ -1,5 +1,4 @@
 import {
-  Badge,
   Button,
   Checkbox,
   Drawer,
@@ -21,10 +20,34 @@ import { KYE_SECTION_LABEL, relations } from '../../api/relations';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
+import { CategoryBadge, StatusPill } from '../../components/StatusBadge';
 import { addDays, fmtAd, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
+
+/** An employee's name and code, linked to their record when the viewer can open it. */
+function EmployeeLink({ id, name, code }) {
+  const canOpen = useCanOpen();
+  const body = (
+    <>
+      <Text size="sm">{name}</Text>
+      <Text size="xs" c="dimmed">
+        {code}
+      </Text>
+    </>
+  );
+  return canOpen(`/employees/${id}`) ? (
+    <Link to={`/employees/${id}`} style={{ color: 'inherit' }}>
+      {body}
+    </Link>
+  ) : (
+    body
+  );
+}
 
 const SECTIONS = Object.keys(KYE_SECTION_LABEL);
 
@@ -125,12 +148,8 @@ function Launch({ opened, onClose, onDone }) {
 function CampaignDetail({ id, onChanged }) {
   const q = useQuery(() => relations.campaign(id), [id]);
   const [busy, setBusy] = useState(false);
-  if (!q.data)
-    return (
-      <Text size="sm" c="dimmed">
-        {q.error ?? 'Loading…'}
-      </Text>
-    );
+  if (q.error && !q.data) return <ErrorState title="Could not open this review request" error={q.error} onRetry={() => void q.reload()} />;
+  if (!q.data) return <LoadingState label="Opening the review request" lines={4} />;
   const c = q.data.campaign;
   return (
     <Stack>
@@ -185,22 +204,15 @@ function CampaignDetail({ id, onChanged }) {
           {
             key: 'e',
             header: 'Employee',
-            render: (r) => (
-              <Link to={`/employees/${r.employee_id}`} style={{ color: 'inherit' }}>
-                <Text size="sm">{r.name_en}</Text>
-                <Text size="xs" c="dimmed">
-                  {r.emp_code}
-                </Text>
-              </Link>
-            ),
+            render: (r) => <EmployeeLink id={r.employee_id} name={r.name_en} code={r.emp_code} />,
           },
           {
             key: 's',
             header: 'Response',
             render: (r) => (
-              <Badge variant="light" color={r.status === 'confirmed' ? 'teal' : r.status === 'changes_requested' ? 'orange' : 'gray'}>
+              <StatusPill tone={r.status === 'confirmed' ? 'success' : r.status === 'changes_requested' ? 'warning' : 'neutral'}>
                 {r.status === 'confirmed' ? 'Confirmed' : r.status === 'changes_requested' ? 'Asked for changes' : 'Pending'}
-              </Badge>
+              </StatusPill>
             ),
           },
           {
@@ -231,7 +243,8 @@ function CampaignDetail({ id, onChanged }) {
 export default function KyePage() {
   const camps = useQuery(() => relations.campaigns(), []);
   const comp = useQuery(() => relations.completeness(), []);
-  const [view, setView] = useState('incomplete');
+  const [f, setFilters] = useUrlFilters({ view: 'incomplete' });
+  const view = f.view === 'all' ? 'all' : 'incomplete';
   const [launching, setLaunching] = useState(false);
   const [openId, setOpenId] = useState(null);
   const rows = (comp.data?.employees ?? []).filter((e) => view === 'all' || e.percent < 100);
@@ -251,7 +264,11 @@ export default function KyePage() {
       />
       <div>
         <SectionTitle>Review requests</SectionTitle>
-        {!camps.loading && !(camps.data?.campaigns ?? []).length ? (
+        {camps.error ? (
+          <ErrorState title="Could not load the review requests" error={camps.error} onRetry={() => void camps.reload()} />
+        ) : null}
+        {camps.loading && !camps.data ? <LoadingState label="Loading the review requests" lines={2} /> : null}
+        {!camps.loading && !camps.error && !(camps.data?.campaigns ?? []).length ? (
           <EmptyState
             compact
             title="None yet"
@@ -293,9 +310,7 @@ export default function KyePage() {
                 key: 's',
                 header: 'Status',
                 render: (r) => (
-                  <Badge variant="light" color={r.status === 'open' ? 'blue' : 'gray'}>
-                    {r.status === 'open' ? 'Open' : 'Closed'}
-                  </Badge>
+                  <StatusPill tone={r.status === 'open' ? 'info' : 'neutral'}>{r.status === 'open' ? 'Open' : 'Closed'}</StatusPill>
                 ),
               },
             ]}
@@ -309,7 +324,8 @@ export default function KyePage() {
             <SegmentedControl
               size="xs"
               value={view}
-              onChange={(v) => setView(v)}
+              onChange={(v) => setFilters({ view: v })}
+              aria-label="Which records"
               data={[
                 { value: 'incomplete', label: 'Incomplete' },
                 { value: 'all', label: 'All' },
@@ -324,19 +340,13 @@ export default function KyePage() {
           rowKey={(r) => r.employeeId}
           loading={comp.loading}
           error={comp.error}
+          onRetry={() => void comp.reload()}
           emptyTitle="Every record is complete"
           columns={[
             {
               key: 'e',
               header: 'Employee',
-              render: (r) => (
-                <Link to={`/employees/${r.employeeId}`} style={{ color: 'inherit' }}>
-                  <Text size="sm">{r.name}</Text>
-                  <Text size="xs" c="dimmed">
-                    {r.empCode}
-                  </Text>
-                </Link>
-              ),
+              render: (r) => <EmployeeLink id={r.employeeId} name={r.name} code={r.empCode} />,
             },
             {
               key: 'p',
@@ -354,9 +364,9 @@ export default function KyePage() {
               render: (r) => (
                 <Group gap={4}>
                   {r.missing.map((m) => (
-                    <Badge key={m} size="xs" variant="light" color="gray">
-                      {KYE_SECTION_LABEL[m]}
-                    </Badge>
+                    <CategoryBadge key={m} size="xs">
+                      {KYE_SECTION_LABEL[m] ?? m}
+                    </CategoryBadge>
                   ))}
                 </Group>
               ),

@@ -1,20 +1,23 @@
 import { Anchor, Badge, Button, Group, Paper, Rating, Select, Stack, Switch, Text, Textarea } from '@mantine/core';
 import { IconLock, IconPaperclip } from '@tabler/icons-react';
 import { useState } from 'react';
-import { helpdesk, PRIORITY_COLOR, PRIORITY_LABEL, STATUS_COLOR, STATUS_LABEL } from '../../api/helpdesk';
+import { helpdesk, PRIORITY_COLOR, PRIORITY_LABEL, STATUS_LABEL } from '../../api/helpdesk';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { FileUpload } from '../../components/FileUpload';
+import { StatusPill } from '../../components/StatusBadge';
 import { fmtDateShort, fmtTime, relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
 const ICON = { size: 14, stroke: 1.6 };
 
+/** The status tone of a ticket: waiting on the employee needs them, done is done. */
+const STATUS_TONE = { open: 'info', in_progress: 'info', waiting: 'warning', resolved: 'success', closed: 'neutral' };
+
 export function TicketBadges({ status, priority, confidential, overdue }) {
   return (
     <Group gap={6} wrap="wrap">
-      <Badge variant="light" color={STATUS_COLOR[status]}>
-        {STATUS_LABEL[status]}
-      </Badge>
+      <StatusPill tone={STATUS_TONE[status]}>{STATUS_LABEL[status] ?? status}</StatusPill>
       <Badge variant="outline" color={PRIORITY_COLOR[priority]}>
         {PRIORITY_LABEL[priority]}
       </Badge>
@@ -23,11 +26,7 @@ export function TicketBadges({ status, priority, confidential, overdue }) {
           Confidential
         </Badge>
       ) : null}
-      {overdue ? (
-        <Badge variant="filled" color="red">
-          Overdue
-        </Badge>
-      ) : null}
+      {overdue ? <StatusPill tone="danger">Past due</StatusPill> : null}
     </Group>
   );
 }
@@ -59,7 +58,8 @@ export function TicketThread({ ticketId, agents, onChanged }) {
       setBusy(false);
     }
   };
-  if (!d) return null;
+  if (q.error && !d) return <ErrorState title="Could not open this ticket" error={q.error} onRetry={() => void q.reload()} />;
+  if (!d) return <LoadingState label="Opening the ticket" lines={4} />;
   const t = d.ticket;
   const agent = d.role === 'agent';
   const fileName = new Map(d.files.map((f) => [f.id, f.filename]));

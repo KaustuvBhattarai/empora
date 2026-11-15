@@ -36,7 +36,10 @@ import { documents as docsApi, fileSize, nptDateOf } from '../../api/documents';
 import { DateField } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
+import { ExpandableText } from '../../components/ExpandableText';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { FileUpload } from '../../components/FileUpload';
+import { StatusPill } from '../../components/StatusBadge';
 import { fmtDate, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -44,17 +47,17 @@ import { useQuery } from '../../lib/useQuery';
 const ICON = { size: 16, stroke: 1.6 };
 
 const STATUS = {
-  pending: { label: 'Awaiting HR check', color: 'yellow' },
-  verified: { label: 'Verified', color: 'brand' },
-  rejected: { label: 'Not accepted', color: 'red' },
+  pending: { label: 'Awaiting HR check', tone: 'warning' },
+  verified: { label: 'Verified', tone: 'success' },
+  rejected: { label: 'Not accepted', tone: 'danger' },
 };
 
 export function DocStatus({ status }) {
-  const s = STATUS[status];
+  const s = STATUS[status] ?? { label: status, tone: 'neutral' };
   return (
-    <Badge variant="light" color={s.color} size="sm">
+    <StatusPill tone={s.tone} size="sm">
       {s.label}
-    </Badge>
+    </StatusPill>
   );
 }
 
@@ -211,7 +214,8 @@ export function EmployeeDocuments({ employeeId, mode }) {
         </Group>
       </Group>
 
-      {q.error ? <EmptyState title="Could not load documents" hint={q.error} /> : null}
+      {q.loading && !q.data ? <LoadingState label="Loading documents" lines={3} height={84} /> : null}
+      {q.error ? <ErrorState title="Could not load documents" error={q.error} onRetry={() => void q.reload()} /> : null}
       {!q.loading && !q.error && docs.length === 0 ? (
         <EmptyState
           icon={<IconFileText size={20} stroke={1.6} />}
@@ -236,10 +240,10 @@ export function EmployeeDocuments({ employeeId, mode }) {
                     <IconPhoto size={22} stroke={1.5} color="var(--hj-hydro)" />
                   )}
                   <div style={{ minWidth: 0 }}>
-                    <Text size="sm" fw={600} truncate>
+                    <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
                       {d.title}
                     </Text>
-                    <Text size="xs" c="dimmed" truncate>
+                    <Text size="xs" c="dimmed">
                       {[d.category_name !== d.title ? d.category_name : null, d.version > 1 ? `version ${d.version}` : null]
                         .filter(Boolean)
                         .join(' · ') || 'Document'}
@@ -316,9 +320,9 @@ export function EmployeeDocuments({ employeeId, mode }) {
                 </Text>
               ) : null}
               {d.notes ? (
-                <Text size="xs" c="dimmed" lineClamp={2}>
+                <ExpandableText size="xs" c="dimmed" lines={2}>
                   {d.notes}
-                </Text>
+                </ExpandableText>
               ) : null}
               <Text size="xs" c="dimmed">
                 {fileSize(d.bytes)} · added {fmtDate(nptDateOf(d.created_at))}

@@ -7,9 +7,11 @@ import { AnnouncementComposer, KudosComposer, ValuesManager } from '../../compon
 import { AnnouncementCard, KudosCard } from '../../components/engage/FeedCards';
 import { CelebrationsPanel, LeaderboardPanel, SuggestionBoxPanel } from '../../components/engage/Panels';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
 import { useFeatures } from '../../lib/features';
 import { toast } from '../../lib/toast';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 /** The company feed: announcements and kudos, newest first, with celebrations, the leaderboard and the suggestion box alongside. */
 export default function EngageFeedPage() {
@@ -19,7 +21,9 @@ export default function EngageFeedPage() {
   const [items, setItems] = useState([]);
   const [next, setNext] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState('all');
+  const [error, setError] = useState(null);
+  const [f, setFilters] = useUrlFilters({ filter: 'all' });
+  const filter = kudosOn && ['kudos', 'announcement'].includes(f.filter) ? f.filter : 'all';
   const [kudosOpen, setKudosOpen] = useState(false);
   const [annOpen, setAnnOpen] = useState(false);
   const [valuesOpen, setValuesOpen] = useState(false);
@@ -31,8 +35,11 @@ export default function EngageFeedPage() {
       const r = await engage.feed(before ? { before, limit: 20 } : { limit: 20 });
       setItems((cur) => (before ? [...cur, ...r.items] : r.items));
       setNext(r.nextBefore);
+      setError(null);
     } catch (e) {
-      toast.err(e, 'Could not load the feed');
+      // The first page failing leaves nothing to show: say so on the page. Older posts failing keeps what is shown.
+      if (before) toast.err(e, 'Could not load older posts');
+      else setError(e);
     } finally {
       setLoading(false);
     }
@@ -83,7 +90,8 @@ export default function EngageFeedPage() {
                 <SegmentedControl
                   size="xs"
                   value={filter}
-                  onChange={(v) => setFilter(v)}
+                  onChange={(v) => setFilters({ filter: v })}
+                  aria-label="Show"
                   data={[
                     { value: 'all', label: 'Everything' },
                     { value: 'kudos', label: 'Kudos' },
@@ -104,7 +112,8 @@ export default function EngageFeedPage() {
                 <Loader size="sm" />
               </Group>
             ) : null}
-            {!loading && shown.length === 0 ? (
+            {error && !loading ? <ErrorState title="Could not load the feed" error={error} onRetry={refresh} /> : null}
+            {!loading && !error && shown.length === 0 ? (
               <EmptyState
                 icon={<IconConfetti size={20} stroke={1.6} />}
                 title={filter === 'announcement' ? 'No announcements yet' : 'Nothing here yet'}
