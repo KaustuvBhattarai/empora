@@ -80,6 +80,49 @@ class AttendanceNudge(models.Model):
         return f'AttendanceNudge {self.id}'
 
 
+class AttendanceChangeRequest(models.Model):
+    """
+    Attendance entered by hand (a manual punch, or an attendance upload) and who applied it (SEC-C-03). What one person
+    enters alone in a day is counted against the company's limit (attendance.extras.secondApproval); a change that
+    would pass it waits for a different HR user ('pending', then 'approved' or 'rejected', or 'cancelled' by its maker).
+    Changes within the limit are recorded as 'applied'. The database refuses an approval by the maker.
+    """
+    class Kind(models.TextChoices):
+        MANUAL_PUNCH = 'manual_punch', 'Manual punch'
+        UPLOAD = 'upload', 'Attendance upload'
+
+    class Status(models.TextChoices):
+        APPLIED = 'applied', 'Applied'
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('Company', models.DO_NOTHING, related_name='attendance_change_requests')
+    kind = models.TextField(choices=Kind)
+    # What applies on approval: the manual punch body, or the upload's file, name and reason.
+    payload = models.JSONField()
+    # {'rows', 'employeeIds', 'dates', 'over'?: the limits it passes}
+    summary = models.JSONField(db_default={})
+    reason = models.TextField()
+    requested_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='attendance_change_requests',
+                                     db_column='requested_by')
+    status = models.TextField(choices=Status, db_default='pending')
+    decided_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='attendance_change_requests_decided',
+                                   db_column='decided_by', blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_reason = models.TextField(blank=True, null=True)
+    result = models.JSONField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'attendance_change_request'
+
+
 class AttendanceUpload(models.Model):
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('Company', models.DO_NOTHING, related_name='attendance_uploads')

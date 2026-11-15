@@ -20,6 +20,7 @@ import { adToBs } from '@/lib/bs-calendar';
 import { useEffect, useState } from 'react';
 import { leave as leaveApi } from '../../api';
 import { attendanceTools } from '../../api/attendanceTools';
+import { useAuth } from '../../auth/AuthProvider';
 import { BsMonthPicker } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { StatStrip } from '../../components/Kpi';
@@ -56,7 +57,10 @@ export default function LatePenaltiesPage() {
   const policy = useQuery(() => attendanceTools.policy(), []);
   const types = useQuery(() => leaveApi.types(), []);
   const lines = useQuery(() => attendanceTools.penalties(month.year, month.month), [month.year, month.month]);
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('admin');
   const [draft, setDraft] = useState(null);
+  const [limitReason, setLimitReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState(new Set());
   const [applying, setApplying] = useState(false);
@@ -70,12 +74,22 @@ export default function LatePenaltiesPage() {
     setSelected(new Set());
   }, [month.year, month.month]);
 
+  // The second-approval limits (SEC-C-03): only an administrator changes them, with a reason to switch off or raise.
+  const savedLimits = policy.data?.policy?.secondApproval;
+  const limits = draft?.secondApproval;
+  const setLimit = (k, v) => setDraft((d) => d && { ...d, secondApproval: { ...d.secondApproval, [k]: v } });
+  const weakened = !!(
+    savedLimits &&
+    limits &&
+    ((savedLimits.enabled && !limits.enabled) || (limits.enabled && ['rows', 'employees', 'days'].some((k) => limits[k] > savedLimits[k])))
+  );
   const save = async () => {
     if (!draft) return;
     setSaving(true);
     try {
-      const r = await attendanceTools.savePolicy(draft);
+      const r = await attendanceTools.savePolicy(weakened ? { ...draft, reason: limitReason.trim() } : draft);
       policy.setData(r);
+      setLimitReason('');
       toast.ok('Attendance rules saved.');
       await lines.reload();
     } catch (e) {
@@ -209,6 +223,72 @@ export default function LatePenaltiesPage() {
           </Text>
         )}
       </Paper>
+
+      {limits ? (
+        <Paper withBorder radius="lg" p="lg">
+          <SectionTitle
+            hint="Attendance one person enters by hand in a day (manual punches and uploads together) applies at once up to these limits; anything beyond waits for a different HR user to approve it in Approvals."
+            actions={
+              isAdmin ? (
+                <Button size="xs" loading={saving} disabled={weakened && limitReason.trim().length < 10} onClick={save}>
+                  Save
+                </Button>
+              ) : undefined
+            }
+          >
+            Second person for bulk and manual attendance changes
+          </SectionTitle>
+          <Stack gap="sm">
+            <Switch
+              label="Ask a second HR user beyond the limits"
+              checked={limits.enabled}
+              disabled={!isAdmin}
+              onChange={(e) => setLimit('enabled', e.currentTarget.checked)}
+            />
+            <SimpleGrid cols={{ base: 1, sm: 3 }}>
+              <NumberInput
+                label="Rows a day"
+                description="Manual punches and upload rows"
+                min={1}
+                max={2000}
+                value={limits.rows}
+                onChange={(v) => setLimit('rows', Number(v) || 1)}
+                disabled={!isAdmin || !limits.enabled}
+              />
+              <NumberInput
+                label="People a day"
+                min={1}
+                max={2000}
+                value={limits.employees}
+                onChange={(v) => setLimit('employees', Number(v) || 1)}
+                disabled={!isAdmin || !limits.enabled}
+              />
+              <NumberInput
+                label="Attendance dates a day"
+                min={1}
+                max={366}
+                value={limits.days}
+                onChange={(v) => setLimit('days', Number(v) || 1)}
+                disabled={!isAdmin || !limits.enabled}
+              />
+            </SimpleGrid>
+            {weakened ? (
+              <TextInput
+                label="Reason"
+                required
+                description="Switching this off or raising a limit is recorded with your reason and sent to the other administrators (at least 10 characters)."
+                value={limitReason}
+                onChange={(e) => setLimitReason(e.currentTarget.value)}
+              />
+            ) : null}
+            {!isAdmin ? (
+              <Text size="xs" c="dimmed">
+                Only an administrator can change these limits.
+              </Text>
+            ) : null}
+          </Stack>
+        </Paper>
+      ) : null}
 
       <Stack gap="md">
         <SectionTitle

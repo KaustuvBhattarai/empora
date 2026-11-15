@@ -29,11 +29,14 @@ export default function FixPunchPage() {
     try {
       if (isHr) {
         const r = await punchApi.manual({ employeeId, localDate: date, time, direction, reason });
-        toast.ok(
-          r.duplicate
-            ? 'That punch already existed.'
-            : `Punch saved. The day is now ${r.day?.status ? statusLabel(r.day.status).toLowerCase() : 'recalculated'}.`,
-        );
+        // Past the daily limit for hand-entered attendance the punch waits for a second HR user (SEC-C-03).
+        if (r.pending) toast.info(r.message, 'Waiting for a second approval');
+        else
+          toast.ok(
+            r.duplicate
+              ? 'That punch already existed.'
+              : `Punch saved. The day is now ${r.day?.status ? statusLabel(r.day.status).toLowerCase() : 'recalculated'}.`,
+          );
       } else {
         await regApi.create({
           employeeId,

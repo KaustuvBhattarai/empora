@@ -1,8 +1,10 @@
 import { Alert, Badge, Button, FileButton, Group, Paper, Stack, Text, TextInput } from '@mantine/core';
 import { IconDownload, IconFileUpload, IconUpload } from '@tabler/icons-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { attendanceTools } from '../../api/attendanceTools';
 import { download } from '../../api/client';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
 import { StatStrip } from '../../components/Kpi';
 import { SectionTitle } from '../../components/PageHeader';
@@ -23,6 +25,10 @@ export default function AttendanceUploadPage() {
   // file just checked, which a link cannot carry.
   const [show, setShow] = useState('');
   const history = useQuery(() => attendanceTools.uploads(), []);
+  // Hand-entered attendance past the daily limits, waiting for a second HR user (SEC-C-03).
+  const waiting = useQuery(() => attendanceTools.changeRequests('pending'), []);
+  const [withdraw, setWithdraw] = useState(null);
+  const limits = waiting.data?.limits;
 
   const pick = async (f) => {
     if (!f) return;
@@ -48,14 +54,16 @@ export default function AttendanceUploadPage() {
     setBusy(true);
     try {
       const r = await attendanceTools.importUpload(file.csv, reason.trim(), file.name);
-      toast.ok(
-        `${r.punches} punch(es) added for ${r.days} day(s)${r.duplicates ? `; ${r.duplicates} were already there` : ''}.`,
-        'Attendance uploaded',
-      );
+      if (r.pending) toast.info(r.message, 'Waiting for a second approval');
+      else
+        toast.ok(
+          `${r.punches} punch(es) added for ${r.days} day(s)${r.duplicates ? `; ${r.duplicates} were already there` : ''}.`,
+          'Attendance uploaded',
+        );
       setFile(null);
       setCheck(null);
       setReason('');
-      await history.reload();
+      await Promise.all([history.reload(), waiting.reload()]);
     } catch (e) {
       toast.err(e, 'Not uploaded');
     } finally {
@@ -248,6 +256,78 @@ export default function AttendanceUploadPage() {
           ) : null}
         </Stack>
       ) : null}
+
+      {(waiting.data?.requests ?? []).length ? (
+        <Stack gap="sm">
+          <SectionTitle hint="Attendance entered by hand beyond the daily limits. A different HR user approves it in Approvals; nothing changes until then.">
+            Waiting for a second approval
+          </SectionTitle>
+          <DataTable
+            rows={waiting.data.requests}
+            rowKey={(r) => r.id}
+            columns={[
+              { key: 'when', header: 'When', render: (r) => relativeTime(r.created_at) },
+              {
+                key: 'what',
+                header: 'Change',
+                render: (r) =>
+                  r.kind === 'upload'
+                    ? `Upload${r.filename ? ` ${r.filename}` : ''}: ${r.rows} rows, ${r.employees} people, ${r.days} dates`
+                    : `Manual ${r.punch?.direction === 'in' ? 'clock-in' : 'clock-out'} at ${r.punch?.time} on ${fmtDateShort(r.punch?.localDate)}`,
+              },
+              {
+                key: 'reason',
+                header: 'Reason',
+                render: (r) => (
+                  <Text size="sm" lineClamp={1}>
+                    {r.reason}
+                  </Text>
+                ),
+              },
+              { key: 'by', header: 'Entered by', render: (r) => r.requested_by_name ?? '—' },
+              {
+                key: 'act',
+                header: '',
+                align: 'right',
+                render: (r) =>
+                  r.mine ? (
+                    <Button size="xs" variant="subtle" color="red" onClick={() => setWithdraw(r)}>
+                      Withdraw
+                    </Button>
+                  ) : (
+                    <Button size="xs" variant="light" component={Link} to="/approvals">
+                      Review
+                    </Button>
+                  ),
+              },
+            ]}
+          />
+        </Stack>
+      ) : null}
+      {limits?.enabled ? (
+        <Text size="xs" c="dimmed">
+          What one person enters by hand in a day (uploads and manual punches together) applies at once up to {limits.rows} rows,{' '}
+          {limits.employees} people and {limits.days} dates; anything beyond waits for a second HR user. An administrator sets these limits
+          under Attendance rules.
+        </Text>
+      ) : null}
+      <ConfirmDialog
+        opened={!!withdraw}
+        title="Withdraw this change?"
+        message="It will not be applied, and it leaves the approvers' inbox."
+        confirmLabel="Withdraw"
+        onClose={() => setWithdraw(null)}
+        onConfirm={async () => {
+          try {
+            await attendanceTools.cancelChangeRequest(withdraw.id);
+            toast.ok('Change withdrawn.');
+            setWithdraw(null);
+            await waiting.reload();
+          } catch (e) {
+            toast.err(e);
+          }
+        }}
+      />
 
       <Stack gap="sm">
         <SectionTitle>Earlier uploads</SectionTitle>
