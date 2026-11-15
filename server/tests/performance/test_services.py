@@ -145,6 +145,26 @@ def test_company_goals_by_hr_visible_to_all_and_personal_goals_align(w):
     raises(NotFoundError, perf.create_goal, w.hari, {'title': 'x', 'parentId': gid})
 
 
+def test_aligned_goals_show_only_what_the_viewer_may_open(w):
+    """SEC-A-19 (WP9): a company goal lists the individual goals aligned to it only for those who may open them, a goal
+    cannot be aligned to one the user may not see, and the title of such a parent is not shown."""
+    cid = perf.create_goal(w.hr, {'scope': 'company', 'title': 'Grow 30%'})
+    sita_al = perf.create_goal(w.sita, {'title': 'Ship the app', 'parentId': cid})
+    hari_al = perf.create_goal(w.hari, {'title': 'Close 10 deals', 'parentId': cid})
+    dept = perf.create_goal(w.hr, {'scope': 'department', 'title': 'Faster releases', 'parentId': cid,
+                                   'orgUnitId': perf.departments(w.hr)[0]['id']}) if perf.departments(w.hr) else None
+    seen = lambda u: sorted(x['id'] for x in perf.goal_detail(u, cid)['children'])  # noqa: E731
+    shared = [dept] if dept else []
+    assert seen(w.hari) == sorted([hari_al, *shared])                    # not Sita's
+    assert seen(w.ram) == seen(w.hr) == sorted([sita_al, hari_al, *shared])
+    assert set(perf.goal_detail(w.hari, cid)['children'][0]) == {'id', 'title', 'scope', 'progress', 'status'}
+    raises(NotFoundError, perf.update_goal, w.hari, hari_al, {'parentId': sita_al})
+    perf.update_goal(w.hr, hari_al, {'parentId': sita_al})              # HR may; Hari still does not read its title
+    mine = next(g for g in perf.list_goals(w.hari, {'scope': 'mine'}) if g['id'] == hari_al)
+    assert mine['parent_id'] == sita_al and mine['parent_title'] is None
+    assert perf.goal_detail(w.ram, hari_al)['goal']['parent_title'] == 'Ship the app'
+
+
 def test_kpi_library_managed_by_hr_and_turns_into_goals(w):
     raises(ForbiddenError, perf.create_kpi, w.sita, {'title': 'x'})
     k = perf.create_kpi(w.hr, {'designation': 'Engineer', 'title': 'Bugs fixed per month', 'defaultTarget': 20})

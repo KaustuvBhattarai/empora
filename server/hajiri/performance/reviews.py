@@ -700,10 +700,12 @@ def remove_peer(user: AuthUser, peer_id: str) -> dict:
     role = viewer_role(user, rv)
     if not role:
         raise NotFoundError('peer review not found')
-    if p['status'] == PeerStatus.SUBMITTED:
-        raise ConflictError('this colleague already responded')
+    # The person reviewed gets one answer for every approved reviewer, so it does not tell who has responded
+    # (SEC-A-27 note 5); their manager and HR, who see the responses, are told.
     if role == 'self' and p['status'] != PeerStatus.NOMINATED:
         raise ForbiddenError('ask your manager to remove an approved reviewer')
+    if p['status'] == PeerStatus.SUBMITTED:
+        raise ConflictError('this colleague already responded')
     PerfPeer.objects.filter(pk=p['id']).delete()
     return rv
 
