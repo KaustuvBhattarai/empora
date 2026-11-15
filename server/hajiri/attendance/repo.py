@@ -21,6 +21,8 @@ from hajiri.db.models import (
     RegularisationRequest, Roster, Shift as ShiftRow, ShiftAssignment,
 )
 
+from .weekly_off import NOT_ROSTERED, is_weekly_off
+
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 Reg = RegularisationRequest
 
@@ -133,6 +135,14 @@ def resolve_shift(employee_id: str, local_date: str) -> Shift | None:
     return get_shift(str(shift_id)) if shift_id else None
 
 
+def regular_shift(employee_id: str, local_date: str) -> Shift | None:
+    """The employee's regular shift on the date (shift_assignment), ignoring the roster and corrections: what a roster
+    "Off" day is measured with, so work on it counts as off-day work."""
+    shift_id = (ShiftAssignment.objects.filter(employee_id=employee_id, valid__contains=date.fromisoformat(local_date))
+                .values_list('shift_id', flat=True).first())
+    return get_shift(str(shift_id)) if shift_id else None
+
+
 def _punch(p: dict) -> Punch:
     return Punch(id=str(p['id']), at=to_ms(p['punched_at']), direction=p['direction'], verify_mode=p['verify_mode'],
                  source=p['source'])
@@ -235,6 +245,10 @@ class DayInputs:
     ot_minutes_this_week: int
     stored: dict | None
     short_leave: list[ShortLeaveWindow]
+    # weekly_off.is_weekly_off for the day (the roster first, then the weekly-off weekdays).
+    weekly_off: bool = False
+    # A roster "Off" day without any shift to measure it with (DayContext.rest_day).
+    rest_day: bool = False
 
 
 def _in_range(rng, d: str) -> bool:
@@ -304,12 +318,15 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
         allp = punches_by.get(eid, [])
         for d in dates:
             k = key(eid, d)
+            regular = next((r['shift_id'] for r in sa if str(r['employee_id']) == eid and _in_range(r['valid'], d)), None)
+            cell = (roster_by[k]['shift_id'] or None) if k in roster_by else NOT_ROSTERED
             if k in shift_reg:
                 shift_id = shift_reg[k]['shift_id']
-            elif k in roster_by:
-                shift_id = roster_by[k]['shift_id']
+            elif cell is not NOT_ROSTERED:
+                # A roster "Off" cell is measured with the regular shift, so work on it counts as off-day work.
+                shift_id = cell or regular
             else:
-                shift_id = next((r['shift_id'] for r in sa if str(r['employee_id']) == eid and _in_range(r['valid'], d)), None)
+                shift_id = regular
             branch_id = next((r['branch_id'] for r in assign if str(r['employee_id']) == eid and _in_range(r['valid'], d)), None)
             lv = next((r for r in leave if str(r['employee_id']) == eid and r['from_time'] is None
                        and iso(r['from_date']) <= d <= iso(r['to_date'])), None)
@@ -332,5 +349,6 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
                             and (h['gender_scope'] == Holiday.GenderScope.ALL or h['gender_scope'] == e.get('gender'))
                             for h in holidays),
                 leave=cover, wfh=k in wfh_reg, ot_preapproved_min=(ot_by.get(k) or {}).get('approved_min'),
-                ot_minutes_this_week=week, stored=stored_by.get(k), short_leave=short)
+                ot_minutes_this_week=week, stored=stored_by.get(k), short_leave=short,
+                weekly_off=is_weekly_off(d, e.get('weekly_off_days'), cell), rest_day=cell is None and not shift_id)
     return out

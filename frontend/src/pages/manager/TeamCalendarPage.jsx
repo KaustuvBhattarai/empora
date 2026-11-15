@@ -163,7 +163,11 @@ export default function TeamCalendarPage() {
                       minWidth: 0,
                       borderLeft: i % 7 ? '1px solid var(--hj-line-soft)' : undefined,
                       borderTop: i >= 7 ? '1px solid var(--hj-line-soft)' : undefined,
-                      background: h?.holidays.length ? 'rgba(180, 83, 9, 0.05)' : c.saturday ? 'rgba(220, 38, 38, 0.035)' : undefined,
+                      background: h?.holidays.length
+                        ? 'rgba(180, 83, 9, 0.05)'
+                        : (h ? h.weeklyOff : c.weeklyOff)
+                          ? 'rgba(220, 38, 38, 0.035)'
+                          : undefined,
                       opacity: c.inMonth ? 1 : 0.45,
                     }}
                   >
@@ -173,7 +177,13 @@ export default function TeamCalendarPage() {
                         fw={isToday ? 800 : 650}
                         lh={1}
                         className="num"
-                        c={isToday ? 'var(--hj-on-hydro)' : c.saturday || h?.holidays.length ? 'var(--hj-bad)' : 'inherit'}
+                        c={
+                          isToday
+                            ? 'var(--hj-on-hydro)'
+                            : (h ? h.weeklyOff : c.weeklyOff) || h?.holidays.length
+                              ? 'var(--hj-bad)'
+                              : 'inherit'
+                        }
                         style={
                           isToday
                             ? {

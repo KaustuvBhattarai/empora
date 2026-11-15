@@ -151,13 +151,18 @@ export default function MyAttendancePage() {
     pByDate.set(k, [...(pByDate.get(k) ?? []), p]);
   }
   const holidays = holidayMap(cal.data?.days);
+  // Days off follow the employee's roster and weekly-off days (the server's calendar), not a fixed Saturday.
+  const offDays = cal.data?.weeklyOffDays;
+  const offKey = (offDays ?? [6]).join(',');
+  const offByDate = new Map((cal.data?.days ?? []).map((d) => [d.date, d.weeklyOff]));
   const grid = useMemo(() => {
     try {
-      return bsMonthGrid(ym.year, ym.month);
+      return bsMonthGrid(ym.year, ym.month, offKey ? offKey.split(',').map(Number) : []);
     } catch {
       return [];
     }
-  }, [ym]);
+  }, [ym, offKey]);
+  const isOff = (c) => offByDate.get(c.ad) ?? c.weeklyOff;
   const sel = selected ? byDate.get(selected) : undefined;
   const selPunches = selected ? (pByDate.get(selected) ?? []) : [];
   const statusOf = (d) =>
@@ -252,7 +257,7 @@ export default function MyAttendancePage() {
                   color: 'inherit',
                   border: isSel ? '1px solid var(--hj-hydro)' : '1px solid var(--hj-line-soft)',
                   boxShadow: isSel ? '0 0 0 1px var(--hj-hydro)' : undefined,
-                  background: c.saturday || hol?.off ? 'var(--hj-canvas)' : 'var(--hj-surface)',
+                  background: isOff(c) || hol?.off ? 'var(--hj-canvas)' : 'var(--hj-surface)',
                   opacity: c.inMonth ? 1 : 0.35,
                   cursor: c.inMonth ? 'pointer' : 'default',
                   display: 'flex',
@@ -266,7 +271,7 @@ export default function MyAttendancePage() {
                     fw={isToday ? 800 : 650}
                     lh={1}
                     className="num"
-                    c={isToday ? 'var(--hj-on-hydro)' : c.saturday || hol?.off ? 'var(--hj-bad)' : 'inherit'}
+                    c={isToday ? 'var(--hj-on-hydro)' : isOff(c) || hol?.off ? 'var(--hj-bad)' : 'inherit'}
                     style={
                       isToday
                         ? {

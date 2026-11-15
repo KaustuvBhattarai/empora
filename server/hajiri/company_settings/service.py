@@ -12,7 +12,7 @@ from django.db.models.functions import Coalesce
 from rest_framework import serializers
 
 from engines.attendance import DEFAULT_POLICY, AttendancePolicy, ComputeDayInput, DayContext, compute_day
-from engines.bs_calendar import BsRangeError, ad_to_bs, format_bs, weekday_of
+from engines.bs_calendar import BsRangeError, ad_to_bs, format_bs
 
 from hajiri.attendance import repo
 from hajiri.attendance.service import date_range, latest_days
@@ -159,7 +159,7 @@ def preview_attendance(user: AuthUser, body: dict) -> dict:
             employed = (not e['join_date'] or d >= repo.iso(e['join_date'])) and (not e['exit_date'] or d <= repo.iso(e['exit_date']))
             if not x.shift or not employed:
                 continue
-            ctx = DayContext(holiday=x.holiday, weekly_off=weekday_of(d) in (e['weekly_off_days'] or []), leave=x.leave,
+            ctx = DayContext(holiday=x.holiday, weekly_off=x.weekly_off, leave=x.leave,
                              wfh=x.wfh, ot_eligible=e['ot_eligible'], ot_preapproved_min=x.ot_preapproved_min,
                              ot_minutes_this_week=x.ot_minutes_this_week,
                              short_leave=tuple(x.short_leave) if x.short_leave else None)

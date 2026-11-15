@@ -32,10 +32,11 @@ from django.db.models import Case, Count, Exists, F, OuterRef, Q, Subquery, Sum,
 from django.db.models.functions import Coalesce, Now
 
 from engines.attendance import MIN_MS, local_date_of, local_time_ms
-from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, bs_to_ad, parse_bs, weekday_of
+from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, bs_to_ad, parse_bs
 
 from hajiri.attendance.repo import latest_days, resolve_shift
 from hajiri.attendance.service import date_range, is_attendance_locked, recompute_for_punch
+from hajiri.attendance.weekly_off import is_weekly_off, roster_cell
 from hajiri.core.audit import audit
 from hajiri.core.auth import MODULE_ROLES, AuthUser, company_id_of, has_module, has_role, manages
 from hajiri.core.bsdate import bs_month_name, bs_range
@@ -126,7 +127,7 @@ def assert_clock_in_allowed(*, company_id: str, employee_id: str, at_ms: int, di
          .values('weekly_off_days', 'gender', 'branch_id').first())
     if not e:
         return
-    if weekday_of(local_date) in (e['weekly_off_days'] or []):
+    if is_weekly_off(local_date, e['weekly_off_days'], roster_cell(employee_id, local_date)):
         return
     for_everyone = Q(gender_scope=Holiday.GenderScope.ALL)
     if (Holiday.objects.for_company(company_id).filter(Q(branch__isnull=True) | Q(branch_id=e['branch_id']), local_date=day, optional=False)

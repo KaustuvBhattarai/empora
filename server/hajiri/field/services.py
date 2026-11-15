@@ -41,6 +41,7 @@ from engines.bs_calendar import weekday_of
 
 from hajiri.attendance.repo import from_ms, live_punches, local_dates_window, to_ms
 from hajiri.attendance.service import date_range, enqueue_recompute, is_attendance_locked, recompute_for_punch
+from hajiri.attendance.weekly_off import is_weekly_off
 from hajiri.core.audit import audit
 from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_manages, company_id_of, has_module, has_role, manages
 from hajiri.core.bsdate import bs_label
@@ -201,7 +202,7 @@ def effective_shifts(employee_ids, dates) -> dict[tuple[str, str], dict]:
             elif (e, day) in rostered:
                 sid = rostered[(e, day)]
                 eff = {'shiftId': str(sid), 'source': 'roster'} if sid else {'shiftId': None, 'source': 'roster_off'}
-            elif weekday_of(iso) in off_days[e]:
+            elif is_weekly_off(iso, off_days[e]):
                 eff = {'shiftId': None, 'source': 'weekly_off'}
             else:
                 sid = next((s for valid, s in defaults.get(e, []) if day in valid), None)
