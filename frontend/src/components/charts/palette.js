@@ -4,7 +4,7 @@ import { useComputedColorScheme } from '@mantine/core';
  * Chart colours. Series identity uses a fixed categorical order (never cycled); slot 1 is the CoreValley hydro green so
  * single-series charts match the brand. Dark mode uses its own steps chosen for the dark surface, not an inversion.
  */
-const LIGHT = ['#12773a', '#2a78d6', '#eb6834', '#6250d6', '#eda100', '#e87ba4', '#1baf7a', '#e34948'];
+const LIGHT = ['#007F3D', '#2a78d6', '#eb6834', '#6250d6', '#eda100', '#e87ba4', '#1baf7a', '#e34948'];
 const DARK = ['#2f9e5c', '#3987e5', '#d95926', '#9085e9', '#c98500', '#d55181', '#199e70', '#e66767'];
 
 export function useVizColors() {

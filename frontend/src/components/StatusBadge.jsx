@@ -1,53 +1,65 @@
 import { Badge, Group } from '@mantine/core';
-/** Every status gets a coloured dot and a word, so colour is never the only signal. */
+import { TONES } from '../theme';
+
+/**
+ * Status badges (audit 03 VIS-1, VIS-2). A status has one of five tones (success, warning, danger, info, neutral),
+ * always a dot and a word so colour is never the only signal, text of at least 4.5:1 in both schemes, and it never
+ * clips or shrinks. Categories that are not statuses (an approval type, a leave type) use CategoryBadge instead.
+ */
 const MAP = {
-  Present: { tone: 'ok', label: 'Present' },
-  Working: { tone: 'ok', label: 'Clocked in' },
-  Late: { tone: 'warn', label: 'Late' },
-  Absent: { tone: 'bad', label: 'Absent' },
+  Present: { tone: 'success', label: 'Present' },
+  Working: { tone: 'success', label: 'Clocked in' },
+  Late: { tone: 'warning', label: 'Late' },
+  Absent: { tone: 'danger', label: 'Absent' },
   OnLeave: { tone: 'info', label: 'On leave' },
   HalfDayLeave: { tone: 'info', label: 'Half-day leave' },
-  HalfDay: { tone: 'warn', label: 'Half day' },
-  Holiday: { tone: 'idle', label: 'Holiday' },
-  WeeklyOff: { tone: 'idle', label: 'Weekly off' },
-  Incomplete: { tone: 'warn', label: 'Missing punch' },
+  HalfDay: { tone: 'warning', label: 'Half day' },
+  Holiday: { tone: 'neutral', label: 'Holiday' },
+  WeeklyOff: { tone: 'neutral', label: 'Weekly off' },
+  Incomplete: { tone: 'warning', label: 'Missing punch' },
   WFH: { tone: 'info', label: 'Work from home' },
-  OffShift: { tone: 'idle', label: 'Off shift' },
-  Pending: { tone: 'accent', label: 'Pending' },
-  pending: { tone: 'accent', label: 'Pending' },
-  approved: { tone: 'ok', label: 'Approved' },
-  rejected: { tone: 'bad', label: 'Rejected' },
-  cancelled: { tone: 'idle', label: 'Cancelled' },
-  detected: { tone: 'accent', label: 'Needs review' },
-  posted: { tone: 'ok', label: 'Posted' },
+  OffShift: { tone: 'neutral', label: 'Off shift' },
+  Pending: { tone: 'warning', label: 'Pending' },
+  pending: { tone: 'warning', label: 'Pending' },
+  approved: { tone: 'success', label: 'Approved' },
+  rejected: { tone: 'danger', label: 'Rejected' },
+  cancelled: { tone: 'neutral', label: 'Cancelled' },
+  detected: { tone: 'warning', label: 'Needs review' },
+  posted: { tone: 'success', label: 'Posted' },
   comp_off: { tone: 'info', label: 'Comp-off' },
-  active: { tone: 'ok', label: 'Active' },
-  disabled: { tone: 'bad', label: 'Disabled' },
-  exited: { tone: 'idle', label: 'Exited' },
-  draft: { tone: 'idle', label: 'Draft' },
-  preflight_failed: { tone: 'bad', label: 'Blocked' },
-  computed: { tone: 'accent', label: 'Calculated' },
+  active: { tone: 'success', label: 'Active' },
+  disabled: { tone: 'danger', label: 'Disabled' },
+  exited: { tone: 'neutral', label: 'Exited' },
+  draft: { tone: 'neutral', label: 'Draft' },
+  preflight_failed: { tone: 'danger', label: 'Blocked' },
+  computed: { tone: 'warning', label: 'Calculated' },
   reviewed: { tone: 'info', label: 'Reviewed' },
-  approved_run: { tone: 'ok', label: 'Approved' },
-  locked: { tone: 'ok', label: 'Locked' },
-  disbursed: { tone: 'ok', label: 'Paid' },
-  filed: { tone: 'ok', label: 'Filed' },
-  published: { tone: 'ok', label: 'Published' },
-  submitted: { tone: 'accent', label: 'Submitted' },
-  verified: { tone: 'ok', label: 'Verified' },
-  online: { tone: 'ok', label: 'Online' },
-  offline: { tone: 'bad', label: 'Offline' },
-  NotComputed: { tone: 'idle', label: 'Not calculated' },
+  approved_run: { tone: 'success', label: 'Approved' },
+  locked: { tone: 'success', label: 'Locked' },
+  disbursed: { tone: 'success', label: 'Paid' },
+  filed: { tone: 'success', label: 'Filed' },
+  published: { tone: 'success', label: 'Published' },
+  submitted: { tone: 'warning', label: 'Submitted' },
+  verified: { tone: 'success', label: 'Verified' },
+  online: { tone: 'success', label: 'Online' },
+  offline: { tone: 'danger', label: 'Offline' },
+  NotComputed: { tone: 'neutral', label: 'Not calculated yet' },
 };
 
-const TONE = {
-  ok: { color: 'brand', dot: 'var(--hj-ok)' },
-  warn: { color: 'orange', dot: 'var(--hj-warn)' },
-  bad: { color: 'red', dot: 'var(--hj-bad)' },
-  info: { color: 'blue', dot: 'var(--hj-info)' },
-  idle: { color: 'gray', dot: 'var(--hj-idle)' },
-  accent: { color: 'yellow', dot: '#ca8a04' },
-};
+/** Older tone names (ok, warn, bad, idle, accent) still work. */
+const LEGACY = { ok: 'success', warn: 'warning', bad: 'danger', idle: 'neutral', accent: 'warning', hydro: 'success' };
+
+/** One of the five tones for any tone name, old or new. */
+export function normalizeTone(tone) {
+  if (!tone) return 'neutral';
+  if (TONES[tone]) return tone;
+  return LEGACY[tone] ?? 'neutral';
+}
+
+/** The text-safe colour of a tone, as a CSS value (dots, icons, small status words). */
+export function toneVar(tone) {
+  return `var(--hj-${normalizeTone(tone)}-text)`;
+}
 
 /** Today's "Incomplete" just means the person has not clocked out yet. */
 export function liveStatus(status, opts) {
@@ -56,46 +68,60 @@ export function liveStatus(status, opts) {
 }
 
 export function toneOf(status) {
-  return MAP[status]?.tone ?? 'idle';
-}
-export function toneColor(status) {
-  return TONE[toneOf(status)].dot;
+  return MAP[status]?.tone ?? 'neutral';
 }
 
-function Pill({ tone, label }) {
-  const t = TONE[tone];
+/** The dot colour of a status (calendars and legends). */
+export function toneColor(status) {
+  return toneVar(toneOf(status));
+}
+
+export function statusLabel(status, _lang = 'en') {
+  if (!status) return '—';
+  return MAP[status]?.label ?? humanize(status);
+}
+
+/** A badge in one of the five tones, with a dot. For statuses that are not in the map. */
+export function StatusPill({ tone, children, size = 'md' }) {
+  const t = normalizeTone(tone);
   return (
     <Badge
       variant="light"
-      color={t.color}
-      size="md"
-      radius="sm"
-      leftSection={<span className="hj-dot" style={{ background: t.dot }} aria-hidden />}
+      color={TONES[t]}
+      size={size}
+      radius="xl"
+      leftSection={<span className="hj-dot" style={{ background: toneVar(t), width: 7, height: 7 }} aria-hidden />}
       styles={{ root: { paddingInline: 8, fontWeight: 500 } }}
     >
-      {label}
+      {children}
     </Badge>
   );
 }
 
-export function StatusBadge({ status, late, remote }) {
-  if (!status) return <Pill tone="idle" label="—" />;
-  const m = MAP[status] ?? { tone: 'idle', label: humanize(status) };
+/** A label that is not a status (an approval type, a module): neutral outline, optional icon. */
+export function CategoryBadge({ children, icon, size = 'md' }) {
   return (
-    <Group gap={4} wrap="nowrap" display="inline-flex">
-      <Pill tone={m.tone} label={m.label} />
-      {late && late > 0 ? <Pill tone="warn" label={`${late} min late`} /> : null}
-      {remote && status !== 'WFH' ? <Pill tone="info" label="Remote" /> : null}
+    <Badge variant="outline" color="gray" size={size} radius="sm" leftSection={icon ?? null} styles={{ root: { fontWeight: 500 } }}>
+      {children}
+    </Badge>
+  );
+}
+
+/** The badge for a known status code; `tone` and `label` override the map. */
+export function StatusBadge({ status, late, remote, tone, label }) {
+  if (!status && !label) return <StatusPill tone="neutral">—</StatusPill>;
+  const m = MAP[status] ?? { tone: 'neutral', label: status ? humanize(status) : '' };
+  return (
+    <Group gap={4} wrap="wrap" display="inline-flex">
+      <StatusPill tone={tone ?? m.tone}>{label ?? m.label}</StatusPill>
+      {late && late > 0 ? <StatusPill tone="warning">{`${late} min late`}</StatusPill> : null}
+      {remote && status !== 'WFH' ? <StatusPill tone="info">Remote</StatusPill> : null}
     </Group>
   );
 }
 
-export function statusLabel(status, _lang = 'en') {
-  return MAP[status]?.label ?? humanize(status);
-}
-
 function humanize(s) {
-  const spaced = s
+  const spaced = String(s)
     .replace(/_/g, ' ')
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .toLowerCase();
