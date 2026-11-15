@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Badge,
   Button,
   Drawer,
   Group,
@@ -20,6 +19,7 @@ import { auth as authApi } from '../../api';
 import { ASSIGNEE_LABEL, lifecycle } from '../../api/lifecycle';
 import { DataTable } from '../../components/DataTable';
 import { SectionTitle } from '../../components/PageHeader';
+import { CategoryBadge, StatusPill } from '../../components/StatusBadge';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
@@ -126,15 +126,11 @@ export function TemplatesPanel({ kind }) {
                 <Text size="sm" fw={500}>
                   {t.name}
                 </Text>
-                {t.is_default ? (
-                  <Badge size="xs" variant="light">
-                    Default
-                  </Badge>
-                ) : null}
+                {t.is_default ? <CategoryBadge size="xs">Default</CategoryBadge> : null}
                 {!t.active ? (
-                  <Badge size="xs" color="gray" variant="light">
+                  <StatusPill tone="neutral" size="xs">
                     Off
-                  </Badge>
+                  </StatusPill>
                 ) : null}
               </Group>
             ),

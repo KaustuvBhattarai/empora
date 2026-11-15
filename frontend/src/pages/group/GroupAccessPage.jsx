@@ -258,10 +258,10 @@ export default function GroupAccessPage() {
             width: 240,
             render: (p) => (
               <div style={{ minWidth: 0 }}>
-                <Text size="sm" fw={500} truncate>
+                <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
                   {p.name}
                 </Text>
-                <Text size="xs" c="dimmed" truncate>
+                <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
                   {p.email}
                 </Text>
               </div>

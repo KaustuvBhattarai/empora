@@ -1,5 +1,4 @@
 import {
-  Badge,
   Button,
   Group,
   Modal,
@@ -20,10 +19,13 @@ import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { StatStrip } from '../../components/Kpi';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
+import { StatusPill } from '../../components/StatusBadge';
 import { addDays, fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { AssetsPanel } from './AssetsPanel';
 import { CaseDrawer } from './CaseDrawer';
 import { ProbationReviewModal } from './ProbationReviewModal';
@@ -49,16 +51,29 @@ export function progressCell(done, total, overdue = 0) {
   );
 }
 
+/** The page's filters in the URL (audit 03 §4): the tab, which onboardings, and the part a count above the list opens. */
+const ONBOARDING_FILTERS = { tab: 'joiners', show: 'active', filter: '', within: '60' };
+
 function Joiners() {
-  const [show, setShow] = useState('active');
+  const [f, setFilters] = useUrlFilters(ONBOARDING_FILTERS);
+  const show = f.show === 'completed' ? 'completed' : 'active';
   const q = useQuery(() => lifecycle.cases({ kind: 'onboarding', status: show }), [show]);
   const templates = useQuery(() => lifecycle.templates('onboarding'), []);
   const [openId, setOpenId] = useState(null);
   const [start, setStart] = useState(null);
   const [busy, setBusy] = useState(false);
-  const rows = q.data?.cases ?? [];
+  const all = q.data?.cases ?? [];
   const today = todayNpt();
   const soon = addDays(today, 30);
+  // Parts of the in-progress list (at most 500 onboardings, so the list is complete and each count matches its rows).
+  const parts = {
+    joining: (r) => r.anchor_date >= today && r.anchor_date <= soon,
+    overdue: (r) => r.overdue > 0,
+  };
+  const part = show === 'active' && parts[f.filter] ? f.filter : '';
+  const rows = part ? all.filter(parts[part]) : all;
+  const toggle = (k) => setFilters({ filter: part === k ? '' : k });
+  const overdueTasks = all.reduce((n, r) => n + r.overdue, 0);
   const begin = async () => {
     if (!start?.employeeId) return;
     setBusy(true);
@@ -80,20 +95,34 @@ function Joiners() {
   };
   return (
     <Stack gap="md">
-      {show === 'active' ? (
+      {show === 'active' && q.data ? (
         <StatStrip
+          label="Onboarding at a glance"
           stats={[
-            { key: 'a', label: 'Onboarding now', value: rows.length },
+            {
+              key: 'a',
+              label: 'Onboarding now',
+              value: all.length,
+              help: 'Joiners whose onboarding checklist is still in progress.',
+              ...(all.length ? { onClick: () => setFilters({ filter: '' }), active: !part } : {}),
+            },
             {
               key: 'u',
               label: 'Joining in the next 30 days',
-              value: rows.filter((r) => r.anchor_date >= today && r.anchor_date <= soon).length,
+              value: all.filter(parts.joining).length,
+              help: 'Onboardings in progress whose start date (the join date, unless set otherwise) is today or in the next 30 days.',
+              ...(all.filter(parts.joining).length || part === 'joining'
+                ? { onClick: () => toggle('joining'), active: part === 'joining' }
+                : {}),
             },
             {
               key: 'o',
-              label: 'Overdue tasks',
-              value: rows.reduce((n, r) => n + r.overdue, 0),
-              tone: rows.some((r) => r.overdue) ? 'warn' : 'ok',
+              label: 'Behind on tasks',
+              value: all.filter(parts.overdue).length,
+              hint: overdueTasks ? `${overdueTasks} ${overdueTasks === 1 ? 'task' : 'tasks'} overdue` : undefined,
+              tone: overdueTasks ? 'warn' : 'ok',
+              help: 'Joiners with at least one checklist task past its due date.',
+              ...(overdueTasks || part === 'overdue' ? { onClick: () => toggle('overdue'), active: part === 'overdue' } : {}),
             },
           ]}
         />
@@ -101,7 +130,7 @@ function Joiners() {
       <Group justify="space-between" wrap="wrap">
         <SegmentedControl
           value={show}
-          onChange={(v) => setShow(v)}
+          onChange={(v) => setFilters({ show: v, filter: '' })}
           data={[
             { value: 'active', label: 'In progress' },
             { value: 'completed', label: 'Completed' },
@@ -116,9 +145,24 @@ function Joiners() {
         rowKey={(r) => r.id}
         loading={q.loading}
         error={q.error}
+        onRetry={() => void q.reload()}
         onRowClick={(r) => setOpenId(r.id)}
-        emptyTitle={show === 'active' ? 'Nobody is onboarding right now' : 'No completed onboardings yet'}
-        emptyHint="Onboarding starts by itself when you add an employee, or start it here for someone already on the list."
+        rowLabel={(r) => `Open the onboarding of ${r.name_en}`}
+        emptyTitle={
+          part === 'joining'
+            ? 'Nobody joins in the next 30 days'
+            : part === 'overdue'
+              ? 'No overdue tasks'
+              : show === 'active'
+                ? 'Nobody is onboarding right now'
+                : 'No completed onboardings yet'
+        }
+        emptyHint={
+          part
+            ? 'Every onboarding in progress is on track for this.'
+            : 'Onboarding starts by itself when you add an employee, or start it here for someone already on the list.'
+        }
+        {...(part ? { emptyAction: { label: 'Show all in progress', onClick: () => setFilters({ filter: '' }) } } : {})}
         columns={[
           {
             key: 'name',
@@ -189,7 +233,8 @@ function Joiners() {
 }
 
 export function ProbationPanel() {
-  const [within, setWithin] = useState('60');
+  const [f, setFilters] = useUrlFilters(ONBOARDING_FILTERS);
+  const within = ['30', '60', '180'].includes(f.within) ? f.within : '60';
   const q = useQuery(() => lifecycle.probation(Number(within)), [within]);
   const [review, setReview] = useState(null);
   const [confirm, setConfirm] = useState(null);
@@ -212,7 +257,7 @@ export function ProbationPanel() {
           <SegmentedControl
             size="xs"
             value={within}
-            onChange={setWithin}
+            onChange={(v) => setFilters({ within: v })}
             data={[
               { value: '30', label: '30 days' },
               { value: '60', label: '60 days' },
@@ -228,6 +273,7 @@ export function ProbationPanel() {
         rowKey={(r) => r.id}
         loading={q.loading}
         error={q.error}
+        onRetry={() => void q.reload()}
         emptyTitle="No probation periods ending soon"
         emptyHint="Set a probation end date on an employee's profile to track it here."
         columns={[
@@ -265,9 +311,8 @@ export function ProbationPanel() {
             header: 'Review',
             render: (r) =>
               r.last_review ? (
-                <Badge
-                  variant="light"
-                  color={r.last_review.status === 'pending' ? 'yellow' : r.last_review.status === 'approved' ? 'teal' : 'gray'}
+                <StatusPill
+                  tone={r.last_review.status === 'pending' ? 'warning' : r.last_review.status === 'approved' ? 'success' : 'neutral'}
                 >
                   {r.last_review.status === 'pending'
                     ? 'Waiting for HR'
@@ -276,7 +321,7 @@ export function ProbationPanel() {
                         ? 'Extended'
                         : 'Approved'
                       : 'Not approved'}
-                </Badge>
+                </StatusPill>
               ) : (
                 <Text size="sm" c="dimmed">
                   Not reviewed
@@ -336,7 +381,8 @@ function LifecycleSettings() {
   useEffect(() => {
     if (q.data) setP(q.data.policy);
   }, [q.data]);
-  if (!p) return null;
+  if (q.error) return <ErrorState title="Could not load the settings" error={q.error} onRetry={() => void q.reload()} />;
+  if (!p) return <LoadingState label="Loading the settings" lines={4} />;
   const save = async () => {
     setBusy(true);
     try {
@@ -397,8 +443,11 @@ function LifecycleSettings() {
   );
 }
 
+const TABS = ['joiners', 'probation', 'templates', 'assets', 'settings'];
+
 export default function OnboardingPage() {
-  const [tab, setTab] = useState('joiners');
+  const [f, setFilters] = useUrlFilters(ONBOARDING_FILTERS);
+  const tab = TABS.includes(f.tab) ? f.tab : 'joiners';
   return (
     <Stack gap="md">
       <PageHeader
@@ -407,7 +456,7 @@ export default function OnboardingPage() {
       />
       <SegmentedControl
         value={tab}
-        onChange={setTab}
+        onChange={(v) => setFilters({ tab: v })}
         style={{ alignSelf: 'flex-start', maxWidth: '100%', overflowX: 'auto' }}
         data={[
           { value: 'joiners', label: 'Joiners' },

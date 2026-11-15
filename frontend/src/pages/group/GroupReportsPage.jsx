@@ -2,7 +2,7 @@ import { Button, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text } from
 import { IconDownload } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { group as groupApi } from '../../api/group';
-import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { ReportTable } from '../../components/ReportTable';
 import { reportQuery } from '../../lib/group';
@@ -27,8 +27,8 @@ export default function GroupReportsPage() {
   const r = useQuery(() => (f ? groupApi.report(f.kind, reportQuery(f)) : Promise.resolve(null)), [key], { enabled: !!f });
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
 
-  if (cat.error) return <EmptyState title="Could not load group reports" hint={cat.error} />;
-  if (!cat.data || !f) return null;
+  if (cat.error) return <ErrorState error={cat.error} title="Could not load group reports" onRetry={() => void cat.reload()} />;
+  if (!cat.data || !f) return <LoadingState label="Loading group reports" lines={3} />;
   const c = cat.data;
   const desc = c.reports.find((x) => x.key === f.kind)?.description;
   const years = [];
@@ -117,7 +117,7 @@ export default function GroupReportsPage() {
       <div>
         <SectionTitle hint={r.data?.period}>{r.data?.title ?? 'Report'}</SectionTitle>
         {r.error ? (
-          <EmptyState title="Could not run the report" hint={r.error} />
+          <ErrorState error={r.error} title="Could not run the report" onRetry={() => void r.reload()} />
         ) : (
           <ReportTable
             columns={r.data?.columns ?? []}

@@ -110,6 +110,7 @@ def executive(user: AuthUser, today: str | None = None) -> dict:
         attention.append({'kind': 'leave_overdue', 'label': f'{leave_old} leave requests waiting over 24 h', 'count': leave_old})
     if last_run:
         last_run = {**last_run, 'id': str(last_run['id'])}
+    from hajiri.workflow.service import inbox_count
     return {
         'date': today,
         'tiles': [
@@ -125,7 +126,69 @@ def executive(user: AuthUser, today: str | None = None) -> dict:
         'otMinutesThisMonth': ot['minutes'],
         # Payroll totals are HR-only; managers get the attendance tiles.
         'lastPayrollRun': last_run if has_role(user, 'hr', 'payroll_admin', 'executive') else None,
+        # The requests this person can decide now: exactly the Approvals list the number opens (pendingApprovals
+        # counts every pending request in the company, most of them waiting on someone else).
+        'approvalsForYou': inbox_count(user),
+        'arrivals': arrivals_today(user, today),
     }
+
+
+NOT_EXPECTED = (S.WEEKLY_OFF, S.HOLIDAY, S.ON_LEAVE, S.OFF_SHIFT)
+
+
+def arrivals_today(user: AuthUser, today: str) -> dict:
+    """Today's arrivals per shift, for the Overview ribbon (05 §6.2 #25: a company with morning, day and night shifts
+    measured everyone against its first shift). Each person is placed on the shift they work today: the shift of their
+    computed day, else their roster or default shift. The people are Team today's (attendance.today), so a manager
+    sees their team and the attendance team and executives the company; a role that may not see it gets nothing.
+
+    shifts: [{id, code, name, start, end, graceMin, expected, arrived, late}] by start time, plus a lane with id None
+    for arrivals without a shift; marks: [{employeeId, name, at, lateMin, shiftId, status, lastOut, remote}] by time;
+    notIn: people expected today who have not clocked in."""
+    from hajiri.field.services import effective_shifts
+    rows = team_today(user, today)
+    if not rows:
+        return {'shifts': [], 'marks': [], 'notIn': 0}
+    ids = [str(r['employee_id']) for r in rows]
+    computed = {str(e): str(sid) for e, sid in latest_days().filter(employee_id__in=ids, local_date=today)
+                .exclude(shift__isnull=True).values_list('employee_id', 'shift_id')}
+    planned = effective_shifts(ids, [today])
+    lanes: dict[str | None, dict] = {}
+    marks, not_in = [], 0
+    for r in rows:
+        eid = str(r['employee_id'])
+        plan = planned.get((eid, today), {})
+        sid = computed.get(eid) or plan.get('shiftId')
+        status = r.get('status')
+        # Off today: the computed day says so, or (not computed yet) the roster or weekly off does.
+        off = status in NOT_EXPECTED or (status is None and plan.get('source') in ('weekly_off', 'roster_off'))
+        expected = not off or r.get('first_in') is not None
+        lane = lanes.setdefault(sid, {'expected': 0, 'arrived': 0, 'late': 0})
+        if expected:
+            lane['expected'] += 1
+        if r.get('first_in'):
+            late = r.get('late_min') or 0
+            lane['arrived'] += 1
+            lane['late'] += 1 if late > 0 else 0
+            marks.append({'employeeId': eid, 'name': r['name_en'], 'at': r['first_in'], 'lateMin': late, 'shiftId': sid,
+                          'status': status, 'lastOut': r.get('last_out'), 'remote': bool(r.get('remote'))})
+        elif expected:
+            not_in += 1
+    known = {str(x['id']): x for x in Shift.objects.for_company(company_id_of(user))
+             .filter(pk__in=[k for k in lanes if k]).values('id', 'code', 'name_en', 'start_time', 'end_time', 'grace_in_min')}
+    shifts = []
+    for sid, n in lanes.items():
+        if not (n['expected'] or n['arrived']):
+            continue
+        x = known.get(sid) if sid else None
+        shifts.append({'id': sid if x else None, 'code': x['code'] if x else None, 'name': x['name_en'] if x else None,
+                       'start': x['start_time'].strftime('%H:%M') if x else None,
+                       'end': x['end_time'].strftime('%H:%M') if x else None,
+                       'graceMin': x['grace_in_min'] if x and x['grace_in_min'] is not None else None, **n})
+    # Lanes in start-time order; arrivals with no shift last.
+    shifts.sort(key=lambda x: (x['start'] is None, x['start'] or '', x['code'] or ''))
+    marks.sort(key=lambda m: m['at'])
+    return {'shifts': shifts, 'marks': marks, 'notIn': not_in}
 
 
 def _pending_requests(employee_id: str) -> list[dict]:

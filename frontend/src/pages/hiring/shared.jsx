@@ -1,6 +1,7 @@
 import { Badge, Tooltip } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { hiring } from '../../api/hiring';
+import { StatusPill } from '../../components/StatusBadge';
 import { fmtDateShort, fmtTime } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
 
@@ -24,65 +25,54 @@ export function useLookups() {
 }
 
 const JOB_STATUS = {
-  draft: { label: 'Draft', color: 'gray' },
-  open: { label: 'Open', color: 'teal' },
-  closed: { label: 'Closed', color: 'dark' },
+  draft: { label: 'Draft', tone: 'neutral' },
+  open: { label: 'Open', tone: 'success' },
+  closed: { label: 'Closed', tone: 'neutral' },
 };
-export function JobStatusBadge({ status }) {
-  const s = JOB_STATUS[status] ?? { label: status, color: 'gray' };
+/** A status as a pill with a dot and a word (audit 03 VIS-1); unknown codes read as words, never raw. */
+function Pill({ map, status }) {
+  const s = map[status] ?? { label: String(status ?? '—').replace(/_/g, ' '), tone: 'neutral' };
   return (
-    <Badge variant="light" color={s.color} size="sm">
+    <StatusPill tone={s.tone} size="sm">
       {s.label}
-    </Badge>
+    </StatusPill>
   );
+}
+export function JobStatusBadge({ status }) {
+  return <Pill map={JOB_STATUS} status={status} />;
 }
 
 const REQ_STATUS = {
-  pending: { label: 'Waiting for HR', color: 'yellow' },
-  approved: { label: 'Approved', color: 'teal' },
-  rejected: { label: 'Rejected', color: 'red' },
-  cancelled: { label: 'Cancelled', color: 'gray' },
-  filled: { label: 'Filled', color: 'brand' },
+  pending: { label: 'Waiting for HR', tone: 'warning' },
+  approved: { label: 'Approved', tone: 'info' },
+  rejected: { label: 'Rejected', tone: 'danger' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
+  filled: { label: 'Filled', tone: 'success' },
 };
 export function RequisitionStatusBadge({ status }) {
-  const s = REQ_STATUS[status] ?? { label: status, color: 'gray' };
-  return (
-    <Badge variant="light" color={s.color} size="sm">
-      {s.label}
-    </Badge>
-  );
+  return <Pill map={REQ_STATUS} status={status} />;
 }
 
 const APP_STATUS = {
-  active: { label: 'In progress', color: 'blue' },
-  rejected: { label: 'Not selected', color: 'gray' },
-  withdrawn: { label: 'Withdrawn', color: 'gray' },
-  hired: { label: 'Hired', color: 'teal' },
+  active: { label: 'In progress', tone: 'info' },
+  rejected: { label: 'Not selected', tone: 'neutral' },
+  withdrawn: { label: 'Withdrawn', tone: 'neutral' },
+  hired: { label: 'Hired', tone: 'success' },
 };
 export function ApplicationStatusBadge({ status }) {
-  const s = APP_STATUS[status] ?? { label: status, color: 'gray' };
-  return (
-    <Badge variant="light" color={s.color} size="sm">
-      {s.label}
-    </Badge>
-  );
+  return <Pill map={APP_STATUS} status={status} />;
 }
 
 const OFFER_STATUS = {
-  pending_approval: { label: 'Waiting for approval', color: 'yellow' },
-  approved: { label: 'Approved, not answered', color: 'blue' },
-  rejected: { label: 'Not approved', color: 'red' },
-  accepted: { label: 'Accepted', color: 'teal' },
-  declined: { label: 'Declined', color: 'orange' },
-  withdrawn: { label: 'Withdrawn', color: 'gray' },
+  pending_approval: { label: 'Waiting for approval', tone: 'warning' },
+  approved: { label: 'Approved, not answered', tone: 'info' },
+  rejected: { label: 'Not approved', tone: 'danger' },
+  accepted: { label: 'Accepted', tone: 'success' },
+  declined: { label: 'Declined', tone: 'warning' },
+  withdrawn: { label: 'Withdrawn', tone: 'neutral' },
 };
 export function OfferStatusBadge({ status }) {
-  const s = OFFER_STATUS[status] ?? { label: status, color: 'gray' };
-  return (
-    <Badge variant="light" color={s.color} size="sm">
-      {s.label}
-    </Badge>
-  );
+  return <Pill map={OFFER_STATUS} status={status} />;
 }
 
 /** Screening score with the must-have warning; the drawer explains every point. */

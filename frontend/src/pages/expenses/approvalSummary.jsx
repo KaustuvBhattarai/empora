@@ -50,7 +50,7 @@ export function expenseSummary(objectType, objectId, s) {
           </Text>,
           ...(Number(s.advance) > 0
             ? [
-                <Text key="v" size="xs" c="orange.7">
+                <Text key="v" size="xs" c="var(--hj-warning-text)">
                   Advance {m(s.advance)}
                 </Text>,
               ]

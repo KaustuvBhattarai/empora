@@ -5,14 +5,27 @@ import { useState } from 'react';
 /**
  * A chart panel: title, one-line context, legend, and the same numbers as a table. The table view and the CSV download
  * sit in one "More" menu per card (audit 03 CHT-2), so a page of charts is not a page of switches.
+ *
+ * `id` names the card so a headline number can bring it into view (its title, `${id}-title`, takes focus);
+ * `highlight` outlines it while it is the one a number pointed to. `footer` sits under the chart (a drill-down line).
  */
-export function ChartCard({ title, subtitle, legend, onDownload, table, children, empty }) {
+export function ChartCard({ title, subtitle, legend, onDownload, table, children, empty, id, highlight, footer }) {
   const [view, setView] = useState('chart');
   return (
-    <Paper withBorder p="lg" h="100%">
+    <Paper
+      withBorder
+      p="lg"
+      h="100%"
+      id={id}
+      style={
+        highlight
+          ? { outline: '2px solid var(--mantine-primary-color-filled)', outlineOffset: 2, transition: 'outline-color .2s' }
+          : undefined
+      }
+    >
       <Group justify="space-between" align="flex-start" wrap="nowrap" mb="sm" gap="xs">
         <div style={{ minWidth: 0 }}>
-          <Text component="h3" fw={600} size="sm" m={0}>
+          <Text component="h3" fw={600} size="sm" m={0} id={id ? `${id}-title` : undefined} tabIndex={id ? -1 : undefined}>
             {title}
           </Text>
           {subtitle ? (
@@ -87,6 +100,7 @@ export function ChartCard({ title, subtitle, legend, onDownload, table, children
         ) : (
           children
         ))}
+      {footer && view === 'chart' && !empty ? footer : null}
     </Paper>
   );
 }

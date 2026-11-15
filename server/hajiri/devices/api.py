@@ -127,7 +127,7 @@ def quarantine_accept(request, id):
     return Response(services.accept_punch(request.user, id, _body(request)))
 
 
-@extend_schema(request=QuarantineBulkIn, responses=dict)
+@extend_schema(request=QuarantineBulkIn, responses=dict, operation_id='v1_devices_punches_quarantine_accept_many')
 @api_view(['POST'])
 @authentication_classes(AUTH)
 def quarantine_accept_many(request):

@@ -53,8 +53,10 @@ def test_overview_page_reads_every_field_of_the_executive_dashboard(demo, compan
     r = c.get('/api/v1/dashboard/executive')
     assert r.status_code == 200
     b = r.json()
-    assert set(b) == {'date', 'tiles', 'trend', 'needsAttention', 'otMinutesThisMonth', 'lastPayrollRun'}
+    assert set(b) == {'date', 'tiles', 'trend', 'needsAttention', 'otMinutesThisMonth', 'lastPayrollRun', 'approvalsForYou',
+                      'arrivals'}
     assert b['date'] == npt_today().isoformat()
+    assert isinstance(b['approvalsForYou'], int) and set(b['arrivals']) == {'shifts', 'marks', 'notIn'}
     assert [t['key'] for t in b['tiles']] == ['headcount', 'present', 'late', 'absent', 'pendingApprovals', 'exceptions']
     assert all(set(t) == {'key', 'label', 'value'} and isinstance(t['value'], int) for t in b['tiles'])
     point = next(p for p in b['trend'] if p['date'] == worked)

@@ -1,4 +1,4 @@
-import { Badge, Button, Group, Modal, NumberInput, Paper, SegmentedControl, Stack, TagsInput, Text } from '@mantine/core';
+import { Button, Group, Modal, NumberInput, SegmentedControl, Select, Stack, TagsInput, Text } from '@mantine/core';
 import { IconSettings } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -6,17 +6,20 @@ import { relations } from '../../api/relations';
 import { DataTable } from '../../components/DataTable';
 import { StatStrip } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
+import { CategoryBadge } from '../../components/StatusBadge';
 import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const KIND = {
-  service: { label: 'Service', color: 'teal' },
-  contract_end: { label: 'Contract end', color: 'orange' },
-  retirement: { label: 'Retirement', color: 'grape' },
-  probation_end: { label: 'Probation', color: 'blue' },
-  assignment_end: { label: 'Temporary role', color: 'cyan' },
-  exit: { label: 'Leaving', color: 'red' },
+  service: { label: 'Service anniversary' },
+  contract_end: { label: 'Contract end' },
+  retirement: { label: 'Retirement' },
+  probation_end: { label: 'Probation end' },
+  assignment_end: { label: 'Temporary role ends' },
+  exit: { label: 'Leaving' },
 };
 
 function PolicyModal({ opened, onClose, policy, onSaved }) {
@@ -78,14 +81,35 @@ function PolicyModal({ opened, onClose, policy, onSaved }) {
   );
 }
 
+const DAYS = ['30', '60', '180', '366'];
+const KPI_HELP = {
+  service: 'Work anniversaries in this period, for the service years chosen in Settings.',
+  contract_end: 'Fixed-term contracts that end in this period.',
+  retirement: 'People who reach the retirement age in this period, and anyone still employed past it.',
+  exit: 'People whose last working day falls in this period.',
+};
+
 /** HR: what is coming up in people's careers: service anniversaries, contract ends, retirements, probation ends and exits. */
 export default function MilestonesPage() {
-  const [days, setDays] = useState('60');
+  // The period and the kind are in the URL, so a count opens the list already filtered (audit 03 §4).
+  const [f, setFilters] = useUrlFilters({ days: '60', kind: '' });
+  const days = DAYS.includes(f.days) ? f.days : '60';
+  const kind = KIND[f.kind] ? f.kind : '';
   const q = useQuery(() => relations.milestones(Number(days)), [days]);
   const [editing, setEditing] = useState(false);
-  const list = q.data?.milestones ?? [];
-  const count = (k) => list.filter((m) => m.kind === k).length;
+  const canOpen = useCanOpen();
+  const all = q.data?.milestones ?? [];
+  const list = kind ? all.filter((m) => m.kind === kind) : all;
+  const count = (k) => all.filter((m) => m.kind === k).length;
+  const toggle = (k) => setFilters({ kind: kind === k ? '' : k });
   const today = todayNpt();
+  const stat = (key, label) => ({
+    key,
+    label,
+    value: count(key),
+    help: KPI_HELP[key],
+    ...(count(key) || kind === key ? { onClick: () => toggle(key), active: kind === key } : {}),
+  });
   return (
     <Stack gap="lg">
       <PageHeader
@@ -95,7 +119,8 @@ export default function MilestonesPage() {
           <>
             <SegmentedControl
               value={days}
-              onChange={setDays}
+              onChange={(v) => setFilters({ days: v })}
+              aria-label="Period"
               data={[
                 { value: '30', label: '30 days' },
                 { value: '60', label: '60 days' },
@@ -109,57 +134,86 @@ export default function MilestonesPage() {
           </>
         }
       />
-      <StatStrip
-        stats={[
-          { key: 's', label: 'Service anniversaries', value: count('service') },
-          { key: 'c', label: 'Contracts ending', value: count('contract_end') },
-          { key: 'r', label: 'Retirements', value: count('retirement') },
-          { key: 'e', label: 'Leaving', value: count('exit') },
-        ]}
-      />
-      <Paper withBorder p={0}>
-        <DataTable
-          rows={list}
-          rowKey={(r) => `${r.kind}:${r.employeeId}:${r.date}`}
-          loading={q.loading}
-          error={q.error}
-          emptyTitle="Nothing coming up"
-          emptyHint="Set contract end dates on the employee's Relations tab; retirements come from the date of birth."
-          columns={[
-            {
-              key: 'd',
-              header: 'Date',
-              render: (r) => (
-                <Text size="sm" {...(r.date < today ? { c: 'red' } : {})}>
-                  {fmtAd(r.date)}
-                </Text>
-              ),
-            },
-            {
-              key: 'k',
-              header: 'What',
-              render: (r) => (
-                <Badge variant="light" color={KIND[r.kind].color}>
-                  {KIND[r.kind].label}
-                </Badge>
-              ),
-            },
-            {
-              key: 'e',
-              header: 'Employee',
-              render: (r) => (
-                <Link to={`/employees/${r.employeeId}`} style={{ color: 'inherit' }}>
+      {q.data ? (
+        <StatStrip
+          label="Milestones in this period"
+          stats={[
+            stat('service', 'Service anniversaries'),
+            stat('contract_end', 'Contracts ending'),
+            stat('retirement', 'Retirements'),
+            stat('exit', 'Leaving'),
+          ]}
+        />
+      ) : null}
+      <Group gap="sm" wrap="wrap">
+        <Select
+          placeholder="All milestones"
+          aria-label="Kind of milestone"
+          clearable
+          w={220}
+          value={kind || null}
+          onChange={(v) => setFilters({ kind: v ?? '' })}
+          data={Object.entries(KIND).map(([value, k]) => ({ value, label: k.label }))}
+        />
+        {q.data ? (
+          <Text size="sm" c="dimmed" ml="auto" className="num">
+            {list.length} {list.length === 1 ? 'date' : 'dates'}
+          </Text>
+        ) : null}
+      </Group>
+      <DataTable
+        rows={list}
+        rowKey={(r) => `${r.kind}:${r.employeeId}:${r.date}`}
+        loading={q.loading}
+        error={q.error}
+        onRetry={() => void q.reload()}
+        emptyTitle={kind ? `No ${KIND[kind].label.toLowerCase()} dates in this period` : 'Nothing coming up'}
+        emptyHint={
+          kind
+            ? 'Pick a longer period or another kind of milestone.'
+            : "Set contract end dates on the employee's Relations tab; retirements come from the date of birth."
+        }
+        {...(kind ? { emptyAction: { label: 'Show every milestone', onClick: () => setFilters({ kind: '' }) } } : {})}
+        columns={[
+          {
+            key: 'd',
+            header: 'Date',
+            nowrap: true,
+            render: (r) => (
+              <Text size="sm" className="num" {...(r.date < today ? { c: 'red' } : {})}>
+                {fmtAd(r.date)}
+              </Text>
+            ),
+          },
+          {
+            key: 'k',
+            header: 'What',
+            render: (r) => <CategoryBadge>{KIND[r.kind]?.label ?? r.kind}</CategoryBadge>,
+          },
+          {
+            key: 'e',
+            header: 'Employee',
+            render: (r) => {
+              const who = (
+                <>
                   <Text size="sm">{r.name}</Text>
                   <Text size="xs" c="dimmed">
                     {r.empCode}
                   </Text>
+                </>
+              );
+              return canOpen(`/employees/${r.employeeId}`) ? (
+                <Link to={`/employees/${r.employeeId}`} style={{ color: 'inherit' }}>
+                  {who}
                 </Link>
-              ),
+              ) : (
+                who
+              );
             },
-            { key: 't', header: 'Detail', render: (r) => r.detail },
-          ]}
-        />
-      </Paper>
+          },
+          { key: 't', header: 'Detail', render: (r) => r.detail },
+        ]}
+      />
       <PolicyModal
         opened={editing}
         onClose={() => setEditing(false)}

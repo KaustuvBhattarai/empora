@@ -1,19 +1,33 @@
-import { Badge, Button, Group, Paper, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Button, Group, Paper, SimpleGrid, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { EXIT_KIND_LABEL, lifecycle } from '../../api/lifecycle';
 import { useAuth } from '../../auth/AuthProvider';
 import { DataTable } from '../../components/DataTable';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { Field } from '../../components/Kpi';
 import { SectionTitle } from '../../components/PageHeader';
+import { StatusPill } from '../../components/StatusBadge';
 import { fmtAd } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { CaseDrawer } from './CaseDrawer';
+import { exitStatusBadge } from './ExitsPage';
 import { progressCell } from './OnboardingPage';
 import { ProbationReviewModal } from './ProbationReviewModal';
 
 const REC = { confirm: 'Confirm', extend: 'Extend', terminate: 'End employment' };
+const REVIEW_STATUS = {
+  pending: { label: 'Waiting for HR', tone: 'warning' },
+  approved: { label: 'Approved', tone: 'success' },
+  rejected: { label: 'Not approved', tone: 'neutral' },
+};
+const CASE_STATUS = {
+  active: { label: 'In progress', tone: 'info' },
+  completed: { label: 'Complete', tone: 'success' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
+};
+const pill = (map, status) => <StatusPill tone={map[status]?.tone}>{map[status]?.label ?? status}</StatusPill>;
 
 /** Employee page tab: probation and confirmation, onboarding and exit checklists, exits, and assets held. */
 export function LifecycleSection({ employeeId }) {
@@ -22,13 +36,8 @@ export function LifecycleSection({ employeeId }) {
   const [caseId, setCaseId] = useState(null);
   const [review, setReview] = useState(false);
   const d = q.data;
-  if (q.error)
-    return (
-      <Text size="sm" c="dimmed">
-        {q.error}
-      </Text>
-    );
-  if (!d) return null;
+  if (q.error) return <ErrorState title="Could not load probation, checklists and exits" error={q.error} onRetry={() => void q.reload()} />;
+  if (!d) return <LoadingState label="Loading probation, checklists and exits" lines={3} />;
   const hr = hasRole('hr');
   const onboarding = d.cases.find((c) => c.kind === 'onboarding');
   const start = async () => {
@@ -65,9 +74,7 @@ export function LifecycleSection({ employeeId }) {
           <Stack gap={4} mt="md">
             {d.probation.reviews.map((r) => (
               <Group key={r.id} gap="xs">
-                <Badge size="sm" variant="light" color={r.status === 'approved' ? 'teal' : r.status === 'pending' ? 'yellow' : 'gray'}>
-                  {r.status}
-                </Badge>
+                {pill(REVIEW_STATUS, r.status)}
                 <Text size="sm">
                   {REC[r.recommendation]}
                   {r.extend_to ? ` to ${fmtAd(r.extend_to)}` : ''}, rated {r.rating} of 5
@@ -106,11 +113,7 @@ export function LifecycleSection({ employeeId }) {
             {
               key: 's',
               header: 'Status',
-              render: (c) => (
-                <Badge variant="light" color={c.status === 'active' ? 'blue' : c.status === 'completed' ? 'teal' : 'gray'}>
-                  {c.status === 'active' ? 'In progress' : c.status}
-                </Badge>
-              ),
+              render: (c) => pill(CASE_STATUS, c.status),
             },
           ]}
         />
@@ -132,9 +135,7 @@ export function LifecycleSection({ employeeId }) {
           <Stack gap={4}>
             {d.exits.map((x) => (
               <Group key={x.id} gap="xs">
-                <Badge size="sm" variant="light" color={['pending', 'accepted'].includes(x.status) ? 'orange' : 'gray'}>
-                  {x.status}
-                </Badge>
+                {exitStatusBadge(x.status)}
                 <Text size="sm">
                   {EXIT_KIND_LABEL[x.kind]}, last working day {fmtAd(x.accepted_lwd ?? x.proposed_lwd)}
                 </Text>
@@ -188,13 +189,7 @@ export function LifecycleSection({ employeeId }) {
               key: 'r',
               header: 'Returned',
               render: (a) =>
-                a.returned_on ? (
-                  <span className="num">{fmtAd(a.returned_on)}</span>
-                ) : (
-                  <Badge size="sm" variant="light" color="blue">
-                    With them
-                  </Badge>
-                ),
+                a.returned_on ? <span className="num">{fmtAd(a.returned_on)}</span> : <StatusPill tone="info">With them</StatusPill>,
             },
           ]}
         />

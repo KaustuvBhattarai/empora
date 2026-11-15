@@ -4,37 +4,50 @@ import { useState } from 'react';
 import { performance as perfApi } from '../../api/performance';
 import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { StatStrip } from '../../components/Kpi';
-import { SectionTitle } from '../../components/PageHeader';
+import { PageHeader } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { GoalCard, GoalDetail, GoalDrawer, ICON } from './parts';
+
+/** Which goals the list shows (`status` in the URL). */
+const STATUS_TEST = {
+  open: (g) => g.status === 'active' || g.status === 'draft',
+  active: (g) => g.status === 'active',
+  all: (g) => g.status !== 'cancelled',
+};
 
 /** My goals and the company and department goals they can support. */
 export default function MyGoalsPage() {
-  const [view, setView] = useState('mine');
-  const [status, setStatus] = useState('open');
+  const [f, setFilters] = useUrlFilters({ view: 'mine', status: 'open' });
+  const view = f.view === 'company' ? 'company' : 'mine';
+  const status = STATUS_TEST[f.status] ? f.status : 'open';
   const q = useQuery(() => perfApi.goals({ scope: view }), [view]);
   const [create, setCreate] = useState(false);
   const [openId, setOpenId] = useState(null);
   const [lib, setLib] = useState(false);
   const all = q.data?.goals ?? [];
-  const goals =
-    status === 'open' ? all.filter((g) => g.status === 'active' || g.status === 'draft') : all.filter((g) => g.status !== 'cancelled');
-  const mine = view === 'mine' ? all.filter((g) => g.status === 'active') : [];
+  const goals = all.filter(STATUS_TEST[status]);
+  const mine = view === 'mine' ? all.filter(STATUS_TEST.active) : [];
   const avg = mine.length ? Math.round(mine.reduce((s, g) => s + Number(g.progress), 0) / mine.length) : 0;
   const weight = mine.reduce((s, g) => s + Number(g.weight), 0);
+  // Every number is about the active goals: clicking one lists them, clicking again goes back to all open goals.
+  const showActive = () => setFilters({ status: status === 'active' ? 'open' : 'active' });
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Set goals with measurable key results and check in as you go. Your manager sees your goals and updates."
+      <PageHeader
+        title="Goals"
+        subtitle="Set goals with measurable key results and check in as you go. Your manager sees your goals and updates."
         actions={
           <Group gap="xs" wrap="wrap">
             <SegmentedControl
               size="xs"
               value={view}
-              onChange={(v) => setView(v)}
+              onChange={(v) => setFilters({ view: v })}
+              aria-label="Whose goals"
               data={[
                 { value: 'mine', label: 'My goals' },
                 { value: 'company', label: 'Company goals' },
@@ -43,9 +56,11 @@ export default function MyGoalsPage() {
             <SegmentedControl
               size="xs"
               value={status}
-              onChange={(v) => setStatus(v)}
+              onChange={(v) => setFilters({ status: v })}
+              aria-label="Which goals"
               data={[
                 { value: 'open', label: 'Open' },
+                { value: 'active', label: 'Active' },
                 { value: 'all', label: 'All' },
               ]}
             />
@@ -61,34 +76,63 @@ export default function MyGoalsPage() {
             ) : null}
           </Group>
         }
-      >
-        Goals
-      </SectionTitle>
+      />
       {view === 'mine' && mine.length ? (
         <StatStrip
+          label="Your active goals"
           stats={[
-            { key: 'n', label: 'Active goals', value: mine.length },
-            { key: 'p', label: 'Average progress', value: `${avg}%` },
+            {
+              key: 'n',
+              label: 'Active goals',
+              value: mine.length,
+              help: 'Your goals that are under way: not drafts, completed or cancelled. Click to list them.',
+              onClick: showActive,
+              active: status === 'active',
+            },
+            {
+              key: 'p',
+              label: 'Average progress',
+              value: `${avg}%`,
+              help: `The average progress of your ${mine.length} active ${mine.length === 1 ? 'goal' : 'goals'}.`,
+              onClick: showActive,
+              active: status === 'active',
+            },
             {
               key: 'w',
               label: 'Total weight',
               value: `${weight}%`,
+              help: 'The weights of your active goals added up. Your review scores each goal by its weight.',
+              onClick: showActive,
+              active: status === 'active',
               ...(weight > 0 && weight !== 100 ? { hint: 'Weights usually add up to 100%', tone: 'warn' } : {}),
             },
           ]}
         />
       ) : null}
-      {!q.loading && goals.length === 0 ? (
-        <EmptyState
-          icon={<IconTargetArrow size={20} stroke={1.6} />}
-          title={view === 'mine' ? 'No goals yet' : 'No company goals yet'}
-          hint={
-            view === 'mine'
-              ? 'Write two to five goals for this year, each with a way to measure it.'
-              : 'HR publishes company and department goals here.'
-          }
-          {...(view === 'mine' ? { action: { label: 'New goal', onClick: () => setCreate(true) } } : {})}
-        />
+      {q.error ? (
+        <ErrorState error={q.error} title="Your goals could not be loaded" onRetry={() => void q.reload()} />
+      ) : q.loading && !q.data ? (
+        <LoadingState label="Loading goals" lines={3} height={120} />
+      ) : goals.length === 0 ? (
+        all.length && status !== 'all' ? (
+          <EmptyState
+            icon={<IconTargetArrow size={20} stroke={1.6} />}
+            title={status === 'active' ? 'No active goals' : 'No open goals'}
+            hint="Completed goals are under All."
+            action={{ label: 'Show all goals', onClick: () => setFilters({ status: 'all' }), variant: 'default' }}
+          />
+        ) : (
+          <EmptyState
+            icon={<IconTargetArrow size={20} stroke={1.6} />}
+            title={view === 'mine' ? 'No goals yet' : 'No company goals yet'}
+            hint={
+              view === 'mine'
+                ? 'Write two to five goals for this year, each with a way to measure it.'
+                : 'HR publishes company and department goals here.'
+            }
+            {...(view === 'mine' ? { action: { label: 'New goal', onClick: () => setCreate(true) } } : {})}
+          />
+        )
       ) : (
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }}>
           {goals.map((g) => (

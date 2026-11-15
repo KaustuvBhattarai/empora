@@ -81,6 +81,14 @@ class EnrollmentQueryIn(serializers.Serializer):
     scope = serializers.ChoiceField(('mine', 'team', 'all'), default='mine')
     courseId = serializers.UUIDField(required=False)
     status = serializers.CharField(max_length=30, required=False, allow_blank=True)
+    # The seats the spend report counts in a period (services.seats_in_period), so its numbers open their enrolments.
+    seatsFrom = IsoDateField(required=False)
+    seatsTo = IsoDateField(required=False)
+
+    def validate(self, attrs):
+        if attrs.get('seatsFrom') and attrs.get('seatsTo') and attrs['seatsTo'] < attrs['seatsFrom']:
+            raise serializers.ValidationError({'seatsTo': 'the period ends before it starts'})
+        return attrs
 
 
 class SelfEnrollIn(serializers.Serializer):

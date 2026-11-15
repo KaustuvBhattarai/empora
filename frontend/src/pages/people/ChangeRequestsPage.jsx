@@ -6,6 +6,8 @@ import { workflow as wfApi } from '../../api';
 import { people, proofUrl } from '../../api/people';
 import { useAuth } from '../../auth/AuthProvider';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState } from '../../components/feedback';
+import { StatusBadge } from '../../components/StatusBadge';
 import { PageHeader } from '../../components/PageHeader';
 import { ChangeList } from '../../components/people/ChangeList';
 import { fmtAd, NPT_OFFSET_MIN } from '../../lib/format';
@@ -83,9 +85,7 @@ function RequestCard({ r, onDone }) {
             {r.requested_by_name ? ` by ${r.requested_by_name}` : ''}
           </Text>
         </div>
-        <Badge variant="light" color={STATUS[r.status]?.color ?? 'gray'}>
-          {STATUS[r.status]?.label ?? r.status}
-        </Badge>
+        <StatusBadge status={r.status} label={STATUS[r.status]?.label} />
       </Group>
       <ChangeList changes={revealed ?? r.summary.changes ?? []} />
       {r.reason ? (
@@ -94,7 +94,7 @@ function RequestCard({ r, onDone }) {
         </Text>
       ) : null}
       {r.status === 'rejected' && r.decision_reason ? (
-        <Text size="sm" c="red.7" mt="xs">
+        <Text size="sm" c="var(--hj-danger-text)" mt="xs">
           Declined: {r.decision_reason}
         </Text>
       ) : null}
@@ -210,7 +210,7 @@ export default function ChangeRequestsPage() {
           ))}
         </Stack>
       ) : q.error ? (
-        <EmptyState title="We could not load the requests" hint={q.error} action={{ label: 'Try again', onClick: () => void q.reload() }} />
+        <ErrorState error={q.error} title="Could not load the requests" onRetry={() => void q.reload()} />
       ) : !q.data?.requests.length ? (
         <EmptyState
           icon={<IconUserEdit size={20} stroke={1.6} />}

@@ -1,5 +1,7 @@
 import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
+// Devanagari for Nepali names: font-display swap and unicode-range subsets, so it never delays the first paint.
+import '@fontsource-variable/noto-sans-devanagari/wght.css';
 import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
 import '@mantine/spotlight/styles.css';

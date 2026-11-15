@@ -38,7 +38,8 @@ class _Api(APIView):
 
 class AttendanceReportView(_Api):
     @extend_schema(operation_id='reports_attendance', parameters=[FORMAT], responses=OpenApiTypes.OBJECT,
-                   summary='daily, register, ot, late-early, leave-balances, headcount, exceptions-summary, devices, punch-audit')
+                   summary='daily, register, ot, late-early, leave-balances, headcount, exceptions-summary, devices, punch-audit; '
+                           'branchId and orgUnitId (with the units below it) narrow the people-based ones')
     def get(self, request, name):
         q = request.query_params.dict()
         t = service.attendance_report(request.user, name, q)
