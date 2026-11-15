@@ -306,6 +306,9 @@ class PayslipLine(models.Model):
         return str(self.name_en)
 
 
+WAGE_BASIS = [('monthly', 'Monthly salary'), ('daily', 'Daily wage'), ('hourly', 'Hourly wage')]
+
+
 class SalaryAssignment(models.Model):
     pk = models.CompositePrimaryKey('employee_id', 'valid')
     employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='salary_assignments')
@@ -314,6 +317,9 @@ class SalaryAssignment(models.Model):
     base_amounts = models.JSONField()
     created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='salary_assignments_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # A daily or hourly wage (docs/industrial-baseline.md §6): BASIC is wage_rate times the days or hours paid.
+    wage_basis = models.TextField(choices=WAGE_BASIS, db_default='monthly')
+    wage_rate = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -351,6 +357,8 @@ class SalaryAssignmentHistory(models.Model):
     changed_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='+', db_column='changed_by', blank=True, null=True)
     changed_at = models.DateTimeField(db_default=Now())
     request_id = models.UUIDField(blank=True, null=True)
+    wage_basis = models.TextField(choices=WAGE_BASIS, db_default='monthly')
+    wage_rate = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()

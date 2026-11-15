@@ -1,4 +1,18 @@
-import { Alert, Badge, Button, Group, Modal, NumberInput, Paper, Select, SimpleGrid, Stack, Text, Title } from '@mantine/core';
+import {
+  Alert,
+  Badge,
+  Button,
+  Group,
+  Modal,
+  NumberInput,
+  Paper,
+  SegmentedControl,
+  Select,
+  SimpleGrid,
+  Stack,
+  Text,
+  Title,
+} from '@mantine/core';
 import { IconAlertTriangle, IconHistory, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -158,19 +172,30 @@ export default function AssignmentsPage() {
   const [ver, setVer] = useState(null);
   const [from, setFrom] = useState(todayNpt());
   const [amounts, setAmounts] = useState({});
+  // A daily or hourly wage (docs/industrial-baseline.md §6): BASIC is the rate times the days or hours paid.
+  const [basis, setBasis] = useState('monthly');
+  const [rate, setRate] = useState('');
   const [busy, setBusy] = useState(false);
   const versions = (structs.data?.structures ?? []).flatMap((s) =>
     (s.versions ?? []).map((v) => ({ value: v.id, label: `${s.code} v${v.version}`, codes: v.components.map((c) => c.code) })),
   );
-  const codes = versions.find((v) => v.value === ver)?.codes ?? [];
+  const allCodes = versions.find((v) => v.value === ver)?.codes ?? [];
+  const codes = basis === 'monthly' ? allCodes : allCodes.filter((c) => c !== 'BASIC');
   const lockedThrough = q.data?.lockedThrough;
   const backdated = !!(lockedThrough && from && from <= lockedThrough);
   const save = async () => {
     setBusy(true);
     try {
       const base = {};
-      for (const [k, v] of Object.entries(amounts)) if (/^\d+(\.\d{1,2})?$/.test(v)) base[k] = v;
-      const r = await payApi.assign({ employeeId: emp, structureVersionId: ver, from: from, baseAmounts: base });
+      for (const [k, v] of Object.entries(amounts)) if (codes.includes(k) && /^\d+(\.\d{1,2})?$/.test(v)) base[k] = v;
+      const r = await payApi.assign({
+        employeeId: emp,
+        structureVersionId: ver,
+        from: from,
+        baseAmounts: base,
+        wageBasis: basis,
+        wageRate: basis === 'monthly' ? null : String(rate),
+      });
       toast.ok(
         r?.backdated
           ? 'Backdated: sent for a second HR approval. Once approved, an arrears run pays or recovers the difference for the locked months.'
@@ -253,7 +278,16 @@ export default function AssignmentsPage() {
             key: 'amounts',
             header: 'Base amounts (NPR)',
             align: 'right',
-            render: (a) => <Amounts value={a.base_amounts} />,
+            render: (a) => (
+              <Stack gap={2} align="flex-end">
+                {a.wage_basis && a.wage_basis !== 'monthly' ? (
+                  <Text size="sm" fw={500}>
+                    {a.wage_basis === 'daily' ? 'Daily' : 'Hourly'} wage {fmtMoney(a.wage_rate, { currency: false })}
+                  </Text>
+                ) : null}
+                {Object.keys(a.base_amounts ?? {}).length || a.wage_basis === 'monthly' ? <Amounts value={a.base_amounts} /> : null}
+              </Stack>
+            ),
           },
         ]}
       />
@@ -277,6 +311,32 @@ export default function AssignmentsPage() {
               second approval switched off. Locked payslips stay as they are; once it applies, an arrears run pays or recovers the
               difference.
             </Alert>
+          ) : null}
+          <SegmentedControl
+            value={basis}
+            onChange={setBasis}
+            data={[
+              { value: 'monthly', label: 'Monthly salary' },
+              { value: 'daily', label: 'Daily wage' },
+              { value: 'hourly', label: 'Hourly wage' },
+            ]}
+          />
+          {basis !== 'monthly' ? (
+            <NumberInput
+              label={basis === 'daily' ? 'Wage a day (NPR)' : 'Wage an hour (NPR)'}
+              description={
+                basis === 'daily'
+                  ? 'BASIC is this rate times the days paid (Settings > Payroll says which days); overtime uses it divided by the hours of a wage day.'
+                  : 'BASIC is this rate times the hours worked in normal time plus paid leave; overtime uses the same rate.'
+              }
+              required
+              min={0}
+              decimalScale={2}
+              allowNegative={false}
+              hideControls
+              value={rate}
+              onChange={(v) => setRate(v === '' ? '' : String(v))}
+            />
           ) : null}
           {codes.length ? (
             <>
@@ -316,7 +376,7 @@ export default function AssignmentsPage() {
             <Button variant="default" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button loading={busy} disabled={!emp || !ver || !from} onClick={save}>
+            <Button loading={busy} disabled={!emp || !ver || !from || (basis !== 'monthly' && !rate)} onClick={save}>
               Assign salary
             </Button>
           </Group>

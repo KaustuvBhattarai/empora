@@ -65,6 +65,10 @@ class PayrollPolicyIn(serializers.Serializer):
     # Working days with no shift, roster or shift assignment (SEC-C-05): 'undecided' stops payroll pre-flight while
     # there are any; 'paid' pays them as worked (the behaviour before the choice existed); 'unpaid' deducts them.
     unscheduledDays = serializers.ChoiceField(('undecided', 'paid', 'unpaid'), default='undecided')
+    # Daily and hourly wages (docs/industrial-baseline.md §6): the days a daily wage pays, and the hours of a wage day.
+    # Defaults for the company to confirm.
+    dailyWageDays = serializers.ChoiceField(('paid_days', 'worked_days'), default='paid_days')
+    dailyWageHours = _int(min_value=1, max_value=24, default=8)
 
 
 class PayslipPolicyIn(serializers.Serializer):

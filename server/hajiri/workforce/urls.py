@@ -28,4 +28,8 @@ urlpatterns = [
     path(f'{P}/employees/<str:id>/sign-in-pin', api.SignInPinView.as_view(), name='api_sign_in_pin'),
     path(f'{P}/employees/<str:id>/device-pin', api.DevicePinView.as_view(), name='api_device_pin'),
     path(f'{P}/employees/<str:id>/device-pin/end', api.DevicePinEndView.as_view(), name='api_device_pin_end'),
+    path(f'{P}/allowance-rules', api.AllowanceRulesView.as_view(), name='api_allowance_rules'),
+    path(f'{P}/allowance-rules/<str:id>', api.AllowanceRuleView.as_view(), name='api_allowance_rule'),
+    path(f'{P}/allowance-rules/<str:id>/end', api.AllowanceRuleEndView.as_view(), name='api_allowance_rule_end'),
+    path(f'{P}/cost-centre-totals', api.CostCentreTotalsView.as_view(), name='api_cost_centre_totals'),
 ]

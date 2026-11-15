@@ -106,6 +106,28 @@ CASES += [
     ('device pin end', 'post', '/api/v1/workforce/employees/{id}/device-pin/end', worker, {'branchId': 'not-a-branch'}),
 ]
 
+def allowance_rule(w):
+    from datetime import date
+
+    from django.db.backends.postgresql.psycopg_any import DateRange
+    return m.AllowanceRule.objects.create(company=w.beta, code='BETA_ALW', name='Beta night allowance', kind='night',
+                                          amount='50.00', valid=DateRange(date(2030, 1, 1), None, '[)'))
+
+
+def payroll_run(w):
+    from datetime import date
+    period = m.PayrollPeriod.objects.create(company=w.beta, bs_year=2086, bs_month=9, start_ad=date(2030, 1, 1),
+                                            end_ad=date(2030, 1, 29), days=29)
+    return m.PayrollRun.objects.create(company=w.beta, period=period)
+
+
+CASES += [
+    ('allowance rule end', 'post', '/api/v1/workforce/allowance-rules/{id}/end', allowance_rule, {'to': '2030-12-31'}),
+    ('allowance rule delete', 'delete', '/api/v1/workforce/allowance-rules/{id}', allowance_rule, None),
+    ('cost centre totals', 'get', '/api/v1/workforce/cost-centre-totals?runId={id}', payroll_run, None),
+]
+
+
 def _call(client, method, url, body):
     if method in ('get', 'delete'):
         return getattr(client, method)(url)

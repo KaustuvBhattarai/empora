@@ -4,7 +4,7 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from hajiri.core.validation import IsoDateField
-from hajiri.db.models import Contractor, EmployeeAssignment
+from hajiri.db.models import AllowanceRule, Contractor, EmployeeAssignment
 from hajiri.people.serializers import StrictSerializer, nullish, nullish_text, regex, text
 
 
@@ -107,3 +107,21 @@ class DevicePinIn(_Strict):
     pin = serializers.RegexField(r'^[0-9A-Za-z]{1,24}$', required=False,
                                  error_messages={'invalid': 'the terminal user number: 1 to 24 letters or digits'})
     keyword_fields = {'from': IsoDateField}
+
+
+class AllowanceRuleIn(_Strict):
+    """A shift or night allowance rule (workforce/allowances.py): an amount, or a rate of the day's or hourly wage."""
+    code = regex(r'^[A-Z][A-Z0-9_]{1,23}$', 'a code of 2 to 24 capital letters, digits or _ that starts with a letter')
+    name = text(120)
+    kind = serializers.ChoiceField(AllowanceRule.Kind.values)
+    shiftIds = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=50)
+    categoryIds = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=50)
+    amount = regex(r'^\d{1,10}(\.\d{1,2})?$', 'an amount in rupees with up to 2 decimals', required=False, allow_null=True)
+    rate = regex(r'^\d{1,3}(\.\d{1,4})?$', 'a rate with up to 4 decimals, such as 0.25', required=False, allow_null=True)
+    taxable = serializers.BooleanField(required=False)
+    note = nullish_text(500)
+    keyword_fields = {'from': IsoDateField, 'to': lambda: IsoDateField(required=False, allow_null=True)}
+
+
+class AllowanceEndIn(_Strict):
+    keyword_fields = {'to': IsoDateField}

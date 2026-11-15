@@ -12,9 +12,10 @@ from rest_framework.views import APIView
 
 from hajiri.core.api import SameOriginAuthentication
 
-from . import catalog, org, placement, reports, rotation, shopfloor, working_time
+from . import allowances, catalog, org, placement, reports, rotation, shopfloor, working_time
 from .serializers import (
-    ApplyIn, CategoryIn, ContractorIn, CostCentreIn, CrewIn, DevicePinIn, MembersIn, PatternIn, PlacementIn,
+    AllowanceEndIn, AllowanceRuleIn, ApplyIn, CategoryIn, ContractorIn, CostCentreIn, CrewIn, DevicePinIn, MembersIn, PatternIn,
+    PlacementIn,
 )
 
 OK = {'ok': True}
@@ -250,3 +251,36 @@ class DevicePinEndView(ApiView):
     @extend_schema(operation_id='workforce_device_pin_end', request=DevicePinIn, responses=dict)
     def post(self, request, id):
         return Response(shopfloor.end_device_pin(request.user, id, request.data))
+
+
+# ---------------------------------------------------------------- industrial pay
+
+class AllowanceRulesView(ApiView):
+    @extend_schema(operation_id='workforce_allowance_rules', responses=dict)
+    def get(self, request):
+        """Shift and night allowance rules, and the attendance policy's night window (null when it is off)."""
+        return Response(allowances.list_rules(request.user))
+
+    @extend_schema(operation_id='workforce_allowance_rule_create', request=AllowanceRuleIn, responses={201: dict})
+    def post(self, request):
+        return _created(allowances.create_rule(request.user, request.data))
+
+
+class AllowanceRuleView(ApiView):
+    @extend_schema(operation_id='workforce_allowance_rule_delete', responses=dict)
+    def delete(self, request, id):
+        """Only a rule no payslip used (409 otherwise: end it instead)."""
+        return Response(allowances.delete_rule(request.user, id))
+
+
+class AllowanceRuleEndView(ApiView):
+    @extend_schema(operation_id='workforce_allowance_rule_end', request=AllowanceEndIn, responses=dict)
+    def post(self, request, id):
+        return Response(allowances.end_rule(request.user, id, request.data))
+
+
+class CostCentreTotalsView(ApiView):
+    @extend_schema(operation_id='workforce_cost_centre_totals', responses=dict)
+    def get(self, request):
+        """A pay run's labour cost by the cost centre each person was paid under (?runId=)."""
+        return Response(reports.cost_centre_totals(request.user, request.query_params.dict()))

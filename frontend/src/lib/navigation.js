@@ -817,6 +817,12 @@ export const SECTIONS = [
             keywords: ['cit', 'citizen investment trust', 'tax saving'],
           },
           {
+            path: '/payroll/cost-centres',
+            label: 'Labour cost by cost centre',
+            description: 'A pay run’s gross pay, overtime, allowances and employer contributions by cost centre.',
+            keywords: ['cost centre', 'labour cost', 'plant', 'line', 'department cost'],
+          },
+          {
             path: '/payroll/reports',
             label: 'Payroll reports',
             description: 'Statutory and payroll reports: SSF, TDS, salary sheets and liabilities.',
@@ -834,6 +840,12 @@ export const SECTIONS = [
             label: 'Salary structures',
             description: 'Pay components and the structures that bundle them.',
             keywords: ['components', 'structure', 'allowance', 'basic', 'formula'],
+          },
+          {
+            path: '/payroll/allowances',
+            label: 'Shift & night allowances',
+            description: 'Your own rules for shift and night allowances, paid by pay runs.',
+            keywords: ['shift allowance', 'night allowance', 'night shift', 'allowance rule'],
           },
           {
             path: '/payroll/opening-balances',

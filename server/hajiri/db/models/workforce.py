@@ -246,3 +246,36 @@ class SignInPin(models.Model):
 
     def __str__(self):
         return f'SignInPin {self.user_id}'
+
+
+class AllowanceRule(models.Model):
+    """A shift or night allowance (docs/industrial-baseline.md §6): the company's own amounts or rates, dated, paid as
+    the payslip line `code` (workforce/allowances.py)."""
+    class Kind(models.TextChoices):
+        SHIFT = 'shift', 'Shift allowance'
+        NIGHT = 'night', 'Night allowance'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='allowance_rules')
+    code = models.TextField()
+    name = models.TextField()
+    kind = models.TextField(choices=Kind)
+    shift_ids = ArrayField(models.UUIDField(), db_default=[])
+    category_ids = ArrayField(models.UUIDField(), db_default=[])
+    amount = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    rate = models.DecimalField(max_digits=8, decimal_places=4, blank=True, null=True)
+    taxable = models.BooleanField(db_default=True)
+    valid = DateRangeField()
+    note = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, db_column='created_by', related_name='+', blank=True,
+                                   null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'allowance_rule'
+
+    def __str__(self):
+        return f'{self.code} {self.name}'

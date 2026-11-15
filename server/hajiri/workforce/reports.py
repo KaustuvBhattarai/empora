@@ -1,6 +1,6 @@
 """
-Workforce reports (docs/industrial-baseline.md §2): headcount on a date by cost centre, worker category and
-engagement, so direct and contract workers show side by side.
+Workforce reports (docs/industrial-baseline.md §2, §6): headcount on a date by cost centre, worker category and
+engagement, so direct and contract workers show side by side; and the labour cost of a pay run by cost centre.
 """
 from __future__ import annotations
 
@@ -43,3 +43,60 @@ def headcount(user: AuthUser, query: dict) -> dict:
     by_engagement = Counter(p['engagement_type'] for p in rows.values())
     return {'date': on, 'rows': out, 'total': len(rows), 'direct': by_engagement.get('direct', 0),
             'contractLabour': by_engagement.get('contract_labour', 0)}
+
+
+def cost_centre_totals(user: AuthUser, query: dict) -> dict:
+    """
+    GET /workforce/cost-centre-totals?runId=: a pay run's payslips totalled by the cost centre each person was paid
+    under (the placement the payslip keeps; payroll/runs.py run_placements): headcount, gross, overtime, allowances,
+    employer contributions, labour cost (gross plus employer contributions) and net. Payslips calculated before
+    placements were kept are counted as 'not recorded'. Payroll roles only: these are pay totals.
+    """
+    from decimal import Decimal
+
+    from hajiri.core.validation import parse_uuid
+    from hajiri.db.models import PayrollRun, Payslip, PayslipLine
+    from hajiri.payroll.services import _cid, require_payroll
+    require_payroll(user)
+    company_id = _cid(user)
+    raw = (query or {}).get('runId')
+    if not raw:
+        raise BadRequestError('runId required')
+    run = (PayrollRun.objects.for_company(company_id).filter(pk=parse_uuid(raw))
+           .values('id', 'run_type', 'status', 'period__bs_year', 'period__bs_month').first())
+    if run is None:
+        from hajiri.core.errors import NotFoundError
+        raise NotFoundError('payroll run not found')
+    slips = list(Payslip.objects.for_company(company_id).filter(run_id=run['id'])
+                 .values('id', 'gross', 'net', 'employer_statutory', 'inputs_snapshot__placement', 'inputs_snapshot__allowances'))
+    ot = dict(PayslipLine.objects.for_company(company_id).filter(payslip_id__in=[s['id'] for s in slips], component_code='OT')
+              .values_list('payslip_id', 'amount'))
+    zero = Decimal('0')
+    groups: dict = {}
+    for s in slips:
+        place = s['inputs_snapshot__placement']
+        key = 'not_recorded' if place is None else (place.get('costCentreId') or 'none')
+        g = groups.setdefault(key, {'headcount': 0, 'gross': zero, 'overtime': zero, 'allowances': zero,
+                                    'employerContributions': zero, 'net': zero, 'place': place})
+        g['headcount'] += 1
+        g['gross'] += s['gross']
+        g['net'] += s['net']
+        g['employerContributions'] += s['employer_statutory']
+        g['overtime'] += ot.get(s['id'], zero)
+        g['allowances'] += sum((Decimal(a['amount']) for a in s['inputs_snapshot__allowances'] or []), zero)
+    money = lambda v: f'{v:.2f}'  # noqa: E731
+    rows = []
+    for key, g in groups.items():
+        place = g.pop('place') or {}
+        label = ('Not recorded (calculated before placements were kept)' if key == 'not_recorded' else 'No cost centre'
+                 if key == 'none' else f"{place.get('costCentreCode')} {place.get('costCentreName')}")
+        rows.append({'costCentreId': key if key not in ('none', 'not_recorded') else None, 'costCentre': label,
+                     'recorded': key != 'not_recorded', 'headcount': g['headcount'],
+                     **{k: money(v) for k, v in g.items() if k != 'headcount'},
+                     'labourCost': money(g['gross'] + g['employerContributions'])})
+    rows.sort(key=lambda r: (r['costCentreId'] is None, r['costCentre']))
+    total = {k: money(sum((Decimal(r[k]) for r in rows), zero))
+             for k in ('gross', 'overtime', 'allowances', 'employerContributions', 'labourCost', 'net')}
+    return {'run': {'id': str(run['id']), 'runType': run['run_type'], 'status': run['status'],
+                    'bsYear': run['period__bs_year'], 'bsMonth': run['period__bs_month']},
+            'costCentres': rows, 'total': {**total, 'headcount': sum(r['headcount'] for r in rows)}}

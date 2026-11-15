@@ -70,8 +70,9 @@ FULL: frozenset[str] = frozenset({
     'workflow_definition', 'workflow_instance',
 }) | frozenset({
     # Industrial baseline (docs/industrial-baseline.md): organisation, worker categories and labour suppliers, rotations
-    # and shop-floor access. The gateway also reads branch_device_user (its column grant is in provision-roles.sql).
-    'branch_device_user', 'contractor', 'cost_centre', 'crew', 'crew_member', 'employee_badge', 'shift_pattern',
+    # shop-floor access and allowance rules. The gateway also reads branch_device_user (its column grant is in
+    # provision-roles.sql).
+    'allowance_rule', 'branch_device_user', 'contractor', 'cost_centre', 'crew', 'crew_member', 'employee_badge', 'shift_pattern',
     'shift_pattern_day', 'sign_in_pin', 'worker_category',
 })
 
