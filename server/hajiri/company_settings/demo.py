@@ -1,6 +1,10 @@
 """Development seed (port of apps/api/src/db/seed-demo.ts): company DEMO, one branch, a general 10-18 shift, two
 employees and one ZKTeco device mapped to them. The integration tests build on it, with the same fixed ids. Running it
-again adds only what is missing."""
+again adds only what is missing.
+
+Only on request (`manage.py seed_demo`, `scripts/setup.sh --with-demo`); no install path seeds it by default (SEC-B-09).
+The terminal DEMO-01 is added as pending with no open registration: its serial is published, so the gateway refuses it
+until an administrator renews the registration or binds it to an address and activates it on the Devices page."""
 from __future__ import annotations
 
 from datetime import date, time
@@ -49,7 +53,7 @@ def seed_demo(*, calendar: bool = True, defaults: bool = True) -> dict:
                               for e in people])
     _add(ShiftAssignment, [ShiftAssignment(employee_id=e, shift_id=sh, valid=_FROM) for e in people])
     _add(Device, [Device(id=DEMO['device_id'], company_id=c, branch_id=b, serial_no='DEMO-01', vendor='zkteco',
-                         protocol='adms', name='Front door (simulator)', status='active')])
+                         protocol='adms', name='Front door (simulator)', status='pending')])
     _add(DeviceUserMap, [DeviceUserMap(device_id=DEMO['device_id'], device_user_pin=str(i), employee_id=e, valid=_FROM)
                          for i, e in enumerate(people, start=1)])
     out: dict = {}
