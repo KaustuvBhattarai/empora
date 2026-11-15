@@ -41,7 +41,8 @@ from hajiri.workflow.service import DecisionContext, assert_manages, cancel_work
 from .accrual import allocate_annual_leave, expire_substitute_leave, run_leave_catch_up, run_monthly_accrual  # noqa: F401
 from .filters import LeaveRequestFilter
 from .serializers import (
-    AdjustIn, CancelIn, ListQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn,
+    AdjustIn, CancelIn, ListQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn, YearEndApplyIn,
+    YearEndQueryIn,
 )
 from .service import (  # noqa: F401
     EVENT_GAP_DAYS, HELD, HOURLY_MIN_MINUTES, Reason, Status, assert_no_overlap, balances, bridge_across,
@@ -49,6 +50,7 @@ from .service import (  # noqa: F401
     get_employee_lite, get_leave_type, group_head, has_locked_day, hhmm, iso, js, latest_days, leave_type_by_code,
     ledger_balance, num, out, pending_days, post_encashment, type_rows, working_days_between,
 )
+from .year_end import apply_year_end, preview_year_end
 
 
 def npt_today() -> str:
@@ -551,6 +553,24 @@ def run_accrual(user: AuthUser) -> dict:
     return {'postings': postings, 'months': [{'bsYear': m['bsYear'], 'bsMonth': m['bsMonth'], 'postings': m['postings']}
                                              for m in summary['months']],
             'annualPostings': summary['annualPostings']}
+
+
+def year_end_preview(user: AuthUser, query: dict) -> dict:
+    """GET /leave/year-end (attendance area): what closing the leave year would post, per employee and type, with what
+    was already applied marked (year_end.py)."""
+    _require_module(user, 'attendance')
+    q = plain(validate(YearEndQueryIn, query))
+    return preview_year_end(_company_of(user), day(q.get('asOf') or npt_today()))
+
+
+def year_end_apply(user: AuthUser, body: dict) -> dict:
+    """POST /leave/year-end (attendance area): close the leave year as the dry run showed, once; audited."""
+    _require_module(user, 'attendance')
+    b = plain(validate(YearEndApplyIn, body or {}))
+    as_of = day(b.get('asOf') or npt_today())
+    if as_of > day(npt_today()):
+        raise BadRequestError('asOf cannot be in the future')
+    return apply_year_end(_company_of(user), as_of, actor_id=user.id)
 
 
 def adjust(user: AuthUser, body: dict) -> dict:

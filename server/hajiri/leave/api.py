@@ -17,6 +17,7 @@ from hajiri.core.validation import parse_uuid, plain, validate
 from . import services
 from .serializers import (
     AdjustIn, BalancesQueryIn, CancelIn, LedgerQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn,
+    YearEndApplyIn, YearEndQueryIn,
 )
 
 
@@ -111,6 +112,19 @@ class AccrualRunView(LeaveApiView):
     @extend_schema(request=None, responses=dict)
     def post(self, request):
         return Response(services.run_accrual(request.user))
+
+
+class YearEndView(LeaveApiView):
+    """/api/v1/leave/year-end: GET the dry run of closing the leave year, POST to apply it (attendance area)."""
+    permission_classes = [HasModule('attendance')]
+
+    @extend_schema(parameters=[YearEndQueryIn], responses=dict)
+    def get(self, request):
+        return Response(services.year_end_preview(request.user, _query(request)))
+
+    @extend_schema(request=YearEndApplyIn, responses=dict)
+    def post(self, request):
+        return Response(services.year_end_apply(request.user, request.data or {}))
 
 
 class AdjustView(LeaveApiView):

@@ -50,6 +50,8 @@ export const leave = {
   adjust: (b) => post('/leave/adjust', b),
   ledger: (employeeId) => get('/leave/ledger', { employeeId }),
   teamCalendar: (from, to) => get('/leave/team-calendar', { from, to }),
+  yearEnd: (asOf) => get('/leave/year-end', { asOf }),
+  applyYearEnd: (asOf) => post('/leave/year-end', { asOf }),
 };
 
 export const workflow = {

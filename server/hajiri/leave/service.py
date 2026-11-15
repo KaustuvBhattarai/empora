@@ -415,7 +415,8 @@ def balances(emp: dict, as_of_ad: str) -> list[dict]:
                        'encashed': out(encashed), 'pending': out(pending), 'balance': out(balance),
                        'available': out(balance - pending), 'fiscalYear': fy.label,
                        'explanation': f'Opening {fixed(opening, 2)} on 1 Shrawan {fy.start_year} + accrued {fixed(accrued, 2)} '
-                                      f'+ comp-off {fixed(comp_off, 2)} + adjustments {fixed(adjustments, 2)} − taken {fixed(taken, 2)} '
+                                      + (f'+ carried forward {fixed(carried, 2)} ' if carried else '')
+                                      + f'+ comp-off {fixed(comp_off, 2)} + adjustments {fixed(adjustments, 2)} − taken {fixed(taken, 2)} '
                                       f'+ cancelled {fixed(cancelled, 2)} − lapsed {fixed(lapsed, 2)} − encashed {fixed(encashed, 2)} '
                                       f'= {fixed(balance, 2)} days' + (f' ({js(pending)} pending)' if pending else '')})
     return result

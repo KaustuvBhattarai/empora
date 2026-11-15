@@ -7,6 +7,7 @@ const OtSlipsPage = lazy(() => import('./hr/OtSlipsPage'));
 const FixPunchPage = lazy(() => import('./manager/FixPunchPage'));
 const RemoteCheckinsPage = lazy(() => import('./manager/RemoteCheckinsPage'));
 const RequestsPage = lazy(() => import('./hr/RequestsPage'));
+const LeaveYearEndPage = lazy(() => import('./hr/LeaveYearEndPage'));
 const TeamCalendarPage = lazy(() => import('./manager/TeamCalendarPage'));
 const LeaveAdjustPage = lazy(() => import('./hr/LeaveAdjustPage'));
 const LeaveTypesPage = lazy(() => import('./hr/LeaveTypesPage'));
@@ -161,6 +162,7 @@ export function LeaveHub() {
         { path: '/leave/balances', element: <LeaveAdjustPage /> },
         { path: '/leave/policies', element: <LeaveTypesPage /> },
         { path: '/leave/history', element: <RequestsPage /> },
+        { path: '/leave/year-end', element: <LeaveYearEndPage /> },
       ]}
     />
   );

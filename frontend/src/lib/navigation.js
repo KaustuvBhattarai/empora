@@ -648,6 +648,14 @@ export const SECTIONS = [
             rule: ATTENDANCE_ADMIN,
             keywords: ['policies', 'leave types', 'entitlement', 'sick leave', 'home leave'],
           },
+          {
+            path: '/leave/year-end',
+            label: 'Year-end',
+            title: 'Leave year-end',
+            description: 'Close the leave year: what carries forward, what lapses, then apply it once.',
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['carry forward', 'lapse', 'expiry', 'leave year', 'closing balances'],
+          },
         ],
       },
       {
