@@ -93,7 +93,7 @@ class JobApplicationsView(HiringView):
     @extend_schema(operation_id='api_v1_hiring_job_applications_list', responses=dict)
     def get(self, request, id):
         d = services.board(request.user, id, request.query_params.get('include'))
-        return Response({'applications': d['applications'], 'stages': d['stages']})
+        return Response({'applications': d['applications'], 'stages': d['stages'], 'access': d['access']})
 
     @extend_schema(request=dict, responses={201: dict})
     def post(self, request, id):

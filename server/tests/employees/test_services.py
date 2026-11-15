@@ -2,7 +2,7 @@
 import pytest
 
 from hajiri.core.clock import npt_today
-from tests.support.sql import one, rows
+from tests.support.sql import execute, one, rows
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 from hajiri.employees import service as emp
 from tests.people.conftest import build_world
@@ -73,27 +73,106 @@ def test_create_validates_refs_pan_and_encrypts(world):
         emp.create_employee(w.ram, {'empCode': 'X3', 'nameEn': 'Z'})
 
 
-def test_update_assignment_is_effective_dated_and_exit_sets_status(world):
+def test_the_form_cannot_change_placement_or_the_exit_date_it_points_to_career_events_and_exits(world):
+    """Audit 04 §1 and §13 A1: job, placement and exit go through effective-dated career events and the exit flow, for
+    everyone (not only with maker-checker on). Values sent back unchanged are fine and write nothing."""
     w = world
     with pytest.raises(BadRequestError, match='an employee cannot be their own manager'):
         emp.update_employee(w.hr, w.peer_id, {'managerId': w.peer_id})
-    before = rows('SELECT valid::text FROM employee_assignment WHERE employee_id = %s', [w.peer_id])
-    assert len(before) == 1
-    out = emp.update_employee(w.hr, w.peer_id, {'managerId': w.ram_id, 'employmentType': 'casual'})
-    assert out['manager_id'] == w.ram_id and out['employment_type'] == 'casual'
-    hist = emp.assignments(w.hr, w.peer_id)
-    assert len(hist) == 2 and hist[0]['valid_to'] == npt_today() and hist[1]['valid_from'] == npt_today()
-    # A second change the same day replaces today's period instead of adding another.
-    emp.update_employee(w.hr, w.peer_id, {'employmentType': 'regular'})
-    assert len(emp.assignments(w.hr, w.peer_id)) == 2
-    with pytest.raises(BadRequestError, match='exit date cannot be before join date'):
-        emp.update_employee(w.hr, w.peer_id, {'exitDate': '2024-01-01'})
-    assert emp.update_employee(w.hr, w.peer_id, {'exitDate': '2026-12-31'})['status'] == 'exited'
-    assert emp.update_employee(w.hr, w.peer_id, {'exitDate': None})['status'] == 'active'
-    fields = [h['field'] for h in rows('SELECT field FROM employee_field_history WHERE employee_id = %s', [w.peer_id])]
-    assert 'Manager' in fields and 'Employment type' in fields and 'Exit date' in fields
+    for change in ({'managerId': w.ram_id}, {'employmentType': 'casual'}, {'designation': 'Lead'}, {'grade': 'G9'},
+                   {'branchId': None}):
+        with pytest.raises(ConflictError, match="changed in the employee's career history"):
+            emp.update_employee(w.hr, w.peer_id, change)
+    with pytest.raises(ConflictError, match='recording an exit under Exits'):
+        emp.update_employee(w.hr, w.peer_id, {'exitDate': '2026-12-31'})
+    assert len(emp.assignments(w.hr, w.peer_id)) == 1
+    current = emp.get_employee(w.hr, w.peer_id)
+    same = emp.update_employee(w.hr, w.peer_id, {'branchId': current['branch_id'], 'employmentType': current['employment_type'],
+                                                 'managerId': None, 'exitDate': None, 'designation': current['designation'] or ''})
+    assert same['status'] == 'active' and len(emp.assignments(w.hr, w.peer_id)) == 1
+    assert rows('SELECT 1 FROM employee_field_history WHERE employee_id = %s', [w.peer_id]) == []
     with pytest.raises(NotFoundError):
         emp.update_employee(w.foreign_hr, w.peer_id, {'phone': '1'})
+
+
+def test_a_save_that_changes_nothing_writes_nothing_and_fields_can_be_cleared(world):
+    """Audit 04 §13 A1/A2: no history, assignment or shift periods from a no-op save; '' and null both clear a field."""
+    w = world
+    from tests.support.sql import execute
+    shift = str(one("INSERT INTO shift (company_id, code, name_en, start_time, end_time) VALUES (%s, 'GEN', 'General', '09:00', '17:00') "
+                    'RETURNING id', [w.company.id])['id'])
+    execute("INSERT INTO shift_assignment (employee_id, shift_id, valid) VALUES (%s, %s, daterange('2025-01-01', NULL))", [w.peer_id, shift])
+    execute("UPDATE employee SET phone = '9800000000', grade = NULL, gender = 'female', probation_end = '2025-07-01' WHERE id = %s",
+            [w.peer_id])
+    execute("UPDATE employee_assignment SET probation_end = '2025-07-01' WHERE employee_id = %s", [w.peer_id])
+    audits = len(rows("SELECT 1 FROM audit_log WHERE table_name = 'employee' AND row_id = %s", [w.peer_id]))
+    cur = emp.get_employee(w.hr, w.peer_id)
+    form = {'empCode': cur['emp_code'], 'nameEn': cur['name_en'], 'phone': cur['phone'], 'gender': cur['gender'],
+            'branchId': cur['branch_id'], 'employmentType': cur['employment_type'], 'shiftId': shift, 'weeklyOffDays': [6]}
+    emp.update_employee(w.hr, w.peer_id, form)
+    assert rows('SELECT 1 FROM employee_field_history WHERE employee_id = %s', [w.peer_id]) == []
+    assert len(rows('SELECT 1 FROM shift_assignment WHERE employee_id = %s', [w.peer_id])) == 1
+    assert len(rows("SELECT 1 FROM audit_log WHERE table_name = 'employee' AND row_id = %s", [w.peer_id])) == audits
+    # Clearing: '' for text, null for choices and dates; the shift ends today.
+    out = emp.update_employee(w.hr, w.peer_id, {'phone': '', 'gender': None, 'probationEnd': None, 'shiftId': None})
+    assert (out['phone'], out['gender'], out['probation_end'], out['shift_id']) == (None, None, None, None)
+    fields = {h['field'] for h in rows('SELECT field FROM employee_field_history WHERE employee_id = %s', [w.peer_id])}
+    assert fields == {'Phone', 'Gender', 'Probation end', 'Shift'}
+    # The assignment was never closed and reopened, so it keeps its probation end.
+    a = rows('SELECT probation_end FROM employee_assignment WHERE employee_id = %s', [w.peer_id])
+    assert len(a) == 1 and str(a[0]['probation_end']) == '2025-07-01'
+    with pytest.raises(BadRequestError, match='probation end cannot be before join date'):
+        emp.update_employee(w.hr, w.peer_id, {'probationEnd': '2024-06-01'})
+
+
+def test_probation_ends_at_most_six_months_after_joining(world):
+    """Labour Act 2074 Sec 13 (hajiri.people.labour): checked on create and when either date changes, so a probation end
+    recorded before the rule never blocks other edits."""
+    w = world
+    with pytest.raises(ValidationError) as e:
+        emp.create_employee(w.hr, {'empCode': 'P1', 'nameEn': 'P', 'joinDate': '2026-01-10', 'probationEnd': '2026-08-01'})
+    assert e.value.issues[0]['path'] == 'probationEnd' and e.value.issues[0]['message'].endswith('(Labour Act 2074 Sec 13)')
+    pid = emp.create_employee(w.hr, {'empCode': 'P1', 'nameEn': 'P', 'joinDate': '2026-01-10', 'probationEnd': '2026-07-10'})
+    execute("UPDATE employee SET probation_end = '2026-12-31' WHERE id = %s", [pid])
+    emp.update_employee(w.hr, pid, {'phone': '9800000001'})
+    with pytest.raises(ValidationError):
+        emp.update_employee(w.hr, pid, {'probationEnd': '2026-12-30'})
+    with pytest.raises(ValidationError):
+        emp.update_employee(w.hr, pid, {'joinDate': '2026-01-11'})
+    assert emp.update_employee(w.hr, pid, {'probationEnd': '2026-07-01'})['probation_end'].isoformat() == '2026-07-01'
+
+
+def test_the_employee_page_names_the_current_branch_department_and_manager(world):
+    """Audit 04 §13 B9: names, not ids, and the current manager and department; a new employee can be given both."""
+    w = world
+    unit = str(one("INSERT INTO org_unit (company_id, kind, code, name_en) VALUES (%s, 'department', 'ENG', 'Engineering') "
+                   'RETURNING id', [w.company.id])['id'])
+    sita = emp.get_employee(w.hr, w.sita_id)
+    assert (sita['branch_name'], sita['manager_name'], sita['org_unit_name']) == ('Kathmandu', 'Ram Bahadur', None)
+    new_id = emp.create_employee(w.hr, {'empCode': 'E900', 'nameEn': 'New Joiner', 'nameNe': 'नयाँ कर्मचारी', 'joinDate': '2026-01-01',
+                                        'branchId': w.branch_id, 'orgUnitId': unit, 'managerId': w.ram_id, 'probationEnd': '2026-06-30'})
+    e = emp.get_employee(w.hr, new_id)
+    assert (e['name_ne'], e['org_unit_name'], e['manager_name']) == ('नयाँ कर्मचारी', 'Engineering', 'Ram Bahadur')
+    assert [a['manager_name'] for a in emp.assignments(w.hr, new_id)] == ['Ram Bahadur']
+    # A foreign manager or department is refused, not named.
+    with pytest.raises(BadRequestError, match='org unit does not exist in your company'):
+        emp.create_employee(w.foreign_hr, {'empCode': 'X9', 'nameEn': 'Other', 'orgUnitId': unit})
+
+
+def test_a_career_event_that_changes_nothing_adds_no_history_period_and_a_change_keeps_probation_end(world):
+    """Audit 04 §13 A1, through the career path the placement fields now take."""
+    from hajiri.people import service as ppl
+    from tests.support.sql import execute
+    w = world
+    execute("UPDATE employee_assignment SET probation_end = '2025-07-01' WHERE employee_id = %s", [w.peer_id])
+    today = npt_today().isoformat()
+    ppl.record_career(w.hr, w.peer_id, {'kind': 'transfer', 'effectiveDate': today, 'details': {'branchId': w.branch_id}})
+    assert len(rows('SELECT 1 FROM employee_assignment WHERE employee_id = %s', [w.peer_id])) == 1
+    ppl.record_career(w.hr, w.peer_id, {'kind': 'manager_change', 'effectiveDate': today, 'details': {'managerId': w.ram_id}})
+    periods = rows('SELECT branch_id, manager_id, probation_end FROM employee_assignment WHERE employee_id = %s '
+                   'ORDER BY lower(valid)', [w.peer_id])
+    assert len(periods) == 2 and str(periods[1]['manager_id']) == w.ram_id and str(periods[1]['branch_id']) == w.branch_id
+    assert all(str(p['probation_end']) == '2025-07-01' for p in periods)
 
 
 def test_update_pan_history_masks_it(world):

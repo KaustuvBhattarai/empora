@@ -22,6 +22,7 @@ import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
+import { PendingHrAction } from '../../components/people/PendingHrAction';
 import { StatusPill } from '../../components/StatusBadge';
 import { addDays, fmtAd, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -95,13 +96,16 @@ export function CaseDetail({ id, onChanged }) {
   if (q.error) return <ErrorState title="Could not open this case" error={q.error} onRetry={() => void q.reload()} />;
   if (!q.data) return <LoadingState label="Opening the case" lines={4} />;
   const k = q.data.case;
+  // What the Labour Act asks of the case (Sec 135, 137), each value null while its rule is not in force on this server.
+  const act = q.data.labour ?? {};
   const stage = stages.data?.stages.find((s) => s.id === decide?.stageId) ?? null;
   const decidedStage = stages.data?.stages.find((s) => s.id === k.stageId) ?? null;
+  // `msg` is the toast text, or a function of the response (a decision may wait for a second HR user).
   const run = async (fn, msg) => {
     setBusy(true);
     try {
-      await fn();
-      toast.ok(msg);
+      const r = await fn();
+      toast.ok(typeof msg === 'function' ? msg(r) : msg);
       await q.reload();
       onChanged?.();
       return true;
@@ -112,14 +116,12 @@ export function CaseDetail({ id, onChanged }) {
       setBusy(false);
     }
   };
+  // The template lookup runs inside `run`, so a failed fetch is shown like any other failure (audit 04 §13 A6).
   const issueLetter = async () => {
     const code = decidedStage?.letter_template_code ?? 'warning';
-    const tpl = (await documents.templates()).templates.find((t) => t.code === code);
-    if (!tpl) {
-      toast.err(new Error(`No "${code}" letter template. Add one under Employees, Documents & letters.`));
-      return;
-    }
     await run(async () => {
+      const tpl = (await documents.templates()).templates.find((t) => t.code === code);
+      if (!tpl) throw new Error(`No "${code}" letter template. Add one under Employees, Documents & letters.`);
       const l = await documents.issue({
         templateId: tpl.id,
         employeeId: k.employeeId,
@@ -130,6 +132,16 @@ export function CaseDetail({ id, onChanged }) {
     }, 'Letter issued and linked to the case.');
   };
   const open = ['open', 'show_cause', 'responded'].includes(k.status);
+  const waiting = k.pendingDecision ?? null;
+  // HR confirms the employee had the Act's chance to explain where the case does not show it (Sec 135): an action with
+  // no show-cause notice in Hajiri, or any decision before the reply deadline.
+  const early = k.status === 'show_cause' && k.responseDue && k.responseDue >= todayNpt();
+  const unnoticed = k.status === 'open' && !!decide?.stageId && act.responseDays != null;
+  const confirmLabel = early
+    ? act.responseDays != null && decide?.stageId
+      ? `Decide before the reply deadline (${fmtAd(k.responseDue)}): the employee has already explained, for example in a hearing (Labour Act 2074 Sec 135)`
+      : `Decide before the reply deadline (${fmtAd(k.responseDue)})`
+    : `A show-cause notice was served outside Hajiri, stating the facts and the possible punishment, and its ${act.responseDays} days to explain have passed (Labour Act 2074 Sec 135)`;
   return (
     <Stack gap="md">
       <Group justify="space-between" align="flex-start" wrap="nowrap">
@@ -210,18 +222,40 @@ export function CaseDetail({ id, onChanged }) {
         </Paper>
       ) : null}
 
+      {waiting ? (
+        <PendingHrAction
+          pending={waiting}
+          title="Decision waiting for a second HR approval"
+          onDone={async () => {
+            await q.reload();
+            onChanged?.();
+          }}
+        />
+      ) : null}
+      {open && act.decideBy ? (
+        <Text size="xs" c="dimmed">
+          Decide by {fmtAd(act.decideBy)}: within three months of opening the case (Labour Act 2074 Sec 137(2)).
+        </Text>
+      ) : null}
       {open ? (
         <Group gap="xs">
-          {k.status === 'open' ? (
-            <Button size="xs" variant="default" onClick={() => setShowCause({ text: '', due: addDays(todayNpt(), 7) })}>
+          {/* While a decision waits for a second HR user, only withdrawing the case (which ends that request) is open. */}
+          {k.status === 'open' && !waiting ? (
+            <Button
+              size="xs"
+              variant="default"
+              onClick={() => setShowCause({ text: '', due: act.earliestResponseDue ?? addDays(todayNpt(), 7) })}
+            >
               Send show-cause notice
             </Button>
           ) : null}
-          <Button size="xs" onClick={() => setDecide({ stageId: null, note: '', from: null, to: null, lwd: null, force: false })}>
-            Decide
-          </Button>
+          {waiting ? null : (
+            <Button size="xs" onClick={() => setDecide({ stageId: null, note: '', from: null, to: null, lwd: null, force: false })}>
+              Decide
+            </Button>
+          )}
           <Button size="xs" variant="subtle" color="gray" onClick={() => setWithdraw('')}>
-            Withdraw
+            Withdraw case
           </Button>
         </Group>
       ) : null}
@@ -230,7 +264,7 @@ export function CaseDetail({ id, onChanged }) {
           <Stack gap="xs">
             <Textarea
               label="Notice to the employee"
-              description="Describe the incident and ask them to explain. They read this in self-service."
+              description="State the facts of the incident and the punishment that may follow if it is proved, and ask them to explain (Labour Act 2074 Sec 135). They read this in self-service."
               value={showCause.text}
               onChange={(e) => setShowCause({ ...showCause, text: e.currentTarget.value })}
               autosize
@@ -239,9 +273,12 @@ export function CaseDetail({ id, onChanged }) {
             />
             <DateField
               label="Reply by"
+              {...(act.responseDays != null
+                ? { description: `At least ${act.responseDays} days from today, as the Labour Act gives (Sec 135).` }
+                : {})}
               value={showCause.due}
               onChange={(v) => setShowCause({ ...showCause, due: v })}
-              minDate={todayNpt()}
+              minDate={act.earliestResponseDue ?? todayNpt()}
               required
             />
             <Group justify="flex-end">
@@ -309,9 +346,9 @@ export function CaseDetail({ id, onChanged }) {
               minRows={3}
               maxLength={8000}
             />
-            {k.status === 'show_cause' && k.responseDue && k.responseDue >= todayNpt() ? (
+            {early || unnoticed ? (
               <Checkbox
-                label={`Decide before the reply deadline (${fmtAd(k.responseDue)})`}
+                label={confirmLabel}
                 checked={decide.force}
                 onChange={(e) => setDecide({ ...decide, force: e.currentTarget.checked })}
               />
@@ -336,7 +373,10 @@ export function CaseDetail({ id, onChanged }) {
                         ...(decide.to ? { suspensionTo: decide.to } : {}),
                         ...(decide.lwd ? { lastWorkingDay: decide.lwd } : {}),
                       }),
-                    'Decision recorded. The employee was told.',
+                    (r) =>
+                      r?.pending
+                        ? 'Sent for a second HR approval. Nothing reaches the employee until another HR user approves it.'
+                        : 'Decision recorded. The employee was told.',
                   );
                   if (ok) setDecide(null);
                 }}
@@ -599,7 +639,16 @@ export default function DisciplinaryPage() {
           { key: 'c', header: 'Category', render: (r) => CASE_CATEGORY_LABEL[r.category] },
           { key: 'd', header: 'Incident', render: (r) => fmtAd(r.incidentDate) },
           { key: 's', header: 'Status', render: (r) => <CaseStatusBadge status={r.status} /> },
-          { key: 'o', header: 'Outcome', render: (r) => r.stageName ?? (r.status === 'decided' ? 'No action' : '') },
+          {
+            key: 'o',
+            header: 'Outcome',
+            render: (r) =>
+              r.pendingDecision ? (
+                <StatusPill tone="warning">Decision awaiting approval</StatusPill>
+              ) : (
+                (r.stageName ?? (r.status === 'decided' ? 'No action' : ''))
+              ),
+          },
         ]}
       />
       <OpenCase

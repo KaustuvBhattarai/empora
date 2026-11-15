@@ -226,7 +226,9 @@ class CaseRespondView(_View):
 class CaseDecideView(_HrView):
     @extend_schema(request=s.CaseDecisionIn, responses=dict)
     def post(self, request, id):
-        return Response(services.decide_case(request.user, id, _body(request)))
+        r = services.decide_case(request.user, id, _body(request))
+        # With maker-checker on, the decision waits for a second HR user: 202 with the request.
+        return Response(r, status=202 if r.get('pending') else 200)
 
 
 class CaseLetterView(_HrView):

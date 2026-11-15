@@ -4,6 +4,7 @@ exit checklists, probation decisions, exits and the daily job.
 """
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
@@ -26,9 +27,12 @@ from hajiri.db.models import (AssetAssignment, AssetType, Company, Employee, Emp
                               ProbationReview)
 from hajiri.notifications.service import notify
 from hajiri.people.accounts import user_id_for_employee
+from hajiri.people import labour
 from hajiri.people.career import log_career_event
 
 from .serializers import EXIT_KINDS, PolicyIn  # noqa: F401
+
+log = logging.getLogger(__name__)
 
 CaseStatus = LifecycleCase.Status
 TaskStatus = LifecycleTask.Status
@@ -293,7 +297,8 @@ def apply_probation_decision(review_id: str, state: str, ctx) -> None:
         raise ConflictError(f'review already {rv.status}')
     company_id, employee_id = str(rv.company_id), str(rv.employee_id)
     ProbationReview.objects.filter(pk=review_id).update(status=state, decided_at=Now())
-    name = Employee.objects.filter(pk=employee_id).values_list('name_en', flat=True).first() or 'the employee'
+    emp = Employee.objects.filter(pk=employee_id).values('name_en', 'join_date').first() or {}
+    name = emp.get('name_en') or 'the employee'
     outcome = 'was not approved'
     Rec = ProbationReview.Recommendation
     if state == 'approved':
@@ -309,6 +314,8 @@ def apply_probation_decision(review_id: str, state: str, ctx) -> None:
                        body=f'Your probation is complete. You are confirmed from {bs_label(on)}.', payload={'reviewId': str(review_id)},
                        channels=('push',))
         elif rv.recommendation == Rec.EXTEND:
+            # Checked again where it is applied: at most six months from joining (Labour Act 2074 Sec 13).
+            labour.check_probation_end(emp.get('join_date'), rv.extend_to, path='extendTo')
             Employee.objects.filter(pk=employee_id).update(probation_end=rv.extend_to, updated_at=Now())
             audit('extend_probation', 'employee', actor_id=ctx.actor_id, row_id=employee_id,
                   before={'probationEnd': _iso(rv.probation_end)}, after={'probationEnd': _iso(rv.extend_to)})
@@ -319,9 +326,11 @@ def apply_probation_decision(review_id: str, state: str, ctx) -> None:
                        body=f'Your probation now ends on {bs_label(rv.extend_to)}. Your manager will talk you through the next steps.',
                        payload={'reviewId': str(review_id)})
         else:
+            # Notice by length of service, given now (Sec 144; a probation termination is not one for misconduct).
+            due = labour.notice_shortfall(emp.get('join_date'), today, rv.last_working_day)
             record_exit(company_id=company_id, employee_id=employee_id, kind='termination', voluntary=False,
                         reason_category='Probation not successful', reason='Probation review', last_working_day=rv.last_working_day,
-                        actor_id=ctx.actor_id)
+                        actor_id=ctx.actor_id, notice_days=due['requiredDays'] if due else 0)
             outcome = f'employment ends on {bs_label(rv.last_working_day)}'
     body = (f'Your review was approved: {outcome}.' if state == 'approved'
             else f"Your review was not approved: {ctx.reason or 'no reason given'}.")
@@ -334,19 +343,41 @@ IN_PROGRESS = (ExitStatus.PENDING, ExitStatus.ACCEPTED)
 
 
 def record_exit(*, company_id: str, employee_id: str, kind: str, voluntary: bool, last_working_day, actor_id: str | None,
-                reason_category: str | None = None, reason: str | None = None, template_id: str | None = None) -> str:
+                reason_category: str | None = None, reason: str | None = None, template_id: str | None = None,
+                initiated_by: str | None = None, notice_days: int = 0) -> str:
     """
     An accepted exit: the last working day becomes the employee's exit date (sign-in stops the day after) and the exit
-    clearance checklist starts. Used for HR-initiated exits and terminations after a failed probation.
+    clearance checklist starts; the employee stays active until the exit is completed. Used for HR-initiated exits and
+    terminations (after a failed probation or a disciplinary decision). `initiated_by` is the HR user who raised it when
+    someone else approved it (maker-checker); `actor_id` accepts it. `notice_days`: the notice the Labour Act asks for
+    (Sec 144, by length of service) when the exit is a resignation or a termination HR recorded; 0 otherwise.
     """
     if EmployeeExit.objects.filter(employee_id=employee_id, status__in=IN_PROGRESS).exists():
         raise ConflictError('an exit is already in progress for this employee')
     x = EmployeeExit.objects.create(company_id=company_id, employee_id=employee_id, kind=kind, voluntary=voluntary,
-                                    reason_category=reason_category, reason=reason, submitted_on=npt_today(), notice_days=0,
+                                    reason_category=reason_category, reason=reason, submitted_on=npt_today(), notice_days=notice_days,
                                     proposed_lwd=last_working_day, accepted_lwd=last_working_day, status=ExitStatus.ACCEPTED,
-                                    initiated_by_id=actor_id, decided_at=Now())
+                                    initiated_by_id=initiated_by or actor_id, decided_at=Now())
     exit_id = str(x.pk)
     accept_exit(exit_id, last_working_day, actor_id, template_id)
+    return exit_id
+
+
+def apply_exit_request(*, company_id: str, employee_id: str, value: dict, actor_id: str, requested_by: str,
+                       request_id: str) -> str:
+    """An exit HR recorded, approved by a second HR user (people.change_requests, section 'exit'): accepted against
+    the approver, with the maker kept as who initiated it."""
+    status = Employee.objects.filter(pk=employee_id).values_list('status', flat=True).first()
+    if status != Employee.Status.ACTIVE:
+        raise ConflictError('this employee has already left')
+    exit_id = record_exit(company_id=company_id, employee_id=employee_id, kind=value['kind'], voluntary=value['voluntary'],
+                          reason_category=value.get('reasonCategory'), reason=value.get('reason'),
+                          last_working_day=date.fromisoformat(value['lastWorkingDay']), actor_id=actor_id,
+                          template_id=value.get('templateId'), initiated_by=requested_by,
+                          notice_days=int(value.get('noticeDays') or 0))
+    audit('create', 'employee_exit', actor_id=actor_id, row_id=exit_id,
+          after={'employeeId': employee_id, 'kind': value['kind'], 'lastWorkingDay': value['lastWorkingDay'],
+                 'requestedBy': requested_by, 'requestId': request_id})
     return exit_id
 
 
@@ -374,7 +405,7 @@ def accept_exit(exit_id: str, lwd, actor_id: str | None, template_id: str | None
 
 def apply_resignation_decision(exit_id: str, state: str, ctx) -> None:
     ex = (EmployeeExit.objects.select_for_update().filter(pk=exit_id)
-          .values('status', 'proposed_lwd', 'accepted_lwd', 'employee_id', 'company_id').first())
+          .values('status', 'proposed_lwd', 'accepted_lwd', 'employee_id', 'company_id', 'submitted_on').first())
     if not ex:
         raise NotFoundError('resignation not found')
     if ex['status'] != ExitStatus.PENDING:
@@ -382,11 +413,58 @@ def apply_resignation_decision(exit_id: str, state: str, ctx) -> None:
     if state == 'approved':
         accept_exit(str(exit_id), ex['accepted_lwd'] or ex['proposed_lwd'], ctx.actor_id, holder_asked=True)
         return
+    by = labour.accept_by(ex['submitted_on'])
+    if by and npt_today() > by:
+        # Not accepted within fifteen days, it is accepted by law from the next day (Sec 141(3)); only the employee
+        # can still withdraw it, by mutual consent (141(4)).
+        raise ConflictError(f"this resignation counts as accepted since {bs_label(by + timedelta(days=1))}: it was not accepted "
+                            f"within {(by - ex['submitted_on']).days} days (Labour Act 2074 Sec 141(3)). It can only be "
+                            'withdrawn by the employee, with your agreement')
     EmployeeExit.objects.filter(pk=exit_id).update(status=ExitStatus.REJECTED, decided_at=Now())
     own = user_id_for_employee(str(ex['employee_id']))
     if own:
         notify(company_id=str(ex['company_id']), user_id=own, employee_id=str(ex['employee_id']), template='lifecycle.exit.rejected',
                title='Resignation not accepted', body=f"{ctx.reason or 'Please talk to your manager or HR.'}", payload={'exitId': str(exit_id)})
+
+
+def deem_resignation_accepted(exit_id: str, today: date | None = None) -> str:
+    """A resignation not accepted within the Act's fifteen days counts as accepted from the next day (Labour Act 2074
+    Sec 141(3)). Call inside a transaction. When its last working day is still ahead, the approval ends as decided by
+    the Act and the exit is accepted as the employee proposed it ('accepted'). When that day has already passed, nothing
+    is changed and HR is told to record what happened ('flagged'): an employee who kept working after it is deemed to
+    have cancelled the resignation (Sec 141(5)). 'skipped' when it is no longer pending or still within the window."""
+    from hajiri.workflow.services import conclude_by_rule
+    ex = (EmployeeExit.objects.select_for_update(of=('self',)).filter(pk=exit_id)
+          .values('status', 'kind', 'proposed_lwd', 'accepted_lwd', 'employee_id', 'company_id', 'submitted_on',
+                  name_en=F('employee__name_en')).first())
+    today = today or npt_today()
+    if not ex or ex['status'] != ExitStatus.PENDING or ex['kind'] != EmployeeExit.Kind.RESIGNATION:
+        return 'skipped'
+    by = labour.accept_by(ex['submitted_on'])
+    if by is None or today <= by:
+        return 'skipped'
+    days, rule = (by - ex['submitted_on']).days, 'Labour Act 2074 Sec 141(3)'
+    cid, eid, lwd = str(ex['company_id']), str(ex['employee_id']), ex['accepted_lwd'] or ex['proposed_lwd']
+    since = by + timedelta(days=1)
+    if lwd < today:
+        if remind_once(cid, 'resignation_deemed', str(exit_id), 'flagged'):
+            notify_hr(cid, template='lifecycle.resignation.deemed_flag', title=f"Resignation of {ex['name_en']} counts as accepted",
+                      body=(f"It was not accepted within {days} days, so it counts as accepted since "
+                            f"{bs_label(since)} ({rule}). The proposed last working day, {bs_label(lwd)}, has "
+                            'passed: accept it with the real last day, or cancel it if they kept working (Sec 141(5)).'),
+                      payload={'exitId': str(exit_id)})
+        return 'flagged'
+    note = f"Accepted by law on {since.isoformat()}: not accepted within {days} days ({rule})"
+    # The holder asked to leave, so only the last-administrator rule applies (SEC-A-07). accept_exit below has no
+    # signed-in user and skips the check, so it is made here, as the holder's own request.
+    assert_may_close_account(user_id_for_employee(eid), cid, eid, lwd, holder_asked=True)
+    conclude_by_rule('resignation', str(exit_id), note=note)
+    accept_exit(str(exit_id), lwd, None, holder_asked=True)
+    audit('deemed_accept', 'employee_exit', actor_id=None, row_id=str(exit_id),
+          after={'acceptBy': by.isoformat(), 'lastWorkingDay': lwd.isoformat(), 'rule': rule})
+    notify_hr(cid, template='lifecycle.resignation.deemed', title=f"Resignation of {ex['name_en']} accepted by law",
+              body=f"{note}. Last working day {bs_label(lwd)}; the exit checklist has started.", payload={'exitId': str(exit_id)})
+    return 'accepted'
 
 
 def clearance_blockers(exit_id: str, employee_id: str) -> dict:
@@ -500,7 +578,8 @@ def notify_hr(company_id: str, **kw) -> int:
 def lifecycle_daily(now: datetime | None = None) -> dict:
     """Runs for every company (a background job has no active company); each step uses the row's own company."""
     today = npt_today(now)
-    out = {'overdueReminders': 0, 'probationReminders': 0, 'exitsCompleted': 0, 'exitsFlagged': 0}
+    out = {'overdueReminders': 0, 'probationReminders': 0, 'exitsCompleted': 0, 'exitsFlagged': 0, 'resignationReminders': 0,
+           'resignationsAccepted': 0, 'resignationsFlagged': 0}
 
     # 1. Overdue checklist tasks: one reminder per task to whoever should act.
     overdue = (LifecycleTask.objects.filter(status=TaskStatus.OPEN, case__status=CaseStatus.ACTIVE, due_date__lt=today)
@@ -565,7 +644,51 @@ def lifecycle_daily(now: datetime | None = None) -> dict:
                   body=f"The last working day has passed. {t} clearance {'task is' if t == 1 else 'tasks are'} open and "
                        f"{a} {'asset is' if a == 1 else 'assets are'} not returned.", payload={'exitId': xid})
         out['exitsFlagged'] += 1
+
+    # 4. Resignations waiting for acceptance (Labour Act 2074 Sec 141): the approvers are reminded three days before
+    #    the fifteenth day and on it; after it the resignation counts as accepted (deem_resignation_accepted).
+    _resignation_deadlines(today, out)
     return out
+
+
+def _resignation_deadlines(today: date, out: dict) -> None:
+    from hajiri.workflow.services import instance_for_object, step_approvers
+    waiting = (EmployeeExit.objects.filter(status=ExitStatus.PENDING, kind=EmployeeExit.Kind.RESIGNATION)
+               .annotate(name_en=F('employee__name_en')).values('id', 'company_id', 'submitted_on', 'name_en'))
+    for x in waiting:
+        xid, cid = str(x['id']), str(x['company_id'])
+        by = labour.accept_by(x['submitted_on'])
+        if by is None:
+            continue        # the rule is not approved: nothing is accepted by law
+        if today > by:
+            try:
+                with transaction.atomic():
+                    done = deem_resignation_accepted(xid, today)
+            except Exception:  # noqa: BLE001 - rolled back; HR is told once and it is tried again tomorrow
+                log.exception('resignation %s could not be accepted by law', xid)
+                if remind_once(cid, 'resignation_deemed', xid, 'failed'):
+                    notify_hr(cid, template='lifecycle.resignation.deemed_flag', title=f"Resignation of {x['name_en']} needs HR",
+                              body=('It counts as accepted by law (Labour Act 2074 Sec 141(3)) but could not be accepted '
+                                    'automatically. Accept it from Exits.'), payload={'exitId': xid})
+                continue
+            if done == 'accepted':
+                out['resignationsAccepted'] += 1
+            elif done == 'flagged':
+                out['resignationsFlagged'] += 1
+            continue
+        left = (by - today).days
+        if left not in (3, 0) or not remind_once(cid, 'resignation_accept_by', xid, f'{by.isoformat()}:{left}'):
+            continue
+        inst = instance_for_object('resignation', xid)
+        if not inst or inst['state'] != 'pending':
+            continue
+        when = 'today' if left == 0 else f'by {bs_label(by)}'
+        for uid in step_approvers(inst):
+            notify(company_id=cid, user_id=uid, template='lifecycle.resignation.accept_by', title=f"Accept {x['name_en']}'s resignation {when}",
+                   body=(f"The Labour Act asks for an answer within {(by - x['submitted_on']).days} days of a resignation; after "
+                         f"{bs_label(by)} it counts as accepted (Sec 141)."), payload={'instanceId': inst['id'], 'exitId': xid},
+                   channels=('push',))
+        out['resignationReminders'] += 1
 
 
 def diff_days(a, b) -> int:

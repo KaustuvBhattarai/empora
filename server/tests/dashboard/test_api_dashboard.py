@@ -36,7 +36,7 @@ def test_executive_dashboard_has_at_most_6_tiles_a_trend_and_a_needs_attention_l
     assert body['lastPayrollRun'] is None
     assert re.fullmatch(r'\d{4}-\d{2}-\d{2}', body['date'])
     r = emp.get('/api/v1/dashboard/executive')
-    assert r.status_code == 403 and r.json() == {'error': 'requires role hr or manager or executive'}
+    assert r.status_code == 403 and r.json() == {'error': 'requires role hr or executive'}
 
 
 def test_employee_home_shows_today_month_summary_balances_and_pending_requests(demo, hr, emp):
@@ -65,7 +65,7 @@ def test_the_manager_dashboard_does_not_show_payroll_totals(demo, hr, login_as):
                SELECT %s, id, 'regular' FROM payroll_period WHERE company_id = %s AND bs_year = 2083 AND bs_month = 1""",
             [demo['company_id'], demo['company_id']])
     ram_mgr = Api(login_as(['manager'], demo['ram']).token)
-    assert ram_mgr.get('/api/v1/dashboard/executive').json()['lastPayrollRun'] is None
+    assert ram_mgr.get('/api/v1/dashboard/executive').status_code == 403     # company-wide figures (SEC-A-27 note 6)
     run = hr.get('/api/v1/dashboard/executive').json()['lastPayrollRun']
     assert run is not None
     assert set(run) == {'id', 'status', 'run_type', 'bs_year', 'bs_month', 'headcount', 'net', 'gross'}

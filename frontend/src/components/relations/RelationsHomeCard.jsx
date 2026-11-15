@@ -1,7 +1,7 @@
 import { Badge, Button, Group, Paper, Stack, Text } from '@mantine/core';
 import { IconAlertTriangle, IconUserCheck } from '@tabler/icons-react';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { KYE_SECTION_LABEL, relations } from '../../api/relations';
 import { fmtAd } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -12,6 +12,7 @@ export function RelationsHomeCard() {
   const kye = useQuery(() => relations.myKye(), []);
   const cases = useQuery(() => relations.myCases(), []);
   const [busy, setBusy] = useState(false);
+  const nav = useNavigate();
   const pending = (kye.data?.campaigns ?? []).filter((c) => c.status === 'pending');
   const notices = (cases.data?.cases ?? []).filter((c) => c.status === 'show_cause');
   if (!pending.length && !notices.length) return null;
@@ -85,16 +86,21 @@ export function RelationsHomeCard() {
               >
                 My details are correct
               </Button>
+              {/* Record the answer first and say if it failed (audit 04 §13 A4): HR would otherwise still see "pending". */}
               <Button
                 size="xs"
                 variant="subtle"
-                component={Link}
-                to="/me/profile"
-                onClick={() => {
-                  void relations
-                    .respondKye(c.id, 'changes_requested')
-                    .then(() => kye.reload())
-                    .catch(() => undefined);
+                loading={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await relations.respondKye(c.id, 'changes_requested');
+                    toast.ok('HR knows something needs changing. Update your details or send a change request from your profile.');
+                    nav('/me/profile');
+                  } catch (e) {
+                    toast.err(e);
+                    setBusy(false);
+                  }
                 }}
               >
                 Something needs changing

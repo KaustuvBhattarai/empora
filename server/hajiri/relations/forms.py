@@ -279,7 +279,8 @@ class PolicyForm(_Form):
             part = part.strip()
             if part.isdigit() and 0 < int(part) <= 60:
                 years.append(int(part))
-        return {**current, 'retirementAge': num('retirementAge', 58), 'serviceYears': years,
+        from hajiri.people.labour import retirement_age
+        return {**current, 'retirementAge': num('retirementAge', retirement_age() or 58), 'serviceYears': years,
                 'appealDays': num('appealDays', 15)}
 
 

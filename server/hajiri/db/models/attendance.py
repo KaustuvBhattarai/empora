@@ -4,6 +4,7 @@ Foreign keys use DO_NOTHING: the database enforces ON DELETE (cascade, set null 
 """
 from django.contrib.postgres.fields import ArrayField, DateRangeField
 from django.db import models
+from django.db.models import Q
 from django.db.models.functions import Now
 
 from .base import CompanyQuerySet
@@ -404,6 +405,22 @@ class OtSlip(models.Model):
         return f'OtSlip {self.id}'
 
 
+class PunchEventQuerySet(CompanyQuerySet):
+    """A punch belongs to its employee's company, or, while its PIN is not mapped to anyone (employee_id NULL), to its
+    device's company: for_company() returns both (SEC-C-01; unmapped punches were reachable only through the device)."""
+
+    def for_company(self, company_id):
+        if company_id is None:
+            return self.none()
+        return self.filter(Q(employee__company_id=company_id) | Q(employee__isnull=True, device__company_id=company_id))
+
+    def for_companies(self, company_ids):
+        ids = list(company_ids)
+        if not ids:
+            return self.none()
+        return self.filter(Q(employee__company_id__in=ids) | Q(employee__isnull=True, device__company_id__in=ids))
+
+
 class PunchEvent(models.Model):
     class Direction(models.TextChoices):
         IN = 'in', 'In'
@@ -432,7 +449,7 @@ class PunchEvent(models.Model):
     supersedes_id = models.UUIDField(blank=True, null=True)
 
     company_scope = 'employee__company'
-    objects = CompanyQuerySet.as_manager()
+    objects = PunchEventQuerySet.as_manager()
 
     class Meta:
         db_table = 'punch_event'

@@ -254,11 +254,11 @@ def test_suggestion_shapes(w):
     r = sita.post('/suggestions', {'category': 'general', 'body': 'More plants please'})
     assert r.status_code == 201 and r.json() == {'ok': True}
     listed = hr.get('/suggestions', {}).json()
-    assert set(listed) == {'suggestions'}
+    assert set(listed) == {'suggestions', 'total', 'more'} and listed['total'] == 1 and listed['more'] is False
     s = listed['suggestions'][0]
     assert s['status'] == 'new' and s['reply'] is None and s['isPublic'] is False and s['repliedAt'] is None
     assert ISO_DAY.match(s['receivedOn'])
-    assert hr.get('/suggestions', {'status': 'answered'}).json() == {'suggestions': []}
+    assert hr.get('/suggestions', {'status': 'answered'}).json() == {'suggestions': [], 'total': 0, 'more': False}
     assert hr.patch(f"/suggestions/{s['id']}", {'status': 'reviewed'}).json() == {'ok': True}
     assert hr.patch(f"/suggestions/{s['id']}", {'reply': 'Done', 'isPublic': True}).json() == {'ok': True}
     pub = sita.get('/suggestions/public').json()['suggestions'][0]

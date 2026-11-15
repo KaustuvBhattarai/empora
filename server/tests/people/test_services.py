@@ -12,7 +12,7 @@ from hajiri.people.career import apply_due_career_events
 from hajiri.workflow import services as wf
 from tests.web.factories import make_user
 
-from .conftest import PDF, PNG, add_days, upload
+from .conftest import PDF, PNG, add_days, switch_off, upload
 
 TODAY = lambda: npt_today().isoformat()  # noqa: E731
 
@@ -137,7 +137,9 @@ def test_future_event_is_scheduled_then_applied_by_daily_job(world):
 
 
 def test_scheduled_separation_sets_exit_date_can_be_cancelled_and_validates(world):
+    """Without the lifecycle module there is no exit flow: a separation is a scheduled career event."""
     w = world
+    switch_off(w.company, 'lifecycle')
     lwd = add_days(npt_today(), 20)
     with pytest.raises(BadRequestError, match='choose the type of separation'):
         ppl.record_career(w.hr, w.peer_id, {'kind': 'separation', 'effectiveDate': lwd, 'details': {}})
@@ -320,7 +322,7 @@ def test_maker_checker_hr_bank_edits_wait_for_a_different_hr(world):
     with pytest.raises(ConflictError, match='PAN and bank account changes need a second HR approval'):
         emp.update_employee(w.hr, w.ram_id, {'bankAccount': '1111222233'})
     inst = one('SELECT id FROM workflow_instance WHERE object_id = %s', [edit['request']['id']])['id']
-    with pytest.raises(ForbiddenError, match='a different HR person must approve this change'):
+    with pytest.raises(ForbiddenError, match='you made this request, so a different person must decide it'):
         wf.decide(w.hr, inst, 'approve')
     assert one('SELECT bank_code FROM employee WHERE id = %s', [w.ram_id])['bank_code'] != 'NIC'
     assert wf.decide(w.hr2, inst, 'approve') == 'approved'
@@ -348,6 +350,23 @@ def test_directory_without_personal_data_search_and_filters(world):
     assert ppl.directory(w.peer, {'search': 'software%'}) == []  # % is literal
     assert [x['id'] for x in ppl.directory(w.peer, {'orgUnitId': s['team']})] == [w.sita_id]
     assert ppl.directory(w.foreign_hr) == []
+
+
+def test_the_directory_pages_with_the_true_number_of_people(world):
+    """Audit 04 §13 E21: the directory stopped at 1,000 and counted only those; it now pages with the real total."""
+    w = world
+    everyone = ppl.directory_page(w.peer)
+    n = everyone['total']
+    assert n == len(everyone['people']) >= 3 and everyone['more'] is False
+    first = ppl.directory_page(w.peer, {'limit': 2})
+    assert first['total'] == n and first['more'] is True and len(first['people']) == 2
+    rest = ppl.directory_page(w.peer, {'limit': 2, 'offset': 2})
+    assert rest['total'] == n and len(rest['people']) == min(2, n - 2)
+    assert {p['id'] for p in first['people']}.isdisjoint({p['id'] for p in rest['people']})
+    assert [p['id'] for p in first['people'] + rest['people']] == [p['id'] for p in everyone['people']][:len(first['people'] + rest['people'])]
+    assert ppl.directory_page(w.foreign_hr, {'limit': 2}) == {'people': [], 'total': 0, 'limit': 2, 'offset': 0, 'more': False}
+    with pytest.raises(ValidationError):
+        ppl.directory_page(w.peer, {'limit': 1001})
 
 
 def test_org_chart_links_active_managers_and_card_lists_reports(world):
@@ -427,9 +446,30 @@ def test_creating_employee_records_hire_and_links_designation(world):
     assert rows('SELECT kind, status FROM career_event WHERE employee_id = %s', [new_id]) == [{'kind': 'hire', 'status': 'applied'}]
 
 
+def test_a_separation_with_the_lifecycle_module_on_is_an_exit_with_clearance(world):
+    """Audit 04 §1: a separation in the career history no longer bypasses the exit flow; the person stays active (and
+    the separation goes on the timeline) until the exit is completed."""
+    from hajiri.db.models import EmployeeExit, LifecycleCase
+    w = world
+    lwd = add_days(npt_today(), 20)
+    with pytest.raises(BadRequestError, match='choose the type of separation'):
+        ppl.record_career(w.hr, w.peer_id, {'kind': 'separation', 'effectiveDate': lwd, 'details': {}})
+    out = ppl.record_career(w.hr, w.peer_id, {'kind': 'separation', 'effectiveDate': lwd,
+                                              'details': {'separationType': 'resignation', 'reason': 'Studies abroad'}})
+    x = EmployeeExit.objects.get(pk=out['exitId'])
+    assert (x.kind, x.status, x.accepted_lwd.isoformat(), x.voluntary, x.reason) == ('resignation', 'accepted', lwd, True, 'Studies abroad')
+    assert LifecycleCase.objects.filter(exit_id=x.pk, kind='offboarding', status='active').exists()
+    e = one('SELECT exit_date, status FROM employee WHERE id = %s', [w.peer_id])
+    assert e['exit_date'].isoformat() == lwd and e['status'] == 'active'
+    assert not rows("SELECT 1 FROM career_event WHERE employee_id = %s AND kind = 'separation'", [w.peer_id])
+    with pytest.raises(ConflictError, match='an exit is already in progress'):
+        ppl.record_career(w.hr, w.peer_id, {'kind': 'separation', 'effectiveDate': lwd, 'details': {'separationType': 'other'}})
+
+
 def test_hr_edits_through_employee_form_go_to_field_history(world):
     w = world
-    emp.update_employee(w.hr, w.peer_id, {'phone': '9801111111', 'managerId': w.ram_id})
+    emp.update_employee(w.hr, w.peer_id, {'phone': '9801111111'})
+    ppl.record_career(w.hr, w.peer_id, {'kind': 'manager_change', 'effectiveDate': TODAY(), 'details': {'managerId': w.ram_id}})
     h = ppl.history(w.hr, w.peer_id)
     fields = [x['field'] for x in h]
     assert 'Phone' in fields and 'Manager' in fields

@@ -152,7 +152,7 @@ def test_react_pages_end_to_end():
     edit['title'] = 'Senior backend engineer'
     assert _ok(hr.patch(f'{H}/jobs/{job_id}', edit)) == {'ok': True}
     detail = _ok(hr.get(f'{H}/jobs/{job_id}'))
-    assert set(detail) == {'job', 'stageCounts'} and set(detail['job']) == JOB_KEYS
+    assert set(detail) == {'job', 'stageCounts', 'access'} and set(detail['job']) == JOB_KEYS and detail['access'] == 'manage'
     assert detail['job']['title'] == 'Senior backend engineer' and detail['job']['experience_max'] == '5.5'
     assert hr.get(f'{H}/jobs', {'status': None}).status_code == 200   # jobs(undefined): no status parameter
 
@@ -173,7 +173,7 @@ def test_react_pages_end_to_end():
 
     # ---- PipelinePage: the board and AddCandidate
     board = _ok(hr.get(f'{H}/jobs/{job_id}/applications', {'include': 'active'}))
-    assert set(board) == {'applications', 'stages'}
+    assert set(board) == {'applications', 'stages', 'access'} and board['access'] == 'manage'
     c = board['applications'][0]
     assert set(c) == BOARD_KEYS
     assert (c['experience_years'], c['score'], c['knocked_out'], c['has_cv'], c['tags'], c['rating']) == ('3.5', 100, False, True, [], None)

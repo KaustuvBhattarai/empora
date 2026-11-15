@@ -241,8 +241,12 @@ export function ProbationPanel() {
   const doConfirm = async () => {
     if (!confirm?.on) return;
     try {
-      await lifecycle.confirm(confirm.row.id, confirm.on);
-      toast.ok(`${confirm.row.name_en} is confirmed.`);
+      const r = await lifecycle.confirm(confirm.row.id, confirm.on);
+      toast.ok(
+        r?.pending
+          ? `Sent for a second HR approval. ${confirm.row.name_en} is confirmed once another HR user approves it.`
+          : `${confirm.row.name_en} is confirmed.`,
+      );
       setConfirm(null);
       await q.reload();
     } catch (e) {
@@ -404,8 +408,8 @@ function LifecycleSettings() {
           onChange={(e) => setP({ ...p, autoStartOnboarding: e.currentTarget.checked })}
         />
         <NumberInput
-          label="Resignation notice (calendar days)"
-          description="Shown to employees when they resign; shorter notice is flagged to approvers."
+          label="Notice the company asks for (calendar days)"
+          description="Shown to employees when they resign. Where the Labour Act rules are in force, the notice recorded is the Act's for their length of service (Sec 144: 1, 7 or 30 days) and this is shown as the company's request; shorter notice is flagged to approvers."
           value={p.noticeDays}
           min={0}
           max={180}

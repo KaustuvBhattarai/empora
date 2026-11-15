@@ -1,5 +1,6 @@
 import { ActionIcon, Button, Group, Menu, Modal, Paper, SimpleGrid, Stack, Text } from '@mantine/core';
 import {
+  IconCalendarPlus,
   IconChartBar,
   IconDots,
   IconDownload,
@@ -15,13 +16,14 @@ import { useState } from 'react';
 import { download } from '../../api/client';
 import { engage } from '../../api/engage';
 import { useAuth } from '../../auth/AuthProvider';
+import { DateField } from '../../components/BsDatePicker';
 import { SurveyAnswerModal, SurveyBuilder, SurveyResultsView, statusBadge } from '../../components/engage/SurveyForms';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { CategoryBadge } from '../../components/StatusBadge';
-import { fmtDate } from '../../lib/format';
+import { fmtDate, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
@@ -36,6 +38,8 @@ export default function SurveysPage() {
   const [answering, setAnswering] = useState(null);
   const [builder, setBuilder] = useState({ open: false, editing: null });
   const [results, setResults] = useState(null);
+  // Moving a published survey's closing day (the only change allowed once it is out: audit 04 §13 C12).
+  const [extend, setExtend] = useState(null);
 
   const showResults = async (id) => {
     try {
@@ -217,12 +221,20 @@ export default function SurveysPage() {
                             </>
                           ) : null}
                           {s.status === 'published' ? (
-                            <Menu.Item
-                              leftSection={<IconPlayerStop size={14} />}
-                              onClick={() => void act(() => engage.closeSurvey(s.id), 'Closed.')}
-                            >
-                              Close now{s.recurrence !== 'none' ? ' and stop repeating' : ''}
-                            </Menu.Item>
+                            <>
+                              <Menu.Item
+                                leftSection={<IconCalendarPlus size={14} />}
+                                onClick={() => setExtend({ survey: s, closesOn: s.closesOn })}
+                              >
+                                Change the closing day
+                              </Menu.Item>
+                              <Menu.Item
+                                leftSection={<IconPlayerStop size={14} />}
+                                onClick={() => void act(() => engage.closeSurvey(s.id), 'Closed.')}
+                              >
+                                Close now{s.recurrence !== 'none' ? ' and stop repeating' : ''}
+                              </Menu.Item>
+                            </>
                           ) : null}
                           {s.status !== 'draft' ? (
                             <Menu.Item
@@ -263,6 +275,43 @@ export default function SurveysPage() {
           onSaved={() => void manage.reload()}
         />
       ) : null}
+      <Modal opened={!!extend} onClose={() => setExtend(null)} title={extend ? `Closing day of ${extend.survey.title}` : ''} centered>
+        {extend ? (
+          <Stack>
+            <Text size="sm" c="dimmed">
+              Questions and anonymity are fixed once a survey is published; only the closing day can move. People who have not answered are
+              reminded again before the new day.
+            </Text>
+            <DateField
+              label="Closes on"
+              value={extend.closesOn}
+              onChange={(v) => setExtend({ ...extend, closesOn: v })}
+              minDate={extend.survey.opensOn > todayNpt() ? extend.survey.opensOn : todayNpt()}
+              required
+            />
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => setExtend(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={!extend.closesOn || extend.closesOn === extend.survey.closesOn}
+                onClick={async () => {
+                  try {
+                    await engage.updateSurvey(extend.survey.id, { closesOn: extend.closesOn });
+                    toast.ok('Closing day changed.');
+                    setExtend(null);
+                    await manage.reload();
+                  } catch (e) {
+                    toast.err(e);
+                  }
+                }}
+              >
+                Save
+              </Button>
+            </Group>
+          </Stack>
+        ) : null}
+      </Modal>
       <Modal
         opened={!!results}
         onClose={() => setResults(null)}

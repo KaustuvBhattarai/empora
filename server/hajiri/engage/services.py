@@ -1012,11 +1012,20 @@ def public_suggestions(user: AuthUser) -> list[dict]:
                             .filter(is_public=True, status=Suggestion.Status.ANSWERED).order_by('-replied_at')[:50])
 
 
-def list_suggestions(user: AuthUser, query: dict | None = None) -> list[dict]:
+def suggestions_page(user: AuthUser, query: dict | None = None) -> dict:
+    """HR's suggestion box, newest first, a page at a time (?status=&limit=&offset=), with the true number that match
+    (audit 04 §13 E23: the "To handle" list used to be the 300 newest of every status, filtered on the screen)."""
     _require_hr(user)
     q = validate(ser.SuggestionsQuery, query or {})
-    qs = SuggestionFilter(q, queryset=Suggestion.objects.for_company(company_id_of(user))).qs
-    return _suggestion_rows(qs.order_by('-received_on', 'status')[:300], 'status', isPublic=F('is_public'))
+    limit, offset = q.get('limit') or 300, q.get('offset') or 0
+    qs = SuggestionFilter({'status': q.get('status')}, queryset=Suggestion.objects.for_company(company_id_of(user))).qs
+    rows = _suggestion_rows(qs.order_by('-received_on', 'status', 'id')[offset:offset + limit], 'status', isPublic=F('is_public'))
+    total = qs.count() if (offset or len(rows) == limit) else offset + len(rows)
+    return {'suggestions': rows, 'total': total, 'more': offset + len(rows) < total}
+
+
+def list_suggestions(user: AuthUser, query: dict | None = None) -> list[dict]:
+    return suggestions_page(user, query)['suggestions']
 
 
 def get_suggestion(user: AuthUser, id_: str) -> dict:

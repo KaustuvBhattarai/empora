@@ -19,6 +19,7 @@ TYPE_LABEL = {
     'probation_review': 'Probation', 'resignation': 'Resignation', 'job_requisition': 'Hiring request', 'job_offer': 'Job offer',
     'profile_change': 'Profile change', 'training_nomination': 'Training', 'tax_declaration': 'Tax savings',
     'expense_claim': 'Expense claim', 'travel_request': 'Travel', 'travel_settlement': 'Travel settlement',
+    'attendance_change_request': 'Attendance change',
 }
 # Mantine colours of the TS badges mapped onto the hj tones.
 TYPE_TONE = {
@@ -26,6 +27,7 @@ TYPE_TONE = {
     'timesheet': 'ok', 'shift_swap': 'info', 'letter_request': 'info', 'probation_review': 'accent', 'resignation': 'bad',
     'job_requisition': 'accent', 'job_offer': 'ok', 'profile_change': 'info', 'training_nomination': 'ok',
     'tax_declaration': 'warn', 'expense_claim': 'ok', 'travel_request': 'info', 'travel_settlement': 'info',
+    'attendance_change_request': 'warn',
 }
 REG_KIND = {'wfh': 'Working from home', 'missed_punch': 'Missed punch', 'on_duty': 'On duty elsewhere', 'half_day': 'Half day',
             'shift_change': 'Shift change'}
@@ -101,6 +103,22 @@ def card(item: dict) -> dict:
         main = f"{_cap(kind)} on {fmt_date_short(s.get('local_date'))}{punch}"
         if s.get('reason'):
             extra.append(_q(s['reason']))
+    elif t == 'attendance_change_request':
+        # Hand-entered attendance past the day's limits, waiting for a second person (attendance_tools.second_approval).
+        if s.get('kind') == 'manual_punch':
+            d = 'clock-in' if str(s.get('direction') or '').lower() == 'in' else 'clock-out'
+            main = f"Manual {d} for {s.get('employeeName') or 'an employee'} on {fmt_date_short(s.get('localDate'))} at {s.get('time') or ''}"
+        else:
+            main = f"Attendance upload {s.get('filename') or ''}".strip()
+        extra.append(f"{s.get('rows') or 0} rows, {s.get('employees') or 0} people, {s.get('days') or 0} dates")
+        lim = s.get('limits') or {}
+        over = {'rows': f"{lim.get('rows')} rows", 'employees': f"{lim.get('employees')} people", 'days': f"{lim.get('days')} dates"}
+        if s.get('over'):
+            extra.append((f"Over the day's limit of {' and '.join(over[k] for k in s['over'] if k in over)}", 'warn'))
+        if s.get('reason'):
+            extra.append(_q(s['reason']))
+        if s.get('requestedBy'):
+            extra.append(f"Entered by {s['requestedBy']}")
     elif t == 'ot_request':
         main = f"{minutes_to_hm(s.get('requested_min') or 0)} overtime on {fmt_date_short(s.get('local_date'))}"
         if s.get('reason'):
@@ -199,5 +217,22 @@ def card(item: dict) -> dict:
         extra.append(('. '.join(item['routing']), 'warn'))
     out_extra = [x if isinstance(x, tuple) else (x, None) for x in extra]
     wfh = t == 'regularisation_request' and s.get('kind') == 'wfh'
-    return {'label': 'Work from home' if wfh else TYPE_LABEL.get(t, t), 'tone': 'info' if wfh else TYPE_TONE.get(t, 'idle'),
+    return {'label': 'Work from home' if wfh else _type_label(t), 'tone': 'info' if wfh else TYPE_TONE.get(t, _hr_tone(t)),
             'main': main, 'extra': out_extra}
+
+
+def _type_label(t: str) -> str:
+    """The badge text: the inbox's short label, else the request type's name (flows.REQUEST_TYPES), else the key."""
+    if t in TYPE_LABEL:
+        return TYPE_LABEL[t]
+    from hajiri.workflow.flows import REQUEST_TYPE_BY_KEY
+    rt = REQUEST_TYPE_BY_KEY.get(t)
+    return rt.label if rt else t
+
+
+def _hr_tone(t: str) -> str:
+    """HR actions waiting for a second HR user: exits and disciplinary decisions stand out, the other request types are accent."""
+    if t in ('separation', 'termination', 'disciplinary_decision'):
+        return 'bad'
+    from hajiri.workflow.flows import REQUEST_TYPE_BY_KEY
+    return 'accent' if t in REQUEST_TYPE_BY_KEY else 'idle'

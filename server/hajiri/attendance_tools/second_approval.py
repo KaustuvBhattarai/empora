@@ -197,11 +197,27 @@ def summarise(inst: dict) -> dict:
     return out
 
 
+def makers(inst: dict) -> set[str]:
+    """Who entered the change (workflow register_makers)."""
+    r = AttendanceChangeRequest.objects.filter(pk=inst['object_id']).values_list('requested_by_id', flat=True).first()
+    return {str(r)} if r else set()
+
+
+def people_in(inst: dict) -> set[str]:
+    """The accounts of the people whose attendance is in the change (workflow register_parties)."""
+    s = AttendanceChangeRequest.objects.filter(pk=inst['object_id']).values_list('summary', flat=True).first() or {}
+    return users_of(s.get('employeeIds') or [])
+
+
 def register() -> None:
-    """Wire the decision handler and the inbox summary (called from AttendanceToolsConfig.ready)."""
-    from hajiri.workflow.service import register_handler, register_summariser
+    """Wire the decision handler and the inbox summary (called from AttendanceToolsConfig.ready). The maker and the
+    people in the change go through the workflow's WP3 registries as HR's own actions do (register_makers,
+    register_parties), so the inbox never offers it to them; decided() checks the same rules again."""
+    from hajiri.workflow.service import register_handler, register_makers, register_parties, register_summariser
     register_handler(OBJECT_TYPE, decided)
     register_summariser(OBJECT_TYPE, summarise)
+    register_makers(OBJECT_TYPE, makers)
+    register_parties(OBJECT_TYPE, people_in)
 
 
 # ---------------------------------------------------------------- the list and withdrawing

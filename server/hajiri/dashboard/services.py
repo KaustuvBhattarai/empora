@@ -25,7 +25,8 @@ from hajiri.db.models import (AttendanceDay, Device, Employee, LeaveLedger, Leav
 from hajiri.devices.constants import PSEUDO_VENDORS
 from hajiri.devices.services import count_of, offline_q, unmapped_punch_queryset
 
-EXECUTIVE_ROLES = ('hr', 'manager', 'executive')
+# The Overview's company-wide figures are for HR and executives; managers see their team elsewhere (SEC-A-27 note 6).
+EXECUTIVE_ROLES = ('hr', 'executive')
 
 S = AttendanceDay.Status
 ATTENDED = (S.PRESENT, S.HALF_DAY, S.HALF_DAY_LEAVE, S.WFH, S.INCOMPLETE)      # "present" tile
@@ -50,17 +51,35 @@ def _pct(part: int, whole: int) -> float | None:
     return float((Decimal(100 * part) / Decimal(whole)).quantize(Decimal('0.1'), ROUND_HALF_UP))
 
 
-def _last_run(cid: str):
-    """The company's newest payroll run with its payslip count and totals (totals as text, like numeric::text)."""
+def _last_run(cid: str, *, final_only: bool = False):
+    """The company's newest payroll run with its payslip count and totals (totals as text, like numeric::text);
+    `final_only`: the newest locked (or later) regular run, never a draft or one person's final settlement."""
     slips = Payslip.objects.filter(run=OuterRef('pk'))
+    runs = PayrollRun.objects.for_company(cid).exclude(status=PayrollRun.Status.CANCELLED)
+    if final_only:
+        from hajiri.insights.services import PAY_FINAL
+        runs = runs.filter(status__in=PAY_FINAL, run_type=PayrollRun.RunType.REGULAR)
 
     def total(field):
         sub = slips.order_by().values('run').annotate(s=Sum(field)).values('s')
         return Cast(Coalesce(Subquery(sub), 0, output_field=DecimalField()), TextField())
-    return (PayrollRun.objects.for_company(cid).exclude(status=PayrollRun.Status.CANCELLED).order_by('-created_at')
+    return (runs.order_by('-created_at')
             .values('id', 'status', 'run_type', bs_year=F('period__bs_year'), bs_month=F('period__bs_month'),
                     headcount=count_of(slips, 'run'), net=total('net'), gross=total('gross'))
             .first())
+
+
+def _pay_run_for(user: AuthUser, cid: str):
+    """The payroll tile (SEC-A-20): HR and payroll admins see the newest run, drafts included; an executive sees the
+    newest locked regular run of at least MIN_PAY_GROUP people, unless the company hides pay from executives."""
+    from hajiri.group.services import sees_company_pay
+    from hajiri.insights.services import MIN_PAY_GROUP
+    if has_role(user, 'hr', 'payroll_admin'):
+        return _last_run(cid)
+    if not sees_company_pay(user, cid):
+        return None
+    run = _last_run(cid, final_only=True)
+    return run if run and run['headcount'] >= MIN_PAY_GROUP else None
 
 
 def executive(user: AuthUser, today: str | None = None) -> dict:
@@ -99,7 +118,7 @@ def executive(user: AuthUser, today: str | None = None) -> dict:
         minutes=Coalesce(Sum('detected_min', filter=Q(local_date__gte=month_start)), 0))
     leave_old = (LeaveRequest.objects.for_company(cid)
                  .filter(status=LeaveRequest.Status.PENDING, created_at__lt=Now() - timedelta(hours=24)).count())
-    last_run = _last_run(cid)
+    last_run = _pay_run_for(user, cid)
     attention = [{'kind': 'device_offline', 'label': f"{d['name'] or d['serial_no']} is offline", 'since': d['last_seen_at']}
                  for d in devices]
     if unmapped > 0:
@@ -124,8 +143,7 @@ def executive(user: AuthUser, today: str | None = None) -> dict:
         'trend': [{'date': t['local_date'].isoformat(), 'presentPct': _pct(t['present'], t['scheduled'])} for t in trend],
         'needsAttention': attention,
         'otMinutesThisMonth': ot['minutes'],
-        # Payroll totals are HR-only; managers get the attendance tiles.
-        'lastPayrollRun': last_run if has_role(user, 'hr', 'payroll_admin', 'executive') else None,
+        'lastPayrollRun': last_run,
         # The requests this person can decide now: exactly the Approvals list the number opens (pendingApprovals
         # counts every pending request in the company, most of them waiting on someone else).
         'approvalsForYou': inbox_count(user),

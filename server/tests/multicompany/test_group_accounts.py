@@ -56,23 +56,26 @@ def test_a_company_admin_cannot_reset_disable_or_rerole_a_group_role_holder(worl
 
 def test_hr_cannot_close_an_admin_or_group_account_with_an_exit_date(world):
     w = world
-    set_safeguards(w.beta, maker_checker=False)   # the employee form's exit date, without the second-approval rule
+    set_safeguards(w.beta, maker_checker=False)   # the exit applies at once, without the second-approval rule
     hr = make_user(w.beta, roles=['hr'], employee=make_employee(w.beta), email='hr@beta.test')
     tok_hr, _ = w.session(hr)
     today = npt_today().isoformat()
     admin_emp = str(w.admin_b.employee_id)
-    r = call(tok_hr, 'patch', f'/employees/{admin_emp}', {'exitDate': today})
+    # (The employee form no longer sets exit dates: exits and career separations are the ways in.)
+    sep = {'kind': 'separation', 'effectiveDate': today, 'details': {'separationType': 'termination'}}
+    r = call(tok_hr, 'post', f'/people/{admin_emp}/career', sep)
     assert r.status_code == 403 and "only an administrator can set an exit date that closes it" in r.body['error']
     r = call(tok_hr, 'post', '/lifecycle/exits', {'employeeId': admin_emp, 'kind': 'termination', 'lastWorkingDay': today})
     assert r.status_code == 403
     ghr_emp = str(w.ghr.employee_id)
-    r = call(tok_hr, 'patch', f'/employees/{ghr_emp}', {'exitDate': today})
+    r = call(tok_hr, 'post', '/lifecycle/exits', {'employeeId': ghr_emp, 'kind': 'termination', 'lastWorkingDay': today})
     assert r.status_code == 403 and 'only a group administrator' in r.body['error']
     assert Employee.objects.filter(pk__in=[admin_emp, ghr_emp], exit_date__isnull=True).count() == 2
     # Another admin may close Beta's admin while an administrator remains (the group admin works in Beta too).
     second = make_user(w.beta, roles=['admin'], employee=make_employee(w.beta), email='admin2@beta.test')
     tok_2, _ = w.session(second)
-    assert call(tok_2, 'patch', f'/employees/{admin_emp}', {'exitDate': today}).status_code == 200
+    r = call(tok_2, 'post', '/lifecycle/exits', {'employeeId': admin_emp, 'kind': 'termination', 'lastWorkingDay': today})
+    assert r.status_code == 201
 
 
 def test_the_last_administrator_who_can_sign_in_is_never_closed(world):

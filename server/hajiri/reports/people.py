@@ -83,6 +83,8 @@ def people_in_scope(user: AuthUser, f: dict, as_of, *, dated: bool = False):
     if f.get('orgUnitId'):
         qs = qs.filter(Exists(placed.filter(org_unit_id__in=_subtree(cid, f['orgUnitId']))))
     if not has_role(user, 'hr'):
+        if not user.employee_id:
+            return qs.none()    # manager_id = NULL would match everyone without a line manager (SEC-A-17)
         qs = qs.filter(Q(pk=user.employee_id) | Exists(placed.filter(manager_id=user.employee_id)))
     return qs
 
