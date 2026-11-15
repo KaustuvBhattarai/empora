@@ -206,6 +206,30 @@ def _proration(c: _Check, v: Any) -> None:
     c.number(o, 'hourlyDivisor', '', lo='1', integer=True, required=False)
 
 
+def _sst_exemptions(c: _Check, v: Any) -> None:
+    o = c.obj(v, '')
+    if o is None:
+        return
+    allowed = ('ssf', 'pf', 'none')
+    regimes = o.get('regimes')
+    if not isinstance(regimes, list) or any(r not in allowed for r in regimes) or len(set(regimes)) != len(regimes):
+        c.add('regimes', f"must list some of {', '.join(allowed)} (each once)")
+    if not isinstance(o.get('retirementContributors', False), bool):
+        c.add('retirementContributors', 'must be true or false')
+
+
+def _deduction_caps(c: _Check, v: Any) -> None:
+    o = c.obj(v, '')
+    if o is None:
+        return
+    c.rate(o, 'recoveryRate', '')
+    c.rate(o, 'orderedRate', '')
+    for k in ('recoveryCodes', 'orderedCodes', 'afterCodes'):
+        codes = o.get(k, [])
+        if not isinstance(codes, list) or any(not isinstance(x, str) or not x for x in codes):
+            c.add(k, 'must be a list of component codes')
+
+
 CHECKS = {
     'tax.schedule': _tax_schedule,
     'tax.deductions': _tax_deductions,
@@ -218,6 +242,9 @@ CHECKS = {
     'ssf.deposit_days': _deposit_days,
     'tds.deposit_days': _deposit_days,
     'payroll.proration': _proration,
+    'tax.sst_exemptions': _sst_exemptions,
+    'labour.final_settlement_days': lambda c, v: _deposit_days(c, v),
+    'labour.deduction_caps': _deduction_caps,
 }
 
 

@@ -1,5 +1,6 @@
 import { Badge, Button, Group, Paper, ScrollArea, Table, Text } from '@mantine/core';
 import { IconDownload, IconPrinter, IconTable } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
 import { payroll as payApi } from '../../api';
 import { EmptyState } from '../../components/EmptyState';
 import { StatStrip } from '../../components/Kpi';
@@ -23,15 +24,32 @@ const groupHead = (label, span, tone) =>
     </Table.Th>
   ) : null;
 
-/** One table of everyone's pay for the run, with the Excel download and print view HR hands on for payment. */
-export function SalarySheet({ runId, version }) {
+// The rows sorted by a total's column, largest first ('n' keeps the sheet's own order, by employee code).
+const SORTS = {
+  gross: (r) => Number(r.gross),
+  ded: (r) => Number(r.totalDeductions),
+  net: (r) => Number(r.net),
+  er: (r) => Number(r.employerTotal),
+  tds: (r) => Number(r.deductions?.TDS ?? 0),
+  ctc: (r) => Number(r.gross) + Number(r.employerTotal),
+};
+
+/**
+ * One table of everyone's pay for the run, with the Excel download and print view HR hands on for payment. Each total
+ * sorts the sheet by its column (audit 03 §4.2 #23); `sortBy` opens it sorted (from the run's totals).
+ */
+export function SalarySheet({ runId, version, sortBy = 'n' }) {
   const q = useQuery(() => payApi.salarySheet(runId), [runId, version]);
+  const [sort, setSort] = useState(sortBy);
+  useEffect(() => setSort(sortBy), [sortBy]);
   const s = q.data;
   if (q.error) return <EmptyState compact title="Salary sheet unavailable" hint={String(q.error)} />;
   if (!s) return null;
   const { earnings, deductions, employer, rounding } = s.columns;
   const filename = `salary-sheet-${s.period.bsYear}-${String(s.period.bsMonth).padStart(2, '0')}${s.run.final ? '' : '-draft'}.csv`;
   const t = s.totals;
+  const rows = SORTS[sort] ? [...s.rows].sort((a, b) => SORTS[sort](b) - SORTS[sort](a)) : s.rows;
+  const by = (key) => ({ onClick: () => setSort(sort === key ? 'n' : key), active: sort === key });
   return (
     <>
       <SectionTitle
@@ -70,11 +88,42 @@ export function SalarySheet({ runId, version }) {
       </SectionTitle>
       <StatStrip
         stats={[
-          { key: 'n', label: 'Employees', value: String(s.rows.length) },
-          { key: 'gross', label: 'Gross pay', value: fmtMoney(t.gross) },
-          { key: 'ded', label: 'Deductions', value: fmtMoney(t.totalDeductions) },
-          { key: 'net', label: 'Net pay', value: fmtMoney(t.net) },
-          { key: 'ctc', label: 'Cost to company', value: fmtMoney(t.costToCompany) },
+          {
+            key: 'n',
+            label: 'Employees',
+            value: String(s.rows.length),
+            help: 'People with a payslip in this run. Click to list them by employee code.',
+            onClick: () => setSort('n'),
+            active: sort === 'n' || !SORTS[sort],
+          },
+          {
+            key: 'gross',
+            label: 'Gross pay',
+            value: fmtMoney(t.gross),
+            help: 'All earnings before deductions. Click to sort by gross pay.',
+            ...by('gross'),
+          },
+          {
+            key: 'ded',
+            label: 'Deductions',
+            value: fmtMoney(t.totalDeductions),
+            help: 'Employee SSF or PF, CIT, TDS, loans and other deductions. Click to sort by deductions.',
+            ...by('ded'),
+          },
+          {
+            key: 'net',
+            label: 'Net pay',
+            value: fmtMoney(t.net),
+            help: 'What is paid to employees. Click to sort by net pay.',
+            ...by('net'),
+          },
+          {
+            key: 'ctc',
+            label: 'Cost to company',
+            value: fmtMoney(t.costToCompany),
+            help: "Gross pay plus the employer's SSF or PF and gratuity. Click to sort by cost.",
+            ...by('ctc'),
+          },
         ]}
       />
       {!s.rows.length ? (
@@ -125,7 +174,7 @@ export function SalarySheet({ runId, version }) {
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {s.rows.map((r) => (
+                {rows.map((r) => (
                   <Table.Tr key={r.employeeId}>
                     <Table.Td style={sticky}>
                       <Text size="sm" fw={500}>

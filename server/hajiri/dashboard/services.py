@@ -30,7 +30,7 @@ EXECUTIVE_ROLES = ('hr', 'manager', 'executive')
 S = AttendanceDay.Status
 ATTENDED = (S.PRESENT, S.HALF_DAY, S.HALF_DAY_LEAVE, S.WFH, S.INCOMPLETE)      # "present" tile
 PRESENT_FOR_RATE = (S.PRESENT, S.HALF_DAY, S.HALF_DAY_LEAVE, S.WFH)             # trend numerator
-NOT_SCHEDULED = (S.HOLIDAY, S.WEEKLY_OFF, S.OFF_SHIFT)                           # left out of the trend
+NOT_SCHEDULED = (S.HOLIDAY, S.WEEKLY_OFF, S.OFF_SHIFT, S.UNSCHEDULED)            # left out of the trend
 
 
 def _month(today: str) -> tuple[str, str, str | None]:
@@ -57,7 +57,7 @@ def _last_run(cid: str):
     def total(field):
         sub = slips.order_by().values('run').annotate(s=Sum(field)).values('s')
         return Cast(Coalesce(Subquery(sub), 0, output_field=DecimalField()), TextField())
-    return (PayrollRun.objects.for_company(cid).order_by('-created_at')
+    return (PayrollRun.objects.for_company(cid).exclude(status=PayrollRun.Status.CANCELLED).order_by('-created_at')
             .values('id', 'status', 'run_type', bs_year=F('period__bs_year'), bs_month=F('period__bs_month'),
                     headcount=count_of(slips, 'run'), net=total('net'), gross=total('gross'))
             .first())
@@ -133,7 +133,7 @@ def executive(user: AuthUser, today: str | None = None) -> dict:
     }
 
 
-NOT_EXPECTED = (S.WEEKLY_OFF, S.HOLIDAY, S.ON_LEAVE, S.OFF_SHIFT)
+NOT_EXPECTED = (S.WEEKLY_OFF, S.HOLIDAY, S.ON_LEAVE, S.OFF_SHIFT, S.UNSCHEDULED)
 
 
 def arrivals_today(user: AuthUser, today: str) -> dict:

@@ -16,6 +16,8 @@ LeaveCover = Literal['none', 'full', 'first_half', 'second_half']
 HolidayWorkPolicy = Literal['substitute_leave', 'pay', 'employee_choice']
 AttendanceStatus = Literal[
     'OffShift', 'Holiday', 'WeeklyOff', 'OnLeave', 'Present', 'HalfDay', 'HalfDayLeave', 'Absent', 'Incomplete', 'WFH',
+    # Not in the TS engine: a working day that nothing schedules (DayContext.unscheduled; SEC-C-05).
+    'Unscheduled',
 ]
 DayType = Literal['working', 'weekly_off', 'holiday']
 Number = Union[int, float]
@@ -135,6 +137,10 @@ class DayContext(_Json):
     # Approved hourly (short) leave, local 'HH:MM' windows. None = none, and the key is then left out of the hash input
     # so existing inputs hashes do not change. An empty tuple is NOT the same: it is hashed as "shortLeave":[].
     short_leave: Optional[tuple[ShortLeaveWindow, ...]] = _optional()
+    # True when the employee is employed on the day and nothing schedules it: no shift assignment, no roster row and no
+    # approved shift change (SEC-C-05). A working day is then Unscheduled instead of OffShift. None (every recorded TS
+    # case, and every day that has a schedule) leaves the key out of the hash input, so existing hashes do not change.
+    unscheduled: Optional[bool] = _optional()
     # True when the roster marks the day off (an "Off" cell) and the employee has no regular shift to measure it with.
     # None = not such a day, and the key is then left out of the hash input, so recorded cases keep their hashes.
     rest_day: Optional[bool] = _optional()

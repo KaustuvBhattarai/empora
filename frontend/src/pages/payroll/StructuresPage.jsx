@@ -60,13 +60,33 @@ export default function StructuresPage() {
     setBusy(true);
     try {
       const existing = structs.data?.structures.find((s) => s.code === newS.code);
-      if (existing)
-        await payApi.addVersion(
-          existing.id,
-          newS.components.map((code) => ({ code })),
-        );
-      else await payApi.createStructure({ code: newS.code, nameEn: newS.nameEn, components: newS.components.map((code) => ({ code })) });
-      toast.ok('Structure saved.');
+      const nameNe = newS.nameNe.trim() || null;
+      if (existing) {
+        // Names change in place (payslips refer to the code and versions); changed components add a version.
+        const last = (existing.versions?.[existing.versions.length - 1]?.components ?? []).map((c) => c.code);
+        const renamed = newS.nameEn.trim() !== existing.name_en || nameNe !== (existing.name_ne ?? null);
+        const recomposed = newS.components.join(',') !== last.join(',');
+        if (!renamed && !recomposed) {
+          toast.ok('Nothing changed.');
+          setNewS(null);
+          return;
+        }
+        if (renamed) await payApi.updateStructure(existing.id, { nameEn: newS.nameEn.trim(), nameNe });
+        if (recomposed)
+          await payApi.addVersion(
+            existing.id,
+            newS.components.map((code) => ({ code })),
+          );
+        toast.ok(recomposed ? `Saved as version ${(existing.versions?.length ?? 0) + 1}.` : 'Structure renamed.');
+      } else {
+        await payApi.createStructure({
+          code: newS.code,
+          nameEn: newS.nameEn.trim(),
+          nameNe,
+          components: newS.components.map((code) => ({ code })),
+        });
+        toast.ok('Structure saved.');
+      }
       setNewS(null);
       await structs.reload();
     } catch (e) {
@@ -205,7 +225,7 @@ export default function StructuresPage() {
             actions={
               <Button
                 leftSection={<IconPlus size={16} stroke={1.6} />}
-                onClick={() => setNewS({ code: '', nameEn: '', components: ['BASIC'] })}
+                onClick={() => setNewS({ code: '', nameEn: '', nameNe: '', components: ['BASIC'] })}
               >
                 New structure
               </Button>
@@ -229,6 +249,11 @@ export default function StructuresPage() {
                     <Text size="sm" fw={500}>
                       {s.name_en}
                     </Text>
+                    {s.name_ne ? (
+                      <Text size="xs" c="dimmed" lang="ne">
+                        {s.name_ne}
+                      </Text>
+                    ) : null}
                     <Text size="xs" c="dimmed" ff="monospace">
                       {s.code}
                     </Text>
@@ -274,11 +299,12 @@ export default function StructuresPage() {
                       setNewS({
                         code: s.code,
                         nameEn: s.name_en,
+                        nameNe: s.name_ne ?? '',
                         components: (s.versions?.[s.versions.length - 1]?.components ?? []).map((c) => c.code),
                       })
                     }
                   >
-                    New version
+                    Edit
                   </Button>
                 ),
               },
@@ -386,7 +412,7 @@ export default function StructuresPage() {
       <Modal
         opened={!!newS}
         onClose={() => setNewS(null)}
-        title={isExistingStructure ? 'New structure version' : 'New salary structure'}
+        title={isExistingStructure ? 'Edit salary structure' : 'New salary structure'}
         centered
       >
         {newS ? (
@@ -399,6 +425,13 @@ export default function StructuresPage() {
                 required
               />
               <TextInput label="Name" value={newS.nameEn} onChange={(e) => setNewS({ ...newS, nameEn: e.currentTarget.value })} required />
+              <TextInput
+                label="Name in Nepali"
+                description="Optional."
+                lang="ne"
+                value={newS.nameNe}
+                onChange={(e) => setNewS({ ...newS, nameNe: e.currentTarget.value })}
+              />
             </SimpleGrid>
             <MultiSelect
               label="Components"
@@ -410,14 +443,15 @@ export default function StructuresPage() {
             />
             {isExistingStructure ? (
               <Text size="xs" c="dimmed">
-                A structure with this code exists, so this saves as its next version.
+                A structure with this code exists: a new name is saved in place, and changed components are saved as its next version
+                (employees keep the version they were assigned).
               </Text>
             ) : null}
             <Group justify="flex-end" mt="xs">
               <Button variant="default" onClick={() => setNewS(null)}>
                 Cancel
               </Button>
-              <Button loading={busy} disabled={!newS.code || !newS.nameEn || !newS.components.length} onClick={saveStructure}>
+              <Button loading={busy} disabled={!newS.code || !newS.nameEn.trim() || !newS.components.length} onClick={saveStructure}>
                 Save structure
               </Button>
             </Group>

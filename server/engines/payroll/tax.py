@@ -39,6 +39,9 @@ class TaxInput(TypedDict):
     medicalCost: Decimal
     # Donations to approved organisations this fiscal year (Sec 12).
     donation: NotRequired[Decimal]
+    # The tax.sst_exemptions rule: {'regimes': [...], 'retirementContributors': bool}. A service input, absent in the
+    # recorded cases, which keep the waiver they were recorded with (docs/payroll-corrections.md §4.1).
+    sstExemption: NotRequired[dict | None]
     monthIndexInFy: int
     deductFullTaxNow: bool
     isFinalSettlement: bool
@@ -81,6 +84,13 @@ def compute_tds(t: TaxInput) -> TaxDetail:
                 if gift is not None and gift > 0 and t['isResident'] else ZERO)
     taxable_after = max0(adjusted - donation)
 
+    ex = t.get('sstExemption')
+    if ex is None:
+        sst_exempt = t['regime'] in ('ssf', 'pf') or annual_retirement > 0
+    else:
+        sst_exempt = (t['regime'] in (ex.get('regimes') or ())
+                      or (js_truthy(ex.get('retirementContributors')) and annual_retirement > 0))
+
     applied: list[AppliedBand] = []
     gross = ZERO
     if not t['isResident']:
@@ -94,11 +104,11 @@ def compute_tds(t: TaxInput) -> TaxDetail:
             ceiling = None if up_to is None else D(up_to)
             width = taxable_after - lower if ceiling is None else ceiling - lower
             slc = dmax(0, dmin(taxable_after - lower, width))
-            # SST (1% band) is waived for contributors to the SSF or to an approved retirement fund (plan §6.6). The
-            # Labour Act Sec 52 provident fund and the Citizen Investment Trust are approved retirement funds, so the
-            # waiver also applies to the pf regime and to anyone with retirement contributions in the year; regime
-            # 'none' with no contributions pays the 1%. Confirm with the CA (plan Gap G-1).
-            waived = js_truthy(b.get('sst')) and (t['regime'] in ('ssf', 'pf') or annual_retirement > 0)
+            # SST (1% band). With the tax.sst_exemptions rule (ITA Sch. 1 s.1(1)(a) proviso; audit 07 §3.3) it is waived
+            # only for the regimes the rule lists (07's reading: the contribution-based SSF) and, if the rule says so,
+            # for anyone with retirement contributions. Without the rule (the recorded TS cases) the old reading applies:
+            # SSF, the pf regime or any retirement contribution.
+            waived = js_truthy(b.get('sst')) and sst_exempt
             tax = ZERO if waived else slc * D(b.get('rate', UNDEFINED))
             applied.append({'upTo': up_to, 'rate': b['rate'], 'slice': _fx(slc), 'tax': _fx(tax), 'waived': waived})
             gross = gross + tax

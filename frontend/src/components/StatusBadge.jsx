@@ -19,6 +19,7 @@ const MAP = {
   Incomplete: { tone: 'warning', label: 'Missing punch' },
   WFH: { tone: 'info', label: 'Work from home' },
   OffShift: { tone: 'neutral', label: 'Off shift' },
+  Unscheduled: { tone: 'warning', label: 'No shift' },
   Pending: { tone: 'warning', label: 'Pending' },
   pending: { tone: 'warning', label: 'Pending' },
   approved: { tone: 'success', label: 'Approved' },

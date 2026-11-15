@@ -9,11 +9,10 @@ from datetime import timedelta
 from decimal import localcontext
 
 from django.db import transaction
-from django.db.backends.postgresql.psycopg_any import DateRange
-from django.db.models import BooleanField, DateField, ExpressionWrapper, F, Func, Max, OuterRef, Prefetch, Q, Value
+from django.db.models import BooleanField, ExpressionWrapper, F, Max, OuterRef, Prefetch, Q, Value
 from django.db.models.functions import Coalesce, Now
 
-from engines.bs_calendar import BsRangeError
+from engines.bs_calendar import BsRangeError, ad_to_bs
 from engines.payroll import formula_references, validate_formula
 from engines.payroll.numeric import ENGINE_CONTEXT, D, ceil
 
@@ -27,6 +26,7 @@ from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (Employee, Loan, LoanInstallment, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
+from . import completeness, salary_history, settlement
 from . import runs as svc
 from .filters import AssignmentFilter, LoanFilter
 from .numbers import column_row, range_text, strs
@@ -35,8 +35,9 @@ from .queries import department_on, sum_of
 from .rules import STATUTORY_KEYS, rules_in_force
 from .salary_sheet import salary_sheet, ssf_sheet_csv
 from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, BonusRunIn, ComponentIn, ComponentPatchIn, ComputeIn,
-                          DeclarationIn, DeclarationQueryIn, DeclarationVerifyIn, EmployeeQueryIn, InputsIn, LoanIn, PayslipsQueryIn,
-                          PeriodIn, ReviewIn, RuleIn, RulesQueryIn, RunIn, SheetQueryIn, StructureIn, StructureVersionIn)
+                          DeclarationIn, DeclarationQueryIn, DeclarationVerifyIn, EmployeeQueryIn, InputPatchIn, InputsIn, LoanIn,
+                          LoanPatchIn, MarkIn, NoShiftQueryIn, PayslipsQueryIn, PeriodIn, ReasonIn, ReviewIn, RuleIn, RulesQueryIn, RunIn,
+                          SheetQueryIn, StructureIn, StructurePatchIn, StructureVersionIn)
 from .tax_savings import DECL_COLUMNS, decide_tax_savings, lock_employee, pending_tax_savings, submit_tax_savings, verify
 
 RunType, RunStatus = PayrollRun.RunType, PayrollRun.Status
@@ -45,9 +46,10 @@ INPUT_STATUSES = (RunStatus.DRAFT, RunStatus.PREFLIGHT_FAILED, RunStatus.COMPUTE
 
 __all__ = ['CODE_RE', 'RUN_TYPES', 'require_payroll', 'list_rules', 'create_rule', 'approve_rule', 'list_components', 'check_formulas',
            'create_component', 'update_component', 'list_structures', 'create_structure', 'add_structure_version', 'list_assignments',
-           'create_assignment', 'get_declaration', 'put_declaration', 'verify_declaration', 'list_loans', 'create_loan', 'list_periods',
+           'create_assignment', 'assignment_history', 'get_declaration', 'put_declaration', 'verify_declaration', 'list_loans', 'create_loan', 'list_periods',
            'create_period', 'list_runs', 'create_run', 'create_bonus_run', 'run_payslips', 'run_detail', 'run_preflight',
-           'run_lock_attendance', 'add_inputs', 'list_inputs', 'compute', 'review', 'approve', 'lock', 'publish', 'ssf_sheet',
+           'run_lock_attendance', 'run_missing_days', 'no_shift_report', 'add_inputs', 'list_inputs', 'update_input', 'delete_input', 'compute', 'review', 'approve', 'lock',
+           'publish', 'reject', 'reopen', 'cancel', 'mark', 'ssf_sheet',
            'salary_sheet_for', 'can_see_payslip', 'list_payslips', 'load_payslip', 'payslip_detail', 'payslip_html', 'has_nul']
 
 
@@ -196,7 +198,8 @@ def _notify_platform_admins(rid: str, rule_key: str, valid_from, exclude: str | 
 # ---------------------------------------------------------------- components, structures, assignments (plan §9.2)
 
 COMPONENT_FIELDS = ('code', 'company_id', 'name_en', 'name_ne', 'type', 'formula', 'condition', 'depends_on_payment_days', 'taxable',
-                    'statutory', 'rounding', 'sort_order', 'active')
+                    'statutory', 'rounding', 'sort_order', 'active', 'allow_negative')
+NEGATIVE_ONLY_EARNINGS = 'only earnings can allow negative one-time amounts (a reversal or recovery line)'
 
 
 def components(company_id: str):
@@ -265,10 +268,12 @@ def create_component(user: AuthUser, body: dict) -> dict:
     b = validate(ComponentIn, body)
     cid = _cid(user)
     check_formulas(cid, b['code'], b.get('formula'), b.get('condition'))
+    if b.get('allowNegative') and b['type'] != SalaryComponent.Type.EARNING:
+        raise BadRequestError(NEGATIVE_ONLY_EARNINGS)
     SalaryComponent.objects.create(
         company_id=cid, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'), type=b['type'], formula=b.get('formula'),
         condition=b.get('condition'), depends_on_payment_days=b['dependsOnPaymentDays'], taxable=b['taxable'], rounding=b['rounding'],
-        sort_order=b['sortOrder'], active=b['active'])
+        sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')))
     audit('create', 'salary_component', actor_id=user.id, row_id=b['code'], after=b)
     return {'code': b['code']}
 
@@ -289,8 +294,11 @@ def update_component(user: AuthUser, code: str, body: dict) -> dict:
             or ('condition' in b and b['condition'] != cur['condition'])):
         raise ForbiddenError('statutory components are locked (plan §13.8)')
     check_formulas(cid, code, b['formula'] if 'formula' in b else _MISSING, b['condition'] if 'condition' in b else _MISSING)
+    if b.get('allowNegative') and (cur['statutory'] or cur['type'] != SalaryComponent.Type.EARNING):
+        raise BadRequestError(NEGATIVE_ONLY_EARNINGS)
     changes = {col: b[key] for key, col in (('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('dependsOnPaymentDays', 'depends_on_payment_days'),
-                                            ('taxable', 'taxable'), ('rounding', 'rounding'), ('sortOrder', 'sort_order'), ('active', 'active'))
+                                            ('taxable', 'taxable'), ('rounding', 'rounding'), ('sortOrder', 'sort_order'), ('active', 'active'),
+                                            ('allowNegative', 'allow_negative'))
                if b.get(key) is not None}
     # formula and condition may be cleared (null); the others keep their value when left out.
     changes.update({k: b[k] for k in ('formula', 'condition') if k in b})
@@ -311,15 +319,33 @@ def list_structures(user: AuthUser) -> dict:
     for s in structures(_cid(user)).order_by('code').prefetch_related(Prefetch('salary_structure_versions', queryset=versions)):
         vs = [{'id': str(v.id), 'version': v.version, 'components': v.components, 'frozenAt': v.frozen_at}
               for v in s.salary_structure_versions.all()]
-        out.append({'id': str(s.id), 'code': s.code, 'name_en': s.name_en, 'versions': vs or None})
+        out.append({'id': str(s.id), 'code': s.code, 'name_en': s.name_en, 'name_ne': s.name_ne, 'versions': vs or None})
     return {'structures': out}
+
+
+@transaction.atomic
+def update_structure(user: AuthUser, id_: str, body: dict) -> dict:
+    """PATCH /payroll/structures/:id: rename a structure (English and Nepali names). The code and the versions, which
+    payslips refer to, are unchanged."""
+    require_payroll(user)
+    sid = parse_uuid(id_)
+    b = plain(validate(StructurePatchIn, body))
+    s = structures(_cid(user)).select_for_update().filter(pk=sid).values('name_en', 'name_ne').first()
+    if not s:
+        raise NotFoundError('structure not found')
+    name_ne = (b.get('nameNe') or '').strip() or None
+    SalaryStructure.objects.filter(pk=sid).update(name_en=b['nameEn'].strip(), name_ne=name_ne)
+    audit('update', 'salary_structure', actor_id=user.id, row_id=str(sid), before={'nameEn': s['name_en'], 'nameNe': s['name_ne']},
+          after={'nameEn': b['nameEn'].strip(), 'nameNe': name_ne})
+    return {'id': str(sid), 'nameEn': b['nameEn'].strip(), 'nameNe': name_ne}
 
 
 @transaction.atomic
 def create_structure(user: AuthUser, body: dict) -> dict:
     require_payroll(user)
     b = plain(validate(StructureIn, body))
-    s = SalaryStructure.objects.create(company_id=_cid(user), code=b['code'], name_en=b['nameEn'])
+    s = SalaryStructure.objects.create(company_id=_cid(user), code=b['code'], name_en=b['nameEn'],
+                                       name_ne=(b.get('nameNe') or '').strip() or None)
     v = SalaryStructureVersion.objects.create(structure=s, version=1, components=b['components'])
     audit('create', 'salary_structure', actor_id=user.id, row_id=str(s.pk), after=b)
     return {'id': str(s.pk), 'versionId': str(v.pk)}
@@ -340,9 +366,12 @@ def add_structure_version(user: AuthUser, id_: str, body: dict) -> dict:
 
 
 def list_assignments(user: AuthUser, query: dict) -> dict:
+    """The assignments in force, and `lockedThrough`: the end of the latest period with a locked regular run (a salary
+    starting on or before it is backdated and needs a second HR user's approval)."""
     require_payroll(user)
     qy = plain(validate(EmployeeQueryIn, query))
-    qs = AssignmentFilter(qy, queryset=SalaryAssignment.objects.for_company(_cid(user))).qs
+    cid = _cid(user)
+    qs = AssignmentFilter(qy, queryset=SalaryAssignment.objects.for_company(cid)).qs
     r = (qs.order_by('employee__emp_code', '-valid__startswith')
          .values('employee_id', 'structure_version_id', 'valid', 'base_amounts', 'created_at', emp_code=F('employee__emp_code'),
                  name_en=F('employee__name_en'), structure_code=F('structure_version__structure__code'),
@@ -351,7 +380,22 @@ def list_assignments(user: AuthUser, query: dict) -> dict:
     for a in r:
         a['valid'] = range_text(a['valid'])
         out.append(strs(a, 'employee_id', 'structure_version_id'))
-    return {'assignments': out}
+    through = (PayrollRun.objects.filter(company_id=cid, run_type=RunType.REGULAR, locked_at__isnull=False)
+               .aggregate(m=Max('period__end_ad'))['m'])
+    return {'assignments': out, 'lockedThrough': through.isoformat() if through else None}
+
+
+def assignment_history(user: AuthUser, query: dict) -> dict:
+    """GET /payroll/assignments/history?employeeId=: the salary in force, every version replaced, and each change with
+    its amounts (SEC-C-04). Payroll roles only; the amounts in the audit log are decrypted here and nowhere else."""
+    require_payroll(user)
+    qy = plain(validate(EmployeeQueryIn, query))
+    if not qy.get('employeeId'):
+        raise BadRequestError('employeeId required')
+    out = salary_history.history(_cid(user), qy['employeeId'])
+    if not out:
+        raise NotFoundError('employee not found')
+    return out
 
 
 def _checked_assignment(cid: str, b: dict) -> list[dict]:
@@ -370,23 +414,13 @@ def _checked_assignment(cid: str, b: dict) -> list[dict]:
     return sv
 
 
-def _write_assignment(b: dict, actor_id: str, extra_audit: dict | None = None) -> None:
-    start = b['from']
-    # Close the current open assignment the day before and open the new one (effective-dated, plan §9.1).
-    mine = SalaryAssignment.objects.filter(employee_id=b['employeeId'])
-    (mine.filter(valid__upper_inf=True, valid__startswith__lt=start)
-     .update(valid=Func(Func(F('valid'), function='lower'), Value(start, output_field=DateField()), function='daterange',
-                        output_field=SalaryAssignment._meta.get_field('valid'))))
-    mine.filter(valid__startswith__gte=start).delete()
-    SalaryAssignment.objects.create(employee_id=b['employeeId'], structure_version_id=b['structureVersionId'],
-                                    valid=DateRange(start, None), base_amounts=b['baseAmounts'], created_by_id=actor_id)
-    (SalaryStructureVersion.objects.filter(pk=b['structureVersionId'])
-     .update(frozen_at=Coalesce(F('frozen_at'), Now())))
-    audit('create', 'salary_assignment', actor_id=actor_id, row_id=b['employeeId'],
-          after={**b, 'baseAmounts': '***', **(extra_audit or {})})
+def _write_assignment(b: dict, actor_id: str, extra_audit: dict | None = None) -> dict:
+    """Effective-dated (plan §9.1): the assignment in force on the start date is closed the day before and later ones
+    are superseded, both kept in salary_assignment_history (SEC-C-04)."""
+    return salary_history.write_assignment(b, actor_id, extra_audit)
 
 
-def _assignment_changes(cid: str, b: dict) -> list[dict]:
+def _assignment_changes(cid: str, b: dict, backdated_through=None) -> list[dict]:
     """What the approving HR user sees for a salary request: structure, start and each amount against the current one."""
     cur = (SalaryAssignment.objects.filter(employee_id=b['employeeId'], valid__upper_inf=True)
            .values('base_amounts', name=F('structure_version__structure__name_en')).first()) or {}
@@ -395,6 +429,9 @@ def _assignment_changes(cid: str, b: dict) -> list[dict]:
     old_amounts = cur.get('base_amounts') or {}
     out = [{'field': 'structure', 'label': 'Salary structure', 'from': cur.get('name'), 'to': new_name},
            {'field': 'from', 'label': 'Effective from', 'from': None, 'to': b['from']}]
+    if backdated_through:
+        out.append({'field': 'backdated', 'label': 'Backdated', 'from': None,
+                    'to': f'changes pay already locked (up to {backdated_through.isoformat()}); an arrears run pays or recovers the difference'})
     for code in sorted(set(old_amounts) | set(b['baseAmounts'])):
         frm, to = old_amounts.get(code), b['baseAmounts'].get(code)
         if frm != to:
@@ -404,24 +441,35 @@ def _assignment_changes(cid: str, b: dict) -> list[dict]:
 
 def create_assignment(user: AuthUser, body: dict) -> dict:
     """POST /payroll/assignments. With people.policy.makerChecker on (the default) the new salary waits for a different
-    HR user's approval in the approval inbox (SEC-C-03): {'ok', 'pending': True, 'requestId'}."""
-    from hajiri.people.change_requests import create_change_request
+    HR user's approval in the approval inbox (SEC-C-03): {'ok', 'pending': True, 'requestId', 'backdated'}. A backdated
+    salary (starting on or before the end of pay already locked) always waits for that approval, even with
+    maker-checker off (SEC-C-04)."""
+    from hajiri.people.change_requests import create_change_request, second_approvers
     from hajiri.people.service import people_policy
     require_payroll(user)
     b = plain(validate(AssignmentIn, body))
     cid = _cid(user)
     assert_not_self(user, b['employeeId'], 'another HR or payroll user must set your own salary')
     _checked_assignment(cid, b)
-    if people_policy(cid)['makerChecker']:
+    through = salary_history.locked_pay_through(cid, b['employeeId'])
+    backdated = through is not None and b['from'] <= through.isoformat()
+    maker_checker = people_policy(cid)['makerChecker']
+    if maker_checker or backdated:
+        if not maker_checker and not second_approvers(cid, user.id, b['employeeId']):
+            raise ConflictError(f'this salary starts on or before {through.isoformat()}, inside pay already locked, so another HR '
+                                'user or administrator must approve it and nobody else can: add one who can, or pay the '
+                                'difference as a one-time input in an arrears or off-cycle run')
         with transaction.atomic():
             created = create_change_request(company_id=cid, employee_id=b['employeeId'], requested_by=user.id, section='salary',
-                                            value=b, reason='Salary set by HR', by_hr=True, changes=_assignment_changes(cid, b))
+                                            value=b, reason='Backdated salary set by HR' if backdated else 'Salary set by HR',
+                                            by_hr=True, changes=_assignment_changes(cid, b, through if backdated else None))
             audit('create', 'profile_change_request', actor_id=user.id, row_id=created['id'],
-                  after={'section': 'salary', 'employeeId': b['employeeId'], 'from': b['from'], 'byHr': True})
-        return {'ok': True, 'pending': True, 'requestId': created['id']}
+                  after={'section': 'salary', 'employeeId': b['employeeId'], 'from': b['from'], 'byHr': True,
+                         'backdated': backdated})
+        return {'ok': True, 'pending': True, 'requestId': created['id'], 'backdated': backdated}
     with transaction.atomic():
-        _write_assignment(b, user.id)
-    return {'ok': True}
+        r = _write_assignment(b, user.id)
+    return {'ok': True, **r}
 
 
 def apply_salary_request(*, company_id: str, employee_id: str, value: dict, actor_id: str, requested_by: str,
@@ -520,7 +568,8 @@ def verify_declaration(user: AuthUser, employee_id: str, body: dict) -> dict:
              .update(status=b['decision'], verified_by_id=user.id, verified_at=Now()))
         if not n:
             raise NotFoundError('declaration not found')
-        audit(b['decision'], 'tax_declaration', actor_id=user.id, row_id=eid)
+        audit(b['decision'], 'tax_declaration', actor_id=user.id, row_id=eid,
+              after={'fiscalYearStart': b['fiscalYearStart'], **({'reason': b['reason']} if b.get('reason') else {})})
     return {'ok': True}
 
 
@@ -560,6 +609,53 @@ def create_loan(user: AuthUser, body: dict) -> dict:
     return {'id': str(r.pk), 'installments': installments}
 
 
+@transaction.atomic
+def update_loan(user: AuthUser, id_: str, body: dict) -> dict:
+    """PATCH /payroll/loans/:id: change the instalment, pause or resume recovery, or close the loan. Instalments already
+    recovered are never changed. Refused while a run that is calculated but not locked recovers this loan (calculate
+    it again after the change), and closing a loan with money still owed needs a reason (written off, or repaid
+    outside payroll), which is audited."""
+    require_payroll(user)
+    lid = parse_uuid(id_)
+    b = plain(validate(LoanPatchIn, body))
+    loan = Loan.objects.for_company(_cid(user)).select_for_update().filter(pk=lid).first()
+    if not loan:
+        raise NotFoundError('loan not found')
+    assert_not_self(user, loan.employee_id, 'another HR or payroll user must change a loan or advance of yours')
+    if loan.status == Loan.Status.CLOSED:
+        raise ConflictError('this loan is closed')
+    open_run = (Payslip.objects.filter(employee_id=loan.employee_id, run__locked_at__isnull=True,
+                                       inputs_snapshot__result__loanInstallments__contains=[{'loanId': str(lid)}])
+                .exclude(run__status=PayrollRun.Status.CANCELLED).values_list('run_id', flat=True).first())
+    if open_run:
+        raise ConflictError('a pay run that is calculated but not locked recovers this loan; reopen or cancel that run, change the '
+                            'loan, then calculate the run again')
+    paid = LoanInstallment.objects.filter(loan_id=lid)
+    with localcontext(ENGINE_CONTEXT):
+        repaid = sum((D(a) for a in paid.values_list('amount', flat=True)), D(0))
+        remaining = D(loan.principal) - repaid
+        changes: dict = {}
+        if 'emi' in b:
+            if not D(b['emi']) > 0:
+                raise BadRequestError('the instalment must be positive')
+            changes['emi'] = b['emi']
+            changes['installments'] = paid.count() + (int(ceil(remaining / D(b['emi']))) if remaining > 0 else 0)
+    if b.get('status') and b['status'] != loan.status:
+        if b['status'] == Loan.Status.CLOSED and remaining > 0 and not b.get('reason'):
+            raise BadRequestError(f'Rs {remaining:.2f} is still owed: give a reason to close the loan (written off, or repaid outside payroll)')
+        changes['status'] = b['status']
+    if 'note' in b:
+        changes['note'] = (b.get('note') or '').strip() or None
+    if not changes:
+        raise BadRequestError('nothing to change')
+    before = {k: str(getattr(loan, k)) if getattr(loan, k) is not None else None for k in changes}
+    Loan.objects.filter(pk=lid).update(**changes)
+    audit('update', 'loan', actor_id=user.id, row_id=str(lid), before=before,
+          after={**{k: str(v) if v is not None else None for k, v in changes.items()}, 'reason': b.get('reason'),
+                 'remaining': f'{remaining:.2f}'})
+    return {'id': str(lid), **{k: str(v) if v is not None else None for k, v in changes.items()}, 'remaining': f'{remaining:.2f}'}
+
+
 # ---------------------------------------------------------------- periods and runs (plan §13.6 wizard)
 
 def list_periods(user: AuthUser) -> dict:
@@ -596,12 +692,13 @@ def create_run(user: AuthUser, body: dict) -> dict:
     cid = _cid(user)
     p = svc.get_period(cid, b['periodId'])
     if b['runType'] == RunType.REGULAR:
-        dup = (svc.runs(cid).filter(period_id=p['id'], run_type=RunType.REGULAR).order_by('-created_at')
-               .values('id', 'locked_at').first())
+        dup = (svc.runs(cid).filter(period_id=p['id'], run_type=RunType.REGULAR).exclude(status=RunStatus.CANCELLED)
+               .order_by('-created_at').values('id', 'locked_at').first())
         if dup:
             raise ConflictError('a locked regular run already exists for this period; use a supplementary or arrears run' if dup['locked_at']
                                 else f"a regular run already exists for this period ({dup['id']}); continue that run instead")
-    if b['runType'] == RunType.ARREARS and not b.get('referencesRunId'):
+    refs = [str(r) for r in (b.get('referencesRunIds') or ([b['referencesRunId']] if b.get('referencesRunId') else []))]
+    if b['runType'] == RunType.ARREARS and not refs:
         raise BadRequestError('arrears runs need referencesRunId')
     emp_ids = b.get('employeeIds')
     if b['runType'] == RunType.FINAL_SETTLEMENT:
@@ -614,16 +711,20 @@ def create_run(user: AuthUser, body: dict) -> dict:
             raise BadRequestError('final settlement needs an exit date on the employee record')
         if ex['exit_date'].isoformat() > p['end_ad']:
             raise BadRequestError('the exit date is after this period; pick the period containing the exit date')
+        settlement.assert_one_settlement(cid, str(emp_ids[0]), ex['exit_date'].isoformat())
     if emp_ids:
         own = Employee.objects.for_company(cid).filter(pk__in=emp_ids).count()
         if own != len(set(emp_ids)):
             raise NotFoundError('one or more employees not found')
-    if b.get('referencesRunId'):
-        ref = svc.get_run(cid, b['referencesRunId'])
+    for rid in dict.fromkeys(refs):
+        ref = svc.get_run(cid, rid)
         if not ref['locked_at']:
             raise BadRequestError('referenced run must be locked')
-    params = {**({'employeeIds': emp_ids} if emp_ids is not None else {}), **({'noticePay': b['noticePay']} if b.get('noticePay') else {})}
-    r = PayrollRun.objects.create(company_id=cid, period_id=p['id'], run_type=b['runType'], references_run_id=b.get('referencesRunId'),
+        if b['runType'] == RunType.ARREARS and ref['run_type'] not in svc.ARREARS_SOURCES:
+            raise BadRequestError('arrears can only correct a locked regular or final settlement run')
+    params = {**({'employeeIds': emp_ids} if emp_ids is not None else {}), **({'noticePay': b['noticePay']} if b.get('noticePay') else {}),
+              **({'referencesRunIds': list(dict.fromkeys(refs))} if b.get('referencesRunIds') else {})}
+    r = PayrollRun.objects.create(company_id=cid, period_id=p['id'], run_type=b['runType'], references_run_id=refs[0] if refs else None,
                                   params=params, notes=b.get('notes'), maker_id=user.id)
     audit('create', 'payroll_run', actor_id=user.id, row_id=str(r.pk), after=b)
     return {'id': str(r.pk)}
@@ -671,17 +772,66 @@ def run_preflight(user: AuthUser, id_: str) -> dict:
     return pf
 
 
-@transaction.atomic
+def _queued_message(n: int) -> str:
+    return (f'{n} days of attendance are not calculated yet. They are queued, and the background worker calculates them '
+            'within a few minutes; try again after that.')
+
+
 def run_lock_attendance(user: AuthUser, id_: str) -> dict:
+    """Lock the period's attendance. Days of salaried employees that have no record yet, or no shift and the old
+    classification, are calculated first (SEC-C-05): once the period is locked they could never be. Too many to do at
+    once are queued, and the lock waits for them (409)."""
     from hajiri.attendance.service import lock_attendance
     require_payroll(user)
     cid = _cid(user)
     run = svc.get_run(cid, parse_uuid(id_))
     p = svc.get_period(cid, run['period_id'])
-    n = lock_attendance(cid, p['start_ad'], p['end_ad'])
-    svc.periods(cid).filter(pk=p['id']).update(attendance_locked_at=Coalesce(F('attendance_locked_at'), Now()))
-    audit('lock_attendance', 'payroll_period', actor_id=user.id, row_id=p['id'], after={'locked': n})
-    return {'locked': n}
+    done = {'recalculated': 0, 'queued': 0, 'failed': 0}
+    if not p['attendance_locked_at']:
+        salaried = [e for e in svc.active_employees(cid, p, {}) if e['assignment']]
+        done = completeness.refresh_days(completeness.employment_windows(salaried, p['start_ad'], p['end_ad'],
+                                                                         until=completeness.today()), 'payroll_lock')
+        if done['queued']:
+            raise ConflictError(_queued_message(done['queued']))
+    with transaction.atomic():
+        n = lock_attendance(cid, p['start_ad'], p['end_ad'])
+        svc.periods(cid).filter(pk=p['id']).update(attendance_locked_at=Coalesce(F('attendance_locked_at'), Now()))
+        audit('lock_attendance', 'payroll_period', actor_id=user.id, row_id=p['id'],
+              after={'locked': n, 'calculatedFirst': done['recalculated'], 'failed': done['failed']})
+    return {'locked': n, 'calculatedFirst': done['recalculated'], 'failed': done['failed']}
+
+
+def run_missing_days(user: AuthUser, id_: str) -> dict:
+    """'Calculate missing days': the days this run pays that have no attendance record, or no shift and the old
+    classification, are calculated now (or queued when there are many). Writes attendance only, never payroll."""
+    require_payroll(user)
+    cid = _cid(user)
+    run = svc.get_run(cid, parse_uuid(id_))
+    pp = svc.pay_period(cid, run, svc.get_period(cid, run['period_id']))
+    if pp.get('attendance_locked_at'):
+        raise ConflictError('attendance for the period is locked, so days without a record can no longer be calculated; '
+                            'calculate the run anyway with a reason (they are then paid as worked)')
+    emps = svc.salary_day_employees(cid, run, pp, svc.active_employees(cid, pp, run))
+    done = completeness.refresh_days(completeness.employment_windows(emps, pp['start_ad'], pp['end_ad'], until=completeness.today()),
+                                     'payroll_check')
+    audit('missing_days', 'payroll_run', actor_id=user.id, row_id=run['id'], after=done)
+    return {**done, **({'message': _queued_message(done['queued'])} if done['queued'] else {})}
+
+
+def no_shift_report(user: AuthUser, query: dict) -> dict:
+    """Employees with a salary and days that nothing schedules, for a BS month (default: the current one)."""
+    require_payroll(user)
+    q = plain(validate(NoShiftQueryIn, query))
+    if (q.get('bsYear') is None) != (q.get('bsMonth') is None):
+        raise BadRequestError('give both bsYear and bsMonth, or neither')
+    if q.get('bsYear') is None:
+        bs = ad_to_bs(completeness.today())
+        q['bsYear'], q['bsMonth'] = bs.year, bs.month
+    try:
+        r = completeness.no_shift_report(_cid(user), q['bsYear'], q['bsMonth'])
+    except BsRangeError as e:
+        raise BadRequestError(str(e)) from e
+    return {**r, 'format': q['format']}
 
 
 def get_input_run(user: AuthUser, id_: str) -> dict:
@@ -696,14 +846,7 @@ def add_inputs(user: AuthUser, id_: str, body: dict) -> dict:
     if run['status'] not in INPUT_STATUSES:
         raise ConflictError(f"run is {run['status']}; inputs can no longer change")
     b = plain(validate(InputsIn, body))
-    codes = set(components(cid).filter(active=True, type__in=ACTIVE_INPUT_TYPES).values_list('code', flat=True))
-    unknown = [c for c in dict.fromkeys(i['componentCode'] for i in b['inputs']) if c not in codes]
-    if unknown:
-        raise BadRequestError(f"unknown or inactive component code(s): {', '.join(unknown)}")
-    with localcontext(ENGINE_CONTEXT):
-        for i in b['inputs']:
-            if not D(i['amount']) > 0:
-                raise BadRequestError('input amounts must be positive')
+    reversible = _check_input_amounts(cid, b['inputs'])
     # A run scoped to named employees only pays them; an input for anyone else would be silently dropped.
     scoped_ids = run['params'].get('employeeIds')
     scoped = set(str(e) for e in scoped_ids) if isinstance(scoped_ids, list) else None
@@ -726,8 +869,86 @@ def add_inputs(user: AuthUser, id_: str, body: dict) -> dict:
         # New inputs invalidate a maker review; the run must be recomputed and reviewed again.
         if run['status'] == RunStatus.REVIEWED:
             svc.runs(cid).filter(pk=run['id']).update(status=RunStatus.COMPUTED, reviewed_at=None)
-        audit('inputs', 'payroll_run', actor_id=user.id, row_id=run['id'], after={'count': added})
+        negative = sum(1 for i in b['inputs'] if i['componentCode'] in reversible and i['amount'].startswith('-'))
+        audit('inputs', 'payroll_run', actor_id=user.id, row_id=run['id'], after={'count': added, **({'negative': negative} if negative else {})})
     return {'added': added}
+
+
+def _check_input_amounts(cid: str, lines: list[dict]) -> set[str]:
+    """Known active earning/deduction codes; a non-zero amount, negative only on an earning that allows reversals.
+    Returns the codes that allow negative amounts."""
+    rows = dict(components(cid).filter(active=True, type__in=ACTIVE_INPUT_TYPES).values_list('code', 'allow_negative'))
+    reversible = {c for c, neg in rows.items() if neg}
+    unknown = [c for c in dict.fromkeys(i['componentCode'] for i in lines) if c not in rows]
+    if unknown:
+        raise BadRequestError(f"unknown or inactive component code(s): {', '.join(unknown)}")
+    with localcontext(ENGINE_CONTEXT):
+        for i in lines:
+            v = D(i['amount'])
+            if v.is_zero():
+                raise BadRequestError('input amounts must be positive')
+            if v < 0 and i['componentCode'] not in reversible:
+                raise BadRequestError(f"input amounts must be positive ({i['componentCode']} does not allow negative amounts; "
+                                      'only earnings marked for reversals do, such as ARREARS)')
+    return reversible
+
+
+INPUT_FIELDS = ('id', 'employee_id', 'component_code', 'amount', 'note')
+
+
+def _input_row(run: dict, input_id: str):
+    found = PayrollInput.objects.filter(pk=parse_uuid(input_id), run_id=run['id'])
+    row = found.values(*INPUT_FIELDS).first()
+    if not row:
+        raise NotFoundError('input not found')
+    return found, strs(row, 'id', 'employee_id')
+
+
+def _inputs_changed(cid: str, run: dict) -> None:
+    """A changed input invalidates the maker review: the run is recalculated and reviewed again."""
+    if run['status'] == RunStatus.REVIEWED:
+        svc.runs(cid).filter(pk=run['id'], status=RunStatus.REVIEWED).update(status=RunStatus.COMPUTED, reviewed_at=None)
+
+
+def update_input(user: AuthUser, id_: str, input_id: str, body: dict) -> dict:
+    """Correct a one-time input before the run is approved (audited, before and after)."""
+    run = get_input_run(user, id_)
+    cid = _cid(user)
+    if run['status'] not in INPUT_STATUSES:
+        raise ConflictError(f"run is {run['status']}; inputs can no longer change" + (' (reopen it first)' if run['status'] == RunStatus.APPROVED else ''))
+    b = plain(validate(InputPatchIn, body))
+    with transaction.atomic():
+        found, cur = _input_row(run, input_id)
+        assert_not_self(user, cur['employee_id'], 'another HR or payroll user must change pay inputs for you')
+        changes = {}
+        if b.get('amount') is not None:
+            _check_input_amounts(cid, [{'componentCode': cur['component_code'], 'amount': b['amount']}])
+            changes['amount'] = b['amount']
+        if 'note' in b:
+            changes['note'] = b['note'] or None
+        if not changes:
+            raise BadRequestError('nothing to change: send amount or note')
+        found.update(**changes)
+        _inputs_changed(cid, run)
+        audit('inputs', 'payroll_run', actor_id=user.id, row_id=run['id'],
+              before={'input': {**cur, 'amount': str(cur['amount'])}}, after={'inputId': cur['id'], **changes})
+    return {'ok': True}
+
+
+def delete_input(user: AuthUser, id_: str, input_id: str) -> dict:
+    """Remove a one-time input before the run is approved (audited with what was removed)."""
+    run = get_input_run(user, id_)
+    cid = _cid(user)
+    if run['status'] not in INPUT_STATUSES:
+        raise ConflictError(f"run is {run['status']}; inputs can no longer change" + (' (reopen it first)' if run['status'] == RunStatus.APPROVED else ''))
+    with transaction.atomic():
+        found, cur = _input_row(run, input_id)
+        assert_not_self(user, cur['employee_id'], 'another HR or payroll user must change pay inputs for you')
+        found.delete()
+        _inputs_changed(cid, run)
+        audit('inputs', 'payroll_run', actor_id=user.id, row_id=run['id'], before={'input': {**cur, 'amount': str(cur['amount'])}},
+              after={'deleted': cur['id']})
+    return {'ok': True}
 
 
 def list_inputs(user: AuthUser, id_: str) -> dict:
@@ -766,12 +987,38 @@ def publish(user: AuthUser, id_: str) -> dict:
     return {'published': svc.publish_run(_cid(user), parse_uuid(id_), user.id)}
 
 
+def reject(user: AuthUser, id_: str, body: dict | None) -> dict:
+    require_payroll(user)
+    b = validate(ReasonIn, body or {})
+    return {'ok': True, **svc.reject_run(_cid(user), parse_uuid(id_), user.id, user.roles, b['reason'])}
+
+
+def reopen(user: AuthUser, id_: str, body: dict | None) -> dict:
+    require_payroll(user)
+    b = validate(ReasonIn, body or {})
+    return {'ok': True, **svc.reopen_run(_cid(user), parse_uuid(id_), user.id, user.roles, b['reason'])}
+
+
+def cancel(user: AuthUser, id_: str, body: dict | None) -> dict:
+    require_payroll(user)
+    b = validate(ReasonIn, body or {})
+    return {'ok': True, **svc.cancel_run(_cid(user), parse_uuid(id_), user.id, user.roles, b['reason'])}
+
+
+def mark(user: AuthUser, id_: str, to: str, body: dict | None) -> dict:
+    require_payroll(user)
+    b = validate(MarkIn, body or {})
+    return {'ok': True, **svc.mark_run(_cid(user), parse_uuid(id_), user.id, user.roles, to, b.get('reference') or None)}
+
+
 # ---------------------------------------------------------------- outputs (plan §11.10)
 
 def ssf_sheet(user: AuthUser, id_: str) -> tuple[str, str]:
     require_payroll(user)
-    run = svc.get_run(_cid(user), parse_uuid(id_))
-    return f"ssf-{run['id']}.csv", ssf_sheet_csv(run['id'])
+    cid = _cid(user)
+    run = svc.get_run(cid, parse_uuid(id_))
+    employer = (get_setting(cid, 'company.profile', {}) or {}).get('ssfEmployerId')
+    return f"ssf-{run['id']}.csv", ssf_sheet_csv(run['id'], employer)
 
 
 def salary_sheet_for(user: AuthUser, id_: str, query: dict) -> tuple[str, dict]:

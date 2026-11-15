@@ -11,7 +11,7 @@ from ._js import js_get, js_member, js_mod, js_truthy, nullish
 from .formula import EvalEnv, FormulaError, evaluate_formula, formula_references
 from .numeric import (
     UNDEFINED, ZERO, D, Decimal, dmax, dmin, dsum, engine_context, is_neg, js_num_str, js_str, max0, paisa, rupee,
-    to_fixed,
+    to_dp, to_fixed,
 )
 from .tax import compute_tds
 from .types import ComponentDef, Line, PayrollInput, PayrollResult, ProrationBasis
@@ -24,6 +24,8 @@ BUILTIN = frozenset({'OT', 'FESTIVAL', 'LEAVE_ENCASH', 'SSF_EE', 'SSF_ER', 'PF_E
 # Earnings that do not recur every month (not projected for TDS).
 ONE_OFF = frozenset({'OT', 'FESTIVAL', 'BONUS', 'ARREARS', 'LEAVE_ENCASH', 'NOTICE_PAY', 'ABSENCE', 'ADVANCE'})
 STATUTORY_PHASE = frozenset({'SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT'})
+# Built-in earnings that HR may also pay or correct with a one-time input (added to the computed amount).
+ONE_TIME_BUILTIN = frozenset({'OT', 'FESTIVAL', 'LEAVE_ENCASH'})
 RETIREMENT_CODES = ('SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT')
 
 
@@ -35,13 +37,66 @@ class PayrollError(Exception):
 MAX_LINE_AMOUNT = Decimal('1e12')
 
 
+def _hours(minutes: int) -> Decimal:
+    return to_dp(D(minutes) / D(60), 2)
+
+
+def _ot_by_day_type(ot_hours: Decimal, hourly: Decimal, mult: Decimal, by_type: dict[str, int] | None, night: list,
+                    multipliers: dict, basic_full: Decimal, divisor: Any) -> tuple[Decimal, dict[str, Any], str]:
+    """Overtime paid at each day type's multiplier (05 §6.1 #6) plus the night premium (#5). Minutes are grouped by
+    multiplier before they become hours, so with one multiplier for every day type the amount is exactly the single-rate
+    amount."""
+    groups: dict[Decimal, int] = {}
+    if by_type:
+        for day_type, minutes in by_type.items():
+            if int(minutes) > 0:
+                m = D(js_get(multipliers, day_type))
+                groups[m] = groups.get(m, 0) + int(minutes)
+        if _hours(sum(groups.values())) != ot_hours:
+            raise PayrollError('otMinutesByDayType does not add up to otHours')
+        parts = [(_hours(n), m) for m, n in groups.items()]
+    else:
+        parts = [(ot_hours, mult)]
+    rates: dict[Decimal, int] = {}
+    for n in night:
+        rates[D(n['rate'])] = rates.get(D(n['rate']), 0) + int(n['minutes'])
+    premium = [(_hours(n), r) for r, n in rates.items()]
+    exact = dsum(h * hourly * m for h, m in parts) + dsum(h * hourly * r for h, r in premium)
+    amt = rupee(exact)
+    per = f'(basic {_fx(basic_full)} ÷ {js_num_str(divisor)})'
+    text = ' + '.join(f'{_fx(h)} h × {per} × {_fx(m)}' for h, m in parts)
+    if premium:
+        text += ' + night premium ' + ' + '.join(f'{_fx(h)} h × {per} × {_fx(r)}' for h, r in premium)
+    basis: dict[str, Any] = {'hours': _fx(ot_hours), 'hourlyBasic': _fx(paisa(hourly)), 'divisor': divisor,
+                             'byMultiplier': [{'hours': _fx(h), 'multiplier': _fx(m)} for h, m in parts]}
+    if by_type:
+        basis['minutesByDayType'] = {k: int(v) for k, v in by_type.items() if int(v) > 0}
+    if premium:
+        basis['nightPremium'] = [{'hours': _fx(h), 'rate': _fx(r)} for h, r in premium]
+    if len(parts) == 1:
+        basis['multiplier'] = _fx(parts[0][1])
+    return (amt, basis, f'{text} = {_fx(amt)} (Labour Act Sec 31(1); night premium: company policy)' if premium
+            else f'{text} = {_fx(amt)} (Labour Act Sec 31(1))')
+
+
 def _fx(v: Decimal) -> str:
     return to_fixed(v, 2)
 
 
 @engine_context
-def payable_fraction(paid_days: Decimal, days_in_month: int, basis: ProrationBasis) -> Decimal:
-    """Payable fraction of the month (plan §11.3). unpaid = days in month - paid days; basis days = 29-32 | 30 | 26."""
+def payable_fraction(paid_days: Decimal, days_in_month: int, basis: ProrationBasis,
+                     employed_days: Decimal | None = None) -> Decimal:
+    """Payable fraction of the month (plan §11.3). unpaid = days in month - paid days; basis days = 29-32 | 30 | 26.
+
+    `employed_days` (calendar days of the month inside the employment window; a service input, absent in the recorded
+    cases) corrects the 26-day basis for joiners and leavers (audit 05 §1.2 #9, docs/payroll-corrections.md §3.1): the
+    days outside employment are calendar days, so they count as their calendar share of the month, and only the unpaid
+    days inside employment are worth 1/26 each. A full month (employed = days in month) gives (26 - unpaid) / 26, as
+    before; someone employed 5 of 32 days is paid 5/32 instead of nothing.
+    """
+    if employed_days is not None and basis == '26_day' and days_in_month > 0:
+        unpaid_employed = dmax(0, employed_days - paid_days)
+        return dmax(0, dmin(1, employed_days / D(days_in_month) - unpaid_employed / D(26)))
     basis_days = 30 if basis == 'fixed_30' else 26 if basis == '26_day' else days_in_month
     unpaid = D(days_in_month) - paid_days
     return dmax(0, dmin(1, (D(basis_days) - unpaid) / D(basis_days)))
@@ -147,12 +202,17 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
     paid_days = D(attendance['paidDays'])
     lop_days = D(attendance['lopDays'])
     ot_hours = D(attendance['otHours'])
-    fraction = payable_fraction(paid_days, period['daysInMonth'], policy['prorationBasis'])
+    employed_days = D(attendance['employedDays']) if 'employedDays' in attendance else None
+    fraction = payable_fraction(paid_days, period['daysInMonth'], policy['prorationBasis'], employed_days)
+    partial_26 = (employed_days is not None and policy['prorationBasis'] == '26_day'
+                  and employed_days != D(period['daysInMonth']))
 
     def base(code: str) -> Decimal:
         return D(nullish(js_get(input['baseAmounts'], code), 0))
 
-    basic_full = base('BASIC')
+    # A payslip without salary lines (a final settlement after the regular run already paid the month) still works out
+    # overtime, festival allowance and leave encashment on the monthly basic (service input; absent in recorded cases).
+    basic_full = D(extras['settlementBasic']) if 'settlementBasic' in extras else base('BASIC')
 
     def inputs_for(code: str) -> Decimal:
         return dsum(D(i['amount']) for i in input['inputs'] if i['code'] == code)
@@ -216,9 +276,27 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
     def pct(rate: str) -> str:
         return js_str(D(rate) * 100)
 
+    # Basic pay inside an arrears line (service input; absent in the recorded cases): statutory shares are due on it too.
+    arrears_basic = D(nullish(extras.get('arrearsBasic'), 0))
+
+    def with_inputs(c: ComponentDef, b: tuple[Decimal, dict[str, Any], str] | None) -> tuple[Decimal, dict[str, Any], str] | None:
+        """A one-time input on OT, FESTIVAL or LEAVE_ENCASH is added to the computed amount instead of being dropped."""
+        iv = inputs_for(c['code'])
+        if iv.is_zero():
+            return b
+        if b is None:
+            return iv, {'base': _fx(ZERO), 'inputs': _fx(iv)}, f"{c['nameEn']} one-time {_fx(iv)}"
+        amount, basis, text = b
+        return amount + iv, {**basis, 'inputs': _fx(iv)}, f'{text}; plus one-time {_fx(iv)}'
+
     def builtin(c: ComponentDef) -> tuple[Decimal, dict[str, Any], str] | None:
+        if c['code'] in ONE_TIME_BUILTIN:
+            return with_inputs(c, computed(c))
+        return computed(c)
+
+    def computed(c: ComponentDef) -> tuple[Decimal, dict[str, Any], str] | None:
         nonlocal tax
-        basic = amounts.get('BASIC', ZERO)
+        basic = amounts.get('BASIC', ZERO) + arrears_basic
         code = c['code']
         if code == 'OT':
             if not employee['otEligible'] or ot_hours.is_zero():
@@ -226,10 +304,14 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             mult = D(js_get(rules['ot.multiplier'], nullish(attendance.get('otDayType'), 'working')))
             divisor = policy['hourlyDivisor']
             hourly = basic_full / D(divisor)
-            amt = rupee(ot_hours * hourly * mult)
-            return (amt, {'hours': _fx(ot_hours), 'hourlyBasic': _fx(paisa(hourly)), 'multiplier': _fx(mult), 'divisor': divisor},
-                    f'{_fx(ot_hours)} h × (basic {_fx(basic_full)} ÷ {js_num_str(divisor)}) × {_fx(mult)} = {_fx(amt)} '
-                    f'(Labour Act Sec 31(1))')
+            by_type = attendance.get('otMinutesByDayType')
+            night = [n for n in attendance.get('nightOt') or [] if int(n['minutes']) > 0 and D(n['rate']) > 0]
+            if not by_type and not night:
+                amt = rupee(ot_hours * hourly * mult)
+                return (amt, {'hours': _fx(ot_hours), 'hourlyBasic': _fx(paisa(hourly)), 'multiplier': _fx(mult), 'divisor': divisor},
+                        f'{_fx(ot_hours)} h × (basic {_fx(basic_full)} ÷ {js_num_str(divisor)}) × {_fx(mult)} = {_fx(amt)} '
+                        f'(Labour Act Sec 31(1))')
+            return _ot_by_day_type(ot_hours, hourly, mult, by_type, night, rules['ot.multiplier'], basic_full, divisor)
         if code == 'FESTIVAL':
             due = js_truthy(extras.get('forceFestivalAllowance')) or (period['bsMonth'] == festival_month and not ytd['festivalPaid'])
             if not due:
@@ -318,6 +400,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 'donation': D(nullish(declaration.get('donation'), 0)), 'monthIndexInFy': period['monthIndexInFy'],
                 'deductFullTaxNow': js_truthy(extras.get('deductFullTaxNow')),
                 'isFinalSettlement': js_truthy(extras.get('isFinalSettlement')),
+                'sstExemption': rules.get('tax.sst_exemptions'),
             })
             amt = D(tax['tdsThisMonth'])
             fy = tax['fiscalYearStart']
@@ -386,7 +469,14 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 basis_days = (period['daysInMonth'] if policy['prorationBasis'] == 'bs_calendar_days'
                               else 30 if policy['prorationBasis'] == 'fixed_30' else 26)
                 text = f'{_fx(before)} × {_fx(paid_days)}/{js_num_str(basis_days)} paid days = {_fx(paisa(amount * 1))}'
-            if is_neg(amount) and c['type'] != 'statistical':
+                if partial_26:
+                    unpaid_employed = dmax(0, employed_days - paid_days)
+                    basis['prorated']['employedDays'] = _fx(employed_days)
+                    text = (f'{_fx(before)} × ({_fx(employed_days)}/{period["daysInMonth"]} days employed'
+                            f' − {_fx(unpaid_employed)}/26 unpaid) = {_fx(paisa(amount * 1))}')
+            # A reversal or recovery line (an earning whose component allows negative amounts) stays negative, so it
+            # reduces gross and taxable pay; any other negative amount is a mistake and is dropped with a flag.
+            if is_neg(amount) and c['type'] != 'statistical' and not (c['type'] == 'earning' and js_truthy(c.get('allowNegative'))):
                 flags.append(f'NegativeAmount:{code}')
                 amount = ZERO
             if not amount.is_finite():
@@ -420,12 +510,31 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
     if is_neg(net):
         flags.append('NegativeNet')
 
+    # Labour Rules 2075 Rule 19 (labour.deduction_caps; audit 07 §2.4 W6): recoveries and ordered amounts above their
+    # share of the pay left after the 'after' codes (CIT) are flagged, not cut. Rule data only; the recorded cases
+    # have no such rule.
+    caps = rules.get('labour.deduction_caps')  # type: ignore[call-overload]
+    if js_truthy(caps):
+        cap_base = max0(gross_total - dsum(amounts.get(k, ZERO) for k in caps.get('afterCodes') or []))
+        for group, label in (('recovery', 'Recoveries'), ('ordered', 'Ordered deductions')):
+            codes = [k for k in caps.get(f'{group}Codes') or [] if k in amounts]
+            rate = caps.get(f'{group}Rate')
+            taken = dsum(amounts[k] for k in codes)
+            if codes and rate is not None and taken > cap_base * D(rate):
+                flags.append(f'DeductionCapExceeded:{group}')
+                explain.append({'code': 'DEDUCTION_CAP',
+                                'text': f"{label} ({', '.join(codes)}) {_fx(taken)} are more than {to_fixed(D(rate) * 100, 0)}% "
+                                        f'of {_fx(cap_base)} (Labour Rules 2075 Rule 19); check before approving'})
+
     mw = rules['min_wage']
     if (policy['fullTime'] and basic_full > 0
             and (basic_full < D(mw['basic']) or basic_full + base('DA') < D(mw['total']))):
         flags.append('BelowMinimumWage')
 
-    ssf_allocation = ({k: _fx(paisa(amounts.get('BASIC', ZERO) * D(r))) for k, r in ssf['allocation'].items()}
+    allocation_basic = amounts.get('BASIC', ZERO) + arrears_basic
+    if is_neg(allocation_basic):
+        allocation_basic = ZERO
+    ssf_allocation = ({k: _fx(paisa(allocation_basic * D(r))) for k, r in ssf['allocation'].items()}
                       if employee['regime'] == 'ssf' and 'SSF_ER' in amounts else None)
 
     employee_statutory = amounts.get('SSF_EE', ZERO) + amounts.get('PF_EE', ZERO)
@@ -440,7 +549,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             'recurringTaxable': ZERO, 'futureOneOffs': ZERO, 'ytdTaxable': ZERO, 'ytdTdsPaid': ZERO,
             'monthRetirement': ZERO, 'recurringRetirement': ZERO, 'ytdRetirement': ZERO, 'otherRetirementAnnual': ZERO,
             'lifePremium': ZERO, 'healthPremium': ZERO, 'medicalCost': ZERO, 'monthIndexInFy': period['monthIndexInFy'],
-            'deductFullTaxNow': False, 'isFinalSettlement': False,
+            'deductFullTaxNow': False, 'isFinalSettlement': False, 'sstExemption': rules.get('tax.sst_exemptions'),
         })
 
     lines.sort(key=lambda l: (l['sortOrder'], _collation_key(l['code'])))

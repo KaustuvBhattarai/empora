@@ -1,4 +1,4 @@
-import { Button, Group, Modal, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Group, Modal, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { BS_MONTH_NAMES_EN } from '@/lib/bs-calendar';
 import { useState } from 'react';
@@ -27,6 +27,37 @@ export default function LoansPage() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const instalments = Number(principal) > 0 && Number(emi) > 0 ? Math.ceil(Number(principal) / Number(emi)) : null;
+  // Change an existing loan: the instalment, pause or resume, or close (a reason when money is still owed).
+  const [change, setChange] = useState(null);
+  const owed = change ? Math.max(0, Number(change.loan.principal) - Number(change.loan.repaid)) : 0;
+  const saveChange = async () => {
+    if (!change) return;
+    const { loan, action } = change;
+    const body =
+      action === 'emi'
+        ? { emi: Number(change.emi).toFixed(2), ...(change.note !== (loan.note ?? '') ? { note: change.note } : {}) }
+        : { status: action, ...(change.reason.trim() ? { reason: change.reason.trim() } : {}) };
+    setBusy(true);
+    try {
+      await payApi.updateLoan(loan.id, body);
+      toast.ok(
+        action === 'emi'
+          ? 'Instalment changed.'
+          : action === 'paused'
+            ? 'Recovery paused: no instalment is taken until it is resumed.'
+            : action === 'active'
+              ? 'Recovery resumed.'
+              : 'Loan closed.',
+      );
+      setChange(null);
+      await q.reload();
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const openChange = (loan, action) => setChange({ loan, action, emi: Number(loan.emi), note: loan.note ?? '', reason: '' });
   const create = async () => {
     setBusy(true);
     try {
@@ -106,8 +137,111 @@ export default function LoansPage() {
             ),
           },
           { key: 'status', header: 'Status', render: (l) => <StatusBadge status={l.status} /> },
+          {
+            key: 'a',
+            header: '',
+            align: 'right',
+            render: (l) =>
+              l.status === 'closed' ? null : (
+                <Group gap={4} justify="flex-end" wrap="nowrap">
+                  <Button size="xs" variant="default" onClick={() => openChange(l, 'emi')}>
+                    Change instalment
+                  </Button>
+                  <Button size="xs" variant="default" onClick={() => openChange(l, l.status === 'paused' ? 'active' : 'paused')}>
+                    {l.status === 'paused' ? 'Resume' : 'Pause'}
+                  </Button>
+                  <Button size="xs" variant="default" color="red" onClick={() => openChange(l, 'closed')}>
+                    Close
+                  </Button>
+                </Group>
+              ),
+          },
         ]}
       />
+      <Modal
+        opened={!!change}
+        onClose={() => setChange(null)}
+        title={
+          change?.action === 'emi'
+            ? 'Change the monthly instalment'
+            : change?.action === 'paused'
+              ? 'Pause recovery'
+              : change?.action === 'active'
+                ? 'Resume recovery'
+                : 'Close loan'
+        }
+        centered
+      >
+        {change ? (
+          <Stack>
+            <Text size="sm" c="dimmed">
+              {change.loan.emp_code}: {fmtMoney(change.loan.principal)} lent, {fmtMoney(change.loan.repaid)} repaid,{' '}
+              {fmtMoney(owed.toFixed(2))} still owed. Instalments already taken are never changed.
+            </Text>
+            {change.action === 'emi' ? (
+              <>
+                <NumberInput
+                  label="Monthly instalment (NPR)"
+                  value={change.emi}
+                  onChange={(v) => setChange({ ...change, emi: v })}
+                  min={1}
+                  thousandSeparator=","
+                  description={Number(change.emi) > 0 && owed > 0 ? `${Math.ceil(owed / Number(change.emi))} more instalments` : undefined}
+                />
+                <TextInput label="Note" value={change.note} onChange={(e) => setChange({ ...change, note: e.currentTarget.value })} />
+              </>
+            ) : change.action === 'closed' ? (
+              <>
+                {owed > 0 ? (
+                  <Alert color="yellow" variant="light">
+                    {fmtMoney(owed.toFixed(2))} is still owed. Closing stops the instalments for good, so say why (written off, or repaid
+                    outside payroll).
+                  </Alert>
+                ) : null}
+                <TextInput
+                  label="Reason"
+                  required={owed > 0}
+                  value={change.reason}
+                  onChange={(e) => setChange({ ...change, reason: e.currentTarget.value })}
+                />
+              </>
+            ) : (
+              <TextInput
+                label="Reason"
+                description="Optional; kept in the audit log."
+                value={change.reason}
+                onChange={(e) => setChange({ ...change, reason: e.currentTarget.value })}
+              />
+            )}
+            <Text size="xs" c="dimmed">
+              If a pay run that is calculated but not locked already takes an instalment, reopen or cancel it first, then calculate it
+              again.
+            </Text>
+            <Group justify="flex-end" mt="xs">
+              <Button variant="default" onClick={() => setChange(null)}>
+                Cancel
+              </Button>
+              <Button
+                loading={busy}
+                color={change.action === 'closed' ? 'red' : undefined}
+                disabled={
+                  (change.action === 'emi' && !(Number(change.emi) > 0)) ||
+                  (change.action === 'closed' && owed > 0 && !change.reason.trim())
+                }
+                onClick={saveChange}
+              >
+                {change.action === 'emi'
+                  ? 'Save'
+                  : change.action === 'paused'
+                    ? 'Pause'
+                    : change.action === 'active'
+                      ? 'Resume'
+                      : 'Close loan'}
+              </Button>
+            </Group>
+          </Stack>
+        ) : null}
+      </Modal>
       <Modal opened={open} onClose={() => setOpen(false)} title="New loan or advance" size="lg" centered>
         <Stack>
           <SimpleGrid cols={{ base: 1, sm: 2 }}>

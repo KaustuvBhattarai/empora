@@ -18,7 +18,7 @@ from django.db.models import (BooleanField, Case, Count, DecimalField, Exists, E
                               Subquery, Sum, UUIDField, Value, When)
 from django.db.models.functions import Coalesce, Now
 
-from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of
+from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of, is_projected_bs_year
 from engines.payroll import PayrollError, compute_payslip
 from engines.payroll.formula import FormulaError
 from engines.payroll.numeric import ENGINE_CONTEXT, D, dmin, to_dp, to_fixed
@@ -28,11 +28,13 @@ from hajiri.core.bsdate import bs_month_name
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnprocessableError
 from hajiri.core.scoping import as_uuid
 from hajiri.core.settings_store import get_setting
-from hajiri.db.models import (AttendanceDay, AuditLog, Employee, LeaveLedger, LeaveRequest, Loan, LoanInstallment, OtSlip, PayrollInput,
+from hajiri.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, Employee, LeaveLedger, LeaveRequest, Loan, LoanInstallment,
+                              OtSlip, PayrollInput,
                               PayrollPeriod, PayrollRun, Payslip, PayslipLine, RegularisationRequest, SalaryAssignment,
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from hajiri.notifications.service import notify, user_id_for_employee
 
+from . import completeness, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -111,6 +113,9 @@ def payroll_policy(company_id: str) -> dict:
         'separateApprover': v.get('separateApprover') is not False,
         'encashmentDivisor': 'bs_days' if enc is None else (str(enc) if not isinstance(enc, bool) else str(enc).lower()),
         'publishOnLock': v.get('publishOnLock') is True,
+        # How working days with no shift, roster or shift assignment are paid (SEC-C-05; completeness.py). Every company
+        # is 'undecided' until HR chooses, and pre-flight stops while such days exist.
+        'unscheduledDays': v['unscheduledDays'] if v.get('unscheduledDays') in completeness.POLICIES else 'undecided',
     }
 
 
@@ -148,6 +153,11 @@ def active_employees(company_id: str, p: dict, run: dict) -> list[dict]:
           .order_by('emp_code').only(*EMPLOYEE_FIELDS))
     if isinstance(only, list):
         qs = qs.filter(pk__in=[as_uuid(i) for i in only])
+    if run.get('run_type') == RunType.REGULAR:
+        # A leaver whose final settlement pays this period is not paid again by the regular run (audit 05 §4.1).
+        settled = settlement.settled_employee_ids(company_id, p['start_ad'], p['end_ad'])
+        if settled:
+            qs = qs.exclude(pk__in=[as_uuid(i) for i in settled])
     out = []
     for e in qs:
         row = {k: getattr(e, k) for k in EMPLOYEE_FIELDS}
@@ -156,6 +166,26 @@ def active_employees(company_id: str, p: dict, run: dict) -> list[dict]:
         row['assignment'], row['segments'] = _window_segments(e.in_window, start, end)
         out.append(row)
     return out
+
+
+def settlement_exit(company_id: str, run: dict) -> str | None:
+    """The exit date (ISO) of the employee a final settlement run settles, if the employee has one."""
+    if run['run_type'] != RunType.FINAL_SETTLEMENT:
+        return None
+    only = run['params'].get('employeeIds') or []
+    ex = (Employee.objects.for_company(company_id).filter(pk__in=[as_uuid(i) for i in only])
+          .values_list('exit_date', flat=True).first())
+    return iso(ex) if ex else None
+
+
+def pay_period(company_id: str, run: dict, p: dict) -> dict:
+    """The period whose days a run pays. A final settlement pays the month of the exit (the settled period), which
+    may be before the period the run was created in (settling a month later is common); every other run pays its own
+    period. Tax, year-to-date figures and statutory rules always follow the run's own period (when it is paid)."""
+    exit_ = settlement_exit(company_id, run)
+    if not exit_ or exit_ >= p['start_ad']:
+        return p
+    return settlement.settled_period(company_id, exit_)
 
 
 def components_for(company_id: str, structure_version_id: str) -> list[dict]:
@@ -167,17 +197,84 @@ def components_for(company_id: str, structure_version_id: str) -> list[dict]:
     r = SalaryComponent.objects.for_company(company_id).filter(code__in=codes, active=True).values()
     return [{'code': c['code'], 'type': c['type'], 'nameEn': c['name_en'], 'nameNe': c['name_ne'], 'formula': c['formula'],
              'condition': c['condition'], 'dependsOnPaymentDays': c['depends_on_payment_days'], 'taxable': c['taxable'],
-             'statutory': c['statutory'], 'rounding': c['rounding'], 'sortOrder': c['sort_order']} for c in r]
+             'statutory': c['statutory'], 'rounding': c['rounding'], 'sortOrder': c['sort_order'],
+             **({'allowNegative': True} if c['allow_negative'] and c['type'] == SalaryComponent.Type.EARNING else {})} for c in r]
+
+
+def salary_day_employees(company_id: str, run: dict, pp: dict, emps: list[dict]) -> list[dict]:
+    """The employees (with a salary assignment) whose salary days this run pays: everyone in a regular run; in a final
+    settlement, the leaver unless a locked regular run already paid the settled month. Other runs pay no days."""
+    if run['run_type'] == RunType.REGULAR:
+        return [e for e in emps if e['assignment']]
+    if run['run_type'] == RunType.FINAL_SETTLEMENT:
+        return [e for e in emps if e['assignment'] and not settlement.regular_payslip(company_id, e['id'], pp['id'])]
+    return []
+
+
+def no_shift_link(p: dict) -> str:
+    """The no-shift report of a period on screen."""
+    return f"/payroll/no-shift?year={p['bs_year']}&month={p['bs_month']}"
+
+
+def _settlement_checks(company_id: str, run: dict, run_period: dict, pp: dict, blockers: list[dict], warnings: list[dict]) -> None:
+    """Pre-flight of a final settlement: the exit must be inside (or before) the run's period, and the salary of the
+    settled period is paid once: by a locked regular run, or by this settlement."""
+    exit_ = settlement_exit(company_id, run)
+    if not exit_:
+        return
+    if exit_ > run_period['end_ad']:
+        blockers.append({'code': 'exit_after_period', 'message': f'The exit date ({exit_}) is after this period; settle the employee in '
+                                                                 'the period that contains the exit date or a later one', 'count': 1})
+        return
+    eid = str(run['params']['employeeIds'][0])
+    label = f"{bs_month_name(pp['bs_year'], pp['bs_month'])} {pp['bs_year']}"
+    due = settlement.dues_deadline(exit_)
+    if due:
+        late = due['daysLeft'] < 0
+        warnings.append({'code': 'settlement_late' if late else 'settlement_due', 'count': 1, 'dueDate': due['dueDate'],
+                         'message': f"Final dues are due within {due['days']} days of the exit ({exit_}), by {due['dueDate']} "
+                                    '(Labour Act Sec 148)'
+                                    + (f"; {-due['daysLeft']} days late, so pay them as soon as possible" if late
+                                       else f"; {due['daysLeft']} days left")})
+    if pp['id'] != run_period['id']:
+        warnings.append({'code': 'settles_earlier_period', 'count': 1,
+                         'message': f'The exit ({exit_}) is in {label}: this settlement pays the days worked in {label}, '
+                                    'with tax worked out in the month it is paid'})
+    paid = settlement.regular_payslip(company_id, eid, pp['id'])
+    if paid:
+        warnings.append({'code': 'salary_paid_by_regular_run', 'count': 1,
+                         'message': f'The locked regular run of {label} already paid this employee up to the exit; this settlement pays '
+                                    'the settlement items only (leave encashment, festival allowance, notice, loans), not the salary again'})
+        return
+    open_regular = list(Payslip.objects.filter(run__company_id=company_id, run__period_id=pp['id'], run__run_type=RunType.REGULAR,
+                                               run__locked_at__isnull=True, employee_id=eid)
+                        .exclude(run__status=RunStatus.CANCELLED).values_list('run_id', flat=True))
+    if open_regular:
+        warnings.append({'code': 'regular_run_includes_leaver', 'count': len(open_regular),
+                         'message': f'The regular run of {label} was calculated with this employee; calculate it again before locking it '
+                                    '(the leaver is paid by this settlement, not by the regular run)'})
 
 
 def preflight(company_id: str, run: dict) -> dict:
-    p = get_period(company_id, run['period_id'])
+    run_period = get_period(company_id, run['period_id'])
+    # The days paid: the settled period for a final settlement, the run's own period otherwise.
+    p = pay_period(company_id, run, run_period)
     blockers: list[dict] = []
     warnings: list[dict] = []
     emps = active_employees(company_id, p, run)
     ids = [e['id'] for e in emps]
     in_period = {'local_date__range': (p['start_ad'], p['end_ad'])}
     days = latest_days().filter(employee_id__in=ids, **in_period)
+    if run['run_type'] == RunType.FINAL_SETTLEMENT:
+        _settlement_checks(company_id, run, run_period, p, blockers, warnings)
+    if run['run_type'] == RunType.REGULAR:
+        settled = settlement.settled_employee_ids(company_id, p['start_ad'], p['end_ad'])
+        if settled:
+            codes = list(Employee.objects.filter(pk__in=[as_uuid(i) for i in settled]).order_by('emp_code').values_list('emp_code', flat=True))
+            warnings.append({'code': 'settled_leavers', 'count': len(codes), 'employees': codes,
+                             'message': 'Leavers paid by their final settlement are not in this run'})
+    if run['run_type'] == RunType.ARREARS:
+        _arrears_checks(company_id, run, blockers, warnings)
 
     unlocked = days.filter(locked_at__isnull=True).count()
     if unlocked > 0 and run['run_type'] == RunType.REGULAR:
@@ -199,6 +296,12 @@ def preflight(company_id: str, run: dict) -> dict:
     if no_assign:
         blockers.append({'code': 'no_salary_assignment', 'message': 'Employees without a salary assignment for the period',
                          'count': len(no_assign), 'employees': [e['emp_code'] for e in no_assign]})
+    # No pay without a schedule or an attendance record (SEC-C-05): unscheduled days by the company's decision, and
+    # days that were never calculated.
+    paid_days_of = salary_day_employees(company_id, run, p, emps)
+    if paid_days_of:
+        completeness.schedule_checks(paid_days_of, p, payroll_policy(company_id)['unscheduledDays'],
+                                     bool(p.get('attendance_locked_at')), blockers, warnings, no_shift_link(p))
 
     incomplete = list(days.filter(status=Day.INCOMPLETE).values('employee__emp_code').annotate(n=Count('id'))
                       .order_by('employee__emp_code').values_list('employee__emp_code', 'n'))
@@ -210,6 +313,11 @@ def preflight(company_id: str, run: dict) -> dict:
                                                        **in_period).count()
     if pending_reg > 0:
         warnings.append({'code': 'pending_regularisations', 'message': 'Regularisation requests still pending', 'count': pending_reg})
+    waiting = changes_waiting(company_id, ids, p)
+    if waiting:
+        warnings.append({'code': 'attendance_changes_pending', 'count': waiting, 'to': '/approvals?kind=attendance_change_request',
+                         'message': 'Attendance entered by hand is waiting for a second approval. Pay includes it only once it is '
+                                    'approved; until then its days can show as missing or absent'})
     pending_leave = LeaveRequest.objects.filter(employee_id__in=ids, status=LeaveRequest.Status.PENDING, from_date__lte=p['end_ad'],
                                                 to_date__gte=p['start_ad']).count()
     if pending_leave > 0:
@@ -223,6 +331,26 @@ def preflight(company_id: str, run: dict) -> dict:
     if ot_detected > 0:
         warnings.append({'code': 'ot_unapproved', 'message': 'Detected overtime not yet approved (only approved hours are paid)',
                          'count': ot_detected})
+    if run['run_type'] in OT_RUNS:
+        approved = OtSlip.objects.filter(employee_id__in=[e['id'] for e in emps if e['ot_eligible']], status=OtSlip.Status.APPROVED,
+                                         approved_min__gt=0)
+        late = list(late_ot_slips(approved, p['start_ad'])
+                    .values('employee__emp_code').annotate(n=Count('id'), m=Sum('approved_min')).order_by('employee__emp_code')
+                    .values_list('employee__emp_code', 'n', 'm'))
+        if late:
+            warnings.append({'code': 'ot_late_approved', 'count': sum(n for _, n, _ in late),
+                             'message': 'Overtime from earlier periods approved after those runs were calculated is paid in this run',
+                             'employees': [f'{code}: {to_fixed(D(m) / D(60), 2)} h' for code, _, m in late]})
+        # The night premium was a setting that paid nothing before this version: say so wherever it now pays.
+        night = sorted({code for code, ot in approved.filter(local_date__range=(p['start_ad'], p['end_ad']))
+                        .values_list('employee__emp_code', 'attendance_day__ot') if _night_ot(ot, 1)[0]}
+                       if night_premium_on(company_id) else ())
+        if night:
+            warnings.append({'code': 'night_premium', 'count': len(night), 'employees': night,
+                             'message': 'Overtime worked in the night window is paid with the night premium, at the rate attendance '
+                                        'recorded for each day. Hajiri did not pay this premium before; to leave it unpaid, set the '
+                                        'night premium rate to 0 (or switch the night window off) in Settings > Attendance before '
+                                        'calculating'})
     from hajiri.expenses.payroll import payout_preview, preview_message
     assigned = [e['id'] for e in emps if e['assignment']]
     payouts = payout_preview(company_id, run['id'], run['run_type'], assigned)
@@ -248,6 +376,14 @@ def preflight(company_id: str, run: dict) -> dict:
                          'message': 'Statutory rule versions waiting for platform approval are not used for this period',
                          'count': len(pending_rules),
                          'rules': [f"{r['rule_key']} from {r['valid_from_ad']}" for r in pending_rules]})
+
+    if is_projected_bs_year(p['bs_year']):
+        warnings.append({'code': 'projected_calendar',
+                         'message': f"BS {p['bs_year']} month lengths are projected, not official: no approved calendar (patro) "
+                                    f"for {p['bs_year']} has been published, so this period's dates and number of days "
+                                    f"({p['start_ad']} to {p['end_ad']}, {p['days']} days) may change. Check them against the "
+                                    'official patro before locking (source: audit 07 §4.2; Hajiri lists BS 2084 to 2090 as '
+                                    'projected).'})
 
     joiners = [e['emp_code'] for e in emps if e['join_date'] and p['start_ad'] <= e['join_date'] <= p['end_ad']]
     leavers = [e['emp_code'] for e in emps if e['exit_date'] and p['start_ad'] <= e['exit_date'] <= p['end_ad']]
@@ -366,12 +502,105 @@ def verified_declaration(employee_id: str, fiscal_year_start: int) -> dict | Non
     return d
 
 
+# Runs that pay overtime: the regular run, and a final settlement (a leaver's approved overtime is never lost).
+OT_RUNS = (RunType.REGULAR, RunType.FINAL_SETTLEMENT)
+
+
 def _attendance(employee_id: str, from_: str, to: str) -> dict:
-    lop = latest_days().filter(employee_id=employee_id, local_date__range=(from_, to)).aggregate(lop=LOSS_OF_PAY)['lop']
-    ot = (OtSlip.objects.filter(employee_id=employee_id, local_date__range=(from_, to),
-                                status__in=(OtSlip.Status.APPROVED, OtSlip.Status.POSTED))
-          .aggregate(m=Coalesce(Sum('approved_min'), 0))['m'])
-    return {'lop': lop, 'ot_min': ot}
+    """Loss-of-pay days, Unscheduled days, and days up to today with no attendance record, in [from, to]."""
+    now = completeness.today()
+    a = latest_days().filter(employee_id=employee_id, local_date__range=(from_, to)).aggregate(
+        lop=LOSS_OF_PAY, unscheduled=Count('id', filter=Q(status=Day.UNSCHEDULED)), rows=Count('id', filter=Q(local_date__lte=now)))
+    past = _days_between(from_, min(to, now)) + 1 if from_ <= now else 0
+    return {'lop': a['lop'], 'unscheduled': a['unscheduled'], 'missing': max(0, past - a['rows'])}
+
+
+def changes_waiting(company_id: str, ids, p: dict) -> int:
+    """Hand-entered attendance (manual punches, uploads) past the daily limits that waits for a second HR user
+    (SEC-C-03) and touches one of the run's employees on a day it pays. It reaches attendance, and pay, only once
+    approved."""
+    lo, hi, people = str(p['start_ad']), str(p['end_ad']), {str(i) for i in ids}
+    n = 0
+    for summary in (AttendanceChangeRequest.objects.for_company(company_id)
+                    .filter(status=AttendanceChangeRequest.Status.PENDING).values_list('summary', flat=True)):
+        summary = summary if isinstance(summary, dict) else {}
+        if people & {str(e) for e in summary.get('employeeIds') or []} and any(lo <= str(d) <= hi for d in summary.get('dates') or []):
+            n += 1
+    return n
+
+
+def late_ot_slips(qs, before: str):
+    """Approved slips dated before `before` that a locked regular run of their month did not pay (approved too late
+    for it). Slips of a month for which Hajiri ran no regular payroll (payroll outside Hajiri, or before it started)
+    are not picked up, so the rule never pays out old history in one go."""
+    ran = PayrollRun.objects.filter(company_id=OuterRef('employee__company_id'), run_type=RunType.REGULAR, locked_at__isnull=False,
+                                    period__start_ad__lte=OuterRef('local_date'), period__end_ad__gte=OuterRef('local_date'))
+    return qs.annotate(month_was_paid=Exists(ran)).filter(local_date__lt=before, month_was_paid=True)
+
+
+def payable_ot_slips(employee_id: str, from_: str, to: str, eligible: bool, *, night: bool) -> list[dict]:
+    """
+    Overtime a run pays: approved slips not paid yet of the days paid, plus slips of earlier months approved after
+    those months' runs were calculated (paid by the next run instead of being lost; see late_ot_slips). The run's lock
+    marks exactly these slips as posted. For an employee who is not OT-eligible nothing is paid; their approved slips
+    of the days paid are recorded as handled, as before. With `night` (night_premium_on), each slip carries the night
+    minutes and premium rate attendance recorded for its day.
+    """
+    approved = OtSlip.objects.filter(employee_id=employee_id, status=OtSlip.Status.APPROVED, approved_min__gt=0)
+    ids = set(approved.filter(local_date__range=(from_, to)).values_list('id', flat=True))
+    if eligible:
+        ids |= set(late_ot_slips(approved, from_).values_list('id', flat=True))
+    out = []
+    for i, m, t, d, ot in (approved.filter(pk__in=ids).order_by('local_date')
+                           .values_list('id', 'approved_min', 'day_type', 'local_date', 'attendance_day__ot')):
+        slip = {'id': str(i), 'min': m, 'dayType': t, 'date': iso(d)}
+        minutes, rate = _night_ot(ot, m) if night else (0, None)
+        if minutes:
+            slip.update(nightMin=minutes, nightRate=rate)
+        out.append(slip)
+    return out
+
+
+def night_premium_on(company_id: str) -> bool:
+    """Whether the company pays the night premium: its attendance policy has the night window on with a rate above 0
+    when the run is calculated. Only then does a run pay the night minutes, at the rate attendance recorded for each
+    day; a rate of 0 or the window off in Settings > Attendance leaves the premium unpaid in every run calculated
+    afterwards, including on overtime approved earlier (an approved slip keeps the day version it was approved from,
+    which a recalculation of attendance never changes)."""
+    from hajiri.attendance.repo import attendance_policy
+    from hajiri.attendance.service import policy_from_settings
+    ot = policy_from_settings(attendance_policy(company_id)).ot
+    return bool(ot.night_window_enabled) and ot.night_premium_rate > 0
+
+
+def _night_ot(ot, approved_min: int) -> tuple[int, str | None]:
+    """The night overtime of one slip: the night-window minutes attendance recorded for the day (only when the
+    company's night window is on, with the premium rate then in force), at most the approved overtime minutes, so the
+    premium is never paid on more minutes than the overtime paid."""
+    if not isinstance(ot, dict):
+        return 0, None
+    try:
+        minutes, rate = int(ot.get('nightMinutes') or 0), D(str(ot.get('nightPremiumRate') or 0))
+    except (TypeError, ValueError, ArithmeticError):
+        return 0, None
+    if minutes <= 0 or not rate > 0:
+        return 0, None
+    return min(minutes, approved_min), to_fixed(rate, 4)
+
+
+def ot_split(slips: list[dict]) -> dict:
+    """Engine inputs for overtime by day type and the night premium, only where they change something: all-working
+    overtime without a night premium is paid as before."""
+    out: dict[str, Any] = {}
+    by_type: dict[str, int] = {}
+    for sl in slips:
+        by_type[sl['dayType']] = by_type.get(sl['dayType'], 0) + int(sl['min'])
+    if any(t != 'working' and n > 0 for t, n in by_type.items()):
+        out['otMinutesByDayType'] = by_type
+    night = [{'minutes': int(sl['nightMin']), 'rate': sl['nightRate']} for sl in slips if sl.get('nightMin')]
+    if night:
+        out['nightOt'] = night
+    return out
 
 
 def _loans(employee_id: str, bs_year: int, bs_month: int) -> list[dict]:
@@ -403,24 +632,43 @@ def _recurring_reference(employee_id: str, fy_start_ad: str, last_start_ad: str)
     return None
 
 
+def _festival_context(emp: dict, run_fy, settled_fy, run_id: str, settled_start: str) -> tuple[bool, int] | None:
+    """A settlement paid in a later fiscal year than the exit: the festival allowance entitlement belongs to the year the
+    employee left in (paid already that year? months of service in that year)."""
+    if settled_fy.start_year == run_fy.start_year:
+        return None
+    y = year_to_date(emp['id'], settled_fy.start_ad, settled_start, exclude_run=run_id)
+    ob = opening_balance(emp['id'], settled_fy.start_year)
+    paid = bool(y['festival'] or (ob and ob['festival_paid']))
+    service_from = emp['join_date'] if emp['join_date'] and emp['join_date'] > settled_fy.start_ad else settled_fy.start_ad
+    service_to = emp['exit_date'] if emp['exit_date'] and emp['exit_date'] < settled_fy.end_ad else settled_fy.end_ad
+    months = (12 if service_from == settled_fy.start_ad and service_to == settled_fy.end_ad
+              else min(12, max(1, months_between(service_from, service_to))))
+    return paid, months
+
+
 def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     from hajiri.attendance_tools.services import penalty_unpaid_days
     from hajiri.expenses.payroll import claim_payouts, release_run_payouts, with_payout_components
 
     run_id = run['id']
     p = get_period(company_id, run['period_id'])
+    # The days paid: the month of the exit for a final settlement (it may be before the run's period), the run's own
+    # period otherwise. Tax, year-to-date, loans and statutory rules follow the run's period (when the pay is made).
+    pp = pay_period(company_id, run, p)
+    pp_label = f"{bs_month_name(pp['bs_year'], pp['bs_month'])} {pp['bs_year']}"
     policy = payroll_policy(company_id)
+    night_on = night_premium_on(company_id)
     rules, rule_ids = resolve_rules(p['end_ad'])
     fy = fiscal_year_of(ad_to_bs(p['start_ad']))
+    settled_fy = fiscal_year_of(ad_to_bs(pp['start_ad']))
     month_index = ((p['bs_month'] - 4 + 12) % 12) + 1
-    emps = active_employees(company_id, p, run)
+    emps = active_employees(company_id, pp, run)
     prev = previous_nets(company_id, run)
 
     results: list[dict] = []
     cache: dict[str, list[dict]] = {}
     is_final = run['run_type'] == RunType.FINAL_SETTLEMENT
-    # Only regular and final-settlement runs carry the salary itself; every other run type pays one-time lines only.
-    carries_salary = run['run_type'] == RunType.REGULAR or is_final
 
     PayslipLine.objects.filter(payslip__run_id=run_id).delete()
     Payslip.objects.filter(run_id=run_id).delete()
@@ -435,16 +683,28 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if components is None:
                 components = components_for(company_id, sv)
                 cache[sv] = components
-            # Employment window inside the period.
-            from_ = emp['join_date'] if emp['join_date'] and emp['join_date'] > p['start_ad'] else p['start_ad']
-            to = emp['exit_date'] if emp['exit_date'] and emp['exit_date'] < p['end_ad'] else p['end_ad']
+            # Employment window inside the days paid.
+            from_ = emp['join_date'] if emp['join_date'] and emp['join_date'] > pp['start_ad'] else pp['start_ad']
+            to = emp['exit_date'] if emp['exit_date'] and emp['exit_date'] < pp['end_ad'] else pp['end_ad']
             employed_days = _days_between(from_, to) + 1
+            # Only regular and final-settlement runs carry the salary itself; every other run type pays one-time lines
+            # only. A final settlement whose month a locked regular run already paid carries the settlement items only,
+            # so the same days are never paid twice (audit 05 §4.1).
+            paid_by = settlement.regular_payslip(company_id, emp['id'], pp['id']) if is_final else None
+            carries_salary = run['run_type'] == RunType.REGULAR or (is_final and not paid_by)
             att = _attendance(emp['id'], from_, to)
             # Unpaid days from an applied late-arrival penalty for this BS month count as loss of pay on the salary run.
-            penalty = D(str(penalty_unpaid_days(emp['id'], p['bs_year'], p['bs_month']))) if carries_salary else D(0)
-            lop = D(att['lop'] or 0) + penalty
+            penalty = D(str(penalty_unpaid_days(emp['id'], pp['bs_year'], pp['bs_month']))) if carries_salary else D(0)
+            # Working days nothing scheduled are unpaid only where the company decided so (SEC-C-05); 'paid', and an
+            # 'undecided' that HR overrode at pre-flight, pay them as before.
+            unscheduled = att['unscheduled'] if carries_salary else 0
+            missing = att['missing'] if carries_salary else 0
+            unscheduled_lop = D(unscheduled) if policy['unscheduledDays'] == 'unpaid' else D(0)
+            lop = D(att['lop'] or 0) + penalty + unscheduled_lop
             paid_days = D(employed_days) - lop
-            ot_hours = to_dp(D(att['ot_min'] or 0) / D(60), 2)
+            ot_slips = (payable_ot_slips(emp['id'], from_, to, bool(emp['ot_eligible']), night=night_on)
+                        if run['run_type'] in OT_RUNS else [])
+            ot_hours = to_dp(D(sum(s['min'] for s in ot_slips)) / D(60), 2)
 
             # Year-to-date from every LOCKED payslip of this fiscal year, including other runs of the same period.
             y = year_to_date(emp['id'], fy.start_ad, p['start_ad'], exclude_run=run_id)
@@ -482,19 +742,31 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             }
             if recurring_override:
                 extras['recurringOverride'] = recurring_override
+            base = emp['assignment']['base_amounts']
+            balances: list[dict] = []
             if is_final:
-                enc = (LeaveLedger.objects.filter(employee_id=emp['id'], leave_type__encashable=True)
-                       .aggregate(days=Coalesce(Sum('delta_days'), Value(Decimal('0')), output_field=DecimalField()))['days'])
+                # Encashable leave per type at the time of calculation; the lock debits exactly these days (net of any
+                # overdrawn type, as the amount paid is).
+                balances = settlement.leave_balances(emp['id'])
+                enc = D(0)
+                for b_ in balances:
+                    enc = enc + D(b_['days'])
                 extras['isFinalSettlement'] = True
                 extras['recoverLoansInFull'] = True
                 extras['deductFullTaxNow'] = True
                 extras['leaveEncashDays'] = fx(enc)
                 if policy['encashmentDivisor'] == 'bs_days':
-                    extras['leaveEncashDivisor'] = p['days']
+                    extras['leaveEncashDivisor'] = pp['days']
                 else:
                     n = _setting_number(policy['encashmentDivisor'])
-                    extras['leaveEncashDivisor'] = (int(n) if float(n).is_integer() else n) if n and not math.isnan(n) else p['days']
-                extras['forceFestivalAllowance'] = not y['festival']
+                    extras['leaveEncashDivisor'] = (int(n) if float(n).is_integer() else n) if n and not math.isnan(n) else pp['days']
+                festival_paid = bool(y['festival'])
+                other_year = _festival_context(emp, fy, settled_fy, run_id, pp['start_ad'])
+                if other_year:
+                    festival_paid, extras['monthsOfServiceInFy'] = other_year
+                extras['forceFestivalAllowance'] = not festival_paid
+                if not carries_salary and base.get('BASIC') is not None:
+                    extras['settlementBasic'] = fx(base['BASIC'])
                 notice = run['params'].get('noticePay')
                 if isinstance(notice, str) and not D(notice).is_zero():
                     inputs.append({'code': 'NOTICE_PAY', 'amount': fx(notice)} if D(notice) > 0
@@ -509,7 +781,6 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 if days > 0:
                     segs.append({**sg, 'from': start, 'days': days})
             revised = carries_salary and len(segs) > 1
-            base = emp['assignment']['base_amounts']
             base_amounts = {} if not carries_salary else blend_segments(segs) if revised else base
             if revised and base.get('BASIC') is not None:
                 extras['lastBasic'] = fx(base['BASIC'])
@@ -517,41 +788,46 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                         'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
                         'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
                         'festivalMonth': emp['festival_month']}
+            ot_text = to_fixed(ot_hours, 2) if run['run_type'] in OT_RUNS else '0'
+            if carries_salary:
+                # employedDays lets the engine prorate a joiner's or leaver's month correctly on the 26-day basis
+                # (docs/payroll-corrections.md §3.1); payslips locked before it was passed keep their recorded input.
+                attendance = {'paidDays': to_fixed(paid_days, 2), 'lopDays': to_fixed(lop, 2), 'otHours': ot_text,
+                              'employedDays': to_fixed(D(employed_days), 2), **ot_split(ot_slips)}
+            elif is_final:
+                # Settlement items only: no salary days (the regular run paid them), late overtime still paid.
+                attendance = {'paidDays': '0', 'lopDays': '0', 'otHours': ot_text, **ot_split(ot_slips)}
+            else:
+                attendance = {'paidDays': str(p['days']), 'lopDays': '0', 'otHours': '0'}
             input_: dict[str, Any] = {
                 'employee': employee,
-                'period': {'bsYear': p['bs_year'], 'bsMonth': p['bs_month'], 'daysInMonth': p['days'], 'fiscalYearStart': fy.start_year,
+                'period': {'bsYear': pp['bs_year'], 'bsMonth': pp['bs_month'], 'daysInMonth': pp['days'], 'fiscalYearStart': fy.start_year,
                            'monthIndexInFy': month_index},
                 'components': components, 'baseAmounts': base_amounts, 'inputs': inputs,
-                'attendance': ({'paidDays': to_fixed(paid_days, 2), 'lopDays': to_fixed(lop, 2),
-                                'otHours': to_fixed(ot_hours, 2) if run['run_type'] == RunType.REGULAR else '0'} if carries_salary
-                               else {'paidDays': str(p['days']), 'lopDays': '0', 'otHours': '0'}),
+                'attendance': attendance,
                 'ytd': {'taxable': y['taxable'], 'tdsPaid': y['tds'], 'retirementEmployee': y['ee'], 'retirementEmployer': y['er'],
                         'festivalPaid': bool(y['festival'])},
                 'declaration': {'lifePremium': (dcl or {}).get('life_premium') or '0', 'healthPremium': (dcl or {}).get('health_premium') or '0',
-                                'citMonthly': effective_cit(dcl, month_index), 'medicalCost': (dcl or {}).get('medical_cost') or '0',
+                                # CIT is a monthly contribution: a settlement after the regular run paid the month takes none.
+                                'citMonthly': '0' if is_final and not carries_salary else effective_cit(dcl, month_index),
+                                'medicalCost': (dcl or {}).get('medical_cost') or '0',
                                 'otherRetirementAnnual': (dcl or {}).get('other_retirement_annual') or '0',
                                 'donation': (dcl or {}).get('donation') or '0'},
                 'loans': loan_inputs if run['run_type'] == RunType.REGULAR or is_final else [], 'rules': rules, 'policy': dict(policy),
                 'extras': extras,
             }
-            if not carries_salary and run['run_type'] not in (RunType.ARREARS, RunType.BONUS) and not inputs:
+            if not carries_salary and run['run_type'] not in (RunType.ARREARS, RunType.BONUS) and not is_final and not inputs:
                 continue  # nothing to pay in a one-off run
+            arrears = None
             if run['run_type'] == RunType.ARREARS:
-                ref = referenced_gross(run['references_run_id'], emp['id'])
-                if not ref:
+                arrears = arrears_for(company_id, run, emp)
+                if not arrears:
                     continue
-                # Recompute the referenced period as if the current assignment had applied then.
-                as_if_extras = {k: v for k, v in extras.items() if k != 'recurringOverride'}
-                as_if = compute_payslip({**input_, 'extras': as_if_extras, 'baseAmounts': base, 'inputs': ref['inputs'], 'loans': [],
-                                         'attendance': ref['attendance'], 'ytd': ref['ytd']})
-                as_if_gross = D(0)
-                for ln in as_if['lines']:
-                    if ln['type'] == 'earning' and ln['code'] != 'ROUNDING':
-                        as_if_gross = as_if_gross + D(ln['amount'])
-                diff = as_if_gross - D(ref['gross'])
-                if not diff > 0:
-                    continue
-                input_['inputs'] = [{'code': 'ARREARS', 'amount': to_fixed(diff, 2), 'note': f"difference vs run {run['references_run_id']}"}]
+                input_['inputs'] = arrears['inputs']
+                # Statutory shares follow the basic pay inside the arrears; an overpayment recovered does not reverse
+                # contributions already deposited (that is settled with the fund).
+                if arrears['basic'] > 0:
+                    extras['arrearsBasic'] = to_fixed(arrears['basic'], 2)
             if run['run_type'] == RunType.BONUS:
                 bonus = (run['params'].get('bonusByEmployee') or {}).get(emp['id'])
                 if not bonus or not D(bonus) > 0:
@@ -562,9 +838,42 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 parts = '; '.join(f"{', '.join(f'{c} {v}' for c, v in sg['base_amounts'].items())} for {sg['days']} days from {sg['from']}" for sg in segs)
                 result['explain'].insert(0, {'code': 'SALARY_REVISION',
                                              'text': f'Salary changed during the period; base amounts are day-weighted: {parts}'})
+            if arrears:
+                for i, d_ in enumerate(arrears['detail']):
+                    result['explain'].insert(i, {'code': 'ARREARS', 'text': d_['text']})
+            if unscheduled:
+                how = {'unpaid': 'are not paid (company setting, Settings > Payroll)',
+                       'paid': 'are paid as worked (company setting, Settings > Payroll)'}.get(
+                    policy['unscheduledDays'], 'are paid as worked: pre-flight was overridden before the company decided how '
+                                               'such days are paid')
+                result['explain'].insert(0, {'code': 'UNSCHEDULED',
+                                             'text': f'{completeness.plural(unscheduled, "working day")} with no shift, roster '
+                                                     f'or shift assignment {how}'})
+            if missing:
+                result['explain'].insert(0, {'code': 'MISSING_ATTENDANCE',
+                                             'text': f'{completeness.plural(missing)} without an attendance record are paid as '
+                                                     'worked (pre-flight was overridden)'})
+            if is_final:
+                if paid_by:
+                    text = (f'The locked regular run of {pp_label} already paid the salary up to the exit on {emp["exit_date"]}; '
+                            'this payslip carries the settlement items only')
+                elif pp['id'] != p['id']:
+                    text = f'Final settlement for the exit on {emp["exit_date"]}: salary for {employed_days} day(s) of {pp_label}'
+                else:
+                    text = None
+                if text:
+                    result['explain'].insert(0, {'code': 'SETTLEMENT', 'text': text})
             flags = list(result['flags'])
             if revised:
                 flags.append('SalaryRevised')
+            if is_final and paid_by:
+                flags.append('SettlementItemsOnly')
+            if unscheduled:
+                flags.append('UnscheduledDays')
+            if missing:
+                flags.append('MissingAttendance')
+            if any(s['date'] < from_ for s in ot_slips) and emp['ot_eligible']:
+                flags.append('LateOvertime')
             prev_net = prev.get(emp['id'])
             if run['run_type'] == RunType.REGULAR:
                 if prev_net is None:
@@ -577,18 +886,31 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                     flags.append('HighOvertime')
             if not carries_salary and not recurring_override:
                 flags.append('NoRecurringReference')
-            if emp['exit_date'] and emp['exit_date'] <= p['end_ad']:
+            if emp['exit_date'] and emp['exit_date'] <= pp['end_ad']:
                 flags.append('LastMonth')
-            snapshot = {'input': input_, 'result': {'tax': result['tax'], 'ssfAllocation': result['ssfAllocation'],
-                                                    'loanInstallments': result['loanInstallments'], 'payableFraction': result['payableFraction']}}
+            snapshot: dict[str, Any] = {
+                'input': input_, 'result': {'tax': result['tax'], 'ssfAllocation': result['ssfAllocation'],
+                                            'loanInstallments': result['loanInstallments'], 'payableFraction': result['payableFraction']}}
+            if run['run_type'] in OT_RUNS:
+                # Exactly the overtime this payslip pays; the lock marks these slips (and only these) as posted.
+                snapshot['otSlips'] = ot_slips
+            if is_final:
+                snapshot['settlement'] = {'periodId': pp['id'], 'exitDate': emp['exit_date'], 'salaryCarried': carries_salary,
+                                          **({'paidByRunId': str(paid_by['run_id'])} if paid_by else {})}
+                snapshot['encashment'] = balances
+            if arrears:
+                snapshot['arrears'] = [{k: v for k, v in d_.items() if k != 'text'} for d_ in arrears['detail']]
+            if unscheduled or missing:
+                snapshot['days'] = {'unscheduled': unscheduled, 'unscheduledPolicy': policy['unscheduledDays'],
+                                    'unscheduledDeducted': to_fixed(unscheduled_lop, 2), 'missing': missing}
             ytd = {'gross': fx(D(y['gross']) + D(result['gross'])), 'taxable': fx(D(y['taxable']) + D(result['taxable'])),
                    'tds': fx(D(y['tds']) + D(result['tds'])), 'statutory': fx(D(y['ee']) + D(result['employeeStatutory']))}
             ps = Payslip.objects.create(
                 run_id=run_id, employee_id=emp['id'], inputs_snapshot=snapshot, rule_version_ids=rule_ids,
-                bs_days_in_month=p['days'], paid_days=result['paidDays'], lop_days=result['lopDays'], ot_hours=result['otHours'],
+                bs_days_in_month=pp['days'], paid_days=result['paidDays'], lop_days=result['lopDays'], ot_hours=result['otHours'],
                 gross=result['gross'], taxable=result['taxable'], tds=result['tds'], employee_statutory=result['employeeStatutory'],
                 employer_statutory=result['employerStatutory'], total_deductions=result['totalDeductions'], net=result['net'],
-                ytd=ytd, explain=result['explain'], flags=flags)
+                ytd=ytd, explain=result['explain'], flags=list(dict.fromkeys(flags)))
             PayslipLine.objects.bulk_create([
                 PayslipLine(payslip=ps, component_code=ln['code'], type=ln['type'], name_en=ln['nameEn'], name_ne=ln['nameNe'],
                             amount=ln['amount'], basis=ln['basis'], sort_order=ln['sortOrder']) for ln in result['lines']])
@@ -610,9 +932,12 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             'byEmployee': [{'employeeId': r['emp']['id'], 'empCode': r['emp']['emp_code'], 'net': r['result']['net'],
                             'previousNet': prev.get(r['emp']['id']), 'flags': r['result']['flags']} for r in results],
         }
-    runs(company_id).filter(pk=run_id).update(
+    # Conditional: a run approved or locked by someone else meanwhile is never put back to computed (SEC-A-22).
+    done = runs(company_id).filter(pk=run_id, status__in=COMPUTABLE).update(
         status=RunStatus.COMPUTED, computed_at=Now(), preflight=pf, totals=totals, variance=variance,
         maker_id=Coalesce(F('maker_id'), Value(actor_id, output_field=UUIDField()), output_field=UUIDField()))
+    if not done:
+        raise ConflictError('the run changed while it was being calculated; reload it')
     sync_run_holds(run_id)
     audit('compute', 'payroll_run', actor_id=actor_id, row_id=run_id, after=totals)
     return {'payslips': len(results), 'totals': totals, 'variance': variance}
@@ -636,14 +961,120 @@ def previous_nets(company_id: str, run: dict) -> dict[str, str]:
     return {str(e): str(n) for e, n in slips}
 
 
-def referenced_gross(ref_run_id: str, employee_id: str) -> dict | None:
+# ---------------------------------------------------------------- arrears (audit 05 §4.6 item 3)
+
+ARREARS_SOURCES = (RunType.REGULAR, RunType.FINAL_SETTLEMENT)
+
+
+def referenced_run_ids(run: dict) -> list[str]:
+    """The locked runs an arrears run corrects: params.referencesRunIds when given (several months), else the single
+    references_run_id."""
+    many = run['params'].get('referencesRunIds')
+    if isinstance(many, list) and many:
+        return [str(i) for i in many]
+    return [str(run['references_run_id'])] if run.get('references_run_id') else []
+
+
+def referenced_payslip(ref_run_id: str, employee_id: str) -> dict | None:
+    """What a locked run paid the employee: earnings without rounding, the basic line, the engine input it used and
+    the days it paid (the settled period of a final settlement)."""
     earnings = PayslipLine.objects.filter(payslip_id=OuterRef('pk'), type=PayslipLine.Type.EARNING).exclude(component_code='ROUNDING')
-    row = (Payslip.objects.filter(run_id=ref_run_id, employee_id=employee_id)
-           .annotate(earned=sum_of(earnings, 'amount', group='payslip_id')).values('earned', 'inputs_snapshot').first())
+    basic = PayslipLine.objects.filter(payslip_id=OuterRef('pk'), component_code='BASIC')
+    row = (Payslip.objects.filter(run_id=ref_run_id, employee_id=employee_id, run__locked_at__isnull=False)
+           .annotate(earned=sum_of(earnings, 'amount', group='payslip_id'), basic=sum_of(basic, 'amount', group='payslip_id'))
+           .values('earned', 'basic', 'inputs_snapshot', 'run__period_id', 'run__company_id').first())
     if not row:
         return None
-    i = row['inputs_snapshot']['input']
-    return {'gross': str(row['earned']), 'attendance': i['attendance'], 'inputs': i['inputs'], 'ytd': i['ytd']}
+    snap = row['inputs_snapshot'] or {}
+    period_id = ((snap.get('settlement') or {}).get('periodId')) or str(row['run__period_id'])
+    p = get_period(str(row['run__company_id']), period_id)
+    return {'runId': str(ref_run_id), 'gross': str(row['earned']), 'basic': str(row['basic']), 'input': snap.get('input') or {},
+            'period': p, 'salaryCarried': (snap.get('settlement') or {}).get('salaryCarried', True)}
+
+
+def assignment_segments(employee_id: str, start_ad: str, end_ad: str, join: str | None, exit_: str | None):
+    """The salary assignments in force (now) for the employee's days in [start, end], by effective date."""
+    lo = join if join and join > start_ad else start_ad
+    hi = exit_ if exit_ and exit_ < end_ad else end_ad
+    if lo > hi:
+        return None, []
+    a, b = date.fromisoformat(lo), date.fromisoformat(hi)
+    rows = list(SalaryAssignment.objects.filter(employee_id=employee_id, valid__overlap=DateRange(a, b, '[]')))
+    pick, segs = _window_segments(rows, a, b)
+    return pick, [sg for sg in (segs or []) if sg['days'] > 0]
+
+
+def _earned(result: dict) -> tuple[Decimal, Decimal]:
+    gross, basic = D(0), D(0)
+    for ln in result['lines']:
+        if ln['type'] == 'earning' and ln['code'] != 'ROUNDING':
+            gross = gross + D(ln['amount'])
+        if ln['code'] == 'BASIC':
+            basic = basic + D(ln['amount'])
+    return gross, basic
+
+
+def arrears_for(company_id: str, run: dict, emp: dict) -> dict | None:
+    """
+    Arrears of one employee: for each referenced locked run, the pay as if the salary assignments in force for that
+    period now had applied (day-weighted by their effective dates, with the run's own attendance, inputs, rules and
+    policy) less what was paid. The difference may be negative (an overpayment recovered). Returns the ARREARS inputs,
+    the basic-pay part of the difference (statutory shares are due on it) and an explanation per month.
+    """
+    inputs, detail, basic_diff = [], [], D(0)
+    for ref_id in referenced_run_ids(run):
+        ref = referenced_payslip(ref_id, emp['id'])
+        if not ref or not ref['salaryCarried'] or not ref['input']:
+            continue
+        rp = ref['period']
+        pick, segs = assignment_segments(emp['id'], rp['start_ad'], rp['end_ad'], emp['join_date'], emp['exit_date'])
+        if not pick:
+            continue
+        ri = ref['input']
+        base = blend_segments(segs) if len(segs) > 1 else pick['base_amounts']
+        comps = components_for(company_id, pick['structure_version_id'])
+        have = {c['code'] for c in comps}
+        comps = [*comps, *[c for c in ri.get('components') or [] if c['code'] not in have]]
+        extras = {k: v for k, v in (ri.get('extras') or {}).items() if k not in ('recurringOverride', 'arrearsBasic', 'lastBasic')}
+        if len(segs) > 1 and pick['base_amounts'].get('BASIC') is not None:
+            extras['lastBasic'] = fx(pick['base_amounts']['BASIC'])
+        as_if = compute_payslip({**ri, 'components': comps, 'baseAmounts': base, 'loans': [], 'extras': extras})
+        due, due_basic = _earned(as_if)
+        diff = due - D(ref['gross'])
+        if diff.is_zero():
+            continue
+        label = f"{bs_month_name(rp['bs_year'], rp['bs_month'])} {rp['bs_year']}"
+        inputs.append({'code': 'ARREARS', 'amount': to_fixed(diff, 2), 'note': f'difference for {label} (run {ref_id})'})
+        basic_diff = basic_diff + (due_basic - D(ref['basic']))
+        parts = '; '.join(f"{', '.join(f'{c} {v}' for c, v in sg['base_amounts'].items())} for {sg['days']} days from {sg['from']}"
+                          for sg in segs)
+        detail.append({'runId': ref_id, 'periodId': rp['id'], 'paid': fx(ref['gross']), 'due': to_fixed(due, 2),
+                       'difference': to_fixed(diff, 2), 'basicDifference': to_fixed(due_basic - D(ref['basic']), 2),
+                       'text': f'{label}: paid {fx(ref["gross"])}, due {to_fixed(due, 2)} with the salary in force for that period '
+                               f'({parts}); difference {to_fixed(diff, 2)}'})
+    if not inputs:
+        return None
+    return {'inputs': inputs, 'basic': basic_diff, 'detail': detail}
+
+
+def _arrears_checks(company_id: str, run: dict, blockers: list[dict], warnings: list[dict]) -> None:
+    """Pre-flight of an arrears run: who has no salary assignment for a referenced period (no arrears for them)."""
+    missing: list[str] = []
+    for ref_id in referenced_run_ids(run):
+        slips = Payslip.objects.filter(run_id=ref_id, run__company_id=company_id).values_list(
+            'employee_id', 'employee__emp_code', 'employee__join_date', 'employee__exit_date', 'inputs_snapshot', 'run__period_id')
+        only = run['params'].get('employeeIds')
+        if isinstance(only, list):
+            slips = slips.filter(employee_id__in=[as_uuid(i) for i in only])
+        for eid, code, join, exit_, snap, period_id in slips:
+            pid = ((snap or {}).get('settlement') or {}).get('periodId') or str(period_id)
+            rp = get_period(company_id, pid)
+            pick, _ = assignment_segments(str(eid), rp['start_ad'], rp['end_ad'], iso(join), iso(exit_))
+            if not pick:
+                missing.append(f"{code}: {bs_month_name(rp['bs_year'], rp['bs_month'])} {rp['bs_year']}")
+    if missing:
+        warnings.append({'code': 'arrears_no_assignment', 'count': len(missing), 'employees': missing,
+                         'message': 'No salary assignment covers these employees in a referenced period; no arrears are worked out for them'})
 
 
 # ---------------------------------------------------------------- lifecycle (plan §9.5, §11.8)
@@ -658,8 +1089,9 @@ def review_run(company_id: str, run_id: str, actor_id: str, notes: str | None = 
     audit('review', 'payroll_run', actor_id=actor_id, row_id=run['id'])
 
 
-# Audit actions on a run that make someone one of its preparers (with review_run's maker_id).
-PREPARER_ACTIONS = ('create', 'compute', 'preflight_override', 'inputs', 'review')
+# Audit actions on a run that make someone one of its preparers (with review_run's maker_id). Reopening an approved run
+# counts: whoever reopened it cannot also approve it again.
+PREPARER_ACTIONS = ('create', 'compute', 'preflight_override', 'inputs', 'review', 'reopen')
 
 
 def run_preparers(run: dict) -> set[str]:
@@ -700,6 +1132,155 @@ def approve_run(company_id: str, run_id: str, approver_id: str, roles) -> dict:
     return {'signature': signature, 'approved': True}
 
 
+# ---------------------------------------------------------------- corrections before lock, and after (audit 05 §4.6 item 4)
+#
+# A locked run never changes (database triggers; locked payslips are the record of what was paid). Before the lock a
+# run can be sent back (rejected at approval, reopened after approval) or cancelled, always with a reason and an audit
+# entry. After the lock, corrections go through a supplementary or arrears run, whose lines may be negative.
+
+CANCELLABLE = (RunStatus.DRAFT, RunStatus.PREFLIGHT_FAILED, RunStatus.COMPUTED, RunStatus.REVIEWED, RunStatus.APPROVED)
+
+
+def _locked_row(company_id: str, run_id: str) -> dict:
+    """The run, with its row locked for the rest of the transaction (two people acting at once queue up)."""
+    r = runs(company_id).select_for_update().filter(pk=as_uuid(run_id)).values().first()
+    if not r:
+        raise NotFoundError('payroll run not found')
+    return _run(r)
+
+
+def _require_hr(roles, what: str) -> None:
+    if 'hr' not in roles and 'admin' not in roles:
+        raise ForbiddenError(f'{what} requires the HR role')
+
+
+def _not_a_preparer(company_id: str, run: dict, actor_id: str, what: str) -> None:
+    """With separate approval on (the default), the checker's actions are not open to the run's preparers."""
+    from hajiri.core.safeguards import no_one_else
+    from hajiri.notifications.service import user_ids_with_role
+    if not payroll_policy(company_id)['separateApprover']:
+        return
+    preparers = run_preparers(run)
+    if str(actor_id) in preparers:
+        if not [u for u in user_ids_with_role(company_id, 'hr') if u not in preparers]:
+            raise ConflictError(no_one_else('separateApprover', f'{what} (everyone with the HR role prepared this run)'))
+        raise ForbiddenError(f'a different HR user must {what}: you created, calculated, reviewed, reopened or added inputs to this run')
+
+
+@transaction.atomic
+def reject_run(company_id: str, run_id: str, actor_id: str, roles, reason: str) -> dict:
+    """The approver sends a reviewed run back to the preparers (status computed), with the reason."""
+    _require_hr(roles, 'rejecting a pay run')
+    run = _locked_row(company_id, run_id)
+    if run['status'] != RunStatus.REVIEWED:
+        raise ConflictError(f"run is {run['status']}; only a reviewed run waiting for approval can be rejected")
+    _not_a_preparer(company_id, run, actor_id, 'reject this pay run')
+    rejection = {'reason': reason, 'by': str(actor_id), 'at': iso_ms(datetime.now(timezone.utc))}
+    runs(company_id).filter(pk=run['id'], status=RunStatus.REVIEWED).update(
+        status=RunStatus.COMPUTED, reviewed_at=None, params={**run['params'], 'rejection': rejection})
+    audit('reject', 'payroll_run', actor_id=actor_id, row_id=run['id'], before={'status': run['status']}, after={'reason': reason})
+    return {'status': RunStatus.COMPUTED}
+
+
+@transaction.atomic
+def reopen_run(company_id: str, run_id: str, actor_id: str, roles, reason: str) -> dict:
+    """An approved run that is not locked goes back to computed so it can be corrected; the approval is withdrawn and
+    the run needs approving again (by someone other than the person who reopened it, with separate approval on)."""
+    _require_hr(roles, 'reopening a pay run')
+    run = _locked_row(company_id, run_id)
+    if run['locked_at'] or run['status'] != RunStatus.APPROVED:
+        raise ConflictError(f"run is {run['status']}; only an approved run that is not locked can be reopened"
+                            + (' (correct a locked run with a supplementary or arrears run)' if run['locked_at'] else ''))
+    runs(company_id).filter(pk=run['id'], status=RunStatus.APPROVED, locked_at__isnull=True).update(
+        status=RunStatus.COMPUTED, approved_at=None, checker_id=None, approval_signature=None, reviewed_at=None)
+    audit('reopen', 'payroll_run', actor_id=actor_id, row_id=run['id'],
+          before={'status': run['status'], 'approvedBy': run.get('checker_id'), 'signature': run.get('approval_signature')},
+          after={'reason': reason})
+    return {'status': RunStatus.COMPUTED}
+
+
+@transaction.atomic
+def cancel_run(company_id: str, run_id: str, actor_id: str, roles, reason: str) -> dict:
+    """Withdraw a run before it is locked: its payslips are removed, the expense payouts and held pay it had claimed
+    go back to the queue, holds placed in it are cancelled. A locked run cannot be cancelled."""
+    from hajiri.db.models import PayrollHold
+    from hajiri.expenses.payroll import release_run_payouts
+    _require_hr(roles, 'cancelling a pay run')
+    run = _locked_row(company_id, run_id)
+    if run['locked_at'] or run['status'] not in CANCELLABLE:
+        raise ConflictError(f"run is {run['status']}; a locked run cannot be cancelled (correct it with a supplementary or "
+                            'arrears run)' if run['locked_at'] else f"run is {run['status']}; it cannot be cancelled")
+    removed = Payslip.objects.filter(run_id=run['id']).count()
+    PayslipLine.objects.filter(payslip__run_id=run['id']).delete()
+    Payslip.objects.filter(run_id=run['id']).delete()
+    release_run_payouts(run['id'])
+    release_run_claims(run['id'])
+    PayrollHold.objects.filter(run_id=run['id'], status=PayrollHold.Status.HELD).update(
+        status=PayrollHold.Status.CANCELLED, release_note='pay run cancelled')
+    cancellation = {'reason': reason, 'by': str(actor_id), 'at': iso_ms(datetime.now(timezone.utc)), 'from': run['status']}
+    runs(company_id).filter(pk=run['id'], status=run['status'], locked_at__isnull=True).update(
+        status=RunStatus.CANCELLED, totals={}, variance={}, approved_at=None, checker_id=None, approval_signature=None,
+        params={**run['params'], 'cancellation': cancellation})
+    audit('cancel', 'payroll_run', actor_id=actor_id, row_id=run['id'], before={'status': run['status'], 'payslips': removed},
+          after={'reason': reason})
+    return {'status': RunStatus.CANCELLED, 'payslipsRemoved': removed}
+
+
+@transaction.atomic
+def mark_run(company_id: str, run_id: str, actor_id: str, roles, to: str, reference: str | None = None) -> dict:
+    """Record that a locked run's net pay was transferred (disbursed) and then that its TDS and contributions were filed.
+    HR only; with separate approval on, someone who did not prepare the run. Audited with the bank or filing reference."""
+    _require_hr(roles, 'marking a pay run as paid or filed')
+    run = _locked_row(company_id, run_id)
+    need = RunStatus.LOCKED if to == RunStatus.DISBURSED else RunStatus.DISBURSED
+    if not run['locked_at'] or run['status'] != need:
+        raise ConflictError(f"run is {run['status']}; " + ('only a locked run can be marked as paid' if to == RunStatus.DISBURSED
+                                                           else 'mark the run as paid before marking it as filed'))
+    _not_a_preparer(company_id, run, actor_id, 'mark this pay run as paid or filed')
+    stamp = {'disbursed_at': Now()} if to == RunStatus.DISBURSED else {'filed_at': Now()}
+    runs(company_id).filter(pk=run['id'], status=need).update(status=to, **stamp)
+    audit('mark_disbursed' if to == RunStatus.DISBURSED else 'mark_filed', 'payroll_run', actor_id=actor_id, row_id=run['id'],
+          before={'status': need}, after={'status': to, **({'reference': reference} if reference else {})})
+    return {'status': to}
+
+
+def _assert_overtime_unchanged(run_id: str) -> None:
+    """Lock: the overtime a payslip pays must still be approved with the same minutes (not rejected, re-approved,
+    turned into substitute leave or paid by another run since the calculation)."""
+    want: dict[str, int] = {}
+    for snap in Payslip.objects.filter(run_id=run_id).values_list('inputs_snapshot', flat=True):
+        for sl in (snap or {}).get('otSlips') or []:
+            want[sl['id']] = sl['min']
+    if not want:
+        return
+    # Row locks (SEC-A-22): a decision on one of these slips while the run locks (a rejection, or substitute leave given
+    # instead of pay: the overtime screens lock the slip too) waits for the lock, then finds the slip posted.
+    now = {str(i): m for i, st, m in OtSlip.objects.select_for_update().filter(pk__in=list(want))
+           .values_list('id', 'status', 'approved_min') if st == OtSlip.Status.APPROVED}
+    if now != want:
+        raise ConflictError('overtime included in this run changed (rejected, re-approved, turned into substitute leave or paid '
+                            'by another run) since it was calculated; calculate the run again')
+
+
+def _post_overtime(run: dict, pp: dict) -> int:
+    """Lock: mark as posted exactly the overtime slips the payslips paid, recorded when the run was calculated. Slips
+    approved after that stay approved and are paid by the next run."""
+    n = 0
+    for pid, eid, snap in Payslip.objects.filter(run_id=run['id']).values_list('id', 'employee_id', 'inputs_snapshot'):
+        slips = (snap or {}).get('otSlips')
+        if slips is None:
+            if run['run_type'] != RunType.REGULAR:
+                continue
+            # Calculated before this rule existed: the earlier behaviour (approved slips of the period).
+            qs = OtSlip.objects.filter(employee_id=eid, local_date__range=(pp['start_ad'], pp['end_ad']), status=OtSlip.Status.APPROVED)
+        elif slips:
+            qs = OtSlip.objects.filter(pk__in=[sl['id'] for sl in slips], employee_id=eid, status=OtSlip.Status.APPROVED)
+        else:
+            continue
+        n += qs.update(status=OtSlip.Status.POSTED, posted_payslip_id=pid)
+    return n
+
+
 def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
     from hajiri.attendance.service import lock_attendance
     from hajiri.expenses.payroll import settle_run_payouts
@@ -709,21 +1290,29 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
     if run['status'] != RunStatus.APPROVED:
         raise ConflictError(f"run is {run['status']}; approve it first")
     p = get_period(company_id, run['period_id'])
+    pp = pay_period(company_id, run, p)
     with transaction.atomic():
-        # A run scoped to specific employees locks only their attendance; a regular run locks the period.
+        # Never two payments for the same days: a settled leaver is not locked into the regular run, and a settlement
+        # does not pay salary a regular run locked meanwhile already paid.
+        if run['run_type'] == RunType.REGULAR:
+            settlement.assert_regular_run_lockable(company_id, run, p)
+        if run['run_type'] == RunType.FINAL_SETTLEMENT:
+            settlement.assert_settlement_lockable(company_id, run)
+            settlement.assert_balances_unchanged(run_id)
+        _assert_overtime_unchanged(run_id)
+        # Conditional: two people locking (or one locking while another reopens) cannot both act (SEC-A-22).
+        if not runs(company_id).filter(pk=run_id, status=RunStatus.APPROVED).update(status=RunStatus.LOCKED, locked_at=Now()):
+            raise ConflictError('the run changed meanwhile; reload it')
+        # A run scoped to specific employees locks only their attendance (of the days it pays); a regular run locks the period.
         only = run['params'].get('employeeIds')
         if isinstance(only, list):
             n = (latest_days().for_company(company_id)
-                 .filter(employee_id__in=[as_uuid(i) for i in only], local_date__range=(p['start_ad'], p['end_ad']), locked_at__isnull=True)
+                 .filter(employee_id__in=[as_uuid(i) for i in only], local_date__range=(pp['start_ad'], pp['end_ad']), locked_at__isnull=True)
                  .update(locked_at=Now()))
         else:
             n = lock_attendance(company_id, p['start_ad'], p['end_ad'])
             periods(company_id).filter(pk=p['id']).update(attendance_locked_at=Coalesce(F('attendance_locked_at'), Now()))
-        runs(company_id).filter(pk=run_id).update(status=RunStatus.LOCKED, locked_at=Now())
-        if run['run_type'] == RunType.REGULAR:
-            slip = Payslip.objects.filter(run_id=run_id, employee_id=OuterRef('employee_id'))
-            (OtSlip.objects.filter(Exists(slip), local_date__range=(p['start_ad'], p['end_ad']), status=OtSlip.Status.APPROVED)
-             .update(status=OtSlip.Status.POSTED, posted_payslip_id=Subquery(slip.values('id')[:1])))
+        posted = _post_overtime(run, pp)
         installments = []
         for sl_id, snapshot in Payslip.objects.filter(run_id=run_id).values_list('id', 'inputs_snapshot'):
             for li in ((snapshot or {}).get('result') or {}).get('loanInstallments') or []:
@@ -735,7 +1324,11 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
             Loan.objects.filter(pk__in=loan_ids, principal__lte=repaid).update(status=Loan.Status.CLOSED)
         settle_run_payouts(run_id)
         settle_run_releases(run_id, actor_id)
-        audit('lock', 'payroll_run', actor_id=actor_id, row_id=run_id, after={'attendanceLocked': n})
+        # Leave paid out by a final settlement leaves the ledger (once per payslip and leave type).
+        encashed = settlement.debit_encashment(run_id, actor_id) if run['run_type'] == RunType.FINAL_SETTLEMENT else 0
+        audit('lock', 'payroll_run', actor_id=actor_id, row_id=run_id,
+              after={'attendanceLocked': n, **({'overtimePosted': posted} if posted else {}),
+                     **({'leaveEncashmentRows': encashed} if encashed else {})})
     # Company setting: payslips go to employees as soon as the run is locked (otherwise HR publishes them).
     published = publish_run(company_id, run_id, actor_id) if payroll_policy(company_id)['publishOnLock'] else 0
     return {'attendanceLocked': n, 'published': published}
@@ -762,7 +1355,7 @@ def publish_run(company_id: str, run_id: str, actor_id: str) -> int:
 # ---------------------------------------------------------------- bonus pool (plan §11.6)
 
 WORKED = (Day.PRESENT, Day.HALF_DAY, Day.HALF_DAY_LEAVE, Day.WFH, Day.ON_LEAVE)
-NOT_SCHEDULED = (Day.WEEKLY_OFF, Day.HOLIDAY, Day.OFF_SHIFT)
+NOT_SCHEDULED = (Day.WEEKLY_OFF, Day.HOLIDAY, Day.OFF_SHIFT, Day.UNSCHEDULED)
 
 
 def bonus_allocation(company_id: str, fiscal_year_start: int, net_profit: str) -> dict:

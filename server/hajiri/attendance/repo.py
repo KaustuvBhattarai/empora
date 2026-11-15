@@ -135,6 +135,15 @@ def resolve_shift(employee_id: str, local_date: str) -> Shift | None:
     return get_shift(str(shift_id)) if shift_id else None
 
 
+def has_schedule(employee_id: str, local_date: str) -> bool:
+    """Whether anything schedules the day: an approved shift change, a roster row (an "Off" cell has no shift) or a
+    shift assignment. An employed person's day with none of them is Unscheduled, not OffShift (SEC-C-05)."""
+    d = date.fromisoformat(local_date)
+    return (Reg.objects.filter(employee_id=employee_id, local_date=d, kind=Reg.Kind.SHIFT_CHANGE, status=Reg.Status.APPROVED).exists()
+            or Roster.objects.filter(employee_id=employee_id, local_date=d).exists()
+            or ShiftAssignment.objects.filter(employee_id=employee_id, valid__contains=d).exists())
+
+
 def regular_shift(employee_id: str, local_date: str) -> Shift | None:
     """The employee's regular shift on the date (shift_assignment), ignoring the roster and corrections: what a roster
     "Off" day is measured with, so work on it counts as off-day work."""

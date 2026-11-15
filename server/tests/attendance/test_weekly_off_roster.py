@@ -46,8 +46,9 @@ def test_a_roster_off_cell_without_any_regular_shift_is_still_a_weekly_off(demo)
     day = recompute_day(sita, TUESDAY).day
     assert day.status == 'WeeklyOff' and day.worked_min == 0
     assert [(f.kind, f.count) for f in day.flags] == [('OffDayPunches', 1)]
-    # A day with no shift and no roster row keeps the no-shift classification (not this module's path).
-    assert recompute_day(sita, MONDAY).day.status == 'OffShift'
+    # A day with no shift and no roster row keeps the no-shift classification (not this module's path): a working day
+    # with nothing scheduled is Unscheduled (SEC-C-05, payroll).
+    assert recompute_day(sita, MONDAY).day.status == 'Unscheduled'
 
 
 def test_work_rostered_on_the_usual_day_off_is_an_ordinary_working_day(demo):

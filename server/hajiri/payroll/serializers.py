@@ -121,6 +121,8 @@ class ComponentIn(serializers.Serializer):
     rounding = serializers.ChoiceField(ROUNDINGS, default=SalaryComponent.Rounding.PAISA)
     sortOrder = serializers.IntegerField(default=100)
     active = serializers.BooleanField(default=True)
+    # An earning that may carry a negative one-time amount (a reversal that reduces gross and taxable pay).
+    allowNegative = serializers.BooleanField(required=False)
 
 
 class ComponentPatchIn(ComponentIn):
@@ -141,11 +143,17 @@ def component_list():
 class StructureIn(serializers.Serializer):
     code = text(min=1, max=20)
     nameEn = text(min=1)
+    nameNe = text(max=120, required=False, null=True)
     components = component_list()
 
 
 class StructureVersionIn(serializers.Serializer):
     components = component_list()
+
+
+class StructurePatchIn(serializers.Serializer):
+    nameEn = text(min=1, max=120)
+    nameNe = text(max=120, required=False, null=True)
 
 
 class EmployeeQueryIn(serializers.Serializer):
@@ -191,6 +199,12 @@ class DeclarationVerifyIn(serializers.Serializer):
     decision = serializers.ChoiceField(('verified', 'rejected'))
     reason = text(trim=True, max=500, required=False)
 
+    def validate(self, attrs):
+        # A rejection always says why: the employee sees the reason with the rejected declaration.
+        if attrs.get('decision') == 'rejected' and not (attrs.get('reason') or '').strip():
+            raise serializers.ValidationError({'reason': 'Give a reason for the rejection'})
+        return attrs
+
 
 class LoanIn(serializers.Serializer):
     employeeId = serializers.UUIDField()
@@ -200,6 +214,14 @@ class LoanIn(serializers.Serializer):
     startBsYear = serializers.IntegerField()
     startBsMonth = bs_month()
     note = text(required=False)
+
+
+class LoanPatchIn(serializers.Serializer):
+    """Change the instalment, pause or resume recovery, or close a loan (with a reason when money is still owed)."""
+    emi = money(required=False)
+    status = serializers.ChoiceField(('active', 'paused', 'closed'), required=False)
+    note = text(max=500, required=False, null=True)
+    reason = text(trim=True, max=500, required=False)
 
 
 # ---------------------------------------------------------------- periods and runs
@@ -213,6 +235,8 @@ class RunIn(serializers.Serializer):
     periodId = serializers.UUIDField()
     runType = serializers.ChoiceField(RUN_TYPES, default=PayrollRun.RunType.REGULAR)
     referencesRunId = serializers.UUIDField(required=False)
+    # Arrears covering several locked months at once (each a regular or final settlement run).
+    referencesRunIds = uuid_list(required=False, min_length=1, max_length=24)
     employeeIds = uuid_list(required=False)
     noticePay = money(required=False)
     notes = text(max=1000, required=False)
@@ -233,6 +257,21 @@ class InputLineIn(serializers.Serializer):
 
 class InputsIn(serializers.Serializer):
     inputs = InputLineIn(many=True, allow_empty=False, max_length=5000)
+
+
+class InputPatchIn(serializers.Serializer):
+    amount = money(required=False)
+    note = text(max=200, required=False, null=True)
+
+
+class ReasonIn(serializers.Serializer):
+    """Why a run is rejected, reopened or cancelled (kept in the audit log)."""
+    reason = text(trim=True, min=5, max=500)
+
+
+class MarkIn(serializers.Serializer):
+    """The bank batch or filing reference, optional."""
+    reference = text(trim=True, max=200, required=False)
 
 
 class ComputeIn(serializers.Serializer):
@@ -329,6 +368,12 @@ class VarianceQueryIn(serializers.Serializer):
 
 class LiabilityQueryIn(serializers.Serializer):
     asOf = IsoDateField(required=False)
+    format = _format()
+
+
+class NoShiftQueryIn(serializers.Serializer):
+    bsYear = fiscal_year(required=False)
+    bsMonth = bs_month(required=False)
     format = _format()
 
 

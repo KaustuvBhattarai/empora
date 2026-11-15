@@ -126,6 +126,15 @@ def structures(request):
     return Response(services.list_structures(request.user))
 
 
+@extend_schema(request=s.StructurePatchIn, responses=dict)
+@api_view(['PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def structure(request, id):
+    return Response(services.update_structure(request.user, id, _body(request)))
+
+
 @extend_schema(request=s.StructureVersionIn, responses={201: dict})
 @api_view(['POST'])
 @authentication_classes(AUTH)
@@ -147,6 +156,15 @@ def assignments(request):
         # With maker-checker on, the salary waits for a second HR user: 202 with the request id.
         return Response(r, status=202) if r.get('pending') else _created(r)
     return Response(services.list_assignments(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.EmployeeQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def assignment_history(request):
+    # One person's salary history: in force, replaced versions, and each change with its (decrypted) amounts.
+    return Response(services.assignment_history(request.user, _query(request)))
 
 
 # ---------------------------------------------------------------- declarations, loans, tax savings
@@ -183,6 +201,15 @@ def loans(request):
     if request.method == 'POST':
         return _created(services.create_loan(request.user, _body(request)))
     return Response(services.list_loans(request.user, _query(request)))
+
+
+@extend_schema(request=s.LoanPatchIn, responses=dict)
+@api_view(['PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def loan(request, id):
+    return Response(services.update_loan(request.user, id, _body(request)))
 
 
 @extend_schema(methods=['GET'], parameters=[s.SavingsQueryIn], responses=dict)
@@ -283,6 +310,14 @@ def run_lock_attendance(request, id):
     return Response(services.run_lock_attendance(request.user, id))
 
 
+@extend_schema(request=None, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_missing_days(request, id):
+    return Response(services.run_missing_days(request.user, id))
+
+
 @extend_schema(methods=['POST'], request=s.InputsIn, responses={201: dict})
 @extend_schema(methods=['GET'], responses=dict)
 @api_view(['GET', 'POST'])
@@ -293,6 +328,19 @@ def run_inputs(request, id):
     if request.method == 'POST':
         return _created(services.add_inputs(request.user, id, _body(request)))
     return Response(services.list_inputs(request.user, id))
+
+
+@extend_schema(methods=['PATCH'], request=s.InputPatchIn, responses=dict)
+@extend_schema(methods=['DELETE'], responses=dict)
+@api_view(['PATCH', 'DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_input(request, id, input_id):
+    """Correct or remove a one-time input before the run is approved."""
+    if request.method == 'DELETE':
+        return Response(services.delete_input(request.user, id, input_id))
+    return Response(services.update_input(request.user, id, input_id, _body(request)))
 
 
 @extend_schema(request=s.ComputeIn, responses=dict)
@@ -335,6 +383,56 @@ def run_lock(request, id):
 @permission_classes(PAYROLL)
 def run_publish(request, id):
     return Response(services.publish(request.user, id))
+
+
+@extend_schema(request=s.ReasonIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_reject(request, id):
+    """The approver sends a reviewed run back to the preparers, with a reason."""
+    return Response(services.reject(request.user, id, _body(request)))
+
+
+@extend_schema(request=s.ReasonIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_reopen(request, id):
+    """An approved run that is not locked goes back to computed (the approval is withdrawn), with a reason."""
+    return Response(services.reopen(request.user, id, _body(request)))
+
+
+@extend_schema(request=s.ReasonIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_cancel(request, id):
+    """Withdraw a run before it is locked, with a reason."""
+    return Response(services.cancel(request.user, id, _body(request)))
+
+
+@extend_schema(request=s.MarkIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_mark_disbursed(request, id):
+    """Record that the locked run's net pay was transferred."""
+    return Response(services.mark(request.user, id, 'disbursed', _body(request)))
+
+
+@extend_schema(request=s.MarkIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_mark_filed(request, id):
+    """Record that the paid run's TDS and contributions were filed."""
+    return Response(services.mark(request.user, id, 'filed', _body(request)))
 
 
 @extend_schema(request=s.HoldIn, responses={201: dict})
@@ -535,6 +633,18 @@ def report_leave_liability(request):
     r = compliance.leave_liability(request.user, _query(request))
     if r['format'] == 'json':
         return Response({'asOf': r['asOf'], 'divisor': r['divisor'], 'total': r['total'], 'byDepartment': r['byDepartment'], 'rows': r['rows']})
+    return report_csv(r)
+
+
+@extend_schema(parameters=[s.NoShiftQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_no_shift(request):
+    r = services.no_shift_report(request.user, _query(request))
+    if r['format'] == 'json':
+        return Response({k: r[k] for k in ('period', 'salaried', 'totals', 'rows')})
     return report_csv(r)
 
 

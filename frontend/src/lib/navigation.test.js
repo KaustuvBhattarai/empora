@@ -148,7 +148,7 @@ describe('visibleNav per role', () => {
 
   it('shows each specialist only their own area', () => {
     const p = menu(ROLE.payroll);
-    expect(p.payroll).toHaveLength(7);
+    expect(p.payroll).toHaveLength(8); // includes Employees without a shift (SEC-C-05)
     expect(p['payroll-setup']).toEqual(['/payroll/structures', '/payroll/opening-balances', '/payroll/rules']);
     expect(p.employees).toBeUndefined();
     expect(p.attendance).toBeUndefined();
