@@ -1,10 +1,13 @@
 import { lazy } from 'react';
 import { Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { Layout } from './components/Layout';
-import { RequireEmployee, RequireRole } from './auth/RequireRole';
-import { AREA } from './lib/access';
+import { PageLoader } from './components/feedback';
+import { RequireRole } from './auth/RequireRole';
+import { RouteGuard } from './auth/RouteGuard';
 import { useAuth } from './auth/AuthProvider';
-import { FeatureRoute, FeaturesProvider } from './lib/features';
+import { FeaturesProvider, useFeatures } from './lib/features';
+import { landingPath } from './lib/navigation';
+import { useAccess } from './lib/useAccess';
 import { CompaniesProvider, useCompanies } from './auth/CompaniesProvider';
 import {
   AttendanceHub,
@@ -48,21 +51,23 @@ const CareersPage = lazy(() => import('./pages/hiring/CareersPage'));
 const KioskPage = lazy(() => import('./pages/field/KioskPage'));
 const TasksPage = lazy(() => import('./pages/tasks/TasksPage'));
 
-/** Everyone lands where their work is: employees on their own day, HR on the overview, managers on approvals. */
+/**
+ * "/" is the landing page (lib/navigation landingPath): people with an employee record get their own day; everyone
+ * else goes where their role's work is (HR the overview, an executive insights, payroll its pay runs, a manager the
+ * approvals, …). Nobody lands on an empty state.
+ */
 function Home() {
-  const { user, hasRole } = useAuth();
+  const { user } = useAuth();
+  const { loading } = useCompanies();
+  const { loaded } = useFeatures();
+  const ctx = useAccess();
   if (user?.employeeId) return <HomePage />;
-  if (hasRole('hr')) return <Navigate to="/overview" replace />;
-  if (hasRole('manager')) return <Navigate to="/approvals" replace />;
-  return <HomePage />;
+  if (loading || !loaded) return <PageLoader />;
+  return <Navigate to={landingPath(ctx)} replace />;
 }
 
-/** The Group hub, once GET /me/companies says this person may open it. */
-function GroupRoute() {
-  const { access, loading } = useCompanies();
-  if (loading) return null;
-  return access.hub ? <GroupHub /> : <Navigate to="/" replace />;
-}
+/** A page behind the guard of its base address (lib/navigation ROUTE_GUARDS). */
+const guard = (path, element) => <RouteGuard path={path}>{element}</RouteGuard>;
 
 function EmployeeRedirect() {
   const { id } = useParams();
@@ -111,39 +116,16 @@ export function App() {
           }
         >
           <Route path="/" element={<Home />} />
-          <Route element={<RequireEmployee />}>
-            <Route path="/me/attendance/*" element={<MyAttendanceHub />} />
-            <Route path="/me/timesheet" element={<TimesheetHub />} />
-            <Route path="/me/claims/*" element={<MyClaimsHub />} />
-            <Route path="/me/growth/*" element={<GrowthHub />} />
-            <Route path="/me/leave" element={<LeavePage />} />
-            <Route path="/me/payslips" element={<MyPayHub />} />
-            <Route path="/me/payslips/tax" element={<MyPayHub />} />
-          </Route>
-          <Route
-            path="/me/help/*"
-            element={
-              <FeatureRoute feature="helpdesk">
-                <HelpHub />
-              </FeatureRoute>
-            }
-          />
-          <Route
-            path="/tasks"
-            element={
-              <FeatureRoute feature="tasks">
-                <TasksPage />
-              </FeatureRoute>
-            }
-          />
-          <Route
-            path="/tasks/:boardId"
-            element={
-              <FeatureRoute feature="tasks">
-                <TasksPage />
-              </FeatureRoute>
-            }
-          />
+          <Route path="/me/attendance/*" element={guard('/me/attendance', <MyAttendanceHub />)} />
+          <Route path="/me/timesheet" element={guard('/me/timesheet', <TimesheetHub />)} />
+          <Route path="/me/claims/*" element={guard('/me/claims', <MyClaimsHub />)} />
+          <Route path="/me/growth/*" element={guard('/me/growth', <GrowthHub />)} />
+          <Route path="/me/leave" element={guard('/me/leave', <LeavePage />)} />
+          <Route path="/me/payslips" element={guard('/me/payslips', <MyPayHub />)} />
+          <Route path="/me/payslips/tax" element={guard('/me/payslips/tax', <MyPayHub />)} />
+          <Route path="/me/help/*" element={guard('/me/help', <HelpHub />)} />
+          <Route path="/tasks" element={guard('/tasks', <TasksPage />)} />
+          <Route path="/tasks/:boardId" element={guard('/tasks', <TasksPage />)} />
           <Route path="/people/*" element={<PeopleHub />} />
           <Route path="/engage/*" element={<EngageHub />} />
           {/* HR opens any payslip here from the pay run, so this one is not limited to employees. */}
@@ -152,43 +134,24 @@ export function App() {
           <Route path="/me/profile/*" element={<ProfileHub />} />
           {/* Anyone can be asked to approve (a named person or a group member in a flow); the inbox shows only their items. */}
           <Route path="/approvals" element={<ApprovalsPage />} />
-          <Route path="/group/*" element={<GroupRoute />} />
-          <Route element={<RequireRole roles={['manager', ...AREA.attendance]} />}>
-            <Route path="/attendance/*" element={<AttendanceHub />} />
-            <Route path="/leave/*" element={<LeaveHub />} />
-          </Route>
-          <Route element={<RequireRole roles={['manager', 'hr']} />}>
-            <Route path="/expenses/*" element={<ExpensesHub />} />
-            <Route path="/performance/*" element={<PerformanceHub />} />
-          </Route>
-          <Route element={<RequireRole roles={['manager', ...AREA.hiring]} />}>
-            <Route path="/hiring/*" element={<HiringHub />} />
-          </Route>
-          <Route element={<RequireRole roles={AREA.insights} />}>
-            <Route path="/overview" element={<DashboardPage />} />
-            <Route path="/insights" element={<InsightsPage />} />
-          </Route>
-          <Route element={<RequireRole roles={['hr']} />}>
-            {EMPLOYEES_HUB_PATHS.map((p) => (
-              <Route key={p} path={p} element={<EmployeesHub />} />
-            ))}
-            <Route
-              path="/helpdesk"
-              element={
-                <FeatureRoute feature="helpdesk">
-                  <HelpdeskPage />
-                </FeatureRoute>
-              }
-            />
-            <Route path="/relations/*" element={<RelationsHub />} />
-            <Route path="/employees/:id" element={<EmployeeDetailPage />} />
-            <Route path="/reports/*" element={<ReportsHub />} />
-            <Route path="/settings/*" element={<SettingsHub />} />
-          </Route>
-          <Route element={<RequireRole roles={AREA.payroll} />}>
-            <Route path="/payroll/runs/:id" element={<RunWizardPage />} />
-            <Route path="/payroll/*" element={<PayrollHub />} />
-          </Route>
+          <Route path="/group/*" element={guard('/group', <GroupHub />)} />
+          <Route path="/attendance/*" element={guard('/attendance', <AttendanceHub />)} />
+          <Route path="/leave/*" element={guard('/leave', <LeaveHub />)} />
+          <Route path="/expenses/*" element={guard('/expenses', <ExpensesHub />)} />
+          <Route path="/performance/*" element={guard('/performance', <PerformanceHub />)} />
+          <Route path="/hiring/*" element={guard('/hiring', <HiringHub />)} />
+          <Route path="/overview" element={guard('/overview', <DashboardPage />)} />
+          <Route path="/insights" element={guard('/insights', <InsightsPage />)} />
+          {EMPLOYEES_HUB_PATHS.map((p) => (
+            <Route key={p} path={p} element={guard('/employees', <EmployeesHub />)} />
+          ))}
+          <Route path="/employees/:id" element={guard('/employees', <EmployeeDetailPage />)} />
+          <Route path="/helpdesk" element={guard('/helpdesk', <HelpdeskPage />)} />
+          <Route path="/relations/*" element={guard('/relations', <RelationsHub />)} />
+          <Route path="/reports/*" element={guard('/reports', <ReportsHub />)} />
+          <Route path="/settings/*" element={guard('/settings', <SettingsHub />)} />
+          <Route path="/payroll/runs/:id" element={guard('/payroll', <RunWizardPage />)} />
+          <Route path="/payroll/*" element={guard('/payroll', <PayrollHub />)} />
           <Route path="/hr/employees/:id" element={<EmployeeRedirect />} />
           {LEGACY.map(([from, to]) => (
             <Route key={from} path={from} element={<Navigate to={to} replace />} />

@@ -1,30 +1,15 @@
 /** Pure helpers for groups of companies: the company switcher and the Group hub. Unit-tested in group.test.js. */
-import { AREA } from './access';
+import { guardFor } from './navigation';
 
-/** The role guards of App.jsx by address prefix, to know whether a page is open in the company switched to. */
-const ROUTE_ROLES = [
-  ['/attendance', ['manager', ...AREA.attendance]],
-  ['/leave', ['manager', ...AREA.attendance]],
-  ['/expenses', ['manager', 'hr']],
-  ['/performance', ['manager', 'hr']],
-  ['/hiring', ['manager', ...AREA.hiring]],
-  ['/overview', AREA.insights],
-  ['/insights', AREA.insights],
-  ['/employees', ['hr']],
-  ['/helpdesk', ['hr']],
-  ['/relations', ['hr']],
-  ['/reports', ['hr']],
-  ['/settings', ['hr']],
-  ['/payroll', AREA.payroll],
-];
-
-/** Whether a person with these roles (in the new company) may open this address; admin may open everything. */
+/**
+ * Whether a person with these roles (in the company switched to) may open this address: the role part of App.jsx's
+ * route guard (lib/navigation ROUTE_GUARDS). Admin may open everything. The new company's employee link and module
+ * switches are not known yet; the page itself handles those after the reload.
+ */
 export function canOpen(path, roles) {
   const r = roles ?? [];
-  if (r.includes('admin')) return true;
-  const p = path.split('?')[0];
-  const rule = ROUTE_ROLES.find(([prefix]) => p === prefix || p.startsWith(`${prefix}/`));
-  return !rule || rule[1].some((x) => r.includes(x));
+  const wanted = guardFor(path).roles;
+  return !wanted || r.includes('admin') || wanted.some((x) => r.includes(x));
 }
 
 /** Where to land after a switch: the same page (or its hub root, see pathAfterSwitch) when the person's roles in the

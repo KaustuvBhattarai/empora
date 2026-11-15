@@ -1,38 +1,102 @@
-import { Tabs } from '@mantine/core';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '../auth/AuthProvider';
-import { useFeatures } from '../lib/features';
-import { EmbeddedContext } from './embedded';
-import { PageHeader } from './PageHeader';
+import { Button, Group, Menu, Stack, Text, Title } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
+import { IconCheck, IconChevronDown } from '@tabler/icons-react';
+import { useMemo, useState } from 'react';
+import { Link, Navigate, useLocation } from 'react-router-dom';
+import { PHONE } from '../lib/media';
+import { breadcrumbsFor, canOpen, findPage, pageTitle, siblingsOf } from '../lib/navigation';
+import { useAccess } from '../lib/useAccess';
+import { HubSlotsContext } from './embedded';
+import { Breadcrumbs } from './PageHeader';
 
-/** `feature` hides the tab while that module is switched off under Settings → Features. */
-/** One page with a title and tabs; each tab has its own URL so links and the back button work. */
-export function Hub({ title, subtitle, tabs }) {
-  const { hasRole } = useAuth();
-  const { on } = useFeatures();
+/**
+ * Several pages that share a base address (/attendance, /attendance/exceptions, …). Which page an address shows, its
+ * title, description, breadcrumbs and sibling pages all come from lib/navigation, so the hub, the sidebar and the
+ * route guards agree. There is no row of tabs: on wide screens the sidebar lists the sibling pages, and on phones a
+ * menu under the title does (audit 03 NAV-1, NAV-2, MOB-2). Nothing scrolls sideways.
+ *
+ * `pages`: `[{ path, element }]`, in the order to fall back in when an address is closed to this person.
+ */
+export function Hub({ pages }) {
+  const ctx = useAccess();
   const loc = useLocation();
-  const nav = useNavigate();
-  const visible = tabs.filter((t) => t.show !== false && on(t.feature) && (!t.roles || hasRole(...t.roles)));
-  const path = loc.pathname.replace(/\/$/, '');
-  const active = visible.find((t) => t.path === path);
-  if (!active) return visible[0] ? <Navigate to={visible[0].path} replace /> : <Navigate to="/" replace />;
+  const phone = useMediaQuery(PHONE, false, { getInitialValueInEffect: false });
+  const [desc, setDesc] = useState(null);
+  const [actions, setActions] = useState(null);
+  const slots = useMemo(() => ({ desc, actions }), [desc, actions]);
+  const path = loc.pathname.length > 1 ? loc.pathname.replace(/\/+$/, '') : loc.pathname;
+  const own = pages.find((p) => p.path === path);
+  if (!own || !canOpen(path, ctx)) {
+    const first = pages.find((p) => canOpen(p.path, ctx));
+    return <Navigate to={first ? first.path : '/'} replace />;
+  }
+  const hit = findPage(path);
+  const siblings = siblingsOf(path, ctx);
   return (
     <>
-      <PageHeader title={title} {...(subtitle ? { subtitle } : {})} />
-      {visible.length > 1 ? (
-        <Tabs value={active.path} onChange={(v) => v && nav(v)} mb="lg" keepMounted={false}>
-          <Tabs.List style={{ flexWrap: 'nowrap', overflowX: 'auto', overflowY: 'hidden' }}>
-            {visible.map((t) => (
-              <Tabs.Tab key={t.path} value={t.path} style={{ whiteSpace: 'nowrap' }}>
-                {t.label}
-              </Tabs.Tab>
-            ))}
-          </Tabs.List>
-        </Tabs>
-      ) : null}
-      <EmbeddedContext.Provider value>
-        <div className="hj-embedded">{active.element}</div>
-      </EmbeddedContext.Provider>
+      <Stack component="header" gap={0} mb={24}>
+        <Breadcrumbs items={breadcrumbsFor(path, ctx)} />
+        <Group justify="space-between" align="flex-end" wrap="wrap" gap="md">
+          <Stack gap={4} style={{ minWidth: 0, flex: '1 1 320px' }}>
+            <Title order={1} fz={{ base: 22, sm: 24 }}>
+              {pageTitle(hit?.page)}
+            </Title>
+            <div className="hj-page-desc" ref={setDesc} />
+            {hit?.page.description ? (
+              <Text className="hj-page-desc-default" c="dimmed" size="sm" maw={720}>
+                {hit.page.description}
+              </Text>
+            ) : null}
+          </Stack>
+          <div className="hj-page-actions" ref={setActions} />
+        </Group>
+        {phone && siblings.length > 1 ? <SiblingMenu module={hit.module} pages={siblings} current={path} /> : null}
+      </Stack>
+      <HubSlotsContext.Provider value={slots}>
+        <div className="hj-embedded">{own.element}</div>
+      </HubSlotsContext.Provider>
     </>
+  );
+}
+
+/** On phones: the other pages of this part of the app, one tap away. */
+function SiblingMenu({ module, pages, current }) {
+  const at = pages.findIndex((p) => p.path === current);
+  return (
+    <Menu position="bottom-start" width="target">
+      <Menu.Target>
+        <Button
+          variant="default"
+          fullWidth
+          mt="md"
+          justify="space-between"
+          rightSection={<IconChevronDown size={16} stroke={1.8} aria-hidden />}
+        >
+          {at >= 0 ? (
+            <span style={{ display: 'inline-flex', gap: 8, alignItems: 'baseline' }}>
+              <span>{pages[at].label}</span>
+              <span style={{ color: 'var(--hj-muted)', fontWeight: 400, fontSize: 'var(--mantine-font-size-xs)' }}>
+                {`${at + 1} of ${pages.length} in ${module.label}`}
+              </span>
+            </span>
+          ) : (
+            `Pages in ${module.label}`
+          )}
+        </Button>
+      </Menu.Target>
+      <Menu.Dropdown>
+        {pages.map((p) => (
+          <Menu.Item
+            key={p.path}
+            component={Link}
+            to={p.path}
+            aria-current={p.path === current ? 'page' : undefined}
+            leftSection={p.path === current ? <IconCheck size={15} stroke={2} /> : <span style={{ width: 15, display: 'inline-block' }} />}
+          >
+            {p.label}
+          </Menu.Item>
+        ))}
+      </Menu.Dropdown>
+    </Menu>
   );
 }
