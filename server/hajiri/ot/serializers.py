@@ -208,9 +208,16 @@ class OtCompOffOut(OtOkOut):
     expiresOn = serializers.DateField()
 
 
+class OtSubstituteOut(serializers.Serializer):
+    days = serializers.FloatField()
+    expiresOn = serializers.DateField()
+
+
 class OtApprovedLateOut(OtApprovedOut):
     nextRun = serializers.BooleanField(required=False)
     message = serializers.CharField(required=False)
+    # Work on a public holiday approved as substitute leave (the "substitute leave" holiday-work setting).
+    substituteLeave = OtSubstituteOut(required=False)
 
 
 class OtPolicyOut(serializers.Serializer):

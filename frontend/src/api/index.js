@@ -86,6 +86,8 @@ export const ot = {
   bulkApproveSlips: (ids, expectedStatus) => post('/ot/slips/bulk-approve', withExpected({ ids }, expectedStatus)),
   rejectSlip: (id, reason, expectedStatus) => post(`/ot/slips/${id}/reject`, withExpected({ reason }, expectedStatus)),
   compOff: (id, expectedStatus) => post(`/ot/slips/${id}/comp-off`, withExpected({}, expectedStatus)),
+  // Employee's own approved public-holiday overtime as substitute leave (holiday-work setting "employee's choice").
+  substituteLeave: (id) => post(`/ot/slips/${id}/substitute-leave`),
   registerCsv: (from, to, status) =>
     download(
       `/ot/register?from=${from}&to=${to}&format=csv${status ? `&status=${status}` : ''}`,

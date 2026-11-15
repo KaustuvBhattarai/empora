@@ -139,13 +139,16 @@ function AttendanceRules({ value, onSaved }) {
       </SettingsSection>
 
       <SettingsSection title="Holidays and night work">
-        <SettingRow label="Work on a holiday or weekly off" description="What employees get when they work on a day off.">
+        <SettingRow
+          label="Work on a public holiday"
+          description="What approved overtime on a public holiday earns. Substitute leave is credited when the overtime is approved; with the employee's choice, it is paid unless the employee takes it as leave before payroll is calculated. Work on a weekly off is overtime."
+        >
           <Select
             w={CONTROL_W}
             value={String(p.holidayWork ?? 'substitute_leave')}
             onChange={(v) => v && setP({ ...p, holidayWork: v })}
             allowDeselect={false}
-            aria-label="Work on a holiday or weekly off"
+            aria-label="Work on a public holiday"
             data={[
               { value: 'substitute_leave', label: 'Substitute leave (Sec 42)' },
               { value: 'pay', label: '1.5 times pay' },

@@ -15,5 +15,7 @@ urlpatterns = [
     path('api/v1/ot/slips/<str:id>/approve', api.SlipApproveView.as_view(), name='api_slip_approve'),
     path('api/v1/ot/slips/<str:id>/reject', api.SlipRejectView.as_view(), name='api_slip_reject'),
     path('api/v1/ot/slips/<str:id>/comp-off', api.SlipCompOffView.as_view(), name='api_slip_comp_off'),
+    path('api/v1/ot/slips/<str:id>/substitute-leave', api.SlipSubstituteLeaveView.as_view(),
+         name='api_slip_substitute_leave'),
     path('api/v1/ot/register', api.RegisterView.as_view(), name='api_register'),
 ]

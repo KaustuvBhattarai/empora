@@ -41,6 +41,7 @@ __all__ = ['CAP_DAY_MIN', 'CAP_WEEK_MIN', 'SLIP_REVIEWERS', 'REGISTER_COLUMNS', 
            'past_window_days', 'ot_policy', 'get_policy', 'create_request', 'create_requests', 'update_request',
            'requests_queryset', 'list_requests', 'cancel_request', 'unapproved', 'slips_queryset', 'list_slips',
            'slip_for', 'approve_slip', 'bulk_approve_slips', 'reject_slip', 'comp_off_days', 'comp_off_slip',
+           'choose_substitute_leave',
            'late_pay_note', 'register', 'register_csv']
 
 ReqStatus = OtRequest.Status
@@ -477,16 +478,59 @@ def slip_for(user: AuthUser, slip_id: str, *, lock: bool = False, expected: str 
     return s
 
 
-def _approve(user: AuthUser, sid, b: dict, cap) -> tuple[int, OtSlip]:
+def _credit_substitute(s: OtSlip, minutes, actor_id: str) -> tuple[float, str, str]:
+    """Substitute leave for a slip's minutes under the existing comp-off rule (8 h a day, rounded half up to 0.01 day,
+    to be used within 21 days of the day worked). Returns (days, expires_on, ledger_id)."""
+    days = comp_off_days(minutes)
+    expires = (s.local_date + timedelta(days=21)).isoformat()
+    try:
+        ledger_id = credit_comp_off(str(s.employee_id), days, expires, ref_type='ot_slip', ref_id=str(s.pk),
+                                    note=f'comp-off for {minutes} min OT on {s.local_date.isoformat()}', posted_by=actor_id)
+    except NotFoundError as e:
+        if 'SUBSTITUTE' not in e.message:
+            raise
+        raise ConflictError('Holiday work earns substitute leave here, but the company has no Substitute leave type (code '
+                            'SUBSTITUTE). Add it under Leave types, or change "Work on a public holiday" in the '
+                            'attendance settings.') from None
+    return days, expires, ledger_id
+
+
+def _tell_substitute(company_id: str, s: OtSlip, days: float, expires: str) -> None:
+    employee_id = str(s.employee_id)
+    notify(company_id=company_id, user_id=user_id_for_employee(employee_id), employee_id=employee_id,
+           template='ot.substitute_leave', title='Substitute leave credited',
+           body=f'{_number(days)} day(s) of substitute leave for your work on {bs_label(s.local_date)}. '
+                f'Use it by {bs_label(date.fromisoformat(expires))}.',
+           payload={'slipId': str(s.pk)}, channels=['push'])
+
+
+def _approve(user: AuthUser, sid, b: dict, cap, holiday_work: str = 'pay') -> tuple[int, OtSlip, dict | None]:
+    """Approve a slip. Work on a public holiday under the 'substitute leave' holiday-work setting is approved as
+    substitute leave instead of pay (credited to the ledger at once, 05 §6.1 #4); everything else is approved for
+    payroll. Returns (approved minutes, slip, {'days', 'expiresOn'} or None)."""
     s = slip_for(user, sid, lock=True, expected=b.get('expectedStatus'))
     if s.status not in (SlipStatus.DETECTED, SlipStatus.REJECTED):
         raise ConflictError(f'slip is already {s.status}')
     asked = b.get('approvedMin')
     approved = _number(min(s.detected_min if asked is None else asked, s.detected_min, cap))
+    if holiday_work == 'substitute_leave' and s.day_type == 'holiday' and approved > 0:
+        days, expires, ledger_id = _credit_substitute(s, approved, user.id)
+        OtSlip.objects.filter(pk=sid).update(status=SlipStatus.COMP_OFF, approved_min=approved, comp_off_ledger_id=ledger_id,
+                                             reviewed_by_id=user.id, reviewed_at=Now())
+        audit('approve', 'ot_slip', actor_id=user.id, row_id=sid,
+              after={'approvedMin': approved, 'substituteLeave': {'days': _number(days), 'expires': expires}})
+        _tell_substitute(company_id_of(user), s, days, expires)
+        return approved, s, {'days': _number(days), 'expiresOn': expires}
     OtSlip.objects.filter(pk=sid).update(status=SlipStatus.APPROVED, approved_min=approved, reviewed_by_id=user.id,
                                          reviewed_at=Now())
     audit('approve', 'ot_slip', actor_id=user.id, row_id=sid, after={'approvedMin': approved})
-    return approved, s
+    return approved, s, None
+
+
+def _approved_answer(company_id: str, approved, s: OtSlip, substitute: dict | None) -> dict:
+    if substitute:
+        return {'approvedMin': approved, 'substituteLeave': substitute}
+    return {'approvedMin': approved, **late_pay_note(company_id, s.local_date)}
 
 
 def approve_slip(user: AuthUser, slip_id: str, body: dict | None = None) -> dict:
@@ -497,9 +541,10 @@ def approve_slip(user: AuthUser, slip_id: str, body: dict | None = None) -> dict
     sid = parse_uuid(slip_id)
     b = validate(OtApproveSlipIn, body or {})
     cid = company_id_of(user)
+    policy = ot_policy(cid)
     with transaction.atomic():
-        approved, s = _approve(user, sid, b, ot_policy(cid)['capDayMin'])
-    return {'ok': True, 'approvedMin': approved, **late_pay_note(cid, s.local_date)}
+        approved, s, substitute = _approve(user, sid, b, policy['capDayMin'], policy['holidayWork'])
+    return {'ok': True, **_approved_answer(cid, approved, s, substitute)}
 
 
 def bulk_approve_slips(user: AuthUser, body: dict) -> dict:
@@ -509,16 +554,17 @@ def bulk_approve_slips(user: AuthUser, body: dict) -> dict:
     _require_role(user, *SLIP_REVIEWERS)
     b = plain(validate(OtBulkApproveSlipsIn, body))
     cid = company_id_of(user)
-    cap = ot_policy(cid)['capDayMin']
+    policy = ot_policy(cid)
     results = []
     for sid in dict.fromkeys(b['ids']):
         try:
             with transaction.atomic():
-                approved, s = _approve(user, sid, {'expectedStatus': b.get('expectedStatus')}, cap)
+                approved, s, substitute = _approve(user, sid, {'expectedStatus': b.get('expectedStatus')},
+                                                   policy['capDayMin'], policy['holidayWork'])
         except (ConflictError, ForbiddenError, NotFoundError) as e:
             results.append({'id': sid, 'error': e.message})
             continue
-        results.append({'id': sid, 'approvedMin': approved, **late_pay_note(cid, s.local_date)})
+        results.append({'id': sid, **_approved_answer(cid, approved, s, substitute)})
     return {'results': results}
 
 
@@ -555,13 +601,40 @@ def comp_off_slip(user: AuthUser, slip_id: str, body: dict | None = None) -> dic
         if s.status == SlipStatus.REJECTED:
             raise ConflictError('slip was already converted, posted or rejected')
         minutes = s.detected_min if s.approved_min is None else s.approved_min
-        days = comp_off_days(minutes)
-        expires = (s.local_date + timedelta(days=21)).isoformat()
-        ledger_id = credit_comp_off(str(s.employee_id), days, expires, ref_type='ot_slip', ref_id=sid,
-                                    note=f'comp-off for {minutes} min OT on {s.local_date.isoformat()}', posted_by=user.id)
+        days, expires, ledger_id = _credit_substitute(s, minutes, user.id)
         OtSlip.objects.filter(pk=sid).update(status=SlipStatus.COMP_OFF, approved_min=minutes, comp_off_ledger_id=ledger_id,
                                              reviewed_by_id=user.id, reviewed_at=Now())
         audit('comp_off', 'ot_slip', actor_id=user.id, row_id=sid, after={'days': _number(days), 'expires': expires})
+    return {'ok': True, 'days': _number(days), 'expiresOn': expires}
+
+
+def choose_substitute_leave(user: AuthUser, slip_id: str) -> dict:
+    """POST /ot/slips/:id/substitute-leave -> {'ok', 'days', 'expiresOn'}: under the "employee's choice" holiday-work
+    setting, employees take substitute leave instead of pay for their own approved work on a public holiday, until
+    the pay run of that period is calculated (after that it is paid, and HR can still give comp-off)."""
+    if not user.employee_id:
+        raise ForbiddenError('no employee linked to this user')
+    sid = parse_uuid(slip_id)
+    cid = company_id_of(user)
+    if ot_policy(cid)['holidayWork'] != 'employee_choice':
+        raise ConflictError('Your company decides how work on a public holiday is compensated, so there is nothing to '
+                            'choose.')
+    with transaction.atomic():
+        s = get_or_404(OtSlip.objects.select_for_update(of=('self',)), cid, 'OT slip not found', pk=sid)
+        if str(s.employee_id) != str(user.employee_id):
+            raise NotFoundError('OT slip not found')
+        if s.day_type != 'holiday':
+            raise ConflictError('Only work on a public holiday can be taken as substitute leave.')
+        if s.status != SlipStatus.APPROVED or not s.approved_min:
+            raise ConflictError(f'Only approved holiday overtime can be taken as substitute leave (this one is {s.status}).')
+        if late_pay_note(cid, s.local_date):
+            raise ConflictError('The pay run for this day is already calculated, so this overtime is paid. Ask HR if '
+                                'you want substitute leave instead.')
+        days, expires, ledger_id = _credit_substitute(s, s.approved_min, user.id)
+        # The manager's approval (reviewed_by/at) stays on the slip; the choice is the employee's, and audited as such.
+        OtSlip.objects.filter(pk=sid).update(status=SlipStatus.COMP_OFF, comp_off_ledger_id=ledger_id)
+        audit('comp_off', 'ot_slip', actor_id=user.id, row_id=str(sid),
+              after={'days': _number(days), 'expires': expires, 'choice': 'employee'})
     return {'ok': True, 'days': _number(days), 'expiresOn': expires}
 
 

@@ -110,7 +110,10 @@ export default function OtSlipsPage() {
       const ok = results.filter((r) => r.approvedMin !== undefined);
       const failed = results.filter((r) => r.error);
       const late = ok.some((r) => r.nextRun);
-      const text = `${ok.length} approved${failed.length ? `, ${failed.length} not approved (${failed[0].error})` : ''}.`;
+      const asLeave = ok.filter((r) => r.substituteLeave).length;
+      const text = `${ok.length} approved${asLeave ? ` (${asLeave} public-holiday ${asLeave === 1 ? 'one' : 'ones'} as substitute leave)` : ''}${
+        failed.length ? `, ${failed.length} not approved (${failed[0].error})` : ''
+      }.`;
       if (late || failed.length)
         toast.info(late ? `${text} Some fall in a calculated pay run and are paid in the next one.` : text, 'Overtime');
       else toast.ok(text);
@@ -504,7 +507,11 @@ export default function OtSlipsPage() {
                 try {
                   if (approve.kind === 'slip') {
                     const r = await otApi.approveSlip(approveRow.id, Number(approvedMin), approveRow.status);
-                    nextRunToast(r, 'Overtime approved.');
+                    if (r.substituteLeave)
+                      toast.ok(
+                        `Approved as ${r.substituteLeave.days} day(s) of substitute leave (the holiday-work setting), to use by ${fmtAd(r.substituteLeave.expiresOn)}.`,
+                      );
+                    else nextRunToast(r, 'Overtime approved.');
                   } else {
                     await wfApi.approve(approveRow.workflow_instance_id, { approvedMin: Number(approvedMin) });
                     toast.ok('Pre-approval granted. The day is recalculated with it.');

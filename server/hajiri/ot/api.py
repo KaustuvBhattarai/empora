@@ -114,6 +114,12 @@ class SlipCompOffView(_OtView):
         return Response(services.comp_off_slip(request.user, id, request.data or {}))
 
 
+class SlipSubstituteLeaveView(_OtView):
+    @extend_schema(request=None, responses=OtCompOffOut)
+    def post(self, request, id):
+        return Response(services.choose_substitute_leave(request.user, id))
+
+
 class _JsonOnly(BaseContentNegotiation):
     """Always the JSON renderer: `?format=` is the register's own parameter (json or csv), not DRF's format
     override, and the CSV answer is built by the view."""

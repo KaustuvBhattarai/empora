@@ -20,7 +20,16 @@ const VIEWS = [
   { value: 'unapproved', label: 'Needs a request' },
   { value: 'slips', label: 'Overtime recorded' },
 ];
-const SLIP_STATUS = { detected: 'Waiting for review', approved: 'Approved', rejected: 'Rejected', posted: 'Paid', comp_off: 'Comp-off' };
+const SLIP_STATUS = {
+  detected: 'Waiting for review',
+  approved: 'Approved',
+  rejected: 'Rejected',
+  posted: 'Paid',
+  comp_off: 'Substitute leave',
+};
+const DAY_TYPE = { holiday: 'Public holiday', weekly_off: 'Weekly off' };
+/** Substitute leave for overtime minutes, as the server counts it: 8 hours a day, to two decimals. */
+const subDays = (min) => Math.round((Number(min) / 480) * 100) / 100;
 const hm = (m) => <span className="num">{m === null || m === undefined ? '—' : minutesToHm(m)}</span>;
 const dateCell = (r) => (
   <Text size="sm" style={{ whiteSpace: 'nowrap' }}>
@@ -46,6 +55,9 @@ export default function MyOvertimePage() {
   };
   const [asking, setAsking] = useState(null);
   const [cancelRow, setCancelRow] = useState(null);
+  const [swapRow, setSwapRow] = useState(null);
+  // Under "employee's choice", approved public-holiday overtime can be swapped for leave until payroll calculates it.
+  const canSwap = (s) => policy?.holidayWork === 'employee_choice' && s.day_type === 'holiday' && s.status === 'approved' && !s.pay_run;
   const requests = reqQ.data?.requests ?? [];
   const days = unQ.data?.days ?? [];
   const slips = slipQ.data?.slips ?? [];
@@ -193,7 +205,20 @@ export default function MyOvertimePage() {
           emptyTitle="No overtime recorded in this range"
           emptyHint="Overtime found from your punches shows up here once your day is calculated."
           columns={[
-            { key: 'date', header: 'Date', render: dateCell },
+            {
+              key: 'date',
+              header: 'Date',
+              render: (s) => (
+                <Stack gap={0}>
+                  {dateCell(s)}
+                  {DAY_TYPE[s.day_type] ? (
+                    <Text size="xs" c="dimmed">
+                      {DAY_TYPE[s.day_type]}
+                    </Text>
+                  ) : null}
+                </Stack>
+              ),
+            },
             { key: 'det', header: 'Detected', align: 'right', render: (s) => hm(s.detected_min) },
             { key: 'apr', header: 'Approved', align: 'right', render: (s) => hm(s.approved_min) },
             {
@@ -209,6 +234,17 @@ export default function MyOvertimePage() {
                   ) : null}
                 </Stack>
               ),
+            },
+            {
+              key: 'swap',
+              header: '',
+              align: 'right',
+              render: (s) =>
+                canSwap(s) ? (
+                  <Button size="xs" variant="subtle" onClick={() => setSwapRow(s)}>
+                    Take as leave
+                  </Button>
+                ) : null,
             },
           ]}
         />
@@ -227,6 +263,28 @@ export default function MyOvertimePage() {
             await otApi.cancelRequest(cancelRow.id);
             toast.ok('Request cancelled.');
             setCancelRow(null);
+            await reloadAll();
+          } catch (e) {
+            toast.err(e);
+          }
+        }}
+      />
+      <ConfirmDialog
+        opened={!!swapRow}
+        title="Take substitute leave instead of pay?"
+        message={
+          swapRow
+            ? `You get ${subDays(swapRow.approved_min)} day(s) of substitute leave for your work on ${fmtDateLong(swapRow.local_date)}, to use within 21 days, and this overtime is not paid. Only HR can undo it.`
+            : ''
+        }
+        confirmLabel="Take substitute leave"
+        color="blue"
+        onClose={() => setSwapRow(null)}
+        onConfirm={async () => {
+          try {
+            const r = await otApi.substituteLeave(swapRow.id);
+            toast.ok(`${r.days} day(s) of substitute leave added; use it by ${fmtDateLong(r.expiresOn)}.`);
+            setSwapRow(null);
             await reloadAll();
           } catch (e) {
             toast.err(e);
