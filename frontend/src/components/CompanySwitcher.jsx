@@ -2,14 +2,13 @@ import { Badge, Group, Loader, Menu, Text, UnstyledButton } from '@mantine/core'
 import { IconBuildingSkyscraper, IconCheck, IconSelector } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useCompanies } from '../auth/CompaniesProvider';
-import { ROLE_LABEL } from '../lib/access';
+import { roleList } from '../lib/access';
 import { toast } from '../lib/toast';
-
-const roleList = (roles) => roles.map((r) => ROLE_LABEL[r] ?? r).join(', ');
 
 /**
  * The company this session works in, and the others the person can switch to. Shown only to people with more than
- * one company. `compact` is the narrow form for the mobile header.
+ * one company. `compact` is the form for the header (name only); without it, the full-width form for the phone
+ * drawer (name, code and group). The menu lists every company with its full name and the person's roles there.
  */
 export function CompanySwitcher({ compact }) {
   const { me, active, switchTo } = useCompanies();
@@ -34,18 +33,28 @@ export function CompanySwitcher({ compact }) {
         <UnstyledButton
           className="hj-company-switch"
           aria-label={`Working in ${active.name}. Switch company`}
-          p={compact ? 4 : 8}
+          px={10}
+          py={compact ? 0 : 8}
+          h={compact ? 36 : undefined}
           w={compact ? undefined : '100%'}
-          style={{ borderRadius: 8, border: compact ? undefined : '1px solid var(--hj-line)', maxWidth: compact ? 180 : undefined }}
+          style={{
+            borderRadius: 'var(--hj-radius-control)',
+            border: '1px solid var(--hj-line)',
+            background: 'var(--hj-surface)',
+            maxWidth: compact ? 260 : undefined,
+            display: 'inline-flex',
+            alignItems: 'center',
+          }}
         >
           <Group gap={8} wrap="nowrap">
             {busy ? <Loader size={16} /> : <IconBuildingSkyscraper size={17} stroke={1.6} color="var(--hj-muted)" />}
             <div style={{ minWidth: 0, flex: 1 }}>
-              <Text size="sm" fw={500} truncate lh={1.25}>
+              {/* The header form is one line (full name on hover and in the menu); the drawer form wraps. */}
+              <Text size="sm" fw={500} truncate={compact ? 'end' : undefined} lh={1.25} title={compact ? active.name : undefined}>
                 {active.name}
               </Text>
               {compact ? null : (
-                <Text size="xs" c="dimmed" truncate lh={1.25}>
+                <Text size="xs" c="dimmed" lh={1.25}>
                   {active.code}
                   {me?.groupName ? ` · ${me.groupName}` : ''}
                 </Text>
@@ -71,10 +80,10 @@ export function CompanySwitcher({ compact }) {
               ) : null
             }
           >
-            <Text size="sm" fw={c.active ? 600 : 500} truncate>
+            <Text size="sm" fw={c.active ? 600 : 500} style={{ overflowWrap: 'anywhere' }}>
               {c.name}
             </Text>
-            <Text size="xs" c="dimmed" truncate>
+            <Text size="xs" c="dimmed">
               {c.code}
               {c.roles.length ? ` · ${roleList(c.roles)}` : ''}
             </Text>
