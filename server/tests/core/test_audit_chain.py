@@ -27,8 +27,18 @@ NOW = datetime(2026, 11, 15, 6, 0, tzinfo=timezone.utc)
 
 
 def cut_over() -> None:
-    """What the upgrade did: record the head and the rows whose link or hash does not check out as accepted."""
-    execute(CUTOVER)
+    """What the upgrade did: record the head and the rows whose link or hash does not check out as accepted. The
+    runtime role may not write checkpoints, so in its run the owner records the cut-over, as the migration does, over the
+    owner's connection (test infrastructure, as for the flush). That connection sees only committed rows: the test's own
+    rows then count as written after the cut-over, which they are (each carries its MAC)."""
+    owner_url = os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL')
+    if not owner_url:
+        execute(CUTOVER)
+        return
+    import psycopg
+    with psycopg.connect(owner_url) as owner:
+        owner.execute("SET TIME ZONE 'UTC'")
+        owner.execute(CUTOVER)
 
 
 def problems(rep) -> list[tuple]:

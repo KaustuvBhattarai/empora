@@ -365,17 +365,17 @@ def raise_alert(kind: str, detail: dict, using: str = 'default') -> int:
 
 
 def privilege_drift(using: str = 'default') -> list[str]:
-    """What the role the application serves with may do to the integrity tables beyond what it should (a GRANT carries
-    no object identity, so the DDL alerts cannot see one). Only meaningful with the least-privileged roles."""
-    checks = [('public.audit_log', 'INSERT'), ('public.audit_log', 'UPDATE'), ('public.audit_log', 'DELETE'),
-              ('public.audit_log', 'TRUNCATE'), ('public.punch_event', 'UPDATE'), ('public.punch_event', 'DELETE'),
-              ('public.punch_event', 'TRUNCATE'), ('public.audit_chain_checkpoint', 'INSERT'),
-              ('public.audit_chain_checkpoint', 'UPDATE'), ('public.audit_chain_checkpoint', 'DELETE'),
-              ('public.security_alert', 'DELETE'), ('public.security_alert', 'UPDATE'),
-              ('public.punch_signing_key', 'INSERT'), ('public.punch_signing_key', 'UPDATE'),
-              ('public.security_alert', 'INSERT')]
+    """What the role the application serves with may do beyond each table's decision (hajiri.db.privileges): more than
+    the narrower grant of the audit, punch and other append-only tables, or TRUNCATE on any table (a GRANT carries no
+    object identity, so the DDL alerts cannot see one). Tables that do not exist are skipped. Only meaningful with the
+    least-privileged roles."""
+    from hajiri.db.privileges import FULL, NARROWER
+    checks = [(f'public.{t}', p) for t, allowed in sorted(NARROWER.items())
+              for p in ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE') if p not in allowed]
+    checks += [(f'public.{t}', 'TRUNCATE') for t in sorted(FULL)]
     with connections[using].cursor() as cur:
-        cur.execute('SELECT ' + ', '.join(f"has_table_privilege(current_user, '{t}', '{p}')" for t, p in checks))
+        cur.execute('SELECT ' + ', '.join(f"coalesce(has_table_privilege(current_user, to_regclass('{t}'), '{p}'), false)"
+                                          for t, p in checks))
         allowed = cur.fetchone()
         cur.execute("SELECT rolsuper OR EXISTS (SELECT 1 FROM pg_class WHERE relname = 'audit_log' "
                     'AND relowner = pg_roles.oid) FROM pg_roles WHERE rolname = current_user')

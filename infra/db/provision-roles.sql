@@ -105,9 +105,19 @@ BEGIN
   EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.punch_signing_key FROM %I', app);
   EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.security_alert FROM %I', app);
   EXECUTE format('GRANT UPDATE (notified_at) ON public.security_alert TO %I', app);
-  -- Tables the owner creates in later migrations get the same DML grants (the migrations narrow their own), and its
-  -- new functions are executable by the runtime role even when their migration revokes them from PUBLIC (as each
-  -- SECURITY DEFINER function's does), so an upgrade never needs this script to keep the application working.
+  -- Append-only tables of the other modules: read and add rows, never change or remove one. Every table's decision is
+  -- in server/hajiri/db/privileges.py; a table listed there as narrower gets its line here too (the run as the runtime
+  -- role checks that the two agree). A table that does not exist yet is skipped.
+  FOR r IN SELECT to_regclass(v.t) AS rel FROM (VALUES ('public.salary_assignment_history')) AS v(t)
+           WHERE to_regclass(v.t) IS NOT NULL
+  LOOP
+    EXECUTE format('REVOKE UPDATE, DELETE ON %s FROM %I', r.rel, app);
+  END LOOP;
+  -- Tables the owner creates in later migrations get the same DML grants (and the gateway role nothing), and its new
+  -- functions are executable by the runtime role even when their migration revokes them from PUBLIC (as each SECURITY
+  -- DEFINER function's does), so an upgrade never needs this script to keep the application working. A new table that
+  -- must be narrower is narrowed when this script runs again after migrate (the Docker web container on every start,
+  -- scripts/update.sh as the owner); until then the nightly privilege check reports it.
   EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I',
                  owner, app);
   EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO %I', owner, app);
@@ -144,8 +154,9 @@ BEGIN
     EXECUTE format('GRANT SELECT (id, company_id, status) ON public.employee TO %I', gw);
     EXECUTE format('GRANT SELECT (id, company_id, start_ad, end_ad, attendance_locked_at) ON public.payroll_period TO %I', gw);
     EXECUTE format('GRANT SELECT (id, employee_id, local_date, version, locked_at) ON public.attendance_day TO %I', gw);
-    -- What it would audit goes to a queue the worker appends to the audit log (it has no access to audit_log).
-    EXECUTE format('GRANT INSERT, SELECT (id) ON public.gateway_audit_event TO %I', gw);
+    -- What it would audit goes to a queue the worker appends to the audit log (it has no access to audit_log). It may
+    -- only add to that queue, not read it.
+    EXECUTE format('GRANT INSERT ON public.gateway_audit_event TO %I', gw);
     -- The public key its punches name (SEC-B-16); only the gateway records keys.
     EXECUTE format('GRANT SELECT, INSERT ON public.punch_signing_key TO %I', gw);
   END IF;

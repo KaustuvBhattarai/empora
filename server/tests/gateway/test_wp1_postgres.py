@@ -3,6 +3,7 @@ bound to their address at first contact (SEC-B-06, B-01), punches held back and 
 second approver and the database allow-list (B-20), and the demo terminal (B-09)."""
 import hashlib
 import importlib
+import os
 from datetime import date, datetime, timezone
 
 import pytest
@@ -361,6 +362,8 @@ def test_the_demo_seed_leaves_demo_01_pending_and_the_gateway_refuses_it(db, gw)
     assert not PunchEvent.objects.exists()
 
 
+@pytest.mark.skipif(bool(os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL')),
+                    reason="runs migration 0007's data step, which only migrate (the owner role) runs")
 def test_the_upgrade_disables_a_live_demo_terminal_and_dates_self_registered_ones(db, capsys):
     c = Company.objects.create(code='DEMO', name_en='Demo Company')
     live = Device.objects.create(company=c, serial_no='DEMO-01', vendor='zkteco', protocol='adms', status='active')

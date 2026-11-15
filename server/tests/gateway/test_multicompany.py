@@ -147,7 +147,9 @@ def test_ingest_costs_a_fixed_number_of_queries_per_line(group):
         body = ''.join(f'1\t{t(offset - i * 60_000)}\t0\t1\t0\n' for i in range(n))
         with CaptureQueriesContext(connection) as ctx:
             assert group['app'].post('/iclock/cdata?SN=ALPHA-01&table=ATTLOG', body).text == f'OK: {n}'
-        return len(ctx.captured_queries)
+        # In the least-privileged roles proof the test client switches to the gateway's role around the request
+        # (tests/gateway/conftest.py); those two statements are the harness's, not the gateway's.
+        return len([q for q in ctx.captured_queries if not q['sql'].startswith(('SET ROLE', 'RESET ROLE'))])
 
     cost(1, -1_800_000)     # a gateway's first punch also records its public key, once (SEC-B-16): not measured
     one_line, three_lines, five_lines = cost(1, -3_600_000), cost(3, -7_200_000), cost(5, -10_800_000)

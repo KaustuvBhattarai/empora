@@ -123,3 +123,24 @@ def test_the_runtime_role_shows_no_privilege_drift(db):
     from hajiri.core.audit_chain import privilege_drift
     assert privilege_drift() == []
 
+
+def test_every_table_grants_the_runtime_role_exactly_its_decision(db):
+    """hajiri/db/privileges.py against the database: a table the runtime role cannot use as decided (a migration's
+    table created by another role, a grant missing) or may do more with (a narrower table left at the default) is
+    named."""
+    from hajiri.db.privileges import runtime_privileges
+    from tests.support.sql import rows
+    got = rows("SELECT c.relname AS t, has_table_privilege(c.oid, 'SELECT') AS s, "
+               "has_table_privilege(c.oid, 'INSERT') AS i, has_table_privilege(c.oid, 'UPDATE') AS u, "
+               "has_table_privilege(c.oid, 'DELETE') AS d, has_table_privilege(c.oid, 'TRUNCATE') AS tr "
+               "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+               "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition ORDER BY 1")
+    wrong = []
+    for r in got:
+        have = {p for p, ok in (('SELECT', r['s']), ('INSERT', r['i']), ('UPDATE', r['u']), ('DELETE', r['d']),
+                                ('TRUNCATE', r['tr'])) if ok}
+        want = runtime_privileges(r['t'])
+        if want is not None and have != want:
+            wrong.append((r['t'], sorted(have), sorted(want)))
+    assert wrong == [], wrong
+

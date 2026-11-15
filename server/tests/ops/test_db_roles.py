@@ -1,7 +1,7 @@
 """
 SEC-B-13 / SEC-C-08 (WP7) static and process tests for the least-privileged database roles: which URL each command
 connects with, the Docker entrypoint's switch, and what the provisioning SQL grants. The live proof (the suite run as
-the runtime role, the gateway role refused user data) is tests/security/test_db_roles_live.py.
+the runtime role, the gateway role refused user data) is tests/ops/test_db_roles_live.py.
 """
 import os
 import re
@@ -97,3 +97,20 @@ def test_check_deploy_explains_how_to_enable_the_roles(settings):
     assert 'GATEWAY_DATABASE_URL' in database_roles(None)[0].msg
     settings.DATABASE_SEPARATE_ROLES = {'owner': True, 'gateway': True}
     assert database_roles(None) == []
+
+
+def test_every_table_has_a_decision_about_the_runtime_role(db):
+    """A table a later migration adds works at once (the owner's default privileges give the runtime role SELECT,
+    INSERT, UPDATE and DELETE), but someone has to decide whether that is right: hajiri/db/privileges.py lists every
+    table, in FULL or, narrower on purpose, in NARROWER. This names the tables nobody has decided about."""
+    from hajiri.db.privileges import FULL, NARROWER, runtime_privileges
+    from tests.support.sql import rows
+    tables = [r['relname'] for r in rows(
+        "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition")]
+    undecided = sorted(t for t in tables if runtime_privileges(t) is None)
+    assert not undecided, f'add to hajiri/db/privileges.py (FULL, or NARROWER with the reason): {undecided}'
+    assert not FULL & NARROWER.keys()
+    # A narrower decision is applied by the provisioning SQL, which therefore names every such table.
+    assert [t for t in NARROWER if f'public.{t}' not in SQL] == []
+
