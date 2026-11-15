@@ -8,7 +8,8 @@ from hajiri.db.models import RuleVersion
 
 REQUIRED = ['tax.schedule', 'tax.deductions', 'ssf.rates', 'pf.rates', 'ot.multiplier', 'festival.allowance', 'min_wage']
 STATUTORY_KEYS = frozenset({'tax.schedule', 'tax.deductions', 'ssf.rates', 'pf.rates', 'ot.multiplier', 'festival.allowance',
-                            'min_wage', 'bonus.caps', 'ssf.deposit_days', 'tds.deposit_days'})
+                            'min_wage', 'bonus.caps', 'ssf.deposit_days', 'tds.deposit_days', 'tax.sst_exemptions',
+                            'labour.final_settlement_days', 'labour.deduction_caps'})
 
 
 def rules_in_force(as_of_ad):
@@ -20,6 +21,14 @@ def approved_in_force(as_of_ad):
     """The versions payroll may use on a date: in force AND approved by a platform administrator (or shipped, or
     approved by the migration that introduced approval). A pending version is never used (SEC-A-01)."""
     return rules_in_force(as_of_ad).filter(approved_at__isnull=False)
+
+
+def approved_value(rule_key: str, as_of_ad):
+    """The value of the newest approved version of one rule in force on a date, or None (optional rules such as
+    labour.final_settlement_days, which payroll uses only when a platform administrator has approved them)."""
+    row = (approved_in_force(str(as_of_ad)).filter(jurisdiction='NP', rule_key=rule_key)
+           .order_by('-valid_from_ad', '-created_at').values('value').first())
+    return row['value'] if row else None
 
 
 def pending_in_force(as_of_ad) -> list[dict]:

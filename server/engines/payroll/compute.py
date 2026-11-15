@@ -354,6 +354,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 'donation': D(nullish(declaration.get('donation'), 0)), 'monthIndexInFy': period['monthIndexInFy'],
                 'deductFullTaxNow': js_truthy(extras.get('deductFullTaxNow')),
                 'isFinalSettlement': js_truthy(extras.get('isFinalSettlement')),
+                'sstExemption': rules.get('tax.sst_exemptions'),
             })
             amt = D(tax['tdsThisMonth'])
             fy = tax['fiscalYearStart']
@@ -463,6 +464,22 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
     if is_neg(net):
         flags.append('NegativeNet')
 
+    # Labour Rules 2075 Rule 19 (labour.deduction_caps; audit 07 §2.4 W6): recoveries and ordered amounts above their
+    # share of the pay left after the 'after' codes (CIT) are flagged, not cut. Rule data only; the recorded cases
+    # have no such rule.
+    caps = rules.get('labour.deduction_caps')  # type: ignore[call-overload]
+    if js_truthy(caps):
+        cap_base = max0(gross_total - dsum(amounts.get(k, ZERO) for k in caps.get('afterCodes') or []))
+        for group, label in (('recovery', 'Recoveries'), ('ordered', 'Ordered deductions')):
+            codes = [k for k in caps.get(f'{group}Codes') or [] if k in amounts]
+            rate = caps.get(f'{group}Rate')
+            taken = dsum(amounts[k] for k in codes)
+            if codes and rate is not None and taken > cap_base * D(rate):
+                flags.append(f'DeductionCapExceeded:{group}')
+                explain.append({'code': 'DEDUCTION_CAP',
+                                'text': f"{label} ({', '.join(codes)}) {_fx(taken)} are more than {to_fixed(D(rate) * 100, 0)}% "
+                                        f'of {_fx(cap_base)} (Labour Rules 2075 Rule 19); check before approving'})
+
     mw = rules['min_wage']
     if (policy['fullTime'] and basic_full > 0
             and (basic_full < D(mw['basic']) or basic_full + base('DA') < D(mw['total']))):
@@ -486,7 +503,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             'recurringTaxable': ZERO, 'futureOneOffs': ZERO, 'ytdTaxable': ZERO, 'ytdTdsPaid': ZERO,
             'monthRetirement': ZERO, 'recurringRetirement': ZERO, 'ytdRetirement': ZERO, 'otherRetirementAnnual': ZERO,
             'lifePremium': ZERO, 'healthPremium': ZERO, 'medicalCost': ZERO, 'monthIndexInFy': period['monthIndexInFy'],
-            'deductFullTaxNow': False, 'isFinalSettlement': False,
+            'deductFullTaxNow': False, 'isFinalSettlement': False, 'sstExemption': rules.get('tax.sst_exemptions'),
         })
 
     lines.sort(key=lambda l: (l['sortOrder'], _collation_key(l['code'])))

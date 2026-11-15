@@ -11,9 +11,13 @@ Final settlement rules (audit 05 §4.1 and §4.6 items 1-2; docs/payroll-correct
 - A leaver already paid for the settled period by a locked regular run gets no salary lines in the settlement (only
   the settlement items: leave encashment, festival allowance, notice pay, loans), so the same days are never paid twice.
 - Leave encashed by a locked settlement is debited from the leave ledger, once per payslip and leave type.
+- The dues are due within the days of the approved labour.final_settlement_days rule (Labour Act Sec 148: 15) after the
+  exit: `dues_deadline` gives the date, shown to HR in pre-flight and on the leaver's exit; a late settlement is warned
+  about, never blocked (docs/payroll-corrections.md §5.1).
 """
 from __future__ import annotations
 
+from datetime import date, timedelta
 from decimal import Decimal
 
 from django.db.models import DecimalField, Sum, Value
@@ -21,13 +25,29 @@ from django.db.models.functions import Coalesce
 
 from engines.bs_calendar import ad_to_bs
 
+from hajiri.core.clock import npt_today
 from hajiri.core.errors import ConflictError
 from hajiri.db.models import Employee, LeaveLedger, PayrollRun, Payslip, PayslipLine
 
 from .numbers import iso
+from .rules import approved_value
 
 RunType, RunStatus = PayrollRun.RunType, PayrollRun.Status
 ENCASHMENT_REF = 'payslip'
+
+
+def dues_deadline(exit_date, today: date | None = None) -> dict | None:
+    """When a leaver's final dues are due: exit date + the approved labour.final_settlement_days, with the days left
+    (negative when late). None without an exit date or before the rule is approved."""
+    if not exit_date:
+        return None
+    exit_ = exit_date if isinstance(exit_date, date) else date.fromisoformat(str(exit_date))
+    rule = approved_value('labour.final_settlement_days', exit_)
+    days = rule.get('days') if isinstance(rule, dict) else None
+    if not isinstance(days, int) or days < 0:
+        return None
+    due = exit_ + timedelta(days=days)
+    return {'dueDate': due.isoformat(), 'days': days, 'daysLeft': (due - (today or npt_today())).days}
 
 
 def settlement_runs(company_id: str, employee_id: str | None = None):

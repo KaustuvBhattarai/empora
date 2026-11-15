@@ -10,13 +10,55 @@ from engines.payroll import DEFAULT_COMPONENTS, DEFAULT_RULES, TAX_SCHEDULE_2082
 from hajiri.db.models import RuleVersion, SalaryComponent, SalaryStructure, SalaryStructureVersion
 from hajiri.worker.registry import company_seeder
 
+# Statutory corrections and labour rules of wave 2 (docs/payroll-corrections.md §4 and §5). Migration 0014 proposes the
+# same values, pending approval by a platform administrator, on installs that already have rule versions. Each source is
+# the primary text audit 07 read (its source list, P9 to P15).
+FA_2083_DEDUCTIONS = {**DEFAULT_RULES['tax.deductions'], 'donationCap': '300000'}
+FA_2083_DEDUCTIONS_SOURCE = 'https://lawcommission.gov.np/content/13588/economic-ann--2083/'
+FA_2083_DEDUCTIONS_NOTE = ('Finance Act 2083 amending Income Tax Act 2058 s.12(2), also in the IRD information booklet: donation '
+                           'cap Rs 3,00,000 from FY 2083/84 (was Rs 1,00,000); other values as FY 2082/83. Commencement '
+                           '(Shrawan 1, 2083 or the Act\'s own date) to be confirmed by a tax professional.')
+SST_EXEMPTIONS = {'regimes': ['ssf'], 'retirementContributors': False}
+SST_EXEMPTIONS_SOURCE = 'https://ird.gov.np/content/13405/income-tax-act--2058--as-amended-by/'
+SST_EXEMPTIONS_NOTE = ('Income Tax Act 2058, Schedule 1 s.1(1)(a) proviso (unchanged by Finance Act 2083): the 1% is not charged '
+                       'on contributors to the contribution-based SSF or the Pension Fund, pension income and registered sole '
+                       'proprietors; only the SSF has a regime in Hajiri. EPF (pf regime) and CIT contributors pay the 1%. A '
+                       'chartered accountant should confirm IRD practice. The reading before this version waived it for the '
+                       'pf regime and any retirement contributor: {"regimes": ["ssf", "pf"], "retirementContributors": true}.')
+
+SETTLEMENT_DAYS = {'days': 15}
+SETTLEMENT_DAYS_SOURCE = 'https://faolex.fao.org/docs/pdf/NEP225978.pdf'
+SETTLEMENT_DAYS_NOTE = ('Labour Act 2074 Sec 148: all dues within 15 days of the termination. Payroll shows the due date of a '
+                        'final settlement and warns when it is late; it does not block.')
+DEDUCTION_CAPS = {'recoveryRate': '0.33', 'recoveryCodes': ['LOAN', 'ADVANCE'], 'orderedRate': '0.50', 'orderedCodes': [],
+                  'afterCodes': ['CIT']}
+DEDUCTION_CAPS_SOURCE = 'https://lawcommission.gov.np/content/12995/12995-labor-regulation-2075/'
+DEDUCTION_CAPS_NOTE = ('Labour Rules 2075 Rule 19: recovery for employer-provided services and losses at most 33% of monthly pay, '
+                       'court- or authority-ordered amounts at most 50%, worked out after trade-union, collective-agreement and '
+                       'CIT amounts. Payroll flags a payslip over a cap; it does not cut the deduction. Which components count '
+                       'as recoveries (here loan and advance recovery) and as ordered amounts (none by default) is a reading '
+                       'for a labour lawyer to confirm. The start date is the first fiscal year Hajiri covers, not the date '
+                       'of the Rules.')
+
 RULES = [
     {'key': 'tax.schedule', 'fromAd': '2025-07-17', 'toAd': '2026-07-16', 'fromBs': '2082-04-01', 'toBs': '2083-03-32', 'value': TAX_SCHEDULE_2082,
      'source': 'https://lawalpine.com/blog/salary-tax-calculator-nepal-2082-83', 'note': 'Finance Act 2082: six bands, single and couple'},
     {'key': 'tax.schedule', 'fromAd': '2026-07-17', 'toAd': None, 'fromBs': '2083-04-01', 'toBs': None, 'value': TAX_SCHEDULE_2083,
      'source': 'https://frontline.com.np/blog/nepal-income-tax-slabs-fy-2083-84/', 'note': 'Finance Act 2083: single table; verify against the IRD circular (Gap G-1)'},
-    {'key': 'tax.deductions', 'fromAd': '2025-07-17', 'toAd': None, 'fromBs': '2082-04-01', 'toBs': None, 'value': DEFAULT_RULES['tax.deductions'],
-     'source': 'https://notarynepal.com/blog/tax-rate-in-nepal'},
+    {'key': 'tax.deductions', 'fromAd': '2025-07-17', 'toAd': '2026-07-16', 'fromBs': '2082-04-01', 'toBs': '2083-03-32',
+     'value': DEFAULT_RULES['tax.deductions'], 'source': 'https://notarynepal.com/blog/tax-rate-in-nepal'},
+    # Finance Act 2083 raised the donation cap of ITA s.12(2) from one lakh to three lakh (audit 07 §3.5, T7). From the
+    # start of FY 2083/84; whether it applies from Shrawan 1 or immediately needs confirmation (07 §8 item 13).
+    {'key': 'tax.deductions', 'fromAd': '2026-07-17', 'toAd': None, 'fromBs': '2083-04-01', 'toBs': None,
+     'value': FA_2083_DEDUCTIONS, 'source': FA_2083_DEDUCTIONS_SOURCE, 'note': FA_2083_DEDUCTIONS_NOTE},
+    # The 1% social security tax is waived only for contributors to the contribution-based SSF (and to the Pension Fund,
+    # for pension income and registered sole proprietors, none of which Hajiri models): audit 07 §3.3, T3.
+    {'key': 'tax.sst_exemptions', 'fromAd': '2025-07-17', 'toAd': None, 'fromBs': '2082-04-01', 'toBs': None,
+     'value': SST_EXEMPTIONS, 'source': SST_EXEMPTIONS_SOURCE, 'note': SST_EXEMPTIONS_NOTE},
+    {'key': 'labour.final_settlement_days', 'fromAd': '2017-09-04', 'toAd': None, 'fromBs': '2074-05-19', 'toBs': None,
+     'value': SETTLEMENT_DAYS, 'source': SETTLEMENT_DAYS_SOURCE, 'note': SETTLEMENT_DAYS_NOTE},
+    {'key': 'labour.deduction_caps', 'fromAd': '2025-07-17', 'toAd': None, 'fromBs': '2082-04-01', 'toBs': None,
+     'value': DEDUCTION_CAPS, 'source': DEDUCTION_CAPS_SOURCE, 'note': DEDUCTION_CAPS_NOTE},
     {'key': 'ssf.rates', 'fromAd': '2019-07-17', 'toAd': None, 'fromBs': '2076-04-01', 'toBs': None, 'value': DEFAULT_RULES['ssf.rates'],
      'source': 'https://pioneerlaw.com/?p=198'},
     {'key': 'pf.rates', 'fromAd': '2017-09-04', 'toAd': None, 'fromBs': '2074-05-19', 'toBs': None, 'value': DEFAULT_RULES['pf.rates'],

@@ -444,7 +444,12 @@ def settlement_status(company_id: str, employee_id: str, lwd) -> dict:
              .aggregate(n=Count('id'), outstanding=Sum('left')))
     leave = (LeaveLedger.objects.filter(employee_id=employee_id, leave_type__encashable=True).aggregate(days=Sum('delta_days'))['days']
              or 0)
+    from hajiri.payroll.settlement import dues_deadline
+    due = dues_deadline(lwd) if not (run and run['locked_at']) else None
     steps: list[str] = []
+    if due:
+        steps.append(f"Pay the final dues by {due['dueDate']} ({due['days']} days after the last working day, Labour Act Sec 148)"
+                     + (f"; {-due['daysLeft']} days late." if due['daysLeft'] < 0 else '.'))
     if not run:
         steps.append(f"Create a final settlement run for {BS_MONTHS[period['bs_month'] - 1]} {period['bs_year']} (Payroll, New run, Final settlement)."
                      if period else 'Create the payroll period that contains the last working day, then a final settlement run for this employee.')
@@ -462,6 +467,7 @@ def settlement_status(company_id: str, employee_id: str, lwd) -> dict:
         'activeLoans': loans['n'], 'loanOutstanding': str(loans['outstanding']) if loans['outstanding'] is not None else '0',
         'encashableLeaveDays': int(days) if days.is_integer() else days,
         'steps': steps,
+        'duesDeadline': due,
     }
 
 

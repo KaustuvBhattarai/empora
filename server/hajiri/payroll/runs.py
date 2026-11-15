@@ -18,7 +18,7 @@ from django.db.models import (BooleanField, Case, Count, DecimalField, Exists, E
                               Subquery, Sum, UUIDField, Value, When)
 from django.db.models.functions import Coalesce, Now
 
-from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of
+from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of, is_projected_bs_year
 from engines.payroll import PayrollError, compute_payslip
 from engines.payroll.formula import FormulaError
 from engines.payroll.numeric import ENGINE_CONTEXT, D, dmin, to_dp, to_fixed
@@ -227,6 +227,14 @@ def _settlement_checks(company_id: str, run: dict, run_period: dict, pp: dict, b
         return
     eid = str(run['params']['employeeIds'][0])
     label = f"{bs_month_name(pp['bs_year'], pp['bs_month'])} {pp['bs_year']}"
+    due = settlement.dues_deadline(exit_)
+    if due:
+        late = due['daysLeft'] < 0
+        warnings.append({'code': 'settlement_late' if late else 'settlement_due', 'count': 1, 'dueDate': due['dueDate'],
+                         'message': f"Final dues are due within {due['days']} days of the exit ({exit_}), by {due['dueDate']} "
+                                    '(Labour Act Sec 148)'
+                                    + (f"; {-due['daysLeft']} days late, so pay them as soon as possible" if late
+                                       else f"; {due['daysLeft']} days left")})
     if pp['id'] != run_period['id']:
         warnings.append({'code': 'settles_earlier_period', 'count': 1,
                          'message': f'The exit ({exit_}) is in {label}: this settlement pays the days worked in {label}, '
@@ -352,6 +360,14 @@ def preflight(company_id: str, run: dict) -> dict:
                          'message': 'Statutory rule versions waiting for platform approval are not used for this period',
                          'count': len(pending_rules),
                          'rules': [f"{r['rule_key']} from {r['valid_from_ad']}" for r in pending_rules]})
+
+    if is_projected_bs_year(p['bs_year']):
+        warnings.append({'code': 'projected_calendar',
+                         'message': f"BS {p['bs_year']} month lengths are projected, not official: no approved calendar (patro) "
+                                    f"for {p['bs_year']} has been published, so this period's dates and number of days "
+                                    f"({p['start_ad']} to {p['end_ad']}, {p['days']} days) may change. Check them against the "
+                                    'official patro before locking (source: audit 07 §4.2; Hajiri lists BS 2084 to 2090 as '
+                                    'projected).'})
 
     joiners = [e['emp_code'] for e in emps if e['join_date'] and p['start_ad'] <= e['join_date'] <= p['end_ad']]
     leavers = [e['emp_code'] for e in emps if e['exit_date'] and p['start_ad'] <= e['exit_date'] <= p['end_ad']]
