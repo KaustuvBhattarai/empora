@@ -10,8 +10,10 @@ from django.test import Client
 from engines.attendance import local_date_of
 
 from tests.core.fixtures import bearer
+from tests.support.images import jpeg_with_gps
 
-JPEG = bytes([0xFF, 0xD8, 0xFF, 0xE0]) + b'a-tiny-selfie'
+# A real (tiny) JPEG: a field visit's photo is stored as an upload, and uploads are decoded and drawn again.
+JPEG = jpeg_with_gps()
 SELFIE = 'data:image/jpeg;base64,' + base64.b64encode(JPEG).decode()
 HOME = {'lat': 27.80, 'lng': 85.40, 'accuracyM': 30, 'source': 'web'}
 OFFICE = {'lat': 27.7172, 'lng': 85.3240, 'accuracyM': 20, 'source': 'web'}

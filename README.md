@@ -143,7 +143,8 @@ readable by the owner only. Never commit them.
 | `WORKER_MODE` | `combined` (default: one worker process) or `split` (a scheduler plus task workers) |
 | `TASK_WORKERS` | with `WORKER_MODE=split`, how many task-worker processes to run (default 1) |
 | `LOG_LEVEL` | `info` (also `debug`, `warn`, `error`) |
-| `SMTP_URL` | outgoing email through Django's SMTP backend (`smtp://user:password@host:587`); without it emails are logged |
+| `SMTP_URL` | outgoing email through Django's SMTP backend (`smtp://user:password@host:587`); without it nothing is sent and the log names only the masked recipients (whole messages only with `DEBUG`) |
+| `CLAMAV_URL` | optional virus scan of every upload by a ClamAV daemon you run (`tcp://127.0.0.1:3310` or `unix:///run/clamav/clamd.ctl`); when set, uploads are refused while it finds something or cannot be reached. Off when empty |
 | `SMS_WEBHOOK_URL`, `EMAIL_WEBHOOK_URL`, `PUSH_WEBHOOK_URL`, `WEBHOOK_URL` | outgoing SMS, e-mail (without `SMTP_URL`), push and generic notifications through a webhook bridge: `https://` only, see [Notification webhooks](#notification-webhooks) |
 | `SMS_WEBHOOK_SECRET`, `EMAIL_WEBHOOK_SECRET`, `PUSH_WEBHOOK_SECRET`, `WEBHOOK_SECRET` | the signing secret of each webhook (a long random value, different for each) |
 | `WEBHOOK_ALLOW_HTTP_HOSTS` | hosts a webhook may reach over plain `http` (comma-separated; loopback is always allowed) |

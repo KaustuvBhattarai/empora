@@ -51,3 +51,34 @@ def image_size(data: bytes) -> tuple[int, int] | None:
             return img.size
     except (UnidentifiedImageError, OSError):
         return None
+
+
+_FORMATS = {'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/webp': 'WEBP'}
+
+
+def strip_metadata(data: bytes, mime: str, quality: int = 90) -> bytes:
+    """The image drawn again in its own format, with nothing but its pixels: EXIF (GPS position, camera, time), XMP and
+    comments are dropped, the EXIF orientation is applied first, and bytes hidden after the image (a polyglot file) do
+    not survive. Used for every uploaded image (files.store.save_file)."""
+    from PIL import Image, ImageOps, UnidentifiedImageError
+
+    fmt = _FORMATS[mime]
+    try:
+        with Image.open(io.BytesIO(data)) as img:
+            if img.width * img.height > MAX_PIXELS:
+                raise BadRequestError('The image is too large.')
+            if img.format != fmt:
+                raise BadRequestError('The image could not be read. Check that it is not damaged.')
+            img.load()
+            out = ImageOps.exif_transpose(img)
+            out.info = {}                     # nothing of the original's metadata may be written back
+            if fmt == 'JPEG' and out.mode not in ('RGB', 'L'):
+                out = out.convert('RGB')
+            buf = io.BytesIO()
+            if fmt == 'PNG':
+                out.save(buf, format='PNG', optimize=True)
+            else:
+                out.save(buf, format=fmt, quality=quality)
+            return buf.getvalue()
+    except (UnidentifiedImageError, OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        raise BadRequestError('The image could not be read. Check that it is not damaged.') from None

@@ -120,6 +120,9 @@ PASSWORD_SCRYPT_P = env_int('PASSWORD_SCRYPT_P', 3)
 RUN_WORKER = env_bool('RUN_WORKER', True)
 SMTP_URL = os.environ.get('SMTP_URL', '')
 SMS_WEBHOOK_URL = os.environ.get('SMS_WEBHOOK_URL', '')
+# Optional virus scan of uploads by a clamd you run (hajiri/files/antivirus.py): tcp://host:port or unix:///path.
+# Off when empty; when set, an upload is refused if the scanner finds something or cannot be reached.
+CLAMAV_URL = os.environ.get('CLAMAV_URL', '')
 # Public careers form (SEC-B-10): applications one job, and one company, accept per Nepal day before answering 429.
 CAREERS_DAILY_CAP_PER_JOB = env_int('CAREERS_DAILY_CAP_PER_JOB', 200)
 CAREERS_DAILY_CAP_PER_COMPANY = env_int('CAREERS_DAILY_CAP_PER_COMPANY', 1000)
