@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from hajiri.core.clock import npt_today
-from tests.support.sql import one, rows
+from tests.support.sql import execute, one, rows
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 from hajiri.employees import service as emp
 from hajiri.people import service as ppl
@@ -394,6 +394,20 @@ def test_summary_counts_the_company(world):
     sm = ppl.summary(w.sita)
     assert sm['active'] >= 3
     assert next(u for u in sm['byUnit'] if u['id'] == s['team'])['count'] == 1
+
+
+def test_directory_lists_the_people_behind_joined_in_the_last_30_days(world):
+    """The summary's count opens the directory filtered to exactly those people (audit 03 §4)."""
+    w = world
+    execute('UPDATE employee SET join_date = %s WHERE id = %s', [add_days(TODAY(), -29), w.peer_id])
+    execute('UPDATE employee SET join_date = %s WHERE id = %s', [add_days(TODAY(), -30), w.ram_id])
+    joined = [x['id'] for x in ppl.directory(w.sita, {'joinedWithin': 30})]
+    assert joined == [w.peer_id]
+    assert ppl.summary(w.sita)['joinedLast30Days'] == len(joined)
+    assert {x['id'] for x in ppl.directory(w.sita, {'joinedWithin': 31})} == {w.peer_id, w.ram_id}
+    assert ppl.directory(w.foreign_hr, {'joinedWithin': 30}) == []
+    with pytest.raises(ValidationError):
+        ppl.directory(w.sita, {'joinedWithin': 0})
 
 
 # ---------------------------------------------------------------- employees module integration

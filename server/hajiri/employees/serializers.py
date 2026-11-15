@@ -63,3 +63,18 @@ class EmployeeListQuery(serializers.Serializer):
     search = _opt(100)
     branchId = serializers.UUIDField(required=False)
     pan = _pan(required=False)
+    # The people behind an Insights number (audit 03 §4): a department with the units below it, and join and exit
+    # dates, read exactly as Insights counts them (service.with_placement_and_dates).
+    orgUnitId = serializers.UUIDField(required=False)
+    joinedFrom = IsoDateField(required=False)
+    joinedTo = IsoDateField(required=False)
+    exitedFrom = IsoDateField(required=False)
+    exitedTo = IsoDateField(required=False)
+    # On the books on that day: joined by then and not yet left (Insights' headcount at a month end).
+    activeOn = IsoDateField(required=False)
+
+    def validate(self, attrs):
+        for a, b in (('joinedFrom', 'joinedTo'), ('exitedFrom', 'exitedTo')):
+            if attrs.get(a) and attrs.get(b) and attrs[a] > attrs[b]:
+                raise serializers.ValidationError({b: 'the end date is before the start date'})
+        return attrs
