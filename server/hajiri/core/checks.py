@@ -6,8 +6,14 @@ work is an error.
 - hajiri.E010: the data keys are misconfigured (a version given twice, the same key under two versions, a gap in the
   versions, an active version that is not configured, or a key that is not 32 bytes of base64). Ciphertexts sealed
   with a missing version could not be read, so this stops `migrate` and the start scripts.
+- hajiri.E011 (deploy): no secret at all (no DJANGO_SECRET_KEY, no PASSWORD_PEPPER); the web app refuses to start.
+- hajiri.W011 (deploy): no dedicated DJANGO_SECRET_KEY; Django signs with the key derived from the pepper.
+- hajiri.E012: the pepper ids are inconsistent (PASSWORD_PEPPER_ID above 0 without the earlier peppers in
+  PASSWORD_PEPPER_HISTORY, or a malformed history): hashes made with an unlisted pepper could not be verified.
+- hajiri.W012 (deploy): no PASSWORD_PEPPER; passwords and PINs are hashed without a pepper.
 """
-from django.core.checks import Error, Tags, register
+from django.conf import settings
+from django.core.checks import Error, Tags, Warning, register
 from django.core.exceptions import ImproperlyConfigured
 
 
@@ -21,4 +27,46 @@ def data_keys(app_configs, **kwargs):
                       hint='Fix DATA_ENCRYPTION_KEYS / DATA_ENCRYPTION_KEY_ACTIVE (docs/security/KEY_MANAGEMENT.md). Never '
                            'remove a version while any ciphertext or backup still uses it.',
                       id='hajiri.E010')]
+    return []
+
+
+@register(Tags.security, deploy=True)
+def django_secret_key(app_configs, **kwargs):
+    source = getattr(settings, 'SECRET_KEY_SOURCE', 'dedicated')
+    if source == 'none':
+        return [Error('No secret is configured (DJANGO_SECRET_KEY and PASSWORD_PEPPER are both empty).',
+                      hint='Set DJANGO_SECRET_KEY (scripts/django_ops.py django-secret); the web app refuses to start '
+                           'without a secret outside DEBUG.', id='hajiri.E011')]
+    if source == 'pepper':
+        return [Warning('DJANGO_SECRET_KEY is not set: Django signs with the key derived from PASSWORD_PEPPER.',
+                        hint='Add DJANGO_SECRET_KEY=<output of scripts/django_ops.py django-secret> to server/.env (or '
+                             'infra/docker/.env) and restart. Keep PASSWORD_PEPPER unchanged: the old key stays in '
+                             'SECRET_KEY_FALLBACKS, and the sign-in and kiosk PIN counters restart once.',
+                        id='hajiri.W011')]
+    return []
+
+
+@register(Tags.security)
+def password_peppers(app_configs, **kwargs):
+    from hajiri.core.crypto import current_pepper_id, pepper_history
+    try:
+        history = pepper_history()
+    except ImproperlyConfigured as e:
+        return [Error(str(e), id='hajiri.E012')]
+    missing = [i for i in range(current_pepper_id()) if i not in history]
+    if missing:
+        return [Error(f'PASSWORD_PEPPER_ID is {current_pepper_id()} but PASSWORD_PEPPER_HISTORY has no pepper for id(s) '
+                      f'{", ".join(map(str, missing))}: password hashes made with them could not be verified.',
+                      hint='List every earlier pepper: PASSWORD_PEPPER_HISTORY=0:<the pepper before>,... (0: when the '
+                           'install had no pepper). See docs/security/KEY_MANAGEMENT.md section 3.', id='hajiri.E012')]
+    return []
+
+
+@register(Tags.security, deploy=True)
+def password_pepper_present(app_configs, **kwargs):
+    if not settings.PASSWORD_PEPPER:
+        return [Warning('PASSWORD_PEPPER is not set: passwords and kiosk PINs are hashed without a pepper.',
+                        hint='Add one without breaking sign-in: PASSWORD_PEPPER=<new random value>, PASSWORD_PEPPER_ID=1, '
+                             'PASSWORD_PEPPER_HISTORY=0: (docs/security/KEY_MANAGEMENT.md section 3).',
+                        id='hajiri.W012')]
     return []

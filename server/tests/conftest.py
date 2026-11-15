@@ -10,6 +10,9 @@ def _secrets(settings):
     """Fixed test secrets; the field cipher is cached, so it is reset around each test."""
     settings.DATA_ENCRYPTION_KEY = base64.b64encode(bytes(range(32))).decode()
     settings.PASSWORD_PEPPER = 'test-pepper-0123456789'
+    # New hashes at the Phase 1 cost (p=1) keep the suite fast; tests/core/test_secrets.py covers the production cost
+    # (p=3) and the rehash from one to the other.
+    settings.PASSWORD_SCRYPT_P = 1
     crypto.field_cipher.cache_clear()
     yield
     crypto.field_cipher.cache_clear()

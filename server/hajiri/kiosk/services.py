@@ -34,7 +34,7 @@ from django.db.models.functions import Now
 from hajiri.core import ratelimit
 from hajiri.core.audit import audit
 from hajiri.core.clock import now as _now
-from hajiri.core.crypto import DUMMY_PASSWORD_HASH, random_token, sha256_hex, verify_password
+from hajiri.core.crypto import dummy_password_hash, hash_password, needs_rehash, random_token, sha256_hex, verify_password
 from hajiri.core.errors import BadRequestError, ConflictError, HttpError, NotFoundError, UnauthorizedError
 from hajiri.core.scoping import is_uuid
 from hajiri.core.settings_store import get_setting
@@ -189,7 +189,7 @@ def _by_pin(k: dict, emp_code: str, pin: str) -> str:
     bucket = _pin_bucket(k, eid or f'code:{emp_code.strip().lower()}')
     paused = ratelimit.over(ratelimit.Scope.KIOSK_PIN, bucket, pin_limits())
     # Checked in every case, so the time taken does not tell an unknown code from a wrong PIN.
-    right = verify_password(pin, stored or DUMMY_PASSWORD_HASH) and stored is not None
+    right = verify_password(pin, stored or dummy_password_hash()) and stored is not None
     if paused:
         _kiosk_failure(k)
         raise BadRequestError(WRONG_CODE_OR_PIN)
@@ -197,6 +197,8 @@ def _by_pin(k: dict, emp_code: str, pin: str) -> str:
         raise _wrong_pin(k, eid if stored else None, bucket)
     ratelimit.clear(ratelimit.Scope.KIOSK_PIN, bucket=bucket)
     KioskCredential.objects.filter(employee_id=eid).update(failed_count=0)
+    if needs_rehash(stored):        # SEC-B-17: an older PIN hash is upgraded once the PIN has been checked
+        KioskCredential.objects.filter(employee_id=eid, pin_hash=stored).update(pin_hash=hash_password(pin))
     return eid
 
 

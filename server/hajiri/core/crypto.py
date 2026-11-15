@@ -219,37 +219,134 @@ def field_cipher() -> Keyring:
 
 
 # ---------------------------------------------------------------- passwords
-# scrypt with a server-side pepper; parameters are stored with the hash so they can be raised later.
-SCRYPT_N, SCRYPT_R, SCRYPT_P, KEYLEN = 1 << 15, 8, 1, 64
+# scrypt with a server-side pepper (SEC-B-17). The stored string names its parameters and the pepper it was made with:
+#   scrypt$N$r$p$salt$hash             written before Phase 2: pepper id 0, the install's original pepper
+#   scrypt2$<id>$N$r$p$salt$hash       pepper id <id>
+# PASSWORD_PEPPER is the current pepper and PASSWORD_PEPPER_ID its id (default 0: the original pepper, so nothing
+# changes until an operator introduces a new pepper); PASSWORD_PEPPER_HISTORY lists the peppers of earlier ids
+# ('0:<old pepper>', '0:' for none) so their hashes keep verifying. New hashes use the current pepper and
+# PASSWORD_SCRYPT_P (default 3: OWASP's N=2^15, r=8, p=3, the same 32 MiB as before and three times the work);
+# needs_rehash() makes a sign-in upgrade an older hash once the password has been checked.
+SCRYPT_N, SCRYPT_R, KEYLEN = 1 << 15, 8, 64
+SCRYPT_P = 3                    # the default of settings.PASSWORD_SCRYPT_P
 _MAXMEM = 128 * 1024 * 1024
 
 
-def _pepper(pepper: str | None) -> str:
-    return settings.PASSWORD_PEPPER if pepper is None else pepper
+def scrypt_p() -> int:
+    return max(1, int(getattr(settings, 'PASSWORD_SCRYPT_P', SCRYPT_P) or SCRYPT_P))
+
+
+def current_pepper_id() -> int:
+    return int(getattr(settings, 'PASSWORD_PEPPER_ID', 0) or 0)
+
+
+def pepper_history() -> dict[int, str]:
+    """PASSWORD_PEPPER_HISTORY ('0:<pepper>,1:<pepper>', comma separated; '0:' for an id made with no pepper)."""
+    out: dict[int, str] = {}
+    for item in (getattr(settings, 'PASSWORD_PEPPER_HISTORY', '') or '').split(','):
+        item = item.strip()
+        if not item:
+            continue
+        pid, sep, value = item.partition(':')
+        if not sep or not pid.strip().isdigit():
+            raise ImproperlyConfigured('PASSWORD_PEPPER_HISTORY: write each pepper as <id>:<pepper>, e.g. 0:...')
+        if int(pid) in out:
+            raise ImproperlyConfigured(f'PASSWORD_PEPPER_HISTORY: pepper id {int(pid)} is listed twice')
+        out[int(pid)] = value.strip()
+    return out
+
+
+def pepper_for(pepper_id: int) -> str | None:
+    """The pepper hashes with this id were made with, or None when this install does not know it."""
+    if pepper_id == current_pepper_id():
+        return settings.PASSWORD_PEPPER
+    history = pepper_history()
+    if pepper_id in history:
+        return history[pepper_id]
+    # Id 0 with no history entry: the original pepper is still the current one (exactly as before pepper ids).
+    return settings.PASSWORD_PEPPER if pepper_id == 0 else None
+
+
+def _scrypt(secret: str, salt: bytes, n: int, r: int, p: int, dklen: int = KEYLEN) -> bytes:
+    return hashlib.scrypt(secret.encode('utf-8'), salt=salt, n=n, r=r, p=p, maxmem=_MAXMEM, dklen=dklen)
 
 
 def hash_password(password: str, pepper: str | None = None) -> str:
-    salt = os.urandom(16)
-    key = hashlib.scrypt((password + _pepper(pepper)).encode('utf-8'), salt=salt, n=SCRYPT_N, r=SCRYPT_R, p=SCRYPT_P,
-                         maxmem=_MAXMEM, dklen=KEYLEN)
-    return f'scrypt${SCRYPT_N}${SCRYPT_R}${SCRYPT_P}${base64.b64encode(salt).decode()}${base64.b64encode(key).decode()}'
+    """A new hash with the current pepper (or `pepper`, for tests and the parity fixtures) and the current cost."""
+    salt, p = os.urandom(16), scrypt_p()
+    key = _scrypt(password + (settings.PASSWORD_PEPPER if pepper is None else pepper), salt, SCRYPT_N, SCRYPT_R, p)
+    return (f'scrypt2${current_pepper_id()}${SCRYPT_N}${SCRYPT_R}${p}${base64.b64encode(salt).decode()}$'
+            f'{base64.b64encode(key).decode()}')
 
 
-# A well-formed hash, with the usual cost, that no password matches. Checking against it when there is no account (or no
-# kiosk PIN) takes as long as a real check, so the time of an answer does not tell whether one exists.
+def _parse_hash(stored: str) -> tuple[int, int, int, int, str, str] | None:
+    """(pepper id, N, r, p, salt, hash) of a stored hash, or None when it is not one."""
+    parts = (stored or '').split('$')
+    if len(parts) == 6 and parts[0] == 'scrypt':
+        parts = ['scrypt2', '0', *parts[1:]]
+    if len(parts) != 7 or parts[0] != 'scrypt2' or not all(parts[1:]):
+        return None
+    try:
+        return int(parts[1]), int(parts[2]), int(parts[3]), int(parts[4]), parts[5], parts[6]
+    except ValueError:
+        return None
+
+
+def dummy_password_hash() -> str:
+    """A well-formed hash with the current cost that no password matches. Checking against it when there is no account
+    (or no kiosk PIN) takes as long as a real check, so the time of an answer does not tell whether one exists."""
+    return (f'scrypt2${current_pepper_id()}${SCRYPT_N}${SCRYPT_R}${scrypt_p()}$AAAAAAAAAAAAAAAAAAAAAA==$'
+            'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=')
+
+
+# Kept for callers of the Phase 1 name; dummy_password_hash() follows PASSWORD_SCRYPT_P.
 DUMMY_PASSWORD_HASH = ('scrypt$32768$8$1$AAAAAAAAAAAAAAAAAAAAAA==$'
                        'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=')
 
 
 def verify_password(password: str, stored: str, pepper: str | None = None) -> bool:
-    parts = stored.split('$')
-    if len(parts) != 6 or parts[0] != 'scrypt' or not all(parts[1:]):
+    parsed = _parse_hash(stored)
+    if parsed is None:
         return False
-    _, n, r, p, salt_b64, hash_b64 = parts
+    pid, n, r, p, salt_b64, hash_b64 = parsed
     expected = base64.b64decode(hash_b64)
-    actual = hashlib.scrypt((password + _pepper(pepper)).encode('utf-8'), salt=base64.b64decode(salt_b64), n=int(n),
-                            r=int(r), p=int(p), maxmem=_MAXMEM, dklen=len(expected))
-    return hmac.compare_digest(actual, expected)
+    pep = pepper if pepper is not None else pepper_for(pid)
+    actual = _scrypt(password + (pep or ''), base64.b64decode(salt_b64), n, r, p, len(expected))
+    target = scrypt_p()
+    if (n, r) == (SCRYPT_N, SCRYPT_R) and p < target:
+        # An older, cheaper hash: spend the difference, so its account answers as slowly as any other.
+        _scrypt('timing', b'hajiri-timing-pad', n, r, target - p, 16)
+    return pep is not None and hmac.compare_digest(actual, expected)
+
+
+def needs_rehash(stored: str) -> bool:
+    """Whether a hash that just verified should be rewritten: an older format, another pepper or a lower cost."""
+    parsed = _parse_hash(stored)
+    if parsed is None:
+        return False
+    pid, n, r, p = parsed[:4]
+    return not stored.startswith('scrypt2$') or pid != current_pepper_id() or (n, r, p) != (SCRYPT_N, SCRYPT_R, scrypt_p())
+
+
+# ---------------------------------------------------------------- recovery codes
+# Hashed with scrypt and the pepper, deterministically per (user, code) so a code is found by its hash (SEC-B-17):
+# rc2$<pepper id>$<base64>. The Phase 1 hash, sha256_hex('recovery:<user>:<code>'), was computable from public values;
+# codes stored that way keep working until they are used or replaced.
+_RECOVERY_N = 1 << 14
+
+
+def recovery_hash(user_id: str, normalised_code: str, pepper_id: int | None = None) -> str:
+    pid = current_pepper_id() if pepper_id is None else pepper_id
+    key = _scrypt(normalised_code + (pepper_for(pid) or ''), f'hajiri-recovery:{user_id}'.encode('utf-8'),
+                  _RECOVERY_N, 8, 1, 32)
+    return f'rc2${pid}${base64.b64encode(key).decode()}'
+
+
+def recovery_hash_candidates(user_id: str, normalised_code: str) -> list[str]:
+    """The hashes a stored code can have: the current pepper's, those of the peppers in the history, and the legacy one."""
+    ids = [current_pepper_id(), *sorted(set(pepper_history()) - {current_pepper_id()})]
+    return [*(recovery_hash(user_id, normalised_code, pid) for pid in ids),
+            sha256_hex(f'recovery:{user_id}:{normalised_code}')]
 
 
 _COMMON = {'password1234', 'hajiri123456', '123456789012', 'qwertyuiop12'}

@@ -54,8 +54,21 @@ def database_from_url(url: str) -> dict:
     }
 
 
-# Django's own signing key. Falls back to the pepper so a single generated secret is enough on existing installs.
-SECRET_KEY = env('DJANGO_SECRET_KEY', os.environ.get('PASSWORD_PEPPER') or 'dev-only-insecure-key')
+# Django's own signing key (SEC-B-17). DJANGO_SECRET_KEY is the dedicated key (scripts/setup.sh writes one). An install
+# without it keeps the key it always had, the pepper, and `check --deploy` says to add one (hajiri.W011); once it is
+# added, the old pepper-derived key stays in SECRET_KEY_FALLBACKS so anything signed with it still verifies. With no
+# secret at all the web app refuses to start outside DEBUG (hajiri.core.startup). Only hajiri.core.ratelimit uses the
+# key today (bucket digests: adding a dedicated key restarts the sign-in and kiosk PIN counters once).
+_DEDICATED_SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '').strip()
+_PEPPER_SECRET_KEY = os.environ.get('PASSWORD_PEPPER', '')
+SECRET_KEY_SOURCE = 'dedicated' if _DEDICATED_SECRET_KEY else 'pepper' if _PEPPER_SECRET_KEY else 'none'
+SECRET_KEY = {'dedicated': _DEDICATED_SECRET_KEY, 'pepper': _PEPPER_SECRET_KEY}.get(SECRET_KEY_SOURCE, 'dev-only-insecure-key')
+# The pepper-derived key is short, so check --deploy shows security.W025 while it is kept; nothing in Hajiri signs with
+# Django's key today, so SECRET_KEY_PEPPER_FALLBACK=false may drop it once the dedicated key has run for a day.
+SECRET_KEY_FALLBACKS = ([_PEPPER_SECRET_KEY] if _DEDICATED_SECRET_KEY and _PEPPER_SECRET_KEY
+                        and _PEPPER_SECRET_KEY != _DEDICATED_SECRET_KEY
+                        and os.environ.get('SECRET_KEY_PEPPER_FALLBACK', '').strip().lower() not in ('false', '0', 'no', 'off')
+                        else [])
 DEBUG = env_bool('DJANGO_DEBUG', False)
 ALLOWED_HOSTS = [h for h in env('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if h]
 
@@ -87,6 +100,13 @@ KIOSK_BADGE_SCHEME = env_choice('KIOSK_BADGE_SCHEME', 'legacy', ('legacy', 'deri
 KIOSK_LEGACY_BADGES = env_bool('KIOSK_LEGACY_BADGES', True)
 SURVEY_RESPONDENT_KEY_SCHEME = env_choice('SURVEY_RESPONDENT_KEY_SCHEME', 'legacy', ('legacy', 'derived'))
 PASSWORD_PEPPER = os.environ.get('PASSWORD_PEPPER', '')
+# Pepper ids (SEC-B-17, docs/security/KEY_MANAGEMENT.md §3): the id of PASSWORD_PEPPER (0, the original pepper,
+# until an operator introduces a new one) and the peppers of earlier ids, '0:<old pepper>' ('0:' for none), so hashes
+# made with them keep verifying and are rewritten at the next sign-in. PASSWORD_SCRYPT_P is the scrypt cost of new
+# hashes (N=2^15, r=8; p=3 by default, OWASP's equivalent of the 2^17 setting at the same 32 MiB).
+PASSWORD_PEPPER_ID = env_int('PASSWORD_PEPPER_ID', 0)
+PASSWORD_PEPPER_HISTORY = os.environ.get('PASSWORD_PEPPER_HISTORY', '')
+PASSWORD_SCRYPT_P = env_int('PASSWORD_SCRYPT_P', 3)
 RUN_WORKER = env_bool('RUN_WORKER', True)
 SMTP_URL = os.environ.get('SMTP_URL', '')
 SMS_WEBHOOK_URL = os.environ.get('SMS_WEBHOOK_URL', '')
