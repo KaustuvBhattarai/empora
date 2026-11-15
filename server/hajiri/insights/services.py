@@ -293,10 +293,12 @@ def compute_insights(f: dict) -> dict:
     people_qs = _employees(f)
     people = people_qs.values('pk')
     emps = []
-    for e in people_qs.annotate(exit_kind=exit_reason_source()).values('id', 'gender', 'dob', 'joined', 'exited', 'status', 'unit_name', 'branch_name', 'exit_kind'):
+    for e in people_qs.annotate(exit_kind=exit_reason_source()).values('id', 'gender', 'dob', 'joined', 'exited', 'status', 'unit_name', 'branch_name', 'placed_unit', 'placed_branch', 'exit_kind'):
         emps.append({'id': str(e['id']), 'gender': e['gender'], 'dob': _iso(e['dob']), 'joined': _iso(e['joined']),
                      'exited': _iso(e['exited']), 'status': e['status'], 'unit': e['unit_name'],
-                     'branch': e['branch_name'], 'exit_kind': e['exit_kind']})
+                     'branch': e['branch_name'], 'exit_kind': e['exit_kind'],
+                     'unit_id': str(e['placed_unit']) if e['placed_unit'] else None,
+                     'branch_id': str(e['placed_branch']) if e['placed_branch'] else None})
 
     def active_at(ad: str) -> list[dict]:
         return [e for e in emps if e['joined'] <= ad and (not e['exited'] or e['exited'] > ad)]
@@ -350,16 +352,21 @@ def compute_insights(f: dict) -> dict:
                                 lambda e: {G.FEMALE: 'Female', G.MALE: 'Male', G.OTHER: 'Other'}.get(e['gender'], 'Not recorded'))
               if g['count'] > 0 or g['label'] != 'Other']
 
-    def group_count(pick, none: str) -> list[dict]:
+    def group_count(pick, pick_id, none: str) -> list[dict]:
         m: dict[str, int] = {}
+        ids: dict[str, set] = {}
         for e in current:
             k = pick(e) or none
             m[k] = m.get(k, 0) + 1
-        # Most people first, then by name in the browser's collation order.
-        return sorted(({'label': k, 'count': v} for k, v in m.items()), key=lambda x: (-x['count'], collate_key(x['label'])))
+            ids.setdefault(k, set()).add(pick_id(e))
+        # `id`: the one department (branch) behind a bar, so the page can open exactly its people; None for "No
+        # department" and when two units share a name (the bar then counts both). Most people first, then by name in
+        # the browser's collation order.
+        return sorted(({'label': k, 'count': v, 'id': next(iter(ids[k])) if len(ids[k]) == 1 else None}
+                       for k, v in m.items()), key=lambda x: (-x['count'], collate_key(x['label'])))
 
-    departments = group_count(lambda e: e['unit'], 'No department')
-    branches = group_count(lambda e: e['branch'], 'No branch')
+    departments = group_count(lambda e: e['unit'], lambda e: e['unit_id'], 'No department')
+    branches = group_count(lambda e: e['branch'], lambda e: e['branch_id'], 'No branch')
 
     att_by = _attendance_by_month(c, people, months)
     ot_by = _approved_ot_by_month(c, people, months)

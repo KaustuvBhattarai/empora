@@ -44,6 +44,15 @@ def test_department_includes_the_units_below_it(world):
     assert _ids(w.hr, orgUnitId=w.ops) == {w.peer_id}
 
 
+def test_only_the_department_itself_when_asked(world):
+    """An Insights department bar counts each unit on its own: orgUnitOnly leaves out the units below it."""
+    w = world
+    assert _ids(w.hr, orgUnitId=w.eng, orgUnitOnly='true') == {w.ram_id}
+    assert _ids(w.hr, orgUnitId=w.web, orgUnitOnly='true') == {w.sita_id}
+    assert _ids(w.hr, orgUnitId=w.eng, orgUnitOnly='false') == {w.ram_id, w.sita_id}
+    assert Api(w.hr).get('/employees', orgUnitId=w.eng, orgUnitOnly='maybe').status_code == 400
+
+
 def test_a_department_of_another_company_lists_nobody(world):
     w = world
     foreign_unit = _unit(w.other, 'ENG')
@@ -132,6 +141,13 @@ def test_the_list_shows_exactly_the_people_behind_an_insights_number(world):
     assert kpi['headcount'] == len(_ids(w.hr, activeOn=end))
     eng = insights.insights(w.hr, {'from': month['key'], 'to': month['key'], 'orgUnitId': w.eng})
     assert eng['headcount'][-1]['headcount'] == len(_ids(w.hr, activeOn=end, orgUnitId=w.eng)) == 3
+    # Each department and branch bar carries its id, and opens exactly the people it counts.
+    as_of = result['asOf']
+    for bar in result['departments']:
+        if bar['id']:
+            assert bar['count'] == len(_ids(w.hr, activeOn=as_of, orgUnitId=bar['id'], orgUnitOnly='true')), bar
+    for bar in result['branches']:
+        assert bar['id'] and bar['count'] == len(_ids(w.hr, activeOn=as_of, branchId=bar['id'])), bar
 
 
 def test_payroll_admin_reads_the_filters_but_an_employee_cannot_list(world):

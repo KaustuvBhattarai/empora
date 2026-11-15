@@ -66,6 +66,8 @@ class EmployeeListQuery(serializers.Serializer):
     # The people behind an Insights number (audit 03 §4): a department with the units below it, and join and exit
     # dates, read exactly as Insights counts them (service.with_placement_and_dates).
     orgUnitId = serializers.UUIDField(required=False)
+    # Only the department itself, not the units below it (an Insights department bar counts each unit on its own).
+    orgUnitOnly = serializers.BooleanField(required=False)
     joinedFrom = IsoDateField(required=False)
     joinedTo = IsoDateField(required=False)
     exitedFrom = IsoDateField(required=False)

@@ -168,7 +168,8 @@ def employees_queryset(user: AuthUser, query: dict | None = None):
         qs = qs.filter(Q(pk=user.employee_id) | manages(user.employee_id)) if user.employee_id else qs.none()
     if q.get('orgUnitId'):
         # A department of another company has no units here: the list is empty, never another company's people.
-        qs = qs.filter(placed_unit__in=units_under(company_id, q['orgUnitId']))
+        qs = (qs.filter(placed_unit=q['orgUnitId']) if q.get('orgUnitOnly')
+              else qs.filter(placed_unit__in=units_under(company_id, q['orgUnitId'])))
     return EmployeeFilter(q, queryset=public_rows(qs)).qs.order_by('emp_code')
 
 

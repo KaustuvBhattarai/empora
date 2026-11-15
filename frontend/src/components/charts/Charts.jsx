@@ -1,5 +1,6 @@
-import { Box, Group, Stack, Text } from '@mantine/core';
+import { Anchor, Box, Group, Stack, Text } from '@mantine/core';
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { compact, niceScale, useVizColors } from './palette';
 import { useElementWidth } from './useElementWidth';
 
@@ -31,6 +32,9 @@ function HoverTip({ x, y, children }) {
         padding: '6px 10px',
         boxShadow: '0 4px 14px rgba(0,0,0,.12)',
         whiteSpace: 'nowrap',
+        // Never wider than a phone screen, so a tip near the edge cannot push the page sideways.
+        maxWidth: 'calc(100vw - 32px)',
+        overflow: 'hidden',
       }}
     >
       {children}
@@ -73,10 +77,68 @@ function useHoverIndex(n, left, right, W) {
 }
 
 /**
+ * Invisible, focusable hit areas over each column, for charts whose columns open something (audit 03 §4): a click, Enter
+ * or Space calls `onColumnClick(index)`. `columnLabel(index)` is what a screen reader announces for the column.
+ */
+function ColumnHits({ n, left, slot, top, height, onColumnClick, columnLabel, labels }) {
+  const [focus, setFocus] = useState(null);
+  return labels.slice(0, n).map((l, i) => (
+    <g key={`hit${i}`}>
+      {focus === i ? (
+        <rect
+          x={left + slot * i + 1}
+          y={top}
+          width={Math.max(2, slot - 2)}
+          height={height - top - 2}
+          fill="none"
+          stroke="var(--mantine-primary-color-filled)"
+          strokeWidth={2}
+          rx={4}
+        />
+      ) : null}
+      <rect
+        x={left + slot * i}
+        y={top}
+        width={slot}
+        height={height - top}
+        fill="transparent"
+        role="button"
+        tabIndex={0}
+        aria-label={columnLabel ? columnLabel(i) : l}
+        style={{ cursor: 'pointer', outline: 'none' }}
+        onClick={() => onColumnClick(i)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onColumnClick(i);
+          }
+        }}
+        onFocus={() => setFocus(i)}
+        onBlur={() => setFocus(null)}
+      />
+    </g>
+  ));
+}
+
+/**
  * Columns per month. Several series are drawn side by side, or stacked when `stacked`; bars have rounded data-ends on the
  * baseline side away, a 2px gap between neighbours, and a hover tooltip for the whole month.
+ *
+ * Drill-down (audit 03 §4): with `onColumnClick(index)` every column is a button (mouse, Enter or Space) announced as
+ * `columnLabel(index)`; `selected` keeps one column highlighted (the month whose records are shown below the chart).
  */
-export function ColumnChart({ labels, series, height = 200, stacked = false, money = false, format, ariaLabel }) {
+export function ColumnChart({
+  labels,
+  series,
+  height = 200,
+  stacked = false,
+  money = false,
+  format,
+  ariaLabel,
+  onColumnClick,
+  columnLabel,
+  selected = null,
+}) {
   const c = useVizColors();
   const [wref, W] = useChartWidth();
   const left = 40;
@@ -103,7 +165,7 @@ export function ColumnChart({ labels, series, height = 200, stacked = false, mon
         ref={hover.ref}
         viewBox={`0 0 ${W} ${height}`}
         width="100%"
-        role="img"
+        role={onColumnClick ? 'group' : 'img'}
         aria-label={ariaLabel}
         onMouseMove={hover.onMove}
         onMouseLeave={hover.onLeave}
@@ -121,7 +183,11 @@ export function ColumnChart({ labels, series, height = 200, stacked = false, mon
           const gx = left + slot * i + (slot - groupW) / 2;
           return (
             <g key={i}>
-              {hover.i === i ? <rect x={left + slot * i} y={top} width={slot} height={plotH} fill={c.grid} opacity={0.5} /> : null}
+              {selected === i ? (
+                <rect x={left + slot * i} y={top} width={slot} height={plotH} fill="var(--hj-selected)" rx={4} />
+              ) : hover.i === i ? (
+                <rect x={left + slot * i} y={top} width={slot} height={plotH} fill={c.grid} opacity={0.5} />
+              ) : null}
               {series.map((s, k) => {
                 const v = s.values[i] ?? 0;
                 if (v <= 0) return null;
@@ -150,6 +216,18 @@ export function ColumnChart({ labels, series, height = 200, stacked = false, mon
             </g>
           );
         })}
+        {onColumnClick ? (
+          <ColumnHits
+            n={n}
+            left={left}
+            slot={slot}
+            top={top}
+            height={height}
+            labels={labels}
+            onColumnClick={onColumnClick}
+            columnLabel={columnLabel}
+          />
+        ) : null}
       </svg>
       {hover.i !== null ? (
         <HoverTip x={((left + slot * (hover.i + 0.5)) / W) * 100} y={top + 4}>
@@ -317,31 +395,54 @@ export function Donut({ data, size = 160, centerLabel, ariaLabel }) {
   );
 }
 
-/** Ranked categories as horizontal bars with the value written at the end of each bar. */
-export function HBars({ data, format, color, max: maxRows = 10 }) {
+/**
+ * Ranked categories as horizontal bars with the value written at the end of each bar. A row with `to` (a path with its
+ * filters) is a link to the records it counts (audit 03 §4); `linkLabel(row)` is its accessible name.
+ */
+export function HBars({ data, format, color, max: maxRows = 10, linkLabel }) {
   const c = useVizColors();
   const rows = data.slice(0, maxRows);
   const max = Math.max(1, ...rows.map((d) => d.value));
   const fmt = format ?? ((n) => n.toLocaleString('en-US'));
   return (
     <Stack gap={8}>
-      {rows.map((d) => (
-        <div key={d.label} title={`${d.label}: ${fmt(d.value)}`}>
-          <Group justify="space-between" gap="xs" wrap="nowrap" align="flex-start" mb={3}>
-            <Text size="xs" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-              {d.label}
-            </Text>
-            <Text size="xs" fw={600} className="num" style={{ flex: 'none' }}>
-              {fmt(d.value)}
-            </Text>
-          </Group>
-          <div style={{ height: 8, borderRadius: 4, background: c.grid }}>
-            <div
-              style={{ width: `${Math.max(1.5, (d.value / max) * 100)}%`, height: 8, borderRadius: 4, background: color ?? c.series[0] }}
-            />
+      {rows.map((d) => {
+        const body = (
+          <>
+            <Group justify="space-between" gap="xs" wrap="nowrap" align="flex-start" mb={3}>
+              <Text size="xs" c={d.to ? 'var(--mantine-color-anchor)' : undefined} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                {d.label}
+              </Text>
+              <Text size="xs" fw={600} className="num" style={{ flex: 'none' }}>
+                {fmt(d.value)}
+              </Text>
+            </Group>
+            <div style={{ height: 8, borderRadius: 4, background: c.grid }}>
+              <div
+                style={{ width: `${Math.max(1.5, (d.value / max) * 100)}%`, height: 8, borderRadius: 4, background: color ?? c.series[0] }}
+              />
+            </div>
+          </>
+        );
+        return d.to ? (
+          <Anchor
+            key={d.label}
+            component={Link}
+            to={d.to}
+            underline="hover"
+            c="inherit"
+            display="block"
+            title={`${d.label}: ${fmt(d.value)}`}
+            aria-label={linkLabel ? linkLabel(d) : `${d.label}: ${fmt(d.value)}`}
+          >
+            {body}
+          </Anchor>
+        ) : (
+          <div key={d.label} title={`${d.label}: ${fmt(d.value)}`}>
+            {body}
           </div>
-        </div>
-      ))}
+        );
+      })}
       {data.length > maxRows ? (
         <Text size="xs" c="dimmed">
           and {data.length - maxRows} more (see the table view)
