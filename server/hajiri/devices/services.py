@@ -456,7 +456,7 @@ def map_pin(user: AuthUser, device_id, body: dict) -> dict:
             device_id=p.device_id, device_sn=p.device_sn, vendor=p.vendor, device_user_pin=p.device_user_pin, employee_id=eid,
             punched_at=p.punched_at, device_local_time=p.device_local_time, local_date=p.local_date, direction=p.direction,
             verify_mode=p.verify_mode, source=p.source, raw=p.raw, gateway_signature=p.gateway_signature,
-            idempotency_key=_reattributed_key(p), supersedes_id=p.id) for p in moving])
+            signing_key_id=p.signing_key_id, idempotency_key=_reattributed_key(p), supersedes_id=p.id) for p in moving])
         dates = list(dict.fromkeys(p.local_date.isoformat() for p in moving))
         if b['syncToDevice'] and dev['vendor'] == Device.Vendor.ZKTECO:
             DeviceCommand.objects.create(device_id=did, command=userinfo_command(pin, emp['name_en']))
@@ -639,6 +639,13 @@ def _accept_one(user: AuthUser, cid: str, qid: str, note: str | None) -> dict:
     if q.punched_at > now() + ACCEPT_FUTURE_SLACK:
         raise ConflictError('this punch is still in the future, so the terminal clock is wrong: reject it and record '
                             'the real time as an attendance correction')
+    # Verified as it enters punch_event (SEC-B-16): a held punch whose gateway signature does not verify was changed after
+    # the gateway received it, or did not come from the gateway.
+    from hajiri.devices.signatures import FIELDS, punch_signature_status
+    signature = punch_signature_status({f: getattr(q, f, None) for f in FIELDS})
+    if signature in ('invalid', 'unknown_key', 'untrusted'):
+        raise ConflictError(f"this punch's gateway signature does not verify ({signature.replace('_', ' ')}): it was "
+                            'changed after the gateway received it, or did not come from the gateway. Reject it.')
     day = q.local_date.isoformat()
     emp = _current_employee(cid, q)
     locked = (is_attendance_locked(emp, day) if emp else
@@ -660,7 +667,7 @@ def _accept_one(user: AuthUser, cid: str, qid: str, note: str | None) -> dict:
             employee_id=emp, punched_at=q.punched_at, device_local_time=q.device_local_time, local_date=q.local_date,
             direction=q.direction, verify_mode=q.verify_mode, source=q.source,
             raw={**(q.raw or {}), 'quarantine': {'id': str(q.id), 'reason': q.reason, 'acceptedBy': user.id}},
-            gateway_signature=q.gateway_signature, idempotency_key=q.idempotency_key).id
+            gateway_signature=q.gateway_signature, signing_key_id=q.signing_key_id, idempotency_key=q.idempotency_key).id
         if emp:
             at_ms = int(q.punched_at.timestamp() * 1000)
             enqueue_recompute([(emp, d) for d in affected_dates(at_ms, day)], 'punch:quarantine')

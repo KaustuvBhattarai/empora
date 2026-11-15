@@ -365,6 +365,8 @@ class PunchEvent(models.Model):
     source = models.TextField()
     raw = models.JSONField(blank=True, null=True)
     gateway_signature = models.TextField(blank=True, null=True)
+    #: The key that made gateway_signature (punch_signing_key); NULL on punches stored before Phase 2 (legacy).
+    signing_key_id = models.TextField(blank=True, null=True)
     idempotency_key = models.TextField()
     ingested_at = models.DateTimeField(db_default=Now())
     supersedes_id = models.UUIDField(blank=True, null=True)
@@ -408,6 +410,7 @@ class PunchQuarantine(models.Model):
     source = models.TextField()
     raw = models.JSONField(blank=True, null=True)
     gateway_signature = models.TextField(blank=True, null=True)
+    signing_key_id = models.TextField(blank=True, null=True)
     idempotency_key = models.TextField()
     reason = models.TextField(choices=Reason)
     detail = models.JSONField(db_default={})

@@ -63,7 +63,11 @@ def test_the_runtime_role_cannot_change_the_schema_or_rewrite_history(db):
     for sql in ("INSERT INTO audit_log (action, table_name, prev_hash, row_hash) VALUES ('probe', 'probe', '', '')",
                 "INSERT INTO security_alert (kind) VALUES ('probe')", 'DELETE FROM security_alert WHERE false',
                 'UPDATE security_alert SET kind = kind WHERE false', 'DELETE FROM audit_chain_checkpoint WHERE false',
-                "INSERT INTO audit_chain_checkpoint (kind, audit_id) VALUES ('accepted', 1)"):
+                "INSERT INTO audit_chain_checkpoint (kind, audit_id) VALUES ('accepted', 1)",
+                # SEC-B-16: a signing key the runtime role could record would make punches it forged verify.
+                "INSERT INTO punch_signing_key (key_id, public_key) VALUES ('probe', 'probe')",
+                'UPDATE punch_signing_key SET public_key = public_key WHERE false',
+                'DELETE FROM punch_signing_key WHERE false'):
         assert refused(sql), sql
     # What it may do instead: append through the owner's functions, add an alert, mark alerts notified.
     assert not refused("SELECT public.hj_security_alert('probe', '{}')")
@@ -93,7 +97,12 @@ def test_the_gateway_role_reads_no_user_salary_or_personal_data(db):
                 'SELECT 1 FROM audit_log', 'SELECT * FROM public.hj_audit_head()', 'SELECT 1 FROM security_alert',
                 'SELECT action FROM gateway_audit_event'):
         assert gateway_refused(sql), sql
+    gateway = unquote(urlparse(GATEWAY_URL).username)
+    assert one(f"SELECT has_table_privilege('{gateway}', 'punch_signing_key', 'INSERT'), "      # only the gateway records
+               f"has_table_privilege('{gateway}', 'punch_signing_key', 'UPDATE'), "            # its key, once
+               "has_table_privilege(current_user, 'punch_signing_key', 'INSERT')") == (True, False, False)
     for sql in ('SELECT id, company_id, status FROM employee LIMIT 1', 'SELECT serial_no FROM device LIMIT 1',
+                'SELECT key_id, public_key FROM punch_signing_key LIMIT 1',
                 'SELECT id, device_user_pin, key_version FROM biometric_template LIMIT 1',
                 'SELECT employee_id, local_date, version, locked_at FROM attendance_day LIMIT 1'):
         assert not gateway_refused(sql), sql

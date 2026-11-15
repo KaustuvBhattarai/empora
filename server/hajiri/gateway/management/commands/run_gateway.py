@@ -55,6 +55,7 @@ class Command(BaseCommand):
         if opts['check']:
             self.stdout.write(f"gateway ok: signer {gw.health()['signer']}, templates {gw.health()['templates']}, "
                               f"raw archive {gw.archive.dir}")
+            self.stdout.write(f'signing key id: {gw.signer.key_id} (list it in the web app\'s GATEWAY_TRUSTED_SIGNING_KEYS)')
             for w in warnings:
                 self.stdout.write(f'warning: {w}')
             return

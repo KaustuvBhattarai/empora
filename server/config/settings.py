@@ -105,6 +105,10 @@ SURVEY_RESPONDENT_KEY_SCHEME = env_choice('SURVEY_RESPONDENT_KEY_SCHEME', 'legac
 # administrators' own addresses). Unset: no anchor (`check --deploy` warns, hajiri.W014).
 AUDIT_ANCHOR_FILE = os.environ.get('AUDIT_ANCHOR_FILE', '').strip()
 AUDIT_ANCHOR_EMAILS = [e.strip() for e in os.environ.get('AUDIT_ANCHOR_EMAILS', '').split(',') if e.strip()]
+# The gateway signing keys whose punch signatures count (SEC-B-16, docs/security/KEY_MANAGEMENT.md §5.1): the key ids
+# `run_gateway --check` prints, comma-separated. Unset: any key the gateway recorded counts (`check --deploy` warns,
+# hajiri.W015).
+GATEWAY_TRUSTED_SIGNING_KEYS = os.environ.get('GATEWAY_TRUSTED_SIGNING_KEYS', '').strip()
 PASSWORD_PEPPER = os.environ.get('PASSWORD_PEPPER', '')
 # Pepper ids (SEC-B-17, docs/security/KEY_MANAGEMENT.md §3): the id of PASSWORD_PEPPER (0, the original pepper,
 # until an operator introduces a new one) and the peppers of earlier ids, '0:<old pepper>' ('0:' for none), so hashes

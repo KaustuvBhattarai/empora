@@ -130,6 +130,8 @@ readable by the owner only. Never commit them.
 | `DATA_ENCRYPTION_KEY` | base64 of 32 bytes: field encryption (PAN, bank, ID numbers, files, templates). Same value in `server/gateway.env`; never change it on an existing install |
 | `PASSWORD_PEPPER` | password-hash pepper; never change it on an existing install |
 | `DJANGO_SECRET_KEY` | Django's signing key (falls back to the pepper) |
+| `AUDIT_ANCHOR_FILE`, `AUDIT_ANCHOR_EMAILS` | where the worker copies the audit log's head every night, outside the database: a file (best on another machine or a write-once mount) and/or `admins` or e-mail addresses ([AUDIT_CHAIN.md](docs/security/AUDIT_CHAIN.md)) |
+| `GATEWAY_TRUSTED_SIGNING_KEYS` | the gateway key ids whose punch signatures count (`run_gateway --check` prints the gateway's), comma-separated ([KEY_MANAGEMENT.md](docs/security/KEY_MANAGEMENT.md) §5.1) |
 | `PORT` | web port for the scripts (default 3000) |
 | `WEB_THREADS` | waitress worker threads (default 8) |
 | `ALLOWED_HOSTS` | host names and addresses people use to reach the web app (setup writes localhost, this machine's name and its LAN addresses) |
@@ -157,7 +159,8 @@ readable by the owner only. Never commit them.
 | Variable | Purpose |
 |---|---|
 | `PORT` | gateway port (default 8080) |
-| `GATEWAY_SIGNING_KEY` | Ed25519 key (base64 PKCS#8 DER) that signs every stored punch; keep it when moving an install |
+| `GATEWAY_SIGNING_KEY` | Ed25519 key (base64 PKCS#8 DER) that signs every stored punch; keep it when moving an install. The gateway does not start without it (`setup.sh` and `update.sh` add one when there is none) |
+| `GATEWAY_DEV_MODE` | `true` lets a development gateway start without a signing key (a throwaway key); never with `NODE_ENV=production` |
 | `DATA_ENCRYPTION_KEY` | same value as the web app; templates are discarded without it |
 | `GATEWAY_MAX_CLOCK_SKEW_MIN` | punches further in the future are held for HR review (default 10) |
 | `GATEWAY_PUNCH_MAX_AGE_DAYS` | punches older than this are held for HR review (default 35) |

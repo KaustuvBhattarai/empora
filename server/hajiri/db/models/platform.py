@@ -83,6 +83,8 @@ class AuditChainCheckpoint(models.Model):
         CUTOVER = 'cutover'
         FORK = 'fork'
         ACCEPTED = 'accepted'
+        #: Pay runs approved, and not yet locked, before approvals were signed (SEC-B-16): what they were then.
+        LEGACY_APPROVALS = 'legacy_approvals'
 
     id = models.BigAutoField(primary_key=True)
     kind = models.TextField(choices=Kind)

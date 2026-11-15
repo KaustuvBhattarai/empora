@@ -226,9 +226,7 @@ fi
 NEW_GW=0; [ -f "$GW_ENV" ] || NEW_GW=1
 touch "$GW_ENV"; chmod 600 "$GW_ENV"
 env_has_value "$GW_ENV" PORT || env_set "$GW_ENV" PORT 8080
-if ! env_has_value "$GW_ENV" GATEWAY_SIGNING_KEY; then
-  env_set "$GW_ENV" GATEWAY_SIGNING_KEY "$(ops signing-key)"
-fi
+if ensure_gateway_signing_key; then ok "GATEWAY_SIGNING_KEY added to server/gateway.env"; fi
 # The gateway must share the web app's data-encryption key so templates it stores can be read by the web app.
 [ "$(env_get "$GW_ENV" DATA_ENCRYPTION_KEY)" = "$(env_get "$WEB_ENV" DATA_ENCRYPTION_KEY)" ] || env_set "$GW_ENV" DATA_ENCRYPTION_KEY "$(env_get "$WEB_ENV" DATA_ENCRYPTION_KEY)"
 env_has_value "$GW_ENV" GATEWAY_MAX_CLOCK_SKEW_MIN || env_set "$GW_ENV" GATEWAY_MAX_CLOCK_SKEW_MIN 10

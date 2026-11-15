@@ -19,6 +19,8 @@ class GatewayConfig:
     DATABASE_URL: str | None = None
     LOG_LEVEL: str = 'info'
     GATEWAY_SIGNING_KEY: str | None = None
+    #: Explicit development mode: the gateway may start without GATEWAY_SIGNING_KEY (a throwaway key), SEC-B-16.
+    GATEWAY_DEV_MODE: bool = False
     #: Same key as the API (base64 of 32 bytes). Templates are discarded when absent; never stored in plaintext.
     DATA_ENCRYPTION_KEY: str | None = None
     #: Punches further than this in the future are quarantined for HR review, flagged clockSkew (plan §7.7, §12.5).
@@ -74,6 +76,8 @@ class GatewayEnv(serializers.Serializer):
         'invalid_choice': choice_message(LOG_LEVELS), 'blank': choice_message(LOG_LEVELS)})
     DATABASE_URL = _text(error_messages={'blank': 'Too small: expected string to have >=1 characters'})
     GATEWAY_SIGNING_KEY = _text(allow_blank=True)
+    GATEWAY_DEV_MODE = serializers.ChoiceField(('true', 'false'), required=False, default='false', error_messages={
+        'invalid_choice': choice_message(('true', 'false')), 'blank': choice_message(('true', 'false'))})
     DATA_ENCRYPTION_KEY = _text(min_length=40, error_messages={
         'min_length': 'Too small: expected string to have >=40 characters',
         'blank': 'Too small: expected string to have >=40 characters'})
@@ -108,7 +112,8 @@ def load_config(env: dict | None = None) -> GatewayConfig:
     v = form.validated_data
     return GatewayConfig(
         PORT=v['PORT'], DATABASE_URL=v.get('DATABASE_URL'), LOG_LEVEL=v['LOG_LEVEL'],
-        GATEWAY_SIGNING_KEY=v.get('GATEWAY_SIGNING_KEY'), DATA_ENCRYPTION_KEY=v.get('DATA_ENCRYPTION_KEY'),
+        GATEWAY_SIGNING_KEY=v.get('GATEWAY_SIGNING_KEY'), GATEWAY_DEV_MODE=v['GATEWAY_DEV_MODE'] == 'true',
+        DATA_ENCRYPTION_KEY=v.get('DATA_ENCRYPTION_KEY'),
         GATEWAY_MAX_CLOCK_SKEW_MIN=v['GATEWAY_MAX_CLOCK_SKEW_MIN'], GATEWAY_PUNCH_MAX_AGE_DAYS=v['GATEWAY_PUNCH_MAX_AGE_DAYS'],
         GATEWAY_TRUSTED_PROXIES=v['GATEWAY_TRUSTED_PROXIES'], GATEWAY_RATE_LIMIT_PER_MIN=v['GATEWAY_RATE_LIMIT_PER_MIN'],
         GATEWAY_FAILURE_LIMIT_PER_MIN=v['GATEWAY_FAILURE_LIMIT_PER_MIN'],

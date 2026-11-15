@@ -372,6 +372,7 @@ def privilege_drift(using: str = 'default') -> list[str]:
               ('public.punch_event', 'TRUNCATE'), ('public.audit_chain_checkpoint', 'INSERT'),
               ('public.audit_chain_checkpoint', 'UPDATE'), ('public.audit_chain_checkpoint', 'DELETE'),
               ('public.security_alert', 'DELETE'), ('public.security_alert', 'UPDATE'),
+              ('public.punch_signing_key', 'INSERT'), ('public.punch_signing_key', 'UPDATE'),
               ('public.security_alert', 'INSERT')]
     with connections[using].cursor() as cur:
         cur.execute('SELECT ' + ', '.join(f"has_table_privilege(current_user, '{t}', '{p}')" for t, p in checks))

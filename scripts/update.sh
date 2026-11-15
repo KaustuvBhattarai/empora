@@ -58,6 +58,11 @@ manage migrate --noinput
 manage seed_bs_calendar >/dev/null
 ok "schema up to date"
 
+step "Gateway signing key"
+# The gateway no longer starts without one (SEC-B-16). setup.sh writes it; a server/gateway.env made by hand without one
+# gets a key here (until now that gateway signed with a throwaway key at each start). An existing key is never replaced.
+if ensure_gateway_signing_key; then ok "GATEWAY_SIGNING_KEY added to server/gateway.env"; else ok "present"; fi
+
 step "Restarting services"
 any_hajiri_unit() {
   local f

@@ -101,3 +101,15 @@ def audit_anchor(app_configs, **kwargs):
                         id='hajiri.W014')]
     return []
 
+
+@register(Tags.security, deploy=True)
+def trusted_signing_keys(app_configs, **kwargs):
+    """SEC-B-16: unpinned, a key recorded by anyone with database access would make forged punches verify."""
+    if not getattr(settings, 'GATEWAY_TRUSTED_SIGNING_KEYS', ''):
+        return [Warning('GATEWAY_TRUSTED_SIGNING_KEYS is not set: punch signatures count under any key the gateway '
+                        'recorded, including one written by someone with database access.',
+                        hint="List the gateway's key id (run_gateway --check prints it). See "
+                             'docs/security/KEY_MANAGEMENT.md section 5.1.',
+                        id='hajiri.W015')]
+    return []
+

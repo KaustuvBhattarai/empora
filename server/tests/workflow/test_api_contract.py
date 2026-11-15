@@ -115,7 +115,7 @@ def test_detail_instance_and_timeline_shapes(world):
     assert [s.get('role') for s in inst['steps']] == ['manager']       # ApprovalsPage: steps.map((s) => s.role)
     [a] = d['actions']
     assert (a['decision'], a['reason'], a['step'], a['on_behalf_of'], a['actor_id']) == ('approve', 'ok', 0, None, world['ram'].user_id)
-    assert ISO_MS.match(a['acted_at']) and re.fullmatch(r'[0-9a-f]{64}', a['signature']) and a['actor_name']
+    assert ISO_MS.match(a['acted_at']) and re.fullmatch(r'ed25519:k1:[A-Za-z0-9+/]{86}==', a['signature']) and a['actor_name']
 
 
 def test_decision_errors_use_the_ts_shape(world):

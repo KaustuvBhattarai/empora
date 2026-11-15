@@ -39,7 +39,8 @@ from .adms import (
 from .archive import RawArchive, safe_serial
 from .hikvision import MAX_EVENT_BYTES, EventTooLarge, UnsupportedEventBody, extract_event_json, parse_hik_event
 from .jsutil import iso_ms, js_trim, utc_ms, utc_parts
-from .punch import DeviceTimeError, NormalizedPunch, Signer, TemplateCipher, aad_hash, build_punch, template_aad
+from .punch import (DeviceTimeError, NormalizedPunch, Signer, TemplateCipher, aad_hash, build_punch, canonical_event,
+                    template_aad)
 from .store import DeviceRecord, TemplateRecord, normalise_ip, source_in
 
 log = logging.getLogger('hajiri.gateway')
@@ -232,6 +233,7 @@ class Gateway:
     limiter: SourceLimiter = field(default_factory=SourceLimiter)
     #: Request lines (method, redacted URL, status) are logged when true, as pino-http did.
     request_log: bool = True
+    _key_recorded: bool = field(default=False, init=False, repr=False)
 
     @property
     def max_skew_ms(self) -> int:
@@ -337,6 +339,12 @@ class Gateway:
         except DeviceTimeError:
             c.malformed += 1
             return None
+        # Checked at ingestion (SEC-B-16): never store a punch whose signature would not verify later.
+        if not self.signer.verify(canonical_event(punch), punch.gateway_signature):
+            raise RuntimeError('the signature on a new punch does not verify; nothing was stored')
+        if not self._key_recorded:
+            self.store.record_signing_key(self.signer.key_id, self.signer.public_key_b64)
+            self._key_recorded = True
         now = now_ms()
         skew = punch.punched_at_ms - now
         # A reset clock (factory 2000-01-01) or one days ahead cannot be a real punch; storing it would put attendance

@@ -5,7 +5,6 @@ the ACTIVE company id and reads only that company's rows.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 from datetime import date, datetime, timedelta, timezone
@@ -27,6 +26,7 @@ from hajiri.core.audit import audit
 from hajiri.core.bsdate import bs_month_name
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnprocessableError
 from hajiri.core.scoping import as_uuid
+from hajiri.core.signing import require_payroll_approval, sign_approval
 from hajiri.core.settings_store import get_setting
 from hajiri.db.models import (AttendanceDay, AuditLog, Employee, LeaveLedger, LeaveRequest, Loan, LoanInstallment, OtSlip, PayrollInput,
                               PayrollPeriod, PayrollRun, Payslip, PayslipLine, RegularisationRequest, SalaryAssignment,
@@ -693,7 +693,7 @@ def approve_run(company_id: str, run_id: str, approver_id: str, roles) -> dict:
         raise ForbiddenError('a different HR user must approve this run: you created, calculated, reviewed or added inputs to it')
     payload = json.dumps({'runId': run['id'], 'totals': run['totals'], 'approverId': approver_id, 'at': iso_ms(datetime.now(timezone.utc))},
                          separators=(',', ':'), ensure_ascii=False)
-    signature = 'sha256:' + hashlib.sha256(payload.encode()).hexdigest()
+    signature = sign_approval('payroll_run', payload)       # SEC-B-16: a key held outside the database
     runs(company_id).filter(pk=run['id']).update(status=RunStatus.APPROVED, approved_at=Now(), checker_id=approver_id,
                                                  approval_signature=signature)
     audit('approve', 'payroll_run', actor_id=approver_id, row_id=run['id'], after={'signature': signature, 'payload': payload})
@@ -708,6 +708,7 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
     run_id = run['id']
     if run['status'] != RunStatus.APPROVED:
         raise ConflictError(f"run is {run['status']}; approve it first")
+    require_payroll_approval(company_id, run_id)       # locking settles payouts: the approval must still hold (SEC-B-16)
     p = get_period(company_id, run['period_id'])
     with transaction.atomic():
         # A run scoped to specific employees locks only their attendance; a regular run locks the period.

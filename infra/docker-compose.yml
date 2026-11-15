@@ -44,6 +44,11 @@ x-env: &env
   PASSWORD_PEPPER_ID: ${PASSWORD_PEPPER_ID:-}
   PASSWORD_PEPPER_HISTORY: ${PASSWORD_PEPPER_HISTORY:-}
   PASSWORD_SCRYPT_P: ${PASSWORD_SCRYPT_P:-}
+  # The audit log's nightly anchor outside the database and the trusted gateway signing keys
+  # (docs/security/AUDIT_CHAIN.md, KEY_MANAGEMENT.md §5.1). Blank: check --deploy warns.
+  AUDIT_ANCHOR_FILE: ${AUDIT_ANCHOR_FILE:-}
+  AUDIT_ANCHOR_EMAILS: ${AUDIT_ANCHOR_EMAILS:-}
+  GATEWAY_TRUSTED_SIGNING_KEYS: ${GATEWAY_TRUSTED_SIGNING_KEYS:-}
   LOG_LEVEL: info
   # Outgoing notifications (README, "Notification webhooks"). Webhooks must be https (or loopback / listed hosts) and
   # are signed with their secret.

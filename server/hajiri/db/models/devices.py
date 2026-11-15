@@ -181,6 +181,17 @@ class DeviceCommandRequest(models.Model):
         return f'DeviceCommandRequest {self.id}'
 
 
+class PunchSigningKey(models.Model):
+    """A public key the gateway signs punches with (SEC-B-16). Recorded by the gateway the first time it stores a punch;
+    append-only. Punches name it in signing_key_id, so their signatures stay verifiable after the key changes."""
+    key_id = models.TextField(primary_key=True)
+    public_key = models.TextField()                  # base64 of the raw 32-byte Ed25519 public key
+    first_seen_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = 'punch_signing_key'
+
+
 class GatewayAuditEvent(models.Model):
     """What the device gateway would audit (a learned or refused source address). The worker appends each to the audit
     log and removes it (hajiri.devices.jobs): the audit MAC needs the data keyring, which the gateway does not hold, and

@@ -31,7 +31,7 @@ BEGIN
     RAISE EXCEPTION 'owner_role, runtime_role and gateway_role must be set and different';
   END IF;
   IF to_regprocedure('public.hj_audit_append(bigint, timestamptz, uuid, text, text, text, jsonb, jsonb, text)') IS NULL
-     OR to_regclass('public.gateway_audit_event') IS NULL THEN
+     OR to_regclass('public.gateway_audit_event') IS NULL OR to_regclass('public.punch_signing_key') IS NULL THEN
     RAISE EXCEPTION 'the schema is older than this script: run manage.py migrate first';
   END IF;
 
@@ -100,6 +100,9 @@ BEGIN
   -- The verifier's checkpoints come from the migrations and hj_accept_audit_row; alerts only from SECURITY DEFINER
   -- functions (event triggers, hj_security_alert). The runtime role may read both and only mark alerts notified.
   EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.audit_chain_checkpoint FROM %I', app);
+  -- Gateway signing keys are recorded by the gateway alone: a key the runtime role could add would make punches it
+  -- forged verify (SEC-B-16).
+  EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.punch_signing_key FROM %I', app);
   EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.security_alert FROM %I', app);
   EXECUTE format('GRANT UPDATE (notified_at) ON public.security_alert TO %I', app);
   -- Tables the owner creates in later migrations get the same DML grants (the migrations narrow their own), and its
@@ -143,6 +146,8 @@ BEGIN
     EXECUTE format('GRANT SELECT (id, employee_id, local_date, version, locked_at) ON public.attendance_day TO %I', gw);
     -- What it would audit goes to a queue the worker appends to the audit log (it has no access to audit_log).
     EXECUTE format('GRANT INSERT, SELECT (id) ON public.gateway_audit_event TO %I', gw);
+    -- The public key its punches name (SEC-B-16); only the gateway records keys.
+    EXECUTE format('GRANT SELECT, INSERT ON public.punch_signing_key TO %I', gw);
   END IF;
 END
 $provision$;

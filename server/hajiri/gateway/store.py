@@ -213,6 +213,7 @@ class MemoryStore:
         self.templates: list[TemplateRecord] = []
         self.recompute_queue: list[dict] = []
         self.mappings: dict[str, str] = {}      # f'{device_id}:{pin}' -> employee_id
+        self.signing_keys: dict[str, str] = {}  # key id -> base64 public key
         self.locked_days: set[tuple[str, str]] = set()   # (employee_id or '*', local_date) frozen by payroll
         self.commands: list[MemoryCommand] = []
         self.consents: dict[str, str] = {}      # f'{employee_id}:{modality}' -> consent id
@@ -262,6 +263,9 @@ class MemoryStore:
                for q in rows):
             return 'near_duplicate'
         return None
+
+    def record_signing_key(self, key_id: str, public_key: str) -> None:
+        self.signing_keys.setdefault(key_id, public_key)
 
     def insert_punch(self, p: NormalizedPunch) -> str:
         dup = self._duplicate(p)
@@ -488,6 +492,12 @@ class PostgresStore:
                                                 start_ad__lte=d, end_ad__gte=d).exists()
         return None, locked
 
+    def record_signing_key(self, key_id: str, public_key: str) -> None:
+        """Record the public key punches will name (once; punch_signing_key is append-only)."""
+        with connections[self.using].cursor() as cur:
+            cur.execute('INSERT INTO punch_signing_key (key_id, public_key) VALUES (%s, %s) ON CONFLICT (key_id) DO NOTHING',
+                        [key_id, public_key])
+
     def insert_punch(self, p: NormalizedPunch) -> str:
         at = dt_from_ms(p.punched_at_ms)
         try:
@@ -500,7 +510,8 @@ class PostgresStore:
                     device_id=p.device_id, device_sn=p.device_sn, vendor=p.vendor, device_user_pin=p.device_user_pin,
                     employee_id=p.employee_id, punched_at=at, device_local_time=p.device_local_time,
                     local_date=date.fromisoformat(p.local_date), direction=p.direction, verify_mode=p.verify_mode,
-                    source=p.source, raw=p.raw, gateway_signature=p.gateway_signature, idempotency_key=p.idempotency_key)
+                    source=p.source, raw=p.raw, gateway_signature=p.gateway_signature,
+                    signing_key_id=p.signing_key_id or None, idempotency_key=p.idempotency_key)
         except IntegrityError as e:
             # The (idempotency_key, punched_at) unique index: the same record was already stored.
             if not _is_unique_violation(e):
@@ -522,7 +533,8 @@ class PostgresStore:
                     device_user_pin=p.device_user_pin, employee_id=p.employee_id, punched_at=at,
                     device_local_time=p.device_local_time, local_date=date.fromisoformat(p.local_date),
                     direction=p.direction, verify_mode=p.verify_mode, source=p.source, raw=p.raw,
-                    gateway_signature=p.gateway_signature, idempotency_key=p.idempotency_key, reason=reason, detail=detail)
+                    gateway_signature=p.gateway_signature, signing_key_id=p.signing_key_id or None,
+                    idempotency_key=p.idempotency_key, reason=reason, detail=detail)
         except IntegrityError as e:
             # punch_quarantine_instant_key: the same instant is already held.
             if not _is_unique_violation(e):

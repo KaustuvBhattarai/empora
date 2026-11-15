@@ -48,12 +48,21 @@ def build_gateway(env: dict | None = None, *, memory: bool = False) -> Gateway:
         env, origin = dict(env), {}
     cfg = load_config(env)
     log.setLevel(_LEVELS[cfg.LOG_LEVEL])
-    # An ephemeral key makes every stored punch signature unverifiable after a restart; never acceptable in production.
-    if not cfg.GATEWAY_SIGNING_KEY and env.get('NODE_ENV') == 'production':
-        raise ImproperlyConfigured('GATEWAY_SIGNING_KEY is required when NODE_ENV=production (run scripts/setup.sh)')
+    # An ephemeral key makes every stored punch signature unverifiable after a restart (SEC-B-16): only in explicit
+    # development mode (GATEWAY_DEV_MODE=true, or run_gateway --memory, which saves nothing), never in production.
+    # Every supported launch path supplies a key: scripts/setup.sh writes one to server/gateway.env, and Docker Compose
+    # refuses to start without GATEWAY_SIGNING_KEY.
+    if not cfg.GATEWAY_SIGNING_KEY:
+        if env.get('NODE_ENV') == 'production':
+            raise ImproperlyConfigured('GATEWAY_SIGNING_KEY is required when NODE_ENV=production (run scripts/setup.sh)')
+        if not (cfg.GATEWAY_DEV_MODE or memory):
+            raise ImproperlyConfigured(
+                'GATEWAY_SIGNING_KEY is required: run scripts/setup.sh, which adds one to server/gateway.env and keeps '
+                'every other setting (or set GATEWAY_DEV_MODE=true to develop with a throwaway key)')
     signer = Signer.from_base64_pkcs8(cfg.GATEWAY_SIGNING_KEY) if cfg.GATEWAY_SIGNING_KEY else Signer.ephemeral_key()
     if signer.ephemeral:
-        log.warning('GATEWAY_SIGNING_KEY not set: using an ephemeral signing key (dev only)')
+        log.warning('GATEWAY_SIGNING_KEY not set: using an ephemeral signing key (development mode only)')
+    log.info('punches are signed with key %s', signer.key_id)
     cipher = TemplateCipher.from_base64(cfg.DATA_ENCRYPTION_KEY) if cfg.DATA_ENCRYPTION_KEY else None
     if not cipher:
         log.warning('DATA_ENCRYPTION_KEY not set: biometric templates will be discarded, not stored')
