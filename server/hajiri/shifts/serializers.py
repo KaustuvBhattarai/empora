@@ -89,6 +89,18 @@ class AssignIn(_KeywordFields):
 
 # ---------------------------------------------------------------- holidays
 
+# Sources HR can give a holiday; 'existing' (rows from before sources were recorded) and 'group_policy' are the system's.
+HOLIDAY_SOURCES = [s for s in Holiday.Source.values if s not in (Holiday.Source.EXISTING, Holiday.Source.GROUP_POLICY)]
+OBSERVANCE = r'^[a-z0-9_:-]{1,60}$'
+
+
+class ApplicabilityIn(serializers.Serializer):
+    """One applicability row: the holiday applies only to employees whose `dimension` (a registered one, see
+    shifts/holiday_rules.py) is `value`; several rows of one dimension mean any of them."""
+    dimension = serializers.RegexField(r'^[a-z][a-z_]{0,39}$')
+    value = serializers.CharField(max_length=120, trim_whitespace=True)
+
+
 class HolidayIn(serializers.Serializer):
     localDate = IsoDateField()
     nameEn = _text(120)
@@ -96,11 +108,39 @@ class HolidayIn(serializers.Serializer):
     branchId = serializers.UUIDField(required=False, allow_null=True)
     genderScope = serializers.ChoiceField(Holiday.GenderScope.values, default=Holiday.GenderScope.ALL)
     optional = StrictBooleanField(default=False)
+    # Provenance and status (audit 07 section 6 item 1). Cancelling is DELETE.
+    kind = serializers.ChoiceField(Holiday.Kind.values, default=Holiday.Kind.COMPANY)
+    source = serializers.ChoiceField(HOLIDAY_SOURCES, default=Holiday.Source.COMPANY)
+    sourceRef = serializers.CharField(max_length=300, required=False, allow_null=True, allow_blank=True)
+    sourceUrl = serializers.URLField(max_length=500, required=False, allow_null=True, allow_blank=True)
+    sourceDate = IsoDateField(required=False, allow_null=True)
+    dateRule = serializers.ChoiceField(Holiday.DateRule.values, default=Holiday.DateRule.FIXED)
+    status = serializers.ChoiceField([Holiday.Status.PROVISIONAL, Holiday.Status.CONFIRMED], default=Holiday.Status.CONFIRMED)
+    countsTowardSec41 = StrictBooleanField(default=True)
+    observances = serializers.ListField(child=serializers.RegexField(OBSERVANCE), max_length=10, default=list)
+    note = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
+    applicability = ApplicabilityIn(many=True, required=False, max_length=200)
+
+
+class HolidayCancelIn(serializers.Serializer):
+    """DELETE /shifts/holidays/<id>: cancel (the row is kept), optionally saying why."""
+    reason = serializers.CharField(max_length=300, required=False, allow_null=True, allow_blank=True)
 
 
 class HolidayQueryIn(_KeywordFields):
     branchId = serializers.UUIDField(required=False)
+    includeCancelled = serializers.BooleanField(required=False, default=False)
     keyword_fields = {'from': lambda: IsoDateField(required=False), 'to': lambda: IsoDateField(required=False)}
+
+
+class HolidayCalendarIn(serializers.Serializer):
+    """POST /shifts/holiday-calendars: start a draft calendar for a BS year."""
+    bsYear = StrictIntegerField(min_value=2000, max_value=2200)
+    note = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
+
+
+class PublishCalendarIn(serializers.Serializer):
+    note = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
 
 
 class ImportDefaultIn(serializers.Serializer):

@@ -73,7 +73,11 @@ export default function SetupPage() {
               // The current BS year's official list (the server says which years it has).
               const year = safeAdToBs(todayNpt())?.year;
               const r = await shiftApi.importHolidays(year);
-              toast.ok(`${r.inserted} holidays for ${year} added.`);
+              toast.ok(
+                r.calendarStatus === 'draft'
+                  ? `${r.inserted} holidays for ${year} added as a draft. Review and publish them in Settings, Holidays.`
+                  : `${r.inserted} holidays for ${year} added.`,
+              );
             },
           },
         },

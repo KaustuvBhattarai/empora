@@ -106,11 +106,18 @@ export const shifts = {
   holidays: (q) => get('/shifts/holidays', q),
   createHoliday: (b) => post('/shifts/holidays', b),
   updateHoliday: (id, b) => patch(`/shifts/holidays/${id}`, b),
-  deleteHoliday: (id) => del(`/shifts/holidays/${id}`),
+  /** Cancels the holiday (the row is kept with the reason); adding the same holiday again restores it. */
+  deleteHoliday: (id, reason) => del(`/shifts/holidays/${id}`, reason ? { reason } : undefined),
   importHolidays: (bsYear) => post('/shifts/holidays/import-default', { bsYear }),
   /** The official list for a BS year against the company's holidays: {available, years, total, missing, awaitingNotice, corrections}. */
   holidayDefaults: (bsYear) => get('/shifts/holidays/defaults', { bsYear }),
   applyHolidayDefaults: (bsYear, keys) => post('/shifts/holidays/defaults/apply', { bsYear, keys }),
+  /** The company's holiday calendars, one per BS year, draft or published, with their counts. */
+  holidayCalendars: () => get('/shifts/holiday-calendars'),
+  holidayCalendar: (bsYear) => get(`/shifts/holiday-calendars/${bsYear}`),
+  createHolidayCalendar: (bsYear, note) => post('/shifts/holiday-calendars', note ? { bsYear, note } : { bsYear }),
+  /** Publishes a draft calendar: its holidays start to apply and their days are recalculated. */
+  publishHolidayCalendar: (bsYear, note) => post(`/shifts/holiday-calendars/${bsYear}/publish`, note ? { note } : {}),
   /** Who elected an optional holiday (HR). */
   holidayElectors: (id) => get(`/shifts/holidays/${id}/elections`),
   /** The optional holidays one employee can take ({employeeId?, from?, to?}; default: the caller, a year from today). */

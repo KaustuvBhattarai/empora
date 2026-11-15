@@ -7,6 +7,7 @@ import pytest
 from tests.support.sql import execute, one, rows
 from hajiri.core.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from hajiri.shifts import services as svc
+from hajiri.shifts.holiday_calendars import publish_calendar
 
 
 @pytest.fixture
@@ -64,8 +65,9 @@ def test_roster_upsert_queues_recompute_and_refuses_locked_days(demo, hr):
 
 
 def test_holiday_import_is_idempotent_and_the_calendar_marks_saturdays(demo, hr):
-    assert svc.import_default_holidays(hr, {'bsYear': 2083}) == {'inserted': 48, 'total': 48}
+    assert svc.import_default_holidays(hr, {'bsYear': 2083}) == {'inserted': 48, 'total': 48, 'calendarStatus': 'draft'}
     assert svc.import_default_holidays(hr, {'bsYear': 2083})['inserted'] == 0
+    publish_calendar(hr, 2083)                       # a draft applies to nobody, the calendar included
     cal = svc.calendar(hr, {'from': '2026-10-17', 'to': '2026-10-24'})
     sat = next(d for d in cal['days'] if d['date'] == '2026-10-17')
     assert sat['weeklyOff'] is True and sat['bsDate'] == '2083-06-31' and sat['weekday'] == 6

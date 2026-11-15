@@ -26,7 +26,7 @@ from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, N
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import Employee, Holiday, HolidayElection
 
-from .holiday_rules import applies, holiday_map
+from .holiday_rules import HOLIDAY_FIELDS, holiday_map, in_force
 from .serializers import ElectionIn, ElectionQueryIn
 
 MAX_RANGE_DAYS = 400
@@ -93,16 +93,18 @@ def elect(user: AuthUser, body: dict) -> dict:
     assert_manages(user, eid, 'attendance')
     cid = user.company_id
     with transaction.atomic():
-        hol = (Holiday.objects.for_company(cid).filter(pk=b['holidayId'])
-               .values('id', 'local_date', 'branch_id', 'gender_scope', 'optional', 'name_en').first())
+        hol = Holiday.objects.for_company(cid).filter(pk=b['holidayId']).values(*HOLIDAY_FIELDS).first()
         if not hol:
             raise NotFoundError('holiday not found')
         if not hol['optional']:
             raise BadRequestError('only an optional holiday can be elected; this one applies to everyone it covers')
-        emp = Employee.objects.for_company(cid).filter(pk=eid).values('id', 'gender').first()
-        from hajiri.attendance.repo import get_branch_id
-        if not applies({**hol, 'optional': False}, emp, get_branch_id(eid, hol['local_date'].isoformat())):
-            raise BadRequestError('this holiday is not for this employee (another branch, or women only)')
+        if not in_force(Holiday.objects.filter(pk=hol['id'])).exists():
+            raise BadRequestError('this holiday is cancelled or its calendar is not published yet')
+        emp = Employee.objects.for_company(cid).filter(pk=eid).values('id', 'gender', 'disability').first()
+        day = hol['local_date']
+        open_to = holiday_map(cid, [emp], day, day, include_unelected=True, holidays=[hol])
+        if not open_to.get((eid, day.isoformat())):
+            raise BadRequestError('this holiday is not for this employee (another branch or place, or women only)')
         ok, why = _may_change(user, eid, hol['local_date'])
         if not ok:
             raise ConflictError(why) if 'locked' in why or 'passed' in why else ForbiddenError(why)

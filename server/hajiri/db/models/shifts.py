@@ -24,10 +24,82 @@ class BsCalendar(models.Model):
         return f'BsCalendar {self.pk}'
 
 
+class HolidayCalendar(models.Model):
+    """
+    A company's public holidays for one BS year, built (draft), reviewed and published (audit 07 section 6 item 1).
+    Holidays of a draft calendar apply to nobody until it is published; a holiday without a calendar (rows made before
+    calendars existed, or by code that predates them) applies as if published.
+    """
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        PUBLISHED = 'published', 'Published'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='holiday_calendars')
+    bs_year = models.SmallIntegerField()
+    status = models.TextField(choices=Status, db_default='draft')
+    published_at = models.DateTimeField(blank=True, null=True)
+    published_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='holiday_calendars_as_published_by',
+                                     db_column='published_by', blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='holiday_calendars_as_created_by',
+                                   db_column='created_by', blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'holiday_calendar'
+        unique_together = (('company', 'bs_year'),)
+
+    def __str__(self):
+        return f'HolidayCalendar {self.bs_year}'
+
+
 class Holiday(models.Model):
+    """
+    One public holiday of a company. Besides the date and who it is for, it records where it comes from (`source`,
+    `source_ref`, `source_url`, `source_date`), whether its date is fixed or an expected date that waits for a notice
+    (`date_rule` tentative, never confirmed), and whether it is confirmed, provisional or cancelled (`status`;
+    cancelling keeps the row). Who it applies to beyond the branch and `gender_scope` is data: HolidayApplicability
+    rows. Every holiday is a paid day off for the employees it applies to (payroll pays a Holiday like a working day).
+    """
     class GenderScope(models.TextChoices):
         ALL = 'all', 'All'
         FEMALE = 'female', 'Female'
+
+    class Kind(models.TextChoices):
+        NATIONAL_FESTIVAL = 'national_festival', 'National festival'
+        NATIONAL_DAY = 'national_day', 'National day'
+        COMMUNITY = 'community', 'Community festival'
+        WOMEN = 'women', 'Women'
+        EDUCATION = 'education', 'Educational institutions'
+        REGIONAL = 'regional', 'Regional (district or valley)'
+        DISABILITY = 'disability', 'Persons with disabilities'
+        RELIGION = 'religion', 'One faith'
+        EXTRA_NOTICE = 'extra_notice', 'Added by a later notice'
+        PROVINCE = 'province', 'Province holiday'
+        COMPANY = 'company', 'Company holiday'
+
+    class Source(models.TextChoices):
+        RAJPATRA = 'rajpatra', 'Nepal Rajpatra'
+        MOHA_NOTICE = 'moha_notice', 'MoHA notice'
+        CABINET = 'cabinet', 'Cabinet decision'
+        PROVINCE = 'province', 'Province government'
+        LOCAL_LEVEL = 'local_level', 'Local level'
+        COMPANY = 'company', 'The company'
+        GROUP_POLICY = 'group_policy', 'Group policy'
+        EXISTING = 'existing', 'Entered before sources were recorded'
+
+    class DateRule(models.TextChoices):
+        FIXED = 'fixed', 'Fixed date'
+        TENTATIVE = 'tentative', 'Expected date, awaiting a notice'
+
+    class Status(models.TextChoices):
+        PROVISIONAL = 'provisional', 'Provisional'
+        CONFIRMED = 'confirmed', 'Confirmed'
+        CANCELLED = 'cancelled', 'Cancelled'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='holidays')
@@ -38,6 +110,28 @@ class Holiday(models.Model):
     name_ne = models.TextField(blank=True, null=True)
     gender_scope = models.TextField(choices=GenderScope, db_default='all')
     optional = models.BooleanField(db_default=False)
+    calendar = models.ForeignKey(HolidayCalendar, models.DO_NOTHING, related_name='holidays', blank=True, null=True)
+    kind = models.TextField(choices=Kind, db_default='company')
+    source = models.TextField(choices=Source, db_default='company')
+    source_ref = models.TextField(blank=True, null=True)
+    source_url = models.TextField(blank=True, null=True)
+    source_date = models.DateField(blank=True, null=True)
+    date_rule = models.TextField(choices=DateRule, db_default='fixed')
+    status = models.TextField(choices=Status, db_default='confirmed')
+    counts_toward_sec41 = models.BooleanField(db_default=True)
+    observances = ArrayField(models.TextField(), db_default=[])
+    catalog_key = models.TextField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    cancel_reason = models.TextField(blank=True, null=True)
+    cancelled_at = models.DateTimeField(blank=True, null=True)
+    cancelled_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='holidays_as_cancelled_by',
+                                     db_column='cancelled_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='holidays_as_created_by',
+                                   db_column='created_by', blank=True, null=True)
+    updated_at = models.DateTimeField(blank=True, null=True)
+    updated_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='holidays_as_updated_by',
+                                   db_column='updated_by', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -48,6 +142,29 @@ class Holiday(models.Model):
 
     def __str__(self):
         return str(self.name_en)
+
+
+class HolidayApplicability(models.Model):
+    """
+    Who a holiday applies to, as data (audit 07 section 6 item 2): every dimension present must match (any of its
+    values), on top of the branch, `gender_scope` and, for an optional holiday, the employee's election. Dimensions
+    are listed in shifts/holiday_rules.py (gender, disability, province, district, municipality, employment_type, and
+    any another module registers). Religion is never one of them.
+    """
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    holiday = models.ForeignKey(Holiday, models.DO_NOTHING, related_name='applicability')
+    dimension = models.TextField()
+    value = models.TextField()
+
+    company_scope = 'holiday__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'holiday_applicability'
+        unique_together = (('holiday', 'dimension', 'value'),)
+
+    def __str__(self):
+        return f'{self.dimension}={self.value}'
 
 
 class HolidayElection(models.Model):

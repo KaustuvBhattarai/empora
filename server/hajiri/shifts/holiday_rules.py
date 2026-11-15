@@ -1,36 +1,92 @@
 """
 Which holidays apply to an employee on a day: the one rule that the attendance engine's inputs, leave day counting,
-the late clock-in block, the calendars and the Sec 41 check share (audit 07 section 2.2 H3-H4, section 6 items 1-2).
+the late clock-in block, the calendars, reminders and the Sec 41 check share (audit 07 section 2.2 H3-H4, section 6
+items 1-2).
 
-A holiday applies to an employee on its date when:
+A holiday is in force when it is not cancelled and its calendar is published (a holiday without a calendar counts as
+published). A provisional holiday is in force: it is flagged, not ignored. It applies to an employee on its date when:
 
 - it is company-wide, or for the branch the employee is assigned to that day;
 - it is for everyone, or for the employee's gender (`gender_scope`);
+- every applicability dimension it has matches the employee that day (any of the values of a dimension): gender,
+  disability, the branch's province, district or municipality, the employment type; another module can register more
+  (`register_dimension`, for example a worker category);
 - it is not optional, or the employee has an active election for it (by holiday, or by one of its observance codes).
 
-An optional holiday is never dropped for everyone (as it was before B10) and never given to everyone: it is a holiday
-for exactly the employees who elected it.
+An optional holiday is never dropped for everyone and never given to everyone: it is a holiday for exactly the
+employees who elected it. A district holiday applies to nobody at a branch whose district is not recorded.
 """
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date
+from typing import Callable
 
 from django.db.backends.postgresql.psycopg_any import DateRange
 from django.db.models import Q
 
-from hajiri.db.models import Employee, EmployeeAssignment, Holiday, HolidayElection
+from hajiri.db.models import Branch, Employee, EmployeeAssignment, Holiday, HolidayApplicability, HolidayElection
 
-HOLIDAY_FIELDS = ('id', 'local_date', 'branch_id', 'gender_scope', 'optional', 'name_en', 'name_ne')
+HOLIDAY_FIELDS = ('id', 'local_date', 'branch_id', 'gender_scope', 'optional', 'name_en', 'name_ne', 'observances',
+                  'status', 'kind', 'counts_toward_sec41', 'calendar_id')
+
+
+@dataclass(frozen=True)
+class Dimension:
+    """One way a holiday can be limited to some employees. `value_of(person, day)` gives the employee's value(s) that
+    day (`day`: their branch and employment type on the date); `normalise` makes stored and employee values comparable."""
+    key: str
+    label: str
+    value_of: Callable[[dict, dict], set[str]]
+    normalise: Callable[[str], str]
+
+
+def _place(value: str) -> str:
+    return ' '.join(str(value).split()).casefold()
+
+
+def _branch_field(field: str) -> Callable[[dict, dict], set[str]]:
+    def get(person: dict, day: dict) -> set[str]:
+        v = (day.get('branch') or {}).get(field)
+        return {_place(v)} if v else set()
+    return get
+
+
+DIMENSIONS: dict[str, Dimension] = {}
+
+
+def register_dimension(key: str, label: str, value_of: Callable[[dict, dict], set[str]],
+                       normalise: Callable[[str], str] = str.strip) -> None:
+    """Add a dimension (another module's employee attribute, such as a worker category). Religion must never be one."""
+    DIMENSIONS[key] = Dimension(key, label, value_of, normalise)
+
+
+register_dimension('gender', 'Gender', lambda p, d: {p['gender']} if p.get('gender') else set())
+register_dimension('disability', 'Persons with disabilities', lambda p, d: {'true' if p.get('disability') else 'false'},
+                   lambda v: v.strip().lower())
+register_dimension('province', 'Province (branch)', _branch_field('province'), _place)
+register_dimension('district', 'District (branch)', _branch_field('district'), _place)
+register_dimension('municipality', 'Municipality (branch)', _branch_field('municipality'), _place)
+register_dimension('employment_type', 'Employment type',
+                   lambda p, d: {d['employment_type']} if d.get('employment_type') else set())
+
+# Dimensions read from the employee's assignment on the day (branch, employment type).
+_PER_DAY = {'province', 'district', 'municipality', 'employment_type'}
 
 
 def _day(v) -> date:
     return v if isinstance(v, date) else date.fromisoformat(str(v)[:10])
 
 
+def in_force(qs):
+    """Holidays that count: not cancelled, and in a published calendar (or in none)."""
+    return qs.exclude(status=Holiday.Status.CANCELLED).filter(Q(calendar__isnull=True) | Q(calendar__status='published'))
+
+
 def candidate_holidays(company_id: str, lo, hi):
-    """The holidays that can apply to somebody in [lo, hi]."""
-    return Holiday.objects.for_company(company_id).filter(local_date__range=(_day(lo), _day(hi)))
+    """The holidays in force in [lo, hi]."""
+    return in_force(Holiday.objects.for_company(company_id).filter(local_date__range=(_day(lo), _day(hi))))
 
 
 def _in_range(rng, d: date) -> bool:
@@ -41,6 +97,16 @@ def _in_range(rng, d: date) -> bool:
     if rng.upper is not None and (d > rng.upper if rng.upper_inc else d >= rng.upper):
         return False
     return True
+
+
+def applicability_of(holiday_ids) -> dict[str, dict[str, set[str]]]:
+    """{holiday_id: {dimension: {normalised values}}}."""
+    out: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
+    for hid, dim, value in (HolidayApplicability.objects.filter(holiday_id__in=list(holiday_ids))
+                            .values_list('holiday_id', 'dimension', 'value')):
+        d = DIMENSIONS.get(dim)
+        out[str(hid)][dim].add(d.normalise(value) if d else value)
+    return out
 
 
 def active_elections(employee_ids) -> dict[str, tuple[set[str], set[str]]]:
@@ -63,48 +129,84 @@ def elected(holiday: dict, elections: tuple[set[str], set[str]] | None) -> bool:
     return str(holiday['id']) in ids or bool(codes.intersection(holiday.get('observances') or ()))
 
 
-def applies(holiday: dict, person: dict, branch_id: str | None, elections=None) -> bool:
-    """Whether one holiday applies to one person on its date. `person` has 'gender'; `branch_id` is the branch the
-    person is assigned to on that date."""
-    if holiday['branch_id'] is not None and str(holiday['branch_id']) != str(branch_id or ''):
+def matches_scope(holiday: dict, person: dict, day: dict, scope: dict[str, set[str]] | None) -> bool:
+    """Branch, gender_scope and applicability, leaving `optional` aside."""
+    if holiday['branch_id'] is not None and str(holiday['branch_id']) != str(day.get('branch_id') or ''):
         return False
     if holiday['gender_scope'] != Holiday.GenderScope.ALL and holiday['gender_scope'] != person.get('gender'):
         return False
-    if holiday['optional'] and not elected(holiday, elections):
-        return False
+    for dim, values in (scope or {}).items():
+        d = DIMENSIONS.get(dim)
+        if d is None or not (d.value_of(person, day) & values):
+            return False                                   # an unknown dimension never widens a holiday
     return True
 
 
+def applies(holiday: dict, person: dict, day: dict, scope=None, elections=None) -> bool:
+    """Whether one holiday applies to one person on its date."""
+    if not matches_scope(holiday, person, day, scope):
+        return False
+    return not holiday['optional'] or elected(holiday, elections)
+
+
+def _with_disability(people: list[dict]) -> list[dict]:
+    missing = [p['id'] for p in people if 'disability' not in p]
+    if not missing:
+        return people
+    flags = {str(i): bool(v) for i, v in Employee.objects.filter(pk__in=missing).values_list('id', 'disability')}
+    return [p if 'disability' in p else {**p, 'disability': flags.get(str(p['id']), False)} for p in people]
+
+
+def day_context(employee_ids, lo, hi) -> Callable[[str, date], dict]:
+    """A function (employee_id, date) -> {branch_id, employment_type, branch: {province, district, municipality}}."""
+    span = DateRange(_day(lo), _day(hi), '[]')
+    rows = list(EmployeeAssignment.objects.filter(employee_id__in=[str(e) for e in employee_ids], valid__overlap=span)
+                .values_list('employee_id', 'branch_id', 'employment_type', 'valid'))
+    by_emp: dict[str, list] = defaultdict(list)
+    for eid, branch, etype, valid in rows:
+        by_emp[str(eid)].append((branch, etype, valid))
+    branches = {str(b['id']): b for b in Branch.objects.filter(pk__in={b for _e, b, _t, _v in rows if b})
+                .values('id', 'province', 'district', 'municipality')}
+
+    def get(employee_id: str, d: date) -> dict:
+        branch, etype = next(((b, t) for b, t, v in by_emp.get(str(employee_id), ()) if _in_range(v, d)), (None, None))
+        return {'branch_id': branch, 'employment_type': etype, 'branch': branches.get(str(branch)) if branch else None}
+    return get
+
+
 def holiday_map(company_id: str, people: list[dict] | None, lo, hi, *, employee_ids=None,
-                include_unelected: bool = False) -> dict[tuple[str, str], list[dict]]:
+                include_unelected: bool = False, holidays=None) -> dict[tuple[str, str], list[dict]]:
     """
     {(employee_id, 'YYYY-MM-DD'): [holiday rows]} for every holiday that applies to each person in [lo, hi], in a fixed
-    number of queries. `people` are dicts with 'id' and 'gender' (or pass `employee_ids` to load them). With
-    `include_unelected`, optional holidays the person could elect but has not are included too, marked `applies`
-    False (for calendars that show them); every row carries `applies` and `elected`.
+    number of queries. `people` are dicts with 'id' and 'gender' (disability is loaded when missing), or pass
+    `employee_ids`. With `include_unelected`, optional holidays the person could elect but has not are included too,
+    with `applies` False (for calendars that show them); every row carries `applies` and `elected`. `holidays`
+    replaces the holidays in force (to work out what a change would do).
     """
-    hols = list(candidate_holidays(company_id, lo, hi).order_by('local_date', 'id').values(*HOLIDAY_FIELDS))
+    hols = holidays if holidays is not None else list(
+        candidate_holidays(company_id, lo, hi).order_by('local_date', 'id').values(*HOLIDAY_FIELDS))
+    if not hols:
+        return {}
     if people is None:
-        people = list(Employee.objects.filter(pk__in=list(employee_ids or [])).values('id', 'gender'))
-    if not hols or not people:
+        people = list(Employee.objects.filter(pk__in=list(employee_ids or [])).values('id', 'gender', 'disability'))
+    people = _with_disability(people)
+    if not people:
         return {}
     ids = [str(p['id']) for p in people]
-    span = DateRange(_day(lo), _day(hi), '[]')
-    assignments: dict[str, list] = defaultdict(list)
-    if any(h['branch_id'] for h in hols):
-        for eid, branch, valid in (EmployeeAssignment.objects.filter(employee_id__in=ids, valid__overlap=span)
-                                   .values_list('employee_id', 'branch_id', 'valid')):
-            assignments[str(eid)].append((branch, valid))
+    scopes = applicability_of([h['id'] for h in hols])
+    need_days = any(h['branch_id'] for h in hols) or any(_PER_DAY & set(s) for s in scopes.values())
+    context = day_context(ids, lo, hi) if need_days else (lambda _e, _d: {'branch_id': None})
     elections = active_elections(ids) if any(h['optional'] for h in hols) else {}
     out: dict[tuple[str, str], list[dict]] = {}
     for p in people:
         eid = str(p['id'])
         mine = elections.get(eid)
         for h in hols:
-            d = h['local_date']
-            branch = next((b for b, v in assignments.get(eid, ()) if _in_range(v, d)), None)
-            ok = applies(h, p, branch, mine)
-            if not ok and not (include_unelected and h['optional'] and applies({**h, 'optional': False}, p, branch)):
+            d = _day(h['local_date'])
+            day = context(eid, d)
+            scope = scopes.get(str(h['id']))
+            ok = applies(h, p, day, scope, mine)
+            if not ok and not (include_unelected and h['optional'] and matches_scope(h, p, day, scope)):
                 continue
             row = {**h, 'local_date': d.isoformat(), 'applies': ok, 'elected': bool(h['optional'] and elected(h, mine))}
             out.setdefault((eid, d.isoformat()), []).append(row)
@@ -119,17 +221,21 @@ def holiday_dates(company_id: str, person: dict, lo, hi) -> set[str]:
 
 def is_holiday_for(company_id: str, employee_id: str | None, local_date, *, gender: str | None,
                    branch_id: str | None) -> bool:
-    """Whether the day is a holiday for the employee, whose gender and branch on that day the caller already has."""
+    """Whether the day is a holiday for the employee, whose gender and branch that day the caller already has."""
     d = _day(local_date)
-    hols = list(candidate_holidays(company_id, d, d)
-                .filter(Q(branch__isnull=True) | Q(branch_id=branch_id))
-                .filter(Q(gender_scope=Holiday.GenderScope.ALL) | Q(gender_scope=gender))
-                .values(*HOLIDAY_FIELDS))
+    hols = list(candidate_holidays(company_id, d, d).values(*HOLIDAY_FIELDS))
     if not hols:
         return False
-    if any(not h['optional'] for h in hols):
-        return True
+    scopes = applicability_of([h['id'] for h in hols])
     if not employee_id:
-        return False
-    mine = active_elections([employee_id]).get(str(employee_id))
-    return any(elected(h, mine) for h in hols)
+        # No employee: only holidays for everyone they cover, without elections or applicability.
+        return any(not h['optional'] and not scopes.get(str(h['id']))
+                   and matches_scope(h, {'gender': gender}, {'branch_id': branch_id}, None) for h in hols)
+    person = _with_disability([{'id': employee_id, 'gender': gender}])[0]
+    day = {'branch_id': branch_id, 'employment_type': None, 'branch': None}
+    if any(_PER_DAY & set(s) for s in scopes.values()):
+        day = {**day_context([employee_id], d, d)(employee_id, d), 'branch_id': branch_id,
+               'branch': Branch.objects.filter(pk=branch_id).values('province', 'district', 'municipality').first()
+               if branch_id else None}
+    mine = active_elections([employee_id]).get(str(employee_id)) if any(h['optional'] for h in hols) else None
+    return any(applies(h, person, day, scopes.get(str(h['id'])), mine) for h in hols)

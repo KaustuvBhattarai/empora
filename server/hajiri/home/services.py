@@ -171,7 +171,9 @@ def setup_counts(user: AuthUser) -> dict:
     from hajiri.devices.services import list_devices
     from hajiri.employees.services import list_employees
     from hajiri.leave.services import list_types
-    from hajiri.shifts.services import holidays, shifts
+    from hajiri.db.models import Holiday
+    from hajiri.shifts.holiday_rules import in_force
+    from hajiri.shifts.services import shifts
 
     try:
         from hajiri.payroll.services import list_components
@@ -180,7 +182,9 @@ def setup_counts(user: AuthUser) -> dict:
         comps = 0
     devs = list_devices(user)
     return {
-        'company': company_header(user)['company'], 'branches': len(list_branches(user)), 'holidays': len(holidays(user, {})),
+        'company': company_header(user)['company'], 'branches': len(list_branches(user)),
+        # Holidays that apply: a draft calendar's holidays do not count until it is published.
+        'holidays': in_force(Holiday.objects.for_company(user.company_id)).count(),
         'shifts': len(shifts(user)), 'types': len(list_types(user)), 'comps': comps,
         'emps': len(list_employees(user, {'status': 'active'})),
         'devs': len([d for d in devs if d['vendor'] not in ('mobile', 'kiosk', 'manual')]),

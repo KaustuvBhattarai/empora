@@ -196,15 +196,24 @@ class BranchIn(serializers.Serializer):
     code = JsonString(min_length=1, max_length=20, allow_blank=False)
     nameEn = JsonString(min_length=1, max_length=120, allow_blank=False)
     nameNe = JsonString(max_length=120, required=False)
+    # Where the branch is: holidays given to a province, district or municipality follow it.
+    province = JsonString(max_length=80, required=False, allow_null=True)
+    district = JsonString(max_length=80, required=False, allow_null=True)
+    municipality = JsonString(max_length=120, required=False, allow_null=True)
 
 
 class BranchPatchIn(serializers.Serializer):
     code = JsonString(min_length=1, max_length=20, allow_blank=False, required=False)
     nameEn = JsonString(min_length=1, max_length=120, allow_blank=False, required=False)
     nameNe = JsonString(max_length=120, required=False, allow_null=True)
+    province = JsonString(max_length=80, required=False, allow_null=True)
+    district = JsonString(max_length=80, required=False, allow_null=True)
+    municipality = JsonString(max_length=120, required=False, allow_null=True)
 
 
 BRANCH_FIELDS = ('id', 'code', 'name_en', 'name_ne')
+# Accepted here too; shown and edited with the org structure (people/service.py).
+BRANCH_PLACE = ('province', 'district', 'municipality')
 
 
 def list_branches(user: AuthUser) -> list[dict]:
@@ -219,7 +228,8 @@ def list_branches(user: AuthUser) -> list[dict]:
 def create_branch(user: AuthUser, body: dict) -> dict:
     cid = _hr(user)
     b = validate(BranchIn, body)
-    br = Branch.objects.create(company_id=cid, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'))
+    br = Branch.objects.create(company_id=cid, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'),
+                               **{k: (b.get(k) or '').strip() or None for k in BRANCH_PLACE})
     audit('create', 'branch', actor_id=user.id, row_id=str(br.pk), after=b)
     return Branch.objects.filter(pk=br.pk).values(*BRANCH_FIELDS).get()
 
@@ -233,10 +243,16 @@ def update_branch(user: AuthUser, branch_id: str, body: dict) -> dict:
     changes = {k: v for k, v in changes.items() if v is not None}
     if 'nameNe' in b:
         changes['name_ne'] = b['nameNe']
+    changes.update({k: (b[k] or '').strip() or None for k in BRANCH_PLACE if k in b})
     mine = Branch.objects.for_company(cid).filter(pk=branch_id)
+    place = mine.values(*BRANCH_PLACE).first()
     if not (mine.update(**changes) if changes else mine.exists()):
         raise NotFoundError('branch not found')
     audit('update', 'branch', actor_id=user.id, row_id=str(branch_id), after=b)
+    if place and any(k in changes and changes[k] != place[k] for k in BRANCH_PLACE):
+        # Holidays limited to a province, district or municipality follow the branch (shifts/holidays.py).
+        from hajiri.shifts.holidays import branch_location_changed
+        branch_location_changed(cid, str(branch_id))
     return mine.values(*BRANCH_FIELDS).get()
 
 

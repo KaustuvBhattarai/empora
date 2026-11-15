@@ -93,14 +93,16 @@ def test_roster_upsert_queues_recompute_refuses_locked_days_and_copies_a_week(ap
 
 def test_holiday_import_is_idempotent_and_the_calendar_marks_saturdays(api, demo):
     hr = api(['hr'])
-    assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json() == {'inserted': 48, 'total': 48}
+    assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json() == {'inserted': 48, 'total': 48,
+                                                                                'calendarStatus': 'draft'}
     assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json()['inserted'] == 0
+    assert hr('post', '/holiday-calendars/2083/publish').status_code == 200   # a draft applies to nobody
     days = hr('get', '/calendar', **{'from': '2026-10-17', 'to': '2026-10-24'}).json()['days']
     sat = next(d for d in days if d['date'] == '2026-10-17')
     assert sat['weeklyOff'] is True and sat['bsDate'] == '2083-06-31' and sat['weekday'] == 6
     assert 'Dashain' in sat['holidays'][0]['name_en']
     assert set(sat['holidays'][0]) == {'local_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'branch_id', 'applies',
-                                      'elected'}
+                                      'elected', 'status'}
     h = hr('post', '/holidays', {'localDate': '2026-12-31', 'nameEn': 'Company anniversary'})
     assert h.status_code == 201 and h.json()['recomputeQueued'] == 2
 
@@ -176,7 +178,11 @@ def test_holidays_filter_by_range_and_hr_edits_them(team, demo):
     assert listed.status_code == 200
     row = next(h for h in listed.json()['holidays'] if h['id'] == hid)
     assert row['name_en'] == 'Company anniversary' and row['optional'] is False and row['gender_scope'] == 'all'
-    assert set(row) == {'id', 'branch_id', 'local_date', 'bs_date', 'name_en', 'name_ne', 'gender_scope', 'optional'}
+    # The TS columns, then provenance, status and scope (audit 07 section 6 items 1-2).
+    assert set(row) == {'id', 'branch_id', 'local_date', 'bs_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'kind',
+                        'source', 'source_ref', 'source_url', 'source_date', 'date_rule', 'status', 'counts_toward_sec41',
+                        'observances', 'catalog_key', 'note', 'cancel_reason', 'cancelled_at', 'calendar_status',
+                        'applicability'}
     assert sita('get', '/holidays', **{'from': '2027-01-01', 'to': '2027-01-02'}).json()['holidays'] == []
 
     assert sita('patch', f'/holidays/{hid}', {'nameEn': 'x'}).status_code == 403

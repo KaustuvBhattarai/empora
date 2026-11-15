@@ -134,7 +134,7 @@ def test_import_only_for_2083(demo, hr):
     r = svc.import_default_holidays(hr, {'bsYear': 2083})
     assert r['inserted'] == 48
     a = one("SELECT after FROM audit_log WHERE action = 'import' AND table_name = 'holiday'")['after']
-    assert a == {'bsYear': 2083, 'inserted': 48}
+    assert a == {'bsYear': 2083, 'inserted': 48, 'calendarStatus': 'draft'}
     teej = one("SELECT gender_scope, optional FROM holiday WHERE name_en = 'Haritalika Teej'")
     assert teej == {'gender_scope': 'female', 'optional': False}
 

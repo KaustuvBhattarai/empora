@@ -13,10 +13,11 @@ from rest_framework.response import Response
 
 from hajiri.core.api import IsSignedIn
 
-from . import elections, holidays, services
+from . import elections, holiday_calendars, holidays, services
 from .serializers import (
-    ApplyDefaultsIn, AssignIn, CalendarQueryIn, CopyWeekIn, ElectionIn, ElectionQueryIn, HolidayIn, HolidayQueryIn,
-    ImportDefaultIn, LocationIn, PublishIn, RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
+    ApplyDefaultsIn, AssignIn, CalendarQueryIn, CopyWeekIn, ElectionIn, ElectionQueryIn, HolidayCalendarIn,
+    HolidayCancelIn, HolidayIn, HolidayQueryIn, ImportDefaultIn, LocationIn, PublishCalendarIn, PublishIn,
+    RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
 )
 
 # Any one path segment: the services parse it (z.uuid() answered 400 'Invalid UUID', not 404).
@@ -85,9 +86,10 @@ class HolidayViewSet(viewsets.ViewSet):
     def partial_update(self, request, pk=None):
         return Response(services.update_holiday(request.user, pk, request.data))
 
-    @extend_schema(request=None, responses=dict)
+    @extend_schema(request=HolidayCancelIn, responses=dict)
     def destroy(self, request, pk=None):
-        return Response(services.delete_holiday(request.user, pk))
+        """Cancels the holiday: the row is kept with who cancelled it, when and why."""
+        return Response(services.delete_holiday(request.user, pk, request.data))
 
     @extend_schema(request=ImportDefaultIn, responses=dict)
     @action(detail=False, methods=['post'], url_path='import-default')
@@ -111,6 +113,30 @@ class HolidayViewSet(viewsets.ViewSet):
     def electors(self, request, pk=None):
         """Who elected an optional holiday (HR and attendance admins)."""
         return Response(elections.electors(request.user, pk))
+
+
+class HolidayCalendarViewSet(viewsets.ViewSet):
+    """/api/v1/shifts/holiday-calendars[/<bsYear>[/publish]]: the company's holiday calendar per BS year, built as a
+    draft and then published (HR and attendance admins)."""
+    permission_classes = [IsSignedIn]
+    lookup_value_regex = '[0-9]{4}'
+
+    @extend_schema(responses=dict)
+    def list(self, request):
+        return Response(holiday_calendars.list_calendars(request.user))
+
+    @extend_schema(request=HolidayCalendarIn, responses={201: dict})
+    def create(self, request):
+        return Response(holiday_calendars.create_calendar(request.user, request.data), status=status.HTTP_201_CREATED)
+
+    @extend_schema(responses=dict)
+    def retrieve(self, request, pk=None):
+        return Response(holiday_calendars.get_calendar(request.user, pk))
+
+    @extend_schema(request=PublishCalendarIn, responses=dict)
+    @action(detail=True, methods=['post'])
+    def publish(self, request, pk=None):
+        return Response(holiday_calendars.publish_calendar(request.user, pk, request.data))
 
 
 class HolidayElectionViewSet(viewsets.ViewSet):

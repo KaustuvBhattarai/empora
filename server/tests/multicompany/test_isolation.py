@@ -203,6 +203,8 @@ CASES = [
      {'note': 'terminal clock was wrong'}),
     ('holiday electors api', 'get', '/api/v1/shifts/holidays/{id}/elections', optional_holiday, False),
     ('holiday election withdraw api', 'delete', '/api/v1/shifts/holiday-elections/{id}', holiday_election, False),
+    ('holiday update api', 'patch', '/api/v1/shifts/holidays/{id}', holiday, False),
+    ('holiday cancel api', 'delete', '/api/v1/shifts/holidays/{id}', holiday, False),
 ]
 
 
@@ -254,3 +256,17 @@ def test_lists_show_only_the_active_company(world):
     c.post('/api/v1/me/companies/switch', {'companyId': str(world.beta.id)}, content_type='application/json')
     assert len(c.get('/api/v1/helpdesk/tickets').json()['tickets']) == 1
     assert b'Zed Betaperson' in c.get('/api/v1/employees').content
+
+
+def test_holiday_calendars_are_per_company(world):
+    """A BS year's holiday calendar is the active company's: another company's draft is not found, and publishing
+    one company's year never publishes another's."""
+    m.HolidayCalendar.objects.create(company=world.beta, bs_year=2084, status='draft')
+    alpha = world.signed_in(world.admin_a)
+    assert alpha.get('/api/v1/shifts/holiday-calendars/2084').status_code == 404
+    assert alpha.post('/api/v1/shifts/holiday-calendars/2084/publish', {}, content_type='application/json').status_code == 404
+    assert alpha.get('/api/v1/shifts/holiday-calendars').json() == {'calendars': []}
+    m.HolidayCalendar.objects.create(company=world.alpha, bs_year=2084, status='draft')
+    assert alpha.post('/api/v1/shifts/holiday-calendars/2084/publish', {}, content_type='application/json').status_code == 200
+    assert m.HolidayCalendar.objects.get(company=world.alpha, bs_year=2084).status == 'published'
+    assert m.HolidayCalendar.objects.get(company=world.beta, bs_year=2084).status == 'draft'

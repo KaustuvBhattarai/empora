@@ -151,8 +151,18 @@ export default function OrgStructurePage() {
     setEdit({
       kind: 'branch',
       draft: b
-        ? { id: b.id, code: b.code, nameEn: b.name_en, address: b.address ?? '', phone: b.phone ?? '', headEmployeeId: b.head_employee_id }
-        : { code: '', nameEn: '', address: '', phone: '', headEmployeeId: null },
+        ? {
+            id: b.id,
+            code: b.code,
+            nameEn: b.name_en,
+            address: b.address ?? '',
+            phone: b.phone ?? '',
+            headEmployeeId: b.head_employee_id,
+            province: b.province ?? '',
+            district: b.district ?? '',
+            municipality: b.municipality ?? '',
+          }
+        : { code: '', nameEn: '', address: '', phone: '', headEmployeeId: null, province: '', district: '', municipality: '' },
     });
   const openDesignation = (d) =>
     setEdit({
@@ -351,6 +361,7 @@ export default function OrgStructurePage() {
               ),
             },
             { key: 'a', header: 'Address', render: (x) => x.address ?? '—' },
+            { key: 'di', header: 'District', render: (x) => x.district || '—' },
             { key: 'hd', header: 'Head', render: (x) => x.head_name ?? '—' },
             {
               key: 'h',
@@ -548,6 +559,14 @@ export default function OrgStructurePage() {
                   onChange={(e) => set('address', e.currentTarget.value)}
                 />
                 <TextInput label="Phone" value={str('phone')} onChange={(e) => set('phone', e.currentTarget.value)} />
+                <TextInput
+                  label="District"
+                  description="Holidays given to a district (Indra Jatra for the Kathmandu valley, for example) apply to this branch's employees when it matches"
+                  value={str('district')}
+                  onChange={(e) => set('district', e.currentTarget.value)}
+                />
+                <TextInput label="Province" value={str('province')} onChange={(e) => set('province', e.currentTarget.value)} />
+                <TextInput label="Municipality" value={str('municipality')} onChange={(e) => set('municipality', e.currentTarget.value)} />
               </>
             ) : null}
             {edit.kind !== 'designation' ? (

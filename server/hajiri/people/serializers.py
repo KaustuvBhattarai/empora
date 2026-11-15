@@ -126,6 +126,10 @@ class BranchIn(StrictSerializer):
     address = nullish_text(300)
     phone = nullish_text(30)
     headEmployeeId = nullish(serializers.UUIDField)
+    # Where the branch is: holidays given to a province, district or municipality follow it.
+    province = nullish_text(80)
+    district = nullish_text(80)
+    municipality = nullish_text(120)
 
 
 class UnitIn(StrictSerializer):

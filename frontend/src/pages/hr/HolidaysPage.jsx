@@ -1,5 +1,34 @@
-import { ActionIcon, Badge, Button, Group, Modal, Paper, Select, Skeleton, Stack, Switch, Text, TextInput, Tooltip } from '@mantine/core';
-import { IconChevronLeft, IconChevronRight, IconDownload, IconPlus, IconTrash, IconUserPlus, IconUsers, IconX } from '@tabler/icons-react';
+import {
+  ActionIcon,
+  Anchor,
+  Badge,
+  Button,
+  Divider,
+  Group,
+  Modal,
+  MultiSelect,
+  Paper,
+  Select,
+  Skeleton,
+  Stack,
+  Switch,
+  TagsInput,
+  Text,
+  Textarea,
+  TextInput,
+  Tooltip,
+} from '@mantine/core';
+import {
+  IconChevronLeft,
+  IconChevronRight,
+  IconDownload,
+  IconPlus,
+  IconRestore,
+  IconTrash,
+  IconUserPlus,
+  IconUsers,
+  IconX,
+} from '@tabler/icons-react';
 import { BS_MONTH_NAMES_EN } from '@/lib/bs-calendar';
 import { useState } from 'react';
 import { shifts as shiftApi } from '../../api';
@@ -21,7 +50,156 @@ const SMALL_CAPS = { letterSpacing: '0.08em', textTransform: 'uppercase' };
 function changeText(c) {
   if (c.field === 'optional') return c.to ? 'For everyone → optional (only for those who take it)' : 'Optional → for everyone';
   if (c.field === 'gender_scope') return c.to === 'female' ? 'Everyone → women only' : 'Women only → everyone';
+  if (c.field === 'applicability') return `${scopeText(c.from) || 'Everyone'} → ${scopeText(c.to) || 'everyone'}`;
   return `${c.field}: ${String(c.from)} → ${String(c.to)}`;
+}
+
+const DIMENSION_LABEL = {
+  district: 'Districts',
+  province: 'Provinces',
+  municipality: 'Municipalities',
+  employment_type: 'Employment types',
+  gender: 'Gender',
+};
+
+/** Who a holiday is limited to, in words ("Districts: Kathmandu, Lalitpur; persons with disabilities"). */
+function scopeText(rows) {
+  const by = new Map();
+  for (const r of rows ?? []) by.set(r.dimension, [...(by.get(r.dimension) ?? []), r.value]);
+  return [...by.entries()]
+    .map(([d, values]) => (d === 'disability' ? 'Persons with disabilities' : `${DIMENSION_LABEL[d] ?? d}: ${values.join(', ')}`))
+    .join('; ');
+}
+
+const KINDS = [
+  { value: 'national_festival', label: 'National festival' },
+  { value: 'national_day', label: 'National day' },
+  { value: 'community', label: 'Community festival' },
+  { value: 'women', label: 'Women' },
+  { value: 'education', label: 'Educational institutions' },
+  { value: 'regional', label: 'Regional (district or valley)' },
+  { value: 'disability', label: 'Persons with disabilities' },
+  { value: 'religion', label: 'One faith (optional)' },
+  { value: 'extra_notice', label: 'Added by a later notice' },
+  { value: 'province', label: 'Province holiday' },
+  { value: 'company', label: 'Company holiday' },
+];
+const SOURCES = [
+  { value: 'company', label: 'The company' },
+  { value: 'rajpatra', label: 'Nepal Rajpatra' },
+  { value: 'moha_notice', label: 'MoHA notice' },
+  { value: 'cabinet', label: 'Cabinet decision' },
+  { value: 'province', label: 'Province government' },
+  { value: 'local_level', label: 'Local level' },
+];
+const SOURCE_LABEL = Object.fromEntries(
+  [...SOURCES, { value: 'existing', label: 'Entered before sources were recorded' }, { value: 'group_policy', label: 'Group policy' }].map(
+    (x) => [x.value, x.label],
+  ),
+);
+const EMPLOYMENT_TYPES = [
+  { value: 'regular', label: 'Regular' },
+  { value: 'work_based', label: 'Work based' },
+  { value: 'time_based', label: 'Time based' },
+  { value: 'casual', label: 'Casual' },
+  { value: 'part_time', label: 'Part time' },
+];
+const OFFICIAL = new Set(['rajpatra', 'moha_notice', 'cabinet', 'province', 'local_level']);
+
+/** The edit form's fields from a holiday row (or a new one). */
+function formOf(h) {
+  const values = (d) => (h?.applicability ?? []).filter((r) => r.dimension === d).map((r) => r.value);
+  return {
+    id: h?.id,
+    localDate: h?.local_date ?? todayNpt(),
+    nameEn: h?.name_en ?? '',
+    nameNe: h?.name_ne ?? '',
+    genderScope: h?.gender_scope ?? 'all',
+    optional: h?.optional ?? false,
+    kind: h?.kind ?? 'company',
+    source: h?.source && SOURCES.some((x) => x.value === h.source) ? h.source : 'company',
+    sourceRef: h?.source_ref ?? '',
+    sourceUrl: h?.source_url ?? '',
+    status: h?.status === 'provisional' ? 'provisional' : 'confirmed',
+    dateRule: h?.date_rule ?? 'fixed',
+    countsTowardSec41: h?.counts_toward_sec41 ?? true,
+    note: h?.note ?? '',
+    districts: values('district'),
+    provinces: values('province'),
+    employmentTypes: values('employment_type'),
+    disability: values('disability').includes('true'),
+    // Dimensions the form does not edit (another module's) are kept as they are.
+    otherScope: (h?.applicability ?? []).filter((r) => !['district', 'province', 'employment_type', 'disability'].includes(r.dimension)),
+  };
+}
+
+/** The API body from the edit form. */
+function bodyOf(f) {
+  const applicability = [
+    ...f.districts.map((value) => ({ dimension: 'district', value })),
+    ...f.provinces.map((value) => ({ dimension: 'province', value })),
+    ...f.employmentTypes.map((value) => ({ dimension: 'employment_type', value })),
+    ...(f.disability ? [{ dimension: 'disability', value: 'true' }] : []),
+    ...f.otherScope,
+  ];
+  return {
+    localDate: f.localDate,
+    nameEn: f.nameEn,
+    nameNe: f.nameNe,
+    genderScope: f.genderScope,
+    optional: f.optional,
+    kind: f.kind,
+    source: f.source,
+    sourceRef: f.sourceRef || null,
+    sourceUrl: f.sourceUrl || null,
+    status: f.dateRule === 'tentative' ? 'provisional' : f.status,
+    dateRule: f.dateRule,
+    countsTowardSec41: f.countsTowardSec41,
+    note: f.note || null,
+    applicability,
+  };
+}
+
+/**
+ * The year's calendar: a draft applies to nobody until it is published (imported lists start as drafts); a
+ * published one says who published it.
+ */
+function CalendarBar({ year, calendar, onPublish, publishing }) {
+  if (!calendar) return null;
+  if (calendar.status === 'published') {
+    return (
+      <Text size="xs" c="dimmed">
+        Calendar {year} published
+        {calendar.publishedAt ? ` on ${fmtGregorian(String(calendar.publishedAt).slice(0, 10))}` : ''}
+        {calendar.publishedByName ? ` by ${calendar.publishedByName}` : ''}.
+        {calendar.provisional ? ` ${calendar.provisional} provisional.` : ''}
+      </Text>
+    );
+  }
+  return (
+    <Paper withBorder p="md" style={{ borderColor: 'var(--mantine-color-yellow-5)' }}>
+      <Group justify="space-between" wrap="wrap" gap="sm">
+        <div style={{ minWidth: 0 }}>
+          <Group gap={6}>
+            <Badge variant="light" color="yellow" size="sm">
+              Draft
+            </Badge>
+            <Text size="sm" fw={600}>
+              Calendar {year} is a draft: its {calendar.holidays} {calendar.holidays === 1 ? 'holiday applies' : 'holidays apply'} to nobody
+              yet
+            </Text>
+          </Group>
+          <Text size="xs" c="dimmed">
+            Review the days against the notice, remove the ones your company does not observe, then publish. Publishing recalculates
+            attendance for those days; days locked by payroll stay as they are.
+          </Text>
+        </div>
+        <Button size="xs" loading={publishing} onClick={onPublish}>
+          Publish {year}
+        </Button>
+      </Group>
+    </Paper>
+  );
 }
 
 /**
@@ -192,14 +370,18 @@ function Electors({ holiday, onClose }) {
 }
 
 export default function HolidaysPage() {
-  const q = useQuery(() => shiftApi.holidays(), []);
+  const [showCancelled, setShowCancelled] = useState(false);
+  const q = useQuery(() => shiftApi.holidays(showCancelled ? { includeCancelled: true } : undefined), [showCancelled]);
+  const cals = useQuery(() => shiftApi.holidayCalendars(), []);
   const today = todayNpt();
   const [year, setYear] = useState(() => safeAdToBs(today)?.year ?? 2083);
   const official = useQuery(() => shiftApi.holidayDefaults(year), [year]);
+  const calendar = (cals.data?.calendars ?? []).find((c) => c.bsYear === year) ?? null;
   const hasList = !!official.data?.available;
   const inYear = (q.data?.holidays ?? [])
     .filter((h) => safeAdToBs(h.local_date)?.year === year)
     .sort((a, b) => a.local_date.localeCompare(b.local_date));
+  const live = inYear.filter((h) => h.status !== 'cancelled');
   const byMonth = new Map();
   for (const h of inYear) {
     const m = safeAdToBs(h.local_date).month;
@@ -208,32 +390,78 @@ export default function HolidaysPage() {
   const months = [...byMonth.entries()].sort((a, b) => a[0] - b[0]);
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
+  const [reason, setReason] = useState('');
   const [electors, setElectors] = useState(null);
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
   const [applying, setApplying] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+  const [confirmPublish, setConfirmPublish] = useState(false);
+  const reloadAll = () => Promise.all([q.reload(), official.reload(), cals.reload()]);
   const save = async () => {
     if (!edit?.localDate) return;
     setBusy(true);
     try {
-      const { id, ...b } = edit;
-      if (id) await shiftApi.updateHoliday(id, b);
+      const b = bodyOf(edit);
+      if (edit.id) await shiftApi.updateHoliday(edit.id, b);
       else await shiftApi.createHoliday(b);
-      toast.ok('Holiday saved. Affected days are being recalculated.');
+      toast.ok(calendar?.status === 'draft' ? 'Holiday saved in the draft.' : 'Holiday saved. Affected days are being recalculated.');
       setEdit(null);
-      await Promise.all([q.reload(), official.reload()]);
+      await reloadAll();
     } catch (e) {
       toast.err(e);
     } finally {
       setBusy(false);
     }
   };
+  const restore = async (h) => {
+    try {
+      await shiftApi.createHoliday(bodyOf(formOf(h)));
+      toast.ok(`${h.name_en} restored.`);
+      await reloadAll();
+    } catch (e) {
+      toast.err(e);
+    }
+  };
+  const cancelHoliday = async () => {
+    if (!del) return;
+    setBusy(true);
+    try {
+      await shiftApi.deleteHoliday(del.id, reason.trim() || undefined);
+      toast.ok(`${del.name_en} cancelled. It stays in the record with the reason.`);
+      setDel(null);
+      setReason('');
+      await reloadAll();
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const publish = async () => {
+    setPublishing(true);
+    try {
+      const r = await shiftApi.publishHolidayCalendar(year);
+      toast.ok(
+        `Calendar ${year} published: ${r.holidays} ${r.holidays === 1 ? 'holiday' : 'holidays'} now apply. Days not locked by payroll are being recalculated.`,
+      );
+      await reloadAll();
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setPublishing(false);
+    }
+  };
   const importDefaults = async () => {
     setImporting(true);
     try {
       const r = await shiftApi.importHolidays(year);
-      toast.ok(`${r.inserted} of ${r.total} public holidays for ${year} added.`);
-      await Promise.all([q.reload(), official.reload()]);
+      toast.ok(
+        r.calendarStatus === 'draft'
+          ? `${r.inserted} of ${r.total} public holidays for ${year} added to a draft. Review them, then publish the calendar.`
+          : `${r.inserted} of ${r.total} public holidays for ${year} added.`,
+      );
+      await reloadAll();
     } catch (e) {
       toast.err(e);
     } finally {
@@ -247,7 +475,7 @@ export default function HolidaysPage() {
     try {
       const r = await shiftApi.applyHolidayDefaults(year, keys);
       toast.ok(`${r.applied} ${r.applied === 1 ? 'holiday' : 'holidays'} corrected. Days not locked by payroll are being recalculated.`);
-      await Promise.all([q.reload(), official.reload()]);
+      await reloadAll();
     } catch (e) {
       toast.err(e);
     } finally {
@@ -266,10 +494,7 @@ export default function HolidaysPage() {
                 Import public holidays {year}
               </Button>
             ) : null}
-            <Button
-              leftSection={<IconPlus {...ICON} />}
-              onClick={() => setEdit({ localDate: todayNpt(), nameEn: '', nameNe: '', genderScope: 'all', optional: false })}
-            >
+            <Button leftSection={<IconPlus {...ICON} />} onClick={() => setEdit(formOf(null))}>
               Add holiday
             </Button>
           </>
@@ -287,10 +512,15 @@ export default function HolidaysPage() {
             <IconChevronRight {...ICON} />
           </ActionIcon>
         </Group>
-        <Text className="mono" fz={11} c="dimmed" style={SMALL_CAPS}>
-          {inYear.length} {inYear.length === 1 ? 'holiday' : 'holidays'}, {inYear.filter((h) => !h.optional).length} observed by everyone
-        </Text>
+        <Group gap="md">
+          <Switch size="xs" label="Show cancelled" checked={showCancelled} onChange={(e) => setShowCancelled(e.currentTarget.checked)} />
+          <Text className="mono" fz={11} c="dimmed" style={SMALL_CAPS}>
+            {live.length} {live.length === 1 ? 'holiday' : 'holidays'}, {live.filter((h) => !h.optional && !h.applicability?.length).length}{' '}
+            observed by everyone
+          </Text>
+        </Group>
       </Group>
+      <CalendarBar year={year} calendar={calendar} onPublish={() => setConfirmPublish(true)} publishing={publishing} />
       <OfficialList
         year={year}
         q={official}
@@ -333,6 +563,8 @@ export default function HolidaysPage() {
               {list.map((h, i) => {
                 const b = safeAdToBs(h.local_date);
                 const past = h.local_date < today;
+                const cancelled = h.status === 'cancelled';
+                const scope = scopeText(h.applicability);
                 return (
                   <Group
                     key={h.id}
@@ -340,17 +572,12 @@ export default function HolidaysPage() {
                     gap="md"
                     px="md"
                     py={10}
-                    onClick={() =>
-                      setEdit({
-                        id: h.id,
-                        localDate: h.local_date,
-                        nameEn: h.name_en,
-                        nameNe: h.name_ne ?? '',
-                        genderScope: h.gender_scope,
-                        optional: h.optional,
-                      })
-                    }
-                    style={{ cursor: 'pointer', borderTop: i ? '1px solid var(--hj-line-soft)' : undefined, opacity: past ? 0.6 : 1 }}
+                    onClick={() => (cancelled ? undefined : setEdit(formOf(h)))}
+                    style={{
+                      cursor: cancelled ? 'default' : 'pointer',
+                      borderTop: i ? '1px solid var(--hj-line-soft)' : undefined,
+                      opacity: past || cancelled ? 0.6 : 1,
+                    }}
                   >
                     <Stack
                       gap={0}
@@ -372,20 +599,44 @@ export default function HolidaysPage() {
                       </Text>
                     </Stack>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <Text size="sm" fw={600} truncate>
+                      <Text size="sm" fw={600} truncate td={cancelled ? 'line-through' : undefined}>
                         {h.name_en}
                       </Text>
                       <Text size="xs" c="dimmed">
                         {fmtGregorian(h.local_date)}
+                        {scope ? ` · ${scope}` : ''}
+                      </Text>
+                      <Text size="xs" c="dimmed" truncate>
+                        {cancelled ? (
+                          `Cancelled${h.cancel_reason ? `: ${h.cancel_reason}` : ''}`
+                        ) : h.source_url ? (
+                          <Anchor href={h.source_url} target="_blank" rel="noreferrer" size="xs" onClick={(e) => e.stopPropagation()}>
+                            {h.source_ref || SOURCE_LABEL[h.source]}
+                          </Anchor>
+                        ) : (
+                          h.source_ref || SOURCE_LABEL[h.source]
+                        )}
                       </Text>
                     </div>
                     <Group gap={6} wrap="nowrap">
+                      {h.status === 'provisional' ? (
+                        <Tooltip label={h.date_rule === 'tentative' ? 'Expected date: waiting for the notice' : 'Not confirmed yet'}>
+                          <Badge variant="outline" color="yellow" size="sm">
+                            {h.date_rule === 'tentative' ? 'Expected' : 'Provisional'}
+                          </Badge>
+                        </Tooltip>
+                      ) : null}
+                      {cancelled ? (
+                        <Badge variant="light" color="gray" size="sm">
+                          Cancelled
+                        </Badge>
+                      ) : null}
                       {h.gender_scope === 'female' ? (
                         <Badge variant="light" color="grape" size="sm">
                           Women only
                         </Badge>
                       ) : null}
-                      {h.optional ? (
+                      {h.optional && !cancelled ? (
                         <>
                           <Badge variant="outline" color="gray" size="sm">
                             Optional
@@ -405,19 +656,35 @@ export default function HolidaysPage() {
                           </Tooltip>
                         </>
                       ) : null}
-                      <Tooltip label="Delete holiday">
-                        <ActionIcon
-                          variant="subtle"
-                          color="gray"
-                          aria-label={`Delete ${h.name_en}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setDel(h);
-                          }}
-                        >
-                          <IconTrash {...ICON} />
-                        </ActionIcon>
-                      </Tooltip>
+                      {cancelled ? (
+                        <Tooltip label="Restore holiday">
+                          <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            aria-label={`Restore ${h.name_en}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              restore(h);
+                            }}
+                          >
+                            <IconRestore {...ICON} />
+                          </ActionIcon>
+                        </Tooltip>
+                      ) : (
+                        <Tooltip label="Cancel holiday">
+                          <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            aria-label={`Cancel ${h.name_en}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDel(h);
+                            }}
+                          >
+                            <IconTrash {...ICON} />
+                          </ActionIcon>
+                        </Tooltip>
+                      )}
                     </Group>
                   </Group>
                 );
@@ -447,32 +714,138 @@ export default function HolidaysPage() {
               checked={edit.optional}
               onChange={(e) => setEdit({ ...edit, optional: e.currentTarget.checked })}
             />
+            <Divider label="Who it is limited to" labelPosition="left" />
+            <TagsInput
+              label="Districts"
+              description="Only employees at branches in these districts (set the district on each branch in Org structure)"
+              value={edit.districts}
+              onChange={(v) => setEdit({ ...edit, districts: v })}
+              placeholder="Kathmandu, Lalitpur, Bhaktapur"
+            />
+            <TagsInput label="Provinces" value={edit.provinces} onChange={(v) => setEdit({ ...edit, provinces: v })} />
+            <MultiSelect
+              label="Employment types"
+              data={EMPLOYMENT_TYPES}
+              value={edit.employmentTypes}
+              onChange={(v) => setEdit({ ...edit, employmentTypes: v })}
+              clearable
+            />
+            <Switch
+              label="Employees with disabilities only"
+              checked={edit.disability}
+              onChange={(e) => setEdit({ ...edit, disability: e.currentTarget.checked })}
+            />
+            <Divider label="Source and status" labelPosition="left" />
+            <Group grow align="flex-start">
+              <Select
+                label="Kind"
+                data={KINDS}
+                value={edit.kind}
+                allowDeselect={false}
+                onChange={(v) => v && setEdit({ ...edit, kind: v })}
+              />
+              <Select
+                label="Source"
+                data={SOURCES}
+                value={edit.source}
+                allowDeselect={false}
+                onChange={(v) => v && setEdit({ ...edit, source: v })}
+              />
+            </Group>
+            <TextInput
+              label="Notice or Rajpatra reference"
+              required={OFFICIAL.has(edit.source)}
+              placeholder="Rajpatra 75/67 2082-11-18 s.2.1(j)"
+              value={edit.sourceRef}
+              onChange={(e) => setEdit({ ...edit, sourceRef: e.currentTarget.value })}
+            />
+            <TextInput
+              label="Link to the notice"
+              placeholder="https://www.moha.gov.np/..."
+              value={edit.sourceUrl}
+              onChange={(e) => setEdit({ ...edit, sourceUrl: e.currentTarget.value })}
+            />
+            <Switch
+              label="Expected date, waiting for the notice"
+              description="The notice gives the day without a date (for example Eid). It stays provisional until you set the notified date."
+              checked={edit.dateRule === 'tentative'}
+              onChange={(e) => setEdit({ ...edit, dateRule: e.currentTarget.checked ? 'tentative' : 'fixed' })}
+            />
+            {edit.dateRule === 'fixed' ? (
+              <Select
+                label="Status"
+                data={[
+                  { value: 'confirmed', label: 'Confirmed' },
+                  { value: 'provisional', label: 'Provisional (not confirmed yet)' },
+                ]}
+                value={edit.status}
+                allowDeselect={false}
+                onChange={(v) => v && setEdit({ ...edit, status: v })}
+              />
+            ) : null}
+            <Switch
+              label="Counts toward the Sec 41 minimum"
+              description="Labour Act 2074 Sec 41: at least 13 paid public holidays a year (14 for women)"
+              checked={edit.countsTowardSec41}
+              onChange={(e) => setEdit({ ...edit, countsTowardSec41: e.currentTarget.checked })}
+            />
+            <Textarea
+              label="Note"
+              autosize
+              minRows={1}
+              value={edit.note}
+              onChange={(e) => setEdit({ ...edit, note: e.currentTarget.value })}
+            />
             <Group justify="flex-end">
               <Button variant="default" onClick={() => setEdit(null)}>
                 Cancel
               </Button>
-              <Button loading={busy} disabled={!edit.localDate || !edit.nameEn} onClick={save}>
+              <Button
+                loading={busy}
+                disabled={!edit.localDate || !edit.nameEn || (OFFICIAL.has(edit.source) && !edit.sourceRef.trim())}
+                onClick={save}
+              >
                 Save holiday
               </Button>
             </Group>
           </Stack>
         ) : null}
       </Modal>
-      <ConfirmDialog
+      <Modal
         opened={!!del}
-        onClose={() => setDel(null)}
-        title={`Delete ${del?.name_en ?? 'holiday'}?`}
-        confirmLabel="Delete holiday"
-        message="Attendance for that date is recalculated for every active employee."
-        onConfirm={async () => {
-          if (!del) return;
-          try {
-            await shiftApi.deleteHoliday(del.id);
-            await Promise.all([q.reload(), official.reload()]);
-          } catch (e) {
-            toast.err(e);
-          }
-        }}
+        onClose={() => (busy ? undefined : setDel(null))}
+        title={<Text fw={600}>Cancel {del?.name_en ?? 'holiday'}?</Text>}
+        centered
+      >
+        <Stack>
+          <Text size="sm">
+            The holiday stays in the record as cancelled, with the reason. Attendance for that date is recalculated for everyone employed on
+            it; days locked by payroll stay as they are.
+          </Text>
+          <TextInput
+            label="Reason"
+            placeholder="For example: moved by a MoHA notice"
+            value={reason}
+            onChange={(e) => setReason(e.currentTarget.value)}
+          />
+          <Group justify="flex-end" gap="xs">
+            <Button variant="default" onClick={() => setDel(null)} disabled={busy}>
+              Keep it
+            </Button>
+            <Button color="red" loading={busy} onClick={cancelHoliday}>
+              Cancel holiday
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+      <ConfirmDialog
+        opened={confirmPublish}
+        onClose={() => setConfirmPublish(false)}
+        title={`Publish calendar ${year}?`}
+        confirmLabel={`Publish ${year}`}
+        color="blue"
+        message={`Its ${calendar?.holidays ?? 0} holidays start to apply. Attendance for those days is recalculated for everyone employed on them; days locked by payroll stay as they are. A published calendar is not unpublished: later changes are made holiday by holiday.`}
+        onConfirm={publish}
       />
       <Electors holiday={electors} onClose={() => setElectors(null)} />
     </Stack>
