@@ -1,89 +1,36 @@
-import { Alert, Anchor, Box, Button, Center, Group, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
-import { IconAlertCircle, IconArrowRight } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { Alert, Anchor, Button, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
+import { IconAlertCircle, IconArrowLeft } from '@tabler/icons-react';
+import { useState } from 'react';
 import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../auth/AuthProvider';
-import { errorMessage } from '../api/client';
+import { AuthLayout } from '../components/AuthLayout';
+import { signInError } from '../lib/errors';
 import { toast } from '../lib/toast';
-import { Brand } from '../components/Brand';
 
-/** A fixed, made-up morning used as the login illustration: arrivals cluster just before a 10:00 start. */
-function useSampleMorning() {
-  return useMemo(() => {
-    let seed = 7;
-    const rnd = () => {
-      seed = (seed * 16807) % 2147483647;
-      return seed / 2147483647;
-    };
-    const marks = [];
-    for (let i = 0; i < 64; i++) {
-      const g = (rnd() + rnd() + rnd()) / 3; // bell-ish
-      const m = Math.round(9 * 60 + 10 + g * 75);
-      marks.push({ m, late: m > 10 * 60 + 15 });
-    }
-    return marks.sort((a, b) => a.m - b.m);
-  }, []);
-}
-
-function MorningIllustration() {
-  const marks = useSampleMorning();
-  const from = 8 * 60 + 30;
-  const to = 11 * 60;
-  const span = to - from;
-  const stacks = new Map();
+function ErrorNote({ children }) {
+  if (!children) return null;
   return (
-    <div style={{ position: 'relative', height: 150 }}>
-      <div
-        style={{
-          position: 'absolute',
-          left: `${((10 * 60 - from) / span) * 100}%`,
-          top: 0,
-          bottom: 22,
-          width: `${(15 / span) * 100}%`,
-          background: 'var(--hj-hydro-soft)',
-          borderLeft: '1.5px solid var(--hj-hydro)',
-        }}
-      />
-      {marks.map((k, i) => {
-        const b = Math.floor(k.m / 4);
-        const level = stacks.get(b) ?? 0;
-        stacks.set(b, level + 1);
-        return (
-          <div
-            key={i}
-            style={{
-              position: 'absolute',
-              left: `${((b * 4 - from) / span) * 100}%`,
-              bottom: 28 + level * 10,
-              width: 8,
-              height: 8,
-              borderRadius: 2,
-              background: k.late ? 'var(--hj-warn)' : 'var(--hj-hydro)',
-              opacity: k.late ? 0.9 : 0.55 + (level % 4) * 0.12,
-            }}
-          />
-        );
-      })}
-      <div style={{ position: 'absolute', left: 0, right: 0, bottom: 22, borderTop: '1px solid var(--hj-line-strong)' }} />
-      {[9, 10, 11].map((h) => (
-        <span
-          key={h}
-          className="num"
-          style={{
-            position: 'absolute',
-            bottom: 0,
-            left: `${((h * 60 - from) / span) * 100}%`,
-            transform: 'translateX(-50%)',
-            fontSize: 11,
-            color: 'var(--hj-muted)',
-            fontFamily: 'var(--hj-mono)',
-          }}
-        >{`${String(h).padStart(2, '0')}:00`}</span>
-      ))}
-    </div>
+    <Alert role="alert" color="red" variant="light" radius="md" icon={<IconAlertCircle size={18} stroke={1.8} />}>
+      {children}
+    </Alert>
   );
 }
 
+/** Notices Caps Lock while a password is typed, so a wrong password has an explanation before it is sent. */
+function useCapsLock() {
+  const [on, setOn] = useState(false);
+  const watch = (e) => {
+    if (typeof e.getModifierState === 'function') setOn(e.getModifierState('CapsLock'));
+  };
+  return [on, { onKeyDown: watch, onKeyUp: watch, onBlur: () => setOn(false) }];
+}
+
+/**
+ * Sign in (BRIEF §4.6, audit 03 §2.12): email and password, then the authenticator code or a recovery code when the
+ * account has two-step sign-in. The flows are the existing ones in auth/AuthProvider (login, completeTwoFactor);
+ * this page never handles a token. Errors are said in plain words (lib/errors signInError). Nothing about the company
+ * or the server is shown before sign-in.
+ */
 export default function LoginPage() {
   const { user, login, completeTwoFactor, loading } = useAuth();
   const nav = useNavigate();
@@ -95,9 +42,17 @@ export default function LoginPage() {
   const [challenge, setChallenge] = useState(null);
   const [code, setCode] = useState('');
   const [useRecovery, setUseRecovery] = useState(false);
+  const [capsLock, capsProps] = useCapsLock();
 
   const next = (u) => (u.mustChangePassword ? '/change-password' : u.mustSetUpTwoFactor ? '/setup-two-step' : (loc.state?.from ?? '/'));
   if (!loading && user) return <Navigate to={next(user)} replace />;
+
+  const backToPassword = () => {
+    setChallenge(null);
+    setPassword('');
+    setCode('');
+    setUseRecovery(false);
+  };
 
   const submit = async (e) => {
     e.preventDefault();
@@ -108,7 +63,7 @@ export default function LoginPage() {
         const r = await completeTwoFactor(challenge, code.trim());
         if (r.usedRecoveryCode)
           toast.info(
-            'That recovery code is now used up. Make new ones under Profile, Sign-in security if you are running low.',
+            'That recovery code is now used up. Make new ones under My profile, Sign-in security if you are running low.',
             'Signed in with a recovery code',
           );
         nav(next(r.user), { replace: true });
@@ -122,12 +77,10 @@ export default function LoginPage() {
       }
       nav(next(r), { replace: true });
     } catch (err) {
-      setError(errorMessage(err));
+      const m = signInError(err, challenge ? 'code' : 'password');
+      setError(m.message);
       // An expired or used-up challenge means starting again from the password.
-      if (challenge && /expired/i.test(errorMessage(err))) {
-        setChallenge(null);
-        setPassword('');
-      }
+      if (challenge && m.restart) backToPassword();
     } finally {
       setBusy(false);
     }
@@ -135,182 +88,135 @@ export default function LoginPage() {
 
   if (challenge) {
     return (
-      <Center mih="100vh" p="md" bg="var(--hj-surface)">
-        <Stack w="100%" maw={360} gap="xl" component="form" onSubmit={submit}>
-          <Brand height={24} />
+      <AuthLayout title="Two-step sign-in">
+        <Stack gap="lg" component="form" onSubmit={submit}>
+          <Anchor
+            component="button"
+            type="button"
+            size="sm"
+            c="dimmed"
+            onClick={() => {
+              backToPassword();
+              setError(null);
+            }}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}
+          >
+            <IconArrowLeft size={15} stroke={1.8} aria-hidden />
+            Back
+          </Anchor>
           <div>
-            <Title order={1} fz={26} fw={700} style={{ letterSpacing: '-0.03em' }}>
+            <Title order={1} fz={24}>
               Two-step sign-in
             </Title>
             <Text c="dimmed" size="sm" mt={6}>
               {useRecovery
                 ? 'Type one of the recovery codes you saved when you turned on two-step sign-in. Each code works once.'
-                : 'Open your authenticator app and type the 6-digit code shown for Hajiri.'}
+                : 'Open your authenticator app and type the 6-digit code it shows for Hajiri.'}
             </Text>
           </div>
-          <Stack gap="md">
-            {error ? (
-              <Alert color="red" variant="light" icon={<IconAlertCircle size={18} />}>
-                {error}
-              </Alert>
-            ) : null}
-            {useRecovery ? (
-              <TextInput
-                label="Recovery code"
-                placeholder="XXXX-XXXX-XXXX"
-                value={code}
-                onChange={(e) => setCode(e.currentTarget.value)}
-                required
-                autoFocus
-                size="md"
-                autoComplete="off"
-                className="mono"
-              />
-            ) : (
-              <TextInput
-                label="Code"
-                placeholder="123 456"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={7}
-                value={code}
-                onChange={(e) => setCode(e.currentTarget.value.replace(/[^\d ]/g, ''))}
-                required
-                autoFocus
-                size="md"
-                className="mono"
-              />
-            )}
-            <Button type="submit" loading={busy} size="md" fullWidth rightSection={<IconArrowRight size={17} />}>
-              Verify and sign in
-            </Button>
-            <Group justify="space-between">
-              <Anchor
-                component="button"
-                type="button"
-                size="sm"
-                onClick={() => {
-                  setUseRecovery(!useRecovery);
-                  setCode('');
-                  setError(null);
-                }}
-              >
-                {useRecovery ? 'Use the authenticator app' : 'Lost your phone? Use a recovery code'}
-              </Anchor>
-              <Anchor
-                component="button"
-                type="button"
-                size="sm"
-                c="dimmed"
-                onClick={() => {
-                  setChallenge(null);
-                  setPassword('');
-                  setError(null);
-                }}
-              >
-                Back
-              </Anchor>
-            </Group>
-          </Stack>
+          <ErrorNote>{error}</ErrorNote>
+          {useRecovery ? (
+            <TextInput
+              key="recovery"
+              label="Recovery code"
+              placeholder="XXXX-XXXX-XXXX"
+              value={code}
+              onChange={(e) => setCode(e.currentTarget.value)}
+              required
+              autoFocus
+              size="md"
+              autoComplete="off"
+              autoCapitalize="characters"
+              spellCheck={false}
+              classNames={{ input: 'mono' }}
+            />
+          ) : (
+            <TextInput
+              key="code"
+              label="6-digit code"
+              placeholder="123 456"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={7}
+              value={code}
+              onChange={(e) => setCode(e.currentTarget.value.replace(/[^\d ]/g, ''))}
+              required
+              autoFocus
+              size="md"
+              classNames={{ input: 'mono' }}
+              styles={{ input: { letterSpacing: '0.12em' } }}
+            />
+          )}
+          <Button type="submit" loading={busy} size="md" fullWidth>
+            Verify and continue
+          </Button>
+          <Anchor
+            component="button"
+            type="button"
+            size="sm"
+            onClick={() => {
+              setUseRecovery(!useRecovery);
+              setCode('');
+              setError(null);
+            }}
+            style={{ alignSelf: 'flex-start' }}
+          >
+            {useRecovery ? 'Use the code from my authenticator app' : 'Lost your phone? Use a recovery code'}
+          </Anchor>
           <Text size="xs" c="dimmed">
-            No phone and no recovery codes? Ask an administrator to reset your two-step sign-in.
+            No phone and no recovery codes? Ask your administrator to reset your two-step sign-in.
           </Text>
         </Stack>
-      </Center>
+      </AuthLayout>
     );
   }
 
   return (
-    <Box
-      style={{
-        display: 'grid',
-        gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.1fr)',
-        minHeight: '100vh',
-        background: 'var(--hj-surface)',
-      }}
-      className="hj-login"
-    >
-      <style>
-        {'@media (max-width: 62em){ .hj-login{ grid-template-columns: 1fr !important } .hj-login-art{ display:none !important } }'}
-      </style>
-      <Center p="xl">
-        <Stack w="100%" maw={360} gap="xl" component="form" onSubmit={submit}>
-          <Brand height={24} />
-          <div>
-            <Title order={1} fz={28} fw={700} style={{ letterSpacing: '-0.03em' }}>
-              Sign in
-            </Title>
-            <Text c="dimmed" size="sm" mt={6}>
-              Use your CoreValley work email.
-            </Text>
-          </div>
-          <Stack gap="md">
-            {error ? (
-              <Alert color="red" variant="light" icon={<IconAlertCircle size={18} />}>
-                {error}
-              </Alert>
-            ) : null}
-            <TextInput
-              label="Email"
-              type="email"
-              placeholder="you@corevalley.ai"
-              autoComplete="username"
-              value={email}
-              onChange={(e) => setEmail(e.currentTarget.value)}
-              required
-              autoFocus
-              size="md"
-            />
-            <PasswordInput
-              label="Password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.currentTarget.value)}
-              required
-              size="md"
-            />
-            <Button type="submit" loading={busy} size="md" fullWidth mt={4} rightSection={<IconArrowRight size={17} />}>
-              Sign in
-            </Button>
-          </Stack>
-          <Text size="xs" c="dimmed">
-            Forgot your password? Ask People Ops to reset it.
-          </Text>
-        </Stack>
-      </Center>
-      <Box
-        className="hj-login-art"
-        p={56}
-        style={{
-          background: 'var(--hj-canvas)',
-          borderLeft: '1px solid var(--hj-line)',
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'space-between',
-          backgroundImage: 'radial-gradient(rgba(21,128,61,.16) 1px, transparent 1px)',
-          backgroundSize: '18px 18px',
-        }}
-      >
-        <Group gap={12} wrap="nowrap">
-          <span style={{ width: 40, height: 1, background: 'var(--hj-hydro)', opacity: 0.6 }} />
-          <Text className="hj-eyebrow">Internal · People ops</Text>
-        </Group>
+    <AuthLayout title="Sign in">
+      <Stack gap="lg" component="form" onSubmit={submit}>
         <div>
-          <Title order={2} fz={46} fw={700} lh={1.05} maw={520} style={{ letterSpacing: '-0.035em' }}>
-            Everything about working at CoreValley, <span style={{ color: 'var(--hj-hydro)' }}>in one place.</span>
+          <Title order={1} fz={24}>
+            Sign in
           </Title>
-          <Text mt="lg" maw={460} c="dimmed" size="md">
-            Clock in, take time off, see your payslips. Clock-ins from the office terminals arrive in seconds, and payroll reads straight
-            from them.
+          <Text c="dimmed" size="sm" mt={6}>
+            Use your work email and your Hajiri password.
           </Text>
         </div>
-        <div>
-          <MorningIllustration />
-          <Text className="mono" fz={11} mt="sm" c="dimmed" style={{ letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-            A typical morning. Each square is one clock-in; amber came in after grace.
-          </Text>
-        </div>
-      </Box>
-    </Box>
+        <ErrorNote>{error}</ErrorNote>
+        <TextInput
+          label="Work email"
+          type="email"
+          placeholder="name@company.com"
+          autoComplete="username"
+          inputMode="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={email}
+          onChange={(e) => setEmail(e.currentTarget.value)}
+          required
+          autoFocus
+          size="md"
+        />
+        <PasswordInput
+          label="Password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.currentTarget.value)}
+          required
+          size="md"
+          visibilityToggleButtonProps={{ 'aria-label': 'Show password' }}
+          visibilityToggleFocusable
+          description={capsLock ? 'Caps Lock is on.' : undefined}
+          inputWrapperOrder={['label', 'input', 'description', 'error']}
+          {...capsProps}
+        />
+        <Button type="submit" loading={busy} size="md" fullWidth>
+          Sign in
+        </Button>
+        <Text size="sm" c="dimmed">
+          Forgot your password? Ask your administrator to reset it.
+        </Text>
+      </Stack>
+    </AuthLayout>
   );
 }

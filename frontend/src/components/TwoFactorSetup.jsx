@@ -20,7 +20,7 @@ export function RecoveryCodes({ codes, onDone, doneLabel = 'I have saved these c
   };
   return (
     <Stack>
-      <Alert color="orange" variant="light" title="Save your recovery codes now">
+      <Alert color="orange" variant="light" title="Save your recovery codes now" role="status">
         If you lose your phone, each of these codes signs you in once. They are not shown again.
       </Alert>
       <Paper withBorder p="md">
@@ -91,7 +91,7 @@ export function TwoFactorSetup({ onEnabled }) {
           Hajiri will ask for the 6-digit code the app shows.
         </Text>
         {error ? (
-          <Alert color="red" variant="light">
+          <Alert color="red" variant="light" role="alert">
             {error}
           </Alert>
         ) : null}
@@ -116,13 +116,20 @@ export function TwoFactorSetup({ onEnabled }) {
           <Text size="sm" c="dimmed">
             Can't scan? Choose "enter a setup key" in the app and type:
           </Text>
-          <Group gap="xs" wrap="nowrap">
-            <Code className="mono" style={{ wordBreak: 'break-all' }}>
+          <Group gap="xs" wrap="wrap" align="center">
+            <Code className="mono" style={{ wordBreak: 'break-word', minWidth: 0, maxWidth: '100%' }}>
               {grouped}
             </Code>
             <CopyButton value={secret.secret}>
               {({ copied, copy }) => (
-                <Button size="compact-xs" variant="subtle" onClick={copy}>
+                <Button
+                  size="compact-sm"
+                  variant="subtle"
+                  onClick={copy}
+                  leftSection={copied ? <IconCheck size={14} /> : <IconCopy size={14} />}
+                  aria-label={copied ? 'Setup key copied' : 'Copy setup key'}
+                  style={{ flex: 'none' }}
+                >
                   {copied ? 'Copied' : 'Copy'}
                 </Button>
               )}
@@ -131,7 +138,7 @@ export function TwoFactorSetup({ onEnabled }) {
           <Text size="sm" fw={600} mt="sm">
             2. Type the 6-digit code the app shows
           </Text>
-          <Group gap="xs" align="flex-end" wrap="nowrap">
+          <Group gap="xs" align="flex-end" wrap="wrap">
             <TextInput
               aria-label="Code from the app"
               placeholder="123 456"
@@ -153,7 +160,7 @@ export function TwoFactorSetup({ onEnabled }) {
         </Stack>
       </Group>
       {error ? (
-        <Alert color="red" variant="light">
+        <Alert color="red" variant="light" role="alert">
           {error}
         </Alert>
       ) : null}
