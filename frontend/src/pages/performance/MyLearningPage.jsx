@@ -57,6 +57,7 @@ export default function MyLearningPage() {
   const [quiz, setQuiz] = useState(null);
   const [rate, setRate] = useState(null);
   const [cert, setCert] = useState(null);
+  const [finish, setFinish] = useState(null);
   const [join, setJoin] = useState(null);
   const rows = mine.data?.enrollments ?? [];
   const act = async (fn, msg) => {
@@ -134,7 +135,7 @@ export default function MyLearningPage() {
                       </Button>
                     ) : null}
                     {e.status === 'enrolled' && e.questions === 0 && e.delivery === 'online' ? (
-                      <Button size="xs" onClick={() => act(() => lrnApi.complete(e.id), 'Marked complete.')}>
+                      <Button size="xs" onClick={() => setFinish(e)}>
                         Mark complete
                       </Button>
                     ) : null}
@@ -168,7 +169,7 @@ export default function MyLearningPage() {
                         )}
                       </>
                     ) : null}
-                    {e.status === 'pending_approval' || (e.status === 'enrolled' && e.source === 'self') ? (
+                    {e.status === 'pending_approval' || (e.status === 'enrolled' && e.source === 'self' && !e.mandatory) ? (
                       <Button size="xs" variant="subtle" color="gray" onClick={() => act(() => lrnApi.cancel(e.id), 'Cancelled.')}>
                         Cancel
                       </Button>
@@ -244,6 +245,7 @@ export default function MyLearningPage() {
       <QuizModal e={quiz} onClose={() => setQuiz(null)} onDone={() => void mine.reload()} />
       <RateModal e={rate} onClose={() => setRate(null)} onDone={() => void mine.reload()} />
       <CertificateModal e={cert} onClose={() => setCert(null)} onDone={() => void mine.reload()} />
+      <CertificateModal e={finish} complete onClose={() => setFinish(null)} onDone={() => void mine.reload()} />
       <JoinModal
         course={join}
         onClose={() => setJoin(null)}
@@ -426,15 +428,20 @@ function RateModal({ e, onClose, onDone }) {
   );
 }
 
-export function CertificateModal({ e, onClose, onDone }) {
+/**
+ * Upload a certificate for a completed course, or with `complete`, the evidence that completes an online course
+ * without an assessment (the provider's certificate or a screenshot of the finished course).
+ */
+export function CertificateModal({ e, complete = false, onClose, onDone }) {
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const send = async () => {
     if (!e || !file) return;
     setBusy(true);
     try {
-      await lrnApi.attachCertificate(e.id, { fileId: file.id });
-      toast.ok('Certificate added.');
+      if (complete) await lrnApi.complete(e.id, { fileId: file.id });
+      else await lrnApi.attachCertificate(e.id, { fileId: file.id });
+      toast.ok(complete ? 'Course completed.' : 'Certificate added.');
       setFile(null);
       onClose();
       onDone();
@@ -445,15 +452,17 @@ export function CertificateModal({ e, onClose, onDone }) {
     }
   };
   return (
-    <Modal opened={!!e} onClose={onClose} title="Upload certificate">
+    <Modal opened={!!e} onClose={onClose} title={complete ? 'Complete the course' : 'Upload certificate'}>
       <Stack gap="sm">
         <Text size="sm" c="dimmed">
-          A PDF or photo of the certificate you received, up to 4 MB. Your manager and HR can see it.
+          {complete
+            ? 'Attach proof that you finished the course: the certificate, or a screenshot of the completed course (PDF or photo, up to 4 MB). Your manager and HR can see it.'
+            : 'A PDF or photo of the certificate you received, up to 4 MB. Your manager and HR can see it.'}
         </Text>
         <FileUpload purpose="training_certificate" value={file} onChange={setFile} label="Choose file" />
         <Group justify="flex-end">
           <Button disabled={!file} loading={busy} onClick={send}>
-            Save
+            {complete ? 'Mark complete' : 'Save'}
           </Button>
         </Group>
       </Stack>
