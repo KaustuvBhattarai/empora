@@ -43,7 +43,7 @@ export const RESET_METHODS = [
   {
     value: 'temporary',
     label: 'Temporary password',
-    help: 'You see a temporary password once, to read out or write down for them. It works for a day, and they choose their own password when they sign in with it.',
+    help: 'You see a temporary password once, to read out or write down for them. It works for one sign-in within a day, and they choose their own password at that sign-in.',
   },
   {
     value: 'link',

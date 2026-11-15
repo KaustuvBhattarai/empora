@@ -68,7 +68,7 @@ export default function ForgotPasswordPage() {
             Forgot your password?
           </Title>
           <Text size="sm" c="dimmed">
-            Ask your HR team to reset it. They give you a temporary password or a link that works once, and you then choose your own
+            Ask your HR team to reset it. They give you a temporary password or a link, each good for one use, and you then choose your own
             password.
           </Text>
         </Stack>

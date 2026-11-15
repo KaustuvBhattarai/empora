@@ -74,7 +74,7 @@ function ResetSecret({ result }) {
       </CopyButton>
       <Text size="sm" c="dimmed">
         {temporary
-          ? `Works until ${validUntil(result.expiresAt)}. They sign in with ${result.user.email} and this password, then choose their own.`
+          ? `Works for one sign-in, until ${validUntil(result.expiresAt)}. They sign in with ${result.user.email} and this password, then choose their own straight away.`
           : `Works once, until ${validUntil(result.expiresAt)}. It opens a page where they choose their own password, then they sign in with ${result.user.email}.`}{' '}
         If they use two-step sign-in, they still need their code.
       </Text>

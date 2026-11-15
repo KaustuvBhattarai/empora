@@ -303,19 +303,25 @@ def test_hr_gives_a_temporary_password_shown_once_that_must_be_changed(company):
     assert body['user'] == {'id': worker.id, 'name': worker.name, 'email': worker.email} and 'resetUrl' not in body
     assert Client().get('/api/v1/auth/me', **bearer(session)).status_code == 401           # signed out everywhere
     assert post(Client(), LOGIN, {'email': worker.email, 'password': PW}).status_code == 401  # the old password is gone
-    signed = post(Client(), LOGIN, {'email': worker.email, 'password': temp})
-    assert signed.status_code == 200 and signed.json()['user']['mustChangePassword'] is True
     row = one('SELECT must_change_password, password_expires_at FROM app_user WHERE id = %s', [worker.id])
     left = (row['password_expires_at'] - datetime.now(timezone.utc)).total_seconds()
     assert row['must_change_password'] is True and 23 * 3600 < left <= 24 * 3600
+    signed = post(Client(), LOGIN, {'email': worker.email, 'password': temp})
+    assert signed.status_code == 200 and signed.json()['user']['mustChangePassword'] is True
+    # One sign-in: the next one with it is refused, while the session it opened can still choose the password.
+    again = post(Client(), LOGIN, {'email': worker.email, 'password': temp})
+    assert again.status_code == 401 and again.json() == {'error': auth.TEMPORARY_PASSWORD_EXPIRED}
+    opened = signed.cookies[auth.SESSION_COOKIE].value
     entry = one("SELECT actor_id, after FROM audit_log WHERE action = 'password_reset' AND row_id = %s", [worker.id])
     assert entry['after']['method'] == 'temporary' and entry['after']['reason'].startswith('Forgot it')
     nowhere_in_clear(temp)
     assert one("SELECT body FROM notification_outbox WHERE template = 'security.password_reset' AND user_id = %s LIMIT 1",
                [worker.id])['body'].startswith('Hr Desk reset the password')
-    # The person chooses their own; the expiry goes with the temporary password.
-    auth.change_password(worker.id, temp, NEW_PW)
+    # The person chooses their own in that session; the expiry goes with the temporary password.
+    changed = post(Client(), '/api/v1/auth/change-password', {'currentPassword': temp, 'newPassword': NEW_PW}, **bearer(opened))
+    assert changed.status_code == 200, changed.content
     assert one('SELECT password_expires_at FROM app_user WHERE id = %s', [worker.id])['password_expires_at'] is None
+    assert post(Client(), LOGIN, {'email': worker.email, 'password': NEW_PW}).json()['user']['mustChangePassword'] is False
 
 
 def test_an_expired_temporary_password_says_so_only_after_the_right_password(company):
@@ -402,6 +408,33 @@ def test_a_reset_by_hr_never_touches_two_step_sign_in(company):
     assert r.status_code == 200 and r.json()['twoFactorRequired'] is True and auth.SESSION_COOKIE not in r.cookies
     assert one('SELECT totp_enabled_at IS NOT NULL AS on, (SELECT count(*)::int FROM user_recovery_code WHERE user_id = %s) AS codes '
                'FROM app_user WHERE id = %s', [worker.id, worker.id]) == {'on': True, 'codes': 10}
+    # The password step alone does not use the temporary password up (a wrong code costs nothing); the session does.
+    second = post(Client(), LOGIN, {'email': worker.email, 'password': temp}).json()['challenge']
+    done = post(Client(), '/api/v1/auth/login/2fa', {'challenge': second, 'code': totp_at(secret, time.time())})
+    assert done.status_code == 200 and done.json()['user']['mustChangePassword'] is True
+    assert post(Client(), LOGIN, {'email': worker.email, 'password': temp}).json() == {'error': auth.TEMPORARY_PASSWORD_EXPIRED}
+
+
+def test_a_reset_ends_sessions_opened_with_the_employee_code_and_leaves_the_sign_in_pin(company):
+    from tests.web.factories import make_employee, make_user
+    hr = browser(person(company, 'hr.desk@test.local', ['hr']))
+    e = make_employee(company, code='W0042', name='Ram Worker')
+    worker = make_user(company, employee=e, email='ram.worker@test.local')
+    pin = post(hr, f'/api/v1/workforce/employees/{e.id}/sign-in-pin').json()['pin']
+
+    def by_code(secret):
+        return post(Client(), '/api/v1/auth/login/code', {'employeeCode': 'W0042', 'secret': secret})
+
+    opened = [by_code(secret).cookies[auth.SESSION_COOKIE].value for secret in (pin, PW)]
+    temp = admin_reset(hr, worker).json()['temporaryPassword']
+    assert [Client().get('/api/v1/auth/me', **bearer(t)).status_code for t in opened] == [401, 401]
+    # The temporary password works with the employee code too, once.
+    first = by_code(temp)
+    assert first.status_code == 200 and first.json()['user']['mustChangePassword'] is True
+    assert by_code(temp).json() == {'error': auth.TEMPORARY_PASSWORD_EXPIRED}
+    assert by_code(PW).status_code == 401
+    # The sign-in PIN is HR's other secret for this account: a password reset leaves it as it is.
+    assert by_code(pin).status_code == 200
 
 
 def test_the_last_administrator_who_can_sign_in_is_never_reset(company, monkeypatch):

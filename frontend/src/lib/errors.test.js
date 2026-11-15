@@ -18,10 +18,10 @@ describe('signInError', () => {
       'The email or password is not right. Check both and try again.',
     );
   });
-  it('tells someone whose temporary password expired to ask HR again', () => {
-    expect(signInError(err(401, 'this temporary password has expired; ask HR to reset your password again')).message).toBe(
-      'This temporary password has expired. Ask your HR team to reset your password again.',
-    );
+  it('tells someone whose temporary password expired or was used to ask HR again', () => {
+    expect(
+      signInError(err(401, 'this temporary password has expired or was already used; ask HR to reset your password again')).message,
+    ).toBe('This temporary password has expired or was already used. Ask your HR team to reset your password again.');
   });
   it('explains a lost connection', () => {
     expect(signInError(err(0, 'No connection. Please check your network and try again.')).message).toMatch(/cannot be reached/);

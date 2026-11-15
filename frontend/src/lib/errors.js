@@ -32,7 +32,7 @@ export function signInError(e, step = 'password') {
   if (/invalid employee code, pin or password/i.test(msg))
     return { message: 'The employee code, PIN or password is not right. Check them and try again.' };
   if (/temporary password has expired/i.test(msg))
-    return { message: 'This temporary password has expired. Ask your HR team to reset your password again.' };
+    return { message: 'This temporary password has expired or was already used. Ask your HR team to reset your password again.' };
   if (/temporarily locked|account (is )?locked/i.test(msg))
     return {
       message: 'This account is locked for a short while after too many failed sign-ins. Try again later, or ask your administrator.',

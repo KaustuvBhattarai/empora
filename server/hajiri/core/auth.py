@@ -56,7 +56,7 @@ CHALLENGE_MAX_ATTEMPTS = 5
 _EXPIRED = 'This sign-in has expired. Enter your password again.'
 _WRONG_CODE = 'That code is not correct. Use the newest code from your authenticator app, or a recovery code.'
 # Said only after the right password, so it tells a guesser nothing (hajiri.core.recovery sets the expiry).
-TEMPORARY_PASSWORD_EXPIRED = 'this temporary password has expired; ask HR to reset your password again'
+TEMPORARY_PASSWORD_EXPIRED = 'this temporary password has expired or was already used; ask HR to reset your password again'
 WRONG_PASSWORD = 'current password is incorrect'
 
 # Who may work in each HR area besides hr and admin. Specialist roles never see other areas; executive is read-only.
@@ -325,10 +325,21 @@ def revoke_sign_in(user_id) -> None:
     m.PasswordResetToken.objects.filter(user_id=user_id, used_at__isnull=True, revoked_at__isnull=True).update(revoked_at=Now())
 
 
-def _start_session(u, meta: SessionMeta, two_factor: bool) -> LoginResult:
+def _start_session(u, meta: SessionMeta, two_factor: bool, *, temporary: bool = False) -> LoginResult:
     """A new session in the person's sign-in company: the default membership if one is set, else home (or, for
-    someone who has left the home company, the first company left)."""
+    someone who has left the home company, the first company left).
+
+    A temporary password from HR (hajiri.core.recovery) opens one session: the first session that opens while one is
+    outstanding uses it up, and that session can only choose the person's own password (must_change_password).
+    `temporary`: the temporary password is the secret of this sign-in, so a parallel sign-in that used it up first
+    leaves this one without a session. After a second step the code already proved the person; it is used up then
+    without that refusal."""
     m = _models()
+    if u.password_expires_at is not None:
+        used_up = m.AppUser.objects.filter(pk=u.pk, password_expires_at=u.password_expires_at,
+                                           password_expires_at__gt=now()).update(password_expires_at=now())
+        if temporary and not used_up:
+            raise UnauthorizedError(TEMPORARY_PASSWORD_EXPIRED)
     today = npt_today()
     refs, _ = company_access(u, today)
     start = next((r for r in refs if r.is_default), None) or next((r for r in refs if r.home), None) or (refs[0] if refs else None)
@@ -452,9 +463,10 @@ def finish_sign_in(u, ok: bool, meta: SessionMeta, *, refuse: bool = False, inva
     # restore access. A person of a group keeps signing in while they still work in another company.
     if _home_left(u, npt_today()) and not company_access(u)[0]:
         raise UnauthorizedError('this account was closed when you left the company; contact HR if you need your records')
-    # A temporary password from HR works for a day (hajiri.core.recovery); after that HR resets it again. Checked only
-    # when the password is the secret that matched: a sign-in PIN is another secret.
-    if password is not None and u.password_expires_at is not None and u.password_expires_at <= now():
+    # A temporary password from HR works for one sign-in within a day (hajiri.core.recovery); after that HR resets it
+    # again. Checked only when the password is the secret that matched: a sign-in PIN is another secret.
+    temporary = password is not None and u.password_expires_at is not None
+    if temporary and u.password_expires_at <= now():
         raise UnauthorizedError(TEMPORARY_PASSWORD_EXPIRED)
     if password is not None and needs_rehash(u.password_hash):
         # SEC-B-17: an older hash (no pepper id, another pepper, a lower cost) is rewritten with the current pepper and
@@ -468,7 +480,7 @@ def finish_sign_in(u, ok: bool, meta: SessionMeta, *, refuse: bool = False, inva
                                         ip=meta.ip, user_agent=(meta.user_agent or '')[:200] or None)
         audit('login_password_ok', 'app_user', actor_id=str(u.pk), row_id=str(u.pk))
         return LoginResult(challenge=challenge)
-    return _start_session(u, meta, False)
+    return _start_session(u, meta, False, temporary=temporary)
 
 
 def challenge_email(challenge: str) -> str | None:

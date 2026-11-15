@@ -339,8 +339,8 @@ def admin_reset_password(actor: AuthUser, target_id, *, method: str, reason: str
                          pepper: str | None = None) -> dict:
     """
     HR or an administrator resets someone's password, for a person who lost it and has no e-mail to reset it with.
-    `method` 'temporary': a temporary password, shown once in the answer, which works for TEMPORARY_PASSWORD_TTL and
-    must be changed at sign-in. 'link': a single-use link, shown once, that lets the person choose their own password
+    `method` 'temporary': a temporary password, shown once in the answer, which opens one session within
+    TEMPORARY_PASSWORD_TTL, where it must be changed (auth._start_session uses it up). 'link': a single-use link, shown once, that lets the person choose their own password
     within ADMIN_LINK_TTL (the old password stops working at once; until the link is used nobody can sign in).
     Two-step sign-in is untouched: whoever signs in next still needs the second step. Refusals are checked outside
     the transaction so that they stay in the audit log.

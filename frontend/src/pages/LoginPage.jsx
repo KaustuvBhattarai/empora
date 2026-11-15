@@ -284,9 +284,7 @@ export default function LoginPage() {
           </Anchor>
         ) : (
           <Text size="sm" c="dimmed">
-            {byCode
-              ? 'Forgot your PIN or password? Ask your HR team to reset it.'
-              : 'Forgot your password? Ask your HR team to reset it.'}
+            {byCode ? 'Forgot your PIN or password? Ask your HR team to reset it.' : 'Forgot your password? Ask your HR team to reset it.'}
           </Text>
         )}
       </Stack>
