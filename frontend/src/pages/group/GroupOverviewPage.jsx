@@ -8,7 +8,7 @@ import {
   IconRefresh,
   IconUserCheck,
 } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { group as groupApi } from '../../api/group';
 import { useAuth } from '../../auth/AuthProvider';
 import { useCompanies } from '../../auth/CompaniesProvider';
@@ -17,14 +17,18 @@ import { LineChart } from '../../components/charts/Charts';
 import { useVizColors } from '../../components/charts/palette';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { SwitchLink } from '../../components/group/SwitchLink';
 import { StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
-import { attentionByCompany } from '../../lib/group';
+import { attentionByCompany, canOpen as canOpenIn } from '../../lib/group';
 import { bsMonthLabel, fmtDate, fmtMoney, minutesToHm } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
+import { withFilters } from '../../lib/useUrlFilters';
+import { bsMonthOf } from '../people/drilldown';
 
 const ICON = {
   devices_offline: IconDeviceDesktopOff,
@@ -36,19 +40,53 @@ const ICON = {
 const TONE_COLOR = { bad: 'red', warn: 'orange', info: 'blue', ok: 'teal' };
 const whole = (v) => fmtMoney(v, { decimals: 0 });
 
-function stats(d) {
+/**
+ * The headline numbers (audit 03 §4). Companies and People open the group pages that list them when the viewer may
+ * open those; the per-company figures (today's attendance, approvals, exceptions, overtime, pay) open the By company
+ * table, where each company's number opens that company's own page.
+ */
+function stats(d, { canOpen, toTable }) {
   const t = d.totals;
   const out = [
-    { key: 'companies', label: 'Companies', value: d.companies.length },
-    { key: 'people', label: 'People', value: t.headcount, hint: `+${t.joiners} joined, ${t.leavers} left this month` },
-    { key: 'in', label: 'In today', value: t.present, hint: `${t.late} late, ${t.absent} absent, ${t.onLeave} on leave` },
+    {
+      key: 'companies',
+      label: 'Companies',
+      value: d.companies.length,
+      help: 'Companies of the group you can see.',
+      ...(canOpen('/group/companies') ? { to: '/group/companies' } : { onClick: toTable }),
+    },
+    {
+      key: 'people',
+      label: 'People',
+      value: t.headcount,
+      hint: `+${t.joiners} joined, ${t.leavers} left this month`,
+      help: 'People employed today in these companies: joined by today and not yet left.',
+      ...(canOpen('/group/people') ? { to: withFilters('/group/people', { status: 'all', activeOn: d.date }) } : { onClick: toTable }),
+    },
+    {
+      key: 'in',
+      label: 'In today',
+      value: t.present,
+      hint: `${t.late} late, ${t.absent} absent, ${t.onLeave} on leave`,
+      help: "People at work today. Each company's figure below opens its attendance.",
+      onClick: toTable,
+    },
     {
       key: 'approvals',
       label: 'Waiting for approval',
       value: t.pendingApprovals,
       tone: t.pendingApprovals ? 'warn' : 'ok',
+      help: "Requests waiting for a decision in each company. Each company's figure below opens its approvals.",
+      onClick: toTable,
     },
-    { key: 'exceptions', label: 'Open exceptions', value: t.exceptions, tone: t.exceptions ? 'warn' : 'ok' },
+    {
+      key: 'exceptions',
+      label: 'Open exceptions',
+      value: t.exceptions,
+      tone: t.exceptions ? 'warn' : 'ok',
+      help: 'Days this month, not yet locked, with a missing punch, an absence or overtime without approval.',
+      onClick: toTable,
+    },
   ];
   if (t.payrollCost !== null && t.payrollCost !== undefined)
     out.push({
@@ -56,8 +94,18 @@ function stats(d) {
       label: 'Latest payroll cost',
       value: whole(t.payrollCost),
       hint: `Latest locked run of each company${t.payHidden ? ' you may see' : ''}`,
+      help: "Gross pay plus employer contributions of each company's latest locked pay run.",
+      onClick: toTable,
     });
-  else out.push({ key: 'ot', label: 'Overtime this month', value: minutesToHm(t.otMinutes), hint: `${t.otAwaiting} awaiting review` });
+  else
+    out.push({
+      key: 'ot',
+      label: 'Overtime this month',
+      value: minutesToHm(t.otMinutes),
+      hint: `${t.otAwaiting} awaiting review`,
+      help: 'Overtime recorded this month: approved time where reviewed, detected time otherwise.',
+      onClick: toTable,
+    });
   return out;
 }
 
@@ -182,9 +230,29 @@ function PayPolicy({ onChange }) {
 
 export default function GroupOverviewPage() {
   const { hasRole } = useAuth();
+  const { me } = useCompanies();
+  const canOpen = useCanOpen();
   const [refresh, setRefresh] = useState(0);
   const q = useQuery(() => groupApi.dashboard(refresh > 0), [refresh]);
   const d = q.data;
+  const tableRef = useRef(null);
+  const toTable = () => {
+    const reduce = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    tableRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    document.getElementById('group-by-company')?.focus({ preventScroll: true });
+  };
+  // A company's figure opens that company's page (switching to it first) when the viewer's roles there open it.
+  const rolesIn = (companyId) => me?.companies?.find((c) => c.id === companyId)?.roles ?? null;
+  const monthStart = d ? (bsMonthOf(d.date)?.startAd ?? d.date) : null;
+  const figure = (c, count, to, what, shown = count) => {
+    const roles = rolesIn(c.id);
+    if (!count || !roles || !canOpenIn(to, roles)) return <span className="num">{shown}</span>;
+    return (
+      <SwitchLink companyId={c.id} to={to} className="num" aria-label={`${what} in ${c.name}: ${shown}. Open`}>
+        {shown}
+      </SwitchLink>
+    );
+  };
   return (
     <Stack gap="lg">
       <PageHeader
@@ -206,28 +274,34 @@ export default function GroupOverviewPage() {
           </Button>
         }
       />
-      {q.error ? <EmptyState title="Could not load the group overview" hint={q.error} /> : null}
+      {q.error ? <ErrorState error={q.error} title="Could not load the group overview" onRetry={() => setRefresh((n) => n + 1)} /> : null}
+      {!d && q.loading ? <LoadingState label="Loading the group overview" lines={4} height={72} /> : null}
       {d ? (
         <>
-          <StatStrip stats={stats(d)} />
+          <StatStrip stats={stats(d, { canOpen, toTable })} label="Group headline numbers" />
           <div>
             <SectionTitle hint="Each opens in that company: the switcher moves you there first.">Needs attention</SectionTitle>
             <NeedsAttention items={d.needsAttention} />
           </div>
-          <div>
-            <SectionTitle hint={`Today, and ${d.month.label} so far`}>By company</SectionTitle>
+          <div ref={tableRef} style={{ scrollMarginTop: 80 }}>
+            <SectionTitle hint={`Today, and ${d.month.label} so far. A company's figure opens its page there.`}>
+              <span id="group-by-company" tabIndex={-1} style={{ outline: 'none' }}>
+                By company
+              </span>
+            </SectionTitle>
             <DataTable
               rows={d.companies}
               rowKey={(c) => c.id}
+              caption="Figures by company"
               columns={[
                 {
                   key: 'name',
                   header: 'Company',
                   sticky: true,
                   render: (c) => (
-                    <div style={{ whiteSpace: 'nowrap' }}>
-                      <Group gap={6} wrap="nowrap">
-                        <Text size="sm" fw={500}>
+                    <div style={{ minWidth: 0 }}>
+                      <Group gap={6} wrap="wrap" style={{ rowGap: 2 }}>
+                        <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
                           {c.name}
                         </Text>
                         {c.active ? (
@@ -242,15 +316,60 @@ export default function GroupOverviewPage() {
                     </div>
                   ),
                 },
-                { key: 'headcount', header: 'People', align: 'right' },
-                { key: 'moves', header: 'Joined / left', align: 'right', render: (c) => `+${c.joiners} / ${c.leavers}` },
-                { key: 'present', header: 'In today', align: 'right' },
-                { key: 'late', header: 'Late', align: 'right' },
-                { key: 'absent', header: 'Absent', align: 'right' },
-                { key: 'onLeave', header: 'On leave', align: 'right' },
-                { key: 'pendingApprovals', header: 'Approvals', align: 'right' },
-                { key: 'exceptions', header: 'Exceptions', align: 'right' },
-                { key: 'ot', header: 'Overtime', align: 'right', render: (c) => minutesToHm(c.otMinutes) },
+                {
+                  key: 'headcount',
+                  header: 'People',
+                  align: 'right',
+                  render: (c) => (
+                    <div>
+                      {figure(c, c.headcount, withFilters('/employees', { status: 'all', activeOn: d.date }), 'People')}
+                      <Text size="xs" c="dimmed" className="num" title={`${c.joiners} joined and ${c.leavers} left this month`}>
+                        <span aria-hidden>
+                          +{c.joiners} / −{c.leavers}
+                        </span>
+                        <span className="hj-visually-hidden">{`${c.joiners} joined and ${c.leavers} left this month`}</span>
+                      </Text>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'present',
+                  header: 'In today',
+                  align: 'right',
+                  render: (c) => figure(c, c.present, '/attendance?filter=in', 'In today'),
+                },
+                { key: 'late', header: 'Late', align: 'right', render: (c) => figure(c, c.late, '/attendance?filter=late', 'Late today') },
+                {
+                  key: 'absent',
+                  header: 'Absent',
+                  align: 'right',
+                  render: (c) => figure(c, c.absent, '/attendance?filter=absent', 'Absent today'),
+                },
+                {
+                  key: 'onLeave',
+                  header: 'On leave',
+                  align: 'right',
+                  render: (c) => figure(c, c.onLeave, '/attendance?filter=leave', 'On leave today'),
+                },
+                {
+                  key: 'pendingApprovals',
+                  header: 'Approvals',
+                  align: 'right',
+                  render: (c) => figure(c, c.pendingApprovals, '/approvals', 'Waiting for approval'),
+                },
+                {
+                  key: 'exceptions',
+                  header: 'Exceptions',
+                  align: 'right',
+                  render: (c) =>
+                    figure(c, c.exceptions, withFilters('/attendance/exceptions', { from: monthStart, to: d.date }), 'Open exceptions'),
+                },
+                {
+                  key: 'ot',
+                  header: 'Overtime',
+                  align: 'right',
+                  render: (c) => figure(c, c.otMinutes, '/attendance/overtime', 'Overtime this month', minutesToHm(c.otMinutes)),
+                },
                 {
                   key: 'payroll',
                   header: 'Latest payroll',
@@ -260,14 +379,15 @@ export default function GroupOverviewPage() {
                         Hidden by the company
                       </Text>
                     ) : c.payroll ? (
-                      <Group gap={6} wrap="nowrap" style={{ whiteSpace: 'nowrap' }}>
-                        <div style={{ flex: 'none' }}>
-                          <StatusBadge status={c.payroll.status} />
-                        </div>
-                        <Text size="xs" c="dimmed" style={{ whiteSpace: 'nowrap' }}>
-                          {bsMonthLabel(c.payroll.bsYear, c.payroll.bsMonth)} · {whole(c.payroll.cost)}
+                      <Stack gap={2} align="flex-start">
+                        <StatusBadge status={c.payroll.status} />
+                        <Text size="xs" c="dimmed">
+                          {bsMonthLabel(c.payroll.bsYear, c.payroll.bsMonth)}
                         </Text>
-                      </Group>
+                        <Text size="xs" className="num">
+                          {whole(c.payroll.cost)}
+                        </Text>
+                      </Stack>
                     ) : (
                       <Text size="xs" c="dimmed">
                         No locked run yet

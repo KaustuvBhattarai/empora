@@ -1,4 +1,4 @@
-import { Button, Group, Pagination, Paper, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Group, Pagination, Paper, Pill, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconDownload, IconSearch } from '@tabler/icons-react';
 import { useState } from 'react';
@@ -6,13 +6,14 @@ import { group as groupApi } from '../../api/group';
 import { useCompanies } from '../../auth/CompaniesProvider';
 import { HBars } from '../../components/charts/Charts';
 import { DataTable } from '../../components/DataTable';
-import { EmptyState } from '../../components/EmptyState';
+import { ErrorState } from '../../components/feedback';
 import { SwitchLink } from '../../components/group/SwitchLink';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
-import { fmtDate } from '../../lib/format';
+import { fmtDate, plural } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters, withFilters } from '../../lib/useUrlFilters';
 
 const PAGE_SIZE = 50;
 const STATUS = [
@@ -40,33 +41,48 @@ const SORT = [
   { value: 'joined', label: 'Longest serving' },
 ];
 
+/*
+ * Filters live in the URL (audit 03 §4): companyId, status (active | exited | all), gender, employmentType, branch,
+ * department (exact names), q, sort and activeOn (YYYY-MM-DD: employed that day, the group overview's headcount).
+ */
+const DEFAULTS = {
+  companyId: '',
+  status: 'active',
+  gender: '',
+  employmentType: '',
+  branch: '',
+  department: '',
+  q: '',
+  sort: 'name',
+  activeOn: '',
+};
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+
 export default function GroupPeoplePage() {
   const { me } = useCompanies();
-  const [f, setF] = useState({ companyId: null, status: 'active', gender: null, employmentType: null, sort: 'name' });
-  const [branch, setBranch] = useState('');
-  const [department, setDepartment] = useState('');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
-  const [qText] = useDebouncedValue(search, 300);
-  const [branchQ] = useDebouncedValue(branch, 400);
-  const [deptQ] = useDebouncedValue(department, 400);
+  const [f, setF] = useUrlFilters(DEFAULTS);
+  const [qText] = useDebouncedValue(f.q, 300);
+  const [branchQ] = useDebouncedValue(f.branch, 400);
+  const [deptQ] = useDebouncedValue(f.department, 400);
 
   const params = {
-    companyId: f.companyId,
-    status: f.status,
-    gender: f.gender,
-    employmentType: f.employmentType,
+    companyId: f.companyId || null,
+    status: STATUS.some((x) => x.value === f.status) ? f.status : 'active',
+    gender: f.gender || null,
+    employmentType: f.employmentType || null,
     branch: branchQ.trim(),
     department: deptQ.trim(),
     q: qText.trim(),
-    sort: f.sort,
+    sort: SORT.some((x) => x.value === f.sort) ? f.sort : 'name',
+    activeOn: ISO.test(f.activeOn) ? f.activeOn : null,
   };
   const key = JSON.stringify(params);
-  const q = useQuery(() => groupApi.people({ ...params, page, pageSize: PAGE_SIZE }), [key, page]);
-  const set = (k) => (v) => {
-    setF((x) => ({ ...x, [k]: v }));
-    setPage(1);
-  };
+  // A new filter starts again on page 1.
+  const [paging, setPaging] = useState({ key, page: 1 });
+  const page = paging.key === key ? paging.page : 1;
+  const setPage = (n) => setPaging({ key, page: n });
+  const q = useQuery(() => groupApi.people({ ...params, page, pageSize: PAGE_SIZE }), [key, page]); // eslint-disable-line react-hooks/exhaustive-deps
+  const set = (k) => (v) => setF({ [k]: v ?? DEFAULTS[k] });
   const isHrIn = (companyId) => {
     const c = me?.companies?.find((x) => x.id === companyId);
     return !!c && (c.roles.includes('admin') || c.roles.includes('hr'));
@@ -74,6 +90,27 @@ export default function GroupPeoplePage() {
   const d = q.data;
   const pages = d ? Math.max(1, Math.ceil(d.total / d.pageSize)) : 1;
   const csv = (fn) => fn(params).catch((e) => toast.err(e, 'Download failed'));
+  // A breakdown bar narrows the list to the people it counts (the filter it stands for, on this page).
+  const linkWith = (patch) =>
+    withFilters('/group/people', Object.fromEntries(Object.entries({ ...f, ...patch }).filter(([k, v]) => v !== DEFAULTS[k])));
+  const drill = (dim, label) => {
+    const lower = String(label).toLowerCase();
+    if (dim === 'company') {
+      const hits = (d?.companies ?? []).filter((c) => c.name === label);
+      return hits.length === 1 ? { companyId: hits[0].id } : null;
+    }
+    if (dim === 'branch') return label === 'No branch' ? null : { branch: label };
+    if (dim === 'department') return label === 'No department' ? null : { department: label };
+    if (dim === 'gender') {
+      const g = GENDER.find((x) => x.label.toLowerCase() === lower);
+      return g ? { gender: g.value } : null;
+    }
+    if (dim === 'employment_type') {
+      const e = EMPLOYMENT.find((x) => x.label.toLowerCase() === lower);
+      return e ? { employmentType: e.value } : null;
+    }
+    return null;
+  };
 
   return (
     <Stack gap="lg">
@@ -107,51 +144,54 @@ export default function GroupPeoplePage() {
             label="Search"
             placeholder="Name, code or email"
             leftSection={<IconSearch size={15} stroke={1.6} />}
-            value={search}
-            onChange={(e) => {
-              setSearch(e.currentTarget.value);
-              setPage(1);
-            }}
+            value={f.q}
+            onChange={(e) => setF({ q: e.currentTarget.value })}
           />
           <Select
             label="Company"
             placeholder="All companies"
             clearable
             data={(d?.companies ?? []).map((c) => ({ value: c.id, label: c.name }))}
-            value={f.companyId}
+            value={f.companyId || null}
             onChange={set('companyId')}
           />
-          <Select label="Status" data={STATUS} value={f.status} onChange={(v) => set('status')(v ?? 'active')} allowDeselect={false} />
-          <Select label="Sort by" data={SORT} value={f.sort} onChange={(v) => set('sort')(v ?? 'name')} allowDeselect={false} />
-          <Select label="Gender" placeholder="Any gender" clearable data={GENDER} value={f.gender} onChange={set('gender')} />
+          <Select label="Status" data={STATUS} value={params.status} onChange={set('status')} allowDeselect={false} />
+          <Select label="Sort by" data={SORT} value={params.sort} onChange={set('sort')} allowDeselect={false} />
+          <Select label="Gender" placeholder="Any gender" clearable data={GENDER} value={f.gender || null} onChange={set('gender')} />
           <Select
             label="Employment type"
             placeholder="Any employment type"
             clearable
             data={EMPLOYMENT}
-            value={f.employmentType}
+            value={f.employmentType || null}
             onChange={set('employmentType')}
           />
           <TextInput
             label="Branch"
             placeholder="Exact branch name"
-            value={branch}
-            onChange={(e) => {
-              setBranch(e.currentTarget.value);
-              setPage(1);
-            }}
+            value={f.branch}
+            onChange={(e) => setF({ branch: e.currentTarget.value })}
           />
           <TextInput
             label="Department"
             placeholder="Exact department name"
-            value={department}
-            onChange={(e) => {
-              setDepartment(e.currentTarget.value);
-              setPage(1);
-            }}
+            value={f.department}
+            onChange={(e) => setF({ department: e.currentTarget.value })}
           />
         </SimpleGrid>
       </Paper>
+      {params.activeOn ? (
+        <Group gap="xs">
+          <Pill
+            size="md"
+            withRemoveButton
+            onRemove={() => setF({ activeOn: '' })}
+            removeButtonProps={{ 'aria-label': `Remove filter: employed on ${fmtDate(params.activeOn)}` }}
+          >
+            Employed on {fmtDate(params.activeOn)}
+          </Pill>
+        </Group>
+      ) : null}
 
       {d ? (
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
@@ -166,7 +206,14 @@ export default function GroupPeoplePage() {
                 </Text>
               </Group>
               {b.totals.length ? (
-                <HBars data={b.totals} max={8} />
+                <HBars
+                  data={b.totals.map((r) => {
+                    const patch = drill(b.key, r.label);
+                    return patch ? { ...r, to: linkWith(patch) } : r;
+                  })}
+                  max={8}
+                  linkLabel={(r) => `${r.label}: ${plural(r.value, 'person', 'people')}. Show them`}
+                />
               ) : (
                 <Text size="sm" c="dimmed">
                   No one matches.
@@ -180,7 +227,7 @@ export default function GroupPeoplePage() {
       <div>
         <SectionTitle hint={d ? `${d.total.toLocaleString('en-US')} people match` : undefined}>Directory</SectionTitle>
         {q.error ? (
-          <EmptyState title="Could not load the directory" hint={q.error} />
+          <ErrorState error={q.error} title="Could not load the directory" onRetry={() => void q.reload()} />
         ) : (
           <DataTable
             rows={d?.items ?? []}
