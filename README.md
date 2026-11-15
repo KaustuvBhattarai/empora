@@ -218,13 +218,14 @@ believed but `TRUSTED_PROXIES` is empty.
 - The second step of two-step sign-in counts against the same per-account limit. Signed in, a wrong current password
   or code (password change, new recovery codes, turning two-step sign-in off) is allowed 10 times in 15 minutes and
   30 times a day per account; then the action answers `429`.
-- **Forgotten passwords.** HR resets them on Users & roles: a temporary password (works for a day, changed at sign-in)
-  or a single-use link (a day), shown once and never e-mailed. HR resets employees and managers; an account with
-  administrator, HR or specialist rights needs an administrator, a group role needs a group administrator, and nobody
-  resets their own. With `SMTP_URL` set, the sign-in page also offers "Forgot password?": a link by e-mail that works
-  once within 30 minutes, with the same answer whether or not the address has an account (10 requests per network in
-  15 minutes, 3 links per address an hour). A reset signs the account out everywhere, never turns off two-step sign-in,
-  is audited without the secret, and the owner is told. Details:
+- **Forgotten passwords.** HR resets them on Users & roles: a temporary password (one sign-in within a day, changed at
+  that sign-in) or a single-use link (a day), shown once and never e-mailed. HR resets employees and managers; an
+  account with administrator, HR or specialist rights needs an administrator, a group role needs a group
+  administrator, and nobody resets their own. With `SMTP_URL` set, the sign-in page also offers "Forgot password?"
+  (with the email, not the employee code, where HR resets the password or issues a new sign-in PIN): a link by e-mail
+  that works once within 30 minutes, with the same answer whether or not the address has an account (10 requests per
+  network in 15 minutes, 3 links per address an hour). A reset signs the account out everywhere, never turns off
+  two-step sign-in, is audited without the secret, and the owner is told. Details:
   [account-recovery.md](docs/security/remediation/account-recovery.md).
 
 ### Notification webhooks
