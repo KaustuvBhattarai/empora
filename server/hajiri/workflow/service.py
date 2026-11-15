@@ -21,7 +21,6 @@ How a request module uses it (see the package docstring in hajiri/workflow/__ini
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 from dataclasses import dataclass, field, replace
@@ -395,8 +394,11 @@ def _notify_step_approvers(inst: dict, title: str, body: str) -> None:
 
 
 def signature_of(instance_id: str, step: int, actor_id: str, decision: str, acted_at: datetime) -> str:
-    """sha256 hex of 'instance|step|actor|decision|actedAt(ISO, ms)', the same input as the TS engine."""
-    return hashlib.sha256(f'{instance_id}|{step}|{actor_id}|{decision}|{_iso_ms(acted_at)}'.encode()).hexdigest()
+    """The decision's signature over 'instance|step|actor|decision|actedAt(ISO, ms)' (the TS engine's input): Ed25519
+    with a key derived from the data key, held outside the database (SEC-B-16, hajiri.core.signing). Decisions recorded
+    before Phase 2 carry the sha256 hex of the same text and verify as legacy."""
+    from hajiri.core.signing import sign_approval, workflow_payload
+    return sign_approval('workflow_action', workflow_payload(instance_id, step, actor_id, decision, _iso_ms(acted_at)))
 
 
 def act(*, instance_id: str, user: AuthUser, decision: str, reason: str | None = None, on_behalf_of: str | None = None,

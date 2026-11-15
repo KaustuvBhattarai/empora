@@ -6,6 +6,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field, replace
 
+from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -35,6 +36,7 @@ class NormalizedPunch:
     local_date: str = ''
     idempotency_key: str = ''
     gateway_signature: str = ''
+    signing_key_id: str = ''         # the key that made gateway_signature (key_id_of its public key), SEC-B-16
 
     @property
     def punched_at(self):
@@ -76,7 +78,7 @@ def build_punch(base: NormalizedPunch, tz_offset_min: int, signer: Signer) -> No
         'verifyMode': base.verify_mode, 'idempotencyKey': key,
     })
     return replace(base, raw=dict(base.raw), punched_at_ms=at, local_date=local_date_of(at), idempotency_key=key,
-                   gateway_signature=signer.sign(canonical))
+                   gateway_signature=signer.sign(canonical), signing_key_id=signer.key_id)
 
 
 def canonical_event(p: NormalizedPunch) -> str:
@@ -88,14 +90,24 @@ def canonical_event(p: NormalizedPunch) -> str:
     })
 
 
+def key_id_of(public_raw: bytes) -> str:
+    """The id a punch records for the key that signed it: 'ed25519:' and the first 128 bits of the SHA-256 of the raw
+    public key, in hex. The public key itself is recorded once, in punch_signing_key."""
+    return 'ed25519:' + hashlib.sha256(public_raw).hexdigest()[:32]
+
+
 class Signer:
     """Ed25519 signer for canonical punch events (plan §8.3: "signs the canonical event with the gateway key")."""
 
     def __init__(self, key: Ed25519PrivateKey, ephemeral: bool):
         self._key = key
         self.ephemeral = ephemeral
-        self.public_key_pem = key.public_key().public_bytes(
+        pub = key.public_key()
+        self.public_key_pem = pub.public_bytes(
             serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode('ascii')
+        raw = pub.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        self.public_key_b64 = base64.b64encode(raw).decode('ascii')
+        self.key_id = key_id_of(raw)
 
     @classmethod
     def from_base64_pkcs8(cls, b64: str) -> Signer:
@@ -110,6 +122,13 @@ class Signer:
 
     def sign(self, canonical: str) -> str:
         return base64.b64encode(self._key.sign(canonical.encode('utf-8'))).decode('ascii')
+
+    def verify(self, canonical: str, signature: str) -> bool:
+        try:
+            self._key.public_key().verify(base64.b64decode(signature), canonical.encode('utf-8'))
+        except (InvalidSignature, ValueError):
+            return False
+        return True
 
 
 def generate_signing_key() -> str:

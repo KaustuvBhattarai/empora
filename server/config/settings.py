@@ -8,6 +8,7 @@ apps/api/.env, which is no longer read: setup.sh copies them into server/.env (s
 TypeScript stack").
 """
 import os
+import sys
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -54,15 +55,68 @@ def database_from_url(url: str) -> dict:
     }
 
 
-# Django's own signing key. Falls back to the pepper so a single generated secret is enough on existing installs.
-SECRET_KEY = env('DJANGO_SECRET_KEY', os.environ.get('PASSWORD_PEPPER') or 'dev-only-insecure-key')
+# Django's own signing key (SEC-B-17). DJANGO_SECRET_KEY is the dedicated key (scripts/setup.sh writes one). An install
+# without it keeps the key it always had, the pepper, and `check --deploy` says to add one (hajiri.W011); once it is
+# added, the old pepper-derived key stays in SECRET_KEY_FALLBACKS so anything signed with it still verifies. With no
+# secret at all the web app refuses to start outside DEBUG (hajiri.core.startup). Only hajiri.core.ratelimit uses the
+# key today (bucket digests: adding a dedicated key restarts the sign-in and kiosk PIN counters once).
+_DEDICATED_SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '').strip()
+_PEPPER_SECRET_KEY = os.environ.get('PASSWORD_PEPPER', '')
+SECRET_KEY_SOURCE = 'dedicated' if _DEDICATED_SECRET_KEY else 'pepper' if _PEPPER_SECRET_KEY else 'none'
+SECRET_KEY = {'dedicated': _DEDICATED_SECRET_KEY, 'pepper': _PEPPER_SECRET_KEY}.get(SECRET_KEY_SOURCE, 'dev-only-insecure-key')
+# The pepper-derived key is short, so check --deploy shows security.W025 while it is kept; nothing in Hajiri signs with
+# Django's key today, so SECRET_KEY_PEPPER_FALLBACK=false may drop it once the dedicated key has run for a day.
+SECRET_KEY_FALLBACKS = ([_PEPPER_SECRET_KEY] if _DEDICATED_SECRET_KEY and _PEPPER_SECRET_KEY
+                        and _PEPPER_SECRET_KEY != _DEDICATED_SECRET_KEY
+                        and os.environ.get('SECRET_KEY_PEPPER_FALLBACK', '').strip().lower() not in ('false', '0', 'no', 'off')
+                        else [])
 DEBUG = env_bool('DJANGO_DEBUG', False)
 ALLOWED_HOSTS = [h for h in env('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if h]
 
 # Field encryption and password hashing secrets (the ciphertext and hash formats are those the TypeScript API wrote).
 # Checked when first used, not at import, so migrations and tests run before secrets are configured.
 DATA_ENCRYPTION_KEY = os.environ.get('DATA_ENCRYPTION_KEY', '')
+# More data keys for a key rotation (SEC-B-12, docs/security/KEY_MANAGEMENT.md): '2:<base64>,3:<base64>'. Ciphertexts
+# name their key version, so every configured version is read; new ciphertexts use the highest version, or
+# DATA_ENCRYPTION_KEY_ACTIVE when set (give a new key to every process first, then make it active).
+DATA_ENCRYPTION_KEYS = os.environ.get('DATA_ENCRYPTION_KEYS', '')
+DATA_ENCRYPTION_KEY_ACTIVE = os.environ.get('DATA_ENCRYPTION_KEY_ACTIVE', '')
+
+
+def env_choice(name: str, default: str, choices: tuple[str, ...]) -> str:
+    value = os.environ.get(name, '').strip().lower() or default
+    if value not in choices:
+        raise ImproperlyConfigured(f'{name} must be one of {", ".join(choices)}, not {value!r}')
+    return value
+
+
+# Purpose-separated subkeys for what used to share the data key (SEC-B-12). Each existing use moves only when an
+# operator switches it, after the steps in docs/security/KEY_MANAGEMENT.md §2:
+# - PAN_INDEX_SCHEME=derived writes new PAN indexes with their own subkey (then: manage.py rekey_pan_index);
+#   lookups always consult both schemes.
+# - KIOSK_BADGE_SCHEME=derived shows HQ2 badges (own subkey); KIOSK_LEGACY_BADGES=false then stops accepting HQ1.
+# - SURVEY_RESPONDENT_KEY_SCHEME=derived gives surveys created from then on their own subkey; open surveys keep theirs.
+PAN_INDEX_SCHEME = env_choice('PAN_INDEX_SCHEME', 'legacy', ('legacy', 'derived'))
+KIOSK_BADGE_SCHEME = env_choice('KIOSK_BADGE_SCHEME', 'legacy', ('legacy', 'derived'))
+KIOSK_LEGACY_BADGES = env_bool('KIOSK_LEGACY_BADGES', True)
+SURVEY_RESPONDENT_KEY_SCHEME = env_choice('SURVEY_RESPONDENT_KEY_SCHEME', 'legacy', ('legacy', 'derived'))
+# The audit chain's nightly anchor outside the database (SEC-B-08, docs/security/AUDIT_CHAIN.md): a file the head is
+# appended to (best on another machine or a write-once mount) and/or addresses that get it by e-mail ('admins': the
+# administrators' own addresses). Unset: no anchor (`check --deploy` warns, hajiri.W014).
+AUDIT_ANCHOR_FILE = os.environ.get('AUDIT_ANCHOR_FILE', '').strip()
+AUDIT_ANCHOR_EMAILS = [e.strip() for e in os.environ.get('AUDIT_ANCHOR_EMAILS', '').split(',') if e.strip()]
+# The gateway signing keys whose punch signatures count (SEC-B-16, docs/security/KEY_MANAGEMENT.md §5.1): the key ids
+# `run_gateway --check` prints, comma-separated. Unset: any key the gateway recorded counts (`check --deploy` warns,
+# hajiri.W015).
+GATEWAY_TRUSTED_SIGNING_KEYS = os.environ.get('GATEWAY_TRUSTED_SIGNING_KEYS', '').strip()
 PASSWORD_PEPPER = os.environ.get('PASSWORD_PEPPER', '')
+# Pepper ids (SEC-B-17, docs/security/KEY_MANAGEMENT.md §3): the id of PASSWORD_PEPPER (0, the original pepper,
+# until an operator introduces a new one) and the peppers of earlier ids, '0:<old pepper>' ('0:' for none), so hashes
+# made with them keep verifying and are rewritten at the next sign-in. PASSWORD_SCRYPT_P is the scrypt cost of new
+# hashes (N=2^15, r=8; p=3 by default, OWASP's equivalent of the 2^17 setting at the same 32 MiB).
+PASSWORD_PEPPER_ID = env_int('PASSWORD_PEPPER_ID', 0)
+PASSWORD_PEPPER_HISTORY = os.environ.get('PASSWORD_PEPPER_HISTORY', '')
+PASSWORD_SCRYPT_P = env_int('PASSWORD_SCRYPT_P', 3)
 RUN_WORKER = env_bool('RUN_WORKER', True)
 SMTP_URL = os.environ.get('SMTP_URL', '')
 SMS_WEBHOOK_URL = os.environ.get('SMS_WEBHOOK_URL', '')
@@ -185,7 +239,24 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
-DATABASES = {'default': database_from_url(env('DATABASE_URL', 'postgres://localhost:5433/hajiri'))}
+# Least-privileged database roles (SEC-B-13, docs/security/DATABASE_ROLES.md). DATABASE_URL is what the application
+# serves with: the runtime role once scripts/provision-db-roles.sh has run (DML only, owns nothing). `manage.py migrate`
+# connects with MIGRATE_DATABASE_URL (the owner role) and `manage.py run_gateway` with GATEWAY_DATABASE_URL (the
+# gateway role) when they are set; unset, the single DATABASE_URL does everything, as before. Every launch path runs
+# those two commands, so each migrates as the owner and serves as the runtime role without further changes. Every
+# other process drops MIGRATE_DATABASE_URL (and GATEWAY_DATABASE_URL) from its environment.
+_COMMAND = sys.argv[1] if len(sys.argv) > 1 and Path(sys.argv[0]).name == 'manage.py' else ''
+DATABASE_ROLE = {'migrate': 'owner', 'provision_db_roles': 'owner', 'run_gateway': 'gateway'}.get(_COMMAND, 'runtime')
+_ROLE_URL = {'owner': os.environ.get('MIGRATE_DATABASE_URL', '').strip(),
+             'gateway': os.environ.get('GATEWAY_DATABASE_URL', '').strip()}.get(DATABASE_ROLE, '')
+#: Whether least-privileged roles are configured (`check --deploy` warns otherwise, hajiri.W013).
+DATABASE_SEPARATE_ROLES = {'owner': bool(os.environ.get('MIGRATE_DATABASE_URL', '').strip()),
+                           'gateway': bool(os.environ.get('GATEWAY_DATABASE_URL', '').strip())}
+if DATABASE_ROLE != 'owner':
+    os.environ.pop('MIGRATE_DATABASE_URL', None)
+if DATABASE_ROLE != 'gateway':
+    os.environ.pop('GATEWAY_DATABASE_URL', None)
+DATABASES = {'default': database_from_url(_ROLE_URL or env('DATABASE_URL', 'postgres://localhost:5433/hajiri'))}
 # The test runner drops and recreates this database; give each parallel pytest process its own name.
 DATABASES['default']['TEST'] = {'NAME': env('DJANGO_TEST_DATABASE', 'hajiri_test')}
 

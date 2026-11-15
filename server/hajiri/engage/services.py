@@ -40,8 +40,8 @@ from . import serializers as ser
 from .filters import SuggestionFilter
 from .audience import (Placement, accounts_of, audience_members, audience_q,  # noqa: F401
                        audience_target_exists, is_hr, placement_of)
-from .surveys import (check_answers, is_open, iso, members_of, notify_opened, question_issues, questions_of,
-                      raise_issues, respondent_key, survey_results)
+from .surveys import (check_answers, is_open, iso, members_of, new_survey_key_version, notify_opened, question_issues,
+                      questions_of, raise_issues, respondent_key, survey_results)
 
 REACTIONS = ser.REACTIONS
 TARGET_TYPES = ser.TARGET_TYPES
@@ -721,8 +721,9 @@ def in_audience(user: AuthUser, s: Survey) -> bool:
 
 
 def has_answered(survey_id: str, user_id: str) -> bool:
+    version = Survey.objects.filter(pk=survey_id).values_list('respondent_key_version', flat=True).first() or 0
     return SurveyResponse.objects.filter(
-        survey_id=survey_id, respondent_key=respondent_key(field_cipher(), str(survey_id), user_id)).exists()
+        survey_id=survey_id, respondent_key=respondent_key(field_cipher(), str(survey_id), user_id, version)).exists()
 
 
 def open_surveys_for(user: AuthUser) -> list[dict]:
@@ -736,7 +737,7 @@ def open_surveys_for(user: AuthUser) -> list[dict]:
                .annotate(question_count=Count('survey_questions'))
                .order_by('closes_on', 'created_at'))
     cipher = field_cipher()
-    keys = [respondent_key(cipher, str(s.id), user.id) for s in out]
+    keys = [respondent_key(cipher, str(s.id), user.id, s.respondent_key_version) for s in out]
     answered = {str(i) for i in SurveyResponse.objects.filter(respondent_key__in=keys).values_list('survey_id', flat=True)}
     return [{'id': str(s.id), 'kind': s.kind, 'title': s.title, 'description': s.description,
              'anonymous': s.anonymous, 'opensOn': iso(s.opens_on), 'closesOn': iso(s.closes_on),
@@ -806,7 +807,8 @@ def create_survey(user: AuthUser, body: dict) -> dict:
     if not audience_target_exists(company, b['audienceKind'], b.get('audienceId')):
         raise BadRequestError('pick the branch or department this is for')
     with transaction.atomic():
-        s = Survey.objects.create(company_id=company, created_by_id=user.id, **_survey_fields(b))
+        s = Survey.objects.create(company_id=company, created_by_id=user.id, respondent_key_version=new_survey_key_version(),
+                                  **_survey_fields(b))
         sid = str(s.id)
         _write_questions(sid, b['questions'])
         audit('create', 'survey', actor_id=user.id, row_id=sid,
@@ -903,7 +905,7 @@ def respond(user: AuthUser, id_: str, body: dict) -> dict:
         try:
             with transaction.atomic():
                 r = SurveyResponse.objects.create(
-                    survey_id=id_, respondent_key=respondent_key(field_cipher(), id_, user.id),
+                    survey_id=id_, respondent_key=respondent_key(field_cipher(), id_, user.id, s.respondent_key_version),
                     employee_id=None if s.anonymous else user.employee_id, org_unit_id=p.org_unit_id,
                     branch_id=p.branch_id, submitted_on=npt_today())
         except IntegrityError as e:

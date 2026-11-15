@@ -4,17 +4,20 @@ Surveys and polls: question and answer validation, aggregated results with anony
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import secrets
 from datetime import date, timedelta
 from typing import Any
 
+from django.conf import settings
 from django.db import transaction
 from django.db.models import F
 from django.db.models.functions import Now
 
 from hajiri.core.bsdate import bs_label
 from hajiri.core.numbers import round_half_up
-from hajiri.core.crypto import FieldCipher, field_cipher
+from hajiri.core.crypto import Keyring, field_cipher
 from hajiri.core.errors import BadRequestError, ValidationError
 from hajiri.db.models import Survey, SurveyAnswer, SurveyQuestion, SurveyResponse
 
@@ -42,9 +45,21 @@ def raise_issues(issues: list[tuple[list, str]]) -> None:
         raise ValidationError([{'path': '.'.join(str(p) for p in path), 'message': message} for path, message in issues])
 
 
-def respondent_key(cipher: FieldCipher, survey_id: str, user_id: str) -> str:
-    """Keyed hash of (survey, user): stops double answers without storing who answered an anonymous survey."""
-    return cipher.blind_index(f'survey:{survey_id}:{user_id}')
+def respondent_key(cipher: Keyring, survey_id: str, user_id: str, version: int = 0) -> str:
+    """Keyed hash of (survey, user): stops double answers without storing who answered an anonymous survey. `version`
+    is the survey's respondent_key_version: 0 for the legacy blind index (every survey created before the operator set
+    SURVEY_RESPONDENT_KEY_SCHEME=derived keeps it for life), else the data key version whose 'survey-respondent'
+    subkey it uses (SEC-B-12)."""
+    text = f'survey:{survey_id}:{user_id}'
+    if not version:
+        return cipher.blind_index(text)
+    return f'k{version}:' + hmac.new(cipher.subkey('survey-respondent', version), text.encode('utf-8'),
+                                     hashlib.sha256).hexdigest()[:32]
+
+
+def new_survey_key_version() -> int:
+    """The respondent-key scheme a survey created now gets (it never changes afterwards)."""
+    return field_cipher().active if settings.SURVEY_RESPONDENT_KEY_SCHEME == 'derived' else 0
 
 
 def questions_of(survey_id: str) -> list[dict]:
@@ -249,13 +264,13 @@ def _next_round(s: Survey, today: str) -> None:
         company_id=s.company_id, kind=s.kind, title=s.title, description=s.description, anonymous=s.anonymous,
         min_group=s.min_group, audience_kind=s.audience_kind, audience_id=s.audience_id, status=Survey.Status.PUBLISHED,
         opens_on=opens, closes_on=add_ad(opens, length), recurrence=s.recurrence, series_id=s.series_id or s.id,
-        created_by_id=s.created_by_id, published_at=Now())
+        created_by_id=s.created_by_id, published_at=Now(), respondent_key_version=new_survey_key_version())
     SurveyQuestion.objects.bulk_create([
         SurveyQuestion(survey=nxt, position=q.position, kind=q.kind, prompt=q.prompt, options=q.options, required=q.required)
         for q in SurveyQuestion.objects.filter(survey_id=s.pk).order_by('position')])
 
 
-def run_survey_jobs(today: str, cipher: FieldCipher | None = None) -> dict:
+def run_survey_jobs(today: str, cipher: Keyring | None = None) -> dict:
     """
     Once a day: close surveys past their end date (and start the next round of a recurring pulse), announce surveys
     that opened today, and remind people who have not answered a survey closing tomorrow. A background job has no
@@ -284,7 +299,7 @@ def run_survey_jobs(today: str, cipher: FieldCipher | None = None) -> dict:
         sid = str(s.id)
         answered = set(SurveyResponse.objects.filter(survey_id=sid).values_list('respondent_key', flat=True))
         for m in members_of(s):
-            if not m['user_id'] or respondent_key(cipher, sid, m['user_id']) in answered:
+            if not m['user_id'] or respondent_key(cipher, sid, m['user_id'], s.respondent_key_version) in answered:
                 continue
             notify(company_id=str(s.company_id), user_id=m['user_id'], employee_id=m['employee_id'],
                    template='engage.survey_reminder', title='Survey closes tomorrow',

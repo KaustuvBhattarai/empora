@@ -248,6 +248,20 @@ class KioskQrUse(models.Model):
         return f'KioskQrUse {self.pk}'
 
 
+class KioskTicketUse(models.Model):
+    """A kiosk identification ticket that has been used (SEC-A-16): each ticket punches once, whichever web process
+    serves it. Rows outlive the ticket's two minutes briefly and are purged by the worker (kioskTicketPurge)."""
+    nonce = models.TextField(primary_key=True)
+    kiosk = models.ForeignKey(Kiosk, models.DO_NOTHING, related_name='ticket_uses')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='kiosk_ticket_uses')
+    used_at = models.DateTimeField(db_default=Now())
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'kiosk_ticket_use'
+        indexes = [models.Index(fields=['expires_at'], name='kiosk_ticket_use_expiry')]
+
+
 class LatePenalty(models.Model):
     class Status(models.TextChoices):
         APPLIED = 'applied', 'Applied'
@@ -411,6 +425,8 @@ class PunchEvent(models.Model):
     source = models.TextField()
     raw = models.JSONField(blank=True, null=True)
     gateway_signature = models.TextField(blank=True, null=True)
+    #: The key that made gateway_signature (punch_signing_key); NULL on punches stored before Phase 2 (legacy).
+    signing_key_id = models.TextField(blank=True, null=True)
     idempotency_key = models.TextField()
     ingested_at = models.DateTimeField(db_default=Now())
     supersedes_id = models.UUIDField(blank=True, null=True)
@@ -454,6 +470,7 @@ class PunchQuarantine(models.Model):
     source = models.TextField()
     raw = models.JSONField(blank=True, null=True)
     gateway_signature = models.TextField(blank=True, null=True)
+    signing_key_id = models.TextField(blank=True, null=True)
     idempotency_key = models.TextField()
     reason = models.TextField(choices=Reason)
     detail = models.JSONField(db_default={})

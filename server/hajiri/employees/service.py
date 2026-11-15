@@ -17,6 +17,7 @@ from django.db.models.functions import Coalesce, Now, TruncDate
 
 from hajiri.core.audit import audit
 from hajiri.core.auth import AuthUser, assert_manages, assert_not_self, company_id_of, has_role, manages
+from hajiri.core.blind_index import pan_index, pan_index_candidates
 from hajiri.core.clock import NPT, npt_today
 from hajiri.core.crypto import field_cipher
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
@@ -94,7 +95,7 @@ def link_designation(employee_id: str) -> None:
 
 def pan_owner(company_id: str, pan: str, except_id: str | None = None) -> str | None:
     """emp_code of the employee already holding this PAN in the company (other than except_id), via the blind index."""
-    qs = Employee.objects.for_company(company_id).filter(pan_bidx=field_cipher().blind_index(pan))
+    qs = Employee.objects.for_company(company_id).filter(pan_bidx__in=pan_index_candidates(pan))
     if except_id:
         qs = qs.exclude(pk=except_id)
     return qs.values_list('emp_code', flat=True).first()
@@ -233,7 +234,7 @@ def _secrets(id_: str, b: dict) -> dict:
     c = field_cipher()
     out = {}
     if b.get('pan'):
-        out.update(pan_enc=c.encrypt(b['pan'], f'employee:{id_}:pan'), pan_bidx=c.blind_index(b['pan']))
+        out.update(pan_enc=c.encrypt(b['pan'], f'employee:{id_}:pan'), pan_bidx=pan_index(b['pan']))
     if b.get('bankAccount'):
         out.update(bank_account_enc=c.encrypt(b['bankAccount'], f'employee:{id_}:bank'), bank_account_last4=b['bankAccount'][-4:])
     return out
