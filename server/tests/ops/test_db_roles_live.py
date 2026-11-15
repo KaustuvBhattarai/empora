@@ -95,7 +95,7 @@ def test_the_gateway_role_reads_no_user_salary_or_personal_data(db):
                 'DELETE FROM device WHERE false', 'UPDATE device SET status = status WHERE false',
                 'UPDATE audit_log SET action = action WHERE false', 'CREATE TABLE public.probe (id int)',
                 'SELECT 1 FROM audit_log', 'SELECT * FROM public.hj_audit_head()', 'SELECT 1 FROM security_alert',
-                'SELECT action FROM gateway_audit_event'):
+                'SELECT action FROM gateway_audit_event', 'SELECT 1 FROM kiosk_ticket_use'):
         assert gateway_refused(sql), sql
     gateway = unquote(urlparse(GATEWAY_URL).username)
     assert one(f"SELECT has_table_privilege('{gateway}', 'punch_signing_key', 'INSERT'), "      # only the gateway records

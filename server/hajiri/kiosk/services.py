@@ -28,6 +28,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from django.db import transaction
 from django.db.models import F, Q
 from django.db.models.functions import Now
 
@@ -220,7 +221,7 @@ def identify(k: dict, body: dict) -> dict:
     Kiosk.objects.filter(pk=k['id']).update(failed_attempts=0)
     open_break = WorkBreak.objects.filter(employee_id=employee_id, ended_at__isnull=True).values('kind', 'started_at').first()
     return {
-        'ticket': tokens.issue_ticket(k['id'], employee_id, via_qr=via_qr),
+        'ticket': tokens.issue_ticket(k['id'], employee_id, method='qr' if via_qr else 'pin'),
         'employee': {'name': emp['name_en'], 'empCode': emp['emp_code'], 'designation': emp['designation']},
         'nextDirection': next_direction(employee_id), 'selfieRequired': bool(k['selfie_required'] or via_qr),
         'openBreak': open_break,
@@ -237,7 +238,7 @@ def punch(k: dict, body: dict, ip: str | None = None) -> tuple[int, dict]:
     b = validate(KioskPunchIn, body)
     t = tokens.verify_ticket(b['ticket'], k['id'])
     if not t:
-        raise BadRequestError('This sign-in has expired. Enter your code and PIN again.')
+        raise BadRequestError('This sign-in has expired. Enter your code and PIN again.', {'code': 'ticket_expired'})
     photo = parse_photo(b['selfie']) if b.get('selfie') else None
     if (k['selfie_required'] or t['viaQr']) and not photo:
         raise BadRequestError('Take a quick photo to punch at this kiosk.', {'code': 'photo_required'})
@@ -247,10 +248,16 @@ def punch(k: dict, body: dict, ip: str | None = None) -> tuple[int, dict]:
         raise ConflictError('This employee can no longer punch here.')
     direction = next_direction(t['employeeId'])
     assert_clock_in_allowed(company_id=k['company_id'], employee_id=t['employeeId'], at_ms=to_ms(_now()), direction=direction)
-    p = insert_app_punch(company_id=k['company_id'], employee_id=t['employeeId'], emp_code=emp['emp_code'], direction=direction, kind='kiosk',
-                         idempotency=t['nonce'], photo=photo,
-                         raw={'kioskId': k['id'], 'kioskName': k['name'], 'locationId': k['location_id'], 'remote': False,
-                              'flags': ['Kiosk'], 'ip': ip})
+    with transaction.atomic():
+        # A ticket punches once (SEC-A-16): presented again it answers with the punch it made (a retry after a lost
+        # response), never a second punch.
+        fresh = tokens.use_ticket(t, k['id'])
+        p = insert_app_punch(company_id=k['company_id'], employee_id=t['employeeId'], emp_code=emp['emp_code'],
+                             direction=direction, kind='kiosk', idempotency=t['nonce'], photo=photo,
+                             raw={'kioskId': k['id'], 'kioskName': k['name'], 'locationId': k['location_id'],
+                                  'remote': False, 'flags': ['Kiosk'], 'ip': ip, 'identifiedBy': t['method']})
+        if not fresh and not p['duplicate']:
+            raise ConflictError('This sign-in was already used. Enter your code and PIN again.', {'code': 'ticket_used'})
     if not p['duplicate'] and direction == 'out':
         close_open_break(t['employeeId'], p['punchedAt'])
     time = npt_local_time(to_ms(p['punchedAt']))[11:16]

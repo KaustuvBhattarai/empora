@@ -27,7 +27,7 @@ def test_tokens_round_trip_and_tamper():
     assert tokens.parse_qr('HQ1.not-a-token') is None
     ticket = tokens.issue_ticket(kid, eid, now=now, via_qr=True)
     v = tokens.verify_ticket(ticket, kid, now=now)
-    assert v['employeeId'] == eid and v['viaQr'] is True and len(v['nonce']) == 12
+    assert v['employeeId'] == eid and v['viaQr'] is True and v['method'] == 'qr' and len(v['nonce']) == 22
     assert tokens.verify_ticket(ticket, kid, now=now + tokens.TICKET_TTL_MS + 1) is None
     assert tokens.verify_ticket(ticket, eid, now=now) is None
     assert tokens.verify_ticket(tokens.issue_ticket(kid, eid, now=now), kid, now=now)['viaQr'] is False

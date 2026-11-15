@@ -6,7 +6,12 @@ Signed tokens for kiosks (SEC-A-16, SEC-B-12). Rotating QR badges come in two sc
   key version.
 
 Badges are shown in HQ1 until an operator sets KIOSK_BADGE_SCHEME=derived; HQ1 badges are accepted until
-KIOSK_LEGACY_BADGES=false (docs/security/KEY_MANAGEMENT.md §2). Identification tickets always use their own subkey.
+KIOSK_LEGACY_BADGES=false (docs/security/KEY_MANAGEMENT.md §2).
+
+Identification tickets (KT2) use their own subkey ('kiosk-ticket'), keep the case of everything they cover, are compared
+exactly, sign how the person identified (qr or pin) as a field of its own, and are used once (use_ticket, a row in
+kiosk_ticket_use shared by every web process). The earlier tickets, signed with the case-insensitive legacy HMAC, are no
+longer accepted; they lived two minutes.
 """
 from __future__ import annotations
 
@@ -88,26 +93,61 @@ def verify_qr(p: dict, version: int, now: int | None = None) -> bool:
 TICKET_TTL_MS = 2 * 60_000
 
 
-def issue_ticket(kiosk_id: str, employee_id: str, now: int | None = None, via_qr: bool = False) -> str:
+METHODS = ('qr', 'pin')
+
+
+def _ticket_text(kiosk_id: str, employee_id: str, exp: int, method: str, nonce: str) -> str:
+    return f'kt2|{kiosk_id}|{employee_id}|{exp}|{method}|{nonce}'
+
+
+def issue_ticket(kiosk_id: str, employee_id: str, now: int | None = None, via_qr: bool = False,
+                 method: str | None = None) -> str:
+    """KT2.<kiosk>.<employee>.<expiry ms>.<qr|pin>.<nonce>.<HMAC-SHA256 with the kiosk-ticket subkey>."""
+    method = method or ('qr' if via_qr else 'pin')
+    if method not in METHODS:
+        raise ValueError(f'unknown identification method {method!r}')
     exp = (now if now is not None else _now_ms()) + TICKET_TTL_MS
-    # The first nonce character records how the person identified (signed with the rest): Q = QR badge, P = PIN.
-    nonce = ('Q' if via_qr else 'P') + base64.urlsafe_b64encode(os.urandom(9)).decode().rstrip('=')[1:]
-    return f'{kiosk_id}.{employee_id}.{exp}.{nonce}.{_sign(f"kt|{kiosk_id}|{employee_id}|{exp}|{nonce}")}'
+    nonce = base64.urlsafe_b64encode(os.urandom(16)).decode().rstrip('=')
+    mac = _mac('kiosk-ticket', field_cipher().active, _ticket_text(kiosk_id, employee_id, exp, method, nonce))
+    return f'KT2.{kiosk_id}.{employee_id}.{exp}.{method}.{nonce}.{mac}'
 
 
-_TICKET = re.compile(r'^([0-9a-f-]{36})\.([0-9a-f-]{36})\.(\d{13})\.([A-Za-z0-9_-]{12})\.([0-9a-f]{32})$')
+_TICKET = re.compile(r'^KT2\.([0-9a-f-]{36})\.([0-9a-f-]{36})\.(\d{13})\.(qr|pin)\.([A-Za-z0-9_-]{22})\.([0-9a-f]{64})$')
 
 
 def verify_ticket(ticket: str, kiosk_id: str, now: int | None = None) -> dict | None:
+    """The ticket's employee, nonce and method, or None when it is not this kiosk's, has expired or was altered (any
+    change of case included). Whether it was already used is use_ticket's question."""
     m = _TICKET.match(ticket)
     if not m or m.group(1) != kiosk_id:
         return None
     exp = int(m.group(3))
     if exp < (now if now is not None else _now_ms()):
         return None
-    if not _same(m.group(5), _sign(f'kt|{m.group(1)}|{m.group(2)}|{exp}|{m.group(4)}')):
+    text = _ticket_text(m.group(1), m.group(2), exp, m.group(4), m.group(5))
+    if not any(_same(m.group(6), _mac('kiosk-ticket', v, text)) for v in field_cipher().versions):
         return None
-    return {'employeeId': m.group(2), 'nonce': m.group(4), 'viaQr': m.group(4).startswith('Q')}
+    return {'employeeId': m.group(2), 'nonce': m.group(5), 'method': m.group(4), 'viaQr': m.group(4) == 'qr',
+            'expiresMs': exp}
+
+
+def use_ticket(t: dict, kiosk_id: str) -> bool:
+    """Record the ticket as used: True the first time, False after (in any web process). Call it in the transaction
+    that records the punch, so a punch that fails leaves the ticket usable for the retry."""
+    from django.db import connection
+    with connection.cursor() as cur:
+        cur.execute('INSERT INTO kiosk_ticket_use (nonce, kiosk_id, employee_id, expires_at) '
+                    "VALUES (%s, %s, %s, to_timestamp(%s / 1000.0)) ON CONFLICT (nonce) DO NOTHING",
+                    [t['nonce'], kiosk_id, t['employeeId'], t['expiresMs']])
+        return cur.rowcount == 1
+
+
+def purge_used_tickets() -> int:
+    """Forget used tickets an hour after they expired (they can no longer be presented)."""
+    from django.db import connection
+    with connection.cursor() as cur:
+        cur.execute("DELETE FROM kiosk_ticket_use WHERE expires_at < now() - interval '1 hour'")
+        return cur.rowcount
 
 
 # ---------------------------------------------------------------- pairing codes and PINs

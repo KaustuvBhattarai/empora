@@ -202,6 +202,20 @@ class KioskQrUse(models.Model):
         return f'KioskQrUse {self.pk}'
 
 
+class KioskTicketUse(models.Model):
+    """A kiosk identification ticket that has been used (SEC-A-16): each ticket punches once, whichever web process
+    serves it. Rows outlive the ticket's two minutes briefly and are purged by the worker (kioskTicketPurge)."""
+    nonce = models.TextField(primary_key=True)
+    kiosk = models.ForeignKey(Kiosk, models.DO_NOTHING, related_name='ticket_uses')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='kiosk_ticket_uses')
+    used_at = models.DateTimeField(db_default=Now())
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'kiosk_ticket_use'
+        indexes = [models.Index(fields=['expires_at'], name='kiosk_ticket_use_expiry')]
+
+
 class LatePenalty(models.Model):
     class Status(models.TextChoices):
         APPLIED = 'applied', 'Applied'
