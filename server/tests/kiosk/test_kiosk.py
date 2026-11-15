@@ -18,7 +18,7 @@ def test_tokens_round_trip_and_tamper():
     w = tokens.qr_window()
     t = tokens.qr_token(eid, 1, w)
     p = tokens.parse_qr(t)
-    assert p == {'employeeId': eid, 'window': w, 'sig': t.split('.')[-1]}
+    assert p == {'employeeId': eid, 'window': w, 'sig': t.split('.')[-1], 'scheme': 'HQ1'}
     now = w * tokens.QR_WINDOW_MS
     assert tokens.verify_qr(p, 1, now)
     assert tokens.verify_qr(p, 1, now + tokens.QR_WINDOW_MS)          # one window either side

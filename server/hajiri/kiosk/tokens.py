@@ -1,22 +1,36 @@
 """
-Signed tokens for kiosks (port of apps/api/src/modules/kiosk/tokens.ts), keyed by the field-encryption key
-(FieldCipher.blind_index is an HMAC with that key), so nothing extra has to be configured and nothing can be forged.
-Byte-compatible with the TS tokens: a badge or ticket made by one stack verifies on the other.
+Signed tokens for kiosks (SEC-A-16, SEC-B-12). Rotating QR badges come in two schemes:
+
+- HQ1 (legacy, the TypeScript format): an HMAC keyed with data key version 1 itself, over upper-cased text;
+- HQ2: HMAC-SHA256 with the 'kiosk-badge' HKDF subkey, compared exactly (case matters), verified under every configured
+  key version.
+
+Badges are shown in HQ1 until an operator sets KIOSK_BADGE_SCHEME=derived; HQ1 badges are accepted until
+KIOSK_LEGACY_BADGES=false (docs/security/KEY_MANAGEMENT.md §2). Identification tickets always use their own subkey.
 """
 from __future__ import annotations
 
 import base64
+import hashlib
 import hmac
 import os
 import re
 import threading
 import time
 
+from django.conf import settings
+
 from hajiri.core.crypto import field_cipher
 
 
 def _sign(s: str) -> str:
+    """The legacy (HQ1) signature: case-insensitive, keyed with the data key itself. Verification only, and minting
+    while KIOSK_BADGE_SCHEME is legacy."""
     return field_cipher().blind_index(s).lower()
+
+
+def _mac(purpose: str, version: int, s: str) -> str:
+    return hmac.new(field_cipher().subkey(purpose, version), s.encode('utf-8'), hashlib.sha256).hexdigest()
 
 
 def _same(a: str, b: str) -> bool:
@@ -35,25 +49,37 @@ def qr_window(now: int | None = None) -> int:
     return (now if now is not None else _now_ms()) // QR_WINDOW_MS
 
 
-def qr_token(employee_id: str, version: int, window: int | None = None) -> str:
+def qr_token(employee_id: str, version: int, window: int | None = None, scheme: str | None = None) -> str:
+    """The badge for one window. `version` is the employee's badge version (bumped when the PIN is reset)."""
     w = qr_window() if window is None else window
+    if (scheme or settings.KIOSK_BADGE_SCHEME) == 'derived':
+        return f'HQ2.{employee_id}.{w}.{_mac("kiosk-badge", field_cipher().active, f"kqr2|{employee_id}|{w}|{version}")}'
     return f'HQ1.{employee_id}.{w}.{_sign(f"kqr|{employee_id}|{w}|{version}")}'
 
 
 _QR = re.compile(r'^HQ1\.([0-9a-f-]{36})\.(\d{1,12})\.([0-9a-f]{32})$')
+_QR2 = re.compile(r'^HQ2\.([0-9a-f-]{36})\.(\d{1,12})\.([0-9a-f]{64})$')
 
 
 def parse_qr(token: str) -> dict | None:
     """The employee and window a scanned badge claims (the signature is checked once the version is known)."""
-    m = _QR.match(token.strip())
-    if not m:
-        return None
-    return {'employeeId': m.group(1), 'window': int(m.group(2)), 'sig': m.group(3)}
+    token = token.strip()
+    for scheme, pattern in (('HQ2', _QR2), ('HQ1', _QR)):
+        m = pattern.match(token)
+        if m:
+            return {'employeeId': m.group(1), 'window': int(m.group(2)), 'sig': m.group(3), 'scheme': scheme}
+    return None
 
 
 def verify_qr(p: dict, version: int, now: int | None = None) -> bool:
-    """Valid for the current window and one either side (clock drift, a slow scan)."""
+    """Valid for the current window and one either side (clock drift, a slow scan). HQ1 only while legacy badges are
+    accepted."""
     if abs(p['window'] - qr_window(now)) > 1:
+        return False
+    if p.get('scheme', 'HQ1') == 'HQ2':
+        text = f"kqr2|{p['employeeId']}|{p['window']}|{version}"
+        return any(_same(p['sig'], _mac('kiosk-badge', v, text)) for v in field_cipher().versions)
+    if not settings.KIOSK_LEGACY_BADGES:
         return False
     return _same(p['sig'], _sign(f"kqr|{p['employeeId']}|{p['window']}|{version}"))
 

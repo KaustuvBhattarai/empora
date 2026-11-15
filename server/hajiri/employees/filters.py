@@ -5,7 +5,7 @@ from __future__ import annotations
 import django_filters
 from django.db.models import Q
 
-from hajiri.core.crypto import field_cipher
+from hajiri.core.blind_index import pan_index_candidates
 
 
 class EmployeeFilter(django_filters.FilterSet):
@@ -21,4 +21,4 @@ class EmployeeFilter(django_filters.FilterSet):
         return qs.filter(Q(emp_code__icontains=value) | Q(name_en__icontains=value) | Q(name_ne__icontains=value))
 
     def by_pan(self, qs, name, value):
-        return qs.filter(pan_bidx=field_cipher().blind_index(value)) if value else qs
+        return qs.filter(pan_bidx__in=pan_index_candidates(value)) if value else qs

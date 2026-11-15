@@ -67,6 +67,25 @@ DATA_ENCRYPTION_KEY = os.environ.get('DATA_ENCRYPTION_KEY', '')
 # DATA_ENCRYPTION_KEY_ACTIVE when set (give a new key to every process first, then make it active).
 DATA_ENCRYPTION_KEYS = os.environ.get('DATA_ENCRYPTION_KEYS', '')
 DATA_ENCRYPTION_KEY_ACTIVE = os.environ.get('DATA_ENCRYPTION_KEY_ACTIVE', '')
+
+
+def env_choice(name: str, default: str, choices: tuple[str, ...]) -> str:
+    value = os.environ.get(name, '').strip().lower() or default
+    if value not in choices:
+        raise ImproperlyConfigured(f'{name} must be one of {", ".join(choices)}, not {value!r}')
+    return value
+
+
+# Purpose-separated subkeys for what used to share the data key (SEC-B-12). Each existing use moves only when an
+# operator switches it, after the steps in docs/security/KEY_MANAGEMENT.md §2:
+# - PAN_INDEX_SCHEME=derived writes new PAN indexes with their own subkey (then: manage.py rekey_pan_index);
+#   lookups always consult both schemes.
+# - KIOSK_BADGE_SCHEME=derived shows HQ2 badges (own subkey); KIOSK_LEGACY_BADGES=false then stops accepting HQ1.
+# - SURVEY_RESPONDENT_KEY_SCHEME=derived gives surveys created from then on their own subkey; open surveys keep theirs.
+PAN_INDEX_SCHEME = env_choice('PAN_INDEX_SCHEME', 'legacy', ('legacy', 'derived'))
+KIOSK_BADGE_SCHEME = env_choice('KIOSK_BADGE_SCHEME', 'legacy', ('legacy', 'derived'))
+KIOSK_LEGACY_BADGES = env_bool('KIOSK_LEGACY_BADGES', True)
+SURVEY_RESPONDENT_KEY_SCHEME = env_choice('SURVEY_RESPONDENT_KEY_SCHEME', 'legacy', ('legacy', 'derived'))
 PASSWORD_PEPPER = os.environ.get('PASSWORD_PEPPER', '')
 RUN_WORKER = env_bool('RUN_WORKER', True)
 SMTP_URL = os.environ.get('SMTP_URL', '')
