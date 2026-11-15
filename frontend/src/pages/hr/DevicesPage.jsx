@@ -348,7 +348,7 @@ export default function DevicesPage() {
                   <Group gap={10} wrap="nowrap">
                     <span className="hj-dot" style={{ background: toneColor(liveStatus(d)) }} aria-hidden />
                     <div style={{ minWidth: 0 }}>
-                      <Text size="sm" fw={500} truncate>
+                      <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
                         {d.name ?? 'Unnamed terminal'}
                       </Text>
                       <Text size="xs" c="dimmed" ff="monospace">
