@@ -25,6 +25,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
 import { FileUpload } from '../../components/FileUpload';
 import { Field } from '../../components/Kpi';
+import { StatusPill } from '../../components/StatusBadge';
 import { addDays, bsMonthLabel, fmtAd, fmtDateShort, fmtMoney, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -55,21 +56,15 @@ export const money = (v) => fmtMoney(v, { decimals: Number(v ?? 0) % 1 === 0 ? 0
 export const isAmount = (s) => /^\d{1,10}(\.\d{1,2})?$/.test(s.trim());
 export const span = (from, to) => (from === to ? fmtAd(from) : `${fmtDateShort(from)} to ${fmtAd(to)}`);
 
+// Statuses as pills with a dot and a word in one of the five tones (audit 03 VIS-1).
+const CLAIM_TONE = { draft: 'neutral', pending: 'warning', approved: 'info', rejected: 'danger', cancelled: 'neutral', paid: 'success' };
+const TRIP_TONE = { pending: 'warning', approved: 'info', rejected: 'danger', cancelled: 'neutral', settling: 'info', settled: 'success' };
+
 export function ClaimBadge({ status }) {
-  const s = CLAIM_STATUS[status];
-  return (
-    <Badge variant="light" color={s.color}>
-      {s.label}
-    </Badge>
-  );
+  return <StatusPill tone={CLAIM_TONE[status] ?? 'neutral'}>{CLAIM_STATUS[status]?.label ?? status}</StatusPill>;
 }
 export function TripBadge({ status }) {
-  const s = TRIP_STATUS[status];
-  return (
-    <Badge variant="light" color={s.color}>
-      {s.label}
-    </Badge>
-  );
+  return <StatusPill tone={TRIP_TONE[status] ?? 'neutral'}>{TRIP_STATUS[status]?.label ?? status}</StatusPill>;
 }
 
 /** Where the money stands: "In Ashwin 2083 salary", "Paid in cash", "Next salary". */
