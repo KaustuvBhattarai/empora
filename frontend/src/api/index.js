@@ -8,6 +8,12 @@ export const auth = {
   users: () => get('/auth/users'),
   createUser: (b) => post('/auth/users', b),
   updateUser: (id, b) => patch(`/auth/users/${id}`, b),
+  // Password recovery (docs/security/remediation/account-recovery.md). HR's reset answers the secret once.
+  recovery: () => get('/auth/password/recovery'),
+  forgotPassword: (email) => post('/auth/password/forgot', { email }),
+  checkResetLink: (token) => post('/auth/password/reset/check', { token }),
+  resetPassword: (token, newPassword) => post('/auth/password/reset', { token, newPassword }),
+  resetUserPassword: (id, method, reason) => post(`/auth/users/${id}/password/reset`, { method, reason }),
 };
 
 export const employees = {

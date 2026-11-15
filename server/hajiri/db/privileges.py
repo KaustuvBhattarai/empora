@@ -41,6 +41,9 @@ NARROWER: dict[str, frozenset[str]] = {
     'holiday_adjustment': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
     # Calendar corrections (hajiri/core/bs_corrections.py): decided and applied by a status change, never removed.
     'bs_calendar_correction': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
+    # Reset links are marked used or revoked, never removed: the record of who reset whose password stays
+    # (docs/security/remediation/account-recovery.md).
+    'password_reset_token': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
 }
 
 FULL_PRIVILEGES = frozenset({'SELECT', 'INSERT', 'UPDATE', 'DELETE'})

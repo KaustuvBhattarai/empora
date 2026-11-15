@@ -55,6 +55,9 @@ CHALLENGE_TTL = timedelta(minutes=5)
 CHALLENGE_MAX_ATTEMPTS = 5
 _EXPIRED = 'This sign-in has expired. Enter your password again.'
 _WRONG_CODE = 'That code is not correct. Use the newest code from your authenticator app, or a recovery code.'
+# Said only after the right password, so it tells a guesser nothing (hajiri.core.recovery sets the expiry).
+TEMPORARY_PASSWORD_EXPIRED = 'this temporary password has expired or was already used; ask HR to reset your password again'
+WRONG_PASSWORD = 'current password is incorrect'
 
 # Who may work in each HR area besides hr and admin. Specialist roles never see other areas; executive is read-only.
 MODULE_ROLES: dict[str, tuple[str, ...]] = {
@@ -295,12 +298,48 @@ def has_module(user: AuthUser, module: str) -> bool:
     return has_role(user, *MODULE_ROLES[module])
 
 
+class WrongPassword(UnauthorizedError):
+    """The current password given to confirm an action is wrong. Same status and message as before; the API counts
+    it in the reauth limiter (hajiri.integrations.auth_api), so a stolen session cannot guess the password."""
+
+
+class WrongCode(BadRequestError):
+    """A two-step code given to confirm an action is wrong (counted like WrongPassword)."""
+
+
+WRONG_SECRET = (WrongPassword, WrongCode)
+
+
 # ---------------------------------------------------------------- sign-in
 
-def _start_session(u, meta: SessionMeta, two_factor: bool) -> LoginResult:
-    """A new session in the person's sign-in company: the default membership if one is set, else home (or, for
-    someone who has left the home company, the first company left)."""
+def revoke_sign_in(user_id) -> None:
+    """
+    End everything that lets this account in without its new password: every session (cookie and Bearer token), every
+    unused second-step challenge (a password step done with the old password could otherwise still be completed) and
+    every open password reset link. Called whenever the password changes: by the person, by HR, by a reset link, from
+    the command line.
+    """
     m = _models()
+    m.Session.objects.filter(user_id=user_id, revoked_at__isnull=True).update(revoked_at=Now())
+    m.LoginChallenge.objects.filter(user_id=user_id, used_at__isnull=True).update(used_at=Now())
+    m.PasswordResetToken.objects.filter(user_id=user_id, used_at__isnull=True, revoked_at__isnull=True).update(revoked_at=Now())
+
+
+def _start_session(u, meta: SessionMeta, two_factor: bool, *, temporary: bool = False) -> LoginResult:
+    """A new session in the person's sign-in company: the default membership if one is set, else home (or, for
+    someone who has left the home company, the first company left).
+
+    A temporary password from HR (hajiri.core.recovery) opens one session: the first session that opens while one is
+    outstanding uses it up, and that session can only choose the person's own password (must_change_password).
+    `temporary`: the temporary password is the secret of this sign-in, so a parallel sign-in that used it up first
+    leaves this one without a session. After a second step the code already proved the person; it is used up then
+    without that refusal."""
+    m = _models()
+    if u.password_expires_at is not None:
+        used_up = m.AppUser.objects.filter(pk=u.pk, password_expires_at=u.password_expires_at,
+                                           password_expires_at__gt=now()).update(password_expires_at=now())
+        if temporary and not used_up:
+            raise UnauthorizedError(TEMPORARY_PASSWORD_EXPIRED)
     today = npt_today()
     refs, _ = company_access(u, today)
     start = next((r for r in refs if r.is_default), None) or next((r for r in refs if r.home), None) or (refs[0] if refs else None)
@@ -424,6 +463,11 @@ def finish_sign_in(u, ok: bool, meta: SessionMeta, *, refuse: bool = False, inva
     # restore access. A person of a group keeps signing in while they still work in another company.
     if _home_left(u, npt_today()) and not company_access(u)[0]:
         raise UnauthorizedError('this account was closed when you left the company; contact HR if you need your records')
+    # A temporary password from HR works for one sign-in within a day (hajiri.core.recovery); after that HR resets it
+    # again. Checked only when the password is the secret that matched: a sign-in PIN is another secret.
+    temporary = password is not None and u.password_expires_at is not None
+    if temporary and u.password_expires_at <= now():
+        raise UnauthorizedError(TEMPORARY_PASSWORD_EXPIRED)
     if password is not None and needs_rehash(u.password_hash):
         # SEC-B-17: an older hash (no pepper id, another pepper, a lower cost) is rewritten with the current pepper and
         # cost now that the password is known; only if nobody changed the password meanwhile.
@@ -436,12 +480,23 @@ def finish_sign_in(u, ok: bool, meta: SessionMeta, *, refuse: bool = False, inva
                                         ip=meta.ip, user_agent=(meta.user_agent or '')[:200] or None)
         audit('login_password_ok', 'app_user', actor_id=str(u.pk), row_id=str(u.pk))
         return LoginResult(challenge=challenge)
-    return _start_session(u, meta, False)
+    return _start_session(u, meta, False, temporary=temporary)
+
+
+def challenge_email(challenge: str) -> str | None:
+    """The e-mail of the account a live second-step challenge belongs to, for the per-account limiter; None when the
+    challenge is unknown, used or expired."""
+    return (_models().LoginChallenge.objects
+            .filter(token_hash=sha256_hex(challenge), used_at__isnull=True, expires_at__gt=Now())
+            .values_list('user__email', flat=True).first())
 
 
 # Not atomic: failed attempts must stay counted when the error is raised.
-def complete_two_factor_login(challenge: str, code: str, meta: SessionMeta = SessionMeta()) -> LoginResult:
-    """Second step: a code from the authenticator app (or a recovery code) turns the challenge into a session."""
+def complete_two_factor_login(challenge: str, code: str, meta: SessionMeta = SessionMeta(), *,
+                              refuse: bool = False) -> LoginResult:
+    """Second step: a code from the authenticator app (or a recovery code) turns the challenge into a session.
+    `refuse` (the caller's limiter for this account and network) answers like a wrong code, without trying the code,
+    so a refused attempt never uses up a recovery code."""
     m = _models()
     h = sha256_hex(challenge)
     # Count the attempt first, in one conditional UPDATE, so parallel guesses share the five tries.
@@ -453,7 +508,7 @@ def complete_two_factor_login(challenge: str, code: str, meta: SessionMeta = Ses
     u = m.AppUser.objects.select_related('company__group', 'employee').filter(pk=user_id).first()
     if not u or u.status != m.AppUser.Status.ACTIVE or not u.totp_enabled_at:
         raise UnauthorizedError(_EXPIRED)
-    if _locked_here(u, meta):
+    if refuse or _locked_here(u, meta):
         _record_failed_login(u, 'login_2fa_failed')
         raise UnauthorizedError(_WRONG_CODE)
     method = consume_code(u.pk, code)
@@ -501,14 +556,17 @@ def logout(token: str) -> None:
 
 @transaction.atomic
 def change_password(user_id: str, current: str, new: str, pepper: str | None = None) -> None:
+    """The person's own change: needs the current password (or the temporary one HR gave). Every session, pending
+    second step and reset link of the account ends."""
     m = _models()
     u = m.AppUser.objects.filter(pk=user_id).first()
     if not u or not verify_password(current, u.password_hash, pepper):
-        raise UnauthorizedError('current password is incorrect')
+        raise WrongPassword(WRONG_PASSWORD)
     if current == new:
         raise BadRequestError('the new password must be different from the current one')
-    m.AppUser.objects.filter(pk=user_id).update(password_hash=hash_password(new, pepper), must_change_password=False)
-    m.Session.objects.filter(user_id=user_id, revoked_at__isnull=True).update(revoked_at=Now())
+    m.AppUser.objects.filter(pk=user_id).update(password_hash=hash_password(new, pepper), must_change_password=False,
+                                                password_expires_at=None)
+    revoke_sign_in(user_id)
     audit('password_change', 'app_user', actor_id=str(user_id), row_id=str(user_id))
 
 
@@ -724,7 +782,7 @@ def regenerate_recovery_codes(user: AuthUser, code: str) -> list[str]:
     if not two_factor_status(user).enabled:
         raise BadRequestError('two-step sign-in is off')
     if consume_code(user.id, code) is None:
-        raise BadRequestError('That code did not match.')
+        raise WrongCode('That code did not match.')
     codes = _store_recovery_codes(user.id)
     audit('two_factor_recovery_codes', 'app_user', actor_id=user.id, row_id=user.id)
     return codes
@@ -748,9 +806,9 @@ def disable_two_factor(user: AuthUser, password: str, code: str, pepper: str | N
         raise ForbiddenError('your company requires two-step sign-in for your role; it cannot be turned off')
     pw = _models().AppUser.objects.filter(pk=user.id).values_list('password_hash', flat=True).first()
     if not pw or not verify_password(password, pw, pepper):
-        raise UnauthorizedError('current password is incorrect')
+        raise WrongPassword(WRONG_PASSWORD)
     if consume_code(user.id, code) is None:
-        raise BadRequestError('That code did not match.')
+        raise WrongCode('That code did not match.')
     _clear_two_factor(user.id)
     audit('two_factor_disable', 'app_user', actor_id=user.id, row_id=user.id)
 

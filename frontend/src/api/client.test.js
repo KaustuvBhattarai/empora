@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeError, qs } from './client';
+import { normalizeError, qs, sessionEnded } from './client';
 
 describe('query string builder', () => {
   it('drops undefined, null and empty values and encodes the rest', () => {
@@ -40,5 +40,22 @@ describe('error normalisation', () => {
     });
     expect(normalizeError(503, 'ERROR: database unavailable').message).toBe('ERROR: database unavailable');
     expect(normalizeError(500, null).message).toBe('Request failed (500)');
+  });
+});
+
+describe('which 401 ends the session', () => {
+  it('ends it for a missing or expired session', () => {
+    expect(sessionEnded(401, '/auth/me', { error: 'unauthorized' })).toBe(true);
+    expect(sessionEnded(401, '/payroll/runs', null)).toBe(true);
+    expect(sessionEnded(401, '/auth/change-password', 'gateway text')).toBe(true);
+  });
+  it('keeps the person signed in after a wrong current password, so the page can say so', () => {
+    expect(sessionEnded(401, '/auth/change-password', { error: 'current password is incorrect' })).toBe(false);
+    expect(sessionEnded(401, '/auth/2fa/disable', { error: 'current password is incorrect' })).toBe(false);
+  });
+  it('never on the sign-in calls or for other statuses', () => {
+    expect(sessionEnded(401, '/auth/login', { error: 'invalid email or password' })).toBe(false);
+    expect(sessionEnded(401, '/auth/login/2fa', { error: 'expired' })).toBe(false);
+    expect(sessionEnded(403, '/auth/me', { error: 'password change required' })).toBe(false);
   });
 });

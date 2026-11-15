@@ -222,7 +222,7 @@ def test_worker_category_and_engagement_limit_a_holiday(api, demo):
 def test_calendars_made_by_the_upgrade_are_audited_through_the_audit_helper(demo):
     """Migration holiday_calendar_and_scope publishes a calendar for every year that already had holidays; each gets one
     audit entry through hj_audit_append (keyed MAC), never through the historical AuditLog model."""
-    step = importlib.import_module('hajiri.db.migrations.0030_holiday_calendar_and_scope')
+    step = importlib.import_module('hajiri.db.migrations.0031_holiday_calendar_and_scope')
     cal = HolidayCalendar.objects.create(company_id=demo['company_id'], bs_year=2083, status='published', published_at=timezone.now(),
                                          note=step.MIGRATED_NOTE + '; published as they were.')
     hol = Holiday.objects.create(company_id=demo['company_id'], calendar=cal, local_date=date(2026, 10, 21), bs_date='2083-07-04',

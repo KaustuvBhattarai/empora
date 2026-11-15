@@ -30,7 +30,7 @@ from hajiri.workflow.service import decide
 from tests.payroll.helpers import get as pay_get, master_data, post as pay_post
 from tests.web.factories import bearer, make_platform_admin
 
-migration = importlib.import_module('hajiri.db.migrations.0033_bs_calendar_month')
+migration = importlib.import_module('hajiri.db.migrations.0034_bs_calendar_month')
 CHAITRA_2083 = '2027-03-15'
 FAKE_SOURCE = 'Test gazette (made up for this test)'
 

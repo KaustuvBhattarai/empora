@@ -13,7 +13,7 @@ Government of Nepal source), secondary (historical, from published tables) or pr
   length, every process switches to the table's lengths: sync_engine() runs when a request starts and before each
   background job (at most every SYNC_SECONDS), and right away in the process that applied the correction.
 
-The provenance shipped with this release (SHIPPED_* below, audit 07 section 4) is what migration 0033 wrote; a test
+The provenance shipped with this release (SHIPPED_* below, audit 07 section 4) is what migration 0034 wrote; a test
 keeps the two equal. A database whose table is empty (a test database after a flush) answers from it too.
 """
 from __future__ import annotations
@@ -106,7 +106,7 @@ def shipped_rows() -> list[dict]:
 
 
 def ensure_rows() -> int:
-    """Write the shipped rows into an empty table (a test database after a flush; migration 0033 fills it on every
+    """Write the shipped rows into an empty table (a test database after a flush; migration 0034 fills it on every
     install), so that a correction always adds to a complete table. Returns the rows written."""
     if BsCalendarMonth.objects.exists():
         return 0

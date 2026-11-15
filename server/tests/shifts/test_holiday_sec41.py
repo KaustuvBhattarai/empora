@@ -27,7 +27,7 @@ from tests.support.sql import execute, one
 from tests.support.sql import rows as sql_rows
 from tests.web.factories import bearer, make_employee
 
-proposal = importlib.import_module('hajiri.db.migrations.0031_labour_public_holiday_min')
+proposal = importlib.import_module('hajiri.db.migrations.0032_labour_public_holiday_min')
 SHIPPED = next(r for r in labour.SHIPPED if r['key'] == sec41.RULE_KEY)
 
 

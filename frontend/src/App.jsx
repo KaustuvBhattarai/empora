@@ -34,6 +34,8 @@ import {
 } from './pages/hubs';
 
 const LoginPage = lazy(() => import('./pages/LoginPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
 const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'));
 const TwoStepSetupPage = lazy(() => import('./pages/employee/TwoStepSetupPage'));
 const HomePage = lazy(() => import('./pages/employee/HomePage'));
@@ -102,6 +104,8 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+      <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/careers/*" element={<CareersPage />} />
       <Route path="/kiosk" element={<KioskPage />} />
       <Route element={<RequireRole />}>

@@ -8,15 +8,24 @@ config/settings.py turns it into EMAIL_BACKEND / EMAIL_HOST / ... with `email_se
 console backend logs messages (development, like the TS LogSender). Notification delivery sends with
 `EmailSender` (the notifications Sender protocol: `.channel`, `.send(row)`), which uses `django.core.mail`, so tests
 read `django.core.mail.outbox` with the locmem backend.
+
+A message that carries a secret (a password reset link) never goes through the notification outbox, which stores the
+body: `send_in_background` builds it in memory and sends it from a background thread, and only when
+`outgoing_mail_configured()` (without SMTP_URL the console backend would write the link to the log).
 """
 from __future__ import annotations
 
+import logging
 import smtplib
 import ssl
+import threading
 from urllib.parse import parse_qs, unquote, urlparse
 
+from django.conf import settings
 from django.core.mail import EmailMessage, get_connection
 from django.core.mail.backends.smtp import EmailBackend as SmtpBackend
+
+log = logging.getLogger('hajiri.mail')
 
 
 def email_settings(url: str) -> dict:
@@ -75,3 +84,57 @@ class EmailSender:
             raise RuntimeError('no recipient for email')
         EmailMessage(subject=row.title, body=row.body, to=[row.recipient_email],
                      connection=self._connection or get_connection(fail_silently=False)).send()
+
+
+# ---------------------------------------------------------------- messages that carry a secret
+
+# Special-use domains (RFC 2606, RFC 6761) that never receive mail: demo and placeholder addresses.
+_NEVER_DELIVERED = ('.test', '.example', '.invalid', '.localhost', '@example.com', '@example.net', '@example.org')
+
+
+def outgoing_mail_configured() -> bool:
+    """E-mail really leaves this server (SMTP_URL is set). Without it the console backend writes every message to the
+    log, so nothing secret may be sent."""
+    return bool(getattr(settings, 'SMTP_URL', ''))
+
+
+def deliverable(address: str | None) -> bool:
+    """Could mail to this address arrive? False for empty addresses and special-use domains."""
+    a = (address or '').strip().lower()
+    return '@' in a and not a.endswith(_NEVER_DELIVERED)
+
+
+_sending: set[threading.Thread] = set()
+_sending_lock = threading.Lock()
+
+
+def send_in_background(subject: str, body: str, to: str) -> None:
+    """
+    Send one message from a daemon thread, so the request that asked for it answers at once and takes the same time
+    whatever happens (a password reset: an SMTP round trip must not show that the account exists). The message lives
+    only in memory; a failure is logged without the address or the body. A message still being sent when the process
+    stops is lost, and the person asks again.
+    """
+    message = EmailMessage(subject=subject, body=body, to=[to])
+
+    def run():
+        try:
+            message.send(fail_silently=False)
+        except Exception as e:  # noqa: BLE001 - any SMTP or network failure; nothing to retry with
+            log.warning('an e-mail with a secret link could not be sent (%s)', type(e).__name__)
+        finally:
+            with _sending_lock:
+                _sending.discard(thread)
+
+    thread = threading.Thread(target=run, name='hajiri-mail', daemon=True)
+    with _sending_lock:
+        _sending.add(thread)
+    thread.start()
+
+
+def wait_for_background_mail(timeout: float = 10) -> None:
+    """Wait for the messages still being sent (tests, a clean shutdown)."""
+    with _sending_lock:
+        pending = list(_sending)
+    for thread in pending:
+        thread.join(timeout)
