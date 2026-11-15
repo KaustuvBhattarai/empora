@@ -90,7 +90,7 @@ function RequestCard({ r, onDone }) {
         </Text>
       ) : null}
       {r.status === 'rejected' && r.decision_reason ? (
-        <Text size="sm" c="red.7" mt="xs">
+        <Text size="sm" c="var(--hj-danger-text)" mt="xs">
           Declined: {r.decision_reason}
         </Text>
       ) : null}

@@ -467,7 +467,7 @@ export function RequestList({ requests, hr, onIssue, onCancel }) {
                 {hr ? `${r.name_en} (${r.emp_code}) · ` : ''}Requested {fmtDate(nptDateOf(r.created_at))} · {r.purpose}
               </Text>
               {r.status === 'rejected' && r.decision_reason ? (
-                <Text size="xs" c="red.7">
+                <Text size="xs" c="var(--hj-danger-text)">
                   “{r.decision_reason}”
                 </Text>
               ) : null}

@@ -547,7 +547,7 @@ function CycleDetail({ id, hr, filter: rawFilter, setFilter, onBack }) {
                 render: (r) => (
                   <Text size="sm">
                     {r.manager_name ?? (
-                      <Text span c="orange.7" size="sm">
+                      <Text span c="var(--hj-warning-text)" size="sm">
                         None (HR reviews)
                       </Text>
                     )}
@@ -579,7 +579,7 @@ function CycleDetail({ id, hr, filter: rawFilter, setFilter, onBack }) {
                         <Text size="sm">
                           {r.peers_done}/{r.peers_total}
                           {r.peers_pending ? (
-                            <Text span c="orange.7" size="xs">
+                            <Text span c="var(--hj-warning-text)" size="xs">
                               {' '}
                               · {r.peers_pending} to approve
                             </Text>

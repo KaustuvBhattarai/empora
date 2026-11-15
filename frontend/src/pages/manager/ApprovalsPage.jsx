@@ -104,7 +104,7 @@ function Summary({ item }) {
       );
       if (Array.isArray(s.teamOverlap) && s.teamOverlap.length)
         extra.push(
-          <Text key="ov" c="orange.7" size="xs">
+          <Text key="ov" c="var(--hj-warning-text)" size="xs">
             Also off: {s.teamOverlap.join(', ')}
           </Text>,
         );

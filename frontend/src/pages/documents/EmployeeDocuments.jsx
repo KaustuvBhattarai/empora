@@ -315,7 +315,7 @@ export function EmployeeDocuments({ employeeId, mode }) {
               </Group>
               <ExpiryText date={d.expiry_date} />
               {d.status === 'rejected' && d.reject_reason ? (
-                <Text size="xs" c="red.7">
+                <Text size="xs" c="var(--hj-danger-text)">
                   “{d.reject_reason}”
                 </Text>
               ) : null}

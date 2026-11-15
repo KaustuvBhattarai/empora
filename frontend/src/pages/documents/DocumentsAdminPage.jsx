@@ -603,7 +603,7 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
             </Alert>
           ) : null}
           {preview?.missing.length ? (
-            <Text size="xs" c="orange.8">
+            <Text size="xs" c="var(--hj-warning-text)">
               Missing for this employee: {preview.missing.join(', ')}
             </Text>
           ) : null}

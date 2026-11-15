@@ -95,7 +95,7 @@ function TeamGoals({ team, hr }) {
         Team goals
       </SectionTitle>
       {withoutGoals.length && !person && !q.loading ? (
-        <Text size="sm" c="orange.7">
+        <Text size="sm" c="var(--hj-warning-text)">
           No active goals:{' '}
           {withoutGoals
             .slice(0, 8)
