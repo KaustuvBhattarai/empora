@@ -407,6 +407,7 @@ class SalaryStructure(models.Model):
     company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='salary_structures')
     code = models.TextField()
     name_en = models.TextField()
+    name_ne = models.TextField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

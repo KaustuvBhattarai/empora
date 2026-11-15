@@ -143,11 +143,17 @@ def component_list():
 class StructureIn(serializers.Serializer):
     code = text(min=1, max=20)
     nameEn = text(min=1)
+    nameNe = text(max=120, required=False, null=True)
     components = component_list()
 
 
 class StructureVersionIn(serializers.Serializer):
     components = component_list()
+
+
+class StructurePatchIn(serializers.Serializer):
+    nameEn = text(min=1, max=120)
+    nameNe = text(max=120, required=False, null=True)
 
 
 class EmployeeQueryIn(serializers.Serializer):
@@ -193,6 +199,12 @@ class DeclarationVerifyIn(serializers.Serializer):
     decision = serializers.ChoiceField(('verified', 'rejected'))
     reason = text(trim=True, max=500, required=False)
 
+    def validate(self, attrs):
+        # A rejection always says why: the employee sees the reason with the rejected declaration.
+        if attrs.get('decision') == 'rejected' and not (attrs.get('reason') or '').strip():
+            raise serializers.ValidationError({'reason': 'Give a reason for the rejection'})
+        return attrs
+
 
 class LoanIn(serializers.Serializer):
     employeeId = serializers.UUIDField()
@@ -202,6 +214,14 @@ class LoanIn(serializers.Serializer):
     startBsYear = serializers.IntegerField()
     startBsMonth = bs_month()
     note = text(required=False)
+
+
+class LoanPatchIn(serializers.Serializer):
+    """Change the instalment, pause or resume recovery, or close a loan (with a reason when money is still owed)."""
+    emi = money(required=False)
+    status = serializers.ChoiceField(('active', 'paused', 'closed'), required=False)
+    note = text(max=500, required=False, null=True)
+    reason = text(trim=True, max=500, required=False)
 
 
 # ---------------------------------------------------------------- periods and runs

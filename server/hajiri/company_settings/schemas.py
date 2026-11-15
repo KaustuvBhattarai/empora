@@ -68,9 +68,10 @@ class PayrollPolicyIn(serializers.Serializer):
 
 
 class PayslipPolicyIn(serializers.Serializer):
-    language = serializers.ChoiceField(('both', 'en', 'ne'), default='both')
+    # Only the numerals are used (payslip_html). The 'language' and 'passwordProtect' settings were stored but never
+    # read: the payslip is English with the Nepali names, and its PDF is not password protected. A Nepali payslip is a
+    # later module, so both were removed rather than shown as working (audit 05 §6.1 #7; docs/payroll-corrections.md §7).
     numerals = serializers.ChoiceField(('latin', 'devanagari'), default='latin')
-    passwordProtect = JsonBool(default=True)
 
 
 class NotificationsPolicyIn(serializers.Serializer):
@@ -119,7 +120,7 @@ SETTING_DESCRIPTIONS = {
     'attendance.policy': 'Overtime threshold/rounding/approval, holiday work, night premium, auto clock-out, regularisation limits. Statutory OT caps (4 h/day, 24 h/week) cannot be raised.',
     'leave.policy': 'Leave year, sandwich rule, probation restriction, maximum continuous days.',
     'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid.',
-    'payslip.policy': 'Payslip language, numerals and PDF protection.',
+    'payslip.policy': 'Payslip numerals (Latin or Devanagari).',
     'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time.',
     'company.profile': 'Company name, address, PAN, SSF employer ID and logo shown on payslips and the app header.',
     'security.policy': 'Roles that must use two-step sign-in (an authenticator app code after the password).',

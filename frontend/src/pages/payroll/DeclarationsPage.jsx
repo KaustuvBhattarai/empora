@@ -1,4 +1,4 @@
-import { Anchor, Button, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Anchor, Button, Group, Modal, NumberInput, Paper, Select, SimpleGrid, Stack, Text, Textarea } from '@mantine/core';
 import { IconCheck, IconSend, IconUserSearch, IconX } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { payroll as payApi } from '../../api';
@@ -85,11 +85,14 @@ export default function DeclarationsPage() {
       setBusy(false);
     }
   };
-  const verify = async (result) => {
+  // A rejection always carries a reason, which the employee sees with the rejected declaration.
+  const [rejecting, setRejecting] = useState(null);
+  const verify = async (result, reason) => {
     if (!employeeId) return;
     try {
-      await payApi.verifyDeclaration(employeeId, Number(fy), result);
-      if (result === 'verified') toast.ok('Declaration verified.');
+      await payApi.verifyDeclaration(employeeId, Number(fy), result, reason);
+      toast.ok(result === 'verified' ? 'Declaration verified.' : 'Declaration rejected; the employee sees your reason.');
+      setRejecting(null);
       await q.reload();
     } catch (e) {
       toast.err(e);
@@ -184,7 +187,7 @@ export default function DeclarationsPage() {
           <Group justify="flex-end" mt="lg" gap="xs">
             {canVerify ? (
               <>
-                <Button variant="subtle" color="red" leftSection={<IconX size={16} stroke={1.6} />} onClick={() => verify('rejected')}>
+                <Button variant="subtle" color="red" leftSection={<IconX size={16} stroke={1.6} />} onClick={() => setRejecting('')}>
                   Reject
                 </Button>
                 <Button leftSection={<IconCheck size={16} stroke={1.6} />} onClick={() => verify('verified')}>
@@ -203,6 +206,28 @@ export default function DeclarationsPage() {
           </Group>
         </Paper>
       )}
+      <Modal opened={rejecting !== null} onClose={() => setRejecting(null)} title="Reject declaration" centered>
+        <Stack>
+          <Textarea
+            label="Reason"
+            description="Shown to the employee, so say what to correct or which proof is missing."
+            required
+            autosize
+            minRows={2}
+            maxLength={500}
+            value={rejecting ?? ''}
+            onChange={(e) => setRejecting(e.currentTarget.value)}
+          />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setRejecting(null)}>
+              Cancel
+            </Button>
+            <Button color="red" disabled={!(rejecting ?? '').trim()} onClick={() => verify('rejected', rejecting.trim())}>
+              Reject
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
     </Stack>
   );
 }

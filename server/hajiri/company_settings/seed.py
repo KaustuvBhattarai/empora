@@ -51,7 +51,7 @@ SETTINGS = (
     ('leave.policy', {'leaveYear': 'fiscal', 'sandwichRule': False, 'probationRestriction': True, 'maxContinuousDays': 30}),
     ('payroll.policy', {'prorationBasis': 'bs_calendar_days', 'hourlyDivisor': 208, 'payDay': 25, 'rounding': 'half_up_rupee',
                         'separateApprover': True, 'encashmentDivisor': 'bs_days'}),
-    ('payslip.policy', {'language': 'both', 'numerals': 'latin', 'passwordProtect': True}),
+    ('payslip.policy', {'numerals': 'latin'}),
     ('time.policy', {'enabled': True, 'requireProject': False, 'roundingStep': 0, 'roundingMode': 'nearest',
                      'fridayReminder': True, 'autoStopHours': 12}),
     ('hiring.policy', {'retentionDays': 180, 'careersEnabled': True}),

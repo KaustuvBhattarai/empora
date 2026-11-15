@@ -35,9 +35,9 @@ from .queries import department_on, sum_of
 from .rules import STATUTORY_KEYS, rules_in_force
 from .salary_sheet import salary_sheet, ssf_sheet_csv
 from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, BonusRunIn, ComponentIn, ComponentPatchIn, ComputeIn,
-                          DeclarationIn, DeclarationQueryIn, DeclarationVerifyIn, EmployeeQueryIn, InputPatchIn, InputsIn, LoanIn, MarkIn,
-                          NoShiftQueryIn, PayslipsQueryIn, PeriodIn, ReasonIn, ReviewIn, RuleIn, RulesQueryIn, RunIn, SheetQueryIn,
-                          StructureIn, StructureVersionIn)
+                          DeclarationIn, DeclarationQueryIn, DeclarationVerifyIn, EmployeeQueryIn, InputPatchIn, InputsIn, LoanIn,
+                          LoanPatchIn, MarkIn, NoShiftQueryIn, PayslipsQueryIn, PeriodIn, ReasonIn, ReviewIn, RuleIn, RulesQueryIn, RunIn,
+                          SheetQueryIn, StructureIn, StructurePatchIn, StructureVersionIn)
 from .tax_savings import DECL_COLUMNS, decide_tax_savings, lock_employee, pending_tax_savings, submit_tax_savings, verify
 
 RunType, RunStatus = PayrollRun.RunType, PayrollRun.Status
@@ -319,15 +319,33 @@ def list_structures(user: AuthUser) -> dict:
     for s in structures(_cid(user)).order_by('code').prefetch_related(Prefetch('salary_structure_versions', queryset=versions)):
         vs = [{'id': str(v.id), 'version': v.version, 'components': v.components, 'frozenAt': v.frozen_at}
               for v in s.salary_structure_versions.all()]
-        out.append({'id': str(s.id), 'code': s.code, 'name_en': s.name_en, 'versions': vs or None})
+        out.append({'id': str(s.id), 'code': s.code, 'name_en': s.name_en, 'name_ne': s.name_ne, 'versions': vs or None})
     return {'structures': out}
+
+
+@transaction.atomic
+def update_structure(user: AuthUser, id_: str, body: dict) -> dict:
+    """PATCH /payroll/structures/:id: rename a structure (English and Nepali names). The code and the versions, which
+    payslips refer to, are unchanged."""
+    require_payroll(user)
+    sid = parse_uuid(id_)
+    b = plain(validate(StructurePatchIn, body))
+    s = structures(_cid(user)).select_for_update().filter(pk=sid).values('name_en', 'name_ne').first()
+    if not s:
+        raise NotFoundError('structure not found')
+    name_ne = (b.get('nameNe') or '').strip() or None
+    SalaryStructure.objects.filter(pk=sid).update(name_en=b['nameEn'].strip(), name_ne=name_ne)
+    audit('update', 'salary_structure', actor_id=user.id, row_id=str(sid), before={'nameEn': s['name_en'], 'nameNe': s['name_ne']},
+          after={'nameEn': b['nameEn'].strip(), 'nameNe': name_ne})
+    return {'id': str(sid), 'nameEn': b['nameEn'].strip(), 'nameNe': name_ne}
 
 
 @transaction.atomic
 def create_structure(user: AuthUser, body: dict) -> dict:
     require_payroll(user)
     b = plain(validate(StructureIn, body))
-    s = SalaryStructure.objects.create(company_id=_cid(user), code=b['code'], name_en=b['nameEn'])
+    s = SalaryStructure.objects.create(company_id=_cid(user), code=b['code'], name_en=b['nameEn'],
+                                       name_ne=(b.get('nameNe') or '').strip() or None)
     v = SalaryStructureVersion.objects.create(structure=s, version=1, components=b['components'])
     audit('create', 'salary_structure', actor_id=user.id, row_id=str(s.pk), after=b)
     return {'id': str(s.pk), 'versionId': str(v.pk)}
@@ -550,7 +568,8 @@ def verify_declaration(user: AuthUser, employee_id: str, body: dict) -> dict:
              .update(status=b['decision'], verified_by_id=user.id, verified_at=Now()))
         if not n:
             raise NotFoundError('declaration not found')
-        audit(b['decision'], 'tax_declaration', actor_id=user.id, row_id=eid)
+        audit(b['decision'], 'tax_declaration', actor_id=user.id, row_id=eid,
+              after={'fiscalYearStart': b['fiscalYearStart'], **({'reason': b['reason']} if b.get('reason') else {})})
     return {'ok': True}
 
 
@@ -588,6 +607,53 @@ def create_loan(user: AuthUser, body: dict) -> dict:
                             note=b.get('note'), created_by_id=user.id)
     audit('create', 'loan', actor_id=user.id, row_id=str(r.pk), after=b)
     return {'id': str(r.pk), 'installments': installments}
+
+
+@transaction.atomic
+def update_loan(user: AuthUser, id_: str, body: dict) -> dict:
+    """PATCH /payroll/loans/:id: change the instalment, pause or resume recovery, or close the loan. Instalments already
+    recovered are never changed. Refused while a run that is calculated but not locked recovers this loan (calculate
+    it again after the change), and closing a loan with money still owed needs a reason (written off, or repaid
+    outside payroll), which is audited."""
+    require_payroll(user)
+    lid = parse_uuid(id_)
+    b = plain(validate(LoanPatchIn, body))
+    loan = Loan.objects.for_company(_cid(user)).select_for_update().filter(pk=lid).first()
+    if not loan:
+        raise NotFoundError('loan not found')
+    assert_not_self(user, loan.employee_id, 'another HR or payroll user must change a loan or advance of yours')
+    if loan.status == Loan.Status.CLOSED:
+        raise ConflictError('this loan is closed')
+    open_run = (Payslip.objects.filter(employee_id=loan.employee_id, run__locked_at__isnull=True,
+                                       inputs_snapshot__result__loanInstallments__contains=[{'loanId': str(lid)}])
+                .exclude(run__status=PayrollRun.Status.CANCELLED).values_list('run_id', flat=True).first())
+    if open_run:
+        raise ConflictError('a pay run that is calculated but not locked recovers this loan; reopen or cancel that run, change the '
+                            'loan, then calculate the run again')
+    paid = LoanInstallment.objects.filter(loan_id=lid)
+    with localcontext(ENGINE_CONTEXT):
+        repaid = sum((D(a) for a in paid.values_list('amount', flat=True)), D(0))
+        remaining = D(loan.principal) - repaid
+        changes: dict = {}
+        if 'emi' in b:
+            if not D(b['emi']) > 0:
+                raise BadRequestError('the instalment must be positive')
+            changes['emi'] = b['emi']
+            changes['installments'] = paid.count() + (int(ceil(remaining / D(b['emi']))) if remaining > 0 else 0)
+    if b.get('status') and b['status'] != loan.status:
+        if b['status'] == Loan.Status.CLOSED and remaining > 0 and not b.get('reason'):
+            raise BadRequestError(f'Rs {remaining:.2f} is still owed: give a reason to close the loan (written off, or repaid outside payroll)')
+        changes['status'] = b['status']
+    if 'note' in b:
+        changes['note'] = (b.get('note') or '').strip() or None
+    if not changes:
+        raise BadRequestError('nothing to change')
+    before = {k: str(getattr(loan, k)) if getattr(loan, k) is not None else None for k in changes}
+    Loan.objects.filter(pk=lid).update(**changes)
+    audit('update', 'loan', actor_id=user.id, row_id=str(lid), before=before,
+          after={**{k: str(v) if v is not None else None for k, v in changes.items()}, 'reason': b.get('reason'),
+                 'remaining': f'{remaining:.2f}'})
+    return {'id': str(lid), **{k: str(v) if v is not None else None for k, v in changes.items()}, 'remaining': f'{remaining:.2f}'}
 
 
 # ---------------------------------------------------------------- periods and runs (plan §13.6 wizard)
@@ -949,8 +1015,10 @@ def mark(user: AuthUser, id_: str, to: str, body: dict | None) -> dict:
 
 def ssf_sheet(user: AuthUser, id_: str) -> tuple[str, str]:
     require_payroll(user)
-    run = svc.get_run(_cid(user), parse_uuid(id_))
-    return f"ssf-{run['id']}.csv", ssf_sheet_csv(run['id'])
+    cid = _cid(user)
+    run = svc.get_run(cid, parse_uuid(id_))
+    employer = (get_setting(cid, 'company.profile', {}) or {}).get('ssfEmployerId')
+    return f"ssf-{run['id']}.csv", ssf_sheet_csv(run['id'], employer)
 
 
 def salary_sheet_for(user: AuthUser, id_: str, query: dict) -> tuple[str, dict]:

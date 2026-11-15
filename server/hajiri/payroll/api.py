@@ -126,6 +126,15 @@ def structures(request):
     return Response(services.list_structures(request.user))
 
 
+@extend_schema(request=s.StructurePatchIn, responses=dict)
+@api_view(['PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def structure(request, id):
+    return Response(services.update_structure(request.user, id, _body(request)))
+
+
 @extend_schema(request=s.StructureVersionIn, responses={201: dict})
 @api_view(['POST'])
 @authentication_classes(AUTH)
@@ -192,6 +201,15 @@ def loans(request):
     if request.method == 'POST':
         return _created(services.create_loan(request.user, _body(request)))
     return Response(services.list_loans(request.user, _query(request)))
+
+
+@extend_schema(request=s.LoanPatchIn, responses=dict)
+@api_view(['PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def loan(request, id):
+    return Response(services.update_loan(request.user, id, _body(request)))
 
 
 @extend_schema(methods=['GET'], parameters=[s.SavingsQueryIn], responses=dict)
