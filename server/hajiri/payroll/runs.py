@@ -337,12 +337,14 @@ def preflight(company_id: str, run: dict) -> dict:
                              'employees': [f'{code}: {to_fixed(D(m) / D(60), 2)} h' for code, _, m in late]})
         # The night premium was a setting that paid nothing before this version: say so wherever it now pays.
         night = sorted({code for code, ot in approved.filter(local_date__range=(p['start_ad'], p['end_ad']))
-                        .values_list('employee__emp_code', 'attendance_day__ot') if _night_ot(ot, 1)[0]})
+                        .values_list('employee__emp_code', 'attendance_day__ot') if _night_ot(ot, 1)[0]}
+                       if night_premium_on(company_id) else ())
         if night:
             warnings.append({'code': 'night_premium', 'count': len(night), 'employees': night,
-                             'message': 'Overtime worked in the night window is paid with the night premium of the attendance policy. '
-                                        'Hajiri did not pay this premium before; to leave it unpaid, set the night premium rate to 0 '
-                                        'in Settings > Attendance before calculating'})
+                             'message': 'Overtime worked in the night window is paid with the night premium, at the rate attendance '
+                                        'recorded for each day. Hajiri did not pay this premium before; to leave it unpaid, set the '
+                                        'night premium rate to 0 (or switch the night window off) in Settings > Attendance before '
+                                        'calculating'})
     from hajiri.expenses.payroll import payout_preview, preview_message
     assigned = [e['id'] for e in emps if e['assignment']]
     payouts = payout_preview(company_id, run['id'], run['run_type'], assigned)
@@ -516,12 +518,13 @@ def late_ot_slips(qs, before: str):
     return qs.annotate(month_was_paid=Exists(ran)).filter(local_date__lt=before, month_was_paid=True)
 
 
-def payable_ot_slips(employee_id: str, from_: str, to: str, eligible: bool) -> list[dict]:
+def payable_ot_slips(employee_id: str, from_: str, to: str, eligible: bool, *, night: bool) -> list[dict]:
     """
     Overtime a run pays: approved slips not paid yet of the days paid, plus slips of earlier months approved after
     those months' runs were calculated (paid by the next run instead of being lost; see late_ot_slips). The run's lock
     marks exactly these slips as posted. For an employee who is not OT-eligible nothing is paid; their approved slips
-    of the days paid are recorded as handled, as before.
+    of the days paid are recorded as handled, as before. With `night` (night_premium_on), each slip carries the night
+    minutes and premium rate attendance recorded for its day.
     """
     approved = OtSlip.objects.filter(employee_id=employee_id, status=OtSlip.Status.APPROVED, approved_min__gt=0)
     ids = set(approved.filter(local_date__range=(from_, to)).values_list('id', flat=True))
@@ -531,11 +534,23 @@ def payable_ot_slips(employee_id: str, from_: str, to: str, eligible: bool) -> l
     for i, m, t, d, ot in (approved.filter(pk__in=ids).order_by('local_date')
                            .values_list('id', 'approved_min', 'day_type', 'local_date', 'attendance_day__ot')):
         slip = {'id': str(i), 'min': m, 'dayType': t, 'date': iso(d)}
-        night, rate = _night_ot(ot, m)
-        if night:
-            slip.update(nightMin=night, nightRate=rate)
+        minutes, rate = _night_ot(ot, m) if night else (0, None)
+        if minutes:
+            slip.update(nightMin=minutes, nightRate=rate)
         out.append(slip)
     return out
+
+
+def night_premium_on(company_id: str) -> bool:
+    """Whether the company pays the night premium: its attendance policy has the night window on with a rate above 0
+    when the run is calculated. Only then does a run pay the night minutes, at the rate attendance recorded for each
+    day; a rate of 0 or the window off in Settings > Attendance leaves the premium unpaid in every run calculated
+    afterwards, including on overtime approved earlier (an approved slip keeps the day version it was approved from,
+    which a recalculation of attendance never changes)."""
+    from hajiri.attendance.repo import attendance_policy
+    from hajiri.attendance.service import policy_from_settings
+    ot = policy_from_settings(attendance_policy(company_id)).ot
+    return bool(ot.night_window_enabled) and ot.night_premium_rate > 0
 
 
 def _night_ot(ot, approved_min: int) -> tuple[int, str | None]:
@@ -623,6 +638,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     pp = pay_period(company_id, run, p)
     pp_label = f"{bs_month_name(pp['bs_year'], pp['bs_month'])} {pp['bs_year']}"
     policy = payroll_policy(company_id)
+    night_on = night_premium_on(company_id)
     rules, rule_ids = resolve_rules(p['end_ad'])
     fy = fiscal_year_of(ad_to_bs(p['start_ad']))
     settled_fy = fiscal_year_of(ad_to_bs(pp['start_ad']))
@@ -666,7 +682,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             unscheduled_lop = D(unscheduled) if policy['unscheduledDays'] == 'unpaid' else D(0)
             lop = D(att['lop'] or 0) + penalty + unscheduled_lop
             paid_days = D(employed_days) - lop
-            ot_slips = payable_ot_slips(emp['id'], from_, to, bool(emp['ot_eligible'])) if run['run_type'] in OT_RUNS else []
+            ot_slips = (payable_ot_slips(emp['id'], from_, to, bool(emp['ot_eligible']), night=night_on)
+                        if run['run_type'] in OT_RUNS else [])
             ot_hours = to_dp(D(sum(s['min'] for s in ot_slips)) / D(60), 2)
 
             # Year-to-date from every LOCKED payslip of this fiscal year, including other runs of the same period.
