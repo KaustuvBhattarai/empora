@@ -6,7 +6,9 @@ when k values were removed), the n bytes of the body, and a newline.
 
 The archive is for diagnosing punches and protocol problems, so it keeps each body without what it must not hold
 (redact()): biometric templates, pictures, device passwords, card numbers and identity-document numbers become
-`[removed <what> <n>B]`, and so do binary data and long base64 runs in any other field. The only copy of a template
+`[removed <what> <n>B]`, and so do binary data and long base64 runs in any other field. A removed template, picture or
+blob keeps a short SHA-256 (`[removed template 1234B sha256:<16 hex>]`) so the line stays traceable; a password, card
+or ID number keeps none, being short enough to guess from its hash. The only copy of a template
 Hajiri keeps is the sealed one in the database, stored with the employee's consent. Files are created 0600 and folders
 0700 whatever the umask. `manage.py raw_archive` cleans files written before this release (scrub) and deletes old day
 files (purge); with GATEWAY_RAW_RETENTION_DAYS set, the gateway deletes day files older than that itself, once a day,
@@ -14,6 +16,7 @@ after queueing an audit entry (docs/gateway.md, "Raw archive").
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -66,7 +69,11 @@ PHOTO_TABLES = frozenset({'ATTPHOTO', 'USERPIC', 'BIOPHOTO'})
 #: XML <key>value</key> (a Hikvision event's cardNo, pictureURL). The group named is the label of the marker.
 _SECRET_KEY = re.compile(r'(?P<picture>content|photo|pic|image|faceurl)|(?P<template>tmp|templ|finger|palm|iris|vein|face)'
                          r'|(?P<password>passw|pwd)|(?P<card>card)|(?P<idnumber>idnum|idno)', re.IGNORECASE)
-_REMOVED = re.compile(r'\[removed [a-z]+ \d+B\]')
+_REMOVED = re.compile(r'\[removed [a-z]+ \d+B(?: sha256:[0-9a-f]{16})?\]')
+#: Labels whose marker carries the first 16 hex digits of the removed value's SHA-256, so an archived line can still be
+#: matched to the template or picture a terminal sent. Passwords, card and ID numbers get none: they are short enough
+#: that a hash would give them away.
+_HASHED = frozenset({'template', 'picture', 'blob', 'binary'})
 #: An ADMS field name, after an optional table word (`FP PIN`, `BIODATA Tmp`, `Card`).
 _ADMS_KEY = re.compile(r'\s*(?:[A-Za-z]+\s+)?([A-Za-z_][A-Za-z0-9_]{0,40})\s*')
 _JSON_FIELD = re.compile(r'"([A-Za-z_][A-Za-z0-9_]{0,63})"(\s*:\s*)"((?:[^"\\]|\\.){1,4096})"')
@@ -88,8 +95,9 @@ def _secret_label(key: str) -> str | None:
 
 
 def _marker(label: str, value: str | bytes) -> str:
-    n = len(value.encode('utf-8')) if isinstance(value, str) else len(value)
-    return f'[removed {label} {n}B]'
+    data = value.encode('utf-8') if isinstance(value, str) else bytes(value)
+    digest = f' sha256:{hashlib.sha256(data).hexdigest()[:16]}' if label in _HASHED else ''
+    return f'[removed {label} {len(data)}B{digest}]'
 
 
 class _Count:
@@ -215,14 +223,21 @@ class ArchiveFile:
     mode: int
 
 
-def archive_files(root: str) -> list[ArchiveFile]:
-    """Every day file of the archive, oldest first. Links and anything not named like a day file are left alone."""
+def serial_folders(root: str, sn: str) -> list[str]:
+    """The folders holding a serial's day files, in both schemes: its own (archive_folder) and, when it differs, the one
+    written before SEC-B-07 (safe_serial), which it may share with other serials that mapped to the same name."""
+    return [n for n in dict.fromkeys([archive_folder(sn), safe_serial(sn)]) if os.path.isdir(os.path.join(root, n))]
+
+
+def archive_files(root: str, folders: list[str] | None = None) -> list[ArchiveFile]:
+    """Every day file of the archive (or of the named folders), oldest first. Links and anything not named like a day
+    file are left alone."""
     out = []
     try:
-        folders = sorted(os.listdir(root))
+        names = sorted(os.listdir(root)) if folders is None else sorted(folders)
     except FileNotFoundError:
         return []
-    for folder in folders:
+    for folder in names:
         fpath = os.path.join(root, folder)
         if os.path.islink(fpath) or not os.path.isdir(fpath):
             continue
@@ -236,11 +251,11 @@ def archive_files(root: str) -> list[ArchiveFile]:
     return sorted(out, key=lambda f: (f.day, f.folder, f.name))
 
 
-def purge_plan(root: str, keep_days: int, now_ms: int) -> tuple[str, list[ArchiveFile]]:
+def purge_plan(root: str, keep_days: int, now_ms: int, folders: list[str] | None = None) -> tuple[str, list[ArchiveFile]]:
     """The day files a purge deletes: those dated before the cutoff, keep_days days before today (UTC); returns the
     cutoff too. keep_days=90 on 2026-11-16 keeps 2026-08-18 to 2026-11-16."""
     cutoff = iso_ms(now_ms - keep_days * DAY_MS)[:10]
-    return cutoff, [f for f in archive_files(root) if f.day < cutoff]
+    return cutoff, [f for f in archive_files(root, folders) if f.day < cutoff]
 
 
 def summarise(files: list[ArchiveFile]) -> dict:

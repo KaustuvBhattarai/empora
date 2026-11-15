@@ -2,6 +2,7 @@
 The raw archive keeps no biometric or credential payloads, is private on disk, and can be cleaned and purged (SEC-B-07).
 Everything here runs in pytest's temporary folders, on synthetic payloads; nothing touches a real archive.
 """
+import hashlib
 import os
 import stat
 import time
@@ -13,7 +14,8 @@ from django.core.management.base import CommandError
 from hajiri.db.models import AuditLog, GatewayAuditEvent
 from hajiri.devices.jobs import append_gateway_audit
 from hajiri.gateway.app import Gateway
-from hajiri.gateway.archive import RawArchive, archive_folder, read_records, redact, safe_serial, scrub_bytes
+from hajiri.gateway.archive import (RawArchive, archive_folder, read_records, redact, safe_serial, scrub_bytes,
+                                    serial_folders)
 from hajiri.gateway.config import load_config
 from hajiri.gateway.jsutil import iso_ms, utc_ms
 from hajiri.gateway.store import MemoryStore
@@ -28,6 +30,15 @@ DAY = 86_400_000
 
 def utc_day(days_ago: int = 0) -> str:
     return iso_ms(int(time.time() * 1000) - days_ago * DAY)[:10]
+
+
+def rm(label: str, value: str | bytes, hashed: bool = True) -> str:
+    """The marker that replaces a value: templates, pictures and blobs keep the first 16 hex digits of their SHA-256."""
+    data = value.encode() if isinstance(value, str) else value
+    return f'[removed {label} {len(data)}B' + (f' sha256:{hashlib.sha256(data).hexdigest()[:16]}]' if hashed else ']')
+
+
+T = rm('template', TEMPLATE)
 
 
 def mode(path) -> int:
@@ -54,10 +65,10 @@ class TestRedaction:
         out, n = redact('cdata:OPERLOG', body)
         text = out.decode()
         assert n == 3 and TEMPLATE[:16] not in text
-        assert text == ('FP PIN=1\tFID=6\tSize=1234\tValid=1\tTMP=[removed template 722B]\n'
-                        'FACE PIN=2\tFID=0\tSIZE=99\tVALID=1\tTMP=[removed template 722B]\n'
-                        'BIODATA Pin=3\tNo=0\tIndex=0\tValid=1\tDuress=0\tType=9\tMajorVer=5\tMinorVer=8\tFormat=0\t'
-                        'Tmp=[removed template 722B]\n')
+        assert T.startswith('[removed template 722B sha256:') and len(T) == 47
+        assert text == (f'FP PIN=1\tFID=6\tSize=1234\tValid=1\tTMP={T}\n'
+                        f'FACE PIN=2\tFID=0\tSIZE=99\tVALID=1\tTMP={T}\n'
+                        f'BIODATA Pin=3\tNo=0\tIndex=0\tValid=1\tDuress=0\tType=9\tMajorVer=5\tMinorVer=8\tFormat=0\tTmp={T}\n')
 
     def test_user_lines_lose_device_passwords_and_card_numbers_only(self):
         out, n = redact('cdata:OPERLOG', 'USER PIN=7\tName=Test Person\tPri=0\tPasswd=4321\tCard=[0012345]\tGrp=1\tTZ=0\n')
@@ -77,28 +88,31 @@ class TestRedaction:
         assert out.startswith(b'PIN=20261116101703-7.jpg\nSN=DEMO-01\nsize=32\nCMD=uploadphoto\n[removed binary ')
         assert b'face bytes' not in out and b'JFIF' not in out
         # Declared in a single-byte charset, the same bytes arrive as control characters instead.
-        out, n = redact('cdata:ATTPHOTO', 'PIN=7.jpg\n' + bytes(range(0x80, 0xa0)).decode('latin-1') + 'tail')
-        assert out == b'PIN=7.jpg\n[removed binary 68B]' and n == 1
+        tail = bytes(range(0x80, 0xa0)).decode('latin-1') + 'tail'
+        out, n = redact('cdata:ATTPHOTO', 'PIN=7.jpg\n' + tail)
+        assert out == f'PIN=7.jpg\n{rm("binary", tail)}'.encode() and n == 1
         out, n = redact('fdata:USERPIC', f'USERPIC PIN=7\tFileName=7.jpg\tSize=540\tContent={TEMPLATE}\n')
-        assert (out, n) == (b'USERPIC PIN=7\tFileName=7.jpg\tSize=540\tContent=[removed picture 722B]\n', 1)
+        assert (out, n) == (f'USERPIC PIN=7\tFileName=7.jpg\tSize=540\tContent={rm("picture", TEMPLATE)}\n'.encode(), 1)
 
     def test_hikvision_pictures_and_card_numbers_are_removed(self):
         out, n = redact('hikvision', HIK_MULTIPART)
         assert n == 2
         assert b'"cardNo":"[removed card 8B]"' in out and b'"name":"Test"' in out and b'"employeeNoString":"7"' in out
         assert b'JFIF' not in out and b'picture\r\n' not in out
-        assert out.endswith(b'Content-Type: image/jpeg\r\n\r\n[removed picture 26B]\r\n--MIME_boundary--\r\n')
+        picture = b'\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\r\nmore\x00picture'          # hashed as the bytes it was
+        assert out.endswith(f'Content-Type: image/jpeg\r\n\r\n{rm("picture", picture)}\r\n--MIME_boundary--\r\n'.encode())
         xml = b'<EventNotificationAlert><cardNo>998877</cardNo><name>Test</name></EventNotificationAlert>'
         assert redact('hikvision', xml) == (
             b'<EventNotificationAlert><cardNo>[removed card 6B]</cardNo><name>Test</name></EventNotificationAlert>', 1)
         out, n = redact('hikvision', b'{"faceURL":"http://10.0.0.5/pic/1.jpg","blob":"' + TEMPLATE.encode() + b'"}')
-        assert out == b'{"faceURL":"[removed picture 25B]","blob":"[removed blob 722B]"}' and n == 2
+        url = 'http://10.0.0.5/pic/1.jpg'
+        assert out == f'{{"faceURL":"{rm("picture", url)}","blob":"{rm("blob", TEMPLATE)}"}}'.encode() and n == 2
 
     def test_base64_no_field_rule_names_is_removed_too(self):
         wrapped = '\n'.join(TEMPLATE[i:i + 76] for i in range(0, 380, 76))
         out, n = redact('fdata:SOMETHING', f'X=1\tBlob={TEMPLATE}\n{wrapped}\n')
         assert TEMPLATE[:64] not in out.decode()
-        assert out.decode().startswith('X=1\tBlob=[removed blob 722B]\n[removed blob 76B]\n')
+        assert out.decode().startswith(f'X=1\tBlob={rm("blob", TEMPLATE)}\n{rm("blob", TEMPLATE[:76])}\n')
         assert n == 6
 
     @pytest.mark.parametrize('kind,body', [
@@ -145,7 +159,7 @@ class TestFolders:
     def test_the_header_counts_the_bytes_written_and_the_values_removed(self, tmp_path):
         path = RawArchive(str(tmp_path)).append('DEMO-01', 'fdata:FINGERTMP', f'PIN=1\tTMP={TEMPLATE}\n', NOW)
         data = open(path, 'rb').read()
-        body = b'PIN=1\tTMP=[removed template 722B]\n'
+        body = f'PIN=1\tTMP={T}\n'.encode()
         assert data == f'--- {iso_ms(NOW)} fdata:FINGERTMP {len(body)}B redacted=1\n'.encode() + body + b'\n'
         [r] = list(read_records(data))
         assert (r.kind, r.redacted, r.body) == ('fdata:FINGERTMP', 1, body)
@@ -163,7 +177,7 @@ class TestGatewayArchive:
         assert app.post('/iclock/fdata?SN=DEMO-01&table=FINGERTMP', f'PIN=1\tFID=0\tSize=8\tValid=1\tTMP={TEMPLATE}\n').status == 200
         [day_file] = os.listdir(tmp_path / 'DEMO-01')
         content = (tmp_path / 'DEMO-01' / day_file).read_text()
-        assert 'fdata:FINGERTMP' in content and 'TMP=[removed template 722B]' in content and TEMPLATE[:16] not in content
+        assert 'fdata:FINGERTMP' in content and f'TMP={T}' in content and TEMPLATE[:16] not in content
 
 
 def _old_archive(root):
@@ -204,7 +218,7 @@ class TestScrubCommand:
         records = list(read_records(data))
         assert [r.kind for r in records[:3]] == ['fdata:FINGERTMP', 'cdata:ATTLOG', 'hikvision']
         assert [r.redacted for r in records[:3]] == [1, 0, 2]
-        assert isinstance(records[3], bytes) and b'FACE PIN=8\tTMP=[removed template 722B]' in records[3]
+        assert isinstance(records[3], bytes) and f'FACE PIN=8\tTMP={T}'.encode() in records[3]
         assert TEMPLATE[:16].encode() in today.read_bytes()                # today's file is the running gateway's
         assert (legacy / 'notes.txt').read_text() == TEMPLATE
         assert (mode(tmp_path), mode(legacy), mode(legacy / '2026-11-10.log'), mode(today)) == (0o700, 0o700, 0o600, 0o600)
@@ -254,6 +268,18 @@ class TestPurge:
         [event] = GatewayAuditEvent.objects.filter(action='raw_archive.purge')
         assert event.after['files'] == 2 and event.after['keepDays'] == 30
         assert {f['folder'] for f in event.after['folders']} == {'DEMO-01', 'GONE_2E1'}
+
+    def test_one_terminal_is_found_under_both_folder_schemes(self, tmp_path):
+        old = utc_day(40)
+        _day_files(tmp_path, 'A_B', [old])          # before SEC-B-07, A.B, A:B and A_B all wrote here
+        _day_files(tmp_path, 'A_2EB', [old])        # A.B now
+        _day_files(tmp_path, 'OTHER', [old])
+        assert serial_folders(str(tmp_path), 'A.B') == ['A_2EB', 'A_B']
+        assert serial_folders(str(tmp_path), 'DEMO-01') == []
+        call_command('raw_archive', 'purge', '--keep-days', '30', '--dir', str(tmp_path), '--serial', 'A.B', '--apply')
+        assert sorted(os.listdir(tmp_path)) == ['OTHER']
+        [event] = GatewayAuditEvent.objects.filter(action='raw_archive.purge')
+        assert {f['folder'] for f in event.after['folders']} == {'A_2EB', 'A_B'}
 
     def test_purge_needs_a_number_of_days(self, tmp_path):
         with pytest.raises(CommandError, match='--keep-days'):

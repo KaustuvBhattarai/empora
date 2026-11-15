@@ -1,7 +1,7 @@
 """The gateway's raw archive (SEC-B-07; docs/gateway.md, "Raw archive").
 
-    manage.py raw_archive scrub [--dir PATH] [--include-today] [--apply]
-    manage.py raw_archive purge --keep-days N [--dir PATH] [--apply]
+    manage.py raw_archive scrub [--dir PATH] [--serial SN] [--include-today] [--apply]
+    manage.py raw_archive purge --keep-days N [--dir PATH] [--serial SN] [--apply]
 
 scrub rewrites the day files written before payloads were removed, as the gateway writes them now: templates, pictures,
 device passwords, card and ID numbers removed, every other byte of every record kept. It also sets the folders to 0700
@@ -9,6 +9,7 @@ and the files to 0600. purge deletes the day files dated more than N days before
 
 Without --apply both only report what they would do, in counts per folder, and change nothing. With --apply an audit
 entry is queued first (the worker appends it to the audit log within a minute), and nothing changes if it cannot be.
+--serial limits either to one terminal's folders, under both folder schemes (archive.serial_folders).
 The folder is GATEWAY_RAW_DIR as the gateway reads it, unless --dir names another. Run the command where the archive
 is: on the gateway's host, or `docker compose run --rm gateway manage raw_archive ...`. Today's files belong to the
 running gateway, so scrub leaves them alone unless --include-today is given (use it only when the gateway is stopped).
@@ -22,7 +23,7 @@ import time
 from django.core.management.base import BaseCommand, CommandError
 
 from hajiri.gateway.archive import (DIR_MODE, FILE_MODE, ArchiveFile, archive_files, delete_files, purge_plan,
-                                    scrub_bytes, summarise)
+                                    scrub_bytes, serial_folders, summarise)
 from hajiri.gateway.jsutil import iso_ms
 
 
@@ -40,6 +41,7 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument('action', choices=('scrub', 'purge'))
         parser.add_argument('--dir', help='the archive folder (default: GATEWAY_RAW_DIR as the gateway reads it)')
+        parser.add_argument('--serial', help="only this terminal's folders (its own and its folder from before SEC-B-07)")
         parser.add_argument('--keep-days', type=int, help='purge: keep the day files of the last N days (N >= 1)')
         parser.add_argument('--include-today', action='store_true',
                             help="scrub: include today's files too (only when the gateway is stopped)")
@@ -52,12 +54,16 @@ class Command(BaseCommand):
             return
         root = os.path.realpath(root)
         now = int(time.time() * 1000)
+        folders = None
+        if o['serial']:
+            folders = serial_folders(root, o['serial'])
+            self.stdout.write(f"terminal {o['serial']}: folders {', '.join(folders) or 'none'}")
         if o['action'] == 'purge':
             if o['keep_days'] is None or o['keep_days'] < 1:
                 raise CommandError('purge needs --keep-days N, at least 1')
-            self._purge(root, o['keep_days'], now, o['apply'])
+            self._purge(root, o['keep_days'], now, o['apply'], folders)
         else:
-            self._scrub(root, now, o['include_today'], o['apply'])
+            self._scrub(root, now, o['include_today'], o['apply'], folders)
 
     @staticmethod
     def _configured_dir() -> str:
@@ -85,8 +91,8 @@ class Command(BaseCommand):
             self.stdout.write('  ' + '  '.join(f'{c}={r[c]}' for c in columns))
 
     # ------------------------------------------------------------------ purge
-    def _purge(self, root: str, keep_days: int, now: int, apply: bool) -> None:
-        cutoff, files = purge_plan(root, keep_days, now)
+    def _purge(self, root: str, keep_days: int, now: int, apply: bool, only: list[str] | None) -> None:
+        cutoff, files = purge_plan(root, keep_days, now, only)
         summary = {'dir': root, 'keepDays': keep_days, 'before': cutoff, **summarise(files)}
         self.stdout.write(f'purge {root}: {summary["files"]} day files ({_size(summary["bytes"])}) dated before {cutoff} '
                           f'(keeping {keep_days} days)')
@@ -106,10 +112,10 @@ class Command(BaseCommand):
             raise CommandError(f'{len(errors)} files could not be deleted (listed above); run the purge again.')
 
     # ------------------------------------------------------------------ scrub
-    def _scrub(self, root: str, now: int, include_today: bool, apply: bool) -> None:
+    def _scrub(self, root: str, now: int, include_today: bool, apply: bool, only: list[str] | None) -> None:
         today = iso_ms(now)[:10]
-        files = archive_files(root)
-        folders = sorted({os.path.dirname(f.path) for f in files})
+        files = archive_files(root, only)
+        folders = sorted({os.path.dirname(f.path) for f in files} | {os.path.join(root, n) for n in only or ()})
         loose_dirs = [d for d in [root, *folders] if os.stat(d).st_mode & 0o077]
         loose_files = [f for f in files if f.mode & 0o077]
         totals = {'records': 0, 'redactedRecords': 0, 'removedValues': 0, 'unparsedChunks': 0}
@@ -161,7 +167,7 @@ class Command(BaseCommand):
                 self.stderr.write(f'could not rewrite {f.folder}/{f.name}: {e.strerror}')
         for d in [root, *folders]:
             self._chmod(d, DIR_MODE, errors)
-        for f in archive_files(root):
+        for f in archive_files(root, only):
             self._chmod(f.path, FILE_MODE, errors)
         self.stdout.write(f'Cleaned {len(changed)} files; folders are 0700 and files 0600. The audit entry is queued.')
         if errors:
