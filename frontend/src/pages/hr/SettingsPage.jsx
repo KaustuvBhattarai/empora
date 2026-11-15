@@ -339,7 +339,11 @@ function GenericSettings({ settingKey, title, description, value, fields, onSave
             key={f.key}
             label={f.label}
             {...(f.hint || (f.safeguard && !isAdmin)
-              ? { description: [f.hint, f.safeguard && !isAdmin ? 'Only an administrator can change this.' : null].filter(Boolean).join(' ') }
+              ? {
+                  description: [f.hint, f.safeguard && !isAdmin ? 'Only an administrator can change this.' : null]
+                    .filter(Boolean)
+                    .join(' '),
+                }
               : {})}
           >
             {control(f)}

@@ -160,9 +160,7 @@ export default function RulesPage() {
               <Field label="Approved">{view.approved_at ? fmtAd(view.approved_at) : 'Not yet'}</Field>
               <Field label="Jurisdiction">{view.jurisdiction}</Field>
               <Field label="Added by">{view.created_by_name ?? '—'}</Field>
-              <Field label="Approved by">
-                {view.approved_at ? (view.approved_by_name ?? SOURCE[view.approval_source] ?? '—') : '—'}
-              </Field>
+              <Field label="Approved by">{view.approved_at ? (view.approved_by_name ?? SOURCE[view.approval_source] ?? '—') : '—'}</Field>
               <Field label="How">{view.approved_at ? (SOURCE[view.approval_source] ?? '—') : 'Waiting for approval'}</Field>
             </SimpleGrid>
             {view.approval_note ? (
