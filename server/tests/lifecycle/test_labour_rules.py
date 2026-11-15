@@ -132,7 +132,7 @@ def test_an_exit_the_notice_does_not_cover_carries_none(world):
 
 
 def test_until_the_rules_are_approved_a_resignation_keeps_the_companys_notice_and_waits_for_people(world):
-    """An upgraded install before a platform administrator approves the proposals of migration 0017."""
+    """An upgraded install before a platform administrator approves the proposals of migration 0022."""
     w = world
     withdraw_labour_rules()
     r = api.resign(w.sita, {'proposedLastWorkingDay': plus(10)})

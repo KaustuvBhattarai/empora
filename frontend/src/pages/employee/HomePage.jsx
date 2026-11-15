@@ -268,10 +268,10 @@ export default function HomePage() {
 
   const m = me.data?.month;
   const by = m?.byStatus ?? {};
-  // My attendance opens on this month's calendar, the days behind these numbers (it reads no other filter yet).
+  // My attendance opens on this month's calendar with the days behind the number highlighted (its `show` filter).
   const monthLink = canOpen('/me/attendance') ? '/me/attendance' : null;
   // A zero has no days behind it, so it stays static.
-  const monthOpens = (n) => (monthLink && Number(n) > 0 ? { to: monthLink } : {});
+  const monthOpens = (n, show) => (monthLink && Number(n) > 0 ? { to: `${monthLink}?show=${show}` } : {});
   const presentDays = (by.Present ?? 0) + (by.WFH ?? 0) + (by.HalfDay ?? 0);
   const rowBorder = (i) => (i > 0 ? { borderTop: '1px solid var(--hj-line-soft)' } : undefined);
 
@@ -481,14 +481,14 @@ export default function HomePage() {
                 label: 'Present days',
                 value: presentDays,
                 help: 'Days this month you were present, worked from home or worked a half day.',
-                ...monthOpens(presentDays),
+                ...monthOpens(presentDays, 'present'),
               },
               {
                 key: 'late',
                 label: 'Late',
                 value: minutesToHm(m.lateMin),
                 help: 'Time you clocked in after your shift start and grace time, added up over this month.',
-                ...monthOpens(m.lateMin),
+                ...monthOpens(m.lateMin, 'late'),
                 ...(m.lateMin > 0 ? { tone: 'warn' } : {}),
               },
               {
@@ -496,14 +496,14 @@ export default function HomePage() {
                 label: 'Overtime',
                 value: minutesToHm(m.otMin),
                 help: 'Overtime worked beyond your shift this month, as recorded by attendance (before approval).',
-                ...monthOpens(m.otMin),
+                ...monthOpens(m.otMin, 'ot'),
               },
               {
                 key: 'absent',
                 label: 'Absent days',
                 value: by.Absent ?? 0,
                 help: 'Working days this month with no attendance and no approved leave.',
-                ...monthOpens(by.Absent),
+                ...monthOpens(by.Absent, 'absent'),
                 ...((by.Absent ?? 0) > 0 ? { tone: 'bad' } : {}),
               },
             ]}
