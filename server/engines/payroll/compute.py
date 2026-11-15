@@ -42,8 +42,19 @@ def _fx(v: Decimal) -> str:
 
 
 @engine_context
-def payable_fraction(paid_days: Decimal, days_in_month: int, basis: ProrationBasis) -> Decimal:
-    """Payable fraction of the month (plan §11.3). unpaid = days in month - paid days; basis days = 29-32 | 30 | 26."""
+def payable_fraction(paid_days: Decimal, days_in_month: int, basis: ProrationBasis,
+                     employed_days: Decimal | None = None) -> Decimal:
+    """Payable fraction of the month (plan §11.3). unpaid = days in month - paid days; basis days = 29-32 | 30 | 26.
+
+    `employed_days` (calendar days of the month inside the employment window; a service input, absent in the recorded
+    cases) corrects the 26-day basis for joiners and leavers (audit 05 §1.2 #9, docs/payroll-corrections.md §3.1): the
+    days outside employment are calendar days, so they count as their calendar share of the month, and only the unpaid
+    days inside employment are worth 1/26 each. A full month (employed = days in month) gives (26 - unpaid) / 26, as
+    before; someone employed 5 of 32 days is paid 5/32 instead of nothing.
+    """
+    if employed_days is not None and basis == '26_day' and days_in_month > 0:
+        unpaid_employed = dmax(0, employed_days - paid_days)
+        return dmax(0, dmin(1, employed_days / D(days_in_month) - unpaid_employed / D(26)))
     basis_days = 30 if basis == 'fixed_30' else 26 if basis == '26_day' else days_in_month
     unpaid = D(days_in_month) - paid_days
     return dmax(0, dmin(1, (D(basis_days) - unpaid) / D(basis_days)))
@@ -149,7 +160,10 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
     paid_days = D(attendance['paidDays'])
     lop_days = D(attendance['lopDays'])
     ot_hours = D(attendance['otHours'])
-    fraction = payable_fraction(paid_days, period['daysInMonth'], policy['prorationBasis'])
+    employed_days = D(attendance['employedDays']) if 'employedDays' in attendance else None
+    fraction = payable_fraction(paid_days, period['daysInMonth'], policy['prorationBasis'], employed_days)
+    partial_26 = (employed_days is not None and policy['prorationBasis'] == '26_day'
+                  and employed_days != D(period['daysInMonth']))
 
     def base(code: str) -> Decimal:
         return D(nullish(js_get(input['baseAmounts'], code), 0))
@@ -408,6 +422,11 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 basis_days = (period['daysInMonth'] if policy['prorationBasis'] == 'bs_calendar_days'
                               else 30 if policy['prorationBasis'] == 'fixed_30' else 26)
                 text = f'{_fx(before)} × {_fx(paid_days)}/{js_num_str(basis_days)} paid days = {_fx(paisa(amount * 1))}'
+                if partial_26:
+                    unpaid_employed = dmax(0, employed_days - paid_days)
+                    basis['prorated']['employedDays'] = _fx(employed_days)
+                    text = (f'{_fx(before)} × ({_fx(employed_days)}/{period["daysInMonth"]} days employed'
+                            f' − {_fx(unpaid_employed)}/26 unpaid) = {_fx(paisa(amount * 1))}')
             # A reversal or recovery line (an earning whose component allows negative amounts) stays negative, so it
             # reduces gross and taxable pay; any other negative amount is a mistake and is dropped with a flag.
             if is_neg(amount) and c['type'] != 'statistical' and not (c['type'] == 'earning' and js_truthy(c.get('allowNegative'))):

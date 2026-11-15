@@ -15,6 +15,7 @@ plus the audited paid/filed marks.
 from __future__ import annotations
 
 import pytest
+from django.test import Client
 
 from engines.payroll.numeric import D
 
@@ -205,8 +206,13 @@ def test_a_locked_settlement_debits_the_encashed_leave_once(w):
 # ---------------------------------------------------------------- 3. dated arrears
 
 def _revise(w, emp, base, from_='2026-09-01'):
+    # Backdated into locked pay: a second HR user approves it even with maker-checker off (SEC-C-04).
     r = post(w['hr'], '/assignments', {'employeeId': emp, 'structureVersionId': w['std'], 'from': from_, 'baseAmounts': base})
-    assert r.status == 201, r
+    assert r.status == 202 and r.body['backdated'] is True, r
+    inst = one("SELECT id FROM workflow_instance WHERE object_type = 'profile_change' AND object_id = %s", [r.body['requestId']])['id']
+    ok = Client().post(f'/api/v1/workflow/{inst}/approve', '{}', content_type='application/json',
+                       HTTP_AUTHORIZATION=f"Bearer {w['hr2']}")
+    assert ok.status_code == 200, ok.content
 
 
 def test_arrears_follow_the_effective_date_go_negative_and_carry_contributions(w):

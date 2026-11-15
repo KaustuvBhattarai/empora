@@ -13,6 +13,7 @@ urlpatterns = [
     path(P + 'structures', a.structures, name='api_structures'),
     path(P + 'structures/<str:id>/versions', a.structure_versions, name='api_structure_versions'),
     path(P + 'assignments', a.assignments, name='api_assignments'),
+    path(P + 'assignments/history', a.assignment_history, name='api_assignment_history'),
     path(P + 'declarations', a.declarations, name='api_declarations'),
     path(P + 'declarations/<str:employee_id>/verify', a.declaration_verify, name='api_declaration_verify'),
     path(P + 'loans', a.loans, name='api_loans'),

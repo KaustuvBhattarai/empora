@@ -692,7 +692,10 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                         'festivalMonth': emp['festival_month']}
             ot_text = to_fixed(ot_hours, 2) if run['run_type'] in OT_RUNS else '0'
             if carries_salary:
-                attendance = {'paidDays': to_fixed(paid_days, 2), 'lopDays': to_fixed(lop, 2), 'otHours': ot_text}
+                # employedDays lets the engine prorate a joiner's or leaver's month correctly on the 26-day basis
+                # (docs/payroll-corrections.md §3.1); payslips locked before it was passed keep their recorded input.
+                attendance = {'paidDays': to_fixed(paid_days, 2), 'lopDays': to_fixed(lop, 2), 'otHours': ot_text,
+                              'employedDays': to_fixed(D(employed_days), 2)}
             elif is_final:
                 # Settlement items only: no salary days (the regular run paid them), late overtime still paid.
                 attendance = {'paidDays': '0', 'lopDays': '0', 'otHours': ot_text}

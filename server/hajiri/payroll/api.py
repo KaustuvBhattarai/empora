@@ -149,6 +149,15 @@ def assignments(request):
     return Response(services.list_assignments(request.user, _query(request)))
 
 
+@extend_schema(parameters=[s.EmployeeQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def assignment_history(request):
+    # One person's salary history: in force, replaced versions, and each change with its (decrypted) amounts.
+    return Response(services.assignment_history(request.user, _query(request)))
+
+
 # ---------------------------------------------------------------- declarations, loans, tax savings
 
 @extend_schema(methods=['GET'], parameters=[s.DeclarationQueryIn], responses=dict)

@@ -9,8 +9,7 @@ from datetime import timedelta
 from decimal import localcontext
 
 from django.db import transaction
-from django.db.backends.postgresql.psycopg_any import DateRange
-from django.db.models import BooleanField, DateField, ExpressionWrapper, F, Func, Max, OuterRef, Prefetch, Q, Value
+from django.db.models import BooleanField, ExpressionWrapper, F, Max, OuterRef, Prefetch, Q, Value
 from django.db.models.functions import Coalesce, Now
 
 from engines.bs_calendar import BsRangeError, ad_to_bs
@@ -27,7 +26,7 @@ from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (Employee, Loan, LoanInstallment, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
-from . import completeness, settlement
+from . import completeness, salary_history, settlement
 from . import runs as svc
 from .filters import AssignmentFilter, LoanFilter
 from .numbers import column_row, range_text, strs
@@ -47,7 +46,7 @@ INPUT_STATUSES = (RunStatus.DRAFT, RunStatus.PREFLIGHT_FAILED, RunStatus.COMPUTE
 
 __all__ = ['CODE_RE', 'RUN_TYPES', 'require_payroll', 'list_rules', 'create_rule', 'approve_rule', 'list_components', 'check_formulas',
            'create_component', 'update_component', 'list_structures', 'create_structure', 'add_structure_version', 'list_assignments',
-           'create_assignment', 'get_declaration', 'put_declaration', 'verify_declaration', 'list_loans', 'create_loan', 'list_periods',
+           'create_assignment', 'assignment_history', 'get_declaration', 'put_declaration', 'verify_declaration', 'list_loans', 'create_loan', 'list_periods',
            'create_period', 'list_runs', 'create_run', 'create_bonus_run', 'run_payslips', 'run_detail', 'run_preflight',
            'run_lock_attendance', 'run_missing_days', 'no_shift_report', 'add_inputs', 'list_inputs', 'update_input', 'delete_input', 'compute', 'review', 'approve', 'lock',
            'publish', 'reject', 'reopen', 'cancel', 'mark', 'ssf_sheet',
@@ -349,9 +348,12 @@ def add_structure_version(user: AuthUser, id_: str, body: dict) -> dict:
 
 
 def list_assignments(user: AuthUser, query: dict) -> dict:
+    """The assignments in force, and `lockedThrough`: the end of the latest period with a locked regular run (a salary
+    starting on or before it is backdated and needs a second HR user's approval)."""
     require_payroll(user)
     qy = plain(validate(EmployeeQueryIn, query))
-    qs = AssignmentFilter(qy, queryset=SalaryAssignment.objects.for_company(_cid(user))).qs
+    cid = _cid(user)
+    qs = AssignmentFilter(qy, queryset=SalaryAssignment.objects.for_company(cid)).qs
     r = (qs.order_by('employee__emp_code', '-valid__startswith')
          .values('employee_id', 'structure_version_id', 'valid', 'base_amounts', 'created_at', emp_code=F('employee__emp_code'),
                  name_en=F('employee__name_en'), structure_code=F('structure_version__structure__code'),
@@ -360,7 +362,22 @@ def list_assignments(user: AuthUser, query: dict) -> dict:
     for a in r:
         a['valid'] = range_text(a['valid'])
         out.append(strs(a, 'employee_id', 'structure_version_id'))
-    return {'assignments': out}
+    through = (PayrollRun.objects.filter(company_id=cid, run_type=RunType.REGULAR, locked_at__isnull=False)
+               .aggregate(m=Max('period__end_ad'))['m'])
+    return {'assignments': out, 'lockedThrough': through.isoformat() if through else None}
+
+
+def assignment_history(user: AuthUser, query: dict) -> dict:
+    """GET /payroll/assignments/history?employeeId=: the salary in force, every version replaced, and each change with
+    its amounts (SEC-C-04). Payroll roles only; the amounts in the audit log are decrypted here and nowhere else."""
+    require_payroll(user)
+    qy = plain(validate(EmployeeQueryIn, query))
+    if not qy.get('employeeId'):
+        raise BadRequestError('employeeId required')
+    out = salary_history.history(_cid(user), qy['employeeId'])
+    if not out:
+        raise NotFoundError('employee not found')
+    return out
 
 
 def _checked_assignment(cid: str, b: dict) -> list[dict]:
@@ -379,23 +396,13 @@ def _checked_assignment(cid: str, b: dict) -> list[dict]:
     return sv
 
 
-def _write_assignment(b: dict, actor_id: str, extra_audit: dict | None = None) -> None:
-    start = b['from']
-    # Close the current open assignment the day before and open the new one (effective-dated, plan §9.1).
-    mine = SalaryAssignment.objects.filter(employee_id=b['employeeId'])
-    (mine.filter(valid__upper_inf=True, valid__startswith__lt=start)
-     .update(valid=Func(Func(F('valid'), function='lower'), Value(start, output_field=DateField()), function='daterange',
-                        output_field=SalaryAssignment._meta.get_field('valid'))))
-    mine.filter(valid__startswith__gte=start).delete()
-    SalaryAssignment.objects.create(employee_id=b['employeeId'], structure_version_id=b['structureVersionId'],
-                                    valid=DateRange(start, None), base_amounts=b['baseAmounts'], created_by_id=actor_id)
-    (SalaryStructureVersion.objects.filter(pk=b['structureVersionId'])
-     .update(frozen_at=Coalesce(F('frozen_at'), Now())))
-    audit('create', 'salary_assignment', actor_id=actor_id, row_id=b['employeeId'],
-          after={**b, 'baseAmounts': '***', **(extra_audit or {})})
+def _write_assignment(b: dict, actor_id: str, extra_audit: dict | None = None) -> dict:
+    """Effective-dated (plan §9.1): the assignment in force on the start date is closed the day before and later ones
+    are superseded, both kept in salary_assignment_history (SEC-C-04)."""
+    return salary_history.write_assignment(b, actor_id, extra_audit)
 
 
-def _assignment_changes(cid: str, b: dict) -> list[dict]:
+def _assignment_changes(cid: str, b: dict, backdated_through=None) -> list[dict]:
     """What the approving HR user sees for a salary request: structure, start and each amount against the current one."""
     cur = (SalaryAssignment.objects.filter(employee_id=b['employeeId'], valid__upper_inf=True)
            .values('base_amounts', name=F('structure_version__structure__name_en')).first()) or {}
@@ -404,6 +411,9 @@ def _assignment_changes(cid: str, b: dict) -> list[dict]:
     old_amounts = cur.get('base_amounts') or {}
     out = [{'field': 'structure', 'label': 'Salary structure', 'from': cur.get('name'), 'to': new_name},
            {'field': 'from', 'label': 'Effective from', 'from': None, 'to': b['from']}]
+    if backdated_through:
+        out.append({'field': 'backdated', 'label': 'Backdated', 'from': None,
+                    'to': f'changes pay already locked (up to {backdated_through.isoformat()}); an arrears run pays or recovers the difference'})
     for code in sorted(set(old_amounts) | set(b['baseAmounts'])):
         frm, to = old_amounts.get(code), b['baseAmounts'].get(code)
         if frm != to:
@@ -413,24 +423,35 @@ def _assignment_changes(cid: str, b: dict) -> list[dict]:
 
 def create_assignment(user: AuthUser, body: dict) -> dict:
     """POST /payroll/assignments. With people.policy.makerChecker on (the default) the new salary waits for a different
-    HR user's approval in the approval inbox (SEC-C-03): {'ok', 'pending': True, 'requestId'}."""
-    from hajiri.people.change_requests import create_change_request
+    HR user's approval in the approval inbox (SEC-C-03): {'ok', 'pending': True, 'requestId', 'backdated'}. A backdated
+    salary (starting on or before the end of pay already locked) always waits for that approval, even with
+    maker-checker off (SEC-C-04)."""
+    from hajiri.people.change_requests import create_change_request, second_approvers
     from hajiri.people.service import people_policy
     require_payroll(user)
     b = plain(validate(AssignmentIn, body))
     cid = _cid(user)
     assert_not_self(user, b['employeeId'], 'another HR or payroll user must set your own salary')
     _checked_assignment(cid, b)
-    if people_policy(cid)['makerChecker']:
+    through = salary_history.locked_pay_through(cid, b['employeeId'])
+    backdated = through is not None and b['from'] <= through.isoformat()
+    maker_checker = people_policy(cid)['makerChecker']
+    if maker_checker or backdated:
+        if not maker_checker and not second_approvers(cid, user.id, b['employeeId']):
+            raise ConflictError(f'this salary starts on or before {through.isoformat()}, inside pay already locked, so another HR '
+                                'user or administrator must approve it and nobody else can: add one who can, or pay the '
+                                'difference as a one-time input in an arrears or off-cycle run')
         with transaction.atomic():
             created = create_change_request(company_id=cid, employee_id=b['employeeId'], requested_by=user.id, section='salary',
-                                            value=b, reason='Salary set by HR', by_hr=True, changes=_assignment_changes(cid, b))
+                                            value=b, reason='Backdated salary set by HR' if backdated else 'Salary set by HR',
+                                            by_hr=True, changes=_assignment_changes(cid, b, through if backdated else None))
             audit('create', 'profile_change_request', actor_id=user.id, row_id=created['id'],
-                  after={'section': 'salary', 'employeeId': b['employeeId'], 'from': b['from'], 'byHr': True})
-        return {'ok': True, 'pending': True, 'requestId': created['id']}
+                  after={'section': 'salary', 'employeeId': b['employeeId'], 'from': b['from'], 'byHr': True,
+                         'backdated': backdated})
+        return {'ok': True, 'pending': True, 'requestId': created['id'], 'backdated': backdated}
     with transaction.atomic():
-        _write_assignment(b, user.id)
-    return {'ok': True}
+        r = _write_assignment(b, user.id)
+    return {'ok': True, **r}
 
 
 def apply_salary_request(*, company_id: str, employee_id: str, value: dict, actor_id: str, requested_by: str,

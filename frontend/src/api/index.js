@@ -169,6 +169,7 @@ export const payroll = {
   addVersion: (id, components) => post(`/payroll/structures/${id}/versions`, { components }),
   assignments: (employeeId) => get('/payroll/assignments', { employeeId }),
   assign: (b) => post('/payroll/assignments', b),
+  assignmentHistory: (employeeId) => get('/payroll/assignments/history', { employeeId }),
   declaration: (fiscalYearStart, employeeId) => get('/payroll/declarations', { fiscalYearStart, employeeId }),
   saveDeclaration: (b) => put('/payroll/declarations', b),
   verifyDeclaration: (employeeId, fiscalYearStart, decision, reason) =>

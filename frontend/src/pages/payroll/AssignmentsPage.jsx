@@ -1,5 +1,5 @@
-import { Button, Group, Modal, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
+import { Alert, Badge, Button, Group, Modal, NumberInput, Paper, Select, SimpleGrid, Stack, Text, Title } from '@mantine/core';
+import { IconAlertTriangle, IconHistory, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
@@ -7,7 +7,7 @@ import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { PageHeader } from '../../components/PageHeader';
-import { addDays, fmtAd, fmtMoney, todayNpt } from '../../lib/format';
+import { NPT_OFFSET_MIN, addDays, fmtAd, fmtMoney, fmtTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
@@ -20,6 +20,132 @@ function validLabel(range) {
   if (from && to) return `${fmtAd(from)} to ${fmtAd(to)}`;
   if (from) return `From ${fmtAd(from)}`;
   return to ? `Until ${fmtAd(to)}` : 'Always';
+}
+
+function Amounts({ value }) {
+  if (!value)
+    return (
+      <Text size="sm" c="dimmed">
+        Not recorded
+      </Text>
+    );
+  return (
+    <Stack gap={2} align="flex-end">
+      {Object.entries(value).map(([k, v]) => (
+        <Group key={k} gap={8} wrap="nowrap">
+          <Text size="xs" c="dimmed">
+            {k}
+          </Text>
+          <Text size="sm" className="num">
+            {fmtMoney(v, { currency: false })}
+          </Text>
+        </Group>
+      ))}
+    </Stack>
+  );
+}
+
+/** A timestamp as its Nepal date and time. */
+const stamp = (iso) =>
+  iso ? `${fmtAd(new Date(Date.parse(iso) + NPT_OFFSET_MIN * 60_000).toISOString().slice(0, 10))} at ${fmtTime(iso)}` : '—';
+const fromTo = (r) => (r.to ? `${fmtAd(r.from)} to ${fmtAd(r.to)}` : `From ${fmtAd(r.from)}`);
+
+/** One person's salary history: versions replaced by a later assignment and every change, with its amounts (SEC-C-04). */
+function SalaryHistory({ employeeId }) {
+  const h = useQuery(() => payApi.assignmentHistory(employeeId), [employeeId]);
+  const replaced = h.data?.replaced ?? [];
+  const changes = h.data?.changes ?? [];
+  return (
+    <Stack gap="sm">
+      <Group gap="xs">
+        <IconHistory size={18} stroke={1.6} />
+        <Title order={4}>Salary history</Title>
+      </Group>
+      <Text size="sm" c="dimmed">
+        What each new assignment replaced, kept exactly as it was, and who changed the salary when. Only payroll users see this.
+      </Text>
+      <DataTable
+        rows={replaced}
+        rowKey={(r) => `${r.changedAt}-${r.from}-${r.change}`}
+        loading={h.loading}
+        error={h.error}
+        onRetry={h.reload}
+        emptyTitle="Nothing replaced yet"
+        emptyHint="When a new assignment starts, the one in force is ended the day before and kept here; one that starts on or before an existing assignment replaces it, which is kept here too."
+        columns={[
+          {
+            key: 'change',
+            header: 'What happened',
+            render: (r) => (
+              <Stack gap={2}>
+                <Badge variant="light" color={r.change === 'superseded' ? 'orange' : 'gray'}>
+                  {r.change === 'superseded' ? 'Replaced' : 'Ended'}
+                </Badge>
+                <Text size="xs" c="dimmed">
+                  by the assignment from {fmtAd(r.replacedFrom)}
+                </Text>
+              </Stack>
+            ),
+          },
+          {
+            key: 'range',
+            header: 'Was effective',
+            render: (r) => (
+              <Stack gap={2}>
+                <Text size="sm">{fromTo(r)}</Text>
+                {r.toAfter ? (
+                  <Text size="xs" c="dimmed">
+                    now ends {fmtAd(r.toAfter)}
+                  </Text>
+                ) : null}
+              </Stack>
+            ),
+          },
+          { key: 'structure', header: 'Structure', render: (r) => `${r.structureCode} v${r.version}` },
+          { key: 'amounts', header: 'Amounts (NPR)', align: 'right', render: (r) => <Amounts value={r.baseAmounts} /> },
+          {
+            key: 'by',
+            header: 'Changed',
+            render: (r) => (
+              <Stack gap={2}>
+                <Text size="sm">{r.changedBy ?? '—'}</Text>
+                <Text size="xs" c="dimmed">
+                  {stamp(r.changedAt)}
+                </Text>
+              </Stack>
+            ),
+          },
+        ]}
+      />
+      {changes.length ? (
+        <Paper withBorder p="md">
+          <Text fw={600} size="sm" mb="xs">
+            Changes
+          </Text>
+          <Stack gap="xs">
+            {changes.map((c, i) => (
+              <Group key={i} justify="space-between" align="flex-start" wrap="nowrap">
+                <div>
+                  <Text size="sm">
+                    {c.from ? `Salary from ${fmtAd(c.from)}` : 'Salary change'}
+                    {c.requestedBy ? `, set by ${c.requestedBy} and approved by ${c.by ?? 'another HR user'}` : c.by ? `, by ${c.by}` : ''}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {stamp(c.at)}
+                    {c.replaced?.length
+                      ? `; replaced ${c.replaced.length} earlier ${c.replaced.length === 1 ? 'version' : 'versions'}`
+                      : ''}
+                    {c.amountsRecorded ? '' : '; amounts not recorded (changed before this version)'}
+                  </Text>
+                </div>
+                <Amounts value={c.baseAmounts} />
+              </Group>
+            ))}
+          </Stack>
+        </Paper>
+      ) : null}
+    </Stack>
+  );
 }
 
 export default function AssignmentsPage() {
@@ -37,13 +163,21 @@ export default function AssignmentsPage() {
     (s.versions ?? []).map((v) => ({ value: v.id, label: `${s.code} v${v.version}`, codes: v.components.map((c) => c.code) })),
   );
   const codes = versions.find((v) => v.value === ver)?.codes ?? [];
+  const lockedThrough = q.data?.lockedThrough;
+  const backdated = !!(lockedThrough && from && from <= lockedThrough);
   const save = async () => {
     setBusy(true);
     try {
       const base = {};
       for (const [k, v] of Object.entries(amounts)) if (/^\d+(\.\d{1,2})?$/.test(v)) base[k] = v;
       const r = await payApi.assign({ employeeId: emp, structureVersionId: ver, from: from, baseAmounts: base });
-      toast.ok(r?.pending ? 'Sent for a second HR approval. The salary applies once another HR user approves it.' : 'Salary assigned.');
+      toast.ok(
+        r?.backdated
+          ? 'Backdated: sent for a second HR approval. Once approved, an arrears run pays or recovers the difference for the locked months.'
+          : r?.pending
+            ? 'Sent for a second HR approval. The salary applies once another HR user approves it.'
+            : 'Salary assigned.',
+      );
       setOpen(false);
       await q.reload();
     } catch (e) {
@@ -56,7 +190,7 @@ export default function AssignmentsPage() {
     <Stack gap="lg">
       <PageHeader
         title="Salary assignments"
-        subtitle="Which salary structure each person is on, and their fixed monthly amounts. A new assignment ends the previous one the day before it starts."
+        subtitle="Which salary structure each person is on, and their fixed monthly amounts. A new assignment ends the previous one the day before it starts; what it replaces is kept in the person's salary history."
         actions={
           <>
             <EmployeePicker value={employeeId} onChange={setEmployeeId} label="" status="all" />
@@ -119,23 +253,11 @@ export default function AssignmentsPage() {
             key: 'amounts',
             header: 'Base amounts (NPR)',
             align: 'right',
-            render: (a) => (
-              <Stack gap={2} align="flex-end">
-                {Object.entries(a.base_amounts).map(([k, v]) => (
-                  <Group key={k} gap={8} wrap="nowrap">
-                    <Text size="xs" c="dimmed">
-                      {k}
-                    </Text>
-                    <Text size="sm" className="num">
-                      {fmtMoney(v, { currency: false })}
-                    </Text>
-                  </Group>
-                ))}
-              </Stack>
-            ),
+            render: (a) => <Amounts value={a.base_amounts} />,
           },
         ]}
       />
+      {employeeId ? <SalaryHistory employeeId={employeeId} /> : null}
       <Modal opened={open} onClose={() => setOpen(false)} title="Assign salary structure" size="lg" centered>
         <Stack>
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -149,6 +271,13 @@ export default function AssignmentsPage() {
             />
             <DateField label="Effective from" value={from} onChange={setFrom} required />
           </SimpleGrid>
+          {backdated ? (
+            <Alert variant="light" color="orange" icon={<IconAlertTriangle size={16} stroke={1.6} />} title="Backdated salary">
+              It starts on or before {fmtAd(lockedThrough)}, the end of pay already locked. Another HR user must approve it, even with
+              second approval switched off. Locked payslips stay as they are; once it applies, an arrears run pays or recovers the
+              difference.
+            </Alert>
+          ) : null}
           {codes.length ? (
             <>
               <div>
@@ -156,18 +285,24 @@ export default function AssignmentsPage() {
                   Monthly amounts (NPR)
                 </Text>
                 <Text size="xs" c="dimmed">
-                  Fill in fixed amounts such as BASIC, DA and ALLOWANCE. Leave calculated components (SSF, TDS, overtime) blank. Minimum
-                  wage: basic at least 12,170 and basic plus DA at least 19,550.
+                  Fill in fixed amounts such as BASIC, DA and ALLOWANCE. Leave calculated components (SSF, TDS, overtime) blank. A basic, or
+                  basic plus DA, below the minimum wage in force (Payroll rules) is flagged when the payroll is calculated.
                 </Text>
               </div>
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 {codes.map((c) => (
-                  <TextInput
+                  <NumberInput
                     key={c}
                     label={c}
                     value={amounts[c] ?? ''}
-                    onChange={(e) => setAmounts({ ...amounts, [c]: e.currentTarget.value })}
-                    placeholder="e.g. 40000.00"
+                    onChange={(v) => setAmounts({ ...amounts, [c]: v === '' ? '' : String(v) })}
+                    placeholder="e.g. 40,000.00"
+                    min={0}
+                    decimalScale={2}
+                    allowNegative={false}
+                    thousandSeparator=","
+                    thousandsGroupStyle="lakh"
+                    hideControls
                   />
                 ))}
               </SimpleGrid>

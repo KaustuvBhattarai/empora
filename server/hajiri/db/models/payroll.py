@@ -325,6 +325,44 @@ class SalaryAssignment(models.Model):
         return f'SalaryAssignment {self.pk}'
 
 
+class SalaryAssignmentHistory(models.Model):
+    """
+    A salary assignment as it was before a later one replaced it (SEC-C-04, docs/payroll-corrections.md §3.2).
+    salary_assignment holds the timeline in force. A new assignment that starts on or before an existing one supersedes
+    it, and the one in force on the new start date is closed the day before; in both cases the row exactly as it was is
+    kept here, with who replaced it, when, from which date and through which approval. Append-only: a trigger refuses
+    UPDATE and DELETE.
+    """
+    class Change(models.TextChoices):
+        SUPERSEDED = 'superseded', 'Superseded'
+        CLOSED = 'closed', 'Closed'
+
+    id = models.BigAutoField(primary_key=True)
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='salary_assignment_history')
+    structure_version = models.ForeignKey('SalaryStructureVersion', models.DO_NOTHING, related_name='salary_assignment_history')
+    valid = DateRangeField()
+    base_amounts = models.JSONField()
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField()
+    change = models.TextField(choices=Change)
+    # A closed assignment's range after the change; NULL for a superseded one.
+    valid_after = DateRangeField(blank=True, null=True)
+    replaced_from = models.DateField()
+    changed_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='+', db_column='changed_by', blank=True, null=True)
+    changed_at = models.DateTimeField(db_default=Now())
+    request_id = models.UUIDField(blank=True, null=True)
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'salary_assignment_history'
+        indexes = [models.Index(fields=['employee', 'changed_at'], name='salary_assignment_history_idx')]
+
+    def __str__(self):
+        return f'SalaryAssignmentHistory {self.pk}'
+
+
 class SalaryComponent(models.Model):
     class Rounding(models.TextChoices):
         PAISA = 'paisa', 'Paisa'

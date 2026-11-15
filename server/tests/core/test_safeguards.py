@@ -186,7 +186,8 @@ def test_a_new_salary_waits_for_a_second_hr_user_and_stays_hidden_from_the_emplo
     a = SalaryAssignment.objects.get(employee_id=demo['sita'])
     assert str(a.created_by_id) == checker.user_id and a.base_amounts == {'BASIC': '90000.00'}
     trail = one("SELECT after FROM audit_log WHERE table_name = 'salary_assignment' ORDER BY id DESC LIMIT 1")['after']
-    assert trail['requestedBy'] == maker.user_id and trail['baseAmounts'] == '***'
+    # The amounts are kept encrypted (SEC-C-04), never in clear.
+    assert trail['requestedBy'] == maker.user_id and set(trail['baseAmounts']) == {'protected'} and '90000' not in json.dumps(trail)
 
 
 def test_career_events_with_a_pay_or_status_effect_wait_for_a_second_hr_user(demo, login_as):
