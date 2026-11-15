@@ -25,7 +25,7 @@ from engines.bs_calendar import ad_to_bs, fiscal_year, fiscal_year_of
 
 from hajiri.attendance.service import date_range, enqueue_recompute
 from hajiri.core.audit import audit
-from hajiri.core.auth import MODULE_ROLES, AuthUser, has_module, has_role, manages
+from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_not_self, has_module, has_role, is_self, manages
 from hajiri.core.bsdate import bs_range
 from hajiri.core.clock import npt_today as _npt_today
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
@@ -345,6 +345,8 @@ def create_request(user: AuthUser, body: dict) -> dict:
     emp, t = _emp_and_type(user, b.get('employeeId'), b['leaveTypeId'])
     employee_id = emp['id']
     assert_manages(user, employee_id, 'attendance')
+    if b.get('override') and is_self(user, employee_id):
+        raise ForbiddenError('another HR user must override the worked-day check on your own leave')
     if emp['status'] != Employee.Status.ACTIVE:
         raise BadRequestError('employee is not active')
     if emp['join_date'] and b['from'] < emp['join_date']:
@@ -559,6 +561,7 @@ def adjust(user: AuthUser, body: dict) -> dict:
     t = get_leave_type(b['leaveTypeId'], user.company_id)
     if not emp or not t:
         raise NotFoundError('employee or leave type not found')
+    assert_not_self(user, b['employeeId'], 'another HR user must adjust your own leave balance')
     effective = b.get('effectiveDate') or npt_today()
     replaced = None
     with transaction.atomic():

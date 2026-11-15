@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Group, Paper, Stack, Text } from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Paper, Stack, Text, TextInput } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { settings as settingsApi } from '../api';
 import { useAuth } from '../auth/AuthProvider';
@@ -11,13 +11,23 @@ const ROLES = [
   { value: 'employee', label: 'Everyone else', hint: 'Their own attendance, leave and payslips.' },
 ];
 
-/** Settings → Security: roles that must use two-step sign-in. */
+/**
+ * Settings → Security: roles that must use two-step sign-in. Only an administrator changes it (it supervises HR), and
+ * dropping a role needs a reason that is recorded and sent to the other administrators.
+ */
 export function SecurityPolicySettings({ value, onSaved }) {
-  const { user, refresh } = useAuth();
-  const [roles, setRoles] = useState(Array.isArray(value.require2faRoles) ? value.require2faRoles : []);
+  const { user, refresh, hasRole } = useAuth();
+  const isAdmin = hasRole('admin');
+  const saved = Array.isArray(value.require2faRoles) ? value.require2faRoles : [];
+  const [roles, setRoles] = useState(saved);
+  const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => setRoles(Array.isArray(value.require2faRoles) ? value.require2faRoles : []), [value]);
+  useEffect(() => {
+    setRoles(Array.isArray(value.require2faRoles) ? value.require2faRoles : []);
+    setReason('');
+  }, [value]);
   const affectsMe = !user?.twoFactorEnabled && (user?.roles ?? []).some((r) => roles.includes(r));
+  const dropping = saved.filter((r) => !roles.includes(r));
   return (
     <Stack gap="lg">
       <Paper withBorder p="lg">
@@ -29,10 +39,24 @@ export function SecurityPolicySettings({ value, onSaved }) {
         <Checkbox.Group value={roles} onChange={setRoles}>
           <Stack gap="sm">
             {ROLES.map((r) => (
-              <Checkbox key={r.value} value={r.value} label={r.label} description={r.hint} />
+              <Checkbox key={r.value} value={r.value} label={r.label} description={r.hint} disabled={!isAdmin} />
             ))}
           </Stack>
         </Checkbox.Group>
+        {!isAdmin ? (
+          <Text size="sm" c="dimmed" mt="md">
+            Only an administrator can change who must use two-step sign-in.
+          </Text>
+        ) : null}
+        {dropping.length ? (
+          <TextInput
+            mt="md"
+            label="Why stop requiring two-step sign-in for these roles?"
+            description="Required. The reason is recorded in the audit log and sent to the other administrators."
+            value={reason}
+            onChange={(e) => setReason(e.currentTarget.value)}
+          />
+        ) : null}
         {affectsMe ? (
           <Alert mt="md" color="orange" variant="light">
             This includes you. After saving you will be asked to set up two-step sign-in before continuing.
@@ -42,10 +66,14 @@ export function SecurityPolicySettings({ value, onSaved }) {
       <Group justify="flex-end">
         <Button
           loading={busy}
+          disabled={!isAdmin || (dropping.length > 0 && reason.trim().length < 10)}
           onClick={async () => {
             setBusy(true);
             try {
-              await settingsApi.put('security.policy', { require2faRoles: roles });
+              await settingsApi.put('security.policy', {
+                require2faRoles: roles,
+                ...(dropping.length ? { reason: reason.trim() } : {}),
+              });
               toast.ok('Security settings saved.');
               onSaved();
               await refresh();

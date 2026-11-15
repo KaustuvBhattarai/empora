@@ -93,7 +93,8 @@ def test_default_chain_through_put(w):
     d = api(w['hr']).get(f"/api/v1/workflow/{inst['id']}").json()
     assert set(d) == {'instance', 'summary', 'actions'} and d['instance']['state'] == 'approved'
     assert [a['decision'] for a in d['actions']] == ['approve', 'approve']
-    assert {'step', 'decision', 'reason', 'acted_at', 'signature', 'on_behalf_of', 'actor_id', 'actor_name'} == set(d['actions'][0])
+    assert {'step', 'decision', 'reason', 'acted_at', 'signature', 'on_behalf_of', 'actor_id', 'actor_name', 'override'} == set(d['actions'][0])
+    assert [a['override'] for a in d['actions']] == [False, False]           # each step decided by its own approver
     assert api(w['foreign_hr']).get(f"/api/v1/workflow/{inst['id']}").status_code == 404
     cfg = hr.get('/api/v1/workflow/flows/config').json()
     letter = next(t for t in cfg['types'] if t['objectType'] == 'letter_request')

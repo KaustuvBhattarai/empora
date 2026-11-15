@@ -147,8 +147,12 @@ def profile_for(e: DemoEmployee, i: int, today: str) -> dict:
 
 
 def seed_profiles(ctx: DemoContext) -> None:
-    """Full profiles for everyone: personal, contact, emergency, family and nominees, education, experience, skills and IDs."""
+    """Full profiles for everyone: personal, contact, emergency, family and nominees, education, experience, skills and IDs.
+    Not the seeder's own HR officer: nobody edits their own record (SEC-A-02), another HR user or a change request
+    from My profile fills it."""
     for i, e in enumerate(ctx.employees):
+        if e.id == ctx.hr.employee_id:
+            continue
         p = profile_for(e, i, ctx.today)
         # PAN and bank details already on file (payroll may use them) are left as they are.
         pan, bank = (Employee.objects.for_company(ctx.company_id).filter(pk=e.id)
@@ -170,9 +174,15 @@ def seed_career(ctx: DemoContext) -> None:
     def at(k: int):
         return staff[k] if k < len(staff) else None
     a, b, c, d = at(0), at(3), at(5), at(7)
+    # With maker-checker on (SEC-C-03) an event waits for a second HR user, and a person has one such change at a time.
+    waiting: set[str] = set()
 
     def career(e: DemoEmployee, body: dict) -> None:
-        kit.call(f'POST /people/{e.id}/career', people.record_career, hr.user, e.id, body)
+        if e.id in waiting:
+            return
+        r = kit.call(f'POST /people/{e.id}/career', people.record_career, hr.user, e.id, body)
+        if isinstance(r, dict) and r.get('pending'):
+            waiting.add(e.id)
     if a and a.join_date:
         career(a, {'kind': 'confirmation', 'effectiveDate': add_days_iso(a.join_date, 180), 'note': 'Confirmed after six months of probation.'})
     if b and b.join_date:

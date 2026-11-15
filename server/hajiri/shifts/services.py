@@ -26,7 +26,7 @@ from django.db.models.functions import Cast
 from engines.bs_calendar import weekday_of
 from hajiri.attendance.service import date_range, enqueue_recompute
 from hajiri.core.audit import audit
-from hajiri.core.auth import MODULE_ROLES, AuthUser, has_module, has_role, manages
+from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_not_self, has_module, has_role, manages
 from hajiri.core.bsdate import bs_range
 from hajiri.core.clock import npt_today
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
@@ -347,17 +347,19 @@ def _roster_roles(user: AuthUser) -> None:
     _require(user, *MODULE_ROLES['attendance'], 'manager')
 
 
+OWN_ROSTER = 'someone else must change your own roster (your manager or HR)'
+
+
 def _manageable(user: AuthUser, employee_ids: set[str]) -> set[str]:
-    """Which of these employees (already known to be in the active company) the user may roster: assert_manages
-    without an area, for many people in one query. HR and admin every one, anyone themselves, a manager the people
-    they manage today."""
+    """Which of these employees (already known to be in the active company) the user may roster: HR and admin every
+    one, a manager the people they manage today. Nobody rosters themselves (SEC-A-10: a day rostered off is never
+    loss of pay), administrators and HR included."""
+    others = set(employee_ids) - ({user.employee_id} if user.employee_id else set())
     if has_role(user, 'hr'):
-        return set(employee_ids)
-    mine = {user.employee_id} & employee_ids if user.employee_id else set()
-    if has_role(user, 'manager') and user.employee_id and employee_ids - mine:
-        mine |= {str(i) for i in Employee.objects.filter(pk__in=employee_ids - mine)
-                 .filter(manages(user.employee_id)).values_list('id', flat=True)}
-    return mine
+        return others
+    if has_role(user, 'manager') and user.employee_id and others:
+        return {str(i) for i in Employee.objects.filter(pk__in=others).filter(manages(user.employee_id)).values_list('id', flat=True)}
+    return set()
 
 
 def _team_rosters(user: AuthUser, *, include_self: bool = False):
@@ -432,6 +434,8 @@ def save_roster(user: AuthUser, body: dict) -> dict:
         for row in rows:
             if row['employeeId'] not in known_emps:
                 raise NotFoundError(f"employee {row['employeeId']} not found")
+            if row['employeeId'] == user.employee_id:
+                raise ForbiddenError(OWN_ROSTER)
             if row['employeeId'] not in allowed:
                 raise ForbiddenError('not allowed to act for this employee')
             if row['shiftId'] and row['shiftId'] not in known_shifts:
@@ -445,10 +449,15 @@ def save_roster(user: AuthUser, body: dict) -> dict:
 
 
 def clear_roster(user: AuthUser, body: dict) -> dict:
-    """DELETE /shifts/roster: the cell goes back to the person's normal shift."""
+    """DELETE /shifts/roster: the cell goes back to the person's normal shift. Not for your own row, and not on a day
+    payroll has locked (SEC-A-10)."""
     _roster_roles(user)
     b = plain(validate(RosterDeleteIn, body))
     assert_manages(user, b['employeeId'], 'attendance')
+    if b['employeeId'] == user.employee_id:
+        raise ForbiddenError(OWN_ROSTER)
+    if _locked_days(user.company_id, [(b['employeeId'], b['localDate'])]):
+        raise ConflictError(f"attendance for {b['localDate']} is locked by payroll")
     with transaction.atomic():
         n, _ = Roster.objects.for_company(user.company_id).filter(employee_id=b['employeeId'], local_date=b['localDate']).delete()
         if n:
@@ -462,8 +471,9 @@ def copy_week(user: AuthUser, body: dict) -> dict:
     b = plain(validate(CopyWeekIn, body))
     start = date.fromisoformat(b['weekStart'])
     with transaction.atomic():
+        # Never your own row (SEC-A-10): HR and attendance users see the whole company here.
         src = list(_team_rosters(user).filter(local_date__gte=start - timedelta(days=7), local_date__lt=start)
-                   .values_list('employee_id', 'local_date', 'shift_id'))
+                   .exclude(employee_id=user.employee_id).values_list('employee_id', 'local_date', 'shift_id'))
         targets = [(str(e), (d + timedelta(days=7)).isoformat(), s) for e, d, s in src]
         locked = _locked_days(user.company_id, ((e, d) for e, d, _ in targets))
         copy = {(e, d): s for e, d, s in targets if (e, d) not in locked}
@@ -498,6 +508,7 @@ def assign_shift(user: AuthUser, body: dict) -> dict:
     """Effective-dated: the person's shift from `from` onwards; later assignments are replaced."""
     _require_module(user, 'attendance')
     b = plain(validate(AssignIn, body))
+    assert_not_self(user, b['employeeId'], 'someone else must change your own shift')
     cid = user.company_id
     if not (Employee.objects.for_company(cid).filter(pk=b['employeeId']).exists()
             and Shift.objects.for_company(cid).filter(pk=b['shiftId']).exists()):

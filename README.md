@@ -27,9 +27,9 @@ run several companies of a group from one sign-in ([Groups of companies](#groups
 | Shifts and rosters | Shifts, effective-dated assignments, weekly roster grid with publishing, shift swaps (colleague accepts, manager approves), BS holiday calendar with the 2083 default list |
 | Time tracking | Clients, projects and activities, server-clock timer, manual entries, weekly timesheets approved by the manager, comparison with attendance, rounding, billable hours and budget reports |
 | Leave | Statutory and company leave types in a set order with clubbing, double-entry ledger, sandwich rule across types, half-day and hourly leave, accrual, substitute leave, encashment, leave liability estimate, who's out |
-| Approvals | One inbox for every request type; approval flows per request type by line manager, manager's manager, department or branch head, role, named user or user group, with conditions and amount thresholds; delegation and approver absence; who-approves preview on request forms; flow verification report; signed actions, reminders and escalation |
-| Payroll and tax | Formula DSL and component graph, BS-month proration, SSF/PF/gratuity regimes, CIT with optimum-CIT suggestions, versioned income-tax schedules with TDS projection and true-up, opening balances for mid-year joiners, employee tax-saving declarations (insurance, CIT, retirement fund, medical credit, donations) approved by HR, festival allowance, loans, arrears, supplementary and final settlement, Bonus Act run, expense and travel reimbursements, held pay, HR approval, locked runs, salary sheet, payslips with optional publishing, tax and salary certificates, tax deposit, retirement fund deposit, pay variance and annual tax reports. Payroll is run entirely by HR; there is no finance role and no bank or accounting export |
-| People | Org structure (branches, departments, designations, heads), full employee profiles (family and nominees, education, experience, emergency contacts, encrypted ID numbers), effective-dated career events, profile change requests with maker-checker, field-level change history, directory and org chart, acting and deputation, milestones (anniversaries, contract ends, retirement), Know Your Employee reviews |
+| Approvals | One inbox for every request type; approval flows per request type by line manager, manager's manager, department or branch head, role, named user or user group, with conditions and amount thresholds; delegation and approver absence; who-approves preview on request forms; flow verification report; signed actions, reminders and escalation; nobody decides two steps of one request, and HR deciding a manager's step is a recorded override with a reason ([below](#approvals-and-safeguards)) |
+| Payroll and tax | Formula DSL and component graph, BS-month proration, SSF/PF/gratuity regimes, CIT with optimum-CIT suggestions, versioned income-tax schedules with TDS projection and true-up, opening balances for mid-year joiners, employee tax-saving declarations (insurance, CIT, retirement fund, medical credit, donations) approved by HR, festival allowance, loans, arrears, supplementary and final settlement, Bonus Act run, expense and travel reimbursements, held pay, approval by an HR user who did not prepare the run (on by default), locked runs, statutory rule versions approved by two platform administrators, salary sheet, payslips with optional publishing, tax and salary certificates, tax deposit, retirement fund deposit, pay variance and annual tax reports. Payroll is run entirely by HR; there is no finance role and no bank or accounting export |
+| People | Org structure (branches, departments, designations, heads), full employee profiles (family and nominees, education, experience, emergency contacts, encrypted ID numbers), effective-dated career events, profile change requests with maker-checker (on by default: bank and ID details, new salaries and job or status changes need a second HR user), field-level change history, directory and org chart, acting and deputation, milestones (anniversaries, contract ends, retirement), Know Your Employee reviews |
 | Documents | Employee documents with verification, versions and expiry alerts; letter templates with placeholders, numbered and immutable issued letters, letter requests; company policies with acknowledgement |
 | Joining and leaving | Onboarding checklists (started automatically, including hires from the careers pipeline), probation reviews and confirmation, resignations and HR-initiated exits, exit clearance, confidential exit interviews, asset register |
 | Employee relations | HR help desk with response targets; confidential grievances heard by a committee with appeal; disciplinary cases with show-cause notices and warning letters |
@@ -288,6 +288,47 @@ nothing of one company is visible from another, except in the group views below 
 Payroll stays per company (each company runs, approves and locks its own pay runs, entirely by HR); the group views
 only read locked results.
 
+## Approvals and safeguards
+
+Who may do what with pay, people and approvals.
+
+- **Four-eyes safeguards (on by default).** Two company switches are on for every new company. A company that never
+  saved them has them on too.
+  - *A different HR user approves pay runs* (Settings > Company & rules > Payroll, `payroll.policy.separateApprover`).
+    Nobody who created, calculated, overrode the pre-flight check of, added inputs to or reviewed a run approves it.
+  - *Second HR approval for bank, ID, salary and job changes* (Employees > Org structure, `people.policy.makerChecker`).
+    PAN, bank account, bank code and branch, new salary assignments, and career events with a pay or status effect
+    (promotion, transfer, designation, grade or employment type change, salary revision, confirmation, separation,
+    rehire) wait in the approval inbox until a different HR user approves them. The API answers `202` with the
+    request. The employee form refuses those job and exit fields and points to the career history. The employee is
+    told when their bank details change.
+- **Who changes a safeguard.** Only an administrator changes the two switches or the roles that must use two-step
+  sign-in. Switching a safeguard off (or dropping a role from the two-step requirement) needs a reason of at least 10
+  characters. The reason is kept in the audit log, and the company's other administrators are notified. With a
+  safeguard on and nobody else to approve, the refusal says what to do: add another HR user, or switch the safeguard
+  off with a reason.
+- **Nobody acts on their own record.** HR, payroll and attendance powers never apply to the user's own employee
+  record, administrators included: pay, tax, leave, bank and ID details, career, exits, documents, attendance, the
+  roster and their own claims. Another HR user does it, or the person asks through self-service.
+- **Approvals.** Nobody decides two steps of the same request, decides their own request, or decides one they are a
+  party to (the colleague in a shift swap). HR deciding a line manager's step, or an administrator deciding a step
+  that is not theirs, is an override: it needs a reason, is marked on the decision and in the audit log, and is left
+  out of "Approve all". A request type with no flow of its own follows the chain it ships with, and anything else
+  goes to HR. Salary and career changes raised by HR are decided by HR only and stay hidden from the employee and
+  their manager until they apply. Approval notices and reminders go only to people who may decide the step.
+- **Accounts.** An exit date closes the linked sign-in once it passes. So only an administrator can close an
+  administrator's account, only a group administrator can close (or reset, disable or re-role) the account of
+  someone with a group role, and the last administrator who can sign in is never closed.
+- **Statutory rules** (tax slabs, SSF/PF rates, minimum wage) are shared by every company on the install. A new
+  version is added and approved, by two different people, either by platform administrators (group admins of a group
+  that holds every company) in Payroll > Tax & SSF rules, or by the operator with `manage.py statutory_rules`.
+  Payroll uses approved versions only.
+- **Grievances** can be kept away from the HR users or committee members they are about (the filing form lists who
+  would handle them). The grievance page stays available when the Help desk is switched off.
+
+Existing companies keep the safeguard values they stored. Companies seeded with the switches off keep them off until
+an administrator switches them on.
+
 ## Admin commands
 
 Run from the repository root as `server/.venv/bin/python server/manage.py <command>` (or `cd server && .venv/bin/python manage.py …`).
@@ -298,6 +339,8 @@ Run from the repository root as `server/.venv/bin/python server/manage.py <comma
 | `reset_password --email a@b.c` | new password (from `--password` or `HAJIRI_PASSWORD`), clears the lockout, signs the user out everywhere |
 | `create_company --code ACME --name "Acme Pvt. Ltd."` | a company with its default leave types, workflows and settings |
 | `seed_defaults [--company DEMO]` | leave types, workflows, settings, rule versions, salary components (idempotent) |
+| `statutory_rules inventory [--pending] [--key K] [--json]` | every statutory rule version: status, how and by whom it was approved, whether it is in force, how many pay runs used it |
+| `statutory_rules add --key K --from-ad D --from-bs D --value-file F --by EMAIL` / `statutory_rules approve ID --by EMAIL` | the operator's path for install-wide rule versions: a new version waits for approval by a different account ([above](#approvals-and-safeguards)) |
 | `seed_bs_calendar` | refresh the Bikram Sambat month table |
 | `seed_demo --database-name <name> --yes` | the small demo set: company DEMO, a branch, a shift, two employees and a ZKTeco terminal DEMO-01, left pending (activate it with the address `127.0.0.1` to use the simulator) |
 | `seed_demo_suite --database <url> --yes [--company DEMO] [--only a,b]` | sample data for every HR module ([below](#demo-data)) |

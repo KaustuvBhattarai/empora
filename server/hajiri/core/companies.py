@@ -89,6 +89,27 @@ def is_group_admin(user: AuthUser) -> bool:
     return 'group_admin' in user.group_roles
 
 
+def is_platform_admin(user: AuthUser) -> bool:
+    """
+    Authority over what every company of the install shares (statutory rule versions): a group admin of a group that
+    holds every company on this install. On an install with a standalone company (no group, or several groups) nobody
+    has it in the app; the operator uses `manage.py statutory_rules` instead.
+    """
+    if not user.group_id or not is_group_admin(user) or user.must_change_password:
+        return False
+    return not _m().Company.objects.exclude(group_id=user.group_id).exists()
+
+
+def platform_admin_ids() -> list[str]:
+    """Active accounts that are platform admins (group admins of a group holding every company), [] if none."""
+    m = _m()
+    groups = list(m.CompanyGroup.objects.values_list('id', flat=True))
+    if len(groups) != 1 or m.Company.objects.exclude(group_id=groups[0]).exists():
+        return []
+    return [str(u) for u in m.GroupMember.objects.filter(group_id=groups[0], roles__contains=['group_admin'], user__status='active')
+            .values_list('user_id', flat=True)]
+
+
 # ---------------------------------------------------------------- group overview
 
 def group_overview(user: AuthUser) -> dict:

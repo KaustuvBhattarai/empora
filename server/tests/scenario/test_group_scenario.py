@@ -140,6 +140,15 @@ def test_a_holding_group_runs_three_companies_from_one_sign_in():
     assert set(mine['groupRoles']) == {'group_admin', 'group_hr'}
     for c in mine['companies']:
         assert {'admin', 'hr'} <= set(c['roles']), c
+    # The two four-eyes safeguards are on in every new company (SEC-A-03/A-04). This group runs payroll and HR with
+    # one person, so Hari, an administrator in each company, switches them off with the reason on record.
+    why = 'one HR head runs the whole group; the chair reviews payroll monthly'
+    for c in (hold, tea, trek):
+        hari.switch(c)
+        pay = next(s['value'] for s in hari.get('/api/v1/settings')['settings'] if s['key'] == 'payroll.policy')
+        assert pay['separateApprover'] is True
+        hari.put('/api/v1/settings/payroll.policy', {**pay, 'separateApprover': False, 'reason': why})
+        hari.put('/api/v1/people/policy', {'makerChecker': False, 'reason': why})
 
     # ---- 2. Policies set once in the holding company, copied to the others.
     hari.switch(hold)

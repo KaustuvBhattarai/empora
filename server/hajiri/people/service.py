@@ -13,20 +13,23 @@ from django.db.models import (BooleanField, Case, Count, ExpressionWrapper, F, F
                               Subquery, TextField, Value, When)
 from django.db.models.functions import Coalesce, JSONObject, Now
 
+from hajiri.core import safeguards
 from hajiri.core.audit import audit
-from hajiri.core.auth import AuthUser, company_id_of, has_role, is_manager_of
+from hajiri.core.auth import AuthUser, assert_not_self, company_id_of, has_role, is_manager_of
 from hajiri.core.bsdate import bs_label
 from hajiri.core.clock import npt_today
 from hajiri.core.collation import collate_key
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from hajiri.core.scoping import as_uuid, is_uuid
 from hajiri.core.settings_store import get_setting, put_setting
+from hajiri.core.users import assert_may_close_account
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (Branch, CareerEvent, Designation, Employee, EmployeeAssignment, EmployeeFieldHistory,
                               EmployeeTempAssignment, OrgUnit, ProfileChangeRequest, WorkflowInstance)
 
 from . import career as career_mod
-from .change_requests import PROFILE_CHANGE, REQ_COLS, create_change_request, decrypt_payload, req_row, req_values
+from .change_requests import (HR_ONLY_SECTIONS, PROFILE_CHANGE, REQ_COLS, create_change_request, decrypt_payload, req_row,
+                              req_values)
 from .filters import DirectoryFilter
 from .profile import SECRET_FIELDS, SECTION_LABEL, SENSITIVE_SECTIONS, apply_section, diff_section, parse_section, read_profile
 from .serializers import (REQUEST_STATUSES, AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, PolicyIn, UnitIn,
@@ -447,13 +450,19 @@ def get_policy(user: AuthUser) -> dict:
 
 
 def set_policy(user: AuthUser, body: dict) -> dict:
+    """PUT /people/policy. Maker-checker is a safeguard (SEC-A-03): only an administrator changes it, and switching it
+    off needs a `reason`, audited and sent to the other administrators."""
     _hr(user)
     company_id = company_id_of(user)
+    body, reason = safeguards.pop_reason(body)
     p = validate(PolicyIn, body)
     before = people_policy(company_id)
+    change = safeguards.check_change(user, PEOPLE_POLICY, before, p, reason)
     with transaction.atomic():
         put_setting(company_id, PEOPLE_POLICY, p, updated_by=user.id)
-        audit('update', 'company_setting', actor_id=user.id, row_id=PEOPLE_POLICY, before=before, after=p)
+        audit('update', 'company_setting', actor_id=user.id, row_id=PEOPLE_POLICY, before=before,
+              after={**p, '_safeguards': change} if change else p)
+        safeguards.notify_admins(company_id, user, PEOPLE_POLICY, change)
     return p
 
 
@@ -484,20 +493,28 @@ def request_change(user: AuthUser, body: dict) -> dict:
 
 
 def my_requests(user: AuthUser) -> list[dict]:
+    """The employee's own change requests, and HR's bank and ID edits about them (HR-raised salary and job changes are
+    not shown: they are HR's until they take effect)."""
     if not user.employee_id:
         return []
-    qs = ProfileChangeRequest.objects.for_company(company_id_of(user)).filter(employee_id=user.employee_id).order_by('-created_at')
+    qs = (ProfileChangeRequest.objects.for_company(company_id_of(user)).filter(employee_id=user.employee_id)
+          .exclude(section__in=HR_ONLY_SECTIONS).order_by('-created_at'))
     return [_with_label(req_row(r)) for r in req_values(qs)[:100]]
 
 
 def cancel_my_request(user: AuthUser, id_: str) -> None:
+    """Withdraw a pending change: the person who asked for it can. The employee cannot cancel a change HR raised about
+    them (maker-checker, SEC-A-27 note 4); the HR user who raised it, or the approver rejecting it, ends it."""
     from hajiri.workflow.services import cancel_workflow
     id_ = parse_uuid(str(id_))
     company_id = company_id_of(user)
     with transaction.atomic():
         x = ProfileChangeRequest.objects.for_company(company_id).select_for_update().filter(pk=id_).first()
-        if not x or (str(x.employee_id) != user.employee_id and str(x.requested_by_id) != user.id):
+        mine = bool(x) and str(x.requested_by_id) == user.id
+        if not x or (not mine and (str(x.employee_id) != user.employee_id or x.section in HR_ONLY_SECTIONS)):
             raise NotFoundError('change request not found')
+        if not mine:
+            raise ForbiddenError('HR raised this change and it waits for a second HR approval; ask HR to withdraw it')
         if x.status != RequestStatus.PENDING:
             raise ConflictError(f'this request is already {x.status}')
         ProfileChangeRequest.objects.filter(pk=id_).update(status=RequestStatus.CANCELLED, decided_at=Now(), decided_by_id=user.id)
@@ -538,6 +555,9 @@ def change_requests(user: AuthUser, status: str = 'pending') -> list[dict]:
     _hr(user)
     status = one_of(REQUEST_STATUSES, status or 'pending')
     qs = ProfileChangeRequest.objects.for_company(company_id_of(user))
+    if user.employee_id:
+        # An HR user does not see HR-raised salary or job changes about themselves (SEC-A-02).
+        qs = qs.exclude(employee_id=user.employee_id, section__in=HR_ONLY_SECTIONS)
     if status != 'all':
         qs = qs.filter(status=status)
     instance = WorkflowInstance.objects.filter(object_type=PROFILE_CHANGE, object_id=OuterRef('pk')).values('id')[:1]
@@ -554,13 +574,15 @@ def load_request(user: AuthUser, id_: str) -> dict:
         raise NotFoundError('change request not found')
     if not has_role(user, 'hr') and str(row['employee_id']) != user.employee_id:
         raise NotFoundError('change request not found')
+    if row['section'] in HR_ONLY_SECTIONS and (not has_role(user, 'hr') or str(row['employee_id']) == user.employee_id):
+        raise NotFoundError('change request not found')
     return row
 
 
 def request_detail(user: AuthUser, id_: str, *, reveal: bool = False) -> dict:
     row = load_request(user, id_)
     reveal = reveal and has_role(user, 'hr')
-    if row['status'] == RequestStatus.PENDING:
+    if row['status'] == RequestStatus.PENDING and row['section'] not in HR_ONLY_SECTIONS:
         changes = diff_section(str(row['employee_id']), row['section'], decrypt_payload(row), reveal=reveal)
     else:
         changes = (row['summary'] or {}).get('changes') or []
@@ -628,6 +650,7 @@ def save_section(user: AuthUser, id_: str, section: str, body) -> dict:
     company_id = company_id_of(user)
     id_ = parse_uuid(str(id_))
     employee_in(company_id, id_)
+    assert_not_self(user, id_, 'another HR user must edit your own profile; request the change from My profile')
     section, value = parse_section(str(section), body)
     policy = people_policy(company_id)
     if policy['makerChecker'] and section in SENSITIVE_SECTIONS:
@@ -716,10 +739,24 @@ def career(user: AuthUser, id_: str) -> list[dict]:
 
 
 def record_career(user: AuthUser, id_: str, body: dict) -> dict:
+    """POST /people/:id/career. With maker-checker on, an event with a pay or status effect (career.FOUR_EYES_KINDS)
+    waits for a different HR user's approval (SEC-C-03): {'pending': True, 'requestId'}."""
     _hr(user)
     company_id = company_id_of(user)
     id_ = parse_uuid(str(id_))
+    assert_not_self(user, id_, 'another HR user must record events in your own career history')
     b = career_mod.parse_career(body)
+    if b['kind'] in career_mod.FOUR_EYES_KINDS and people_policy(company_id)['makerChecker']:
+        if b['kind'] == career_mod.Kind.SEPARATION:
+            # Refused now rather than after a second HR user approves it (SEC-A-07); the approver is checked again.
+            assert_may_close_account(user, company_id, id_, b['effectiveDate'])
+        with transaction.atomic():
+            value, changes = career_mod.career_request(company_id, id_, b)
+            created = create_change_request(company_id=company_id, employee_id=id_, requested_by=user.id, section='career',
+                                            value=value, reason=b.get('note') or 'Recorded by HR', by_hr=True, changes=changes)
+            audit('create', 'profile_change_request', actor_id=user.id, row_id=created['id'],
+                  after={'section': 'career', 'kind': b['kind'], 'effectiveDate': b['effectiveDate'], 'byHr': True})
+        return {'pending': True, 'requestId': created['id'], 'request': _with_label(created)}
     with transaction.atomic():
         ev = career_mod.record_career_event(company_id=company_id, employee_id=id_, kind=b['kind'], effective_date=b['effectiveDate'],
                                             details=b['details'], note=b.get('note'), actor_id=user.id)
@@ -732,6 +769,7 @@ def cancel_career(user: AuthUser, id_: str, event_id: str) -> None:
     _hr(user)
     company_id = company_id_of(user)
     id_ = parse_uuid(str(id_))
+    assert_not_self(user, id_, 'another HR user must change your own career history')
     event_id = parse_uuid(str(event_id))
     with transaction.atomic():
         career_mod.cancel_career_event(company_id, id_, event_id)

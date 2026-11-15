@@ -389,6 +389,9 @@ export default function ApprovalsPage() {
   const q = useQuery(() => wfApi.inbox(), []);
   const [reject, setReject] = useState(null);
   const [reason, setReason] = useState('');
+  // Deciding instead of the step's own approver (HR over a line manager, an admin anywhere) needs a reason.
+  const [override, setOverride] = useState(null);
+  const [overrideReason, setOverrideReason] = useState('');
   const [detail, setDetail] = useState(null);
   const [busy, setBusy] = useState(null);
   const [confirmBulk, setConfirmBulk] = useState(false);
@@ -397,11 +400,17 @@ export default function ApprovalsPage() {
   const kinds = [...new Set(items.map((i) => i.objectType))];
   const shown = kind === 'all' ? items : items.filter((i) => i.objectType === kind);
 
-  const approve = async (it) => {
+  const approve = async (it, why) => {
+    if (it.override && !why) {
+      setOverrideReason('');
+      setOverride(it);
+      return;
+    }
     setBusy(it.instanceId);
     try {
-      await wfApi.approve(it.instanceId);
+      await wfApi.approve(it.instanceId, why ? { reason: why } : undefined);
       toast.ok('Approved.');
+      setOverride(null);
       await q.reload();
     } catch (e) {
       toast.err(e);
@@ -427,7 +436,7 @@ export default function ApprovalsPage() {
   const bulk = async () => {
     setBusy('bulk');
     try {
-      const r = await wfApi.bulkApprove(items.map((i) => i.instanceId));
+      const r = await wfApi.bulkApprove(items.filter((i) => !i.override).map((i) => i.instanceId));
       const ok = r.results.filter((x) => x.state).length;
       toast.ok(`${ok} approved${r.results.length - ok ? `, ${r.results.length - ok} failed` : ''}.`);
       await q.reload();
@@ -450,14 +459,14 @@ export default function ApprovalsPage() {
         actions={
           <>
             <DelegateApprovals />
-            {items.length > 1 ? (
+            {items.filter((i) => !i.override).length > 1 ? (
               <Button
                 variant="default"
                 leftSection={<IconChecks size={16} stroke={1.6} />}
                 loading={busy === 'bulk'}
                 onClick={() => setConfirmBulk(true)}
               >
-                Approve all ({items.length})
+                Approve all ({items.filter((i) => !i.override).length})
               </Button>
             ) : null}
           </>
@@ -532,6 +541,16 @@ export default function ApprovalsPage() {
                       {relativeTime(it.createdAt)}
                       {it.totalSteps > 1 ? `, step ${it.step + 1} of ${it.totalSteps}` : ''}
                     </Text>
+                    {it.override ? (
+                      <Badge
+                        variant="light"
+                        color="orange"
+                        size="sm"
+                        title="You would decide instead of the approver for this step; a reason is required."
+                      >
+                        Deciding for {it.stepLabel ?? 'the approver'}
+                      </Badge>
+                    ) : null}
                     <Group gap={6} wrap="nowrap">
                       <Button
                         variant="subtle"
@@ -607,13 +626,44 @@ export default function ApprovalsPage() {
         </Stack>
       </Modal>
 
+      <Modal opened={!!override} onClose={() => setOverride(null)} title="Approve instead of the approver" centered>
+        <Stack>
+          <Text size="sm" c="dimmed">
+            This step belongs to {override?.stepLabel ?? 'someone else'}. Approving it for them is recorded as an override with your reason.
+          </Text>
+          <Textarea
+            label="Reason"
+            description="At least 3 characters."
+            value={overrideReason}
+            onChange={(e) => setOverrideReason(e.currentTarget.value)}
+            autosize
+            minRows={2}
+            required
+            data-autofocus
+          />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setOverride(null)}>
+              Cancel
+            </Button>
+            <Button
+              leftSection={<IconCheck size={16} stroke={1.6} />}
+              loading={!!override && busy === override.instanceId}
+              disabled={overrideReason.trim().length < 3}
+              onClick={() => approve(override, overrideReason.trim())}
+            >
+              Approve
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
       <ConfirmDialog
         opened={confirmBulk}
         onClose={() => setConfirmBulk(false)}
         color="brand"
         title="Approve all requests?"
-        confirmLabel={`Approve ${items.length}`}
-        message={`${items.length} requests will be approved in one go. Reject any that need it first.`}
+        confirmLabel={`Approve ${items.filter((i) => !i.override).length}`}
+        message={`${items.filter((i) => !i.override).length} requests will be approved in one go. Requests you would decide for someone else's step are left out; open them one by one. Reject any that need it first.`}
         onConfirm={bulk}
       />
 

@@ -42,6 +42,9 @@ export const ROUTE_GUARDS = [
   { path: '/me/payslips', rule: EMPLOYEE, exact: true },
   { path: '/me/payslips/tax', rule: EMPLOYEE, exact: true },
   { path: '/me/help', rule: { features: ['helpdesk'] } },
+  // Grievances are a statutory channel, not a help desk add-on (SEC-C-06): open to every employee whatever the Help desk
+  // switch says.
+  { path: '/me/help/grievances', rule: EMPLOYEE, exact: true },
   { path: '/tasks', rule: { features: ['tasks'] } },
   { path: '/group', rule: { group: 'hub' } },
   { path: '/attendance', rule: ATTENDANCE_TEAM },

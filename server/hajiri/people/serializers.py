@@ -150,7 +150,8 @@ class DesignationIn(StrictSerializer):
 
 @extend_schema_serializer(component_name='PeoplePolicyIn')
 class PolicyIn(StrictSerializer):
-    makerChecker = serializers.BooleanField(default=False)
+    # Four-eyes (SEC-A-03/A-04): on unless an administrator switches it off with a reason (core/safeguards.py).
+    makerChecker = serializers.BooleanField(default=True)
 
 
 # ---------------------------------------------------------------- directory, change requests, photos

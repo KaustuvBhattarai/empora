@@ -197,8 +197,11 @@ def test_only_group_admins_add_companies_to_an_existing_group(world):
 def test_last_admin_rule_counts_group_admins(world):
     from hajiri.core.users import admin_update_user
     _, admin_b = world.session(world.admin_b)
-    # Beta has its home admin plus the group admin (admin_a, also a member admin): demoting admin_b is allowed.
-    admin_update_user(admin_b, world.admin_a.id, {'roles': ['hr']})
+    # Beta's own admin cannot change the group admin's membership (SEC-A-06: only a group administrator can) ...
+    with pytest.raises(ForbiddenError, match='only a group administrator can change their account'):
+        admin_update_user(admin_b, world.admin_a.id, {'roles': ['hr']})
+    # ... so it is set to HR directly. Beta then has its home admin plus the group admin: demoting admin_b is allowed.
+    CompanyMembership.objects.filter(user_id=world.admin_a.id, company_id=world.beta.id).update(roles=['hr'])
     _, admin_a = world.session(world.admin_a, world.beta)
     assert 'admin' in admin_a.roles                     # still admin there through the group role
     admin_update_user(admin_a, world.admin_b.id, {'roles': ['employee']})

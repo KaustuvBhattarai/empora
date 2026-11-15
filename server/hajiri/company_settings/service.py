@@ -16,7 +16,7 @@ from engines.bs_calendar import BsRangeError, ad_to_bs, format_bs, weekday_of
 
 from hajiri.attendance import repo
 from hajiri.attendance.service import date_range, latest_days
-from hajiri.core import settings_store
+from hajiri.core import safeguards, settings_store
 from hajiri.core.audit import audit
 from hajiri.core.auth import AuthUser, company_id_of, has_role
 from hajiri.core.clock import npt_today
@@ -87,15 +87,28 @@ def list_settings(user: AuthUser) -> dict:
 
 @transaction.atomic
 def put_setting(user: AuthUser, key: str, body) -> dict:
+    """
+    Save a setting. The four-eyes switches (payroll.policy.separateApprover) and the sign-in security settings are
+    for administrators only, and switching a safeguard off needs a `reason` in the body (SEC-A-03/A-04, see
+    core/safeguards.py): it is audited with the change and sent to the other administrators.
+    """
     cid = _hr(user)
     if key not in SETTING_KEYS:
         raise NotFoundError(f'unknown setting {key}')
+    reason = None
+    if key in safeguards.KEYS:
+        body, reason = safeguards.pop_reason(body)
     parsed = parse_setting(key, body)
     if key == 'attendance.policy':
         parsed['version'] = policy_version(parsed)
     before = get_setting(cid, key)
+    change = None
+    if key in safeguards.KEYS:
+        change = safeguards.check_change(user, key, before if before is not None else parse_setting(key, {}), parsed, reason)
     settings_store.put_setting(cid, key, parsed, updated_by=user.id)
-    audit('update', 'company_setting', actor_id=user.id, row_id=key, before=before, after=parsed)
+    audit('update', 'company_setting', actor_id=user.id, row_id=key, before=before,
+          after={**parsed, '_safeguards': change} if change else parsed)
+    safeguards.notify_admins(cid, user, key, change)
     return {'key': key, 'value': parsed}
 
 

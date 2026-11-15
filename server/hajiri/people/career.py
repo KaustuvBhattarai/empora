@@ -13,8 +13,10 @@ from django.db.backends.postgresql.psycopg_any import DateRange
 from django.db.models import F, FilteredRelation, Q
 from django.db.models.functions import Now
 
+from hajiri.core.audit import audit
 from hajiri.core.clock import npt_today
 from hajiri.core.errors import BadRequestError, ConflictError, NotFoundError
+from hajiri.core.users import assert_may_close_account
 from hajiri.core.validation import plain, validate
 from hajiri.db.models import Branch, CareerEvent, Designation, Employee, EmployeeAssignment, OrgUnit
 from hajiri.notifications.service import notify
@@ -39,6 +41,11 @@ CAREER_LABEL = {
 TEMPORARY_KINDS = frozenset({Kind.SUSPENSION, Kind.LEAVE_OF_ABSENCE, Kind.ACTING, Kind.DEPUTATION})
 # Events that are a record only: applied as soon as they are written.
 RECORD_KINDS = frozenset({Kind.HIRE, Kind.NOTE, Kind.SALARY_REVISION})
+
+# Events with a pay or employment-status effect: with people.policy.makerChecker on, HR's entry waits for a different HR
+# user's approval (SEC-C-03, people.service.record_career). Notes, hires, manager changes and temporary assignments do not.
+FOUR_EYES_KINDS = frozenset({Kind.PROMOTION, Kind.TRANSFER, Kind.DESIGNATION_CHANGE, Kind.GRADE_CHANGE, Kind.EMPLOYMENT_TYPE_CHANGE,
+                             Kind.SALARY_REVISION, Kind.CONFIRMATION, Kind.SEPARATION, Kind.REHIRE})
 
 EMPLOYMENT = {'regular': 'Regular', 'work_based': 'Work-based', 'time_based': 'Time-based', 'casual': 'Casual', 'part_time': 'Part-time'}
 _EVENT_COLS = ('id', 'company_id', 'employee_id', 'kind', 'effective_date', 'details', 'before', 'note', 'status', 'applied_at',
@@ -127,6 +134,8 @@ def record_career_event(*, company_id: str, employee_id: str, kind: str, effecti
     if kind == Kind.SEPARATION:
         if CareerEvent.objects.filter(employee_id=employee_id, kind=Kind.SEPARATION, status=EventStatus.SCHEDULED).exists():
             raise ConflictError('a separation is already scheduled; cancel it first')
+        # Closing an administrator's or group-role holder's account, or the last administrator's, is refused (SEC-A-07).
+        assert_may_close_account(actor_id, company_id, employee_id, eff)
         # The exit date is known as soon as the separation is recorded (payroll settles up to it); the status changes on the day after.
         Employee.objects.filter(pk=employee_id).update(exit_date=eff, updated_at=Now())
     created = CareerEvent.objects.create(company_id=company_id, employee_id=employee_id, kind=kind, effective_date=eff,
@@ -270,6 +279,63 @@ def _name(model, id_) -> str | None:
     if not id_:
         return None
     return model.objects.filter(pk=id_).values_list('name_en', flat=True).first()
+
+
+_DETAIL_LINES = (
+    # detail key, label, snapshot column it changes (None: no current value), model whose name it shows
+    ('designationId', 'Designation', 'designation', Designation), ('designation', 'Designation', 'designation', None),
+    ('grade', 'Grade', 'grade', None), ('branchId', 'Branch', 'branch_id', Branch), ('orgUnitId', 'Department', 'org_unit_id', OrgUnit),
+    ('managerId', 'Manager', 'manager_id', Employee), ('employmentType', 'Employment type', 'employment_type', None),
+    ('separationType', 'Separation type', None, None), ('revisionPercent', 'Revision (%)', None, None),
+    ('reason', 'Reason', None, None), ('endDate', 'Until', None, None),
+)
+
+
+def career_request(company_id: str, employee_id: str, b: dict) -> tuple[dict, list[dict]]:
+    """
+    Check a career event as record_career_event would, without writing it, for a maker-checker request (SEC-C-03):
+    (the value to store, the from/to lines the approving HR user sees).
+    """
+    d = parse_details(b.get('details'))
+    kind = b['kind']
+    eff = _d(b['effectiveDate'])
+    emp = Employee.objects.for_company(company_id).filter(pk=employee_id).values('join_date').first()
+    if not emp:
+        raise NotFoundError('employee not found')
+    _check_refs(company_id, employee_id, kind, d)
+    if emp['join_date'] and eff < emp['join_date'] and kind not in (Kind.HIRE, Kind.NOTE):
+        raise BadRequestError('the effective date is before the employee joined')
+    if kind == Kind.SEPARATION and CareerEvent.objects.filter(employee_id=employee_id, kind=Kind.SEPARATION,
+                                                              status=EventStatus.SCHEDULED).exists():
+        raise ConflictError('a separation is already scheduled; cancel it first')
+    now = _snapshot(employee_id, eff)
+    changes = [{'field': 'kind', 'label': 'Event', 'from': None, 'to': CAREER_LABEL[kind]},
+               {'field': 'effectiveDate', 'label': 'Effective date', 'from': None, 'to': eff.isoformat()}]
+    for key, label, col, model in _DETAIL_LINES:
+        if key not in d or (key == 'designation' and 'designationId' in d):
+            continue
+        frm = now.get(col) if col else None
+        to = d[key]
+        if model is not None:
+            to = _name(model, to) if model is not Designation else (
+                Designation.objects.filter(pk=to).values_list('name_en', flat=True).first())
+            frm = frm if model is Designation else _name(model, frm)
+        if col == 'employment_type':
+            frm, to = EMPLOYMENT.get(frm, frm) if frm else None, EMPLOYMENT.get(to, to)
+        changes.append({'field': key, 'label': label, 'from': None if frm is None else str(frm), 'to': None if to is None else str(to)})
+    value = {'kind': kind, 'effectiveDate': eff.isoformat(), 'details': d, 'note': b.get('note')}
+    return value, changes
+
+
+def apply_career_request(*, company_id: str, employee_id: str, value: dict, actor_id: str, requested_by: str,
+                         request_id: str) -> dict:
+    """An approved maker-checker career event: recorded (and applied when due) against the approver, maker audited."""
+    ev = record_career_event(company_id=company_id, employee_id=employee_id, kind=value['kind'], effective_date=value['effectiveDate'],
+                             details=value.get('details'), note=value.get('note'), actor_id=actor_id)
+    audit('create', 'career_event', actor_id=actor_id, row_id=ev['id'],
+          after={'employeeId': employee_id, 'kind': value['kind'], 'effectiveDate': value['effectiveDate'], 'status': ev['status'],
+                 'requestedBy': requested_by, 'requestId': request_id})
+    return ev
 
 
 def career_sentence(kind: str, s: dict) -> str:

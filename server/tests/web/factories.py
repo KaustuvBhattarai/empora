@@ -101,6 +101,32 @@ def require_two_factor_for(company, *roles: str) -> None:
             [company.id, json.dumps({'require2faRoles': list(roles)})])
 
 
+def make_platform_admin(home_company, *, email: str | None = None, password: str = PW, name: str | None = None) -> tuple[str, auth.AuthUser]:
+    """(session token, user) for a group admin of one group that holds EVERY company on the install (the platform role
+    for statutory rules). Puts every existing company into that group; make it after the companies the test needs."""
+    from hajiri.db.models import Company, CompanyGroup, GroupMember
+    group = CompanyGroup.objects.filter(code='PLATFORM').first() or CompanyGroup.objects.create(code='PLATFORM', name_en='Platform group')
+    Company.objects.update(group=group)
+    home = home_company if hasattr(home_company, 'id') else Company.objects.get(pk=home_company)
+    u = make_user(home, roles=('employee',), email=email, password=password, name=name)
+    GroupMember.objects.create(user_id=u.id, group_id=group.id, roles=['group_admin'])
+    token = auth.login(u.email, password).token
+    return token, auth.resolve_session(token)
+
+
+def set_safeguards(company, *, maker_checker: bool | None = None, separate_approver: bool | None = None) -> None:
+    """Store the two four-eyes switches directly (test setup; the API needs an admin and a reason to turn one off)."""
+    cid = getattr(company, 'id', company)
+    if maker_checker is not None:
+        execute("""INSERT INTO company_setting (company_id, key, value) VALUES (%s, 'people.policy', %s)
+                   ON CONFLICT (company_id, key) DO UPDATE SET value = company_setting.value || EXCLUDED.value""",
+                [cid, json.dumps({'makerChecker': maker_checker})])
+    if separate_approver is not None:
+        execute("""INSERT INTO company_setting (company_id, key, value) VALUES (%s, 'payroll.policy', %s)
+                   ON CONFLICT (company_id, key) DO UPDATE SET value = company_setting.value || EXCLUDED.value""",
+                [cid, json.dumps({'separateApprover': separate_approver})])
+
+
 def audit_actions(row_id=None) -> list[str]:
     from tests.support.sql import rows
     q = 'SELECT action FROM audit_log' + (' WHERE row_id = %s' if row_id else '') + ' ORDER BY id'

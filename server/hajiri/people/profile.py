@@ -30,6 +30,8 @@ SECTION_LABEL = {
     'personal': 'Personal details', 'contact': 'Contact and address', 'bank': 'Bank account', 'ids': 'ID documents',
     'emergency': 'Emergency contacts', 'family': 'Family and nominees', 'education': 'Education',
     'experience': 'Previous employment', 'skills': 'Skills and languages',
+    # HR-raised maker-checker requests about pay and employment (change_requests.HR_ONLY_SECTIONS), not profile sections.
+    'salary': 'Salary', 'career': 'Job and status',
 }
 # Sections whose direct edits by HR need a second HR's approval when people.policy.makerChecker is on.
 SENSITIVE_SECTIONS = ('bank', 'ids')
@@ -327,4 +329,19 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
         raise BadRequestError('unknown section')
     record_field_changes(company_id=company_id, employee_id=employee_id, changes=changes, source=source, ref_id=ref_id,
                          actor_id=actor_id)
+    if section == 'bank':
+        notify_bank_change(company_id, employee_id)
     return changes
+
+
+def notify_bank_change(company_id: str, employee_id: str) -> None:
+    """Tell the employee (in the app and by e-mail) that the bank account their salary is paid to changed, so a change
+    they did not ask for is noticed before payday (SEC-A-04)."""
+    from hajiri.notifications.service import notify
+    from .accounts import user_id_for_employee
+    uid = user_id_for_employee(str(employee_id))
+    if uid:
+        notify(company_id=str(company_id), user_id=uid, employee_id=str(employee_id), template='people.bank_changed',
+               title='Your bank details changed',
+               body='The bank account your salary is paid to was changed. If you did not ask for this, tell HR straight away.',
+               channels=('email',))

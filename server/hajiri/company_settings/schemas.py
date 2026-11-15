@@ -58,7 +58,8 @@ class PayrollPolicyIn(serializers.Serializer):
     hourlyDivisor = _int(min_value=150, max_value=260, default=208)
     payDay = _int(min_value=1, max_value=32, default=25)
     rounding = serializers.ChoiceField(('half_up_rupee', 'paisa'), default='half_up_rupee')
-    separateApprover = JsonBool(default=False)
+    # Four-eyes (SEC-A-04): on unless an administrator switches it off with a reason (core/safeguards.py).
+    separateApprover = JsonBool(default=True)
     encashmentDivisor = serializers.ChoiceField(('bs_days', 'fixed_30'), default='bs_days')
     publishOnLock = JsonBool(default=False)
 

@@ -15,10 +15,11 @@ from django.db.models import BooleanField, ExpressionWrapper, F, FilteredRelatio
 from django.db.models.functions import Now
 
 from hajiri.core.audit import audit
-from hajiri.core.auth import AuthUser, assert_manages, company_id_of, has_role, manages
+from hajiri.core.auth import AuthUser, assert_manages, assert_not_self, company_id_of, has_role, manages
 from hajiri.core.clock import npt_today
 from hajiri.core.crypto import field_cipher
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
+from hajiri.core.users import assert_may_close_account
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (AppUser, AuditLog, Branch, Designation, Employee, EmployeeAssignment, OrgUnit, Shift,
                               ShiftAssignment)
@@ -267,13 +268,17 @@ def update_employee(user: AuthUser, id_: str, body: dict) -> dict:
     _require_hr(user)
     id_ = parse_uuid(str(id_))
     company_id = company_id_of(user)
+    assert_not_self(user, id_, "another HR user must change your own employee record (use My profile to request a change)")
     b = plain(validate(EmployeeIn, body, partial=True))
     validate_refs(company_id, b, id_)
     before = _public(id_, company_id)
     if not before:
         raise NotFoundError('employee not found')
-    if (b.get('pan') or b.get('bankAccount')) and people_policy(company_id)['makerChecker']:
-        raise ConflictError("PAN and bank account changes need a second HR approval: edit them under the employee's profile (ID documents, Bank account)")
+    if b.get('exitDate') and _norm(b['exitDate']) != _norm(before['exit_date']):
+        # An exit date closes the linked account once it passes (SEC-A-07).
+        assert_may_close_account(user, company_id, id_, b['exitDate'])
+    if people_policy(company_id)['makerChecker']:
+        _maker_checked(b, before)
     stored_join = before['join_date']
     if b.get('exitDate') and stored_join and not b.get('joinDate') and _d(b['exitDate']) < stored_join:
         raise BadRequestError('exit date cannot be before join date')
@@ -302,7 +307,34 @@ def update_employee(user: AuthUser, id_: str, body: dict) -> dict:
             changes = [x for x in changes if x['field'] != 'has_pan']
         record_field_changes(company_id=company_id, employee_id=id_, changes=changes, source='hr_edit', actor_id=user.id)
         audit('update', 'employee', actor_id=user.id, row_id=id_, before=before, after=_masked(b))
+        if b.get('bankAccount') or any(_norm(b[k]) != _norm(before[col]) for k, col in (('bankCode', 'bank_code'), ('bankBranch', 'bank_branch'))
+                                       if k in b):
+            from hajiri.people.profile import notify_bank_change
+            notify_bank_change(company_id, id_)
     return _public(id_)
+
+
+def _norm(v) -> str | None:
+    return None if v in (None, '') else str(v)
+
+
+# Employee-form fields that need a second HR approval while people.policy.makerChecker is on (SEC-A-04, SEC-C-03), and
+# where to make the change instead: bank and ID details as profile requests, job and status as career events.
+_BANK_FIELDS = (('bankCode', 'bank_code'), ('bankBranch', 'bank_branch'))
+_JOB_FIELDS = (('designation', 'designation'), ('grade', 'grade'), ('employmentType', 'employment_type'), ('branchId', 'branch_id'),
+               ('orgUnitId', 'org_unit_id'), ('exitDate', 'exit_date'))
+_JOB_LABEL = {'designation': 'Designation', 'grade': 'Grade', 'employmentType': 'Employment type', 'branchId': 'Branch',
+              'orgUnitId': 'Department', 'exitDate': 'Exit date'}
+
+
+def _maker_checked(b: dict, before: dict) -> None:
+    if b.get('pan') or b.get('bankAccount') or any(k in b and _norm(b[k]) != _norm(before[col]) for k, col in _BANK_FIELDS):
+        raise ConflictError("PAN and bank account changes need a second HR approval: edit them under the employee's profile (ID "
+                            'documents, Bank account)')
+    job = [_JOB_LABEL[k] for k, col in _JOB_FIELDS if k in b and _norm(b[k]) != _norm(before[col])]
+    if job:
+        raise ConflictError(f"{', '.join(job)} changes need a second HR approval: record a promotion, transfer, employment type "
+                            "change or separation in the employee's career history instead")
 
 
 def parse_csv(text: str) -> list[list[str]]:
