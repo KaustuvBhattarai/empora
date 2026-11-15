@@ -27,13 +27,32 @@ import { SectionTitle } from '../../components/PageHeader';
 import { bsMonthLabel, fmtDateShort, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
-/** HR: attendance rules (late penalty, blocking late clock-ins, who's out) and the monthly late-arrival penalty run. */
+const unpaidOf = (l) => (l.applied ? l.applied.unpaidDays : l.unpaidDays);
+// The people behind each number on the strip.
+const SHOW = {
+  due: (l) => l.penaltyDays > 0 && !l.applied,
+  applied: (l) => !!l.applied,
+  unpaid: (l) => unpaidOf(l) > 0,
+};
+
+/**
+ * HR: attendance rules (late penalty, blocking late clock-ins, who's out) and the monthly late-arrival penalty run. URL
+ * filters: `month` = the BS month as YYYY-MM (default the current month) and `show` = due|applied|unpaid, set by the
+ * numbers on the strip.
+ */
 export default function LatePenaltiesPage() {
   const now = adToBs(todayNpt());
-  const [month, setMonth] = useState({ year: now.year, month: now.month });
+  const [f, setF] = useUrlFilters({ month: '', show: '' });
+  const mm = /^(\d{4})-(\d{2})$/.exec(f.month);
+  const month =
+    mm && Number(mm[2]) >= 1 && Number(mm[2]) <= 12 ? { year: Number(mm[1]), month: Number(mm[2]) } : { year: now.year, month: now.month };
+  const setMonth = (v) =>
+    setF({ month: v.year === now.year && v.month === now.month ? '' : `${v.year}-${String(v.month).padStart(2, '0')}` });
+  const show = SHOW[f.show] ? f.show : '';
   const policy = useQuery(() => attendanceTools.policy(), []);
   const types = useQuery(() => leaveApi.types(), []);
   const lines = useQuery(() => attendanceTools.penalties(month.year, month.month), [month.year, month.month]);
@@ -70,7 +89,9 @@ export default function LatePenaltiesPage() {
   const paidTypes = (types.data?.types ?? []).filter((t) => t.paid && !['MATERNITY', 'PATERNITY', 'MOURNING'].includes(t.code));
 
   const rows = lines.data?.lines ?? [];
-  const due = rows.filter((l) => l.penaltyDays > 0 && !l.applied);
+  const due = rows.filter(SHOW.due);
+  const shown = show ? rows.filter(SHOW[show]) : rows;
+  const pick = (key) => ({ onClick: () => setF({ show: show === key ? '' : key }), active: show === key });
   const locked = !!lines.data?.locked;
   const enabled = !!lines.data?.rule.enabled;
   const apply = async (ids) => {
@@ -220,23 +241,43 @@ export default function LatePenaltiesPage() {
         ) : null}
         <StatStrip
           stats={[
-            { key: 'late', label: 'People late', value: rows.length },
+            {
+              key: 'late',
+              label: 'People late',
+              value: rows.length,
+              help: 'People who arrived after their shift start and grace time at least once this month. Shows everyone.',
+              onClick: () => setF({ show: '' }),
+            },
             {
               key: 'due',
               label: 'Penalties to apply',
               value: enabled ? due.length : 0,
+              help: 'People whose late days reached the penalty count and whose penalty is not applied yet.',
+              ...pick('due'),
               ...(due.length && enabled ? { tone: 'warn' } : {}),
             },
-            { key: 'applied', label: 'Applied', value: rows.filter((l) => l.applied).length },
-            { key: 'unpaid', label: 'Unpaid days', value: rows.reduce((s, l) => s + (l.applied ? l.applied.unpaidDays : l.unpaidDays), 0) },
+            {
+              key: 'applied',
+              label: 'Applied',
+              value: rows.filter(SHOW.applied).length,
+              help: 'People whose penalty for this month has been applied (deducted from leave or unpaid).',
+              ...pick('applied'),
+            },
+            {
+              key: 'unpaid',
+              label: 'Unpaid days',
+              value: rows.reduce((s, l) => s + unpaidOf(l), 0),
+              help: 'Penalty days not covered by paid leave, so deducted from pay. Shows the people they belong to.',
+              ...pick('unpaid'),
+            },
           ]}
         />
         <DataTable
-          rows={rows}
+          rows={shown}
           rowKey={(l) => l.employeeId}
           loading={lines.loading}
           error={lines.error}
-          emptyTitle="Nobody was late this month"
+          emptyTitle={show ? 'Nobody to show' : 'Nobody was late this month'}
           emptyHint="Late days come from attendance: arrivals after the shift start and its grace time."
           selectable={enabled && !locked}
           selected={selected}

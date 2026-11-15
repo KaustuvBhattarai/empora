@@ -29,6 +29,7 @@ import { holidayMap } from '../../lib/bs';
 import { fmtAd, fmtDateShort, fmtTime, NPT_OFFSET_MIN, todayNpt, addDays } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
 
 /** A certificate uploaded as a file (older requests carry a reference text instead). */
@@ -49,10 +50,10 @@ function dateRange(from, to) {
 }
 
 /** Reusable request form (employee self-service and HR/manager on behalf). */
-export function LeaveApplyForm({ employeeId, onDone }) {
+export function LeaveApplyForm({ employeeId, onDone, initialTypeId = null }) {
   const types = useQuery(() => leaveApi.types(), []);
   const balances = useQuery(() => leaveApi.balances(employeeId), [employeeId]);
-  const [typeId, setTypeId] = useState(null);
+  const [typeId, setTypeId] = useState(initialTypeId);
   const [from, setFrom] = useState(todayNpt());
   const [to, setTo] = useState(todayNpt());
   const [half, setHalf] = useState(false);
@@ -260,11 +261,16 @@ export function LeaveApplyForm({ employeeId, onDone }) {
   );
 }
 
+/**
+ * The employee's balances and requests. URL filter: `type` = a leave type id; a balance number on the strip sets it,
+ * showing that type's requests and offering to request it.
+ */
 export default function LeavePage() {
   const { user } = useAuth();
   const employeeId = user?.employeeId ?? '';
   const balances = useQuery(() => leaveApi.balances(employeeId), [employeeId], { enabled: !!employeeId });
   const requests = useQuery(() => leaveApi.requests({ scope: 'own' }), [employeeId], { enabled: !!employeeId });
+  const [f, setF] = useUrlFilters({ type: '' });
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState(null);
 
@@ -278,6 +284,9 @@ export default function LeavePage() {
     }
   };
   const shown = (balances.data?.balances ?? []).filter((b) => b.paid || b.balance !== 0);
+  const picked = (balances.data?.balances ?? []).find((b) => b.leaveTypeId === f.type);
+  const allRequests = requests.data?.requests ?? [];
+  const rows = picked ? allRequests.filter((r) => r.leave_type_id === picked.leaveTypeId) : allRequests;
 
   return (
     <Stack gap="lg">
@@ -298,18 +307,36 @@ export default function LeavePage() {
             label: b.nameEn,
             value: b.available.toFixed(1),
             hint: b.pending > 0 ? `days available, ${b.pending} pending` : 'days available',
+            help: `Days of ${b.nameEn} you can still request: your balance less requests waiting for approval. Shows your ${b.nameEn} requests.`,
+            onClick: () => setF({ type: f.type === b.leaveTypeId ? '' : b.leaveTypeId }),
+            active: f.type === b.leaveTypeId,
           }))}
         />
       ) : null}
 
       <div>
-        <SectionTitle>Requests</SectionTitle>
+        <SectionTitle
+          actions={
+            picked ? (
+              <Group gap="xs">
+                <Button size="xs" variant="subtle" onClick={() => setF({ type: '' })}>
+                  Show all types
+                </Button>
+                <Button size="xs" variant="light" leftSection={<IconPlus size={14} stroke={1.6} />} onClick={() => setOpen(true)}>
+                  Request {picked.nameEn}
+                </Button>
+              </Group>
+            ) : undefined
+          }
+        >
+          {picked ? `${picked.nameEn} requests` : 'Requests'}
+        </SectionTitle>
         <DataTable
-          rows={requests.data?.requests ?? []}
+          rows={rows}
           rowKey={(r) => r.id}
           loading={requests.loading}
           error={requests.error}
-          emptyTitle="No time off requested yet"
+          emptyTitle={picked ? `No ${picked.nameEn} requests` : 'No time off requested yet'}
           emptyHint="Use Request time off to ask for leave. Your manager is notified straight away."
           onRowClick={setDetail}
           columns={[
@@ -390,7 +417,9 @@ export default function LeavePage() {
       <Drawer opened={open} onClose={() => setOpen(false)} position="right" size="md" title={<Text fw={600}>Request time off</Text>}>
         {employeeId ? (
           <LeaveApplyForm
+            key={picked?.leaveTypeId ?? 'any'}
             employeeId={employeeId}
+            initialTypeId={picked?.leaveTypeId ?? null}
             onDone={() => {
               setOpen(false);
               void requests.reload();

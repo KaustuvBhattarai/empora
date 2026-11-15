@@ -1,4 +1,4 @@
-import { Badge, Box, Group, Modal, Paper, SegmentedControl, SimpleGrid, Stack, Text, UnstyledButton } from '@mantine/core';
+import { Badge, Box, Button, Group, Modal, Paper, SegmentedControl, SimpleGrid, Stack, Text, UnstyledButton } from '@mantine/core';
 import { IconCameraOff, IconHome, IconMapPin, IconMapPinOff, IconPhotoX } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { punch as punchApi } from '../../api';
@@ -8,6 +8,7 @@ import { StatStrip } from '../../components/Kpi';
 import { SectionTitle } from '../../components/PageHeader';
 import { addDays, fmtDateLong, fmtTime, todayNpt } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const ICON = { size: 14, stroke: 1.6 };
 const dirLabel = (d) => (d === 'in' ? 'Clocked in' : d === 'out' ? 'Clocked out' : 'Punch');
@@ -75,25 +76,45 @@ function CheckinCard({ p, onOpen }) {
   );
 }
 
-/** Work-from-home check-ins with photos. Managers see their team, HR the whole company. */
+// The clock-ins behind the two filtered numbers on the strip.
+const SHOW = {
+  photo: (p) => p.direction === 'in' && !!p.photo_id && !p.photo_purged,
+  noloc: (p) => p.direction === 'in' && !p.location_shared,
+};
+
+/**
+ * Work-from-home check-ins with photos. Managers see their team, HR the whole company. URL filters: `date` (default
+ * today), `span` = day|week, `dir` = in|all and `show` = photo|noloc (set by the numbers on the strip).
+ */
 export default function RemoteCheckinsPage() {
-  const [date, setDate] = useState(todayNpt());
-  const [span, setSpan] = useState('day');
-  const [dir, setDir] = useState('in');
+  const [f, setF] = useUrlFilters({ date: '', span: 'day', dir: 'in', show: '' });
   const [open, setOpen] = useState(null);
-  const to = date ?? todayNpt();
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(f.date) ? f.date : todayNpt();
+  const span = f.span === 'week' ? 'week' : 'day';
+  const dir = f.dir === 'all' ? 'all' : 'in';
+  const show = SHOW[f.show] ? f.show : '';
+  const to = date;
   const from = span === 'week' ? addDays(to, -6) : to;
   const q = useQuery(() => punchApi.remote({ from, to }), [from, to]);
   const all = q.data?.punches ?? [];
-  const rows = dir === 'in' ? all.filter((p) => p.direction === 'in') : all;
+  const rows = show ? all.filter(SHOW[show]) : dir === 'in' ? all.filter((p) => p.direction === 'in') : all;
   const byDay = useMemo(() => {
     const m = new Map();
     for (const p of rows) m.set(p.local_date, [...(m.get(p.local_date) ?? []), p]);
     return [...m.entries()];
   }, [rows]);
   const people = new Set(all.map((p) => p.employee_id)).size;
-  const withPhoto = all.filter((p) => p.direction === 'in' && p.photo_id && !p.photo_purged).length;
-  const noLocation = all.filter((p) => p.direction === 'in' && !p.location_shared).length;
+  const withPhoto = all.filter(SHOW.photo).length;
+  const noLocation = all.filter(SHOW.noloc).length;
+  const busy = q.loading && !all.length;
+  const stat = (key, label, value, help) => ({
+    key,
+    label,
+    value: busy ? '—' : value,
+    help,
+    onClick: () => setF({ show: key === 'people' || show === key ? '' : key }),
+    ...(key === 'people' ? {} : { active: show === key }),
+  });
 
   return (
     <Stack gap="lg">
@@ -104,7 +125,7 @@ export default function RemoteCheckinsPage() {
             <SegmentedControl
               size="xs"
               value={dir}
-              onChange={(v) => setDir(v)}
+              onChange={(v) => setF({ dir: v })}
               data={[
                 { value: 'in', label: 'Clock-ins' },
                 { value: 'all', label: 'Ins and outs' },
@@ -113,13 +134,13 @@ export default function RemoteCheckinsPage() {
             <SegmentedControl
               size="xs"
               value={span}
-              onChange={(v) => setSpan(v)}
+              onChange={(v) => setF({ span: v })}
               data={[
                 { value: 'day', label: 'Day' },
                 { value: 'week', label: '7 days' },
               ]}
             />
-            <DateField value={date} onChange={setDate} maxDate={todayNpt()} w={190} />
+            <DateField value={date} onChange={(v) => setF({ date: !v || v === todayNpt() ? '' : v })} maxDate={todayNpt()} w={190} />
           </Group>
         }
       >
@@ -127,12 +148,31 @@ export default function RemoteCheckinsPage() {
       </SectionTitle>
       <StatStrip
         stats={[
-          { key: 'people', label: 'People from home', value: q.loading && !all.length ? '—' : people },
-          { key: 'photo', label: 'Clock-ins with photo', value: q.loading && !all.length ? '—' : withPhoto },
-          { key: 'noloc', label: 'Without location', value: q.loading && !all.length ? '—' : noLocation },
+          stat('people', 'People from home', people, 'Different people who clocked in or out from home in this period. Shows everyone.'),
+          stat(
+            'photo',
+            'Clock-ins with photo',
+            withPhoto,
+            'Home clock-ins whose photo is still kept (photos are deleted after the retention period).',
+          ),
+          stat('noloc', 'Without location', noLocation, 'Home clock-ins where the browser did not share a location.'),
         ]}
       />
-      {!q.loading && rows.length === 0 ? (
+      {show && !q.loading ? (
+        <Text size="sm" c="dimmed">
+          Showing {rows.length} {show === 'photo' ? 'clock-ins with a photo' : 'clock-ins without a location'}.{' '}
+          <Button variant="subtle" size="compact-sm" onClick={() => setF({ show: '' })}>
+            Show all
+          </Button>
+        </Text>
+      ) : null}
+      {!q.loading && rows.length === 0 && show ? (
+        <EmptyState
+          icon={<IconHome size={20} stroke={1.6} />}
+          title="No clock-ins match"
+          hint="Nothing in this period matches the number you chose. Show all to see every home clock-in."
+        />
+      ) : !q.loading && rows.length === 0 ? (
         <EmptyState
           icon={<IconHome size={20} stroke={1.6} />}
           title={span === 'day' ? 'Nobody clocked in from home' : 'No home clock-ins this week'}

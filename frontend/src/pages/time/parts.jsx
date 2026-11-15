@@ -376,8 +376,11 @@ const FLAG = {
   no_attendance: 'Time logged on a day with no attendance',
 };
 
-/** A week of entries, day by day, with the attendance comparison. Editing actions appear only when handlers are given. */
-export function WeekDays({ days, onEdit, onDelete, onAdd }) {
+/**
+ * A week of entries, day by day, with the attendance comparison. Editing actions appear only when handlers are given.
+ * `highlightFlagged` marks the days to check (logged time and attendance disagree) and fades the others.
+ */
+export function WeekDays({ days, onEdit, onDelete, onAdd, highlightFlagged = false }) {
   const today = todayNpt();
   return (
     <Paper withBorder radius="lg" style={{ overflow: 'hidden' }}>
@@ -386,7 +389,11 @@ export function WeekDays({ days, onEdit, onDelete, onAdd }) {
           key={d.date}
           px="md"
           py="sm"
-          style={{ borderTop: i ? '1px solid var(--hj-line-soft)' : undefined, opacity: d.date > today ? 0.55 : 1 }}
+          style={{
+            borderTop: i ? '1px solid var(--hj-line-soft)' : undefined,
+            opacity: d.date > today ? 0.55 : highlightFlagged && !d.flag ? 0.45 : 1,
+            boxShadow: highlightFlagged && d.flag ? 'inset 3px 0 0 var(--hj-warn)' : undefined,
+          }}
         >
           <Group justify="space-between" wrap="nowrap" gap="sm">
             <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>

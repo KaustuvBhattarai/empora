@@ -19,6 +19,9 @@ export default function AttendanceUploadPage() {
   const [check, setCheck] = useState(null);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  // Which preview rows to show (the numbers on the strip set it). Kept on the page, not in the URL: it belongs to the
+  // file just checked, which a link cannot carry.
+  const [show, setShow] = useState('');
   const history = useQuery(() => attendanceTools.uploads(), []);
 
   const pick = async (f) => {
@@ -30,6 +33,7 @@ export default function AttendanceUploadPage() {
     const csv = await f.text();
     setFile({ name: f.name, csv });
     setCheck(null);
+    setShow('');
     setBusy(true);
     try {
       setCheck(await attendanceTools.checkUpload(csv));
@@ -60,6 +64,8 @@ export default function AttendanceUploadPage() {
   };
 
   const rows = check?.rows ?? [];
+  const shown = show === 'ok' ? rows.filter((r) => !r.errors.length) : show === 'bad' ? rows.filter((r) => r.errors.length > 0) : rows;
+  const pickRows = (key) => ({ onClick: () => setShow(show === key ? '' : key), active: show === key });
   return (
     <Stack gap="xl">
       <Paper withBorder radius="lg" p="lg">
@@ -110,9 +116,22 @@ export default function AttendanceUploadPage() {
             <>
               <StatStrip
                 stats={[
-                  { key: 'rows', label: 'Rows', value: rows.length },
-                  { key: 'ok', label: 'Ready', value: check.valid },
-                  { key: 'bad', label: 'With errors', value: check.invalid, ...(check.invalid ? { tone: 'bad' } : {}) },
+                  {
+                    key: 'rows',
+                    label: 'Rows',
+                    value: rows.length,
+                    help: 'Rows read from the file. Shows every row.',
+                    onClick: () => setShow(''),
+                  },
+                  { key: 'ok', label: 'Ready', value: check.valid, help: 'Rows that passed every check.', ...pickRows('ok') },
+                  {
+                    key: 'bad',
+                    label: 'With errors',
+                    value: check.invalid,
+                    help: 'Rows that must be fixed in the file before anything can be saved.',
+                    ...pickRows('bad'),
+                    ...(check.invalid ? { tone: 'bad' } : {}),
+                  },
                 ]}
               />
               {check.invalid ? (
@@ -142,7 +161,7 @@ export default function AttendanceUploadPage() {
                 </Paper>
               )}
               <DataTable
-                rows={rows}
+                rows={shown}
                 rowKey={(r) => String(r.line)}
                 highlight={(r) => r.errors.length > 0}
                 maxHeight={480}
