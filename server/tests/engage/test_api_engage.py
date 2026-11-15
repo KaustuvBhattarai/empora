@@ -407,6 +407,15 @@ def test_suggestions_store_no_author_hr_replies_and_can_share_the_answer(w):
     assert ram.post('/suggestions', {'body': 'One idea too many'}).status_code == 409
     assert foreign.get('/suggestions/public').json()['suggestions'] == []
     assert foreign.get('/suggestions').json()['suggestions'] == []
+    # "To handle" is filtered on the server, paged, with the true number (audit 04 §13 E23).
+    page = hr.get('/suggestions', {'status': 'open', 'limit': 2}).json()
+    assert page['total'] == 5 and page['more'] is True and len(page['suggestions']) == 2
+    assert all(x['status'] in ('new', 'reviewed') for x in page['suggestions'])
+    rest = hr.get('/suggestions', {'status': 'open', 'limit': 2, 'offset': 4}).json()
+    assert rest['total'] == 5 and rest['more'] is False and len(rest['suggestions']) == 1
+    seen = {x['id'] for x in page['suggestions']} | {x['id'] for x in rest['suggestions']}
+    assert sid not in seen and len(seen) == 3
+    assert hr.get('/suggestions', {'status': 'answered'}).json()['total'] == 1
     set_features_off(w.co, 'suggestions')
     assert sita.get('/suggestions/public').json() == {'error': 'feature off', 'feature': 'suggestions'}
 

@@ -227,7 +227,7 @@ class LifecycleTaskComment(models.Model):
     body = models.TextField()
     created_at = models.DateTimeField(db_default=Now())
 
-    company_scope = 'author__company'
+    company_scope = 'task__company'          # the task's company, not the author's home (SEC-C-01)
     objects = CompanyQuerySet.as_manager()
 
     class Meta:

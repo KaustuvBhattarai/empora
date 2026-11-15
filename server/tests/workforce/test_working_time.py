@@ -17,7 +17,7 @@ pytestmark = pytest.mark.django_db
 J = 'application/json'
 START = date(2030, 3, 3)      # a Sunday
 END = START + timedelta(days=27)
-proposal = importlib.import_module('hajiri.db.migrations.0020_working_time_rule_proposed')
+proposal = importlib.import_module('hajiri.db.migrations.0026_working_time_rule_proposed')
 
 
 def _approved_rule():

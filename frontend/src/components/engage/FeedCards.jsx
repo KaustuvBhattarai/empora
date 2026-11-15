@@ -206,6 +206,22 @@ export function AnnouncementCard({ a, onChanged }) {
               >
                 {a.pinned ? 'Unpin' : 'Pin to top'}
               </Menu.Item>
+              {a.popup ? (
+                <Menu.Item
+                  leftSection={<IconPin size={14} />}
+                  onClick={async () => {
+                    try {
+                      await engage.editAnnouncement(a.id, { popup: false });
+                      toast.ok('It no longer pops up after sign-in.');
+                      onChanged();
+                    } catch (e) {
+                      toast.err(e);
+                    }
+                  }}
+                >
+                  Stop the pop-up
+                </Menu.Item>
+              ) : null}
               <Menu.Item
                 color="red"
                 leftSection={<IconTrash size={14} />}

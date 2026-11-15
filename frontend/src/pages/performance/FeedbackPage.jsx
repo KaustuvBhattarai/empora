@@ -1,4 +1,4 @@
-import { Badge, Button, Group, Modal, Paper, SegmentedControl, Select, Stack, Switch, Text, Textarea } from '@mantine/core';
+import { Badge, Button, Group, Modal, Paper, SegmentedControl, Stack, Switch, Text, Textarea } from '@mantine/core';
 import { IconMessageCircle, IconSend } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider';
@@ -158,7 +158,6 @@ export default function FeedbackPage() {
 }
 
 function GiveModal({ opened, request, onClose, onDone, me }) {
-  const colleagues = useQuery(() => perfApi.colleagues(), [opened], { enabled: opened && !request });
   const [to, setTo] = useState(null);
   const [body, setBody] = useState('');
   const [priv, setPriv] = useState(false);
@@ -188,17 +187,7 @@ function GiveModal({ opened, request, onClose, onDone, me }) {
             “{request.prompt}”
           </Text>
         ) : null}
-        {!request ? (
-          <Select
-            label="To"
-            searchable
-            value={to}
-            onChange={setTo}
-            data={(colleagues.data?.colleagues ?? [])
-              .filter((c) => c.id !== me)
-              .map((c) => ({ value: c.id, label: `${c.name_en}${c.designation ? `, ${c.designation}` : ''}` }))}
-          />
-        ) : null}
+        {!request ? <ColleaguePicker label="To" multiple={false} value={to} onChange={setTo} exclude={me ? [me] : []} /> : null}
         <Textarea
           label="Feedback"
           placeholder="Be specific: what happened, the effect, and what to keep or change"

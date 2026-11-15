@@ -164,6 +164,9 @@ class DirectoryQuery(serializers.Serializer):
     branchId = serializers.UUIDField(required=False)
     # The people behind the summary's "Joined in the last 30 days" (join date within the last N days).
     joinedWithin = serializers.IntegerField(required=False, min_value=1, max_value=366)
+    # One page of the list (audit 04 §13 E21): the response says how many match in all and whether more follow.
+    limit = serializers.IntegerField(required=False, min_value=1, max_value=1000, default=1000)
+    offset = serializers.IntegerField(required=False, min_value=0, default=0)
 
 
 class AnyValueField(serializers.Field):

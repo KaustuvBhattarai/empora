@@ -129,6 +129,28 @@ def test_manager_sees_reports_only_and_other_tenants_are_not_found(w):
     assert r.status_code == 400 and r.json()['error'] == 'validation'
 
 
+def test_personal_and_statutory_fields_go_to_hr_payroll_and_the_employee_only(w):
+    """SEC-A-18 (WP9): managers and attendance admins read the work fields of the employee list and page; HR, payroll
+    admins and the employee themselves also read the statutory ids, bank details and the fields tax needs."""
+    from hajiri.employees.service import PERSONAL_FIELDS
+    execute("UPDATE employee SET dob = '1990-01-01', marital_status = 'couple', ssf_id = 'SSF1', bank_code = 'NIC' "
+            "WHERE id = %s", [w.sita_id])
+    att = make_user(w.company, roles=['attendance_admin'])
+    pay = make_user(w.company, roles=['payroll_admin'])
+    for user, sees in ((w.ram, False), (att, False), (pay, True), (w.hr, True), (w.sita, True)):
+        row = Api(user).get(f'/employees/{w.sita_id}').json()['employee']
+        assert (PERSONAL_FIELDS <= set(row) if sees else not PERSONAL_FIELDS & set(row)), user.roles
+        assert {'emp_code', 'designation', 'branch_name', 'manager_id'} <= set(row)
+        if sees:
+            assert (row['dob'], row['ssf_id'], row['bank_code']) == ('1990-01-01', 'SSF1', 'NIC')
+    listed = Api(w.ram).get('/employees').json()['employees']
+    assert not PERSONAL_FIELDS & set(next(e for e in listed if e['id'] == w.sita_id))
+    mine = next(e for e in listed if e['id'] == w.ram_id)                 # a manager's own row keeps everything
+    assert PERSONAL_FIELDS <= set(mine)
+    assert not PERSONAL_FIELDS & set(Api(att).get('/employees').json()['employees'][0])
+    assert PERSONAL_FIELDS <= set(Api(pay).get('/employees').json()['employees'][0])
+
+
 def test_patch_changes_only_fields_sent_and_exit_dates(w):
     hr = Api(w.hr)
     execute("UPDATE employee SET ot_eligible = false, name_ne = 'पुरानो' WHERE id = %s", [w.ram_id])
@@ -138,9 +160,10 @@ def test_patch_changes_only_fields_sent_and_exit_dates(w):
     assert (e['name_ne'], e['ot_eligible'], e['weekly_off_days'], e['regime']) == ('राम', False, [6], 'ssf')
     assert hr.patch(f'/employees/{w.ram_id}', {'joinDate': '2026-03-01', 'exitDate': '2026-02-01'}).status_code == 400
     hr.patch(f'/employees/{w.ram_id}', {'joinDate': '2026-01-01'})
-    assert hr.patch(f'/employees/{w.ram_id}', {'exitDate': '2025-12-31'}).status_code == 400
-    assert hr.patch(f'/employees/{w.ram_id}', {'exitDate': '2026-12-31'}).json()['employee']['status'] == 'exited'
-    assert hr.patch(f'/employees/{w.ram_id}', {'exitDate': None}).json()['employee']['status'] == 'active'
+    # The exit date is set by recording an exit (clearance runs first), never from the form.
+    r = hr.patch(f'/employees/{w.ram_id}', {'exitDate': '2026-12-31'})
+    assert r.status_code == 409 and 'recording an exit under Exits' in r.json()['error']
+    assert hr.get(f'/employees/{w.ram_id}').json()['employee']['status'] == 'active'
     # Work from home (work-from-home.test.ts).
     assert hr.patch(f'/employees/{w.ram_id}', {'workFromHome': True}).status_code == 200
     assert hr.get(f'/employees/{w.ram_id}').json()['employee']['work_from_home'] is True
@@ -148,7 +171,8 @@ def test_patch_changes_only_fields_sent_and_exit_dates(w):
 
 def test_assignment_history(w):
     hr = Api(w.hr)
-    hr.patch(f'/employees/{w.peer_id}', {'managerId': w.ram_id})
+    assert hr.post(f'/people/{w.peer_id}/career', {'kind': 'manager_change', 'effectiveDate': '2026-01-01',
+                                                   'details': {'managerId': w.ram_id}}).status_code == 201
     r = hr.get(f'/employees/{w.peer_id}/assignments')
     assert r.status_code == 200 and set(r.json()) == {'assignments'}
     a = r.json()['assignments']

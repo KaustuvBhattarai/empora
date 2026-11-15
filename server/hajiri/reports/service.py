@@ -233,8 +233,9 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
                           ('encashable', 'Encashable'), ('liability_npr', 'Liability (NPR)')), out, 'leave-balances')
 
     if name == 'headcount':
+        # A manager counts the people they manage, like every other report here, not the company (SEC-A-27 note 6).
         _q(FormatQuery, query)
-        found = list(Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE)
+        found = list(Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE).filter(team(user, 'id'))
                      .annotate(branch_name=Coalesce(placement(today, 'branch__name_en'), Value('(no branch)'), output_field=TextField()),
                                unit_name=Coalesce(placement(today, 'org_unit__name_en'), Value('(no unit)'), output_field=TextField()),
                                employment=placement(today, 'employment_type'))
@@ -289,10 +290,19 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
                            reason=KT('raw__reason'))
                  .order_by('punched_at')
                  .values('id', 'local_date', 'punched_at', 'direction', 'verify_mode', 'source', 'device_sn', 'ingested_at',
-                         'supersedes_id', 'superseded', 'reason'))
-        out = [{**x, 'time': npt_hhmm(x['punched_at'])} for x in found]
+                         'supersedes_id', 'superseded', 'reason', 'vendor', 'device_user_pin', 'device_local_time',
+                         'idempotency_key', 'gateway_signature', 'signing_key_id'))
+        # Each punch's gateway signature is checked as it is exported (SEC-B-16, hajiri.devices.signatures).
+        from hajiri.devices.signatures import punch_signature_statuses
+        found = list(found)
+        signed = punch_signature_statuses(found)
+        keep = ('id', 'local_date', 'punched_at', 'direction', 'verify_mode', 'source', 'device_sn', 'ingested_at',
+                'supersedes_id', 'superseded', 'reason')
+        out = [{**{k: x[k] for k in keep}, 'time': npt_hhmm(x['punched_at']), 'signature': signed[str(x['id'])]}
+               for x in found]
         return Table(cols(('local_date', 'Date'), ('time', 'Time'), ('direction', 'Direction'), ('verify_mode', 'Verify'),
-                          ('source', 'Source'), ('device_sn', 'Device'), ('superseded', 'Superseded'), ('reason', 'Reason')),
+                          ('source', 'Source'), ('device_sn', 'Device'), ('superseded', 'Superseded'), ('reason', 'Reason'),
+                          ('signature', 'Signature')),
                      out, f"punches-{q['employeeId']}")
 
     raise NotFoundError('not found')

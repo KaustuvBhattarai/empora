@@ -20,6 +20,7 @@ import { learning as lrnApi, performance as perfApi } from '../../api/performanc
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ExpandableText } from '../../components/ExpandableText';
 import { ErrorState, LoadingState } from '../../components/feedback';
+import { PendingHrAction } from '../../components/people/PendingHrAction';
 import { fmtDateShort } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -104,11 +105,12 @@ function ReviewBody({ d, reload }) {
       setBusy(false);
     }
   };
+  // `msg` is the toast text, or a function of the response (a calibration override may wait for a second HR user).
   const act = async (fn, msg) => {
     setBusy(true);
     try {
-      await fn();
-      toast.ok(msg);
+      const r = await fn();
+      toast.ok(typeof msg === 'function' ? msg(r) : msg);
       await reload();
     } catch (e) {
       toast.err(e);
@@ -566,34 +568,52 @@ function ReviewBody({ d, reload }) {
                 Last note: {d.review.calibration_reason}
               </Text>
             ) : null}
-            <SimpleGrid cols={{ base: 1, sm: 3 }}>
-              <NumberInput
-                label="Final rating"
-                min={1}
-                max={5}
-                step={0.25}
-                decimalScale={2}
-                value={final}
-                onChange={(v) => setFinal(v === '' ? '' : Number(v))}
+            {d.pendingCalibration ? (
+              <PendingHrAction
+                pending={d.pendingCalibration}
+                title="Final rating override waiting for a second HR approval"
+                onDone={reload}
               />
-              <Textarea
-                style={{ gridColumn: 'span 2' }}
-                label="Reason"
-                placeholder="Why the final rating differs"
-                autosize
-                value={reason}
-                onChange={(e) => setReason(e.currentTarget.value)}
-              />
-            </SimpleGrid>
-            <Group justify="flex-end">
-              <Button
-                disabled={final === '' || reason.trim().length < 5}
-                loading={busy}
-                onClick={() => act(() => perfApi.calibrate(d.review.id, Number(final), reason), 'Final rating set.')}
-              >
-                Set final rating
-              </Button>
-            </Group>
+            ) : (
+              <>
+                <SimpleGrid cols={{ base: 1, sm: 3 }}>
+                  <NumberInput
+                    label="Final rating"
+                    min={1}
+                    max={5}
+                    step={0.25}
+                    decimalScale={2}
+                    value={final}
+                    onChange={(v) => setFinal(v === '' ? '' : Number(v))}
+                  />
+                  <Textarea
+                    style={{ gridColumn: 'span 2' }}
+                    label="Reason"
+                    placeholder="Why the final rating differs"
+                    autosize
+                    value={reason}
+                    onChange={(e) => setReason(e.currentTarget.value)}
+                  />
+                </SimpleGrid>
+                <Group justify="flex-end">
+                  <Button
+                    disabled={final === '' || reason.trim().length < 5}
+                    loading={busy}
+                    onClick={() =>
+                      act(
+                        () => perfApi.calibrate(d.review.id, Number(final), reason),
+                        (r) =>
+                          r?.pending
+                            ? 'Sent for a second HR approval. The final rating changes once another HR user approves it.'
+                            : 'Final rating set.',
+                      )
+                    }
+                  >
+                    Set final rating
+                  </Button>
+                </Group>
+              </>
+            )}
           </Stack>
         </>
       ) : null}

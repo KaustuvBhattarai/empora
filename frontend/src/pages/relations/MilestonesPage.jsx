@@ -8,6 +8,7 @@ import { StatStrip } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
 import { CategoryBadge } from '../../components/StatusBadge';
 import { fmtAd, todayNpt } from '../../lib/format';
+import { retirementNote } from '../../lib/labour';
 import { toast } from '../../lib/toast';
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
@@ -25,21 +26,36 @@ const KIND = {
 function PolicyModal({ opened, onClose, policy, onSaved }) {
   const [p, setP] = useState(policy);
   const [busy, setBusy] = useState(false);
+  // The Labour Act's age next to the company's (GET /relations/policy), loaded when the settings open.
+  const rule = useQuery(() => (opened ? relations.policy() : Promise.resolve(null)), [opened]);
+  const act = rule.data?.retirement ?? null;
+  const statutory = act?.statutoryAge ?? null;
   useEffect(() => {
     setP(policy);
   }, [policy, opened]);
   if (!p) return null;
+  const note = retirementNote(p.retirementAge, statutory);
   return (
     <Modal opened={opened} onClose={onClose} title="Milestone and relations settings" centered>
       <Stack>
         <NumberInput
           label="Retirement age"
-          description="Retirement date = date of birth plus this many years."
+          description={`Retirement date = date of birth plus this many years.${statutory != null ? ` The Labour Act sets ${statutory} (Sec 147).` : ''}`}
           min={40}
           max={80}
           value={p.retirementAge}
-          onChange={(v) => setP({ ...p, retirementAge: Number(v) || 58 })}
+          onChange={(v) => setP({ ...p, retirementAge: Number(v) || (statutory ?? 58) })}
         />
+        {note ? (
+          <Text size="sm" c="orange">
+            {note}
+          </Text>
+        ) : null}
+        {act?.confirm ? (
+          <Text size="xs" c="dimmed">
+            To confirm with a labour lawyer: {act.confirm}
+          </Text>
+        ) : null}
         <TagsInput
           label="Service years to celebrate"
           description="Type a number and press Enter."

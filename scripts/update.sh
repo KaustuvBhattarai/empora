@@ -58,6 +58,20 @@ manage migrate --noinput
 manage seed_bs_calendar >/dev/null
 ok "schema up to date"
 
+if env_has_value "$WEB_ENV" MIGRATE_DATABASE_URL; then
+  step "Database role grants"
+  # Least-privileged roles (docs/security/DATABASE_ROLES.md): tables this update added already work for the runtime
+  # role (the owner's default privileges); re-applying the grants as the owner narrows those that must be narrower
+  # (hajiri/db/privileges.py). The DDL alerts need a superuser and stay as scripts/provision-db-roles.sh made them.
+  if manage provision_db_roles >/dev/null; then ok "grants re-applied"
+  else warn "could not re-apply the database role grants: run ./scripts/provision-db-roles.sh"; fi
+fi
+
+step "Gateway signing key"
+# The gateway no longer starts without one (SEC-B-16). setup.sh writes it; a server/gateway.env made by hand without one
+# gets a key here (until now that gateway signed with a throwaway key at each start). An existing key is never replaced.
+if ensure_gateway_signing_key; then ok "GATEWAY_SIGNING_KEY added to server/gateway.env"; else ok "present"; fi
+
 step "Restarting services"
 any_hajiri_unit() {
   local f

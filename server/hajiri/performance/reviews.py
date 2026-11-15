@@ -322,8 +322,16 @@ def advance_cycle(user: AuthUser, cycle_id: str) -> str:
         if c['status'] == Phase.CLOSED:
             raise ConflictError('this cycle is closed')
         to = next_phase(c)
-        PerfCycle.objects.filter(pk=c['id']).update(status=to)
         reviews = PerfReview.objects.filter(cycle_id=c['id'])
+        if c['status'] == Phase.CALIBRATION:
+            # Overrides waiting for a second HR user would be lost (or applied after release): decide them first.
+            from hajiri.people.change_requests import pending_requests
+            ids = [str(i) for i in reviews.values_list('id', flat=True)]
+            n = pending_requests(company_id).filter(section='calibration', summary__refId__in=ids).count() if ids else 0
+            if n:
+                raise ConflictError(f"{n} calibration {'override waits' if n == 1 else 'overrides wait'} for a second HR approval; "
+                                    'approve or decline them first')
+        PerfCycle.objects.filter(pk=c['id']).update(status=to)
         if to == Phase.MANAGER_REVIEW:
             managers = (reviews.filter(manager_employee_id__isnull=False, manager_submitted_at__isnull=True)
                         .values_list('manager_employee_id', flat=True).distinct())
@@ -457,7 +465,14 @@ def review_detail(user: AuthUser, review_id: str) -> dict:
                 'editManager': manager_open and (role == 'hr' or rv['manager_employee_id'] == user.employee_id or not rv['manager_employee_id']),
                 'nominatePeers': rv['cycle']['peer_enabled'] and phase in OPEN_PHASES,
                 'calibrate': role == 'hr' and phase == Phase.CALIBRATION, 'acknowledge': False},
+        # An override waiting for a second HR user (HR only; the maker sees it as theirs and cannot approve it).
+        'pendingCalibration': _mine(pending_calibration(company_id, rv['id']), user) if role == 'hr' else None,
     }
+
+
+def _mine(p: dict | None, user: AuthUser) -> dict | None:
+    """Mark the waiting override as this user's own (they may withdraw it, not approve it)."""
+    return p if p is None else {**p, 'mine': p['requestedById'] == user.id}
 
 
 def _save_ratings(review_id: str, side: str, ratings: list[dict]) -> None:
@@ -533,20 +548,68 @@ def save_manager(user: AuthUser, review_id: str, body: dict) -> None:
             audit('submit', 'perf_review', actor_id=user.id, row_id=rv['id'], after={'managerScore': score})
 
 
-def calibrate(user: AuthUser, review_id: str, body: dict) -> None:
+def pending_calibration(company_id: str, review_id: str) -> dict | None:
+    """A calibration override of the review waiting for a second HR user (people.change_requests, section 'calibration')."""
+    from hajiri.people.change_requests import pending_for_ref
+    p = (pending_for_ref(company_id, 'calibration', review_id)
+         .values('id', 'summary', 'requested_by_id', 'created_at', requested_by_name=F('requested_by__name')).first())
+    if not p:
+        return None
+    from hajiri.people.change_requests import instance_id_of
+    return {'requestId': str(p['id']), 'instanceId': instance_id_of({'id': p['id'], 'summary': p['summary']}),
+            'requestedBy': p['requested_by_name'], 'requestedById': str(p['requested_by_id']), 'requestedAt': p['created_at'],
+            'changes': (p['summary'] or {}).get('changes') or []}
+
+
+def calibrate(user: AuthUser, review_id: str, body: dict) -> dict:
+    """
+    POST /performance/reviews/:id/calibrate: HR overrides the final rating during calibration. With
+    people.policy.makerChecker on (the default) the override waits for a different HR user's approval (SEC-C-03):
+    {'pending': True, 'requestId'}; it is set when approved (apply_calibration_request).
+    """
+    from hajiri.people.change_requests import create_change_request
+    from hajiri.people.service import people_policy
     _require_hr(user)
     b = validate(s.CalibrateIn, body)
-    rv = load_review(company_id_of(user), parse_uuid(review_id))
+    company_id = company_id_of(user)
+    rv = load_review(company_id, parse_uuid(review_id))
     assert_not_self(user, rv['employee_id'], 'another HR user must calibrate your own review')
     if rv['cycle']['status'] != Phase.CALIBRATION:
         raise ConflictError('final ratings are set during calibration')
     fr = round2(b['finalRating'])
+    if people_policy(company_id)['makerChecker']:
+        current = rv['final_rating'] if rv['final_rating'] is not None else rv['manager_score']
+        changes = [{'field': 'review', 'label': 'Review', 'from': None, 'to': rv['cycle']['name']},
+                   {'field': 'finalRating', 'label': 'Final rating', 'from': None if current is None else fmt_number(num(current)),
+                    'to': fmt_number(fr)}]
+        with transaction.atomic():
+            created = create_change_request(company_id=company_id, employee_id=rv['employee_id'], requested_by=user.id,
+                                            section='calibration', value={'reviewId': rv['id'], 'finalRating': fr, 'reason': b['reason']},
+                                            reason=b['reason'], by_hr=True, changes=changes, ref_id=rv['id'])
+            audit('request_calibration', 'perf_review', actor_id=user.id, row_id=rv['id'],
+                  after={'finalRating': fr, 'reason': b['reason'], 'requestId': created['id']})
+        return {'pending': True, 'requestId': created['id']}
     with transaction.atomic():
-        PerfReview.objects.filter(pk=rv['id']).update(final_rating=fr, calibrated_by_id=user.id, calibration_reason=b['reason'])
-        audit('calibrate', 'perf_review', actor_id=user.id, row_id=rv['id'],
-              before={'finalRating': None if rv['final_rating'] is None else str(rv['final_rating']),
-                      'managerScore': None if rv['manager_score'] is None else str(rv['manager_score'])},
-              after={'finalRating': fr, 'reason': b['reason']})
+        _apply_calibration(rv, fr, b['reason'], actor_id=user.id)
+    return {'pending': False}
+
+
+def apply_calibration_request(*, company_id: str, employee_id: str, value: dict, actor_id: str, requested_by: str,
+                              request_id: str) -> None:
+    """A calibration override approved by a second HR user: set against the approver, maker audited."""
+    rv = load_review(company_id, value['reviewId'])
+    if rv['cycle']['status'] != Phase.CALIBRATION:
+        raise ConflictError('the cycle has left calibration; final ratings are set during calibration')
+    _apply_calibration(rv, value['finalRating'], value['reason'], actor_id=actor_id, requested_by=requested_by, request_id=request_id)
+
+
+def _apply_calibration(rv: dict, fr, reason: str, *, actor_id: str, requested_by: str | None = None,
+                       request_id: str | None = None) -> None:
+    PerfReview.objects.filter(pk=rv['id']).update(final_rating=fr, calibrated_by_id=actor_id, calibration_reason=reason)
+    audit('calibrate', 'perf_review', actor_id=actor_id, row_id=rv['id'],
+          before={'finalRating': None if rv['final_rating'] is None else str(rv['final_rating']),
+                  'managerScore': None if rv['manager_score'] is None else str(rv['manager_score'])},
+          after={'finalRating': fr, 'reason': reason, **({'requestedBy': requested_by, 'requestId': request_id} if request_id else {})})
 
 
 def acknowledge(user: AuthUser, review_id: str, body: dict | None = None) -> None:
@@ -637,10 +700,12 @@ def remove_peer(user: AuthUser, peer_id: str) -> dict:
     role = viewer_role(user, rv)
     if not role:
         raise NotFoundError('peer review not found')
-    if p['status'] == PeerStatus.SUBMITTED:
-        raise ConflictError('this colleague already responded')
+    # The person reviewed gets one answer for every approved reviewer, so it does not tell who has responded
+    # (SEC-A-27 note 5); their manager and HR, who see the responses, are told.
     if role == 'self' and p['status'] != PeerStatus.NOMINATED:
         raise ForbiddenError('ask your manager to remove an approved reviewer')
+    if p['status'] == PeerStatus.SUBMITTED:
+        raise ConflictError('this colleague already responded')
     PerfPeer.objects.filter(pk=p['id']).delete()
     return rv
 

@@ -3,6 +3,7 @@ bound to their address at first contact (SEC-B-06, B-01), punches held back and 
 second approver and the database allow-list (B-20), and the demo terminal (B-09)."""
 import hashlib
 import importlib
+import os
 from datetime import date, datetime, timezone
 
 import pytest
@@ -11,8 +12,8 @@ from django.db.backends.postgresql.psycopg_any import DateRange
 
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, ValidationError
 from hajiri.db.models import (AttendanceDay, AuditLog, Company, Device, DeviceCommand, DeviceCommandRequest,
-                              DeviceUserMap, NotificationOutbox, PayrollPeriod, PunchEvent, PunchQuarantine,
-                              WorkflowInstance)
+                              DeviceUserMap, GatewayAuditEvent, NotificationOutbox, PayrollPeriod, PunchEvent,
+                              PunchQuarantine, WorkflowInstance)
 from hajiri.devices import services as dev
 from hajiri.gateway.fleet import fleet_warnings
 from hajiri.gateway.jsutil import dt_from_ms
@@ -83,6 +84,12 @@ def test_a_terminal_added_on_the_devices_page_is_bound_at_first_contact_and_then
     assert d.source_refused_ip == '10.20.0.99' and d.source_refused_at is not None
     assert PunchEvent.objects.filter(device_id=did).count() == 1
     assert device_actions(did) == ['register', 'learn_source', 'activate', 'source_refused']
+    # The gateway queued its two; the worker appended them with a MAC, keeping the gateway's own time (SEC-B-08).
+    queued = AuditLog.objects.filter(table_name='device', row_id=str(did), action__in=['learn_source', 'source_refused'])
+    assert all(r.row_mac and 'gatewayAt' in r.after for r in queued) and not GatewayAuditEvent.objects.exists()
+    # The worker tells HR (the gateway's database role reads no user data), once per recorded refusal.
+    from hajiri.devices.jobs import notify_source_refusals
+    assert notify_source_refusals() == 1 and notify_source_refusals() == 0
     assert NotificationOutbox.objects.filter(company_id=demo['company_id'], template='device.source_refused',
                                              user_id=hr.user.id).count() == 1
 
@@ -355,6 +362,8 @@ def test_the_demo_seed_leaves_demo_01_pending_and_the_gateway_refuses_it(db, gw)
     assert not PunchEvent.objects.exists()
 
 
+@pytest.mark.skipif(bool(os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL')),
+                    reason="runs migration 0007's data step, which only migrate (the owner role) runs")
 def test_the_upgrade_disables_a_live_demo_terminal_and_dates_self_registered_ones(db, capsys):
     c = Company.objects.create(code='DEMO', name_en='Demo Company')
     live = Device.objects.create(company=c, serial_no='DEMO-01', vendor='zkteco', protocol='adms', status='active')

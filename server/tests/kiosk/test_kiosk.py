@@ -18,7 +18,7 @@ def test_tokens_round_trip_and_tamper():
     w = tokens.qr_window()
     t = tokens.qr_token(eid, 1, w)
     p = tokens.parse_qr(t)
-    assert p == {'employeeId': eid, 'window': w, 'sig': t.split('.')[-1]}
+    assert p == {'employeeId': eid, 'window': w, 'sig': t.split('.')[-1], 'scheme': 'HQ1'}
     now = w * tokens.QR_WINDOW_MS
     assert tokens.verify_qr(p, 1, now)
     assert tokens.verify_qr(p, 1, now + tokens.QR_WINDOW_MS)          # one window either side
@@ -27,7 +27,7 @@ def test_tokens_round_trip_and_tamper():
     assert tokens.parse_qr('HQ1.not-a-token') is None
     ticket = tokens.issue_ticket(kid, eid, now=now, via_qr=True)
     v = tokens.verify_ticket(ticket, kid, now=now)
-    assert v['employeeId'] == eid and v['viaQr'] is True and len(v['nonce']) == 12
+    assert v['employeeId'] == eid and v['viaQr'] is True and v['method'] == 'qr' and len(v['nonce']) == 22
     assert tokens.verify_ticket(ticket, kid, now=now + tokens.TICKET_TTL_MS + 1) is None
     assert tokens.verify_ticket(ticket, eid, now=now) is None
     assert tokens.verify_ticket(tokens.issue_ticket(kid, eid, now=now), kid, now=now)['viaQr'] is False

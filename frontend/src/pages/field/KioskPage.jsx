@@ -61,7 +61,8 @@ function QrScanner({ opened, onClose, onCode }) {
           }
           try {
             const codes = await detector.detect(video.current);
-            const hit = codes.find((c) => c.rawValue.startsWith('HQ1.'));
+            // HQ1: the legacy badge; HQ2: the badge with its own key (KIOSK_BADGE_SCHEME=derived).
+            const hit = codes.find((c) => /^HQ[12]\./.test(c.rawValue));
             if (hit) {
               done = true;
               onCode(hit.rawValue);
@@ -206,7 +207,7 @@ export default function KioskPage() {
     }
   };
   const punch = async (selfie) => {
-    if (!who) return;
+    if (!who || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -217,6 +218,12 @@ export default function KioskPage() {
       setCamera(false);
       if (e instanceof ApiError && e.details?.code === 'photo_required') {
         setCamera(true);
+        return;
+      }
+      // A sign-in is good for one punch within two minutes: once it is used or has run out, start again.
+      if (e instanceof ApiError && ['ticket_expired', 'ticket_used'].includes(e.details?.code)) {
+        reset();
+        setError(errorMessage(e));
         return;
       }
       fail(e);

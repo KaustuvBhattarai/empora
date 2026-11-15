@@ -110,6 +110,30 @@ def test_managers_set_team_goals_colleagues_and_other_companies_cannot_see(w):
     assert one('SELECT weight, status FROM perf_goal WHERE id = %s', [gid]) == {'weight': 50, 'status': 'completed'}
 
 
+def test_colleague_pickers_search_on_the_server_and_say_when_more_match(w, monkeypatch):
+    """Audit 04 §13 E22: the pickers loaded the first 500 names with no search; the server now searches names, codes
+    and designations and says when more match than it sends."""
+    from hajiri.performance import goals
+    page = perf.colleagues_page(w.sita)
+    assert page['more'] is False and w.SITA in [c['id'] for c in page['colleagues']]
+    assert w.OTHER_EMP not in [c['id'] for c in page['colleagues']]
+    monkeypatch.setattr(goals, 'COLLEAGUES_SHOWN', 1)
+    cut = perf.colleagues_page(w.sita)
+    assert len(cut['colleagues']) == 1 and cut['more'] is True
+    hari = perf.colleagues_page(w.sita, 'Hari')
+    assert [c['name_en'] for c in hari['colleagues']] == ['Hari Karki'] and hari['more'] is False
+    monkeypatch.setattr(goals, 'COLLEAGUES_SHOWN', 500)
+    execute("UPDATE employee SET designation = 'Plant Chemist' WHERE id = %s", [w.GITA])
+    assert [c['id'] for c in perf.colleagues(w.hr, 'chemist')] == [w.GITA]   # designations are searched too
+    # The team scope is complete (never cut at 500): HR everyone, a manager the people under them, others nobody.
+    monkeypatch.setattr(goals, 'COLLEAGUES_SHOWN', 1)
+    assert {c['id'] for c in perf.colleagues_page(w.ram, scope='team')['colleagues']} == {w.SITA, w.HARI, w.GITA}
+    assert perf.colleagues_page(w.sita, scope='team') == {'colleagues': [], 'more': False}
+    assert {w.RAM, w.SITA, w.HARI, w.GITA} <= {c['id'] for c in perf.colleagues_page(w.hr, scope='team')['colleagues']}
+    assert w.OTHER_EMP not in {c['id'] for c in perf.colleagues_page(w.hr, scope='team')['colleagues']}
+    raises(BadRequestError, perf.colleagues_page, w.hr, None, 'everyone')
+
+
 def test_company_goals_by_hr_visible_to_all_and_personal_goals_align(w):
     gid = sita_goal(w)
     e = raises(ForbiddenError, perf.create_goal, w.sita, {'scope': 'company', 'title': 'Grow 30%'})
@@ -119,6 +143,26 @@ def test_company_goals_by_hr_visible_to_all_and_personal_goals_align(w):
     al = perf.create_goal(w.hari, {'title': 'Close 10 deals', 'parentId': cid})
     assert al in [x['id'] for x in perf.goal_detail(w.hr, cid)['children']]
     raises(NotFoundError, perf.create_goal, w.hari, {'title': 'x', 'parentId': gid})
+
+
+def test_aligned_goals_show_only_what_the_viewer_may_open(w):
+    """SEC-A-19 (WP9): a company goal lists the individual goals aligned to it only for those who may open them, a goal
+    cannot be aligned to one the user may not see, and the title of such a parent is not shown."""
+    cid = perf.create_goal(w.hr, {'scope': 'company', 'title': 'Grow 30%'})
+    sita_al = perf.create_goal(w.sita, {'title': 'Ship the app', 'parentId': cid})
+    hari_al = perf.create_goal(w.hari, {'title': 'Close 10 deals', 'parentId': cid})
+    dept = perf.create_goal(w.hr, {'scope': 'department', 'title': 'Faster releases', 'parentId': cid,
+                                   'orgUnitId': perf.departments(w.hr)[0]['id']}) if perf.departments(w.hr) else None
+    seen = lambda u: sorted(x['id'] for x in perf.goal_detail(u, cid)['children'])  # noqa: E731
+    shared = [dept] if dept else []
+    assert seen(w.hari) == sorted([hari_al, *shared])                    # not Sita's
+    assert seen(w.ram) == seen(w.hr) == sorted([sita_al, hari_al, *shared])
+    assert set(perf.goal_detail(w.hari, cid)['children'][0]) == {'id', 'title', 'scope', 'progress', 'status'}
+    raises(NotFoundError, perf.update_goal, w.hari, hari_al, {'parentId': sita_al})
+    perf.update_goal(w.hr, hari_al, {'parentId': sita_al})              # HR may; Hari still does not read its title
+    mine = next(g for g in perf.list_goals(w.hari, {'scope': 'mine'}) if g['id'] == hari_al)
+    assert mine['parent_id'] == sita_al and mine['parent_title'] is None
+    assert perf.goal_detail(w.ram, hari_al)['goal']['parent_title'] == 'Ship the app'
 
 
 def test_kpi_library_managed_by_hr_and_turns_into_goals(w):

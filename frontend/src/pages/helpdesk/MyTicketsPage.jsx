@@ -3,7 +3,6 @@ import {
   Anchor,
   Badge,
   Button,
-  Divider,
   Drawer,
   Group,
   Modal,
@@ -20,17 +19,15 @@ import { IconDoorExit, IconLock, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { helpdesk } from '../../api/helpdesk';
-import { lifecycle, RESIGN_REASONS } from '../../api/lifecycle';
 import { useAuth } from '../../auth/AuthProvider';
-import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { FileUpload } from '../../components/FileUpload';
-import { PageHeader, SectionTitle } from '../../components/PageHeader';
-import { addDays, fmtAd, relativeTime, todayNpt } from '../../lib/format';
+import { PageHeader } from '../../components/PageHeader';
+import { relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { useFeatures } from '../../lib/features';
 import { useQuery } from '../../lib/useQuery';
-import { exitStatusBadge, InterviewForm } from '../lifecycle/ExitsPage';
 import { TicketBadges, TicketThread } from './TicketThread';
 
 const ICON = { size: 16, stroke: 1.6 };
@@ -139,160 +136,9 @@ function NewTicket({ opened, onClose, onCreated }) {
   );
 }
 
-/** Resign, follow the notice and clearance, fill in the exit interview, and see the company assets you hold. */
-function Leaving() {
-  const q = useQuery(() => lifecycle.myExits(), []);
-  const assets = useQuery(() => lifecycle.myAssets(), []);
-  const [form, setForm] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const policy = q.data?.policy;
-  const current = q.data?.exits.find((x) => ['pending', 'accepted'].includes(x.status));
-  const today = todayNpt();
-  const shortfall =
-    form?.lwd && policy ? Math.max(0, policy.noticeDays - Math.round((Date.parse(form.lwd) - Date.parse(today)) / 86_400_000)) : 0;
-  const resign = async () => {
-    if (!form?.lwd) return;
-    setBusy(true);
-    try {
-      await lifecycle.resign({ proposedLastWorkingDay: form.lwd, reasonCategory: form.reasonCategory, reason: form.reason.trim() || null });
-      toast.ok('Your resignation was sent to your manager.');
-      setForm(null);
-      await q.reload();
-    } catch (e) {
-      toast.err(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const withdraw = async () => {
-    if (!current) return;
-    try {
-      await lifecycle.withdraw(current.id);
-      toast.ok('Resignation withdrawn.');
-      await q.reload();
-    } catch (e) {
-      toast.err(e);
-    }
-  };
-  return (
-    <Stack gap="md">
-      {(assets.data?.assets ?? []).length ? (
-        <div>
-          <SectionTitle hint="Return these to HR before your last day.">Company assets with you</SectionTitle>
-          <Paper withBorder p="sm">
-            <Stack gap={6}>
-              {assets.data.assets.map((a) => (
-                <Group key={a.id} justify="space-between">
-                  <Text size="sm">
-                    {a.name}{' '}
-                    <Text span size="xs" c="dimmed" ff="monospace">
-                      {a.tag}
-                    </Text>
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    since {fmtAd(a.assigned_on)}
-                  </Text>
-                </Group>
-              ))}
-            </Stack>
-          </Paper>
-        </div>
-      ) : null}
-      <div>
-        <SectionTitle hint="Resignations go to your manager and then HR.">Leaving the company</SectionTitle>
-        {current ? (
-          <Paper withBorder p="md">
-            <Stack gap="sm">
-              <Group justify="space-between">
-                {exitStatusBadge(current.status)}
-                {current.status === 'pending' ? (
-                  <Button size="xs" variant="subtle" color="gray" onClick={withdraw}>
-                    Withdraw resignation
-                  </Button>
-                ) : null}
-              </Group>
-              <Text size="sm">
-                Last working day: <b>{fmtAd(current.accepted_lwd ?? current.proposed_lwd)}</b>
-              </Text>
-              {current.status === 'accepted' && current.tasks_total ? (
-                <Text size="sm" c="dimmed">
-                  Clearance: {current.tasks_done} of {current.tasks_total} done. Your own tasks are on Home.
-                </Text>
-              ) : null}
-              {current.status === 'accepted' && policy?.selfExitInterview && !current.interview_done ? (
-                <>
-                  <Divider label="Exit interview (only HR reads this)" labelPosition="left" />
-                  <InterviewForm
-                    exitId={current.id}
-                    onDone={() => {
-                      void q.reload();
-                    }}
-                  />
-                </>
-              ) : null}
-              {current.interview_done ? (
-                <Text size="sm" c="dimmed">
-                  Thank you for completing the exit interview.
-                </Text>
-              ) : null}
-            </Stack>
-          </Paper>
-        ) : form ? (
-          <Paper withBorder p="md">
-            <Stack>
-              <DateField
-                label="Proposed last working day"
-                value={form.lwd}
-                onChange={(v) => setForm({ ...form, lwd: v })}
-                minDate={today}
-                required
-              />
-              {form.lwd && shortfall ? (
-                <Text size="sm" c="orange">
-                  That is {shortfall} {shortfall === 1 ? 'day' : 'days'} short of the {policy?.noticeDays}-day notice. Your manager and HR
-                  will see this.
-                </Text>
-              ) : null}
-              <Select
-                label="Main reason (optional)"
-                clearable
-                value={form.reasonCategory}
-                onChange={(v) => setForm({ ...form, reasonCategory: v })}
-                data={RESIGN_REASONS}
-              />
-              <Textarea
-                label="Anything you want to add (optional)"
-                value={form.reason}
-                onChange={(e) => setForm({ ...form, reason: e.currentTarget.value })}
-                autosize
-                minRows={2}
-              />
-              <Group justify="flex-end">
-                <Button variant="default" onClick={() => setForm(null)}>
-                  Cancel
-                </Button>
-                <Button color="red" loading={busy} disabled={!form.lwd} onClick={resign}>
-                  Submit resignation
-                </Button>
-              </Group>
-            </Stack>
-          </Paper>
-        ) : (
-          <Button
-            variant="default"
-            leftSection={<IconDoorExit {...ICON} />}
-            onClick={() => setForm({ lwd: policy ? addDays(today, policy.noticeDays) : null, reasonCategory: null, reason: '' })}
-          >
-            Resign
-          </Button>
-        )}
-      </div>
-    </Stack>
-  );
-}
-
 export default function MyTicketsPage() {
   const { user } = useAuth();
+  const { on } = useFeatures();
   const q = useQuery(() => helpdesk.mine(), []);
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState(null);
@@ -350,7 +196,16 @@ export default function MyTicketsPage() {
           <Stack gap={0}>{tickets.map(row)}</Stack>
         </Paper>
       ) : null}
-      {user?.employeeId ? <Leaving /> : null}
+      {user?.employeeId && on('lifecycle') ? (
+        <Paper withBorder p="md">
+          <Group justify="space-between" wrap="wrap" gap="sm">
+            <Text size="sm">Leaving the company? Resign, follow your notice and clearance, and see the assets you hold.</Text>
+            <Button component={Link} to="/me/help/leaving" size="xs" variant="default" leftSection={<IconDoorExit {...ICON} />}>
+              Leaving
+            </Button>
+          </Group>
+        </Paper>
+      ) : null}
       <NewTicket
         opened={creating}
         onClose={() => setCreating(false)}

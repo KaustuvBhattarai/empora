@@ -293,6 +293,8 @@ class Survey(models.Model):
     opened_notified_at = models.DateTimeField(blank=True, null=True)
     reminded_at = models.DateTimeField(blank=True, null=True)
     closed_at = models.DateTimeField(blank=True, null=True)
+    # 0: legacy respondent keys; else the data key version whose subkey this survey's keys use (SEC-B-12). Fixed.
+    respondent_key_version = models.SmallIntegerField(db_default=0)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

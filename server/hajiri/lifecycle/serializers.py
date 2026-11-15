@@ -42,7 +42,8 @@ def _nullish_date() -> IsoDateField:
 
 @extend_schema_serializer(component_name='LifecyclePolicyIn')
 class PolicyIn(serializers.Serializer):
-    # Notice an employee gives when resigning, in calendar days.
+    # The notice the company asks of a resigning employee, in calendar days. The Labour Act's notice by length of
+    # service (Sec 144, hajiri.people.labour) is what is recorded and checked; this is shown next to it as a request.
     noticeDays = serializers.IntegerField(min_value=0, max_value=180, default=30)
     # Start the default onboarding checklist when HR adds an employee.
     autoStartOnboarding = serializers.BooleanField(default=True)

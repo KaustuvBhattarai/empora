@@ -17,8 +17,8 @@ from django.db.models.functions import Now
 from psycopg import errors as psycopg_errors
 
 from hajiri.db.models import (
-    AttendanceDay, AuditLog, BiometricTemplate, BranchDeviceUser, ConsentRecord, Device, DeviceCommand, DeviceUserMap,
-    PayrollPeriod, PunchEvent, PunchQuarantine, RecomputeQueue,
+    AttendanceDay, BiometricTemplate, BranchDeviceUser, ConsentRecord, Device, DeviceCommand, DeviceUserMap, PayrollPeriod,
+    PunchEvent, PunchQuarantine, RecomputeQueue,
 )
 
 from .jsutil import dt_from_ms, ms_from_dt
@@ -213,6 +213,7 @@ class MemoryStore:
         self.templates: list[TemplateRecord] = []
         self.recompute_queue: list[dict] = []
         self.mappings: dict[str, str] = {}      # f'{device_id}:{pin}' -> employee_id
+        self.signing_keys: dict[str, str] = {}  # key id -> base64 public key
         self.locked_days: set[tuple[str, str]] = set()   # (employee_id or '*', local_date) frozen by payroll
         self.commands: list[MemoryCommand] = []
         self.consents: dict[str, str] = {}      # f'{employee_id}:{modality}' -> consent id
@@ -262,6 +263,9 @@ class MemoryStore:
                for q in rows):
             return 'near_duplicate'
         return None
+
+    def record_signing_key(self, key_id: str, public_key: str) -> None:
+        self.signing_keys.setdefault(key_id, public_key)
 
     def insert_punch(self, p: NormalizedPunch) -> str:
         dup = self._duplicate(p)
@@ -425,9 +429,14 @@ class PostgresStore:
             self._qs(Device).filter(serial_no=serial_no).update(**patch)
 
     def _audit(self, action: str, device: DeviceRecord, after: dict) -> None:
-        # The gateway acts for no person; prev_hash and row_hash are filled in by the audit_log_chain trigger.
-        self._qs(AuditLog).create(actor_id=None, action=action, table_name='device', row_id=device.id, after=after,
-                                  prev_hash='', row_hash='')
+        # The gateway acts for no person. Queued for the worker, which appends it to the audit log (the audit MAC needs
+        # the data keyring, which the gateway does not hold; SEC-B-08, SEC-C-08), in this same transaction. A plain
+        # INSERT: the ORM's create() reads the new row back (RETURNING id, occurred_at), and the gateway's database role
+        # may only add to this queue, never read it.
+        from psycopg.types.json import Jsonb
+        with connections[self.using].cursor() as cur:
+            cur.execute('INSERT INTO gateway_audit_event (action, table_name, row_id, after) VALUES (%s, %s, %s, %s)',
+                        [action, 'device', str(device.id), Jsonb(after)])
 
     def learn_source(self, device: DeviceRecord, ip: str) -> str | None:
         """Trust on first use for a device with no binding (a terminal registered or approved before binding existed):
@@ -447,10 +456,10 @@ class PostgresStore:
         return self._qs(Device).filter(pk=device.id).values_list('source_cidr', flat=True).first()
 
     def record_source_refusal(self, device: DeviceRecord, ip: str) -> bool:
-        """The first refusal for a device in an hour is recorded on it (address and time, shown on the Devices page),
-        audited, and reported to the company's HR; later ones in that hour, from any address, write nothing (the gateway
-        logs each). Returns whether this one raised the alert."""
-        from hajiri.notifications.service import notify_role
+        """The first refusal for a device in an hour is recorded on it (address and time, shown on the Devices page) and
+        audited; the worker reports it to the company's HR (hajiri.devices.jobs), so the gateway's database role reads no
+        user data (SEC-C-08). Later ones in that hour, from any address, write nothing (the gateway logs each). Returns
+        whether this one raised the alert."""
         cutoff = _now_dt() - REFUSAL_ALERT_INTERVAL
         with transaction.atomic(using=self.using):
             alert = self._qs(Device).filter(pk=device.id).filter(
@@ -460,13 +469,6 @@ class PostgresStore:
                 return False     # already alerted for this device within the hour: no write at all
             self._audit('source_refused', device, {'serialNo': device.serial_no, 'sourceIp': ip,
                                                    'sourceCidr': device.source_cidr})
-            if device.company_id:
-                notify_role(device.company_id, 'hr', template='device.source_refused',
-                            title=f'Terminal {device.serial_no}: request from an unexpected address',
-                            body=(f'The gateway refused a request for terminal {device.serial_no} from {ip}, outside its '
-                                  f'bound address {device.source_cidr}. If the terminal moved, update its address on the '
-                                  'Devices page; otherwise someone may be impersonating it.'),
-                            payload={'serialNo': device.serial_no, 'deviceId': device.id, 'sourceIp': ip})
         return True
 
     def resolve_employee(self, device_id: str, pin: str, local_date: str) -> str | None:
@@ -510,6 +512,12 @@ class PostgresStore:
             return str(branch[0]), bool(branch[1] or locked)
         return None, locked
 
+    def record_signing_key(self, key_id: str, public_key: str) -> None:
+        """Record the public key punches will name (once; punch_signing_key is append-only)."""
+        with connections[self.using].cursor() as cur:
+            cur.execute('INSERT INTO punch_signing_key (key_id, public_key) VALUES (%s, %s) ON CONFLICT (key_id) DO NOTHING',
+                        [key_id, public_key])
+
     def insert_punch(self, p: NormalizedPunch) -> str:
         at = dt_from_ms(p.punched_at_ms)
         try:
@@ -522,7 +530,8 @@ class PostgresStore:
                     device_id=p.device_id, device_sn=p.device_sn, vendor=p.vendor, device_user_pin=p.device_user_pin,
                     employee_id=p.employee_id, punched_at=at, device_local_time=p.device_local_time,
                     local_date=date.fromisoformat(p.local_date), direction=p.direction, verify_mode=p.verify_mode,
-                    source=p.source, raw=p.raw, gateway_signature=p.gateway_signature, idempotency_key=p.idempotency_key)
+                    source=p.source, raw=p.raw, gateway_signature=p.gateway_signature,
+                    signing_key_id=p.signing_key_id or None, idempotency_key=p.idempotency_key)
         except IntegrityError as e:
             # The (idempotency_key, punched_at) unique index: the same record was already stored.
             if not _is_unique_violation(e):
@@ -544,7 +553,8 @@ class PostgresStore:
                     device_user_pin=p.device_user_pin, employee_id=p.employee_id, punched_at=at,
                     device_local_time=p.device_local_time, local_date=date.fromisoformat(p.local_date),
                     direction=p.direction, verify_mode=p.verify_mode, source=p.source, raw=p.raw,
-                    gateway_signature=p.gateway_signature, idempotency_key=p.idempotency_key, reason=reason, detail=detail)
+                    gateway_signature=p.gateway_signature, signing_key_id=p.signing_key_id or None,
+                    idempotency_key=p.idempotency_key, reason=reason, detail=detail)
         except IntegrityError as e:
             # punch_quarantine_instant_key: the same instant is already held.
             if not _is_unique_violation(e):

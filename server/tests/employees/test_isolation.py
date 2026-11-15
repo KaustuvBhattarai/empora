@@ -71,8 +71,8 @@ def test_json_api(g):
     new_id = r.json()['id']
     r = c.get(f'/api/v1/employees/{new_id}', **bearer(tok_a))
     assert r.status_code == 200 and r.json()['employee']['company_id'] == str(g.alpha.id)
-    r = c.patch(f'/api/v1/employees/{new_id}', {'grade': 'G2'}, content_type='application/json', **bearer(tok_a))
-    assert r.status_code == 200 and r.json()['employee']['grade'] == 'G2'
+    r = c.patch(f'/api/v1/employees/{new_id}', {'phone': '9801234567'}, content_type='application/json', **bearer(tok_a))
+    assert r.status_code == 200 and r.json()['employee']['phone'] == '9801234567'
     r = c.post('/api/v1/employees', {'empCode': '', 'nameEn': 'x'}, content_type='application/json', **bearer(tok_a))
     assert r.status_code == 400 and r.json()['error'] == 'validation'
     assert r.json()['issues'][0] == {'path': 'empCode', 'message': 'Too small: expected string to have >=1 characters'}

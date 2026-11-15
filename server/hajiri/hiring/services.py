@@ -40,6 +40,7 @@ from hajiri.db.models import (
 from hajiri.files.store import attach_file, delete_file, read_file
 from hajiri.integrations.hooks import HireEvent, on_candidate_hired, run_hire_hooks  # noqa: F401  (re-exported)
 from hajiri.notifications.service import notify, user_id_for_employee
+from hajiri.people import labour
 from hajiri.workflow.service import DecisionContext, cancel_workflow, register_handler, register_summariser, start_workflow
 
 from . import serializers as S
@@ -487,18 +488,40 @@ def manager_unit(employee_id: str | None, company_id: str | None = None) -> str 
     return _s(qs.values_list('org_unit_id', flat=True).first())
 
 
-def can_see_job(user: AuthUser, job: dict) -> bool:
-    """HR sees every job; a manager sees the jobs they manage, created, or that belong to their department."""
+def _hires_for(user: AuthUser, job: dict) -> bool:
+    """The manager is the job's hiring manager or created it."""
+    return _s(job.get('created_by')) == user.id or bool(user.employee_id) and _s(job.get('hiring_manager_id')) == str(user.employee_id)
+
+
+def job_access(user: AuthUser, job: dict) -> str | None:
+    """
+    How far someone may go with a job and its candidates (SEC-A-09, SEC-A-27 note 10): 'manage' for HR and recruiters
+    (the hiring module) and for the manager who hires for it (its hiring manager, or who created it); 'view' for any
+    other manager of the job's department, who follows its hiring read-only; None for everyone else.
+    """
     if has_module(user, 'hiring'):
-        return True
+        return 'manage'
     if not has_role(user, 'manager'):
-        return False
-    if _s(job.get('created_by')) == user.id:
-        return True
-    if user.employee_id and _s(job.get('hiring_manager_id')) == str(user.employee_id):
-        return True
+        return None
+    if _hires_for(user, job):
+        return 'manage'
     unit = manager_unit(user.employee_id, user.company_id)
-    return bool(unit) and _s(job.get('org_unit_id')) == unit
+    return 'view' if unit and _s(job.get('org_unit_id')) == unit else None
+
+
+def can_see_job(user: AuthUser, job: dict) -> bool:
+    """HR sees every job; a manager sees the jobs they hire for, and their department's read-only."""
+    return job_access(user, job) is not None
+
+
+def _hiring_for_q(user: AuthUser, prefix: str = '') -> Q | None:
+    """The jobs a manager hires for (hiring manager or creator), as a filter; None for the hiring module (every job)."""
+    if has_module(user, 'hiring'):
+        return None
+    q = Q(**{f'{prefix}created_by_id': user.id})
+    if user.employee_id:
+        q |= Q(**{f'{prefix}hiring_manager_id': user.employee_id})
+    return q
 
 
 def _in_scope(user: AuthUser, *, created_by: str, org_unit: str, hiring_manager: str | None = None) -> Q | None:
@@ -550,8 +573,28 @@ def _company_user_ids(company_id: str) -> set[str]:
     return {str(u['id']) for u in company_users(company_id)}
 
 
-def load_app(user: AuthUser, app_id: str, *, allow_panel: bool = False, lock: bool = False) -> tuple[dict, dict, str]:
-    """An application with its job; HR and managers in scope get 'full' access, interview panel members 'panel'."""
+# SEC-A-23: an interview panel member sees the candidate from this long before an interview they sit on until this
+# long after it, while the interview is not cancelled and the application is open.
+PANEL_ACCESS_BEFORE = timedelta(days=14)
+PANEL_ACCESS_AFTER = timedelta(days=14)
+
+
+def _on_panel_now(user: AuthUser, app: dict) -> bool:
+    if app['status'] != App.Status.ACTIVE:
+        return False
+    now = datetime.now(timezone.utc)
+    return Iv.objects.filter(application_id=app['id'], panel__contains=[user.id],
+                             status__in=(Iv.Status.SCHEDULED, Iv.Status.COMPLETED),
+                             starts_at__gte=now - PANEL_ACCESS_AFTER, starts_at__lte=now + PANEL_ACCESS_BEFORE).exists()
+
+
+READ_ONLY = ("you follow this job's hiring read-only: its hiring manager, HR or a recruiter makes the changes")
+
+
+def load_app(user: AuthUser, app_id: str, *, allow_panel: bool = False, lock: bool = False,
+             write: bool = False) -> tuple[dict, dict, str]:
+    """An application with its job: 'full' for whoever manages the job, 'view' for a manager of its department
+    (read-only: `write` answers 403), 'panel' for an interview panel member around the interview (SEC-A-23)."""
     app_id = parse_uuid(app_id)
     qs = App.objects.for_company(company_id_of(user)).filter(pk=app_id)
     if lock:
@@ -565,9 +608,14 @@ def load_app(user: AuthUser, app_id: str, *, allow_panel: bool = False, lock: bo
     for k in ('id', 'company_id', 'job_id', 'candidate_id', 'cv_file_id'):
         a[k] = _s(a[k])
     job = _job_rows(Job.objects.for_company(a['company_id']).filter(pk=a['job_id']))[0]
-    if can_see_job(user, job):
+    access = job_access(user, job)
+    if access == 'manage':
         return a, job, 'full'
-    if allow_panel and Iv.objects.filter(application_id=app_id, panel__contains=[user.id]).exists():
+    if access == 'view':
+        if write:
+            raise ForbiddenError(READ_ONLY)
+        return a, job, 'view'
+    if allow_panel and not write and _on_panel_now(user, a):
         return a, job, 'panel'
     raise NotFoundError('application not found')
 
@@ -604,13 +652,23 @@ def _requisition_rows(qs) -> list[dict]:
                    jobs=count_of(Job.objects.filter(requisition=OuterRef('pk'))))
 
 
+def _without_others_reasons(user: AuthUser, rows: list[dict]) -> list[dict]:
+    """A manager sees their department's hiring requests but not the justification of one someone else raised
+    (SEC-A-27 note 10); HR and recruiters see every one."""
+    if not has_module(user, 'hiring'):
+        for r in rows:
+            if _s(r.get('raised_by')) != user.id:
+                r['justification'] = None
+    return rows
+
+
 def list_requisitions(user: AuthUser) -> list[dict]:
-    return _requisition_rows(_requisitions(user)[:500])
+    return _without_others_reasons(user, _requisition_rows(_requisitions(user)[:500]))
 
 
 def get_requisition(user: AuthUser, req_id: str) -> dict:
     req_id = parse_uuid(req_id)
-    found = _requisition_rows(_requisitions(user).filter(pk=req_id))
+    found = _without_others_reasons(user, _requisition_rows(_requisitions(user).filter(pk=req_id)))
     if not found:
         raise NotFoundError('request not found')
     return found[0]
@@ -739,7 +797,7 @@ def get_job(user: AuthUser, job_id: str) -> dict:
     full = _job_rows(Job.objects.for_company(job['company_id']).filter(pk=job['id']), **JOB_NAMES)[0]
     counts = (App.objects.for_company(job['company_id']).filter(job_id=job['id'], status=App.Status.ACTIVE)
               .values('stage').annotate(n=Count('id')).values_list('stage', 'n'))
-    return {'job': full, 'stageCounts': dict(counts)}
+    return {'job': full, 'stageCounts': dict(counts), 'access': job_access(user, job)}
 
 
 _JOB_FIELD = {
@@ -818,12 +876,19 @@ def board(user: AuthUser, job_id: str, include: str = 'active') -> dict:
         stage_changed_at='stage_changed_at', rejected_reason='rejected_reason', owner_user_id='owner_user_id',
         owner_name='owner_user__name', candidate_id='candidate_id', name='candidate__name', email='candidate__email',
         phone='candidate__phone', has_cv=_flag(Q(cv_file__isnull=False)),
-        other_applications=count_of(App.objects.filter(candidate=OuterRef('candidate_id')).exclude(pk=OuterRef('pk'))),
+        other_applications=count_of(_others_visible(user, App.objects.filter(candidate=OuterRef('candidate_id'))
+                                                    .exclude(pk=OuterRef('pk')))),
         next_interview=Subquery(upcoming.values('starts_at')[:1]))
     for a in apps:
         a['id'] = str(a['id'])
         a['tags'] = a['tags'] or []
-    return {'applications': apps, 'stages': job['stages'], 'job': job}
+    return {'applications': apps, 'stages': job['stages'], 'job': job, 'access': job_access(user, job)}
+
+
+def _others_visible(user: AuthUser, qs):
+    """A candidate's applications to other jobs, limited for a manager to the jobs they hire for (SEC-A-27 note 10)."""
+    scope = _hiring_for_q(user, 'job__')
+    return qs if scope is None else qs.filter(scope)
 
 
 def _decimal(v) -> Decimal | None:
@@ -880,10 +945,11 @@ def application_detail(user: AuthUser, app_id: str) -> dict:
     full['tags'] = full['tags'] or []
     full['answers'] = full['answers'] or {}
     full['score_detail'] = full['score_detail'] or []
-    is_full = access == 'full'
-    others = _values(App.objects.for_company(cid).filter(candidate_id=app['candidate_id']).exclude(pk=app['id'])
-                     .order_by('-created_at'), id='id', stage='stage', status='status', created_at='created_at',
-                     title='job__title') if is_full else []
+    # 'view' (a manager of the job's department) reads what the job's managers read, without changing anything.
+    is_full = access in ('full', 'view')
+    others = _values(_others_visible(user, App.objects.for_company(cid).filter(candidate_id=app['candidate_id'])
+                                     .exclude(pk=app['id'])).order_by('-created_at'),
+                     id='id', stage='stage', status='status', created_at='created_at', title='job__title') if is_full else []
     events = _values(HiringEvent.objects.for_company(cid).filter(application_id=app['id']).order_by('-created_at')[:300],
                      id='id', kind='kind', body='body', data='data', created_at='created_at', actor='actor__name') if is_full else []
     interviews = _values(Iv.objects.for_company(cid).filter(application_id=app['id']).order_by('starts_at'), id='id',
@@ -921,7 +987,7 @@ def cv_file(user: AuthUser, app_id: str) -> dict:
 def update_application(user: AuthUser, app_id: str, body: dict) -> None:
     _need_staff(user)
     b = _checked(S.UpdateApplicationIn, body)
-    app, _, _ = load_app(user, app_id)
+    app, _, _ = load_app(user, app_id, write=True)
     if b.get('ownerUserId') and b['ownerUserId'] not in _company_user_ids(app['company_id']):
         raise BadRequestError('owner must be an active user in your company')
     one_app = App.objects.filter(pk=app['id'])
@@ -940,7 +1006,7 @@ def move_application(user: AuthUser, app_id: str, body: dict) -> None:
     _need_staff(user)
     stage = _checked(S.MoveIn, body)['stage']
     with transaction.atomic():
-        app, job, _ = load_app(user, app_id, lock=True)
+        app, job, _ = load_app(user, app_id, lock=True, write=True)
         if app['status'] != App.Status.ACTIVE:
             raise ConflictError(f"this application is {app['status']}")
         stages = job['stages']
@@ -958,13 +1024,17 @@ def reject_application(user: AuthUser, app_id: str, body: dict) -> bool:
     _need_staff(user)
     b = _checked(S.RejectIn, body)
     with transaction.atomic():
-        app, job, _ = load_app(user, app_id, lock=True)
+        app, job, _ = load_app(user, app_id, lock=True, write=True)
         if app['status'] != App.Status.ACTIVE:
             raise ConflictError(f"this application is already {app['status']}")
-        App.objects.filter(pk=app['id']).update(status=App.Status.REJECTED, rejected_reason=b['reason'], closed_at=Now())
-        add_event(company_id=app['company_id'], application_id=app['id'], actor_id=user.id, kind='rejected', body=b['reason'])
         open_offers = Offer.objects.filter(application_id=app['id'], status__in=OPEN_OFFER).select_for_update()
         ids = [str(i) for i in open_offers.values_list('id', flat=True)]
+        # Rejecting withdraws the candidate's open offer, so only those who may decide on the offer can (SEC-A-09).
+        if ids and not (has_module(user, 'hiring') or user.employee_id and _s(job.get('hiring_manager_id')) == str(user.employee_id)):
+            raise ConflictError('this candidate has an open offer: only HR, a recruiter or the hiring manager can reject them. '
+                                'Ask HR or a recruiter to withdraw the offer first')
+        App.objects.filter(pk=app['id']).update(status=App.Status.REJECTED, rejected_reason=b['reason'], closed_at=Now())
+        add_event(company_id=app['company_id'], application_id=app['id'], actor_id=user.id, kind='rejected', body=b['reason'])
         Offer.objects.filter(pk__in=ids).update(status=Offer.Status.WITHDRAWN)
         for offer_id in ids:
             cancel_workflow('job_offer', offer_id)
@@ -994,7 +1064,7 @@ def reopen_application(user: AuthUser, app_id: str) -> None:
 def add_note(user: AuthUser, app_id: str, body: dict) -> None:
     _need_staff(user)
     text = _checked(S.NoteIn, body)['body']
-    app, _, _ = load_app(user, app_id)
+    app, _, _ = load_app(user, app_id, write=True)
     add_event(company_id=app['company_id'], application_id=app['id'], actor_id=user.id, kind='note', body=text)
 
 
@@ -1039,7 +1109,7 @@ def schedule_interview(user: AuthUser, app_id: str, body: dict) -> str:
     if starts_at < datetime.now(timezone.utc) - timedelta(hours=1):
         raise BadRequestError('the interview time is in the past')
     with transaction.atomic():
-        app, job, _ = load_app(user, app_id, lock=True)
+        app, job, _ = load_app(user, app_id, lock=True, write=True)
         if app['status'] != App.Status.ACTIVE:
             raise ConflictError(f"this application is {app['status']}")
         panel = _check_panel(app['company_id'], b['panel'])
@@ -1111,7 +1181,7 @@ def update_interview(user: AuthUser, interview_id: str, body: dict) -> None:
         i = Iv.objects.for_company(company_id_of(user)).select_for_update().filter(pk=interview_id).first()
         if not i:
             raise NotFoundError('interview not found')
-        app, _, _ = load_app(user, str(i.application_id))
+        app, _, _ = load_app(user, str(i.application_id), write=True)
         changes: dict[str, Any] = {}
         if b.get('status'):
             changes['status'] = b['status']
@@ -1282,6 +1352,8 @@ def hire(user: AuthUser, app_id: str, body: dict) -> str:
         join_date = b.get('joinDate') or offer['join_date'].isoformat()
         if b.get('probationEnd') and b['probationEnd'] < join_date:
             raise BadRequestError('probation end cannot be before join date')
+        # Labour Act 2074 Sec 13: at most six months of probation.
+        labour.check_probation_end(date.fromisoformat(join_date), b.get('probationEnd') and date.fromisoformat(b['probationEnd']))
         emp = Employee.objects.create(
             company_id=company_id, emp_code=b['empCode'], name_en=app['name'], gender=b.get('gender'), join_date=join_date,
             designation=b.get('designation') or offer['designation'], phone=app['phone'], email=app['email'],

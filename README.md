@@ -127,9 +127,11 @@ readable by the owner only. Never commit them.
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | `postgres://[user[:password]@]host[:port]/hajiri` |
-| `DATA_ENCRYPTION_KEY` | base64 of 32 bytes: field encryption (PAN, bank, ID numbers, files, templates). Same value in `server/gateway.env`; never change it on an existing install |
+| `DATA_ENCRYPTION_KEY` | base64 of 32 bytes: field encryption (PAN, bank, ID numbers, files, templates). Never change it on an existing install: rotate by adding a version ([KEY_MANAGEMENT.md](docs/security/KEY_MANAGEMENT.md)) |
 | `PASSWORD_PEPPER` | password-hash pepper; never change it on an existing install |
 | `DJANGO_SECRET_KEY` | Django's signing key (falls back to the pepper) |
+| `AUDIT_ANCHOR_FILE`, `AUDIT_ANCHOR_EMAILS` | where the worker copies the audit log's head every night, outside the database: a file (best on another machine or a write-once mount) and/or `admins` or e-mail addresses ([AUDIT_CHAIN.md](docs/security/AUDIT_CHAIN.md)) |
+| `GATEWAY_TRUSTED_SIGNING_KEYS` | the gateway key ids whose punch signatures count (`run_gateway --check` prints the gateway's), comma-separated ([KEY_MANAGEMENT.md](docs/security/KEY_MANAGEMENT.md) §5.1) |
 | `PORT` | web port for the scripts (default 3000) |
 | `WEB_THREADS` | waitress worker threads (default 8) |
 | `ALLOWED_HOSTS` | host names and addresses people use to reach the web app (setup writes localhost, this machine's name and its LAN addresses) |
@@ -157,8 +159,10 @@ readable by the owner only. Never commit them.
 | Variable | Purpose |
 |---|---|
 | `PORT` | gateway port (default 8080) |
-| `GATEWAY_SIGNING_KEY` | Ed25519 key (base64 PKCS#8 DER) that signs every stored punch; keep it when moving an install |
-| `DATA_ENCRYPTION_KEY` | same value as the web app; templates are discarded without it |
+| `GATEWAY_SIGNING_KEY` | Ed25519 key (base64 PKCS#8 DER) that signs every stored punch; keep it when moving an install. The gateway does not start without it (`setup.sh` and `update.sh` add one when there is none) |
+| `GATEWAY_DEV_MODE` | `true` lets a development gateway start without a signing key (a throwaway key); never with `NODE_ENV=production` |
+| `TEMPLATE_SEALING_PUBLIC_KEY` | the public key biometric templates are sealed to (`manage.py template_sealing_key`; `setup.sh` adds it). Not a secret; with it the gateway needs no data key |
+| `DATA_ENCRYPTION_KEY` | only for a gateway without `TEMPLATE_SEALING_PUBLIC_KEY` (same value as the web app; templates are discarded without either). Delete it once the public key is set |
 | `GATEWAY_MAX_CLOCK_SKEW_MIN` | punches further in the future are held for HR review (default 10) |
 | `GATEWAY_PUNCH_MAX_AGE_DAYS` | punches older than this are held for HR review (default 35) |
 | `GATEWAY_TRUSTED_PROXIES` | addresses or networks of reverse proxies in front of the gateway whose `X-Forwarded-For` is believed (default none) |
@@ -349,6 +353,12 @@ Run from the repository root as `server/.venv/bin/python server/manage.py <comma
 | `run_scheduler [--once]` | only the scheduler: enqueue the due jobs as tasks (`--once`: one tick, print the task ids) |
 | `db_worker [--batch]` | a task worker (`django_tasks_db`) that runs queued tasks; run as many as needed next to one scheduler |
 | `ensure_punch_partitions` | create the coming months' `punch_event` partitions (the worker does this nightly) |
+| `reencrypt_data [--dry-run] [--only TABLE]` | after a data key is added: re-encrypt every encrypted column with the active version, in resumable batches with a verified sample ([KEY_MANAGEMENT.md](docs/security/KEY_MANAGEMENT.md) §1.1) |
+| `rekey_pan_index` | after `PAN_INDEX_SCHEME=derived`: rewrite the PAN lookup index with its subkey (duplicate checks consult both meanwhile) |
+| `provision_db_roles [--create-roles]` | grant the least-privileged roles their rights (Docker; script installs use `scripts/provision-db-roles.sh`; [DATABASE_ROLES.md](docs/security/DATABASE_ROLES.md)) |
+| `verify_audit_chain [--json] [--anchor]` | check every audit row (links, hashes, MACs, the last anchor); `--accept ID --reason "..."` records an explained fault ([AUDIT_CHAIN.md](docs/security/AUDIT_CHAIN.md)) |
+| `verify_signatures [--days N] [--public-key]` | check workflow decisions, pay-run approvals and gateway punches; exits 1 and raises a security alert if any does not verify |
+| `template_sealing_key` | print `TEMPLATE_SEALING_PUBLIC_KEY` for the gateway (derived from the data key; not a secret) |
 | `run_gateway [--port N] [--memory] [--check]` | the device gateway; `--check` builds it from the environment and exits; `--memory` runs it with an in-memory store |
 | `gateway_simulate --url http://localhost:8080 --sn DEMO-01 --pin 1 --time "2026-09-21 10:17:03"` | a simulated terminal (`--vendor hikvision`, `--template`, `--poll N`) |
 | `gateway_reconcile --all [--date YYYY-MM-DD]` | ask every active ADMS terminal to re-send a day's log; run it from cron at 01:00 |
@@ -482,9 +492,31 @@ and payroll in each company, a transfer, leave approvals, and every group figure
 - Logs are written to `logs/<service>.log` (`web`, `worker` or `scheduler` and `tasks*`, `gateway`; owner-only: they
   hold employee names and request details).
 - Back up the database and the gateway's raw archive (`server/data/raw`), and keep `server/.env` and
-  `server/gateway.env` in the password manager: without `DATA_ENCRYPTION_KEY` a database backup cannot be read.
+  `server/gateway.env` in the password manager: without `DATA_ENCRYPTION_KEY` (and every version in
+  `DATA_ENCRYPTION_KEYS`) a database backup cannot be read. Keep a retired key version as long as a backup uses it.
 
 ## Upgrade notes
+
+### Keys, database roles and integrity (Phase 2, WP6 and WP7)
+
+No key, pepper or credential changes, and every existing ciphertext, password, recovery code, badge and signature
+keeps working. Run `manage.py migrate` (the scripts and the Docker web container do it on start); the
+`audit_integrity` migration records the audit log's cut-over and its historical forks. Then, when convenient
+(`manage.py check --deploy` lists what is still open;
+[details](docs/security/remediation/WP6b-WP7-crypto-db.md#after-upgrading-operations-checklist)):
+
+- **Anchor the audit log** outside the database: `AUDIT_ANCHOR_EMAILS=admins` and/or `AUDIT_ANCHOR_FILE`.
+- **Pin the gateway signing key:** `run_gateway --check` prints its id; put it in `GATEWAY_TRUSTED_SIGNING_KEYS`.
+- **Least-privileged database roles** (recommended): `scripts/provision-db-roles.sh`, or the two
+  `HAJIRI_*_DB_PASSWORD` settings with Docker ([DATABASE_ROLES.md](docs/security/DATABASE_ROLES.md)).
+- **Take the data key off the gateway:** re-run `./scripts/setup.sh` (it adds `TEMPLATE_SEALING_PUBLIC_KEY` to
+  `server/gateway.env`), restart, then delete `DATA_ENCRYPTION_KEY` from that file. Docker: set
+  `TEMPLATE_SEALING_PUBLIC_KEY` to what `docker compose ... run --rm web manage template_sealing_key` prints.
+- **The gateway now refuses to start without `GATEWAY_SIGNING_KEY`** outside development mode. `setup.sh` has always
+  written one and `update.sh` adds one where a hand-made `server/gateway.env` has none; Docker already required it.
+- **Kiosk tickets** changed format: a kiosk sign-in in progress at the moment of the upgrade has to identify again.
+- **API clients** reading approval signatures: pay runs and workflow decisions now carry `ed25519:k<version>:<base64>`
+  (decisions recorded before keep their 64-hex value).
 
 ### Sign-in and deployment hardening (Phase 2, WP4 and WP5)
 

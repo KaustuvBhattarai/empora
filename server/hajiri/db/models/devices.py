@@ -85,6 +85,8 @@ class Device(models.Model):
     # The latest request refused because it came from outside the binding (shown on the Devices page).
     source_refused_ip = models.TextField(blank=True, null=True)
     source_refused_at = models.DateTimeField(blank=True, null=True)
+    # The refusal HR was last told about (the worker's deviceSourceRefusalAlerts job; the gateway reads no user data).
+    source_refusal_notified_at = models.DateTimeField(blank=True, null=True)
     # A pending registration accepts the terminal's first contact only until then (SEC-B-06).
     pending_expires_at = models.DateTimeField(blank=True, null=True)
 
@@ -177,3 +179,30 @@ class DeviceCommandRequest(models.Model):
 
     def __str__(self):
         return f'DeviceCommandRequest {self.id}'
+
+
+class PunchSigningKey(models.Model):
+    """A public key the gateway signs punches with (SEC-B-16). Recorded by the gateway the first time it stores a punch;
+    append-only. Punches name it in signing_key_id, so their signatures stay verifiable after the key changes."""
+    key_id = models.TextField(primary_key=True)
+    public_key = models.TextField()                  # base64 of the raw 32-byte Ed25519 public key
+    first_seen_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = 'punch_signing_key'
+
+
+class GatewayAuditEvent(models.Model):
+    """What the device gateway would audit (a learned or refused source address). The worker appends each to the audit
+    log and removes it (hajiri.devices.jobs): the audit MAC needs the data keyring, which the gateway does not hold, and
+    the gateway's database role has no access to audit_log (SEC-B-08, SEC-C-08)."""
+    id = models.BigAutoField(primary_key=True)
+    occurred_at = models.DateTimeField(db_default=Now())
+    action = models.TextField()
+    table_name = models.TextField()
+    row_id = models.TextField(blank=True, null=True)
+    after = models.JSONField(blank=True, null=True)
+
+    class Meta:
+        db_table = 'gateway_audit_event'
+

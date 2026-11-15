@@ -31,6 +31,8 @@ COPY server/ server/
 # The web app built in the first stage (the committed server/frontend_build is left out of the context).
 COPY --from=frontend /build/server/frontend_build server/frontend_build
 COPY scripts/django_ops.py scripts/django_ops.py
+# The least-privileged role grants (manage.py provision_db_roles runs them; SEC-B-13).
+COPY infra/db/provision-roles.sql infra/db/provision-roles.sql
 COPY infra/docker/entrypoint.sh /usr/local/bin/hajiri-entrypoint
 
 # Static files are collected at build time; WhiteNoise serves them from server/staticfiles, and the web app's build

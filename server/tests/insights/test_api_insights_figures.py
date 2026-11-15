@@ -74,7 +74,7 @@ def test_figures_match_the_old_service_field_by_field(w, demo):
                     'employerContributions': 5000.25, 'totalCost': 55000.75, 'net': 43800.4, 'tds': 1200.1,
                     'people': 1, 'locked': True}
     assert body['cost'][-1]['locked'] is False and body['cost'][-1]['gross'] == 0
-    assert body['costByDepartment'] == [{'label': 'Engineering', 'totalCost': 55000.75}]
+    assert body['costByDepartment'] == [{'label': 'Engineering', 'totalCost': 55000.75, 'people': 1}]
 
     kpis = {k['key']: k for k in body['kpis']}
     assert kpis['cost'] == {'key': 'cost', 'label': f"People cost, {prev['label'].split(' ')[0]}", 'value': 55000.75,

@@ -25,9 +25,30 @@ x-app: &app
   restart: unless-stopped
 x-env: &env
   DATABASE_URL: postgres://hajiri:${POSTGRES_PASSWORD}@postgres:5432/hajiri
+  # Least-privileged roles (docs/security/DATABASE_ROLES.md): set both passwords (openssl rand -hex 24) to migrate as the
+  # owner above and serve as these roles; the web container creates them on its next start.
+  HAJIRI_APP_DB_PASSWORD: ${HAJIRI_APP_DB_PASSWORD:-}
+  HAJIRI_RUNTIME_DATABASE_URL: postgres://hajiri_app:${HAJIRI_APP_DB_PASSWORD:-}@postgres:5432/hajiri
+  HAJIRI_GATEWAY_DB_PASSWORD: ${HAJIRI_GATEWAY_DB_PASSWORD:-}
+  HAJIRI_GATEWAY_DATABASE_URL: postgres://hajiri_gateway:${HAJIRI_GATEWAY_DB_PASSWORD:-}@postgres:5432/hajiri
   DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?set DATA_ENCRYPTION_KEY}
+  DATA_ENCRYPTION_KEYS: ${DATA_ENCRYPTION_KEYS:-}
+  DATA_ENCRYPTION_KEY_ACTIVE: ${DATA_ENCRYPTION_KEY_ACTIVE:-}
+  PAN_INDEX_SCHEME: ${PAN_INDEX_SCHEME:-}
+  KIOSK_BADGE_SCHEME: ${KIOSK_BADGE_SCHEME:-}
+  KIOSK_LEGACY_BADGES: ${KIOSK_LEGACY_BADGES:-}
+  SURVEY_RESPONDENT_KEY_SCHEME: ${SURVEY_RESPONDENT_KEY_SCHEME:-}
   PASSWORD_PEPPER: ${PASSWORD_PEPPER:?set PASSWORD_PEPPER}
   DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-}
+  SECRET_KEY_PEPPER_FALLBACK: ${SECRET_KEY_PEPPER_FALLBACK:-}
+  PASSWORD_PEPPER_ID: ${PASSWORD_PEPPER_ID:-}
+  PASSWORD_PEPPER_HISTORY: ${PASSWORD_PEPPER_HISTORY:-}
+  PASSWORD_SCRYPT_P: ${PASSWORD_SCRYPT_P:-}
+  # The audit log's nightly anchor outside the database and the trusted gateway signing keys
+  # (docs/security/AUDIT_CHAIN.md, KEY_MANAGEMENT.md §5.1). Blank: check --deploy warns.
+  AUDIT_ANCHOR_FILE: ${AUDIT_ANCHOR_FILE:-}
+  AUDIT_ANCHOR_EMAILS: ${AUDIT_ANCHOR_EMAILS:-}
+  GATEWAY_TRUSTED_SIGNING_KEYS: ${GATEWAY_TRUSTED_SIGNING_KEYS:-}
   LOG_LEVEL: info
   # Outgoing notifications (README, "Notification webhooks"). Webhooks must be https (or loopback / listed hosts) and
   # are signed with their secret.
@@ -129,6 +150,9 @@ services:
       HAJIRI_SERVICE: gateway
       GATEWAY_PORT: "8080"
       GATEWAY_SIGNING_KEY: ${GATEWAY_SIGNING_KEY:?set GATEWAY_SIGNING_KEY}
+      # The public key templates are sealed to (docker compose ... run --rm web manage template_sealing_key). Set,
+      # the gateway runs without the data key (docs/security/KEY_MANAGEMENT.md section 4).
+      TEMPLATE_SEALING_PUBLIC_KEY: ${TEMPLATE_SEALING_PUBLIC_KEY:-}
       GATEWAY_MAX_CLOCK_SKEW_MIN: ${GATEWAY_MAX_CLOCK_SKEW_MIN:-10}
       # Punches older than this are held for HR review instead of counted (docs/gateway.md).
       GATEWAY_PUNCH_MAX_AGE_DAYS: ${GATEWAY_PUNCH_MAX_AGE_DAYS:-35}

@@ -83,7 +83,8 @@ def test_manual_punches_past_the_limit_wait_for_a_second_hr_user(demo, login_as)
 
     inst = _instance(held.body['requestId'])
     mine = maker.post(f'/workflow/{inst}/approve', {})
-    assert mine.status == 403 and 'you asked for it' in mine.body['error']
+    # The workflow's maker rule (register_makers, shared with HR's own actions) refuses before the handler would.
+    assert mine.status == 403 and 'you made this request' in mine.body['error']
     ok = checker.post(f'/workflow/{inst}/approve', {})
     assert ok.status == 200 and ok.body['state'] == 'approved'
     p = PunchEvent.objects.get(employee_id=demo['ram'], local_date=d2)

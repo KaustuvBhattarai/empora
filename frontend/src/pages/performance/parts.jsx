@@ -19,10 +19,12 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
-import { IconPlus, IconTrash } from '@tabler/icons-react';
+import { useDebouncedValue } from '@mantine/hooks';
+import { IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { performance as perfApi } from '../../api/performance';
 import { DateField } from '../../components/BsDatePicker';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { StatusPill } from '../../components/StatusBadge';
 import { fmtDateShort, fmtMoney, fmtTime } from '../../lib/format';
@@ -408,6 +410,202 @@ export function GoalDrawer({ opened, onClose, onSaved, employees, allowCompany, 
   );
 }
 
+/**
+ * The key results of a goal. Whoever may edit the goal adds, changes and removes them here (audit 04 §13 C10: the
+ * API could, the screen could not); progress is worked out again after each change.
+ */
+function KeyResults({ goal, canEdit, onChanged }) {
+  const [edit, setEdit] = useState(null);
+  const [removing, setRemoving] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const set = (patch) => setEdit((x) => x && { ...x, ...patch });
+  const save = async () => {
+    if (!edit?.title.trim()) return;
+    setBusy(true);
+    try {
+      const numbers =
+        edit.measure === 'boolean'
+          ? {}
+          : { startValue: Number(edit.startValue) || 0, targetValue: Number(edit.targetValue) || 0, unit: edit.unit?.trim() || null };
+      if (edit.id) await perfApi.updateKeyResult(edit.id, { title: edit.title.trim(), ...numbers });
+      else await perfApi.addKeyResult(goal.id, { title: edit.title.trim(), measure: edit.measure, ...numbers });
+      toast.ok(edit.id ? 'Key result updated.' : 'Key result added.');
+      setEdit(null);
+      await onChanged();
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const editable = canEdit && goal.status !== 'cancelled';
+  return (
+    <Stack gap={6}>
+      {goal.key_results.map((k) =>
+        edit?.id === k.id ? null : (
+          <Paper key={k.id} withBorder radius="md" p="xs">
+            <Group justify="space-between" wrap="nowrap">
+              <Text size="sm">{k.title}</Text>
+              <Group gap={4} wrap="nowrap" style={{ flex: 'none' }}>
+                <Text size="xs" c="dimmed">
+                  {krValue(k)}
+                </Text>
+                {editable ? (
+                  <>
+                    <ActionIcon
+                      variant="subtle"
+                      color="gray"
+                      aria-label={`Change ${k.title}`}
+                      onClick={() =>
+                        setEdit({
+                          id: k.id,
+                          title: k.title,
+                          measure: k.measure,
+                          startValue: Number(k.start_value),
+                          targetValue: Number(k.target_value),
+                          unit: k.unit ?? '',
+                        })
+                      }
+                    >
+                      <IconPencil {...ICON} />
+                    </ActionIcon>
+                    <ActionIcon variant="subtle" color="gray" aria-label={`Remove ${k.title}`} onClick={() => setRemoving(k)}>
+                      <IconTrash {...ICON} />
+                    </ActionIcon>
+                  </>
+                ) : null}
+              </Group>
+            </Group>
+          </Paper>
+        ),
+      )}
+      {edit ? (
+        <Paper withBorder radius="md" p="sm">
+          <Stack gap={6}>
+            <TextInput label="Key result" required value={edit.title} onChange={(e) => set({ title: e.currentTarget.value })} />
+            <SimpleGrid cols={{ base: 2, sm: 4 }}>
+              <Select
+                label="Measure"
+                value={edit.measure}
+                onChange={(v) => set({ measure: v ?? 'number' })}
+                data={MEASURES}
+                allowDeselect={false}
+                disabled={!!edit.id}
+                {...(edit.id ? { description: 'Fixed once added' } : {})}
+              />
+              {edit.measure !== 'boolean' ? (
+                <>
+                  <NumberInput label="Start" value={edit.startValue} onChange={(v) => set({ startValue: v })} />
+                  <NumberInput label="Target" value={edit.targetValue} onChange={(v) => set({ targetValue: v })} />
+                  {edit.measure === 'number' ? (
+                    <TextInput label="Unit" placeholder="days" value={edit.unit} onChange={(e) => set({ unit: e.currentTarget.value })} />
+                  ) : null}
+                </>
+              ) : null}
+            </SimpleGrid>
+            <Group justify="flex-end" gap="xs">
+              <Button size="xs" variant="default" onClick={() => setEdit(null)}>
+                Cancel
+              </Button>
+              <Button size="xs" loading={busy} disabled={!edit.title.trim()} onClick={save}>
+                {edit.id ? 'Save key result' : 'Add key result'}
+              </Button>
+            </Group>
+          </Stack>
+        </Paper>
+      ) : editable && goal.key_results.length < 20 ? (
+        <Group>
+          <Button
+            size="xs"
+            variant="subtle"
+            leftSection={<IconPlus {...ICON} />}
+            onClick={() => setEdit({ title: '', measure: 'number', startValue: 0, targetValue: 100, unit: '' })}
+          >
+            Add key result
+          </Button>
+        </Group>
+      ) : null}
+      <ConfirmDialog
+        opened={!!removing}
+        onClose={() => setRemoving(null)}
+        title="Remove this key result?"
+        confirmLabel="Remove"
+        message={`"${removing?.title ?? ''}" and its share of the goal's progress are removed. Past check-ins stay in the history.`}
+        onConfirm={async () => {
+          try {
+            await perfApi.deleteKeyResult(removing.id);
+            toast.ok('Key result removed.');
+            setRemoving(null);
+            await onChanged();
+          } catch (e) {
+            toast.err(e);
+          }
+        }}
+      />
+    </Stack>
+  );
+}
+
+/** Title, reason, due date and weight of a goal, for whoever may edit it (the API's goal update; status has its own buttons). */
+function GoalDetailsForm({ goal, onDone, onCancel }) {
+  const [f, setF] = useState({
+    title: goal.title,
+    description: goal.description ?? '',
+    dueDate: goal.due_date ?? null,
+    weight: Number(goal.weight) || 0,
+  });
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try {
+      await perfApi.updateGoal(goal.id, {
+        title: f.title.trim(),
+        description: f.description.trim() || null,
+        dueDate: f.dueDate || null,
+        weight: Number(f.weight) || 0,
+      });
+      toast.ok('Goal updated.');
+      await onDone();
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Paper withBorder radius="md" p="sm">
+      <Stack gap="xs">
+        <TextInput label="Goal" required value={f.title} onChange={(e) => setF({ ...f, title: e.currentTarget.value })} />
+        <Textarea
+          label="Why it matters"
+          autosize
+          minRows={2}
+          value={f.description}
+          onChange={(e) => setF({ ...f, description: e.currentTarget.value })}
+        />
+        <SimpleGrid cols={{ base: 1, xs: 2 }}>
+          <DateField label="Due date" value={f.dueDate} onChange={(v) => setF({ ...f, dueDate: v })} />
+          <NumberInput
+            label="Weight in review (%)"
+            min={0}
+            max={100}
+            value={f.weight}
+            onChange={(v) => setF({ ...f, weight: v === '' ? 0 : Number(v) })}
+          />
+        </SimpleGrid>
+        <Group justify="flex-end" gap="xs">
+          <Button size="xs" variant="default" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button size="xs" loading={busy} disabled={!f.title.trim()} onClick={save}>
+            Save goal
+          </Button>
+        </Group>
+      </Stack>
+    </Paper>
+  );
+}
+
 /** Goal detail: key results with a check-in form, history, and the edit actions the viewer is allowed. */
 export function GoalDetail({ goalId, onClose, onChanged }) {
   const q = useQuery(() => (goalId ? perfApi.goal(goalId) : Promise.resolve(null)), [goalId]);
@@ -417,6 +615,7 @@ export function GoalDetail({ goalId, onClose, onChanged }) {
   const [confidence, setConfidence] = useState('3');
   const [comment, setComment] = useState('');
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
   const d = q.data;
   const g = d?.goal;
   const reload = async () => {
@@ -496,27 +695,32 @@ export function GoalDetail({ goalId, onClose, onChanged }) {
               <StatusPill tone={g.status === 'completed' ? 'success' : 'neutral'}>{GOAL_STATUS_LABEL[g.status] ?? g.status}</StatusPill>
             ) : null}
           </Group>
-          {g.description ? <Text size="sm">{g.description}</Text> : null}
+          {editing ? (
+            <GoalDetailsForm
+              goal={g}
+              onCancel={() => setEditing(false)}
+              onDone={async () => {
+                setEditing(false);
+                await reload();
+              }}
+            />
+          ) : g.description ? (
+            <Text size="sm">{g.description}</Text>
+          ) : null}
+          {d.canEdit && g.status !== 'cancelled' && !editing ? (
+            <Group>
+              <Button size="xs" variant="subtle" leftSection={<IconPencil {...ICON} />} onClick={() => setEditing(true)}>
+                Edit goal
+              </Button>
+            </Group>
+          ) : null}
           {g.parent_title ? (
             <Text size="sm" c="dimmed">
               Supports: {g.parent_title}
             </Text>
           ) : null}
           <GoalProgress value={g.progress} size="md" />
-          {g.key_results.length ? (
-            <Stack gap={6}>
-              {g.key_results.map((k) => (
-                <Paper key={k.id} withBorder radius="md" p="xs">
-                  <Group justify="space-between" wrap="nowrap">
-                    <Text size="sm">{k.title}</Text>
-                    <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
-                      {krValue(k)}
-                    </Text>
-                  </Group>
-                </Paper>
-              ))}
-            </Stack>
-          ) : null}
+          <KeyResults goal={g} canEdit={d.canEdit} onChanged={reload} />
           {d.children.length ? (
             <Stack gap={4}>
               <Text size="sm" fw={600}>
@@ -646,19 +850,66 @@ export function GoalDetail({ goalId, onClose, onChanged }) {
   );
 }
 
+const colleagueLabel = (c) => `${c.name_en}${c.designation ? `, ${c.designation}` : ''}`;
+
+/**
+ * Colleagues found as you type (audit 04 §13 E22): the search goes to the server, which answers with at most 500 names
+ * and says when more match, so nobody past the first 500 alphabetically is out of reach. With `multiple` it picks
+ * several (ids in `value`), otherwise one. People already picked keep their names while the search changes.
+ */
+export function useColleagueSearch(shownLabel) {
+  const [search, setSearch] = useState('');
+  const [typed] = useDebouncedValue(search.trim(), 250);
+  // A single pick shows the chosen name in the search box; that is not a search.
+  const needle = shownLabel && typed === shownLabel ? '' : typed;
+  const q = useQuery(() => perfApi.colleagues(needle || undefined), [needle]);
+  return { search, setSearch, list: q.data?.colleagues ?? [], more: !!q.data?.more, loading: q.loading };
+}
+
 /** Pick colleagues (feedback givers, peer reviewers). */
-export function ColleaguePicker({ value, onChange, exclude = [], label = 'Colleagues', max = 10, data }) {
-  const q = useQuery(() => (data ? Promise.resolve({ colleagues: data }) : perfApi.colleagues()), [data]);
+export function ColleaguePicker({ value, onChange, exclude = [], label = 'Colleagues', max = 10, multiple = true, ...rest }) {
+  const [known, setKnown] = useState({});
+  const { search, setSearch, list, more } = useColleagueSearch(!multiple && value ? known[value] : null);
+  const picked = multiple ? (value ?? []) : value ? [value] : [];
+  const options = [
+    ...picked.filter((id) => !list.some((c) => c.id === id)).map((id) => ({ value: id, label: known[id] ?? 'Selected colleague' })),
+    ...list.filter((c) => !exclude.includes(c.id)).map((c) => ({ value: c.id, label: colleagueLabel(c) })),
+  ];
+  const remember = (ids) =>
+    setKnown((k) => ({ ...k, ...Object.fromEntries(list.filter((c) => ids.includes(c.id)).map((c) => [c.id, colleagueLabel(c)])) }));
+  const common = {
+    label,
+    searchable: true,
+    searchValue: search,
+    onSearchChange: setSearch,
+    // The server has already searched names, codes and designations; do not filter its answer again on the label.
+    filter: ({ options: o }) => o,
+    data: options,
+    nothingFoundMessage: search.trim() ? 'Nobody by that name' : 'Type a name to search',
+    ...(more ? { description: 'Showing the first 500 matches. Type more of the name to narrow it.' } : {}),
+    ...rest,
+  };
+  if (!multiple)
+    return (
+      <Select
+        {...common}
+        clearable
+        value={value ?? null}
+        onChange={(v) => {
+          if (v) remember([v]);
+          onChange(v);
+        }}
+      />
+    );
   return (
     <MultiSelect
-      label={label}
-      searchable
-      value={value}
-      onChange={onChange}
+      {...common}
+      value={picked}
       maxValues={max}
-      data={(q.data?.colleagues ?? [])
-        .filter((c) => !exclude.includes(c.id))
-        .map((c) => ({ value: c.id, label: `${c.name_en}${c.designation ? `, ${c.designation}` : ''}` }))}
+      onChange={(ids) => {
+        remember(ids);
+        onChange(ids);
+      }}
     />
   );
 }

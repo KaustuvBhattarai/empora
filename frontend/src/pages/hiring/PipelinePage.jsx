@@ -47,7 +47,7 @@ function Card({ c, stages, onOpen, onMove }) {
             {c.current_employer ? ` · ${c.current_employer}` : ''}
           </Text>
         </UnstyledButton>
-        {c.status === 'active' ? (
+        {c.status === 'active' && onMove ? (
           <Menu position="bottom-end" withinPortal>
             <Menu.Target>
               <ActionIcon variant="subtle" color="gray" size="sm" aria-label={`Move ${c.name}`}>
@@ -101,7 +101,7 @@ function Card({ c, stages, onOpen, onMove }) {
             relativeTime(c.stage_changed_at)
           )}
         </Text>
-        {c.status === 'active' && next && next !== stages[stages.length - 1] ? (
+        {c.status === 'active' && onMove && next && next !== stages[stages.length - 1] ? (
           <Button size="compact-xs" variant="subtle" rightSection={<IconArrowRight size={12} />} onClick={() => onMove(next)}>
             {next}
           </Button>
@@ -240,6 +240,8 @@ export default function PipelinePage() {
   const cards = useMemo(() => (board.data?.applications ?? []).filter(SHOW[show].test), [board.data, show]);
   const columns = useMemo(() => {
     const stages = board.data?.stages ?? [];
+    // A manager of the job's department follows it read-only; its hiring manager, HR or a recruiter moves candidates.
+    const readOnly = board.data?.access === 'view';
     return stages.map((s) => ({ stage: s, cards: cards.filter((c) => c.stage === s) }));
   }, [board.data, cards]);
   const stages = board.data?.stages ?? [];
@@ -295,6 +297,7 @@ export default function PipelinePage() {
           <Group justify="space-between" wrap="wrap">
             <Text size="sm" c="dimmed">
               {job ? `${job.active ?? 0} in progress · ${job.hired ?? 0} hired · ${job.applications ?? 0} applications in total` : ''}
+              {readOnly ? ' · You follow this job read-only: its hiring manager, HR or a recruiter moves candidates.' : ''}
             </Text>
             <SegmentedControl
               size="xs"
@@ -325,7 +328,7 @@ export default function PipelinePage() {
                   </Group>
                   <Stack gap="xs" p={6} style={{ background: 'var(--hj-sunken)', borderRadius: 12, minHeight: 120 }}>
                     {col.cards.map((c) => (
-                      <Card key={c.id} c={c} stages={stages} onOpen={() => setOpen(c.id)} onMove={(s) => move(c, s)} />
+                      <Card key={c.id} c={c} stages={stages} onOpen={() => setOpen(c.id)} onMove={readOnly ? null : (s) => move(c, s)} />
                     ))}
                     {col.cards.length === 0 ? (
                       <Text size="xs" c="dimmed" ta="center" py="md">

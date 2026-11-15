@@ -33,6 +33,7 @@ const ProfilePage = lazy(() => import('./employee/ProfilePage'));
 const MyDataPage = lazy(() => import('./employee/MyDataPage'));
 const MyTicketsPage = lazy(() => import('./helpdesk/MyTicketsPage'));
 const MyGrievancesPage = lazy(() => import('./relations/MyGrievancesPage'));
+const MyLeavingPage = lazy(() => import('./lifecycle/MyLeavingPage'));
 const MyConductPage = lazy(() => import('./relations/MyConductPage'));
 const MyDevicesPage = lazy(() => import('./relations/MyDevicesPage'));
 const GrievancesAdminPage = lazy(() => import('./relations/GrievancesAdminPage'));
@@ -372,6 +373,7 @@ export function HelpHub() {
       pages={[
         { path: '/me/help', element: <MyTicketsPage /> },
         { path: '/me/help/grievances', element: <MyGrievancesPage /> },
+        { path: '/me/help/leaving', element: <MyLeavingPage /> },
       ]}
     />
   );

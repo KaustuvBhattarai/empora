@@ -21,8 +21,8 @@ from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (AppUser, ApprovalFlow, ApproverDelegate, Branch, Designation, Employee, OrgUnit, UserGroup,
                               UserGroupMember, WorkflowDefinition)
 
-from .flows import (CONDITION_KEYS, REQUEST_TYPE_SET, REQUEST_TYPES, FlowChooser, choose_flow, fell_back_to_hr, kind_of,
-                    normalise_step, parse_steps, resolve_step, step_label, steps_for_amount, visible_notes)
+from .flows import (CONDITION_KEYS, REQUEST_TYPE_SET, REQUEST_TYPES, FlowChooser, choose_flow, fallback_steps, fell_back_to_hr,
+                    kind_of, normalise_step, parse_steps, resolve_step, step_label, steps_for_amount, visible_notes)
 from .serializers import DelegateIn, FlowIn, FlowPatchIn, GroupIn, GroupPatchIn, PreviewQueryIn
 from .service import assert_manages, npt_today
 
@@ -95,7 +95,8 @@ def flows_config(user: AuthUser) -> dict:
     return {
         'types': [{
             'objectType': t.type, 'label': t.label, 'money': t.money,
-            'defaultSteps': (defs.get(t.type) or {}).get('steps') or [{'kind': 'manager', 'role': 'manager'}],
+            # Without a company default the type uses the chain it ships with (choose_flow), so show that one.
+            'defaultSteps': (defs.get(t.type) or {}).get('steps') or fallback_steps(t.type),
             'flows': [f for f in flows if f['object_type'] == t.type],
         } for t in REQUEST_TYPES],
         'groups': [_group_dict(g) for g in _groups(company_id).order_by('name')],

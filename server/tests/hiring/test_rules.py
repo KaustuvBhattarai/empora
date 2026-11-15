@@ -4,6 +4,7 @@ requisition cancelling, interview changes, scorecard and offer edge cases, rejec
 """
 import pytest
 
+from tests.support.labour import seed_labour_rules
 from tests.support.sql import one, rows
 from hajiri.core.errors import HttpError
 from hajiri.hiring import services as hiring
@@ -215,6 +216,9 @@ def test_hire_checks_code_probation_and_refs():
     assert status(hiring.hire, w.ram, app, {'empCode': 'E77'}) == 403
     assert _err(hiring.hire, w.hr, app, {'empCode': 'E77', 'probationEnd': '2020-01-01'}) == \
         (400, 'probation end cannot be before join date')
+    # At most six months from joining, once the Labour Act rule is approved (Sec 13).
+    seed_labour_rules()
+    assert status(hiring.hire, w.hr, app, {'empCode': 'E77', 'probationEnd': future(20 + 200)}) == 400
     assert _err(hiring.hire, w.hr, app, {'empCode': 'E77', 'shiftId': '00000000-0000-7000-8000-00000000ffff'}) == \
         (400, 'shift does not exist in your company')
     emp = hiring.hire(w.hr, app, {'empCode': 'E77', 'gender': 'female', 'joinDate': future(25), 'designation': 'Senior designer'})

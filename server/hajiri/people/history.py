@@ -5,7 +5,7 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from hajiri.db.models import Branch, Employee, EmployeeFieldHistory, OrgUnit
+from hajiri.db.models import Branch, Employee, EmployeeFieldHistory, OrgUnit, Shift
 
 SOURCES = tuple(EmployeeFieldHistory.Source.values)
 
@@ -28,16 +28,17 @@ def record_field_changes(*, company_id: str, employee_id: str, changes: list[dic
 
 # Plain employee columns edited on the HR employee form, with the label used in history.
 EMPLOYEE_FIELDS: list[tuple[str, str]] = [
-    ('emp_code', 'Employee code'), ('name_en', 'Name'), ('gender', 'Gender'), ('dob', 'Date of birth'), ('marital_status', 'Marital status'),
+    ('emp_code', 'Employee code'), ('name_en', 'Name'), ('name_ne', 'Name in Nepali'), ('gender', 'Gender'), ('dob', 'Date of birth'), ('marital_status', 'Marital status'),
     ('join_date', 'Join date'), ('exit_date', 'Exit date'), ('designation', 'Designation'), ('grade', 'Grade'), ('phone', 'Phone'), ('email', 'Work email'),
     ('ot_eligible', 'Overtime eligible'), ('work_from_home', 'Work from home'), ('regime', 'Retirement scheme'), ('ssf_id', 'SSF ID'), ('pf_id', 'PF number'),
     ('cit_id', 'CIT ID'), ('bank_code', 'Bank'), ('bank_branch', 'Bank branch'), ('bank_account_last4', 'Bank account'), ('is_resident', 'Resident'),
     ('remote_area_class', 'Remote area class'), ('disability', 'Disability'), ('festival_month', 'Festival month'), ('probation_end', 'Probation end'),
     ('has_pan', 'PAN'), ('branch_id', 'Branch'), ('org_unit_id', 'Department'), ('manager_id', 'Manager'), ('employment_type', 'Employment type'), ('status', 'Status'),
+    ('shift_id', 'Shift'),
 ]
 
 # Columns that refer to another record, shown by that record's name.
-_NAMED = {'branch_id': Branch, 'org_unit_id': OrgUnit, 'manager_id': Employee}
+_NAMED = {'branch_id': Branch, 'org_unit_id': OrgUnit, 'manager_id': Employee, 'shift_id': Shift}
 
 
 def show(v: Any) -> str | None:
