@@ -774,7 +774,14 @@ def set_kiosk_pin(user: AuthUser, body: dict) -> dict:
                              locked_until=None, updated_at=_now())],
             update_conflicts=True, unique_fields=['employee'], update_fields=['pin_hash', 'failed_count', 'locked_until', 'updated_at'])
         audit('kiosk_pin_set', 'kiosk_credential', actor_id=user.id, row_id=e['id'])
+    _clear_pin_pauses(str(e['id']))
     return {'ok': True}
+
+
+def _clear_pin_pauses(employee_id: str) -> None:
+    """A new (or reset) PIN lifts every tablet's pause on the old one (SEC-A-27 note 3)."""
+    from hajiri.core import ratelimit
+    ratelimit.clear(ratelimit.Scope.KIOSK_PIN, subject=employee_id)
 
 
 def reset_kiosk_pin(user: AuthUser, employee_id: str) -> dict:
@@ -793,6 +800,7 @@ def reset_kiosk_pin(user: AuthUser, employee_id: str) -> dict:
         if uid:
             notify(company_id=company_id, user_id=uid, employee_id=eid, template='kiosk.pin_reset', title='Kiosk PIN reset',
                    body='HR reset your kiosk PIN. Set a new one under My attendance, Kiosk badge.')
+    _clear_pin_pauses(str(eid))
     return {'ok': True}
 
 
