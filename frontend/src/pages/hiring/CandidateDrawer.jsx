@@ -43,6 +43,7 @@ import { hiring, MODE_LABEL, RECOMMENDATION, SOURCE_LABEL } from '../../api/hiri
 import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
 import { addDays, fmtDateShort, fmtMoney, relativeTime, todayNpt } from '../../lib/format';
+import { PROBATION_HINT } from '../../lib/labour';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { ApplicationStatusBadge, fmtWhen, ICON, OfferStatusBadge, openInTab, ScoreBadge, useLookups } from './shared';
@@ -360,6 +361,7 @@ function HireModal({ opened, appId, joinDate, onClose, onSaved }) {
         />
         <DateField
           label="Probation ends"
+          description={PROBATION_HINT}
           value={f.probationEnd}
           onChange={(v) => setF({ ...f, probationEnd: v })}
           {...(joinDate ? { minDate: joinDate } : {})}

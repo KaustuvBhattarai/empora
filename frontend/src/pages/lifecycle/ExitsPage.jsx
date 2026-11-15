@@ -32,7 +32,7 @@ import { ErrorState, LoadingState } from '../../components/feedback';
 import { Field, StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
-import { bsMonthLabel, fmtAd, fmtMoney, todayNpt } from '../../lib/format';
+import { addDays, bsMonthLabel, fmtAd, fmtMoney, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -123,7 +123,20 @@ function ExitDrawer({ exitId, onClose, onChanged }) {
             <Field label="Submitted">{fmtAd(x.submitted_on)}</Field>
             <Field label="Last working day">{fmtAd(lwdOf(x))}</Field>
             <Field label="Joined">{fmtAd(x.join_date)}</Field>
+            {x.notice_days ? (
+              <Field label="Notice">
+                {x.notice_days} {x.notice_days === 1 ? 'day' : 'days'}
+                {x.notice_short_days ? `, ${x.notice_short_days} short` : ', given in full'}
+              </Field>
+            ) : null}
+            {x.accept_by ? <Field label="Answer the resignation by">{fmtAd(x.accept_by)}</Field> : null}
           </SimpleGrid>
+          {x.accept_by && x.accept_by < todayNpt() ? (
+            <Text size="sm" c="red">
+              Not answered within the Labour Act's time, so it counts as accepted since {fmtAd(addDays(x.accept_by, 1))} (Sec 141(3)). If
+              the last working day has passed, accept it with the real last day, or cancel it if they kept working (141(5)).
+            </Text>
+          ) : null}
           {x.reason ? (
             <ExpandableText size="sm" c="dimmed" lines={4}>
               “{x.reason}”
@@ -592,8 +605,35 @@ function ExitsList() {
               </div>
             ),
           },
-          { key: 'lwd', header: 'Last working day', render: (r) => <span className="num">{fmtAd(lwdOf(r))}</span> },
-          { key: 'status', header: 'Status', render: (r) => exitStatusBadge(r.status) },
+          {
+            key: 'lwd',
+            header: 'Last working day',
+            render: (r) => (
+              <div>
+                <span className="num">{fmtAd(lwdOf(r))}</span>
+                {r.notice_short_days ? (
+                  <Text size="xs" c="orange">
+                    Notice {r.notice_short_days} {r.notice_short_days === 1 ? 'day' : 'days'} short of {r.notice_days}
+                  </Text>
+                ) : null}
+              </div>
+            ),
+          },
+          {
+            key: 'status',
+            header: 'Status',
+            render: (r) => (
+              <div>
+                {exitStatusBadge(r.status)}
+                {r.accept_by ? (
+                  <Text size="xs" c={r.accept_by < todayNpt() ? 'red' : 'dimmed'}>
+                    {r.accept_by < todayNpt() ? 'Accepted by law since ' : 'Answer by '}
+                    {fmtAd(r.accept_by < todayNpt() ? addDays(r.accept_by, 1) : r.accept_by)}
+                  </Text>
+                ) : null}
+              </div>
+            ),
+          },
           {
             key: 'clear',
             header: 'Clearance',

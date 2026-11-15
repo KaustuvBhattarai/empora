@@ -18,10 +18,14 @@ export function Leaving() {
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
   const policy = q.data?.policy;
+  // The Labour Act's notice for this person's length of service (Sec 144), when the rule is in force; else the company's.
+  const notice = q.data?.notice ?? null;
+  const required = notice?.days ?? policy?.noticeDays ?? 0;
   const current = q.data?.exits.find((x) => ['pending', 'accepted'].includes(x.status));
   const today = todayNpt();
-  const shortfall =
-    form?.lwd && policy ? Math.max(0, policy.noticeDays - Math.round((Date.parse(form.lwd) - Date.parse(today)) / 86_400_000)) : 0;
+  const given = form?.lwd ? Math.round((Date.parse(form.lwd) - Date.parse(today)) / 86_400_000) : 0;
+  const shortfall = form?.lwd ? Math.max(0, required - given) : 0;
+  const belowCompany = form?.lwd && notice && policy && !shortfall && given < policy.noticeDays;
   const resign = async () => {
     if (!form?.lwd) return;
     setBusy(true);
@@ -86,6 +90,12 @@ export function Leaving() {
               <Text size="sm">
                 Last working day: <b>{fmtAd(current.accepted_lwd ?? current.proposed_lwd)}</b>
               </Text>
+              {current.status === 'pending' && current.accept_by ? (
+                <Text size="sm" c="dimmed">
+                  The company answers by {fmtAd(current.accept_by)}. If it does not, your resignation counts as accepted from the next day
+                  (Labour Act 2074 Sec 141).
+                </Text>
+              ) : null}
               {current.status === 'accepted' && current.tasks_total ? (
                 <Text size="sm" c="dimmed">
                   Clearance: {current.tasks_done} of {current.tasks_total} done. Your own tasks are on Home.
@@ -119,10 +129,23 @@ export function Leaving() {
                 minDate={today}
                 required
               />
+              {notice ? (
+                <Text size="sm" c="dimmed">
+                  The Labour Act asks for at least {notice.days} {notice.days === 1 ? "day's" : "days'"} notice for {notice.service} (
+                  {notice.citation}).
+                  {policy && policy.noticeDays > notice.days ? ` The company asks for ${policy.noticeDays} days.` : ''}
+                </Text>
+              ) : null}
               {form.lwd && shortfall ? (
                 <Text size="sm" c="orange">
-                  That is {shortfall} {shortfall === 1 ? 'day' : 'days'} short of the {policy?.noticeDays}-day notice. Your manager and HR
+                  That is {shortfall} {shortfall === 1 ? 'day' : 'days'} short of the {required}-day notice
+                  {notice ? ' the Labour Act asks. The company may deduct the pay for those days (Sec 144(3)).' : '.'} Your manager and HR
                   will see this.
+                </Text>
+              ) : null}
+              {belowCompany ? (
+                <Text size="sm" c="dimmed">
+                  This meets the Labour Act's notice but is shorter than the {policy.noticeDays} days the company asks for.
                 </Text>
               ) : null}
               <Select
@@ -153,7 +176,13 @@ export function Leaving() {
           <Button
             variant="default"
             leftSection={<IconDoorExit {...ICON} />}
-            onClick={() => setForm({ lwd: policy ? addDays(today, policy.noticeDays) : null, reasonCategory: null, reason: '' })}
+            onClick={() =>
+              setForm({
+                lwd: policy ? addDays(today, Math.max(notice?.days ?? 0, policy.noticeDays)) : null,
+                reasonCategory: null,
+                reason: '',
+              })
+            }
           >
             Resign
           </Button>

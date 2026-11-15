@@ -5,6 +5,7 @@ import { settings as settingsApi, shifts as shiftApi } from '../api';
 import { people } from '../api/people';
 import { createBody, editBody, offDays, toForm } from '../lib/employeeForm';
 import { fmtAd } from '../lib/format';
+import { PROBATION_HINT } from '../lib/labour';
 import { toast } from '../lib/toast';
 import { DateField } from './BsDatePicker';
 import { EmployeePicker } from './EmployeePicker';
@@ -158,7 +159,7 @@ export function EmployeeForm({ initial, onSubmit, busy, submitLabel = 'Save chan
         <Stack gap="sm">
           <Section title="Job">
             <DateField label="Join date" value={d.joinDate ?? null} onChange={s('joinDate')} />
-            <DateField label="Probation ends" value={d.probationEnd ?? null} onChange={s('probationEnd')} />
+            <DateField label="Probation ends" description={PROBATION_HINT} value={d.probationEnd ?? null} onChange={s('probationEnd')} />
           </Section>
           <Paper withBorder p="sm">
             <Stack gap="sm">
@@ -200,7 +201,7 @@ export function EmployeeForm({ initial, onSubmit, busy, submitLabel = 'Save chan
           <TextInput label="Designation" value={str('designation')} onChange={(e) => s('designation')(e.currentTarget.value)} />
           <TextInput label="Grade" value={str('grade')} onChange={(e) => s('grade')(e.currentTarget.value)} />
           <DateField label="Join date" value={d.joinDate ?? null} onChange={s('joinDate')} />
-          <DateField label="Probation ends" value={d.probationEnd ?? null} onChange={s('probationEnd')} />
+          <DateField label="Probation ends" description={PROBATION_HINT} value={d.probationEnd ?? null} onChange={s('probationEnd')} />
           <Select
             label="Employment type"
             value={d.employmentType ?? 'regular'}

@@ -408,8 +408,8 @@ function LifecycleSettings() {
           onChange={(e) => setP({ ...p, autoStartOnboarding: e.currentTarget.checked })}
         />
         <NumberInput
-          label="Resignation notice (calendar days)"
-          description="Shown to employees when they resign; shorter notice is flagged to approvers."
+          label="Notice the company asks for (calendar days)"
+          description="Shown to employees when they resign. Where the Labour Act rules are in force, the notice recorded is the Act's for their length of service (Sec 144: 1, 7 or 30 days) and this is shown as the company's request; shorter notice is flagged to approvers."
           value={p.noticeDays}
           min={0}
           max={180}

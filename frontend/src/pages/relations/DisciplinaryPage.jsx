@@ -96,6 +96,8 @@ export function CaseDetail({ id, onChanged }) {
   if (q.error) return <ErrorState title="Could not open this case" error={q.error} onRetry={() => void q.reload()} />;
   if (!q.data) return <LoadingState label="Opening the case" lines={4} />;
   const k = q.data.case;
+  // What the Labour Act asks of the case (Sec 135, 137), each value null while its rule is not in force on this server.
+  const act = q.data.labour ?? {};
   const stage = stages.data?.stages.find((s) => s.id === decide?.stageId) ?? null;
   const decidedStage = stages.data?.stages.find((s) => s.id === k.stageId) ?? null;
   // `msg` is the toast text, or a function of the response (a decision may wait for a second HR user).
@@ -131,6 +133,15 @@ export function CaseDetail({ id, onChanged }) {
   };
   const open = ['open', 'show_cause', 'responded'].includes(k.status);
   const waiting = k.pendingDecision ?? null;
+  // HR confirms the employee had the Act's chance to explain where the case does not show it (Sec 135): an action with
+  // no show-cause notice in Hajiri, or any decision before the reply deadline.
+  const early = k.status === 'show_cause' && k.responseDue && k.responseDue >= todayNpt();
+  const unnoticed = k.status === 'open' && !!decide?.stageId && act.responseDays != null;
+  const confirmLabel = early
+    ? act.responseDays != null && decide?.stageId
+      ? `Decide before the reply deadline (${fmtAd(k.responseDue)}): the employee has already explained, for example in a hearing (Labour Act 2074 Sec 135)`
+      : `Decide before the reply deadline (${fmtAd(k.responseDue)})`
+    : `A show-cause notice was served outside Hajiri, stating the facts and the possible punishment, and its ${act.responseDays} days to explain have passed (Labour Act 2074 Sec 135)`;
   return (
     <Stack gap="md">
       <Group justify="space-between" align="flex-start" wrap="nowrap">
@@ -221,11 +232,20 @@ export function CaseDetail({ id, onChanged }) {
           }}
         />
       ) : null}
+      {open && act.decideBy ? (
+        <Text size="xs" c="dimmed">
+          Decide by {fmtAd(act.decideBy)}: within three months of opening the case (Labour Act 2074 Sec 137(2)).
+        </Text>
+      ) : null}
       {open ? (
         <Group gap="xs">
           {/* While a decision waits for a second HR user, only withdrawing the case (which ends that request) is open. */}
           {k.status === 'open' && !waiting ? (
-            <Button size="xs" variant="default" onClick={() => setShowCause({ text: '', due: addDays(todayNpt(), 7) })}>
+            <Button
+              size="xs"
+              variant="default"
+              onClick={() => setShowCause({ text: '', due: act.earliestResponseDue ?? addDays(todayNpt(), 7) })}
+            >
               Send show-cause notice
             </Button>
           ) : null}
@@ -244,7 +264,7 @@ export function CaseDetail({ id, onChanged }) {
           <Stack gap="xs">
             <Textarea
               label="Notice to the employee"
-              description="Describe the incident and ask them to explain. They read this in self-service."
+              description="State the facts of the incident and the punishment that may follow if it is proved, and ask them to explain (Labour Act 2074 Sec 135). They read this in self-service."
               value={showCause.text}
               onChange={(e) => setShowCause({ ...showCause, text: e.currentTarget.value })}
               autosize
@@ -253,9 +273,12 @@ export function CaseDetail({ id, onChanged }) {
             />
             <DateField
               label="Reply by"
+              {...(act.responseDays != null
+                ? { description: `At least ${act.responseDays} days from today, as the Labour Act gives (Sec 135).` }
+                : {})}
               value={showCause.due}
               onChange={(v) => setShowCause({ ...showCause, due: v })}
-              minDate={todayNpt()}
+              minDate={act.earliestResponseDue ?? todayNpt()}
               required
             />
             <Group justify="flex-end">
@@ -323,9 +346,9 @@ export function CaseDetail({ id, onChanged }) {
               minRows={3}
               maxLength={8000}
             />
-            {k.status === 'show_cause' && k.responseDue && k.responseDue >= todayNpt() ? (
+            {early || unnoticed ? (
               <Checkbox
-                label={`Decide before the reply deadline (${fmtAd(k.responseDue)})`}
+                label={confirmLabel}
                 checked={decide.force}
                 onChange={(e) => setDecide({ ...decide, force: e.currentTarget.checked })}
               />
