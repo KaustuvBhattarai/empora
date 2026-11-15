@@ -19,7 +19,7 @@ def test_working_days_with_nothing_scheduled_are_unscheduled(demo):
 
     assert recompute_day(ram, '2026-09-01').day.status == 'Unscheduled'       # Tuesday, nothing scheduled
     assert recompute_day(ram, '2026-09-05').day.status == 'WeeklyOff'         # Saturday, his weekly off
-    assert recompute_day(ram, '2026-09-02').day.status == 'OffShift'          # a roster "Off" cell
+    assert recompute_day(ram, '2026-09-02').day.status == 'WeeklyOff'         # a roster "Off" cell: a rest day (time-leave)
     assert recompute_day(ram, '2026-09-03').day.status == 'Absent'            # rostered on the GEN shift, no punches
     assert recompute_day(ram, '2025-12-30').day.status == 'OffShift'          # before he joined
     assert recompute_day(sita, '2026-09-01').day.status == 'Absent'           # her shift assignment
