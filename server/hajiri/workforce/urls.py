@@ -21,4 +21,5 @@ urlpatterns = [
     path(f'{P}/crews/<str:id>/members', api.CrewMembersView.as_view(), name='api_crew_members'),
     path(f'{P}/crews/<str:id>/members/remove', api.CrewMembersRemoveView.as_view(), name='api_crew_members_remove'),
     path(f'{P}/rotations/apply', api.RotationApplyView.as_view(), name='api_rotation_apply'),
+    path(f'{P}/working-time', api.WorkingTimeView.as_view(), name='api_working_time'),
 ]

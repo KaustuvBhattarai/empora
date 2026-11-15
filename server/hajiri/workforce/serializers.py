@@ -94,3 +94,9 @@ class ApplyIn(_Strict):
     dryRun = serializers.BooleanField(default=True)
     overwriteManual = serializers.BooleanField(default=False)
     keyword_fields = {'from': IsoDateField, 'to': IsoDateField}
+
+
+class WorkingTimeQueryIn(_Strict):
+    crewId = serializers.UUIDField(required=False)
+    branchId = serializers.UUIDField(required=False)
+    keyword_fields = {'from': IsoDateField, 'to': IsoDateField}

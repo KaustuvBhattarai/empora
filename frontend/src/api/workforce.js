@@ -30,6 +30,7 @@ export const workforce = {
   addCrewMembers: (id, employeeIds, from) => post(`/workforce/crews/${id}/members`, { employeeIds, from }),
   removeCrewMembers: (id, employeeIds, from) => post(`/workforce/crews/${id}/members/remove`, { employeeIds, from }),
   applyRotation: (b) => post('/workforce/rotations/apply', b),
+  workingTime: (q) => get('/workforce/working-time', q),
 };
 
 export const ENGAGEMENT_LABEL = { direct: 'Direct', contract_labour: 'Contract labour' };

@@ -1,10 +1,8 @@
 import {
-  Alert,
   Badge,
   Button,
   Drawer,
   Group,
-  List,
   MultiSelect,
   NumberInput,
   Select,
@@ -26,6 +24,7 @@ import { DataTable } from '../../components/DataTable';
 import { StatStrip } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
+import { WorkingTimeReport, WorkingTimeWarnings } from '../../components/workforce/WorkingTime';
 import { fmtAd } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -465,18 +464,7 @@ function ApplyTab() {
               { key: 'o', label: 'Not yours to roster', value: (sk.own ?? 0) + (sk.notAllowed ?? 0) },
             ]}
           />
-          {result.warnings?.length ? (
-            <Alert color="yellow" variant="light" title={`Working-time warnings (${result.warnings.length})`}>
-              <List size="sm" spacing={2}>
-                {result.warnings.slice(0, 50).map((w, i) => (
-                  <List.Item key={i}>{w.message}</List.Item>
-                ))}
-              </List>
-              {result.warnings.length > 50 ? (
-                <Text size="xs">and {result.warnings.length - 50} more (see the working-time report).</Text>
-              ) : null}
-            </Alert>
-          ) : null}
+          <WorkingTimeWarnings result={result} />
           <DataTable
             rows={result.cells ?? []}
             rowKey={(c) => `${c.employeeId}|${c.date}`}
@@ -497,6 +485,7 @@ const TABS = [
   { value: 'patterns', label: 'Patterns', element: <PatternsTab /> },
   { value: 'crews', label: 'Crews', element: <CrewsTab /> },
   { value: 'apply', label: 'Apply to the roster', element: <ApplyTab /> },
+  { value: 'working-time', label: 'Working-time check', element: <WorkingTimeReport /> },
 ];
 
 /** Attendance administrators: rotation patterns, crews, and writing them into the roster (docs/industrial-baseline.md §3). */

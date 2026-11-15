@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from hajiri.core.api import SameOriginAuthentication
 
-from . import catalog, org, placement, reports, rotation
+from . import catalog, org, placement, reports, rotation, working_time
 from .serializers import ApplyIn, CategoryIn, ContractorIn, CostCentreIn, CrewIn, MembersIn, PatternIn, PlacementIn
 
 OK = {'ok': True}
@@ -188,3 +188,10 @@ class RotationApplyView(ApiView):
     def post(self, request):
         """Write the crews' patterns into the roster over a date range (dryRun: true previews without writing)."""
         return Response(rotation.apply_rotation(request.user, request.data))
+
+
+class WorkingTimeView(ApiView):
+    @extend_schema(operation_id='workforce_working_time', responses=dict)
+    def get(self, request):
+        """Working-time warnings of the roster over a date range (warnings only; nothing is blocked)."""
+        return Response(working_time.report(request.user, request.query_params.dict()))

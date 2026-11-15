@@ -34,11 +34,15 @@ from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, N
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import Branch, Crew, CrewMember, Employee, OrgUnit, Roster, Shift, ShiftPattern, ShiftPatternDay
 
+from hajiri.attendance.weekly_off import NOT_ROSTERED
+
 from .serializers import ApplyIn, CrewIn, MembersIn, PatternIn
+from .working_time import schedule_warnings
 
 MAX_DAYS = 92            # one apply covers at most about a quarter
 MAX_CELLS = 60_000
 PREVIEW_CELLS = 2_000
+WARNINGS_SHOWN = 500
 
 
 def _attendance_admin(user: AuthUser) -> str:
@@ -366,7 +370,9 @@ def apply_rotation(user: AuthUser, body: dict) -> dict:
         else:
             write[key] = shift_id
     remove = [k for k in stale if k[0] in allowed and k not in locked]
-    warnings: list[dict] = []
+    # Working-time warnings for the schedule as it will be: what is written, what goes, and what stays.
+    wt = schedule_warnings(company_id, member_ids, start, end, overrides={**write, **{k: NOT_ROSTERED for k in remove}},
+                           max_warnings=WARNINGS_SHOWN)
     names = {str(i): (c, n) for i, c, n in Employee.objects.filter(pk__in=member_ids).values_list('id', 'emp_code', 'name_en')}
     shifts = {str(i): c for i, c in Shift.objects.for_company(company_id).values_list('id', 'code')}
     preview = [{'employeeId': e, 'empCode': names.get(e, ('', ''))[0], 'name': names.get(e, ('', ''))[1], 'date': d,
@@ -374,7 +380,8 @@ def apply_rotation(user: AuthUser, body: dict) -> dict:
                for (e, d), s in sorted(write.items(), key=lambda kv: (names.get(kv[0][0], ('', ''))[0], kv[0][1]))[:PREVIEW_CELLS]]
     summary = {'dryRun': b['dryRun'], 'from': b['from'], 'to': b['to'], 'crews': len(crews), 'people': len(member_ids),
                'written': len(write), 'removed': len(remove), 'unchanged': unchanged, 'skipped': skipped,
-               'cells': preview, 'warnings': warnings}
+               'cells': preview, 'warnings': wt['warnings'], 'warningCounts': wt['counts'],
+               'warningsTruncated': wt['truncated'], 'workingTime': wt['limits']}
     if b['dryRun'] or not (write or remove):
         return summary
     with transaction.atomic():
@@ -389,5 +396,5 @@ def apply_rotation(user: AuthUser, body: dict) -> dict:
         audit('rotation_apply', 'roster', actor_id=user.id,
               after={'from': b['from'], 'to': b['to'], 'crewIds': [str(c.pk) for c in crews], 'written': len(write),
                      'removed': len(remove), 'skipped': skipped, 'overwriteManual': b['overwriteManual'],
-                     'warnings': len(warnings)})
+                     'warnings': sum(wt['counts'].values())})
     return summary

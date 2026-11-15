@@ -78,6 +78,16 @@ CASES += [
      {'employeeIds': ['{emp}'], 'from': '2030-02-01'}),
 ]
 
+
+def branch(w):
+    return m.Branch.objects.create(company=w.beta, code='BETA-BR', name_en='Beta plant')
+
+
+CASES += [
+    ('working time by crew', 'get', '/api/v1/workforce/working-time?from=2030-01-01&to=2030-01-07&crewId={id}', crew, None),
+    ('working time by branch', 'get', '/api/v1/workforce/working-time?from=2030-01-01&to=2030-01-07&branchId={id}', branch, None),
+]
+
 def _call(client, method, url, body):
     if method in ('get', 'delete'):
         return getattr(client, method)(url)

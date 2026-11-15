@@ -230,6 +230,18 @@ def _deduction_caps(c: _Check, v: Any) -> None:
             c.add(k, 'must be a list of component codes')
 
 
+def _working_time(c: _Check, v: Any) -> None:
+    """labour.working_time (workforce/working_time.py): the statutory limits the roster warnings use."""
+    o = c.obj(v, '')
+    if o is None:
+        return
+    c.number(o, 'dailyHours', '', lo='1', hi='24')
+    c.number(o, 'weeklyHours', '', lo='1', hi='168')
+    c.number(o, 'otDayMin', '', integer=True, hi='1440')
+    c.number(o, 'otWeekMin', '', integer=True, hi='10080')
+    c.number(o, 'weeklyRestDays', '', integer=True, hi='7')
+
+
 CHECKS = {
     'tax.schedule': _tax_schedule,
     'tax.deductions': _tax_deductions,
@@ -245,6 +257,7 @@ CHECKS = {
     'tax.sst_exemptions': _sst_exemptions,
     'labour.final_settlement_days': lambda c, v: _deposit_days(c, v),
     'labour.deduction_caps': _deduction_caps,
+    'labour.working_time': _working_time,
 }
 
 

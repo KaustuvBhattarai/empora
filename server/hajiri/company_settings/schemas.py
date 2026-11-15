@@ -82,6 +82,20 @@ class NotificationsPolicyIn(serializers.Serializer):
     digestTime = HhmmField(default='10:45')
 
 
+class WorkingTimePolicyIn(serializers.Serializer):
+    """Company policy for the roster's working-time warnings (workforce/working_time.py). None of these is a statutory
+    figure: the statutory limits come from the rule version labour.working_time."""
+    # ILO guidance recommends at least 11 hours between shifts; Nepal's Labour Act sets no minimum (audit 08 Part 2).
+    minRestHours = JsonNumber(min_value=0, max_value=24, default=11)
+    # The most working days in a row before a warning; 6 keeps a day off in every 7 (Labour Act Sec 40 weekly leave).
+    maxConsecutiveDays = _int(min_value=1, max_value=13, default=6)
+    # Labour Act Sec 33: transport for women whose work begins after sunset or before sunrise. Each site sets its own
+    # times; the defaults are placeholders on the safe side for the winter months and need confirming per site.
+    nightTransportCheck = JsonBool(default=True)
+    sunsetFrom = HhmmField(default='17:00')
+    sunriseUntil = HhmmField(default='07:00')
+
+
 def _nullish(max_length: int, **kw) -> JsonString:
     return JsonString(max_length=max_length, required=False, allow_null=True, **kw)
 
@@ -112,6 +126,7 @@ SETTING_SCHEMAS: dict[str, type[serializers.Serializer]] = {
     'notifications.policy': NotificationsPolicyIn,
     'company.profile': CompanyProfileIn,
     'security.policy': SecurityPolicyIn,
+    'workforce.working_time': WorkingTimePolicyIn,
 }
 
 SETTING_KEYS: tuple[str, ...] = tuple(SETTING_SCHEMAS)
@@ -124,6 +139,7 @@ SETTING_DESCRIPTIONS = {
     'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time.',
     'company.profile': 'Company name, address, PAN, SSF employer ID and logo shown on payslips and the app header.',
     'security.policy': 'Roles that must use two-step sign-in (an authenticator app code after the password).',
+    'workforce.working_time': 'Roster working-time warnings: minimum rest between shifts, most days in a row, and the evening and morning times for the Sec 33 night-transport check. Warnings only.',
 }
 
 

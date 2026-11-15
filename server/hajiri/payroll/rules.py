@@ -9,7 +9,7 @@ from hajiri.db.models import RuleVersion
 REQUIRED = ['tax.schedule', 'tax.deductions', 'ssf.rates', 'pf.rates', 'ot.multiplier', 'festival.allowance', 'min_wage']
 STATUTORY_KEYS = frozenset({'tax.schedule', 'tax.deductions', 'ssf.rates', 'pf.rates', 'ot.multiplier', 'festival.allowance',
                             'min_wage', 'bonus.caps', 'ssf.deposit_days', 'tds.deposit_days', 'tax.sst_exemptions',
-                            'labour.final_settlement_days', 'labour.deduction_caps'})
+                            'labour.final_settlement_days', 'labour.deduction_caps', 'labour.working_time'})
 
 
 def rules_in_force(as_of_ad):
