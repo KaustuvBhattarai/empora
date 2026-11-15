@@ -24,7 +24,10 @@ PW = 'a long passphrase for testing'
 
 
 def _run(code: str, **env) -> subprocess.CompletedProcess:
+    # PYTHON_DOTENV_DISABLED: settings load server/.env, which would hand a checkout's own secrets (and DJANGO_DEBUG) to
+    # these processes; each case must see only the variables it sets.
     base = {'PATH': os.environ['PATH'], 'DJANGO_SETTINGS_MODULE': 'config.settings', 'RUN_WORKER': 'false',
+            'PYTHON_DOTENV_DISABLED': '1',
             'DATABASE_URL': 'postgres://nobody@127.0.0.1:1/none', 'HOME': os.environ.get('HOME', '/tmp')}
     return subprocess.run([sys.executable, '-c', code], cwd=SERVER, env={**base, **env}, capture_output=True, text=True,
                           timeout=120)

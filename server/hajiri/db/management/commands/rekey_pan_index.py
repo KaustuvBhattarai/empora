@@ -28,6 +28,7 @@ class Command(BaseCommand):
 
     def handle(self, *args, **o):
         ring = field_cipher()
+        # Install-wide on purpose: an operator command that moves every company's PAN index (KEY_MANAGEMENT.md §2).
         rows = Employee.objects.filter(pan_enc__isnull=False).exclude(pan_bidx__startswith=f'k{ring.active}:')
         legacy = rows.exclude(pan_bidx__startswith='k').count()
         self.stdout.write(f'PAN index: {legacy} legacy, {rows.count() - legacy} under an older key version, '

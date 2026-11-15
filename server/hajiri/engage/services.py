@@ -721,6 +721,8 @@ def in_audience(user: AuthUser, s: Survey) -> bool:
 
 
 def has_answered(survey_id: str, user_id: str) -> bool:
+    # Unscoped on purpose: callers pass a survey they have already checked against the active company; this reads
+    # only its respondent-key version.
     version = Survey.objects.filter(pk=survey_id).values_list('respondent_key_version', flat=True).first() or 0
     return SurveyResponse.objects.filter(
         survey_id=survey_id, respondent_key=respondent_key(field_cipher(), str(survey_id), user_id, version)).exists()

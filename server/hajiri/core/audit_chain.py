@@ -329,6 +329,7 @@ def _admin_recipients() -> list[tuple[str | None, str]]:
     from hajiri.notifications.service import user_ids_with_role
     ids = platform_admin_ids()
     if ids:
+        # Install-wide on purpose: install security alerts go to the platform administrators.
         return [(str(c) if c else None, str(u)) for u, c in AppUser.objects.filter(pk__in=ids).values_list('id', 'company_id')]
     out = []
     for cid in Company.objects.values_list('id', flat=True):
