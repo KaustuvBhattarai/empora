@@ -41,6 +41,8 @@ class AppUser(models.Model):
     totp_pending_enc = models.BinaryField(blank=True, null=True)
     totp_enabled_at = models.DateTimeField(blank=True, null=True)
     totp_last_step = models.BigIntegerField(blank=True, null=True)
+    # When a temporary password given by HR stops working (hajiri.core.recovery); None: it does not expire.
+    password_expires_at = models.DateTimeField(blank=True, null=True)
 
     company_scope = 'company'
     objects = AppUserQuerySet.as_manager()
@@ -332,6 +334,42 @@ class NotificationOutbox(models.Model):
         return str(self.title)
 
 
+class PasswordResetToken(models.Model):
+    """
+    A password reset link (hajiri.core.recovery): asked for by the account holder and e-mailed ('self', 30 minutes),
+    or issued by HR or an administrator and handed over ('admin', 24 hours). Only a keyed hash of the token is kept,
+    with a keyed hash of the password hash it was issued against: a link works once, until it expires, and dies as
+    soon as the password changes in any way. Rows are marked used or revoked, never deleted (the runtime role has no
+    DELETE on the table), so they stay as a record next to the audit log.
+    """
+    class Purpose(models.TextChoices):
+        SELF = 'self', 'Asked for by the account holder (e-mailed link)'
+        ADMIN = 'admin', 'Issued by HR or an administrator'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    user = models.ForeignKey(AppUser, models.DO_NOTHING, related_name='password_reset_tokens')
+    token_hash = models.TextField(unique=True)
+    password_fingerprint = models.TextField()
+    purpose = models.TextField(choices=Purpose)
+    created_by = models.ForeignKey(AppUser, models.DO_NOTHING, related_name='password_reset_tokens_issued',
+                                   db_column='created_by', blank=True, null=True)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(blank=True, null=True)
+    revoked_at = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    # Sign-in data of an account, which can work in several companies: not company data, so no for_company().
+    objects = models.Manager()
+
+    class Meta:
+        db_table = 'password_reset_token'
+        indexes = [models.Index(fields=['user'], name='password_reset_token_open_idx',
+                                condition=models.Q(used_at__isnull=True, revoked_at__isnull=True))]
+
+    def __str__(self):
+        return f'PasswordResetToken {self.id}'
+
+
 class RateLimitEvent(models.Model):
     """
     One counted attempt in the shared limiter (hajiri.core.ratelimit): a failed sign-in, a careers application, a
@@ -345,6 +383,8 @@ class RateLimitEvent(models.Model):
         LOGIN_ACCOUNT = 'login_account', 'Failed sign-ins for one account from one network'
         CAREERS_APPLY = 'careers_apply', 'Careers applications from one network'
         KIOSK_PIN = 'kiosk_pin', 'Wrong kiosk PINs for one employee at one kiosk'
+        PASSWORD_RESET = 'password_reset', 'Password reset requests and failed reset links'
+        REAUTH = 'reauth', 'Wrong current password or code while signed in'
 
     id = models.BigAutoField(primary_key=True)
     scope = models.TextField(choices=Scope)

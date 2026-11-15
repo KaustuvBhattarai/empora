@@ -6,7 +6,11 @@ apps/api/src/modules/auth/routes.ts, hardened in Phase 2 (WP4):
 - Failed sign-ins are counted in the shared limiter (hajiri.core.ratelimit) under the client address behind trusted
   proxies (hajiri.core.net): 30 per network in 15 minutes answer 429 for everyone there; after 10 in 15 minutes (30 in
   a day) for one account from one network, that network gets the wrong-password answer even for the right password
-  (SEC-A-08, SEC-A-14). The password is still checked, so the time taken tells nothing.
+  (SEC-A-08, SEC-A-14). The password is still checked, so the time taken tells nothing. The second step counts
+  against the same per-account limit (docs/security/remediation/account-recovery.md).
+- Signed-in actions that re-check the password or a two-step code (password change, new recovery codes, turning
+  two-step sign-in off) allow 10 wrong answers in 15 minutes and 30 in a day per account, then answer 429: a stolen
+  session cannot be used to guess the password or the codes.
 - The session is the HttpOnly cookie. The token is in the body only for a client that asks for it with
   `"returnToken": true` and is not a browser (SEC-A-26).
 - Two-step sign-in takes two calls.
@@ -40,6 +44,9 @@ MAX_FAILURES_PER_IP = 30
 ADDRESS_WINDOW = timedelta(minutes=15)
 ACCOUNT_LIMITS = ((10, timedelta(minutes=15)), (30, timedelta(days=1)))
 THROTTLED = 'too many failed sign-in attempts; try again in 15 minutes'
+# Wrong current passwords and codes while signed in, per account.
+REAUTH_LIMITS = ((10, timedelta(minutes=15)), (30, timedelta(days=1)))
+REAUTH_THROTTLED = 'too many wrong attempts; wait 15 minutes and try again'
 
 
 def reset_throttle() -> None:
@@ -77,6 +84,22 @@ def _throttle_address(request) -> str:
     if ratelimit.count(ratelimit.Scope.LOGIN_ADDRESS, bucket, ADDRESS_WINDOW) >= MAX_FAILURES_PER_IP:
         raise TooManyRequestsError(THROTTLED)
     return bucket
+
+
+def _reauthenticate(request, action, *args):
+    """Run a signed-in action that re-checks the password or a two-step code under the reauth limiter: a wrong one
+    (auth.WrongPassword, auth.WrongCode) is counted outside any transaction, and past REAUTH_LIMITS the action answers
+    429 without checking anything."""
+    bucket = ratelimit.digest('reauth', request.user.id)
+    if ratelimit.over(ratelimit.Scope.REAUTH, bucket, REAUTH_LIMITS):
+        raise TooManyRequestsError(REAUTH_THROTTLED)
+    try:
+        result = action(*args)
+    except auth.WRONG_SECRET:
+        ratelimit.hit(ratelimit.Scope.REAUTH, bucket, ratelimit.digest('reauth', request.user.id))
+        raise
+    ratelimit.clear(ratelimit.Scope.REAUTH, bucket=bucket)
+    return result
 
 
 def _wants_token(request, b: dict) -> bool:
@@ -207,10 +230,17 @@ def login_2fa(request):
     _check_sign_in_request(request)
     b = validate(Login2faIn, request.data)
     address = _throttle_address(request)
+    # The per-account limit of the password step holds here too: from a network where the owner signed in before (no
+    # lockout there) codes could otherwise be guessed at the per-network rate.
+    email = auth.challenge_email(b['challenge'])
+    account, subject = _account_buckets(request, email) if email else (None, None)
+    refuse = account is not None and ratelimit.over(ratelimit.Scope.LOGIN_ACCOUNT, account, ACCOUNT_LIMITS)
     try:
-        r = auth.complete_two_factor_login(b['challenge'], b['code'], _meta(request))
+        r = auth.complete_two_factor_login(b['challenge'], b['code'], _meta(request), refuse=refuse)
     except HttpError:
         ratelimit.hit(ratelimit.Scope.LOGIN_ADDRESS, address)
+        if account is not None:
+            ratelimit.hit(ratelimit.Scope.LOGIN_ACCOUNT, account, subject)
         raise
     ratelimit.clear(ratelimit.Scope.LOGIN_ACCOUNT, bucket=_account_buckets(request, r.user.email)[0])
     body = {'user': user_json(r.user), **({'token': r.token} if _wants_token(request, b) else {}),
@@ -247,7 +277,7 @@ def change_password(request):
     err = password_policy_error(b['newPassword'], context=(request.user.email, request.user.name))
     if err:
         raise BadRequestError(err)
-    auth.change_password(request.user.id, b['currentPassword'], b['newPassword'])
+    _reauthenticate(request, auth.change_password, request.user.id, b['currentPassword'], b['newPassword'])
     res = Response({'ok': True})
     res.delete_cookie(auth.SESSION_COOKIE, path='/')
     return res
@@ -303,6 +333,10 @@ def two_factor_setup(request):
 @authentication_classes(AUTH)
 @permission_classes([SignedInAnyState])
 def two_factor_enable(request):
+    # Like setup: someone signed in with a temporary password chooses their own first (a pending setup from before the
+    # reset cannot be finished with it).
+    if request.user.must_change_password:
+        raise BadRequestError('choose a new password first')
     b = validate(TwoFactorCodeIn, request.data)
     codes = auth.confirm_setup(request.user, b['code'])
     from hajiri.core.crypto import sha256_hex
@@ -320,7 +354,7 @@ def two_factor_enable(request):
 @permission_classes([SignedInAnyState])
 def two_factor_recovery_codes(request):
     b = validate(RecoveryCodesIn, request.data)
-    return Response({'recoveryCodes': auth.regenerate_recovery_codes(request.user, b['code'])})
+    return Response({'recoveryCodes': _reauthenticate(request, auth.regenerate_recovery_codes, request.user, b['code'])})
 
 
 @extend_schema(request=DisableTwoFactorIn, responses=OpenApiTypes.OBJECT, summary='Turn two-step sign-in off')
@@ -329,7 +363,7 @@ def two_factor_recovery_codes(request):
 @permission_classes([SignedInAnyState])
 def two_factor_disable(request):
     b = validate(DisableTwoFactorIn, request.data)
-    auth.disable_two_factor(request.user, b['password'], b['code'])
+    _reauthenticate(request, auth.disable_two_factor, request.user, b['password'], b['code'])
     return Response({'ok': True})
 
 

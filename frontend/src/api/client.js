@@ -39,6 +39,18 @@ export function onTwoFactorSetupRequired(fn) {
   return () => twoFactorListeners.delete(fn);
 }
 
+/** The 401 a signed-in person gets for a wrong current password (password change, turning two-step sign-in off). */
+export const WRONG_PASSWORD_MESSAGE = 'current password is incorrect';
+
+/**
+ * Does a 401 mean the session is gone? Not on the sign-in calls, and not for a wrong current password: the person is
+ * still signed in and should see the message, not be sent to the sign-in page. Pure; unit-tested.
+ */
+export function sessionEnded(status, path, data) {
+  if (status !== 401 || path.startsWith('/auth/login')) return false;
+  return !(data && typeof data === 'object' && data.error === WRONG_PASSWORD_MESSAGE);
+}
+
 /** Turn an error response body into an ApiError (pure; unit-tested). */
 export function normalizeError(status, data) {
   const d = data && typeof data === 'object' ? data : {};
@@ -66,7 +78,8 @@ export async function api(method, path, body, opts = {}) {
     throw new ApiError(0, 'No connection. Please check your network and try again.');
   }
   if (res.status === 401 && !path.startsWith('/auth/login')) {
-    await drain(res);
+    const body = await readJson(res);
+    if (!sessionEnded(401, path, body)) throw normalizeError(401, body);
     for (const l of unauthorizedListeners) l();
     throw new ApiError(401, 'Your session has ended. Please sign in again.');
   }
@@ -88,6 +101,20 @@ export async function api(method, path, body, opts = {}) {
     throw err;
   }
   return data;
+}
+
+/** The body as JSON (text when it is not JSON, null when empty or unreadable); reading it also frees the connection. */
+async function readJson(res) {
+  try {
+    const text = await res.text();
+    try {
+      return text ? JSON.parse(text) : null;
+    } catch {
+      return text;
+    }
+  } catch {
+    return null;
+  }
 }
 
 /** Read an unused body to the end, so the browser completes the request and frees its connection. */

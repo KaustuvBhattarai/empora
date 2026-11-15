@@ -113,6 +113,12 @@ BEGIN
   LOOP
     EXECUTE format('REVOKE UPDATE, DELETE ON %s FROM %I', r.rel, app);
   END LOOP;
+  -- Password reset links are marked used or revoked, never removed (docs/security/remediation/account-recovery.md).
+  FOR r IN SELECT to_regclass(v.t) AS rel FROM (VALUES ('public.password_reset_token')) AS v(t)
+           WHERE to_regclass(v.t) IS NOT NULL
+  LOOP
+    EXECUTE format('REVOKE DELETE ON %s FROM %I', r.rel, app);
+  END LOOP;
   -- Tables the owner creates in later migrations get the same DML grants (and the gateway role nothing), and its new
   -- functions are executable by the runtime role even when their migration revokes them from PUBLIC (as each SECURITY
   -- DEFINER function's does), so an upgrade never needs this script to keep the application working. A new table that
