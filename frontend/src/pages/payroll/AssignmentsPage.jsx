@@ -42,8 +42,8 @@ export default function AssignmentsPage() {
     try {
       const base = {};
       for (const [k, v] of Object.entries(amounts)) if (/^\d+(\.\d{1,2})?$/.test(v)) base[k] = v;
-      await payApi.assign({ employeeId: emp, structureVersionId: ver, from: from, baseAmounts: base });
-      toast.ok('Salary assigned.');
+      const r = await payApi.assign({ employeeId: emp, structureVersionId: ver, from: from, baseAmounts: base });
+      toast.ok(r?.pending ? 'Sent for a second HR approval. The salary applies once another HR user approves it.' : 'Salary assigned.');
       setOpen(false);
       await q.reload();
     } catch (e) {

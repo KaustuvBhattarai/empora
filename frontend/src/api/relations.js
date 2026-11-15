@@ -53,6 +53,7 @@ export const relations = {
   summary: () => get('/relations/summary'),
 
   committee: () => get('/relations/grievances/committee'),
+  grievanceHandlers: () => get('/relations/grievances/handlers'),
   setCommittee: (userIds) => put('/relations/grievances/committee', { userIds }),
   fileGrievance: (b) => post('/relations/grievances', b),
   grievances: (scope, status) => get('/relations/grievances', { scope, status }),

@@ -74,8 +74,12 @@ def test_company_profile_and_header(hr, emp):
     assert re.fullmatch(r'\d{4}-\d{2}-\d{2}', r['today']['bs'])
 
 
-def test_security_policy_dedupes_roles(hr):
-    r = service.put_setting(hr, 'security.policy', {'require2faRoles': ['hr', 'hr', 'admin']})
+def test_security_policy_dedupes_roles(hr, login_as):
+    # The sign-in security settings are an administrator's (SEC-A-03/A-04); the old test saved them as HR.
+    with pytest.raises(ForbiddenError):
+        service.put_setting(hr, 'security.policy', {'require2faRoles': ['hr', 'hr', 'admin']})
+    admin = login_as(['admin']).user
+    r = service.put_setting(admin, 'security.policy', {'require2faRoles': ['hr', 'hr', 'admin']})
     assert r['value'] == {'require2faRoles': ['hr', 'admin']}
 
 

@@ -10,6 +10,7 @@ urlpatterns = [
     path(f'{_API}summary', api.SummaryView.as_view(), name='api-summary'),
 
     path(f'{_API}grievances/committee', api.CommitteeView.as_view(), name='api-committee'),
+    path(f'{_API}grievances/handlers', api.GrievanceHandlersView.as_view(), name='api-grievance-handlers'),
     path(f'{_API}grievances', api.GrievancesView.as_view(), name='api-grievances'),
     path(f'{_API}grievances/<str:id>', api.GrievanceView.as_view(), name='api-grievance'),
     path(f'{_API}grievances/<str:id>/files/<str:file_id>', api.GrievanceFileView.as_view(), name='api-grievance-file'),

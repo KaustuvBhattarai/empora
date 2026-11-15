@@ -67,6 +67,17 @@ class Roster(models.Model):
 
 
 class RuleVersion(models.Model):
+    """A dated statutory value (tax slabs, SSF/PF rates, minimum wage, ...). Install-wide, not company data: every
+    company's payroll reads the same versions, and only approved versions are used (payroll/rules.py). Only a
+    platform administrator (or the statutory_rules command) adds or approves one, and never the same person both."""
+
+    class ApprovalSource(models.TextChoices):
+        USER = 'user', 'Approved in the app by a platform administrator'
+        CLI = 'cli', 'Approved with manage.py statutory_rules'
+        SEED = 'seed', 'Shipped with the release'
+        MIGRATION = 'migration', 'In force when approval became mandatory'
+        LEGACY = 'legacy', 'Approved by company HR before platform approval existed'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     rule_key = models.TextField()
     jurisdiction = models.TextField(db_default='NP')
@@ -81,9 +92,14 @@ class RuleVersion(models.Model):
     approved_at = models.DateTimeField(blank=True, null=True)
     supersedes = models.ForeignKey('self', models.DO_NOTHING, related_name='rule_versions_as_supersedes', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='rule_versions_as_created_by', db_column='created_by',
+                                   blank=True, null=True)
+    approval_source = models.TextField(choices=ApprovalSource, blank=True, null=True)
+    approval_note = models.TextField(blank=True, null=True)
 
-    company_scope = 'approved_by__company'
-    objects = CompanyQuerySet.as_manager()
+    # Install-wide, so a plain manager with no for_company(): the old company_scope ('approved_by__company') was wrong,
+    # and filtering by it would have shown a company only the versions its own HR happened to approve (SEC-C-01).
+    objects = models.Manager()
 
     class Meta:
         db_table = 'rule_version'

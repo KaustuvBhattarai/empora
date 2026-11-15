@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('hajiri', '0008_rate_limit_event'),
+        ('hajiri', '0010_approval_action_override'),
     ]
 
     operations = [

@@ -666,8 +666,9 @@ def whos_out(company_id: str, ids: list[str] | None, from_: str, to: str) -> lis
 # ================================================================ routes.ts
 
 def self_of(user: AuthUser) -> str | None:
-    """The acting person's own employee id, so nobody but an administrator edits their own attendance or penalties."""
-    return user.employee_id if not has_role(user, 'admin') else None
+    """The acting person's own employee id, so nobody edits their own attendance or penalties (administrators
+    included: SEC-A-02, SEC-C-03)."""
+    return user.employee_id
 
 
 def _require(user: AuthUser, *roles: str) -> None:

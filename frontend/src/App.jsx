@@ -41,6 +41,7 @@ const LeavePage = lazy(() => import('./pages/employee/LeavePage'));
 const PayslipDetailPage = lazy(() => import('./pages/employee/PayslipDetailPage'));
 const NotificationsPage = lazy(() => import('./pages/employee/NotificationsPage'));
 const ApprovalsPage = lazy(() => import('./pages/manager/ApprovalsPage'));
+// Grievances stay reachable when the help desk is switched off (SEC-C-06): a statutory channel, not a help desk add-on.
 const DashboardPage = lazy(() => import('./pages/hr/DashboardPage'));
 const EmployeeDetailPage = lazy(() => import('./pages/hr/EmployeeDetailPage'));
 
@@ -123,6 +124,8 @@ export function App() {
           <Route path="/me/leave" element={guard('/me/leave', <LeavePage />)} />
           <Route path="/me/payslips" element={guard('/me/payslips', <MyPayHub />)} />
           <Route path="/me/payslips/tax" element={guard('/me/payslips/tax', <MyPayHub />)} />
+          {/* Grievances are a statutory channel, not a help desk add-on (SEC-C-06): open whatever the switch says. */}
+          <Route path="/me/help/grievances" element={guard('/me/help/grievances', <HelpHub />)} />
           <Route path="/me/help/*" element={guard('/me/help', <HelpHub />)} />
           <Route path="/tasks" element={guard('/tasks', <TasksPage />)} />
           <Route path="/tasks/:boardId" element={guard('/tasks', <TasksPage />)} />

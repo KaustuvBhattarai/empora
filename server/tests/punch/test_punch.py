@@ -255,13 +255,16 @@ def test_locked_period_refuses_manual_punches(demo, login_as):
 
 # ================================================================ extra rules from routes.ts
 
-def test_manual_punch_for_yourself_is_refused_unless_admin(demo, login_as):
+def test_manual_punch_for_yourself_is_refused_even_for_an_admin(demo, login_as):
+    # SEC-A-02 / SEC-C-03: administrators used to be allowed to add punches to their own attendance.
     me = login_as(['hr'], demo['sita']).token
     body = {'employeeId': demo['sita'], 'localDate': '2026-09-21', 'time': '10:00', 'direction': 'in', 'reason': 'Device was down'}
     r = post(me, '/punch/manual', body)
     assert r.status == 403 and r.body['error'] == 'someone else must add punches to your own attendance'
     admin = login_as(['admin'], demo['ram']).token
-    assert post(admin, '/punch/manual', {**body, 'employeeId': demo['ram']}).status == 201
+    r = post(admin, '/punch/manual', {**body, 'employeeId': demo['ram']})
+    assert r.status == 403 and r.body['error'] == 'someone else must add punches to your own attendance'
+    assert post(admin, '/punch/manual', body).status == 201
 
 
 def test_geofence_block_and_field_staff(demo, login_as):

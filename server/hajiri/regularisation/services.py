@@ -319,7 +319,8 @@ def manual_punch(user: AuthUser, body: dict) -> dict:
     if not has_module(user, 'attendance'):
         raise ForbiddenError(f"requires role {' or '.join(MODULE_ROLES['attendance'])}")
     b = plain(validate(HrPunchIn, body))
-    if b['employeeId'] == (str(user.employee_id) if user.employee_id else None) and not has_role(user, 'admin'):
+    # Nobody adds punches to their own attendance, administrators included (SEC-A-02, SEC-C-03).
+    if b['employeeId'] == (str(user.employee_id) if user.employee_id else None):
         raise ForbiddenError('someone else must add punches to your own attendance')
     company_id = company_id_of(user)
     emp_code = (Employee.objects.for_company(company_id).filter(pk=b['employeeId'])

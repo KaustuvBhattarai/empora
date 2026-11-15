@@ -47,7 +47,9 @@ def test_inbox_leave_card_keys_types_and_formats(world):
     r = api(world['ram'].token).get('/api/v1/workflow/inbox')
     assert r.status_code == 200 and set(r.json()) == {'items'} and isinstance(r.json()['items'], list)
     it = _item(world['ram'], f['instanceId'])
-    assert set(it) == {'instanceId', 'objectType', 'objectId', 'step', 'totalSteps', 'createdAt', 'employee', 'summary', 'routing'}
+    assert set(it) == {'instanceId', 'objectType', 'objectId', 'step', 'totalSteps', 'createdAt', 'employee', 'summary', 'routing',
+                       'override', 'stepLabel'}
+    assert it['override'] is False and it['stepLabel'] == 'Line manager'      # Ram's own step
     assert it['objectType'] == 'leave_request' and it['objectId'] == f['requestId']
     assert it['step'] == 0 and it['totalSteps'] == 1
     assert ISO_MS.match(it['createdAt'])

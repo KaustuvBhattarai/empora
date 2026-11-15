@@ -91,6 +91,15 @@ class CommitteeView(_View):
         return Response(services.set_committee(request.user, _body(request)))
 
 
+class GrievanceHandlersView(_View):
+    """GET /relations/grievances/handlers -> {handlers: [{id, name, committee}]}: who would handle a grievance the user
+    files, so they can leave out anyone with a conflict of interest (any employee)."""
+
+    @extend_schema(responses=dict)
+    def get(self, request):
+        return Response(services.handlers_for_filing(request.user))
+
+
 class GrievancesView(_View):
     """GET /relations/grievances?scope=mine|handle&status= -> {grievances}; POST -> 201 {id, number}."""
 

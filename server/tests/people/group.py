@@ -19,7 +19,7 @@ from django.test import Client
 
 from hajiri.core import auth, companies
 from hajiri.db.models import Branch, Company, CompanyMembership, GroupMember
-from tests.web.factories import PW, make_company, make_employee, make_user, sign_in
+from tests.web.factories import PW, make_company, make_employee, make_user, set_safeguards, sign_in
 
 
 @dataclass
@@ -61,6 +61,10 @@ def build_group() -> Group:
     beta = Company.objects.get(pk=beta_id)
     alpha.refresh_from_db()
     gamma = make_company('GAMMA', 'Gamma Outside')
+    # Each company's records are made by one administrator; the four-eyes switches (on for a new company since
+    # SEC-A-03/A-04) are off here as test setup, so a career event or a grade is recorded at once.
+    for co in (alpha, beta, gamma):
+        set_safeguards(co, maker_checker=False, separate_approver=False)
     admin_b = make_user(beta, roles=['admin'], employee=make_employee(beta, name='Bimal Admin'), email='admin@beta.test')
     admin_c = make_user(gamma, roles=['admin'], employee=make_employee(gamma, name='Gita Admin'), email='admin@gamma.test')
     dual = make_user(alpha, roles=['hr'], employee=make_employee(alpha, name='Dipak Dual'), email='dual@alpha.test')

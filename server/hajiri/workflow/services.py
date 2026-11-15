@@ -10,6 +10,11 @@ Engine (hajiri.workflow.service):
   reason and payload (e.g. {'approvedMin': 90} from an OT approval). Raise an HttpError to refuse the decision.
 - register_summariser(object_type, fn(instance: dict) -> dict) (alias register_summary): context for the inbox card
   of types this app does not know (leave, corrections, OT, payroll runs, letters and training are built in).
+- register_restricted(object_type, fn(instance: dict) -> bool): requests that are HR's alone (a salary or separation
+  awaiting a second HR user); can_view hides them from their subject and the subject's manager, and only HR decides
+  them (a manager step on one is notified to HR instead).
+- register_parties(object_type, fn(instance: dict) -> set of employee ids): the request's other parties (a shift swap's
+  colleague). A party never decides the request, even as the step's approver; HR is notified instead.
 - register_card(object_type, fn(item) -> {'main': str|SafeString, 'extra': [str|SafeString]}) (hajiri.workflow.cards):
   how the Approvals page writes that context; expenses, travel, profile changes, timesheets, ... are built in.
 - start_workflow(*, company_id, object_type, object_id, employee_id, title, body, amount=None) -> instance dict.
@@ -65,8 +70,9 @@ from .flows import (APPROVER_KINDS, DEFAULT_STEPS, REQUEST_TYPE_BY_KEY, REQUEST_
 from .service import (DecisionContext, DecisionHandler, Summariser, act, approvers_for, approvers_for_step,  # noqa: F401
                       as_member_of, assert_manages, bulk_approve, can_act, can_view, cancel_workflow, decide, detail,
                       get_instance, handler_for, inbox_count, inbox_elsewhere, inbox_for, instance_for_object, instance_in,
-                      instances, npt_today, pending_older_than, register_handler, register_summariser, register_summary,
-                      signature_of, start_workflow, summarise, summaries, timeline, unregister_handler)
+                      instances, is_override, npt_today, party_users, pending_older_than, register_handler, register_parties,
+                      register_restricted, register_summariser, register_summary, signature_of, start_workflow, step_approvers,
+                      summarise, summaries, timeline, unregister_handler)
 
 
 def register_card(object_type, fn):
