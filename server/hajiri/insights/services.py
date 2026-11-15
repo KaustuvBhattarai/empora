@@ -416,11 +416,13 @@ def compute_insights(f: dict) -> dict:
                      'people': r['people'] if r else 0, 'locked': bool(r)})
     unit_of = {e['id']: e['unit'] or 'No department' for e in emps}
     dept_cost: dict[str, float] = {}
+    dept_people: dict[str, int] = {}
     for r in slips.order_by().values('employee_id').annotate(gross=Sum('gross'), employer=Sum('employer_statutory')):
         k = unit_of.get(str(r['employee_id']), 'No department')
         dept_cost[k] = dept_cost.get(k, 0) + _f(r['gross']) + _f(r['employer'])
-    cost_by_department = sorted(({'label': k, 'totalCost': round_half_up(v, 2)} for k, v in dept_cost.items()),
-                                key=lambda x: -x['totalCost'])
+        dept_people[k] = dept_people.get(k, 0) + 1
+    cost_by_department = sorted(({'label': k, 'totalCost': round_half_up(v, 2), 'people': dept_people[k]}
+                                 for k, v in dept_cost.items()), key=lambda x: -x['totalCost'])
 
     # Headline tiles: the last month of the range against the one before it.
     last_h = headcount[-1]
@@ -468,8 +470,65 @@ def compute_insights(f: dict) -> dict:
 
 
 def insights(user: AuthUser, query: dict) -> dict:
-    """GET /insights: the filters checked against the company, then the computation."""
-    return compute_insights(parse_filters(user, query))
+    """GET /insights: the filters checked against the company, then the computation, with pay shaped for the viewer."""
+    return shape_pay(user, compute_insights(parse_filters(user, query)))
+
+
+# ---------------------------------------------------------------- pay figures for executives (SEC-A-20)
+
+# The fewest people a pay figure shown to someone outside HR and payroll may describe, as for survey results.
+MIN_PAY_GROUP = 5
+COST_FIGURES = ('gross', 'employerContributions', 'totalCost', 'net', 'tds')
+
+
+def _cost_kpi(kpis: list[dict], cost: list[dict]) -> None:
+    """The people-cost tile again after figures were hidden: no value or comparison from a hidden month."""
+    k = next(x for x in kpis if x['key'] == 'cost')
+    locked = [x for x in cost if x['locked']]
+    last, prev = (locked[-1] if locked else None), (locked[-2] if len(locked) > 1 else None)
+    if last is None or last['totalCost'] is None:
+        k.update(value=None, delta=None)
+        k.pop('vs', None)
+    elif prev is None or prev['totalCost'] is None:
+        k['delta'] = None
+        k.pop('vs', None)
+
+
+def _combine_small(rows: list[dict]) -> list[dict]:
+    """Departments with fewer than MIN_PAY_GROUP people paid are shown together, joined by the next smallest until the
+    group is large enough, so that no department's cost can be read from the others and the total."""
+    small = sorted((r for r in rows if r['people'] < MIN_PAY_GROUP), key=lambda r: r['people'])
+    if not small:
+        return rows
+    large = sorted((r for r in rows if r['people'] >= MIN_PAY_GROUP), key=lambda r: r['people'])
+    while sum(r['people'] for r in small) < MIN_PAY_GROUP and large:
+        small.append(large.pop(0))
+    people = sum(r['people'] for r in small)
+    if people < MIN_PAY_GROUP:
+        return []
+    merged = {'label': f'{len(small)} smaller departments', 'totalCost': round_half_up(sum(r['totalCost'] for r in small), 2),
+              'people': people}
+    return sorted([*large, merged], key=lambda x: -x['totalCost'])
+
+
+def shape_pay(user: AuthUser, data: dict) -> dict:
+    """
+    HR and payroll admins see every pay figure. For anyone else (executives): nothing when the company hides pay from
+    executives ('pay': 'hidden'), else no figure about fewer than MIN_PAY_GROUP people ('pay': 'grouped'): such a month
+    is blank with 'suppressed', and small departments are shown together.
+    """
+    from hajiri.group.services import sees_company_pay
+    if has_role(user, 'hr', 'payroll_admin'):
+        return {**data, 'pay': 'shown'}
+    hidden = not sees_company_pay(user)
+    cost = []
+    for m in data['cost']:
+        blank = hidden or 0 < m['people'] < MIN_PAY_GROUP
+        cost.append({**m, **{f: None for f in COST_FIGURES}, 'suppressed': True} if blank else {**m, 'suppressed': False})
+    kpis = [dict(k) for k in data['kpis']]
+    _cost_kpi(kpis, cost)
+    by_dept = [] if hidden else _combine_small(data['costByDepartment'])
+    return {**data, 'cost': cost, 'costByDepartment': by_dept, 'kpis': kpis, 'pay': 'hidden' if hidden else 'grouped'}
 
 
 # ---------------------------------------------------------------- CSV datasets
@@ -509,4 +568,6 @@ def export_dataset(user: AuthUser, name: str, query: dict) -> tuple[str, list[di
     if not ds:
         raise BadRequestError(f'unknown dataset; use one of {", ".join(DATASETS)}')
     data = insights(user, query)
+    if name in ('cost', 'costByDepartment') and data['pay'] == 'hidden':
+        raise ForbiddenError('this company hides pay figures from executives')
     return f'insights-{ds["file"]}', ds['columns'], ds['rows'](data)

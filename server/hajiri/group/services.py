@@ -143,6 +143,13 @@ def pay_policy(company_id: str) -> dict:
     return {HIDE_PAY: bool(v.get(HIDE_PAY))}
 
 
+def sees_company_pay(user: AuthUser, company_id: str | None = None) -> bool:
+    """Pay figures of the active company outside the group views (insights, the Overview; SEC-A-20), by the rule of
+    GroupScope.sees_pay: HR, payroll admins and admins always; anyone else, such as an executive or a group executive
+    switched into the company, unless the company hides pay from executives."""
+    return has_role(user, *PAY_ROLES) or not pay_policy(company_id or company_id_of(user))[HIDE_PAY]
+
+
 def set_pay_policy(user: AuthUser, hide: bool) -> dict:
     """Admins of a company decide whether its executives see pay figures in group views."""
     if not has_role(user, 'admin'):

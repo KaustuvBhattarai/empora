@@ -214,3 +214,17 @@ def test_reports_read_only_the_active_company(world):
     q = {'employeeId': str(employee), 'from': '2026-08-01', 'to': '2026-08-31'}
     assert get(f'{R}/punch-audit', alpha, **q).status_code == 404
     assert get(f'{R}/punch-audit', beta, **q).status_code == 200
+
+
+def test_an_unlinked_manager_sees_nobody_and_a_manager_counts_only_their_team(t, login_as):
+    """WP9: a manager account without an employee is nobody's manager (SEC-A-17: manager_id = NULL matched everyone
+    without a line manager), and a manager's headcount report counts the people they manage (SEC-A-27 note 6)."""
+    from tests.insights.helpers import employee
+    employee(t, 'E050', 'Someone Else', None)                                   # no line manager, not in ram's team
+    loose = login_as(['manager']).token
+    assert get(f'{R}/people/headcount-on-date', loose).json()['rows'] == []
+    assert get(f'{R}/people/joiners-leavers', loose, **{'from': '2000-01-01', 'to': '2026-12-31'}).json()['rows'] == []
+    assert get(f'{R}/headcount', loose).json()['rows'] == []
+    company = sum(r['headcount'] for r in get(f'{R}/headcount', t['hr']).json()['rows'])
+    team = sum(r['headcount'] for r in get(f'{R}/headcount', t['ram_t']).json()['rows'])
+    assert company >= 3 and team == 2                                           # ram and sita

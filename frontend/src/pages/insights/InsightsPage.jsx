@@ -126,6 +126,10 @@ export default function InsightsPage() {
   const labels = d?.months.map((m) => m.short) ?? [];
   const money = (n) => fmtMoney(n, { decimals: 0 });
   const noCost = d ? d.cost.every((x) => !x.locked) : true;
+  // Pay for executives (SEC-A-20): none where the company hides it from them, else nothing about fewer than five people.
+  const payHidden = d?.pay === 'hidden';
+  const payNote = d?.pay === 'grouped' ? '. Months and departments with fewer than five people paid are not shown' : '';
+  const hiddenPay = <EmptyState compact title="Pay figures are hidden" hint="This company does not show pay figures to executives." />;
 
   // Drill-downs into the employee list (HR and the admins who may open it), keeping this page's branch and department.
   const placement = { branchId: f.branchId, orgUnitId: f.orgUnitId };
@@ -329,8 +333,8 @@ export default function InsightsPage() {
               <ChartCard
                 {...card('cost')}
                 title="People cost"
-                subtitle="Gross pay plus employer SSF, PF and gratuity, from locked pay runs"
-                onDownload={dl('cost')}
+                subtitle={`Gross pay plus employer SSF, PF and gratuity, from locked pay runs${payNote}`}
+                {...(payHidden ? {} : { onDownload: dl('cost') })}
                 legend={[
                   { label: 'Gross pay', color: c.series[0] },
                   { label: 'Employer contributions', color: c.series[1] },
@@ -340,7 +344,9 @@ export default function InsightsPage() {
                   rows: d.cost.map((x) => [x.label, x.gross, x.employerContributions, x.totalCost, x.people]),
                 }}
                 empty={
-                  noCost ? (
+                  payHidden ? (
+                    hiddenPay
+                  ) : noCost ? (
                     <EmptyState
                       compact
                       title="No locked pay runs in this period"
@@ -513,10 +519,16 @@ export default function InsightsPage() {
             <Grid.Col span={{ base: 12, sm: 6, lg: 4 }}>
               <ChartCard
                 title="People cost by department"
-                subtitle="Whole period, locked pay runs"
-                onDownload={dl('costByDepartment')}
+                subtitle={`Whole period, locked pay runs${payNote}`}
+                {...(payHidden ? {} : { onDownload: dl('costByDepartment') })}
                 table={{ columns: ['Department', 'Total cost'], rows: d.costByDepartment.map((x) => [x.label, x.totalCost]) }}
-                empty={d.costByDepartment.length ? undefined : <EmptyState compact title="No locked pay runs in this period" />}
+                empty={
+                  payHidden ? (
+                    hiddenPay
+                  ) : d.costByDepartment.length ? undefined : (
+                    <EmptyState compact title="No locked pay runs in this period" />
+                  )
+                }
               >
                 <HBars data={d.costByDepartment.map((x) => ({ label: x.label, value: x.totalCost }))} format={money} />
               </ChartCard>

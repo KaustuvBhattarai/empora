@@ -233,8 +233,9 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
                           ('encashable', 'Encashable'), ('liability_npr', 'Liability (NPR)')), out, 'leave-balances')
 
     if name == 'headcount':
+        # A manager counts the people they manage, like every other report here, not the company (SEC-A-27 note 6).
         _q(FormatQuery, query)
-        found = list(Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE)
+        found = list(Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE).filter(team(user, 'id'))
                      .annotate(branch_name=Coalesce(placement(today, 'branch__name_en'), Value('(no branch)'), output_field=TextField()),
                                unit_name=Coalesce(placement(today, 'org_unit__name_en'), Value('(no unit)'), output_field=TextField()),
                                employment=placement(today, 'employment_type'))
