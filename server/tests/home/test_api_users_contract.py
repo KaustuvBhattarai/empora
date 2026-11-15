@@ -14,8 +14,10 @@ from tests.web.factories import PW, make_user, sign_in
 
 ISO_Z = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$')
 API = '/api/v1/auth/users'
-# SELECT id, employee_id, email, name, roles, status, last_login_at, created_at, two_factor (+ membership, group support)
-LIST_KEYS = {'id', 'employee_id', 'email', 'name', 'roles', 'status', 'last_login_at', 'created_at', 'two_factor', 'membership'}
+# SELECT id, employee_id, email, name, roles, status, last_login_at, created_at, two_factor (+ membership, group support,
+# and can_reset_password for the reset action, docs/security/remediation/account-recovery.md)
+LIST_KEYS = {'id', 'employee_id', 'email', 'name', 'roles', 'status', 'last_login_at', 'created_at', 'two_factor', 'membership',
+             'can_reset_password'}
 # toUser(): the AuthUser shape
 AUTH_USER_KEYS = {'id', 'companyId', 'employeeId', 'email', 'name', 'roles', 'mustChangePassword', 'twoFactorEnabled',
                   'mustSetUpTwoFactor'}
@@ -54,6 +56,9 @@ def test_the_list_has_every_column_the_page_reads_with_iso_timestamps(demo, comp
     assert ISO_Z.match(lk['last_login_at']) and ISO_Z.match(lk['created_at'])
     assert lk['two_factor'] is False and lk['membership'] is False
     assert rows[never.id]['last_login_at'] is None and rows[never.id]['employee_id'] is None
+    # The admin may reset the others' passwords (the HR account's too), never their own.
+    assert lk['can_reset_password'] is True and rows[never.id]['can_reset_password'] is True
+    assert rows[admin.id]['can_reset_password'] is False
     # ORDER BY created_at
     created = [u['created_at'] for u in r.json()['users']]
     assert created == sorted(created)

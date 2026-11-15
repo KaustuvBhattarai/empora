@@ -88,6 +88,11 @@ def list_users(actor: AuthUser) -> list[dict]:
                     'status': ms.status if u.status == 'active' else u.status, 'last_login_at': u.last_login_at,
                     'created_at': ms.created_at, 'two_factor': u.totp_enabled_at is not None, 'membership': True,
                     'home_company': u.company.name_en if u.company_id else None})
+    # Whether the actor may reset each password (hajiri.core.recovery decides; the reset repeats the check).
+    from .recovery import resettable_ids
+    allowed = resettable_ids(actor, [r['id'] for r in own])
+    for r in own:
+        r['can_reset_password'] = str(r['id']) in allowed
     return own
 
 
@@ -273,8 +278,12 @@ def _admin_update_user(actor: AuthUser, user_id: str, body: dict) -> dict:
     return r
 
 
+@transaction.atomic
 def reset_password(email: str, password: str, pepper: str | None = None) -> str:
-    """CLI reset: new password, lockout cleared, every session revoked. Returns the user id."""
+    """CLI reset (the operator's break-glass): new password, lockout cleared, every session, pending second step and
+    reset link of the account ended, audited without the password. Two-step sign-in stays as it is. Returns the user
+    id."""
+    from .auth import revoke_sign_in
     err = password_policy_error(password, context=(email,))
     if err:
         raise BadRequestError(err)
@@ -282,11 +291,13 @@ def reset_password(email: str, password: str, pepper: str | None = None) -> str:
     uid = m.AppUser.objects.filter(email=Lower(Value(email))).values_list('id', flat=True).first()
     if uid is None:
         raise NotFoundError('user not found')
-    m.AppUser.objects.filter(pk=uid).update(password_hash=hash_password(password, pepper), failed_logins=0, locked_until=None)
-    m.Session.objects.filter(user_id=uid).update(revoked_at=models.functions.Now())
+    m.AppUser.objects.filter(pk=uid).update(password_hash=hash_password(password, pepper), failed_logins=0, locked_until=None,
+                                            password_expires_at=None)
+    revoke_sign_in(uid)
     # The sign-in limiter's count for this account, from every network, goes too.
     from . import ratelimit
     ratelimit.clear(ratelimit.Scope.LOGIN_ACCOUNT, subject=ratelimit.digest('login-account', email.strip().lower()))
+    audit('password_reset', 'app_user', actor_id=None, row_id=str(uid), after={'method': 'command_line'})
     return str(uid)
 
 
