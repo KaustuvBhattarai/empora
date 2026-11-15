@@ -1,7 +1,17 @@
-"""Field encryption, password hashing and tokens. Port of apps/api/src/crypto.ts; the formats are byte-compatible."""
+"""
+Field encryption, key management, password hashing and tokens. Port of apps/api/src/crypto.ts: everything written before
+Phase 2 (version-1 ciphertexts, `scrypt$...` password hashes) keeps its byte format and is still read.
+
+Keys (SEC-B-12, docs/security/KEY_MANAGEMENT.md): DATA_ENCRYPTION_KEY is data key version 1 and stays the only key until
+an operator adds another in DATA_ENCRYPTION_KEYS. Each ciphertext names its key version in its first byte, so the
+keyring decrypts anything any configured version sealed and encrypts with the active one. Every other use of key
+material (the PAN index, kiosk badges and tickets, survey respondent keys, the audit MAC, template sealing, approval
+signatures) takes its own HKDF subkey through Keyring.subkey(), never the data key itself.
+"""
 from __future__ import annotations
 
 import base64
+import binascii
 import gzip
 import hashlib
 import hmac
@@ -11,16 +21,43 @@ import secrets
 from functools import cache
 from pathlib import Path
 
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+
+#: Ciphertext version bytes 1..127 name the data key that sealed a field; 0x80 and above mark a biometric template
+#: sealed to a public key (hajiri.core.sealing).
+MAX_KEY_VERSION = 0x7F
+
+#: The purposes that take an HKDF subkey of a data key. A purpose is never shared, so a key leaked from one use (a kiosk
+#: badge secret, an audit MAC) says nothing about another, and a new purpose cannot reuse an old key by accident.
+PURPOSES = frozenset({
+    'field-encryption',      # data key versions 2 and later (version 1 seals with the key itself, as always)
+    'pan-blind-index',       # Employee.pan_bidx, derived scheme (hajiri.core.blind_index)
+    'kiosk-badge',           # rotating QR badges, HQ2 (hajiri.kiosk.tokens)
+    'kiosk-ticket',          # kiosk identification tickets (hajiri.kiosk.tokens)
+    'survey-respondent',     # anonymous survey respondent keys, derived scheme (hajiri.engage.surveys)
+    'audit-mac',             # audit_log.row_mac (hajiri.core.audit)
+    'template-sealing',      # X25519 key that biometric templates are sealed to (hajiri.core.sealing)
+    'approval-signing',      # Ed25519 key that signs payroll and workflow approvals (hajiri.core.signing)
+})
+
+
+def derive_subkey(key: bytes, purpose: str, length: int = 32) -> bytes:
+    """HKDF-SHA256 (RFC 5869) of a data key for one purpose."""
+    if purpose not in PURPOSES:
+        raise ValueError(f'unknown key purpose {purpose!r}')
+    return HKDF(algorithm=hashes.SHA256(), length=length, salt=b'hajiri/subkey/v1',
+                info=b'hajiri/' + purpose.encode('ascii')).derive(key)
 
 
 class FieldCipher:
     """
-    Field-level encryption for PAN, bank accounts and biometric templates (plan §12.2, §9.1 decision 5).
-    AES-256-GCM with a 32-byte key from DATA_ENCRYPTION_KEY (base64). Layout:
+    Field-level encryption with one key (plan §12.2, §9.1 decision 5). AES-256-GCM with a 32-byte key. Layout:
         version(1) | iv(12) | tag(16) | ciphertext
-    One versioned key for now; the format is already envelope-shaped so it can be re-wrapped without a schema change.
+    The keyring below holds one of these per configured data-key version.
     """
 
     def __init__(self, key: bytes, key_version: int = 1):
@@ -48,15 +85,137 @@ class FieldCipher:
         return self._aead.decrypt(iv, ct + tag, aad.encode('utf-8')).decode('utf-8')
 
     def blind_index(self, value: str) -> str:
-        """Deterministic blind index for equality lookups on encrypted fields (e.g. PAN)."""
+        """Deterministic blind index for equality lookups on encrypted fields (e.g. PAN): the legacy scheme, an HMAC
+        keyed with the data key itself. hajiri.core.blind_index has the derived scheme that replaces it."""
         return hmac.new(self._key, ('bidx:' + value.strip().upper()).encode('utf-8'), hashlib.sha256).hexdigest()[:32]
 
 
+class KeyVersionError(ValueError):
+    """A ciphertext, index or MAC names a data-key version this install does not have configured."""
+
+
+class Keyring:
+    """
+    The configured data keys by version (SEC-B-12). decrypt() uses the version a ciphertext names in its first byte;
+    encrypt() uses the active version (the highest configured unless DATA_ENCRYPTION_KEY_ACTIVE names another, so a new
+    key can be given to every process before any of them writes with it). Version 1 seals fields with the key itself,
+    as the TypeScript API did; versions 2 and later with their 'field-encryption' HKDF subkey.
+    """
+
+    def __init__(self, keys: dict[int, bytes], active: int | None = None):
+        if not keys:
+            raise ImproperlyConfigured('no data key is configured')
+        for v, k in keys.items():
+            if not 1 <= v <= MAX_KEY_VERSION:
+                raise ImproperlyConfigured(f'data key versions run from 1 to {MAX_KEY_VERSION}, not {v}')
+            if len(k) != 32:
+                raise ImproperlyConfigured(f'data key version {v} must be 32 bytes (base64 of 32 random bytes)')
+        if len({bytes(k) for k in keys.values()}) != len(keys):
+            raise ImproperlyConfigured('the same key is configured under two versions; a new version needs a new key')
+        missing = sorted(set(range(min(keys), max(keys) + 1)) - set(keys))
+        if missing:
+            raise ImproperlyConfigured(
+                f'data key version(s) {", ".join(map(str, missing))} missing between {min(keys)} and {max(keys)}: '
+                'ciphertexts sealed with a missing version cannot be read')
+        self.active = max(keys) if active is None else active
+        if self.active not in keys:
+            raise ImproperlyConfigured(f'DATA_ENCRYPTION_KEY_ACTIVE={self.active} is not a configured data key version')
+        self._keys = dict(keys)
+        self._ciphers = {v: FieldCipher(k if v == 1 else derive_subkey(k, 'field-encryption'), v) for v, k in keys.items()}
+        self._subkeys: dict[tuple[int, str], bytes] = {}
+
+    @property
+    def key_version(self) -> int:
+        return self.active
+
+    @property
+    def versions(self) -> list[int]:
+        return sorted(self._keys)
+
+    def _cipher(self, version: int) -> FieldCipher:
+        c = self._ciphers.get(version)
+        if c is None:
+            raise KeyVersionError(f'data key version {version} is not configured (DATA_ENCRYPTION_KEY, DATA_ENCRYPTION_KEYS)')
+        return c
+
+    def encrypt(self, plaintext: str, aad: str) -> bytes:
+        return self._ciphers[self.active].encrypt(plaintext, aad)
+
+    def decrypt(self, blob: bytes, aad: str) -> str:
+        blob = bytes(blob)
+        if len(blob) < 29:
+            raise ValueError('ciphertext too short')
+        return self._cipher(blob[0]).decrypt(blob, aad)
+
+    def version_of(self, blob: bytes) -> int:
+        return bytes(blob[:1])[0]
+
+    def blind_index(self, value: str) -> str:
+        """The legacy blind index (an HMAC keyed with data key version 1 itself). Kept, unchanged, for the indexes and
+        respondent keys already stored; new schemes use subkey()."""
+        return self._cipher(1).blind_index(value)
+
+    def subkey(self, purpose: str, version: int | None = None) -> bytes:
+        """The HKDF subkey of data key `version` (default: the active one) for `purpose`."""
+        v = self.active if version is None else version
+        got = self._subkeys.get((v, purpose))
+        if got is None:
+            if v not in self._keys:
+                raise KeyVersionError(f'data key version {v} is not configured (DATA_ENCRYPTION_KEY, DATA_ENCRYPTION_KEYS)')
+            got = self._subkeys[(v, purpose)] = derive_subkey(self._keys[v], purpose)
+        return got
+
+
+def _decode_key(b64: str, where: str) -> bytes:
+    try:
+        key = base64.b64decode(b64.strip(), validate=True)
+    except (binascii.Error, ValueError):
+        raise ImproperlyConfigured(f'{where} is not valid base64') from None
+    if len(key) != 32:
+        raise ImproperlyConfigured(f'{where} must be 32 bytes (base64 of 32 random bytes)')
+    return key
+
+
+def parse_keyring(primary: str, extra: str = '', active: str = '') -> Keyring | None:
+    """
+    DATA_ENCRYPTION_KEY (version 1), DATA_ENCRYPTION_KEYS ('2:<base64>,3:<base64>', comma or space separated) and
+    DATA_ENCRYPTION_KEY_ACTIVE (the version to encrypt with; default the highest). None when no key is configured.
+    A version given twice, the same key under two versions, a gap in the versions or an active version that is not
+    configured raise ImproperlyConfigured (the deploy check hajiri.E010 reports the same).
+    """
+    keys: dict[int, bytes] = {}
+    if (primary or '').strip():
+        keys[1] = _decode_key(primary, 'DATA_ENCRYPTION_KEY')
+    for item in re.split(r'[\s,]+', (extra or '').strip()):
+        if not item:
+            continue
+        version, sep, b64 = item.partition(':')
+        if not sep or not version.isdigit():
+            raise ImproperlyConfigured('DATA_ENCRYPTION_KEYS: write each key as <version>:<base64 key>, e.g. 2:...')
+        v = int(version)
+        if v in keys:
+            raise ImproperlyConfigured(f'data key version {v} is configured twice'
+                                       + (' (DATA_ENCRYPTION_KEY is version 1)' if v == 1 else ''))
+        keys[v] = _decode_key(b64, f'DATA_ENCRYPTION_KEYS version {v}')
+    if not keys:
+        return None
+    raw_active = (active or '').strip()
+    if raw_active and not raw_active.isdigit():
+        raise ImproperlyConfigured('DATA_ENCRYPTION_KEY_ACTIVE must be a key version number')
+    return Keyring(keys, int(raw_active) if raw_active else None)
+
+
+def keyring_from_settings() -> Keyring | None:
+    return parse_keyring(settings.DATA_ENCRYPTION_KEY, getattr(settings, 'DATA_ENCRYPTION_KEYS', ''),
+                         getattr(settings, 'DATA_ENCRYPTION_KEY_ACTIVE', ''))
+
+
 @cache
-def field_cipher() -> FieldCipher:
-    if not settings.DATA_ENCRYPTION_KEY:
+def field_cipher() -> Keyring:
+    ring = keyring_from_settings()
+    if ring is None:
         raise RuntimeError('DATA_ENCRYPTION_KEY is not set')
-    return FieldCipher.from_base64(settings.DATA_ENCRYPTION_KEY)
+    return ring
 
 
 # ---------------------------------------------------------------- passwords

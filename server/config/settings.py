@@ -62,6 +62,11 @@ ALLOWED_HOSTS = [h for h in env('ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',
 # Field encryption and password hashing secrets (the ciphertext and hash formats are those the TypeScript API wrote).
 # Checked when first used, not at import, so migrations and tests run before secrets are configured.
 DATA_ENCRYPTION_KEY = os.environ.get('DATA_ENCRYPTION_KEY', '')
+# More data keys for a key rotation (SEC-B-12, docs/security/KEY_MANAGEMENT.md): '2:<base64>,3:<base64>'. Ciphertexts
+# name their key version, so every configured version is read; new ciphertexts use the highest version, or
+# DATA_ENCRYPTION_KEY_ACTIVE when set (give a new key to every process first, then make it active).
+DATA_ENCRYPTION_KEYS = os.environ.get('DATA_ENCRYPTION_KEYS', '')
+DATA_ENCRYPTION_KEY_ACTIVE = os.environ.get('DATA_ENCRYPTION_KEY_ACTIVE', '')
 PASSWORD_PEPPER = os.environ.get('PASSWORD_PEPPER', '')
 RUN_WORKER = env_bool('RUN_WORKER', True)
 SMTP_URL = os.environ.get('SMTP_URL', '')
