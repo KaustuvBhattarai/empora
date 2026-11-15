@@ -1,6 +1,7 @@
 """Request bodies of the workforce API (strict: unknown keys are refused, as the people API does)."""
 from __future__ import annotations
 
+from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
 from hajiri.core.validation import IsoDateField
@@ -28,6 +29,7 @@ class CostCentreIn(_Strict):
     note = nullish_text(500)
 
 
+@extend_schema_serializer(component_name='WorkerCategoryIn')
 class CategoryIn(_Strict):
     code = text(20)
     nameEn = text(120)
@@ -84,11 +86,13 @@ class CrewIn(_Strict):
     active = serializers.BooleanField(required=False)
 
 
+@extend_schema_serializer(component_name='CrewMembersIn')
 class MembersIn(_Strict):
     employeeIds = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=1000)
     keyword_fields = {'from': IsoDateField}
 
 
+@extend_schema_serializer(component_name='RotationApplyIn')
 class ApplyIn(_Strict):
     crewIds = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=200)
     dryRun = serializers.BooleanField(default=True)
