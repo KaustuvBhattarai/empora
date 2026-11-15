@@ -395,11 +395,22 @@ def login(email: str, password: str, meta: SessionMeta = SessionMeta(), pepper: 
     m = _models()
     u = m.AppUser.objects.select_related('company__group', 'employee').filter(email=Lower(Value(email))).first()
     ok = verify_password(password, u.password_hash if u else _DUMMY_HASH, pepper) and u is not None
+    return finish_sign_in(u, ok, meta, refuse=refuse)
+
+
+# Not atomic: failed attempts must stay counted when the error is raised.
+def finish_sign_in(u, ok: bool, meta: SessionMeta, *, refuse: bool = False, invalid: str = INVALID_LOGIN) -> LoginResult:
+    """
+    The rest of the first sign-in step once the account (or None) is found and its secret checked: the same refusals,
+    account lock, leaver rule and two-step challenge for every way of signing in (e-mail and password here, employee
+    code and PIN or password in workforce/shopfloor.py). Every refusal is `invalid`.
+    """
+    m = _models()
     if not u or u.status != m.AppUser.Status.ACTIVE:
-        raise UnauthorizedError(INVALID_LOGIN)
+        raise UnauthorizedError(invalid)
     if refuse or not ok or _locked_here(u, meta):
         _record_failed_login(u, 'login_failed')
-        raise UnauthorizedError(INVALID_LOGIN)
+        raise UnauthorizedError(invalid)
     # Someone who has left (exit date before today, Nepal time) can no longer sign in; HR clears the exit date to
     # restore access. A person of a group keeps signing in while they still work in another company.
     if _home_left(u, npt_today()) and not company_access(u)[0]:

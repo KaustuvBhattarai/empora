@@ -181,3 +181,67 @@ class CrewMember(models.Model):
 
     def __str__(self):
         return f'CrewMember {self.pk}'
+
+
+class BranchDeviceUser(models.Model):
+    """A terminal user number (PIN) that holds on every terminal of a branch, dated. The terminal's own mapping
+    (device_user_map) wins; the gateway falls back to this one (gateway/store.py). Not a secret: the number the
+    terminal shows for the user."""
+    pk = models.CompositePrimaryKey('branch_id', 'device_user_pin', 'valid')
+    branch = models.ForeignKey('hajiri.Branch', models.DO_NOTHING, related_name='device_users')
+    device_user_pin = models.TextField()
+    valid = DateRangeField()
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='branch_device_users')
+    created_at = models.DateTimeField(db_default=Now())
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, db_column='created_by', related_name='+',
+                                   blank=True, null=True)
+
+    company_scope = 'branch__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'branch_device_user'
+
+    def __str__(self):
+        return f'BranchDeviceUser {self.pk}'
+
+
+class EmployeeBadge(models.Model):
+    """A printed kiosk badge: only the SHA-256 of its random code is kept (workforce/shopfloor.py)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='badges')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='badges')
+    code_hash = models.TextField(unique=True)
+    last4 = models.TextField()
+    issued_at = models.DateTimeField(db_default=Now())
+    issued_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, db_column='issued_by', related_name='+', blank=True,
+                                  null=True)
+    revoked_at = models.DateTimeField(blank=True, null=True)
+    revoked_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, db_column='revoked_by', related_name='+', blank=True,
+                                   null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_badge'
+
+    def __str__(self):
+        return f'Badge …{self.last4}'
+
+
+class SignInPin(models.Model):
+    """An HR-issued PIN for signing in with the employee code (employee-only accounts); a password hash only."""
+    user = models.OneToOneField('hajiri.AppUser', models.DO_NOTHING, primary_key=True, related_name='sign_in_pin')
+    pin_hash = models.TextField()
+    failed_count = models.IntegerField(db_default=0)
+    issued_at = models.DateTimeField(db_default=Now())
+    issued_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, db_column='issued_by', related_name='+', blank=True,
+                                  null=True)
+    retired_at = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        db_table = 'sign_in_pin'
+
+    def __str__(self):
+        return f'SignInPin {self.user_id}'

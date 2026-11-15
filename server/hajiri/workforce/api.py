@@ -12,8 +12,10 @@ from rest_framework.views import APIView
 
 from hajiri.core.api import SameOriginAuthentication
 
-from . import catalog, org, placement, reports, rotation, working_time
-from .serializers import ApplyIn, CategoryIn, ContractorIn, CostCentreIn, CrewIn, MembersIn, PatternIn, PlacementIn
+from . import catalog, org, placement, reports, rotation, shopfloor, working_time
+from .serializers import (
+    ApplyIn, CategoryIn, ContractorIn, CostCentreIn, CrewIn, DevicePinIn, MembersIn, PatternIn, PlacementIn,
+)
 
 OK = {'ok': True}
 
@@ -195,3 +197,56 @@ class WorkingTimeView(ApiView):
     def get(self, request):
         """Working-time warnings of the roster over a date range (warnings only; nothing is blocked)."""
         return Response(working_time.report(request.user, request.query_params.dict()))
+
+
+# ---------------------------------------------------------------- shop-floor access
+
+class ShopFloorView(ApiView):
+    @extend_schema(operation_id='workforce_shop_floor', responses=dict)
+    def get(self, request, id):
+        """Kiosk PIN, badge, sign-in PIN and branch device PINs of a person (never a secret)."""
+        return Response(shopfloor.shop_floor(request.user, id))
+
+
+class KioskPinIssueView(ApiView):
+    @extend_schema(operation_id='workforce_kiosk_pin_issue', request=None, responses=dict)
+    def post(self, request, id):
+        """A new random kiosk PIN, shown once in this response."""
+        return Response(shopfloor.issue_kiosk_pin(request.user, id))
+
+
+class BadgeView(ApiView):
+    @extend_schema(operation_id='workforce_badge_issue', request=None, responses=dict)
+    def post(self, request, id):
+        """A new badge code to print, shown once in this response; the previous badge stops working."""
+        return Response(shopfloor.issue_badge(request.user, id))
+
+    @extend_schema(operation_id='workforce_badge_revoke', responses=dict)
+    def delete(self, request, id):
+        shopfloor.revoke_badge(request.user, id)
+        return Response(OK)
+
+
+class SignInPinView(ApiView):
+    @extend_schema(operation_id='workforce_sign_in_pin_issue', request=None, responses=dict)
+    def post(self, request, id):
+        """A new random sign-in PIN for the person's account (employee role alone), shown once in this response."""
+        return Response(shopfloor.issue_sign_in_pin(request.user, id))
+
+    @extend_schema(operation_id='workforce_sign_in_pin_remove', responses=dict)
+    def delete(self, request, id):
+        shopfloor.remove_sign_in_pin(request.user, id)
+        return Response(OK)
+
+
+class DevicePinView(ApiView):
+    @extend_schema(operation_id='workforce_device_pin_set', request=DevicePinIn, responses=dict)
+    def put(self, request, id):
+        """The person's terminal user number on every terminal of a branch, from today or a later date."""
+        return Response(shopfloor.set_device_pin(request.user, id, request.data))
+
+
+class DevicePinEndView(ApiView):
+    @extend_schema(operation_id='workforce_device_pin_end', request=DevicePinIn, responses=dict)
+    def post(self, request, id):
+        return Response(shopfloor.end_device_pin(request.user, id, request.data))

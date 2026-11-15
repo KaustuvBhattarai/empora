@@ -22,6 +22,7 @@ import { EmployeeRelationsSection } from '../../components/relations/EmployeeRel
 import { CareerTimeline } from '../../components/people/CareerTimeline';
 import { EmployeeProfilePanel } from '../../components/people/EmployeeProfilePanel';
 import { FieldHistory } from '../../components/people/FieldHistory';
+import { ShopFloorAccess } from '../../components/workforce/ShopFloorAccess';
 import { WorkforcePanel } from '../../components/workforce/WorkforcePanel';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -281,7 +282,9 @@ export default function EmployeeDetailPage() {
         </Tabs.Panel>
 
         <Tabs.Panel value="workforce" pt="lg">
-          <WorkforcePanel employeeId={id} />
+          <WorkforcePanel employeeId={id}>
+            <ShopFloorAccess employeeId={id} />
+          </WorkforcePanel>
         </Tabs.Panel>
         <Tabs.Panel value="lifecycle" pt="lg">
           <LifecycleSection employeeId={id} />

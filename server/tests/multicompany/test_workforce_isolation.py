@@ -88,6 +88,24 @@ CASES += [
     ('working time by branch', 'get', '/api/v1/workforce/working-time?from=2030-01-01&to=2030-01-07&branchId={id}', branch, None),
 ]
 
+
+def worker_with_badge(w):
+    e = worker(w)
+    m.EmployeeBadge.objects.create(company=w.beta, employee=e, code_hash=f'test-{e.id}', last4='TEST')
+    return e
+
+
+CASES += [
+    ('shop floor read', 'get', '/api/v1/workforce/employees/{id}/shop-floor', worker, None),
+    ('kiosk pin issue', 'post', '/api/v1/workforce/employees/{id}/kiosk-pin', worker, None),
+    ('badge issue', 'post', '/api/v1/workforce/employees/{id}/badge', worker, None),
+    ('badge revoke', 'delete', '/api/v1/workforce/employees/{id}/badge', worker_with_badge, None),
+    ('sign-in pin issue', 'post', '/api/v1/workforce/employees/{id}/sign-in-pin', worker, None),
+    ('sign-in pin remove', 'delete', '/api/v1/workforce/employees/{id}/sign-in-pin', worker, None),
+    ('device pin set', 'put', '/api/v1/workforce/employees/{id}/device-pin', worker, {'branchId': 'not-a-branch'}),
+    ('device pin end', 'post', '/api/v1/workforce/employees/{id}/device-pin/end', worker, {'branchId': 'not-a-branch'}),
+]
+
 def _call(client, method, url, body):
     if method in ('get', 'delete'):
         return getattr(client, method)(url)

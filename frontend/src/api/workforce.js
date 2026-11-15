@@ -31,6 +31,14 @@ export const workforce = {
   removeCrewMembers: (id, employeeIds, from) => post(`/workforce/crews/${id}/members/remove`, { employeeIds, from }),
   applyRotation: (b) => post('/workforce/rotations/apply', b),
   workingTime: (q) => get('/workforce/working-time', q),
+  shopFloor: (employeeId) => get(`/workforce/employees/${employeeId}/shop-floor`),
+  issueKioskPin: (employeeId) => post(`/workforce/employees/${employeeId}/kiosk-pin`),
+  issueBadge: (employeeId) => post(`/workforce/employees/${employeeId}/badge`),
+  revokeBadge: (employeeId) => del(`/workforce/employees/${employeeId}/badge`),
+  issueSignInPin: (employeeId) => post(`/workforce/employees/${employeeId}/sign-in-pin`),
+  removeSignInPin: (employeeId) => del(`/workforce/employees/${employeeId}/sign-in-pin`),
+  setDevicePin: (employeeId, b) => put(`/workforce/employees/${employeeId}/device-pin`, b),
+  endDevicePin: (employeeId, b) => post(`/workforce/employees/${employeeId}/device-pin/end`, b),
 };
 
 export const ENGAGEMENT_LABEL = { direct: 'Direct', contract_labour: 'Contract labour' };

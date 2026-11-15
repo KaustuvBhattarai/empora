@@ -22,4 +22,10 @@ urlpatterns = [
     path(f'{P}/crews/<str:id>/members/remove', api.CrewMembersRemoveView.as_view(), name='api_crew_members_remove'),
     path(f'{P}/rotations/apply', api.RotationApplyView.as_view(), name='api_rotation_apply'),
     path(f'{P}/working-time', api.WorkingTimeView.as_view(), name='api_working_time'),
+    path(f'{P}/employees/<str:id>/shop-floor', api.ShopFloorView.as_view(), name='api_shop_floor'),
+    path(f'{P}/employees/<str:id>/kiosk-pin', api.KioskPinIssueView.as_view(), name='api_kiosk_pin_issue'),
+    path(f'{P}/employees/<str:id>/badge', api.BadgeView.as_view(), name='api_badge'),
+    path(f'{P}/employees/<str:id>/sign-in-pin', api.SignInPinView.as_view(), name='api_sign_in_pin'),
+    path(f'{P}/employees/<str:id>/device-pin', api.DevicePinView.as_view(), name='api_device_pin'),
+    path(f'{P}/employees/<str:id>/device-pin/end', api.DevicePinEndView.as_view(), name='api_device_pin_end'),
 ]

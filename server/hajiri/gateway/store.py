@@ -12,13 +12,13 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
 from django.db import IntegrityError, connections, transaction
-from django.db.models import BigIntegerField, Case, Exists, F, OuterRef, Q, TextField, Value, When
+from django.db.models import BigIntegerField, Case, Exists, F, OuterRef, Q, Subquery, TextField, Value, When
 from django.db.models.functions import Now
 from psycopg import errors as psycopg_errors
 
 from hajiri.db.models import (
-    AttendanceDay, AuditLog, BiometricTemplate, ConsentRecord, Device, DeviceCommand, DeviceUserMap, PayrollPeriod, PunchEvent,
-    PunchQuarantine, RecomputeQueue,
+    AttendanceDay, AuditLog, BiometricTemplate, BranchDeviceUser, ConsentRecord, Device, DeviceCommand, DeviceUserMap,
+    PayrollPeriod, PunchEvent, PunchQuarantine, RecomputeQueue,
 )
 
 from .jsutil import dt_from_ms, ms_from_dt
@@ -471,11 +471,22 @@ class PostgresStore:
 
     def resolve_employee(self, device_id: str, pin: str, local_date: str) -> str | None:
         # Scoped to the device's company: the mapped employee must belong to the company that owns the terminal.
+        d = date.fromisoformat(local_date)
         emp = (self._qs(DeviceUserMap)
-               .filter(device_id=device_id, device_user_pin=pin, valid__contains=date.fromisoformat(local_date),
+               .filter(device_id=device_id, device_user_pin=pin, valid__contains=d,
                        employee__company_id=F('device__company_id'))
                .values_list('employee_id', flat=True).first())
+        if not emp:
+            emp = self._branch_pins(device_id, pin, d).values_list('employee_id', flat=True).first()
         return str(emp) if emp else None
+
+    def _branch_pins(self, device_id: str, pin: str, d: date):
+        """The branch-wide mapping of a terminal user number (branch_device_user, docs/industrial-baseline.md §5): the
+        fallback when the terminal has no mapping of its own for the PIN. The terminal's branch, an employee of the
+        terminal's company."""
+        device = self._qs(Device).filter(pk=device_id)
+        return self._qs(BranchDeviceUser).filter(branch_id=Subquery(device.values('branch_id')[:1]), device_user_pin=pin,
+                                                 valid__contains=d, employee__company_id=Subquery(device.values('company_id')[:1]))
 
     def resolve_for_punch(self, device: DeviceRecord, pin: str, local_date: str) -> tuple[str | None, bool]:
         """The employee a punch belongs to and whether payroll has locked that day for them: one query for a mapped PIN
@@ -493,6 +504,10 @@ class PostgresStore:
             return None, False
         locked = self._qs(PayrollPeriod).filter(company_id=device.company_id, attendance_locked_at__isnull=False,
                                                 start_ad__lte=d, end_ad__gte=d).exists()
+        branch = (self._branch_pins(device.id, pin, d).annotate(day_locked=_day_locked(OuterRef('employee_id'), d))
+                  .values_list('employee_id', 'day_locked').first())
+        if branch:
+            return str(branch[0]), bool(branch[1] or locked)
         return None, locked
 
     def insert_punch(self, p: NormalizedPunch) -> str:

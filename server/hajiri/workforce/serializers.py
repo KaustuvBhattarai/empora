@@ -100,3 +100,10 @@ class WorkingTimeQueryIn(_Strict):
     crewId = serializers.UUIDField(required=False)
     branchId = serializers.UUIDField(required=False)
     keyword_fields = {'from': IsoDateField, 'to': IsoDateField}
+
+
+class DevicePinIn(_Strict):
+    branchId = serializers.UUIDField()
+    pin = serializers.RegexField(r'^[0-9A-Za-z]{1,24}$', required=False,
+                                 error_messages={'invalid': 'the terminal user number: 1 to 24 letters or digits'})
+    keyword_fields = {'from': IsoDateField}

@@ -104,6 +104,15 @@ class LoginIn(serializers.Serializer):
     returnToken = serializers.BooleanField(required=False, default=False)
 
 
+class LoginCodeIn(serializers.Serializer):
+    # Needed only when the employee code is used in more than one company of this installation.
+    companyCode = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    employeeCode = serializers.CharField(min_length=1, max_length=40)
+    # The sign-in PIN HR issued, or the password.
+    secret = serializers.CharField(min_length=1, max_length=128, trim_whitespace=False)
+    returnToken = serializers.BooleanField(required=False, default=False)
+
+
 class Login2faIn(serializers.Serializer):
     challenge = serializers.CharField(min_length=20, max_length=100, trim_whitespace=False)
     code = serializers.CharField(min_length=6, max_length=20)
@@ -146,6 +155,38 @@ def login(request):
         r = auth.login(b['email'], b['password'], _meta(request), refuse=refuse)
     except HttpError:
         # The same two rows whether or not the account exists (SEC-A-14).
+        ratelimit.hit(ratelimit.Scope.LOGIN_ADDRESS, address)
+        ratelimit.hit(ratelimit.Scope.LOGIN_ACCOUNT, account, subject)
+        raise
+    if r.two_factor_required:
+        return Response({'twoFactorRequired': True, 'challenge': r.challenge})
+    ratelimit.clear(ratelimit.Scope.LOGIN_ACCOUNT, bucket=account)
+    body = {'user': user_json(r.user), **({'token': r.token} if _wants_token(request, b) else {})}
+    return _with_cookie(Response(body), r.token)
+
+
+@extend_schema(request=LoginCodeIn, responses=OpenApiTypes.OBJECT, summary='Sign in with the employee code and a PIN or password')
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes([AllowAny])
+@parser_classes([JSONParser])
+def login_code(request):
+    """Workers without an e-mail habit (docs/industrial-baseline.md §5): the employee code (and the company code
+    where the code is used in several companies) with the sign-in PIN HR issued or the password. The e-mail sign-in's
+    rules: the same address limit, the same limiter buckets for the account (keyed on its e-mail when the code names
+    one), the same lock and two-step challenge, and one answer for every refusal."""
+    from hajiri.core import identity
+    from hajiri.workforce import shopfloor
+    _check_sign_in_request(request)
+    b = validate(LoginCodeIn, request.data)
+    address = _throttle_address(request)
+    u = identity.find_account(b['employeeCode'], b.get('companyCode') or None)
+    key = u.email if u else f"code|{identity.normalise(b.get('companyCode') or '')}|{identity.normalise(b['employeeCode'])}"
+    account, subject = _account_buckets(request, key)
+    refuse = ratelimit.over(ratelimit.Scope.LOGIN_ACCOUNT, account, ACCOUNT_LIMITS)
+    try:
+        r = shopfloor.login_with_code(u, b['secret'], _meta(request), refuse=refuse)
+    except HttpError:
         ratelimit.hit(ratelimit.Scope.LOGIN_ADDRESS, address)
         ratelimit.hit(ratelimit.Scope.LOGIN_ACCOUNT, account, subject)
         raise

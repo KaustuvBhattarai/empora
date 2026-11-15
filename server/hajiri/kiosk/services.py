@@ -41,6 +41,8 @@ from hajiri.core.settings_store import get_setting
 from hajiri.core.validation import validate
 from hajiri.db.models import AuditLog, Company, Employee, Kiosk, KioskCredential, KioskQrUse, WorkBreak
 
+from hajiri.workforce.shopfloor import badge_employee, is_badge
+
 from . import tokens
 from .serializers import KioskPunchIn, PairIn, identify_body
 
@@ -200,6 +202,15 @@ def _by_pin(k: dict, emp_code: str, pin: str) -> str:
     return eid
 
 
+def _by_badge(k: dict, code: str) -> str:
+    """The employee of a printed badge HR issued (workforce/shopfloor.py), in this kiosk's company only."""
+    eid = badge_employee(k['company_id'], code)
+    if not eid:
+        _kiosk_failure(k)
+        raise BadRequestError('This badge is not valid here. Ask HR for a new one.')
+    return eid
+
+
 def identify(k: dict, body: dict) -> dict:
     from hajiri.field.services import next_direction
     if _kiosk_locked(k):
@@ -208,7 +219,10 @@ def identify(k: dict, body: dict) -> dict:
         raise TooManyError('Too many attempts on this kiosk. Wait a minute.')
     b = identify_body(body)
     via_qr = 'qr' in b
-    employee_id = _by_qr(k, b['qr']) if via_qr else _by_pin(k, b['empCode'], b['pin'])
+    if via_qr and is_badge(b['qr']):
+        employee_id = _by_badge(k, b['qr'])        # a printed badge: like the app's QR, a photo is needed to punch
+    else:
+        employee_id = _by_qr(k, b['qr']) if via_qr else _by_pin(k, b['empCode'], b['pin'])
 
     emp = (Employee.objects.for_company(k['company_id']).filter(pk=employee_id, status=Employee.Status.ACTIVE)
            .values('emp_code', 'name_en', 'designation').first())
