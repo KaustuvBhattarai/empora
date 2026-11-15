@@ -35,7 +35,9 @@ def make_user(demo, email, roles=('employee',), company_id=None, **kw):
 
 
 def sign_in(email, password=PW, **extra):
-    return post(f'{API}/login', body={'email': email, 'password': password}, **extra)
+    """A Bearer-token integration signing in: it asks for the token and is not a browser (no Sec-Fetch-Site)."""
+    return post(f'{API}/login', body={'email': email, 'password': password, 'returnToken': True},
+                **{'HTTP_SEC_FETCH_SITE': None, **extra})
 
 
 # ---------------------------------------------------------------- two-step sign-in

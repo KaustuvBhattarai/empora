@@ -157,7 +157,7 @@ def invite_user(actor: AuthUser, body: dict, pepper: str | None = None) -> dict:
     email = b['email'].strip()
     if AppUser.objects.filter(email__iexact=email).exists():
         raise ConflictError('an account with this email already exists; give it access instead')
-    err = password_policy_error(b['password'])
+    err = password_policy_error(b['password'], context=(email, b['name']))
     if err:
         raise BadRequestError(err)
     _check_employee(cid, b.get('employeeId'), None)

@@ -21,7 +21,7 @@ class Command(BaseCommand):
         email, password = o.get('email'), password_arg(o)
         if not email or not password:
             raise CommandError('--email and --password (or HAJIRI_PASSWORD) are required')
-        err = password_policy_error(password)
+        err = password_policy_error(password, context=(email, o['name']))
         if err:
             raise CommandError(err)
         u = create_user(company_id=company_id(o['company']), email=email, name=o['name'], password=password,

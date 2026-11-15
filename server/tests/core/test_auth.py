@@ -26,12 +26,32 @@ def test_login_creates_a_session_that_resolves(user):
     assert auth.resolve_session(r.token) is None
 
 
-def test_wrong_password_locks_after_ten_tries(user):
+def test_wrong_password_locks_after_ten_tries_against_new_addresses_only(user):
+    """SEC-A-08 / SEC-A-14: ten failures in a row lock the account for addresses it has not signed in from, with the
+    wrong-password answer; where the owner signed in before it still works, and the owner is told once."""
+    office = auth.SessionMeta(ip='10.0.0.1')
+    auth.logout(auth.login(user.email, PW, office).token)
     for _ in range(auth.MAX_FAILED):
-        with pytest.raises(UnauthorizedError, match='invalid email or password'):
+        with pytest.raises(UnauthorizedError, match='^invalid email or password$'):
+            auth.login(user.email, 'wrong password!!', auth.SessionMeta(ip='198.51.100.9'))
+    for meta in (auth.SessionMeta(), auth.SessionMeta(ip='198.51.100.9'), auth.SessionMeta(ip='203.0.113.5')):
+        with pytest.raises(UnauthorizedError, match='^invalid email or password$'):
+            auth.login(user.email, PW, meta)
+    assert auth.login(user.email, PW, office).token
+    notices = one("SELECT count(*)::int AS n, min(title) AS title FROM notification_outbox WHERE template = 'security.sign_in_paused'")
+    assert notices == {'n': 2, 'title': 'Failed sign-in attempts on your account'}    # in the app and by e-mail
+    assert one("SELECT count(*)::int AS n FROM audit_log WHERE action = 'login_locked'")['n'] == 1
+
+
+def test_an_expired_lock_does_not_relock_on_the_next_single_failure(user):
+    for _ in range(auth.MAX_FAILED):
+        with pytest.raises(UnauthorizedError):
             auth.login(user.email, 'wrong password!!')
-    with pytest.raises(UnauthorizedError, match='temporarily locked'):
-        auth.login(user.email, PW)
+    execute("UPDATE app_user SET locked_until = now() - interval '1 minute' WHERE id = %s", [user.id])
+    with pytest.raises(UnauthorizedError):
+        auth.login(user.email, 'wrong password!!')
+    assert one('SELECT failed_logins, locked_until FROM app_user WHERE id = %s', [user.id]) == {'failed_logins': 1, 'locked_until': None}
+    assert auth.login(user.email, PW).token
 
 
 def test_unknown_email_is_the_same_error(db):

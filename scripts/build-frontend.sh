@@ -20,7 +20,10 @@ ok "node $(node -v), npm $(npm -v)"
 cd "$ROOT/frontend"
 if [ "$INSTALL" = 1 ]; then
   step "Dependencies (npm ci)"
-  npm ci --no-audit --no-fund >/tmp/hajiri-npm.log 2>&1 || { tail -20 /tmp/hajiri-npm.log; fail "npm ci failed (full log: /tmp/hajiri-npm.log)"; }
+  # From the lockfile, without running packages' install scripts (SEC-B-19); the build needs none.
+  NPM_LOG="$(tmp_log npm)"
+  npm ci --ignore-scripts --no-audit --no-fund >"$NPM_LOG" 2>&1 || { tail -20 "$NPM_LOG"; fail "npm ci failed (full log: $NPM_LOG)"; }
+  rm -f "$NPM_LOG"
   ok "frontend/node_modules"
 fi
 

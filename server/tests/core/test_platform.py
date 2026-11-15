@@ -141,7 +141,8 @@ def test_error_bodies_and_database_errors(db):
     with pytest.raises(IntegrityError) as e, transaction.atomic():
         execute("INSERT INTO company (code, name_en) VALUES ('DUP', 'B')")
     err = from_db_error(e.value)
-    assert isinstance(err, ConflictError) and error_body(err) == {'error': 'already exists', 'constraint': 'company_code_key'}
+    # The constraint name stays in the log (SEC-B-21; Phase 1 sent {'constraint': 'company_code_key'}).
+    assert isinstance(err, ConflictError) and error_body(err) == {'error': 'already exists'}
     from django.db import DatabaseError
     with pytest.raises(DatabaseError) as e2, transaction.atomic():
         execute("SELECT 'x'::uuid")

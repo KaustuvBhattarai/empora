@@ -9,6 +9,13 @@ is looked up in that company only, so a code, PIN or badge of another company of
 Failure counters (wrong PINs, wrong codes) are never inside transaction.atomic: raising the error must not roll the
 count back.
 
+Wrong PINs (SEC-A-27 note 3): an unknown code, a code without a PIN, a wrong PIN and a paused PIN all get the same
+answer (WRONG_CODE_OR_PIN), and the PIN is checked in every case (against a dummy hash when there is none), so codes
+cannot be probed. Wrong PINs are counted per employee *and tablet* in the shared limiter: PIN_MAX_FAILS within
+PIN_LOCK_MIN minutes, or PIN_MAX_FAILS_DAY within a day, pause that PIN on that tablet only. Someone at one tablet can
+therefore never lock an employee out: the QR badge and every other tablet still work, setting a new PIN in the app (or
+an HR reset) lifts the pause at once, and the employee is told in the app when it happens.
+
 Public interface:
 - KIOSK_HEADER, PIN_MAX_FAILS, PIN_LOCK_MIN, KIOSK_MAX_FAILS, KIOSK_LOCK_MIN
 - pair(body, ip) -> {'key', 'kiosk': {'id', 'name'}}
@@ -19,20 +26,20 @@ Public interface:
 """
 from __future__ import annotations
 
-import math
 from datetime import timedelta
 
-from django.db.models import F
+from django.db.models import F, Q
 from django.db.models.functions import Now
 
+from hajiri.core import ratelimit
 from hajiri.core.audit import audit
 from hajiri.core.clock import now as _now
-from hajiri.core.crypto import random_token, sha256_hex, verify_password
+from hajiri.core.crypto import DUMMY_PASSWORD_HASH, random_token, sha256_hex, verify_password
 from hajiri.core.errors import BadRequestError, ConflictError, HttpError, NotFoundError, UnauthorizedError
 from hajiri.core.scoping import is_uuid
 from hajiri.core.settings_store import get_setting
 from hajiri.core.validation import validate
-from hajiri.db.models import Company, Employee, Kiosk, KioskCredential, KioskQrUse, WorkBreak
+from hajiri.db.models import AuditLog, Company, Employee, Kiosk, KioskCredential, KioskQrUse, WorkBreak
 
 from . import tokens
 from .serializers import KioskPunchIn, PairIn, identify_body
@@ -40,6 +47,8 @@ from .serializers import KioskPunchIn, PairIn, identify_body
 KIOSK_HEADER = 'X-Kiosk-Key'
 PIN_MAX_FAILS = 5
 PIN_LOCK_MIN = 15
+PIN_MAX_FAILS_DAY = 20
+WRONG_CODE_OR_PIN = 'Employee code or PIN is wrong. Set your kiosk PIN in the app under My attendance.'
 KIOSK_MAX_FAILS = 20
 KIOSK_LOCK_MIN = 5
 
@@ -112,16 +121,46 @@ def _kiosk_failure(k: dict) -> None:
         audit('kiosk_locked', 'kiosk', row_id=k['id'])
 
 
-def _wrong_pin(k: dict, employee_id: str) -> HttpError:
-    """Count a wrong PIN; the PIN_MAX_FAILS-th in a row locks the PIN for PIN_LOCK_MIN minutes."""
-    _kiosk_failure(k)
+def pin_limits() -> tuple[tuple[int, timedelta], ...]:
+    return ((PIN_MAX_FAILS, timedelta(minutes=PIN_LOCK_MIN)), (PIN_MAX_FAILS_DAY, timedelta(days=1)))
+
+
+def _pin_bucket(k: dict, who: str) -> str:
+    """Wrong PINs are counted per tablet and employee (or typed code, when it names nobody)."""
+    return ratelimit.digest('kiosk-pin', k['id'], who)
+
+
+def _pin_paused(k: dict, employee_id: str) -> None:
+    """The PIN of `employee_id` just reached a limit on this tablet: note when the pause ends (shown in the app), audit
+    it, and tell the employee once a day at most."""
+    bucket = _pin_bucket(k, employee_id)
+    ends = [ratelimit.locked_buckets(ratelimit.Scope.KIOSK_PIN, employee_id, limit, window).get(bucket)
+            for limit, window in pin_limits()]
+    until = max((e for e in ends if e), default=_now() + timedelta(minutes=PIN_LOCK_MIN))
     cred = KioskCredential.objects.filter(employee_id=employee_id)
-    if cred.filter(failed_count__lt=PIN_MAX_FAILS - 1).update(failed_count=F('failed_count') + 1):
-        left = PIN_MAX_FAILS - (cred.values_list('failed_count', flat=True).first() or 0)
-        return BadRequestError(f"Employee code or PIN is wrong. {left} {'try' if left == 1 else 'tries'} left.")
-    cred.update(failed_count=0, locked_until=_now() + timedelta(minutes=PIN_LOCK_MIN))
+    cred.filter(Q(locked_until__isnull=True) | Q(locked_until__lt=until)).update(locked_until=until)
+    told = AuditLog.objects.filter(action='kiosk_pin_locked', row_id=employee_id,
+                                   occurred_at__gt=_now() - timedelta(days=1)).exists()
     audit('kiosk_pin_locked', 'kiosk_credential', row_id=employee_id, after={'kioskId': k['id']})
-    return TooManyError(f'Too many wrong PINs. Your kiosk PIN is locked for {PIN_LOCK_MIN} min.')
+    if told:
+        return
+    from hajiri.notifications.service import notify, user_id_for_employee
+    notify(company_id=str(k['company_id']), user_id=user_id_for_employee(employee_id), employee_id=employee_id,
+           template='kiosk.pin_paused', title='Your kiosk PIN was paused on a tablet',
+           body=(f"After several wrong PINs with your employee code, PIN sign-in for you is paused on the tablet "
+                 f"\"{k['name']}\" for a while. Your QR badge and other tablets still work. If this was not you, set a "
+                 f"new PIN under My attendance, which also lifts the pause, and tell HR."))
+
+
+def _wrong_pin(k: dict, employee_id: str | None, bucket: str) -> HttpError:
+    """Count a wrong PIN for this tablet and employee; the same answer whatever the cause."""
+    _kiosk_failure(k)
+    ratelimit.hit(ratelimit.Scope.KIOSK_PIN, bucket, subject=employee_id)
+    if employee_id and ratelimit.over(ratelimit.Scope.KIOSK_PIN, bucket, pin_limits()):
+        counts = [ratelimit.count(ratelimit.Scope.KIOSK_PIN, bucket, w) for _, w in pin_limits()]
+        if any(c == limit for c, (limit, _) in zip(counts, pin_limits())):   # this failure reached a limit
+            _pin_paused(k, employee_id)
+    return BadRequestError(WRONG_CODE_OR_PIN)
 
 
 def _by_qr(k: dict, qr: str) -> str:
@@ -144,19 +183,20 @@ def _by_qr(k: dict, qr: str) -> str:
 
 def _by_pin(k: dict, emp_code: str, pin: str) -> str:
     row = (Employee.objects.for_company(k['company_id']).filter(emp_code__iexact=emp_code, status=Employee.Status.ACTIVE)
-           .values('id', 'kiosk_credential__pin_hash', 'kiosk_credential__locked_until').first())
-    locked_until = row['kiosk_credential__locked_until'] if row else None
-    if locked_until and locked_until > _now():
-        mins = max(1, math.ceil((locked_until - _now()).total_seconds() / 60))
-        raise TooManyError(f'Your kiosk PIN is locked after too many wrong tries. Try again in {mins} min or ask HR to reset it.')
-    if not row or not row['kiosk_credential__pin_hash']:
+           .values('id', 'kiosk_credential__pin_hash').first())
+    eid = str(row['id']) if row else None
+    stored = row['kiosk_credential__pin_hash'] if row else None
+    bucket = _pin_bucket(k, eid or f'code:{emp_code.strip().lower()}')
+    paused = ratelimit.over(ratelimit.Scope.KIOSK_PIN, bucket, pin_limits())
+    # Checked in every case, so the time taken does not tell an unknown code from a wrong PIN.
+    right = verify_password(pin, stored or DUMMY_PASSWORD_HASH) and stored is not None
+    if paused:
         _kiosk_failure(k)
-        # Same answer whether the code is unknown or no PIN is set, so codes cannot be probed.
-        raise BadRequestError('Employee code or PIN is wrong. Set your kiosk PIN in the app under My attendance.')
-    eid = str(row['id'])
-    if not verify_password(pin, row['kiosk_credential__pin_hash']):
-        raise _wrong_pin(k, eid)
-    KioskCredential.objects.filter(employee_id=eid).update(failed_count=0, locked_until=None)
+        raise BadRequestError(WRONG_CODE_OR_PIN)
+    if not right:
+        raise _wrong_pin(k, eid if stored else None, bucket)
+    ratelimit.clear(ratelimit.Scope.KIOSK_PIN, bucket=bucket)
+    KioskCredential.objects.filter(employee_id=eid).update(failed_count=0)
     return eid
 
 

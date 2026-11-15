@@ -288,6 +288,38 @@ class NotificationOutbox(models.Model):
         return str(self.title)
 
 
+class RateLimitEvent(models.Model):
+    """
+    One counted attempt in the shared limiter (hajiri.core.ratelimit): a failed sign-in, a careers application, a
+    wrong kiosk PIN. Every web process reads the same rows, so a limit holds however many processes serve the site
+    and survives a restart. `bucket` is a keyed hash of what is counted (the client network, the account and network,
+    the kiosk and employee), so no address, e-mail or code is stored in clear; `subject` (also a keyed hash, or the
+    employee id for kiosk PINs) lets one person's rows be cleared. Rows older than two days are deleted nightly.
+    """
+    class Scope(models.TextChoices):
+        LOGIN_ADDRESS = 'login_address', 'Failed sign-ins from one network'
+        LOGIN_ACCOUNT = 'login_account', 'Failed sign-ins for one account from one network'
+        CAREERS_APPLY = 'careers_apply', 'Careers applications from one network'
+        KIOSK_PIN = 'kiosk_pin', 'Wrong kiosk PINs for one employee at one kiosk'
+
+    id = models.BigAutoField(primary_key=True)
+    scope = models.TextField(choices=Scope)
+    bucket = models.TextField()
+    subject = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = 'rate_limit_event'
+        indexes = [
+            models.Index(fields=['scope', 'bucket', 'created_at'], name='rate_limit_event_bucket_idx'),
+            models.Index(fields=['subject'], name='rate_limit_event_subject_idx', condition=models.Q(subject__isnull=False)),
+            models.Index(fields=['created_at'], name='rate_limit_event_created_idx'),
+        ]
+
+    def __str__(self):
+        return f'RateLimitEvent {self.id}'
+
+
 class SavedReport(models.Model):
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey(Company, models.DO_NOTHING, related_name='saved_reports')

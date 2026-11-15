@@ -4,15 +4,32 @@ caller's transaction: an in-app row is visible at once, email/sms/push/webhook r
 (deliver_queued) with retry backoff (5 attempts) and quiet-hour deferral for sms/push (company setting
 notifications.policy). SMS bodies never contain amounts. Email goes through Django's email framework (SMTP_URL).
 
+Webhooks (SMS_/EMAIL_/PUSH_WEBHOOK_URL, WEBHOOK_URL; SEC-C-02) must use https, except to loopback or a host listed in
+WEBHOOK_ALLOW_HTTP_HOSTS, and are never redirected. With a secret set (SMS_/EMAIL_/PUSH_WEBHOOK_SECRET, WEBHOOK_SECRET)
+each request is signed so the receiving bridge can tell genuine messages from forged or replayed ones:
+
+    X-Hajiri-Timestamp: <unix seconds>
+    X-Hajiri-Delivery: <outbox id>                      (the same on every retry: drop repeats)
+    X-Hajiri-Signature: v1=<hex HMAC-SHA256(secret, "<timestamp>." + raw body)>
+
+A bridge recomputes the HMAC over the raw body, compares in constant time, and refuses timestamps more than five
+minutes old (docs: README, "Notification webhooks").
+
 People of a company are its home accounts, members of the group with access and group-role holders
 (hajiri.core.users), so HR broadcasts and notices reach everyone who works there. A person's inbox shows the
 notifications of the company they are working in (plus account notices that belong to no company).
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import ipaddress
 import json
 import logging
 import re
+import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -191,31 +208,94 @@ class LogSender:
                  row.recipient_email or row.recipient_phone, row.title)
 
 
-class WebhookSender:
-    """POSTs JSON {channel, to, title, body, template, payload, id} to an SMS/email/push gateway."""
+SIGNATURE_HEADER = 'X-Hajiri-Signature'
+TIMESTAMP_HEADER = 'X-Hajiri-Timestamp'
+DELIVERY_HEADER = 'X-Hajiri-Delivery'
+# The secret variable of each webhook URL variable: one secret per endpoint, never shared.
+WEBHOOK_VARIABLES = (('sms', 'SMS_WEBHOOK_URL', 'SMS_WEBHOOK_SECRET'), ('email', 'EMAIL_WEBHOOK_URL', 'EMAIL_WEBHOOK_SECRET'),
+                     ('push', 'PUSH_WEBHOOK_URL', 'PUSH_WEBHOOK_SECRET'), ('webhook', 'WEBHOOK_URL', 'WEBHOOK_SECRET'))
 
-    def __init__(self, channel: str, url: str, post=None):
+
+def sign_webhook(secret: str, timestamp: int, body: bytes) -> str:
+    """The X-Hajiri-Signature value: v1= and the hex HMAC-SHA256 of "<timestamp>." followed by the raw body."""
+    return 'v1=' + hmac.new(secret.encode(), f'{timestamp}.'.encode() + body, hashlib.sha256).hexdigest()
+
+
+def _allowed_http_hosts(env) -> set[str]:
+    return {h.strip().lower() for h in (env.get('WEBHOOK_ALLOW_HTTP_HOSTS') or '').split(',') if h.strip()}
+
+
+def _loopback(host: str) -> bool:
+    if host == 'localhost' or host.endswith('.localhost'):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def webhook_url_problem(url: str, allow_http_hosts=()) -> str | None:
+    """Why a webhook URL is refused, or None: https, or plain http only to loopback or an allowed host."""
+    p = urllib.parse.urlsplit(url.strip())
+    host = (p.hostname or '').lower()
+    if not host or p.scheme not in ('https', 'http'):
+        return 'the address must start with https://'
+    if p.username or p.password:
+        return 'the address must not contain a user name or password (use the webhook secret)'
+    if p.scheme == 'http' and not (_loopback(host) or host in set(allow_http_hosts)):
+        return 'plain http is allowed only to this computer or a host listed in WEBHOOK_ALLOW_HTTP_HOSTS'
+    return None
+
+
+class WebhookSender:
+    """
+    POSTs JSON {channel, to, title, body, template, payload, id} to an SMS/email/push gateway, signed with the
+    endpoint's secret (see the module docstring). A refused URL (`problem`) fails every delivery with the reason.
+    """
+
+    def __init__(self, channel: str, url: str, post=None, *, secret: str = '', problem: str | None = None, clock=time.time):
         self.channel, self.url = channel, url
         self._post = post or _http_post_json
+        self.secret, self.problem, self._clock = secret, problem, clock
 
     def send(self, row: OutboxRow) -> None:
+        if self.problem:
+            raise RuntimeError(f'{self.channel} webhook not used: {self.problem}')
         to = row.recipient_phone if self.channel in ('sms', 'push') else row.recipient_email
         if not to and self.channel != 'webhook':
             raise RuntimeError(f'no recipient for {self.channel}')
-        status = self._post(self.url, {'channel': self.channel, 'to': to, 'title': row.title, 'body': row.body,
-                                       'template': row.template, 'payload': row.payload, 'id': row.id})
+        data = json.dumps({'channel': self.channel, 'to': to, 'title': row.title, 'body': row.body,
+                           'template': row.template, 'payload': row.payload, 'id': row.id}, default=str).encode()
+        ts = int(self._clock())
+        headers = {'content-type': 'application/json', TIMESTAMP_HEADER: str(ts), DELIVERY_HEADER: str(row.id)}
+        if self.secret:
+            headers[SIGNATURE_HEADER] = sign_webhook(self.secret, ts, data)
+        status = self._post(self.url, data, headers)
         if not 200 <= status < 300:
             raise RuntimeError(f'{self.channel} gateway responded {status}')
 
 
-def _http_post_json(url: str, body: dict) -> int:
-    req = urllib.request.Request(url, data=json.dumps(body, default=str).encode(), method='POST',
-                                 headers={'content-type': 'application/json'})
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect could send the message elsewhere, or to plain http: it counts as a failed delivery."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _http_post_json(url: str, data: bytes, headers: dict) -> int:
+    req = urllib.request.Request(url, data=data, method='POST', headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=15) as res:
+        with _OPENER.open(req, timeout=15) as res:
             return res.status
     except urllib.error.HTTPError as e:
         return e.code
+
+
+def webhook_sender(channel: str, url: str, secret: str, env) -> WebhookSender:
+    return WebhookSender(channel, url, secret=secret, problem=webhook_url_problem(url, _allowed_http_hosts(env)))
 
 
 class SmtpSender(EmailSender):
@@ -244,20 +324,29 @@ class SmtpSender(EmailSender):
                      connection=self.connection()).send()
 
 
+def webhook_config(env: dict | None = None) -> list[tuple[str, str, str]]:
+    """(channel, url, secret) of each configured webhook, from the environment (SMS_WEBHOOK_URL also from settings)."""
+    import os
+    from django.conf import settings
+    e = os.environ if env is None else env
+    out = []
+    for channel, url_var, secret_var in WEBHOOK_VARIABLES:
+        url = e.get(url_var) or (getattr(settings, url_var, '') if url_var == 'SMS_WEBHOOK_URL' else '')
+        if url:
+            out.append((channel, url, e.get(secret_var) or ''))
+    return out
+
+
 def senders_from_env(env: dict | None = None) -> list:
     """SMTP_URL (or EMAIL_WEBHOOK_URL) for email, SMS_WEBHOOK_URL, PUSH_WEBHOOK_URL, WEBHOOK_URL; unset channels log only."""
     import os
     from django.conf import settings
     e = os.environ if env is None else env
     smtp = e.get('SMTP_URL') or getattr(settings, 'SMTP_URL', '')
-    sms = e.get('SMS_WEBHOOK_URL') or getattr(settings, 'SMS_WEBHOOK_URL', '')
-    email = SmtpSender(smtp) if smtp else (WebhookSender('email', e['EMAIL_WEBHOOK_URL']) if e.get('EMAIL_WEBHOOK_URL') else LogSender('email'))
-    return [
-        WebhookSender('sms', sms) if sms else LogSender('sms'),
-        email,
-        WebhookSender('push', e['PUSH_WEBHOOK_URL']) if e.get('PUSH_WEBHOOK_URL') else LogSender('push'),
-        WebhookSender('webhook', e['WEBHOOK_URL']) if e.get('WEBHOOK_URL') else LogSender('webhook'),
-    ]
+    hooks = {channel: webhook_sender(channel, url, secret, e) for channel, url, secret in webhook_config(e)}
+    email = SmtpSender(smtp) if smtp else hooks.get('email') or LogSender('email')
+    return [hooks.get('sms') or LogSender('sms'), email, hooks.get('push') or LogSender('push'),
+            hooks.get('webhook') or LogSender('webhook')]
 
 
 DEFAULT_QUIET = ('21:00', '07:00')

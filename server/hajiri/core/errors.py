@@ -1,4 +1,7 @@
 """Typed errors carrying an HTTP status; views and the error middleware turn them into responses."""
+import logging
+
+log = logging.getLogger('hajiri.errors')
 
 
 class HttpError(Exception):
@@ -72,8 +75,24 @@ _DB_ERRORS = {
 }
 
 
+# What the schema's triggers raise (P0001), as a person should read it. The raw trigger text can name tables and
+# operations, so only these reach a response and anything else becomes 'operation not allowed' (SEC-B-21).
+_LOCKED_RUN = 'This payroll run is locked. Make the change in a supplementary run.'
+_TRIGGER_MESSAGES = (
+    ('payroll run is locked', _LOCKED_RUN),
+    ('locked payroll run', _LOCKED_RUN),
+    ('is append-only', 'This record cannot be changed or deleted. Record a correction instead.'),
+    ('an issued letter cannot be deleted', 'an issued letter cannot be deleted; void it instead'),
+    ('an issued letter cannot be changed', 'an issued letter cannot be changed; void it and issue a new one'),
+    ('the employee must belong to the same company', 'the employee must belong to the same company'),
+)
+
+
 def from_db_error(exc: BaseException) -> HttpError | None:
-    """Map a database error (Django's wrapper or psycopg's) to the same status and message as the TS API, or None."""
+    """
+    Map a database error (Django's wrapper or psycopg's) to the status and generic message of the TS API, or None.
+    Constraint names and trigger text stay in the server log, not in the response (SEC-B-21).
+    """
     cause = exc
     for _ in range(3):
         if getattr(cause, 'sqlstate', None):
@@ -85,13 +104,14 @@ def from_db_error(exc: BaseException) -> HttpError | None:
     diag = getattr(cause, 'diag', None)
     constraint = getattr(diag, 'constraint_name', None) if diag else None
     if code == 'P0001':
-        msg = (getattr(diag, 'message_primary', None) if diag else None) or str(cause).split('\n')[0]
-        err = ConflictError(msg.removeprefix('error: ') or 'operation not allowed')
-        return err
+        raw = (getattr(diag, 'message_primary', None) if diag else None) or str(cause).split('\n')[0]
+        message = next((text for key, text in _TRIGGER_MESSAGES if key in raw), 'operation not allowed')
+        log.info('database refused an operation: %s', raw)
+        return ConflictError(message)
     if code in _DB_ERRORS:
         status, message = _DB_ERRORS[code]
-        err = (ConflictError if status == 409 else BadRequestError)(message, {'constraint': constraint} if constraint else None)
-        return err
+        log.info('database error %s (%s)%s', code, message, f' on {constraint}' if constraint else '')
+        return (ConflictError if status == 409 else BadRequestError)(message)
     return None
 
 

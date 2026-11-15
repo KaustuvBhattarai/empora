@@ -236,17 +236,15 @@ def test_kiosks(demo, w):
     raw = one('SELECT key_hash FROM kiosk WHERE id = %s', [kiosk_id])
     assert key not in raw['key_hash']
 
-    # PIN: weak ones refused; wrong PINs counted and locked; HR resets
+    # PIN: weak ones refused; wrong PINs counted and paused on this tablet (one answer for all, SEC-A-27 note 3); HR resets
     assert _kiosk(key, '/identify', {'empCode': 'E002', 'pin': '4826'}).status == 400  # no PIN set yet
     assert put(ram, '/field/kiosk-pin', {'pin': '1234'}).status == 400
     assert put(ram, '/field/kiosk-pin', {'pin': '12a4'}).status == 400
     assert put(ram, '/field/kiosk-pin', {'pin': '4826'}).status == 200
-    for i in range(1, 5):
+    for i in range(1, 6):
         wr = _kiosk(key, '/identify', {'empCode': 'E002', 'pin': '1111'})
-        assert wr.status == 400
-        assert f'{5 - i} tr' in wr.body['error']
-    assert _kiosk(key, '/identify', {'empCode': 'E002', 'pin': '1111'}).status == 429
-    assert _kiosk(key, '/identify', {'empCode': 'E002', 'pin': '4826'}).status == 429
+        assert wr.status == 400 and 'tries left' not in wr.body['error']
+    assert _kiosk(key, '/identify', {'empCode': 'E002', 'pin': '4826'}).status == 400
     assert post(ram, f"/field/staff/{demo['ram']}/kiosk-reset").status == 403
     assert post(hr, f"/field/staff/{demo['ram']}/kiosk-reset").status == 200
     assert put(ram, '/field/kiosk-pin', {'pin': '4826'}).status == 200

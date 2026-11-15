@@ -2,6 +2,7 @@
 import base64
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -144,9 +145,9 @@ def test_compose_runs_web_worker_and_gateway_from_one_image():
     assert text.count('dockerfile: infra/docker/Dockerfile') == 1
     for cmd in ('["web"]', '["worker"]', '["gateway"]'):
         assert f'command: {cmd}' in text
-    # The worker, the gateway and the split profile's scheduler and task workers wait for the web container, which
-    # applies the migrations.
-    assert text.count('web: { condition: service_healthy }') == 4
+    # The worker, the gateway, the split profile's scheduler and task workers and the tls profile's Caddy wait for the
+    # web container, which applies the migrations.
+    assert text.count('web: { condition: service_healthy }') == 5
     # The split deployment: one scheduler and any number of task workers, only with --profile split.
     for svc in ('scheduler', 'tasks'):
         block = text.split(f'\n  {svc}:\n', 1)[1].split('\n  gateway:', 1)[0].split('\n  tasks:', 1)[0]
@@ -271,7 +272,7 @@ def test_setup_and_start_check_the_committed_build():
 
 def test_docker_builds_the_web_app_in_a_node_stage():
     text = (REPO / 'infra' / 'docker' / 'Dockerfile').read_text()
-    assert 'FROM node:22-bookworm-slim AS frontend' in text
+    assert re.search(r'^FROM node:22-bookworm-slim@sha256:[0-9a-f]{64} AS frontend$', text, re.M)
     assert 'RUN npm ci' in text and 'npx vite build' in text
     assert 'COPY --from=frontend /build/server/frontend_build server/frontend_build' in text
     ignore = (REPO / 'infra' / 'docker' / 'Dockerfile.dockerignore').read_text().split()

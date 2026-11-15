@@ -23,10 +23,14 @@ def make_user(demo, email, roles=('employee',), **kw):
     return auth.create_user(company_id=demo['company_id'], email=email, name=email, password=PW, roles=list(roles), **kw)
 
 
+# A Bearer-token integration: it asks for the token and is not a browser (no Sec-Fetch-Site header).
+NOT_A_BROWSER = {'HTTP_SEC_FETCH_SITE': None}
+
+
 def test_login_returns_a_token_that_works_as_bearer(demo):
     make_user(demo, 'hr@test.local', ('hr',))
     c = Client()
-    r = post(c, '/api/v1/auth/login', {'email': 'hr@test.local', 'password': PW})
+    r = post(c, '/api/v1/auth/login', {'email': 'hr@test.local', 'password': PW, 'returnToken': True}, **NOT_A_BROWSER)
     assert r.status_code == 200
     body = r.json()
     assert body['user']['roles'] == ['hr'] and body['user']['mustChangePassword'] is False
@@ -50,13 +54,15 @@ def test_sets_an_httponly_cookie_on_login_and_clears_it_on_logout(demo):
 
 
 def test_failures_look_the_same_and_lock_after_ten(demo):
+    """SEC-A-14: after ten failures the right password gets exactly the wrong-password answer, not a 'locked' message."""
     make_user(demo, 'lock@test.local')
     c = Client()
-    assert post(c, '/api/v1/auth/login', {'email': 'nobody@test.local', 'password': 'x' * 12}).status_code == 401
+    unknown = post(c, '/api/v1/auth/login', {'email': 'nobody@test.local', 'password': 'x' * 12})
+    assert unknown.status_code == 401
     for _ in range(10):
         post(c, '/api/v1/auth/login', {'email': 'lock@test.local', 'password': 'wrong-password-123'})
     locked = post(c, '/api/v1/auth/login', {'email': 'lock@test.local', 'password': PW})
-    assert locked.status_code == 401 and 'locked' in locked.json()['error']
+    assert (locked.status_code, locked.json()) == (401, unknown.json()) == (401, {'error': 'invalid email or password'})
 
 
 def test_validation_errors_are_400(demo):
@@ -93,7 +99,7 @@ def test_password_change_revokes_sessions_and_enforces_the_policy(demo):
 
 def test_a_temporary_password_still_reaches_me_and_change_password(demo):
     make_user(demo, 'temp@test.local', ('admin',), must_change_password=True)
-    r = post(Client(), '/api/v1/auth/login', {'email': 'temp@test.local', 'password': PW})
+    r = post(Client(), '/api/v1/auth/login', {'email': 'temp@test.local', 'password': PW, 'returnToken': True}, **NOT_A_BROWSER)
     assert r.json()['user']['mustChangePassword'] is True
     assert Client().get('/api/v1/auth/me', **bearer(r.json()['token'])).status_code == 200
 
@@ -167,7 +173,7 @@ def test_a_hired_candidate_gets_a_joined_event_and_onboarding(demo, monkeypatch)
 def test_health_and_security_headers(db, settings):
     settings.MIDDLEWARE = [*settings.MIDDLEWARE, 'hajiri.core.security.SecurityHeadersMiddleware']
     r = Client().get('/health')
-    assert r.status_code == 200 and r.json() == {'ok': True, 'db': 'up'}
+    assert r.status_code == 200 and r.json() == {'ok': True}
     assert "default-src 'self'" in r['Content-Security-Policy'] and "frame-ancestors 'none'" in r['Content-Security-Policy']
     assert r['X-Content-Type-Options'] == 'nosniff'
     assert 'X-Powered-By' not in r

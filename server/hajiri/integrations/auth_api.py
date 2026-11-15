@@ -1,60 +1,88 @@
 """
-JSON sign-in for non-browser clients (Bearer-token integrations): the /api/v1/auth endpoints of the TS API that such a
-client needs. Browser sign-in pages are the web app's. Same rules as apps/api/src/modules/auth/routes.ts: a per-address
-throttle on failed sign-ins, the session cookie set as well as the token returned, two-step sign-in in two calls.
+JSON sign-in: the /api/v1/auth endpoints the web app and Bearer-token integrations use. Same rules as
+apps/api/src/modules/auth/routes.ts, hardened in Phase 2 (WP4):
+
+- Sign-in accepts JSON only, and a browser request must come from this site or a trusted origin (SEC-A-11).
+- Failed sign-ins are counted in the shared limiter (hajiri.core.ratelimit) under the client address behind trusted
+  proxies (hajiri.core.net): 30 per network in 15 minutes answer 429 for everyone there; after 10 in 15 minutes (30 in
+  a day) for one account from one network, that network gets the wrong-password answer even for the right password
+  (SEC-A-08, SEC-A-14). The password is still checked, so the time taken tells nothing.
+- The session is the HttpOnly cookie. The token is in the body only for a client that asks for it with
+  `"returnToken": true` and is not a browser (SEC-A-26).
+- Two-step sign-in takes two calls.
 """
 from __future__ import annotations
 
+from datetime import timedelta
+
 from django.conf import settings
-from django.core.cache import cache
 from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
+from rest_framework.parsers import JSONParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from hajiri.core import auth, users
-from hajiri.core.api import HasRole, IsSignedIn, SameOriginAuthentication, SignedInAnyState, same_origin  # noqa: F401
+from hajiri.core import auth, ratelimit, users
+from hajiri.core.api import (  # noqa: F401
+    CSRF_REFUSED, HasRole, IsSignedIn, SameOriginAuthentication, SignedInAnyState, same_origin, sign_in_origin_ok,
+)
 from hajiri.core.crypto import password_policy_error
-from hajiri.core.errors import BadRequestError, HttpError, TooManyRequestsError
+from hajiri.core.errors import BadRequestError, ForbiddenError, HttpError, TooManyRequestsError
+from hajiri.core.net import client_address, client_network
 from hajiri.core.validation import parse_uuid, validate
 
+# Failed sign-ins per client network (every account) before 429, and per account from one network before the
+# account is refused there like a wrong password (a back-off: 10 in 15 minutes, 30 in a day).
 MAX_FAILURES_PER_IP = 30
-_WINDOW = 15 * 60
-_generation = 0          # bumped by reset_throttle, so old counters are no longer read
-
-
-def _key(ip: str) -> str:
-    return f'hajiri:auth-api:failures:{_generation}:{ip}'
-
-
-def _throttled(ip: str) -> bool:
-    """Too many failed sign-ins from this address in the current 15-minute window (Django's cache framework)."""
-    return (cache.get(_key(ip)) or 0) >= MAX_FAILURES_PER_IP
-
-
-def _record_failure(ip: str) -> None:
-    # The window starts at the first failure: add() sets the timeout once, incr() keeps it.
-    cache.add(_key(ip), 0, _WINDOW)
-    try:
-        cache.incr(_key(ip))
-    except ValueError:              # expired between the two calls: start a new window
-        cache.set(_key(ip), 1, _WINDOW)
+ADDRESS_WINDOW = timedelta(minutes=15)
+ACCOUNT_LIMITS = ((10, timedelta(minutes=15)), (30, timedelta(days=1)))
+THROTTLED = 'too many failed sign-in attempts; try again in 15 minutes'
 
 
 def reset_throttle() -> None:
-    global _generation
-    _generation += 1
+    """Kept for the test fixtures: the counters live in rate_limit_event now, and each test's transaction rolls its
+    rows back."""
 
 
 def _ip(request) -> str:
-    return request.META.get('REMOTE_ADDR') or 'unknown'
+    return client_address(request)
 
 
 def _meta(request) -> auth.SessionMeta:
     return auth.SessionMeta(ip=_ip(request), user_agent=request.headers.get('User-Agent', ''))
+
+
+def _address_bucket(request) -> str:
+    return ratelimit.digest('login-address', client_network(_ip(request)))
+
+
+def _account_buckets(request, email: str) -> tuple[str, str]:
+    """(bucket, subject) of one account (the e-mail as typed, case-folded; known or not) from this client network."""
+    e = email.strip().lower()
+    return ratelimit.digest('login-account', e, client_network(_ip(request))), ratelimit.digest('login-account', e)
+
+
+def _check_sign_in_request(request) -> None:
+    """Login CSRF (SEC-A-11): a browser may sign in only from this site or a trusted origin."""
+    from hajiri.core.cors import cors_origins
+    if not sign_in_origin_ok(request, tuple(cors_origins())):
+        raise ForbiddenError(CSRF_REFUSED)
+
+
+def _throttle_address(request) -> str:
+    bucket = _address_bucket(request)
+    if ratelimit.count(ratelimit.Scope.LOGIN_ADDRESS, bucket, ADDRESS_WINDOW) >= MAX_FAILURES_PER_IP:
+        raise TooManyRequestsError(THROTTLED)
+    return bucket
+
+
+def _wants_token(request, b: dict) -> bool:
+    """SEC-A-26: the session token goes in the body only to a client that asks for it and is not a browser (browsers
+    always send Sec-Fetch-Site, and scripts on a page cannot remove it), so a browser session stays cookie-only."""
+    return bool(b.get('returnToken')) and 'Sec-Fetch-Site' not in request.headers
 
 
 def user_json(u: auth.AuthUser) -> dict:
@@ -72,11 +100,14 @@ def _with_cookie(res, token: str):
 class LoginIn(serializers.Serializer):
     email = serializers.EmailField(max_length=200, trim_whitespace=False)
     password = serializers.CharField(min_length=1, max_length=128, trim_whitespace=False)
+    # Integrations that use the Bearer token ask for it; the web app never does.
+    returnToken = serializers.BooleanField(required=False, default=False)
 
 
 class Login2faIn(serializers.Serializer):
     challenge = serializers.CharField(min_length=20, max_length=100, trim_whitespace=False)
     code = serializers.CharField(min_length=6, max_length=20)
+    returnToken = serializers.BooleanField(required=False, default=False)
 
 
 class ChangePasswordIn(serializers.Serializer):
@@ -104,37 +135,45 @@ class OriginCheckedAuthenticationScheme(OpenApiAuthenticationExtension):
 @api_view(['POST'])
 @authentication_classes(AUTH)
 @permission_classes([AllowAny])
+@parser_classes([JSONParser])
 def login(request):
+    _check_sign_in_request(request)
     b = validate(LoginIn, request.data)
-    ip = _ip(request)
-    if _throttled(ip):
-        raise TooManyRequestsError('too many failed sign-in attempts; try again in 15 minutes')
+    address = _throttle_address(request)
+    account, subject = _account_buckets(request, b['email'])
+    refuse = ratelimit.over(ratelimit.Scope.LOGIN_ACCOUNT, account, ACCOUNT_LIMITS)
     try:
-        r = auth.login(b['email'], b['password'], _meta(request))
+        r = auth.login(b['email'], b['password'], _meta(request), refuse=refuse)
     except HttpError:
-        _record_failure(ip)
+        # The same two rows whether or not the account exists (SEC-A-14).
+        ratelimit.hit(ratelimit.Scope.LOGIN_ADDRESS, address)
+        ratelimit.hit(ratelimit.Scope.LOGIN_ACCOUNT, account, subject)
         raise
     if r.two_factor_required:
         return Response({'twoFactorRequired': True, 'challenge': r.challenge})
-    return _with_cookie(Response({'user': user_json(r.user), 'token': r.token}), r.token)
+    ratelimit.clear(ratelimit.Scope.LOGIN_ACCOUNT, bucket=account)
+    body = {'user': user_json(r.user), **({'token': r.token} if _wants_token(request, b) else {})}
+    return _with_cookie(Response(body), r.token)
 
 
 @extend_schema(request=Login2faIn, responses=OpenApiTypes.OBJECT, summary='Second step of two-step sign-in')
 @api_view(['POST'])
 @authentication_classes(AUTH)
 @permission_classes([AllowAny])
+@parser_classes([JSONParser])
 def login_2fa(request):
     """Second step: the 6-digit code from the authenticator app, or a one-time recovery code."""
+    _check_sign_in_request(request)
     b = validate(Login2faIn, request.data)
-    ip = _ip(request)
-    if _throttled(ip):
-        raise TooManyRequestsError('too many failed sign-in attempts; try again in 15 minutes')
+    address = _throttle_address(request)
     try:
         r = auth.complete_two_factor_login(b['challenge'], b['code'], _meta(request))
     except HttpError:
-        _record_failure(ip)
+        ratelimit.hit(ratelimit.Scope.LOGIN_ADDRESS, address)
         raise
-    body = {'user': user_json(r.user), 'token': r.token, **({'usedRecoveryCode': True} if r.method == 'recovery' else {})}
+    ratelimit.clear(ratelimit.Scope.LOGIN_ACCOUNT, bucket=_account_buckets(request, r.user.email)[0])
+    body = {'user': user_json(r.user), **({'token': r.token} if _wants_token(request, b) else {}),
+            **({'usedRecoveryCode': True} if r.method == 'recovery' else {})}
     return _with_cookie(Response(body), r.token)
 
 
@@ -164,7 +203,7 @@ def me(request):
 @permission_classes([SignedInAnyState])
 def change_password(request):
     b = validate(ChangePasswordIn, request.data)
-    err = password_policy_error(b['newPassword'])
+    err = password_policy_error(b['newPassword'], context=(request.user.email, request.user.name))
     if err:
         raise BadRequestError(err)
     auth.change_password(request.user.id, b['currentPassword'], b['newPassword'])

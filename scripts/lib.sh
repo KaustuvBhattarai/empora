@@ -69,6 +69,10 @@ wait_for_pg() {
 
 
 # True when FILE has KEY= with a non-empty value.
+# A new private log file for one step's output (mode 600, unpredictable name): never a fixed /tmp path another local
+# user could plant a link at (SEC-B-19).
+tmp_log() { mktemp "${TMPDIR:-/tmp}/hajiri-$1.XXXXXX"; }
+
 env_has_value() { local v; v="$(env_get "$1" "$2")"; [ -n "$v" ]; }
 
 # Set KEY=VALUE in FILE: replace an existing line (even an empty one) or append. Works on macOS and Linux.
@@ -164,6 +168,20 @@ django_database_url() {
 web_port()     { local p; p="$(env_get "$WEB_ENV" PORT)"; echo "${p:-3000}"; }
 gateway_port() { local p; p="$(env_get "$GW_ENV" PORT)"; echo "${p:-8080}"; }
 web_threads()  { local t; t="$(env_get "$WEB_ENV" WEB_THREADS)"; echo "${t:-8}"; }
+# The interfaces the web app and the gateway listen on: HAJIRI_HOST / HAJIRI_GATEWAY_HOST from the environment, else
+# from server/.env / server/gateway.env, else every interface (as before).
+web_host()     { echo "${HAJIRI_HOST:-$(env_get "$WEB_ENV" HAJIRI_HOST 0.0.0.0)}"; }
+gateway_host() { echo "${HAJIRI_GATEWAY_HOST:-$(env_get "$GW_ENV" HAJIRI_GATEWAY_HOST 0.0.0.0)}"; }
+
+# SEC-B-11: plain HTTP to the network exposes sign-in passwords and sessions. Warn at start-up unless the web app
+# listens on loopback only (behind an HTTPS proxy on this machine) or HTTPS_ONLY=true says TLS is in front of it.
+warn_plain_http() {
+  local host="$1" https
+  https="$(env_get "$WEB_ENV" HTTPS_ONLY | tr '[:upper:]' '[:lower:]')"
+  case "$https" in true|1|yes|on) return 0 ;; esac
+  case "$host" in 127.*|::1|localhost) return 0 ;; esac
+  warn "plain HTTP on $host:$(web_port): sign-in passwords and sessions can be read on the network. Put an HTTPS proxy in front (README, \"HTTPS\"), then set HAJIRI_HOST=127.0.0.1 and HTTPS_ONLY=true in server/.env." >&2
+}
 
 # Wait for PostgreSQL named by the live DATABASE_URL (pg_isready when installed, else a Python connection attempt).
 wait_for_django_db() {
@@ -189,12 +207,13 @@ service_exec() {
   local svc="$1"
   cd "$SERVER" || exit 1
   case "$svc" in
-    web)       RUN_WORKER=false exec "$VENV_PY" -m waitress --host="${HAJIRI_HOST:-0.0.0.0}" --port="$(web_port)" --threads="$(web_threads)" \
+    web)       warn_plain_http "$(web_host)"
+               RUN_WORKER=false exec "$VENV_PY" -m waitress --host="$(web_host)" --port="$(web_port)" --threads="$(web_threads)" \
                  --ident=hajiri --channel-timeout=120 config.wsgi:application ;;
     worker)    exec "$VENV_PY" manage.py run_worker ;;
     scheduler) exec "$VENV_PY" manage.py run_scheduler ;;
     tasks|tasks-[0-9]*) exec "$VENV_PY" manage.py db_worker --queue-name default --interval 1 ;;
-    gateway)   exec "$VENV_PY" manage.py run_gateway ;;
+    gateway)   exec "$VENV_PY" manage.py run_gateway --host "$(gateway_host)" ;;
     *) fail "unknown service $svc (web, worker, scheduler, tasks or gateway)" ;;
   esac
 }

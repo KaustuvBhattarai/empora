@@ -53,6 +53,13 @@ describe('safeNext', () => {
     expect(safeNext('/\\evil.test')).toBe('/');
     expect(safeNext(undefined)).toBe('/');
   });
+  it('refuses control characters a browser would drop (SEC-B-21)', () => {
+    expect(safeNext('/\t/evil.test')).toBe('/');
+    expect(safeNext('/\n/evil.test')).toBe('/');
+    expect(safeNext('/\r/evil.test')).toBe('/');
+    expect(safeNext('/\u0000/evil.test')).toBe('/');
+    expect(safeNext('/ok\u007f')).toBe('/');
+  });
 });
 
 describe('groupAccess', () => {

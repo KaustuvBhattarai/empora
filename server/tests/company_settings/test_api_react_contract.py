@@ -20,7 +20,7 @@ def browser(demo):
     c = Client()
     r = c.post('/api/v1/auth/login', json.dumps({'email': 'hr.react@test.local', 'password': PW}),
                content_type='application/json', HTTP_ORIGIN=SELF)
-    assert r.status_code == 200 and set(r.json()) == {'user', 'token'}
+    assert r.status_code == 200 and set(r.json()) == {'user'}      # no token in the body for a browser (SEC-A-26)
     assert r.cookies[auth.SESSION_COOKIE]['httponly'] and r.cookies[auth.SESSION_COOKIE]['samesite'] == 'Lax'
     return c
 
