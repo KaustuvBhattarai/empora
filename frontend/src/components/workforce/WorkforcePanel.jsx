@@ -37,10 +37,34 @@ export function WorkforcePanel({ employeeId, children }) {
       engagementType: cur?.engagementType ?? 'direct',
       contractorId: cur?.contractorId ?? null,
     });
+  // Only what changed is sent (the edit-profile rule); the engagement and its supplier always travel together.
+  const changes = () => {
+    const want = { ...draft, contractorId: draft.engagementType === 'contract_labour' ? draft.contractorId : null };
+    const was = {
+      costCentreId: cur?.costCentreId ?? null,
+      workerCategoryId: cur?.workerCategoryId ?? null,
+      engagementType: cur?.engagementType ?? 'direct',
+      contractorId: cur?.contractorId ?? null,
+    };
+    const body = { from: draft.from };
+    Object.keys(was).forEach((k) => {
+      if ((want[k] ?? null) !== was[k]) body[k] = want[k] ?? null;
+    });
+    if ('engagementType' in body || 'contractorId' in body) {
+      body.engagementType = want.engagementType;
+      body.contractorId = want.contractorId;
+    }
+    return body;
+  };
   const save = async () => {
+    const body = changes();
+    if (Object.keys(body).length === 1) {
+      toast.info('Nothing changed.');
+      setDraft(null);
+      return;
+    }
     setBusy(true);
     try {
-      const body = { ...draft, contractorId: draft.engagementType === 'contract_labour' ? draft.contractorId : null };
       const r = await workforce.setPlacement(employeeId, body);
       (r.warnings ?? []).forEach((w) => toast.info(w, 'Check this'));
       toast.ok('Saved from that date.');

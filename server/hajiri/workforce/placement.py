@@ -122,7 +122,7 @@ def placement(user: AuthUser, employee_id: str) -> dict:
     suppliers = _lookup(Contractor, company_id, 'code', 'name', 'licence_valid_from', 'licence_valid_to')
     units = unit_cost_centres(company_id)
     periods = []
-    for r in (EmployeeAssignment.objects.filter(employee_id=eid).order_by('valid__startswith')
+    for r in (EmployeeAssignment.objects.for_company(company_id).filter(employee_id=eid).order_by('valid__startswith')
               .values('valid', 'org_unit_id', 'org_unit__name_en', 'employment_type', *CARRIED)):
         cc = r['cost_centre_id'] or (units.get(r['org_unit_id']) if r['org_unit_id'] else None)
         sup = suppliers.get(str(r['contractor_id'])) if r['contractor_id'] else None
@@ -211,7 +211,8 @@ def set_placement(user: AuthUser, employee_id: str, body: dict) -> dict:
         raise BadRequestError('the date is before the person joined')
     validate_sets(company_id, sets)
     with transaction.atomic():
-        before = EmployeeAssignment.objects.filter(employee_id=eid, valid__contains=frm).values(*CARRIED).first()
+        before = (EmployeeAssignment.objects.for_company(company_id).filter(employee_id=eid, valid__contains=frm)
+                  .values(*CARRIED).first())
         split_assignment(str(eid), frm, sets)
         audit('workforce_placement', 'employee_assignment', actor_id=user.id, row_id=str(eid),
               before=plain(before) if before else None, after={'from': frm.isoformat(), **plain(sets)})

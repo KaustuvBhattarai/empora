@@ -26,17 +26,19 @@ NOTE = ('Labour Act 2074 Sec 28 (8 h a day, 48 h a week), Sec 30(1) (overtime at
 
 
 def forward(apps, schema_editor):
+    # The audit row goes through the audit helper (hj_audit_append, with the keyed MAC; docs/security/AUDIT_CHAIN.md),
+    # never a direct insert, which the chain verifier would report as unsigned.
+    from hajiri.core.audit import audit
     RuleVersion = apps.get_model('hajiri', 'RuleVersion')
-    AuditLog = apps.get_model('hajiri', 'AuditLog')
     versions = RuleVersion.objects.filter(jurisdiction='NP')
     if not versions.exists() or versions.filter(rule_key=KEY).exists():
         return  # a fresh install (the seeds ship it approved), or already there
     r = RuleVersion.objects.create(rule_key=KEY, jurisdiction='NP', valid_from_ad=FROM, valid_from_bs='2074-05-19', value=VALUE,
                                    source_url=SOURCE, note=PROPOSED + NOTE)
-    AuditLog.objects.create(actor_id=None, action='create', table_name='rule_version', row_id=str(r.pk), before=None,
-                            after={'source': 'migration 0026', 'ruleKey': KEY, 'validFromAd': FROM.isoformat(),
-                                   'status': 'pending', 'why': 'Working-time limits for roster warnings (audit 06 B5)'},
-                            prev_hash='', row_hash='')
+    audit('create', 'rule_version', actor_id=None, row_id=str(r.pk),
+          after={'source': 'migration 0026', 'ruleKey': KEY, 'validFromAd': FROM.isoformat(), 'status': 'pending',
+                 'why': 'Working-time limits for roster warnings (audit 06 B5)'},
+          using=schema_editor.connection.alias if schema_editor else 'default')
 
 
 def backward(apps, schema_editor):

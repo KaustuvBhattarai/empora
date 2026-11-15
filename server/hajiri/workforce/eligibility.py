@@ -24,6 +24,7 @@ def _day(on) -> date:
 
 
 def _on(employee_id, on):
+    # Scoped by the person: the leave and attendance hooks pass an employee their caller already scoped (tenancy baseline).
     return EmployeeAssignment.objects.filter(employee_id=employee_id, valid__contains=_day(on))
 
 

@@ -6,8 +6,10 @@ Industrial baseline, shop-floor access (docs/industrial-baseline.md §5; audit 0
   terminal itself (device_user_map) still wins; this one is the fallback, so a plant with many terminals maps a worker
   once. Like device_user_map it stores the terminal's user number as typed (it is an identifier on the terminal, not
   a secret). The gateway reads it, so its database role needs SELECT on this table.
-* employee_badge: a printed badge HR issues for the kiosk camera. Only the SHA-256 of the badge code is stored (the
-  code is random, 80 bits, shown once when issued); one live badge per person.
+* employee_badge: a printed badge HR issues for the kiosk camera. Its code is a random selector (40 bits, stored as is:
+  it finds the badge and is its printed number) and a random secret (80 bits) stored only as a password hash
+  (core/crypto.hash_password, pepper id and rehashing as for passwords; docs/security/KEY_MANAGEMENT.md §3.2). The code
+  is shown once when issued; one live badge per person.
 * sign_in_pin: an HR-issued PIN for signing in with the employee code, for accounts that only have the employee role.
   Stored only as a password hash (core/crypto.hash_password); retired after too many wrong attempts in a row.
 
@@ -39,14 +41,15 @@ CREATE TABLE public.employee_badge (
     id uuid DEFAULT uuidv7() NOT NULL,
     company_id uuid NOT NULL,
     employee_id uuid NOT NULL,
-    code_hash text NOT NULL,
-    last4 text NOT NULL,
+    selector text NOT NULL,
+    secret_hash text NOT NULL,
     issued_at timestamp with time zone DEFAULT now() NOT NULL,
     issued_by uuid,
     revoked_at timestamp with time zone,
     revoked_by uuid,
     CONSTRAINT employee_badge_pkey PRIMARY KEY (id),
-    CONSTRAINT employee_badge_code_hash_key UNIQUE (code_hash),
+    CONSTRAINT employee_badge_selector_key UNIQUE (selector),
+    CONSTRAINT employee_badge_selector_check CHECK ((selector ~ '^[0-9A-HJKMNP-TV-Z]{8}$')),
     CONSTRAINT employee_badge_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.company(id),
     CONSTRAINT employee_badge_employee_id_fkey FOREIGN KEY (employee_id) REFERENCES public.employee(id),
     CONSTRAINT employee_badge_issued_by_fkey FOREIGN KEY (issued_by) REFERENCES public.app_user(id),
@@ -103,8 +106,8 @@ class Migration(migrations.Migration):
                     name='EmployeeBadge',
                     fields=[
                         ('id', models.UUIDField(db_default=models.Func(function='uuidv7', output_field=models.UUIDField()), primary_key=True, serialize=False)),
-                        ('code_hash', models.TextField(unique=True)),
-                        ('last4', models.TextField()),
+                        ('selector', models.TextField(unique=True)),
+                        ('secret_hash', models.TextField()),
                         ('issued_at', models.DateTimeField(db_default=NOW())),
                         ('revoked_at', models.DateTimeField(blank=True, null=True)),
                         ('company', models.ForeignKey(on_delete=django.db.models.deletion.DO_NOTHING, related_name='badges', to='hajiri.company')),

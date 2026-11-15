@@ -394,8 +394,15 @@ def login(email: str, password: str, meta: SessionMeta = SessionMeta(), pepper: 
     """
     m = _models()
     u = m.AppUser.objects.select_related('company__group', 'employee').filter(email=Lower(Value(email))).first()
-    ok = verify_password(password, u.password_hash if u else dummy_password_hash(), pepper) and u is not None
+    ok = password_matches(u, password, pepper)
     return finish_sign_in(u, ok, meta, refuse=refuse, password=password if ok else None, pepper=pepper)
+
+
+def password_matches(u, password: str, pepper: str | None = None) -> bool:
+    """The password check of every sign-in (e-mail, employee code): against the account's hash, or a dummy hash when
+    there is no account, so the answer takes as long either way; verify_password reads the hash's pepper id and spends
+    the difference for an older, cheaper hash (SEC-B-17)."""
+    return verify_password(password, u.password_hash if u else dummy_password_hash(), pepper) and u is not None
 
 
 # Not atomic: failed attempts must stay counted when the error is raised.

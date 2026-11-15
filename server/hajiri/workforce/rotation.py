@@ -65,12 +65,13 @@ def _conflict_on(e: IntegrityError, key: str, message: str) -> None:
 
 def _pattern_out(p: dict, days: list) -> dict:
     return {'id': str(p['id']), 'code': p['code'], 'name': p['name'], 'description': p['description'],
-            'cycle_days': p['cycle_days'], 'active': p['active'], 'days': days, 'crews': p.get('crews', 0)}
+            'cycle_days': p['cycle_days'], 'active': p['active'], 'days': days, 'crews': p.get('crew_count', 0)}
 
 
-def _days_of(pattern_ids) -> dict[str, list]:
+def _days_of(company_id: str, pattern_ids) -> dict[str, list]:
     out: dict[str, list] = {}
-    for pid, idx, sid in (ShiftPatternDay.objects.filter(pattern_id__in=list(pattern_ids)).order_by('pattern_id', 'day_index')
+    for pid, idx, sid in (ShiftPatternDay.objects.for_company(company_id).filter(pattern_id__in=list(pattern_ids))
+                          .order_by('pattern_id', 'day_index')
                           .values_list('pattern_id', 'day_index', 'shift_id')):
         out.setdefault(str(pid), []).append(_sid(sid))
     return out
@@ -78,9 +79,10 @@ def _days_of(pattern_ids) -> dict[str, list]:
 
 def list_patterns(user: AuthUser) -> list[dict]:
     company_id = _attendance_admin(user)
-    rows = list(ShiftPattern.objects.for_company(company_id).annotate(crews=Count('crews'))
-                .order_by('code').values('id', 'code', 'name', 'description', 'cycle_days', 'active', 'crews'))
-    days = _days_of(r['id'] for r in rows)
+    # 'crews' is the reverse relation itself, so the count needs another name.
+    rows = list(ShiftPattern.objects.for_company(company_id).annotate(crew_count=Count('crews'))
+                .order_by('code').values('id', 'code', 'name', 'description', 'cycle_days', 'active', 'crew_count'))
+    days = _days_of(company_id, (r['id'] for r in rows))
     return [_pattern_out(r, days.get(str(r['id']), [])) for r in rows]
 
 
@@ -90,14 +92,14 @@ def _check_shifts(company_id: str, days: list) -> None:
         raise BadRequestError('a shift of the pattern does not exist in your company')
 
 
-def _write_days(pattern_id, days: list) -> None:
-    ShiftPatternDay.objects.filter(pattern_id=pattern_id).delete()
+def _write_days(company_id: str, pattern_id, days: list) -> None:
+    ShiftPatternDay.objects.for_company(company_id).filter(pattern_id=pattern_id).delete()
     ShiftPatternDay.objects.bulk_create([ShiftPatternDay(pattern_id=pattern_id, day_index=i, shift_id=s) for i, s in enumerate(days)])
 
 
 def _one_pattern(company_id: str, pid) -> dict:
     p = ShiftPattern.objects.for_company(company_id).filter(pk=pid).values('id', 'code', 'name', 'description', 'cycle_days', 'active').first()
-    return _pattern_out(p, _days_of([pid]).get(str(pid), []))
+    return _pattern_out(p, _days_of(company_id, [pid]).get(str(pid), []))
 
 
 def create_pattern(user: AuthUser, body: dict) -> dict:
@@ -108,7 +110,7 @@ def create_pattern(user: AuthUser, body: dict) -> dict:
         with transaction.atomic():
             p = ShiftPattern.objects.create(company_id=company_id, code=b['code'], name=b['name'], description=b.get('description'),
                                             cycle_days=len(b['days']), active=b.get('active', True))
-            _write_days(p.pk, b['days'])
+            _write_days(company_id, p.pk, b['days'])
             audit('create', 'shift_pattern', actor_id=user.id, row_id=str(p.pk), after=b)
     except IntegrityError as e:
         _conflict_on(e, 'shift_pattern_company_id_code_key', f"a pattern with the code {b['code']} already exists")
@@ -131,7 +133,7 @@ def update_pattern(user: AuthUser, id_: str, body: dict) -> dict:
         with transaction.atomic():
             if 'days' in b:
                 sets['cycle_days'] = len(b['days'])
-                _write_days(pid, b['days'])
+                _write_days(company_id, pid, b['days'])
             if sets:
                 qs.update(**sets)
             audit('update', 'shift_pattern', actor_id=user.id, row_id=pid, before=before, after=b)
@@ -146,7 +148,7 @@ def delete_pattern(user: AuthUser, id_: str) -> None:
     qs = ShiftPattern.objects.for_company(company_id).filter(pk=pid)
     if not qs.exists():
         raise NotFoundError('pattern not found')
-    if Crew.objects.filter(pattern_id=pid).exists():
+    if Crew.objects.for_company(company_id).filter(pattern_id=pid).exists():
         raise ConflictError('crews follow this pattern; give them another one or make the pattern inactive')
     with transaction.atomic():
         qs.delete()          # its days go with it (ON DELETE CASCADE)
@@ -225,7 +227,7 @@ def delete_crew(user: AuthUser, id_: str) -> None:
     qs = Crew.objects.for_company(company_id).filter(pk=cid)
     if not qs.exists():
         raise NotFoundError('crew not found')
-    if CrewMember.objects.filter(crew_id=cid).exists():
+    if CrewMember.objects.for_company(company_id).filter(crew_id=cid).exists():
         raise ConflictError('this crew has (or had) members; make it inactive instead of deleting it')
     with transaction.atomic():
         qs.delete()
@@ -242,18 +244,21 @@ def _crew_of(company_id: str, id_: str):
 def crew_members(user: AuthUser, id_: str) -> list[dict]:
     company_id = _attendance_admin(user)
     crew = _crew_of(company_id, id_)
-    rows = (CrewMember.objects.filter(crew_id=crew.pk).order_by('employee__emp_code', 'valid__startswith')
+    rows = (CrewMember.objects.for_company(company_id).filter(crew_id=crew.pk).order_by('employee__emp_code', 'valid__startswith')
             .values('employee_id', 'valid', 'employee__emp_code', 'employee__name_en'))
     return [{'employeeId': str(r['employee_id']), 'empCode': r['employee__emp_code'], 'name': r['employee__name_en'],
              'validFrom': r['valid'].lower, 'validTo': r['valid'].upper} for r in rows]
 
 
-def _close_from(employee_ids, start: date) -> None:
+def _close_from(company_id: str, employee_ids, start: date) -> None:
     """End every membership of these people at `start`: later ones go, the one running on `start` stops the day before."""
-    mine = CrewMember.objects.filter(employee_id__in=list(employee_ids))
+    _end_memberships(CrewMember.objects.for_company(company_id).filter(employee_id__in=list(employee_ids)), start)
+
+
+def _end_memberships(mine, start: date) -> None:
     mine.filter(valid__startswith__gte=start).delete()
     for m in mine.filter(valid__contains=start).values('employee_id', 'valid'):
-        CrewMember.objects.filter(employee_id=m['employee_id'], valid=m['valid']).update(valid=DateRange(m['valid'].lower, start))
+        mine.filter(employee_id=m['employee_id'], valid=m['valid']).update(valid=DateRange(m['valid'].lower, start))
 
 
 def add_members(user: AuthUser, id_: str, body: dict) -> list[dict]:
@@ -266,7 +271,7 @@ def add_members(user: AuthUser, id_: str, body: dict) -> list[dict]:
     if Employee.objects.for_company(company_id).filter(pk__in=ids).count() != len(ids):
         raise NotFoundError('employee not found')
     with transaction.atomic():
-        _close_from(ids, start)
+        _close_from(company_id, ids, start)
         CrewMember.objects.bulk_create([CrewMember(employee_id=e, crew_id=crew.pk, valid=DateRange(start, None)) for e in ids])
         audit('crew_members_added', 'crew', actor_id=user.id, row_id=str(crew.pk), after={'from': b['from'], 'employeeIds': ids})
     return crew_members(user, id_)
@@ -279,14 +284,11 @@ def remove_members(user: AuthUser, id_: str, body: dict) -> list[dict]:
     b = plain(validate(MembersIn, body))
     start = date.fromisoformat(b['from'])
     ids = list(dict.fromkeys(b['employeeIds']))
-    inside = {str(e) for e in CrewMember.objects.filter(crew_id=crew.pk, employee_id__in=ids).values_list('employee_id', flat=True)}
-    if inside != set(ids):
+    mine = CrewMember.objects.for_company(company_id).filter(crew_id=crew.pk, employee_id__in=ids)
+    if {str(e) for e in mine.values_list('employee_id', flat=True)} != set(ids):
         raise NotFoundError('employee not found in this crew')
     with transaction.atomic():
-        mine = CrewMember.objects.filter(crew_id=crew.pk, employee_id__in=ids)
-        mine.filter(valid__startswith__gte=start).delete()
-        for m in mine.filter(valid__contains=start).values('employee_id', 'valid'):
-            CrewMember.objects.filter(employee_id=m['employee_id'], valid=m['valid']).update(valid=DateRange(m['valid'].lower, start))
+        _end_memberships(mine, start)
         audit('crew_members_removed', 'crew', actor_id=user.id, row_id=str(crew.pk), after={'from': b['from'], 'employeeIds': ids})
     return crew_members(user, id_)
 
@@ -303,10 +305,10 @@ def _dates(start: date, end: date):
 def plan(company_id: str, crews: list, start: date, end: date) -> dict[tuple[str, str], str | None]:
     """The roster cells the crews' patterns give their members over [start, end], within each membership and each
     person's employment: {(employee_id, 'YYYY-MM-DD'): shift_id or None for off}."""
-    days = _days_of({c.pattern_id for c in crews})
+    days = _days_of(company_id, {c.pattern_id for c in crews})
     cells: dict[tuple[str, str], str | None] = {}
-    members = (CrewMember.objects.filter(crew_id__in=[c.pk for c in crews], valid__overlap=DateRange(start, end, '[]'),
-                                         employee__company_id=company_id)
+    members = (CrewMember.objects.for_company(company_id)
+               .filter(crew_id__in=[c.pk for c in crews], valid__overlap=DateRange(start, end, '[]'), employee__company_id=company_id)
                .values('employee_id', 'crew_id', 'valid', 'employee__join_date', 'employee__exit_date'))
     by_crew = {c.pk: c for c in crews}
     for m in members:
@@ -343,13 +345,14 @@ def apply_rotation(user: AuthUser, body: dict) -> dict:
     member_ids = {e for e, _ in generated}
     # Pattern cells on days their person is in no crew any more (they left, or moved out before the range) are stale
     # and go, whichever crews are applied; days in another crew are that crew's to apply.
-    in_no_crew = ~Exists(CrewMember.objects.filter(employee_id=OuterRef('employee_id'), valid__contains=OuterRef('local_date')))
+    in_no_crew = ~Exists(CrewMember.objects.for_company(company_id)
+                         .filter(employee_id=OuterRef('employee_id'), valid__contains=OuterRef('local_date')))
     stale = [(str(e), d.isoformat()) for e, d in
              Roster.objects.for_company(company_id).filter(in_no_crew, local_date__range=(start, end), source=Roster.Source.PATTERN)
              .values_list('employee_id', 'local_date')[:MAX_CELLS]]
     allowed = _manageable(user, member_ids | {e for e, _ in stale})
     existing = {(str(e), d.isoformat()): (_sid(s), src) for e, d, s, src in
-                Roster.objects.filter(employee_id__in=member_ids, local_date__range=(start, end))
+                Roster.objects.for_company(company_id).filter(employee_id__in=member_ids, local_date__range=(start, end))
                 .values_list('employee_id', 'local_date', 'shift_id', 'source')}
     locked = _locked_days(company_id, list(generated) + stale)
     skipped = {'own': 0, 'notAllowed': 0, 'locked': 0, 'manual': 0}
@@ -373,7 +376,8 @@ def apply_rotation(user: AuthUser, body: dict) -> dict:
     # Working-time warnings for the schedule as it will be: what is written, what goes, and what stays.
     wt = schedule_warnings(company_id, member_ids, start, end, overrides={**write, **{k: NOT_ROSTERED for k in remove}},
                            max_warnings=WARNINGS_SHOWN)
-    names = {str(i): (c, n) for i, c, n in Employee.objects.filter(pk__in=member_ids).values_list('id', 'emp_code', 'name_en')}
+    names = {str(i): (c, n) for i, c, n in
+             Employee.objects.for_company(company_id).filter(pk__in=member_ids).values_list('id', 'emp_code', 'name_en')}
     shifts = {str(i): c for i, c in Shift.objects.for_company(company_id).values_list('id', 'code')}
     preview = [{'employeeId': e, 'empCode': names.get(e, ('', ''))[0], 'name': names.get(e, ('', ''))[1], 'date': d,
                 'shiftId': s, 'shiftCode': shifts.get(s) if s else None}
@@ -391,7 +395,7 @@ def apply_rotation(user: AuthUser, body: dict) -> dict:
         for e, d in remove:
             by_person.setdefault(e, []).append(d)
         for e, ds in by_person.items():
-            Roster.objects.filter(employee_id=e, local_date__in=ds, source=Roster.Source.PATTERN).delete()
+            Roster.objects.for_company(company_id).filter(employee_id=e, local_date__in=ds, source=Roster.Source.PATTERN).delete()
         enqueue_recompute(list(write) + remove, 'roster_changed')
         audit('rotation_apply', 'roster', actor_id=user.id,
               after={'from': b['from'], 'to': b['to'], 'crewIds': [str(c.pk) for c in crews], 'written': len(write),

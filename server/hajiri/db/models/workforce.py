@@ -207,12 +207,13 @@ class BranchDeviceUser(models.Model):
 
 
 class EmployeeBadge(models.Model):
-    """A printed kiosk badge: only the SHA-256 of its random code is kept (workforce/shopfloor.py)."""
+    """A printed kiosk badge (workforce/shopfloor.py): a random selector that finds it (its printed number) and a random
+    secret kept only as a password hash."""
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='badges')
     employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='badges')
-    code_hash = models.TextField(unique=True)
-    last4 = models.TextField()
+    selector = models.TextField(unique=True)
+    secret_hash = models.TextField()
     issued_at = models.DateTimeField(db_default=Now())
     issued_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, db_column='issued_by', related_name='+', blank=True,
                                   null=True)
@@ -227,7 +228,7 @@ class EmployeeBadge(models.Model):
         db_table = 'employee_badge'
 
     def __str__(self):
-        return f'Badge …{self.last4}'
+        return f'Badge {self.selector[:4]}-{self.selector[4:]}'
 
 
 class SignInPin(models.Model):

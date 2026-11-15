@@ -26,7 +26,8 @@ function Secret({ secret, onClose }) {
             {secret.value}
           </Text>
           <Text size="sm" c="dimmed" ta="center">
-            For {secret.who}. {secret.hint} It is not shown again: Hajiri keeps only a hash of it.
+            For {secret.who}. {secret.hint} It is not shown again: Hajiri keeps only{' '}
+            {secret.qr ? 'the badge number and a hash of the rest' : 'a hash of it'}.
           </Text>
           <Button onClick={onClose}>Done</Button>
         </Stack>
@@ -160,7 +161,7 @@ export function ShopFloorAccess({ employeeId }) {
           <Stack gap="xs">
             <Text fw={600}>Badge</Text>
             <Text size="sm" c="dimmed">
-              {s?.badge ? `Badge …${s.badge.last4}, issued on ${day(s.badge.issuedAt)}` : 'No badge'}
+              {s?.badge ? `Badge ${s.badge.number}, issued on ${day(s.badge.issuedAt)}` : 'No badge'}
             </Text>
             <Group gap="xs">
               <Button

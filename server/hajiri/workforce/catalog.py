@@ -118,7 +118,7 @@ def create_category(user: AuthUser, body: dict) -> dict:
             audit('create', 'worker_category', actor_id=user.id, row_id=str(row.pk), after=b)
     except IntegrityError as e:
         _dup(e, 'worker_category_company_id_code_key', 'worker category', b.get('code'))
-    return _sid(WorkerCategory.objects.filter(pk=row.pk).values(*CATEGORY_COLS).get())
+    return _sid(WorkerCategory.objects.for_company(company_id).filter(pk=row.pk).values(*CATEGORY_COLS).get())
 
 
 def update_category(user: AuthUser, id_: str, body: dict) -> dict:
@@ -146,7 +146,7 @@ def delete_category(user: AuthUser, id_: str) -> None:
     qs = WorkerCategory.objects.for_company(company_id).filter(pk=cid)
     if not qs.exists():
         raise NotFoundError('worker category not found')
-    if EmployeeAssignment.objects.filter(worker_category_id=cid).exists():
+    if EmployeeAssignment.objects.for_company(company_id).filter(worker_category_id=cid).exists():
         raise ConflictError('this worker category is (or was) given to people; make it inactive instead of deleting it')
     with transaction.atomic():
         qs.delete()
@@ -200,11 +200,19 @@ def _contractor_out(r: dict, workers: dict) -> dict:
     return _sid({**r, 'workers': workers.get(r['id'], 0), 'licence_state': licence_state(r)})
 
 
+# What payroll and attendance administrators see of a supplier: who it is and whether payroll pays its workers. The
+# licence, PAN and contact details stay with HR (SEC-A-18).
+CONTRACTOR_SUMMARY = ('id', 'code', 'name', 'payroll_included', 'status', 'workers')
+
+
 def list_contractors(user: AuthUser) -> list[dict]:
     company_id = _reader(user)
     workers = _current_counts(company_id, 'contractor_id')
-    return [_contractor_out(r, workers)
+    rows = [_contractor_out(r, workers)
             for r in Contractor.objects.for_company(company_id).order_by('code').values(*CONTRACTOR_COLS)]
+    if has_role(user, 'hr'):
+        return rows
+    return [{k: r[k] for k in CONTRACTOR_SUMMARY} for r in rows]
 
 
 def _contractor_sets(b: dict) -> dict:
@@ -226,7 +234,7 @@ def create_contractor(user: AuthUser, body: dict) -> dict:
             audit('create', 'contractor', actor_id=user.id, row_id=str(row.pk), after=b)
     except IntegrityError as e:
         _dup(e, 'contractor_company_id_code_key', 'labour supplier', b.get('code'))
-    return _contractor_out(Contractor.objects.filter(pk=row.pk).values(*CONTRACTOR_COLS).get(), {})
+    return _contractor_out(Contractor.objects.for_company(company_id).filter(pk=row.pk).values(*CONTRACTOR_COLS).get(), {})
 
 
 def update_contractor(user: AuthUser, id_: str, body: dict) -> dict:
@@ -254,7 +262,7 @@ def delete_contractor(user: AuthUser, id_: str) -> None:
     qs = Contractor.objects.for_company(company_id).filter(pk=cid)
     if not qs.exists():
         raise NotFoundError('labour supplier not found')
-    if EmployeeAssignment.objects.filter(contractor_id=cid).exists():
+    if EmployeeAssignment.objects.for_company(company_id).filter(contractor_id=cid).exists():
         raise ConflictError('workers of this supplier are (or were) placed here; make it inactive instead of deleting it')
     with transaction.atomic():
         qs.delete()

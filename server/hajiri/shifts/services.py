@@ -637,7 +637,8 @@ def delete_shift(user: AuthUser, shift_id: str) -> dict:
         if not mine.exists():
             raise NotFoundError('shift not found')
         from hajiri.db.models import ShiftPatternDay
-        patterns = ShiftPatternDay.objects.filter(shift_id=sid).values('pattern_id').distinct().count()
+        patterns = (ShiftPatternDay.objects.for_company(user.company_id).filter(shift_id=sid)
+                    .values('pattern_id').distinct().count())
         if patterns:
             raise ConflictError(f'shift is used by {patterns} rotation pattern(s); change them first')
         assignments = ShiftAssignment.objects.for_company(user.company_id).filter(shift_id=sid, valid__upper_inf=True).count()

@@ -65,6 +65,9 @@ def test_a_pattern_needs_real_shifts_and_a_used_one_is_kept(co, hr, shifts):
     assert r.status_code == 409 and 'rotation pattern' in r.json()['error']
     listed = hr.get('/api/v1/workforce/crews').json()['crews']
     assert [c['code'] for c in listed] == ['A', 'B', 'C', 'D'] and listed[0]['pattern_code'] == '4C8'
+    r = hr.get('/api/v1/workforce/shift-patterns')
+    assert r.status_code == 200, r.content
+    assert [(p['code'], p['crews']) for p in r.json()['patterns']] == [('4C8', 4)]
 
 
 def test_four_crews_cover_every_shift_every_day_and_off_days_are_weekly_offs(co, hr, shifts):

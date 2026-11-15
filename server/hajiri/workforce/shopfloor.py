@@ -7,25 +7,30 @@ email for workers"): ways for workers without a phone or an e-mail habit to punc
   only: past punches are never re-attributed through it.
 * Kiosk PIN issued by HR: a random 6-digit PIN for the kiosk tablet, for people without the app (the app's own "set
   your kiosk PIN" keeps working). Stored like the app's (kiosk_credential.pin_hash), pauses lifted.
-* Badges: a printed card with a random 80-bit code for the kiosk camera. Only its SHA-256 is stored; the kiosk treats
-  it like the app's QR (a photo is needed to punch). One live badge per person; issuing a new one revokes the old.
+* Badges: a printed card for the kiosk camera. Its code is a random selector (40 bits; it finds the badge and is its
+  printed number) and a random 80-bit secret, stored only as a password hash and checked like a kiosk PIN. The kiosk
+  treats a badge like the app's QR: a single-use ticket marked 'qr', and a photo is needed to punch. One live badge per
+  person; issuing a new one revokes the old.
 * Sign-in PIN: a random 6-digit PIN for signing in with the employee code, only for accounts that have the employee
   role alone (anyone with more rights signs in with their password). Ten wrong secrets in a row through the
   employee-code sign-in retire it; HR issues a new one.
 
 PINs and badge codes are generated here, shown once in the response to the HR user who issued them (to hand over or
-print), and never stored or logged in clear: PINs as password hashes (core/crypto.hash_password, `_hash_secret`, the
-only place this module hashes), badge codes as SHA-256. Nobody issues their own.
+print), and never stored or logged in clear: PINs and badge secrets only as password hashes (core/crypto.hash_password
+through `_hash_secret`, the only place this module hashes; pepper ids and rehashing as for passwords,
+docs/security/KEY_MANAGEMENT.md §3.2). A hash in an older format is rewritten when its PIN or badge next checks out.
+Nobody issues their own.
 
 Sign-in with the employee code (`login_with_code`, called by POST /api/v1/auth/login/code) has the e-mail sign-in's
-rules: the same limiter buckets for the account, the same account lock, leaver rule and two-step challenge
-(core/auth.finish_sign_in) and one generic refusal whatever went wrong. The secret is checked as the password and as
-the sign-in PIN every time (against a dummy hash where there is none), so the time taken tells nothing.
+rules: the same limiter buckets for the account, the same password check (core/auth.password_matches), account lock,
+leaver rule, rehash and two-step challenge (core/auth.finish_sign_in) and one generic refusal whatever went wrong. The
+secret is checked as the password and as the sign-in PIN every time (against a dummy hash where there is none), so the
+time taken tells nothing.
 
 Public interface:
 - shop_floor(user, employee_id)
 - issue_kiosk_pin(user, employee_id) -> {'pin'}
-- issue_badge(user, employee_id) -> {'code', 'last4'}; revoke_badge(user, employee_id)
+- issue_badge(user, employee_id) -> {'code', 'number'}; revoke_badge(user, employee_id)
 - is_badge(text), badge_employee(company_id, code) -> employee id | None
 - issue_sign_in_pin(user, employee_id) -> {'pin'}; remove_sign_in_pin(user, employee_id)
 - set_device_pin(user, employee_id, body); end_device_pin(user, employee_id, body)
@@ -45,7 +50,7 @@ from django.db.models.functions import Now
 from hajiri.core.audit import audit
 from hajiri.core.auth import SELF_ACTION, AuthUser, assert_not_self, company_id_of, has_module, has_role
 from hajiri.core.clock import npt_today
-from hajiri.core.crypto import DUMMY_PASSWORD_HASH, hash_password, sha256_hex, verify_password
+from hajiri.core.crypto import dummy_password_hash, hash_password, needs_rehash, verify_password
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (
@@ -56,13 +61,14 @@ INVALID_CODE_LOGIN = 'invalid employee code, PIN or password'
 SIGN_IN_PIN_MAX_FAILS = 10
 BADGE_PREFIX = 'HJB1-'
 _BADGE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'      # Crockford base32: no I, L, O, U
+_SELECTOR, _SECRET = 8, 16                                # characters: 40 bits find the badge, 80 bits prove it
 
 
 # ---------------------------------------------------------------- helpers
 
-def _hash_secret(pin: str) -> str:
-    """The one place this module hashes a PIN (the kiosk's and the sign-in one): the password hash."""
-    return hash_password(pin)
+def _hash_secret(secret: str) -> str:
+    """The one place this module hashes a secret (a kiosk or sign-in PIN, a badge secret): the password hash."""
+    return hash_password(secret)
 
 
 def _new_pin() -> str:
@@ -103,19 +109,20 @@ def shop_floor(user: AuthUser, employee_id: str) -> dict:
     from hajiri.core.identity import account_for_employee
     company_id = _attendance_admin(user)
     e = _employee(company_id, employee_id, active=False)
-    cred = KioskCredential.objects.filter(employee_id=e['id']).values('pin_hash', 'locked_until', 'updated_at').first()
-    badge = (EmployeeBadge.objects.filter(employee_id=e['id'], revoked_at__isnull=True)
-             .values('last4', 'issued_at').first())
+    cred = (KioskCredential.objects.for_company(company_id).filter(employee_id=e['id'])
+            .values('pin_hash', 'locked_until', 'updated_at').first())
+    badge = (EmployeeBadge.objects.for_company(company_id).filter(employee_id=e['id'], revoked_at__isnull=True)
+             .values('selector', 'issued_at').first())
     account = account_for_employee(e['id'])
     pin = SignInPin.objects.filter(user_id=account.pk).values('issued_at', 'retired_at').first() if account else None
     today = npt_today()
-    pins = (BranchDeviceUser.objects.filter(employee_id=e['id'], branch__company_id=company_id)
+    pins = (BranchDeviceUser.objects.for_company(company_id).filter(employee_id=e['id'])
             .filter(Q(valid__contains=today) | Q(valid__startswith__gt=today)).order_by('branch__name_en', 'valid__startswith')
             .values('branch_id', 'branch__name_en', 'device_user_pin', 'valid'))
     return {
         'kioskPin': {'set': bool(cred and cred['pin_hash']), 'lockedUntil': cred and cred['locked_until'],
                      'updatedAt': cred and cred['updated_at']},
-        'badge': {'last4': badge['last4'], 'issuedAt': badge['issued_at']} if badge else None,
+        'badge': {'number': _badge_number(badge['selector']), 'issuedAt': badge['issued_at']} if badge else None,
         'account': {'exists': account is not None, 'employeeOnly': bool(account and employee_only(account)),
                     'active': bool(account and account.status == account.Status.ACTIVE)},
         'signInPin': ({'issuedAt': pin['issued_at'], 'retiredAt': pin['retired_at']} if pin else None),
@@ -135,7 +142,7 @@ def issue_kiosk_pin(user: AuthUser, employee_id: str) -> dict:
     pin = _new_pin()
     hashed = _hash_secret(pin)
     with transaction.atomic():
-        KioskCredential.objects.update_or_create(
+        KioskCredential.objects.for_company(company_id).update_or_create(
             employee_id=e['id'], create_defaults={'company_id': company_id, 'pin_hash': hashed},
             defaults={'pin_hash': hashed, 'failed_count': 0, 'locked_until': None, 'updated_at': Now()})
         audit('kiosk_pin_issued', 'kiosk_credential', actor_id=user.id, row_id=str(e['id']))
@@ -151,15 +158,39 @@ def is_badge(text: str) -> bool:
     return (text or '').strip().upper().startswith(BADGE_PREFIX)
 
 
-def _badge_hash(code: str) -> str:
-    return sha256_hex('kiosk-badge|' + ''.join((code or '').split()).upper())
+def _badge_parts(code: str) -> tuple[str, str] | None:
+    """(selector, secret) of a badge code as printed (any case, spaces and dashes ignored), or None."""
+    text = ''.join((code or '').split()).upper()
+    if not text.startswith(BADGE_PREFIX):
+        return None
+    body = text[len(BADGE_PREFIX):].replace('-', '')
+    if len(body) != _SELECTOR + _SECRET or any(ch not in _BADGE_ALPHABET for ch in body):
+        return None
+    return body[:_SELECTOR], body[_SELECTOR:]
+
+
+def _badge_number(selector: str) -> str:
+    return f'{selector[:4]}-{selector[4:]}'
 
 
 def badge_employee(company_id, code: str) -> str | None:
-    """The employee whose live badge this is, in that company; None otherwise."""
-    eid = (EmployeeBadge.objects.filter(company_id=company_id, code_hash=_badge_hash(code), revoked_at__isnull=True)
-           .values_list('employee_id', flat=True).first())
-    return str(eid) if eid else None
+    """The employee whose live badge this is, in that company; None otherwise. The secret is checked against its hash
+    in every case (a dummy hash when no live badge of the company has the selector), so the time taken tells nothing;
+    a hash in an older format is rewritten once the badge checks out (SEC-B-17, as for kiosk PINs)."""
+    parts = _badge_parts(code)
+    if parts is None:
+        return None
+    selector, secret = parts
+    row = (EmployeeBadge.objects.for_company(company_id).filter(selector=selector, revoked_at__isnull=True)
+           .values('id', 'employee_id', 'secret_hash').first())
+    if not (verify_password(secret, row['secret_hash'] if row else dummy_password_hash()) and row is not None):
+        return None
+    if needs_rehash(row['secret_hash']):
+        with transaction.atomic():
+            if (EmployeeBadge.objects.for_company(company_id).filter(pk=row['id'], secret_hash=row['secret_hash'])
+                    .update(secret_hash=_hash_secret(secret))):
+                audit('badge_rehash', 'employee_badge', actor_id=None, row_id=str(row['employee_id']))
+    return str(row['employee_id'])
 
 
 def issue_badge(user: AuthUser, employee_id: str) -> dict:
@@ -167,22 +198,34 @@ def issue_badge(user: AuthUser, employee_id: str) -> dict:
     company_id = _attendance_admin(user)
     e = _employee(company_id, employee_id)
     assert_not_self(user, e['id'])
-    raw = ''.join(secrets.choice(_BADGE_ALPHABET) for _ in range(16))
-    code = BADGE_PREFIX + '-'.join(raw[i:i + 4] for i in range(0, 16, 4))
-    with transaction.atomic():
-        EmployeeBadge.objects.filter(employee_id=e['id'], revoked_at__isnull=True).update(revoked_at=Now(), revoked_by_id=user.id)
-        EmployeeBadge.objects.create(company_id=company_id, employee_id=e['id'], code_hash=_badge_hash(code), last4=raw[-4:],
-                                     issued_by_id=user.id)
-        audit('badge_issued', 'employee_badge', actor_id=user.id, row_id=str(e['id']), after={'last4': raw[-4:]})
-    return {'code': code, 'last4': raw[-4:], 'employee': {'empCode': e['emp_code'], 'name': e['name_en']}}
+    secret = ''.join(secrets.choice(_BADGE_ALPHABET) for _ in range(_SECRET))
+    hashed = _hash_secret(secret)
+    for _ in range(3):      # another badge already has the selector (about 1 in 10^12): draw again
+        selector = ''.join(secrets.choice(_BADGE_ALPHABET) for _ in range(_SELECTOR))
+        try:
+            with transaction.atomic():
+                (EmployeeBadge.objects.for_company(company_id).filter(employee_id=e['id'], revoked_at__isnull=True)
+                 .update(revoked_at=Now(), revoked_by_id=user.id))
+                EmployeeBadge.objects.create(company_id=company_id, employee_id=e['id'], selector=selector, secret_hash=hashed,
+                                             issued_by_id=user.id)
+                audit('badge_issued', 'employee_badge', actor_id=user.id, row_id=str(e['id']),
+                      after={'number': _badge_number(selector)})
+            break
+        except IntegrityError:
+            continue
+    else:
+        raise ConflictError('the badge could not be issued; try again')
+    raw = selector + secret
+    return {'code': BADGE_PREFIX + '-'.join(raw[i:i + 4] for i in range(0, len(raw), 4)), 'number': _badge_number(selector),
+            'employee': {'empCode': e['emp_code'], 'name': e['name_en']}}
 
 
 def revoke_badge(user: AuthUser, employee_id: str) -> None:
     company_id = _attendance_admin(user)
     e = _employee(company_id, employee_id, active=False)
     with transaction.atomic():
-        if not EmployeeBadge.objects.filter(employee_id=e['id'], revoked_at__isnull=True).update(revoked_at=Now(),
-                                                                                                revoked_by_id=user.id):
+        live = EmployeeBadge.objects.for_company(company_id).filter(employee_id=e['id'], revoked_at__isnull=True)
+        if not live.update(revoked_at=Now(), revoked_by_id=user.id):
             raise NotFoundError('this person has no badge')
         audit('badge_revoked', 'employee_badge', actor_id=user.id, row_id=str(e['id']))
 
@@ -195,6 +238,7 @@ def employee_only(account) -> bool:
         return False
     if GroupMember.objects.filter(user_id=account.pk).exists():
         return False
+    # Every company of the account on purpose: rights anywhere mean signing in with the password (tenancy baseline).
     return not any(set(r or ()) - {'employee'} for r in
                    CompanyMembership.objects.filter(user_id=account.pk).values_list('roles', flat=True))
 
@@ -247,19 +291,25 @@ def remove_sign_in_pin(user: AuthUser, employee_id: str) -> None:
 # Not atomic: failed attempts must stay counted when the error is raised.
 def login_with_code(account, secret: str, meta, *, refuse: bool = False):
     """The first sign-in step with an employee code (the account core/identity.find_account found, or None) and its
-    PIN or password; then exactly as e-mail sign-in (core/auth.finish_sign_in)."""
+    PIN or password; then exactly as e-mail sign-in (core/auth.finish_sign_in, which rewrites an older password hash
+    when the password matched). An older sign-in PIN hash is rewritten the same way once the sign-in succeeds."""
     from hajiri.core import auth
     pin = (SignInPin.objects.filter(user_id=account.pk, retired_at__isnull=True).values('pin_hash').first()
            if account is not None else None)
     usable = bool(pin) and employee_only(account)
-    password_ok = verify_password(secret, account.password_hash if account else DUMMY_PASSWORD_HASH)
-    pin_ok = verify_password(secret, pin['pin_hash'] if usable else DUMMY_PASSWORD_HASH) and usable
+    password_ok = auth.password_matches(account, secret)
+    pin_ok = verify_password(secret, pin['pin_hash'] if usable else dummy_password_hash()) and usable
     ok = account is not None and (password_ok or pin_ok)
     if account is not None and pin and not ok:
         _pin_failed(account)
-    result = auth.finish_sign_in(account, ok, meta, refuse=refuse, invalid=INVALID_CODE_LOGIN)
+    result = auth.finish_sign_in(account, ok, meta, refuse=refuse, invalid=INVALID_CODE_LOGIN,
+                                 password=secret if password_ok else None)
     if pin:
         SignInPin.objects.filter(user_id=account.pk, retired_at__isnull=True, failed_count__gt=0).update(failed_count=0)
+    if pin_ok and needs_rehash(pin['pin_hash']):
+        with transaction.atomic():
+            if SignInPin.objects.filter(user_id=account.pk, pin_hash=pin['pin_hash']).update(pin_hash=_hash_secret(secret)):
+                audit('sign_in_pin_rehash', 'sign_in_pin', actor_id=str(account.pk), row_id=str(account.pk))
     return result
 
 
@@ -294,9 +344,8 @@ def _device_body(company_id: str, body: dict, *, with_pin: bool) -> tuple[str, s
 def _end_at(qs, start: date) -> None:
     """End these mappings at `start`: later ones go, one running on `start` stops the day before."""
     qs.filter(valid__startswith__gte=start).delete()
-    for r in qs.filter(valid__contains=start).values('branch_id', 'device_user_pin', 'valid'):
-        BranchDeviceUser.objects.filter(branch_id=r['branch_id'], device_user_pin=r['device_user_pin'],
-                                        valid=r['valid']).update(valid=DateRange(r['valid'].lower, start))
+    for r in qs.filter(valid__contains=start).values('device_user_pin', 'valid'):
+        qs.filter(device_user_pin=r['device_user_pin'], valid=r['valid']).update(valid=DateRange(r['valid'].lower, start))
 
 
 def set_device_pin(user: AuthUser, employee_id: str, body: dict) -> dict:
@@ -304,14 +353,15 @@ def set_device_pin(user: AuthUser, employee_id: str, body: dict) -> dict:
     company_id = _attendance_admin(user)
     e = _employee(company_id, employee_id)
     branch_id, pin, start = _device_body(company_id, body, with_pin=True)
-    taken = (BranchDeviceUser.objects.filter(branch_id=branch_id, device_user_pin=pin, valid__overlap=DateRange(start, None))
+    taken = (BranchDeviceUser.objects.for_company(company_id)
+             .filter(branch_id=branch_id, device_user_pin=pin, valid__overlap=DateRange(start, None))
              .exclude(employee_id=e['id']).values('employee__emp_code', 'valid').first())
     if taken:
         raise ConflictError(f"terminal user {pin} is used at this branch by {taken['employee__emp_code']} from "
                             f"{taken['valid'].lower.isoformat()}; end that first")
     try:
         with transaction.atomic():
-            _end_at(BranchDeviceUser.objects.filter(employee_id=e['id'], branch_id=branch_id), start)
+            _end_at(BranchDeviceUser.objects.for_company(company_id).filter(employee_id=e['id'], branch_id=branch_id), start)
             BranchDeviceUser.objects.create(branch_id=branch_id, device_user_pin=pin, employee_id=e['id'],
                                             valid=DateRange(start, None), created_by_id=user.id)
             audit('branch_device_pin_set', 'branch_device_user', actor_id=user.id, row_id=str(e['id']),
@@ -328,7 +378,7 @@ def end_device_pin(user: AuthUser, employee_id: str, body: dict) -> dict:
     company_id = _attendance_admin(user)
     e = _employee(company_id, employee_id, active=False)
     branch_id, _, start = _device_body(company_id, body, with_pin=False)
-    mine = BranchDeviceUser.objects.filter(employee_id=e['id'], branch_id=branch_id)
+    mine = BranchDeviceUser.objects.for_company(company_id).filter(employee_id=e['id'], branch_id=branch_id)
     if not mine.filter(valid__overlap=DateRange(start, None)).exists():
         raise NotFoundError('no branch device PIN to end from that date')
     with transaction.atomic():

@@ -154,6 +154,8 @@ BEGIN
     EXECUTE format('GRANT SELECT (id, company_id, status) ON public.employee TO %I', gw);
     EXECUTE format('GRANT SELECT (id, company_id, start_ad, end_ad, attendance_locked_at) ON public.payroll_period TO %I', gw);
     EXECUTE format('GRANT SELECT (id, employee_id, local_date, version, locked_at) ON public.attendance_day TO %I', gw);
+    -- A terminal user number for every terminal of a branch, the fallback after device_user_map (industrial baseline).
+    EXECUTE format('GRANT SELECT (branch_id, device_user_pin, valid, employee_id) ON public.branch_device_user TO %I', gw);
     -- What it would audit goes to a queue the worker appends to the audit log (it has no access to audit_log). It may
     -- only add to that queue, not read it.
     EXECUTE format('GRANT INSERT ON public.gateway_audit_event TO %I', gw);

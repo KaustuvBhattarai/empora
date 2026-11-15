@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from hajiri.core import ratelimit
 from hajiri.core.clock import npt_today
-from hajiri.core.crypto import verify_password
+from hajiri.core.crypto import needs_rehash, verify_password
 from hajiri.core.net import client_network
 from hajiri.db.models import (
     AppUser, Branch, BranchDeviceUser, Device, DeviceUserMap, EmployeeBadge, KioskCredential, RateLimitEvent, SignInPin,
@@ -150,15 +150,22 @@ def test_hr_issued_kiosk_pin_and_badge_work_at_the_kiosk(co, hr, worker):
     assert r.status_code == 200, r.content
     assert r.json()['selfieRequired'] is False
     badge = hr.post(f'/api/v1/workforce/employees/{worker.id}/badge').json()
-    assert badge['code'].startswith('HJB1-') and len(badge['code']) == 24 and badge['last4'] == badge['code'][-4:]
-    assert badge['code'] not in str(list(EmployeeBadge.objects.values()))
-    r = _identify(key, {'qr': badge['code']})
+    code = badge['code']
+    assert code.startswith('HJB1-') and len(code) == 34 and badge['number'] == code[5:14]
+    secret = code[15:].replace('-', '')
+    stored = EmployeeBadge.objects.get(employee=worker, revoked_at__isnull=True)
+    assert stored.selector == code[5:14].replace('-', '') and secret not in str(list(EmployeeBadge.objects.values()))
+    assert stored.secret_hash.startswith('scrypt2$') and verify_password(secret, stored.secret_hash)
+    r = _identify(key, {'qr': code.lower()})                          # the case does not matter
     assert r.status_code == 200, r.content
     assert r.json()['employee']['empCode'] == 'W0042' and r.json()['selfieRequired'] is True
+    assert r.json()['ticket'].startswith('KT2.') and '.qr.' in r.json()['ticket']
+    # The right selector with a wrong secret is refused.
+    assert _identify(key, {'qr': code[:15] + ('0000' if code[15:19] != '0000' else '1111') + code[19:]}).status_code == 400
     # Another company's kiosk does not know the badge; a new badge revokes the old; revoking ends it.
-    assert badge_employee(make_company('ELSE').id, badge['code']) is None
+    assert badge_employee(make_company('ELSE').id, code) is None
     second = hr.post(f'/api/v1/workforce/employees/{worker.id}/badge').json()
-    assert _identify(key, {'qr': badge['code']}).status_code == 400
+    assert _identify(key, {'qr': code}).status_code == 400
     assert hr.delete(f'/api/v1/workforce/employees/{worker.id}/badge').status_code == 200
     assert _identify(key, {'qr': second['code']}).status_code == 400
     assert hr.delete(f'/api/v1/workforce/employees/{worker.id}/badge').status_code == 404
@@ -201,3 +208,20 @@ def test_branch_device_pins_are_the_gateways_fallback(co, hr, worker):
     assert store.resolve_employee(str(gate.id), '42', tomorrow.isoformat()) is None
     assert store.resolve_employee(str(gate.id), '42', today.isoformat()) == str(worker.id)
     assert list(BranchDeviceUser.objects.values_list('valid', flat=True)) == [DateRange(today, tomorrow)]
+
+
+def test_older_hashes_are_rewritten_when_a_pin_password_or_badge_checks_out(co, hr, worker, settings):
+    """SEC-B-17 for the shop floor: after a pepper rotation, the sign-in PIN, the password used with the employee code
+    and a badge secret are each rewritten with the current pepper id the next time they check out."""
+    pin = hr.post(f'/api/v1/workforce/employees/{worker.id}/sign-in-pin').json()['pin']
+    code = hr.post(f'/api/v1/workforce/employees/{worker.id}/badge').json()['code']
+    settings.PASSWORD_PEPPER_HISTORY = f'0:{settings.PASSWORD_PEPPER}'
+    settings.PASSWORD_PEPPER, settings.PASSWORD_PEPPER_ID = 'rotated-pepper', 1
+    assert _sign_in({'employeeCode': 'W0042', 'secret': pin}).status_code == 200
+    stored = SignInPin.objects.get(user__email='ram.worker@plant.test').pin_hash
+    assert stored.startswith('scrypt2$1$') and not needs_rehash(stored) and verify_password(pin, stored)
+    assert _sign_in({'employeeCode': 'W0042', 'secret': PW}).status_code == 200
+    assert AppUser.objects.get(email='ram.worker@plant.test').password_hash.startswith('scrypt2$1$')
+    assert badge_employee(co.id, code) == str(worker.id)
+    assert EmployeeBadge.objects.get(employee=worker, revoked_at__isnull=True).secret_hash.startswith('scrypt2$1$')
+    assert badge_employee(co.id, code) == str(worker.id)                    # and keeps working

@@ -57,10 +57,14 @@ SEC = 'Labour Act 2074 Sec '
 # ---------------------------------------------------------------- limits
 
 def statutory_limits(on: date) -> tuple[dict | None, str]:
-    """(value, status) of labour.working_time on a date: the approved version in force, else (None, 'pending' when a
-    version waits for approval, or 'missing')."""
+    """(value, status) of labour.working_time on a date: the approved version in force (read like the Labour Act HR
+    rules of people/labour.py: approved_in_force, and a value the rule checks refuse is not used), else (None,
+    'invalid', 'pending' when a version waits for approval, or 'missing')."""
+    from hajiri.payroll.rule_schemas import rule_value_issues
     from hajiri.payroll.rules import approved_value, rules_in_force
     v = approved_value(RULE, on)
+    if v is not None and rule_value_issues(RULE, v):
+        return None, 'invalid'
     if isinstance(v, dict):
         try:
             return ({'dailyHours': float(v['dailyHours']), 'weeklyHours': float(v['weeklyHours']), 'otDayMin': int(v['otDayMin']),
@@ -114,7 +118,8 @@ def _schedules(company_id: str, ids: list[str], lo: date, hi: date, overrides: d
     people = {str(r['id']): r for r in Employee.objects.for_company(company_id).filter(pk__in=ids)
               .values('id', 'emp_code', 'name_en', 'gender', 'weekly_off_days', 'join_date', 'exit_date')}
     assigned: dict[str, list] = {}
-    for e, v, s in (ShiftAssignment.objects.filter(employee_id__in=list(people), valid__overlap=DateRange(lo, hi, '[]'))
+    for e, v, s in (ShiftAssignment.objects.for_company(company_id)
+                    .filter(employee_id__in=list(people), valid__overlap=DateRange(lo, hi, '[]'))
                     .values_list('employee_id', 'valid', 'shift_id')):
         assigned.setdefault(str(e), []).append((v.lower, v.upper, str(s) if s else None))
     out: dict[str, dict] = {}
@@ -267,7 +272,8 @@ def report(user: AuthUser, query: dict) -> dict:
     if q.get('crewId'):
         if not Crew.objects.for_company(company_id).filter(pk=q['crewId']).exists():
             raise NotFoundError('crew not found')
-        ids = set(CrewMember.objects.filter(crew_id=q['crewId'], valid__overlap=span).values_list('employee_id', flat=True))
+        ids = set(CrewMember.objects.for_company(company_id).filter(crew_id=q['crewId'], valid__overlap=span)
+                  .values_list('employee_id', flat=True))
     elif q.get('branchId'):
         if not Branch.objects.for_company(company_id).filter(pk=q['branchId']).exists():
             raise NotFoundError('branch not found')

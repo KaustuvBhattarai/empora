@@ -79,6 +79,11 @@ def test_contractor_master_and_licence_state(co, hr):
     upd = hr.patch(f"/api/v1/workforce/contractors/{sup['id']}",
                    {'licenceValidTo': (today - timedelta(days=1)).isoformat()}, content_type=J).json()['contractor']
     assert upd['licence_state'] == 'expired'
+    # Payroll and attendance administrators see who the supplier is, not its licence, PAN or contacts (SEC-A-18).
+    for role in ('payroll_admin', 'attendance_admin'):
+        [row] = signed_in_client(co, roles=(role,))[0].get('/api/v1/workforce/contractors').json()['contractors']
+        assert row == {'id': sup['id'], 'code': 'S1', 'name': 'Everest Manpower', 'payroll_included': False,
+                       'status': 'active', 'workers': 0}, role
 
 
 def test_engagement_follows_the_supplier_and_the_database_requires_one(co, hr):

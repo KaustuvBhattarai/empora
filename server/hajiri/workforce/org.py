@@ -89,7 +89,7 @@ def create_cost_centre(user: AuthUser, body: dict) -> dict:
         if _duplicate(e):
             raise ConflictError(f"a cost centre with the code {b['code']} already exists") from e
         raise
-    return _row(CostCentre.objects.filter(pk=cc.pk).values(*COLS).get())
+    return _row(CostCentre.objects.for_company(company_id).filter(pk=cc.pk).values(*COLS).get())
 
 
 def update_cost_centre(user: AuthUser, id_: str, body: dict) -> dict:
@@ -121,8 +121,9 @@ def delete_cost_centre(user: AuthUser, id_: str) -> None:
     qs = CostCentre.objects.for_company(company_id).filter(pk=cid)
     if not qs.exists():
         raise NotFoundError('cost centre not found')
-    if (OrgUnit.objects.filter(cost_centre_id=cid).exists() or EmployeeAssignment.objects.filter(cost_centre_id=cid).exists()
-            or CostCentre.objects.filter(parent_id=cid).exists()):
+    if (OrgUnit.objects.for_company(company_id).filter(cost_centre_id=cid).exists()
+            or EmployeeAssignment.objects.for_company(company_id).filter(cost_centre_id=cid).exists()
+            or CostCentre.objects.for_company(company_id).filter(parent_id=cid).exists()):
         raise ConflictError('this cost centre is (or was) in use; make it inactive instead of deleting it')
     with transaction.atomic():
         qs.delete()

@@ -91,7 +91,7 @@ CASES += [
 
 def worker_with_badge(w):
     e = worker(w)
-    m.EmployeeBadge.objects.create(company=w.beta, employee=e, code_hash=f'test-{e.id}', last4='TEST')
+    m.EmployeeBadge.objects.create(company=w.beta, employee=e, selector=str(e.id.int % 10 ** 8).zfill(8), secret_hash='x')
     return e
 
 
