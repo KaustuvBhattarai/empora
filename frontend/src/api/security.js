@@ -1,6 +1,8 @@
 import { del, get, post } from './client';
 export const security = {
   login: (email, password) => post('/auth/login', { email, password }),
+  // Workers: the employee code (and the company code where the code is used in several companies) with a PIN or password.
+  loginCode: (b) => post('/auth/login/code', b),
   loginTwoFactor: (challenge, code) => post('/auth/login/2fa', { challenge, code }),
   status: () => get('/auth/2fa'),
   setup: () => post('/auth/2fa/setup'),

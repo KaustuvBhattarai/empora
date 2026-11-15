@@ -574,6 +574,24 @@ export default function SettingsPage() {
                     { value: 'unpaid', label: 'Not paid (deducted)' },
                   ],
                 },
+                {
+                  key: 'dailyWageDays',
+                  label: 'Days a daily wage pays',
+                  type: 'select',
+                  default: 'paid_days',
+                  hint: 'For people on a daily wage. A default for your company to confirm.',
+                  options: [
+                    { value: 'paid_days', label: 'Paid days, weekly offs and holidays included' },
+                    { value: 'worked_days', label: 'Days worked only' },
+                  ],
+                },
+                {
+                  key: 'dailyWageHours',
+                  label: 'Hours in a wage day',
+                  type: 'number',
+                  suffix: 'h',
+                  hint: "Turns a daily wage into an hourly rate for overtime, and an hourly wage into a day's pay. Default 8.",
+                },
               ]}
             />
           ) : null}

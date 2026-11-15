@@ -60,6 +60,8 @@ def run_monthly_accrual(company_id: str, bs_year: int, bs_month: int) -> dict:
                                           default=ZERO, output_field=DecimalField())))
                      .order_by().values_list('employee_id', 'w')) if emps and types else {}
     postings = 0
+    from hajiri.workforce.eligibility import leave_codes
+    category_codes = leave_codes(company_id, end_ad, [e['id'] for e in emps]) if emps and types else {}
 
     def key(emp_id: str, type_id: str) -> str:
         return f'accrual:{emp_id}:{type_id}:{bs_year}-{bs_month}'
@@ -68,8 +70,10 @@ def run_monthly_accrual(company_id: str, bs_year: int, bs_month: int) -> dict:
         emp_id = str(emp['id'])
         join = iso(emp['join_date'])
         worked_days = num(worked_by.get(emp['id']))
+        codes = category_codes.get(emp_id)
         for t in types:
-            if not _applies(t, emp['gender']):
+            # A worker category may limit the leave types it gets (workforce/eligibility.py).
+            if not _applies(t, emp['gender']) or (codes is not None and t['code'] not in codes):
                 continue
             posted = LeaveLedger.objects.filter(employee_id=emp_id, leave_type_id=t['id'], reason__in=(Reason.ACCRUAL, Reason.ALLOCATION),
                                                 note=key(emp_id, t['id'])).exists()
@@ -159,11 +163,16 @@ def allocate_annual_leave(company_id: str, as_of_ad: str, employee_id: str | Non
     done = LeaveLedger.objects.filter(employee__in=[e['id'] for e in emps], leave_type_id__in=[t['id'] for t in types],
                                       reason=Reason.ALLOCATION, effective_date__gte=fy_start, effective_date__lt=next_fy_start)
     allocated = {(str(e), str(lt)) for e, lt in done.values_list('employee_id', 'leave_type_id').distinct()}
+    from hajiri.workforce.eligibility import leave_codes
+    category_codes = leave_codes(company_id, as_of_ad, [e['id'] for e in emps])
     n = 0
     for emp in emps:
         emp_id = str(emp['id'])
+        codes = category_codes.get(emp_id)
         for t in types:
             if not _applies(t, emp['gender']) or (emp_id, t['id']) in allocated:
+                continue
+            if codes is not None and t['code'] not in codes:
                 continue
             join = iso(emp['join_date'])
             joined_in_year = join is not None and join > fy.start_ad

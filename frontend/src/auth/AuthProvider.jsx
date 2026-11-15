@@ -10,6 +10,9 @@ const Ctx = createContext({
   login: async () => {
     throw new Error('no provider');
   },
+  loginWithCode: async () => {
+    throw new Error('no provider');
+  },
   completeTwoFactor: async () => {
     throw new Error('no provider');
   },
@@ -57,6 +60,12 @@ export function AuthProvider({ children }) {
       refresh,
       login: async (email, password) => {
         const r = await security.login(email, password);
+        if ('twoFactorRequired' in r) return r;
+        setUser(r.user);
+        return r.user;
+      },
+      loginWithCode: async (companyCode, employeeCode, secret) => {
+        const r = await security.loginCode({ ...(companyCode ? { companyCode } : {}), employeeCode, secret });
         if ('twoFactorRequired' in r) return r;
         setUser(r.user);
         return r.user;

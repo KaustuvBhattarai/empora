@@ -42,7 +42,8 @@ def _hours(minutes: int) -> Decimal:
 
 
 def _ot_by_day_type(ot_hours: Decimal, hourly: Decimal, mult: Decimal, by_type: dict[str, int] | None, night: list,
-                    multipliers: dict, basic_full: Decimal, divisor: Any) -> tuple[Decimal, dict[str, Any], str]:
+                    multipliers: dict, basic_full: Decimal, divisor: Any,
+                    per: str | None = None) -> tuple[Decimal, dict[str, Any], str]:
     """Overtime paid at each day type's multiplier (05 §6.1 #6) plus the night premium (#5). Minutes are grouped by
     multiplier before they become hours, so with one multiplier for every day type the amount is exactly the single-rate
     amount."""
@@ -63,7 +64,7 @@ def _ot_by_day_type(ot_hours: Decimal, hourly: Decimal, mult: Decimal, by_type: 
     premium = [(_hours(n), r) for r, n in rates.items()]
     exact = dsum(h * hourly * m for h, m in parts) + dsum(h * hourly * r for h, r in premium)
     amt = rupee(exact)
-    per = f'(basic {_fx(basic_full)} ÷ {js_num_str(divisor)})'
+    per = per or f'(basic {_fx(basic_full)} ÷ {js_num_str(divisor)})'
     text = ' + '.join(f'{_fx(h)} h × {per} × {_fx(m)}' for h, m in parts)
     if premium:
         text += ' + night premium ' + ' + '.join(f'{_fx(h)} h × {per} × {_fx(r)}' for h, r in premium)
@@ -214,6 +215,18 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
     # overtime, festival allowance and leave encashment on the monthly basic (service input; absent in recorded cases).
     basic_full = D(extras['settlementBasic']) if 'settlementBasic' in extras else base('BASIC')
 
+    # A daily or hourly wage (docs/industrial-baseline.md §6; service input, absent in the recorded cases): BASIC is the
+    # rate times the days or hours paid (not prorated again), overtime and leave pay use the same rate, and the
+    # festival allowance is not worked out (one month's basic of a wage earner is for the company to confirm).
+    wage: dict[str, Any] | None = input.get('wage')  # type: ignore[assignment]
+    wage_rate = D(wage['rate']) if wage else ZERO
+    wage_units = D(wage['units']) if wage else ZERO
+    if wage:
+        hours_per_day = D(wage['hoursPerDay'])
+        hourly_wage = wage_rate if wage['basis'] == 'hourly' else wage_rate / hours_per_day
+        day_wage = wage_rate * hours_per_day if wage['basis'] == 'hourly' else wage_rate
+        basic_full = wage_rate * wage_units
+
     def inputs_for(code: str) -> Decimal:
         return dsum(D(i['amount']) for i in input['inputs'] if i['code'] == code)
 
@@ -223,6 +236,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         'hourly_divisor': D(policy['hourlyDivisor']), 'ot_hours': ot_hours,
         'months_in_service': D(nullish(months_of_service, 12)), 'is_female': employee['gender'] == 'female',
         'regime': employee['regime'], 'bs_month': D(period['bsMonth']), 'fiscal_year': D(period['fiscalYearStart']),
+        'wage_rate': wage_rate, 'wage_units': wage_units,
     }
 
     def set_var(code: str, v: Decimal) -> None:
@@ -303,9 +317,19 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 return None
             mult = D(js_get(rules['ot.multiplier'], nullish(attendance.get('otDayType'), 'working')))
             divisor = policy['hourlyDivisor']
-            hourly = basic_full / D(divisor)
+            hourly = basic_full / D(divisor) if not wage else hourly_wage
             by_type = attendance.get('otMinutesByDayType')
             night = [n for n in attendance.get('nightOt') or [] if int(n['minutes']) > 0 and D(n['rate']) > 0]
+            if wage:
+                per = f"({wage['basis']} wage {_fx(wage_rate)}" + (f' ÷ {js_num_str(hours_per_day)} h)' if wage['basis'] == 'daily' else ')')
+                if not by_type and not night:
+                    amt = rupee(ot_hours * hourly * mult)
+                    return (amt, {'hours': _fx(ot_hours), 'hourlyWage': _fx(paisa(hourly)), 'multiplier': _fx(mult)},
+                            f'{_fx(ot_hours)} h × {per} × {_fx(mult)} = {_fx(amt)} (Labour Act Sec 31(1))')
+                amt, basis, text = _ot_by_day_type(ot_hours, hourly, mult, by_type, night, rules['ot.multiplier'], basic_full,
+                                                   divisor, per)
+                basis = {k: v for k, v in basis.items() if k not in ('divisor', 'hourlyBasic')}
+                return amt, {**basis, 'hourlyWage': _fx(paisa(hourly))}, text
             if not by_type and not night:
                 amt = rupee(ot_hours * hourly * mult)
                 return (amt, {'hours': _fx(ot_hours), 'hourlyBasic': _fx(paisa(hourly)), 'multiplier': _fx(mult), 'divisor': divisor},
@@ -316,6 +340,11 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             due = js_truthy(extras.get('forceFestivalAllowance')) or (period['bsMonth'] == festival_month and not ytd['festivalPaid'])
             if not due:
                 return None
+            if wage:
+                flags.append('FestivalNotDerived')
+                explain.append({'code': 'FESTIVAL', 'text': f"festival allowance not worked out for a {wage['basis']} wage "
+                                                            '(Sec 37: one month\'s basic); pay it as a one-time input'})
+                return None
             months = min(nullish(months_of_service, 12), 12)
             amt = paisa(basic_full * D(rules['festival.allowance']['months']) * D(months) / 12)
             return (amt, {'basic': _fx(basic_full), 'monthsOfService': months},
@@ -324,6 +353,10 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             days = D(nullish(extras.get('leaveEncashDays'), 0))
             if days.is_zero():
                 return None
+            if wage:
+                amt = paisa(days * day_wage)
+                return (amt, {'days': _fx(days), 'dayWage': _fx(paisa(day_wage))},
+                        f'{_fx(days)} days × day wage {_fx(paisa(day_wage))} = {_fx(amt)} (Sec 49(2))')
             divisor = nullish(extras.get('leaveEncashDivisor'), period['daysInMonth'])
             last = D(extras['lastBasic']) if 'lastBasic' in extras else basic_full
             amt = paisa(days * last / D(divisor))
@@ -385,7 +418,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             festival_later = (basic_full * D(rules['festival.allowance']['months'])
                               if not ytd['festivalPaid'] and not amounts.get('FESTIVAL', ZERO) > 0
                               and month_index_of(festival_month) > period['monthIndexInFy']
-                              and not js_truthy(extras.get('isFinalSettlement')) else ZERO)
+                              and not js_truthy(extras.get('isFinalSettlement')) and not wage else ZERO)
             tax = compute_tds({
                 'schedule': rules['tax.schedule'], 'deductions': rules['tax.deductions'], 'regime': regime,
                 'isResident': employee['isResident'], 'gender': employee['gender'], 'maritalStatus': employee['maritalStatus'],
@@ -454,6 +487,13 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                     amounts[code] = ZERO
                     continue
                 amount, basis, text = b
+            elif code == 'BASIC' and wage:
+                iv = inputs_for(code)
+                amount = wage_rate * wage_units + iv
+                unit = 'days' if wage['basis'] == 'daily' else 'h'
+                basis = {'wageBasis': wage['basis'], 'rate': _fx(wage_rate), 'units': _fx(wage_units), 'inputs': _fx(iv)}
+                text = (f"{_fx(wage_units)} {unit} × {wage['basis']} wage {_fx(wage_rate)} = {_fx(paisa(wage_rate * wage_units))}"
+                        + ('' if iv.is_zero() else f' + one-time {_fx(iv)}'))
             else:
                 bv = base(code)
                 iv = inputs_for(code)
@@ -461,7 +501,8 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 basis = {'base': _fx(bv), 'inputs': _fx(iv)}
                 text = f"{c['nameEn']} {_fx(bv)}" if iv.is_zero() else f"{c['nameEn']} {_fx(bv)} + one-time {_fx(iv)}"
             unprorated[code] = amount
-            if c['dependsOnPaymentDays'] and not fraction == 1:
+            from_wage = bool(wage) and code == 'BASIC' and not js_truthy(c.get('formula'))
+            if c['dependsOnPaymentDays'] and not fraction == 1 and not from_wage:
                 before = amount
                 amount = amount * fraction
                 basis = {**basis, 'prorated': {'from': _fx(before), 'paidDays': _fx(paid_days),
@@ -527,7 +568,14 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                                         f'of {_fx(cap_base)} (Labour Rules 2075 Rule 19); check before approving'})
 
     mw = rules['min_wage']
-    if (policy['fullTime'] and basic_full > 0
+    if wage:
+        key = 'daily' if wage['basis'] == 'daily' else 'hourly'
+        floor = mw.get(key)
+        if floor is not None and wage_rate < D(floor):
+            flags.append('BelowMinimumWage')
+            explain.append({'code': 'MIN_WAGE', 'text': f"{wage['basis']} wage {_fx(wage_rate)} is below the minimum {key} "
+                                                        f'remuneration {floor} in force (rule min_wage)'})
+    elif (policy['fullTime'] and basic_full > 0
             and (basic_full < D(mw['basic']) or basic_full + base('DA') < D(mw['total']))):
         flags.append('BelowMinimumWage')
 

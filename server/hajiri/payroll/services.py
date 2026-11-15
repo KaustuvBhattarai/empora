@@ -6,7 +6,7 @@ routes. The JSON API (api.py) and the pages (views.py) both call these; the run 
 from __future__ import annotations
 
 from datetime import timedelta
-from decimal import localcontext
+from decimal import Decimal, localcontext
 
 from django.db import transaction
 from django.db.models import BooleanField, ExpressionWrapper, F, Max, OuterRef, Prefetch, Q, Value
@@ -373,12 +373,14 @@ def list_assignments(user: AuthUser, query: dict) -> dict:
     cid = _cid(user)
     qs = AssignmentFilter(qy, queryset=SalaryAssignment.objects.for_company(cid)).qs
     r = (qs.order_by('employee__emp_code', '-valid__startswith')
-         .values('employee_id', 'structure_version_id', 'valid', 'base_amounts', 'created_at', emp_code=F('employee__emp_code'),
+         .values('employee_id', 'structure_version_id', 'valid', 'base_amounts', 'created_at', 'wage_basis', 'wage_rate',
+                 emp_code=F('employee__emp_code'),
                  name_en=F('employee__name_en'), structure_code=F('structure_version__structure__code'),
                  version=F('structure_version__version')))
     out = []
     for a in r:
         a['valid'] = range_text(a['valid'])
+        a['wage_rate'] = None if a['wage_rate'] is None else f"{a['wage_rate']:.2f}"
         out.append(strs(a, 'employee_id', 'structure_version_id'))
     through = (PayrollRun.objects.filter(company_id=cid, run_type=RunType.REGULAR, locked_at__isnull=False)
                .aggregate(m=Max('period__end_ad'))['m'])
@@ -409,8 +411,21 @@ def _checked_assignment(cid: str, b: dict) -> list[dict]:
     unknown = [c for c in b['baseAmounts'] if c not in in_structure]
     if unknown:
         raise BadRequestError(f"not components of this salary structure: {', '.join(unknown)}")
-    if not b['baseAmounts']:
-        raise BadRequestError('baseAmounts needs at least one component amount')
+    basis = b.get('wageBasis') or 'monthly'
+    if basis == 'monthly':
+        if b.get('wageRate') is not None:
+            raise BadRequestError('a monthly salary has no wage rate: give its amounts')
+        if not b['baseAmounts']:
+            raise BadRequestError('baseAmounts needs at least one component amount')
+        return sv
+    # A daily or hourly wage pays BASIC from the rate (docs/industrial-baseline.md §6).
+    if b.get('wageRate') is None or not Decimal(b['wageRate']) > 0:
+        raise BadRequestError(f'a {basis} wage needs its rate')
+    if 'BASIC' in b['baseAmounts']:
+        raise BadRequestError(f'with a {basis} wage BASIC is the rate times the days or hours paid; leave its amount out')
+    basic = SalaryComponent.objects.for_company(cid).filter(code='BASIC').values('formula').first()
+    if 'BASIC' not in in_structure or basic is None or basic['formula']:
+        raise BadRequestError(f'a {basis} wage needs a salary structure with a BASIC component that has no formula')
     return sv
 
 
@@ -423,12 +438,17 @@ def _write_assignment(b: dict, actor_id: str, extra_audit: dict | None = None) -
 def _assignment_changes(cid: str, b: dict, backdated_through=None) -> list[dict]:
     """What the approving HR user sees for a salary request: structure, start and each amount against the current one."""
     cur = (SalaryAssignment.objects.filter(employee_id=b['employeeId'], valid__upper_inf=True)
-           .values('base_amounts', name=F('structure_version__structure__name_en')).first()) or {}
+           .values('base_amounts', 'wage_basis', 'wage_rate', name=F('structure_version__structure__name_en')).first()) or {}
     new_name = (SalaryStructureVersion.objects.for_company(cid).filter(pk=b['structureVersionId'])
                 .values_list('structure__name_en', flat=True).first())
     old_amounts = cur.get('base_amounts') or {}
     out = [{'field': 'structure', 'label': 'Salary structure', 'from': cur.get('name'), 'to': new_name},
            {'field': 'from', 'label': 'Effective from', 'from': None, 'to': b['from']}]
+    old_basis, new_basis = cur.get('wage_basis') or 'monthly', b.get('wageBasis') or 'monthly'
+    old_rate = None if cur.get('wage_rate') is None else f"{cur['wage_rate']:.2f}"
+    if (old_basis, old_rate) != (new_basis, b.get('wageRate')):
+        out.append({'field': 'wage', 'label': 'Wage basis and rate', 'from': f'{old_basis} {old_rate or ""}'.strip() if cur else None,
+                    'to': f"{new_basis} {b.get('wageRate') or ''}".strip()})
     if backdated_through:
         out.append({'field': 'backdated', 'label': 'Backdated', 'from': None,
                     'to': f'changes pay already locked (up to {backdated_through.isoformat()}); an arrears run pays or recovers the difference'})

@@ -22,6 +22,7 @@ import { IconBuilding, IconPencil, IconPlus, IconSitemap, IconTrash } from '@tab
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { people } from '../../api/people';
+import { UNIT_KIND_LABEL, UNIT_KINDS, workforce } from '../../api/workforce';
 import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
@@ -56,6 +57,11 @@ function UnitTree({ units, onEdit, onAdd, onDelete }) {
               <Text size="xs" c="dimmed" ff="monospace">
                 {u.code}
               </Text>
+              {['section', 'line', 'cell'].includes(u.kind) ? (
+                <Badge size="xs" variant="light" color="gray">
+                  {UNIT_KIND_LABEL[u.kind]}
+                </Badge>
+              ) : null}
             </Group>
             <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
               {u.head_name ? `Head: ${u.head_name}` : 'No head set'}
@@ -76,8 +82,8 @@ function UnitTree({ units, onEdit, onAdd, onDelete }) {
               {plural(total(u), 'person', 'people')}
             </Badge>
           </Tooltip>
-          <Tooltip label="Add a team under this unit">
-            <ActionIcon variant="subtle" color="gray" onClick={() => onAdd(u)} aria-label={`Add a team under ${u.name_en}`}>
+          <Tooltip label="Add a unit under this one">
+            <ActionIcon variant="subtle" color="gray" onClick={() => onAdd(u)} aria-label={`Add a unit under ${u.name_en}`}>
               <IconPlus {...ICON} />
             </ActionIcon>
           </Tooltip>
@@ -113,6 +119,7 @@ export default function OrgStructurePage() {
     document.getElementById(loc.hash.slice(1))?.scrollIntoView({ block: 'start' });
   }, [q.data, loc.hash]);
   const policy = useQuery(() => people.policy(), []);
+  const centres = useQuery(() => workforce.costCentres(), []);
   const { hasRole } = useAuth();
   const isAdmin = hasRole('admin');
   // Turning the bank/ID second approval off needs a reason (recorded and sent to the other administrators).
@@ -136,15 +143,17 @@ export default function OrgStructurePage() {
             branchId: u.branch_id,
             headEmployeeId: u.head_employee_id,
             description: u.description ?? '',
+            costCentreId: u.cost_centre_id ?? null,
           }
         : {
-            kind: parent ? 'team' : 'department',
+            kind: !parent ? 'department' : parent.kind === 'section' ? 'line' : parent.kind === 'line' ? 'cell' : 'team',
             code: '',
             nameEn: '',
             parentId: parent?.id ?? null,
             branchId: parent?.branch_id ?? null,
             headEmployeeId: null,
             description: '',
+            costCentreId: null,
           },
     });
   const openBranch = (b) =>
@@ -234,7 +243,7 @@ export default function OrgStructurePage() {
 
       <div>
         <SectionTitle
-          hint="Departments hold teams. Each unit can have a head."
+          hint="Departments hold teams; a plant's sections hold production lines and cells. Each unit can have a head."
           actions={
             <Button size="xs" leftSection={<IconPlus {...ICON} />} onClick={() => openUnit()}>
               New department
@@ -470,7 +479,7 @@ export default function OrgStructurePage() {
         position="right"
         size="md"
         title={
-          edit ? `${edit.draft.id ? 'Edit' : 'New'} ${edit.kind === 'unit' ? (d.kind === 'team' ? 'team' : 'department') : edit.kind}` : ''
+          edit ? `${edit.draft.id ? 'Edit' : 'New'} ${edit.kind === 'unit' ? (UNIT_KIND_LABEL[d.kind] ?? 'department') : edit.kind}` : ''
         }
       >
         {edit ? (
@@ -479,10 +488,10 @@ export default function OrgStructurePage() {
               <SegmentedControl
                 value={str('kind') || 'department'}
                 onChange={(v) => set('kind', v)}
-                data={[
-                  { value: 'department', label: 'Department' },
-                  { value: 'team', label: 'Team' },
-                ]}
+                data={UNIT_KINDS}
+                fullWidth
+                size="xs"
+                aria-label="Kind of unit"
               />
             ) : null}
             <TextInput label="Name" required value={str('nameEn')} onChange={(e) => set('nameEn', e.currentTarget.value)} />
@@ -512,6 +521,18 @@ export default function OrgStructurePage() {
                   value={d.branchId ?? null}
                   onChange={(v) => set('branchId', v)}
                   data={(q.data?.branches ?? []).map((b) => ({ value: b.id, label: b.name_en }))}
+                />
+                <Select
+                  label="Cost centre"
+                  placeholder="As the unit above"
+                  description="Labour cost of the people here goes to this cost centre unless their own assignment names one."
+                  clearable
+                  searchable
+                  value={d.costCentreId ?? null}
+                  onChange={(v) => set('costCentreId', v)}
+                  data={(centres.data?.costCentres ?? [])
+                    .filter((c) => c.active || c.id === d.costCentreId)
+                    .map((c) => ({ value: c.id, label: `${c.code} · ${c.name_en}` }))}
                 />
               </>
             ) : null}

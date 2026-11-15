@@ -43,6 +43,12 @@ class RecomputeResult:
         return {'day': self.day.to_dict(), 'version': self.version, 'changed': self.changed, 'locked': self.locked}
 
 
+
+def _ot_eligible(employee_id, local_date, default) -> bool:
+    """The employee's overtime flag, unless their worker category that day overrides it (workforce/eligibility.py)."""
+    from hajiri.workforce.eligibility import ot_eligible
+    return ot_eligible(employee_id, local_date, default)
+
 def policy_from_settings(v: dict) -> AttendancePolicy:
     def n(k, d):
         x = v.get(k)
@@ -104,7 +110,8 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
 
     ctx = DayContext(
         holiday=holiday, weekly_off=is_weekly_off(local_date, employee['weekly_off_days'], cell), leave=leave.cover,
-        wfh=wfh, ot_eligible=employee['ot_eligible'], ot_preapproved_min=ot_pre, ot_minutes_this_week=ot_week,
+        wfh=wfh, ot_eligible=_ot_eligible(employee_id, local_date, employee['ot_eligible']), ot_preapproved_min=ot_pre,
+        ot_minutes_this_week=ot_week,
         # Only present when there is hourly leave, so days without it keep their existing inputs hash.
         short_leave=tuple(short_leave) if short_leave else None, unscheduled=True if unscheduled else None,
         # Only on a roster "Off" day with no shift at all to measure it (other days keep their inputs hash).

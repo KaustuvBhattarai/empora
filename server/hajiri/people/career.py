@@ -169,6 +169,12 @@ def _snapshot(employee_id: str, on_date: date) -> dict:
             .get())
 
 
+def _carried_cols() -> tuple[str, ...]:
+    """The industrial workforce columns (cost centre, worker category, ...) every new period keeps."""
+    from hajiri.workforce.placement import CARRIED
+    return CARRIED
+
+
 _ASSIGNMENT_COLS = ('valid', 'branch_id', 'org_unit_id', 'manager_id', 'employment_type', 'probation_end')
 
 
@@ -179,7 +185,8 @@ def split_assignment(employee_id: str, from_: date, changes: dict) -> None:
     probation_end included. Later periods (already planned) keep their own values.
     """
     periods = EmployeeAssignment.objects.filter(employee_id=employee_id)
-    c = periods.filter(valid__contains=from_).values(*_ASSIGNMENT_COLS).first()
+    extra = _carried_cols()
+    c = periods.filter(valid__contains=from_).values(*_ASSIGNMENT_COLS, *extra).first()
     if not c:
         # Nothing covers the date (e.g. before the first assignment): open a period up to the next one, if any.
         nxt = (periods.filter(valid__startswith__gt=from_).order_by('valid__startswith')
@@ -187,9 +194,10 @@ def split_assignment(employee_id: str, from_: date, changes: dict) -> None:
         EmployeeAssignment.objects.create(
             employee_id=employee_id, valid=DateRange(from_, nxt.lower if nxt else None), branch_id=changes.get('branch_id'),
             org_unit_id=changes.get('org_unit_id'), manager_id=changes.get('manager_id'),
-            employment_type=changes.get('employment_type') or EmployeeAssignment.EmploymentType.REGULAR)
+            employment_type=changes.get('employment_type') or EmployeeAssignment.EmploymentType.REGULAR,
+            **{k: changes[k] for k in extra if k in changes})
         return
-    merged = {k: (changes[k] if k in changes else c[k]) for k in ('branch_id', 'org_unit_id', 'manager_id')}
+    merged = {k: (changes[k] if k in changes else c[k]) for k in ('branch_id', 'org_unit_id', 'manager_id', *extra)}
     merged['employment_type'] = changes.get('employment_type') or c['employment_type']
     # Nothing actually changes: no new history period (audit 04 §13 A1).
     if all(_s(merged[k]) == _s(c[k]) for k in merged):

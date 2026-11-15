@@ -165,6 +165,9 @@ class AssignmentIn(serializers.Serializer):
     structureVersionId = serializers.UUIDField()
     # `from` is a Python keyword: declared in __init__ below.
     baseAmounts = serializers.DictField(child=amount())
+    # A daily or hourly wage (docs/industrial-baseline.md §6): BASIC is wageRate times the days or hours paid.
+    wageBasis = serializers.ChoiceField(['monthly', 'daily', 'hourly'], required=False)
+    wageRate = amount(required=False, allow_null=True)
 
     def get_fields(self):
         fields = super().get_fields()
