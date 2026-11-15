@@ -1,14 +1,14 @@
 {
   "name": "Hajiri",
   "short_name": "Hajiri",
-  "description": "CoreValley attendance, leave and payslips.",
+  "description": "Attendance, time off, payslips and HR, by CoreValley.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0b4d26",
-  "theme_color": "#12773a",
+  "background_color": "#05080D",
+  "theme_color": "#05080D",
   "lang": "en",
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

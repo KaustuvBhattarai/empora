@@ -1,48 +1,96 @@
-import { Group, Text, useComputedColorScheme } from '@mantine/core';
+import { useId } from 'react';
+import { BRANDMARK, WORDMARK } from './brandPaths';
 
-/** CoreValley logo with the internal product name, as used across the company's own tools. */
-export function Brand({ height = 22, product = true }) {
-  const scheme = useComputedColorScheme('light');
-  const markW = Math.round(height * (37 / 26));
-  const wordW = Math.round(height * (137 / 25) * 0.86);
+/** The CoreValley brand mark (cloud and valley) in its fixed green gradient. Decorative unless given a `title`. */
+export function Brandmark({ size = 24, title }) {
+  const id = `cvmark-${useId().replace(/[^a-zA-Z0-9-]/g, '')}`;
+  const g = BRANDMARK.gradient;
   return (
-    <Group gap={8} wrap="nowrap" align="center" aria-label="CoreValley Hajiri">
-      <Group gap={0} wrap="nowrap" align="center">
-        <img
-          src="/brand/cv-brandmark.svg"
-          alt="CoreValley"
-          width={markW}
-          height={height}
-          style={{ marginRight: -height * 0.24, display: 'block' }}
-        />
-        <img
-          src={scheme === 'dark' ? '/brand/cv-wordmark-green.svg' : '/brand/cv-wordmark-carbon.svg'}
-          alt=""
-          aria-hidden
-          width={wordW}
-          height={height * 0.86}
-          style={{ display: 'block' }}
-        />
-      </Group>
+    <svg
+      viewBox={BRANDMARK.viewBox}
+      width={Math.round((size * 860) / 600)}
+      height={size}
+      role={title ? 'img' : undefined}
+      aria-hidden={title ? undefined : true}
+      aria-label={title}
+      focusable="false"
+      style={{ display: 'block', flex: 'none' }}
+    >
+      <defs>
+        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1={g.x1} y1={g.y1} x2={g.x2} y2={g.y2}>
+          <stop offset="0" stopColor={g.from} />
+          <stop offset="1" stopColor={g.to} />
+        </linearGradient>
+      </defs>
+      <g fill={`url(#${id})`}>
+        {BRANDMARK.paths.map((d) => (
+          <path key={d.slice(0, 24)} d={d} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+/** The "corevalley" lettering: "core" in the text colour, "valley" in brand green. Always decorative. */
+export function Wordmark({ height = 14 }) {
+  return (
+    <svg
+      viewBox={WORDMARK.viewBox}
+      width={Math.round((height * 816) / 125)}
+      height={height}
+      aria-hidden
+      focusable="false"
+      style={{ display: 'block', flex: 'none' }}
+    >
+      <g fill="currentColor">
+        {WORDMARK.core.map((d) => (
+          <path key={d.slice(0, 24)} d={d} />
+        ))}
+      </g>
+      <g fill={WORDMARK.green}>
+        {WORDMARK.valley.map((d) => (
+          <path key={d.slice(0, 24)} d={d} />
+        ))}
+      </g>
+    </svg>
+  );
+}
+
+/**
+ * The product lockup: CoreValley's mark and lettering, then the product name. CoreValley makes Hajiri; the employer
+ * using it is never named here. `height` is the mark's height; `product={false}` leaves the product name out.
+ * The lockup is an image named "CoreValley Hajiri"; inside a link, give the link its own name and pass `decorative`.
+ */
+export function Brand({ height = 22, product = true, decorative = false }) {
+  const label = product ? 'CoreValley Hajiri' : 'CoreValley';
+  return (
+    <span
+      role={decorative ? undefined : 'img'}
+      aria-label={decorative ? undefined : label}
+      aria-hidden={decorative ? true : undefined}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: Math.round(height * 0.3), color: 'var(--mantine-color-text)' }}
+    >
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: Math.round(height * 0.16) }}>
+        <Brandmark size={height} />
+        <Wordmark height={Math.round(height * 0.6)} />
+      </span>
       {product ? (
-        <Text
-          component="span"
+        <span
           className="mono"
-          fz={Math.max(10, height * 0.46)}
-          fw={600}
-          c="var(--hj-hydro)"
           style={{
-            letterSpacing: '0.06em',
-            border: '1px solid var(--hj-line)',
-            borderRadius: 4,
-            padding: '1px 6px',
-            lineHeight: 1.5,
-            background: 'var(--hj-hydro-soft)',
+            fontSize: Math.max(11, Math.round(height * 0.46)),
+            fontWeight: 600,
+            letterSpacing: '0.14em',
+            textTransform: 'uppercase',
+            color: 'var(--hj-muted)',
+            paddingLeft: Math.round(height * 0.3),
+            borderLeft: '1px solid var(--hj-line-strong)',
+            lineHeight: 1.2,
           }}
         >
-          hajiri
-        </Text>
+          Hajiri
+        </span>
       ) : null}
-    </Group>
+    </span>
   );
 }
