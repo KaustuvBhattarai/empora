@@ -91,7 +91,7 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
     ot_week = repo.ot_minutes_this_week(employee_id, local_date)
     policy_raw = repo.attendance_policy(employee['company_id'])
     short_leave = repo.approved_short_leave(employee_id, local_date)
-    holiday = repo.is_holiday(employee['company_id'], branch_id, local_date, employee['gender'])
+    holiday = repo.is_holiday(employee['company_id'], branch_id, local_date, employee['gender'], employee_id)
 
     # Before joining or after exit there is no shift to work.
     join, exit_ = employee['join_date'], employee['exit_date']

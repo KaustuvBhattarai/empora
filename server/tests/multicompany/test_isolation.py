@@ -113,6 +113,16 @@ def holiday(w):
     return m.Holiday.objects.create(company=w.beta, local_date=date(2026, 12, 25), name_en='Beta day off')
 
 
+def optional_holiday(w):
+    return m.Holiday.objects.create(company=w.beta, local_date=date(2027, 3, 1), name_en='Beta optional day', optional=True)
+
+
+def holiday_election(w):
+    """An employee of Beta takes Beta's optional holiday (a future day, so its owner may withdraw it)."""
+    return m.HolidayElection.objects.create(company=w.beta, employee_id=w.admin_b.employee_id,
+                                            holiday=optional_holiday(w))
+
+
 def device(w):
     return m.Device.objects.create(company=w.beta, serial_no='BETA-ZK-1', vendor='zkteco', protocol='adms')
 
@@ -191,6 +201,8 @@ CASES = [
     ('held punch accept api', 'post_json', '/api/v1/devices/punches/quarantine/{id}/accept', quarantined_punch, False),
     ('held punch reject api', 'post_json', '/api/v1/devices/punches/quarantine/{id}/reject', quarantined_punch, False,
      {'note': 'terminal clock was wrong'}),
+    ('holiday electors api', 'get', '/api/v1/shifts/holidays/{id}/elections', optional_holiday, False),
+    ('holiday election withdraw api', 'delete', '/api/v1/shifts/holiday-elections/{id}', holiday_election, False),
 ]
 
 

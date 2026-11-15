@@ -108,6 +108,15 @@ export const shifts = {
   updateHoliday: (id, b) => patch(`/shifts/holidays/${id}`, b),
   deleteHoliday: (id) => del(`/shifts/holidays/${id}`),
   importHolidays: (bsYear) => post('/shifts/holidays/import-default', { bsYear }),
+  /** The official list for a BS year against the company's holidays: {available, years, total, missing, awaitingNotice, corrections}. */
+  holidayDefaults: (bsYear) => get('/shifts/holidays/defaults', { bsYear }),
+  applyHolidayDefaults: (bsYear, keys) => post('/shifts/holidays/defaults/apply', { bsYear, keys }),
+  /** Who elected an optional holiday (HR). */
+  holidayElectors: (id) => get(`/shifts/holidays/${id}/elections`),
+  /** The optional holidays one employee can take ({employeeId?, from?, to?}; default: the caller, a year from today). */
+  holidayElections: (q) => get('/shifts/holiday-elections', q),
+  electHoliday: (holidayId, employeeId) => post('/shifts/holiday-elections', employeeId ? { holidayId, employeeId } : { holidayId }),
+  withdrawHolidayElection: (id) => del(`/shifts/holiday-elections/${id}`),
   locations: () => get('/shifts/locations'),
   createLocation: (b) => post('/shifts/locations', b),
   updateLocation: (id, b) => patch(`/shifts/locations/${id}`, b),

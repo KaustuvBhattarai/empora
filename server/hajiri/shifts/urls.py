@@ -13,6 +13,7 @@ urlpatterns = [
 ]
 router = SimpleRouter(trailing_slash=False)
 router.register('api/v1/shifts/holidays', api.HolidayViewSet, basename='api-holiday')
+router.register('api/v1/shifts/holiday-elections', api.HolidayElectionViewSet, basename='api-holiday-election')
 router.register('api/v1/shifts/locations', api.LocationViewSet, basename='api-location')
 router.register('api/v1/shifts', api.ShiftViewSet, basename='api-shift')
 urlpatterns += router.urls

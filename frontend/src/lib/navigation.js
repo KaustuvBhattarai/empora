@@ -210,6 +210,12 @@ export const SECTIONS = [
             keywords: ['shift', 'shift swap', 'schedule'],
           },
           {
+            path: '/me/attendance/holidays',
+            label: 'Optional holidays',
+            description: 'Choose the optional holidays you observe: each is a day off only for the people who take it.',
+            keywords: ['optional holiday', 'festival', 'jitiya', 'lhosar', 'eid', 'observance'],
+          },
+          {
             path: '/me/attendance/overtime',
             label: 'My overtime',
             description: 'Ask for overtime, follow the decision and see what was recorded from your punches.',

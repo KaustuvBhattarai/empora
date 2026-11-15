@@ -13,10 +13,10 @@ from rest_framework.response import Response
 
 from hajiri.core.api import IsSignedIn
 
-from . import services
+from . import elections, holidays, services
 from .serializers import (
-    AssignIn, CalendarQueryIn, CopyWeekIn, HolidayIn, HolidayQueryIn, ImportDefaultIn, LocationIn, PublishIn,
-    RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
+    ApplyDefaultsIn, AssignIn, CalendarQueryIn, CopyWeekIn, ElectionIn, ElectionQueryIn, HolidayIn, HolidayQueryIn,
+    ImportDefaultIn, LocationIn, PublishIn, RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
 )
 
 # Any one path segment: the services parse it (z.uuid() answered 400 'Invalid UUID', not 404).
@@ -69,7 +69,7 @@ class ShiftViewSet(viewsets.ViewSet):
 
 
 class HolidayViewSet(viewsets.ViewSet):
-    """/api/v1/shifts/holidays[/<id>|/import-default]."""
+    """/api/v1/shifts/holidays[/<id>|/import-default|/defaults|/defaults/apply|/<id>/elections]."""
     permission_classes = [IsSignedIn]
     lookup_value_regex = ID
 
@@ -93,6 +93,42 @@ class HolidayViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['post'], url_path='import-default')
     def import_default(self, request):
         return Response(services.import_default_holidays(request.user, request.data))
+
+    @extend_schema(parameters=[ImportDefaultIn], responses=dict)
+    @action(detail=False, methods=['get'])
+    def defaults(self, request):
+        """The official list for a BS year against the company's holidays: missing days, days awaiting a MoHA notice,
+        and corrections to existing holidays."""
+        return Response(holidays.defaults(request.user, _query(request)))
+
+    @extend_schema(request=ApplyDefaultsIn, responses=dict)
+    @action(detail=False, methods=['post'], url_path='defaults/apply')
+    def apply_defaults(self, request):
+        return Response(holidays.apply_defaults(request.user, request.data))
+
+    @extend_schema(request=None, responses=dict)
+    @action(detail=True, methods=['get'], url_path='elections')
+    def electors(self, request, pk=None):
+        """Who elected an optional holiday (HR and attendance admins)."""
+        return Response(elections.electors(request.user, pk))
+
+
+class HolidayElectionViewSet(viewsets.ViewSet):
+    """/api/v1/shifts/holiday-elections[/<id>]: the optional holidays an employee takes (self, or HR for anyone)."""
+    permission_classes = [IsSignedIn]
+    lookup_value_regex = ID
+
+    @extend_schema(parameters=[ElectionQueryIn], responses=dict)
+    def list(self, request):
+        return Response(elections.options(request.user, _query(request)))
+
+    @extend_schema(request=ElectionIn, responses={201: dict})
+    def create(self, request):
+        return Response(elections.elect(request.user, request.data), status=status.HTTP_201_CREATED)
+
+    @extend_schema(request=None, responses=dict)
+    def destroy(self, request, pk=None):
+        return Response(elections.withdraw(request.user, pk))
 
 
 class LocationViewSet(viewsets.ViewSet):

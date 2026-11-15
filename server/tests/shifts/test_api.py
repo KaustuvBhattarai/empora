@@ -69,8 +69,8 @@ def test_holidays_and_import(api, demo):
     assert hr('delete', f'/holidays/{hid}').json() == {'ok': True}
     assert hr('delete', f'/holidays/{hid}').status_code == 404
     r = hr('post', '/holidays/import-default', {'bsYear': 2083})
-    assert r.status_code == 200 and r.json() == {'inserted': 42, 'total': 42}
-    assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json() == {'inserted': 0, 'total': 42}
+    assert r.status_code == 200 and r.json() == {'inserted': 48, 'total': 48}
+    assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json() == {'inserted': 0, 'total': 48}
     r = hr('post', '/holidays/import-default', {'bsYear': 2084})
     assert r.status_code == 400 and r.json()['error'] == 'default list available for BS 2083 only; add others via POST /shifts/holidays'
 

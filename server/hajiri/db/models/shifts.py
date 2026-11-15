@@ -50,6 +50,36 @@ class Holiday(models.Model):
         return str(self.name_en)
 
 
+class HolidayElection(models.Model):
+    """
+    An employee's choice to take an optional holiday: a day the notice gives only to those who observe it (Jitiya,
+    Mohammad Jayanti, Guru Nanak Jayanti, ...). An optional holiday is a holiday for exactly the employees with an
+    active election, never for everyone and never for no one (audit 07 section 6 item 2). The election names one
+    holiday, or an observance code that covers every holiday carrying it, so it carries over to later years. Religion is
+    never recorded: the employee elects a day, not a faith. Withdrawn elections are kept (withdrawn_at).
+    """
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='holiday_elections')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='holiday_elections')
+    holiday = models.ForeignKey(Holiday, models.DO_NOTHING, related_name='holiday_elections', blank=True, null=True)
+    observance = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    created_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='holiday_elections_as_created_by',
+                                   db_column='created_by', blank=True, null=True)
+    withdrawn_at = models.DateTimeField(blank=True, null=True)
+    withdrawn_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='holiday_elections_as_withdrawn_by',
+                                     db_column='withdrawn_by', blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'holiday_election'
+
+    def __str__(self):
+        return f'HolidayElection {self.id}'
+
+
 class Roster(models.Model):
     pk = models.CompositePrimaryKey('employee_id', 'local_date')
     employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='rosters')

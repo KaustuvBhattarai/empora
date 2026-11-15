@@ -107,6 +107,24 @@ class ImportDefaultIn(serializers.Serializer):
     bsYear = StrictIntegerField()
 
 
+class ApplyDefaultsIn(serializers.Serializer):
+    """POST /shifts/holidays/defaults/apply: the corrections to apply, by the official list's keys."""
+    bsYear = StrictIntegerField()
+    keys = serializers.ListField(child=serializers.RegexField(r'^[a-z0-9_]{1,60}$'), min_length=1, max_length=100)
+
+
+class ElectionQueryIn(_KeywordFields):
+    """GET /shifts/holiday-elections: one employee (default: the caller) and a date range (default: a year from today)."""
+    employeeId = serializers.UUIDField(required=False)
+    keyword_fields = {'from': lambda: IsoDateField(required=False), 'to': lambda: IsoDateField(required=False)}
+
+
+class ElectionIn(serializers.Serializer):
+    """POST /shifts/holiday-elections: an employee (default: the caller) takes an optional holiday."""
+    employeeId = serializers.UUIDField(required=False)
+    holidayId = serializers.UUIDField()
+
+
 # ---------------------------------------------------------------- locations
 
 class LocationIn(serializers.Serializer):

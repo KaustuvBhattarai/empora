@@ -49,12 +49,12 @@ from hajiri.core.scoping import exists_in_company
 from hajiri.core.settings_store import get_setting, put_setting
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (
-    AppUser, AttendanceDay, AttendanceNudge, AttendanceUpload, Employee, EmployeeAssignment, FieldVisit, Holiday,
-    LatePenalty, LeaveLedger, LeaveRequest, LeaveType, PayrollRun, PunchEvent, RegularisationRequest, TravelRequest,
-    WorkflowInstance,
+    AppUser, AttendanceDay, AttendanceNudge, AttendanceUpload, Employee, EmployeeAssignment, FieldVisit, LatePenalty,
+    LeaveLedger, LeaveRequest, LeaveType, PayrollRun, PunchEvent, RegularisationRequest, TravelRequest, WorkflowInstance,
 )
 from hajiri.notifications.service import notify, user_id_for_employee
 from hajiri.punch.services import is_duplicate
+from hajiri.shifts.holiday_rules import is_holiday_for
 from hajiri.workflow.service import approvers_for, assert_manages as wf_assert_manages, get_instance
 
 from .serializers import (
@@ -129,9 +129,7 @@ def assert_clock_in_allowed(*, company_id: str, employee_id: str, at_ms: int, di
         return
     if is_weekly_off(local_date, e['weekly_off_days'], roster_cell(employee_id, local_date)):
         return
-    for_everyone = Q(gender_scope=Holiday.GenderScope.ALL)
-    if (Holiday.objects.for_company(company_id).filter(Q(branch__isnull=True) | Q(branch_id=e['branch_id']), local_date=day, optional=False)
-            .filter(for_everyone | Q(gender_scope=e['gender']) if e['gender'] else for_everyone).exists()):
+    if is_holiday_for(company_id, employee_id, day, gender=e['gender'], branch_id=e['branch_id']):
         return
     shift = resolve_shift(employee_id, local_date)
     if not shift:

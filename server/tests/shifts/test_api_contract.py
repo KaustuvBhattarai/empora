@@ -93,13 +93,14 @@ def test_roster_upsert_queues_recompute_refuses_locked_days_and_copies_a_week(ap
 
 def test_holiday_import_is_idempotent_and_the_calendar_marks_saturdays(api, demo):
     hr = api(['hr'])
-    assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json() == {'inserted': 42, 'total': 42}
+    assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json() == {'inserted': 48, 'total': 48}
     assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json()['inserted'] == 0
     days = hr('get', '/calendar', **{'from': '2026-10-17', 'to': '2026-10-24'}).json()['days']
     sat = next(d for d in days if d['date'] == '2026-10-17')
     assert sat['weeklyOff'] is True and sat['bsDate'] == '2083-06-31' and sat['weekday'] == 6
     assert 'Dashain' in sat['holidays'][0]['name_en']
-    assert set(sat['holidays'][0]) == {'local_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'branch_id'}
+    assert set(sat['holidays'][0]) == {'local_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'branch_id', 'applies',
+                                      'elected'}
     h = hr('post', '/holidays', {'localDate': '2026-12-31', 'nameEn': 'Company anniversary'})
     assert h.status_code == 201 and h.json()['recomputeQueued'] == 2
 
@@ -158,7 +159,7 @@ def test_duplicate_company_wide_holidays_are_refused_and_managers_cannot_add_hol
     assert hr('post', '/holidays', body).status_code == 201
     dup = hr('post', '/holidays', body)
     assert dup.status_code == 409 and dup.json() == {'error': 'this holiday already exists for that date'}
-    assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json()['inserted'] == 42
+    assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json()['inserted'] == 48
     assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json()['inserted'] == 0
     same_day = Holiday.objects.filter(company_id=demo['company_id'], local_date='2026-10-17')
     assert same_day.count() == 1 and same_day.get().bs_date == '2083-06-31'

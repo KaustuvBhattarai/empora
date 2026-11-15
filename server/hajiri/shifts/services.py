@@ -42,9 +42,10 @@ from hajiri.notifications.service import notify, user_id_for_employee
 from hajiri.workflow.service import assert_manages
 
 from .filters import HolidayFilter
+from .holiday_rules import candidate_holidays, holiday_map
 from .serializers import (
-    AssignIn, CalendarQueryIn, CopyWeekIn, HolidayIn, HolidayQueryIn, ImportDefaultIn, LocationIn, PublishIn,
-    RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
+    AssignIn, CalendarQueryIn, CopyWeekIn, HolidayIn, HolidayQueryIn, LocationIn, PublishIn, RosterDeleteIn,
+    RosterPutIn, RosterQueryIn, ShiftIn,
 )
 
 ACTIVE = Employee.Status.ACTIVE
@@ -105,53 +106,8 @@ def _changes(b: dict, columns: list[tuple[str, str]], nullable: tuple[str, ...] 
 
 # ---------------------------------------------------------------- the default holiday list
 
-# Public holidays for BS 2083 (14 Apr 2026 to 13 Apr 2027), checked in October 2026 against the published lists on
-# hamropatro.com and katigate.com. Community or region-specific days (Eid, Lhosars, Indra Jatra, Holi by region) are
-# imported as optional so HR can decide which to observe. The employer still picks the paid days (Sec 41).
-HOLIDAYS_2083: list[tuple[str, str, str, bool]] = [
-    ('2026-04-14', 'Nepali New Year', 'all', False),
-    ('2026-05-01', 'Buddha Jayanti and Labour Day', 'all', False),
-    ('2026-05-28', 'Bakar Eid', 'all', True),
-    ('2026-05-29', 'Republic Day', 'all', False),
-    ('2026-08-26', "Prophet Muhammad's Birthday", 'all', True),
-    ('2026-08-28', 'Janai Purnima', 'all', False),
-    ('2026-09-04', 'Krishna Janmashtami', 'all', False),
-    ('2026-09-08', "Gen Z Martyrs' Day", 'all', False),
-    ('2026-09-14', 'Haritalika Teej', 'female', False),
-    ('2026-09-19', 'Constitution Day', 'all', False),
-    ('2026-09-25', 'Indra Jatra', 'all', True),
-    ('2026-10-04', 'Jitiya', 'female', True),
-    ('2026-10-11', 'Ghatasthapana', 'all', False),
-    ('2026-10-17', 'Dashain (Phulpati)', 'all', False),
-    ('2026-10-18', 'Dashain (Maha Ashtami)', 'all', False),
-    ('2026-10-19', 'Dashain holiday', 'all', False),
-    ('2026-10-20', 'Dashain (Maha Navami)', 'all', False),
-    ('2026-10-21', 'Dashain (Vijaya Dashami)', 'all', False),
-    ('2026-10-22', 'Dashain (Ekadashi)', 'all', False),
-    ('2026-10-23', 'Dashain holiday', 'all', False),
-    ('2026-11-08', 'Tihar (Laxmi Puja)', 'all', False),
-    ('2026-11-09', 'Tihar (Gai Puja)', 'all', False),
-    ('2026-11-10', 'Tihar (Govardhan Puja and Mha Puja)', 'all', False),
-    ('2026-11-11', 'Tihar (Bhai Tika)', 'all', False),
-    ('2026-11-12', 'Tihar holiday', 'all', False),
-    ('2026-11-15', 'Chhath', 'all', False),
-    ('2026-11-24', 'Guru Nanak Jayanti', 'all', True),
-    ('2026-12-03', 'International Day of Persons with Disabilities', 'all', True),
-    ('2026-12-24', 'Udhauli Parva', 'all', True),
-    ('2026-12-25', 'Christmas', 'all', False),
-    ('2026-12-30', 'Tamu Lhosar', 'all', True),
-    ('2027-01-11', 'Prithvi Jayanti', 'all', False),
-    ('2027-01-15', 'Maghe Sankranti', 'all', False),
-    ('2027-02-07', 'Sonam Lhosar', 'all', True),
-    ('2027-02-11', 'Basanta Panchami', 'all', True),
-    ('2027-02-19', 'Democracy Day', 'all', False),
-    ('2027-03-06', 'Maha Shivaratri', 'all', False),
-    ('2027-03-08', "International Women's Day", 'female', False),
-    ('2027-03-09', 'Gyalpo Lhosar', 'all', True),
-    ('2027-03-21', 'Holi (hill districts)', 'all', True),
-    ('2027-03-22', 'Holi (Terai districts)', 'all', True),
-    ('2027-04-06', 'Ghode Jatra', 'all', True),
-]
+# The official lists, with the source of every date, are in holiday_catalog.py; importing and correcting them is
+# holidays.py (B10). The list that used to be here came from commercial calendars and is gone.
 
 
 def _bs_of(ad) -> str | None:
@@ -161,6 +117,9 @@ def _bs_of(ad) -> str | None:
 # ---------------------------------------------------------------- holidays (plan §5.7)
 
 HOLIDAY_VALUES = ('id', 'branch_id', 'local_date', 'bs_date', 'name_en', 'name_ne', 'gender_scope', 'optional')
+# One holiday in GET /shifts/calendar: the TS keys, plus whether it is a day off for the person (applies) and whether
+# they elected it (an optional holiday).
+CALENDAR_HOLIDAY_KEYS = ('local_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'branch_id', 'applies', 'elected')
 _HOLIDAY_COLUMNS = [('localDate', 'local_date'), ('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('branchId', 'branch_id'),
                     ('genderScope', 'gender_scope'), ('optional', 'optional')]
 
@@ -237,28 +196,10 @@ def delete_holiday(user: AuthUser, holiday_id: str) -> dict:
 
 
 def import_default_holidays(user: AuthUser, body: dict) -> dict:
-    """Load the default MoHA-style list for a BS year (only 2083 shipped; plan §16.7 SOP updates it each Chaitra)."""
-    _require_module(user, 'attendance')
-    b = validate(ImportDefaultIn, body)
-    if b['bsYear'] != 2083:
-        raise BadRequestError('default list available for BS 2083 only; add others via POST /shifts/holidays')
-    cid = user.company_id
-    days = [date.fromisoformat(ad) for ad, *_ in HOLIDAYS_2083]
-    with transaction.atomic():
-        _lock_company(cid)
-        # UNIQUE with a NULL branch_id never conflicts in SQL, so idempotency is an explicit existence check.
-        existing = set(Holiday.objects.for_company(cid).filter(branch__isnull=True, local_date__in=days)
-                       .values_list('local_date', 'name_en'))
-        bs = dict(BsCalendar.objects.filter(ad_date__in=days).values_list('ad_date', 'bs_date'))
-        new = [Holiday(company_id=cid, branch=None, local_date=d, bs_date=bs.get(d), name_en=en, gender_scope=scope, optional=optional)
-               for d, (_ad, en, scope, optional) in zip(days, HOLIDAYS_2083) if (d, en) not in existing]
-        Holiday.objects.bulk_create(new)
-        inserted_dates = [h.local_date.isoformat() for h in new]
-        if inserted_dates:
-            ids = _active_employee_ids(_company_of(user))
-            enqueue_recompute([(e, ad) for e in ids for ad in inserted_dates], 'holiday_import')
-        audit('import', 'holiday', actor_id=user.id, after={'bsYear': b['bsYear'], 'inserted': len(inserted_dates)})
-    return {'inserted': len(inserted_dates), 'total': len(HOLIDAYS_2083)}
+    """POST /shifts/holidays/import-default {bsYear}: add the official list's holidays the company does not have yet
+    (holidays.py; the list and its sources are holiday_catalog.py)."""
+    from .holidays import import_defaults
+    return import_defaults(user, body)
 
 
 # ---------------------------------------------------------------- locations (mobile geofence, plan §5.2)
@@ -310,7 +251,8 @@ def delete_location(user: AuthUser, location_id: str) -> dict:
 # ---------------------------------------------------------------- calendar for the UI (holidays + weekly offs)
 
 def calendar(user: AuthUser, query: dict) -> dict:
-    """{'days': [{date, bsDate, weekday, weeklyOff, holidays: [{local_date, name_en, name_ne, gender_scope, optional, branch_id}]}]}"""
+    """{'days': [{date, bsDate, weekday, weeklyOff, holidays: [{local_date, name_en, name_ne, gender_scope, optional,
+    branch_id, applies, elected}]}]}"""
     q = plain(validate(CalendarQueryIn, query))
     if q['to'] < q['from'] or (date.fromisoformat(q['to']) - date.fromisoformat(q['from'])).days >= 400:
         raise BadRequestError('range must be 1 to 400 days')
@@ -328,22 +270,23 @@ def calendar(user: AuthUser, query: dict) -> dict:
     else:
         weekly_off_days = _shared_weekly_off_days(user)
         is_off = {d: weekday_of(d) in weekly_off_days for d in dates}
-    hol = (Holiday.objects.for_company(user.company_id).filter(local_date__range=(q['from'], q['to'])).order_by('local_date', 'id')
-           .values('local_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'branch_id'))
-    if emp is not None:
-        # One person's calendar shows the holidays that apply to them, by the attendance engine's rule (is_holiday):
-        # company-wide or their branch on that day, for everyone or their gender. Optional ones stay, flagged.
-        from hajiri.attendance.repo import get_branch_id
-        branch_on = {}
-        hol = [h for h in hol
-               if h['gender_scope'] in (Holiday.GenderScope.ALL, emp['gender'])
-               and (h['branch_id'] is None
-                    or str(h['branch_id']) == str(branch_on.setdefault(h['local_date'], get_branch_id(q['employeeId'], _iso(h['local_date'])))))]
-    bs = {_iso(ad): b for ad, b in BsCalendar.objects.filter(ad_date__range=(q['from'], q['to'])).values_list('ad_date', 'bs_date')}
     by_day: dict[str, list[dict]] = {}
-    for h in hol:
-        h = {**h, 'local_date': _iso(h['local_date'])}
-        by_day.setdefault(h['local_date'], []).append(h)
+    if emp is not None:
+        # One person's calendar shows the holidays that apply to them, by the attendance engine's rule
+        # (shifts/holiday_rules.py): company-wide or their branch on that day, for everyone or their gender, and an
+        # optional holiday when they elected it. Optional ones they could still elect stay, flagged (applies false).
+        found = holiday_map(user.company_id, [{'id': q['employeeId'], 'gender': emp['gender']}], q['from'], q['to'],
+                            include_unelected=True)
+        for (_e, d), rows in sorted(found.items()):
+            by_day[d] = [{k: r[k] for k in CALENDAR_HOLIDAY_KEYS} for r in rows]
+    else:
+        # The company or team calendar lists every holiday; `applies` is true when it is a day off for everyone it
+        # covers (an optional one is a day off only for those who elect it).
+        for h in (candidate_holidays(user.company_id, q['from'], q['to']).order_by('local_date', 'id')
+                  .values('local_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'branch_id')):
+            row = {**h, 'local_date': _iso(h['local_date']), 'applies': not h['optional'], 'elected': False}
+            by_day.setdefault(row['local_date'], []).append(row)
+    bs = {_iso(ad): b for ad, b in BsCalendar.objects.filter(ad_date__range=(q['from'], q['to'])).values_list('ad_date', 'bs_date')}
     return {'days': [{'date': d, 'bsDate': bs.get(d), 'weekday': weekday_of(d), 'weeklyOff': is_off[d],
                       'holidays': by_day.get(d, [])} for d in dates],
             'weeklyOffDays': weekly_off_days}

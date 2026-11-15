@@ -47,8 +47,9 @@ from hajiri.core.mail import EmailSender, email_settings
 from hajiri.core.scoping import is_uuid
 from hajiri.core.settings_store import get_setting
 from hajiri.core.validation import validate
-from hajiri.db.models import (AppUser, CompanyMembership, Employee, Holiday, LeaveRequest, NotificationOutbox, PunchEvent,
+from hajiri.db.models import (AppUser, CompanyMembership, Employee, LeaveRequest, NotificationOutbox, PunchEvent,
                               Roster)
+from hajiri.shifts.holiday_rules import holiday_map
 
 log = logging.getLogger('hajiri.notifications')
 
@@ -434,20 +435,21 @@ def deliver_queued(senders: list, at: datetime | None = None, limit: int = 100) 
 
 
 def missing_punch(company_id: str, local_date: str | date):
-    """Active employees with no punch on a working day: not on full-day leave, not a company-wide holiday, not their
-    weekly day off."""
+    """Active employees with no punch on a working day: not on full-day leave, not on a holiday that applies to them
+    (shifts/holiday_rules.py: their branch, gender and elected optional holidays), not their weekly day off."""
     d = date.fromisoformat(str(local_date))
     dow = (d.weekday() + 1) % 7                           # Sunday = 0, as extract(dow)
     punched = PunchEvent.objects.filter(employee=OuterRef('pk'), local_date=d)
     on_leave = LeaveRequest.objects.filter(employee=OuterRef('pk'), status=LeaveRequest.Status.APPROVED, from_date__lte=d,
                                            to_date__gte=d, from_time__isnull=True)
-    holiday = Holiday.objects.filter(company=OuterRef('company'), local_date=d, branch__isnull=True, optional=False)
     # The weekly off follows the roster first, then the weekly-off weekdays (attendance/weekly_off.py, as a query).
     rostered = Roster.objects.filter(employee=OuterRef('pk'), local_date=d)
     day_off = Q(Exists(rostered.filter(shift__isnull=True))) | (~Q(Exists(rostered)) & Q(weekly_off_days__contains=[dow]))
-    return (Employee.objects.for_company(company_id).filter(status=Employee.Status.ACTIVE)
-            .exclude(Exists(punched)).exclude(Exists(on_leave)).exclude(Exists(holiday))
-            .exclude(day_off).order_by('emp_code'))
+    working = (Employee.objects.for_company(company_id).filter(status=Employee.Status.ACTIVE)
+               .exclude(Exists(punched)).exclude(Exists(on_leave)).exclude(day_off))
+    off = holiday_map(company_id, list(working.values('id', 'gender')), d, d)
+    on_holiday = [e for (e, _d), rows in off.items() if any(r['applies'] for r in rows)]
+    return working.exclude(pk__in=on_holiday).order_by('emp_code')
 
 
 def daily_digest(company_id: str, local_date: str) -> dict:
