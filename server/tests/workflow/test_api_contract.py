@@ -57,12 +57,20 @@ def test_inbox_leave_card_keys_types_and_formats(world):
     assert isinstance(it['routing'], list)
     s = it['summary']
     assert set(s) == {'leaveType', 'leaveTypeName', 'from', 'to', 'halfDay', 'days', 'reason', 'balanceNow', 'balanceAfter',
-                      'teamOverlap'}
+                      'teamOverlap', 'hasAttachment'}
     assert (s['from'], s['to'], s['halfDay'], s['reason'], s['leaveType']) == ('2026-11-05', '2026-11-05', None, 'family', 'LWP')
     # Number(...) in the TS service: JSON numbers, never numeric strings
     assert s['days'] == 1 and type(s['days']) is int
     assert isinstance(s['balanceNow'], (int, float)) and s['balanceAfter'] == s['balanceNow'] - 1
-    assert s['teamOverlap'] == []
+    assert s['teamOverlap'] == [] and s['hasAttachment'] is False
+
+
+def test_inbox_leave_card_says_when_a_certificate_is_attached(world):
+    # The card says a file is attached (the approver opens it through the leave API); the upload key never leaves the server.
+    f = file_leave(world['c'], world['demo']['sita'], '2026-11-09')
+    execute("UPDATE leave_request SET attachment_key = 'upload-key-1' WHERE id = %s", [f['requestId']])
+    s = _item(world['ram'], f['instanceId'])['summary']
+    assert s['hasAttachment'] is True and 'upload-key-1' not in str(s)
 
 
 def test_inbox_hourly_leave_has_time_window(world):

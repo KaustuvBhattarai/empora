@@ -14,9 +14,12 @@ this release (hajiri/people/labour.py).
   after approval, or flagged to HR when their last working day has passed).
 - labour.retirement_age (Sec 147): 58, flagged for confirmation (a 2025 ordinance reportedly said 60).
 
-Each proposal gets an audit entry (actor: none, i.e. the system). A fresh install has no rule versions when this runs; its
-seeds (hajiri/payroll/seeds.py, from hajiri/people/labour.py SHIPPED) ship the same values approved. The values are copied
-here on purpose, so that later edits of the seeds do not change what this migration did.
+Each proposal gets an audit entry (actor: none, i.e. the system), written through the audit helper and so through
+hj_audit_append with its keyed MAC: this migration runs after the audit-chain cut-over (0019_audit_integrity), where a row
+written any other way is reported by the nightly verifier as unsigned (docs/security/AUDIT_CHAIN.md). A fresh install
+has no rule versions when this runs; its seeds (hajiri/payroll/seeds.py, from hajiri/people/labour.py SHIPPED) ship the
+same values approved. The values are copied here on purpose, so that later edits of the seeds do not change what this
+migration did.
 
 Reversible: going back deletes the proposals that are still pending.
 """
@@ -25,7 +28,7 @@ from datetime import date
 from django.db import migrations
 from django.db.models import Q
 
-PROPOSED = 'Proposed by the upgrade (migration 0017; docs/hr-core-corrections.md §4), pending a platform administrator\'s approval. '
+PROPOSED = 'Proposed by the upgrade (migration 0022; docs/hr-core-corrections.md §4), pending a platform administrator\'s approval. '
 SOURCE = 'https://faolex.fao.org/docs/pdf/NEP225978.pdf'
 START, START_BS = date(2017, 9, 4), '2074-05-19'
 NEW_RULES = [
@@ -60,30 +63,32 @@ NEW_RULES = [
 ]
 
 
-def _audit(AuditLog, r, why: str) -> None:
-    AuditLog.objects.create(actor_id=None, action='create', table_name='rule_version', row_id=str(r.pk), before=None,
-                            after={'source': 'migration 0017', 'ruleKey': r.rule_key, 'validFromAd': r.valid_from_ad.isoformat(),
-                                   'status': 'pending', 'why': why},
-                            prev_hash='', row_hash='')
+def _audit(using: str, r, why: str) -> None:
+    # The audit helper, not the historical AuditLog model: after the cut-over every row goes through hj_audit_append.
+    from hajiri.core.audit import audit
+    audit('create', 'rule_version', actor_id=None, row_id=str(r.pk), using=using,
+          after={'source': 'migration 0022', 'ruleKey': r.rule_key, 'validFromAd': r.valid_from_ad.isoformat(),
+                 'status': 'pending', 'why': why})
 
 
 def forward(apps, schema_editor):
     RuleVersion = apps.get_model('hajiri', 'RuleVersion')
-    AuditLog = apps.get_model('hajiri', 'AuditLog')
-    versions = RuleVersion.objects.filter(jurisdiction='NP')
+    using = schema_editor.connection.alias
+    versions = RuleVersion.objects.using(using).filter(jurisdiction='NP')
     if not versions.exists():
         return  # a fresh install: the seeds ship these values approved
     for n in NEW_RULES:
         if not versions.filter(rule_key=n['key']).exists():
-            r = RuleVersion.objects.create(rule_key=n['key'], jurisdiction='NP', valid_from_ad=START, valid_from_bs=START_BS,
-                                           value=n['value'], source_url=SOURCE, note=PROPOSED + n['note'])
-            _audit(AuditLog, r, n['why'])
+            r = RuleVersion.objects.using(using).create(rule_key=n['key'], jurisdiction='NP', valid_from_ad=START,
+                                                        valid_from_bs=START_BS, value=n['value'], source_url=SOURCE,
+                                                        note=PROPOSED + n['note'])
+            _audit(using, r, n['why'])
 
 
 def backward(apps, schema_editor):
     RuleVersion = apps.get_model('hajiri', 'RuleVersion')
-    (RuleVersion.objects.filter(approved_at__isnull=True, created_by__isnull=True, note__startswith=PROPOSED,
-                                valid_from_ad=START)
+    (RuleVersion.objects.using(schema_editor.connection.alias)
+     .filter(approved_at__isnull=True, created_by__isnull=True, note__startswith=PROPOSED, valid_from_ad=START)
      .filter(Q(rule_key__in=[n['key'] for n in NEW_RULES])).delete())
 
 

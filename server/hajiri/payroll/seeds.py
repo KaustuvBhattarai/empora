@@ -60,7 +60,7 @@ RULES = [
      'value': SETTLEMENT_DAYS, 'source': SETTLEMENT_DAYS_SOURCE, 'note': SETTLEMENT_DAYS_NOTE},
     {'key': 'labour.deduction_caps', 'fromAd': '2025-07-17', 'toAd': None, 'fromBs': '2082-04-01', 'toBs': None,
      'value': DEDUCTION_CAPS, 'source': DEDUCTION_CAPS_SOURCE, 'note': DEDUCTION_CAPS_NOTE},
-    # The Labour Act rules the HR modules read (hajiri/people/labour.py; migration 0017 proposes them on upgraded installs).
+    # The Labour Act rules the HR modules read (hajiri/people/labour.py; migration 0022 proposes them on upgraded installs).
     *LABOUR_HR_RULES,
     {'key': 'ssf.rates', 'fromAd': '2019-07-17', 'toAd': None, 'fromBs': '2076-04-01', 'toBs': None, 'value': DEFAULT_RULES['ssf.rates'],
      'source': 'https://pioneerlaw.com/?p=198'},

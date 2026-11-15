@@ -2,7 +2,7 @@ import { Anchor, Avatar, Badge, Button, Chip, Divider, Group, List, Modal, Paper
 import { IconCheck, IconChecks, IconCircleCheck, IconX } from '@tabler/icons-react';
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { workflow as wfApi } from '../../api';
+import { leave as leaveApi, workflow as wfApi } from '../../api';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { DelegateApprovals } from '../../components/DelegateApprovals';
@@ -126,6 +126,12 @@ function Summary({ item }) {
           <Text key="r" size="xs" c="dimmed">
             “{String(s.reason)}”
           </Text>,
+        );
+      if (s.hasAttachment)
+        extra.push(
+          <Anchor key="att" size="xs" href={leaveApi.attachmentUrl(item.objectId)} target="_blank" rel="noopener">
+            Open the attached certificate
+          </Anchor>,
         );
       break;
     }

@@ -11,11 +11,11 @@ added by one platform administrator and approved by another, with its value chec
 dated version, not a code change.
 
 - New installs get SHIPPED approved as seeds (hajiri.payroll.seeds includes them).
-- Upgraded installs get them PENDING from migration labour_rules_proposed, and until a platform administrator
+- Upgraded installs get them PENDING from migration 0022_labour_rules_proposed, and until a platform administrator
   approves a rule it is not applied: the behaviour before it is kept (the company's own notice figure, no probation
   ceiling, no show-cause minimum, no acceptance by law, retirement at the policy's age without a statutory
-  comparison). The Sec 41 minimum comes PENDING from migration labour_public_holiday_min; until it is approved the
-  holiday calendar check is not run and says why.
+  comparison). The Sec 41 minimum comes PENDING from migration 0025_labour_public_holiday_min; until it is approved
+  the holiday calendar check is not run and says why.
 - Only approved versions in force on the date count (payroll's approved_in_force); a stored value the checks refuse is
   ignored and logged.
 
@@ -98,9 +98,9 @@ META: dict[str, dict] = {
 }
 KEYS = frozenset(META)
 
-# The versions a new install ships approved (hajiri.payroll.seeds) and migrations labour_rules_proposed and
-# labour_public_holiday_min propose, from the Act's commencement like payroll's Labour Act rules. The migrations keep
-# their own copy, so editing these changes neither.
+# The versions a new install ships approved (hajiri.payroll.seeds) and migrations 0022_labour_rules_proposed and
+# 0025_labour_public_holiday_min propose, from the Act's commencement like payroll's Labour Act rules. The migrations
+# keep their own copy, so editing these changes neither.
 _FROM = {'fromAd': '2017-09-04', 'toAd': None, 'fromBs': '2074-05-19', 'toBs': None, 'source': SOURCE}
 SHIPPED = [
     {**_FROM, 'key': 'labour.notice_days',
