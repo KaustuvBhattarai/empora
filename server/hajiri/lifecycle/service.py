@@ -18,7 +18,7 @@ from hajiri.core.bsdate import bs_label
 from hajiri.core.clock import npt_today
 from hajiri.core.errors import BadRequestError, ConflictError, NotFoundError, ValidationError
 from hajiri.core.settings_store import add_setting_if_missing, get_setting
-from hajiri.core.users import user_ids_with_role
+from hajiri.core.users import assert_may_close_account, user_ids_with_role
 from hajiri.core.validation import validate
 from hajiri.db.models import (AssetAssignment, AssetType, Company, Employee, EmployeeAssignment, EmployeeConfirmation,
                               EmployeeExit, ExitInterviewQuestion, LeaveLedger, LifecycleCase, LifecycleReminder, LifecycleTask,
@@ -350,11 +350,15 @@ def record_exit(*, company_id: str, employee_id: str, kind: str, voluntary: bool
     return exit_id
 
 
-def accept_exit(exit_id: str, lwd, actor_id: str | None, template_id: str | None = None) -> None:
-    EmployeeExit.objects.filter(pk=exit_id).update(status=ExitStatus.ACCEPTED, accepted_lwd=lwd,
-                                                   decided_at=Coalesce(F('decided_at'), Now()))
+def accept_exit(exit_id: str, lwd, actor_id: str | None, template_id: str | None = None, *, holder_asked: bool = False) -> None:
+    """The exit is accepted and the last working day becomes the exit date. That closes the linked account once it
+    passes, so an administrator's or group-role holder's exit needs an administrator (or group administrator) and the
+    last administrator is never closed (SEC-A-07); `holder_asked` (their own resignation) keeps the last rule only."""
     ex = EmployeeExit.objects.filter(pk=exit_id).values('company_id', 'employee_id', 'kind').get()
     company_id, employee_id = str(ex['company_id']), str(ex['employee_id'])
+    assert_may_close_account(actor_id, company_id, employee_id, lwd, holder_asked=holder_asked)
+    EmployeeExit.objects.filter(pk=exit_id).update(status=ExitStatus.ACCEPTED, accepted_lwd=lwd,
+                                                   decided_at=Coalesce(F('decided_at'), Now()))
     Employee.objects.filter(pk=employee_id).update(exit_date=lwd, updated_at=Now())
     audit('accept_exit', 'employee_exit', actor_id=actor_id, row_id=exit_id, after={'lastWorkingDay': _iso(lwd), 'kind': ex['kind']})
     if not LifecycleCase.objects.filter(employee_id=employee_id, kind=LifecycleCase.Kind.OFFBOARDING, status=CaseStatus.ACTIVE).exists():
@@ -376,7 +380,7 @@ def apply_resignation_decision(exit_id: str, state: str, ctx) -> None:
     if ex['status'] != ExitStatus.PENDING:
         raise ConflictError(f"resignation already {ex['status']}")
     if state == 'approved':
-        accept_exit(str(exit_id), ex['accepted_lwd'] or ex['proposed_lwd'], ctx.actor_id)
+        accept_exit(str(exit_id), ex['accepted_lwd'] or ex['proposed_lwd'], ctx.actor_id, holder_asked=True)
         return
     EmployeeExit.objects.filter(pk=exit_id).update(status=ExitStatus.REJECTED, decided_at=Now())
     own = user_id_for_employee(str(ex['employee_id']))

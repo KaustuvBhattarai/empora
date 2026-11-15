@@ -16,6 +16,7 @@ from django.db.models.functions import Now
 from hajiri.core.audit import audit
 from hajiri.core.clock import npt_today
 from hajiri.core.errors import BadRequestError, ConflictError, NotFoundError
+from hajiri.core.users import assert_may_close_account
 from hajiri.core.validation import plain, validate
 from hajiri.db.models import Branch, CareerEvent, Designation, Employee, EmployeeAssignment, OrgUnit
 from hajiri.notifications.service import notify
@@ -133,6 +134,8 @@ def record_career_event(*, company_id: str, employee_id: str, kind: str, effecti
     if kind == Kind.SEPARATION:
         if CareerEvent.objects.filter(employee_id=employee_id, kind=Kind.SEPARATION, status=EventStatus.SCHEDULED).exists():
             raise ConflictError('a separation is already scheduled; cancel it first')
+        # Closing an administrator's or group-role holder's account, or the last administrator's, is refused (SEC-A-07).
+        assert_may_close_account(actor_id, company_id, employee_id, eff)
         # The exit date is known as soon as the separation is recorded (payroll settles up to it); the status changes on the day after.
         Employee.objects.filter(pk=employee_id).update(exit_date=eff, updated_at=Now())
     created = CareerEvent.objects.create(company_id=company_id, employee_id=employee_id, kind=kind, effective_date=eff,

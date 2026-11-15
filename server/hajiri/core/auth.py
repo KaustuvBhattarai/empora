@@ -669,7 +669,8 @@ def disable_two_factor(user: AuthUser, password: str, code: str, pepper: str | N
 @transaction.atomic
 def resettable_users(actor: AuthUser):
     """Whose two-step sign-in the active company's admin may reset: its own accounts and members of the group with
-    access here. Someone holding a group role works in every company of the group, so only a group admin resets them."""
+    access here. Someone holding a group role works in every company of the group, so only a group admin resets them,
+    whichever company is their home (SEC-A-06: home accounts with a group role used to be resettable)."""
     from .companies import is_group_admin
     m = _models()
     cid = actor.company_id
@@ -679,12 +680,16 @@ def resettable_users(actor: AuthUser):
     member = m.CompanyMembership.objects.filter(user=OuterRef('pk'), company_id=cid,
                                                 status=m.CompanyMembership.Status.ACTIVE)
     group_role = m.GroupMember.objects.filter(user=OuterRef('pk'), group__companies=cid)
-    return qs.filter(Q(company_id=cid) | (Exists(member) & ~Exists(group_role)))
+    return qs.filter(Q(company_id=cid) | Exists(member)).filter(~Exists(group_role))
 
 
 def admin_reset_two_factor(actor: AuthUser, target_id: str, reason: str) -> None:
-    """Admin reset for a lost phone: two-step sign-in is cleared and the person is signed out everywhere."""
+    """Admin reset for a lost phone: two-step sign-in is cleared and the person is signed out everywhere. A group-role
+    holder's is reset by a group admin only; a company admin's attempt is refused, audited and sent to the group
+    admins (core.users.refuse_unless_group_admin)."""
+    from .users import refuse_unless_group_admin
     m = _models()
+    refuse_unless_group_admin(actor, target_id, 'reset their two-step sign-in')
     t = resettable_users(actor).filter(pk=target_id).only('id', 'totp_enabled_at').first()
     if not t:
         raise NotFoundError('user not found')

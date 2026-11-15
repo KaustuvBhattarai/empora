@@ -131,9 +131,108 @@ def group_role_holders(company_id) -> list[tuple]:
     return out
 
 
-@transaction.atomic
+def group_roles_of(company_id: str, user_id) -> list[str]:
+    """The group roles (group_admin, group_hr, ...) a person holds in the group the company belongs to."""
+    m = _m()
+    return list(m.GroupMember.objects.filter(user_id=as_uuid(user_id), group__companies=company_id)
+                .values_list('roles', flat=True).first() or [])
+
+
+def group_admin_ids(company_id: str) -> list[str]:
+    """Active group administrators of the company's group."""
+    m = _m()
+    return [str(uid) for uid, roles in m.GroupMember.objects.filter(group__companies=company_id, user__status='active')
+            .values_list('user_id', 'roles') if 'group_admin' in (roles or [])]
+
+
+def refuse_unless_group_admin(actor: AuthUser, target_id, what: str) -> None:
+    """
+    SEC-A-06: someone holding a group role works in every company of the group, so only a group administrator resets
+    their two-step sign-in, disables them or changes their roles; a company administrator cannot, even when the
+    account's home is their company. Call OUTSIDE a transaction: the refused attempt stays in the audit log and the
+    group administrators are told.
+    """
+    from .companies import is_group_admin
+    roles = group_roles_of(actor.company_id, target_id)
+    if not roles or is_group_admin(actor):
+        return
+    from hajiri.notifications.service import notify
+    m = _m()
+    name = m.AppUser.objects.filter(pk=as_uuid(target_id)).values_list('name', flat=True).first() or 'a user'
+    audit('refused', 'app_user', actor_id=actor.id, row_id=str(target_id),
+          after={'attempt': what, 'groupRoles': roles, 'companyId': actor.company_id})
+    for uid in group_admin_ids(actor.company_id):
+        if uid != actor.id:
+            notify(company_id=actor.company_id, user_id=uid, template='security.group_account_protected',
+                   title='Change to a group account blocked',
+                   body=f'{actor.name or actor.email} tried to {what} for {name}, who holds a group role. Only a group administrator can.',
+                   payload={'userId': str(target_id), 'attempt': what})
+    raise ForbiddenError(f'{name} holds a group role ({", ".join(roles)}): only a group administrator can {what}')
+
+
+def admins_who_could_sign_in(company_id: str, exclude_user=None) -> int:
+    """Active administrators of the company (home accounts, members, group admins) other than `exclude_user` whose
+    employee record, if any, has not left: the people who can still sign in and run the company."""
+    from .clock import npt_today
+    m = _m()
+    today = npt_today()
+    left = Q(employee__exit_date__lt=today)
+    home = (m.AppUser.objects.home_of(company_id).filter(status='active', roles__contains=['admin']).exclude(left)
+            .exclude(pk=exclude_user).count())
+    members = (m.CompanyMembership.objects.for_company(company_id)
+               .filter(status='active', roles__contains=['admin'], user__status='active').exclude(employee__exit_date__lt=today)
+               .exclude(user_id=exclude_user).count())
+    group_admins = sum(1 for uid, roles, _u in group_role_holders(company_id) if 'admin' in roles and str(uid) != str(exclude_user))
+    return home + members + group_admins
+
+
+def _actor_powers(company_id: str, actor) -> tuple[bool, bool]:
+    """(is an administrator in the company, is a group administrator of its group) for a signed-in user or a user id."""
+    from .companies import is_group_admin
+    if isinstance(actor, AuthUser):
+        return has_role(actor, 'admin'), is_group_admin(actor)
+    return 'admin' in (company_roles(company_id, actor) or []), 'group_admin' in group_roles_of(company_id, actor)
+
+
+def assert_may_close_account(actor, company_id: str, employee_id, exit_date, *, holder_asked: bool = False) -> None:
+    """
+    SEC-A-07: an exit date closes the sign-in of the account linked to the employee once it has passed. HR may set it
+    for anyone, but closing an administrator's account needs an administrator, closing a group-role holder's needs a
+    group administrator, and the last administrator who can still sign in is never closed. Applies wherever an exit
+    date is set: the employee form, separations, recorded and accepted exits (resignations, probation and disciplinary
+    terminations) and a changed last working day. `actor` is the signed-in user or a user id; None (a scheduled job
+    applying what was checked when it was recorded) is not checked. `holder_asked`: the account holder asked to leave
+    (their own resignation, accepted by whoever approves it), so only the last-administrator rule applies.
+    """
+    if not exit_date or not employee_id or actor is None:
+        return
+    m = _m()
+    eid = as_uuid(employee_id)
+    is_admin, is_gadmin = (True, True) if holder_asked else _actor_powers(company_id, actor)
+    linked = list(m.AppUser.objects.filter(employee_id=eid, status='active').values_list('id', 'roles', 'name'))
+    linked += [(uid, roles, name) for uid, roles, name in m.CompanyMembership.objects.filter(employee_id=eid, status='active')
+               .values_list('user_id', 'roles', 'user__name')]
+    for uid, roles, name in linked:
+        if group_roles_of(company_id, uid) and not is_gadmin:
+            raise ForbiddenError(f'{name} holds a group role: only a group administrator can set an exit date that closes their account')
+        if 'admin' in (roles or []):
+            if not is_admin:
+                raise ForbiddenError(f"{name}'s account is an administrator's: only an administrator can set an exit date that closes it")
+            if admins_who_could_sign_in(company_id, exclude_user=uid) == 0:
+                raise BadRequestError(f'{name} is the last administrator who can sign in; add another administrator first')
+
+
 def admin_update_user(actor: AuthUser, user_id: str, body: dict) -> dict:
-    """Roles, status and employee link. Nobody disables or demotes themselves, and the last active admin stays."""
+    """Roles, status and employee link. Nobody disables or demotes themselves, and the last active admin stays; a
+    group-role holder is changed by a group administrator only (refused before the change's transaction, so the
+    attempt is kept in the audit log)."""
+    _require(actor, 'admin')
+    refuse_unless_group_admin(actor, user_id, 'change their account')
+    return _admin_update_user(actor, user_id, body)
+
+
+@transaction.atomic
+def _admin_update_user(actor: AuthUser, user_id: str, body: dict) -> dict:
     _require(actor, 'admin')
     m = _m()
     b = _plain(validate(UpdateUserIn, body, partial=True))

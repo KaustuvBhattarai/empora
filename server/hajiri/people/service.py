@@ -22,6 +22,7 @@ from hajiri.core.collation import collate_key
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from hajiri.core.scoping import as_uuid, is_uuid
 from hajiri.core.settings_store import get_setting, put_setting
+from hajiri.core.users import assert_may_close_account
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (Branch, CareerEvent, Designation, Employee, EmployeeAssignment, EmployeeFieldHistory,
                               EmployeeTempAssignment, OrgUnit, ProfileChangeRequest, WorkflowInstance)
@@ -746,6 +747,9 @@ def record_career(user: AuthUser, id_: str, body: dict) -> dict:
     assert_not_self(user, id_, 'another HR user must record events in your own career history')
     b = career_mod.parse_career(body)
     if b['kind'] in career_mod.FOUR_EYES_KINDS and people_policy(company_id)['makerChecker']:
+        if b['kind'] == career_mod.Kind.SEPARATION:
+            # Refused now rather than after a second HR user approves it (SEC-A-07); the approver is checked again.
+            assert_may_close_account(user, company_id, id_, b['effectiveDate'])
         with transaction.atomic():
             value, changes = career_mod.career_request(company_id, id_, b)
             created = create_change_request(company_id=company_id, employee_id=id_, requested_by=user.id, section='career',

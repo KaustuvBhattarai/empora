@@ -19,6 +19,7 @@ from hajiri.core.auth import AuthUser, assert_manages, assert_not_self, company_
 from hajiri.core.clock import npt_today
 from hajiri.core.crypto import field_cipher
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
+from hajiri.core.users import assert_may_close_account
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (AppUser, AuditLog, Branch, Designation, Employee, EmployeeAssignment, OrgUnit, Shift,
                               ShiftAssignment)
@@ -273,6 +274,9 @@ def update_employee(user: AuthUser, id_: str, body: dict) -> dict:
     before = _public(id_, company_id)
     if not before:
         raise NotFoundError('employee not found')
+    if b.get('exitDate') and _norm(b['exitDate']) != _norm(before['exit_date']):
+        # An exit date closes the linked account once it passes (SEC-A-07).
+        assert_may_close_account(user, company_id, id_, b['exitDate'])
     if people_policy(company_id)['makerChecker']:
         _maker_checked(b, before)
     stored_join = before['join_date']

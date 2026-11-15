@@ -24,6 +24,7 @@ from hajiri.core.crypto import field_cipher
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from hajiri.core.scoping import is_uuid
 from hajiri.core.settings_store import put_setting
+from hajiri.core.users import assert_may_close_account
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (AppUser, Asset, AssetAssignment, AssetType, Branch, Employee, EmployeeAssignment, EmployeeConfirmation,
                               EmployeeExit,
@@ -665,6 +666,8 @@ def update_exit(user: AuthUser, id_: str, body: dict) -> None:
         sets['voluntary'] = b['voluntary']
     if b.get('lastWorkingDay'):
         sets['accepted_lwd'] = b['lastWorkingDay']
+        # The last working day becomes the exit date that closes the linked account (SEC-A-07).
+        assert_may_close_account(user, x['company_id'], x['employee_id'], b['lastWorkingDay'])
     with transaction.atomic():
         if sets:
             EmployeeExit.objects.filter(pk=x['id']).update(**sets)
