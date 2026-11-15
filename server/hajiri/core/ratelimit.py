@@ -34,6 +34,8 @@ class Scope:
     LOGIN_ACCOUNT = 'login_account'
     CAREERS_APPLY = 'careers_apply'
     KIOSK_PIN = 'kiosk_pin'
+    PASSWORD_RESET = 'password_reset'        # reset requests and failed reset links (hajiri.core.recovery)
+    REAUTH = 'reauth'                        # wrong current password or code while signed in
 
 
 def digest(*parts) -> str:

@@ -1,7 +1,8 @@
 import { Alert, Anchor, Button, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
 import { IconAlertCircle, IconArrowLeft } from '@tabler/icons-react';
-import { useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { auth as authApi } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { AuthLayout } from '../components/AuthLayout';
 import { signInError } from '../lib/errors';
@@ -30,7 +31,10 @@ function useCapsLock() {
  * account has two-step sign-in. Workers may sign in with their employee code and the PIN HR gave them, or their password
  * (docs/industrial-baseline.md §5); the same rules and the same second step apply. The flows are the existing ones in
  * auth/AuthProvider (login, loginWithCode, completeTwoFactor); this page never handles a token. Errors are said in plain
- * words (lib/errors signInError). Nothing about the company or the server is shown before sign-in.
+ * words (lib/errors signInError). Nothing about the company or the server is shown before sign-in. "Forgot password?"
+ * leads to the e-mailed reset link (pages/ForgotPasswordPage), only in the email mode and only where the server sends
+ * e-mail; with the employee code, or without e-mail, HR resets the PIN or password
+ * (docs/security/remediation/account-recovery.md).
  */
 export default function LoginPage() {
   const { user, login, loginWithCode, completeTwoFactor, loading } = useAuth();
@@ -47,6 +51,18 @@ export default function LoginPage() {
   const [code, setCode] = useState('');
   const [useRecovery, setUseRecovery] = useState(false);
   const [capsLock, capsProps] = useCapsLock();
+  const [resetByEmail, setResetByEmail] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    authApi
+      .recovery()
+      .then((r) => live && setResetByEmail(!!r.byEmail))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
 
   const next = (u) => (u.mustChangePassword ? '/change-password' : u.mustSetUpTwoFactor ? '/setup-two-step' : (loc.state?.from ?? '/'));
   if (!loading && user) return <Navigate to={next(user)} replace />;
@@ -261,9 +277,16 @@ export default function LoginPage() {
         >
           {byCode ? 'Sign in with your work email instead' : 'No work email? Sign in with your employee code'}
         </Anchor>
-        <Text size="sm" c="dimmed">
-          {byCode ? 'Forgot your PIN or password? Ask HR.' : 'Forgot your password? Ask your administrator to reset it.'}
-        </Text>
+        {/* The e-mailed link only in the email mode: with the employee code there is no e-mail form, HR resets. */}
+        {!byCode && resetByEmail ? (
+          <Anchor component={Link} to="/forgot-password" size="sm" style={{ alignSelf: 'flex-start' }}>
+            Forgot password?
+          </Anchor>
+        ) : (
+          <Text size="sm" c="dimmed">
+            {byCode ? 'Forgot your PIN or password? Ask your HR team to reset it.' : 'Forgot your password? Ask your HR team to reset it.'}
+          </Text>
+        )}
       </Stack>
     </AuthLayout>
   );

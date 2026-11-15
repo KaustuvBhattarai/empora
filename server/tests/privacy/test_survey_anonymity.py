@@ -88,7 +88,7 @@ def test_the_upgrade_moves_keys_apart_and_empties_them_for_anonymous_surveys(dem
                  [start])
     assert sorted(t['row_id'] for t in trail) == sorted([str(anon.id), str(named.id)])      # once each
     assert next(t for t in trail if t['row_id'] == str(anon.id))['after'] == {
-        'source': 'migration 0030', 'participants': 2, 'keysEmptied': 2, 'anonymous': True}
+        'source': 'migration 0031', 'participants': 2, 'keysEmptied': 2, 'anonymous': True}
     assert 'k0:' not in str([t['after'] for t in trail])
     # Written through hj_audit_append: each row carries its keyed MAC and the chain verifies.
     assert all(audit_chain.MAC_RE.match(t['row_mac'] or '') for t in trail)

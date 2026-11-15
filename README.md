@@ -39,7 +39,7 @@ run several companies of a group from one sign-in ([Groups of companies](#groups
 | Engagement | Announcements (including sign-in pop-ups), kudos with company values, birthdays (opt-in) and anniversaries, anonymous surveys with eNPS, polls, suggestion box, task boards |
 | Insights and reports | Workforce analytics (headcount, attrition, people cost, overtime, leave, absence), report catalogue by category, people record reports, ad-hoc report builder with saved reports, CSV everywhere with formula neutralisation |
 | Groups of companies | Several companies of a group in one install and one sign-in: company switcher, access to sister companies with their own roles and employee record, group roles (admin, HR, read-only executive), consolidated dashboard, group directory with headcount breakdowns, consolidated reports, adding and attaching companies, transfers between sister companies, policy templates copied across companies ([below](#groups-of-companies)) |
-| Security and privacy | Sessions with lockout and idle timeout, two-step sign-in with authenticator apps and recovery codes (can be required per role), active sessions, specialist roles (payroll, attendance, recruiter, executive), scoping to company, team, department and branch, field encryption for PAN, bank, ID numbers and files, hash-chained audit log, append-only punches, consent records, crypto-shredding, DSAR export, transparency page |
+| Security and privacy | Sessions with lockout and idle timeout, two-step sign-in with authenticator apps and recovery codes (can be required per role), password reset by HR (temporary password or single-use link) and by e-mailed link, active sessions, specialist roles (payroll, attendance, recruiter, executive), scoping to company, team, department and branch, field encryption for PAN, bank, ID numbers and files, hash-chained audit log, append-only punches, consent records, crypto-shredding, DSAR export, transparency page |
 | Operations | One-command install, start/stop, boot services, update script, Docker stack, installable web app (PWA), per-company feature switches, English web app in the CoreValley visual identity with a command palette (Cmd+K), light and dark mode; every date is shown in Bikram Sambat (English month names) |
 
 ## Install on a new machine (macOS or Ubuntu/Debian)
@@ -143,7 +143,8 @@ readable by the owner only. Never commit them.
 | `WORKER_MODE` | `combined` (default: one worker process) or `split` (a scheduler plus task workers) |
 | `TASK_WORKERS` | with `WORKER_MODE=split`, how many task-worker processes to run (default 1) |
 | `LOG_LEVEL` | `info` (also `debug`, `warn`, `error`) |
-| `SMTP_URL` | outgoing email through Django's SMTP backend (`smtp://user:password@host:587`); without it nothing is sent and the log names only the masked recipients (whole messages only with `DEBUG`) |
+| `SMTP_URL` | outgoing email through Django's SMTP backend (`smtp://user:password@host:587`); without it nothing is sent and the log names only the masked recipients (whole messages only with `DEBUG`). Also turns on "Forgot password?" on the sign-in page ([Sign-in protection](#sign-in-protection)) |
+| `PUBLIC_URL` | optional: the address people open Hajiri at (`https://hr.example.com`), used in e-mailed password reset links. Unset: the address the request came to, which needs every `ALLOWED_HOSTS` entry to be an exact host name |
 | `CLAMAV_URL` | optional virus scan of every upload by a ClamAV daemon you run (`tcp://127.0.0.1:3310` or `unix:///run/clamav/clamd.ctl`); when set, uploads are refused while it finds something or cannot be reached. Off when empty |
 | `SMS_WEBHOOK_URL`, `EMAIL_WEBHOOK_URL`, `PUSH_WEBHOOK_URL`, `WEBHOOK_URL` | outgoing SMS, e-mail (without `SMTP_URL`), push and generic notifications through a webhook bridge: `https://` only, see [Notification webhooks](#notification-webhooks) |
 | `SMS_WEBHOOK_SECRET`, `EMAIL_WEBHOOK_SECRET`, `PUSH_WEBHOOK_SECRET`, `WEBHOOK_SECRET` | the signing secret of each webhook (a long random value, different for each) |
@@ -216,6 +217,18 @@ believed but `TRUSTED_PROXIES` is empty.
   a nightly job removes old rows.
 - Sign-in from another site is refused (`403`); the sign-in endpoints accept only JSON. The session token is not in
   the sign-in answer: API clients that need it send `"returnToken": true` (and no `Sec-Fetch-Site` header).
+- The second step of two-step sign-in counts against the same per-account limit. Signed in, a wrong current password
+  or code (password change, new recovery codes, turning two-step sign-in off) is allowed 10 times in 15 minutes and
+  30 times a day per account; then the action answers `429`.
+- **Forgotten passwords.** HR resets them on Users & roles: a temporary password (one sign-in within a day, changed at
+  that sign-in) or a single-use link (a day), shown once and never e-mailed. HR resets employees and managers; an
+  account with administrator, HR or specialist rights needs an administrator, a group role needs a group
+  administrator, and nobody resets their own. With `SMTP_URL` set, the sign-in page also offers "Forgot password?"
+  (with the email, not the employee code, where HR resets the password or issues a new sign-in PIN): a link by e-mail
+  that works once within 30 minutes, with the same answer whether or not the address has an account (10 requests per
+  network in 15 minutes, 3 links per address an hour). A reset signs the account out everywhere, never turns off
+  two-step sign-in, is audited without the secret, and the owner is told. Details:
+  [account-recovery.md](docs/security/remediation/account-recovery.md).
 
 ### Notification webhooks
 
@@ -342,7 +355,7 @@ Run from the repository root as `server/.venv/bin/python server/manage.py <comma
 | Command | What it does |
 |---|---|
 | `create_admin --email a@b.c [--name N] [--company DEMO]` | a new admin who must change the password at first sign-in; the password comes from `--password` or, better, `HAJIRI_PASSWORD` in the environment (kept out of the process list) |
-| `reset_password --email a@b.c` | new password (from `--password` or `HAJIRI_PASSWORD`), clears the lockout, signs the user out everywhere |
+| `reset_password --email a@b.c` | new password (from `--password` or `HAJIRI_PASSWORD`), clears the lockout, signs the user out everywhere and ends pending two-step sign-ins and reset links (audited; two-step sign-in stays on) |
 | `create_company --code ACME --name "Acme Pvt. Ltd."` | a company with its default leave types, workflows and settings |
 | `seed_defaults [--company DEMO]` | leave types, workflows, settings, rule versions, salary components (idempotent) |
 | `statutory_rules inventory [--pending] [--key K] [--json]` | every statutory rule version: status, how and by whom it was approved, whether it is in force, how many pay runs used it |

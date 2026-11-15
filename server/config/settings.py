@@ -119,6 +119,14 @@ PASSWORD_PEPPER_HISTORY = os.environ.get('PASSWORD_PEPPER_HISTORY', '')
 PASSWORD_SCRYPT_P = env_int('PASSWORD_SCRYPT_P', 3)
 RUN_WORKER = env_bool('RUN_WORKER', True)
 SMTP_URL = os.environ.get('SMTP_URL', '')
+# The address people open Hajiri at (https://hr.example.com), for links in e-mails (password reset links,
+# hajiri.core.recovery). Unset: the address the request came to, but only while ALLOWED_HOSTS names every host exactly
+# (a wildcard would let a forged Host header point the link elsewhere).
+PUBLIC_URL = os.environ.get('PUBLIC_URL', '').strip().rstrip('/')
+_public = urlparse(PUBLIC_URL)
+if PUBLIC_URL and (_public.scheme not in ('http', 'https') or not _public.hostname or _public.username
+                   or _public.path or _public.query or _public.fragment):
+    raise ImproperlyConfigured('PUBLIC_URL must be http(s)://host[:port], for example https://hr.example.com')
 SMS_WEBHOOK_URL = os.environ.get('SMS_WEBHOOK_URL', '')
 # Optional virus scan of uploads by a clamd you run (hajiri/files/antivirus.py): tcp://host:port or unix:///path.
 # Off when empty; when set, an upload is refused if the scanner finds something or cannot be reached.
