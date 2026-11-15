@@ -239,6 +239,8 @@ export const biometrics = {
   consents: (employeeId) => get('/biometrics/consent', { employeeId }),
   consent: (b) => post('/biometrics/consent', b),
   revoke: (id) => post(`/biometrics/consent/${id}/revoke`),
+  /** The signed paper consent form (HR and the employee); open it in a new tab. */
+  consentFormUrl: (id) => `/api/v1/biometrics/consent/${id}/form`,
   templates: (employeeId) => get('/biometrics/templates', { employeeId }),
   shred: (id) => post(`/biometrics/templates/${id}/shred`),
   shredAll: (employeeId) => post(`/biometrics/employees/${employeeId}/shred-all`),

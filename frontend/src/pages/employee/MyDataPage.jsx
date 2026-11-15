@@ -1,8 +1,9 @@
-import { Badge, Button, Group, List, Paper, ScrollArea, SimpleGrid, Stack, Table, Tabs, Text } from '@mantine/core';
-import { IconDownload } from '@tabler/icons-react';
+import { Anchor, Badge, Button, Group, List, Paper, ScrollArea, SimpleGrid, Stack, Table, Tabs, Text } from '@mantine/core';
+import { IconDownload, IconFingerprint } from '@tabler/icons-react';
 import { useState } from 'react';
 import { attendance as attApi, biometrics as bioApi } from '../../api';
 import { useAuth } from '../../auth/AuthProvider';
+import { BiometricConsentModal, CONSENT_METHOD } from '../../components/BiometricConsent';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { PageHeader } from '../../components/PageHeader';
@@ -24,6 +25,7 @@ export default function MyDataPage() {
   const templates = useQuery(() => bioApi.templates(employeeId), [employeeId], { enabled: !!employeeId });
   const punches = useQuery(() => attApi.punches(employeeId, addDays(todayNpt(), -14), todayNpt()), [employeeId], { enabled: !!employeeId });
   const [revoke, setRevoke] = useState(null);
+  const [giving, setGiving] = useState(false);
   const consentRows = consents.data?.consents ?? [];
   const punchRows = punches.data?.punches ?? [];
   const activeTemplates = (templates.data?.templates ?? []).filter((x) => !x.shredded_at).length;
@@ -97,11 +99,19 @@ export default function MyDataPage() {
 
         <Tabs.Panel value="consent">
           <Stack gap="md">
+            {employeeId && tr.data ? (
+              <Group justify="space-between" wrap="wrap">
+                <Text size="sm" c="dimmed">
+                  Your face or fingerprint is only enrolled on a terminal with your consent. Read the notice, then give consent here, or
+                  sign the paper form HR gives you.
+                </Text>
+                <Button variant="default" leftSection={<IconFingerprint size={16} stroke={1.6} />} onClick={() => setGiving(true)}>
+                  Give consent
+                </Button>
+              </Group>
+            ) : null}
             {consentRows.length === 0 ? (
-              <EmptyState
-                title="No consent recorded"
-                hint="HR records your consent when they enrol your fingerprint or face on a terminal."
-              />
+              <EmptyState title="No consent recorded" hint="Nothing is enrolled for you until you give consent." />
             ) : (
               <Paper withBorder style={{ overflow: 'hidden' }}>
                 {consentRows.map((c, i) => (
@@ -118,8 +128,16 @@ export default function MyDataPage() {
                         {cap(c.modality)}, {c.purpose}
                       </Text>
                       <Text size="xs" c="dimmed">
-                        Granted {nptDate(c.granted_at)}, notice version {c.notice_version}
+                        Granted {nptDate(c.granted_at)}, notice version {c.notice_version}. {CONSENT_METHOD[c.method] ?? cap(c.method)}
                         {c.revoked_at ? `. Withdrawn ${nptDate(c.revoked_at)}` : ''}
+                        {c.has_form ? (
+                          <>
+                            {'. '}
+                            <Anchor href={bioApi.consentFormUrl(c.id)} target="_blank" rel="noopener" size="xs">
+                              View signed form
+                            </Anchor>
+                          </>
+                        ) : null}
                       </Text>
                     </div>
                     <Group gap="sm">
@@ -191,6 +209,14 @@ export default function MyDataPage() {
         </Tabs.Panel>
       </Tabs>
 
+      <BiometricConsentModal
+        opened={giving}
+        onClose={() => setGiving(false)}
+        employeeId={employeeId}
+        notice={tr.data}
+        onRecorded={consents.reload}
+        onNoticeChanged={tr.reload}
+      />
       <ConfirmDialog
         opened={!!revoke}
         onClose={() => setRevoke(null)}

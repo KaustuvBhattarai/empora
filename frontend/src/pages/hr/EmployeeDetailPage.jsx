@@ -1,9 +1,10 @@
-import { Avatar, Button, Drawer, Group, Paper, SimpleGrid, Stack, Table, Tabs, Text } from '@mantine/core';
+import { Anchor, Avatar, Button, Drawer, Group, Paper, SimpleGrid, Stack, Table, Tabs, Text } from '@mantine/core';
 import { IconEye, IconFingerprint, IconLock, IconPencil, IconReceipt, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { biometrics as bioApi, employees as empApi, leave as leaveApi, payroll as payApi } from '../../api';
 import { useAuth } from '../../auth/AuthProvider';
+import { BiometricConsentModal, CONSENT_METHOD } from '../../components/BiometricConsent';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
 import { EmployeeForm } from '../../components/EmployeeForm';
@@ -61,6 +62,8 @@ export default function EmployeeDetailPage() {
   const audit = useQuery(() => empApi.audit(id), [id]);
   const templates = useQuery(() => bioApi.templates(id), [id]);
   const consents = useQuery(() => bioApi.consents(id), [id]);
+  const notice = useQuery(() => bioApi.transparency(), []);
+  const [paperConsent, setPaperConsent] = useState(false);
   const payslips = useQuery(() => payApi.payslips({ employeeId: id }), [id], { enabled: hasRole('hr') });
   const [sensitive, setSensitive] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -82,15 +85,6 @@ export default function EmployeeDetailPage() {
     );
   if (!e) return null;
   const subtitle = [e.designation, `Code ${e.emp_code}`, e.join_date ? `Joined ${fmtAd(e.join_date)}` : null].filter(Boolean).join(', ');
-  const recordConsent = async (modality) => {
-    try {
-      await bioApi.consent({ employeeId: id, modality, noticeVersion: '2026-10' });
-      toast.ok('Consent recorded.');
-      await consents.reload();
-    } catch (err) {
-      toast.err(err);
-    }
-  };
   return (
     <Stack gap="md">
       <PageHeader
@@ -377,15 +371,8 @@ export default function EmployeeDetailPage() {
         <Tabs.Panel value="biometrics" pt="lg">
           <Stack gap="lg">
             <Group gap="xs" wrap="wrap">
-              <Button variant="default" leftSection={<IconFingerprint size={16} stroke={1.6} />} onClick={() => recordConsent('face')}>
-                Record face consent
-              </Button>
-              <Button
-                variant="default"
-                leftSection={<IconFingerprint size={16} stroke={1.6} />}
-                onClick={() => recordConsent('fingerprint')}
-              >
-                Record fingerprint consent
+              <Button variant="default" leftSection={<IconFingerprint size={16} stroke={1.6} />} onClick={() => setPaperConsent(true)}>
+                Record signed consent form
               </Button>
               <Button
                 variant="subtle"
@@ -406,6 +393,7 @@ export default function EmployeeDetailPage() {
                       <Table.Tr>
                         <Table.Th>Modality</Table.Th>
                         <Table.Th>Notice version</Table.Th>
+                        <Table.Th>Given</Table.Th>
                         <Table.Th>Granted</Table.Th>
                         <Table.Th>Status</Table.Th>
                       </Table.Tr>
@@ -415,6 +403,17 @@ export default function EmployeeDetailPage() {
                         <Table.Tr key={c.id}>
                           <Table.Td>{humanize(c.modality)}</Table.Td>
                           <Table.Td className="num">{c.notice_version}</Table.Td>
+                          <Table.Td>
+                            {CONSENT_METHOD[c.method] ?? humanize(c.method)}
+                            {c.has_form ? (
+                              <>
+                                {' '}
+                                <Anchor href={bioApi.consentFormUrl(c.id)} target="_blank" rel="noopener" size="sm">
+                                  View form
+                                </Anchor>
+                              </>
+                            ) : null}
+                          </Table.Td>
                           <Table.Td className="num">{fmtAd(nptDate(c.granted_at))}</Table.Td>
                           <Table.Td>
                             <StatusBadge status={c.revoked_at ? 'cancelled' : 'active'} />
@@ -428,7 +427,7 @@ export default function EmployeeDetailPage() {
                 <EmptyState
                   compact
                   title="No consent recorded"
-                  hint="Record consent before enrolling a face or fingerprint."
+                  hint="Before enrolling a face or fingerprint, record the employee's signed consent form, or ask them to give consent under My data and privacy."
                   icon={<IconFingerprint size={20} stroke={1.6} />}
                 />
               )}
@@ -532,6 +531,15 @@ export default function EmployeeDetailPage() {
           }}
         />
       </Drawer>
+      <BiometricConsentModal
+        opened={paperConsent}
+        onClose={() => setPaperConsent(false)}
+        employeeId={id}
+        notice={notice.data}
+        paper
+        onRecorded={consents.reload}
+        onNoticeChanged={notice.reload}
+      />
       <ConfirmDialog
         opened={shred}
         onClose={() => setShred(false)}
