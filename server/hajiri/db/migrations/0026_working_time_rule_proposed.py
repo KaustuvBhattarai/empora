@@ -38,7 +38,7 @@ def forward(apps, schema_editor):
     audit('create', 'rule_version', actor_id=None, row_id=str(r.pk),
           after={'source': 'migration 0026', 'ruleKey': KEY, 'validFromAd': FROM.isoformat(), 'status': 'pending',
                  'why': 'Working-time limits for roster warnings (audit 06 B5)'},
-          using=schema_editor.connection.alias if schema_editor else 'default')
+          using=schema_editor.connection.alias)
 
 
 def backward(apps, schema_editor):

@@ -1,23 +1,26 @@
 """Industrial baseline §4: working-time warnings on the roster (docs/industrial-baseline.md). Warnings only."""
 from __future__ import annotations
 
-import importlib
 from datetime import date, time, timedelta
 
 import pytest
 from django.apps import apps
+from django.db import connection
 from django.utils import timezone
 
-from hajiri.db.models import AuditLog, Roster, RuleVersion, Shift
+from hajiri.core import audit_chain
+from hajiri.db.models import Roster, RuleVersion, Shift
 from hajiri.payroll.rule_schemas import rule_value_issues
 from hajiri.payroll.seeds import RULES
+from tests.support.migrations import migration_module
+from tests.support.sql import one, rows
 from tests.web.factories import make_company, make_employee, signed_in_client
 
 pytestmark = pytest.mark.django_db
 J = 'application/json'
 START = date(2030, 3, 3)      # a Sunday
 END = START + timedelta(days=27)
-proposal = importlib.import_module('hajiri.db.migrations.0026_working_time_rule_proposed')
+proposal = migration_module('working_time_rule_proposed')
 
 
 def _approved_rule():
@@ -140,20 +143,31 @@ def test_report_rules(co, hr, shifts):
     assert other.id
 
 
+def migrate(step) -> None:
+    """Run a step of the migration the way `migrate` does, with a schema editor on the default connection."""
+    with connection.schema_editor() as editor:
+        step(apps, editor)
+
+
 def test_rule_value_is_checked_and_the_upgrade_proposes_it_pending():
     assert rule_value_issues('labour.working_time', {'dailyHours': 8, 'weeklyHours': 48, 'otDayMin': 240, 'otWeekMin': 1440,
                                                       'weeklyRestDays': 1}) == []
     bad = rule_value_issues('labour.working_time', {'dailyHours': 0, 'weeklyHours': 48, 'otDayMin': 2.5, 'otWeekMin': 1440})
     assert {i['path'] for i in bad} == {'value.dailyHours', 'value.otDayMin', 'value.weeklyRestDays'}
     RuleVersion.objects.all().delete()
-    proposal.forward(apps, None)
+    migrate(proposal.forward)
     assert not RuleVersion.objects.exists()                     # a fresh install: the seeds ship it approved
     RuleVersion.objects.create(rule_key='min_wage', jurisdiction='NP', valid_from_ad='2025-07-17', value={'total': '1'})
-    proposal.forward(apps, None)
-    proposal.forward(apps, None)                                # idempotent
+    start = one('SELECT coalesce(max(id), 0)::bigint AS n FROM audit_log')['n']
+    migrate(proposal.forward)
+    migrate(proposal.forward)                                   # idempotent
     v = RuleVersion.objects.get(rule_key='labour.working_time')
     assert v.approved_at is None and v.value['weeklyHours'] == 48 and v.note.startswith('Proposed by the upgrade')
-    assert AuditLog.objects.filter(table_name='rule_version', row_id=str(v.pk), actor_id__isnull=True).count() == 1
-    proposal.backward(apps, None)
+    trail = rows("SELECT row_mac FROM audit_log WHERE id > %s AND table_name = 'rule_version' AND row_id = %s "
+                 "AND actor_id IS NULL", [start, str(v.pk)])
+    # Written through hj_audit_append after the 0019 cut-over: the row carries its keyed MAC and the chain verifies.
+    assert len(trail) == 1 and audit_chain.MAC_RE.match(trail[0]['row_mac'] or '')
+    assert audit_chain.verify_chain(from_id=start).ok
+    migrate(proposal.backward)
     assert not RuleVersion.objects.filter(rule_key='labour.working_time').exists()
     assert Roster.objects.count() == 0
