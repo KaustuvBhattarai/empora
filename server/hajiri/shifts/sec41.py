@@ -75,12 +75,12 @@ def _observes(rows: list[dict], code: str) -> bool:
     return False
 
 
-def _weekly_off(people: list[dict], days: set[str]) -> set[tuple[str, str]]:
+def _weekly_off(company_id: str, people: list[dict], days: set[str]) -> set[tuple[str, str]]:
     """(employee_id, day) pairs among the holiday days that are a weekly off: the roster row when there is one (an
     "Off" cell has no shift), else the weekly-off weekdays (attendance/weekly_off.py). One query, holiday days only."""
     if not people or not days:
         return set()
-    cells = {(str(e), d.isoformat()): s for e, d, s in Roster.objects.filter(
+    cells = {(str(e), d.isoformat()): s for e, d, s in Roster.objects.for_company(company_id).filter(
         employee_id__in=[p['id'] for p in people], local_date__in=sorted(days)).values_list('employee_id', 'local_date', 'shift_id')}
     out = set()
     for p in people:
@@ -106,7 +106,7 @@ def check(company_id: str, bs_year: int, lo: date, hi: date, calendar_id) -> dic
     mine_of: dict[str, list[dict]] = {}
     for (eid, _d), group in found.items():
         mine_of.setdefault(eid, []).extend(r for r in group if r['applies'])
-    off = _weekly_off(people, {r['local_date'] for rows in mine_of.values() for r in rows})
+    off = _weekly_off(company_id, people, {r['local_date'] for rows in mine_of.values() for r in rows})
     rows = []
     for p in people:
         eid = str(p['id'])

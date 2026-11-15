@@ -99,20 +99,20 @@ def _in_range(rng, d: date) -> bool:
     return True
 
 
-def applicability_of(holiday_ids) -> dict[str, dict[str, set[str]]]:
+def applicability_of(company_id: str, holiday_ids) -> dict[str, dict[str, set[str]]]:
     """{holiday_id: {dimension: {normalised values}}}."""
     out: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
-    for hid, dim, value in (HolidayApplicability.objects.filter(holiday_id__in=list(holiday_ids))
+    for hid, dim, value in (HolidayApplicability.objects.for_company(company_id).filter(holiday_id__in=list(holiday_ids))
                             .values_list('holiday_id', 'dimension', 'value')):
         d = DIMENSIONS.get(dim)
         out[str(hid)][dim].add(d.normalise(value) if d else value)
     return out
 
 
-def active_elections(employee_ids) -> dict[str, tuple[set[str], set[str]]]:
+def active_elections(company_id: str, employee_ids) -> dict[str, tuple[set[str], set[str]]]:
     """{employee_id: (elected holiday ids, elected observance codes)} for the active elections."""
     out: dict[str, tuple[set[str], set[str]]] = defaultdict(lambda: (set(), set()))
-    rows = HolidayElection.objects.filter(employee_id__in=list(employee_ids), withdrawn_at__isnull=True)
+    rows = HolidayElection.objects.for_company(company_id).filter(employee_id__in=list(employee_ids), withdrawn_at__isnull=True)
     for eid, hid, code in rows.values_list('employee_id', 'holiday_id', 'observance'):
         ids, codes = out[str(eid)]
         if hid:
@@ -149,11 +149,12 @@ def applies(holiday: dict, person: dict, day: dict, scope=None, elections=None) 
     return not holiday['optional'] or elected(holiday, elections)
 
 
-def _with_disability(people: list[dict]) -> list[dict]:
+def _with_disability(company_id: str, people: list[dict]) -> list[dict]:
     missing = [p['id'] for p in people if 'disability' not in p]
     if not missing:
         return people
-    flags = {str(i): bool(v) for i, v in Employee.objects.filter(pk__in=missing).values_list('id', 'disability')}
+    flags = {str(i): bool(v) for i, v in Employee.objects.for_company(company_id).filter(pk__in=missing)
+             .values_list('id', 'disability')}
     return [p if 'disability' in p else {**p, 'disability': flags.get(str(p['id']), False)} for p in people]
 
 
@@ -168,17 +169,18 @@ def _distance(rng, d: date) -> int:
     return (d - rng.upper).days + (0 if rng.upper_inc else 1)
 
 
-def day_context(employee_ids, lo, hi, *, nearest: bool = False) -> Callable[[str, date], dict]:
+def day_context(company_id: str, employee_ids, lo, hi, *, nearest: bool = False) -> Callable[[str, date], dict]:
     """A function (employee_id, date) -> {branch_id, employment_type, branch: {province, district, municipality}}.
     With `nearest`, a day no assignment covers (before joining, after leaving) takes the closest assignment in
     [lo, hi]: what the calendar would give the person there (the Sec 41 check of a whole year)."""
     span = DateRange(_day(lo), _day(hi), '[]')
-    rows = list(EmployeeAssignment.objects.filter(employee_id__in=[str(e) for e in employee_ids], valid__overlap=span)
+    rows = list(EmployeeAssignment.objects.for_company(company_id)
+                .filter(employee_id__in=[str(e) for e in employee_ids], valid__overlap=span)
                 .values_list('employee_id', 'branch_id', 'employment_type', 'valid'))
     by_emp: dict[str, list] = defaultdict(list)
     for eid, branch, etype, valid in rows:
         by_emp[str(eid)].append((branch, etype, valid))
-    branches = {str(b['id']): b for b in Branch.objects.filter(pk__in={b for _e, b, _t, _v in rows if b})
+    branches = {str(b['id']): b for b in Branch.objects.for_company(company_id).filter(pk__in={b for _e, b, _t, _v in rows if b})
                 .values('id', 'province', 'district', 'municipality')}
 
     def get(employee_id: str, d: date) -> dict:
@@ -206,15 +208,16 @@ def holiday_map(company_id: str, people: list[dict] | None, lo, hi, *, employee_
     if not hols:
         return {}
     if people is None:
-        people = list(Employee.objects.filter(pk__in=list(employee_ids or [])).values('id', 'gender', 'disability'))
-    people = _with_disability(people)
+        people = list(Employee.objects.for_company(company_id).filter(pk__in=list(employee_ids or []))
+                      .values('id', 'gender', 'disability'))
+    people = _with_disability(company_id, people)
     if not people:
         return {}
     ids = [str(p['id']) for p in people]
-    scopes = applicability_of([h['id'] for h in hols])
+    scopes = applicability_of(company_id, [h['id'] for h in hols])
     need_days = any(h['branch_id'] for h in hols) or any(_PER_DAY & set(s) for s in scopes.values())
-    context = day_context(ids, lo, hi, nearest=nearest) if need_days else (lambda _e, _d: {'branch_id': None})
-    elections = active_elections(ids) if any(h['optional'] for h in hols) else {}
+    context = day_context(company_id, ids, lo, hi, nearest=nearest) if need_days else (lambda _e, _d: {'branch_id': None})
+    elections = active_elections(company_id, ids) if any(h['optional'] for h in hols) else {}
     out: dict[tuple[str, str], list[dict]] = {}
     for p in people:
         eid = str(p['id'])
@@ -244,16 +247,17 @@ def is_holiday_for(company_id: str, employee_id: str | None, local_date, *, gend
     hols = list(candidate_holidays(company_id, d, d).values(*HOLIDAY_FIELDS))
     if not hols:
         return False
-    scopes = applicability_of([h['id'] for h in hols])
+    scopes = applicability_of(company_id, [h['id'] for h in hols])
     if not employee_id:
         # No employee: only holidays for everyone they cover, without elections or applicability.
         return any(not h['optional'] and not scopes.get(str(h['id']))
                    and matches_scope(h, {'gender': gender}, {'branch_id': branch_id}, None) for h in hols)
-    person = _with_disability([{'id': employee_id, 'gender': gender}])[0]
+    person = _with_disability(company_id, [{'id': employee_id, 'gender': gender}])[0]
     day = {'branch_id': branch_id, 'employment_type': None, 'branch': None}
     if any(_PER_DAY & set(s) for s in scopes.values()):
-        day = {**day_context([employee_id], d, d)(employee_id, d), 'branch_id': branch_id,
-               'branch': Branch.objects.filter(pk=branch_id).values('province', 'district', 'municipality').first()
+        day = {**day_context(company_id, [employee_id], d, d)(employee_id, d), 'branch_id': branch_id,
+               'branch': Branch.objects.for_company(company_id).filter(pk=branch_id)
+               .values('province', 'district', 'municipality').first()
                if branch_id else None}
-    mine = active_elections([employee_id]).get(str(employee_id)) if any(h['optional'] for h in hols) else None
+    mine = active_elections(company_id, [employee_id]).get(str(employee_id)) if any(h['optional'] for h in hols) else None
     return any(applies(h, person, day, scopes.get(str(h['id'])), mine) for h in hols)

@@ -79,7 +79,7 @@ def get_calendar(user: AuthUser, bs_year) -> dict:
     holidays = Holiday.objects.for_company(user.company_id).filter(
         Q(calendar_id=r['id']) | Q(calendar__isnull=True, local_date__range=(lo, hi)) if lo else Q(calendar_id=r['id']))
     entries = catalog_for(year) or ()
-    return {'calendar': _calendar_row(r), 'from': lo, 'to': hi, 'holidays': rows(holidays),
+    return {'calendar': _calendar_row(r), 'from': lo, 'to': hi, 'holidays': rows(user.company_id, holidays),
             'awaitingNotice': [{'key': e.key, 'nameEn': e.name_en, 'officialScope': e.official_scope,
                                 'sourceRef': e.source_ref(), 'note': e.note} for e in awaiting_notice(entries)]}
 
@@ -99,7 +99,7 @@ def create_calendar(user: AuthUser, body: dict) -> dict:
             audit('create', 'holiday_calendar', actor_id=user.id, row_id=cal.pk, after={'bsYear': b['bsYear'], 'status': DRAFT})
     except IntegrityError:
         raise ConflictError(f"BS {b['bsYear']} already has a holiday calendar") from None
-    return _calendar_row(_values(HolidayCalendar.objects.filter(pk=cal.pk)).get())
+    return _calendar_row(_values(HolidayCalendar.objects.for_company(cid).filter(pk=cal.pk)).get())
 
 
 def publish_calendar(user: AuthUser, bs_year, body: dict | None = None) -> dict:
@@ -116,10 +116,11 @@ def publish_calendar(user: AuthUser, bs_year, body: dict | None = None) -> dict:
             raise NotFoundError('holiday calendar not found')
         if cal.status == PUBLISHED:
             raise ConflictError(f'BS {year} is already published')
-        days = list(Holiday.objects.filter(calendar=cal).exclude(status=CANCELLED).values_list('local_date', flat=True))
+        days = list(Holiday.objects.for_company(cid).filter(calendar=cal).exclude(status=CANCELLED)
+                    .values_list('local_date', flat=True))
         note = (b.get('note') or '').strip() or cal.note
-        HolidayCalendar.objects.filter(pk=cal.pk).update(status=PUBLISHED, published_at=timezone.now(),
-                                                         published_by_id=user.id, note=note)
+        HolidayCalendar.objects.for_company(cid).filter(pk=cal.pk).update(status=PUBLISHED, published_at=timezone.now(),
+                                                                          published_by_id=user.id, note=note)
         audit('publish', 'holiday_calendar', actor_id=user.id, row_id=cal.pk, before={'status': DRAFT},
               after={'status': PUBLISHED, 'bsYear': year, 'holidays': len(days), 'note': note})
         queued = holiday_changed(cid, days, 'holiday_calendar_published')

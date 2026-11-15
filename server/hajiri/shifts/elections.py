@@ -67,8 +67,8 @@ def options(user: AuthUser, query: dict) -> dict:
     emp = Employee.objects.for_company(user.company_id).filter(pk=eid).values('id', 'gender').first()
     found = holiday_map(user.company_id, [emp], lo, hi, include_unelected=True)
     rows = [r for (_e, _d), group in sorted(found.items()) for r in group if r['optional']]
-    election_of = dict(HolidayElection.objects.filter(employee_id=eid, withdrawn_at__isnull=True,
-                                                      holiday_id__in=[r['id'] for r in rows])
+    election_of = dict(HolidayElection.objects.for_company(user.company_id)
+                       .filter(employee_id=eid, withdrawn_at__isnull=True, holiday_id__in=[r['id'] for r in rows])
                        .values_list('holiday_id', 'id'))
     out = []
     for r in rows:
@@ -98,7 +98,7 @@ def elect(user: AuthUser, body: dict) -> dict:
             raise NotFoundError('holiday not found')
         if not hol['optional']:
             raise BadRequestError('only an optional holiday can be elected; this one applies to everyone it covers')
-        if not in_force(Holiday.objects.filter(pk=hol['id'])).exists():
+        if not in_force(Holiday.objects.for_company(cid).filter(pk=hol['id'])).exists():
             raise BadRequestError('this holiday is cancelled or its calendar is not published yet')
         emp = Employee.objects.for_company(cid).filter(pk=eid).values('id', 'gender', 'disability').first()
         day = hol['local_date']
@@ -137,7 +137,7 @@ def withdraw(user: AuthUser, election_id: str) -> dict:
         ok, why = _may_change(user, eid, day)
         if not ok:
             raise ConflictError(why) if 'locked' in why or 'passed' in why else ForbiddenError(why)
-        HolidayElection.objects.filter(pk=pk).update(withdrawn_at=timezone.now(), withdrawn_by_id=user.id)
+        HolidayElection.objects.for_company(cid).filter(pk=pk).update(withdrawn_at=timezone.now(), withdrawn_by_id=user.id)
         audit('withdraw', 'holiday_election', actor_id=user.id, row_id=pk,
               before={'employeeId': eid, 'holidayId': str(row['holiday_id']), 'localDate': day.isoformat(),
                       'nameEn': row['holiday__name_en']},
