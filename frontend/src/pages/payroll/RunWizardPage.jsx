@@ -399,6 +399,12 @@ export default function RunWizardPage() {
           Decide in Settings, Payroll
         </Anchor>,
       );
+    if (b.code === 'night_premium')
+      out.push(
+        <Anchor key="night" component={Link} to="/settings?tab=attendance" size="xs">
+          Night premium in Settings, Attendance
+        </Anchor>,
+      );
     if (b.code === 'attendance_days_missing' && b.fixable)
       out.push(
         <Button

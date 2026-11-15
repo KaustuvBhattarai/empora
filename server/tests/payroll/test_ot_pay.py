@@ -11,7 +11,7 @@ from datetime import date
 from hajiri.db.models import RuleVersion
 from hajiri.payroll.services import approve_rule_version
 
-from .helpers import attendance_for, execute, line, one
+from .helpers import attendance_for, execute, line, one, post
 from .test_payroll_exceptions import P5, computed, period, slip, w  # noqa: F401  (w is the fixture)
 
 
@@ -39,6 +39,10 @@ def test_holiday_and_night_overtime_are_paid_at_their_rates(w):
     attendance_for(ram, P5[2], P5[3])
     ot_slip(ram, '2026-08-20', 120, 'working', night=(180, 0.25))    # night minutes capped at the 120 approved
     ot_slip(ram, '2026-08-22', 240, 'holiday')
+    pf = post(w['hr'], '/runs', {'periodId': period(w, P5)}).body['id']
+    night = next(x for x in post(w['hr'], f'/runs/{pf}/preflight').body['warnings'] if x['code'] == 'night_premium')
+    assert night['employees'] == ['E002'] and 'set the night premium rate to 0' in night['message']
+    assert post(w['hr'], f'/runs/{pf}/cancel', {'reason': 'checked the warning'}).status == 200
     run = computed(w, {'periodId': period(w, P5)})
     d = slip(w, run, ram)
     assert d['payslip']['ot_hours'] == '6.00'

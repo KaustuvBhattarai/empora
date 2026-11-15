@@ -335,6 +335,14 @@ def preflight(company_id: str, run: dict) -> dict:
             warnings.append({'code': 'ot_late_approved', 'count': sum(n for _, n, _ in late),
                              'message': 'Overtime from earlier periods approved after those runs were calculated is paid in this run',
                              'employees': [f'{code}: {to_fixed(D(m) / D(60), 2)} h' for code, _, m in late]})
+        # The night premium was a setting that paid nothing before this version: say so wherever it now pays.
+        night = sorted({code for code, ot in approved.filter(local_date__range=(p['start_ad'], p['end_ad']))
+                        .values_list('employee__emp_code', 'attendance_day__ot') if _night_ot(ot, 1)[0]})
+        if night:
+            warnings.append({'code': 'night_premium', 'count': len(night), 'employees': night,
+                             'message': 'Overtime worked in the night window is paid with the night premium of the attendance policy. '
+                                        'Hajiri did not pay this premium before; to leave it unpaid, set the night premium rate to 0 '
+                                        'in Settings > Attendance before calculating'})
     from hajiri.expenses.payroll import payout_preview, preview_message
     assigned = [e['id'] for e in emps if e['assignment']]
     payouts = payout_preview(company_id, run['id'], run['run_type'], assigned)
