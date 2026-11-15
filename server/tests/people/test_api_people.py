@@ -373,7 +373,10 @@ def test_directory_without_personal_data_search_and_filters(world):
     promote_and_transfer(a, s)
     a['hr'].put(f'/people/{w.sita_id}/profile/contact', {'personalPhone': '+977 9800000001'})
     d = a['peer'].get('/people/directory')
-    assert d.status_code == 200 and set(d.json()) == {'people'}
+    assert d.status_code == 200 and set(d.json()) == {'people', 'total', 'limit', 'offset', 'more'}
+    assert d.json()['total'] == len(d.json()['people']) and d.json()['more'] is False      # the true count, nothing cut
+    first = a['peer'].get('/people/directory', limit=1).json()
+    assert len(first['people']) == 1 and first['total'] == d.json()['total'] and first['more'] is (first['total'] > 1)
     me = next(p for p in d.json()['people'] if p['id'] == w.sita_id)
     assert me['designation'] == 'Software Engineer II' and me['unit_name'] == 'Web' and isinstance(me['manager_name'], str)
     assert '9800000001' not in d.content.decode()
