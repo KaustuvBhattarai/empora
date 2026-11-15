@@ -84,9 +84,11 @@ export function CareerTimeline({ employeeId, canEdit, onChanged }) {
         ...(form.note.trim() ? { note: form.note.trim() } : {}),
       });
       toast.ok(
-        r.event.status === 'scheduled'
-          ? `Scheduled for ${fmtAd(form.effectiveDate)}. It applies automatically on that day.`
-          : 'Recorded and applied.',
+        r.pending
+          ? 'Sent for a second HR approval. It is recorded once another HR user approves it.'
+          : r.event.status === 'scheduled'
+            ? `Scheduled for ${fmtAd(form.effectiveDate)}. It applies automatically on that day.`
+            : 'Recorded and applied.',
       );
       setForm(null);
       await q.reload();

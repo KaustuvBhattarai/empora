@@ -11,7 +11,7 @@ import pytest
 from hajiri.core.auth import AuthUser
 from hajiri.core.clock import npt_today
 from tests.support.sql import execute, one
-from tests.web.factories import make_company, make_employee, make_user
+from tests.web.factories import make_company, make_employee, make_user, set_safeguards
 from tests.web.fixtures import *  # noqa: F401,F403
 
 PNG = 'data:image/png;base64,' + base64.b64encode(bytes([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) + b'tiny-avatar').decode()
@@ -48,6 +48,9 @@ def build_world(join_days_ago: int | None = None) -> World:
     from hajiri.company_settings.seed import seed_defaults
     co = make_company('DEMO', 'Demo Pvt. Ltd.')
     seed_defaults(str(co.id))   # setup-db.ts seedDefaults: approval chains (profile change -> HR, resignation -> manager, HR)
+    # The four-eyes switches are seeded on since SEC-A-03/A-04; these suites act as one HR user from end to end, so
+    # the company keeps them off as test setup (the safeguard tests switch them on through an administrator).
+    set_safeguards(co, maker_checker=False, separate_approver=False)
     br = str(one("INSERT INTO branch (company_id, code, name_en) VALUES (%s, 'KTM', 'Kathmandu') RETURNING id", [co.id])['id'])
     ram = make_employee(co, code='E002', name='Ram Bahadur', branch=br)
     sita = make_employee(co, code='E001', name='Sita Sharma', branch=br, manager=ram)

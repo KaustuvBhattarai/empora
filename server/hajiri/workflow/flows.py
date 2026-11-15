@@ -127,7 +127,22 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
 REQUEST_TYPE_SET = frozenset(t.type for t in REQUEST_TYPES)
 REQUEST_TYPE_BY_KEY = {t.type: t for t in REQUEST_TYPES}
 
-DEFAULT_STEPS: list[dict] = [{'kind': 'manager', 'role': 'manager'}]
+# The chain a request type falls back to when the company has no flow and no default for it (SEC-A-27 note 2): the
+# chain the type ships with, and HR for anything else. It used to be the line manager for every type, which would send
+# HR-only requests (profile changes, job offers, tax declarations) to managers.
+_MANAGER = [{'role': 'manager'}]
+_MANAGER_THEN_HR = [{'role': 'manager'}, {'role': 'hr'}]
+FALLBACK_STEPS: dict[str, list[dict]] = {
+    'leave_request': _MANAGER, 'regularisation_request': _MANAGER, 'ot_request': _MANAGER, 'timesheet': _MANAGER,
+    'shift_swap': _MANAGER, 'training_nomination': _MANAGER,
+    'resignation': _MANAGER_THEN_HR, 'expense_claim': _MANAGER_THEN_HR, 'travel_request': _MANAGER_THEN_HR,
+    'travel_settlement': _MANAGER_THEN_HR,
+}
+DEFAULT_STEPS: list[dict] = [{'kind': 'role', 'role': 'hr'}]
+
+
+def fallback_steps(object_type: str) -> list[dict]:
+    return FALLBACK_STEPS.get(object_type) or DEFAULT_STEPS
 
 
 # ---------------------------------------------------------------- choosing the flow
@@ -248,13 +263,14 @@ def _pick(flows: list[dict], employee_id: str | None, subject) -> dict | None:
 
 
 def choose_flow(company_id: str, object_type: str, employee_id: str | None) -> ChosenFlow:
-    """The flow for this request: most specific matching conditional flow, else the company default, else the reporting line."""
+    """The flow for this request: most specific matching conditional flow, else the company default, else the type's
+    shipped chain (fallback_steps: HR for types it does not know)."""
     row = _pick(list(_active_flows(company_id).filter(object_type=object_type).values(*_FLOW_FIELDS)), employee_id, subject_of)
     if row:
         return ChosenFlow(row['steps'], str(row['id']), row['name'])
     steps = (WorkflowDefinition.objects.for_company(company_id).filter(object_type=object_type)
              .values_list('steps', flat=True).first())
-    return ChosenFlow(steps or DEFAULT_STEPS, None, None)
+    return ChosenFlow(steps or fallback_steps(object_type), None, None)
 
 
 class FlowChooser:
@@ -277,7 +293,7 @@ class FlowChooser:
         row = _pick(self.flows.get(object_type, []), employee_id, self._subject)
         if row:
             return ChosenFlow(row['steps'], str(row['id']), row['name'])
-        return ChosenFlow(self.defaults.get(object_type) or DEFAULT_STEPS, None, None)
+        return ChosenFlow(self.defaults.get(object_type) or fallback_steps(object_type), None, None)
 
 
 def steps_for_amount(steps: list[dict], amount) -> list[dict]:

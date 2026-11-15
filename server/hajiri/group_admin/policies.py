@@ -19,7 +19,7 @@ from django.db import transaction
 from django.db.models import F, Max, OuterRef, Subquery
 from django.db.models.functions import Now
 
-from hajiri.core import settings_store
+from hajiri.core import safeguards, settings_store
 from hajiri.core.audit import audit
 from hajiri.core.auth import AuthUser
 from hajiri.core.clock import npt_today
@@ -419,6 +419,7 @@ def apply(actor: AuthUser, body: dict) -> dict:
             written = []
             for r in s['rows']:
                 item = r['item']
+                before = None
                 if r['action'] == 'create':
                     row_id = sec.create(tgt, item)
                     audit('create', sec.table, actor_id=actor.id, row_id=row_id,
@@ -431,6 +432,10 @@ def apply(actor: AuthUser, body: dict) -> dict:
                 else:
                     continue
                 written.append(item)
+                if isinstance(sec, Setting) and sec.setting in safeguards.KEYS:
+                    # A four-eyes switch or the sign-in policy changed with the copy: the company's administrators are told.
+                    safeguards.notify_copied(tgt.company_id, actor, sec.setting, (before or {}).get('value'),
+                                             item.values['value'], plan['source'].name_en)
             if written:
                 sec.after_apply(tgt, written)
         counts = {a: sum(1 for s in p['sections'] for r in s['rows'] if r['action'] == a) for a in ACTIONS}

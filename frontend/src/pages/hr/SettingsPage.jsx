@@ -17,6 +17,7 @@ import {
 import { IconEye, IconLock, IconPlus } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { settings as settingsApi } from '../../api';
+import { useAuth } from '../../auth/AuthProvider';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { SecurityPolicySettings } from '../../components/SecurityPolicySettings';
@@ -267,13 +268,33 @@ function AttendanceRules({ value, onSaved }) {
   );
 }
 
+/**
+ * A settings form for one key. A field marked `safeguard` (a four-eyes control such as a separate payroll approver)
+ * can be changed only by an administrator, and switching it off needs a reason, which is recorded and sent to the
+ * other administrators.
+ */
 function GenericSettings({ settingKey, title, description, value, fields, onSaved }) {
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('admin');
   const [p, setP] = useState(value);
+  const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => setP(value), [value]);
+  useEffect(() => {
+    setP(value);
+    setReason('');
+  }, [value]);
+  const offNow = fields.filter((f) => f.safeguard && value?.[f.key] === false);
+  const turningOff = fields.filter((f) => f.safeguard && value?.[f.key] !== false && p[f.key] === false);
   const control = (f) => {
     if (f.type === 'boolean')
-      return <Switch checked={!!p[f.key]} onChange={(e) => setP({ ...p, [f.key]: e.currentTarget.checked })} aria-label={f.label} />;
+      return (
+        <Switch
+          checked={!!p[f.key]}
+          disabled={!!f.safeguard && !isAdmin}
+          onChange={(e) => setP({ ...p, [f.key]: e.currentTarget.checked })}
+          aria-label={f.label}
+        />
+      );
     if (f.type === 'number')
       return (
         <NumberInput
@@ -306,21 +327,44 @@ function GenericSettings({ settingKey, title, description, value, fields, onSave
   };
   return (
     <Stack gap="lg">
+      {offNow.map((f) => (
+        <Alert key={f.key} color="orange" variant="light" title={`${f.label}: off`}>
+          {f.offWarning ?? 'This four-eyes safeguard is switched off.'}{' '}
+          {isAdmin ? 'Switch it back on below.' : 'Only an administrator can switch it back on.'}
+        </Alert>
+      ))}
       <SettingsSection title={title} {...(description ? { description } : {})}>
         {fields.map((f) => (
-          <SettingRow key={f.key} label={f.label} {...(f.hint ? { description: f.hint } : {})}>
+          <SettingRow
+            key={f.key}
+            label={f.label}
+            {...(f.hint || (f.safeguard && !isAdmin)
+              ? { description: [f.hint, f.safeguard && !isAdmin ? 'Only an administrator can change this.' : null].filter(Boolean).join(' ') }
+              : {})}
+          >
             {control(f)}
           </SettingRow>
         ))}
+        {turningOff.length ? (
+          <TextInput
+            mt="md"
+            label={`Why switch off ${turningOff.map((f) => f.label.toLowerCase()).join(' and ')}?`}
+            description="Required. The reason is recorded in the audit log and sent to the other administrators."
+            value={reason}
+            onChange={(e) => setReason(e.currentTarget.value)}
+          />
+        ) : null}
       </SettingsSection>
       <Group justify="flex-end">
         <Button
           loading={busy}
+          disabled={turningOff.length > 0 && reason.trim().length < 10}
           onClick={async () => {
             setBusy(true);
             try {
               const body = {};
               for (const [k, v] of Object.entries(p)) if (v !== '' && v !== undefined) body[k] = v;
+              if (turningOff.length) body.reason = reason.trim();
               await settingsApi.put(settingKey, body);
               toast.ok('Settings saved.');
               onSaved();
@@ -451,7 +495,9 @@ export default function SettingsPage() {
                   key: 'separateApprover',
                   label: 'A different HR user approves',
                   type: 'boolean',
-                  hint: 'The person who prepares a pay run cannot also approve it.',
+                  safeguard: true,
+                  hint: 'Whoever creates, calculates, reviews or adds inputs to a pay run cannot also approve it.',
+                  offWarning: 'One person can prepare and approve the same pay run.',
                 },
                 {
                   key: 'publishOnLock',

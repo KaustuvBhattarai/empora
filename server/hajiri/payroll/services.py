@@ -354,13 +354,10 @@ def list_assignments(user: AuthUser, query: dict) -> dict:
     return {'assignments': out}
 
 
-def create_assignment(user: AuthUser, body: dict) -> dict:
-    require_payroll(user)
-    b = plain(validate(AssignmentIn, body))
-    cid = _cid(user)
+def _checked_assignment(cid: str, b: dict) -> list[dict]:
+    """The structure version's components once the assignment is known to be valid (employee, structure, amounts)."""
     if not _employee_in(cid, b['employeeId']):
         raise NotFoundError('employee not found')
-    assert_not_self(user, b['employeeId'], 'another HR or payroll user must set your own salary')
     sv = SalaryStructureVersion.objects.for_company(cid).filter(pk=b['structureVersionId']).values_list('components', flat=True).first()
     if sv is None:
         raise NotFoundError('salary structure version not found')
@@ -370,20 +367,71 @@ def create_assignment(user: AuthUser, body: dict) -> dict:
         raise BadRequestError(f"not components of this salary structure: {', '.join(unknown)}")
     if not b['baseAmounts']:
         raise BadRequestError('baseAmounts needs at least one component amount')
+    return sv
+
+
+def _write_assignment(b: dict, actor_id: str, extra_audit: dict | None = None) -> None:
     start = b['from']
+    # Close the current open assignment the day before and open the new one (effective-dated, plan §9.1).
+    mine = SalaryAssignment.objects.filter(employee_id=b['employeeId'])
+    (mine.filter(valid__upper_inf=True, valid__startswith__lt=start)
+     .update(valid=Func(Func(F('valid'), function='lower'), Value(start, output_field=DateField()), function='daterange',
+                        output_field=SalaryAssignment._meta.get_field('valid'))))
+    mine.filter(valid__startswith__gte=start).delete()
+    SalaryAssignment.objects.create(employee_id=b['employeeId'], structure_version_id=b['structureVersionId'],
+                                    valid=DateRange(start, None), base_amounts=b['baseAmounts'], created_by_id=actor_id)
+    (SalaryStructureVersion.objects.filter(pk=b['structureVersionId'])
+     .update(frozen_at=Coalesce(F('frozen_at'), Now())))
+    audit('create', 'salary_assignment', actor_id=actor_id, row_id=b['employeeId'],
+          after={**b, 'baseAmounts': '***', **(extra_audit or {})})
+
+
+def _assignment_changes(cid: str, b: dict) -> list[dict]:
+    """What the approving HR user sees for a salary request: structure, start and each amount against the current one."""
+    cur = (SalaryAssignment.objects.filter(employee_id=b['employeeId'], valid__upper_inf=True)
+           .values('base_amounts', name=F('structure_version__structure__name_en')).first()) or {}
+    new_name = (SalaryStructureVersion.objects.for_company(cid).filter(pk=b['structureVersionId'])
+                .values_list('structure__name_en', flat=True).first())
+    old_amounts = cur.get('base_amounts') or {}
+    out = [{'field': 'structure', 'label': 'Salary structure', 'from': cur.get('name'), 'to': new_name},
+           {'field': 'from', 'label': 'Effective from', 'from': None, 'to': b['from']}]
+    for code in sorted(set(old_amounts) | set(b['baseAmounts'])):
+        frm, to = old_amounts.get(code), b['baseAmounts'].get(code)
+        if frm != to:
+            out.append({'field': code, 'label': code, 'from': None if frm is None else str(frm), 'to': None if to is None else str(to)})
+    return out
+
+
+def create_assignment(user: AuthUser, body: dict) -> dict:
+    """POST /payroll/assignments. With people.policy.makerChecker on (the default) the new salary waits for a different
+    HR user's approval in the approval inbox (SEC-C-03): {'ok', 'pending': True, 'requestId'}."""
+    from hajiri.people.change_requests import create_change_request
+    from hajiri.people.service import people_policy
+    require_payroll(user)
+    b = plain(validate(AssignmentIn, body))
+    cid = _cid(user)
+    assert_not_self(user, b['employeeId'], 'another HR or payroll user must set your own salary')
+    _checked_assignment(cid, b)
+    if people_policy(cid)['makerChecker']:
+        with transaction.atomic():
+            created = create_change_request(company_id=cid, employee_id=b['employeeId'], requested_by=user.id, section='salary',
+                                            value=b, reason='Salary set by HR', by_hr=True, changes=_assignment_changes(cid, b))
+            audit('create', 'profile_change_request', actor_id=user.id, row_id=created['id'],
+                  after={'section': 'salary', 'employeeId': b['employeeId'], 'from': b['from'], 'byHr': True})
+        return {'ok': True, 'pending': True, 'requestId': created['id']}
     with transaction.atomic():
-        # Close the current open assignment the day before and open the new one (effective-dated, plan §9.1).
-        mine = SalaryAssignment.objects.filter(employee_id=b['employeeId'])
-        (mine.filter(valid__upper_inf=True, valid__startswith__lt=start)
-         .update(valid=Func(Func(F('valid'), function='lower'), Value(start, output_field=DateField()), function='daterange',
-                            output_field=SalaryAssignment._meta.get_field('valid'))))
-        mine.filter(valid__startswith__gte=start).delete()
-        SalaryAssignment.objects.create(employee_id=b['employeeId'], structure_version_id=b['structureVersionId'],
-                                        valid=DateRange(start, None), base_amounts=b['baseAmounts'], created_by_id=user.id)
-        (SalaryStructureVersion.objects.filter(pk=b['structureVersionId'])
-         .update(frozen_at=Coalesce(F('frozen_at'), Now())))
-        audit('create', 'salary_assignment', actor_id=user.id, row_id=b['employeeId'], after={**b, 'baseAmounts': '***'})
+        _write_assignment(b, user.id)
     return {'ok': True}
+
+
+def apply_salary_request(*, company_id: str, employee_id: str, value: dict, actor_id: str, requested_by: str,
+                         request_id: str) -> None:
+    """An approved maker-checker salary (people.change_requests): checked again and written as the approver."""
+    b = plain(validate(AssignmentIn, value))
+    if b['employeeId'] != str(employee_id):
+        raise ConflictError('this salary request does not match its employee')
+    _checked_assignment(company_id, b)
+    _write_assignment(b, actor_id, {'requestedBy': requested_by, 'requestId': request_id})
 
 
 # ---------------------------------------------------------------- declarations and loans

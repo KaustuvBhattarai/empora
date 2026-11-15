@@ -29,9 +29,15 @@ def platform_caches():
 
 @pytest.fixture
 def demo(db):
-    """Company DEMO with a branch, the GEN shift, Sita and Ram, device DEMO-01, the BS calendar and the defaults."""
+    """Company DEMO with a branch, the GEN shift, Sita and Ram, device DEMO-01, the BS calendar and the defaults.
+
+    The two four-eyes switches (payroll.policy.separateApprover, people.policy.makerChecker) are seeded ON for a new
+    company since SEC-A-03/A-04. Most tests here act as one HR user from end to end, so DEMO keeps them off as test
+    setup; the safeguard tests switch them on with tests.web.factories.set_safeguards."""
     from hajiri.company_settings.demo import DEMO, seed_demo
+    from tests.web.factories import set_safeguards
     seed_demo()
+    set_safeguards(DEMO['company_id'], maker_checker=False, separate_approver=False)
     return DEMO
 
 

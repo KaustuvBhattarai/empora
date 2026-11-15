@@ -28,7 +28,7 @@ from hajiri.core.bsdate import bs_month_name
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnprocessableError
 from hajiri.core.scoping import as_uuid
 from hajiri.core.settings_store import get_setting
-from hajiri.db.models import (AttendanceDay, Employee, LeaveLedger, LeaveRequest, Loan, LoanInstallment, OtSlip, PayrollInput,
+from hajiri.db.models import (AttendanceDay, AuditLog, Employee, LeaveLedger, LeaveRequest, Loan, LoanInstallment, OtSlip, PayrollInput,
                               PayrollPeriod, PayrollRun, Payslip, PayslipLine, RegularisationRequest, SalaryAssignment,
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from hajiri.notifications.service import notify, user_id_for_employee
@@ -107,7 +107,8 @@ def payroll_policy(company_id: str) -> dict:
         'includeEmployerContributionInIncome': v.get('includeEmployerContributionInIncome') is not False,
         'fullTime': True,
         'payDay': num('payDay', 25),
-        'separateApprover': v.get('separateApprover') is True,
+        # Four-eyes is on unless an administrator saved it off (SEC-A-04; a company that never saved the setting has it on).
+        'separateApprover': v.get('separateApprover') is not False,
         'encashmentDivisor': 'bs_days' if enc is None else (str(enc) if not isinstance(enc, bool) else str(enc).lower()),
         'publishOnLock': v.get('publishOnLock') is True,
     }
@@ -657,20 +658,39 @@ def review_run(company_id: str, run_id: str, actor_id: str, notes: str | None = 
     audit('review', 'payroll_run', actor_id=actor_id, row_id=run['id'])
 
 
+# Audit actions on a run that make someone one of its preparers (with review_run's maker_id).
+PREPARER_ACTIONS = ('create', 'compute', 'preflight_override', 'inputs', 'review')
+
+
+def run_preparers(run: dict) -> set[str]:
+    """Everyone who created, calculated, overrode the pre-flight check of, added inputs to or reviewed the run."""
+    ids = {str(a) for a in AuditLog.objects.filter(table_name='payroll_run', row_id=str(run['id']), action__in=PREPARER_ACTIONS,
+                                                   actor_id__isnull=False).values_list('actor_id', flat=True)}
+    if run.get('maker_id'):
+        ids.add(str(run['maker_id']))
+    return ids
+
+
 @transaction.atomic
 def approve_run(company_id: str, run_id: str, approver_id: str, roles) -> dict:
     """
-    HR sign-off: payroll is owned by HR, with no finance step. The approver may be the person who prepared the run
-    unless payroll.policy.separateApprover is on, in which case a different HR user must approve.
+    HR sign-off: payroll is owned by HR, with no finance step. With payroll.policy.separateApprover on (the default,
+    SEC-A-04) nobody who prepared the run (run_preparers) approves it; when no other HR user or administrator could,
+    the refusal says how to unblock it. An administrator can switch the policy off, with a reason.
     """
+    from hajiri.core.safeguards import no_one_else
+    from hajiri.notifications.service import user_ids_with_role
     run = get_run(company_id, run_id)
     if run['status'] != RunStatus.REVIEWED:
         raise ConflictError(f"run is {run['status']}; review it first")
     if 'hr' not in roles and 'admin' not in roles:
         raise ForbiddenError('approval requires the HR role')
     policy = payroll_policy(company_id)
-    if policy['separateApprover'] and run['maker_id'] == str(approver_id):
-        raise ForbiddenError('company policy requires a different HR user to approve this run')
+    preparers = run_preparers(run) if policy['separateApprover'] else set()
+    if str(approver_id) in preparers:
+        if not [u for u in user_ids_with_role(company_id, 'hr') if u not in preparers]:
+            raise ConflictError(no_one_else('separateApprover', 'approve this pay run (everyone with the HR role prepared it)'))
+        raise ForbiddenError('a different HR user must approve this run: you created, calculated, reviewed or added inputs to it')
     payload = json.dumps({'runId': run['id'], 'totals': run['totals'], 'approverId': approver_id, 'at': iso_ms(datetime.now(timezone.utc))},
                          separators=(',', ':'), ensure_ascii=False)
     signature = 'sha256:' + hashlib.sha256(payload.encode()).hexdigest()

@@ -88,6 +88,14 @@ def register_summariser(object_type: str, fn: Summariser) -> None:
 
 register_summary = register_summariser
 
+# fn(instance) -> bool: the request is HR's alone (e.g. a salary or separation awaiting a second HR user). Only HR users
+# it is not about, its approvers and those who already acted can read it; its subject and line manager cannot.
+_restricted: dict[str, Callable[[dict], bool]] = {}
+
+
+def register_restricted(object_type: str, fn: Callable[[dict], bool]) -> None:
+    _restricted[object_type] = fn
+
 
 def npt_today() -> str:
     """Today's calendar date in Nepal as 'YYYY-MM-DD'."""
@@ -199,12 +207,20 @@ def can_act(user: AuthUser, inst: dict, cache: dict | None = None) -> bool:
 
 
 def can_view(user: AuthUser, inst: dict) -> bool:
-    """Who may read an approval: HR, the subject, the subject's line manager, a current approver, or anyone who already acted."""
+    """Who may read an approval: HR, the subject, the subject's line manager, a current approver, or anyone who already
+    acted. A restricted request (register_restricted) is not shown to its subject or their manager."""
     if user.company_id != str(inst['company_id']):
         return False
+    emp = inst.get('employee_id')
+    restricted = _restricted.get(inst['object_type'])
+    if restricted and restricted(inst):
+        if emp and user.employee_id == str(emp):
+            return False
+        if has_role(user, 'hr') or can_act(user, inst):
+            return True
+        return ApprovalAction.objects.filter(Q(actor_id=user.id) | Q(on_behalf_of=user.id), instance_id=inst['id']).exists()
     if has_role(user, 'hr'):
         return True
-    emp = inst.get('employee_id')
     if emp and user.employee_id == str(emp):
         return True
     if emp and user.employee_id and has_role(user, 'manager') and is_manager_of(user.employee_id, str(emp)):

@@ -5,7 +5,7 @@ FloatField and BooleanField coerce strings, which the TS API refused.
 
     class PolicyIn(StrictSerializer):
         payDay = JsonNumber(integer=True, min_value=1, max_value=32, default=25)
-        separateApprover = JsonBool(default=False)
+        separateApprover = JsonBool(default=True)
 """
 from __future__ import annotations
 
