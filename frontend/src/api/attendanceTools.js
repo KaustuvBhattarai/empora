@@ -21,5 +21,8 @@ export const attendanceTools = {
   checkUpload: (csv) => post('/attendance-tools/upload/check', { csv }),
   importUpload: (csv, reason, filename) => post('/attendance-tools/upload/import', { csv, reason, ...(filename ? { filename } : {}) }),
   uploads: () => get('/attendance-tools/uploads'),
+  // Hand-entered attendance (manual punches and uploads) past the daily limits waits for a second HR user (SEC-C-03).
+  changeRequests: (status) => get('/attendance-tools/change-requests', status ? { status } : undefined),
+  cancelChangeRequest: (id) => post(`/attendance-tools/change-requests/${id}/cancel`),
   whosOut: (days = 7) => get('/attendance-tools/whos-out', { days }),
 };

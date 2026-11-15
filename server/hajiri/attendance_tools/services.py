@@ -32,10 +32,11 @@ from django.db.models import Case, Count, Exists, F, OuterRef, Q, Subquery, Sum,
 from django.db.models.functions import Coalesce, Now
 
 from engines.attendance import MIN_MS, local_date_of, local_time_ms
-from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, bs_to_ad, parse_bs, weekday_of
+from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, bs_to_ad, parse_bs
 
 from hajiri.attendance.repo import latest_days, resolve_shift
 from hajiri.attendance.service import date_range, is_attendance_locked, recompute_for_punch
+from hajiri.attendance.weekly_off import is_weekly_off, roster_cell
 from hajiri.core.audit import audit
 from hajiri.core.auth import MODULE_ROLES, AuthUser, company_id_of, has_module, has_role, manages
 from hajiri.core.bsdate import bs_month_name, bs_range
@@ -126,7 +127,7 @@ def assert_clock_in_allowed(*, company_id: str, employee_id: str, at_ms: int, di
          .values('weekly_off_days', 'gender', 'branch_id').first())
     if not e:
         return
-    if weekday_of(local_date) in (e['weekly_off_days'] or []):
+    if is_weekly_off(local_date, e['weekly_off_days'], roster_cell(employee_id, local_date)):
         return
     for_everyone = Q(gender_scope=Holiday.GenderScope.ALL)
     if (Holiday.objects.for_company(company_id).filter(Q(branch__isnull=True) | Q(branch_id=e['branch_id']), local_date=day, optional=False)
@@ -701,9 +702,19 @@ def get_policy(user: AuthUser) -> dict:
 
 
 def put_policy(user: AuthUser, body: dict) -> dict:
+    """Save the attendance rules. The second-approval limits are an administrator's to change, with a reason to switch
+    them off or raise one (attendance_tools.second_approval); a body without them keeps the saved ones."""
+    from hajiri.core.safeguards import pop_reason
+
+    from . import second_approval as second
     _require_module(user, 'attendance')
     company_id = company_id_of(user)
+    body, reason = pop_reason(body)
     b = plain(validate(ExtrasPolicyIn, body))
+    before = extras_policy(company_id)
+    if not isinstance(body, dict) or 'secondApproval' not in body:
+        b['secondApproval'] = before['secondApproval']
+    change = second.check_limits_change(user, before['secondApproval'], b['secondApproval'], reason)
     ids = b['latePenalty']['leaveTypeIds']
     if ids:
         t = list(LeaveType.objects.for_company(company_id).filter(pk__in=ids).values('paid', 'event_days'))
@@ -712,9 +723,10 @@ def put_policy(user: AuthUser, body: dict) -> dict:
         if any(not x['paid'] or x['event_days'] is not None for x in t):
             raise BadRequestError('penalties can only be taken from paid leave with a balance')
     with transaction.atomic():
-        before = extras_policy(company_id)
         save_extras_policy(company_id, b, user.id)
-        audit('update', 'company_setting', actor_id=user.id, row_id=company_id, before={EXTRAS_KEY: before}, after={EXTRAS_KEY: b})
+        audit('update', 'company_setting', actor_id=user.id, row_id=company_id, before={EXTRAS_KEY: before},
+              after={EXTRAS_KEY: b, **({'_safeguards': change} if change else {})})
+    second.notify_limits_change(company_id, user, change)
     return {'policy': b}
 
 
@@ -870,16 +882,56 @@ def upload_import(user: AuthUser, body: dict) -> dict:
                               {'rows': [{'line': x['line'], 'errors': x['errors']} for x in bad]})
     if not checked['rows']:
         raise BadRequestError('there are no rows to import')
+    from . import second_approval as second
+    rows = checked['rows']
+    people = sorted({x['employeeId'] for x in rows})
+    dates = sorted({x['date'] for x in rows})
+    filename = b.get('filename') or None
     # All or nothing: a failure part-way must not leave punches behind with no upload on record (a retry would then
     # count them as duplicates and skip recomputing their days).
     with transaction.atomic():
-        out = import_upload(company_id, checked['rows'], b['reason'], user.id)
-        up = AttendanceUpload.objects.create(company_id=company_id, filename=b.get('filename') or None, reason=b['reason'],
-                                             rows_total=len(checked['rows']), punches=out['punches'],
+        # An upload that would take what this person entered by hand today past the limits waits for a second HR user
+        # (SEC-C-03): the file is kept with the request and checked again when it is approved.
+        second.lock_maker(user.id)
+        over = second.over_limit(company_id, user.id, len(rows), people, dates)
+        if over:
+            return {**second.request(
+                user=user, company_id=company_id, kind=second.Kind.UPLOAD,
+                payload={'csv': b['csv'], 'filename': filename, 'reason': b['reason']}, reason=b['reason'],
+                rows=len(rows), employee_ids=people, dates=dates, over=over,
+                body=(f"{user.name or user.email} uploaded {len(rows)} attendance rows for {len(people)} people over "
+                      f"{len(dates)} dates{f' ({filename})' if filename else ''}: {b['reason']}")),
+                'rows': len(rows), 'employees': len(people), 'days': len(dates)}
+        out = import_upload(company_id, rows, b['reason'], user.id)
+        up = AttendanceUpload.objects.create(company_id=company_id, filename=filename, reason=b['reason'],
+                                             rows_total=len(rows), punches=out['punches'],
                                              duplicates=out['duplicates'], uploaded_by_id=user.id)
         audit('attendance_upload', 'attendance_upload', actor_id=user.id, row_id=str(up.id),
-              after={'rows': len(checked['rows']), **out, 'reason': b['reason']})
-    return {'id': str(up.id), 'rows': len(checked['rows']), **out}
+              after={'rows': len(rows), **out, 'reason': b['reason']})
+        second.record_applied(user=user, company_id=company_id, kind=second.Kind.UPLOAD,
+                              payload={'uploadId': str(up.id), 'filename': filename}, reason=b['reason'], rows=len(rows),
+                              employee_ids=people, dates=dates, result={'uploadId': str(up.id), **out})
+    return {'id': str(up.id), 'rows': len(rows), **out}
+
+
+def apply_upload(*, company_id: str, payload: dict, maker_id: str, approver_id: str, request_id: str) -> dict:
+    """An upload a second HR user approved (inside the decision's transaction): the file is checked again as its maker
+    sent it (a day locked by payroll since, or someone who left, stops it), then imported as one upload, recorded
+    against the approver with the maker named."""
+    maker_employee = AppUser.objects.filter(pk=maker_id).values_list('employee_id', flat=True).first()
+    checked = check_upload(company_id, payload['csv'], str(maker_employee) if maker_employee else None)
+    bad = [x for x in checked['rows'] if x['errors']]
+    if checked['errors'] or bad or not checked['rows']:
+        raise ConflictError(f"{len(bad) or 'some'} row(s) of this upload can no longer be imported (for example a day "
+                            'payroll has locked since it was sent); reject it so that it can be corrected and uploaded again')
+    out = import_upload(company_id, checked['rows'], payload['reason'], maker_id)
+    up = AttendanceUpload.objects.create(company_id=company_id, filename=payload.get('filename') or None,
+                                         reason=payload['reason'], rows_total=len(checked['rows']), punches=out['punches'],
+                                         duplicates=out['duplicates'], uploaded_by_id=maker_id)
+    audit('attendance_upload', 'attendance_upload', actor_id=approver_id, row_id=str(up.id),
+          after={'rows': len(checked['rows']), **out, 'reason': payload['reason'], 'requestedBy': maker_id,
+                 'requestId': request_id})
+    return {'uploadId': str(up.id), 'rows': len(checked['rows']), **out}
 
 
 def uploads(user: AuthUser) -> dict:

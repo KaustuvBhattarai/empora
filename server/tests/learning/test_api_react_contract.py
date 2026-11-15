@@ -165,7 +165,10 @@ def test_reports_as_the_admin_page_reads_them(w):
     out = hr.post('/enrollments/assign', {'courseId': cid, 'employeeIds': [w.SITA, w.HARI]}).json()
     assert out == {'added': 2, 'skipped': 0}
     eid = next(e['id'] for e in sita.get('/enrollments').json()['enrollments'])
-    assert sita.post(f'/enrollments/{eid}/complete').json() == {'ok': True}
+    # Self-completion without an assessment needs evidence (SEC-A-27 note 7): the learner's uploaded file.
+    assert sita.post(f'/enrollments/{eid}/complete').status_code == 400
+    proof = files.upload(w.sita, {'purpose': 'training_certificate', 'filename': 'done.pdf', 'dataUrl': PDF})
+    assert sita.post(f'/enrollments/{eid}/complete', {'fileId': proof['id']}).json() == {'ok': True}
     assert sita.post(f'/enrollments/{eid}/feedback', {'rating': 5, 'comment': 'Good'}).json() == {'ok': True}
 
     # Expiring certificates (days as a number in the query string).

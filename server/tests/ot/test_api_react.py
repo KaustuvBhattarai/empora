@@ -75,10 +75,14 @@ def test_requests_create_list_and_cancel_with_the_cookie(world):
     assert r.status_code == 403
 
 
+# The TS columns, then what the pre-approval flow added (the day's pre-approval and pay-run state on a slip; the day's
+# detected overtime and what this user may do on a request).
 SLIP_KEYS = ['id', 'employee_id', 'emp_code', 'name_en', 'local_date', 'detected_min', 'approved_min', 'multiplier',
-             'day_type', 'status', 'posted_payslip_id', 'reviewed_by', 'reviewed_at', 'created_at']
+             'day_type', 'status', 'posted_payslip_id', 'reviewed_by', 'reviewed_at', 'created_at',
+             'request_id', 'request_status', 'preapproved_min', 'pay_run']
 REQUEST_KEYS = ['id', 'employee_id', 'emp_code', 'name_en', 'local_date', 'requested_min', 'approved_min', 'reason',
-                'status', 'workflow_instance_id', 'created_at', 'decided_at']
+                'status', 'workflow_instance_id', 'created_at', 'decided_at',
+                'slip_id', 'slip_status', 'detected_min', 'day_ot_min', 'can_decide', 'can_edit']
 REGISTER_KEYS = ['emp_code', 'name_en', 'local_date', 'bs_date', 'day_type', 'detected_min', 'approved_min',
                  'multiplier', 'status']
 TS_TIMESTAMP = r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$'

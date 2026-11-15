@@ -403,8 +403,29 @@ def require_module(user: AuthUser, module: str) -> None:
         raise ForbiddenError(f"requires role {' or '.join(MODULE_ROLES[module])}")
 
 
+LOCKED_DAY = ('this day is locked by payroll, so its attendance can no longer change; correct any pay difference in a '
+              'later pay run (supplementary or arrears)')
+
+
+def _manual_key(b: dict) -> str:
+    return sha256_hex(f"manual|{b['employeeId']}|{b['localDate']}|{b['time']}|{b['direction']}")
+
+
+def _insert_manual(company_id: str, emp_code: str, b: dict, at: int, raw: dict):
+    device = ensure_pseudo_device(company_id, 'MANUAL')
+    return insert_punch(
+        device_id=device['id'], device_sn=device['serialNo'], vendor=device['vendor'], device_user_pin=emp_code,
+        employee_id=b['employeeId'], punched_at=from_ms(at), device_local_time=npt_local_time(at), local_date=b['localDate'],
+        direction=b['direction'], verify_mode='manual', source='manual', raw=raw, idempotency_key=_manual_key(b))
+
+
 def manual(user: AuthUser, body: dict) -> tuple[int, dict]:
-    """HR manual entry with a reason; audited; day recomputed."""
+    """
+    HR manual entry with a reason; audited; day recomputed. A punch that would take what this person entered by hand
+    today past the company's limits waits for a second HR user instead (SEC-C-03, attendance_tools.second_approval):
+    202 {pending, requestId, message}, and nothing changes until it is approved.
+    """
+    from hajiri.attendance_tools import second_approval as second
     require_module(user, 'attendance')
     b = plain(validate(ManualIn, body))
     # Nobody adds punches to their own attendance, administrators included (SEC-A-02, SEC-C-03).
@@ -415,20 +436,49 @@ def manual(user: AuthUser, body: dict) -> tuple[int, dict]:
     if emp_code is None:
         raise NotFoundError('employee not found')
     if is_attendance_locked(b['employeeId'], b['localDate']):
-        raise ConflictError('this day is locked by payroll; raise a supplementary correction instead')
+        raise ConflictError(LOCKED_DAY)
     at = local_time_ms(b['localDate'], b['time'])
     with transaction.atomic():
-        device = ensure_pseudo_device(company_id, 'MANUAL')
-        ins = insert_punch(
-            device_id=device['id'], device_sn=device['serialNo'], vendor=device['vendor'], device_user_pin=emp_code,
-            employee_id=b['employeeId'], punched_at=from_ms(at), device_local_time=npt_local_time(at), local_date=b['localDate'],
-            direction=b['direction'], verify_mode='manual', source='manual', raw={'reason': b['reason'], 'enteredBy': user.id},
-            idempotency_key=sha256_hex(f"manual|{b['employeeId']}|{b['localDate']}|{b['time']}|{b['direction']}"))
+        if PunchEvent.objects.filter(idempotency_key=_manual_key(b), punched_at=from_ms(at)).exists():
+            return 200, {'duplicate': True}
+        second.lock_maker(user.id)
+        over = second.over_limit(company_id, user.id, 1, [b['employeeId']], [b['localDate']])
+        if over:
+            name = Employee.objects.filter(pk=b['employeeId']).values_list('name_en', flat=True).first()
+            return 202, {'duplicate': False, **second.request(
+                user=user, company_id=company_id, kind=second.Kind.MANUAL_PUNCH, payload=b, reason=b['reason'], rows=1,
+                employee_ids=[b['employeeId']], dates=[b['localDate']], over=over,
+                body=f"{user.name or user.email} entered a {'clock-in' if b['direction'] == 'in' else 'clock-out'} at "
+                     f"{b['time']} on {b['localDate']} for {name}: {b['reason']}")}
+        ins = _insert_manual(company_id, emp_code, b, at, {'reason': b['reason'], 'enteredBy': user.id})
         if ins is None:
             return 200, {'duplicate': True}
         audit('manual_punch', 'punch_event', actor_id=user.id, row_id=str(ins.id), after=b)
+        second.record_applied(user=user, company_id=company_id, kind=second.Kind.MANUAL_PUNCH, payload=b,
+                              reason=b['reason'], rows=1, employee_ids=[b['employeeId']], dates=[b['localDate']],
+                              result={'punchId': str(ins.id)})
     result = recompute_for_punch(b['employeeId'], at, str(ins.id))
     return 201, {'duplicate': False, 'punchId': str(ins.id), 'day': result.day.to_dict()}
+
+
+def apply_manual_punch(*, company_id: str, body: dict, maker_id: str, approver_id: str, request_id: str) -> dict:
+    """A manual punch a second HR user approved (inside the decision's transaction): the same checks again, then the
+    punch, recorded against the approver with the maker named."""
+    b = body
+    emp_code = Employee.objects.for_company(company_id).filter(pk=b['employeeId']).values_list('emp_code', flat=True).first()
+    if emp_code is None:
+        raise NotFoundError('employee not found')
+    if is_attendance_locked(b['employeeId'], b['localDate']):
+        raise ConflictError(f'{LOCKED_DAY}; reject this request')
+    at = local_time_ms(b['localDate'], b['time'])
+    ins = _insert_manual(company_id, emp_code, b, at, {'reason': b['reason'], 'enteredBy': maker_id,
+                                                       'approvedBy': approver_id, 'changeRequest': request_id})
+    if ins is None:
+        return {'duplicate': True}
+    audit('manual_punch', 'punch_event', actor_id=approver_id, row_id=str(ins.id),
+          after={**b, 'requestedBy': maker_id, 'requestId': request_id})
+    recompute_for_punch(b['employeeId'], at, str(ins.id))
+    return {'duplicate': False, 'punchId': str(ins.id)}
 
 
 def utc_now_iso() -> str:

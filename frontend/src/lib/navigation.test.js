@@ -102,7 +102,15 @@ describe('visibleNav per role', () => {
 
   it('adds the team pages for a manager, without the attendance-admin ones', () => {
     const m = menu(ROLE.manager);
-    expect(m.attendance).toEqual(['/attendance', '/attendance/from-home', '/attendance/visits', '/attendance/issues', '/attendance/fix']);
+    // Overtime: a line manager decides their team's pre-approvals and overtime slips.
+    expect(m.attendance).toEqual([
+      '/attendance',
+      '/attendance/from-home',
+      '/attendance/visits',
+      '/attendance/issues',
+      '/attendance/fix',
+      '/attendance/overtime',
+    ]);
     expect(m.leave).toEqual(['/leave']);
     expect(m.schedules).toEqual(['/attendance/rosters', '/attendance/timesheets']);
     expect(m.expenses).toEqual(['/expenses', '/expenses/travel']);
@@ -147,7 +155,7 @@ describe('visibleNav per role', () => {
 
     const a = menu(ROLE.attendance);
     expect(a.attendance).toHaveLength(8); // includes Punch review (SEC-B-05)
-    expect(a.leave).toEqual(['/leave', '/leave/history', '/leave/balances', '/leave/policies']);
+    expect(a.leave).toEqual(['/leave', '/leave/history', '/leave/balances', '/leave/policies', '/leave/year-end']);
     expect(a.schedules).toEqual(['/attendance/rosters', '/attendance/timesheets', '/attendance/projects']);
     // Shifts, terminals, phones and locations are HR-only routes (/settings, /relations): not offered.
     expect(a['attendance-setup']).toEqual(['/attendance/kiosks', '/attendance/penalties', '/attendance/upload']);
@@ -273,7 +281,7 @@ describe('breadcrumbs, titles and siblings', () => {
   });
   it('offers the visible siblings of a page', () => {
     expect(siblingsOf('/leave/history', ROLE.manager).map((p) => p.path)).toEqual(['/leave']);
-    expect(siblingsOf('/leave', ROLE.attendance)).toHaveLength(4);
+    expect(siblingsOf('/leave', ROLE.attendance)).toHaveLength(5);
   });
 });
 

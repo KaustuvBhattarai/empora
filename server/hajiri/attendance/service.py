@@ -17,13 +17,13 @@ from engines.attendance import (
     DEFAULT_POLICY, NPT_OFFSET_MIN, MIN_MS, AttendanceDay, AttendancePolicy, ComputeDayInput, DayContext, Flag,
     compute_day, local_date_of,
 )
-from engines.bs_calendar import weekday_of
 
 from hajiri.core.errors import BadRequestError, NotFoundError
 from hajiri.db.models import AttendanceDay, Employee, OtSlip, PayrollPeriod, RecomputeQueue
 
 from . import repo
 from .repo import latest_days  # noqa: F401 - the queryset of latest day versions, used by other modules
+from .weekly_off import is_weekly_off, roster_cell
 
 log = logging.getLogger('hajiri.attendance')
 
@@ -79,6 +79,11 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
         raise NotFoundError(f'employee {employee_id} not found')
     branch_id = repo.get_branch_id(employee_id, local_date)
     shift_resolved = repo.resolve_shift(employee_id, local_date)
+    # The roster decides the weekly off first (weekly_off.py); an "Off" cell is measured with the regular shift, so
+    # work on it counts as off-day work.
+    cell = roster_cell(employee_id, local_date)
+    if cell is None and shift_resolved is None:
+        shift_resolved = repo.regular_shift(employee_id, local_date)
     punches = repo.get_punches_around(employee_id, local_date)
     leave = repo.approved_leave(employee_id, local_date)
     wfh = repo.approved_wfh(employee_id, local_date)
@@ -97,10 +102,12 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
     unscheduled = employed and shift_resolved is None and not repo.has_schedule(employee_id, local_date)
 
     ctx = DayContext(
-        holiday=holiday, weekly_off=weekday_of(local_date) in (employee['weekly_off_days'] or []), leave=leave.cover,
+        holiday=holiday, weekly_off=is_weekly_off(local_date, employee['weekly_off_days'], cell), leave=leave.cover,
         wfh=wfh, ot_eligible=employee['ot_eligible'], ot_preapproved_min=ot_pre, ot_minutes_this_week=ot_week,
         # Only present when there is hourly leave, so days without it keep their existing inputs hash.
-        short_leave=tuple(short_leave) if short_leave else None, unscheduled=True if unscheduled else None)
+        short_leave=tuple(short_leave) if short_leave else None, unscheduled=True if unscheduled else None,
+        # Only on a roster "Off" day with no shift at all to measure it (other days keep their inputs hash).
+        rest_day=True if cell is None and shift is None and employed else None)
     policy = policy_from_settings(policy_raw)
     day = compute_day(ComputeDayInput(employee_id=employee_id, local_date=local_date, shift=shift,
                                       punches=tuple(punches), ctx=ctx, policy=policy))

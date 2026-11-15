@@ -141,9 +141,9 @@ class AttendanceView(_View):
 
 
 class CompleteView(_View):
-    @extend_schema(operation_id='learning_enrollment_complete', request=None, responses=dict)
+    @extend_schema(operation_id='learning_enrollment_complete', request=s.CompleteIn, responses=dict)
     def post(self, request, enrollment_id):
-        services.complete(request.user, enrollment_id)
+        services.complete(request.user, enrollment_id, request.data or {})
         return Response(OK)
 
 

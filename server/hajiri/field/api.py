@@ -88,7 +88,8 @@ def breaks(request):
 @permission_classes(GATED)
 @parser_classes([json_parser(2_000_000)])
 def visits_start(request):
-    return Response(services.start_visit(request.user, request.data, client_ip(request)), status=201)
+    return Response(services.start_visit(request.user, request.data, client_ip(request),
+                                         device_token=request.headers.get('X-Device-Token')), status=201)
 
 
 @extend_schema(request=s.VisitEndIn, responses=dict)

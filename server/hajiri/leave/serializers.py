@@ -165,6 +165,16 @@ class CancelIn(serializers.Serializer):
     reason = _text(500, required=False)
 
 
+class YearEndQueryIn(serializers.Serializer):
+    """GET /leave/year-end: the dry run for each employee's latest leave-year end on or before asOf (default today)."""
+    asOf = IsoDateField(required=False)
+
+
+class YearEndApplyIn(serializers.Serializer):
+    """POST /leave/year-end: post what the dry run shows (idempotent)."""
+    asOf = IsoDateField(required=False)
+
+
 class AdjustIn(serializers.Serializer):
     employeeId = serializers.UUIDField()
     leaveTypeId = serializers.UUIDField()

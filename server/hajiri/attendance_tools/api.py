@@ -104,7 +104,25 @@ def upload_check(request):
 @authentication_classes(AUTH)
 @parser_classes([json_parser(UPLOAD_BODY_MAX)])
 def upload_import(request):
-    return Response(services.upload_import(request.user, request.data), status=201)
+    # 202 when the upload passes the daily limits and waits for a second HR user (SEC-C-03).
+    body = services.upload_import(request.user, request.data)
+    return Response(body, status=202 if body.get('pending') else 201)
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+def change_requests(request):
+    from .second_approval import change_requests as list_changes
+    return Response(list_changes(request.user, request.query_params.dict()))
+
+
+@extend_schema(request=None, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+def change_request_cancel(request, id):
+    from .second_approval import cancel
+    return Response(cancel(request.user, id))
 
 
 @extend_schema(responses=dict)

@@ -117,6 +117,11 @@ class CourseFeedbackIn(serializers.Serializer):
     comment = _text(2000, required=False)
 
 
+class CompleteIn(serializers.Serializer):
+    """POST /learning/enrollments/:id/complete: the learner's evidence (an uploaded file id)."""
+    fileId = serializers.UUIDField(required=False)
+
+
 class CertificateIn(serializers.Serializer):
     fileId = serializers.UUIDField()
     issuedOn = IsoDateField(required=False)
