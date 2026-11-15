@@ -1,24 +1,69 @@
-import { Text } from '@mantine/core';
-import { useHotkeys } from '@mantine/hooks';
+import { Loader, Text } from '@mantine/core';
+import { useDebouncedValue, useHotkeys } from '@mantine/hooks';
 import { Spotlight, spotlight } from '@mantine/spotlight';
-import { IconBuildingSkyscraper, IconSearch } from '@tabler/icons-react';
-import { useMemo } from 'react';
+import { IconBolt, IconBuildingSkyscraper, IconSearch, IconUser } from '@tabler/icons-react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { people as peopleApi } from '../../api/people';
 import { useCompanies } from '../../auth/CompaniesProvider';
 import { paletteFilter, searchEntries } from '../../lib/navigation';
-import { useAccess } from '../../lib/useAccess';
+import { quickActionsFor } from '../../lib/quickActions';
+import { useAccess, useCanOpen } from '../../lib/useAccess';
+import { PersonCardModal } from '../people/PersonCardModal';
 import { navIcon } from './navIcons';
 
+/** People shown for a search; the directory itself caps a search at 1000. */
+const PEOPLE_SHOWN = 8;
+
 /**
- * The command palette (Ctrl/⌘ K, or the search box in the header): every page this person can open, found by its
- * name, the words people use for it ("salary", "add employee") or its description, plus switching company
- * (audit 03 NAV-6). It lists exactly the pages the menu would show.
+ * The command palette (Ctrl/⌘ K, or the search box in the header): quick actions, every page this person can open
+ * (found by its name, the words people use for it or its description), people, and switching company (audit 03
+ * NAV-6). People come from the people directory, the same permission-checked list everyone in the company already
+ * sees (work details only); HR opens the employee record, everyone else the person's card.
  */
 export function CommandPalette() {
   const ctx = useAccess();
+  const canOpen = useCanOpen();
   const nav = useNavigate();
   const { me, switchTo } = useCompanies();
+  const [query, setQuery] = useState('');
+  const [needle] = useDebouncedValue(query.trim(), 250);
+  const [found, setFound] = useState({ needle: '', people: [] });
+  const [searching, setSearching] = useState(false);
+  const [person, setPerson] = useState(null);
+
+  useEffect(() => {
+    if (needle.length < 2) {
+      setFound({ needle: '', people: [] });
+      return undefined;
+    }
+    let alive = true;
+    setSearching(true);
+    peopleApi
+      .directory({ search: needle })
+      .then((r) => {
+        if (alive) setFound({ needle, people: (r.people ?? []).slice(0, PEOPLE_SHOWN) });
+      })
+      .catch(() => {
+        if (alive) setFound({ needle, people: [] });
+      })
+      .finally(() => {
+        if (alive) setSearching(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [needle]);
+
   const actions = useMemo(() => {
+    const quick = quickActionsFor(canOpen).map((a) => ({
+      id: a.id,
+      label: a.label,
+      keywords: a.keywords,
+      group: 'Quick actions',
+      onClick: () => nav(a.path),
+      leftSection: <IconBolt size={18} stroke={1.6} aria-hidden />,
+    }));
     const pages = searchEntries(ctx).map((e) => {
       const Icon = navIcon(e.icon);
       return {
@@ -37,6 +82,19 @@ export function CommandPalette() {
           ) : null,
       };
     });
+    const folks = found.people.map((p) => {
+      const record = `/employees/${p.id}`;
+      return {
+        id: `person:${p.id}`,
+        label: p.name_en,
+        description: [p.designation, p.unit_name, p.branch_name].filter(Boolean).join(' · ') || 'Colleague',
+        // The directory matched on name, code, role, department or skill; keep its matches whatever the words were.
+        keywords: [found.needle, p.emp_code ?? ''],
+        group: 'People',
+        onClick: () => (canOpen(record) ? nav(record) : setPerson(p.id)),
+        leftSection: <IconUser size={18} stroke={1.6} aria-hidden />,
+      };
+    });
     const companies = (me?.companies ?? [])
       .filter((c) => !c.active)
       .map((c) => ({
@@ -48,26 +106,32 @@ export function CommandPalette() {
         onClick: () => void switchTo(c.id).catch(() => undefined),
         leftSection: <IconBuildingSkyscraper size={18} stroke={1.6} aria-hidden />,
       }));
-    return [...pages, ...companies];
-  }, [ctx, me, nav, switchTo]);
+    return [...quick, ...folks, ...pages, ...companies];
+  }, [ctx, canOpen, me, nav, switchTo, found]);
 
   useHotkeys([['mod+K', () => spotlight.open()]]);
 
   return (
-    <Spotlight
-      actions={actions}
-      filter={paletteFilter}
-      nothingFound="No page matches. Try another word, such as salary, leave or holidays."
-      highlightQuery
-      shortcut={null}
-      scrollable
-      maxHeight={440}
-      searchProps={{
-        leftSection: <IconSearch size={18} stroke={1.6} />,
-        placeholder: 'Search pages',
-        'aria-label': 'Search pages',
-      }}
-    />
+    <>
+      <Spotlight
+        actions={actions}
+        filter={paletteFilter}
+        query={query}
+        onQueryChange={setQuery}
+        nothingFound={searching ? 'Searching…' : 'Nothing matches. Try a name, or a word such as salary, leave or holidays.'}
+        highlightQuery
+        shortcut={null}
+        scrollable
+        maxHeight={440}
+        searchProps={{
+          leftSection: <IconSearch size={18} stroke={1.6} />,
+          rightSection: searching ? <Loader size="xs" /> : null,
+          placeholder: 'Search pages and people',
+          'aria-label': 'Search pages and people',
+        }}
+      />
+      {person ? <PersonCardModal id={person} onClose={() => setPerson(null)} /> : null}
+    </>
   );
 }
 

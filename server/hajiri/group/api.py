@@ -168,6 +168,8 @@ class PeopleView(_View):
             services.narrow(scope, str(q['companyId']))         # outside the scope: company not found
         data = {'status': q['status'], **{name: str(q[key]) for key, name in FILTERS if q.get(key)}}
         qs = DirectoryFilter(data, services.directory(user), scope=scope).qs
+        if q.get('activeOn'):
+            qs = qs.filter(services.active_at(q['activeOn']))
         if (s := (q.get('q') or '').strip()):
             qs = qs.filter(Q(name_en__icontains=s) | Q(emp_code__icontains=s) | Q(email__icontains=s))
         if q['format'] == 'csv' and q['export'] == 'breakdowns':

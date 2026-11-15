@@ -137,6 +137,25 @@ def test_people_directory_filters_pages_and_breakdowns(world, figures):
     assert world.signed_in(world.solo).get('/api/v1/group/people').status_code == 403
 
 
+def test_the_dashboard_headcount_opens_exactly_its_people(world, figures):
+    """People employed today (activeOn) are the dashboard's headcount, the leaver included on the days before they
+    left (audit 03 §4)."""
+    from hajiri.core.clock import npt_today
+    today = npt_today()
+    c = world.signed_in(world.ghr)
+    headcount = c.get('/api/v1/group/dashboard?refresh=1').json()['totals']['headcount']
+    on_books = c.get(f'/api/v1/group/people?status=all&activeOn={today.isoformat()}').json()
+    assert on_books['total'] == headcount == 10
+    assert 'Lalit Leaver' not in {p['name'] for p in on_books['items']}
+    before = services.current_month(today).start.toordinal() - 1
+    from datetime import date
+    earlier = c.get(f'/api/v1/group/people?status=all&activeOn={date.fromordinal(before).isoformat()}').json()
+    assert 'Lalit Leaver' in {p['name'] for p in earlier['items']}
+    assert 'Jamuna Joiner' not in {p['name'] for p in earlier['items']}
+    assert c.get('/api/v1/group/people?activeOn=2026-02-30').status_code == 400
+    assert world.signed_in(world.solo).get(f'/api/v1/group/people?activeOn={today.isoformat()}').status_code == 403
+
+
 def test_people_csv_and_breakdowns_csv(world, figures):
     c = world.signed_in(world.ghr)
     r = c.get('/api/v1/group/people?format=csv')

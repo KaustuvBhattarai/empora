@@ -10,7 +10,7 @@ import {
   settings as settingsApi,
   shifts as shiftApi,
 } from '../../api';
-import { EmptyState } from '../../components/EmptyState';
+import { ErrorState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -157,18 +157,7 @@ export default function SetupPage() {
         title="Setup checklist"
         subtitle="Work from top to bottom. Sensible Nepal defaults are already loaded, and you can come back to any step later."
       />
-      {q.error ? (
-        <EmptyState
-          title="Could not load setup status"
-          hint={q.error}
-          action={{
-            label: 'Try again',
-            onClick: () => {
-              void q.reload();
-            },
-          }}
-        />
-      ) : null}
+      {q.error ? <ErrorState error={q.error} title="The setup checklist could not be loaded" onRetry={() => void q.reload()} /> : null}
       {!d && !q.error ? (
         <Group justify="center" py="xl">
           <Loader size="sm" />

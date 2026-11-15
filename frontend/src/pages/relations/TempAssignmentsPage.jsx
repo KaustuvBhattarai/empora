@@ -1,4 +1,4 @@
-import { Badge, Button, Group, Menu, Modal, SegmentedControl, Select, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Group, Menu, Modal, SegmentedControl, Select, Stack, Text, Textarea } from '@mantine/core';
 import { IconDots, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { people } from '../../api/people';
@@ -7,9 +7,11 @@ import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { PageHeader } from '../../components/PageHeader';
+import { CategoryBadge, StatusPill } from '../../components/StatusBadge';
 import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 export function AssignmentForm({ opened, onClose, onSaved, employeeId }) {
   const structure = useQuery(() => people.structure(), [opened], { enabled: opened });
@@ -127,7 +129,8 @@ export const assignmentWhere = (a) =>
 
 /** HR: people acting in another position or deputed to another branch or department for a while. */
 export default function TempAssignmentsPage() {
-  const [status, setStatus] = useState('active');
+  const [f, setFilters] = useUrlFilters({ status: 'active' });
+  const status = f.status === 'all' ? 'all' : 'active';
   const q = useQuery(() => relations.assignments({ status }), [status]);
   const [adding, setAdding] = useState(false);
   const end = async (a, cancel) => {
@@ -148,7 +151,8 @@ export default function TempAssignmentsPage() {
           <>
             <SegmentedControl
               value={status}
-              onChange={(v) => setStatus(v)}
+              onChange={(v) => setFilters({ status: v })}
+              aria-label="Which temporary roles"
               data={[
                 { value: 'active', label: 'Current' },
                 { value: 'all', label: 'All' },
@@ -165,6 +169,7 @@ export default function TempAssignmentsPage() {
         rowKey={(r) => r.id}
         loading={q.loading}
         error={q.error}
+        onRetry={() => void q.reload()}
         emptyTitle="No temporary roles"
         emptyHint="Add one when someone covers a post or works from another branch for a period."
         columns={[
@@ -183,21 +188,17 @@ export default function TempAssignmentsPage() {
           {
             key: 'k',
             header: 'Type',
-            render: (r) => (
-              <Badge variant="light" color={r.kind === 'acting' ? 'violet' : 'cyan'}>
-                {r.kind === 'acting' ? 'Acting' : 'Deputation'}
-              </Badge>
-            ),
+            render: (r) => <CategoryBadge>{r.kind === 'acting' ? 'Acting' : 'Deputation'}</CategoryBadge>,
           },
           { key: 'w', header: 'Position or place', render: assignmentWhere },
-          { key: 'p', header: 'Period', render: (r) => `${fmtAd(r.start_date)} to ${fmtAd(r.end_date)}` },
+          { key: 'p', header: 'Period', render: (r) => <span className="num">{`${fmtAd(r.start_date)} to ${fmtAd(r.end_date)}`}</span> },
           {
             key: 's',
             header: 'Status',
             render: (r) => (
-              <Badge variant="light" color={r.status === 'active' ? 'teal' : 'gray'}>
+              <StatusPill tone={r.status === 'active' ? 'success' : 'neutral'}>
                 {r.status === 'active' ? 'Current' : r.status === 'ended' ? 'Ended' : 'Cancelled'}
-              </Badge>
+              </StatusPill>
             ),
           },
           {
@@ -208,7 +209,7 @@ export default function TempAssignmentsPage() {
               r.status === 'active' ? (
                 <Menu position="bottom-end">
                   <Menu.Target>
-                    <Button size="compact-xs" variant="subtle" color="gray">
+                    <Button size="compact-xs" variant="subtle" color="gray" aria-label={`Actions for ${r.employee_name}`}>
                       <IconDots size={16} />
                     </Button>
                   </Menu.Target>

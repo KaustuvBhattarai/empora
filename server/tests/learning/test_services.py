@@ -148,6 +148,34 @@ def test_mandatory_assignment_cost_report_and_expiry_reminders(w):
     assert performance_reminders()['learning']['expiring'] == 0
 
 
+def test_spend_report_numbers_open_exactly_their_enrolments(w):
+    """Seats and completed seats of the spend report equal the enrolment list they open (audit 03 §4, row 19)."""
+    online, classroom = catalogue(w)
+    passed_online(w, online)                                                     # Sita completes the online course
+    assert lrn.assign(w.hr, {'courseId': classroom, 'employeeIds': [w.HARI, w.GITA]}) == {'added': 2, 'skipped': 0}
+    assert lrn.assign(w.hr, {'courseId': online, 'employeeIds': [w.RAM]}) == {'added': 1, 'skipped': 0}
+    ram_enr = next(e for e in lrn.list_enrollments(w.hr, {'scope': 'all'}) if e['employee_id'] == w.RAM)
+    lrn.cancel(w.ram, ram_enr['id'])                                               # a cancelled enrolment is no seat
+    start, end = plus_days(-5), plus_days(5)
+    cost = lrn.cost_report(w.hr, {'from': start, 'to': end})
+    seats = lrn.list_enrollments(w.hr, {'scope': 'all', 'seatsFrom': start, 'seatsTo': end})
+    assert sum(c['seats'] for c in cost['byCourse']) == len(seats) == 3
+    assert ram_enr['id'] not in {e['id'] for e in seats}
+    for c in cost['byCourse']:
+        listed = lrn.list_enrollments(w.hr, {'scope': 'all', 'courseId': c['id'], 'seatsFrom': start, 'seatsTo': end})
+        done = lrn.list_enrollments(w.hr, {'scope': 'all', 'courseId': c['id'], 'status': 'completed', 'seatsFrom': start, 'seatsTo': end})
+        assert (len(listed), len(done)) == (c['seats'], c['completed'])
+    assert sum(float(e['cost']) for e in seats) == float(cost['total'])
+    # Days outside the period count nothing; the manager still sees only their team; another company sees nothing.
+    assert lrn.list_enrollments(w.hr, {'scope': 'all', 'seatsFrom': plus_days(1), 'seatsTo': plus_days(9)}) == []
+    team = lrn.list_enrollments(w.ram, {'scope': 'team', 'seatsFrom': start, 'seatsTo': end})
+    assert {e['employee_id'] for e in team} == {w.SITA, w.HARI, w.GITA}
+    raises(ForbiddenError, lrn.list_enrollments, w.ram, {'scope': 'all', 'seatsFrom': start, 'seatsTo': end})
+    assert lrn.list_enrollments(w.other_hr, {'scope': 'all', 'seatsFrom': start, 'seatsTo': end}) == []
+    e = raises(ValidationError, lrn.list_enrollments, w.hr, {'scope': 'all', 'seatsFrom': end, 'seatsTo': start})
+    assert e.issues[0]['path'] == 'seatsTo'
+
+
 def test_session_reminder_the_day_before(w):
     _, classroom = catalogue(w)
     start = (datetime.now(timezone.utc) + timedelta(minutes=345)).replace(hour=9, minute=0, second=0, microsecond=0) + timedelta(days=1)

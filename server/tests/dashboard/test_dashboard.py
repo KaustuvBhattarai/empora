@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 import pytest
 from django.test import Client
 
-from tests.support.sql import execute
+from tests.support.sql import execute, one
 from hajiri.core.errors import BadRequestError, ForbiddenError
 from hajiri.dashboard import services as dash
 from tests.core.punches import insert_punch
@@ -78,6 +78,45 @@ def test_tiles_count_todays_attendance_and_attention_lists_unmapped_punches(demo
     assert tiles['present'] + tiles['absent'] >= 1
     assert tiles['late'] == 1
     assert {'kind': 'unmapped_punches', 'label': '1 punches from unknown PINs', 'count': 1} in r['needsAttention']
+
+
+def test_arrivals_are_measured_against_the_shift_each_person_works(demo, hr, login_as):
+    """05 §6.2 #25: with a morning and a day shift, each arrival is placed on its own shift's lane (start, grace,
+    late count), not on the company's first shift."""
+    from hajiri.attendance.service import recompute_day
+    today = dash.npt_today().isoformat()
+    morning = str(one("""INSERT INTO shift (company_id, code, name_en, start_time, end_time, grace_in_min)
+                         VALUES (%s, 'MOR', 'Morning', '06:00', '14:00', 5) RETURNING id""", [demo['company_id']])['id'])
+    execute("UPDATE employee SET weekly_off_days = '{}' WHERE company_id = %s", [demo['company_id']])
+    execute('UPDATE shift_assignment SET shift_id = %s WHERE employee_id = %s', [morning, demo['ram']])
+    insert_punch(demo['ram'], today, '06:20', '2')
+    insert_punch(demo['sita'], today, '09:58', '1')
+    recompute_day(demo['ram'], today)
+    recompute_day(demo['sita'], today)
+    a = dash.executive(hr.user, today)['arrivals']
+    lanes = {x['code']: x for x in a['shifts']}
+    assert [x['code'] for x in a['shifts']] == ['MOR', 'GEN']                      # in start-time order
+    assert lanes['MOR'] | {} == {'id': morning, 'code': 'MOR', 'name': 'Morning', 'start': '06:00', 'end': '14:00',
+                                 'graceMin': 5, 'expected': 1, 'arrived': 1, 'late': 1}
+    assert (lanes['GEN']['start'], lanes['GEN']['graceMin'], lanes['GEN']['arrived'], lanes['GEN']['late']) == ('10:00', 15, 1, 0)
+    by_name = {m['name']: m for m in a['marks']}
+    assert by_name['Ram Thapa']['shiftId'] == morning and by_name['Ram Thapa']['lateMin'] > 0
+    assert by_name['Sita Sharma']['shiftId'] == demo['shift_id'] and by_name['Sita Sharma']['lateMin'] == 0
+    assert [m['name'] for m in a['marks']] == ['Ram Thapa', 'Sita Sharma']        # earliest first
+    assert a['notIn'] == 0
+    # The same people as Team today: a manager sees only the people they manage and themselves.
+    ram_mgr = login_as(['manager'], demo['ram'])
+    assert [m['name'] for m in dash.executive(ram_mgr.user, today)['arrivals']['marks']] == ['Ram Thapa']
+
+
+def test_approvals_for_you_is_the_approvals_list_the_number_opens(demo, hr, login_as):
+    from hajiri.workflow.service import inbox_for
+    sita = login_as(['employee'], demo['sita'])
+    execute("""INSERT INTO regularisation_request (employee_id, local_date, kind, reason, status, created_by)
+               VALUES (%s, %s, 'wfh', 'delivery', 'pending', %s)""", [demo['sita'], dash.npt_today().isoformat(), sita.user.id])
+    for who in (hr, login_as(['executive'])):
+        d = dash.executive(who.user)
+        assert d['approvalsForYou'] == len(inbox_for(who.user))
 
 
 def test_arrivals_ribbon_geometry_follows_arrivals_ribbon_tsx():

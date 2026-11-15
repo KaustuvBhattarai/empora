@@ -1,28 +1,20 @@
-import {
-  Avatar,
-  Badge,
-  Button,
-  Divider,
-  Group,
-  Modal,
-  Paper,
-  SegmentedControl,
-  Skeleton,
-  Stack,
-  Text,
-  Textarea,
-  Timeline,
-} from '@mantine/core';
+import { Anchor, Avatar, Badge, Button, Chip, Divider, Group, List, Modal, Paper, Stack, Text, Textarea, Timeline } from '@mantine/core';
 import { IconCheck, IconChecks, IconCircleCheck, IconX } from '@tabler/icons-react';
 import { Fragment, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { workflow as wfApi } from '../../api';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { DelegateApprovals } from '../../components/DelegateApprovals';
+import { ErrorState, LoadingState } from '../../components/feedback';
+import { NepaliName } from '../../components/NepaliName';
 import { PageHeader } from '../../components/PageHeader';
-import { bsMonthLabel, fmtDateShort, fmtMoney, fmtTime, minutesToHm, relativeTime } from '../../lib/format';
+import { approveInBatches, humanize, inBulk, NOT_IN_BULK, summaryFields } from '../../lib/approvals';
+import { bsMonthLabel, fmtDateShort, fmtMoney, fmtTime, minutesToHm, plural, relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { EXPENSE_TYPE_COLOR, EXPENSE_TYPE_LABEL, expenseSummary } from '../expenses/approvalSummary';
 import { ProfileChangeSummary } from '../../components/people/ProfileChangeSummary';
 
@@ -62,6 +54,8 @@ const TYPE_COLOR = {
   device_command_request: 'red',
   ...EXPENSE_TYPE_COLOR,
 };
+
+const typeLabel = (k) => TYPE_LABEL[k] ?? humanize(k);
 
 function initials(name) {
   return name
@@ -110,7 +104,7 @@ function Summary({ item }) {
       );
       if (Array.isArray(s.teamOverlap) && s.teamOverlap.length)
         extra.push(
-          <Text key="ov" c="orange.7" size="xs">
+          <Text key="ov" c="var(--hj-warning-text)" size="xs">
             Also off: {s.teamOverlap.join(', ')}
           </Text>,
         );
@@ -250,8 +244,9 @@ function Summary({ item }) {
             Budget NPR{' '}
             {[s.salary_min, s.salary_max]
               .filter(Boolean)
-              .map((x) => fmtMoney(String(x), { decimals: 0 }))
-              .join(' – ')}
+              .map((x) => fmtMoney(String(x), { decimals: 0, currency: false }))
+              .join('–')}{' '}
+            a month
           </Text>,
         );
       if (s.justification)
@@ -269,7 +264,7 @@ function Summary({ item }) {
       );
       extra.push(
         <Text key="p" size="xs" c="dimmed">
-          NPR {fmtMoney(String(s.salary ?? 0))} a month
+          {fmtMoney(String(s.salary ?? 0))} a month
         </Text>,
         <Text key="j" size="xs" c="dimmed">
           Joins {fmtDateShort(String(s.join_date))}
@@ -353,6 +348,23 @@ function Summary({ item }) {
         </Text>,
       );
       break;
+    case 'probation_review':
+    case 'resignation':
+      // The lifecycle module words these itself (hajiri/lifecycle/api.py probation_summary, resignation_summary).
+      main = <>{String(s.headline ?? typeLabel(item.objectType))}</>;
+      if (s.detail)
+        extra.push(
+          <Text key="d" size="xs" c="dimmed">
+            {String(s.detail)}
+          </Text>,
+        );
+      if (s.note)
+        extra.push(
+          <Text key="n" size="xs" c="dimmed">
+            “{String(s.note)}”
+          </Text>,
+        );
+      break;
     default: {
       const x = expenseSummary(item.objectType, item.objectId, s);
       if (x) {
@@ -360,9 +372,24 @@ function Summary({ item }) {
         extra.push(...x.extra);
         break;
       }
-      main = (
+      // A request type this page has no words for yet: its headline when the module gives one, else its plain fields
+      // in words (never raw JSON or ids).
+      if (s?.headline) {
+        main = <>{String(s.headline)}</>;
+        if (s.detail)
+          extra.push(
+            <Text key="d" size="xs" c="dimmed">
+              {String(s.detail)}
+            </Text>,
+          );
+        break;
+      }
+      const fields = summaryFields(s, { fmtDate: fmtDateShort });
+      main = fields.length ? (
+        <>{fields.map(([k, v]) => `${k}: ${v}`).join(' · ')}</>
+      ) : (
         <Text span c="dimmed">
-          {JSON.stringify(s)}
+          Open Details to see the request.
         </Text>
       );
     }
@@ -387,6 +414,7 @@ function Summary({ item }) {
 
 export default function ApprovalsPage() {
   const q = useQuery(() => wfApi.inbox(), []);
+  const canOpen = useCanOpen();
   const [reject, setReject] = useState(null);
   const [reason, setReason] = useState('');
   // Deciding instead of the step's own approver (HR over a line manager, an admin anywhere) needs a reason.
@@ -394,11 +422,31 @@ export default function ApprovalsPage() {
   const [overrideReason, setOverrideReason] = useState('');
   const [detail, setDetail] = useState(null);
   const [busy, setBusy] = useState(null);
+  const [progress, setProgress] = useState(null);
   const [confirmBulk, setConfirmBulk] = useState(false);
-  const [kind, setKind] = useState('all');
+  const [outcome, setOutcome] = useState(null);
+  // The type filter is in the URL (kind=leave_request), so the Overview and links can open one type directly.
+  const [filters, setFilters] = useUrlFilters({ kind: 'all' });
+  const kind = filters.kind;
   const items = q.data?.items ?? [];
-  const kinds = [...new Set(items.map((i) => i.objectType))];
+  const counts = new Map();
+  for (const i of items) counts.set(i.objectType, (counts.get(i.objectType) ?? 0) + 1);
+  const kinds = [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a) || typeLabel(a).localeCompare(typeLabel(b)));
+  if (kind !== 'all' && !counts.has(kind)) kinds.push(kind); // keep the chosen filter visible when nothing is left
   const shown = kind === 'all' ? items : items.filter((i) => i.objectType === kind);
+  // "Approve all" approves exactly the list on screen, minus the requests that need their own look: terminal commands,
+  // and steps you would decide for someone else (each needs its own reason).
+  const bulkable = shown.filter(inBulk);
+  const leftOutCommands = shown.filter((i) => NOT_IN_BULK.has(i.objectType)).length;
+  const leftOutOverrides = shown.filter((i) => !NOT_IN_BULK.has(i.objectType) && i.override).length;
+  const leftOut = [
+    leftOutCommands ? plural(leftOutCommands, 'terminal command') : null,
+    leftOutOverrides ? `${plural(leftOutOverrides, 'request')} you would decide for someone else's step` : null,
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  const byId = new Map(items.map((i) => [i.instanceId, i]));
+  const what = kind === 'all' ? 'requests' : `${typeLabel(kind).toLowerCase()} requests`;
 
   const approve = async (it, why) => {
     if (it.override && !why) {
@@ -434,17 +482,24 @@ export default function ApprovalsPage() {
     }
   };
   const bulk = async () => {
+    const ids = bulkable.map((i) => i.instanceId);
     setBusy('bulk');
+    setProgress({ done: 0, total: ids.length });
     try {
-      const r = await wfApi.bulkApprove(items.filter((i) => !i.override).map((i) => i.instanceId));
-      const ok = r.results.filter((x) => x.state).length;
-      toast.ok(`${ok} approved${r.results.length - ok ? `, ${r.results.length - ok} failed` : ''}.`);
+      const r = await approveInBatches(ids, (batch) => wfApi.bulkApprove(batch), {
+        onProgress: (done, total) => setProgress({ done, total }),
+      });
+      if (!r.failed.length && !r.notTried.length) toast.ok(`${plural(r.approved.length, 'request')} approved.`);
+      else setOutcome(r);
       await q.reload();
-    } catch (e) {
-      toast.err(e);
     } finally {
       setBusy(null);
+      setProgress(null);
     }
+  };
+  const nameOf = (id) => {
+    const it = byId.get(id);
+    return it ? `${it.employee?.nameEn ?? 'Unknown employee'}, ${typeLabel(it.objectType).toLowerCase()}` : 'A request';
   };
 
   return (
@@ -454,52 +509,60 @@ export default function ApprovalsPage() {
         subtitle={
           items.length
             ? `${items.length} ${items.length === 1 ? 'request is' : 'requests are'} waiting for your decision.`
-            : 'Leave, attendance correction and overtime requests that need your decision.'
+            : 'Leave, attendance, overtime, expense and other requests that need your decision.'
         }
         actions={
           <>
             <DelegateApprovals />
-            {items.filter((i) => !i.override).length > 1 ? (
+            {bulkable.length > 1 ? (
               <Button
                 variant="default"
                 leftSection={<IconChecks size={16} stroke={1.6} />}
                 loading={busy === 'bulk'}
                 onClick={() => setConfirmBulk(true)}
               >
-                Approve all ({items.filter((i) => !i.override).length})
+                Approve all ({bulkable.length})
               </Button>
             ) : null}
           </>
         }
       />
 
-      {kinds.length > 1 ? (
-        <SegmentedControl
-          value={kind}
-          onChange={setKind}
-          style={{ alignSelf: 'flex-start' }}
-          data={[
-            { value: 'all', label: `All (${items.length})` },
-            ...kinds.map((k) => ({ value: k, label: `${TYPE_LABEL[k] ?? k} (${items.filter((i) => i.objectType === k).length})` })),
-          ]}
-        />
+      {kinds.length > 1 || kind !== 'all' ? (
+        <Chip.Group multiple={false} value={kind} onChange={(v) => setFilters({ kind: v })}>
+          <Group gap="xs" wrap="wrap" role="radiogroup" aria-label="Show requests of one type">
+            <Chip value="all" variant="outline" size="sm">
+              All {items.length}
+            </Chip>
+            {kinds.map((k) => (
+              <Chip key={k} value={k} variant="outline" size="sm" color={TYPE_COLOR[k] ?? 'gray'}>
+                {typeLabel(k)} {counts.get(k) ?? 0}
+              </Chip>
+            ))}
+          </Group>
+        </Chip.Group>
       ) : null}
 
-      {q.error ? <EmptyState title="Could not load the inbox" hint={`${q.error}. Refresh the page to try again.`} /> : null}
-      {q.loading && items.length === 0 ? (
-        <Paper withBorder p="md">
-          <Stack>
-            {[0, 1, 2].map((i) => (
-              <Skeleton key={i} h={48} />
-            ))}
-          </Stack>
-        </Paper>
+      {progress ? (
+        <Text size="sm" c="dimmed" className="num" role="status">
+          Approving {progress.done} of {progress.total}…
+        </Text>
       ) : null}
+
+      {q.error ? <ErrorState error={q.error} title="The inbox could not be loaded" onRetry={() => void q.reload()} /> : null}
+      {q.loading && items.length === 0 ? <LoadingState label="Loading your approvals" lines={3} height={56} /> : null}
       {!q.loading && !q.error && items.length === 0 ? (
         <EmptyState
           title="You're all caught up"
-          hint="New leave, attendance correction and overtime requests from your team will show up here."
+          hint="New requests from your team, and requests routed to you, show up here."
           icon={<IconCircleCheck size={20} stroke={1.6} />}
+        />
+      ) : null}
+      {!q.loading && !q.error && items.length > 0 && shown.length === 0 ? (
+        <EmptyState
+          title={`No ${what} are waiting for you`}
+          hint="Show every type to see the rest."
+          action={{ label: 'Show all requests', onClick: () => setFilters({ kind: 'all' }) }}
         />
       ) : null}
 
@@ -507,6 +570,7 @@ export default function ApprovalsPage() {
         <Paper withBorder style={{ overflow: 'hidden' }}>
           {shown.map((it, idx) => {
             const name = it.employee?.nameEn ?? 'Unknown employee';
+            const profile = it.employee ? `/employees/${it.employee.id}` : null;
             return (
               <Fragment key={it.instanceId}>
                 {idx > 0 ? <Divider color="var(--hj-line-soft)" /> : null}
@@ -516,9 +580,16 @@ export default function ApprovalsPage() {
                   </Avatar>
                   <Stack gap={3} style={{ flex: 1, minWidth: 220 }}>
                     <Group gap={8} wrap="wrap">
-                      <Text size="sm" fw={500}>
-                        {name}
-                      </Text>
+                      {profile && canOpen(profile) ? (
+                        <Anchor component={Link} to={profile} size="sm" fw={500} c="inherit">
+                          {name}
+                        </Anchor>
+                      ) : (
+                        <Text size="sm" fw={500}>
+                          {name}
+                        </Text>
+                      )}
+                      <NepaliName>{it.employee?.nameNe}</NepaliName>
                       {it.employee ? (
                         <Text size="xs" c="dimmed">
                           {it.employee.empCode}
@@ -530,15 +601,15 @@ export default function ApprovalsPage() {
                         </Badge>
                       ) : (
                         <Badge variant="light" color={TYPE_COLOR[it.objectType] ?? 'gray'} size="sm">
-                          {TYPE_LABEL[it.objectType] ?? it.objectType}
+                          {typeLabel(it.objectType)}
                         </Badge>
                       )}
                     </Group>
                     <Summary item={it} />
                   </Stack>
                   <Stack gap={8} align="flex-end" style={{ marginLeft: 'auto' }}>
-                    <Text size="xs" c="dimmed" ta="right" title={new Date(it.createdAt).toLocaleString('en-GB')}>
-                      {relativeTime(it.createdAt)}
+                    <Text size="xs" c="dimmed" ta="right" title={`Sent ${fmtDateShort(it.createdAt)} at ${fmtTime(it.createdAt)}`}>
+                      Sent {relativeTime(it.createdAt)}
                       {it.totalSteps > 1 ? `, step ${it.step + 1} of ${it.totalSteps}` : ''}
                     </Text>
                     {it.override ? (
@@ -570,7 +641,7 @@ export default function ApprovalsPage() {
                         variant="default"
                         size="xs"
                         leftSection={<IconX size={14} stroke={1.8} />}
-                        disabled={busy === it.instanceId}
+                        disabled={busy === it.instanceId || busy === 'bulk'}
                         onClick={() => setReject(it)}
                       >
                         Reject
@@ -579,6 +650,7 @@ export default function ApprovalsPage() {
                         size="xs"
                         leftSection={<IconCheck size={14} stroke={1.8} />}
                         loading={busy === it.instanceId}
+                        disabled={busy === 'bulk'}
                         onClick={() => approve(it)}
                       >
                         Approve
@@ -661,11 +733,43 @@ export default function ApprovalsPage() {
         opened={confirmBulk}
         onClose={() => setConfirmBulk(false)}
         color="brand"
-        title="Approve all requests?"
-        confirmLabel={`Approve ${items.filter((i) => !i.override).length}`}
-        message={`${items.filter((i) => !i.override).length} requests will be approved in one go. Requests you would decide for someone else's step are left out; open them one by one. Reject any that need it first.`}
+        title={`Approve ${plural(bulkable.length, kind === 'all' ? 'request' : `${typeLabel(kind).toLowerCase()} request`)}?`}
+        confirmLabel={`Approve ${bulkable.length}`}
+        message={`Every ${kind === 'all' ? 'request' : `${typeLabel(kind).toLowerCase()} request`} in the list is approved in one go${
+          leftOut ? `, except ${leftOut}, which you open one at a time` : ''
+        }. Reject any that need it first.`}
         onConfirm={bulk}
       />
+
+      <Modal opened={!!outcome} onClose={() => setOutcome(null)} title="Not every request was approved" centered>
+        {outcome ? (
+          <Stack gap="sm">
+            <Text size="sm">
+              {plural(outcome.approved.length, 'request')} approved.
+              {outcome.failed.length ? ` ${plural(outcome.failed.length, 'request')} could not be approved:` : ''}
+            </Text>
+            {outcome.failed.length ? (
+              <List size="sm" spacing={4}>
+                {outcome.failed.slice(0, 20).map((f) => (
+                  <List.Item key={f.id}>
+                    {nameOf(f.id)}: {f.error}
+                  </List.Item>
+                ))}
+                {outcome.failed.length > 20 ? <List.Item>and {outcome.failed.length - 20} more</List.Item> : null}
+              </List>
+            ) : null}
+            {outcome.notTried.length ? (
+              <Text size="sm" c="red">
+                {plural(outcome.notTried.length, 'request')} were not sent because the connection failed
+                {outcome.error?.message ? ` (${outcome.error.message})` : ''}. They are still in your list; try again.
+              </Text>
+            ) : null}
+            <Group justify="flex-end">
+              <Button onClick={() => setOutcome(null)}>Close</Button>
+            </Group>
+          </Stack>
+        ) : null}
+      </Modal>
 
       <Modal opened={!!detail} onClose={() => setDetail(null)} title="Approval history" centered>
         {detail ? (

@@ -1,6 +1,5 @@
 import {
   Alert,
-  Badge,
   Button,
   Code,
   Drawer,
@@ -29,18 +28,48 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { FileUpload } from '../../components/FileUpload';
 import { StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
+import { CategoryBadge, StatusPill } from '../../components/StatusBadge';
 import { fmtDate } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { ExpiryText } from './EmployeeDocuments';
 import { IssueLetterDrawer, LetterFrame, LetterTable, RequestList } from './Letters';
 
 const ICON = { size: 16, stroke: 1.6 };
 // ---------------------------------------------------------------- to review
+/** The employee a document belongs to, linked to their record when the viewer can open it. */
+function Who({ d }) {
+  const canOpen = useCanOpen();
+  const to = `/employees/${d.employee_id}`;
+  return (
+    <div>
+      {canOpen(to) ? (
+        <Text size="sm" component={Link} to={to}>
+          {d.name_en}
+        </Text>
+      ) : (
+        <Text size="sm">{d.name_en}</Text>
+      )}
+      <Text size="xs" c="dimmed">
+        {d.emp_code}
+      </Text>
+    </div>
+  );
+}
+
+/** Scrolls a section of this page into view (a count above opens the list it counts). */
+function jumpTo(id) {
+  requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+}
+
 function ReviewSection() {
+  const [f, setFilters] = useUrlFilters({ expiry: '' });
   const q = useQuery(() => docsApi.queue(30), []);
   const reqs = useQuery(() => docsApi.requests({ status: 'open' }), []);
   const [issuing, setIssuing] = useState(null);
@@ -69,45 +98,74 @@ function ReviewSection() {
       toast.err(e);
     }
   };
-  const expired = expiring.filter((d) => (d.days_left ?? 0) < 0).length;
+  const isExpired = (d) => (d.days_left ?? 0) < 0;
+  const expired = expiring.filter(isExpired).length;
+  // The expiring list can show only the expired or only the not-yet-expired documents; the choice is in the URL.
+  const expiry = ['soon', 'expired'].includes(f.expiry) ? f.expiry : '';
+  const expiringRows =
+    expiry === 'expired' ? expiring.filter(isExpired) : expiry === 'soon' ? expiring.filter((d) => !isExpired(d)) : expiring;
+  const showExpiry = (v) => {
+    setFilters({ expiry: expiry === v ? '' : v });
+    jumpTo('expiring');
+  };
+  const requests = reqs.data?.requests ?? [];
   return (
     <Stack gap="xl">
-      <StatStrip
-        stats={[
-          { key: 'p', label: 'Documents to verify', value: pending.length, ...(pending.length ? { tone: 'warn' } : {}) },
-          {
-            key: 'r',
-            label: 'Letter requests',
-            value: (reqs.data?.requests ?? []).length,
-            ...((reqs.data?.requests ?? []).length ? { tone: 'warn' } : {}),
-          },
-          { key: 'e', label: 'Expiring in 30 days', value: expiring.length - expired },
-          { key: 'x', label: 'Expired', value: expired, ...(expired ? { tone: 'bad' } : {}) },
-        ]}
-      />
+      {q.data ? (
+        <StatStrip
+          label="Documents and letters waiting"
+          stats={[
+            {
+              key: 'p',
+              label: 'Documents to verify',
+              value: pending.length,
+              ...(pending.length ? { tone: 'warn' } : {}),
+              help: 'Documents employees uploaded that nobody has checked against the original yet.',
+              ...(pending.length ? { onClick: () => jumpTo('to-verify') } : {}),
+            },
+            {
+              key: 'r',
+              label: 'Letter requests',
+              value: reqs.data ? requests.length : null,
+              ...(requests.length ? { tone: 'warn' } : {}),
+              help: 'Letters employees asked for (salary certificates, experience letters) that are not issued yet.',
+              ...(requests.length ? { onClick: () => jumpTo('letter-requests') } : {}),
+            },
+            {
+              key: 'e',
+              label: 'Expiring in 30 days',
+              value: expiring.length - expired,
+              help: 'Documents whose expiry date is today or within the next 30 days.',
+              ...(expiring.length - expired || expiry === 'soon' ? { onClick: () => showExpiry('soon'), active: expiry === 'soon' } : {}),
+            },
+            {
+              key: 'x',
+              label: 'Expired',
+              value: expired,
+              ...(expired ? { tone: 'bad' } : {}),
+              help: 'Documents whose expiry date has passed and that have not been replaced.',
+              ...(expired || expiry === 'expired' ? { onClick: () => showExpiry('expired'), active: expiry === 'expired' } : {}),
+            },
+          ]}
+        />
+      ) : null}
       <div>
-        <SectionTitle hint="Uploads by employees wait here until you check them against the original.">Documents to verify</SectionTitle>
+        <SectionTitle id="to-verify" hint="Uploads by employees wait here until you check them against the original.">
+          Documents to verify
+        </SectionTitle>
         <DataTable
           rows={pending}
           rowKey={(d) => d.id}
           loading={q.loading}
           error={q.error}
+          onRetry={() => void q.reload()}
           emptyTitle="Nothing to verify"
           emptyHint="New uploads by employees will appear here."
           columns={[
             {
               key: 'emp',
               header: 'Employee',
-              render: (d) => (
-                <div>
-                  <Text size="sm" component={Link} to={`/employees/${d.employee_id}`}>
-                    {d.name_en}
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    {d.emp_code}
-                  </Text>
-                </div>
-              ),
+              render: (d) => <Who d={d} />,
             },
             {
               key: 'doc',
@@ -162,11 +220,18 @@ function ReviewSection() {
         />
       </div>
       <div>
-        <SectionTitle hint="Employees ask for these from their profile. Preparing one issues it with the next reference number.">
+        <SectionTitle
+          id="letter-requests"
+          hint="Employees ask for these from their profile. Preparing one issues it with the next reference number."
+        >
           Letter requests
         </SectionTitle>
-        {(reqs.data?.requests ?? []).length ? (
-          <RequestList requests={reqs.data?.requests ?? []} hr onIssue={(r) => setIssuing(r)} />
+        {reqs.error ? (
+          <ErrorState title="Could not load the letter requests" error={reqs.error} onRetry={() => void reqs.reload()} />
+        ) : reqs.loading && !reqs.data ? (
+          <LoadingState label="Loading the letter requests" lines={2} />
+        ) : requests.length ? (
+          <RequestList requests={requests} hr onIssue={(r) => setIssuing(r)} />
         ) : (
           <EmptyState
             compact
@@ -176,29 +241,38 @@ function ReviewSection() {
         )}
       </div>
       <div>
-        <SectionTitle hint="Passports, licences and other documents expiring within 30 days, or already expired. Reminders go out automatically at 30, 7 and 0 days.">
+        <SectionTitle
+          id="expiring"
+          hint="Passports, licences and other documents expiring within 30 days, or already expired. Reminders go out automatically at 30, 7 and 0 days."
+          actions={
+            <SegmentedControl
+              size="xs"
+              value={expiry || 'all'}
+              onChange={(v) => setFilters({ expiry: v === 'all' ? '' : v })}
+              aria-label="Which documents"
+              data={[
+                { value: 'all', label: 'All' },
+                { value: 'soon', label: 'Expiring' },
+                { value: 'expired', label: 'Expired' },
+              ]}
+            />
+          }
+        >
           Expiring documents
         </SectionTitle>
         <DataTable
-          rows={expiring}
+          rows={expiringRows}
           rowKey={(d) => d.id}
           loading={q.loading}
-          emptyTitle="Nothing expiring soon"
+          error={q.error}
+          onRetry={() => void q.reload()}
+          emptyTitle={expiry === 'expired' ? 'Nothing has expired' : 'Nothing expiring soon'}
           emptyHint="Add expiry dates to passports, licences and permits to track them here."
           columns={[
             {
               key: 'emp',
               header: 'Employee',
-              render: (d) => (
-                <div>
-                  <Text size="sm" component={Link} to={`/employees/${d.employee_id}`}>
-                    {d.name_en}
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    {d.emp_code}
-                  </Text>
-                </div>
-              ),
+              render: (d) => <Who d={d} />,
             },
             { key: 'doc', header: 'Document', render: (d) => <Text size="sm">{d.title}</Text> },
             { key: 'exp', header: 'Expiry', render: (d) => <ExpiryText date={d.expiry_date} /> },
@@ -258,12 +332,16 @@ function ReviewSection() {
 
 // ---------------------------------------------------------------- letters register
 function LettersSection() {
-  const [search, setSearch] = useState('');
-  const [term, setTerm] = useState('');
+  // The search is in the URL (`search`), written a moment after typing stops.
+  const [f, setFilters] = useUrlFilters({ search: '' });
+  const [search, setSearch] = useState(f.search);
+  const term = f.search.trim();
   useEffect(() => {
-    const t = setTimeout(() => setTerm(search.trim()), 300);
+    const t = setTimeout(() => {
+      if (search.trim() !== term) setFilters({ search: search.trim() });
+    }, 300);
     return () => clearTimeout(t);
-  }, [search]);
+  }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
   const q = useQuery(() => docsApi.letters(term ? { q: term } : {}), [term]);
   const [issuing, setIssuing] = useState(false);
   return (
@@ -272,6 +350,7 @@ function LettersSection() {
         <TextInput
           leftSection={<IconSearch {...ICON} />}
           placeholder="Search by reference, employee or letter"
+          aria-label="Search letters"
           value={search}
           onChange={(e) => setSearch(e.currentTarget.value)}
           w={{ base: '100%', sm: 340 }}
@@ -314,7 +393,8 @@ function SignatoryCard() {
         refPrefix: q.data.settings.refPrefix,
       });
   }, [q.data]);
-  if (!f) return null;
+  if (q.error) return <ErrorState title="Could not load the letter settings" error={q.error} onRetry={() => void q.reload()} />;
+  if (!f) return <LoadingState label="Loading the letter settings" lines={2} />;
   const save = async () => {
     setBusy(true);
     try {
@@ -523,7 +603,7 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
             </Alert>
           ) : null}
           {preview?.missing.length ? (
-            <Text size="xs" c="orange.8">
+            <Text size="xs" c="var(--hj-warning-text)">
               Missing for this employee: {preview.missing.join(', ')}
             </Text>
           ) : null}
@@ -615,20 +695,12 @@ function TemplatesSection() {
             header: '',
             render: (t) => (
               <Group gap={4}>
-                {t.requestable ? (
-                  <Badge size="sm" variant="light">
-                    Requestable
-                  </Badge>
-                ) : null}
-                {t.is_builtin ? (
-                  <Badge size="sm" variant="light" color="gray">
-                    Built in
-                  </Badge>
-                ) : null}
+                {t.requestable ? <CategoryBadge size="sm">Requestable</CategoryBadge> : null}
+                {t.is_builtin ? <CategoryBadge size="sm">Built in</CategoryBadge> : null}
                 {t.active === false ? (
-                  <Badge size="sm" variant="light" color="gray">
+                  <StatusPill tone="neutral" size="sm">
                     Inactive
-                  </Badge>
+                  </StatusPill>
                 ) : null}
               </Group>
             ),
@@ -746,9 +818,9 @@ function PoliciesSection() {
                     {p.title}
                   </Text>
                   {p.archived_at ? (
-                    <Badge size="xs" color="gray" variant="light">
+                    <StatusPill tone="neutral" size="xs">
                       Archived
-                    </Badge>
+                    </StatusPill>
                   ) : null}
                 </Group>
                 <Text size="xs" c="dimmed">
@@ -921,9 +993,9 @@ function PoliciesSection() {
                 header: 'Status',
                 render: (e) =>
                   e.acknowledged_at ? (
-                    <Badge variant="light" color="brand" size="sm">
+                    <StatusPill tone="success" size="sm">
                       Read {fmtDate(nptDateOf(e.acknowledged_at))}
-                    </Badge>
+                    </StatusPill>
                   ) : (
                     <Text size="xs" c="dimmed">
                       Not yet{e.last_reminded_at ? `, reminded ${fmtDate(nptDateOf(e.last_reminded_at))}` : ''}
@@ -1114,8 +1186,12 @@ const slug = (s) =>
     .slice(0, 40);
 
 /** Employees → Documents & letters: verification queue, letters, templates, company policies and document types. */
+const SECTIONS = ['review', 'letters', 'templates', 'policies', 'categories'];
+
 export default function DocumentsAdminPage() {
-  const [section, setSection] = useState('review');
+  const [f, setFilters] = useUrlFilters({ section: 'review' });
+  const section = SECTIONS.includes(f.section) ? f.section : 'review';
+  const setSection = (v) => setFilters({ section: v });
   const views = useMemo(
     () => ({
       review: <ReviewSection />,

@@ -11,13 +11,14 @@ from datetime import date
 
 from django.db import IntegrityError, transaction
 from django.db.backends.postgresql.psycopg_any import DateRange
-from django.db.models import BooleanField, ExpressionWrapper, F, FilteredRelation, OuterRef, Q, Subquery
-from django.db.models.functions import Now
+from django.db.models import (BooleanField, Case, DateField, ExpressionWrapper, F, FilteredRelation, Func, OuterRef, Q,
+                              Subquery, When)
+from django.db.models.functions import Coalesce, Now, TruncDate
 
 from hajiri.core.audit import audit
 from hajiri.core.auth import AuthUser, assert_manages, assert_not_self, company_id_of, has_role, manages
-from hajiri.core.clock import npt_today
 from hajiri.core.blind_index import pan_index, pan_index_candidates
+from hajiri.core.clock import NPT, npt_today
 from hajiri.core.crypto import field_cipher
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 from hajiri.core.users import assert_may_close_account
@@ -110,17 +111,67 @@ def _list_query(query: dict | None) -> dict:
     return plain(validate(EmployeeListQuery, {k: v for k, v in (query or {}).items() if v not in (None, '')}))
 
 
+def current_or_latest_placement(on: date):
+    """The employee's assignment on a date, else their latest one, so someone who has left keeps the branch and
+    department they last worked in. A subquery base on OuterRef('pk'): `.values('branch_id')[:1]`."""
+    return (EmployeeAssignment.objects.filter(employee=OuterRef('pk'))
+            .order_by(ExpressionWrapper(Q(valid__contains=on), output_field=BooleanField()).desc(),
+                      Func(F('valid'), function='lower', output_field=DateField()).desc()))
+
+
+def joined_on():
+    """When someone joined: the join date, or the day their record was created when none is set (Insights' count)."""
+    return Coalesce('join_date', TruncDate('created_at', tzinfo=NPT))
+
+
+def exited_on():
+    """When someone left: the exit date, or the day the record was marked exited when none is set (Insights' count)."""
+    return Case(When(exit_date__isnull=False, then=F('exit_date')),
+                When(status=Employee.Status.EXITED, then=TruncDate('updated_at', tzinfo=NPT)),
+                default=None, output_field=DateField())
+
+
+def with_placement_and_dates(qs, on: date):
+    """Employees with `placed_branch`, `placed_unit` (current_or_latest_placement), `joined` and `exited`: the facts
+    Insights counts people by, so a list filtered on them shows exactly the people behind an Insights number."""
+    placement = current_or_latest_placement(on)
+    return qs.annotate(placed_branch=Subquery(placement.values('branch_id')[:1]),
+                       placed_unit=Subquery(placement.values('org_unit_id')[:1]),
+                       joined=joined_on(), exited=exited_on())
+
+
+def units_under(company_id: str, unit_id: str) -> set[str]:
+    """A department and every unit below it in the company's org tree (small: one query, walked here)."""
+    children: dict[str, list[str]] = {}
+    for uid, parent in OrgUnit.objects.for_company(company_id).values_list('id', 'parent_id'):
+        if parent:
+            children.setdefault(str(parent), []).append(str(uid))
+    out, todo = set(), [str(unit_id)]
+    while todo:
+        u = todo.pop()
+        if u not in out:
+            out.add(u)
+            todo.extend(children.get(u, ()))
+    return out
+
+
 def employees_queryset(user: AuthUser, query: dict | None = None):
     """The employee list as a queryset (values rows in the PUBLIC_COLS shape, ordered by code): HR and the payroll and
-    attendance admins see the whole active company; a manager the people they manage and themselves."""
+    attendance admins see the whole active company; a manager the people they manage and themselves. Branch,
+    department and join or exit dates narrow it the way Insights counts people."""
     if not has_role(user, 'hr', 'manager', *READ_ALL):
         raise ForbiddenError(f"requires role {' or '.join(('hr', 'manager', *READ_ALL))}")
     q = _list_query(query)
     if q.get('pan') and not has_role(user, 'hr'):
         raise ForbiddenError('PAN lookup requires HR')
-    qs = Employee.objects.for_company(company_id_of(user))
+    company_id = company_id_of(user)
+    qs = with_placement_and_dates(Employee.objects.for_company(company_id), npt_today())
     if not has_role(user, 'hr', *READ_ALL):
         qs = qs.filter(Q(pk=user.employee_id) | manages(user.employee_id)) if user.employee_id else qs.none()
+    if q.get('orgUnitId'):
+        # A department of another company has no units here: the list is empty, never another company's people.
+        qs = (qs.filter(placed_unit=q['orgUnitId']) if q.get('orgUnitOnly')
+              else qs.filter(placed_unit__in=units_under(company_id, q['orgUnitId'])))
     return EmployeeFilter(q, queryset=public_rows(qs)).qs.order_by('emp_code')
 
 

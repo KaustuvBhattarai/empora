@@ -34,11 +34,13 @@ export function compact(n, money = false) {
 }
 
 /** A "nice" axis maximum and three evenly spaced ticks above zero. */
-export function niceScale(max) {
+export function niceScale(max, { integer = false } = {}) {
   if (!(max > 0)) return { top: 1, ticks: [0, 1] };
   const raw = max / 4;
   const pow = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw) ?? raw;
+  const nice = [1, 2, 2.5, 5, 10].map((m) => m * pow).find((s) => s >= raw) ?? raw;
+  // Counts of people or days get whole-number ticks: an axis of 0, 0.3, 0.5, 0.8, 1 for one joiner reads as nonsense.
+  const step = integer ? Math.max(1, nice === 2.5 * pow ? 2 * pow : nice) : nice;
   const top = Math.ceil(max / step) * step;
   const ticks = [];
   for (let t = 0; t <= top + step / 2; t += step) ticks.push(Math.round(t * 1000) / 1000);

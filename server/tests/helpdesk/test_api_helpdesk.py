@@ -261,6 +261,12 @@ def test_queue_filters_and_search(w):
     assert hr.patch(f"/tickets/{b['id']}", {'status': 'bogus'}).status_code == 400
     s = hr.get('/stats').json()['stats']
     assert s['open'] == 2 and s['unassigned'] == 2
+    # Each count is the length of the queue list it opens (audit 03 §4): unfinished and unassigned, and past due.
+    assert s['unassigned'] == len(hr.get('/tickets', {'status': 'active', 'assignee': 'none'}).json()['tickets'])
+    assert s['overdue'] == len(hr.get('/tickets', {'status': 'active', 'breached': '1'}).json()['tickets'])
+    assert hr.patch(f"/tickets/{a['id']}", {'status': 'in_progress'}).json() == {'ok': True}
+    s = hr.get('/stats').json()['stats']
+    assert s['unassigned'] == 2 == len(hr.get('/tickets', {'status': 'active', 'assignee': 'none'}).json()['tickets'])
 
 
 def test_errors_routing_and_feature_switch(w):

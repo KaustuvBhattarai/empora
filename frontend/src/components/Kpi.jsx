@@ -1,6 +1,6 @@
 import { Group, Paper, Text, Tooltip } from '@mantine/core';
 import { IconArrowRight } from '@tabler/icons-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { fmtAd } from '../lib/format';
 import { useElementWidth } from './charts/useElementWidth';
 import { toneVar } from './StatusBadge';
@@ -23,9 +23,11 @@ function show(value) {
 export function StatStrip({ stats, minWidth = 168, label }) {
   return (
     <div className="hj-stats" style={{ '--hj-stat-min': `${minWidth}px` }} role={label ? 'group' : undefined} aria-label={label}>
-      {stats.map((s) => (
-        <StatCell key={s.key} stat={s} />
-      ))}
+      <div className="hj-stats-grid">
+        {stats.map((s) => (
+          <StatCell key={s.key} stat={s} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -82,7 +84,12 @@ export function KpiTiles({ tiles }) {
  * so gaps read as "no work day" instead of "zero attendance". Drawn in CSS pixels at the card's real width, so the
  * axis text stays 11-12 px on any screen (audit 03 CHT-1).
  */
-export function TrendBars({ points, label, max = 100, suffix = '%', height = 160, action }) {
+/**
+ * A bar per day. `hrefFor(point)` makes each bar with a value a link (keyboard focusable, opens in a new tab with a
+ * modifier key) to the records behind it, for example that day's attendance; `linkHint` names where it goes.
+ */
+export function TrendBars({ points, label, max = 100, suffix = '%', height = 160, action, hrefFor, linkHint }) {
+  const navigate = useNavigate();
   const [ref, measured] = useElementWidth();
   const w = Math.max(240, measured || 720);
   const h = height;
@@ -153,7 +160,9 @@ export function TrendBars({ points, label, max = 100, suffix = '%', height = 160
                 </rect>
               );
             const bh = Math.max(2, (plotH * p.value) / max);
-            return (
+            const text = `${fmtAd(p.date)}: ${p.value}${suffix}`;
+            const href = hrefFor ? hrefFor(p) : null;
+            const bar = (
               <rect
                 key={p.date}
                 x={x}
@@ -164,8 +173,26 @@ export function TrendBars({ points, label, max = 100, suffix = '%', height = 160
                 fill="var(--hj-accent)"
                 opacity={i === points.length - 1 ? 1 : 0.78}
               >
-                <title>{`${fmtAd(p.date)}: ${p.value}${suffix}`}</title>
+                <title>{href && linkHint ? `${text}. ${linkHint}` : text}</title>
               </rect>
+            );
+            if (!href) return bar;
+            return (
+              <a
+                key={p.date}
+                href={href}
+                className="hj-bar-link"
+                aria-label={linkHint ? `${text}. ${linkHint}` : text}
+                onClick={(e) => {
+                  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                  e.preventDefault();
+                  navigate(href);
+                }}
+              >
+                {/* A full-height hit area, so short bars are as easy to click as tall ones. */}
+                <rect x={left + i * bw} y={top} width={bw} height={plotH} fill="transparent" />
+                {bar}
+              </a>
             );
           })}
           {points.map((p, i) =>

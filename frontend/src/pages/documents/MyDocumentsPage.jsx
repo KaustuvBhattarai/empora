@@ -1,10 +1,11 @@
-import { Badge, Button, Group, Paper, Stack, Text } from '@mantine/core';
-import { IconCircleCheck, IconFileDescription, IconMailPlus } from '@tabler/icons-react';
+import { Button, Group, Paper, Stack, Text } from '@mantine/core';
+import { IconFileDescription, IconMailPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { documents as docsApi, nptDateOf } from '../../api/documents';
 import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { SectionTitle } from '../../components/PageHeader';
+import { StatusPill } from '../../components/StatusBadge';
 import { fmtDate } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -73,9 +74,7 @@ function MyPolicies() {
                   Read
                 </Button>
                 {p.my_ack_at ? (
-                  <Badge variant="light" color="brand" leftSection={<IconCircleCheck size={12} />}>
-                    Acknowledged {fmtDate(nptDateOf(p.my_ack_at))}
-                  </Badge>
+                  <StatusPill tone="success">Acknowledged {fmtDate(nptDateOf(p.my_ack_at))}</StatusPill>
                 ) : p.requires_ack ? (
                   <Button
                     size="compact-sm"

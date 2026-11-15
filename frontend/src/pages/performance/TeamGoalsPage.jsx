@@ -21,6 +21,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { performance as perfApi } from '../../api/performance';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
+import { ExpandableText } from '../../components/ExpandableText';
 import { EmptyState } from '../../components/EmptyState';
 import { SectionTitle } from '../../components/PageHeader';
 import { fmtDateShort, todayNpt } from '../../lib/format';
@@ -94,7 +95,7 @@ function TeamGoals({ team, hr }) {
         Team goals
       </SectionTitle>
       {withoutGoals.length && !person && !q.loading ? (
-        <Text size="sm" c="orange.7">
+        <Text size="sm" c="var(--hj-warning-text)">
           No active goals:{' '}
           {withoutGoals
             .slice(0, 8)
@@ -271,9 +272,9 @@ function KpiLibrary() {
                   {k.title}
                 </Text>
                 {k.description ? (
-                  <Text size="xs" c="dimmed" lineClamp={1}>
+                  <ExpandableText size="xs" c="dimmed" lines={2}>
                     {k.description}
-                  </Text>
+                  </ExpandableText>
                 ) : null}
               </div>
             ),

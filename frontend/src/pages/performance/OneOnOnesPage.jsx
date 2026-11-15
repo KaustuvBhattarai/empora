@@ -20,7 +20,8 @@ import { useEffect, useState } from 'react';
 import { performance as perfApi } from '../../api/performance';
 import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
-import { SectionTitle } from '../../components/PageHeader';
+import { ErrorState, LoadingState } from '../../components/feedback';
+import { PageHeader } from '../../components/PageHeader';
 import { addDays, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -47,8 +48,9 @@ export default function OneOnOnesPage() {
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint="Regular conversations with your manager or your team. Only the two of you see the meeting; private notes are yours alone."
+      <PageHeader
+        title="1-on-1s"
+        subtitle="Regular conversations with your manager or your team. Only the two of you see the meeting; private notes are yours alone."
         actions={
           <Group gap="xs">
             <SegmentedControl
@@ -65,10 +67,12 @@ export default function OneOnOnesPage() {
             </Button>
           </Group>
         }
-      >
-        1-on-1s
-      </SectionTitle>
-      {!q.loading && meetings.length === 0 ? (
+      />
+      {q.error ? (
+        <ErrorState error={q.error} title="Your 1-on-1s could not be loaded" onRetry={() => void q.reload()} />
+      ) : q.loading && !q.data ? (
+        <LoadingState label="Loading 1-on-1s" lines={3} height={64} />
+      ) : meetings.length === 0 ? (
         <EmptyState
           icon={<IconMessages size={20} stroke={1.6} />}
           title={show === 'upcoming' ? 'No 1-on-1s scheduled' : 'No past 1-on-1s'}
@@ -228,9 +232,11 @@ function MeetingDrawer({ id, onClose, onChanged, onOpen }) {
   if (!d)
     return (
       <Drawer opened={!!id} onClose={onClose} position="right" size="lg" title="1-on-1">
-        <Text size="sm" c="dimmed">
-          {q.loading ? 'Loading…' : (q.error ?? '')}
-        </Text>
+        {q.error ? (
+          <ErrorState error={q.error} title="This 1-on-1 could not be loaded" onRetry={() => void q.reload()} />
+        ) : (
+          <LoadingState label="Loading the 1-on-1" lines={3} />
+        )}
       </Drawer>
     );
   const m = d.meeting;

@@ -3,15 +3,17 @@ import { useEffect, useState } from 'react';
 import { auth as authApi } from '../../api';
 import { relations } from '../../api/relations';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { GrievanceThread } from './GrievanceThread';
 import { GrievanceRow } from './MyGrievancesPage';
 
 /** HR: the grievance committee and every grievance it hears (HR's own grievances and cases they are excluded from never show here). */
 export default function GrievancesAdminPage() {
-  const [filter, setFilter] = useState('open');
+  const [{ filter }, setFilters] = useUrlFilters({ filter: 'open' });
   const q = useQuery(() => relations.grievances('handle'), []);
   const committee = useQuery(() => relations.committee(), []);
   const users = useQuery(() => authApi.users(), []);
@@ -75,8 +77,9 @@ export default function GrievancesAdminPage() {
           actions={
             <SegmentedControl
               size="xs"
-              value={filter}
-              onChange={(v) => setFilter(v)}
+              value={filter === 'all' ? 'all' : 'open'}
+              onChange={(v) => setFilters({ filter: v })}
+              aria-label="Which grievances"
               data={[
                 { value: 'open', label: 'Open' },
                 { value: 'all', label: 'All' },
@@ -86,7 +89,8 @@ export default function GrievancesAdminPage() {
         >
           Grievances
         </SectionTitle>
-        {q.error ? <EmptyState title="Could not load grievances" hint={q.error} /> : null}
+        {q.loading && !q.data ? <LoadingState label="Loading grievances" lines={3} /> : null}
+        {q.error ? <ErrorState title="Could not load grievances" error={q.error} onRetry={() => void q.reload()} /> : null}
         {!q.loading && !q.error && !list.length ? (
           <EmptyState
             title={filter === 'open' ? 'No open grievances' : 'No grievances yet'}

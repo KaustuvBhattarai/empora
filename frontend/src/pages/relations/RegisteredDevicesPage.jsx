@@ -1,23 +1,27 @@
-import { Alert, Badge, Button, Group, Paper, SegmentedControl, Stack, Switch, Text } from '@mantine/core';
+import { Alert, Button, Group, Paper, SegmentedControl, Stack, Switch, Text } from '@mantine/core';
 import { useState } from 'react';
 import { relations } from '../../api/relations';
 import { DataTable } from '../../components/DataTable';
+import { ExpandableText } from '../../components/ExpandableText';
 import { PageHeader } from '../../components/PageHeader';
+import { StatusPill } from '../../components/StatusBadge';
 import { relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const STATUS = {
-  pending: { label: 'Waiting', color: 'orange' },
-  approved: { label: 'Approved', color: 'teal' },
-  rejected: { label: 'Not approved', color: 'red' },
-  revoked: { label: 'Removed', color: 'gray' },
+  pending: { label: 'Waiting', tone: 'warning' },
+  approved: { label: 'Approved', tone: 'success' },
+  rejected: { label: 'Not approved', tone: 'danger' },
+  revoked: { label: 'Removed', tone: 'neutral' },
 };
 
 /** HR: approve the phones and computers employees may clock in from, and switch the rule on or off. */
 export default function RegisteredDevicesPage() {
   const policy = useQuery(() => relations.policy(), []);
-  const [status, setStatus] = useState('pending');
+  const [f, setFilters] = useUrlFilters({ status: 'pending' });
+  const status = f.status === 'all' ? 'all' : 'pending';
   const q = useQuery(() => relations.devices(status), [status]);
   const [busy, setBusy] = useState(false);
   const on = !!policy.data?.policy.registeredDevicesOnly;
@@ -45,6 +49,7 @@ export default function RegisteredDevicesPage() {
             </Text>
           </div>
           <Switch
+            aria-label="Clock in only from registered devices"
             checked={on}
             disabled={!policy.data || busy}
             onChange={async (e) => {
@@ -72,7 +77,8 @@ export default function RegisteredDevicesPage() {
         <SegmentedControl
           size="xs"
           value={status}
-          onChange={(v) => setStatus(v)}
+          onChange={(v) => setFilters({ status: v })}
+          aria-label="Which devices"
           data={[
             { value: 'pending', label: 'Waiting' },
             { value: 'all', label: 'All' },
@@ -84,6 +90,7 @@ export default function RegisteredDevicesPage() {
         rowKey={(r) => r.id}
         loading={q.loading}
         error={q.error}
+        onRetry={() => void q.reload()}
         emptyTitle={status === 'pending' ? 'Nothing to approve' : 'No devices registered'}
         columns={[
           {
@@ -104,9 +111,11 @@ export default function RegisteredDevicesPage() {
             render: (r) => (
               <>
                 <Text size="sm">{r.label}</Text>
-                <Text size="xs" c="dimmed" lineClamp={1} maw={260}>
-                  {r.user_agent ?? ''}
-                </Text>
+                {r.user_agent ? (
+                  <ExpandableText size="xs" c="dimmed" lines={1} maw={320} more="Show details" less="Hide details">
+                    {r.user_agent}
+                  </ExpandableText>
+                ) : null}
               </>
             ),
           },
@@ -115,11 +124,7 @@ export default function RegisteredDevicesPage() {
           {
             key: 's',
             header: 'Status',
-            render: (r) => (
-              <Badge variant="light" color={STATUS[r.status].color}>
-                {STATUS[r.status].label}
-              </Badge>
-            ),
+            render: (r) => <StatusPill tone={STATUS[r.status]?.tone}>{STATUS[r.status]?.label ?? r.status}</StatusPill>,
           },
           {
             key: 'a',

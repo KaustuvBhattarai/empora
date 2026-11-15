@@ -78,7 +78,7 @@ function Meta({ job }) {
     job.salary_min || job.salary_max
       ? `NPR ${[job.salary_min, job.salary_max]
           .filter(Boolean)
-          .map((x) => fmtMoney(x, { decimals: 0 }))
+          .map((x) => fmtMoney(x, { decimals: 0, currency: false }))
           .join(' – ')} a month`
       : null;
   return (

@@ -1,9 +1,11 @@
-import { Anchor, Badge, Button, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
+import { Anchor, Button, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
 import { useState } from 'react';
 import { documents } from '../../api/documents';
 import { CASE_CATEGORY_LABEL, relations } from '../../api/relations';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
+import { CategoryBadge } from '../../components/StatusBadge';
 import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -84,13 +86,7 @@ function CaseCard({ k, onChanged }) {
               <Text size="xs" c="dimmed">
                 Outcome
               </Text>
-              {k.stageName ? (
-                <Badge variant="light">{k.stageName}</Badge>
-              ) : (
-                <Badge variant="light" color="gray">
-                  No action
-                </Badge>
-              )}
+              <CategoryBadge>{k.stageName ?? 'No action'}</CategoryBadge>
             </Group>
             {k.suspensionFrom ? (
               <Text size="sm">
@@ -122,7 +118,8 @@ export default function MyConductPage() {
         title="Conduct"
         subtitle="Notices from HR that need your response, and the outcome of any disciplinary case. If you think a case is unfair, you can raise a grievance."
       />
-      {q.error ? <EmptyState title="Could not load" hint={q.error} /> : null}
+      {q.loading && !q.data ? <LoadingState label="Loading your cases" lines={2} /> : null}
+      {q.error ? <ErrorState title="Could not load your notices and cases" error={q.error} onRetry={() => void q.reload()} /> : null}
       {!q.loading && !q.error && !cases.length ? (
         <EmptyState title="Nothing here" hint="You have no disciplinary notices or cases." />
       ) : null}
