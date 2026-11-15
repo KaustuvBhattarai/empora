@@ -1,5 +1,6 @@
 import {
   Alert,
+  Anchor,
   Box,
   Button,
   Flex,
@@ -16,7 +17,9 @@ import {
 } from '@mantine/core';
 import { IconEye, IconLock, IconPlus } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { settings as settingsApi } from '../../api';
+import { Link } from 'react-router-dom';
+import { leave as leaveApi, settings as settingsApi } from '../../api';
+import { attendanceTools } from '../../api/attendanceTools';
 import { useAuth } from '../../auth/AuthProvider';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
@@ -100,7 +103,17 @@ function AttendanceRules({ value, onSaved }) {
   const n = (k, extra = {}) => (
     <NumberInput w={CONTROL_W} value={p[k] ?? 0} onChange={(v) => setP({ ...p, [k]: Number(v) })} {...extra} aria-label={k} />
   );
-  const penalty = p.latePenalty ?? { enabled: false, lateCount: 3, deductionDays: 0.5 };
+  // The late penalty is the rule the Late penalties page edits and applies (attendance-tools policy), so this block
+  // reads and writes that rule; attendance.policy.latePenalty was never used and is left as stored.
+  const extras = useQuery(() => attendanceTools.policy(), []);
+  const types = useQuery(() => leaveApi.types(), []);
+  const [penalty, setPenalty] = useState(null);
+  useEffect(() => {
+    if (extras.data) setPenalty(extras.data.policy.latePenalty);
+  }, [extras.data]);
+  const setPen = (k, v) => setPenalty((x) => x && { ...x, [k]: v });
+  const penaltyChanged = !!extras.data && !!penalty && JSON.stringify(penalty) !== JSON.stringify(extras.data.policy.latePenalty);
+  const typeNames = (penalty?.leaveTypeIds ?? []).map((id) => (types.data?.types ?? []).find((t) => t.id === id)?.name_en).filter(Boolean);
   return (
     <Stack gap="lg">
       <SettingsSection title="Overtime" description="When extra time beyond the shift counts as overtime.">
@@ -188,39 +201,59 @@ function AttendanceRules({ value, onSaved }) {
 
       <SettingsSection
         title="Late penalty"
-        description="Deduct pay for repeated late arrivals (Sec 38(e)). Applies from the next payroll period."
+        description="Repeated late arrivals in a month cost leave, or pay when no leave is left (Sec 38(e)). HR reviews and applies each month's penalties on the Late penalties page."
       >
-        <SettingRow label="Apply late penalty">
-          <Switch
-            checked={!!penalty.enabled}
-            onChange={(e) => setP({ ...p, latePenalty: { ...penalty, enabled: e.currentTarget.checked } })}
-            aria-label="Apply late penalty"
-          />
-        </SettingRow>
-        <SettingRow label="Late arrivals per month" description="Number of late days that triggers a deduction.">
-          <NumberInput
-            w={CONTROL_W}
-            value={Number(penalty.lateCount)}
-            onChange={(v) => setP({ ...p, latePenalty: { ...penalty, lateCount: Number(v) } })}
-            min={1}
-            disabled={!penalty.enabled}
-            aria-label="Late arrivals per month"
-          />
-        </SettingRow>
-        <SettingRow label="Deduction" description="Days of pay deducted each time.">
-          <NumberInput
-            w={CONTROL_W}
-            value={Number(penalty.deductionDays)}
-            onChange={(v) => setP({ ...p, latePenalty: { ...penalty, deductionDays: Number(v) } })}
-            min={0}
-            max={1}
-            step={0.5}
-            decimalScale={1}
-            suffix=" day"
-            disabled={!penalty.enabled}
-            aria-label="Deduction"
-          />
-        </SettingRow>
+        {penalty ? (
+          <>
+            <SettingRow label="Apply late penalty">
+              <Switch
+                checked={!!penalty.enabled}
+                onChange={(e) => setPen('enabled', e.currentTarget.checked)}
+                aria-label="Apply late penalty"
+              />
+            </SettingRow>
+            <SettingRow label="Late arrivals per penalty" description="Every this many late days in a month costs one penalty.">
+              <NumberInput
+                w={CONTROL_W}
+                value={Number(penalty.lateCount)}
+                onChange={(v) => setPen('lateCount', Number(v) || 1)}
+                min={1}
+                max={31}
+                disabled={!penalty.enabled}
+                aria-label="Late arrivals per penalty"
+              />
+            </SettingRow>
+            <SettingRow label="Penalty" description="Days of leave (or pay, when no leave is left) each penalty costs.">
+              <NumberInput
+                w={CONTROL_W}
+                value={Number(penalty.penaltyDays)}
+                onChange={(v) => setPen('penaltyDays', Number(v) || 0.25)}
+                min={0.25}
+                max={5}
+                step={0.25}
+                decimalScale={2}
+                suffix=" day(s)"
+                disabled={!penalty.enabled}
+                aria-label="Penalty"
+              />
+            </SettingRow>
+            <Text size="sm" c="dimmed">
+              A day counts as late from {penalty.minLateMinutes} min after the grace time;{' '}
+              {typeNames.length
+                ? `penalty days come from ${typeNames.join(', ')}, then are unpaid.`
+                : 'no leave type is chosen, so penalty days are unpaid.'}{' '}
+              Choose the leave types and run the monthly penalties on the{' '}
+              <Anchor component={Link} to="/attendance/penalties" size="sm">
+                Late penalties page
+              </Anchor>
+              .
+            </Text>
+          </>
+        ) : (
+          <Text size="sm" c="dimmed">
+            {extras.error ? 'The late penalty rule could not be loaded.' : 'Loading the late penalty rule…'}
+          </Text>
+        )}
       </SettingsSection>
 
       {preview ? (
@@ -252,6 +285,10 @@ function AttendanceRules({ value, onSaved }) {
           onClick={async () => {
             setBusy(true);
             try {
+              if (penaltyChanged) {
+                const r = await attendanceTools.savePolicy({ ...extras.data.policy, latePenalty: penalty });
+                extras.setData(r);
+              }
               await settingsApi.put('attendance.policy', p);
               toast.ok('Attendance rules saved. They apply to future recalculations.');
               onSaved();
