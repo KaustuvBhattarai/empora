@@ -241,9 +241,16 @@ def test_a_holding_group_runs_three_companies_from_one_sign_in():
         csv = '\n'.join(lines) + '\n'
         check = hari.post('/api/v1/attendance-tools/upload/check', {'csv': csv}, status=200)
         assert check['invalid'] == 0, check['rows'][:3]
+        # A month's sheet is more than one person may enter alone in a day (SEC-C-03), so it waits for a second
+        # person: the chair, an administrator of every company through her group role, approves it in Approvals.
         up = hari.post('/api/v1/attendance-tools/upload/import', {'csv': csv, 'reason': 'Monthly sheet from the site office'},
-                       status=(200, 201))
-        assert up['punches'] == 2 * (len(lines) - 1)
+                       status=202)
+        assert up['pending'] is True and up['rows'] == len(lines) - 1
+        chair.switch(company)
+        item = row_of(chair.get('/api/v1/workflow/inbox')['items'], objectId=up['requestId'])
+        assert chair.post(f"/api/v1/workflow/{item['instanceId']}/approve", {}, status=200)['state'] == 'approved'
+        uploads = hari.get('/api/v1/attendance-tools/uploads')['uploads']
+        assert row_of(uploads, reason='Monthly sheet from the site office')['punches'] == 2 * (len(lines) - 1)
         # Days without a punch become Absent (or WeeklyOff) once the month is recomputed.
         for code in codes:
             r = attendance_api.recompute_range(hari.user, {'employeeIds': [people[code]], 'from': prev.start.isoformat(),
