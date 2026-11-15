@@ -39,6 +39,8 @@ from .adms import (
 from .archive import RawArchive, safe_serial
 from .hikvision import MAX_EVENT_BYTES, EventTooLarge, UnsupportedEventBody, extract_event_json, parse_hik_event
 from .jsutil import iso_ms, js_trim, utc_ms, utc_parts
+from hajiri.core.sealing import TemplateSealer
+
 from .punch import (DeviceTimeError, NormalizedPunch, Signer, TemplateCipher, aad_hash, build_punch, canonical_event,
                     template_aad)
 from .store import DeviceRecord, TemplateRecord, normalise_ip, source_in
@@ -222,8 +224,9 @@ class Gateway:
     store: object
     signer: Signer
     server_version: str = DEFAULT_SERVER_VERSION
-    #: Template encryption; when absent, templates are discarded (never stored in plaintext).
-    cipher: TemplateCipher | None = None
+    #: Template sealing (TemplateSealer, SEC-C-08) or, on an older configuration, encryption with the data key
+    #: (TemplateCipher); when absent, templates are discarded (never stored in plaintext).
+    cipher: TemplateCipher | TemplateSealer | None = None
     archive: RawArchive = field(default_factory=lambda: RawArchive(None))
     max_clock_skew_min: int = 10
     #: Punches older than this are quarantined for HR review (GATEWAY_PUNCH_MAX_AGE_DAYS, SEC-B-05).
@@ -326,7 +329,11 @@ class Gateway:
     # ------------------------------------------------------------------ operational
     def health(self) -> dict:
         return {'ok': True, 'signer': 'ephemeral' if self.signer.ephemeral else 'configured',
-                'templates': 'encrypted' if self.cipher else 'discarded'}
+                'templates': 'sealed' if self.sealed else ('encrypted' if self.cipher else 'discarded')}
+
+    @property
+    def sealed(self) -> bool:
+        return isinstance(self.cipher, TemplateSealer)
 
     # ------------------------------------------------------------------ shared ingest
     def ingest(self, device: DeviceRecord, base: NormalizedPunch, tz_offset_min: int, c: Counters) -> NormalizedPunch | None:
@@ -412,7 +419,7 @@ class Gateway:
                  'templates discarded: no active biometric consent for the mapped employee')
         if parsed.templates and not self.cipher:
             _log(logging.WARNING, {'sn': device.serial_no, 'count': len(parsed.templates)},
-                 'templates discarded: DATA_ENCRYPTION_KEY not configured')
+                 'templates discarded: TEMPLATE_SEALING_PUBLIC_KEY not configured')
         _log(logging.INFO, {'sn': device.serial_no, 'table': table, 'stored': stored, 'discarded': discarded,
                             'photos': parsed.photos, 'users': parsed.users, 'unknown': parsed.unknown}, 'template upload')
         return {'stored': stored, 'discarded': discarded, 'templates': parsed.templates, 'photos': parsed.photos,

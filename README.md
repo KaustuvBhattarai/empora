@@ -127,7 +127,7 @@ readable by the owner only. Never commit them.
 | Variable | Purpose |
 |---|---|
 | `DATABASE_URL` | `postgres://[user[:password]@]host[:port]/hajiri` |
-| `DATA_ENCRYPTION_KEY` | base64 of 32 bytes: field encryption (PAN, bank, ID numbers, files, templates). Same value in `server/gateway.env`; never change it on an existing install |
+| `DATA_ENCRYPTION_KEY` | base64 of 32 bytes: field encryption (PAN, bank, ID numbers, files, templates). Never change it on an existing install: rotate by adding a version ([KEY_MANAGEMENT.md](docs/security/KEY_MANAGEMENT.md)) |
 | `PASSWORD_PEPPER` | password-hash pepper; never change it on an existing install |
 | `DJANGO_SECRET_KEY` | Django's signing key (falls back to the pepper) |
 | `AUDIT_ANCHOR_FILE`, `AUDIT_ANCHOR_EMAILS` | where the worker copies the audit log's head every night, outside the database: a file (best on another machine or a write-once mount) and/or `admins` or e-mail addresses ([AUDIT_CHAIN.md](docs/security/AUDIT_CHAIN.md)) |
@@ -161,7 +161,8 @@ readable by the owner only. Never commit them.
 | `PORT` | gateway port (default 8080) |
 | `GATEWAY_SIGNING_KEY` | Ed25519 key (base64 PKCS#8 DER) that signs every stored punch; keep it when moving an install. The gateway does not start without it (`setup.sh` and `update.sh` add one when there is none) |
 | `GATEWAY_DEV_MODE` | `true` lets a development gateway start without a signing key (a throwaway key); never with `NODE_ENV=production` |
-| `DATA_ENCRYPTION_KEY` | same value as the web app; templates are discarded without it |
+| `TEMPLATE_SEALING_PUBLIC_KEY` | the public key biometric templates are sealed to (`manage.py template_sealing_key`; `setup.sh` adds it). Not a secret; with it the gateway needs no data key |
+| `DATA_ENCRYPTION_KEY` | only for a gateway without `TEMPLATE_SEALING_PUBLIC_KEY` (same value as the web app; templates are discarded without either). Delete it once the public key is set |
 | `GATEWAY_MAX_CLOCK_SKEW_MIN` | punches further in the future are held for HR review (default 10) |
 | `GATEWAY_PUNCH_MAX_AGE_DAYS` | punches older than this are held for HR review (default 35) |
 | `GATEWAY_TRUSTED_PROXIES` | addresses or networks of reverse proxies in front of the gateway whose `X-Forwarded-For` is believed (default none) |

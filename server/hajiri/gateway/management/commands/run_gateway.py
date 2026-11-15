@@ -61,6 +61,8 @@ class Command(BaseCommand):
             return
         for w in warnings:
             log.warning(w)
+        if gw.sealed:
+            runtime.forget_data_keys()          # SEC-C-08: the gateway seals templates and needs no data key
         from waitress import serve
         port = opts['port'] or cfg.PORT
         log.info('hajiri device gateway listening %s', {'port': port, 'rawDir': gw.archive.dir})

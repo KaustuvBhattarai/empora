@@ -81,7 +81,12 @@ case "$svc" in
     ;;
   gateway)
     wait_db
-    # PORT belongs to the web app; the gateway listens on GATEWAY_PORT.
+    # PORT belongs to the web app; the gateway listens on GATEWAY_PORT. Once templates are sealed to a public key the
+    # gateway needs no data key, so it starts without one (SEC-C-08).
+    if [ -n "${TEMPLATE_SEALING_PUBLIC_KEY:-}" ]; then
+      exec env -u PORT -u DATA_ENCRYPTION_KEY -u DATA_ENCRYPTION_KEYS -u DATA_ENCRYPTION_KEY_ACTIVE \
+        python manage.py run_gateway --port "${GATEWAY_PORT:-8080}"
+    fi
     exec env -u PORT python manage.py run_gateway --port "${GATEWAY_PORT:-8080}"
     ;;
   manage)

@@ -150,6 +150,9 @@ services:
       HAJIRI_SERVICE: gateway
       GATEWAY_PORT: "8080"
       GATEWAY_SIGNING_KEY: ${GATEWAY_SIGNING_KEY:?set GATEWAY_SIGNING_KEY}
+      # The public key templates are sealed to (docker compose exec web python manage.py template_sealing_key). Set,
+      # the gateway runs without the data key (docs/security/KEY_MANAGEMENT.md section 4).
+      TEMPLATE_SEALING_PUBLIC_KEY: ${TEMPLATE_SEALING_PUBLIC_KEY:-}
       GATEWAY_MAX_CLOCK_SKEW_MIN: ${GATEWAY_MAX_CLOCK_SKEW_MIN:-10}
       # Punches older than this are held for HR review instead of counted (docs/gateway.md).
       GATEWAY_PUNCH_MAX_AGE_DAYS: ${GATEWAY_PUNCH_MAX_AGE_DAYS:-35}

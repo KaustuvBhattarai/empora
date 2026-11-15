@@ -103,7 +103,8 @@ COLUMNS: tuple[EncryptedColumn, ...] = (
     EncryptedColumn('grievance', 'appeal_reason_enc', 'id', ('id', 'company_id'), _grievance('appeal_reason')),
     EncryptedColumn('grievance', 'appeal_note_enc', 'id', ('id', 'company_id'), _grievance('appeal_note')),
     EncryptedColumn('grievance_note', 'body_enc', 'id', ('id', 'grievance_id'), _grievance_note),
-    EncryptedColumn('biometric_template', 'ciphertext', 'id', ('id', 'employee_id', 'modality'), _template),
+    EncryptedColumn('biometric_template', 'ciphertext', 'id', ('id', 'employee_id', 'modality'), _template,
+                    kind='template'),
 )
 
 

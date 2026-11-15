@@ -21,7 +21,11 @@ class GatewayConfig:
     GATEWAY_SIGNING_KEY: str | None = None
     #: Explicit development mode: the gateway may start without GATEWAY_SIGNING_KEY (a throwaway key), SEC-B-16.
     GATEWAY_DEV_MODE: bool = False
-    #: Same key as the API (base64 of 32 bytes). Templates are discarded when absent; never stored in plaintext.
+    #: The public key biometric templates are sealed to ('<version>:<base64>', manage.py template_sealing_key): the
+    #: gateway can store templates without being able to read them (SEC-C-08, hajiri.core.sealing).
+    TEMPLATE_SEALING_PUBLIC_KEY: str | None = None
+    #: Before TEMPLATE_SEALING_PUBLIC_KEY: the API's data key (base64 of 32 bytes), used to encrypt templates when no
+    #: public key is set, so an older gateway.env keeps working. Neither: templates are discarded, never stored in plaintext.
     DATA_ENCRYPTION_KEY: str | None = None
     #: Punches further than this in the future are quarantined for HR review, flagged clockSkew (plan §7.7, §12.5).
     GATEWAY_MAX_CLOCK_SKEW_MIN: int = 10
@@ -78,6 +82,7 @@ class GatewayEnv(serializers.Serializer):
     GATEWAY_SIGNING_KEY = _text(allow_blank=True)
     GATEWAY_DEV_MODE = serializers.ChoiceField(('true', 'false'), required=False, default='false', error_messages={
         'invalid_choice': choice_message(('true', 'false')), 'blank': choice_message(('true', 'false'))})
+    TEMPLATE_SEALING_PUBLIC_KEY = _text(allow_blank=True)
     DATA_ENCRYPTION_KEY = _text(min_length=40, error_messages={
         'min_length': 'Too small: expected string to have >=40 characters',
         'blank': 'Too small: expected string to have >=40 characters'})
@@ -89,6 +94,12 @@ class GatewayEnv(serializers.Serializer):
     GATEWAY_RAW_DIR = _text(allow_blank=True, default='data/raw')
     GATEWAY_ALLOW_DANGEROUS_COMMANDS = serializers.ChoiceField(('true', 'false'), required=False, default='false', error_messages={
         'invalid_choice': choice_message(('true', 'false')), 'blank': choice_message(('true', 'false'))})
+
+    def validate_TEMPLATE_SEALING_PUBLIC_KEY(self, value: str) -> str:
+        from hajiri.core.sealing import PUBLIC_KEY_RE
+        if value and not PUBLIC_KEY_RE.match(value):
+            raise serializers.ValidationError("expected '<version>:<base64 of 32 bytes>' (manage.py template_sealing_key)")
+        return value
 
     def validate_GATEWAY_TRUSTED_PROXIES(self, value: str) -> str:
         try:
@@ -113,7 +124,7 @@ def load_config(env: dict | None = None) -> GatewayConfig:
     return GatewayConfig(
         PORT=v['PORT'], DATABASE_URL=v.get('DATABASE_URL'), LOG_LEVEL=v['LOG_LEVEL'],
         GATEWAY_SIGNING_KEY=v.get('GATEWAY_SIGNING_KEY'), GATEWAY_DEV_MODE=v['GATEWAY_DEV_MODE'] == 'true',
-        DATA_ENCRYPTION_KEY=v.get('DATA_ENCRYPTION_KEY'),
+        TEMPLATE_SEALING_PUBLIC_KEY=v.get('TEMPLATE_SEALING_PUBLIC_KEY') or None, DATA_ENCRYPTION_KEY=v.get('DATA_ENCRYPTION_KEY'),
         GATEWAY_MAX_CLOCK_SKEW_MIN=v['GATEWAY_MAX_CLOCK_SKEW_MIN'], GATEWAY_PUNCH_MAX_AGE_DAYS=v['GATEWAY_PUNCH_MAX_AGE_DAYS'],
         GATEWAY_TRUSTED_PROXIES=v['GATEWAY_TRUSTED_PROXIES'], GATEWAY_RATE_LIMIT_PER_MIN=v['GATEWAY_RATE_LIMIT_PER_MIN'],
         GATEWAY_FAILURE_LIMIT_PER_MIN=v['GATEWAY_FAILURE_LIMIT_PER_MIN'],

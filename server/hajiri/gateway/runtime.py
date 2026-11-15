@@ -12,6 +12,8 @@ from django.core.exceptions import ImproperlyConfigured
 from .app import Gateway, SourceLimiter
 from .archive import RawArchive
 from .config import gateway_environ, load_config, parse_networks
+from hajiri.core.sealing import TemplateSealer
+
 from .punch import Signer, TemplateCipher
 from .store import MemoryStore, PostgresStore
 
@@ -39,6 +41,18 @@ def current() -> Gateway:
     return _gateway
 
 
+def forget_data_keys() -> None:
+    """Drop the data keys server/.env gave this process (run_gateway, once templates are sealed): nothing in the
+    gateway can then decrypt what it stores. Docker starts the gateway without them (infra/docker/entrypoint.sh)."""
+    import os
+
+    from hajiri.core import crypto
+    for name in ('DATA_ENCRYPTION_KEY', 'DATA_ENCRYPTION_KEYS', 'DATA_ENCRYPTION_KEY_ACTIVE'):
+        os.environ.pop(name, None)
+        setattr(settings, name, '')
+    crypto.field_cipher.cache_clear()
+
+
 def build_gateway(env: dict | None = None, *, memory: bool = False) -> Gateway:
     """Build the gateway from `env`, or by default from the process environment plus the gateway's own env file
     (server/gateway.env, see config.gateway_environ)."""
@@ -63,9 +77,19 @@ def build_gateway(env: dict | None = None, *, memory: bool = False) -> Gateway:
     if signer.ephemeral:
         log.warning('GATEWAY_SIGNING_KEY not set: using an ephemeral signing key (development mode only)')
     log.info('punches are signed with key %s', signer.key_id)
-    cipher = TemplateCipher.from_base64(cfg.DATA_ENCRYPTION_KEY) if cfg.DATA_ENCRYPTION_KEY else None
-    if not cipher:
-        log.warning('DATA_ENCRYPTION_KEY not set: biometric templates will be discarded, not stored')
+    # Templates are sealed to a public key, so the gateway cannot read what it stores (SEC-C-08). A gateway.env from
+    # before that still encrypts with the data key; nothing changes for it until TEMPLATE_SEALING_PUBLIC_KEY is set.
+    if cfg.TEMPLATE_SEALING_PUBLIC_KEY:
+        cipher = TemplateSealer.from_setting(cfg.TEMPLATE_SEALING_PUBLIC_KEY)
+        if cfg.DATA_ENCRYPTION_KEY and origin.get('DATA_ENCRYPTION_KEY'):
+            log.warning('server/gateway.env still holds DATA_ENCRYPTION_KEY, which the gateway no longer uses: remove it')
+    elif cfg.DATA_ENCRYPTION_KEY:
+        cipher = TemplateCipher.from_base64(cfg.DATA_ENCRYPTION_KEY)
+        log.warning('templates are encrypted with the data key; set TEMPLATE_SEALING_PUBLIC_KEY (manage.py '
+                    'template_sealing_key) so the gateway no longer needs it (docs/security/KEY_MANAGEMENT.md section 4)')
+    else:
+        cipher = None
+        log.warning('TEMPLATE_SEALING_PUBLIC_KEY not set: biometric templates will be discarded, not stored')
     opts = dict(allow_dangerous_commands=cfg.GATEWAY_ALLOW_DANGEROUS_COMMANDS)
     if memory:
         # Development only: nothing is saved, and the simulator's terminal is pre-approved so it can be tried at once.
