@@ -106,12 +106,49 @@ def test_exceptions_queue_for_hr_and_a_managers_team(demo, tok):
     ex = r.json()['exceptions']
     assert [(e['emp_code'], e['status']) for e in ex] == [('E001', 'Incomplete')]
     assert {'id', 'employee_id', 'name_en', 'local_date', 'bs_date', 'worked_min', 'flags'} <= set(ex[0])
-    assert get(f'{A}/exceptions', tok['hr'], status='Absent', **{'from': '2026-09-29', 'to': '2026-09-29'}).json() == {'exceptions': []}
-    assert get(f'{A}/exceptions', tok['ram'], **{'from': '2026-09-29', 'to': '2026-09-29'}).json() == {'exceptions': []}
+    assert get(f'{A}/exceptions', tok['hr'], status='Absent', **{'from': '2026-09-29', 'to': '2026-09-29'}).json()['exceptions'] == []
+    assert get(f'{A}/exceptions', tok['ram'], **{'from': '2026-09-29', 'to': '2026-09-29'}).json()['exceptions'] == []
     execute('UPDATE employee_assignment SET manager_id = %s WHERE employee_id = %s', [demo['ram'], demo['sita']])
     assert len(get(f'{A}/exceptions', tok['ram'], **{'from': '2026-09-29', 'to': '2026-09-29'}).json()['exceptions']) == 1
     assert get(f'{A}/exceptions', tok['sita'], **{'from': '2026-09-29', 'to': '2026-09-29'}).status_code == 403
     assert get(f'{A}/exceptions', tok['hr']).status_code == 400
+
+
+def test_exceptions_filters_counts_owner_and_one_request_recompute(demo, tok):
+    from hajiri.core.clock import npt_today
+    span = {'from': '2026-09-21', 'to': '2026-09-23'}
+    insert_punch(demo['sita'], '2026-09-21', '10:00')                       # Incomplete (missing clock-out)
+    insert_punch(demo['ram'], '2026-09-22', '10:40')                        # Incomplete and late
+    for e, d in ((demo['sita'], '2026-09-21'), (demo['ram'], '2026-09-22'), (demo['ram'], '2026-09-23')):  # 23rd: absent
+        post(f'{A}/recompute', tok['hr'], {'employeeId': e, 'localDate': d})
+    execute('UPDATE employee_assignment SET manager_id = %s WHERE employee_id = %s', [demo['ram'], demo['sita']])
+    r = get(f'{A}/exceptions', tok['hr'], **span).json()
+    assert r['counts'] == {'all': 3, 'missing': 2, 'absent': 1, 'late': 1, 'ot': 0} and r['stillIn'] == 0
+    assert r['truncated'] is False
+    owners = {(e['emp_code'], e['local_date']): e['owner'] for e in r['exceptions']}
+    assert owners[('E001', '2026-09-21')] == {'kind': 'manager', 'employeeId': demo['ram'], 'name': 'Ram Thapa'}
+    assert owners[('E002', '2026-09-23')] == {'kind': 'role', 'role': 'attendance', 'name': 'Attendance team'}
+    # The filter is applied by the server; the counts still describe the whole range.
+    missing = get(f'{A}/exceptions', tok['hr'], filter='missing', **span).json()
+    assert {e['status'] for e in missing['exceptions']} == {'Incomplete'} and missing['counts']['all'] == 3
+    assert [e['local_date'] for e in get(f'{A}/exceptions', tok['hr'], filter='absent', **span).json()['exceptions']] == ['2026-09-23']
+    assert get(f'{A}/exceptions', tok['hr'], filter='nope', **span).status_code == 400
+    # Today's incomplete days are people still at work: counted, not listed.
+    today = npt_today().isoformat()
+    insert_punch(demo['sita'], today, '10:00')
+    post(f'{A}/recompute', tok['hr'], {'employeeId': demo['sita'], 'localDate': today})
+    now = get(f'{A}/exceptions', tok['hr'], **{'from': today, 'to': today}).json()
+    assert now['exceptions'] == [] and now['stillIn'] == 1, now
+
+    # Bulk recalculation is one request; a manager only for their team.
+    insert_punch(demo['sita'], '2026-09-21', '18:00')
+    days = [{'employeeId': demo['sita'], 'localDate': '2026-09-21'}, {'employeeId': demo['ram'], 'localDate': '2026-09-23'}]
+    done = post(f'{A}/recompute-days', tok['hr'], {'days': days + days[:1]})
+    assert done.status_code == 200 and done.json() == {'recomputed': 2, 'queued': 0, 'locked': 0}
+    assert get(f'{A}/exceptions', tok['hr'], **span).json()['counts']['all'] == 2      # the 21st is complete now
+    assert post(f'{A}/recompute-days', tok['ram'], {'days': days[:1]}).status_code == 200
+    assert post(f'{A}/recompute-days', tok['sita'], {'days': days[1:]}).status_code == 403
+    assert post(f'{A}/recompute-days', tok['hr'], {'days': []}).status_code == 400
 
 
 def test_team_today(demo, tok):

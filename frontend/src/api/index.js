@@ -26,7 +26,9 @@ export const attendance = {
   punches: (employeeId, from, to) => get('/attendance/punches', { employeeId, from, to }),
   recompute: (employeeId, localDate) => post('/attendance/recompute', { employeeId, localDate }),
   recomputeRange: (employeeIds, from, to) => post('/attendance/recompute-range', { employeeIds, from, to }),
-  exceptions: (from, to, status) => get('/attendance/exceptions', { from, to, status }),
+  exceptions: (from, to, status, filter) => get('/attendance/exceptions', { from, to, status, filter }),
+  // Recalculate chosen (employee, day) pairs in one request: [{ employeeId, localDate }].
+  recomputeDays: (days) => post('/attendance/recompute-days', { days }),
   today: (date) => get('/attendance/today', { date }),
 };
 
