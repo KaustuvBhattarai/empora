@@ -157,6 +157,18 @@ check_frontend_build() {
 manage() { "$VENV_PY" "$SERVER/manage.py" "$@"; }
 ops() { "$VENV_PY" "$OPS" "$@"; }
 
+# The gateway refuses to start without a signing key (SEC-B-16, docs/security/KEY_MANAGEMENT.md §5.1). Adds one to
+# server/gateway.env (and returns 0) only when the gateway has none: not in gateway.env, not in server/.env (a key added
+# to gateway.env would win over that one) and not in the environment. An existing key is never replaced.
+ensure_gateway_signing_key() {
+  if env_has_value "$GW_ENV" GATEWAY_SIGNING_KEY || env_has_value "$WEB_ENV" GATEWAY_SIGNING_KEY \
+     || [ -n "${GATEWAY_SIGNING_KEY:-}" ]; then
+    return 1
+  fi
+  touch "$GW_ENV"; chmod 600 "$GW_ENV"
+  env_set "$GW_ENV" GATEWAY_SIGNING_KEY "$(ops signing-key)"
+}
+
 # The live DATABASE_URL: server/.env, else the environment.
 django_database_url() {
   local u

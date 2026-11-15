@@ -45,6 +45,8 @@ export const ROUTE_GUARDS = [
   // Grievances are a statutory channel, not a help desk add-on (SEC-C-06): open to every employee whatever the Help desk
   // switch says.
   { path: '/me/help/grievances', rule: EMPLOYEE, exact: true },
+  // Resigning belongs to the exits module (lifecycle), not the help desk (audit 04 §13 B8).
+  { path: '/me/help/leaving', rule: { employee: true, features: ['lifecycle'] }, exact: true },
   { path: '/tasks', rule: { features: ['tasks'] } },
   { path: '/group', rule: { group: 'hub' } },
   { path: '/attendance', rule: ATTENDANCE_TEAM },
@@ -386,6 +388,13 @@ export const SECTIONS = [
             title: 'My grievances',
             description: 'Raise a grievance, confidentially if you need to.',
             keywords: ['grievance', 'complaint', 'raise a grievance', 'harassment'],
+          },
+          {
+            path: '/me/help/leaving',
+            label: 'Leaving',
+            title: 'Leaving the company',
+            description: 'Resign, follow your notice and clearance, and see the company assets you hold.',
+            keywords: ['resign', 'resignation', 'notice period', 'last working day', 'exit interview', 'clearance'],
           },
         ],
       },

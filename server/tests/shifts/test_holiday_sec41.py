@@ -1,7 +1,7 @@
 """
 The Labour Act Sec 41 check of a holiday calendar (audit 07 H1, section 6 item 3): per employee and BS year, at least 13
 paid public holidays (14 for women) including May Day, and Women's Day for women; the minimum is the approved rule
-version labour.public_holiday_min (migration 0019).
+version labour.public_holiday_min (migration labour_public_holiday_min).
 """
 from __future__ import annotations
 

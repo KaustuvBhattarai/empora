@@ -28,7 +28,8 @@ from django.db.models.functions import Lower, Now
 
 from .audit import audit
 from .clock import now, npt_today
-from .crypto import DUMMY_PASSWORD_HASH, field_cipher, hash_password, random_token, sha256_hex, verify_password
+from .crypto import (dummy_password_hash, field_cipher, hash_password, needs_rehash, random_token, recovery_hash,
+                     recovery_hash_candidates, sha256_hex, verify_password)
 from .scoping import as_uuid
 from .errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, UnauthorizedError
 from .totp import match_totp, new_recovery_codes, new_totp_secret, normalise_recovery_code, otpauth_uri
@@ -52,7 +53,6 @@ INVALID_LOGIN = 'invalid email or password'
 # The second sign-in step must follow the password within 5 minutes and allows 5 tries.
 CHALLENGE_TTL = timedelta(minutes=5)
 CHALLENGE_MAX_ATTEMPTS = 5
-_DUMMY_HASH = DUMMY_PASSWORD_HASH
 _EXPIRED = 'This sign-in has expired. Enter your password again.'
 _WRONG_CODE = 'That code is not correct. Use the newest code from your authenticator app, or a recovery code.'
 
@@ -394,7 +394,7 @@ def login(email: str, password: str, meta: SessionMeta = SessionMeta(), pepper: 
     """
     m = _models()
     u = m.AppUser.objects.select_related('company__group', 'employee').filter(email=Lower(Value(email))).first()
-    ok = verify_password(password, u.password_hash if u else _DUMMY_HASH, pepper) and u is not None
+    ok = verify_password(password, u.password_hash if u else dummy_password_hash(), pepper) and u is not None
     if not u or u.status != m.AppUser.Status.ACTIVE:
         raise UnauthorizedError(INVALID_LOGIN)
     if refuse or not ok or _locked_here(u, meta):
@@ -404,6 +404,12 @@ def login(email: str, password: str, meta: SessionMeta = SessionMeta(), pepper: 
     # restore access. A person of a group keeps signing in while they still work in another company.
     if _home_left(u, npt_today()) and not company_access(u)[0]:
         raise UnauthorizedError('this account was closed when you left the company; contact HR if you need your records')
+    if needs_rehash(u.password_hash):
+        # SEC-B-17: an older hash (no pepper id, another pepper, a lower cost) is rewritten with the current pepper and
+        # cost now that the password is known; only if nobody changed the password meanwhile.
+        if m.AppUser.objects.filter(pk=u.pk, password_hash=u.password_hash).update(
+                password_hash=hash_password(password, pepper)):
+            audit('password_rehash', 'app_user', actor_id=str(u.pk), row_id=str(u.pk))
     if u.totp_enabled_at:
         challenge = random_token()
         m.LoginChallenge.objects.create(token_hash=sha256_hex(challenge), user_id=u.pk, expires_at=now() + CHALLENGE_TTL,
@@ -590,7 +596,8 @@ def _secret_aad(user_id: str) -> str:
 
 
 def _recovery_hash(user_id: str, code: str) -> str:
-    return sha256_hex(f'recovery:{user_id}:{normalise_recovery_code(code)}')
+    """The stored hash of a new recovery code: scrypt with the pepper (SEC-B-17; hajiri.core.crypto.recovery_hash)."""
+    return recovery_hash(str(user_id), normalise_recovery_code(code))
 
 
 def required_two_factor_roles(company_id: str | None) -> list[str]:
@@ -685,7 +692,9 @@ def consume_code(user_id: str, code: str) -> Literal['totp', 'recovery'] | None:
         return 'totp' if n > 0 else None
     if len(normalise_recovery_code(c)) != 12:
         return None
-    n = (m.UserRecoveryCode.objects.filter(user_id=user_id, code_hash=_recovery_hash(str(user_id), c), used_at__isnull=True)
+    # Codes stored before Phase 2 (the unkeyed hash) are still found, among the hashes a code can have.
+    candidates = recovery_hash_candidates(str(user_id), normalise_recovery_code(c))
+    n = (m.UserRecoveryCode.objects.filter(user_id=user_id, code_hash__in=candidates, used_at__isnull=True)
          .update(used_at=Now()))
     return 'recovery' if n > 0 else None
 

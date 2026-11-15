@@ -84,7 +84,7 @@ def test_import_makes_a_draft_that_applies_once_published(api, demo):
 
 
 def test_importing_into_a_published_year_applies_at_once(api, demo):
-    _earlier_list(demo['company_id'])           # the company already has 2083 holidays (migration 0018 publishes them)
+    _earlier_list(demo['company_id'])           # the company already has 2083 holidays (the calendar migration publishes them)
     cal = HolidayCalendar.objects.create(company_id=demo['company_id'], bs_year=2083, status='published',
                                          published_at='2026-04-01T00:00:00Z')
     Holiday.objects.filter(company_id=demo['company_id']).update(calendar=cal)

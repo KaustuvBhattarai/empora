@@ -214,7 +214,10 @@ class SuggestIn(serializers.Serializer):
 
 
 class SuggestionsQuery(serializers.Serializer):
-    status = serializers.ChoiceField(SUGGESTION_STATUSES, required=False)
+    # 'open' is new or reviewed: the "To handle" list, filtered here so none hides behind newer answered ones.
+    status = serializers.ChoiceField((*SUGGESTION_STATUSES, 'open'), required=False)
+    limit = serializers.IntegerField(required=False, min_value=1, max_value=300, default=300)
+    offset = serializers.IntegerField(required=False, min_value=0, default=0)
 
 
 class SuggestionPatchIn(serializers.Serializer):

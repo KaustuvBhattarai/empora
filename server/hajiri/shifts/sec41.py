@@ -4,8 +4,8 @@ and BS year, a warning when the calendar gives fewer paid public holidays than t
 leaves out May Day, or International Women's Day for women.
 
 The minimum is the rule version `labour.public_holiday_min` (install-wide, approved like every statutory value; the
-shipped version is SHIPPED, stored by migration 0019). The check reads it and never blocks anything. Without an
-approved, well-formed version the check is not run and the report says why. How days are counted:
+shipped version is SHIPPED, stored by migration labour_public_holiday_min). The check reads it and never blocks
+anything. Without an approved, well-formed version the check is not run and the report says why. How days are counted:
 
 - a holiday counts for an employee when it applies to them on its date by the attendance rule (branch, gender,
   applicability, and for an optional holiday their election), is not cancelled and counts toward Sec 41
@@ -35,8 +35,8 @@ from .holiday_rules import HOLIDAY_FIELDS, holiday_map
 from .holidays import CANCELLED, _require_attendance, employees_on
 
 RULE_KEY = 'labour.public_holiday_min'
-# The version shipped with this release (Labour Act 2074 Sec 41(1) as audit 07 H1 reads it); migration 0019 stores a
-# frozen copy of it, approved (source 'seed'), and a test keeps the two equal.
+# The version shipped with this release (Labour Act 2074 Sec 41(1) as audit 07 H1 reads it); migration
+# labour_public_holiday_min stores a frozen copy of it, approved (source 'seed'), and a test keeps the two equal.
 SHIPPED = {'total': 13, 'female': 14, 'required': ['may_day'], 'requiredFemale': ['womens_day']}
 # Observances that are a fixed Gregorian day: any counted holiday on that day is the observance.
 FIXED_DAYS = {'may_day': (5, 1), 'womens_day': (3, 8)}

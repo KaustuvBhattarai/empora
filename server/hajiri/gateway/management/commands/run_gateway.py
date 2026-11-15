@@ -55,11 +55,14 @@ class Command(BaseCommand):
         if opts['check']:
             self.stdout.write(f"gateway ok: signer {gw.health()['signer']}, templates {gw.health()['templates']}, "
                               f"raw archive {gw.archive.dir}")
+            self.stdout.write(f'signing key id: {gw.signer.key_id} (list it in the web app\'s GATEWAY_TRUSTED_SIGNING_KEYS)')
             for w in warnings:
                 self.stdout.write(f'warning: {w}')
             return
         for w in warnings:
             log.warning(w)
+        if gw.sealed:
+            runtime.forget_data_keys()          # SEC-C-08: the gateway seals templates and needs no data key
         from waitress import serve
         port = opts['port'] or cfg.PORT
         log.info('hajiri device gateway listening %s', {'port': port, 'rawDir': gw.archive.dir})

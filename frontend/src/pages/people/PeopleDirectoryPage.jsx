@@ -1,4 +1,4 @@
-import { Badge, Group, Paper, Pill, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { Badge, Button, Group, Paper, Pill, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconSearch, IconUsers } from '@tabler/icons-react';
 import { useState } from 'react';
@@ -10,6 +10,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { PersonAvatar } from '../../components/people/PersonAvatar';
 import { PersonCardModal } from '../../components/people/PersonCardModal';
 import { plural } from '../../lib/format';
+import { toast } from '../../lib/toast';
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -52,6 +53,9 @@ function PersonTile({ p, onOpen }) {
  * 30 days" number sets 30), so a shared link or a number opens the directory already filtered.
  */
 const DEFAULTS = { search: '', orgUnitId: '', branchId: '', joinedWithin: 0 };
+// People per page: the server says how many match in all, so the count is true and "Show more" loads the rest
+// (audit 04 §13 E21: the list used to stop at 1,000 and count only those).
+const PAGE = 120;
 
 /** Everyone in the company, with work contact details only. */
 export default function PeopleDirectoryPage() {
@@ -62,16 +66,30 @@ export default function PeopleDirectoryPage() {
   const [open, setOpen] = useState(null);
   const structure = useQuery(() => people.structure(), []);
   const summary = useQuery(() => people.summary(), []);
-  const list = useQuery(
-    () =>
-      people.directory({
-        ...(debounced.trim() ? { search: debounced.trim() } : {}),
-        ...(f.orgUnitId ? { orgUnitId: f.orgUnitId } : {}),
-        ...(f.branchId ? { branchId: f.branchId } : {}),
-        ...(joinedWithin ? { joinedWithin } : {}),
-      }),
-    [debounced, f.orgUnitId, f.branchId, joinedWithin],
-  );
+  const params = {
+    ...(debounced.trim() ? { search: debounced.trim() } : {}),
+    ...(f.orgUnitId ? { orgUnitId: f.orgUnitId } : {}),
+    ...(f.branchId ? { branchId: f.branchId } : {}),
+    ...(joinedWithin ? { joinedWithin } : {}),
+  };
+  const list = useQuery(() => people.directory({ ...params, limit: PAGE }), [debounced, f.orgUnitId, f.branchId, joinedWithin]);
+  // Later pages belong to the first page they follow: a new search or filter starts again from its first page.
+  const [extra, setExtra] = useState({ after: null, people: [] });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const shown = list.data ? [...list.data.people, ...(extra.after === list.data ? extra.people : [])] : [];
+  const total = list.data?.total ?? shown.length;
+  const loadMore = async () => {
+    setLoadingMore(true);
+    try {
+      const first = list.data;
+      const r = await people.directory({ ...params, limit: PAGE, offset: shown.length });
+      setExtra((x) => ({ after: first, people: [...(x.after === first ? x.people : []), ...r.people] }));
+    } catch (e) {
+      toast.err(e, 'Could not load more people');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
   const s = summary.data;
   const filtered = !!(f.search.trim() || f.orgUnitId || f.branchId || joinedWithin);
   const clearAll = () => setF(DEFAULTS);
@@ -169,7 +187,7 @@ export default function PeopleDirectoryPage() {
         </SimpleGrid>
       ) : list.error ? (
         <ErrorState error={list.error} title="Could not load the directory" onRetry={() => void list.reload()} />
-      ) : !list.data?.people.length ? (
+      ) : !shown.length ? (
         <EmptyState
           icon={<IconUsers size={20} stroke={1.6} />}
           title={filtered ? 'Nobody matches that search' : 'No one here yet'}
@@ -179,14 +197,22 @@ export default function PeopleDirectoryPage() {
       ) : (
         <>
           <Text size="xs" c="dimmed" aria-live="polite">
-            {plural(list.data.people.length, 'person', 'people')}
-            {list.data.people.length >= 1000 ? ' shown (the first 1,000; search to narrow it down)' : ''}
+            {shown.length < total
+              ? `Showing ${shown.length.toLocaleString('en-US')} of ${plural(total, 'person', 'people')}`
+              : plural(total, 'person', 'people')}
           </Text>
           <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: 4 }} spacing="sm">
-            {list.data.people.map((p) => (
+            {shown.map((p) => (
               <PersonTile key={p.id} p={p} onOpen={() => setOpen(p.id)} />
             ))}
           </SimpleGrid>
+          {shown.length < total ? (
+            <Group justify="center">
+              <Button variant="default" loading={loadingMore} onClick={loadMore}>
+                Show {Math.min(PAGE, total - shown.length).toLocaleString('en-US')} more
+              </Button>
+            </Group>
+          ) : null}
         </>
       )}
       <PersonCardModal id={open} onClose={() => setOpen(null)} />

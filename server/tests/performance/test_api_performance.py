@@ -368,6 +368,16 @@ def test_cycle_edit_delete_and_peer_removal(w):
     ram.post(f'/peers/{peer}/decision', {'approve': True})
     r = sita.delete(f'/peers/{peer}')
     assert r.status_code == 403 and r.json() == {'error': 'ask your manager to remove an approved reviewer'}
+    # Once the colleague has responded, Sita gets the same answer, so it does not tell her who responded (SEC-A-27
+    # note 5); her manager is told.
+    from hajiri.performance import services as perf
+    perf.submit_peer(w.hari, peer, {'rating': 4, 'strengths': 'Clear writing'})
+    again = sita.delete(f'/peers/{peer}')
+    assert (again.status_code, again.json()) == (r.status_code, r.json())
+    assert ram.delete(f'/peers/{peer}').status_code == 409
+    sita.post(f'/reviews/{review}/peers', {'employeeIds': [w.GITA]})
+    peer = next(p['id'] for p in sita.get(f'/reviews/{review}').json()['peers']['nominations'] if p['status'] == 'nominated')
+    ram.post(f'/peers/{peer}/decision', {'approve': True})
     assert ram.delete(f'/peers/{peer}').json() == {'ok': True}
 
 

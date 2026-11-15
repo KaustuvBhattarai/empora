@@ -23,6 +23,14 @@ def add_days(d, n: int):
     return (d + timedelta(days=n)).isoformat()
 
 
+def switch_off(company, *keys: str) -> None:
+    """Switch modules off for a company (the features setting), clearing the 30-second cache."""
+    from hajiri.core.settings_store import put_setting
+    from hajiri.features.service import invalidate_features
+    put_setting(str(getattr(company, 'id', company)), 'features', {'off': list(keys)})
+    invalidate_features()
+
+
 def upload(user: AuthUser, purpose: str, data_url: str, filename: str = 'f') -> str:
     from hajiri.files.service import upload as up
     return up(user, {'purpose': purpose, 'filename': filename, 'dataUrl': data_url})['id']

@@ -72,7 +72,7 @@ class ColleaguesView(_View):
 
     @extend_schema(operation_id='performance_colleagues', responses=dict)
     def get(self, request):
-        return Response({'colleagues': services.colleagues(request.user, request.query_params.get('q'))})
+        return Response(services.colleagues_page(request.user, request.query_params.get('q'), request.query_params.get('scope')))
 
 
 # ---------------------------------------------------------------- goals and key results
@@ -267,7 +267,10 @@ class ReviewManagerView(_View):
 class ReviewCalibrateView(_HrView):
     @extend_schema(operation_id='performance_review_calibrate', request=s.CalibrateIn, responses=dict)
     def post(self, request, review_id):
-        services.calibrate(request.user, review_id, request.data)
+        r = services.calibrate(request.user, review_id, request.data)
+        # With maker-checker on, the override waits for a second HR user: 202 with the request.
+        if r.get('pending'):
+            return Response({**OK, **r}, status=202)
         return Response(OK)
 
 

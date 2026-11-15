@@ -56,7 +56,8 @@ def test_the_manager_dashboard_does_not_show_payroll_totals(demo, hr, login_as):
                VALUES (%s, 2083, 1, '2026-04-14', '2026-05-14', 31)""", [demo['company_id']])
     execute("""INSERT INTO payroll_run (company_id, period_id, run_type) SELECT %s, id, 'regular' FROM payroll_period
                 WHERE company_id = %s AND bs_year = 2083 AND bs_month = 1""", [demo['company_id'], demo['company_id']])
-    assert dash.executive(ram_mgr.user)['lastPayrollRun'] is None
+    with pytest.raises(ForbiddenError):                  # the Overview is for HR and executives (SEC-A-27 note 6)
+        dash.executive(ram_mgr.user)
     run = dash.executive(hr.user)['lastPayrollRun']
     assert run is not None and run['bs_month'] == 1 and run['headcount'] == 0 and run['net'] == '0'
 
@@ -106,7 +107,7 @@ def test_arrivals_are_measured_against_the_shift_each_person_works(demo, hr, log
     assert a['notIn'] == 0
     # The same people as Team today: a manager sees only the people they manage and themselves.
     ram_mgr = login_as(['manager'], demo['ram'])
-    assert [m['name'] for m in dash.executive(ram_mgr.user, today)['arrivals']['marks']] == ['Ram Thapa']
+    assert [m['name'] for m in dash.arrivals_today(ram_mgr.user, today)['marks']] == ['Ram Thapa']
 
 
 def test_approvals_for_you_is_the_approvals_list_the_number_opens(demo, hr, login_as):

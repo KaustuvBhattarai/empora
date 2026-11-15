@@ -12,6 +12,7 @@ from typing import Any
 
 from django.db.models.functions import Now
 
+from hajiri.core.blind_index import pan_index, pan_index_candidates
 from hajiri.core.crypto import field_cipher
 from hajiri.core.errors import BadRequestError, ConflictError, NotFoundError, ValidationError
 from hajiri.core.validation import validate
@@ -31,7 +32,8 @@ SECTION_LABEL = {
     'emergency': 'Emergency contacts', 'family': 'Family and nominees', 'education': 'Education',
     'experience': 'Previous employment', 'skills': 'Skills and languages',
     # HR-raised maker-checker requests about pay and employment (change_requests.HR_ONLY_SECTIONS), not profile sections.
-    'salary': 'Salary', 'career': 'Job and status',
+    'salary': 'Salary', 'career': 'Job and status', 'exit': 'Exit', 'disciplinary': 'Disciplinary decision',
+    'calibration': 'Calibration override',
 }
 # Sections whose direct edits by HR need a second HR's approval when people.policy.makerChecker is on.
 SENSITIVE_SECTIONS = ('bank', 'ids')
@@ -296,12 +298,12 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
     elif section == 'ids':
         pan = g('pan')
         if isinstance(pan, str):
-            owner = (Employee.objects.for_company(company_id).filter(pan_bidx=cipher.blind_index(pan)).exclude(pk=employee_id)
+            owner = (Employee.objects.for_company(company_id).filter(pan_bidx__in=pan_index_candidates(pan)).exclude(pk=employee_id)
                      .values_list('emp_code', flat=True).first())
             if owner:
                 raise ConflictError(f'this PAN is already recorded for employee {owner}')
         set_({
-            'pan_enc': enc('pan', pan), 'pan_bidx': U if pan is U else None if pan is None else cipher.blind_index(str(pan)),
+            'pan_enc': enc('pan', pan), 'pan_bidx': U if pan is U else None if pan is None else pan_index(str(pan)),
             'citizenship_no_enc': enc('citizenshipNo', g('citizenshipNo')), 'citizenship_district': g('citizenshipDistrict'),
             'citizenship_issued_on': g('citizenshipIssuedOn'), 'passport_no_enc': enc('passportNo', g('passportNo')),
             'passport_expiry': g('passportExpiry'), 'licence_no_enc': enc('licenceNo', g('licenceNo')), 'licence_expiry': g('licenceExpiry'),

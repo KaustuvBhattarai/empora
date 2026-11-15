@@ -89,10 +89,16 @@ def _due_nulls_last():
     return F('due_date').asc(nulls_last=True)
 
 
-def _goal_rows(qs) -> list[dict]:
-    """Goals with their names, key results (in order) and last check-in, in three queries."""
+def _goal_rows(qs, user: AuthUser) -> list[dict]:
+    """Goals with their names, key results (in order) and last check-in, in three queries. The title of the goal one is
+    aligned to is left out when that is someone's individual goal the viewer may not open (SEC-A-19)."""
     goals = plain_rows(qs.values(*GOAL_VALUES, org_unit_name=F('org_unit__name_en'), employee_name=F('employee__name_en'),
-                                 emp_code=F('employee__emp_code'), parent_title=F('parent__title')))
+                                 emp_code=F('employee__emp_code'), parent_title=F('parent__title'), parent_scope=F('parent__scope'),
+                                 parent_employee_id=F('parent__employee_id')))
+    for g in goals:
+        parent = {'scope': g.pop('parent_scope'), 'employee_id': g.pop('parent_employee_id')}
+        if g['parent_id'] and parent['scope'] == Scope.INDIVIDUAL and not can_view_goal(user, parent):
+            g['parent_title'] = None
     ids = [g['id'] for g in goals]
     krs: dict[str, list] = {}
     for k in (PerfKeyResult.objects.filter(goal_id__in=ids).order_by('sort', 'created_at')
@@ -111,15 +117,34 @@ def departments(user: AuthUser) -> list[dict]:
                       .order_by('name_en').values('id', 'code', 'name_en'))
 
 
-def colleagues(user: AuthUser, q: str | None = None) -> list[dict]:
-    """Colleagues for pickers (feedback, peer reviewers): name, designation and department only."""
+COLLEAGUES_SHOWN = 500
+
+
+def colleagues_page(user: AuthUser, q: str | None = None, scope: str | None = None) -> dict:
+    """Colleagues for pickers (feedback, peer reviewers): name, designation and department only. At most 500, with
+    `more` saying others match too, so a picker asks for a search instead of hiding them (audit 04 §13 E22).
+
+    scope='team': the people this user sets goals for, keeps a journal on and assigns training to (HR: everyone;
+    anyone else: the people under them in the line-manager chain, as the goals' team scope), complete."""
+    if scope not in (None, '', 'team'):
+        raise BadRequestError('scope must be team')
     q = validate(s.SearchIn, {'q': q}).get('q') if q else None
     qs = (Employee.objects.for_company(company_id_of(user)).filter(status=Employee.Status.ACTIVE)
           .annotate(a=FilteredRelation('employee_assignments', condition=Q(employee_assignments__valid__contains=npt_today()))))
     if q:
-        qs = qs.filter(Q(name_en__icontains=q) | Q(emp_code__istartswith=q))
-    return plain_rows(qs.order_by('name_en').values('id', 'emp_code', 'name_en', 'designation', department=F('a__org_unit__name_en'),
-                                                    manager_id=F('a__manager_id'))[:500])
+        qs = qs.filter(Q(name_en__icontains=q) | Q(emp_code__istartswith=q) | Q(designation__icontains=q))
+    cols = qs.order_by('name_en', 'id').values('id', 'emp_code', 'name_en', 'designation', department=F('a__org_unit__name_en'),
+                                               manager_id=F('a__manager_id'))
+    if scope == 'team':
+        if not has_role(user, 'hr'):
+            cols = cols.filter(pk__in=subordinate_ids(user.employee_id)) if user.employee_id else cols.none()
+        return {'colleagues': plain_rows(cols), 'more': False}
+    rows = plain_rows(cols[:COLLEAGUES_SHOWN + 1])
+    return {'colleagues': rows[:COLLEAGUES_SHOWN], 'more': len(rows) > COLLEAGUES_SHOWN}
+
+
+def colleagues(user: AuthUser, q: str | None = None) -> list[dict]:
+    return colleagues_page(user, q)['colleagues']
 
 
 def list_goals(user: AuthUser, query: dict | None = None) -> list[dict]:
@@ -130,7 +155,7 @@ def list_goals(user: AuthUser, query: dict | None = None) -> list[dict]:
         qs = qs.filter(status=q['status'])
     if q['scope'] == 'company':
         return _goal_rows(qs.exclude(scope=Scope.INDIVIDUAL).exclude(status=Status.CANCELLED)
-                          .order_by('scope', _due_nulls_last(), 'title'))
+                          .order_by('scope', _due_nulls_last(), 'title'), user)
     individual = qs.filter(scope=Scope.INDIVIDUAL)
     if q['scope'] in ('mine', 'employee'):
         employee_id = user.employee_id if q['scope'] == 'mine' else q.get('employeeId')
@@ -140,17 +165,17 @@ def list_goals(user: AuthUser, query: dict | None = None) -> list[dict]:
         if not can_see_employee(user, employee_id):
             raise ForbiddenError('not allowed to see these goals')
         cancelled_last = ExpressionWrapper(Q(status=Status.CANCELLED), output_field=BooleanField())
-        return _goal_rows(individual.filter(employee_id=employee_id).order_by(cancelled_last, _due_nulls_last(), 'created_at'))
+        return _goal_rows(individual.filter(employee_id=employee_id).order_by(cancelled_last, _due_nulls_last(), 'created_at'), user)
     if q['scope'] == 'all':
         if not has_role(user, 'hr'):
             raise ForbiddenError('requires HR')
-        return _goal_rows(individual.order_by('employee__name_en', _due_nulls_last()))
+        return _goal_rows(individual.order_by('employee__name_en', _due_nulls_last()), user)
     if not user.employee_id:
         if not has_role(user, 'hr'):
             return []
-        return _goal_rows(individual.order_by('employee__name_en'))
+        return _goal_rows(individual.order_by('employee__name_en'), user)
     return _goal_rows(individual.filter(employee_id__in=subordinate_ids(user.employee_id))
-                      .order_by('employee__name_en', _due_nulls_last()))
+                      .order_by('employee__name_en', _due_nulls_last()), user)
 
 
 def goal_detail(user: AuthUser, goal_id: str) -> dict:
@@ -158,12 +183,14 @@ def goal_detail(user: AuthUser, goal_id: str) -> dict:
     g = load_goal(company_id, parse_uuid(goal_id))
     if not can_view_goal(user, g):
         raise NotFoundError('goal not found')
-    goal = _goal_rows(PerfGoal.objects.filter(pk=g['id']))[0]
+    goal = _goal_rows(PerfGoal.objects.filter(pk=g['id']), user)[0]
     checkins = plain_rows(PerfCheckin.objects.filter(goal_id=g['id']).order_by('-created_at')
                           .values('id', 'key_result_id', 'value', 'progress', 'confidence', 'comment', 'created_at',
                                   key_result_title=F('key_result__title'), author_name=F('author__name'))[:100])
-    children = plain_rows(PerfGoal.objects.for_company(company_id).filter(parent_id=g['id']).exclude(status=Status.CANCELLED)
-                          .order_by('title').values('id', 'title', 'scope', 'progress', 'status'))
+    # Only the aligned goals the viewer may open: others' individual goals stay with their owner and managers (SEC-A-19).
+    children = [{k: c[k] for k in ('id', 'title', 'scope', 'progress', 'status')} for c in plain_rows(
+        PerfGoal.objects.for_company(company_id).filter(parent_id=g['id']).exclude(status=Status.CANCELLED)
+        .order_by('title').values('id', 'title', 'scope', 'progress', 'status', 'employee_id')) if can_view_goal(user, c)]
     return {'goal': goal, 'checkins': checkins, 'children': children, 'canEdit': can_edit_goal(user, g)}
 
 
@@ -240,7 +267,8 @@ def update_goal(user: AuthUser, goal_id: str, body: dict) -> None:
     if b.get('parentId'):
         if b['parentId'] == g['id']:
             raise BadRequestError('a goal cannot be aligned to itself')
-        load_goal(company_id, b['parentId'])
+        if not can_view_goal(user, load_goal(company_id, b['parentId'])):    # no probing others' goals (SEC-A-19)
+            raise NotFoundError('goal not found')
     if 'progress' in b and _has_key_results(g['id']):
         raise BadRequestError('progress comes from the key results; update those instead')
     changes = _changes(b, {'title': 'title', 'description': 'description', 'weight': 'weight', 'startDate': 'start_date',

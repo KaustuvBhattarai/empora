@@ -63,12 +63,55 @@ class AuditLog(models.Model):
     after = models.JSONField(blank=True, null=True)
     prev_hash = models.TextField()
     row_hash = models.TextField()
+    # Keyed MAC chained to the previous row (SEC-B-08, hajiri.core.audit_chain): 'k<key version>:<hex>'. Rows written
+    # before the upgrade, or by anything other than hj_audit_append, have none.
+    row_mac = models.TextField(blank=True, null=True)
 
     class Meta:
         db_table = 'audit_log'
 
     def __str__(self):
         return f'AuditLog {self.id}'
+
+
+class AuditChainCheckpoint(models.Model):
+    """What the audit-chain verifier accepts (SEC-B-08): the cut-over row, the historical forks and altered rows found
+    then, and rows an operator accepted later (`manage.py verify_audit_chain --accept`). Append-only for the runtime
+    role."""
+
+    class Kind(models.TextChoices):
+        CUTOVER = 'cutover'
+        FORK = 'fork'
+        ACCEPTED = 'accepted'
+        #: Pay runs approved, and not yet locked, before approvals were signed (SEC-B-16): what they were then.
+        LEGACY_APPROVALS = 'legacy_approvals'
+
+    id = models.BigAutoField(primary_key=True)
+    kind = models.TextField(choices=Kind)
+    audit_id = models.BigIntegerField()
+    row_hash = models.TextField(blank=True, null=True)
+    detail = models.JSONField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    class Meta:
+        db_table = 'audit_chain_checkpoint'
+        indexes = [models.Index(fields=['audit_id'], name='audit_chain_checkpoint_audit')]
+
+
+class SecurityAlert(models.Model):
+    """A schema change to the audit or punch tables (the DDL event triggers), an audit-chain finding or a privilege drift
+    (SEC-B-08). Written only by SECURITY DEFINER functions; the worker tells the administrators and sets notified_at."""
+    id = models.BigAutoField(primary_key=True)
+    occurred_at = models.DateTimeField(db_default=Now())
+    kind = models.TextField()
+    command_tag = models.TextField(blank=True, null=True)
+    object_identity = models.TextField(blank=True, null=True)
+    actor = models.TextField(blank=True, null=True)
+    detail = models.JSONField(blank=True, null=True)
+    notified_at = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        db_table = 'security_alert'
 
 
 class Company(models.Model):
@@ -237,8 +280,9 @@ class LoginChallenge(models.Model):
     user_agent = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
 
-    company_scope = 'user__company'
-    objects = CompanyQuerySet.as_manager()
+    # Sign-in data of an account, which can work in several companies: not company data, so no for_company()
+    # (the old scope, the account's home company, would have been a trap; SEC-C-01).
+    objects = models.Manager()
 
     class Meta:
         db_table = 'login_challenge'
@@ -394,8 +438,9 @@ class UserRecoveryCode(models.Model):
     used_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
 
-    company_scope = 'user__company'
-    objects = CompanyQuerySet.as_manager()
+    # Sign-in data of an account, which can work in several companies: not company data, so no for_company()
+    # (the old scope, the account's home company, would have been a trap; SEC-C-01).
+    objects = models.Manager()
 
     class Meta:
         db_table = 'user_recovery_code'

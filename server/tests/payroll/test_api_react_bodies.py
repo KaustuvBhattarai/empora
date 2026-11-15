@@ -117,7 +117,7 @@ def test_wizard_values_the_pages_show(app):
     # Review with notes, approve (signature shown truncated), lock.
     assert hr.post(f'/runs/{rid}/review', {'notes': 'checked'}) == {'ok': True}
     a = hr.post(f'/runs/{rid}/approve')
-    assert a['ok'] is True and a['approved'] is True and a['signature'].startswith('sha256:')
+    assert a['ok'] is True and a['approved'] is True and a['signature'].startswith('ed25519:k1:')
     assert hr.get(f'/runs/{rid}')['run']['approval_signature'] == a['signature']
     lk = hr.post(f'/runs/{rid}/lock')
     assert set(lk) == {'attendanceLocked', 'published'}

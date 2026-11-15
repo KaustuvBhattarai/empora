@@ -24,6 +24,7 @@ import { IconLock, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { engage } from '../../api/engage';
 import { insights } from '../../api/insights';
+import { useCompanies } from '../../auth/CompaniesProvider';
 import { addDays, fmtDate, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { DateField } from '../BsDatePicker';
@@ -390,7 +391,7 @@ const TEMPLATES = {
     kind: 'survey',
     recurrence: 'monthly',
     questions: [
-      { kind: 'enps', prompt: 'How likely are you to recommend CoreValley as a place to work?', options: [], required: true },
+      { kind: 'enps', prompt: 'How likely are you to recommend {employer} as a place to work?', options: [], required: true },
       { kind: 'rating', prompt: 'I have what I need to do my job well.', options: [], required: true },
       { kind: 'rating', prompt: 'My manager supports my growth.', options: [], required: true },
       { kind: 'text', prompt: 'What is one thing we could do better?', options: [], required: false },
@@ -407,6 +408,7 @@ const TEMPLATES = {
 
 /** Create or edit a draft survey or poll. */
 export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
+  const { active } = useCompanies();
   const [form, setForm] = useState(() => ({
     kind: 'survey',
     title: '',
@@ -449,6 +451,9 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
         .catch((e) => toast.err(e));
     } else applyTemplate('pulse');
   }, [opened, editing]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Templates name the employer: the company being worked in (audit 04 §13 F25: the pulse survey used to name another
+  // company).
+  const employer = active?.name?.trim() || 'this company';
   const applyTemplate = (t) => {
     const tpl = TEMPLATES[t];
     setForm((f) => ({
@@ -457,7 +462,7 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
       kind: tpl.kind,
       recurrence: tpl.recurrence,
       anonymous: tpl.kind === 'survey' ? true : f.anonymous,
-      questions: tpl.questions.map((q) => ({ ...q, options: [...q.options] })),
+      questions: tpl.questions.map((q) => ({ ...q, prompt: q.prompt.replace('{employer}', employer), options: [...q.options] })),
     }));
   };
   const setQ = (i, patch) => setForm((f) => ({ ...f, questions: f.questions.map((q, j) => (j === i ? { ...q, ...patch } : q)) }));

@@ -51,8 +51,9 @@ def _exit_date(employee_id: str):
 
 def test_hr_cannot_close_an_administrators_account_by_any_exit_path(t):
     hr, boss, today = t['hr'], t['boss'], npt_today().isoformat()
+    # The employee form no longer sets exit dates at all (audit 04 §1): it points to the exit flow.
     r = call(hr, 'patch', f'/employees/{boss}', {'exitDate': today})
-    assert r.status_code == 403 and "only an administrator can set an exit date that closes it" in r.body['error']
+    assert r.status_code == 409 and 'recording an exit under Exits' in r.body['error']
     r = call(hr, 'post', f'/people/{boss}/career', {'kind': 'separation', 'effectiveDate': today,
                                                     'details': {'separationType': 'termination'}})
     assert r.status_code == 403

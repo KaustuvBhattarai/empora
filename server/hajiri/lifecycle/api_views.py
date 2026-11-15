@@ -122,7 +122,7 @@ class TaskCommentsView(LifecycleView):
 class MyTasksView(LifecycleView):
     @extend_schema(operation_id='lifecycle_my_tasks', responses=dict)
     def get(self, request):
-        return Response({'tasks': lc.my_tasks(request.user)})
+        return Response(lc.my_tasks_page(request.user))
 
 
 class EmployeeSummaryView(LifecycleView):
@@ -148,7 +148,9 @@ class ProbationReviewsView(LifecycleView):
 class ProbationConfirmView(LifecycleView):
     @extend_schema(operation_id='lifecycle_probation_confirm', request=ConfirmIn, responses={201: dict})
     def post(self, request):
-        return _created({'id': lc.confirm(request.user, request.data)})
+        r = lc.confirm(request.user, request.data)
+        # With maker-checker on, a direct confirmation waits for a second HR user: 202 with the request.
+        return Response(r, status=202) if r.get('pending') else _created(r)
 
 
 # ------------------------------------------------------------ exits
@@ -160,7 +162,9 @@ class ExitsView(LifecycleView):
 
     @extend_schema(operation_id='lifecycle_exit_record', request=RecordExitIn, responses={201: dict})
     def post(self, request):
-        return _created({'id': lc.create_exit(request.user, request.data)})
+        r = lc.create_exit(request.user, request.data)
+        # With maker-checker on, an exit recorded by HR waits for a second HR user: 202 with the request.
+        return Response(r, status=202) if r.get('pending') else _created(r)
 
 
 class MyExitsView(LifecycleView):

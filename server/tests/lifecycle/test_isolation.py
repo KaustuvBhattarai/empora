@@ -31,7 +31,7 @@ def beta(g):
     template_id = api.templates(b, 'onboarding')[0]['id']
     asset_id = api.create_asset(b, {'tag': 'LAP-1', 'name': 'Laptop'})
     leaver = make_employee(g.beta, code='B200', name='Leela Leaving')
-    exit_id = api.create_exit(b, {'employeeId': str(leaver.id), 'kind': 'resignation', 'lastWorkingDay': plus(10)})
+    exit_id = api.create_exit(b, {'employeeId': str(leaver.id), 'kind': 'resignation', 'lastWorkingDay': plus(10)})['id']
     return {'case': case_id, 'task': task_id, 'template': template_id, 'asset': asset_id, 'exit': exit_id,
             'employee': str(g.beta_emp.id)}
 

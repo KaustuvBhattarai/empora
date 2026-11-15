@@ -308,7 +308,7 @@ def test_decide_early_with_force(world):
     w = world
     cid = open_sita_case(w)['id']
     S.show_cause(w.hr, cid, {'text': 'Explain', 'responseDue': '2099-01-01'})
-    with pytest.raises(ConflictError, match='the employee has until .* to respond; decide after that, or confirm you want to decide now'):
+    with pytest.raises(ConflictError, match='the employee has until .* to respond; decide after that, or confirm they have already given'):
         S.decide_case(w.hr, cid, {'stageId': None, 'note': 'n'})
     assert S.decide_case(w.hr, cid, {'stageId': None, 'note': 'Admitted in the hearing', 'force': True}) == {'ok': True}
     k = S.case_detail(w.sita, cid)['case']
@@ -356,7 +356,13 @@ def test_a_termination_stage_records_the_exit_through_the_lifecycle_module(world
     k = S.open_case(w.hr, {'employeeId': str(emp.id), 'category': 'misconduct', 'incidentDate': '2026-09-01', 'incident': 'Theft'})['id']
     term = stage_by(w, 'termination')
     assert status_of(S.decide_case, w.hr, k, {'stageId': term['id'], 'note': 'Gross misconduct'}) == 400
-    assert S.decide_case(w.hr, k, {'stageId': term['id'], 'note': 'Gross misconduct', 'lastWorkingDay': '2026-10-30'}) == {'ok': True}
+    # No show-cause notice in Hajiri: HR confirms one was served outside it (Labour Act 2074 Sec 135).
+    with pytest.raises(ConflictError, match=r'no show-cause notice was sent: the Labour Act requires one giving the employee 7 days'):
+        S.decide_case(w.hr, k, {'stageId': term['id'], 'note': 'Gross misconduct', 'lastWorkingDay': '2026-10-30'})
+    assert S.decide_case(w.hr, k, {'stageId': term['id'], 'note': 'Gross misconduct', 'lastWorkingDay': '2026-10-30',
+                                   'force': True}) == {'ok': True}
+    assert one("SELECT after FROM audit_log WHERE table_name = 'disciplinary_case' AND action = 'decide' AND row_id = %s",
+               [k])['after']['confirmed'] == 'notice_outside'
     ex = one('SELECT kind, voluntary, status FROM employee_exit WHERE employee_id = %s', [emp.id])
     assert ex == {'kind': 'termination', 'voluntary': False, 'status': 'accepted'}
     assert S.case_detail(w.hr, k)['case']['exitId']
@@ -591,6 +597,52 @@ def test_summary_is_hr_only(world):
     s = S.summary(w.hr)
     assert s == {'openGrievances': 0, 'openCases': 0, 'pendingDevices': 0, 'openKye': 0, 'isHr': True}
     assert status_of(S.summary, w.sita) == 403
+
+
+def test_retirement_age_defaults_to_the_act_and_a_different_age_is_flagged(world):
+    """Labour Act 2074 Sec 147 (hajiri.people.labour): 58 unless a dated version says otherwise; below it needs a bye-law
+    approved by the Labour Council, above it professional advice. The 2025 ordinance reading (60) stays flagged."""
+    w = world
+    got = S.get_policy(w.hr)
+    assert got['policy']['retirementAge'] == 58 and got['retirement']['statutoryAge'] == 58 and got['retirement']['warning'] is None
+    assert got['retirement']['citation'] == 'Labour Act 2074 Sec 147' and 'ordinance' in got['retirement']['confirm']
+    low = S.save_policy(w.hr, {**got['policy'], 'retirementAge': 55})['retirement']
+    assert low['warning'].startswith('Below the 58 years of Labour Act 2074 Sec 147') and 'Labour Council' in low['warning']
+    high = S.save_policy(w.hr, {**got['policy'], 'retirementAge': 60})['retirement']
+    assert high['warning'].startswith('Above the 58 years')
+    trail = one("SELECT after FROM audit_log WHERE table_name = 'company_setting' AND action = 'update' ORDER BY id DESC LIMIT 1")
+    assert trail['after']['retirementWarning'] == high['warning']
+
+
+def test_show_cause_gives_the_acts_seven_days_and_the_case_shows_its_deadlines(world):
+    """Labour Act 2074 Sec 135 and 137: seven days to explain before any punishment, a decision within three months."""
+    from hajiri.people import labour
+    w = world
+    cid = open_sita_case(w)['id']
+    six, seven = (npt_today() + timedelta(days=6)).isoformat(), (npt_today() + timedelta(days=7)).isoformat()
+    with pytest.raises(BadRequestError, match=r'the Labour Act gives the employee 7 days to respond to a show-cause notice '
+                                              r'\(Labour Act 2074 Sec 135\): set the deadline to .* or later'):
+        S.show_cause(w.hr, cid, {'text': 'Explain', 'responseDue': six})
+    rules = S.case_detail(w.hr, cid)['labour']
+    assert rules == {'responseDays': 7, 'earliestResponseDue': seven, 'decideBy': labour.decide_by(npt_today()).isoformat(),
+                     'citation': 'Labour Act 2074 Sec 135, 137', 'source': 'https://faolex.fao.org/docs/pdf/NEP225978.pdf'}
+    assert S.show_cause(w.hr, cid, {'text': 'Explain', 'responseDue': seven}) == {'ok': True}
+    assert set(S.case_detail(w.sita, cid)) == {'case'}            # the employee's view carries no HR rules
+    # An action before the deadline needs HR's word that the employee has already explained; the trail keeps it.
+    verbal = next(s for s in S.list_stages(w.hr)['stages'] if s['code'] == 'verbal_warning')
+    with pytest.raises(ConflictError, match=r'the employee has until .* \(Labour Act 2074 Sec 135\)'):
+        S.decide_case(w.hr, cid, {'stageId': verbal['id'], 'note': 'Warned'})
+    assert S.decide_case(w.hr, cid, {'stageId': verbal['id'], 'note': 'Admitted it in a hearing', 'force': True}) == {'ok': True}
+    assert one("SELECT after FROM audit_log WHERE table_name = 'disciplinary_case' AND action = 'decide' AND row_id = %s",
+               [cid])['after']['confirmed'] == 'explained_early'
+
+
+def test_closing_an_open_case_with_no_action_needs_no_notice(world):
+    w = world
+    cid = open_sita_case(w)['id']
+    assert S.decide_case(w.hr, cid, {'stageId': None, 'note': 'Clock fault, not absence'}) == {'ok': True}
+    assert 'confirmed' not in one("SELECT after FROM audit_log WHERE table_name = 'disciplinary_case' AND action = 'decide' "
+                                  'AND row_id = %s', [cid])['after']
 
 
 def test_policy_is_hr_only_and_dedupes_service_years(world):

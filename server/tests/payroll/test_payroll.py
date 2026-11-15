@@ -185,7 +185,7 @@ def test_payroll_run_lifecycle_bhadra_2083(w):
     ap = post(w['hr2'], f'/runs/{run_id}/approve')
     assert ap.status == 200
     assert ap.body['approved'] is True
-    assert re.match(r'^sha256:[0-9a-f]{64}$', ap.body['signature'])
+    assert re.match(r'^ed25519:k1:[A-Za-z0-9+/]{86}==$', ap.body['signature'])  # SEC-B-16: signed outside the database
     assert post(hr, f'/runs/{run_id}/lock').status == 200
     rr = one('SELECT status, locked_at, checker_id FROM payroll_run WHERE id = %s', [run_id])
     assert rr['status'] == 'locked' and str(rr['checker_id']) == w['hr2_id']

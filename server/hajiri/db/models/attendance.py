@@ -4,6 +4,7 @@ Foreign keys use DO_NOTHING: the database enforces ON DELETE (cascade, set null 
 """
 from django.contrib.postgres.fields import ArrayField, DateRangeField
 from django.db import models
+from django.db.models import Q
 from django.db.models.functions import Now
 
 from .base import CompanyQuerySet
@@ -248,6 +249,20 @@ class KioskQrUse(models.Model):
         return f'KioskQrUse {self.pk}'
 
 
+class KioskTicketUse(models.Model):
+    """A kiosk identification ticket that has been used (SEC-A-16): each ticket punches once, whichever web process
+    serves it. Rows outlive the ticket's two minutes briefly and are purged by the worker (kioskTicketPurge)."""
+    nonce = models.TextField(primary_key=True)
+    kiosk = models.ForeignKey(Kiosk, models.DO_NOTHING, related_name='ticket_uses')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='kiosk_ticket_uses')
+    used_at = models.DateTimeField(db_default=Now())
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        db_table = 'kiosk_ticket_use'
+        indexes = [models.Index(fields=['expires_at'], name='kiosk_ticket_use_expiry')]
+
+
 class LatePenalty(models.Model):
     class Status(models.TextChoices):
         APPLIED = 'applied', 'Applied'
@@ -390,6 +405,22 @@ class OtSlip(models.Model):
         return f'OtSlip {self.id}'
 
 
+class PunchEventQuerySet(CompanyQuerySet):
+    """A punch belongs to its employee's company, or, while its PIN is not mapped to anyone (employee_id NULL), to its
+    device's company: for_company() returns both (SEC-C-01; unmapped punches were reachable only through the device)."""
+
+    def for_company(self, company_id):
+        if company_id is None:
+            return self.none()
+        return self.filter(Q(employee__company_id=company_id) | Q(employee__isnull=True, device__company_id=company_id))
+
+    def for_companies(self, company_ids):
+        ids = list(company_ids)
+        if not ids:
+            return self.none()
+        return self.filter(Q(employee__company_id__in=ids) | Q(employee__isnull=True, device__company_id__in=ids))
+
+
 class PunchEvent(models.Model):
     class Direction(models.TextChoices):
         IN = 'in', 'In'
@@ -411,12 +442,14 @@ class PunchEvent(models.Model):
     source = models.TextField()
     raw = models.JSONField(blank=True, null=True)
     gateway_signature = models.TextField(blank=True, null=True)
+    #: The key that made gateway_signature (punch_signing_key); NULL on punches stored before Phase 2 (legacy).
+    signing_key_id = models.TextField(blank=True, null=True)
     idempotency_key = models.TextField()
     ingested_at = models.DateTimeField(db_default=Now())
     supersedes_id = models.UUIDField(blank=True, null=True)
 
     company_scope = 'employee__company'
-    objects = CompanyQuerySet.as_manager()
+    objects = PunchEventQuerySet.as_manager()
 
     class Meta:
         db_table = 'punch_event'
@@ -454,6 +487,7 @@ class PunchQuarantine(models.Model):
     source = models.TextField()
     raw = models.JSONField(blank=True, null=True)
     gateway_signature = models.TextField(blank=True, null=True)
+    signing_key_id = models.TextField(blank=True, null=True)
     idempotency_key = models.TextField()
     reason = models.TextField(choices=Reason)
     detail = models.JSONField(db_default={})

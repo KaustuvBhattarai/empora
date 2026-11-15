@@ -383,9 +383,8 @@ def ensure_punch_partitions(now: datetime | None = None, months_ahead: int = 3) 
             exists = cur.fetchone()[0]
         if not exists:
             with transaction.atomic(), connection.cursor() as cur:
-                # Raw SQL: DDL for a partition of the partitioned punch_event table has no ORM equivalent.
-                cur.execute(f"CREATE TABLE IF NOT EXISTS public.{name} PARTITION OF public.punch_event "
-                            f"FOR VALUES FROM ('{d.isoformat()} 00:00:00+05:45') TO ('{nxt.isoformat()} 00:00:00+05:45')")
+                # The owner role creates it (SECURITY DEFINER, 0012): the runtime role may not run DDL (SEC-B-13).
+                cur.execute('SELECT public.hj_ensure_punch_partition(%s)', [d])
             made.append(name)
         d = nxt
     return made

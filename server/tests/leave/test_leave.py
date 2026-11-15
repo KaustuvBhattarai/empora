@@ -79,7 +79,7 @@ def test_requests_and_approvals(world):
     assert ledger_balance(world.demo['sita'], t('HOME')) == 8
     assert recompute_day(world.demo['sita'], '2026-09-21').day.status == 'OnLeave'
     act = one('SELECT signature FROM approval_action WHERE instance_id = %s', [instance_id])
-    assert len(act['signature']) == 64
+    assert act['signature'].startswith('ed25519:k1:')  # SEC-B-16
     # The approval recomputes the covered days before responding, so nothing is left for the worker.
     assert rows("SELECT 1 AS x FROM recompute_queue WHERE employee_id = %s AND local_date = '2026-09-22'", [world.demo['sita']]) == []
     assert one("SELECT status FROM v_attendance_latest WHERE employee_id = %s AND local_date = '2026-09-22'", [world.demo['sita']])['status'] == 'OnLeave'

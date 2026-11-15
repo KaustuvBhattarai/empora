@@ -14,7 +14,8 @@ EMPLOYMENT_TYPES = tuple(EmployeeAssignment.EmploymentType.values)
 
 
 def _opt(n: int, **kw) -> serializers.CharField:
-    return raw_text(n, required=False, **kw)
+    """An optional text field that may be cleared: an empty string and null both clear it (service.clean_body)."""
+    return raw_text(n, required=False, allow_null=True, **kw)
 
 
 def _pan(**kw) -> PatternField:
@@ -22,19 +23,20 @@ def _pan(**kw) -> PatternField:
 
 
 class EmployeeIn(serializers.Serializer):
-    """POST /employees (and, with partial=True, PATCH /employees/:id)."""
+    """POST /employees (and, with partial=True, PATCH /employees/:id). Optional fields can be cleared with null (or an
+    empty string for text): the edit form sends only what changed."""
     empCode = raw_text(32, min_length=1)
     nameEn = raw_text(120, min_length=1)
     nameNe = _opt(120)
-    gender = serializers.ChoiceField(Employee.Gender.values, required=False)
-    dob = IsoDateField(required=False)
-    maritalStatus = serializers.ChoiceField(Employee.MaritalStatus.values, required=False)
-    joinDate = IsoDateField(required=False)
+    gender = serializers.ChoiceField(Employee.Gender.values, required=False, allow_null=True, allow_blank=True)
+    dob = IsoDateField(required=False, allow_null=True)
+    maritalStatus = serializers.ChoiceField(Employee.MaritalStatus.values, required=False, allow_null=True, allow_blank=True)
+    joinDate = IsoDateField(required=False, allow_null=True)
     exitDate = IsoDateField(required=False, allow_null=True)
     designation = _opt(120)
     grade = _opt(40)
     phone = _opt(30)
-    email = serializers.EmailField(required=False, trim_whitespace=False)
+    email = serializers.EmailField(required=False, trim_whitespace=False, allow_null=True, allow_blank=True)
     otEligible = serializers.BooleanField(required=False)
     workFromHome = serializers.BooleanField(required=False)
     weeklyOffDays = serializers.ListField(child=serializers.IntegerField(min_value=0, max_value=6), required=False)
@@ -51,11 +53,13 @@ class EmployeeIn(serializers.Serializer):
     disability = serializers.BooleanField(required=False)
     festivalMonth = serializers.IntegerField(min_value=1, max_value=12, required=False, allow_null=True)
     probationEnd = IsoDateField(required=False, allow_null=True)
-    branchId = serializers.UUIDField(required=False)
+    # Placement is set when the employee is added; afterwards it changes through career events (service.update_employee).
+    branchId = serializers.UUIDField(required=False, allow_null=True)
     orgUnitId = serializers.UUIDField(required=False, allow_null=True)
     managerId = serializers.UUIDField(required=False, allow_null=True)
     employmentType = serializers.ChoiceField(EMPLOYMENT_TYPES, required=False)
-    shiftId = serializers.UUIDField(required=False)
+    # null ends the current shift from today.
+    shiftId = serializers.UUIDField(required=False, allow_null=True)
 
 
 class EmployeeListQuery(serializers.Serializer):

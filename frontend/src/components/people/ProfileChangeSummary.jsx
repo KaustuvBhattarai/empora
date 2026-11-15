@@ -1,6 +1,7 @@
 import { Stack, Text } from '@mantine/core';
 
-const HR_SECTIONS = ['salary', 'career'];
+// HR-raised requests: their lines are new facts (an event, a date) with no previous value, except a calibration's rating.
+const HR_SECTIONS = ['salary', 'career', 'exit', 'disciplinary', 'calibration'];
 
 /** Inbox card line for a profile change: section, each field from → to, the employee's note. */
 export function ProfileChangeSummary({ summary }) {
@@ -9,7 +10,7 @@ export function ProfileChangeSummary({ summary }) {
     <Stack gap={2} component="span" style={{ display: 'flex' }}>
       <Text span size="sm">
         {String(summary.sectionLabel ?? 'Profile')}
-        {summary.byHr ? ' (HR edit, second approval)' : ''}
+        {summary.byHr ? (HR_SECTIONS.includes(summary.section) ? ' (second HR approval)' : ' (HR edit, second approval)') : ''}
         {summary.hasProof ? ', proof attached' : ''}
       </Text>
       {changes.slice(0, 4).map((c) => (

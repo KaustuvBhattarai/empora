@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { lifecycle } from '../../api/lifecycle';
 import { DateField } from '../../components/BsDatePicker';
 import { addDays, fmtAd, todayNpt } from '../../lib/format';
+import { PROBATION_HINT } from '../../lib/labour';
 import { toast } from '../../lib/toast';
 
 /** The manager's probation review: a rating, a recommendation and comments, sent to HR for approval. */
@@ -70,7 +71,14 @@ export function ProbationReviewModal({ employee, onClose, onDone }) {
             ]}
           />
           {rec === 'extend' ? (
-            <DateField label="New probation end" value={extendTo} onChange={setExtendTo} minDate={addDays(base, 1)} required />
+            <DateField
+              label="New probation end"
+              description={PROBATION_HINT}
+              value={extendTo}
+              onChange={setExtendTo}
+              minDate={addDays(base, 1)}
+              required
+            />
           ) : null}
           {rec === 'terminate' ? <DateField label="Last working day" value={lwd} onChange={setLwd} required /> : null}
           <Textarea

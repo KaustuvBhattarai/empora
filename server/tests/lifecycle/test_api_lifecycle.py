@@ -112,6 +112,7 @@ def test_joiner_sees_own_tasks_and_only_ticks_their_own(w, a):
     assert my.status_code == 200
     tasks = my.json()['tasks']
     assert tasks and all(t['assignee_type'] == 'employee' for t in tasks)
+    assert my.json()['total'] == len(tasks)     # the true count, so the home card can say when some are not shown
     own = tasks[0]
     ok = joiner.patch(f"/lifecycle/tasks/{own['id']}", {'status': 'done', 'note': 'Uploaded'})
     assert ok.status_code == 200 and ok.json()['task']['status'] == 'done' and ok.json()['caseCompleted'] is False
@@ -221,15 +222,20 @@ def test_resignation_to_completed_exit(w, a):
     past = a['sita'].post('/lifecycle/exits/resign', {'proposedLastWorkingDay': plus(-1)})
     assert past.status_code == 400
     r = a['sita'].post('/lifecycle/exits/resign', {'proposedLastWorkingDay': plus(10), 'reasonCategory': 'Further studies', 'reason': 'Masters abroad'})
-    assert r.status_code == 201 and r.json()['noticeDays'] == 30 and r.json()['shortfallDays'] == 20
+    # 200 days of service: the Labour Act asks 7 days of notice (Sec 144(1)(b)); the company's 30 is shown as a request.
+    assert r.status_code == 201 and r.json()['noticeDays'] == 7 and r.json()['shortfallDays'] == 0
+    assert r.json()['companyNoticeDays'] == 30 and r.json()['acceptBy'] == plus(15)
+    assert r.json()['notice']['citation'] == 'Labour Act 2074 Sec 144(1)'
     exit_id = r.json()['id']
     assert a['sita'].post('/lifecycle/exits/resign', {'proposedLastWorkingDay': plus(30)}).status_code == 409
     mine = a['sita'].get('/lifecycle/exits/mine')
-    assert set(mine.json()) == {'exits', 'policy'} and mine.json()['exits'][0]['status'] == 'pending'
+    assert set(mine.json()) == {'exits', 'policy', 'notice', 'acceptWithinDays'} and mine.json()['exits'][0]['status'] == 'pending'
+    assert mine.json()['notice']['days'] == 7 and mine.json()['acceptWithinDays'] == 15
+    assert mine.json()['exits'][0]['accept_by'] == plus(15) and mine.json()['exits'][0]['notice_short_days'] == 0
 
     # Manager then HR approve: the exit date is set and clearance starts.
     mi = _item(w.ram, exit_id)
-    assert 'short by 20 days' in mi['summary']['detail']
+    assert mi['summary']['detail'].startswith('Full notice given. Answer by ')
     wf.decide(w.ram, mi['instanceId'], 'approve')
     wf.decide(w.hr, _item(w.hr, exit_id)['instanceId'], 'approve')
     x = a['hr'].get(f'/lifecycle/exits/{exit_id}')

@@ -4,8 +4,10 @@ import { auth as authApi } from '../../api';
 import { relations } from '../../api/relations';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, LoadingState } from '../../components/feedback';
+import { StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { GrievanceThread } from './GrievanceThread';
@@ -17,6 +19,10 @@ export default function GrievancesAdminPage() {
   const q = useQuery(() => relations.grievances('handle'), []);
   const committee = useQuery(() => relations.committee(), []);
   const users = useQuery(() => authApi.users(), []);
+  // What is open across employee relations, each number leading to its list (audit 04 §13 C13: relations.summary).
+  const summary = useQuery(() => relations.summary(), []);
+  const canOpen = useCanOpen();
+  const link = (to) => (canOpen(to) ? { to } : {});
   const [members, setMembers] = useState([]);
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState(null);
@@ -32,6 +38,30 @@ export default function GrievancesAdminPage() {
         title="Grievances"
         subtitle="Grievances are heard by a committee you name here, never by the employee's manager. Contents are encrypted and every view is recorded."
       />
+      {summary.data ? (
+        <StatStrip
+          label="Open in employee relations"
+          stats={[
+            {
+              key: 'g',
+              label: 'Open grievances',
+              value: summary.data.openGrievances,
+              help: 'Grievances not yet closed or withdrawn, appeals included. Ones you filed or are kept out of are not counted.',
+              onClick: () => setFilters({ filter: 'open' }),
+            },
+            { key: 'd', label: 'Open disciplinary cases', value: summary.data.openCases, ...link('/relations/disciplinary') },
+            { key: 'k', label: 'Profile reviews running', value: summary.data.openKye, ...link('/relations/kye') },
+            {
+              key: 'v',
+              label: 'Phones waiting for approval',
+              value: summary.data.pendingDevices,
+              help: 'Phones employees asked to clock in from.',
+              ...link('/relations/devices'),
+              ...(summary.data.pendingDevices ? { tone: 'warning' } : {}),
+            },
+          ]}
+        />
+      ) : null}
       <div>
         <SectionTitle hint="Committee members see and decide grievances. HR hears appeals.">Grievance committee</SectionTitle>
         <Paper withBorder p="sm">

@@ -5,6 +5,7 @@
     secret N                    N random bytes, base64 (DATA_ENCRYPTION_KEY is 32, PASSWORD_PEPPER 24)
     django-secret               a DJANGO_SECRET_KEY
     signing-key                 a new GATEWAY_SIGNING_KEY (base64 Ed25519 PKCS#8 DER)
+    template-sealing-key        TEMPLATE_SEALING_PUBLIC_KEY for server/gateway.env, derived from server/.env's data key
     password                    a temporary admin password (12 random bytes, base64url)
     wait-db [SECONDS]           wait until the configured database answers (default 30 s); exit 1 if it never does
     db-name                     the configured database name (seed_demo wants it as --database-name)
@@ -121,6 +122,11 @@ def main(argv: list[str]) -> int:
         print(secrets.token_urlsafe(50))
     elif cmd == 'signing-key':
         print(signing_key())
+    elif cmd == 'template-sealing-key':
+        _django()
+        from hajiri.core.crypto import field_cipher
+        from hajiri.core.sealing import public_key_setting
+        print(public_key_setting(field_cipher()))
     elif cmd == 'password':
         print(secrets.token_urlsafe(12))
     elif cmd == 'wait-db':

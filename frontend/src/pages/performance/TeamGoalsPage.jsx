@@ -34,11 +34,10 @@ export default function TeamGoalsPage() {
   const { hasRole, user } = useAuth();
   const hr = hasRole('hr');
   const [view, setView] = useState('team');
-  const colleagues = useQuery(() => perfApi.colleagues(), []);
-  const team = useMemo(
-    () => (colleagues.data?.colleagues ?? []).filter((c) => (hr ? c.id !== user?.employeeId : c.manager_id === user?.employeeId)),
-    [colleagues.data, hr, user?.employeeId],
-  );
+  // The people under this user in the line-manager chain (HR: everyone), complete: the server sends the whole team,
+  // not the first 500 colleagues filtered here to direct reports (audit 04 §13 E22).
+  const people = useQuery(() => perfApi.team(), []);
+  const team = useMemo(() => (people.data?.colleagues ?? []).filter((c) => c.id !== user?.employeeId), [people.data, user?.employeeId]);
   const views = [
     { value: 'team', label: 'Team goals' },
     { value: 'company', label: 'Company & department' },
@@ -366,7 +365,31 @@ function KpiLibrary() {
                 setEdit((x) => x && { ...x, active: v });
               }}
             />
-            <Group justify="flex-end">
+            <Group justify={edit.id && edit.active ? 'space-between' : 'flex-end'}>
+              {/* Retiring keeps the goals already made from the KPI; it only leaves the library. */}
+              {edit.id && edit.active ? (
+                <Button
+                  variant="subtle"
+                  color="red"
+                  leftSection={<IconTrash {...ICON} />}
+                  loading={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await perfApi.deleteKpi(edit.id);
+                      toast.ok('KPI retired. Goals already made from it are unchanged.');
+                      setEdit(null);
+                      await q.reload();
+                    } catch (e) {
+                      toast.err(e);
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Retire KPI
+                </Button>
+              ) : null}
               <Button onClick={save} loading={busy} disabled={!edit.title?.trim()}>
                 Save
               </Button>

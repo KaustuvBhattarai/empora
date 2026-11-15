@@ -134,7 +134,7 @@ def test_hiring_story_over_http():
     board = hr.get(f'{H}/jobs/{job_id}/applications')
     assert board.status_code == 200
     b = board.json()
-    assert set(b) == {'applications', 'stages'}
+    assert set(b) == {'applications', 'stages', 'access'}
     assert b['applications'][0]['name'] == 'Anita Gurung' and b['applications'][1]['knocked_out'] is True
     assert b['applications'][0]['has_cv'] is True and b['applications'][0]['other_applications'] == 0
     assert b['stages'] == ['Applied', 'Screening', 'Interview', 'Offer', 'Hired']

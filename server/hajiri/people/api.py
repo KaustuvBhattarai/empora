@@ -37,8 +37,9 @@ class ApiView(APIView):
 class DirectoryView(ApiView):
     @extend_schema(operation_id='people_directory', parameters=[DirectoryQuery], responses=dict)
     def get(self, request):
-        """Active people: ?search=&orgUnitId=&branchId=."""
-        return Response({'people': svc.directory(request.user, request.query_params.dict())})
+        """Active people: ?search=&orgUnitId=&branchId=&joinedWithin=&limit=&offset=, with `total` (all that match)
+        and `more` (another page follows)."""
+        return Response(svc.directory_page(request.user, request.query_params.dict()))
 
 
 class SummaryView(ApiView):
@@ -233,6 +234,9 @@ class CareerView(ApiView):
         # With maker-checker on, an event with a pay or status effect waits for a second HR user: 202 with the request.
         if r.get('pending'):
             return Response(r, status=202)
+        # A separation while the lifecycle module is on is recorded as an exit (its clearance runs first).
+        if r.get('exitId'):
+            return _created(r)
         return _created({'event': r})
 
 
