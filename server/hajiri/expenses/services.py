@@ -684,14 +684,23 @@ def submit_claim(user: AuthUser, id: str) -> dict:
 
 
 def cancel_claim(user: AuthUser, id: str) -> dict:
+    """The employee withdraws a draft or pending claim. The row is locked (an approval waits for it and then finds the
+    claim cancelled), a claim with a payout is never cancelled, and the update is conditional on the status, so a claim
+    that was approved or paid in the meantime answers 409 instead of becoming a cancelled claim that is still paid
+    (SEC-A-22)."""
     id = parse_uuid(str(id))
     with transaction.atomic():
-        c = _claim(company_id_of(user), id)
+        c = _claim(company_id_of(user), id, lock=True)
         if str(c.employee_id) != user.employee_id:
             raise NotFoundError('claim not found')
         if c.status not in (Claim.DRAFT, Claim.PENDING):
             raise ConflictError(f'a {c.status} claim cannot be cancelled')
-        ExpenseClaim.objects.filter(pk=id).update(status=Claim.CANCELLED, updated_at=Now())
+        if ExpensePayout.objects.filter(source_type=Source.EXPENSE_CLAIM, source_id=id).exists():
+            raise ConflictError('this claim already has a payout, so it cannot be cancelled; ask HR to recover it instead')
+        done = (ExpenseClaim.objects.filter(pk=id, status__in=(Claim.DRAFT, Claim.PENDING))
+                .update(status=Claim.CANCELLED, updated_at=Now()))
+        if done != 1:
+            raise ConflictError('the claim changed while it was being cancelled; reload it')
         cancel_workflow('expense_claim', id)
     return {'id': id, 'status': Claim.CANCELLED}
 

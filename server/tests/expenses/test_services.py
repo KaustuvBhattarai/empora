@@ -617,3 +617,31 @@ def test_rs_and_money_formatting():
     assert ex.rs('-4800') == 'Rs -4,800'
     assert ex.money('2.005') == '2.01'
     assert ForbiddenError  # imported for symmetry with the TS statuses
+
+
+def test_a_claim_with_a_payout_is_never_cancelled_even_from_a_stale_read(policy_world, monkeypatch):
+    """SEC-A-22: cancel_claim locks the claim, refuses one that has a payout, and updates only a draft or pending
+    claim, so a decision that raced the cancellation cannot leave a cancelled claim that is still paid."""
+    w = policy_world
+    approved = _approved_claim(w)
+    assert status_of(ex.cancel_claim, w.sita, approved) == 409
+    assert one('SELECT status FROM expense_claim WHERE id = %s', [approved])['status'] == 'approved'
+    # A payout next to a claim still shown as pending (the decision committed between the read and the write).
+    execute("UPDATE expense_claim SET status = 'pending' WHERE id = %s", [approved])
+    with pytest.raises(ConflictError, match='already has a payout'):
+        ex.cancel_claim(w.sita, approved)
+    # A stale read (as without the row lock): the conditional update refuses to cancel an approved claim.
+    execute("UPDATE expense_claim SET status = 'approved' WHERE id = %s", [approved])
+    other = _submitted_claim(w)
+    real = ex._claim
+
+    def stale(company_id, id, *, lock=False):
+        c = real(company_id, id, lock=lock)
+        c.status = 'pending'
+        return c
+
+    execute("UPDATE expense_claim SET status = 'approved' WHERE id = %s", [other])
+    monkeypatch.setattr(ex, '_claim', stale)
+    with pytest.raises(ConflictError, match='changed while it was being cancelled'):
+        ex.cancel_claim(w.sita, other)
+    assert one('SELECT status FROM expense_claim WHERE id = %s', [other])['status'] == 'approved'
