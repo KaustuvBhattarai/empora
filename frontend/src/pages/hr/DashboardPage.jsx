@@ -10,42 +10,60 @@ import {
   IconUsersGroup,
 } from '@tabler/icons-react';
 import { Link } from 'react-router-dom';
-import { attendance, dashboard as dashApi, shifts as shiftsApi } from '../../api';
+import { dashboard as dashApi } from '../../api';
 import { ArrivalsRibbon } from '../../components/ArrivalsRibbon';
+import { ErrorState } from '../../components/feedback';
 import { StatStrip, TrendBars } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
 import { liveStatus, StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../auth/AuthProvider';
+import { attentionTarget } from '../../lib/attention';
+import { adToBs, bsMonthBounds } from '../../lib/bs-calendar';
+import { bsMonthLabel, fmtDateLong, fmtMoney, fmtTime, greeting, minutesToHm, plural, todayNpt } from '../../lib/format';
 import { useCanOpen } from '../../lib/useAccess';
-import { bsMonthLabel, fmtDateLong, fmtMoney, fmtTime, greeting, minutesToHm, todayNpt } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
+import { withFilters } from '../../lib/useUrlFilters';
 
-const ATTENTION = {
-  device_offline: { to: '/settings/devices', icon: IconFingerprint, action: 'Check device' },
-  unmapped_punches: { to: '/settings/devices', icon: IconFingerprint, action: 'Map PINs' },
-  ot_unapproved: { to: '/attendance/overtime', icon: IconClockHour4, action: 'Review' },
-  leave_overdue: { to: '/approvals', icon: IconInbox, action: 'Open approvals' },
+// Icons for the "Needs attention" kinds; where each one is dealt with is lib/attention.js.
+const ATTENTION_ICON = {
+  device_offline: IconFingerprint,
+  unmapped_punches: IconFingerprint,
+  ot_unapproved: IconClockHour4,
+  leave_overdue: IconInbox,
 };
 
+/** The first day of the BS month `today` falls in (the payroll month the exceptions count covers). */
+function bsMonthStart(today) {
+  try {
+    const bs = adToBs(today);
+    return bsMonthBounds(bs.year, bs.month).startAd;
+  } catch {
+    return today;
+  }
+}
+
+function initials(name) {
+  return (name ?? '')
+    .split(' ')
+    .map((p) => p[0])
+    .slice(0, 2)
+    .join('');
+}
+
+/** Overview for HR and executives: today's attendance, what needs attention, the month's trend and the last pay run. */
 export default function DashboardPage() {
   const { user } = useAuth();
   // Executives see this page too: only link to pages the person can open (audit 03 NAV-5).
   const canOpen = useCanOpen();
   const today = todayNpt();
   const q = useQuery(() => dashApi.executive(), []);
-  const team = useQuery(() => attendance.today(today), [today]);
-  const sh = useQuery(() => shiftsApi.list(), []);
   const d = q.data;
   const tile = (k) => d?.tiles.find((t) => t.key === k)?.value ?? 0;
-  const rows = team.data?.rows ?? [];
-  const arrivals = rows.map((r) => ({ id: r.employee_id, name: r.name_en, at: r.first_in, late: (r.late_min ?? 0) > 0 }));
-  const shift = sh.data?.shifts[0];
-  const recent = [...rows]
-    .filter((r) => r.first_in)
-    .sort((a, b) => Date.parse(b.first_in) - Date.parse(a.first_in))
-    .slice(0, 6);
-  const notIn = rows.filter((r) => !r.first_in && r.status !== 'WeeklyOff' && r.status !== 'Holiday' && r.status !== 'OnLeave').length;
+  const arrivals = d?.arrivals ?? { shifts: [], marks: [], notIn: 0 };
+  const recent = [...arrivals.marks].reverse().slice(0, 6);
   const firstName = (user?.name ?? '').split(/\s+/)[0];
+  const team = canOpen('/attendance');
+  const link = (path) => (canOpen(path) ? path : undefined);
 
   return (
     <Stack gap="lg">
@@ -59,7 +77,7 @@ export default function DashboardPage() {
                 Reports
               </Button>
             ) : null}
-            {canOpen('/attendance') ? (
+            {team ? (
               <Button component={Link} to="/attendance" leftSection={<IconUsersGroup size={16} stroke={1.8} />}>
                 See who's in
               </Button>
@@ -68,20 +86,53 @@ export default function DashboardPage() {
         }
       />
 
-      {d ? (
+      {q.error && !d ? (
+        <ErrorState error={q.error} title="The overview could not be loaded" onRetry={() => void q.reload()} />
+      ) : d ? (
         <StatStrip
+          label="Today"
           stats={[
-            { key: 'present', label: 'In today', value: tile('present'), hint: `of ${tile('headcount')} active employees` },
+            {
+              key: 'present',
+              label: 'In today',
+              value: tile('present'),
+              hint: `of ${tile('headcount')} active employees`,
+              help: 'People whose day counts as present: at work, working from home, on a half day, or in and not yet out.',
+              to: team ? withFilters('/attendance', { filter: 'in' }) : undefined,
+            },
             {
               key: 'late',
               label: 'Late',
               value: tile('late'),
-              hint: 'after shift grace',
+              hint: 'after their shift start and grace',
+              help: 'People who clocked in today after their own shift start plus its grace minutes.',
               ...(Number(tile('late')) > 0 ? { tone: 'warn' } : {}),
+              to: team ? withFilters('/attendance', { filter: 'late' }) : undefined,
             },
-            { key: 'absent', label: 'Absent', value: tile('absent'), hint: `${notIn} not clocked in yet` },
-            { key: 'pending', label: 'Pending approvals', value: tile('pendingApprovals'), hint: 'leave, corrections, overtime' },
-            { key: 'exceptions', label: 'Open exceptions', value: tile('exceptions'), hint: 'this payroll month' },
+            {
+              key: 'absent',
+              label: 'Absent',
+              value: tile('absent'),
+              hint: `${arrivals.notIn} not clocked in yet`,
+              help: 'People whose day today is marked absent. Someone not in yet is counted only once their day is worked out.',
+              to: team ? withFilters('/attendance', { filter: 'absent' }) : undefined,
+            },
+            {
+              key: 'approvals',
+              label: 'Waiting for you',
+              value: d.approvalsForYou ?? 0,
+              hint: `${tile('pendingApprovals')} pending in the company`,
+              help: 'Requests you can approve or reject now. The note counts every pending request, including those waiting on others.',
+              to: '/approvals',
+            },
+            {
+              key: 'exceptions',
+              label: 'Open exceptions',
+              value: tile('exceptions'),
+              hint: 'this payroll month',
+              help: 'Days this BS month, not yet locked, that are incomplete, absent, or have overtime without approval or over the cap.',
+              to: link('/attendance/exceptions') && withFilters('/attendance/exceptions', { from: bsMonthStart(today), to: today }),
+            },
           ]}
         />
       ) : (
@@ -89,26 +140,22 @@ export default function DashboardPage() {
       )}
 
       <Paper withBorder p="lg">
-        <Group justify="space-between" mb="md" align="flex-start">
+        <Group justify="space-between" mb="md" align="flex-start" wrap="wrap">
           <div>
             <Text fw={600} size="sm">
               Arrivals today
             </Text>
             <Text size="xs" c="dimmed">
-              Each mark is one person's first clock-in.
+              Each mark is one person's first clock-in, on the shift they work today.
             </Text>
           </div>
-          {canOpen('/attendance') ? (
+          {team ? (
             <Anchor component={Link} to="/attendance" size="sm">
-              Open list
+              Open the list
             </Anchor>
           ) : null}
         </Group>
-        {team.loading && !team.data ? (
-          <Skeleton h={90} />
-        ) : (
-          <ArrivalsRibbon arrivals={arrivals} shiftStart={shift?.start?.slice(0, 5) ?? '10:00'} grace={shift?.grace_in_min ?? 15} />
-        )}
+        {!d ? <Skeleton h={90} /> : <ArrivalsRibbon shifts={arrivals.shifts} marks={arrivals.marks} />}
       </Paper>
 
       <Grid gap="lg">
@@ -117,6 +164,8 @@ export default function DashboardPage() {
             <TrendBars
               label="Attendance rate"
               points={d.trend.filter((p) => p.date !== today).map((p) => ({ date: p.date, value: p.presentPct }))}
+              hrefFor={team ? (p) => withFilters('/attendance', { date: p.date }) : undefined}
+              linkHint="Open that day's attendance"
             />
           ) : (
             <Skeleton h={232} radius="lg" />
@@ -139,18 +188,18 @@ export default function DashboardPage() {
             ) : null}
             <Stack gap="sm">
               {(d?.needsAttention ?? []).map((n, i) => {
-                const a = ATTENTION[n.kind] ?? { to: '/overview', icon: IconAlertTriangle, action: 'Open' };
-                const Ico = a.icon;
+                const a = attentionTarget(n.kind);
+                const Ico = ATTENTION_ICON[n.kind] ?? IconAlertTriangle;
                 return (
-                  <Group key={i} gap="sm" wrap="nowrap" align="flex-start">
+                  <Group key={`${n.kind}-${i}`} gap="sm" wrap="nowrap" align="flex-start">
                     <ThemeIcon variant="light" color="orange" radius="md" size={30}>
                       <Ico size={16} stroke={1.7} />
                     </ThemeIcon>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <Text size="sm" lh={1.35}>
+                      <Text size="sm" lh={1.35} style={{ overflowWrap: 'anywhere' }}>
                         {n.label}
                       </Text>
-                      {canOpen(a.to) ? (
+                      {a && canOpen(a.to) ? (
                         <Anchor component={Link} to={a.to} size="xs">
                           {a.action}
                         </Anchor>
@@ -172,10 +221,12 @@ export default function DashboardPage() {
                 Latest clock-ins
               </Text>
               <Text size="xs" c="dimmed">
-                {rows.filter((r) => r.first_in).length} so far today
+                {plural(arrivals.marks.length, 'clock-in')} so far today
               </Text>
             </Group>
-            {recent.length === 0 ? (
+            {!d ? (
+              <Skeleton h={120} />
+            ) : recent.length === 0 ? (
               <Text size="sm" c="dimmed">
                 No one has clocked in yet today.
               </Text>
@@ -183,7 +234,7 @@ export default function DashboardPage() {
               <Stack gap={0}>
                 {recent.map((r) => (
                   <Group
-                    key={r.employee_id}
+                    key={r.employeeId}
                     justify="space-between"
                     py={8}
                     wrap="nowrap"
@@ -191,30 +242,33 @@ export default function DashboardPage() {
                   >
                     <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
                       <Avatar size={28} radius="xl" color="brand" variant="light">
-                        {r.name_en
-                          .split(' ')
-                          .map((p) => p[0])
-                          .slice(0, 2)
-                          .join('')}
+                        {initials(r.name)}
                       </Avatar>
-                      {canOpen(`/employees/${r.employee_id}`) ? (
-                        <Anchor component={Link} to={`/employees/${r.employee_id}`} c="inherit" size="sm" fw={500} truncate>
-                          {r.name_en}
+                      {canOpen(`/employees/${r.employeeId}`) ? (
+                        <Anchor
+                          component={Link}
+                          to={`/employees/${r.employeeId}`}
+                          c="inherit"
+                          size="sm"
+                          fw={500}
+                          style={{ overflowWrap: 'anywhere' }}
+                        >
+                          {r.name}
                         </Anchor>
                       ) : (
-                        <Text size="sm" fw={500} truncate>
-                          {r.name_en}
+                        <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
+                          {r.name}
                         </Text>
                       )}
                     </Group>
                     <Group gap="md" wrap="nowrap">
                       <StatusBadge
-                        status={liveStatus(r.status, { date: today, today, lastOut: r.last_out, firstIn: r.first_in }) ?? 'NotComputed'}
-                        late={r.late_min}
+                        status={liveStatus(r.status, { date: today, today, lastOut: r.lastOut, firstIn: r.at }) ?? 'NotComputed'}
+                        late={r.lateMin}
                         remote={r.remote}
                       />
                       <Text size="sm" className="num" w={44} ta="right">
-                        {fmtTime(r.first_in)}
+                        {fmtTime(r.at)}
                       </Text>
                     </Group>
                   </Group>
@@ -236,7 +290,7 @@ export default function DashboardPage() {
             {d?.lastPayrollRun ? (
               <Stack gap={4}>
                 <Text size="sm" c="dimmed">
-                  {bsMonthLabel(d.lastPayrollRun.bs_year, d.lastPayrollRun.bs_month)} run
+                  {bsMonthLabel(d.lastPayrollRun.bs_year, d.lastPayrollRun.bs_month)} run, net pay
                 </Text>
                 <Text fz={24} fw={600} className="num" style={{ letterSpacing: '-0.02em' }}>
                   {fmtMoney(d.lastPayrollRun.net)}
@@ -244,28 +298,41 @@ export default function DashboardPage() {
                 <Group gap="xs">
                   <StatusBadge status={d.lastPayrollRun.status} />
                   <Text size="xs" c="dimmed">
-                    {d.lastPayrollRun.headcount} payslips
+                    {plural(d.lastPayrollRun.headcount, 'payslip')}
                   </Text>
                 </Group>
+                {canOpen('/payroll') ? (
+                  <Anchor component={Link} to="/payroll" size="sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                    Open pay runs <IconArrowUpRight size={14} />
+                  </Anchor>
+                ) : null}
               </Stack>
-            ) : (
+            ) : d && !d.lastPayrollRun && canOpen('/payroll') ? (
               <Stack gap="xs">
                 <Text size="sm" c="dimmed">
                   No pay run yet. Start one when the month's attendance is final.
                 </Text>
-                {canOpen('/payroll') ? (
-                  <Anchor component={Link} to="/payroll" size="sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                    Go to pay runs <IconArrowUpRight size={14} />
-                  </Anchor>
-                ) : null}
+                <Anchor component={Link} to="/payroll" size="sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  Go to pay runs <IconArrowUpRight size={14} />
+                </Anchor>
               </Stack>
+            ) : (
+              <Text size="sm" c="dimmed">
+                No pay run to show.
+              </Text>
             )}
             <Text size="xs" c="dimmed" mt="lg">
               Overtime detected this month
             </Text>
-            <Text fw={600} className="num">
-              {d ? minutesToHm(d.otMinutesThisMonth) : '—'}
-            </Text>
+            {d && canOpen('/attendance/overtime') ? (
+              <Anchor component={Link} to="/attendance/overtime" fw={600} className="num" c="inherit">
+                {minutesToHm(d.otMinutesThisMonth)}
+              </Anchor>
+            ) : (
+              <Text fw={600} className="num">
+                {d ? minutesToHm(d.otMinutesThisMonth) : '—'}
+              </Text>
+            )}
           </Paper>
         </Grid.Col>
       </Grid>

@@ -36,6 +36,21 @@ td,
   background: var(--hj-selected);
 }
 
+/* Clickable chart bars (TrendBars hrefFor): a visible focus ring and a hover cue. */
+.hj-bar-link {
+  cursor: pointer;
+  outline: none;
+}
+.hj-bar-link:hover rect:last-child,
+.hj-bar-link:focus-visible rect:last-child {
+  opacity: 1;
+  filter: brightness(1.12);
+}
+.hj-bar-link:focus-visible rect:first-child {
+  stroke: var(--mantine-primary-color-filled);
+  stroke-width: 2;
+}
+
 /* Skip link: the first focus stop on every signed-in page. */
 .hj-skip {
   position: absolute;
