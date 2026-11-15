@@ -56,8 +56,12 @@ function variantColorResolver(input) {
   return { ...result, color: 'var(--hj-on-filled)' };
 }
 
-const sans = '"Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-const mono = '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace';
+// Devanagari (Nepali names, BS month names) has no glyphs in Inter, so it falls through to Noto Sans Devanagari, which
+// is self-hosted and split by unicode-range: its file downloads only when Devanagari text is on screen (02 §4.2).
+const sans =
+  '"Inter Variable", "Noto Sans Devanagari Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const mono =
+  '"JetBrains Mono Variable", "JetBrains Mono", "Noto Sans Devanagari Variable", ui-monospace, SFMono-Regular, Menlo, monospace';
 
 /** Components that compute a contrast colour in JS (from the light shade) get the per-scheme variable instead. */
 const onFilled = 'var(--hj-on-filled)';

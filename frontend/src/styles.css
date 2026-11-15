@@ -21,6 +21,11 @@ kbd,
 code {
   font-family: var(--hj-mono);
 }
+/* Nepali text (NepaliName): the font stack already falls through to Noto Sans Devanagari; Devanagari needs taller
+   lines for the vowel signs above and below its letters. */
+.hj-ne {
+  line-height: 1.6;
+}
 .num,
 td,
 .mantine-Badge-label,
