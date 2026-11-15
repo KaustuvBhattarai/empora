@@ -1,5 +1,5 @@
 import { Avatar, Badge, Group, SegmentedControl, Stack, Text } from '@mantine/core';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { attendance as attApi, punch as punchApi } from '../../api';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
@@ -8,54 +8,87 @@ import { PageHeader } from '../../components/PageHeader';
 import { liveStatus, StatusBadge } from '../../components/StatusBadge';
 import { fmtDateLong, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const notYetIn = (r) => !r.first_in && r.status !== 'Holiday' && r.status !== 'WeeklyOff' && r.status !== 'OnLeave';
 const onLeave = (r) => r.status === 'OnLeave' || r.status === 'HalfDayLeave';
+/** One rule per filter, used for both the count on the strip and the rows shown, so the two always agree. */
+const MATCH = {
+  in: (r) => !!r.first_in,
+  late: (r) => (r.late_min ?? 0) > 0,
+  absent: (r) => r.status === 'Absent',
+  notyet: notYetIn,
+  leave: onLeave,
+  remote: (r) => !!r.remote,
+};
+const REFRESH_MS = 60_000;
 
+/**
+ * Who is in on a day. URL filters (links from dashboards and insights): `filter` = all|in|late|absent|notyet|leave|remote
+ * and `date` (YYYY-MM-DD, default today). Today's view refreshes every minute while the tab is visible.
+ */
 export default function TeamTodayPage() {
-  const [date, setDate] = useState(todayNpt());
-  const [filter, setFilter] = useState('all');
+  const today = todayNpt();
+  const [f, setF] = useUrlFilters({ date: today, filter: 'all' });
+  const date = f.date || today;
+  const filter = MATCH[f.filter] ? f.filter : 'all';
+  const setFilter = (v) => setF({ filter: v });
   const q = useQuery(() => attApi.today(date), [date], { enabled: !!date });
+  const [updatedAt, setUpdatedAt] = useState(null);
+  const isToday = date === today;
+  useEffect(() => {
+    if (q.data) setUpdatedAt(new Date());
+  }, [q.data]);
+  useEffect(() => {
+    if (!isToday) return undefined;
+    // A quiet refresh: the rows stay on screen while the new ones load, and a failed refresh keeps the last ones.
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      attApi
+        .today(date)
+        .then((d) => q.setData(d))
+        .catch(() => {});
+    }, REFRESH_MS);
+    return () => window.clearInterval(id);
+  }, [isToday, date]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = q.data?.rows ?? [];
-  const rows = all.filter((r) => {
-    if (filter === 'in') return !!r.first_in;
-    if (filter === 'late') return (r.late_min ?? 0) > 0;
-    if (filter === 'absent') return r.status === 'Absent' || (!r.status && !r.first_in);
-    if (filter === 'notyet') return notYetIn(r);
-    if (filter === 'remote') return !!r.remote;
-    return true;
+  const rows = filter === 'all' ? all : all.filter(MATCH[filter]);
+  const counts = Object.fromEntries(Object.entries(MATCH).map(([k, m]) => [k, all.filter(m).length]));
+  const stat = (key, label, extra = {}) => ({
+    key,
+    label,
+    value: q.loading && !all.length ? '—' : counts[key],
+    onClick: () => setFilter(filter === key ? 'all' : key),
+    active: filter === key,
+    ...extra,
   });
-  const counts = {
-    in: all.filter((r) => !!r.first_in).length,
-    late: all.filter((r) => (r.late_min ?? 0) > 0).length,
-    absent: all.filter((r) => r.status === 'Absent').length,
-    notyet: all.filter(notYetIn).length,
-    leave: all.filter(onLeave).length,
-    remote: all.filter((r) => !!r.remote).length,
-  };
-  const isToday = date === todayNpt();
   return (
     <Stack gap="lg">
       <PageHeader
         title="Who's in"
-        subtitle={date ? `${fmtDateLong(date)}${isToday ? '. Statuses update as punches arrive.' : ''}` : 'Pick a date to see your team.'}
-        actions={<DateField value={date} onChange={setDate} w={200} />}
+        subtitle={`${fmtDateLong(date)}${
+          isToday
+            ? `. Refreshes every minute${updatedAt ? `; updated ${updatedAt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}.`
+            : ''
+        }`}
+        actions={<DateField value={date} onChange={(v) => setF({ date: v || today })} w={200} />}
       />
       <StatStrip
+        label="Who's in"
         stats={[
-          {
-            key: 'in',
-            label: 'In',
-            value: q.loading && !all.length ? '—' : counts.in,
+          stat('in', 'In', {
             tone: 'ok',
-            hint: all.length ? `of ${all.length} on the team` : undefined,
-          },
-          { key: 'late', label: 'Late', value: q.loading && !all.length ? '—' : counts.late, tone: 'warn' },
-          { key: 'absent', label: 'Absent', value: q.loading && !all.length ? '—' : counts.absent, tone: 'bad' },
-          { key: 'notyet', label: isToday ? 'Not yet in' : 'No punch', value: q.loading && !all.length ? '—' : counts.notyet },
-          { key: 'remote', label: 'From home', value: q.loading && !all.length ? '—' : counts.remote },
-          { key: 'leave', label: 'On leave', value: q.loading && !all.length ? '—' : counts.leave },
-        ].map(({ hint, ...s }) => (hint ? { ...s, hint } : s))}
+            help: 'People with a clock-in on the day.',
+            ...(all.length ? { hint: `of ${all.length} on the team` } : {}),
+          }),
+          stat('late', 'Late', { tone: 'warn', help: 'People who arrived after their shift start and grace time.' }),
+          stat('absent', 'Absent', { tone: 'bad', help: 'Working days calculated as absent.' }),
+          stat('notyet', isToday ? 'Not yet in' : 'No punch', {
+            help: 'No clock-in yet, leaving out holidays, weekly offs and full-day leave.',
+          }),
+          stat('remote', 'From home', { help: 'Clocked in from home or another approved remote place.' }),
+          stat('leave', 'On leave', { help: 'On full-day or half-day leave.' }),
+        ]}
       />
       <Group justify="space-between" wrap="wrap" gap="sm">
         <SegmentedControl
@@ -68,6 +101,7 @@ export default function TeamTodayPage() {
             { value: 'absent', label: 'Absent' },
             { value: 'notyet', label: isToday ? 'Not yet in' : 'No punch' },
             { value: 'remote', label: 'From home' },
+            { value: 'leave', label: 'On leave' },
           ]}
         />
         <Text size="sm" c="dimmed">
@@ -114,7 +148,7 @@ export default function TeamTodayPage() {
             render: (r) => (
               <StatusBadge
                 status={
-                  liveStatus(r.status, { date: date ?? '', today: todayNpt(), firstIn: r.first_in, lastOut: r.last_out }) ??
+                  liveStatus(r.status, { date, today, firstIn: r.first_in, lastOut: r.last_out }) ??
                   (r.first_in ? 'Present' : 'NotComputed')
                 }
                 late={r.late_min}
@@ -136,7 +170,7 @@ export default function TeamTodayPage() {
             align: 'right',
             render: (r) => (
               <span className="num">
-                {r.first_in && !r.last_out && date === todayNpt() ? (
+                {r.first_in && !r.last_out && isToday ? (
                   <>
                     {minutesToHm(Math.max(0, Math.round((Date.now() - Date.parse(r.first_in)) / 60_000)))}
                     <Text span size="xs" c="dimmed">

@@ -41,6 +41,7 @@ from engines.bs_calendar import weekday_of
 
 from hajiri.attendance.repo import from_ms, live_punches, local_dates_window, to_ms
 from hajiri.attendance.service import date_range, enqueue_recompute, is_attendance_locked, recompute_for_punch
+from hajiri.attendance.weekly_off import is_weekly_off
 from hajiri.core.audit import audit
 from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_manages, company_id_of, has_module, has_role, manages
 from hajiri.core.bsdate import bs_label
@@ -201,7 +202,7 @@ def effective_shifts(employee_ids, dates) -> dict[tuple[str, str], dict]:
             elif (e, day) in rostered:
                 sid = rostered[(e, day)]
                 eff = {'shiftId': str(sid), 'source': 'roster'} if sid else {'shiftId': None, 'source': 'roster_off'}
-            elif weekday_of(iso) in off_days[e]:
+            elif is_weekly_off(iso, off_days[e]):
                 eff = {'shiftId': None, 'source': 'weekly_off'}
             else:
                 sid = next((s for valid, s in defaults.get(e, []) if day in valid), None)
@@ -435,8 +436,10 @@ def list_breaks(user: AuthUser, query: dict):
 
 # ================================================================ field visits
 
-def start_visit(user: AuthUser, body: dict, ip: str | None = None) -> dict:
+def start_visit(user: AuthUser, body: dict, ip: str | None = None, device_token: str | None = None) -> dict:
+    from hajiri.attendance_tools.services import assert_clock_in_allowed
     from hajiri.files.store import ParsedFile, save_file
+    from hajiri.relations.services import assert_registered_device
     e = employee_of(user)
     if not e['field_work']:
         raise ForbiddenError('Field visits are not turned on for you. Ask HR.')
@@ -449,6 +452,21 @@ def start_visit(user: AuthUser, body: dict, ip: str | None = None) -> dict:
         raise ConflictError('You have a visit in progress. End it first.')
     today = _today()
     acc = b.get('accuracyM')
+    # SEC-A-21: the clock-in that opens the day with a visit passes the same checks as POST /punch (a registered device
+    # when the company requires one, and the late clock-in block). When a check refuses it, the visit is still recorded,
+    # without a clock-in, and the answer says why (use a registered device, or raise a time request).
+    clock_in = policy['fieldVisitClockIn'] and not PunchEvent.objects.filter(employee_id=e['id'], local_date=today).exists()
+    refused = None
+    if clock_in:
+        try:
+            assert_registered_device(e['company_id'], e['id'], device_token)
+            assert_clock_in_allowed(company_id=e['company_id'], employee_id=e['id'], at_ms=to_ms(_now()),
+                                    direction=PunchEvent.Direction.IN)
+        except (ForbiddenError, ConflictError) as err:
+            code = err.details.get('code') if isinstance(err.details, dict) else None
+            if code not in ('device_not_registered', 'late_blocked'):
+                raise
+            refused, clock_in = {'code': code, 'message': err.message}, False
     with transaction.atomic():
         v = FieldVisit.objects.create(
             company_id=e['company_id'], employee_id=e['id'], local_date=today, place=b['place'], purpose=b.get('purpose') or None,
@@ -460,7 +478,7 @@ def start_visit(user: AuthUser, body: dict, ip: str | None = None) -> dict:
                           file=ParsedFile(photo.mime, photo.data), uploaded_by=user.id, attached_to=visit_aad(vid))
             FieldVisit.objects.filter(pk=vid).update(photo_file_id=f['id'])
     clocked_in = False
-    if policy['fieldVisitClockIn'] and not PunchEvent.objects.filter(employee_id=e['id'], local_date=today).exists():
+    if clock_in:
         p = insert_app_punch(company_id=e['company_id'], employee_id=e['id'], emp_code=e['emp_code'], direction='in', kind='field',
                              idempotency=f'visit-in|{vid}',
                              raw={'field': True, 'visitId': vid, 'place': b['place'], 'lat': b.get('lat'), 'lng': b.get('lng'),
@@ -469,8 +487,10 @@ def start_visit(user: AuthUser, body: dict, ip: str | None = None) -> dict:
         clocked_in = True
     hm = npt_hm(_now())
     visit = plain(FieldVisit.objects.filter(pk=vid).values('id', 'place', 'purpose', 'started_at').get())
-    return {'visit': visit, 'clockedIn': clocked_in,
-            'message': f'Visit started and clocked in at {hm}.' if clocked_in else f'Visit started at {hm}.'}
+    message = (f'Visit started and clocked in at {hm}.' if clocked_in
+               else f"Visit started at {hm}, but you are not clocked in. {refused['message']}" if refused
+               else f'Visit started at {hm}.')
+    return {'visit': visit, 'clockedIn': clocked_in, 'clockInRefused': refused, 'message': message}
 
 
 def end_visit(user: AuthUser, visit_id: str, body: dict) -> dict:

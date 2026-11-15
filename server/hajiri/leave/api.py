@@ -13,10 +13,12 @@ from rest_framework.views import APIView
 from hajiri.core.api import HasModule, HasRole, IsSignedIn
 from hajiri.core.api import exception_handler as default_handler
 from hajiri.core.validation import parse_uuid, plain, validate
+from hajiri.files.store import stored_file_response
 
 from . import services
 from .serializers import (
     AdjustIn, BalancesQueryIn, CancelIn, LedgerQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn,
+    YearEndApplyIn, YearEndQueryIn,
 )
 
 
@@ -105,12 +107,34 @@ class CancelView(LeaveApiView):
         return Response({'ok': True})
 
 
+class AttachmentView(LeaveApiView):
+    """/api/v1/leave/requests/<id>/attachment: the request's certificate file (employee, manager, HR, approvers)."""
+
+    @extend_schema(responses={(200, 'application/octet-stream'): bytes})
+    def get(self, request, id):
+        return stored_file_response(services.request_attachment(request.user, parse_uuid(id)),
+                                    download=request.query_params.get('download') == '1')
+
+
 class AccrualRunView(LeaveApiView):
     permission_classes = [HasModule('attendance')]
 
     @extend_schema(request=None, responses=dict)
     def post(self, request):
         return Response(services.run_accrual(request.user))
+
+
+class YearEndView(LeaveApiView):
+    """/api/v1/leave/year-end: GET the dry run of closing the leave year, POST to apply it (attendance area)."""
+    permission_classes = [HasModule('attendance')]
+
+    @extend_schema(parameters=[YearEndQueryIn], responses=dict)
+    def get(self, request):
+        return Response(services.year_end_preview(request.user, _query(request)))
+
+    @extend_schema(request=YearEndApplyIn, responses=dict)
+    def post(self, request):
+        return Response(services.year_end_apply(request.user, request.data or {}))
 
 
 class AdjustView(LeaveApiView):

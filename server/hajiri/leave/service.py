@@ -18,10 +18,11 @@ from django.db.models import (
     BooleanField, Case, DecimalField, Exists, ExpressionWrapper, F, OuterRef, Q, Sum, Value, When,
 )
 
-from engines.bs_calendar import ad_to_bs, fiscal_year_of, weekday_of
+from engines.bs_calendar import ad_to_bs, fiscal_year_of
 
 from hajiri.attendance.repo import resolve_shift
 from hajiri.attendance.service import date_range
+from hajiri.attendance.weekly_off import weekly_offs
 from hajiri.core.errors import BadRequestError, ConflictError, NotFoundError
 from hajiri.db.models import AttendanceDay, Employee, EmployeeAssignment, Holiday, LeaveLedger, LeaveRequest, LeaveType
 from hajiri.web.format import to_fixed
@@ -155,7 +156,9 @@ def _not(qs, exclude_id):
 # ---------------------------------------------------------------- day counting
 
 def working_days_between(emp: dict, from_: str, to: str) -> tuple[list[str], list[str]]:
-    """Dates in [from, to] that are neither weekly offs nor (gender-aware, branch-aware) holidays: (working, non_working)."""
+    """Dates in [from, to] that are neither weekly offs nor (gender-aware, branch-aware) holidays: (working, non_working).
+    Weekly offs follow the roster first (attendance/weekly_off.py): a rostered shift on the usual day off is a working
+    day the leave covers, and a roster "Off" day is not."""
     branch = next(iter(EmployeeAssignment.objects.filter(employee_id=emp['id'], valid__contains=day(from_))
                        .values_list('branch_id', flat=True)[:1]), None)
     holidays = {iso(d) for d in Holiday.objects.for_company(emp['company_id'])
@@ -164,9 +167,11 @@ def working_days_between(emp: dict, from_: str, to: str) -> tuple[list[str], lis
                 .values_list('local_date', flat=True)}
     working: list[str] = []
     non_working: list[str] = []
-    offs = emp['weekly_off_days']
-    for d in date_range(from_, to):
-        (non_working if d in holidays or weekday_of(d) in offs else working).append(d)
+    dates = date_range(from_, to)
+    eid = str(emp['id'])
+    off = weekly_offs([eid], dates, weekly_off_days={eid: emp['weekly_off_days']})
+    for d in dates:
+        (non_working if d in holidays or off[(eid, d)] else working).append(d)
     return working, non_working
 
 
@@ -410,7 +415,8 @@ def balances(emp: dict, as_of_ad: str) -> list[dict]:
                        'encashed': out(encashed), 'pending': out(pending), 'balance': out(balance),
                        'available': out(balance - pending), 'fiscalYear': fy.label,
                        'explanation': f'Opening {fixed(opening, 2)} on 1 Shrawan {fy.start_year} + accrued {fixed(accrued, 2)} '
-                                      f'+ comp-off {fixed(comp_off, 2)} + adjustments {fixed(adjustments, 2)} − taken {fixed(taken, 2)} '
+                                      + (f'+ carried forward {fixed(carried, 2)} ' if carried else '')
+                                      + f'+ comp-off {fixed(comp_off, 2)} + adjustments {fixed(adjustments, 2)} − taken {fixed(taken, 2)} '
                                       f'+ cancelled {fixed(cancelled, 2)} − lapsed {fixed(lapsed, 2)} − encashed {fixed(encashed, 2)} '
                                       f'= {fixed(balance, 2)} days' + (f' ({js(pending)} pending)' if pending else '')})
     return result

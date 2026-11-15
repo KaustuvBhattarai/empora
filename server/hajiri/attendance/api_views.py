@@ -29,6 +29,13 @@ class RecomputeRangeView(_Api):
         return Response(api.recompute_range(request.user, request.data))
 
 
+class RecomputeDaysView(_Api):
+    @extend_schema(operation_id='attendance_recompute_days', request=api.RecomputeDaysIn, responses=OpenApiTypes.OBJECT,
+                   summary='Recompute chosen days in one request (small batches at once, larger ones in the worker)')
+    def post(self, request):
+        return Response(api.recompute_days(request.user, request.data))
+
+
 class DaysView(_Api):
     @extend_schema(operation_id='attendance_days', parameters=[api.EmployeeRangeIn], responses=OpenApiTypes.OBJECT)
     def get(self, request):
@@ -44,7 +51,7 @@ class PunchesView(_Api):
 class ExceptionsView(_Api):
     @extend_schema(operation_id='attendance_exceptions', parameters=[api.ExceptionsIn], responses=OpenApiTypes.OBJECT)
     def get(self, request):
-        return Response({'exceptions': api.exceptions(request.user, request.query_params.dict())})
+        return Response(api.exceptions(request.user, request.query_params.dict()))
 
 
 class TodayView(_Api):

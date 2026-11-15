@@ -9,12 +9,18 @@ import { SectionTitle } from '../../components/PageHeader';
 import { addDays, fmtDateShort, minutesToHm, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { EntryModal, TimerCard, TimesheetBadge, WeekDays } from './parts';
 
-/** The employee's own week: a timer, entries day by day, and submitting the week for approval. */
+/**
+ * The employee's own week: a timer, entries day by day, and submitting the week for approval. URL filters: `week` (its
+ * first day; default this week) and `check` (highlight the days to check), set by the number on the strip.
+ */
 export default function MyTimesheetPage() {
   const thisWeek = weekStartOf(todayNpt());
-  const [week, setWeek] = useState(thisWeek);
+  const [f, setF] = useUrlFilters({ week: '', check: false });
+  const week = /^\d{4}-\d{2}-\d{2}$/.test(f.week) ? weekStartOf(f.week) : thisWeek;
+  const setWeek = (x) => setF({ week: x === thisWeek ? '' : x, check: false });
   const q = useQuery(() => timeApi.week({ weekStart: week }), [week]);
   const settings = useQuery(() => timeApi.settings(), []);
   const [editing, setEditing] = useState(null);
@@ -133,14 +139,31 @@ export default function MyTimesheetPage() {
 
       <StatStrip
         stats={[
-          { key: 'tracked', label: 'Logged', value: w ? minutesToHm(w.totals.roundedMin) : '—' },
-          { key: 'billable', label: 'Billable', value: w ? minutesToHm(w.totals.billableMin) : '—' },
-          { key: 'attended', label: 'Attended', value: w ? minutesToHm(w.totals.attendanceMin) : '—', hint: 'From your clock-ins' },
+          {
+            key: 'tracked',
+            label: 'Logged',
+            value: w ? minutesToHm(w.totals.roundedMin) : '—',
+            help: 'Project time you logged this week, after rounding.',
+          },
+          {
+            key: 'billable',
+            label: 'Billable',
+            value: w ? minutesToHm(w.totals.billableMin) : '—',
+            help: 'Logged time on billable entries.',
+          },
+          {
+            key: 'attended',
+            label: 'Attended',
+            value: w ? minutesToHm(w.totals.attendanceMin) : '—',
+            hint: 'From your clock-ins',
+            help: 'Time worked in attendance on the same days, from your clock-ins and clock-outs.',
+          },
           {
             key: 'flags',
             label: 'Days to check',
             value: w?.totals.flaggedDays ?? '—',
-            ...(w && w.totals.flaggedDays > 0 ? { tone: 'warn' } : {}),
+            help: 'Days where your logged time and attendance disagree, or time was logged with no attendance. Highlights them below.',
+            ...(w && w.totals.flaggedDays > 0 ? { onClick: () => setF({ check: !f.check }), active: f.check, tone: 'warn' } : {}),
           },
         ]}
       />
@@ -155,6 +178,7 @@ export default function MyTimesheetPage() {
       ) : w ? (
         <WeekDays
           days={w.days}
+          highlightFlagged={f.check}
           {...(locked
             ? {}
             : {

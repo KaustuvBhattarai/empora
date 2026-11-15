@@ -1,6 +1,5 @@
-import { Anchor, Badge, Group, SegmentedControl, Stack, Text } from '@mantine/core';
+import { Anchor, Badge, Button, Group, SegmentedControl, Stack, Text } from '@mantine/core';
 import { IconMapPin } from '@tabler/icons-react';
-import { useState } from 'react';
 import { BREAK_LABEL, field as fieldApi, osmLink } from '../../api/field';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
@@ -8,10 +7,16 @@ import { StatStrip } from '../../components/Kpi';
 import { SectionTitle } from '../../components/PageHeader';
 import { addDays, fmtDateShort, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
-/** The employee's own field visits and breaks over the last week or month. */
+/**
+ * The employee's own field visits and breaks over the last week or month. URL filters: `span` = 7|30 (days) and
+ * `overOnly` (breaks longer than their limit), set by the number on the strip.
+ */
 export default function MyFieldVisitsPage() {
-  const [span, setSpan] = useState('7');
+  const [f, setF] = useUrlFilters({ span: '7', overOnly: false });
+  const span = f.span === '30' ? '30' : '7';
+  const setSpan = (x) => setF({ span: x });
   const to = todayNpt();
   const from = addDays(to, -(Number(span) - 1));
   const me = useQuery(() => fieldApi.me(), []);
@@ -19,6 +24,7 @@ export default function MyFieldVisitsPage() {
   const breaks = useQuery(() => fieldApi.breaks({ from, to }), [from, to]);
   const v = visits.data?.visits ?? [];
   const b = breaks.data?.breaks ?? [];
+  const bRows = f.overOnly ? b.filter((x) => x.over_limit) : b;
 
   return (
     <Stack gap="lg">
@@ -40,13 +46,26 @@ export default function MyFieldVisitsPage() {
       </SectionTitle>
       <StatStrip
         stats={[
-          { key: 'v', label: 'Visits', value: v.length },
-          { key: 'vt', label: 'Time on visits', value: minutesToHm(v.reduce((s, x) => s + x.minutes, 0)) },
-          { key: 'b', label: 'Break time', value: minutesToHm(b.reduce((s, x) => s + (x.minutes ?? 0), 0)) },
+          { key: 'v', label: 'Visits', value: v.length, help: 'Visits you started in this period, all listed below.' },
+          {
+            key: 'vt',
+            label: 'Time on visits',
+            value: minutesToHm(v.reduce((s, x) => s + x.minutes, 0)),
+            help: 'Total time from arrival to departure on those visits.',
+          },
+          {
+            key: 'b',
+            label: 'Break time',
+            value: minutesToHm(b.reduce((s, x) => s + (x.minutes ?? 0), 0)),
+            help: 'Total length of the breaks you took in this period.',
+          },
           {
             key: 'o',
             label: 'Breaks over limit',
             value: b.filter((x) => x.over_limit).length,
+            help: 'Breaks longer than the limit for their kind. Shows only those breaks.',
+            onClick: () => setF({ overOnly: !f.overOnly }),
+            active: f.overOnly,
             ...(b.some((x) => x.over_limit) ? { tone: 'warn' } : {}),
           },
         ]}
@@ -123,13 +142,23 @@ export default function MyFieldVisitsPage() {
         />
       )}
       <div>
-        <SectionTitle>Breaks</SectionTitle>
+        <SectionTitle
+          actions={
+            f.overOnly ? (
+              <Button size="xs" variant="subtle" onClick={() => setF({ overOnly: false })}>
+                Show all breaks
+              </Button>
+            ) : undefined
+          }
+        >
+          {f.overOnly ? 'Breaks over their limit' : 'Breaks'}
+        </SectionTitle>
         <DataTable
-          rows={b}
+          rows={bRows}
           rowKey={(x) => x.id}
           loading={breaks.loading}
           error={breaks.error}
-          emptyTitle="No breaks in this period"
+          emptyTitle={f.overOnly ? 'No breaks over their limit' : 'No breaks in this period'}
           emptyHint="Breaks you start from Home appear here."
           columns={[
             { key: 'date', header: 'Day', render: (x) => fmtDateShort(x.local_date) },

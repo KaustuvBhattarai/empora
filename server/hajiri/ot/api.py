@@ -17,8 +17,10 @@ from hajiri.core.api import SameOriginAuthentication
 from hajiri.core.validation import plain
 
 from . import services
-from .serializers import (OtApprovedOut, OtApproveSlipIn, OtCompOffOut, OtCreatedOut, OtOkOut, OtRegisterQueryIn,
-                          OtRejectSlipIn, OtRequestIn, OtRequestsOut, OtRequestsQueryIn, OtSlipsOut, OtSlipsQueryIn)
+from .serializers import (OtApprovedLateOut, OtApproveSlipIn, OtBulkApproveSlipsIn, OtBulkRequestIn, OtBulkResultsOut,
+                          OtCompOffIn, OtCompOffOut, OtCreatedOut, OtOkOut, OtPolicyOut, OtRegisterQueryIn,
+                          OtRejectSlipIn, OtRequestIn, OtRequestPatchIn, OtRequestsOut, OtRequestsQueryIn, OtSlipsOut,
+                          OtSlipsQueryIn, OtUnapprovedOut, OtUnapprovedQueryIn)
 
 
 def _query(request) -> dict:
@@ -42,10 +44,42 @@ class RequestsView(_OtView):
         return Response(services.create_request(request.user, request.data), status=status.HTTP_201_CREATED)
 
 
+class PolicyView(_OtView):
+    """/api/v1/ot/policy: the overtime rules in force (caps from settings, pre-approval, past-dated window)."""
+
+    @extend_schema(responses=OtPolicyOut)
+    def get(self, request):
+        return Response(services.get_policy(request.user))
+
+
+class RequestsBulkView(_OtView):
+    """/api/v1/ot/requests/bulk: the same pre-approval for several people of a crew, each filed or refused alone."""
+
+    @extend_schema(request=OtBulkRequestIn, responses=OtBulkResultsOut)
+    def post(self, request):
+        return Response(services.create_requests(request.user, request.data))
+
+
+class RequestView(_OtView):
+    """/api/v1/ot/requests/<id>: correct a pending request before anyone decides it."""
+
+    @extend_schema(request=OtRequestPatchIn, responses=OtOkOut)
+    def patch(self, request, id):
+        return Response(services.update_request(request.user, id, request.data))
+
+
 class RequestCancelView(_OtView):
     @extend_schema(request=None, responses=OtOkOut)
     def post(self, request, id):
         return Response(services.cancel_request(request.user, id))
+
+
+class UnapprovedView(_OtView):
+    """/api/v1/ot/unapproved: days whose overtime was set to zero for want of a pre-approval."""
+
+    @extend_schema(parameters=[OtUnapprovedQueryIn], responses=OtUnapprovedOut)
+    def get(self, request):
+        return Response(plain(services.unapproved(request.user, _query(request))))
 
 
 class SlipsView(_OtView):
@@ -57,9 +91,15 @@ class SlipsView(_OtView):
 
 
 class SlipApproveView(_OtView):
-    @extend_schema(request=OtApproveSlipIn, responses=OtApprovedOut)
+    @extend_schema(request=OtApproveSlipIn, responses=OtApprovedLateOut)
     def post(self, request, id):
         return Response(services.approve_slip(request.user, id, request.data or {}))
+
+
+class SlipsBulkApproveView(_OtView):
+    @extend_schema(request=OtBulkApproveSlipsIn, responses=OtBulkResultsOut)
+    def post(self, request):
+        return Response(services.bulk_approve_slips(request.user, request.data))
 
 
 class SlipRejectView(_OtView):
@@ -69,9 +109,15 @@ class SlipRejectView(_OtView):
 
 
 class SlipCompOffView(_OtView):
+    @extend_schema(request=OtCompOffIn, responses=OtCompOffOut)
+    def post(self, request, id):
+        return Response(services.comp_off_slip(request.user, id, request.data or {}))
+
+
+class SlipSubstituteLeaveView(_OtView):
     @extend_schema(request=None, responses=OtCompOffOut)
     def post(self, request, id):
-        return Response(services.comp_off_slip(request.user, id))
+        return Response(services.choose_substitute_leave(request.user, id))
 
 
 class _JsonOnly(BaseContentNegotiation):

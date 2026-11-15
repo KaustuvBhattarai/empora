@@ -29,19 +29,22 @@ from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_not_self, has_module
 from hajiri.core.bsdate import bs_range
 from hajiri.core.clock import npt_today as _npt_today
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from hajiri.core.scoping import as_uuid
+from hajiri.core.scoping import as_uuid, get_or_404, is_uuid
 from hajiri.core.settings_store import get_setting
 from hajiri.core.validation import plain, validate
 from hajiri.db.models import (
     AttendanceDay, Employee, EmployeeAssignment, LeaveLedger, LeaveRequest, LeaveType,
 )
+from hajiri.files.store import attach_file, file_meta, read_file
 from hajiri.notifications.service import notify, user_id_for_employee  # noqa: F401 (user_id_for_employee: callers)
-from hajiri.workflow.service import DecisionContext, assert_manages, cancel_workflow, register_handler, start_workflow
+from hajiri.workflow.service import (DecisionContext, assert_manages, can_view, cancel_workflow, instance_in,
+                                     register_handler, start_workflow)
 
 from .accrual import allocate_annual_leave, expire_substitute_leave, run_leave_catch_up, run_monthly_accrual  # noqa: F401
 from .filters import LeaveRequestFilter
 from .serializers import (
-    AdjustIn, CancelIn, ListQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn,
+    AdjustIn, CancelIn, ListQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn, YearEndApplyIn,
+    YearEndQueryIn,
 )
 from .service import (  # noqa: F401
     EVENT_GAP_DAYS, HELD, HOURLY_MIN_MINUTES, Reason, Status, assert_no_overlap, balances, bridge_across,
@@ -49,6 +52,7 @@ from .service import (  # noqa: F401
     get_employee_lite, get_leave_type, group_head, has_locked_day, hhmm, iso, js, latest_days, leave_type_by_code,
     ledger_balance, num, out, pending_days, post_encashment, type_rows, working_days_between,
 )
+from .year_end import apply_year_end, preview_year_end
 
 
 def npt_today() -> str:
@@ -101,7 +105,10 @@ def apply_leave_decision(request_id: str, state: str, ctx: DecisionContext) -> N
         raise ConflictError(f'leave request already {lr.status}')
     emp_id, frm, to = str(lr.employee_id), iso(lr.from_date), iso(lr.to_date)
     if state == Status.APPROVED and has_locked_day(emp_id, frm, to):
-        raise ConflictError('the leave falls in a payroll-locked period; reject it and let HR raise an adjustment')
+        raise ConflictError('the leave falls in a payroll-locked period, so its days can no longer change; reject it, and HR can '
+                            'adjust the leave balance and correct any pay difference in a later pay run')
+    if state == Status.APPROVED:
+        _recheck_balance(lr)
     LeaveRequest.objects.filter(pk=lr.pk).update(status=state, decided_at=Now())
     if state == Status.APPROVED:
         _ledger_row(employee_id=emp_id, leave_type_id=lr.leave_type_id, effective_date=lr.from_date,
@@ -113,6 +120,21 @@ def apply_leave_decision(request_id: str, state: str, ctx: DecisionContext) -> N
            template=f'leave.{state}', title='Leave approved' if state == Status.APPROVED else 'Leave rejected',
            body=f"{lr.leave_type.name_en} {bs_range(frm, to)} was {state}{f': {ctx.reason}' if ctx.reason else ''}.",
            payload={'requestId': str(request_id)}, channels=('push', 'sms'))
+
+
+def _recheck_balance(lr: LeaveRequest) -> None:
+    """On approval the balance is checked again under the employee lock (SEC-A-12): an adjustment, an expiry or a
+    year-end since the request was filed may have taken the days away. Approving never takes a paid balance type below
+    its negative-balance limit; the request then stays pending for HR to sort out."""
+    t = lr.leave_type
+    if not t.paid or t.event_days is not None:
+        return
+    list(Employee.objects.select_for_update(no_key=True).filter(pk=lr.employee_id).values_list('pk', flat=True))
+    days = num(lr.days_requested) + (num(lr.bridge_days) if lr.bridge_type_id == lr.leave_type_id else 0)
+    left = ledger_balance(str(lr.employee_id), str(t.id))
+    if days > left + num(t.negative_balance_limit):
+        raise ConflictError(f'only {fixed(max(0.0, left), 1)} day(s) of {t.name_en} are left, so this request for {js(days)} '
+                            'cannot be approved; reject it or ask HR to correct the balance first')
 
 
 def _post_bridge(lr: LeaveRequest, actor_id: str) -> None:
@@ -354,7 +376,8 @@ def create_request(user: AuthUser, body: dict) -> dict:
     if emp['exit_date'] and b['to'] > emp['exit_date']:
         raise BadRequestError(f"leave cannot end after the exit date {emp['exit_date']}")
     if has_locked_day(employee_id, b['from'], b['to']):
-        raise ConflictError('part of this range is locked by payroll; ask HR for an adjustment')
+        raise ConflictError('part of this range is locked by payroll, so leave can no longer be requested for it; ask HR, who '
+                            'can adjust your leave balance and correct pay in a later pay run')
     if t['gender_scope'] != LeaveType.GenderScope.ALL and t['gender_scope'] != emp['gender']:
         raise BadRequestError(f"{t['name_en']} is not available for this employee")
     policy = leave_policy(emp['company_id'])
@@ -371,11 +394,6 @@ def create_request(user: AuthUser, body: dict) -> dict:
     days = calc['days']
     bridge = bridge_across(emp, t, b['from'], b['to'], policy['sandwichRule']) if not hourly and not b.get('halfDay') else None
     own_bridge = bridge['days'] if bridge and bridge['typeId'] == t['id'] else 0
-    if bridge and bridge['typeId'] != t['id']:
-        avail = ledger_balance(employee_id, bridge['typeId']) - pending_days(employee_id, bridge['typeId'])
-        if bridge['days'] > avail:
-            raise BadRequestError(f"{bridge['explanation']}, but only {fixed(max(0.0, avail), 1)} day(s) of {bridge['typeName']} "
-                                  'are left. Change the dates or ask HR.')
     # The company's maxContinuousDays limits discretionary leave only; a statutory entitlement cannot be capped by policy.
     max_run = t['max_consecutive_days'] if t['max_consecutive_days'] is not None else (None if t['statutory'] else policy['maxContinuousDays'])
     if max_run is not None and days > max_run:
@@ -406,15 +424,14 @@ def create_request(user: AuthUser, body: dict) -> dict:
     if t['certificate_after_days'] is not None and days > t['certificate_after_days'] and not b.get('attachmentKey'):
         raise BadRequestError(f"a medical certificate is required for more than {t['certificate_after_days']} consecutive days "
                               f"of {t['name_en']} (Sec 44(2))")
+    if b.get('attachmentKey'):
+        # SEC-A-13: the certificate is a file the requester uploaded for it (POST /files, purpose leave_certificate), not
+        # free text; attach_file below checks the owner, the purpose and that it is attached only once.
+        if not is_uuid(b['attachmentKey']):
+            raise BadRequestError('Upload the certificate as a file; attachmentKey is the id the upload returned.')
+        b['attachmentKey'] = str(as_uuid(b['attachmentKey']))
     if t['paid'] and t['event_days'] is None:
         allocate_annual_leave(emp['company_id'], npt_today(), employee_id)
-        available = ledger_balance(employee_id, t['id']) - pending_days(employee_id, t['id'])
-        if days + own_bridge > available + num(t['negative_balance_limit']):
-            paid_days = max(0.0, math.floor(available * 2) / 2)
-            raise LeaveSuggestionError(
-                f"You have {fixed(available, 1)} days of {t['name_en']} left but this request needs {js(days)}. Change the dates, "
-                f'or apply {fixed(days - paid_days, 1)} day(s) as unpaid leave.',
-                {'paidDays': out(paid_days), 'lwpDays': out(days - paid_days)})
     overlap = list(LeaveRequest.objects.for_company(emp['company_id'])
                    .filter(status__in=HELD, from_date__lte=day(b['to']), to_date__gte=day(b['from']))
                    .exclude(employee_id=employee_id).values_list('employee__name_en', flat=True)[:10])
@@ -423,6 +440,9 @@ def create_request(user: AuthUser, body: dict) -> dict:
         # both pass the overlap check.
         list(Employee.objects.select_for_update(no_key=True).filter(pk=employee_id).values_list('pk', flat=True))
         assert_no_overlap(employee_id, b['from'], b['to'])
+        # The balance is read under the same lock (SEC-A-12): requests filed at the same moment are checked one after
+        # the other, each seeing the days the earlier ones hold, so together they never exceed the balance.
+        _check_balance(employee_id, t, days, own_bridge, bridge)
         hours = calc.get('hours', 0) if hourly else None
         lr = LeaveRequest.objects.create(
             employee_id=employee_id, leave_type_id=t['id'], from_date=day(b['from']), to_date=day(b['to']),
@@ -432,6 +452,9 @@ def create_request(user: AuthUser, body: dict) -> dict:
             bridge_type_id=bridge['typeId'] if bridge else None, bridge_from=day(bridge['from']) if bridge else None,
             bridge_to=day(bridge['to']) if bridge else None)
         request_id = str(lr.pk)
+        if b.get('attachmentKey'):
+            attach_file(company_id=emp['company_id'], file_id=b['attachmentKey'], user_id=user.id, purpose=CERTIFICATE,
+                        attached_to=f'leave_request:{request_id}')
         when = f"{bs_range(b['from'], b['to'])} {hourly['fromTime']}–{hourly['toTime']}" if hourly else bs_range(b['from'], b['to'])
         hours_part = f'{js(hours)} hour(s), ' if hourly else ''
         reason_part = f": {b['reason']}" if b.get('reason') else ''
@@ -442,6 +465,46 @@ def create_request(user: AuthUser, body: dict) -> dict:
         audit('create', 'leave_request', actor_id=user.id, row_id=request_id, after={**b, 'days': days})
     return {'id': request_id, 'days': days, 'explanation': calc['explanation'], 'sandwichApplied': calc['sandwichApplied'],
             'bridge': bridge, 'teamOverlap': overlap}
+
+
+def _check_balance(employee_id: str, t: dict, days: float, own_bridge: float, bridge: dict | None) -> None:
+    """A new request fits the balance less the days pending requests already hold (paid balance types only), and the
+    weekly offs it bridges fit the type that pays for them. Called with the employee row locked."""
+    if bridge and bridge['typeId'] != t['id']:
+        avail = ledger_balance(employee_id, bridge['typeId']) - pending_days(employee_id, bridge['typeId'])
+        if bridge['days'] > avail:
+            raise BadRequestError(f"{bridge['explanation']}, but only {fixed(max(0.0, avail), 1)} day(s) of {bridge['typeName']} "
+                                  'are left. Change the dates or ask HR.')
+    if t['paid'] and t['event_days'] is None:
+        available = ledger_balance(employee_id, t['id']) - pending_days(employee_id, t['id'])
+        if days + own_bridge > available + num(t['negative_balance_limit']):
+            paid_days = max(0.0, math.floor(available * 2) / 2)
+            raise LeaveSuggestionError(
+                f"You have {fixed(available, 1)} days of {t['name_en']} left but this request needs {js(days)}. Change the dates, "
+                f'or apply {fixed(days - paid_days, 1)} day(s) as unpaid leave.',
+                {'paidDays': out(paid_days), 'lwpDays': out(days - paid_days)})
+
+
+CERTIFICATE = 'leave_certificate'
+
+
+def request_attachment(user: AuthUser, request_id: str) -> dict:
+    """GET /leave/requests/:id/attachment: the certificate file of a request, for the people who may read the request's
+    approval (the employee, their line manager, HR, the approvers and anyone who acted on it) and whoever filed it.
+    Each opening is audited (a medical certificate is sensitive). Requests filed before uploads were required carry
+    only a reference text and have no file."""
+    company_id = _company_of(user)
+    lr = get_or_404(LeaveRequest.objects.only('id', 'employee_id', 'attachment_key', 'workflow_instance_id', 'created_by_id'),
+                    company_id, 'leave request not found', pk=request_id)
+    inst = instance_in(company_id, str(lr.workflow_instance_id)) if lr.workflow_instance_id else None
+    filed_it = bool(lr.created_by_id) and str(lr.created_by_id) == str(user.id)
+    if not filed_it and not (inst is not None and can_view(user, inst)):
+        assert_manages(user, str(lr.employee_id), 'attendance')
+    meta = file_meta(company_id, lr.attachment_key) if lr.attachment_key and is_uuid(lr.attachment_key) else None
+    if not meta or meta['purpose'] != CERTIFICATE or meta['attached_to'] != f'leave_request:{lr.pk}':
+        raise NotFoundError('this request has no certificate file')
+    audit('view_attachment', 'leave_request', actor_id=user.id, row_id=str(lr.pk), after={'fileId': meta['id']})
+    return read_file(company_id, meta['id'])
 
 
 _LIST_FIELDS = ('id', 'employee_id', 'leave_type_id', 'from_date', 'to_date', 'half_day', 'days_requested', 'reason',
@@ -519,7 +582,8 @@ def cancel_request(user: AuthUser, request_id: str, body: dict | None = None) ->
         frm, to = iso(lr.from_date), iso(lr.to_date)
         if lr.status == Status.APPROVED:
             if has_locked_day(emp_id, frm, to):
-                raise ConflictError('leave falls in a payroll-locked period; ask HR for an adjustment')
+                raise ConflictError('leave falls in a payroll-locked period, so it can no longer be cancelled; HR can adjust the '
+                                    'leave balance and correct any pay difference in a later pay run')
             give_back = [_ledger_row(employee_id=emp_id, leave_type_id=lr.leave_type_id, effective_date=lr.from_date,
                                      delta_days=num(lr.days_requested), reason=Reason.CANCELLATION, ref_type='leave_request',
                                      ref_id=lr.pk, posted_by_id=user.id, note=reason)]
@@ -551,6 +615,24 @@ def run_accrual(user: AuthUser) -> dict:
     return {'postings': postings, 'months': [{'bsYear': m['bsYear'], 'bsMonth': m['bsMonth'], 'postings': m['postings']}
                                              for m in summary['months']],
             'annualPostings': summary['annualPostings']}
+
+
+def year_end_preview(user: AuthUser, query: dict) -> dict:
+    """GET /leave/year-end (attendance area): what closing the leave year would post, per employee and type, with what
+    was already applied marked (year_end.py)."""
+    _require_module(user, 'attendance')
+    q = plain(validate(YearEndQueryIn, query))
+    return preview_year_end(_company_of(user), day(q.get('asOf') or npt_today()))
+
+
+def year_end_apply(user: AuthUser, body: dict) -> dict:
+    """POST /leave/year-end (attendance area): close the leave year as the dry run showed, once; audited."""
+    _require_module(user, 'attendance')
+    b = plain(validate(YearEndApplyIn, body or {}))
+    as_of = day(b.get('asOf') or npt_today())
+    if as_of > day(npt_today()):
+        raise BadRequestError('asOf cannot be in the future')
+    return apply_year_end(_company_of(user), as_of, actor_id=user.id)
 
 
 def adjust(user: AuthUser, body: dict) -> dict:

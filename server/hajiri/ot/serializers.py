@@ -56,6 +56,21 @@ class OtRequestIn(serializers.Serializer):
     reason = StrictCharField(max_length=500, required=False, allow_blank=True, trim_whitespace=False)
 
 
+class OtBulkRequestIn(serializers.Serializer):
+    """POST /ot/requests/bulk: the same pre-approval for several people of a crew."""
+    employeeIds = serializers.ListField(child=StrictUUIDField(), min_length=1, max_length=200)
+    localDate = IsoDateField()
+    requestedMin = StrictIntegerField(min_value=1)
+    reason = StrictCharField(max_length=500, required=False, allow_blank=True, trim_whitespace=False)
+
+
+class OtRequestPatchIn(serializers.Serializer):
+    """PATCH /ot/requests/:id: correct a pending request; only the keys given change."""
+    localDate = IsoDateField(required=False)
+    requestedMin = StrictIntegerField(min_value=1, required=False)
+    reason = StrictCharField(max_length=500, required=False, allow_blank=True, allow_null=True, trim_whitespace=False)
+
+
 class _DateRange(serializers.Serializer):
     """Adds the `from` key (a Python keyword, so not a class attribute) before the declared fields."""
     from_required = False
@@ -79,21 +94,48 @@ class OtSlipsQueryIn(_DateRange):
     status = serializers.ChoiceField(OtSlip.Status.values, required=False)
 
 
+class OtUnapprovedQueryIn(_DateRange):
+    """GET /ot/unapproved: days whose overtime waits for a pre-approval (default: the last 30 days)."""
+    employeeId = serializers.UUIDField(required=False)
+    to = IsoDateField(required=False)
+    scope = serializers.ChoiceField(SCOPES, required=False)
+
+
+# The status the decider saw: a slip someone else decided in the meantime is then a 409 instead of a second decision
+# on top of the first (SEC-A-22).
+def _expected_status():
+    return serializers.ChoiceField(OtSlip.Status.values, required=False)
+
+
 class OtApproveSlipIn(serializers.Serializer):
     """POST /ot/slips/:id/approve: without approvedMin the detected minutes are approved."""
     approvedMin = StrictIntegerField(min_value=0, max_value=CAP_DAY_MIN, required=False)
+    expectedStatus = _expected_status()
+
+
+class OtBulkApproveSlipsIn(serializers.Serializer):
+    """POST /ot/slips/bulk-approve: each slip at its detected minutes, within the daily cap."""
+    ids = serializers.ListField(child=StrictUUIDField(), min_length=1, max_length=500)
+    expectedStatus = _expected_status()
 
 
 class OtRejectSlipIn(serializers.Serializer):
     """POST /ot/slips/:id/reject: the employee sees the reason."""
     reason = StrictCharField(min_length=3, max_length=500, trim_whitespace=False)
+    expectedStatus = _expected_status()
+
+
+class OtCompOffIn(serializers.Serializer):
+    """POST /ot/slips/:id/comp-off."""
+    expectedStatus = _expected_status()
 
 
 class OtRegisterQueryIn(_DateRange):
-    """GET /ot/register."""
+    """GET /ot/register; `status` keeps one status, as the slips list does."""
     from_required = True
     to = IsoDateField()
     format = serializers.ChoiceField(REGISTER_FORMATS, default='json')
+    status = serializers.ChoiceField(OtSlip.Status.values, required=False)
 
 
 
@@ -112,6 +154,12 @@ class OtRequestOut(serializers.Serializer):
     workflow_instance_id = serializers.UUIDField(allow_null=True)
     created_at = serializers.DateTimeField()
     decided_at = serializers.DateTimeField(allow_null=True)
+    slip_id = serializers.UUIDField(allow_null=True)
+    slip_status = serializers.ChoiceField(OtSlip.Status.values, allow_null=True)
+    detected_min = serializers.IntegerField(allow_null=True)
+    day_ot_min = serializers.FloatField(allow_null=True)
+    can_decide = serializers.BooleanField()
+    can_edit = serializers.BooleanField()
 
 
 class OtSlipOut(serializers.Serializer):
@@ -129,6 +177,10 @@ class OtSlipOut(serializers.Serializer):
     reviewed_by = serializers.UUIDField(allow_null=True)
     reviewed_at = serializers.DateTimeField(allow_null=True)
     created_at = serializers.DateTimeField()
+    request_id = serializers.UUIDField(allow_null=True)
+    request_status = serializers.ChoiceField(OtRequest.Status.values, allow_null=True)
+    preapproved_min = serializers.IntegerField(allow_null=True)
+    pay_run = serializers.ChoiceField(('computed', 'locked'), allow_null=True)
 
 
 class OtRequestsOut(serializers.Serializer):
@@ -154,3 +206,49 @@ class OtApprovedOut(OtOkOut):
 class OtCompOffOut(OtOkOut):
     days = serializers.FloatField()
     expiresOn = serializers.DateField()
+
+
+class OtSubstituteOut(serializers.Serializer):
+    days = serializers.FloatField()
+    expiresOn = serializers.DateField()
+
+
+class OtApprovedLateOut(OtApprovedOut):
+    nextRun = serializers.BooleanField(required=False)
+    message = serializers.CharField(required=False)
+    # Work on a public holiday approved as substitute leave (the "substitute leave" holiday-work setting).
+    substituteLeave = OtSubstituteOut(required=False)
+
+
+class OtPolicyOut(serializers.Serializer):
+    class Policy(serializers.Serializer):
+        requirePreapproval = serializers.BooleanField()
+        capDayMin = serializers.IntegerField()
+        capWeekMin = serializers.IntegerField()
+        statutoryCapDayMin = serializers.IntegerField()
+        statutoryCapWeekMin = serializers.IntegerField()
+        minThresholdMin = serializers.IntegerField()
+        roundingMin = serializers.IntegerField()
+        pastDatedDays = serializers.IntegerField()
+        holidayWork = serializers.ChoiceField(('substitute_leave', 'pay', 'employee_choice'))
+
+    policy = Policy()
+
+
+class OtBulkResultsOut(serializers.Serializer):
+    results = serializers.ListField(child=serializers.DictField())
+
+
+class OtUnapprovedDayOut(serializers.Serializer):
+    employee_id = serializers.UUIDField()
+    emp_code = serializers.CharField()
+    name_en = serializers.CharField()
+    local_date = serializers.DateField()
+    bs_date = serializers.CharField(allow_null=True)
+    status = serializers.CharField()
+    raw_min = serializers.FloatField()
+    day_type = serializers.ChoiceField(OtSlip.DayType.values)
+
+
+class OtUnapprovedOut(serializers.Serializer):
+    days = OtUnapprovedDayOut(many=True)

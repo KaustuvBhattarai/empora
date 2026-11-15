@@ -1,4 +1,4 @@
-import { Button, Select, Stack, Tabs, Text } from '@mantine/core';
+import { Anchor, Button, Select, Stack, Tabs, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { leave as leaveApi, ot as otApi, regularisation as regApi } from '../../api';
@@ -9,6 +9,9 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { fmtDateShort, fmtTime, minutesToHm } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+
+/** A certificate uploaded as a file (older requests carry a reference text instead). */
+const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const STATUS_OPTS = [
   { value: 'pending', label: 'Pending' },
@@ -110,6 +113,23 @@ export default function RequestsPage() {
                 render: (r) => `${fmtDateShort(r.from_date)}${r.to_date !== r.from_date ? ` to ${fmtDateShort(r.to_date)}` : ''}`,
               },
               { key: 'days', header: 'Days', render: (r) => <span className="num">{r.days_requested}</span>, align: 'right' },
+              {
+                key: 'cert',
+                header: 'Certificate',
+                hideOnMobile: true,
+                render: (r) =>
+                  FILE_ID.test(r.attachment_key ?? '') ? (
+                    <Anchor
+                      size="sm"
+                      href={leaveApi.attachmentUrl(r.id)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      Open
+                    </Anchor>
+                  ) : null,
+              },
               { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
               {
                 key: 'a',

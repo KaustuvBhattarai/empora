@@ -155,7 +155,8 @@ def test_spend_report_numbers_open_exactly_their_enrolments(w):
     assert lrn.assign(w.hr, {'courseId': classroom, 'employeeIds': [w.HARI, w.GITA]}) == {'added': 2, 'skipped': 0}
     assert lrn.assign(w.hr, {'courseId': online, 'employeeIds': [w.RAM]}) == {'added': 1, 'skipped': 0}
     ram_enr = next(e for e in lrn.list_enrollments(w.hr, {'scope': 'all'}) if e['employee_id'] == w.RAM)
-    lrn.cancel(w.ram, ram_enr['id'])                                               # a cancelled enrolment is no seat
+    # A cancelled enrolment is no seat. (HR cancels: the course is mandatory, so Ram cannot, SEC-A-27 note 7.)
+    lrn.cancel(w.hr, ram_enr['id'])
     start, end = plus_days(-5), plus_days(5)
     cost = lrn.cost_report(w.hr, {'from': start, 'to': end})
     seats = lrn.list_enrollments(w.hr, {'scope': 'all', 'seatsFrom': start, 'seatsTo': end})

@@ -10,15 +10,22 @@ import { SectionTitle } from '../../components/PageHeader';
 import { addDays, fmtDateLong, fmtDateShort, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
-/** Managers and HR: who went where (field visits) and how long breaks ran. Managers see their team, HR everyone. */
+/**
+ * Managers and HR: who went where (field visits) and how long breaks ran. Managers see their team, HR everyone. URL
+ * filters: `view` = visits|breaks, `date` (default today), `span` = day|week, `overOnly` (breaks over their limit, from
+ * the server) and `show` = open (visits in progress) or now (breaks still running), set by the numbers on the strips.
+ */
 export default function FieldVisitsPage() {
-  const [view, setView] = useState('visits');
-  const [date, setDate] = useState(todayNpt());
-  const [span, setSpan] = useState('day');
-  const [overOnly, setOverOnly] = useState(false);
+  const [f, setF] = useUrlFilters({ view: 'visits', date: '', span: 'day', overOnly: false, show: '' });
   const [photo, setPhoto] = useState(null);
-  const to = date ?? todayNpt();
+  const view = f.view === 'breaks' ? 'breaks' : 'visits';
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(f.date) ? f.date : todayNpt();
+  const span = f.span === 'week' ? 'week' : 'day';
+  const overOnly = f.overOnly;
+  const show = view === 'visits' && f.show === 'open' ? 'open' : view === 'breaks' && f.show === 'now' ? 'now' : '';
+  const to = date;
   const from = span === 'week' ? addDays(to, -6) : to;
   const visits = useQuery(() => fieldApi.visits({ from, to }), [from, to], { enabled: view === 'visits' });
   const breaks = useQuery(() => fieldApi.breaks({ from, to, ...(overOnly ? { overOnly: 1 } : {}) }), [from, to, overOnly], {
@@ -26,11 +33,16 @@ export default function FieldVisitsPage() {
   });
   const v = visits.data?.visits ?? [];
   const b = breaks.data?.breaks ?? [];
+  const vRows = show === 'open' ? v.filter((x) => !x.ended_at) : v;
+  const bRows = show === 'now' ? b.filter((x) => x.open) : b;
+  const toggle = (key) => setF({ show: show === key ? '' : key });
   const exportCsv = async () => {
     try {
+      // The export matches what is on screen, including "Over limit only" for breaks.
+      const longOnly = view === 'breaks' && overOnly;
       await download(
-        `/field/${view}?from=${from}&to=${to}&format=csv`,
-        `${view === 'visits' ? 'field-visits' : 'breaks'}-${from}-${to}.csv`,
+        `/field/${view}?from=${from}&to=${to}&format=csv${longOnly ? '&overOnly=1' : ''}`,
+        `${view === 'visits' ? 'field-visits' : longOnly ? 'long-breaks' : 'breaks'}-${from}-${to}.csv`,
       );
     } catch (e) {
       toast.err(e, 'Export failed');
@@ -50,7 +62,7 @@ export default function FieldVisitsPage() {
             <SegmentedControl
               size="xs"
               value={view}
-              onChange={(x) => setView(x)}
+              onChange={(x) => setF({ view: x, show: '' })}
               data={[
                 { value: 'visits', label: 'Visits' },
                 { value: 'breaks', label: 'Breaks' },
@@ -59,13 +71,13 @@ export default function FieldVisitsPage() {
             <SegmentedControl
               size="xs"
               value={span}
-              onChange={(x) => setSpan(x)}
+              onChange={(x) => setF({ span: x })}
               data={[
                 { value: 'day', label: 'Day' },
                 { value: 'week', label: '7 days' },
               ]}
             />
-            <DateField value={date} onChange={setDate} maxDate={todayNpt()} w={190} />
+            <DateField value={date} onChange={(x) => setF({ date: !x || x === todayNpt() ? '' : x })} maxDate={todayNpt()} w={190} />
             <Button size="xs" variant="default" leftSection={<IconDownload size={14} stroke={1.6} />} onClick={exportCsv}>
               Excel
             </Button>
@@ -79,19 +91,47 @@ export default function FieldVisitsPage() {
         <>
           <StatStrip
             stats={[
-              { key: 'people', label: 'People in the field', value: new Set(v.map((x) => x.employee_id)).size },
-              { key: 'visits', label: 'Visits', value: v.length },
-              { key: 'open', label: 'In progress', value: v.filter((x) => !x.ended_at).length },
-              { key: 'time', label: 'Time on visits', value: minutesToHm(v.reduce((s, x) => s + x.minutes, 0)) },
+              {
+                key: 'people',
+                label: 'People in the field',
+                value: new Set(v.map((x) => x.employee_id)).size,
+                help: 'Different people with at least one visit in this period. Shows every visit.',
+                onClick: () => setF({ show: '' }),
+              },
+              {
+                key: 'visits',
+                label: 'Visits',
+                value: v.length,
+                help: 'Client and site visits started in this period. Shows every visit.',
+                onClick: () => setF({ show: '' }),
+              },
+              {
+                key: 'open',
+                label: 'In progress',
+                value: v.filter((x) => !x.ended_at).length,
+                help: 'Visits that have started and not yet ended.',
+                onClick: () => toggle('open'),
+                active: show === 'open',
+              },
+              {
+                key: 'time',
+                label: 'Time on visits',
+                value: minutesToHm(v.reduce((s, x) => s + x.minutes, 0)),
+                help: 'Total time from arrival to departure across these visits.',
+              },
             ]}
           />
           <DataTable
-            rows={v}
+            rows={vRows}
             rowKey={(x) => x.id}
             loading={visits.loading}
             error={visits.error}
-            emptyTitle="No field visits"
-            emptyHint="Turn on field visits for staff under Settings, Locations. Their visits then show here."
+            emptyTitle={show === 'open' ? 'No visits in progress' : 'No field visits'}
+            emptyHint={
+              show === 'open'
+                ? 'Everyone has ended their visits for this period.'
+                : 'Turn on field visits for staff under Settings, Locations. Their visits then show here.'
+            }
             columns={[
               {
                 key: 'emp',
@@ -188,15 +228,36 @@ export default function FieldVisitsPage() {
           <Group justify="space-between">
             <StatStrip
               stats={[
-                { key: 'n', label: 'Breaks', value: b.length },
-                { key: 't', label: 'Total time', value: minutesToHm(b.reduce((s, x) => s + (x.minutes ?? 0), 0)) },
+                {
+                  key: 'n',
+                  label: 'Breaks',
+                  value: b.length,
+                  help: 'Breaks started in this period. Shows every break.',
+                  onClick: () => setF({ overOnly: false, show: '' }),
+                },
+                {
+                  key: 't',
+                  label: 'Total time',
+                  value: minutesToHm(b.reduce((s, x) => s + (x.minutes ?? 0), 0)),
+                  help: 'Total length of these breaks.',
+                },
                 {
                   key: 'o',
                   label: 'Over limit',
                   value: b.filter((x) => x.over_limit).length,
+                  help: 'Breaks longer than the limit set for their kind.',
+                  onClick: () => setF({ overOnly: !overOnly, show: '' }),
+                  active: overOnly,
                   ...(b.some((x) => x.over_limit) ? { tone: 'warn' } : {}),
                 },
-                { key: 'now', label: 'On a break now', value: b.filter((x) => x.open).length },
+                {
+                  key: 'now',
+                  label: 'On a break now',
+                  value: b.filter((x) => x.open).length,
+                  help: 'Breaks that have started and not yet ended.',
+                  onClick: () => toggle('now'),
+                  active: show === 'now',
+                },
               ]}
             />
           </Group>
@@ -204,18 +265,18 @@ export default function FieldVisitsPage() {
             size="xs"
             w="fit-content"
             value={overOnly ? 'over' : 'all'}
-            onChange={(x) => setOverOnly(x === 'over')}
+            onChange={(x) => setF({ overOnly: x === 'over' })}
             data={[
               { value: 'all', label: 'All breaks' },
               { value: 'over', label: 'Over limit only' },
             ]}
           />
           <DataTable
-            rows={b}
+            rows={bRows}
             rowKey={(x) => x.id}
             loading={breaks.loading}
             error={breaks.error}
-            emptyTitle={overOnly ? 'No long breaks' : 'No breaks'}
+            emptyTitle={show === 'now' ? 'Nobody is on a break' : overOnly ? 'No long breaks' : 'No breaks'}
             emptyHint="Breaks people start from Home appear here."
             highlight={(x) => x.over_limit}
             columns={[

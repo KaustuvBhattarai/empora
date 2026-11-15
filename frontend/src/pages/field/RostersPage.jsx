@@ -1,9 +1,27 @@
-import { ActionIcon, Badge, Button, Group, NativeSelect, Paper, ScrollArea, Stack, Table, Text, Tooltip } from '@mantine/core';
-import { IconChevronLeft, IconChevronRight, IconCopy, IconSend } from '@tabler/icons-react';
+import {
+  ActionIcon,
+  Badge,
+  Button,
+  Chip,
+  Group,
+  Modal,
+  MultiSelect,
+  NativeSelect,
+  Paper,
+  ScrollArea,
+  Select,
+  SimpleGrid,
+  Stack,
+  Table,
+  Text,
+  Tooltip,
+} from '@mantine/core';
+import { IconChevronLeft, IconChevronRight, IconCopy, IconSend, IconUsersGroup } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { shifts as shiftApi } from '../../api';
 import { field as fieldApi } from '../../api/field';
 import { useAuth } from '../../auth/AuthProvider';
+import { DateField } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { SectionTitle } from '../../components/PageHeader';
@@ -23,6 +41,116 @@ const SWAP_LABEL = {
   cancelled: 'Cancelled',
 };
 
+const MAX_CELLS = 5000; // PUT /shifts/roster takes at most this many cells at once
+
+/** Every date from `from` to `to` (inclusive) whose weekday is in `weekdays`. */
+function datesBetween(from, to, weekdays) {
+  const out = [];
+  for (let d = from; d && to && d <= to && out.length <= 400; d = addDays(d, 1)) if (weekdays.includes(weekday(d))) out.push(d);
+  return out;
+}
+
+/**
+ * Set one shift (or Off) for several people over a date range, optionally on some weekdays only: one PUT /shifts/roster,
+ * all or nothing (a day payroll has locked refuses the whole change). No patterns or rotations: those are the Part 2
+ * scheduling generator.
+ */
+function BulkRosterModal({ opened, onClose, onDone, employees, shiftList, initialFrom, initialTo, ownId }) {
+  const [people, setPeople] = useState([]);
+  const [from, setFrom] = useState(initialFrom);
+  const [to, setTo] = useState(initialTo);
+  const [days, setDays] = useState(['0', '1', '2', '3', '4', '5', '6']);
+  const [shift, setShift] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const choices = employees.filter((e) => e.id !== ownId).map((e) => ({ value: e.id, label: `${e.name_en} (${e.emp_code})` }));
+  const dates = datesBetween(from, to, days.map(Number));
+  const cells = people.length * dates.length;
+  const tooMany = cells > MAX_CELLS;
+  const send = async () => {
+    setBusy(true);
+    try {
+      const shiftId = shift === 'off' ? null : shift;
+      const r = await shiftApi.saveRoster(people.flatMap((employeeId) => dates.map((localDate) => ({ employeeId, localDate, shiftId }))));
+      toast.ok(
+        `${r.upserted} ${r.upserted === 1 ? 'cell' : 'cells'} set for ${people.length} ${people.length === 1 ? 'person' : 'people'}.`,
+      );
+      setPeople([]);
+      onClose();
+      onDone();
+    } catch (e) {
+      toast.err(e, 'Roster not changed');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal opened={opened} onClose={onClose} title={<Text fw={600}>Assign a shift to several people</Text>} size="lg">
+      <Stack gap="sm">
+        <MultiSelect
+          label="People"
+          data={choices}
+          value={people}
+          onChange={setPeople}
+          searchable
+          clearable
+          placeholder={people.length ? undefined : 'Choose people'}
+          description={
+            <Button
+              variant="subtle"
+              size="compact-xs"
+              px={0}
+              onClick={() => setPeople(people.length === choices.length ? [] : choices.map((c) => c.value))}
+            >
+              {people.length === choices.length ? 'Clear all' : `Everyone on this roster (${choices.length})`}
+            </Button>
+          }
+        />
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <DateField label="From" value={from} onChange={(v) => setFrom(v || initialFrom)} {...(to ? { maxDate: to } : {})} />
+          <DateField label="To" value={to} onChange={(v) => setTo(v || initialTo)} {...(from ? { minDate: from } : {})} />
+        </SimpleGrid>
+        <div>
+          <Text size="sm" fw={500} mb={4}>
+            On
+          </Text>
+          <Chip.Group multiple value={days} onChange={setDays}>
+            <Group gap={6}>
+              {WD.map((w, i) => (
+                <Chip key={w} value={String(i)} size="xs">
+                  {w}
+                </Chip>
+              ))}
+            </Group>
+          </Chip.Group>
+        </div>
+        <Select
+          label="Shift"
+          value={shift}
+          onChange={setShift}
+          placeholder="Choose a shift, or Off"
+          data={[
+            { value: 'off', label: 'Off (rostered day off)' },
+            ...shiftList.map((s) => ({ value: s.id, label: `${s.code} ${s.start.slice(0, 5)}–${s.end.slice(0, 5)}` })),
+          ]}
+        />
+        <Text size="sm" c={tooMany ? 'var(--hj-bad)' : 'dimmed'}>
+          {tooMany
+            ? `${cells.toLocaleString()} cells is more than ${MAX_CELLS.toLocaleString()} at once; pick fewer people or days.`
+            : `${cells} ${cells === 1 ? 'cell' : 'cells'}: ${people.length} ${people.length === 1 ? 'person' : 'people'} × ${dates.length} ${dates.length === 1 ? 'day' : 'days'}. Cells already set are replaced; days payroll has locked refuse the change.`}
+        </Text>
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button loading={busy} disabled={!cells || tooMany || !shift} onClick={send}>
+            Assign
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
 /**
  * Weekly roster: pick a shift (or off) per person per day. Blank cells follow the person's normal shift and weekly off.
  * Managers roster their own team, HR everyone, and nobody themselves: their own row is read-only here and refused by
@@ -38,6 +166,7 @@ export default function RostersPage() {
   const swaps = useQuery(() => fieldApi.swaps({ scope: 'team', from: weekStart, to: addDays(weekStart, 34) }), [weekStart]);
   const [saving, setSaving] = useState(null);
   const [confirm, setConfirm] = useState(null);
+  const [bulk, setBulk] = useState(false);
   const shiftList = shifts.data?.shifts ?? [];
   const byId = new Map(shiftList.map((s) => [s.id, s]));
   const cells = new Map((roster.data?.roster ?? []).map((r) => [`${r.employee_id}|${r.local_date.slice(0, 10)}`, r.shift_id]));
@@ -74,6 +203,9 @@ export default function RostersPage() {
                 <IconChevronRight size={16} />
               </ActionIcon>
             </Group>
+            <Button size="xs" variant="default" leftSection={<IconUsersGroup size={14} />} onClick={() => setBulk(true)}>
+              Assign in bulk
+            </Button>
             <Button size="xs" variant="default" leftSection={<IconCopy size={14} />} onClick={() => setConfirm('copy')}>
               Copy last week
             </Button>
@@ -193,6 +325,17 @@ export default function RostersPage() {
         )}
       </div>
 
+      <BulkRosterModal
+        key={weekStart}
+        opened={bulk}
+        onClose={() => setBulk(false)}
+        onDone={() => void roster.reload()}
+        employees={employees}
+        shiftList={shiftList}
+        initialFrom={weekStart}
+        initialTo={weekEnd}
+        ownId={user?.employeeId}
+      />
       <ConfirmDialog
         opened={confirm === 'copy'}
         title="Copy last week"

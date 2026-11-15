@@ -1,10 +1,26 @@
-import { Alert, Button, Drawer, Group, Modal, Select, SimpleGrid, Stack, Switch, Text, Textarea, TextInput, Timeline } from '@mantine/core';
+import {
+  Alert,
+  Anchor,
+  Button,
+  Drawer,
+  Group,
+  Modal,
+  Select,
+  SimpleGrid,
+  Stack,
+  Switch,
+  Text,
+  Textarea,
+  TextInput,
+  Timeline,
+} from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { leave as leaveApi, shifts as shiftApi } from '../../api';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
+import { FileUpload } from '../../components/FileUpload';
 import { DataTable } from '../../components/DataTable';
 import { Field, StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
@@ -13,7 +29,11 @@ import { holidayMap } from '../../lib/bs';
 import { fmtAd, fmtDateShort, fmtTime, NPT_OFFSET_MIN, todayNpt, addDays } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
+
+/** A certificate uploaded as a file (older requests carry a reference text instead). */
+const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const fmtDays = (n) => `${Number.isInteger(n) ? n : n.toFixed(1)} ${n === 1 ? 'day' : 'days'}`;
 
@@ -30,10 +50,10 @@ function dateRange(from, to) {
 }
 
 /** Reusable request form (employee self-service and HR/manager on behalf). */
-export function LeaveApplyForm({ employeeId, onDone }) {
+export function LeaveApplyForm({ employeeId, onDone, initialTypeId = null }) {
   const types = useQuery(() => leaveApi.types(), []);
   const balances = useQuery(() => leaveApi.balances(employeeId), [employeeId]);
-  const [typeId, setTypeId] = useState(null);
+  const [typeId, setTypeId] = useState(initialTypeId);
   const [from, setFrom] = useState(todayNpt());
   const [to, setTo] = useState(todayNpt());
   const [half, setHalf] = useState(false);
@@ -46,7 +66,7 @@ export function LeaveApplyForm({ employeeId, onDone }) {
   const byHours = hourly && canHourly;
   const hourWindow = byHours ? { fromTime, toTime } : {};
   const [reason, setReason] = useState('');
-  const [attachment, setAttachment] = useState('');
+  const [attachment, setAttachment] = useState(null); // the uploaded certificate {id, filename, ...}
   const [preview, setPreview] = useState(null);
   const [suggestion, setSuggestion] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -82,7 +102,7 @@ export function LeaveApplyForm({ employeeId, onDone }) {
         ...(half && !byHours ? { halfDay: halfWhich } : {}),
         ...hourWindow,
         ...(reason ? { reason } : {}),
-        ...(attachment ? { attachmentKey: attachment } : {}),
+        ...(attachment ? { attachmentKey: attachment.id } : {}),
       });
       toast.ok(
         `${r.explanation}${r.teamOverlap.length ? ` ${r.teamOverlap.join(', ')} are also off; your manager will see this.` : ''}`,
@@ -221,12 +241,17 @@ export function LeaveApplyForm({ employeeId, onDone }) {
         autosize
         minRows={2}
       />
-      <TextInput
-        label="Attachment reference"
-        description="Optional. For example a medical certificate number; required for sick leave over 3 days."
-        value={attachment}
-        onChange={(e) => setAttachment(e.currentTarget.value)}
-      />
+      <Stack gap={4}>
+        <Text size="sm" fw={500}>
+          Medical certificate
+        </Text>
+        <Text size="xs" c="dimmed">
+          {selectedType?.certificate_after_days != null
+            ? `Required for more than ${selectedType.certificate_after_days} consecutive days of ${selectedType.name_en}. A PDF or photo, up to 4 MB; only you, your manager, the approvers and HR can open it.`
+            : 'Optional. A PDF or photo, up to 4 MB; only you, your manager, the approvers and HR can open it.'}
+        </Text>
+        <FileUpload purpose="leave_certificate" value={attachment} onChange={setAttachment} label="Upload certificate" />
+      </Stack>
       <Group justify="flex-end">
         <Button loading={busy} disabled={!typeId || !from || !to} onClick={submit}>
           Send request
@@ -236,11 +261,16 @@ export function LeaveApplyForm({ employeeId, onDone }) {
   );
 }
 
+/**
+ * The employee's balances and requests. URL filter: `type` = a leave type id; a balance number on the strip sets it,
+ * showing that type's requests and offering to request it.
+ */
 export default function LeavePage() {
   const { user } = useAuth();
   const employeeId = user?.employeeId ?? '';
   const balances = useQuery(() => leaveApi.balances(employeeId), [employeeId], { enabled: !!employeeId });
   const requests = useQuery(() => leaveApi.requests({ scope: 'own' }), [employeeId], { enabled: !!employeeId });
+  const [f, setF] = useUrlFilters({ type: '' });
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState(null);
 
@@ -254,6 +284,9 @@ export default function LeavePage() {
     }
   };
   const shown = (balances.data?.balances ?? []).filter((b) => b.paid || b.balance !== 0);
+  const picked = (balances.data?.balances ?? []).find((b) => b.leaveTypeId === f.type);
+  const allRequests = requests.data?.requests ?? [];
+  const rows = picked ? allRequests.filter((r) => r.leave_type_id === picked.leaveTypeId) : allRequests;
 
   return (
     <Stack gap="lg">
@@ -274,18 +307,36 @@ export default function LeavePage() {
             label: b.nameEn,
             value: b.available.toFixed(1),
             hint: b.pending > 0 ? `days available, ${b.pending} pending` : 'days available',
+            help: `Days of ${b.nameEn} you can still request: your balance less requests waiting for approval. Shows your ${b.nameEn} requests.`,
+            onClick: () => setF({ type: f.type === b.leaveTypeId ? '' : b.leaveTypeId }),
+            active: f.type === b.leaveTypeId,
           }))}
         />
       ) : null}
 
       <div>
-        <SectionTitle>Requests</SectionTitle>
+        <SectionTitle
+          actions={
+            picked ? (
+              <Group gap="xs">
+                <Button size="xs" variant="subtle" onClick={() => setF({ type: '' })}>
+                  Show all types
+                </Button>
+                <Button size="xs" variant="light" leftSection={<IconPlus size={14} stroke={1.6} />} onClick={() => setOpen(true)}>
+                  Request {picked.nameEn}
+                </Button>
+              </Group>
+            ) : undefined
+          }
+        >
+          {picked ? `${picked.nameEn} requests` : 'Requests'}
+        </SectionTitle>
         <DataTable
-          rows={requests.data?.requests ?? []}
+          rows={rows}
           rowKey={(r) => r.id}
           loading={requests.loading}
           error={requests.error}
-          emptyTitle="No time off requested yet"
+          emptyTitle={picked ? `No ${picked.nameEn} requests` : 'No time off requested yet'}
           emptyHint="Use Request time off to ask for leave. Your manager is notified straight away."
           onRowClick={setDetail}
           columns={[
@@ -322,6 +373,23 @@ export default function LeavePage() {
               ),
               align: 'right',
             },
+            {
+              key: 'cert',
+              header: 'Certificate',
+              hideOnMobile: true,
+              render: (r) =>
+                FILE_ID.test(r.attachment_key ?? '') ? (
+                  <Anchor
+                    size="sm"
+                    href={leaveApi.attachmentUrl(r.id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    Open
+                  </Anchor>
+                ) : null,
+            },
             { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
             {
               key: 'actions',
@@ -349,7 +417,9 @@ export default function LeavePage() {
       <Drawer opened={open} onClose={() => setOpen(false)} position="right" size="md" title={<Text fw={600}>Request time off</Text>}>
         {employeeId ? (
           <LeaveApplyForm
+            key={picked?.leaveTypeId ?? 'any'}
             employeeId={employeeId}
+            initialTypeId={picked?.leaveTypeId ?? null}
             onDone={() => {
               setOpen(false);
               void requests.reload();

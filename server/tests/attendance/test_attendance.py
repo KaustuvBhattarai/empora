@@ -221,18 +221,21 @@ def test_exceptions_queue_matches_flags_by_containment_and_includes_auto_clock_o
     insert_punch(demo['sita'], '2026-09-29', '10:00')
     insert_punch(demo['sita'], '2026-09-29', '18:00', source='auto_clock_out')
     recompute(hr, demo['sita'], '2026-09-29')
-    ex = api.exceptions(hr, {'from': '2026-09-29', 'to': '2026-09-29'})
+    ex = api.exceptions(hr, {'from': '2026-09-29', 'to': '2026-09-29'})['exceptions']
     assert (demo['sita'], 'Present') in [(str(e['employee_id']), e['status']) for e in ex]
-    assert {'kind': 'AutoClockOut'} in ex[0]['flags']
+    sita = next(e for e in ex if str(e['employee_id']) == demo['sita'])
+    assert {'kind': 'AutoClockOut'} in sita['flags']
 
 
 def test_exceptions_for_a_manager_cover_their_team_only(demo, login_as, hr):
     mgr = login_as(['manager'], demo['ram']).user
     insert_punch(demo['sita'], '2026-09-29', '10:00')
     recompute(hr, demo['sita'], '2026-09-29')
-    assert api.exceptions(mgr, {'from': '2026-09-29', 'to': '2026-09-29'}) == []
+    none = api.exceptions(mgr, {'from': '2026-09-29', 'to': '2026-09-29'})
+    assert none['exceptions'] == [] and none['counts']['all'] == 0
     execute('UPDATE employee_assignment SET manager_id = %s WHERE employee_id = %s', [demo['ram'], demo['sita']])
-    assert [e['status'] for e in api.exceptions(mgr, {'from': '2026-09-29', 'to': '2026-09-29'})] == ['Incomplete']
+    mine = api.exceptions(mgr, {'from': '2026-09-29', 'to': '2026-09-29'})
+    assert [e['status'] for e in mine['exceptions']] == ['Incomplete'] and mine['counts']['all'] == 1
     with pytest.raises(ForbiddenError):
         api.exceptions(login_as(['employee'], demo['sita']).user, {'from': '2026-09-29', 'to': '2026-09-29'})
 

@@ -91,7 +91,7 @@ def test_field_employee_shapes(demo, login_as):
     assert hr.get('/field/breaks', {**rng, 'overOnly': 1}).body['breaks'] == []
 
     v = ram.post('/field/visits/start', {'place': 'Client A', 'photo': SELFIE, 'lat': 27.8, 'lng': 85.4, 'accuracyM': 20.6})
-    assert v.status == 201 and set(v.body) == {'visit', 'clockedIn', 'message'}
+    assert v.status == 201 and set(v.body) == {'visit', 'clockedIn', 'clockInRefused', 'message'}
     assert set(v.body['visit']) == {'id', 'place', 'purpose', 'started_at'} and v.body['visit']['purpose'] is None
     assert v.body['clockedIn'] is False             # already clocked in today
     me = ram.get('/field/me').body
