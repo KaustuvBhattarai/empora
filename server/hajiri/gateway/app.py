@@ -287,7 +287,7 @@ class Gateway:
     def _source_ok(self, device: DeviceRecord, req: GwRequest) -> bool:
         """Source binding (SEC-B-01). A device with no binding yet (registered or approved before binding existed)
         is bound to the address of its first authenticated contact, which an administrator then confirms; from then on
-        every other address is refused, audited and reported to HR (at most hourly per address)."""
+        every other address is refused and logged, and audited and reported to HR at most once an hour per device."""
         ip = req.source_ip
         cidr = device.source_cidr
         if not cidr and ip and device.status != 'disabled':
@@ -297,9 +297,9 @@ class Gateway:
             return True      # disabled and never bound: nothing is accepted from it anyway
         if source_in(cidr, ip):
             return True
-        if self.store.record_source_refusal(device, ip or 'unknown'):
-            _log(logging.WARNING, {'sn': device.serial_no, 'sourceIp': ip, 'bound': cidr},
-                 'request from outside the device binding refused')
+        alerted = self.store.record_source_refusal(device, ip or 'unknown')
+        _log(logging.WARNING if alerted else logging.INFO, {'sn': device.serial_no, 'sourceIp': ip, 'bound': cidr},
+             'request from outside the device binding refused')
         return False
 
     def device_for(self, sn: str | None, req: GwRequest, protocol: str) -> tuple[DeviceRecord | None, GwResponse | None]:

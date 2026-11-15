@@ -227,9 +227,13 @@ def test_hr_issues_a_device_key_once_adms_and_foreign_devices_are_refused(demo, 
 # ---------------------------------------------------------------- lifecycle and contract details
 
 def test_activate_a_pending_terminal_and_disable_it(demo, hr, other_hr):
-    pending = str(one("INSERT INTO device (serial_no, vendor, protocol) VALUES ('NEW-ZK-1', 'zkteco', 'adms') RETURNING id")['id'])
-    # An unclaimed terminal is offered to every company until one activates it.
-    assert pending in {d['id'] for d in other_hr.get('/api/v1/devices').json()['devices']}
+    # Added on the Devices page, then it made contact (the address it came from is learned): pending for this company.
+    pending = str(one("INSERT INTO device (company_id, serial_no, vendor, protocol, source_cidr, source_learned_at) "
+                      "VALUES (%s, 'NEW-ZK-1', 'zkteco', 'adms', '10.0.0.7/32', now()) RETURNING id",
+                      [demo['company_id']])['id'])
+    # Another company never sees it (SEC-B-06: no cross-company claim).
+    assert pending not in {d['id'] for d in other_hr.get('/api/v1/devices').json()['devices']}
+    assert other_hr.post(url(pending, 'activate'), {}).status_code == 404
     a = hr.post(url(pending, 'activate'), {'branchId': demo['branch_id'], 'name': 'Back door'})
     assert a.status_code == 200 and a.json() == {'id': pending, 'serial_no': 'NEW-ZK-1', 'status': 'active'}
     row = one('SELECT company_id, branch_id, name FROM device WHERE id = %s', [pending])

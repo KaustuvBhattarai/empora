@@ -128,6 +128,12 @@ REQUEST_TYPE_SET = frozenset(t.type for t in REQUEST_TYPES)
 REQUEST_TYPE_BY_KEY = {t.type: t for t in REQUEST_TYPES}
 
 DEFAULT_STEPS: list[dict] = [{'kind': 'manager', 'role': 'manager'}]
+# Request types outside REQUEST_TYPES (not configurable) whose approver is not the line manager.
+TYPE_DEFAULT_STEPS: dict[str, list[dict]] = {
+    # A terminal command that deletes data (CLEAR LOG, SEC-B-20): HR or an administrator; the devices app refuses an
+    # approval by the requester.
+    'device_command_request': [{'kind': 'role', 'role': 'hr'}],
+}
 
 
 # ---------------------------------------------------------------- choosing the flow
@@ -254,7 +260,7 @@ def choose_flow(company_id: str, object_type: str, employee_id: str | None) -> C
         return ChosenFlow(row['steps'], str(row['id']), row['name'])
     steps = (WorkflowDefinition.objects.for_company(company_id).filter(object_type=object_type)
              .values_list('steps', flat=True).first())
-    return ChosenFlow(steps or DEFAULT_STEPS, None, None)
+    return ChosenFlow(steps or TYPE_DEFAULT_STEPS.get(object_type, DEFAULT_STEPS), None, None)
 
 
 class FlowChooser:
@@ -277,7 +283,7 @@ class FlowChooser:
         row = _pick(self.flows.get(object_type, []), employee_id, self._subject)
         if row:
             return ChosenFlow(row['steps'], str(row['id']), row['name'])
-        return ChosenFlow(self.defaults.get(object_type) or DEFAULT_STEPS, None, None)
+        return ChosenFlow(self.defaults.get(object_type) or TYPE_DEFAULT_STEPS.get(object_type, DEFAULT_STEPS), None, None)
 
 
 def steps_for_amount(steps: list[dict], amount) -> list[dict]:

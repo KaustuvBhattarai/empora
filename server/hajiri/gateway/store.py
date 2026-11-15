@@ -30,7 +30,8 @@ log = logging.getLogger('hajiri.gateway')
 NEAR_DUPLICATE_WINDOW_MS = 5_000
 COMMAND_ACK_TIMEOUT_MS = 10 * 60_000
 COMMAND_MAX_ATTEMPTS = 2
-#: A refused source address is audited and HR is told at most once an hour per device and address.
+#: A refused source is audited and HR is told at most once an hour per device, whatever the address: an attacker
+#: rotating addresses cannot flood HR's notifications or the audit log.
 REFUSAL_ALERT_INTERVAL = timedelta(hours=1)
 
 
@@ -48,7 +49,7 @@ class DeviceRecord:
     tz_offset_min: int = 345
     attlog_stamp: str = '0'
     oplog_stamp: str = '0'
-    #: sha256 hex of a per-device shared secret; when set, non-ADMS devices must present it (plan §12.5).
+    #: sha256 hex of a per-device shared secret; when set, the device must present it on every endpoint (SEC-B-02).
     comm_key_hash: str | None = None
     # DeviceTouch fields (only the in-memory store keeps them on the record)
     last_seen_at: datetime | None = None
@@ -240,7 +241,8 @@ class MemoryStore:
         return d.source_cidr if d else None
 
     def record_source_refusal(self, device: DeviceRecord, ip: str) -> bool:
-        if (device.serial_no, ip) in self.source_refusals:
+        # One alert per device for the store's lifetime (tests, --memory); the PostgreSQL store repeats it hourly.
+        if any(sn == device.serial_no for sn, _ in self.source_refusals):
             return False
         self.source_refusals.append((device.serial_no, ip))
         return True
@@ -445,16 +447,17 @@ class PostgresStore:
         return self._qs(Device).filter(pk=device.id).values_list('source_cidr', flat=True).first()
 
     def record_source_refusal(self, device: DeviceRecord, ip: str) -> bool:
-        """Remember the refused address on the device; the first refusal from an address each hour is audited and the
-        company's HR is told. Returns whether this one raised the alert."""
+        """The first refusal for a device in an hour is recorded on it (address and time, shown on the Devices page),
+        audited, and reported to the company's HR; later ones in that hour, from any address, write nothing (the gateway
+        logs each). Returns whether this one raised the alert."""
         from hajiri.notifications.service import notify_role
         cutoff = _now_dt() - REFUSAL_ALERT_INTERVAL
         with transaction.atomic(using=self.using):
             alert = self._qs(Device).filter(pk=device.id).filter(
-                Q(source_refused_at__isnull=True) | Q(source_refused_at__lt=cutoff) | ~Q(source_refused_ip=ip)
+                Q(source_refused_at__isnull=True) | Q(source_refused_at__lt=cutoff)
             ).update(source_refused_ip=ip, source_refused_at=Now())
             if not alert:
-                return False     # already alerted for this address within the hour: no write at all
+                return False     # already alerted for this device within the hour: no write at all
             self._audit('source_refused', device, {'serialNo': device.serial_no, 'sourceIp': ip,
                                                    'sourceCidr': device.source_cidr})
             if device.company_id:

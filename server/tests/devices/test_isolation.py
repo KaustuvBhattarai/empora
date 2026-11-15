@@ -6,9 +6,10 @@ from datetime import date, datetime, timezone
 import pytest
 from django.db.backends.postgresql.psycopg_any import DateRange
 
-from hajiri.core.errors import NotFoundError
+from hajiri.core.errors import ConflictError, NotFoundError
 from hajiri.dashboard import services as dash
-from hajiri.db.models import BiometricTemplate, ConsentRecord, Device, DeviceCommand, DeviceUserMap, PunchEvent
+from hajiri.db.models import (BiometricTemplate, ConsentRecord, Device, DeviceCommand, DeviceCommandRequest,
+                              DeviceUserMap, PunchEvent, PunchQuarantine)
 from hajiri.devices import biometrics as bio
 from hajiri.devices import services as dev
 from tests.multicompany.conftest import world  # noqa: F401  (the shared fixture)
@@ -52,16 +53,78 @@ def _posts(k):
             (f"/api/v1/biometrics/employees/{k['emp']}/shred-all", {})]
 
 
-def test_an_unclaimed_terminal_is_offered_to_each_company_until_one_activates_it(world):  # noqa: F811
-    pending = Device.objects.create(serial_no='NEW-ZK-9', vendor='zkteco', protocol='adms')
+def test_a_terminal_of_no_company_is_offered_to_no_company_of_a_multi_company_install(world):  # noqa: F811
+    # SEC-B-06: a terminal that registered itself was offered to every company, so any company's HR could claim a
+    # sister company's (or a stranger's) terminal. Now only an install-level administrator sees it; here, with Gamma
+    # outside the group, nobody is one.
+    pending = Device.objects.create(serial_no='NEW-ZK-9', vendor='zkteco', protocol='adms', source_cidr='10.0.0.9/32')
     _, alpha_user = world.session(world.admin_a, world.alpha)
     _, gamma_user = world.session(world.admin_c)
-    assert 'NEW-ZK-9' in {d['serial_no'] for d in dev.list_devices(gamma_user)}
-    dev.activate(alpha_user, str(pending.id), {'name': 'Alpha back door'})
-    assert 'NEW-ZK-9' not in {d['serial_no'] for d in dev.list_devices(gamma_user)}
-    with pytest.raises(NotFoundError):
-        dev.activate(gamma_user, str(pending.id), {})
-    assert str(Device.objects.get(pk=pending.id).company_id) == str(world.alpha.id)
+    for user in (alpha_user, gamma_user):
+        assert not dev.is_install_admin(user)
+        assert 'NEW-ZK-9' not in {d['serial_no'] for d in dev.list_devices(user)}
+        with pytest.raises(NotFoundError):
+            dev.activate(user, str(pending.id), {})
+    assert Device.objects.get(pk=pending.id).company_id is None
+
+
+def test_only_an_install_admin_takes_over_another_companys_pending_registration(world):  # noqa: F811
+    # SEC-B-06 residual: a wrong or stale registration in one company would otherwise block the serial for good.
+    from hajiri.db.models import AuditLog
+    from hajiri.db.models import Branch
+    _, beta_admin = world.session(world.admin_b)
+    beta_branch = Branch.objects.create(company=world.beta, code='BB', name_en='Beta branch')
+    first = dev.register_device(beta_admin, {'serialNo': 'ZK-SIS-1', 'vendor': 'hikvision', 'name': 'Beta gate',
+                                             'branchId': str(beta_branch.id), 'sourceCidr': '10.61.0.0/24'})
+    did = first['id']
+    queued = dev.queue_command(beta_admin, did, {'command': 'REBOOT'})['id']
+    _, gamma_admin = world.session(world.admin_c)
+    _, alpha_group_admin = world.session(world.admin_a, world.alpha)
+    for user in (gamma_admin, alpha_group_admin):         # Gamma is outside the group: nobody is an install admin yet
+        with pytest.raises(ConflictError):
+            dev.register_device(user, {'serialNo': 'ZK-SIS-1', 'vendor': 'zkteco'})
+    world.gamma.group_id = world.alpha.group_id
+    world.gamma.save(update_fields=['group'])
+    _, alpha_group_admin = world.session(world.admin_a, world.alpha)
+    assert dev.is_install_admin(alpha_group_admin)
+    claimed = dev.register_device(alpha_group_admin, {'serialNo': 'ZK-SIS-1', 'vendor': 'hikvision'})
+    assert claimed['id'] == did and claimed['key'] != first['key']        # Beta's administrators saw the old key
+    d = Device.objects.get(pk=did)
+    assert str(d.company_id) == str(world.alpha.id)
+    # Nothing Beta set up comes along: not its branch, name, address binding or queued commands.
+    assert (d.branch_id, d.name, d.source_cidr, d.source_confirmed_at) == (None, None, None, None)
+    assert DeviceCommand.objects.get(pk=queued).status == 'failed'
+    assert list(AuditLog.objects.filter(table_name='device', row_id=did).order_by('id')
+                .values_list('action', flat=True)) == ['register', 'claim']
+    Device.objects.filter(pk=did).update(status='active')
+    with pytest.raises(ConflictError):                    # an active terminal is never taken over
+        dev.register_device(beta_admin, {'serialNo': 'ZK-SIS-1', 'vendor': 'zkteco'})
+
+
+def test_beta_held_punches_and_command_requests_stay_in_beta(world, beta_kit):  # noqa: F811
+    # WP1: held punches (SEC-B-05), CLEAR LOG requests (B-20) and terminal registration (B-06) are per company.
+    held = PunchQuarantine.objects.create(
+        company=world.beta, device_id=beta_kit['device'], device_sn='BETA-ZK-1', vendor='zkteco', device_user_pin='5',
+        employee_id=beta_kit['emp'], punched_at=datetime(2026, 8, 1, 3, 15, tzinfo=timezone.utc),
+        device_local_time='2026-08-01 09:00:00', local_date=date(2026, 8, 1), direction='in', verify_mode='fingerprint',
+        source='zkteco', idempotency_key='beta-held-1', reason='stale')
+    _, beta_admin = world.session(world.admin_b)
+    req = dev.queue_command(beta_admin, beta_kit['device'], {'command': 'CLEAR LOG', 'reason': 'Beta memory is full now'})
+    for person, company in ((world.admin_c, None), (world.admin_a, world.alpha)):
+        c = world.signed_in(person, company)
+        assert c.get('/api/v1/devices/punches/quarantine').json()['counts']['pending'] == 0, person.email
+        bulk = c.post('/api/v1/devices/punches/quarantine/accept', {'ids': [str(held.id)]}, content_type='application/json')
+        assert bulk.status_code == 200 and bulk.json()['accepted'] == 0, person.email
+        assert bulk.json()['results'] == [{'id': str(held.id), 'error': 'punch not found'}]
+        assert c.get(f"/api/v1/devices/{beta_kit['device']}/command-requests").status_code == 404, person.email
+        taken = c.post('/api/v1/devices', {'serialNo': 'BETA-ZK-1', 'vendor': 'zkteco'}, content_type='application/json')
+        assert taken.status_code == 409 and 'Beta' not in taken.json()['error'], person.email
+    assert PunchQuarantine.objects.get(pk=held.pk).status == 'pending'
+    assert DeviceCommandRequest.objects.get(pk=req['requestId']).status == 'pending'
+    beta = world.signed_in(world.admin_b, world.beta)
+    assert beta.get('/api/v1/devices/punches/quarantine').json()['counts']['pending'] == 1
+    assert [r['id'] for r in beta.get(f"/api/v1/devices/{beta_kit['device']}/command-requests").json()['requests']] == [
+        req['requestId']]
 
 
 def test_beta_records_are_not_found_from_alpha_and_from_outside(world, beta_kit):  # noqa: F811

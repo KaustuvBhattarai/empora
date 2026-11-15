@@ -8,7 +8,7 @@ Each case makes one record in Beta and requests it as
 """
 from __future__ import annotations
 
-from datetime import date, time, timedelta
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -117,6 +117,21 @@ def device(w):
     return m.Device.objects.create(company=w.beta, serial_no='BETA-ZK-1', vendor='zkteco', protocol='adms')
 
 
+def active_device(w):
+    return m.Device.objects.create(company=w.beta, serial_no='BETA-ZK-2', vendor='zkteco', protocol='adms',
+                                   status='active', source_cidr='10.2.0.5/32')
+
+
+def quarantined_punch(w):
+    """A Beta terminal's punch the gateway held back as older than its window (SEC-B-05)."""
+    d = active_device(w)
+    return m.PunchQuarantine.objects.create(
+        company=w.beta, device=d, device_sn=d.serial_no, vendor='zkteco', device_user_pin='5',
+        punched_at=datetime(2026, 8, 1, 3, 15, tzinfo=timezone.utc), device_local_time='2026-08-01 09:00:00',
+        local_date=date(2026, 8, 1), direction='in', verify_mode='fingerprint', source='zkteco',
+        idempotency_key='beta-held-1', reason='stale')
+
+
 def announcement(w):
     return m.Announcement.objects.create(company=w.beta, author_id=w.admin_b.id, title='Beta news', body='Hello Beta')
 
@@ -169,6 +184,13 @@ CASES = [
     ('workflow api', 'get', '/api/v1/workflow/{id}', workflow_instance, False),
     ('leave type api', 'patch', '/api/v1/leave/types/{id}', leave_type, False),
     ('leave cancel api', 'post_json', '/api/v1/leave/requests/{id}/cancel', leave_request, False),
+    ('device source api', 'put_json', '/api/v1/devices/{id}/source', active_device, False, {'cidr': '10.2.0.0/24'}),
+    ('device clear log request api', 'post_json', '/api/v1/devices/{id}/commands', active_device, False,
+     {'command': 'CLEAR LOG', 'reason': 'Memory full; every punch is pushed'}),
+    ('device command requests api', 'get', '/api/v1/devices/{id}/command-requests', active_device, False),
+    ('held punch accept api', 'post_json', '/api/v1/devices/punches/quarantine/{id}/accept', quarantined_punch, False),
+    ('held punch reject api', 'post_json', '/api/v1/devices/punches/quarantine/{id}/reject', quarantined_punch, False,
+     {'note': 'terminal clock was wrong'}),
 ]
 
 
@@ -178,6 +200,8 @@ def _call(client, method, url, hx, data=None):
         return client.post(url, data or {}, **headers)
     if method == 'post_json':
         return client.post(url, data or {}, content_type='application/json', **headers)
+    if method == 'put_json':
+        return client.put(url, data or {}, content_type='application/json', **headers)
     if method == 'patch':
         return client.patch(url, {'nameEn': 'Renamed'}, content_type='application/json', **headers)
     return getattr(client, method)(url, **headers)
