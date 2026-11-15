@@ -24,8 +24,8 @@ from hajiri.core.scoping import as_uuid, is_uuid
 from hajiri.core.settings_store import get_setting, put_setting
 from hajiri.core.users import assert_may_close_account
 from hajiri.core.validation import parse_uuid, plain, validate
-from hajiri.db.models import (Branch, CareerEvent, Designation, Employee, EmployeeAssignment, EmployeeFieldHistory,
-                              EmployeeTempAssignment, OrgUnit, ProfileChangeRequest, WorkflowInstance)
+from hajiri.db.models import (Branch, CareerEvent, CostCentre, Designation, Employee, EmployeeAssignment,
+                              EmployeeFieldHistory, EmployeeTempAssignment, OrgUnit, ProfileChangeRequest, WorkflowInstance)
 
 from . import career as career_mod
 from .change_requests import (HR_ONLY_SECTIONS, PROFILE_CHANGE, REQ_COLS, create_change_request, decrypt_payload, req_row,
@@ -200,10 +200,10 @@ def structure(user: AuthUser) -> dict:
     branches = [_sid(r, 'id', 'head_employee_id') for r in Branch.objects.for_company(company_id)
                 .annotate(head_name=F('head_employee__name_en'), headcount=_headcount('employee_assignments', today))
                 .order_by('code').values('id', 'code', 'name_en', 'address', 'phone', 'head_employee_id', 'head_name', 'headcount')]
-    units = [_sid(r, 'id', 'parent_id', 'branch_id', 'head_employee_id') for r in OrgUnit.objects.for_company(company_id)
+    units = [_sid(r, 'id', 'parent_id', 'branch_id', 'head_employee_id', 'cost_centre_id') for r in OrgUnit.objects.for_company(company_id)
              .annotate(head_name=F('head_employee__name_en'), headcount=_headcount('employee_assignments', today))
              .order_by('name_en').values('id', 'code', 'name_en', 'kind', 'parent_id', 'branch_id', 'description', 'head_employee_id',
-                                         'head_name', 'headcount')]
+                                         'head_name', 'headcount', 'cost_centre_id')]
     designations = [_sid(r, 'id', 'org_unit_id') for r in Designation.objects.for_company(company_id)
                     .annotate(headcount=Count('employees', filter=Q(employees__status=ACTIVE)))
                     .order_by(F('job_level').asc(nulls_last=True), 'name_en')
@@ -235,7 +235,7 @@ def _fields(b: dict, mapping: dict[str, str]) -> dict:
 
 BRANCH_FIELDS = {'code': 'code', 'nameEn': 'name_en', 'address': 'address', 'phone': 'phone', 'headEmployeeId': 'head_employee_id'}
 UNIT_FIELDS = {'kind': 'kind', 'code': 'code', 'nameEn': 'name_en', 'parentId': 'parent_id', 'branchId': 'branch_id',
-               'headEmployeeId': 'head_employee_id', 'description': 'description'}
+               'headEmployeeId': 'head_employee_id', 'description': 'description', 'costCentreId': 'cost_centre_id'}
 DESIGNATION_FIELDS = {'code': 'code', 'nameEn': 'name_en', 'grade': 'grade', 'jobLevel': 'job_level', 'orgUnitId': 'org_unit_id',
                       'description': 'description', 'active': 'active'}
 
@@ -319,6 +319,7 @@ def create_unit(user: AuthUser, body: dict) -> dict:
     _owned_or_null(company_id, OrgUnit, b.get('parentId'), 'parent unit')
     _owned_or_null(company_id, Branch, b.get('branchId'), 'branch')
     _owned_or_null(company_id, Employee, b.get('headEmployeeId'), 'unit head')
+    _owned_or_null(company_id, CostCentre, b.get('costCentreId'), 'cost centre')
     try:
         with transaction.atomic():
             row = OrgUnit.objects.create(company_id=company_id, **_fields(b, UNIT_FIELDS))
@@ -338,6 +339,7 @@ def update_unit(user: AuthUser, id_: str, body: dict) -> dict:
     _owned_or_null(company_id, OrgUnit, b.get('parentId'), 'parent unit')
     _owned_or_null(company_id, Branch, b.get('branchId'), 'branch')
     _owned_or_null(company_id, Employee, b.get('headEmployeeId'), 'unit head')
+    _owned_or_null(company_id, CostCentre, b.get('costCentreId'), 'cost centre')
     if 'parentId' in b:
         _assert_no_cycle(company_id, id_, b['parentId'])
     try:

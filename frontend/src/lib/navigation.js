@@ -487,7 +487,13 @@ export const SECTIONS = [
             path: '/employees/structure',
             label: 'Org structure',
             description: 'Departments, designations and branches.',
-            keywords: ['departments', 'designations', 'branches', 'units'],
+            keywords: ['departments', 'designations', 'branches', 'units', 'production line', 'section', 'cell'],
+          },
+          {
+            path: '/employees/workforce',
+            label: 'Workforce setup',
+            description: 'Cost centres, worker categories and labour suppliers for plants and lines.',
+            keywords: ['cost centre', 'worker category', 'contractor', 'labour supplier', 'plant', 'industrial'],
           },
           {
             path: '/relations/kye',

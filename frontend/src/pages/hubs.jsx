@@ -60,6 +60,7 @@ const LocationsPage = lazy(() => import('./field/LocationsPage'));
 const PeopleDirectoryPage = lazy(() => import('./people/PeopleDirectoryPage'));
 const OrgChartPage = lazy(() => import('./people/OrgChartPage'));
 const OrgStructurePage = lazy(() => import('./people/OrgStructurePage'));
+const WorkforceSetupPage = lazy(() => import('./people/WorkforceSetupPage'));
 const ChangeRequestsPage = lazy(() => import('./people/ChangeRequestsPage'));
 const MyDocumentsPage = lazy(() => import('./documents/MyDocumentsPage'));
 const DocumentsAdminPage = lazy(() => import('./documents/DocumentsAdminPage'));
@@ -303,6 +304,7 @@ export function EngageHub() {
 export const EMPLOYEES_HUB_PATHS = [
   '/employees',
   '/employees/structure',
+  '/employees/workforce',
   '/employees/onboarding',
   '/employees/exits',
   '/employees/documents',
@@ -315,6 +317,7 @@ export function EmployeesHub() {
       pages={[
         { path: '/employees', element: <EmployeesPage /> },
         { path: '/employees/structure', element: <OrgStructurePage /> },
+        { path: '/employees/workforce', element: <WorkforceSetupPage /> },
         { path: '/employees/onboarding', element: <OnboardingPage /> },
         { path: '/employees/exits', element: <ExitsPage /> },
         { path: '/employees/documents', element: <DocumentsAdminPage /> },

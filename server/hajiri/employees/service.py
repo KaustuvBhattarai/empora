@@ -288,9 +288,12 @@ _PATCH_MAP = [
 
 def _move_assignment(id_: str, b: dict, today: date) -> None:
     """Effective-dated: close the current assignment today and open a new one (plan §9.1 decision 2)."""
+    from hajiri.workforce.placement import CARRIED, carried
     periods = EmployeeAssignment.objects.filter(employee_id=id_)
-    cur = periods.filter(valid__contains=today).values('valid', 'branch_id', 'org_unit_id', 'manager_id', 'employment_type').first()
+    cur = (periods.filter(valid__contains=today)
+           .values('valid', 'branch_id', 'org_unit_id', 'manager_id', 'employment_type', *CARRIED).first())
     nxt = {
+        **carried(cur),
         'branch_id': b.get('branchId') or (cur and cur['branch_id']) or None,
         'org_unit_id': b['orgUnitId'] if 'orgUnitId' in b else (cur and cur['org_unit_id']) or None,
         'manager_id': b['managerId'] if 'managerId' in b else (cur and cur['manager_id']) or None,
