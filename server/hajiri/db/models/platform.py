@@ -250,6 +250,14 @@ class CompanySetting(models.Model):
 
 
 class ConsentRecord(models.Model):
+    class Method(models.TextChoices):
+        #: The employee confirmed in Hajiri, with the current notice shown (My data and privacy).
+        SELF = 'self', 'Confirmed by the employee'
+        #: HR recorded a paper form the employee signed; the scan is form_file.
+        PAPER = 'paper', 'Signed paper form'
+        #: Recorded before SEC-C-07 by HR, with the notice version the page sent and no form.
+        LEGACY = 'legacy', 'Recorded by HR before forms were required'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='consent_records')
     purpose = models.TextField()
@@ -259,6 +267,8 @@ class ConsentRecord(models.Model):
     granted_at = models.DateTimeField(db_default=Now())
     revoked_at = models.DateTimeField(blank=True, null=True)
     recorded_by = models.ForeignKey(AppUser, models.DO_NOTHING, related_name='consent_records_as_recorded_by', db_column='recorded_by', blank=True, null=True)
+    method = models.TextField(choices=Method, db_default='legacy')
+    form_file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='consent_records', blank=True, null=True)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()

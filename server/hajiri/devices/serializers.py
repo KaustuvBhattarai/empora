@@ -70,8 +70,12 @@ class ConsentIn(serializers.Serializer):
     employeeId = serializers.UUIDField()
     purpose = serializers.CharField(min_length=1, max_length=200, default='attendance', trim_whitespace=False)
     modality = serializers.ChoiceField(MODALITIES)
-    noticeVersion = serializers.CharField(min_length=1, max_length=40, trim_whitespace=False)
+    # The version of the notice the page showed. Optional: the server records its own current version (SEC-C-07), and
+    # refuses a current-format version that is not the current one (the notice changed while the page was open).
+    noticeVersion = serializers.CharField(min_length=1, max_length=40, required=False, trim_whitespace=False)
     signature = serializers.CharField(max_length=4000, required=False, allow_blank=True, trim_whitespace=False)
+    # HR recording consent for someone else: the scan of the signed paper form (an upload with purpose consent_form).
+    formFileId = serializers.UUIDField(required=False)
 
 
 class EmployeeQuery(serializers.Serializer):

@@ -58,7 +58,8 @@ def test_employee_grants_consent_sees_metadata_only_and_revocation_shreds_that_m
     assert listed['templates'][0]['device_sn'] == 'DEMO-01'
     consents = sita.get(f'{B}/consent', {'employeeId': demo['sita']}).json()['consents']
     assert [x['id'] for x in consents] == [consent['id']]
-    assert set(consents[0]) == {'id', 'purpose', 'modality', 'notice_version', 'granted_at', 'revoked_at'}
+    assert set(consents[0]) == {'id', 'purpose', 'modality', 'notice_version', 'granted_at', 'revoked_at', 'method',
+                                'has_form'}
     assert consents[0]['purpose'] == 'attendance' and consents[0]['revoked_at'] is None
     r = sita.post(f"{B}/consent/{consent['id']}/revoke")
     assert r.status_code == 200 and r.json() == {'ok': True, 'templatesShredded': 1}
@@ -105,7 +106,7 @@ def test_transparency_is_bilingual_and_available_to_any_signed_in_user(demo, sit
     body = t.json()
     assert '30 days' in body['retention']['templates']['en'] and '३०' in body['retention']['templates']['ne']
     assert len(body['withdraw']['ne']) > 10
-    assert set(body) == {'stored', 'notStored', 'retention', 'access', 'withdraw', 'legalBasis'}
+    assert set(body) == {'stored', 'notStored', 'retention', 'access', 'withdraw', 'legalBasis', 'version'}
 
 
 def test_retention_run_shreds_templates_of_employees_exited_more_than_30_days_ago(demo, hr, sita):
@@ -174,7 +175,7 @@ def test_shred_all_revokes_consents_and_shreds_every_template(demo, hr, sita):
 def test_validation_issues(demo, sita):
     r = sita.post(f'{B}/consent', {'employeeId': demo['sita'], 'modality': 'iris'})
     assert r.status_code == 400 and r.json()['error'] == 'validation'
-    assert {i['path'] for i in r.json()['issues']} == {'modality', 'noticeVersion'}
+    assert {i['path'] for i in r.json()['issues']} == {'modality'}       # the notice version is the server's (SEC-C-07)
     r = sita.get(f'{B}/templates')
     assert r.status_code == 400 and r.json()['issues'] == [{'path': 'employeeId', 'message': 'Required'}]
     assert sita.get(f'{B}/dsar', {'employeeId': 'nope'}).status_code == 400

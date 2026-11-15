@@ -7,6 +7,7 @@ The TS API returned PostgreSQL bigint values (count(*), device_command.id) as st
 """
 from __future__ import annotations
 
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view, authentication_classes
 from rest_framework.response import Response
@@ -171,6 +172,15 @@ def consent(request):
 @authentication_classes(AUTH)
 def consent_revoke(request, id):
     return Response(bio.revoke_consent(request.user, id))
+
+
+@extend_schema(operation_id='biometrics_consent_form', responses={(200, 'application/octet-stream'): OpenApiTypes.BINARY},
+               summary='The signed paper consent form (HR and the employee)')
+@api_view(['GET'])
+@authentication_classes(AUTH)
+def consent_form(request, id):
+    from hajiri.files.store import stored_file_response
+    return stored_file_response(bio.consent_form(request.user, id), download=request.query_params.get('download') == '1')
 
 
 @extend_schema(responses=dict)
