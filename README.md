@@ -132,13 +132,22 @@ readable by the owner only. Never commit them.
 | `PORT` | web port for the scripts (default 3000) |
 | `WEB_THREADS` | waitress worker threads (default 8) |
 | `ALLOWED_HOSTS` | host names and addresses people use to reach the web app (setup writes localhost, this machine's name and its LAN addresses) |
-| `COOKIE_SECURE` | `true` once the site is served over HTTPS |
+| `HAJIRI_HOST` | interface the web app listens on (default `0.0.0.0`; `127.0.0.1` behind an HTTPS proxy on this machine). The scripts warn at start-up when it serves plain HTTP to the network |
+| `HTTPS_ONLY` | `true` once an HTTPS proxy is in front: Secure cookies, redirect to HTTPS, HSTS (1 hour unless `SECURE_HSTS_SECONDS`), and `X-Forwarded-Proto` from the proxy. See [HTTPS](#https) |
+| `TRUSTED_PROXIES` | addresses or networks of your reverse proxies (`127.0.0.1` for Caddy or nginx on this machine). Only their `X-Forwarded-For` and `X-Forwarded-Proto` are believed; empty (default) trusts none. A wildcard is refused |
+| `COOKIE_SECURE`, `SECURE_SSL_REDIRECT`, `SECURE_HSTS_SECONDS`, `TRUST_X_FORWARDED_PROTO` | each follows `HTTPS_ONLY` unless set on its own |
 | `RUN_WORKER` | `false`: the worker runs as its own service |
 | `WORKER_MODE` | `combined` (default: one worker process) or `split` (a scheduler plus task workers) |
 | `TASK_WORKERS` | with `WORKER_MODE=split`, how many task-worker processes to run (default 1) |
 | `LOG_LEVEL` | `info` (also `debug`, `warn`, `error`) |
 | `SMTP_URL` | outgoing email through Django's SMTP backend (`smtp://user:password@host:587`); without it emails are logged |
-| `SMS_WEBHOOK_URL` | outgoing SMS through a webhook bridge |
+| `SMS_WEBHOOK_URL`, `EMAIL_WEBHOOK_URL`, `PUSH_WEBHOOK_URL`, `WEBHOOK_URL` | outgoing SMS, e-mail (without `SMTP_URL`), push and generic notifications through a webhook bridge: `https://` only, see [Notification webhooks](#notification-webhooks) |
+| `SMS_WEBHOOK_SECRET`, `EMAIL_WEBHOOK_SECRET`, `PUSH_WEBHOOK_SECRET`, `WEBHOOK_SECRET` | the signing secret of each webhook (a long random value, different for each) |
+| `WEBHOOK_ALLOW_HTTP_HOSTS` | hosts a webhook may reach over plain `http` (comma-separated; loopback is always allowed) |
+| `PASSWORD_BLOCKLIST_FILE` | more passwords to refuse, one per line (plain or `.gz`), on top of the built-in list of 20,000 common ones |
+| `CAREERS_DAILY_CAP_PER_JOB`, `CAREERS_DAILY_CAP_PER_COMPANY` | public applications accepted per Nepal day (defaults 200 and 1000) |
+| `HIRING_PURGE_STALE_APPLICATIONS` | `false` keeps applications to open jobs that sat untouched past the retention period (default `true`: removed nightly) |
+| `UPDATE_VERIFY_SIGNATURES` | `true`: `update.sh` only pulls commits signed by a key you trust |
 | `CORS_ORIGINS`, `CSRF_TRUSTED_ORIGINS` | other origins allowed to call the API with credentials, comma-separated |
 | `DJANGO_DEBUG` | `true` only on a development machine |
 
@@ -153,11 +162,76 @@ readable by the owner only. Never commit them.
 | `GATEWAY_MAX_CLOCK_SKEW_MIN` | punches further in the future are flagged `clock_skew` (default 10) |
 | `GATEWAY_RAW_DIR` | raw archive directory; a relative path is relative to `server/` (default `data/raw`) |
 | `GATEWAY_ALLOW_DANGEROUS_COMMANDS` | `CLEAR DATA` and firmware verbs are refused unless `true`; `SHELL` is never allowed |
+| `HAJIRI_GATEWAY_HOST` | interface the gateway listens on (default `0.0.0.0`): set the address of the network card on the terminals' network |
+| `GATEWAY_ALLOWED_HOSTS` | host names or addresses the terminals use for the gateway (default: any) |
 
-For HTTPS, put a reverse proxy (Caddy, nginx) in front of ports 3000 and 8080, set `COOKIE_SECURE=true`, add the
-public host name to `ALLOWED_HOSTS` and set `TRUST_X_FORWARDED_PROTO=true`. `manage.py check --deploy` is clean with
-`DJANGO_DEBUG=false`, a long `DJANGO_SECRET_KEY`, `COOKIE_SECURE=true`, `SECURE_SSL_REDIRECT=true`,
-`SECURE_HSTS_SECONDS`, `SECURE_HSTS_INCLUDE_SUBDOMAINS=true` and `SECURE_HSTS_PRELOAD=true`.
+### HTTPS
+
+Without HTTPS, anyone on the office network can read sign-in passwords and session cookies. Serve the web app over
+HTTPS before real use:
+
+- **Docker:** start with `--profile tls` (see [Docker](#docker)); the bundled Caddy does the rest.
+- **Scripts install:** run Caddy (or nginx) on the same machine and let only it reach the web app. A minimal Caddyfile:
+
+  ```
+  hr.example.com {
+      tls internal              # or your e-mail address for a public Let's Encrypt certificate
+      reverse_proxy 127.0.0.1:3000
+  }
+  ```
+
+  Then set in `server/.env`: `HAJIRI_HOST=127.0.0.1`, `TRUSTED_PROXIES=127.0.0.1`, `HTTPS_ONLY=true` and add
+  `hr.example.com` to `ALLOWED_HOSTS`, and restart. With `tls internal` Caddy is its own certificate authority:
+  install its root certificate (`caddy trust`, or copy `pki/authorities/local/root.crt` from Caddy's data folder) on
+  every office computer and phone once, or browsers will warn.
+
+`HTTPS_ONLY=true` turns on Secure cookies, the redirect from HTTP, HSTS for one hour (raise `SECURE_HSTS_SECONDS` once
+everything works) and trust in the proxy's `X-Forwarded-Proto`. With it (and `DJANGO_DEBUG=false`, a long
+`DJANGO_SECRET_KEY`), `manage.py check --deploy` reports only `security.W003` (by design: Hajiri checks each cookie
+write's `Origin` or `Sec-Fetch-Site` instead of Django's CSRF token), the HSTS subdomain and preload notes
+(`security.W005`, `W021`: set `SECURE_HSTS_INCLUDE_SUBDOMAINS` and `SECURE_HSTS_PRELOAD` deliberately, for a public
+domain only) and drf-spectacular schema notes. `manage.py check` warns (`hajiri.W001`) when `X-Forwarded-Proto` is
+believed but `TRUSTED_PROXIES` is empty.
+
+### Sign-in protection
+
+- Each client network (an IPv4 address or an IPv6 /64, as seen through `TRUSTED_PROXIES`) may fail 30 sign-ins in
+  15 minutes; then it gets `429` for a while. One person's typos never block anyone else.
+- One e-mail address from one network is refused after 10 failures in 15 minutes or 30 in a day, with the same answer
+  as a wrong password, so an attacker cannot tell when the limit is reached.
+- After 10 wrong passwords in a row an account is paused for 15 minutes for new addresses only: from an address the
+  person signed in from in the last 90 days it keeps working. The owner gets an e-mail and an in-app notice. Unknown
+  accounts get the same answer and counting as known ones, and the password check takes as long (against a dummy
+  hash). `manage.py reset_password` clears the pause and the counts.
+- The counts live in the database (table `rate_limit_event`), so every web process and restart sees the same limits;
+  a nightly job removes old rows.
+- Sign-in from another site is refused (`403`); the sign-in endpoints accept only JSON. The session token is not in
+  the sign-in answer: API clients that need it send `"returnToken": true` (and no `Sec-Fetch-Site` header).
+
+### Notification webhooks
+
+Webhook bridges receive a JSON `POST` (`{channel, to, title, body, template, payload, id}`) with:
+
+```
+X-Hajiri-Timestamp: 1790000000                    # Unix seconds
+X-Hajiri-Delivery: <outbox id>                    # the same on every retry of one message: drop repeats
+X-Hajiri-Signature: v1=<hex HMAC-SHA256(secret, "<timestamp>." + raw body)>
+```
+
+A bridge should recompute the signature over the raw body with its secret, compare it in constant time, and refuse
+timestamps more than five minutes old. In Python:
+
+```python
+import hashlib, hmac, time
+def genuine(secret: bytes, headers, raw_body: bytes) -> bool:
+    ts = headers['X-Hajiri-Timestamp']
+    mac = hmac.new(secret, ts.encode() + b'.' + raw_body, hashlib.sha256).hexdigest()
+    return abs(time.time() - int(ts)) < 300 and hmac.compare_digest(headers['X-Hajiri-Signature'], 'v1=' + mac)
+```
+
+Addresses must be `https://` (plain `http` only to loopback or a host in `WEBHOOK_ALLOW_HTTP_HOSTS`); redirects are
+not followed. A refused address fails each delivery with the reason, and `manage.py check` warns about it
+(`hajiri.W002`) and about a webhook without a secret (`hajiri.W003`, sent unsigned).
 
 ## Groups of companies
 
@@ -288,13 +362,26 @@ again adds only what is missing.
 ## Docker
 
 ```sh
-cp infra/docker/env.example infra/docker/.env     # fill in the secrets
-docker compose -f infra/docker-compose.yml --env-file infra/docker/.env up -d --build
+cp infra/docker/env.example infra/docker/.env     # fill in the secrets, HAJIRI_GATEWAY_BIND and HAJIRI_SITE_ADDRESS
+docker compose -f infra/docker-compose.yml --env-file infra/docker/.env --profile tls up -d --build
 ```
 
 One image (`infra/docker/Dockerfile`, Python 3.13) runs as four services: `postgres` (PostgreSQL 18), `web` (port
-3000), `worker` and `gateway` (port 8080). The `split` profile adds a `scheduler` and `tasks` workers to run in place of
-the worker:
+3000), `worker` and `gateway` (port 8080). Nothing is published on every interface by default:
+
+- `--profile tls` adds Caddy (`infra/docker/Caddyfile`), which serves the web app over HTTPS on ports 443 and 80
+  (on every interface, or on `HAJIRI_TLS_BIND`) at `HAJIRI_SITE_ADDRESS`, with its own local certificate authority (`HAJIRI_TLS=internal`; install its root certificate
+  on office devices, from the `caddy-data` volume, `caddy/pki/authorities/local/root.crt`) or a public certificate
+  (`HAJIRI_TLS=<your e-mail>`). Set `HTTPS_ONLY=true` and `ALLOWED_HOSTS` to the site address. The web app trusts
+  forwarded headers only from Caddy's fixed address on the `edge` network (`TRUSTED_PROXIES`, `HAJIRI_EDGE_SUBNET`).
+- The web container's plain-HTTP port 3000 is published on `127.0.0.1` only (`HAJIRI_WEB_BIND`); the container warns at
+  start-up while `HTTPS_ONLY` is off.
+- The gateway's port 8080 is published only on `HAJIRI_GATEWAY_BIND`, which must be set: the address of the network
+  card the terminals reach (`127.0.0.1` when none connect).
+- Base images are pinned by digest and Python packages by hash (`server/requirements.lock`, written by
+  `scripts/lock_requirements.py`); npm packages install without running their scripts.
+
+The `split` profile adds a `scheduler` and `tasks` workers to run in place of the worker:
 `docker compose -f infra/docker-compose.yml --env-file infra/docker/.env --profile split up -d --build --scale worker=0 --scale tasks=3`.
 On every start the web container waits for the database, applies migrations and the idempotent seeds (the demo company
 when `COMPANY_CODE=DEMO`, otherwise your company), and creates the admin named in `HAJIRI_ADMIN_EMAIL` /
@@ -347,6 +434,39 @@ and payroll in each company, a transfer, leave approvals, and every group figure
   hold employee names and request details).
 - Back up the database and the gateway's raw archive (`server/data/raw`), and keep `server/.env` and
   `server/gateway.env` in the password manager: without `DATA_ENCRYPTION_KEY` a database backup cannot be read.
+
+## Upgrade notes
+
+### Sign-in and deployment hardening (Phase 2, WP4 and WP5)
+
+Run `manage.py migrate` (new table `rate_limit_event`; the scripts and the Docker web container do it on start). Then:
+
+- **Behind a reverse proxy, set `TRUSTED_PROXIES`** (e.g. `127.0.0.1`). Until you do, every visitor appears to come
+  from the proxy: sign-in and careers limits then count everyone together. `X-Forwarded-For` from anyone else is
+  ignored, and a wildcard is refused at start-up.
+- **Docker: set `HAJIRI_GATEWAY_BIND`** in `infra/docker/.env` (Compose refuses to start without it), and note that
+  port 3000 is now published on `127.0.0.1` only: start with `--profile tls` (and set `HAJIRI_SITE_ADDRESS`,
+  `ALLOWED_HOSTS`, `HTTPS_ONLY=true`), or set `HAJIRI_WEB_BIND=0.0.0.0` to keep plain HTTP on the network for now
+  (the container warns). `COOKIE_SECURE` left blank now follows `HTTPS_ONLY`.
+- **Webhooks:** `http://` addresses to other computers stop working (deliveries fail with the reason; `manage.py
+  check` warns). Use `https://`, or list the host in `WEBHOOK_ALLOW_HTTP_HOSTS`. Set a secret per webhook and have the
+  bridge check `X-Hajiri-Signature` ([Notification webhooks](#notification-webhooks)).
+- **API clients that read `token` from `POST /api/v1/auth/login`** must now send `"returnToken": true`; the sign-in
+  endpoints take only JSON, and a cross-site sign-in gets `403`.
+- **Cookie writes** must carry an `Origin` of this site (or a `CORS_ORIGINS` / `CSRF_TRUSTED_ORIGINS` entry) or
+  `Sec-Fetch-Site: same-origin`; current browsers send at least one of them. A write with neither is refused.
+- **Passwords:** new and changed passwords are checked against 20,000 common passwords, keyboard runs, repeats and the
+  person's name or e-mail. Existing passwords keep working.
+- **Kiosk PINs:** wrong PINs pause a PIN on one tablet only and every failure gets the same message (no "tries left").
+- **Careers:** applications are limited per client network and per day, CVs with scripts, attachments or encryption are
+  refused, and applications to open jobs untouched past the retention period are now purged nightly (preview with
+  `manage.py purge_candidates --dry-run`; `HIRING_PURGE_STALE_APPLICATIONS=false` to keep them).
+- **`/health`** answers only `{"ok": true}` (or `503 {"ok": false}`) unless an admin is signed in.
+- **Docker image:** Python packages now install from `server/requirements.lock` with hashes; after changing
+  `server/requirements.txt`, run `scripts/lock_requirements.py`. Base images are pinned by digest: update tag and
+  digest together.
+- **Updates:** `UPDATE_VERIFY_SIGNATURES=true` makes `update.sh` accept only signed commits (once releases are signed).
+  The systemd units are re-written with sandboxing when you re-run `./scripts/install-service.sh`.
 
 ## Web app
 
