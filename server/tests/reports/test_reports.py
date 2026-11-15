@@ -251,6 +251,45 @@ def test_manager_scope_and_hr_only_reports(p):
     assert {r['leave_type'] for r in lb.rows} >= {'HOME', 'SICK', 'CASUAL'}
 
 
+def test_attendance_reports_filter_by_branch_and_department(p):
+    """05 §6.2 #17: the attendance reports take the People reports' branch and department filters. A day-based
+    report places each row by the assignment of that day, so a transfer splits the rows on the day it happened."""
+    from hajiri.attendance.service import recompute_day
+    cid = p['company_id']
+    pkr = str(one("INSERT INTO branch (company_id, code, name_en) VALUES (%s, 'PKR', 'Pokhara') RETURNING id", [cid])['id'])
+    eng = str(one("INSERT INTO org_unit (company_id, kind, code, name_en) VALUES (%s, 'department', 'ENG', 'Engineering') RETURNING id",
+                  [cid])['id'])
+    web = str(one("""INSERT INTO org_unit (company_id, kind, code, name_en, parent_id) VALUES (%s, 'team', 'WEB', 'Web', %s)
+                     RETURNING id""", [cid, eng])['id'])
+    # Ram moves from the head office to Pokhara, Web team, on 2026-09-15; Sita stays at the head office.
+    execute("UPDATE employee_assignment SET valid = daterange(lower(valid), '2026-09-15') WHERE employee_id = %s", [p['ram']])
+    execute("""INSERT INTO employee_assignment (employee_id, valid, branch_id, org_unit_id, employment_type)
+               VALUES (%s, daterange('2026-09-15', NULL), %s, %s, 'regular')""", [p['ram'], pkr, web])
+    for emp, day, at in ((p['sita'], '2026-09-21', '10:17'), (p['ram'], '2026-09-10', '10:30'), (p['ram'], '2026-09-21', '10:30')):
+        insert_punch(emp, day, at, '1' if emp == p['sita'] else '2')
+        recompute_day(emp, day)
+    run = lambda name, **q: service.attendance_report(p['hr'], name, q).rows  # noqa: E731
+    codes = lambda rows: sorted({r['emp_code'] for r in rows})  # noqa: E731
+    assert codes(run('daily', date='2026-09-21', branchId=pkr)) == ['E002']
+    assert codes(run('daily', date='2026-09-21', orgUnitId=eng)) == ['E002']          # with the units below it
+    assert codes(run('daily', date='2026-09-21', branchId=p['branch_id'])) == ['E001']
+    assert codes(run('daily', date='2026-09-10', branchId=p['branch_id'])) == ['E001', 'E002']
+    hq = {r['emp_code']: r['late_days'] for r in run('late-early', **{'from': '2026-09-01', 'to': '2026-09-30', 'branchId': p['branch_id']})}
+    assert hq == {'E001': 1, 'E002': 1}                                               # Ram's 10th was at the head office
+    assert [(r['emp_code'], r['late_days']) for r in run('late-early', **{'from': '2026-09-01', 'to': '2026-09-30', 'branchId': pkr})] \
+        == [('E002', 1)]
+    assert run('exceptions-summary', **{'from': '2026-09-21', 'to': '2026-09-21', 'branchId': pkr})[0]['late'] == 1
+    assert codes(run('register', bsYear='2083', bsMonth='6', orgUnitId=web)) == ['E002']
+    assert codes(run('leave-balances', branchId=pkr)) == ['E002']
+    assert [d['serial_no'] for d in run('devices', branchId=p['branch_id'])] == ['DEMO-01']
+    assert run('devices', branchId=pkr) == []
+    # Another company's branch matches nobody; a malformed id is refused.
+    other_branch = str(one("INSERT INTO branch (company_id, code, name_en) SELECT id, 'X', 'X' FROM company WHERE code = 'OTHERF' RETURNING id")['id'])
+    assert run('daily', date='2026-09-21', branchId=other_branch) == []
+    with pytest.raises(ValidationError):
+        run('daily', date='2026-09-21', branchId='nope')
+
+
 def test_punch_audit_is_tenant_scoped(p):
     insert_punch(p['sita'], '2026-09-21', '10:00')
     r = service.attendance_report(p['hr'], 'punch-audit', {'employeeId': p['sita'], 'from': '2026-09-01', 'to': '2026-09-30'})
