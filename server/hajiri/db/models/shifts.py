@@ -144,6 +144,56 @@ class Holiday(models.Model):
         return str(self.name_en)
 
 
+class HolidayAdjustment(models.Model):
+    """
+    A holiday change that would change a day payroll has already locked, or the day type of overtime already approved
+    or paid (audit 07 section 6 item 4; shifts/holiday_adjustments.py). The locked day, the approved slip and the
+    payslip are never rewritten: HR and payroll settle the difference through a later run (an ARREARS one-time input,
+    docs/payroll-corrections.md) or dismiss it with a reason. One open item per employee, day and kind; a later change
+    updates it, and one that puts the day back closes it.
+    """
+    class Kind(models.TextChoices):
+        LOCKED_DAY = 'locked_day', 'Attendance day locked by payroll'
+        OT_SLIP = 'ot_slip', 'Overtime already approved or paid'
+
+    class Status(models.TextChoices):
+        OPEN = 'open', 'Open'
+        ARREARS = 'arrears', 'Settled through a payroll run'
+        DISMISSED = 'dismissed', 'Dismissed'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='holiday_adjustments')
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='holiday_adjustments')
+    local_date = models.DateField()
+    kind = models.TextField(choices=Kind)
+    reason = models.TextField()
+    status = models.TextField(choices=Status, db_default='open')
+    attendance_day = models.ForeignKey('hajiri.AttendanceDay', models.DO_NOTHING, related_name='holiday_adjustments',
+                                       blank=True, null=True)
+    ot_slip = models.ForeignKey('hajiri.OtSlip', models.DO_NOTHING, related_name='holiday_adjustments', blank=True, null=True)
+    paid_by_run = models.ForeignKey('hajiri.PayrollRun', models.DO_NOTHING, related_name='holiday_adjustments',
+                                    blank=True, null=True)
+    before = models.JSONField()
+    after = models.JSONField()
+    effect = models.TextField()
+    resolution = models.JSONField(blank=True, null=True)
+    resolved_at = models.DateTimeField(blank=True, null=True)
+    resolved_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='holiday_adjustments_as_resolved_by',
+                                    db_column='resolved_by', blank=True, null=True)
+    notified_at = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'holiday_adjustment'
+
+    def __str__(self):
+        return f'HolidayAdjustment {self.local_date} {self.kind}'
+
+
 class HolidayApplicability(models.Model):
     """
     Who a holiday applies to, as data (audit 07 section 6 item 2): every dimension present must match (any of its

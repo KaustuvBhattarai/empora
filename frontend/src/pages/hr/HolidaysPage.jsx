@@ -38,6 +38,7 @@ import { EmployeePicker } from '../../components/EmployeePicker';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
+import { HolidayAdjustmentsPanel } from './HolidayAdjustments';
 import { dualDate, fmtGregorian, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -600,6 +601,7 @@ export default function HolidaysPage() {
       </Group>
       <CalendarBar year={year} calendar={calendar} onPublish={() => setConfirmPublish(true)} publishing={publishing} />
       <Sec41Panel year={year} version={q.data} show={live.length > 0} />
+      <HolidayAdjustmentsPanel version={q.data} />
       <OfficialList
         year={year}
         q={official}

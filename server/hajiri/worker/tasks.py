@@ -40,6 +40,7 @@ from hajiri.db.models import (
 from hajiri.notifications.service import (
     daily_digest, deliver_queued, notify, notify_role, senders_from_env, user_id_for_employee, user_ids_with_role,
 )
+from hajiri.shifts import holiday_adjustments
 
 from . import registry
 
@@ -65,7 +66,15 @@ def drain_recompute_queue(*, batch: int = 200, budget_seconds: float = 10.0) -> 
         for k in total:
             total[k] += r[k]
         if r['taken'] < batch or time.monotonic() >= deadline:
-            return total
+            break
+    # Holiday changes that reached locked payroll: one notification per company (shifts/holiday_adjustments.py).
+    try:
+        announced = holiday_adjustments.notify_pending()
+        if announced:
+            total['holidayAdjustments'] = announced
+    except Exception:  # noqa: BLE001 - a failed announcement never stops the queue; the next drain retries
+        log.exception('could not announce holiday adjustments')
+    return total
 
 
 def _take_batch(batch: int) -> list[dict]:

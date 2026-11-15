@@ -114,7 +114,8 @@ BEGIN
     EXECUTE format('REVOKE UPDATE, DELETE ON %s FROM %I', r.rel, app);
   END LOOP;
   -- Records kept for good: added and updated (a status, a withdrawal), never removed by the application.
-  FOR r IN SELECT to_regclass(v.t) AS rel FROM (VALUES ('public.holiday_calendar'), ('public.holiday_election')) AS v(t)
+  FOR r IN SELECT to_regclass(v.t) AS rel
+             FROM (VALUES ('public.holiday_calendar'), ('public.holiday_election'), ('public.holiday_adjustment')) AS v(t)
            WHERE to_regclass(v.t) IS NOT NULL
   LOOP
     EXECUTE format('REVOKE DELETE ON %s FROM %I', r.rel, app);

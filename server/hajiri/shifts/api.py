@@ -13,9 +13,10 @@ from rest_framework.response import Response
 
 from hajiri.core.api import IsSignedIn
 
-from . import elections, holiday_calendars, holidays, sec41, services
+from . import elections, holiday_adjustments, holiday_calendars, holidays, sec41, services
 from .serializers import (
-    ApplyDefaultsIn, AssignIn, CalendarQueryIn, CopyWeekIn, ElectionIn, ElectionQueryIn, HolidayCalendarIn,
+    AdjustmentDismissIn, AdjustmentQueryIn, AdjustmentSettleIn, ApplyDefaultsIn, AssignIn, CalendarQueryIn, CopyWeekIn,
+    ElectionIn, ElectionQueryIn, HolidayCalendarIn,
     HolidayCancelIn, HolidayIn, HolidayQueryIn, ImportDefaultIn, LocationIn, PublishCalendarIn, PublishIn,
     RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
 )
@@ -143,6 +144,27 @@ class HolidayCalendarViewSet(viewsets.ViewSet):
     def sec41(self, request, pk=None):
         """The Labour Act Sec 41 check of the year's calendar, per employee (a draft is checked as if published)."""
         return Response(sec41.report(request.user, pk))
+
+
+class HolidayAdjustmentViewSet(viewsets.ViewSet):
+    """/api/v1/shifts/holiday-adjustments[/<id>/dismiss|settle]: holiday changes that would alter a day payroll has
+    locked, or overtime already approved or paid; nothing locked is rewritten (shifts/holiday_adjustments.py)."""
+    permission_classes = [IsSignedIn]
+    lookup_value_regex = ID
+
+    @extend_schema(parameters=[AdjustmentQueryIn], responses=dict)
+    def list(self, request):
+        return Response(holiday_adjustments.list_adjustments(request.user, _query(request)))
+
+    @extend_schema(request=AdjustmentDismissIn, responses=dict)
+    @action(detail=True, methods=['post'])
+    def dismiss(self, request, pk=None):
+        return Response(holiday_adjustments.dismiss(request.user, pk, request.data))
+
+    @extend_schema(request=AdjustmentSettleIn, responses=dict)
+    @action(detail=True, methods=['post'])
+    def settle(self, request, pk=None):
+        return Response(holiday_adjustments.settle(request.user, pk, request.data))
 
 
 class HolidayElectionViewSet(viewsets.ViewSet):

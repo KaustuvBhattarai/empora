@@ -126,6 +126,12 @@ export const shifts = {
   holidayElections: (q) => get('/shifts/holiday-elections', q),
   electHoliday: (holidayId, employeeId) => post('/shifts/holiday-elections', employeeId ? { holidayId, employeeId } : { holidayId }),
   withdrawHolidayElection: (id) => del(`/shifts/holiday-elections/${id}`),
+  /** Holiday changes that reach locked payroll ({status?: open|arrears|dismissed|all, from?, to?, employeeId?}). */
+  holidayAdjustments: (q) => get('/shifts/holiday-adjustments', q),
+  /** No pay change for an item (payroll roles; the reason is kept). */
+  dismissHolidayAdjustment: (id, reason) => post(`/shifts/holiday-adjustments/${id}/dismiss`, { reason }),
+  /** Pays or recovers the difference in an open payroll run as an ARREARS one-time input ({runId, amount, note?}). */
+  settleHolidayAdjustment: (id, b) => post(`/shifts/holiday-adjustments/${id}/settle`, b),
   locations: () => get('/shifts/locations'),
   createLocation: (b) => post('/shifts/locations', b),
   updateLocation: (id, b) => patch(`/shifts/locations/${id}`, b),

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from rest_framework import serializers
 
-from hajiri.core.validation import HhmmField, IsoDateField
+from hajiri.core.validation import HhmmField, IsoDateField, MoneyField
 from hajiri.db.models import Holiday, Shift
 
 
@@ -141,6 +141,26 @@ class HolidayCalendarIn(serializers.Serializer):
 
 class PublishCalendarIn(serializers.Serializer):
     note = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
+
+
+class AdjustmentQueryIn(_KeywordFields):
+    """GET /shifts/holiday-adjustments: open items by default."""
+    status = serializers.ChoiceField(['open', 'arrears', 'dismissed', 'all'], required=False, default='open')
+    employeeId = serializers.UUIDField(required=False)
+    limit = StrictIntegerField(min_value=1, max_value=1000, required=False, default=200)
+    keyword_fields = {'from': lambda: IsoDateField(required=False), 'to': lambda: IsoDateField(required=False)}
+
+
+class AdjustmentDismissIn(serializers.Serializer):
+    """Why the pay is not corrected for it (kept in the item and the audit log)."""
+    reason = serializers.CharField(min_length=5, max_length=300)
+
+
+class AdjustmentSettleIn(serializers.Serializer):
+    """The payroll run (still open) that pays or recovers the difference, as an ARREARS one-time input."""
+    runId = serializers.UUIDField()
+    amount = MoneyField(trim_whitespace=False)
+    note = serializers.CharField(max_length=200, required=False, allow_null=True, allow_blank=True)
 
 
 class ImportDefaultIn(serializers.Serializer):

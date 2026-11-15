@@ -33,6 +33,9 @@ NARROWER: dict[str, frozenset[str]] = {
     # withdrawn), never removed. A holiday's own elections go with it through the foreign key, which runs as the owner.
     'holiday_calendar': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
     'holiday_election': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
+    # Holiday adjustments for locked payroll (docs/calendar-holidays.md section 4): settled, dismissed or closed by a
+    # status change, never removed.
+    'holiday_adjustment': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
 }
 
 FULL_PRIVILEGES = frozenset({'SELECT', 'INSERT', 'UPDATE', 'DELETE'})
