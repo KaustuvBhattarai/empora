@@ -199,6 +199,7 @@ def _by_pin(k: dict, emp_code: str, pin: str) -> str:
     ratelimit.clear(ratelimit.Scope.KIOSK_PIN, bucket=bucket)
     KioskCredential.objects.filter(employee_id=eid).update(failed_count=0)
     if needs_rehash(stored):        # SEC-B-17: an older PIN hash is upgraded once the PIN has been checked
+        # Unscoped on purpose: eid is the employee just found in this kiosk's company and verified above.
         KioskCredential.objects.filter(employee_id=eid, pin_hash=stored).update(pin_hash=hash_password(pin))
     return eid
 

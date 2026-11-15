@@ -12,6 +12,7 @@ def notify_source_refusals(now=None) -> int:
     """Tell each company's HR about a terminal request the gateway refused for coming from outside the terminal's bound
     address: once per refusal the gateway recorded (it records at most one an hour per terminal)."""
     from hajiri.notifications.service import notify_role
+    # Install-wide on purpose: a worker job over every company's terminals; each notice goes to that terminal's company.
     pending = (Device.objects.filter(source_refused_at__isnull=False, company_id__isnull=False)
                .filter(Q(source_refusal_notified_at__isnull=True) | Q(source_refusal_notified_at__lt=F('source_refused_at'))))
     sent = 0
