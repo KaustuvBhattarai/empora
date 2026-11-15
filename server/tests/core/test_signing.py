@@ -17,6 +17,7 @@ from hajiri.core.errors import ConflictError
 from hajiri.db.models import PayrollRun, SecurityAlert
 from hajiri.payroll.runs import approve_run, ensure_period, lock_run
 from tests.core.fixtures import demo, login_as  # noqa: F401
+from tests.support.migrations import migration_module
 from tests.support.sql import execute
 
 RUNTIME_ROLE_RUN = bool(os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL'))
@@ -120,7 +121,6 @@ def test_a_run_approved_before_the_upgrade_keeps_its_unkeyed_hash(demo, login_as
 
 @superuser_only
 def test_a_run_approved_before_the_upgrade_with_no_audit_record_stays_lockable_as_it_was(demo, login_as):  # noqa: F811
-    import importlib
     cid = demo['company_id']
     checker = login_as(['hr'])
     period = ensure_period(cid, 2083, 7)
@@ -129,7 +129,7 @@ def test_a_run_approved_before_the_upgrade_with_no_audit_record_stays_lockable_a
     assert signing.payroll_approval(cid, str(run.id))['status'] == 'invalid'      # no audit record and no snapshot
     from django.db import connection
     with connection.cursor() as cur:                                            # what the upgrade records
-        cur.execute(importlib.import_module('hajiri.db.migrations.0014_punch_signatures').LEGACY_APPROVALS)
+        cur.execute(migration_module('punch_signatures').LEGACY_APPROVALS)
     assert signing.require_payroll_approval(cid, str(run.id)) == {'status': 'legacy', 'reason': None}
     PayrollRun.objects.filter(pk=run.pk).update(totals={'gross': '7000.00', 'net': '6900.00'})
     got = signing.payroll_approval(cid, str(run.id))

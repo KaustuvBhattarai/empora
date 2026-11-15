@@ -4,7 +4,6 @@ TRUNCATE guards on the audit and punch tables. Tests marked superuser_only tampe
 superuser could; they are skipped in the run as the least-privileged runtime role, which cannot.
 """
 import hashlib
-import importlib
 import json
 import os
 import threading
@@ -18,11 +17,12 @@ from hajiri.core import audit_chain as chain
 from hajiri.core.audit import audit
 from hajiri.db.models import AuditChainCheckpoint, AuditLog, NotificationOutbox, SecurityAlert
 from tests.core.fixtures import demo, login_as  # noqa: F401
+from tests.support.migrations import migration_module
 from tests.support.sql import execute, one, rows
 
 RUNTIME_ROLE_RUN = bool(os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL'))
 superuser_only = pytest.mark.skipif(RUNTIME_ROLE_RUN, reason='tampers with the log as a database superuser')
-CUTOVER = importlib.import_module('hajiri.db.migrations.0013_audit_integrity').CUTOVER
+CUTOVER = migration_module('audit_integrity').CUTOVER
 NOW = datetime(2026, 11, 15, 6, 0, tzinfo=timezone.utc)
 
 
