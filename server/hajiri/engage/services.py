@@ -16,7 +16,7 @@ import time
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Any
 
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import (Case, Count, Exists, F, IntegerField, Min, OuterRef, Prefetch, Q, Subquery, TextField,
                               Value, When)
 from django.db.models.functions import Coalesce, Now
@@ -40,8 +40,8 @@ from . import serializers as ser
 from .filters import SuggestionFilter
 from .audience import (Placement, accounts_of, audience_members, audience_q,  # noqa: F401
                        audience_target_exists, is_hr, placement_of)
-from .surveys import (check_answers, is_open, iso, members_of, new_survey_key_version, notify_opened, question_issues,
-                      questions_of, raise_issues, respondent_key, survey_results)
+from .surveys import (check_answers, is_open, iso, members_of, new_survey_key_version, notify_opened, participants,
+                      question_issues, questions_of, raise_issues, record_participation, respondent_key, survey_results)
 
 REACTIONS = ser.REACTIONS
 TARGET_TYPES = ser.TARGET_TYPES
@@ -720,12 +720,10 @@ def in_audience(user: AuthUser, s: Survey) -> bool:
             .filter(Exists(works_there)).exists())
 
 
-def has_answered(survey_id: str, user_id: str) -> bool:
-    # Unscoped on purpose: callers pass a survey they have already checked against the active company; this reads
-    # only its respondent-key version.
-    version = Survey.objects.filter(pk=survey_id).values_list('respondent_key_version', flat=True).first() or 0
-    return SurveyResponse.objects.filter(
-        survey_id=survey_id, respondent_key=respondent_key(field_cipher(), str(survey_id), user_id, version)).exists()
+def has_answered(s: Survey, user_id: str) -> bool:
+    """Whether the user is among the survey's participants (callers pass a survey checked against the active company)."""
+    key = respondent_key(field_cipher(), str(s.id), user_id, s.respondent_key_version)
+    return key in participants(str(s.company_id), [s.id]).get(str(s.id), set())
 
 
 def open_surveys_for(user: AuthUser) -> list[dict]:
@@ -739,8 +737,9 @@ def open_surveys_for(user: AuthUser) -> list[dict]:
                .annotate(question_count=Count('survey_questions'))
                .order_by('closes_on', 'created_at'))
     cipher = field_cipher()
-    keys = [respondent_key(cipher, str(s.id), user.id, s.respondent_key_version) for s in out]
-    answered = {str(i) for i in SurveyResponse.objects.filter(respondent_key__in=keys).values_list('survey_id', flat=True)}
+    taken = participants(company_id_of(user), [s.id for s in out])
+    answered = {str(s.id) for s in out
+                if respondent_key(cipher, str(s.id), user.id, s.respondent_key_version) in taken.get(str(s.id), set())}
     return [{'id': str(s.id), 'kind': s.kind, 'title': s.title, 'description': s.description,
              'anonymous': s.anonymous, 'opensOn': iso(s.opens_on), 'closesOn': iso(s.closes_on),
              'questionCount': s.question_count, 'answered': str(s.id) in answered} for s in out]
@@ -767,7 +766,7 @@ def get_survey(user: AuthUser, id_: str) -> dict:
     s = survey_in_company(id_, company_id_of(user))
     if not is_hr(user) and not (is_open(s, npt_today()) and in_audience(user, s)):
         raise NotFoundError('survey not found')
-    return {'survey': public_survey(s), 'answered': has_answered(id_, user.id),
+    return {'survey': public_survey(s), 'answered': has_answered(s, user.id),
             'questions': [{'id': q['id'], 'kind': q['kind'], 'prompt': q['prompt'], 'options': q['options'],
                            'required': q['required']} for q in questions_of(id_)]}
 
@@ -904,16 +903,13 @@ def respond(user: AuthUser, id_: str, body: dict) -> dict:
     answer_rows = check_answers(questions_of(id_), [dict(a) for a in b['answers']])
     p = placement_of(user.employee_id)
     with transaction.atomic():
-        try:
-            with transaction.atomic():
-                r = SurveyResponse.objects.create(
-                    survey_id=id_, respondent_key=respondent_key(field_cipher(), id_, user.id, s.respondent_key_version),
-                    employee_id=None if s.anonymous else user.employee_id, org_unit_id=p.org_unit_id,
-                    branch_id=p.branch_id, submitted_on=npt_today())
-        except IntegrityError as e:
-            if getattr(e.__cause__, 'sqlstate', None) != '23505':
-                raise
-            raise ConflictError('You have already answered this.') from None
+        # Who answered goes to survey_participation, what was answered to survey_response, with nothing joining the two
+        # (SEC-B-15/A-24): no key on the response, and for an anonymous survey no employee and no day of answering
+        # (the survey's opening date stands in for it).
+        record_participation(company, id_, respondent_key(field_cipher(), id_, user.id, s.respondent_key_version))
+        r = SurveyResponse.objects.create(
+            survey_id=id_, respondent_key=None, employee_id=None if s.anonymous else user.employee_id,
+            org_unit_id=p.org_unit_id, branch_id=p.branch_id, submitted_on=s.opens_on if s.anonymous else npt_today())
         SurveyAnswer.objects.bulk_create([
             SurveyAnswer(response=r, question_id=a['questionId'], value_num=a['value'], choices=a['choices'],
                          text_value=a['text']) for a in answer_rows])
@@ -927,7 +923,7 @@ def results(user: AuthUser, id_: str) -> dict:
     """Results: HR always; for polls, anyone who has voted."""
     id_ = parse_uuid(id_)
     s = survey_in_company(id_, company_id_of(user))
-    if not is_hr(user) and (s.kind != Survey.Kind.POLL or not has_answered(id_, user.id)):
+    if not is_hr(user) and (s.kind != Survey.Kind.POLL or not has_answered(s, user.id)):
         raise NotFoundError('results are not available to you')
     return {'survey': public_survey(s), 'results': survey_results(s, _audience_size(s))}
 

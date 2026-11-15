@@ -303,8 +303,8 @@ def test_surveys_end_to_end(w):
     assert len(texts) == 2 and all(list(t) == ['text'] for t in texts)
     assert enps['breakdown'] == []
     stored = list(SurveyResponse.objects.filter(survey_id=sid).values('employee_id', 'respondent_key'))
-    assert all(r['employee_id'] is None for r in stored)
-    assert not any(w.sita_id in r['respondent_key'] for r in stored)
+    # Nothing on a response says whose it is (SEC-B-15/A-24): no employee and no respondent key.
+    assert all(r['employee_id'] is None and r['respondent_key'] is None for r in stored)
     csv = hr.get(f'/surveys/{sid}/results.csv')
     assert csv.status_code == 200 and csv['Content-Type'].startswith('text/csv')
     assert 'attachment; filename="survey-results.csv"' == csv['Content-Disposition']

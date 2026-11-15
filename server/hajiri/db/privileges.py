@@ -69,6 +69,7 @@ FULL: frozenset[str] = frozenset({
     'travel_request', 'travel_settlement', 'user_group', 'user_group_member', 'user_recovery_code', 'work_break',
     'workflow_definition', 'workflow_instance',
     'retention_review',                         # WP6 part 1: dry runs and HR sign-offs of the retention schedule
+    'survey_participation',                     # WP6 part 1: who answered a survey, apart from the answers
 })
 
 
