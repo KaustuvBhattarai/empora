@@ -57,7 +57,7 @@ def _last_run(cid: str):
     def total(field):
         sub = slips.order_by().values('run').annotate(s=Sum(field)).values('s')
         return Cast(Coalesce(Subquery(sub), 0, output_field=DecimalField()), TextField())
-    return (PayrollRun.objects.for_company(cid).order_by('-created_at')
+    return (PayrollRun.objects.for_company(cid).exclude(status=PayrollRun.Status.CANCELLED).order_by('-created_at')
             .values('id', 'status', 'run_type', bs_year=F('period__bs_year'), bs_month=F('period__bs_month'),
                     headcount=count_of(slips, 'run'), net=total('net'), gross=total('gross'))
             .first())

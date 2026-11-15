@@ -383,8 +383,9 @@ def figures(ids: list[str], today: date) -> dict:
 
     def slip_sum(f):
         return Subquery(slips.annotate(s=Sum(f)).values('s'), output_field=DEC)
-    last_month_run = PayrollRun.objects.filter(company=OuterRef('pk'), run_type=PayrollRun.RunType.REGULAR,
-                                               period__bs_year=prev.year, period__bs_month=prev.month)
+    last_month_run = (PayrollRun.objects.filter(company=OuterRef('pk'), run_type=PayrollRun.RunType.REGULAR,
+                                                period__bs_year=prev.year, period__bs_month=prev.month)
+                      .exclude(status=PayrollRun.Status.CANCELLED))
     companies = (Company.objects.filter(pk__in=ids)
                  .annotate(run_id=Subquery(final.values('id')[:1]))
                  .annotate(run_year=Subquery(final.values('period__bs_year')[:1]),

@@ -435,7 +435,7 @@ def settlement_status(company_id: str, employee_id: str, lwd) -> dict:
               .values('id', 'bs_year', 'bs_month').first()) if lwd else None
     run = (PayrollRun.objects.for_company(company_id)
            .filter(run_type=PayrollRun.RunType.FINAL_SETTLEMENT, params__employeeIds__has_key=str(employee_id))
-           .order_by('-created_at').values('id', 'status', 'locked_at').first())
+           .exclude(status=PayrollRun.Status.CANCELLED).order_by('-created_at').values('id', 'status', 'locked_at').first())
     paid = (LoanInstallment.objects.filter(loan=OuterRef('pk')).order_by().values('loan')
             .annotate(s=Sum('amount')).values('s'))
     money = DecimalField(max_digits=14, decimal_places=2)

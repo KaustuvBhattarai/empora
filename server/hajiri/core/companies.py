@@ -138,6 +138,7 @@ def group_overview(user: AuthUser) -> dict:
     tickets = dict(m.HelpdeskTicket.objects.for_companies(ids).filter(status__in=ACTIVE_TICKET)
                    .values('company_id').annotate(n=Count('id')).values_list('company_id', 'n'))
     latest_run = (m.PayrollRun.objects.filter(company=OuterRef('pk'), run_type=m.PayrollRun.RunType.REGULAR)
+                  .exclude(status=m.PayrollRun.Status.CANCELLED)
                   .order_by('-period__bs_year', '-period__bs_month', '-created_at'))
     companies = (m.Company.objects.filter(pk__in=ids)
                  .annotate(payroll_status=Subquery(latest_run.values('status')[:1]),
