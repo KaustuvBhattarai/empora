@@ -5,13 +5,24 @@ from __future__ import annotations
 import csv
 import io
 import re
+import unicodedata
 from datetime import date, datetime, timezone
 from typing import Any, Iterable, Mapping, Sequence
 
 from django.http import HttpResponse
 
-_FORMULA = re.compile(r'^[=+\-@\t\r]')
 _NUMBER = re.compile(r'^-?\d+(\.\d+)?$')
+_TRIGGERS = frozenset('=+-@')
+
+
+def _formula_like(s: str) -> bool:
+    """A cell a spreadsheet (or an importer that trims spaces or folds full-width forms) could read as a formula: it
+    starts with a tab, CR or LF, or its first non-blank character is = + - @ or a full-width or small form of one
+    (＝ ＋ － ＠ ...)."""
+    if s[:1] in ('\t', '\r', '\n'):
+        return True
+    head = s.lstrip()
+    return bool(head) and unicodedata.normalize('NFKC', head[0])[:1] in _TRIGGERS
 
 
 def _iso_instant(d: datetime) -> str:
@@ -22,8 +33,8 @@ def _iso_instant(d: datetime) -> str:
 
 
 def cell_text(v: Any) -> str:
-    """The text of one cell. A text cell starting with = + - @ tab or CR gets an apostrophe; plain numbers are left
-    alone."""
+    """The text of one cell. A text cell that could be read as a formula (see _formula_like: = + - @ first, also after
+    blanks or in full-width form, or a leading tab, CR or LF) gets an apostrophe; plain numbers are left alone."""
     if v is None:
         return ''
     if isinstance(v, bool):
@@ -34,7 +45,7 @@ def cell_text(v: Any) -> str:
         s = v.isoformat()
     else:
         s = str(v)
-    if _FORMULA.match(s) and not _NUMBER.match(s):
+    if _formula_like(s) and not _NUMBER.match(s):
         s = f"'{s}"
     return s
 
