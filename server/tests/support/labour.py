@@ -16,5 +16,5 @@ def seed_labour_rules() -> None:
 
 
 def withdraw_labour_rules() -> None:
-    """As on an upgraded install before a platform administrator approves the proposals of migration 0017."""
+    """As on an upgraded install before a platform administrator approves the proposals of migration 0022."""
     RuleVersion.objects.filter(rule_key__in=[r['key'] for r in SHIPPED]).update(approved_at=None, approval_source=None)
