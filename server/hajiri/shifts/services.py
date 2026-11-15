@@ -407,10 +407,11 @@ def _locked_days(company_id: str, pairs) -> set[tuple[str, str]]:
     return {(str(e), _iso(d)) for e, d in locked} & pairs
 
 
-def _upsert_cells(cells: dict[tuple[str, str], str | None]) -> None:
-    """INSERT ... ON CONFLICT (employee_id, local_date) DO UPDATE SET shift_id = EXCLUDED.shift_id."""
-    Roster.objects.bulk_create([Roster(employee_id=e, local_date=d, shift_id=s) for (e, d), s in cells.items()],
-                               update_conflicts=True, unique_fields=['employee', 'local_date'], update_fields=['shift'])
+def _upsert_cells(cells: dict[tuple[str, str], str | None], source: str = Roster.Source.MANUAL) -> None:
+    """INSERT ... ON CONFLICT (employee_id, local_date) DO UPDATE SET shift_id, source. A cell set here by hand is
+    'manual', so re-applying a rotation (workforce/rotation.py, source 'pattern') leaves it alone."""
+    Roster.objects.bulk_create([Roster(employee_id=e, local_date=d, shift_id=s, source=source) for (e, d), s in cells.items()],
+                               update_conflicts=True, unique_fields=['employee', 'local_date'], update_fields=['shift', 'source'])
 
 
 def roster(user: AuthUser, query: dict) -> dict:
@@ -635,6 +636,11 @@ def delete_shift(user: AuthUser, shift_id: str) -> dict:
     with transaction.atomic():
         if not mine.exists():
             raise NotFoundError('shift not found')
+        from hajiri.db.models import ShiftPatternDay
+        patterns = (ShiftPatternDay.objects.for_company(user.company_id).filter(shift_id=sid)
+                    .values('pattern_id').distinct().count())
+        if patterns:
+            raise ConflictError(f'shift is used by {patterns} rotation pattern(s); change them first')
         assignments = ShiftAssignment.objects.for_company(user.company_id).filter(shift_id=sid, valid__upper_inf=True).count()
         future = Roster.objects.for_company(user.company_id).filter(shift_id=sid, local_date__gte=npt_today()).count()
         if assignments > 0 or future > 0:

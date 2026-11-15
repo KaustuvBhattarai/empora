@@ -394,17 +394,37 @@ def login(email: str, password: str, meta: SessionMeta = SessionMeta(), pepper: 
     """
     m = _models()
     u = m.AppUser.objects.select_related('company__group', 'employee').filter(email=Lower(Value(email))).first()
-    ok = verify_password(password, u.password_hash if u else dummy_password_hash(), pepper) and u is not None
+    ok = password_matches(u, password, pepper)
+    return finish_sign_in(u, ok, meta, refuse=refuse, password=password if ok else None, pepper=pepper)
+
+
+def password_matches(u, password: str, pepper: str | None = None) -> bool:
+    """The password check of every sign-in (e-mail, employee code): against the account's hash, or a dummy hash when
+    there is no account, so the answer takes as long either way; verify_password reads the hash's pepper id and spends
+    the difference for an older, cheaper hash (SEC-B-17)."""
+    return verify_password(password, u.password_hash if u else dummy_password_hash(), pepper) and u is not None
+
+
+# Not atomic: failed attempts must stay counted when the error is raised.
+def finish_sign_in(u, ok: bool, meta: SessionMeta, *, refuse: bool = False, invalid: str = INVALID_LOGIN,
+                   password: str | None = None, pepper: str | None = None) -> LoginResult:
+    """
+    The rest of the first sign-in step once the account (or None) is found and its secret checked: the same refusals,
+    account lock, leaver rule, rehash and two-step challenge for every way of signing in (e-mail and password here,
+    employee code and PIN or password in workforce/shopfloor.py). Every refusal is `invalid`. `password` is the
+    password when it is the secret that matched, so an older password hash can be rewritten (SEC-B-17).
+    """
+    m = _models()
     if not u or u.status != m.AppUser.Status.ACTIVE:
-        raise UnauthorizedError(INVALID_LOGIN)
+        raise UnauthorizedError(invalid)
     if refuse or not ok or _locked_here(u, meta):
         _record_failed_login(u, 'login_failed')
-        raise UnauthorizedError(INVALID_LOGIN)
+        raise UnauthorizedError(invalid)
     # Someone who has left (exit date before today, Nepal time) can no longer sign in; HR clears the exit date to
     # restore access. A person of a group keeps signing in while they still work in another company.
     if _home_left(u, npt_today()) and not company_access(u)[0]:
         raise UnauthorizedError('this account was closed when you left the company; contact HR if you need your records')
-    if needs_rehash(u.password_hash):
+    if password is not None and needs_rehash(u.password_hash):
         # SEC-B-17: an older hash (no pepper id, another pepper, a lower cost) is rewritten with the current pepper and
         # cost now that the password is known; only if nobody changed the password meanwhile.
         if m.AppUser.objects.filter(pk=u.pk, password_hash=u.password_hash).update(

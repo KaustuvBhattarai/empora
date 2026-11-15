@@ -16,4 +16,5 @@ from .relations import *  # noqa: F401,F403
 from .shifts import *  # noqa: F401,F403
 from .tasks import *  # noqa: F401,F403
 from .timesheets import *  # noqa: F401,F403
+from .workforce import *  # noqa: F401,F403
 from .workflow import *  # noqa: F401,F403

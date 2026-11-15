@@ -27,15 +27,19 @@ function useCapsLock() {
 
 /**
  * Sign in (BRIEF §4.6, audit 03 §2.12): email and password, then the authenticator code or a recovery code when the
- * account has two-step sign-in. The flows are the existing ones in auth/AuthProvider (login, completeTwoFactor);
- * this page never handles a token. Errors are said in plain words (lib/errors signInError). Nothing about the company
- * or the server is shown before sign-in.
+ * account has two-step sign-in. Workers may sign in with their employee code and the PIN HR gave them, or their password
+ * (docs/industrial-baseline.md §5); the same rules and the same second step apply. The flows are the existing ones in
+ * auth/AuthProvider (login, loginWithCode, completeTwoFactor); this page never handles a token. Errors are said in plain
+ * words (lib/errors signInError). Nothing about the company or the server is shown before sign-in.
  */
 export default function LoginPage() {
-  const { user, login, completeTwoFactor, loading } = useAuth();
+  const { user, login, loginWithCode, completeTwoFactor, loading } = useAuth();
   const nav = useNavigate();
   const loc = useLocation();
   const [email, setEmail] = useState('');
+  const [byCode, setByCode] = useState(false);
+  const [employeeCode, setEmployeeCode] = useState('');
+  const [companyCode, setCompanyCode] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -69,7 +73,7 @@ export default function LoginPage() {
         nav(next(r.user), { replace: true });
         return;
       }
-      const r = await login(email.trim(), password);
+      const r = byCode ? await loginWithCode(companyCode.trim(), employeeCode.trim(), password) : await login(email.trim(), password);
       if ('twoFactorRequired' in r) {
         setChallenge(r.challenge);
         setCode('');
@@ -179,26 +183,57 @@ export default function LoginPage() {
             Sign in
           </Title>
           <Text c="dimmed" size="sm" mt={6}>
-            Use your work email and your Hajiri password.
+            {byCode
+              ? 'Use your employee code and the PIN HR gave you, or your Hajiri password.'
+              : 'Use your work email and your Hajiri password.'}
           </Text>
         </div>
         <ErrorNote>{error}</ErrorNote>
-        <TextInput
-          label="Work email"
-          type="email"
-          placeholder="name@company.com"
-          autoComplete="username"
-          inputMode="email"
-          autoCapitalize="none"
-          spellCheck={false}
-          value={email}
-          onChange={(e) => setEmail(e.currentTarget.value)}
-          required
-          autoFocus
-          size="md"
-        />
+        {byCode ? (
+          <>
+            <TextInput
+              key="employee-code"
+              label="Employee code"
+              autoComplete="username"
+              autoCapitalize="characters"
+              spellCheck={false}
+              value={employeeCode}
+              onChange={(e) => setEmployeeCode(e.currentTarget.value)}
+              required
+              autoFocus
+              size="md"
+              classNames={{ input: 'mono' }}
+            />
+            <TextInput
+              label="Company code"
+              description="Only if your employee code is used in more than one company."
+              autoCapitalize="characters"
+              spellCheck={false}
+              value={companyCode}
+              onChange={(e) => setCompanyCode(e.currentTarget.value)}
+              size="md"
+              inputWrapperOrder={['label', 'input', 'description', 'error']}
+            />
+          </>
+        ) : (
+          <TextInput
+            key="email"
+            label="Work email"
+            type="email"
+            placeholder="name@company.com"
+            autoComplete="username"
+            inputMode="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={email}
+            onChange={(e) => setEmail(e.currentTarget.value)}
+            required
+            autoFocus
+            size="md"
+          />
+        )}
         <PasswordInput
-          label="Password"
+          label={byCode ? 'PIN or password' : 'Password'}
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.currentTarget.value)}
@@ -213,8 +248,21 @@ export default function LoginPage() {
         <Button type="submit" loading={busy} size="md" fullWidth>
           Sign in
         </Button>
+        <Anchor
+          component="button"
+          type="button"
+          size="sm"
+          onClick={() => {
+            setByCode(!byCode);
+            setPassword('');
+            setError(null);
+          }}
+          style={{ alignSelf: 'flex-start' }}
+        >
+          {byCode ? 'Sign in with your work email instead' : 'No work email? Sign in with your employee code'}
+        </Anchor>
         <Text size="sm" c="dimmed">
-          Forgot your password? Ask your administrator to reset it.
+          {byCode ? 'Forgot your PIN or password? Ask HR.' : 'Forgot your password? Ask your administrator to reset it.'}
         </Text>
       </Stack>
     </AuthLayout>

@@ -496,7 +496,13 @@ export const SECTIONS = [
             path: '/employees/structure',
             label: 'Org structure',
             description: 'Departments, designations and branches.',
-            keywords: ['departments', 'designations', 'branches', 'units'],
+            keywords: ['departments', 'designations', 'branches', 'units', 'production line', 'section', 'cell'],
+          },
+          {
+            path: '/employees/workforce',
+            label: 'Workforce setup',
+            description: 'Cost centres, worker categories and labour suppliers for plants and lines.',
+            keywords: ['cost centre', 'worker category', 'contractor', 'labour supplier', 'plant', 'industrial'],
           },
           {
             path: '/relations/kye',
@@ -680,6 +686,13 @@ export const SECTIONS = [
             keywords: ['roster', 'schedule', 'shift swap', 'shift plan'],
           },
           {
+            path: '/attendance/rotations',
+            label: 'Rotations',
+            description: 'Shift patterns and crews for continuous operations, applied to the roster.',
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['rotation', 'crew', 'shift pattern', '3 shift', '4 crew', 'continuous'],
+          },
+          {
             path: '/attendance/timesheets',
             label: 'Timesheets',
             description: 'Time logged on projects, to review.',
@@ -804,6 +817,12 @@ export const SECTIONS = [
             keywords: ['cit', 'citizen investment trust', 'tax saving'],
           },
           {
+            path: '/payroll/cost-centres',
+            label: 'Labour cost by cost centre',
+            description: 'A pay run’s gross pay, overtime, allowances and employer contributions by cost centre.',
+            keywords: ['cost centre', 'labour cost', 'plant', 'line', 'department cost'],
+          },
+          {
             path: '/payroll/reports',
             label: 'Payroll reports',
             description: 'Statutory and payroll reports: SSF, TDS, salary sheets and liabilities.',
@@ -821,6 +840,12 @@ export const SECTIONS = [
             label: 'Salary structures',
             description: 'Pay components and the structures that bundle them.',
             keywords: ['components', 'structure', 'allowance', 'basic', 'formula'],
+          },
+          {
+            path: '/payroll/allowances',
+            label: 'Shift & night allowances',
+            description: 'Your own rules for shift and night allowances, paid by pay runs.',
+            keywords: ['shift allowance', 'night allowance', 'night shift', 'allowance rule'],
           },
           {
             path: '/payroll/opening-balances',

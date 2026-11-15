@@ -18,7 +18,8 @@ def test_strict_bodies_refuse_unknown_keys(world):
     with pytest.raises(ValidationError) as e:
         ppl.create_unit(world.hr, {'kind': 'division', 'code': '', 'nameEn': 'X'})
     msgs = {i['path']: i['message'] for i in e.value.issues}
-    assert msgs['kind'] == 'Invalid option: expected one of "department"|"team"'
+    # Plants add sections, production lines and cells (docs/industrial-baseline.md §1).
+    assert msgs['kind'] == 'Invalid option: expected one of "department"|"team"|"section"|"line"|"cell"'
     assert msgs['code'] == 'Too small: expected string to have >=1 characters'
 
 
