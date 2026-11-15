@@ -2,6 +2,7 @@
 already filled from server/.env, plus the gateway's own server/gateway.env."""
 from __future__ import annotations
 
+import ipaddress
 import os
 from dataclasses import dataclass
 
@@ -20,10 +21,17 @@ class GatewayConfig:
     GATEWAY_SIGNING_KEY: str | None = None
     #: Same key as the API (base64 of 32 bytes). Templates are discarded when absent; never stored in plaintext.
     DATA_ENCRYPTION_KEY: str | None = None
-    #: Unknown terminals are parked as pending; beyond this many pending rows new ones are refused (plan §12.5).
-    GATEWAY_MAX_PENDING_DEVICES: int = 50
-    #: Punches further than this in the future are flagged clock_skew (plan §7.7, §12.5 skew window).
+    #: Punches further than this in the future are quarantined for HR review, flagged clockSkew (plan §7.7, §12.5).
     GATEWAY_MAX_CLOCK_SKEW_MIN: int = 10
+    #: Punches older than this are quarantined for HR review (SEC-B-05). Longer than the longest outage a terminal
+    #: may buffer through, so a normal backlog after an outage is still counted without anyone's action.
+    GATEWAY_PUNCH_MAX_AGE_DAYS: int = 35
+    #: Reverse proxies (comma-separated addresses or networks) whose X-Forwarded-For names the terminal's address.
+    #: Empty: the connecting address is the terminal's (SEC-B-01 source binding).
+    GATEWAY_TRUSTED_PROXIES: str = ''
+    #: Requests per minute from one source address, and refused requests per minute, before it gets 429 (SEC-B-03/06).
+    GATEWAY_RATE_LIMIT_PER_MIN: int = 600
+    GATEWAY_FAILURE_LIMIT_PER_MIN: int = 60
     #: Raw request archive directory (plan §8.2 "raw payload archive").
     GATEWAY_RAW_DIR: str = 'data/raw'
     #: CLEAR DATA / firmware commands are refused unless explicitly enabled. SHELL is always refused.
@@ -69,11 +77,26 @@ class GatewayEnv(serializers.Serializer):
     DATA_ENCRYPTION_KEY = _text(min_length=40, error_messages={
         'min_length': 'Too small: expected string to have >=40 characters',
         'blank': 'Too small: expected string to have >=40 characters'})
-    GATEWAY_MAX_PENDING_DEVICES = PositiveIntEnv(required=False, default=50)
     GATEWAY_MAX_CLOCK_SKEW_MIN = PositiveIntEnv(required=False, default=10)
+    GATEWAY_PUNCH_MAX_AGE_DAYS = PositiveIntEnv(required=False, default=35)
+    GATEWAY_TRUSTED_PROXIES = _text(allow_blank=True, default='')
+    GATEWAY_RATE_LIMIT_PER_MIN = PositiveIntEnv(required=False, default=600)
+    GATEWAY_FAILURE_LIMIT_PER_MIN = PositiveIntEnv(required=False, default=60)
     GATEWAY_RAW_DIR = _text(allow_blank=True, default='data/raw')
     GATEWAY_ALLOW_DANGEROUS_COMMANDS = serializers.ChoiceField(('true', 'false'), required=False, default='false', error_messages={
         'invalid_choice': choice_message(('true', 'false')), 'blank': choice_message(('true', 'false'))})
+
+    def validate_GATEWAY_TRUSTED_PROXIES(self, value: str) -> str:
+        try:
+            parse_networks(value)
+        except ValueError:
+            raise serializers.ValidationError('Invalid input: expected comma-separated IP addresses or networks')
+        return value
+
+
+def parse_networks(value: str) -> tuple:
+    """'10.0.0.1, 192.168.0.0/24' -> (IPv4Network('10.0.0.1/32'), IPv4Network('192.168.0.0/24'))."""
+    return tuple(ipaddress.ip_network(part.strip(), strict=False) for part in (value or '').split(',') if part.strip())
 
 
 def load_config(env: dict | None = None) -> GatewayConfig:
@@ -86,7 +109,9 @@ def load_config(env: dict | None = None) -> GatewayConfig:
     return GatewayConfig(
         PORT=v['PORT'], DATABASE_URL=v.get('DATABASE_URL'), LOG_LEVEL=v['LOG_LEVEL'],
         GATEWAY_SIGNING_KEY=v.get('GATEWAY_SIGNING_KEY'), DATA_ENCRYPTION_KEY=v.get('DATA_ENCRYPTION_KEY'),
-        GATEWAY_MAX_PENDING_DEVICES=v['GATEWAY_MAX_PENDING_DEVICES'], GATEWAY_MAX_CLOCK_SKEW_MIN=v['GATEWAY_MAX_CLOCK_SKEW_MIN'],
+        GATEWAY_MAX_CLOCK_SKEW_MIN=v['GATEWAY_MAX_CLOCK_SKEW_MIN'], GATEWAY_PUNCH_MAX_AGE_DAYS=v['GATEWAY_PUNCH_MAX_AGE_DAYS'],
+        GATEWAY_TRUSTED_PROXIES=v['GATEWAY_TRUSTED_PROXIES'], GATEWAY_RATE_LIMIT_PER_MIN=v['GATEWAY_RATE_LIMIT_PER_MIN'],
+        GATEWAY_FAILURE_LIMIT_PER_MIN=v['GATEWAY_FAILURE_LIMIT_PER_MIN'],
         GATEWAY_RAW_DIR=v['GATEWAY_RAW_DIR'], GATEWAY_ALLOW_DANGEROUS_COMMANDS=v['GATEWAY_ALLOW_DANGEROUS_COMMANDS'] == 'true',
     )
 

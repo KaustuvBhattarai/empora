@@ -75,12 +75,11 @@ class TestHikvisionListeningHost:
         assert r.status == 200
         assert store.punches == []
 
-    def test_unknown_serial_becomes_pending_and_is_rejected_serial_from_body(self, hik):
+    def test_unknown_serial_is_refused_and_registers_nothing_serial_from_body(self, hik):
         store, app = hik
         r = app.post('/hikvision/event', event({}, {'serialNo': 'HIK-NEW'}))
-        assert r.status == 403
-        d = store.devices['HIK-NEW']
-        assert (d.vendor, d.protocol, d.status) == ('hikvision', 'isapi', 'pending')
+        assert (r.status, r.text) == (403, 'ERROR: device not registered')
+        assert 'HIK-NEW' not in store.devices
         assert app.post('/hikvision/event', {'eventType': 'heartBeat'}).status == 400
 
     def test_parser_helpers(self):

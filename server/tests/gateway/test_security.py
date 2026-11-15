@@ -35,14 +35,17 @@ class TestCommandResults:
         app = make_app(store)
         cid = store.enqueue_command(a, 'CHECK')
         app.get('/iclock/getrequest?SN=DEV-A')
+        nonce = store.commands[0].nonce
 
-        def ack(sn):
-            return app.post(f'/iclock/devicecmd{f"?SN={sn}" if sn else ""}', f'ID={cid}&Return=0&CMD=CHECK')
+        def ack(sn, id_=nonce):
+            return app.post(f'/iclock/devicecmd{f"?SN={sn}" if sn else ""}', f'ID={id_}&Return=0&CMD=CHECK')
 
         assert ack(None).status == 403
         assert ack('NOBODY').status == 403
         assert ack('DEV-OFF').status == 403
         assert ack('DEV-B').status == 200            # device B answers for a command id it never received
+        assert store.commands[0].status == 'sent'
+        assert ack('DEV-A', cid).status == 200       # the database id is not the delivered id (SEC-B-04)
         assert store.commands[0].status == 'sent'
         assert ack('DEV-A').status == 200
         c = store.commands[0]
@@ -69,22 +72,22 @@ class TestCursorAndVersionInjection:
     def test_push_versions_are_bounded_and_printable(self, sec, make_app):
         store, _, _ = sec
         app = make_app(store)
-        app.get(f'/iclock/cdata?SN=NEW-1&options=all&pushver={quote("<script>x</script>" * 20, safe="")}')
-        assert store.devices['NEW-1'].push_version is None
-        app.get('/iclock/cdata?SN=NEW-2&options=all&pushver=2.4.1')
-        assert store.devices['NEW-2'].push_version == '2.4.1'
+        app.get(f'/iclock/cdata?SN=DEV-A&options=all&pushver={quote("<script>x</script>" * 20, safe="")}')
+        assert store.devices['DEV-A'].push_version is None
+        app.get('/iclock/cdata?SN=DEV-B&options=all&pushver=2.4.1')
+        assert store.devices['DEV-B'].push_version == '2.4.1'
 
 
 class TestPunchTimeSanity:
-    def test_rejects_reset_clocks_and_punches_days_ahead_keeps_small_skews_flagged(self, sec, make_app):
+    def test_rejects_reset_clocks_and_punches_days_ahead_quarantines_smaller_skews(self, sec, make_app):
         store, _, _ = sec
         app = make_app(store, max_clock_skew_min=10)
         body = (f'1\t2000-01-01 00:00:05\t0\t1\n1\t{npt_now(3 * 86_400_000)}\t0\t1\n'
                 f'1\t{npt_now(2 * 3600_000)}\t0\t1\n1\t{npt_now(-60_000)}\t1\t1\n')
         r = app.post('/iclock/cdata?SN=DEV-A&table=ATTLOG', body)
         assert r.text == 'OK: 4'                         # acknowledged so the terminal does not resend forever
-        assert len(store.punches) == 2
-        assert len([p for p in store.punches if p.raw.get('clockSkew')]) == 1
+        assert len(store.punches) == 1                   # only the punch a minute ago counts
+        assert [(q.reason, q.punch.raw.get('clockSkew')) for q in store.quarantine] == [('future', True)]
         assert all(p.local_date >= '2020-01-01' for p in store.punches)
 
 

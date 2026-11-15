@@ -380,6 +380,55 @@ class PunchEvent(models.Model):
         return f'PunchEvent {self.pk}'
 
 
+class PunchQuarantine(models.Model):
+    """A device punch held back from attendance (SEC-B-05): too far in the future, older than the gateway's window, or
+    on a day payroll has locked. It reaches punch_event only when HR accepts it; rows are never deleted."""
+    class Reason(models.TextChoices):
+        FUTURE = 'future', 'Device clock ahead'
+        STALE = 'stale', 'Older than the window'
+        LOCKED = 'locked', 'Day locked by payroll'
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        ACCEPTED = 'accepted', 'Accepted'
+        REJECTED = 'rejected', 'Rejected'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='punch_quarantine', blank=True, null=True)
+    device = models.ForeignKey('hajiri.Device', models.DO_NOTHING, related_name='punch_quarantine')
+    device_sn = models.TextField()
+    vendor = models.TextField()
+    device_user_pin = models.TextField()
+    employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='punch_quarantine', blank=True, null=True)
+    punched_at = models.DateTimeField()
+    device_local_time = models.TextField()
+    local_date = models.DateField()
+    direction = models.TextField(choices=PunchEvent.Direction)
+    verify_mode = models.TextField()
+    source = models.TextField()
+    raw = models.JSONField(blank=True, null=True)
+    gateway_signature = models.TextField(blank=True, null=True)
+    idempotency_key = models.TextField()
+    reason = models.TextField(choices=Reason)
+    detail = models.JSONField(db_default={})
+    status = models.TextField(choices=Status, db_default='pending')
+    received_at = models.DateTimeField(db_default=Now())
+    decided_by = models.ForeignKey('hajiri.AppUser', models.DO_NOTHING, related_name='punch_quarantine_decisions',
+                                   db_column='decided_by', blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_note = models.TextField(blank=True, null=True)
+    punch_id = models.UUIDField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'punch_quarantine'
+
+    def __str__(self):
+        return f'PunchQuarantine {self.id}'
+
+
 class PunchPhoto(models.Model):
     class Mime(models.TextChoices):
         IMAGE_JPEG = 'image/jpeg', 'JPEG'

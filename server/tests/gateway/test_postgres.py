@@ -32,7 +32,7 @@ def pg(make_app):
                           protocol=Device.Protocol.ADMS, status=Device.Status.ACTIVE)
     DeviceUserMap.objects.create(device_id=C['device'], device_user_pin='1', employee_id=C['emp'],
                                  valid=DateRange(date(2026, 1, 1), None))
-    store = PostgresStore(max_pending_devices=1)
+    store = PostgresStore()
     app = make_app(store, signer=Signer.ephemeral_key(), cipher=TemplateCipher(KEY))
     return store, app
 
@@ -75,15 +75,17 @@ def test_encrypts_templates_so_the_api_field_cipher_can_decrypt_them(pg):
         FieldCipher(KEY).decrypt(ct, 'wrong')
 
 
-def test_pending_cap_and_dangerous_command_refusal_apply_in_postgres_too(pg):
+def test_no_self_registration_and_command_allow_list_apply_in_postgres_too(pg):
     store, app = pg
-    assert app.get('/iclock/cdata?SN=PG-NEW-1&options=all').status == 200
-    assert app.get('/iclock/cdata?SN=PG-NEW-2&options=all').status == 403
+    assert app.get('/iclock/cdata?SN=PG-NEW-1&options=all').status == 403
+    assert not Device.objects.filter(serial_no='PG-NEW-1').exists()
     with pytest.raises(CommandRefused, match='dangerous'):
         store.enqueue_command(C['device'], 'CLEAR DATA')
-    with pytest.raises(IntegrityError, match='no_shell'):
-        with transaction.atomic():
-            DeviceCommand.objects.create(device_id=C['device'], command='SHELL ls')
+    # The database refuses anything outside the allow-list, whatever code path queues it (SEC-B-20).
+    for bad in ('SHELL ls', 'UPGRADE firmware.bin', 'SET OPTION WebServerURL=http://x', 'DATA UPDATE USERINFO PIN=1\tName=A\tPri=14'):
+        with pytest.raises(IntegrityError, match='device_command_allowed'):
+            with transaction.atomic():
+                DeviceCommand.objects.create(device_id=C['device'], command=bad)
 
 
 def test_reconcile_day_queues_a_data_query_attlog_for_the_device(pg):
@@ -95,8 +97,9 @@ def test_reconcile_day_queues_a_data_query_attlog_for_the_device(pg):
     cmd = DeviceCommand.objects.values('command', 'status').get(id=res['commandId'])
     assert cmd['command'] == 'DATA QUERY ATTLOG StartTime=2026-09-21 00:00:00\tEndTime=2026-09-21 23:59:59'
     poll = app.get('/iclock/getrequest?SN=PG-01')
-    assert f"C:{res['commandId']}:DATA QUERY ATTLOG" in poll.text
-    app.post('/iclock/devicecmd?SN=PG-01', f"ID={res['commandId']}&Return=0&CMD=DATA")
+    nonce = DeviceCommand.objects.get(id=res['commandId']).delivery_nonce
+    assert f"C:{nonce}:DATA QUERY ATTLOG" in poll.text
+    app.post('/iclock/devicecmd?SN=PG-01', f"ID={nonce}&Return=0&CMD=DATA")
     assert DeviceCommand.objects.get(id=res['commandId']).status == DeviceCommand.Status.ACKED
     assert reconcile_day(store, 'NOPE', '2026-09-21')['note'] == 'unknown device'
 
@@ -113,16 +116,39 @@ def test_reconcile_notes_for_inactive_and_non_adms_devices(pg):
 def test_resends_an_unacknowledged_command_once_after_the_ack_timeout_then_fails_it(pg):
     store, _ = pg
     cid = store.enqueue_command(C['device'], 'INFO')
+    nonce = lambda: DeviceCommand.objects.get(id=cid).delivery_nonce  # noqa: E731
     t0 = utc_ms(2026, 9, 21, 4)
-    assert store.pop_queued_commands(C['device'], dt_from_ms(t0)) == [{'id': cid, 'command': 'INFO'}]
+    first = store.pop_queued_commands(C['device'], dt_from_ms(t0))
+    assert first == [{'id': nonce(), 'command': 'INFO'}]
     assert store.pop_queued_commands(C['device'], dt_from_ms(t0 + 1000)) == []
     t1 = t0 + COMMAND_ACK_TIMEOUT_MS + 1000
-    assert store.pop_queued_commands(C['device'], dt_from_ms(t1)) == [{'id': cid, 'command': 'INFO'}]
+    second = store.pop_queued_commands(C['device'], dt_from_ms(t1))
+    assert second == [{'id': nonce(), 'command': 'INFO'}] and second[0]['id'] != first[0]['id']
+    assert store.ack_command(C['device'], first[0]['id'], 0) is False      # the stale delivery's id no longer matches
     t2 = t1 + COMMAND_ACK_TIMEOUT_MS + 1000
     assert store.pop_queued_commands(C['device'], dt_from_ms(t2)) == []
     assert DeviceCommand.objects.values('status', 'attempts').get(id=cid) == {'status': 'failed', 'attempts': 2}
-    store.ack_command(C['device'], cid, 0)
+    store.ack_command(C['device'], second[0]['id'], 0)
     assert DeviceCommand.objects.get(id=cid).status == DeviceCommand.Status.FAILED
+
+
+def test_commands_sent_before_the_upgrade_are_still_acknowledged_by_their_id(pg):
+    store, app = pg
+    c = DeviceCommand.objects.create(device_id=C['device'], command='INFO', status='sent', attempts=1)
+    app.post('/iclock/devicecmd?SN=PG-01', f'ID={c.id}&Return=0&CMD=INFO')
+    assert DeviceCommand.objects.get(id=c.id).status == DeviceCommand.Status.ACKED
+
+
+def test_clear_data_queued_by_another_code_path_is_never_delivered_without_the_opt_in(pg):
+    # The database allows CLEAR DATA (disposal); the gateway still refuses to send it unless
+    # GATEWAY_ALLOW_DANGEROUS_COMMANDS=true, whoever queued it, and fails it.
+    store, app = pg
+    wipe = DeviceCommand.objects.create(device_id=C['device'], command='CLEAR DATA')
+    ok = store.enqueue_command(C['device'], 'INFO')
+    text = app.get('/iclock/getrequest?SN=PG-01').text
+    assert 'CLEAR' not in text and ':INFO' in text
+    assert DeviceCommand.objects.get(id=wipe.id).status == DeviceCommand.Status.FAILED
+    assert DeviceCommand.objects.get(id=ok).status == DeviceCommand.Status.SENT
 
 
 def test_a_newline_smuggled_command_is_rejected_before_it_reaches_the_database(pg):
@@ -131,9 +157,8 @@ def test_a_newline_smuggled_command_is_rejected_before_it_reaches_the_database(p
         store.enqueue_command(C['device'], 'CHECK\nSHELL rm -rf /')
 
 
-def test_hikvision_device_registers_as_pending_in_postgres(pg):
+def test_an_unknown_hikvision_terminal_registers_nothing_in_postgres(pg):
     store, app = pg
     r = app.post('/hikvision/event?sn=PG-HIK-NEW', {'eventType': 'heartBeat'})
-    assert r.status == 403
-    assert Device.objects.values('vendor', 'protocol', 'status').get(serial_no='PG-HIK-NEW') == {
-        'vendor': 'hikvision', 'protocol': 'isapi', 'status': 'pending'}
+    assert (r.status, r.text) == (403, 'ERROR: device not registered')
+    assert not Device.objects.filter(serial_no='PG-HIK-NEW').exists()

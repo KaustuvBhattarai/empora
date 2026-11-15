@@ -3,19 +3,23 @@ plays the part of supertest's request(app)."""
 from __future__ import annotations
 
 import json
-import time
 
 import pytest
 from django.test import Client
 
+from hajiri.gateway import app as gateway_app
 from hajiri.gateway import runtime
 from hajiri.gateway.app import Gateway
 from hajiri.gateway.archive import RawArchive
-from hajiri.gateway.jsutil import iso_ms
+from hajiri.gateway.jsutil import iso_ms, utc_ms
 from hajiri.gateway.punch import Signer
 from hajiri.gateway.wsgi import GATEWAY_MIDDLEWARE, GATEWAY_URLCONF
 
 SIGNER = Signer.ephemeral_key()
+#: The gateway's clock in these tests: 20:00 Nepal time on 2026-09-21, the day the fixture punches were written for,
+#: so those punches are hours old and inside the gateway's time window (SEC-B-05 quarantines anything outside it).
+#: Tests that need "now" use npt_now(), which reads the same clock.
+FIXED_NOW_MS = utc_ms(2026, 9, 21, 14, 15)
 
 
 class Resp:
@@ -36,17 +40,24 @@ class GwClient:
         self.gw = gw
         self.c = Client()
 
-    def get(self, path: str, headers: dict | None = None) -> Resp:
+    def get(self, path: str, headers: dict | None = None, **environ) -> Resp:
+        """`environ` sets WSGI keys such as REMOTE_ADDR (the terminal's address; the test client's is 127.0.0.1)."""
         runtime.configure(self.gw)
-        return Resp(self.c.get(path, headers=headers or {}))
+        return Resp(self.c.get(path, headers=headers or {}, **environ))
 
     def post(self, path: str, body: str | bytes | dict = b'', content_type: str = 'text/plain',
-             headers: dict | None = None) -> Resp:
+             headers: dict | None = None, **environ) -> Resp:
         runtime.configure(self.gw)
         if isinstance(body, dict):
             body, content_type = json.dumps(body), 'application/json'
         data = body.encode('utf-8') if isinstance(body, str) else body
-        return Resp(self.c.generic('POST', path, data, content_type=content_type, headers=headers or {}))
+        return Resp(self.c.generic('POST', path, data, content_type=content_type, headers=headers or {}, **environ))
+
+
+@pytest.fixture(autouse=True)
+def gateway_clock(monkeypatch):
+    monkeypatch.setattr(gateway_app, 'now_ms', lambda: FIXED_NOW_MS)
+    return FIXED_NOW_MS
 
 
 @pytest.fixture(autouse=True)
@@ -68,5 +79,5 @@ def make_app():
 
 
 def npt_now(offset_ms: int = 0) -> str:
-    """Current Nepal wall-clock time as a device would print it."""
-    return iso_ms(int(time.time() * 1000) + 345 * 60_000 + offset_ms)[:19].replace('T', ' ')
+    """The gateway's current Nepal wall-clock time (FIXED_NOW_MS) as a device would print it."""
+    return iso_ms(FIXED_NOW_MS + 345 * 60_000 + offset_ms)[:19].replace('T', ' ')

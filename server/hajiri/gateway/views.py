@@ -21,10 +21,14 @@ from .app import BodyTooLarge, BodyUnreadable, GwRequest, GwResponse, plain
 from .runtime import current
 
 MB = 1024 * 1024
-#: Body limits per route prefix, as the TS body parsers were mounted.
+#: Body limits per route prefix, as the TS body parsers were mounted. A Hikvision request may carry a picture part,
+#: hence its larger limit; the event document itself is capped at hikvision.MAX_EVENT_BYTES (64 KB, SEC-B-03).
 LIMIT_FDATA = 10 * MB
 LIMIT_ICLOCK = 2 * MB
 LIMIT_HIKVISION = 10 * MB
+#: Refusals that count against a source address's failure budget (SourceLimiter): unknown or unauthenticated
+#: devices, unreadable, oversized or malformed requests.
+_FAILURE_STATUSES = frozenset({400, 403, 404, 413, 415})
 
 
 def _decompress(data: bytes, encoding: str, limit: int) -> bytes:
@@ -77,11 +81,13 @@ def _decode_text(data: bytes, content_type: str) -> str:
     return data.decode(cs, 'replace')
 
 
-def _gw_request(request, body: bytes = b'', text: str = '') -> GwRequest:
+def _gw_request(request, body: bytes = b'', text: str = '', gw=None) -> GwRequest:
     headers = {k.lower(): v for k, v in request.headers.items()}
     qs = request.META.get('QUERY_STRING', '')
+    source = (gw or current()).client_ip(request.META.get('REMOTE_ADDR'), request.META.get('HTTP_X_FORWARDED_FOR'))
     return GwRequest(method=request.method, path=request.path, url=request.path + (f'?{qs}' if qs else ''),
-                     query={k: request.GET.getlist(k) for k in request.GET.keys()}, headers=headers, body=body, text=text)
+                     query={k: request.GET.getlist(k) for k in request.GET.keys()}, headers=headers, body=body, text=text,
+                     source_ip=source)
 
 
 def _http(resp: GwResponse, method: str) -> HttpResponse:
@@ -102,7 +108,12 @@ def _route(methods: dict[str, str], body: str | None = None, limit: int = 0):
     def view(request):
         method = 'GET' if request.method == 'HEAD' else request.method
         gw = current()
-        req = _gw_request(request)
+        req = _gw_request(request, gw=gw)
+        # Rate limit per source address before the body is even read (SEC-B-03, B-06).
+        if not gw.limiter.allow(req.source_ip or 'unknown'):
+            resp = plain('ERROR: too many requests, retry later', 429)
+            gw.log_request(req, resp.status)
+            return _http(resp, request.method)
         try:
             handler = methods.get(method)
             if handler is None:
@@ -116,6 +127,8 @@ def _route(methods: dict[str, str], body: str | None = None, limit: int = 0):
                 resp = getattr(gw, handler)(req)
         except Exception as exc:  # noqa: BLE001 - devices get plain text whatever went wrong
             resp = gw.error_response(exc, request.path)
+        if resp.status in _FAILURE_STATUSES:
+            gw.limiter.failed(req.source_ip or 'unknown')
         gw.log_request(req, resp.status)
         return _http(resp, request.method)
 
@@ -144,7 +157,7 @@ def public_key(request):
         resp = _not_found(request)
     else:
         resp = GwResponse(200, gw.signer.public_key_pem)
-    req = _gw_request(request)
+    req = _gw_request(request, gw=gw)
     gw.log_request(req, resp.status)
     return _http(resp, request.method)
 

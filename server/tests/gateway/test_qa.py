@@ -1,4 +1,5 @@
 """Port of apps/gateway/src/qa.test.ts."""
+import errno
 import hashlib
 import json
 import os
@@ -66,25 +67,34 @@ class TestCommandSafety:
     def test_refuses_multiline_zero_width_and_case_varied_shell_and_control_device(self):
         for cmd, msg in [('DATA UPDATE USERINFO PIN=1\nSHELL reboot', 'single line'), ('CHECK\r\nSHELL ls', 'single line'),
                          ('​SHELL ls', 'SHELL'), ('\u0000shell ls', 'SHELL'), ('  Shell', 'SHELL'),
-                         ('CONTROL DEVICE 010101FF05', 'dangerous'), ('', 'empty')]:
+                         ('CONTROL DEVICE 010101FF05', 'dangerous'), ('', 'empty'), ('REBOOT\u200b', 'allow-list'),
+                         ('check', 'allow-list'), (' INFO', 'allow-list'), ('DATA UPDATE USERINFO PIN=1\tName=Sita\tPri=14', 'allow-list'),
+                         ('DATA UPDATE USERINFO PIN=1;2\tName=Sita', 'allow-list'), ('SET OPTION WebServerURL=x', 'allow-list')]:
             with pytest.raises(CommandRefused, match=msg):
                 assert_allowed_command(cmd)
-        assert_allowed_command('CONTROL DEVICE 010101FF05', True)
+        # An allow-list, not a deny-list (SEC-B-20): the opt-in only unlocks CLEAR DATA, never an unknown verb.
+        with pytest.raises(CommandRefused, match='allow-list'):
+            assert_allowed_command('CONTROL DEVICE 010101FF05', True)
         assert_allowed_command('DATA UPDATE USERINFO PIN=1\tName=Sita\tPri=0')
+        assert_allowed_command('DATA QUERY ATTLOG StartTime=2026-09-21 00:00:00\tEndTime=2026-09-21 23:59:59')
 
     def test_resends_an_unacknowledged_command_once_after_the_ack_timeout_then_fails_it(self, qa):
         store, device_id = qa
-        cid = store.enqueue_command(device_id, 'CHECK')
+        store.enqueue_command(device_id, 'CHECK')
         t0 = utc_ms(2026, 9, 21, 4)
-        assert store.pop_queued_commands(device_id, dt_from_ms(t0)) == [{'id': cid, 'command': 'CHECK'}]
+        first = store.pop_queued_commands(device_id, dt_from_ms(t0))
+        assert first == [{'id': store.commands[0].nonce, 'command': 'CHECK'}]
         assert store.pop_queued_commands(device_id, dt_from_ms(t0 + 60_000)) == []
         t1 = t0 + COMMAND_ACK_TIMEOUT_MS + 1000
-        assert store.pop_queued_commands(device_id, dt_from_ms(t1)) == [{'id': cid, 'command': 'CHECK'}]
+        second = store.pop_queued_commands(device_id, dt_from_ms(t1))
+        # Re-delivered with a fresh nonce: an acknowledgement of the first delivery no longer completes it.
+        assert second == [{'id': store.commands[0].nonce, 'command': 'CHECK'}] and second[0]['id'] != first[0]['id']
+        assert store.ack_command(device_id, first[0]['id'], 0) is False
         t2 = t1 + COMMAND_ACK_TIMEOUT_MS + 1000
         assert store.pop_queued_commands(device_id, dt_from_ms(t2)) == []
         assert (store.commands[0].status, store.commands[0].attempts) == ('failed', 2)
         # a late ack for a failed command is ignored
-        store.ack_command(device_id, cid, 0)
+        store.ack_command(device_id, second[0]['id'], 0)
         assert store.commands[0].status == 'failed'
 
 
@@ -99,13 +109,22 @@ class TestTimeValidation:
             device_time_to_utc('2026-02-30 10:00:00', 345)
         assert parse_iso_with_offset('2026-02-30T10:00:00+05:45') is None
 
-    def test_accepts_very_old_buffered_punches_without_skew_flags(self, qa, make_app):
+    def test_quarantines_very_old_buffered_punches_for_review(self, qa, make_app):
+        # SEC-B-05: older than the backlog window (35 days by default) is held for HR, not counted.
         store, _ = qa
         app = make_app(store, max_clock_skew_min=10)
         r = attlog(app, 'DEMO-01', '1\t2024-01-05 10:00:00\t0\t1\n')
         assert r.text == 'OK: 1'
-        assert 'clockSkew' not in store.punches[0].raw
+        assert store.punches == []
+        held = store.quarantine[0]
+        assert (held.reason, held.detail['maxAgeDays'], 'clockSkew' in held.punch.raw) == ('stale', 35, False)
         assert store.devices['DEMO-01'].clock_drift_sec is None   # old replays never update drift
+
+    def test_a_backlog_inside_the_window_is_counted_without_review(self, qa, make_app):
+        store, _ = qa
+        app = make_app(store)
+        attlog(app, 'DEMO-01', '1\t2026-08-20 10:00:00\t0\t1\n')      # 32 days old: a terminal back after an outage
+        assert len(store.punches) == 1 and store.quarantine == []
 
     def test_honours_the_per_device_timezone_offset(self, qa, make_app):
         store, _ = qa
@@ -126,7 +145,7 @@ class _DownStore(MemoryStore):
 
 class TestStorageOutage:
     def test_returns_503_plain_text_when_the_store_is_unreachable_so_the_terminal_retries(self, make_app):
-        err = ConnectionRefusedError(61, 'connect ECONNREFUSED 127.0.0.1:5433')
+        err = ConnectionRefusedError(errno.ECONNREFUSED, 'connect ECONNREFUSED 127.0.0.1:5433')
         r = attlog(make_app(_DownStore(err)), 'DEMO-01', '1\t2026-09-21 10:17:03\t0\t1\n')
         assert r.status == 503
         assert r.text.startswith('ERROR')
@@ -176,10 +195,16 @@ class TestHikvisionKeyXmlMultipart:
         assert app.post('/hikvision/event?sn=HIK-01', later, headers={'x-device-key': 's3cret'}).status == 200
         assert len(store.punches) == 2
 
-    def test_adms_devices_are_not_blocked_by_a_configured_key(self, qa, make_app):
+    def test_a_configured_key_is_enforced_on_the_adms_endpoints_too(self, qa, make_app):
+        # SEC-B-02: a device with a key must present it on every endpoint it may use.
         store, _ = qa
-        store.devices['DEMO-01'].comm_key_hash = 'abc'
-        assert attlog(make_app(store), 'DEMO-01', '1\t2026-09-21 10:17:03\t0\t1\n').status == 200
+        store.devices['DEMO-01'].comm_key_hash = hashlib.sha256(b's3cret').hexdigest()
+        app = make_app(store)
+        assert attlog(app, 'DEMO-01', '1\t2026-09-21 10:17:03\t0\t1\n').status == 403
+        assert app.get('/iclock/getrequest?SN=DEMO-01').status == 403
+        assert store.punches == []
+        r = app.post('/iclock/cdata?SN=DEMO-01&table=ATTLOG', '1\t2026-09-21 10:17:03\t0\t1\n', headers={'x-device-key': 's3cret'})
+        assert (r.status, len(store.punches)) == (200, 1)
 
     def test_parses_xml_events_from_older_firmware_and_ingests_them(self, qa, make_app):
         store, _ = qa

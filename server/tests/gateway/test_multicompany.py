@@ -30,8 +30,11 @@ def group(make_app):
     beta = Company.objects.create(code='BETA', name_en='Beta', group=g)
     ea = Employee.objects.create(company=alpha, emp_code='A1', name_en='Asha')
     eb = Employee.objects.create(company=beta, emp_code='B1', name_en='Bina')
-    da = Device.objects.create(company=alpha, serial_no='ALPHA-01', vendor='zkteco', protocol='adms', status='active')
-    db_ = Device.objects.create(company=beta, serial_no='BETA-01', vendor='zkteco', protocol='adms', status='active')
+    # Bound to the test client's address, as an administrator would have confirmed them.
+    da = Device.objects.create(company=alpha, serial_no='ALPHA-01', vendor='zkteco', protocol='adms', status='active',
+                               source_cidr='127.0.0.1/32')
+    db_ = Device.objects.create(company=beta, serial_no='BETA-01', vendor='zkteco', protocol='adms', status='active',
+                                source_cidr='127.0.0.1/32')
     for e in (ea, eb):
         ConsentRecord.objects.create(employee=e, purpose='attendance', modality='fingerprint', notice_version='v1')
     store = PostgresStore()
@@ -86,18 +89,22 @@ def test_a_terminal_cannot_acknowledge_or_receive_a_sister_companys_commands(gro
     cid = store.enqueue_command(str(group['db'].id), 'INFO')
     assert app.get('/iclock/getrequest?SN=ALPHA-01').text == 'OK'
     assert DeviceCommand.objects.get(id=cid).status == DeviceCommand.Status.QUEUED
-    assert app.get('/iclock/getrequest?SN=BETA-01').text == f'C:{cid}:INFO\n'
-    app.post('/iclock/devicecmd?SN=ALPHA-01', f'ID={cid}&Return=0&CMD=INFO')
+    nonce = DeviceCommand.objects.get(id=cid).delivery_nonce
+    assert nonce is None
+    text = app.get('/iclock/getrequest?SN=BETA-01').text
+    nonce = DeviceCommand.objects.get(id=cid).delivery_nonce
+    assert text == f'C:{nonce}:INFO\n'
+    app.post('/iclock/devicecmd?SN=ALPHA-01', f'ID={nonce}&Return=0&CMD=INFO')
     assert DeviceCommand.objects.get(id=cid).status == DeviceCommand.Status.SENT
-    app.post('/iclock/devicecmd?SN=BETA-01', f'ID={cid}&Return=0&CMD=INFO')
+    app.post('/iclock/devicecmd?SN=BETA-01', f'ID={nonce}&Return=0&CMD=INFO')
     assert DeviceCommand.objects.get(id=cid).status == DeviceCommand.Status.ACKED
 
 
-def test_a_pending_terminal_belongs_to_no_company_and_maps_nobody(group):
-    assert group['app'].get('/iclock/cdata?SN=NEW-01&options=all').text == 'OK'
-    d = Device.objects.get(serial_no='NEW-01')
-    assert d.company_id is None and d.status == Device.Status.PENDING
-    assert Device.objects.for_company(group['alpha'].id).filter(serial_no='NEW-01').count() == 0
+def test_an_unknown_terminal_creates_no_device_for_any_company(group):
+    # SEC-B-06: no self-registration; a terminal is added on the Devices page by its company first.
+    r = group['app'].get('/iclock/cdata?SN=NEW-01&options=all')
+    assert (r.status, r.text) == (403, 'ERROR: device not registered')
+    assert not Device.objects.filter(serial_no='NEW-01').exists()
 
 
 def test_reconcile_command_can_be_limited_to_one_company(group, capsys):
@@ -127,8 +134,9 @@ def test_the_same_record_twice_is_a_duplicate_not_an_error(group):
 
 
 def test_ingest_costs_a_fixed_number_of_queries_per_line(group):
-    """Per punch: savepoint + insert, near-duplicate check, PIN lookup and one or two recompute upserts (a punch
-    near midnight also touches the previous day), so at most 8 statements per line and nothing per request that grows."""
+    """Per punch: savepoint, the device-PIN advisory lock, one duplicate check (punch_event and quarantine), insert and
+    release, the PIN lookup (which also reads the payroll lock) and one or two recompute upserts (a punch near midnight
+    also touches the previous day), so at most 8 statements per line and nothing per request that grows."""
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 

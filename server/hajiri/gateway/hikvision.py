@@ -146,64 +146,150 @@ def _reject_constant(_name):
 
 
 def _json(text: str):
-    """JSON.parse: no NaN/Infinity literals."""
-    return json.loads(text, parse_constant=_reject_constant)
+    """JSON.parse: no NaN/Infinity literals. Nesting too deep for the decoder is "not JSON" too."""
+    try:
+        return json.loads(text, parse_constant=_reject_constant)
+    except RecursionError:
+        raise ValueError('JSON nested too deeply') from None
+
+
+#: The event document (a JSON or XML body, or the event part of a multipart request) may be at most this long. Real
+#: events are a few kilobytes; pictures travel in their own multipart part, which is discarded unread (SEC-B-03).
+MAX_EVENT_BYTES = 64 * 1024
+
+
+class EventTooLarge(ValueError):
+    """The event document is longer than MAX_EVENT_BYTES (answered with 413)."""
+
+
+class UnsupportedEventBody(ValueError):
+    """The body is neither JSON nor XML, nor a multipart request carrying one (answered with 400)."""
+
+
+def _is_picture(name: str, part: dict) -> bool:
+    return bool(re.search(r'picture|image', name, re.IGNORECASE) or re.search(r'image/', part['headers'], re.IGNORECASE))
+
+
+def _event_from_text(text: str):
+    """JSON or XML text -> the event dict (None for XML that is not an event); UnsupportedEventBody otherwise."""
+    if text.startswith('<'):
+        return xml_event_to_json(text)
+    if text[:1] in ('{', '['):
+        try:
+            return _json(text)
+        except ValueError:
+            pass
+    raise UnsupportedEventBody('event body must be JSON or XML')
 
 
 def extract_event_json(body: bytes, content_type: str):
-    """Extract the event JSON from a JSON or multipart request. Returns None when nothing parseable is present."""
+    """Extract the event JSON from a JSON, XML or multipart request. Returns None when there is nothing to parse (an
+    empty body, or a multipart request with only a picture). Raises EventTooLarge for an event document over
+    MAX_EVENT_BYTES and UnsupportedEventBody for a body that is neither JSON nor XML, before any parsing work."""
     if re.search(r'multipart/', content_type, re.IGNORECASE):
+        unparsed = False
         for name, part in parse_multipart(body, content_type).items():
-            if re.search(r'picture|image', name, re.IGNORECASE) or re.search(r'image/', part['headers'], re.IGNORECASE):
+            if _is_picture(name, part):
                 continue   # photos are discarded (plan §8.9 opt-in)
+            if len(part['data']) > MAX_EVENT_BYTES:
+                raise EventTooLarge()
             text = js_trim(part['data'].decode('utf-8', 'replace'))
-            if text.startswith('<'):
-                return xml_event_to_json(text)
             try:
-                return _json(text)
-            except ValueError:
-                pass
+                return _event_from_text(text)
+            except UnsupportedEventBody:
+                unparsed = True
+        if unparsed:
+            raise UnsupportedEventBody('no JSON or XML event part')
         return None
+    if len(body) > MAX_EVENT_BYTES:
+        raise EventTooLarge()
     text = js_trim(body.decode('utf-8', 'replace'))
     if not text:
         return None
-    if text.startswith('<'):
-        return xml_event_to_json(text)
-    try:
-        return _json(text)
-    except ValueError:
-        return None
+    return _event_from_text(text)
 
 
 XML_FIELDS = ('ipAddress', 'dateTime', 'eventType', 'serialNo', 'deviceID')
 XML_ACE_FIELDS = ('deviceName', 'majorEventType', 'subEventType', 'employeeNoString', 'employeeNo', 'cardNo', 'serialNo',
                   'deviceID', 'currentVerifyMode', 'attendanceStatus')
 
+_TAG_NAME = re.compile(r'\S*')
 
-def _xml_text(xml: str, tag: str) -> str | None:
-    m = re.search(f'<{tag}(?:\\s[^>]*)?>([^<]*)</{tag}>', xml, re.IGNORECASE)
-    if not m:
-        return None
-    v = m.group(1).replace('&amp;', '&').replace('&lt;', '<').replace('&gt;', '>').replace('&quot;', '"').replace('&apos;', "'")
+
+@dataclass
+class _XmlScan:
+    #: Leaf elements <name ...>text</name> in document order: (offset of the start tag, lower-case name, raw text).
+    leaves: list = field(default_factory=list)
+    alert: bool = False                     # an <EventNotificationAlert> start tag was seen
+    ace_start: int = -1                     # offset just after the first <AccessControllerEvent> start tag
+    ace_end: int = -1                       # offset of the first </AccessControllerEvent> after it
+
+
+def _scan_xml(xml: str) -> _XmlScan:
+    """One forward pass over the document with str.find: each character is looked at a bounded number of times, so
+    the cost is linear in the input whatever it contains. (The regular expressions this replaced backtracked
+    quadratically on start tags that are never closed, which let one unauthenticated request stall the gateway,
+    SEC-B-03.) A start tag is `<name>` or `<name attributes>`, an end tag is exactly `</name>`; names compare
+    case-insensitively, as the regexes did."""
+    out = _XmlScan()
+    pos = 0
+    prev = None        # the start tag just before: (offset, lower-case name, offset after its '>')
+    while True:
+        lt = xml.find('<', pos)
+        if lt == -1:
+            break
+        gt = xml.find('>', lt + 1)
+        if gt == -1:
+            break      # no tag can complete after this point
+        token = xml[lt + 1:gt]
+        if token[:1] == '/':
+            name = token[1:].lower()
+            if prev is not None and name == prev[1]:
+                out.leaves.append((prev[0], name, xml[prev[2]:lt]))
+            if name == 'accesscontrollerevent' and out.ace_start != -1 and out.ace_end == -1:
+                out.ace_end = lt
+            prev = None
+        else:
+            # The name runs to the first whitespace, so `<name>` and `<name attributes>` both qualify, while
+            # `<name/>` does not (its name is 'name/'), exactly as `<name(?:\s[^>]*)?>` behaved.
+            name = _TAG_NAME.match(token).group().lower()
+            prev = (lt, name, gt + 1)
+            if name == 'eventnotificationalert':
+                out.alert = True
+            elif name == 'accesscontrollerevent' and out.ace_start == -1:
+                out.ace_start = gt + 1
+        pos = gt + 1
+    return out
+
+
+def _xml_value(raw: str) -> str:
+    v = raw.replace('&amp;', '&').replace('&lt;', '<').replace('&gt;', '>').replace('&quot;', '"').replace('&apos;', "'")
     return js_trim(v)
+
+
+def _first_leaves(leaves, wanted: tuple[str, ...], lo: int = -1, hi: int | None = None) -> dict:
+    """The first leaf of each wanted name whose start tag lies in (lo, hi), keyed by the name as spelled in `wanted`."""
+    by_lower = {w.lower(): w for w in wanted}
+    out: dict = {}
+    for offset, name, raw in leaves:
+        if offset <= lo or (hi is not None and offset >= hi):
+            continue
+        key = by_lower.get(name)
+        if key is not None and key not in out:
+            out[key] = _xml_value(raw)
+    return out
 
 
 def xml_event_to_json(xml: str) -> dict | None:
     """Older firmware posts <EventNotificationAlert> XML (Appendix C). Only the fields the attendance filter needs are
-    extracted, into the same shape as the JSON payload, so one parser serves both formats."""
-    if not re.search(r'<EventNotificationAlert[\s>]', xml, re.IGNORECASE):
+    extracted, into the same shape as the JSON payload, so one parser serves both formats. Top-level fields are the
+    first element of that name anywhere in the document; AccessControllerEvent fields come from inside its element."""
+    scan = _scan_xml(xml)
+    if not scan.alert:
         return None
-    out: dict = {'fromXml': True}
-    for f in XML_FIELDS:
-        v = _xml_text(xml, f)
-        if v is not None:
-            out[f] = v
-    m = re.search(r'<AccessControllerEvent[\s>]([\s\S]*?)</AccessControllerEvent>', xml, re.IGNORECASE)
-    if m:
-        ace = {}
-        for f in XML_ACE_FIELDS:
-            v = _xml_text(m.group(1), f)
-            if v is not None:
-                ace[f] = v
-        out['AccessControllerEvent'] = ace
+    found = _first_leaves(scan.leaves, XML_FIELDS)
+    out: dict = {'fromXml': True, **{f: found[f] for f in XML_FIELDS if f in found}}
+    if scan.ace_start != -1 and scan.ace_end != -1:
+        ace = _first_leaves(scan.leaves, XML_ACE_FIELDS, scan.ace_start - 1, scan.ace_end)
+        out['AccessControllerEvent'] = {f: ace[f] for f in XML_ACE_FIELDS if f in ace}
     return out
