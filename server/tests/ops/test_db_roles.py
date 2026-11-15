@@ -114,3 +114,20 @@ def test_every_table_has_a_decision_about_the_runtime_role(db):
     # A narrower decision is applied by the provisioning SQL, which therefore names every such table.
     assert [t for t in NARROWER if f'public.{t}' not in SQL] == []
 
+
+
+def test_a_change_the_grants_refuse_reads_like_the_trigger():
+    """With the roles on, PostgreSQL refuses a change to an append-only table on the runtime role's grants, before the
+    table's trigger runs: the response says what the trigger says. Any other refused privilege (a missing grant, DDL as
+    the runtime role) stays a server fault. The run as the runtime role exercises it against PostgreSQL
+    (tests/web/test_deploy_hardening.py)."""
+    from psycopg import errors as pg
+
+    from hajiri.core.errors import ConflictError, error_body, from_db_error
+    for table in ('audit_log', 'punch_event', 'salary_assignment_history', 'punch_signing_key'):
+        got = from_db_error(pg.InsufficientPrivilege(f'permission denied for table {table}'))
+        assert isinstance(got, ConflictError)
+        assert error_body(got) == {'error': 'This record cannot be changed or deleted. Record a correction instead.'}
+    for message in ('permission denied for table company', 'must be owner of table employee',
+                    'permission denied for schema public'):
+        assert from_db_error(pg.InsufficientPrivilege(message)) is None

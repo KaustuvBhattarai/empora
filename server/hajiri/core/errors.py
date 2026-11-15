@@ -1,5 +1,8 @@
 """Typed errors carrying an HTTP status; views and the error middleware turn them into responses."""
 import logging
+import re
+
+from hajiri.db.privileges import NARROWER
 
 log = logging.getLogger('hajiri.errors')
 
@@ -78,14 +81,21 @@ _DB_ERRORS = {
 # What the schema's triggers raise (P0001), as a person should read it. The raw trigger text can name tables and
 # operations, so only these reach a response and anything else becomes 'operation not allowed' (SEC-B-21).
 _LOCKED_RUN = 'This payroll run is locked. Make the change in a supplementary run.'
+_APPEND_ONLY = 'This record cannot be changed or deleted. Record a correction instead.'
 _TRIGGER_MESSAGES = (
     ('payroll run is locked', _LOCKED_RUN),
     ('locked payroll run', _LOCKED_RUN),
-    ('is append-only', 'This record cannot be changed or deleted. Record a correction instead.'),
+    ('is append-only', _APPEND_ONLY),
     ('an issued letter cannot be deleted', 'an issued letter cannot be deleted; void it instead'),
     ('an issued letter cannot be changed', 'an issued letter cannot be changed; void it and issue a new one'),
     ('the employee must belong to the same company', 'the employee must belong to the same company'),
 )
+
+# With the least-privileged roles (SEC-B-13), PostgreSQL refuses a change to a table the runtime role may not change
+# (hajiri/db/privileges.py NARROWER: the append-only and integrity tables) on its grants (42501), before the table's
+# trigger runs; the person reads what the trigger says. Any other refused privilege is a server fault (a missing grant,
+# DDL as the runtime role) and stays a 500, with the details in the log.
+_PRIVILEGE_REFUSED = re.compile(r'permission denied for table "?(\w+)"?')
 
 
 def from_db_error(exc: BaseException) -> HttpError | None:
@@ -108,6 +118,13 @@ def from_db_error(exc: BaseException) -> HttpError | None:
         message = next((text for key, text in _TRIGGER_MESSAGES if key in raw), 'operation not allowed')
         log.info('database refused an operation: %s', raw)
         return ConflictError(message)
+    if code == '42501':
+        raw = (getattr(diag, 'message_primary', None) if diag else None) or str(cause).split('\n')[0]
+        refused = _PRIVILEGE_REFUSED.search(raw)
+        if refused and refused.group(1) in NARROWER:
+            log.warning('the database role refused a change: %s', raw)
+            return ConflictError(_APPEND_ONLY)
+        return None
     if code in _DB_ERRORS:
         status, message = _DB_ERRORS[code]
         log.info('database error %s (%s)%s', code, message, f' on {constraint}' if constraint else '')
