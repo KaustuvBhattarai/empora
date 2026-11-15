@@ -28,9 +28,11 @@ export default function FieldVisitsPage() {
   const b = breaks.data?.breaks ?? [];
   const exportCsv = async () => {
     try {
+      // The export matches what is on screen, including "Over limit only" for breaks.
+      const longOnly = view === 'breaks' && overOnly;
       await download(
-        `/field/${view}?from=${from}&to=${to}&format=csv`,
-        `${view === 'visits' ? 'field-visits' : 'breaks'}-${from}-${to}.csv`,
+        `/field/${view}?from=${from}&to=${to}&format=csv${longOnly ? '&overOnly=1' : ''}`,
+        `${view === 'visits' ? 'field-visits' : longOnly ? 'long-breaks' : 'breaks'}-${from}-${to}.csv`,
       );
     } catch (e) {
       toast.err(e, 'Export failed');
