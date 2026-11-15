@@ -25,7 +25,7 @@ from engines.payroll import amount_in_words_en, format_npr, optimum_cit
 from engines.payroll.numeric import ENGINE_CONTEXT, D, js_str, to_dp, to_fixed
 
 from hajiri.core.audit import audit
-from hajiri.core.auth import MODULE_ROLES, AuthUser, company_id_of, has_module
+from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_not_self, company_id_of, has_module, is_self
 from hajiri.core.bsdate import bs_label
 from hajiri.core.clock import npt_today
 from hajiri.core.crypto import field_cipher
@@ -393,6 +393,7 @@ def put_opening(user: AuthUser, body: dict) -> dict:
     b = parse_opening(body)
     company_id = company_id_of(user)
     assert_employee(company_id, b['employeeId'])
+    assert_not_self(user, b['employeeId'], 'another HR user must record your own opening balances')
     save_opening(company_id, user.id, b)
     return {'ok': True}
 
@@ -405,6 +406,7 @@ def delete_opening(user: AuthUser, id_: str) -> dict:
          .values('employee_id', 'fiscal_year_start').first())
     if not d:
         raise NotFoundError('opening balance not found')
+    assert_not_self(user, d['employee_id'], 'another HR user must change your own opening balances')
     PayrollOpeningBalance.objects.filter(pk=oid).delete()
     audit('delete', 'payroll_opening_balance', actor_id=user.id, row_id=oid,
           before={'employee_id': str(d['employee_id']), 'fiscal_year_start': d['fiscal_year_start']})
@@ -438,6 +440,9 @@ def import_openings(user: AuthUser, text: str | None) -> dict:
         employee_id = by_code.get(str(rec.get('emp_code', '')).lower())
         if not employee_id:
             errors.append({'row': i + 1, 'message': f"no employee with code {rec.get('emp_code', '')}"})
+            continue
+        if is_self(user, employee_id):
+            errors.append({'row': i + 1, 'message': 'your own opening balances are recorded by another HR user'})
             continue
 
         def num(k):
@@ -496,6 +501,7 @@ def apply_cit(user: AuthUser, body: dict) -> dict:
     b = plain(validate(ApplyCitIn, body))
     company_id = company_id_of(user)
     emp = assert_employee(company_id, b['employeeId'])
+    assert_not_self(user, b['employeeId'], 'another HR user must apply CIT to your own declaration')
     fy = current_fiscal_year_start()
     today = ad_to_bs(_today())
     from_index = fy_month(b.get('fromBsMonth') or today.month)

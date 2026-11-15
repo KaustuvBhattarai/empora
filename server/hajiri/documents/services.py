@@ -19,7 +19,7 @@ from django.db.models import Count, Exists, F, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce, Now
 
 from hajiri.core.audit import audit
-from hajiri.core.auth import AuthUser, company_id_of, has_role
+from hajiri.core.auth import AuthUser, assert_not_self, company_id_of, has_role, is_self
 from hajiri.core.bsdate import bs_label
 from hajiri.core.clock import now as clock_now
 from hajiri.core.clock import npt_today as npt_date
@@ -436,6 +436,8 @@ def add_document(user: AuthUser, employee_id: str, body: dict) -> dict:
     hr = is_hr(user)
     if not hr and user.employee_id != eid:
         raise ForbiddenError('you can only upload your own documents')
+    # HR's uploads count as verified, except to HR's own record: another HR user verifies those (SEC-A-02).
+    verifies = hr and not is_self(user, eid)
     emp = employee_row(company_id, eid)
     c = (DocumentCategory.objects.for_company(company_id).filter(pk=b['categoryId'])
          .values('name', 'employee_can_upload', 'expiry_required', 'visible_to_employee', 'active').first())
@@ -462,16 +464,16 @@ def add_document(user: AuthUser, employee_id: str, body: dict) -> dict:
             EmployeeDocument.objects.filter(pk=replaces).update(is_current=False)
         d = EmployeeDocument.objects.create(
             company_id=company_id, employee_id=eid, category_id=b['categoryId'], title=b['title'], file_id=b['fileId'],
-            version=version, replaces_id=replaces, status=DocStatus.VERIFIED if hr else DocStatus.PENDING,
+            version=version, replaces_id=replaces, status=DocStatus.VERIFIED if verifies else DocStatus.PENDING,
             expiry_date=expiry, visible_to_employee=visible if hr else True, notes=b.get('notes'),
-            uploaded_by_id=user.id, verified_by_id=user.id if hr else None, verified_at=clock_now() if hr else None)
+            uploaded_by_id=user.id, verified_by_id=user.id if verifies else None, verified_at=clock_now() if verifies else None)
         doc_id = str(d.id)
         attach_file(company_id=company_id, file_id=b['fileId'], user_id=user.id, purpose='employee_document',
                     attached_to=f'employee_document:{doc_id}')
         audit('create', 'employee_document', actor_id=user.id, row_id=doc_id,
               after={'employeeId': eid, 'categoryId': b['categoryId'], 'title': b['title'], 'version': version,
                      'expiryDate': expiry})
-        if not hr:
+        if not verifies:
             notify_role(company_id, 'hr', template='document.uploaded', title='Document to verify',
                         body=f"{emp['name_en']} ({emp['emp_code']}) uploaded {b['title']}.",
                         payload={'documentId': doc_id, 'employeeId': eid})
@@ -746,6 +748,7 @@ def issue_letter(user: AuthUser, body: dict) -> dict:
         if not tpl or not tpl['active']:
             raise NotFoundError('template not found')
         employee_row(company_id, b['employeeId'])
+        assert_not_self(user, b['employeeId'], 'another HR user must issue a letter to you; request it from My documents')
         purpose, addressed_to = b.get('purpose'), b.get('addressedTo')
         if request_id:
             q = (_requests(company_id).select_for_update().filter(pk=request_id)

@@ -407,7 +407,8 @@ def manual(user: AuthUser, body: dict) -> tuple[int, dict]:
     """HR manual entry with a reason; audited; day recomputed."""
     require_module(user, 'attendance')
     b = plain(validate(ManualIn, body))
-    if b['employeeId'] == user.employee_id and not has_role(user, 'admin'):
+    # Nobody adds punches to their own attendance, administrators included (SEC-A-02, SEC-C-03).
+    if b['employeeId'] == user.employee_id:
         raise ForbiddenError('someone else must add punches to your own attendance')
     company_id = company_id_of(user)
     emp_code = Employee.objects.for_company(company_id).filter(pk=b['employeeId']).values_list('emp_code', flat=True).first()

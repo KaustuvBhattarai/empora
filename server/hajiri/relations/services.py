@@ -33,7 +33,7 @@ from django.db.models import (
 from django.db.models.functions import Coalesce, Now
 
 from hajiri.core.audit import audit
-from hajiri.core.auth import AuthUser, company_id_of, has_role
+from hajiri.core.auth import AuthUser, assert_not_self, company_id_of, has_role
 from hajiri.core.bsdate import bs_label
 from hajiri.core.clock import now as _now, npt_today
 from hajiri.core.collation import collate_key
@@ -743,6 +743,15 @@ def load_case(user: AuthUser, id_: str, lock: bool = False) -> dict:
     return _case_row(r)
 
 
+def load_hr_case(user: AuthUser, id_: str, lock: bool = False) -> dict:
+    """A case HR acts on. A case about the HR user themself does not exist for them as HR (SEC-A-02): another HR user
+    handles it, and they see it only as its subject, once HR has asked them to respond or has decided."""
+    k = load_case(user, id_, lock)
+    if user.employee_id and user.employee_id == k['employee_id']:
+        raise NotFoundError('case not found')
+    return k
+
+
 def _case_order(qs):
     return qs.order_by(_flag(Q(status__in=(CStatus.DECIDED, CStatus.WITHDRAWN))), '-created_at')
 
@@ -751,6 +760,8 @@ def list_cases(user: AuthUser, query: dict | None = None) -> dict:
     _require_hr(user)
     q = plain(validate(CasesQueryIn, _q(query)))
     rs = apply(CaseFilter, q, cases(company_id_of(user)))
+    if user.employee_id:
+        rs = rs.exclude(employee_id=user.employee_id)    # never the HR user's own case (SEC-A-02)
     return {'cases': [case_view(_case_row(k), False) for k in _case_order(rs)[:500]]}
 
 
@@ -766,11 +777,12 @@ def my_cases(user: AuthUser) -> dict:
 def case_detail(user: AuthUser, id_: str) -> dict:
     k = load_case(user, parse_uuid(id_))
     own = user.employee_id == k['employee_id']
-    if not is_hr(user) and not (own and k['status'] in VISIBLE_TO_EMPLOYEE):
+    # The subject (HR or not) sees only the employee view of their own case, once it is visible to them.
+    if (own and k['status'] not in VISIBLE_TO_EMPLOYEE) or (not own and not is_hr(user)):
         raise NotFoundError('case not found')
     if not own:
         audit('view', 'disciplinary_case', actor_id=user.id, row_id=k['id'])
-    return {'case': case_view(k, own and not is_hr(user))}
+    return {'case': case_view(k, own)}
 
 
 def open_case(user: AuthUser, body: dict) -> dict:
@@ -806,7 +818,7 @@ def show_cause(user: AuthUser, id_: str, body: dict) -> dict:
     if b['responseDue'] < today():
         raise BadRequestError('the response deadline has already passed')
     with transaction.atomic():
-        k = load_case(user, id_, lock=True)
+        k = load_hr_case(user, id_, lock=True)
         if k['status'] != CStatus.OPEN:
             raise ConflictError('a show-cause notice was already sent' if k['status'] == CStatus.SHOW_CAUSE else f"this case is {k['status']}")
         _update_case(k, status=CStatus.SHOW_CAUSE, show_cause_at=Now(), response_due=b['responseDue'],
@@ -856,7 +868,7 @@ def decide_case(user: AuthUser, id_: str, body: dict) -> dict:
     id_ = parse_uuid(id_)
     b = plain(validate(CaseDecisionIn, body))
     with transaction.atomic():
-        k = load_case(user, id_, lock=True)
+        k = load_hr_case(user, id_, lock=True)
         if k['status'] not in OPEN_CASE:
             raise ConflictError(f"this case is {k['status']}")
         if user.employee_id == k['employee_id']:
@@ -908,7 +920,7 @@ def link_letter(user: AuthUser, id_: str, body: dict) -> dict:
     id_ = parse_uuid(id_)
     b = plain(validate(LetterLinkIn, body))
     with transaction.atomic():
-        k = load_case(user, id_, lock=True)
+        k = load_hr_case(user, id_, lock=True)
         letter_employee = (IssuedLetter.objects.for_company(k['company_id']).filter(pk=b['letterId'])
                            .values_list('employee_id', flat=True).first())
         if not letter_employee or str(letter_employee) != k['employee_id']:
@@ -923,7 +935,7 @@ def withdraw_case(user: AuthUser, id_: str, body: dict) -> dict:
     id_ = parse_uuid(id_)
     b = validate(ReasonIn, body)
     with transaction.atomic():
-        k = load_case(user, id_, lock=True)
+        k = load_hr_case(user, id_, lock=True)
         if k['status'] not in OPEN_CASE:
             raise ConflictError(f"this case is {k['status']}")
         _update_case(k, status=CStatus.WITHDRAWN, decided_by_id=user.id, decided_at=Now(),
@@ -1078,6 +1090,7 @@ def set_contract(user: AuthUser, employee_id: str, body: dict) -> dict:
     before = Employee.objects.for_company(company_id).filter(pk=eid).values('contract_end', 'join_date').first()
     if not before:
         raise NotFoundError('employee not found')
+    assert_not_self(user, eid, 'another HR user must change your own contract dates')
     join = _iso(before['join_date'])
     if b['contractEnd'] and join and b['contractEnd'] < join:
         raise BadRequestError('the contract cannot end before the join date')
@@ -1127,6 +1140,7 @@ def add_assignment(user: AuthUser, body: dict) -> dict:
     emp = _employee_in_company(company_id, b['employeeId'])
     if emp['status'] != ACTIVE:
         raise ConflictError('this employee has left')
+    assert_not_self(user, b['employeeId'], 'another HR user must record an acting or deputation assignment for you')
     designation = b.get('designation') or None
     if b.get('designationId'):
         name = Designation.objects.for_company(company_id).filter(pk=b['designationId']).values_list('name_en', flat=True).first()

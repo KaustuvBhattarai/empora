@@ -17,7 +17,7 @@ from django.db.models import (BooleanField, Count, Exists, ExpressionWrapper, F,
 from django.db.models.functions import Coalesce, Greatest, JSONObject, Least, Now
 
 from hajiri.core.audit import audit
-from hajiri.core.auth import AuthUser, company_id_of, has_role, is_manager_of, manages
+from hajiri.core.auth import AuthUser, assert_not_self, company_id_of, has_role, is_manager_of, manages
 from hajiri.core.bsdate import bs_label
 from hajiri.core.clock import npt_today
 from hajiri.core.crypto import field_cipher
@@ -517,6 +517,7 @@ def confirm(user: AuthUser, body: dict) -> str:
     company_id = company_id_of(user)
     b = plain(validate(ConfirmIn, body))
     e = employee_in(company_id, b['employeeId'])
+    assert_not_self(user, b['employeeId'], 'another HR user must confirm your own probation')
     if e['confirmed_on']:
         raise ConflictError(f"already confirmed on {bs_label(e['confirmed_on'])}")
     if e['join_date'] and date.fromisoformat(b['confirmedOn']) < e['join_date']:
@@ -655,6 +656,7 @@ def exit_detail(user: AuthUser, id_: str) -> dict:
 def update_exit(user: AuthUser, id_: str, body: dict) -> None:
     _require(user, 'hr')
     x = load_exit(user, id_)
+    assert_not_self(user, x['employee_id'], 'another HR user must change your own exit')
     b = plain(validate(UpdateExitIn, body))
     if x['status'] not in OPEN_EXIT:
         raise ConflictError(f"exit is {x['status']}")
@@ -700,6 +702,7 @@ def cancel_exit(user: AuthUser, id_: str, body: dict) -> None:
     from hajiri.workflow.services import cancel_workflow
     _require(user, 'hr')
     x = load_exit(user, id_)
+    assert_not_self(user, x['employee_id'], 'another HR user must cancel your own exit; you can withdraw a resignation that is still pending')
     b = validate(CancelExitIn, body)
     if x['status'] not in OPEN_EXIT:
         raise ConflictError(f"exit is {x['status']}")
@@ -717,6 +720,7 @@ def cancel_exit(user: AuthUser, id_: str, body: dict) -> None:
 def complete(user: AuthUser, id_: str, body: dict | None = None) -> None:
     _require(user, 'hr')
     x = load_exit(user, id_)
+    assert_not_self(user, x['employee_id'], 'another HR user must complete your own exit')
     b = validate(CompleteExitIn, body or {})
     with transaction.atomic():
         complete_exit(x['id'], user.id, skip_open_tasks=b['skipOpenTasks'])

@@ -728,6 +728,24 @@ def manages_sql(viewer: str, target: str, date: str = '(now() AT TIME ZONE \'Asi
     return f'hj_manages({viewer}::uuid, {target}, {date})'
 
 
+SELF_ACTION = 'another HR user or an administrator must do this for you: you cannot act on your own record'
+
+
+def is_self(user: AuthUser, employee_id) -> bool:
+    """The employee record is the user's own in the active company."""
+    return bool(employee_id) and bool(user.employee_id) and str(employee_id) == str(user.employee_id)
+
+
+def assert_not_self(user: AuthUser, employee_id, message: str = SELF_ACTION) -> None:
+    """
+    Segregation of duties (SEC-A-02): an HR, payroll or attendance power is never used on your own record (pay,
+    tax, leave balance, bank and ID details, career, exit, disciplinary case, documents, attendance). Another HR user
+    or an administrator does it; self-service requests go through the approval inbox instead. Admins included.
+    """
+    if is_self(user, employee_id):
+        raise ForbiddenError(message)
+
+
 def assert_manages(user: AuthUser, employee_id: str, area: str | None = None) -> None:
     """
     Who may see or act for an employee: HR and admin company-wide; a manager for the people they manage; everyone for

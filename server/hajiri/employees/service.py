@@ -15,7 +15,7 @@ from django.db.models import BooleanField, ExpressionWrapper, F, FilteredRelatio
 from django.db.models.functions import Now
 
 from hajiri.core.audit import audit
-from hajiri.core.auth import AuthUser, assert_manages, company_id_of, has_role, manages
+from hajiri.core.auth import AuthUser, assert_manages, assert_not_self, company_id_of, has_role, manages
 from hajiri.core.clock import npt_today
 from hajiri.core.crypto import field_cipher
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
@@ -267,6 +267,7 @@ def update_employee(user: AuthUser, id_: str, body: dict) -> dict:
     _require_hr(user)
     id_ = parse_uuid(str(id_))
     company_id = company_id_of(user)
+    assert_not_self(user, id_, "another HR user must change your own employee record (use My profile to request a change)")
     b = plain(validate(EmployeeIn, body, partial=True))
     validate_refs(company_id, b, id_)
     before = _public(id_, company_id)

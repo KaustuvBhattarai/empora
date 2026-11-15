@@ -14,7 +14,7 @@ from django.db.models import (BooleanField, Case, Count, ExpressionWrapper, F, F
 from django.db.models.functions import Coalesce, JSONObject, Now
 
 from hajiri.core.audit import audit
-from hajiri.core.auth import AuthUser, company_id_of, has_role, is_manager_of
+from hajiri.core.auth import AuthUser, assert_not_self, company_id_of, has_role, is_manager_of
 from hajiri.core.bsdate import bs_label
 from hajiri.core.clock import npt_today
 from hajiri.core.collation import collate_key
@@ -628,6 +628,7 @@ def save_section(user: AuthUser, id_: str, section: str, body) -> dict:
     company_id = company_id_of(user)
     id_ = parse_uuid(str(id_))
     employee_in(company_id, id_)
+    assert_not_self(user, id_, 'another HR user must edit your own profile; request the change from My profile')
     section, value = parse_section(str(section), body)
     policy = people_policy(company_id)
     if policy['makerChecker'] and section in SENSITIVE_SECTIONS:
@@ -719,6 +720,7 @@ def record_career(user: AuthUser, id_: str, body: dict) -> dict:
     _hr(user)
     company_id = company_id_of(user)
     id_ = parse_uuid(str(id_))
+    assert_not_self(user, id_, 'another HR user must record events in your own career history')
     b = career_mod.parse_career(body)
     with transaction.atomic():
         ev = career_mod.record_career_event(company_id=company_id, employee_id=id_, kind=b['kind'], effective_date=b['effectiveDate'],
@@ -732,6 +734,7 @@ def cancel_career(user: AuthUser, id_: str, event_id: str) -> None:
     _hr(user)
     company_id = company_id_of(user)
     id_ = parse_uuid(str(id_))
+    assert_not_self(user, id_, 'another HR user must change your own career history')
     event_id = parse_uuid(str(event_id))
     with transaction.atomic():
         career_mod.cancel_career_event(company_id, id_, event_id)

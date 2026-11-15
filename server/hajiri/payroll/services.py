@@ -18,7 +18,7 @@ from engines.payroll import formula_references, validate_formula
 from engines.payroll.numeric import ENGINE_CONTEXT, D, ceil
 
 from hajiri.core.audit import audit
-from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_manages, company_id_of, has_module
+from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_manages, assert_not_self, company_id_of, has_module
 from hajiri.core.crypto import field_cipher
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 from hajiri.core.scoping import as_uuid, exists_in_company
@@ -360,6 +360,7 @@ def create_assignment(user: AuthUser, body: dict) -> dict:
     cid = _cid(user)
     if not _employee_in(cid, b['employeeId']):
         raise NotFoundError('employee not found')
+    assert_not_self(user, b['employeeId'], 'another HR or payroll user must set your own salary')
     sv = SalaryStructureVersion.objects.for_company(cid).filter(pk=b['structureVersionId']).values_list('components', flat=True).first()
     if sv is None:
         raise NotFoundError('salary structure version not found')
@@ -461,6 +462,7 @@ def verify_declaration(user: AuthUser, employee_id: str, body: dict) -> dict:
     cid = _cid(user)
     if not _employee_in(cid, eid):
         raise NotFoundError('declaration not found')
+    assert_not_self(user, eid, 'you cannot verify your own declaration')
     pending = pending_tax_savings(eid, b['fiscalYearStart'])
     with transaction.atomic():
         if pending:
@@ -502,6 +504,7 @@ def create_loan(user: AuthUser, body: dict) -> dict:
         installments = int(ceil(D(b['principal']) / D(b['emi'])))
     if not _employee_in(_cid(user), b['employeeId']):
         raise NotFoundError('employee not found')
+    assert_not_self(user, b['employeeId'], 'another HR or payroll user must record a loan or advance to you')
     r = Loan.objects.create(employee_id=b['employeeId'], kind=b['kind'], principal=b['principal'], emi=b['emi'],
                             start_bs_year=b['startBsYear'], start_bs_month=b['startBsMonth'], installments=installments,
                             note=b.get('note'), created_by_id=user.id)
@@ -663,6 +666,8 @@ def add_inputs(user: AuthUser, id_: str, body: dict) -> dict:
                               f"{'employee is' if len(outside) == 1 else 'employees are'} not in it")
     mine = {str(e) for e in Employee.objects.for_company(cid).filter(pk__in={i['employeeId'] for i in b['inputs']})
             .values_list('id', flat=True)}
+    for i in b['inputs']:
+        assert_not_self(user, i['employeeId'], 'another HR or payroll user must add pay inputs for you')
     with transaction.atomic():
         rows = [PayrollInput(run_id=run['id'], employee_id=i['employeeId'], component_code=i['componentCode'], amount=i['amount'],
                              note=i.get('note'), created_by_id=user.id) for i in b['inputs'] if i['employeeId'] in mine]

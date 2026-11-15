@@ -10,7 +10,7 @@ from django.db.models.functions import Coalesce, Now
 from django.template.loader import render_to_string
 
 from hajiri.core.audit import audit
-from hajiri.core.auth import AuthUser, company_id_of, has_role
+from hajiri.core.auth import AuthUser, assert_not_self, company_id_of, has_role
 from hajiri.core.bsdate import bs_label
 from hajiri.core.collation import sorted_by_name
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
@@ -537,6 +537,7 @@ def calibrate(user: AuthUser, review_id: str, body: dict) -> None:
     _require_hr(user)
     b = validate(s.CalibrateIn, body)
     rv = load_review(company_id_of(user), parse_uuid(review_id))
+    assert_not_self(user, rv['employee_id'], 'another HR user must calibrate your own review')
     if rv['cycle']['status'] != Phase.CALIBRATION:
         raise ConflictError('final ratings are set during calibration')
     fr = round2(b['finalRating'])
