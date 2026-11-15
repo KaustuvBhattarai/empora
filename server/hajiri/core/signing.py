@@ -197,6 +197,7 @@ def verify_recent(since: datetime) -> dict:
     bad: list[dict] = []
     _, cut_at = cutover()
     workflow: Counter = Counter()
+    # Install-wide on purpose: the nightly verifier checks every company's signed rows (system job, no user input).
     for a in (ApprovalAction.objects.filter(acted_at__gte=since).order_by('id')
               .values('id', 'instance_id', 'step', 'actor_id', 'decision', 'acted_at', 'signature').iterator()):
         st = workflow_action_status(a['instance_id'], a['step'], a['actor_id'], a['decision'], a['acted_at'],
