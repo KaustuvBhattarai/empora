@@ -8,7 +8,8 @@ from django.test import Client
 
 from hajiri.attendance.service import recompute_day
 from hajiri.core.clock import npt_today
-from hajiri.db.models import Company, Employee
+from hajiri.dashboard.services import NOT_SCHEDULED
+from hajiri.db.models import AttendanceDay, Company, Employee
 from tests.core.punches import insert_punch
 from tests.support.sql import execute
 from tests.web.factories import make_user, sign_in
@@ -22,16 +23,31 @@ def browser(user):
     return c
 
 
+def latest_working_day(employee_id):
+    """The latest day before today on which the employee was scheduled to work.
+
+    The trend reports null for a day nobody was scheduled (a weekly off or a holiday), so the test cannot assume that
+    yesterday was a working day."""
+    for back in range(1, 15):
+        day = (npt_today() - timedelta(days=back)).isoformat()
+        recompute_day(employee_id, day)
+        status = (AttendanceDay.objects.filter(employee_id=employee_id, local_date=day)
+                  .order_by('-version').values_list('status', flat=True).first())
+        if status not in NOT_SCHEDULED:
+            return day
+    raise AssertionError('no working day in the last two weeks')
+
+
 @pytest.fixture
 def company(demo):
     return Company.objects.get(pk=demo['company_id'])
 
 
 def test_overview_page_reads_every_field_of_the_executive_dashboard(demo, company):
-    yesterday = (npt_today() - timedelta(days=1)).isoformat()
-    insert_punch(demo['sita'], yesterday, '10:00', '1')
-    insert_punch(demo['sita'], yesterday, '18:00', '1')
-    recompute_day(demo['sita'], yesterday)
+    worked = latest_working_day(demo['sita'])
+    insert_punch(demo['sita'], worked, '10:00', '1')
+    insert_punch(demo['sita'], worked, '18:00', '1')
+    recompute_day(demo['sita'], worked)
     execute("UPDATE device SET last_seen_at = NULL WHERE id = %s", [demo['device_id']])
     c = browser(make_user(company, roles=['hr']))
     r = c.get('/api/v1/dashboard/executive')
@@ -41,7 +57,7 @@ def test_overview_page_reads_every_field_of_the_executive_dashboard(demo, compan
     assert b['date'] == npt_today().isoformat()
     assert [t['key'] for t in b['tiles']] == ['headcount', 'present', 'late', 'absent', 'pendingApprovals', 'exceptions']
     assert all(set(t) == {'key', 'label', 'value'} and isinstance(t['value'], int) for t in b['tiles'])
-    point = next(p for p in b['trend'] if p['date'] == yesterday)
+    point = next(p for p in b['trend'] if p['date'] == worked)
     assert set(point) == {'date', 'presentPct'} and isinstance(point['presentPct'], float)
     off = next(n for n in b['needsAttention'] if n['kind'] == 'device_offline')
     assert set(off) == {'kind', 'label', 'since'} and off['since'] is None   # never seen: null, as the TS row
