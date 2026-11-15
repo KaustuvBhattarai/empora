@@ -1,93 +1,203 @@
-import { Button, Group, SegmentedControl, Stack, Text } from '@mantine/core';
+import { Anchor, Button, Group, SegmentedControl, Stack, Text } from '@mantine/core';
 import { IconDownload, IconReceiptRefund } from '@tabler/icons-react';
-import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { expenses as api } from '../../api/expenses';
 import { useAuth } from '../../auth/AuthProvider';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
 import { StatStrip } from '../../components/Kpi';
-import { SectionTitle } from '../../components/PageHeader';
+import { PageHeader, SectionTitle } from '../../components/PageHeader';
+import { StatusPill } from '../../components/StatusBadge';
+import { bsMonthLabel } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { ClaimBadge, ClaimDrawer, money, payoutLabel, span } from './shared';
+
+/** The payroll payments behind each headline number (`payout` in the URL). */
+const PAYOUT = {
+  pay: { title: 'To pay in a coming pay run', test: (r) => r.kind === 'Pay' },
+  recover: { title: 'To recover in a coming pay run', test: (r) => r.kind === 'Recover' },
+  all: { title: 'Waiting for a pay run', test: () => true },
+};
+
+const SOURCE = { expense_claim: 'Expense claim', travel_advance: 'Travel advance', travel_settlement: 'Travel settlement' };
 
 /** Claims of the team (managers) or the company (HR): review with receipts, approve less with a reason, see what payroll will pay. */
 export default function ClaimsReviewPage() {
   const { hasRole } = useAuth();
-  const [params, setParams] = useSearchParams();
-  const [filter, setFilter] = useState('pending');
-  const q = useQuery(
-    () => api.claims({ scope: hasRole('hr') ? 'all' : 'team', ...(filter === 'all' ? {} : { status: filter }) }),
-    [filter],
-  );
-  const pending = useQuery(() => (hasRole('hr') ? api.pendingPayment() : Promise.resolve(null)), []);
-  const open = params.get('open');
-  const setOpen = (id) => {
-    const p = new URLSearchParams(params);
-    if (id) p.set('open', id);
-    else p.delete('open');
-    setParams(p, { replace: true });
-  };
+  const hr = hasRole('hr');
+  const canOpen = useCanOpen();
+  const [f, setFilters] = useUrlFilters({ filter: 'pending', payout: '', open: '' });
+  const q = useQuery(() => api.claims({ scope: hr ? 'all' : 'team', ...(f.filter === 'all' ? {} : { status: f.filter }) }), [f.filter]);
+  const pending = useQuery(() => (hr ? api.pendingPayment() : Promise.resolve(null)), []);
+  const setOpen = (id) => setFilters({ open: id ?? '' });
   const rows = q.data?.claims ?? [];
   const payRows = pending.data?.rows ?? [];
-  const toPay = payRows.filter((r) => r.kind === 'Pay').reduce((a, r) => a + Number(r.amount), 0);
-  const toRecover = payRows.filter((r) => r.kind === 'Recover').reduce((a, r) => a + Number(r.amount), 0);
+  const toPay = payRows.filter(PAYOUT.pay.test).reduce((a, r) => a + Number(r.amount), 0);
+  const toRecover = payRows.filter(PAYOUT.recover.test).reduce((a, r) => a + Number(r.amount), 0);
+  const payout = hr ? PAYOUT[f.payout] : null;
+  const payShown = payout ? payRows.filter(payout.test) : [];
+  const togglePayout = (value) => setFilters({ payout: f.payout === value ? '' : value });
+  const download = () => api.downloadReport('pending-payment').catch((e) => toast.err(e, 'Download failed'));
 
   return (
     <Stack gap="lg">
-      <SectionTitle
-        hint={
-          hasRole('hr')
+      <PageHeader
+        title="Expense claims"
+        subtitle={
+          hr
             ? 'Every claim in the company. After the manager approves, HR gives the final approval; approved amounts are paid in the next pay run.'
             : 'Claims from your team waiting for you, and what happened to earlier ones.'
         }
         actions={
-          <Group gap="xs" wrap="wrap">
-            <SegmentedControl
-              size="xs"
-              value={filter}
-              onChange={(v) => setFilter(v)}
-              data={[
-                { value: 'pending', label: 'Waiting' },
-                { value: 'approved', label: 'Approved' },
-                { value: 'paid', label: 'Paid' },
-                { value: 'all', label: 'All' },
-              ]}
-            />
-          </Group>
+          <SegmentedControl
+            size="xs"
+            value={f.filter}
+            onChange={(v) => setFilters({ filter: v, payout: '' })}
+            aria-label="Show claims"
+            data={[
+              { value: 'pending', label: 'Waiting' },
+              { value: 'approved', label: 'Approved' },
+              { value: 'paid', label: 'Paid' },
+              { value: 'all', label: 'All' },
+            ]}
+          />
         }
-      >
-        Expense claims
-      </SectionTitle>
-      {hasRole('hr') ? (
+      />
+      {hr ? (
         <StatStrip
+          label="Payments waiting for payroll"
           stats={[
-            { key: 'p', label: 'To pay in the next pay run', value: money(toPay), hint: 'Approved claims and travel settlements' },
-            { key: 'r', label: 'To recover', value: money(toRecover), hint: 'Unspent travel advances' },
+            {
+              key: 'p',
+              label: 'To pay in the next pay run',
+              value: money(toPay),
+              hint: 'Approved claims and travel settlements',
+              help: 'Approved amounts payroll will pay with a coming salary: expense claims, travel advances and travel settlements.',
+              onClick: () => togglePayout('pay'),
+              active: f.payout === 'pay',
+            },
+            {
+              key: 'r',
+              label: 'To recover',
+              value: money(toRecover),
+              hint: 'Unspent travel advances',
+              help: 'Unspent travel advances that payroll will deduct from a coming salary.',
+              onClick: () => togglePayout('recover'),
+              active: f.payout === 'recover',
+            },
             {
               key: 'n',
               label: 'Items',
               value: payRows.length,
-              hint: (
-                <Button
-                  variant="subtle"
-                  size="compact-xs"
-                  leftSection={<IconDownload size={12} />}
-                  onClick={() => api.downloadReport('pending-payment').catch((e) => toast.err(e, 'Download failed'))}
-                >
-                  Download list
-                </Button>
-              ),
+              hint: 'Payments and recoveries',
+              help: 'Every payment and recovery that is waiting for a pay run.',
+              onClick: () => togglePayout('all'),
+              active: f.payout === 'all',
             },
           ]}
         />
       ) : null}
-      {!q.loading && rows.length === 0 ? (
+      {payout ? (
+        <Stack gap="sm">
+          <SectionTitle
+            hint="Each row is paid or recovered with the salary of the pay run it falls in."
+            actions={
+              <Group gap="xs">
+                <Button variant="default" size="xs" leftSection={<IconDownload size={14} />} onClick={download}>
+                  Download list
+                </Button>
+                <Button variant="subtle" size="xs" onClick={() => setFilters({ payout: '' })}>
+                  Back to claims
+                </Button>
+              </Group>
+            }
+          >
+            {`${payout.title} (${payShown.length})`}
+          </SectionTitle>
+          <DataTable
+            rows={payShown}
+            rowKey={(r) => r.id}
+            loading={pending.loading}
+            error={pending.error}
+            onRetry={() => void pending.reload()}
+            emptyTitle="Nothing waiting for payroll"
+            emptyHint="Approved claims and travel settlements appear here until the pay run that pays them is locked."
+            columns={[
+              {
+                key: 'e',
+                header: 'Employee',
+                render: (r) => (
+                  <>
+                    <Text size="sm" fw={500}>
+                      {r.employeeName}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {r.empCode}
+                    </Text>
+                  </>
+                ),
+              },
+              {
+                key: 'f',
+                header: 'For',
+                render: (r) => (
+                  <>
+                    <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+                      {r.note || SOURCE[r.sourceType] || '—'}
+                    </Text>
+                    {r.note && SOURCE[r.sourceType] ? (
+                      <Text size="xs" c="dimmed">
+                        {SOURCE[r.sourceType]}
+                      </Text>
+                    ) : null}
+                  </>
+                ),
+              },
+              {
+                key: 'k',
+                header: 'Pay or recover',
+                render: (r) => (
+                  <StatusPill tone={r.kind === 'Recover' ? 'warning' : 'info'}>{r.kind === 'Recover' ? 'Recover' : 'Pay'}</StatusPill>
+                ),
+              },
+              {
+                key: 'a',
+                header: 'Amount',
+                align: 'right',
+                nowrap: true,
+                render: (r) => <span className="num">{money(r.amount)}</span>,
+              },
+              {
+                key: 'run',
+                header: 'Pay run',
+                render: (r) => <Text size="sm">{r.bsYear ? bsMonthLabel(r.bsYear, r.bsMonth ?? 1) : 'Next pay run'}</Text>,
+              },
+              {
+                key: 'go',
+                header: '',
+                align: 'right',
+                render: (r) =>
+                  r.sourceType === 'expense_claim' ? (
+                    <Button variant="subtle" size="compact-sm" onClick={() => setOpen(r.sourceId)}>
+                      Open claim
+                    </Button>
+                  ) : r.sourceType === 'travel_advance' && canOpen('/expenses/travel') ? (
+                    <Anchor component={Link} to={`/expenses/travel?filter=all&open=${r.sourceId}`} size="sm">
+                      Open trip
+                    </Anchor>
+                  ) : null,
+              },
+            ]}
+          />
+        </Stack>
+      ) : !q.loading && !q.error && rows.length === 0 ? (
         <EmptyState
           icon={<IconReceiptRefund size={20} stroke={1.6} />}
-          title={filter === 'pending' ? 'Nothing waiting for a decision' : 'No claims here'}
-          hint={filter === 'pending' ? 'New claims from your team will show here and in Approvals.' : 'Try another filter.'}
+          title={f.filter === 'pending' ? 'Nothing waiting for a decision' : 'No claims here'}
+          hint={f.filter === 'pending' ? 'New claims from your team will show here and in Approvals.' : 'Try another filter.'}
         />
       ) : (
         <DataTable
@@ -95,7 +205,9 @@ export default function ClaimsReviewPage() {
           rowKey={(c) => c.id}
           loading={q.loading}
           error={q.error}
+          onRetry={() => void q.reload()}
           onRowClick={(c) => setOpen(c.id)}
+          rowLabel={(c) => `Open claim ${c.title} from ${c.employeeName}`}
           columns={[
             {
               key: 'e',
@@ -123,7 +235,13 @@ export default function ClaimsReviewPage() {
                 </>
               ),
             },
-            { key: 'a', header: 'Amount', align: 'right', render: (c) => money(c.totalApproved ?? c.totalClaimed) },
+            {
+              key: 'a',
+              header: 'Amount',
+              align: 'right',
+              nowrap: true,
+              render: (c) => <span className="num">{money(c.totalApproved ?? c.totalClaimed)}</span>,
+            },
             { key: 's', header: 'Status', render: (c) => <ClaimBadge status={c.status} /> },
             {
               key: 'p',
@@ -142,7 +260,7 @@ export default function ClaimsReviewPage() {
         />
       )}
       <ClaimDrawer
-        id={open}
+        id={f.open || null}
         onClose={() => setOpen(null)}
         onChanged={() => {
           void q.reload();

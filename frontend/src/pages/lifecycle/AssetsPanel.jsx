@@ -1,14 +1,17 @@
-import { Badge, Button, Group, Modal, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { Button, Group, Modal, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { useDebouncedValue } from '@mantine/hooks';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { lifecycle } from '../../api/lifecycle';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { SectionTitle } from '../../components/PageHeader';
+import { StatusPill } from '../../components/StatusBadge';
 import { fmtAd, fmtMoney, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const ICON = { size: 16, stroke: 1.6 };
 const CONDITIONS = [
@@ -19,16 +22,21 @@ const CONDITIONS = [
   { value: 'damaged', label: 'Damaged' },
   { value: 'lost', label: 'Lost' },
 ];
-const STATUS_COLOR = { available: 'teal', assigned: 'blue', retired: 'gray' };
+const STATUS_TONE = { available: 'success', assigned: 'info', retired: 'neutral' };
+const STATUSES = ['all', 'assigned', 'available', 'retired'];
 
 /** Company assets (laptops, phones, ID cards) and who holds them. Assets still held block an exit from completing. */
 export function AssetsPanel() {
-  const [status, setStatus] = useState('all');
-  const [search, setSearch] = useState('');
-  const q = useQuery(
-    () => lifecycle.assets({ ...(status !== 'all' ? { status } : {}), ...(search.trim() ? { search: search.trim() } : {}) }),
-    [status, search],
-  );
+  // Filters in the URL (`status`, `search`); the search is written a moment after typing stops.
+  const [f, setFilters] = useUrlFilters({ status: 'all', search: '' });
+  const status = STATUSES.includes(f.status) ? f.status : 'all';
+  const search = f.search.trim();
+  const [searchInput, setSearchInput] = useState(f.search);
+  const [typed] = useDebouncedValue(searchInput, 300);
+  useEffect(() => {
+    if (typed !== f.search) setFilters({ search: typed });
+  }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const q = useQuery(() => lifecycle.assets({ ...(status !== 'all' ? { status } : {}), ...(search ? { search } : {}) }), [status, search]);
   const types = useQuery(() => lifecycle.assetTypes(), []);
   const [create, setCreate] = useState(null);
   const [assign, setAssign] = useState(null);
@@ -66,7 +74,8 @@ export function AssetsPanel() {
       <Group gap="sm" wrap="wrap">
         <SegmentedControl
           value={status}
-          onChange={setStatus}
+          onChange={(v) => setFilters({ status: v })}
+          aria-label="Which assets"
           data={[
             { value: 'all', label: 'All' },
             { value: 'assigned', label: 'With someone' },
@@ -76,9 +85,10 @@ export function AssetsPanel() {
         />
         <TextInput
           placeholder="Search tag, name or serial"
+          aria-label="Search assets"
           leftSection={<IconSearch {...ICON} />}
-          value={search}
-          onChange={(e) => setSearch(e.currentTarget.value)}
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.currentTarget.value)}
           w={260}
         />
       </Group>
@@ -87,8 +97,11 @@ export function AssetsPanel() {
         rowKey={(a) => a.id}
         loading={q.loading}
         error={q.error}
-        emptyTitle="No assets recorded"
-        emptyHint="Add laptops, phones and ID cards to track who holds them."
+        onRetry={() => void q.reload()}
+        emptyTitle={status !== 'all' || search ? 'No assets match these filters' : 'No assets recorded'}
+        emptyHint={
+          status !== 'all' || search ? 'Clear the search or pick All.' : 'Add laptops, phones and ID cards to track who holds them.'
+        }
         columns={[
           {
             key: 'tag',
@@ -110,9 +123,9 @@ export function AssetsPanel() {
             key: 'status',
             header: 'Status',
             render: (a) => (
-              <Badge variant="light" color={STATUS_COLOR[a.status] ?? 'gray'}>
+              <StatusPill tone={STATUS_TONE[a.status]}>
                 {a.status === 'assigned' ? 'With someone' : a.status.charAt(0).toUpperCase() + a.status.slice(1)}
-              </Badge>
+              </StatusPill>
             ),
           },
           {

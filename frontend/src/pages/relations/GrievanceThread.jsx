@@ -1,7 +1,6 @@
 import {
   Alert,
   Anchor,
-  Badge,
   Button,
   Checkbox,
   Divider,
@@ -20,27 +19,24 @@ import { auth as authApi } from '../../api';
 import { GRIEVANCE_CATEGORY_LABEL, GRIEVANCE_STATUS_LABEL, OUTCOME_LABEL, relations } from '../../api/relations';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
-import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
+import { CategoryBadge, StatusPill } from '../../components/StatusBadge';
 import { fmtAd, fmtDateLong, fmtTime, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
-const STATUS_COLOR = {
-  submitted: 'blue',
-  under_review: 'cyan',
-  hearing_scheduled: 'violet',
-  decided: 'teal',
-  appealed: 'orange',
-  closed: 'gray',
-  withdrawn: 'gray',
+const STATUS_TONE = {
+  submitted: 'info',
+  under_review: 'info',
+  hearing_scheduled: 'info',
+  decided: 'success',
+  appealed: 'warning',
+  closed: 'neutral',
+  withdrawn: 'neutral',
 };
 
 export function GrievanceStatusBadge({ status }) {
-  return (
-    <Badge variant="light" color={STATUS_COLOR[status]}>
-      {GRIEVANCE_STATUS_LABEL[status]}
-    </Badge>
-  );
+  return <StatusPill tone={STATUS_TONE[status]}>{GRIEVANCE_STATUS_LABEL[status] ?? status}</StatusPill>;
 }
 
 const OUTCOMES = Object.keys(OUTCOME_LABEL).map((v) => ({ value: v, label: OUTCOME_LABEL[v] }));
@@ -60,13 +56,8 @@ export function GrievanceThread({ id, onChanged }) {
   const isHr = hasRole('hr');
   const users = useQuery(() => authApi.users(), [], { enabled: isHr });
 
-  if (q.error) return <EmptyState title="Could not open this grievance" hint={q.error} />;
-  if (!q.data)
-    return (
-      <Text c="dimmed" size="sm">
-        Loading…
-      </Text>
-    );
+  if (q.error) return <ErrorState title="Could not open this grievance" error={q.error} onRetry={() => void q.reload()} />;
+  if (!q.data) return <LoadingState label="Opening the grievance" lines={4} />;
   const { grievance: g, notes, files, canAppeal, appealUntil } = q.data;
   const handler = g.role !== 'complainant';
   const done = async (fn, msg) => {
@@ -137,7 +128,7 @@ export function GrievanceThread({ id, onChanged }) {
             <Text size="sm" fw={600}>
               Decision
             </Text>
-            <Badge variant="light">{OUTCOME_LABEL[g.outcome]}</Badge>
+            <CategoryBadge>{OUTCOME_LABEL[g.outcome] ?? g.outcome}</CategoryBadge>
             {g.decidedAt ? (
               <Text size="xs" c="dimmed">
                 {relativeTime(g.decidedAt)}
@@ -180,11 +171,7 @@ export function GrievanceThread({ id, onChanged }) {
                   {n.mine ? 'You' : n.fromComplainant ? 'Employee' : n.authorName}
                 </Text>
                 <Group gap={6}>
-                  {!n.shared ? (
-                    <Badge size="xs" variant="light" color="gray">
-                      Committee only
-                    </Badge>
-                  ) : null}
+                  {!n.shared ? <CategoryBadge size="xs">Committee only</CategoryBadge> : null}
                   <Text size="xs" c="dimmed">
                     {relativeTime(n.createdAt)}
                   </Text>

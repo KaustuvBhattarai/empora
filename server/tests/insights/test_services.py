@@ -140,7 +140,7 @@ def test_kpis_bands_and_people_cost_from_locked_runs_only(w, demo):
     assert r['leave'] == [] and all(m['days'] == 0 for m in r['leaveMonthly'])
     assert all(a['absenteeismPct'] is None for a in r['attendance'])
     # Departments: most people first, then by name.
-    assert r['departments'][0] == {'label': 'Engineering', 'count': 5}
+    assert r['departments'][0] == {'label': 'Engineering', 'count': 5, 'id': w['dept_a']}
 
 
 def test_attendance_overtime_and_leave_come_into_the_months(w, demo):
@@ -165,7 +165,26 @@ def test_a_department_filter_includes_the_teams_below_it(w, demo):
     execute("UPDATE employee SET join_date = '2020-01-01' WHERE join_date IS NULL")
     labels = {d['label']: d['count'] for d in services.insights(w['hr'].user, {'orgUnitId': w['dept_a']})['departments']}
     assert labels == {'Engineering': 4, 'Eng Team': 1}
-    assert [d['label'] for d in services.insights(w['hr'].user, {'orgUnitId': str(team.id)})['departments']] == ['Eng Team']
+    ids = {d['label']: d['id'] for d in services.insights(w['hr'].user, {'orgUnitId': w['dept_a']})['departments']}
+    assert ids == {'Engineering': w['dept_a'], 'Eng Team': str(team.id)}
+
+
+def test_bars_of_two_units_with_one_name_carry_no_id(w, demo):
+    """A bar counts every unit with its name; with two such units there is no single list to open, so no id."""
+    from hajiri.db.models import OrgUnit
+    twin = OrgUnit.objects.create(company_id=demo['company_id'], kind='team', code='ENG2', name_en='Engineering')
+    execute('UPDATE employee_assignment SET org_unit_id = %s WHERE employee_id = %s', [twin.id, w['extra'][0]])
+    execute("UPDATE employee SET join_date = '2020-01-01' WHERE join_date IS NULL")
+    r = services.insights(w['hr'].user, {})
+    eng = next(d for d in r['departments'] if d['label'] == 'Engineering')
+    assert eng['count'] == 5 and eng['id'] is None
+    assert next(d for d in r['departments'] if d['label'] == 'Operations')['id'] == w['dept_b']
+    none = [d for d in r['departments'] if d['label'] == 'No department']
+    assert all(d['id'] is None for d in none)
+    assert all(b['id'] for b in r['branches'] if b['label'] != 'No branch')
+    # Within one of the two units, its bar is that unit alone again, so it carries the id.
+    only = services.insights(w['hr'].user, {'orgUnitId': str(twin.id)})['departments']
+    assert [(d['label'], d['id']) for d in only] == [('Engineering', str(twin.id))]
 
 
 def test_exit_records_give_the_voluntary_split(w, demo):

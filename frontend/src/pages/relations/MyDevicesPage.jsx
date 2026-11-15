@@ -1,19 +1,21 @@
-import { Alert, Badge, Button, Group, Paper, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Group, Paper, Stack, Text, TextInput } from '@mantine/core';
 import { IconDeviceMobile } from '@tabler/icons-react';
 import { useState } from 'react';
 import { relations } from '../../api/relations';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
+import { StatusPill } from '../../components/StatusBadge';
 import { deviceToken, existingDeviceToken } from '../../lib/deviceToken';
 import { relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
 const STATUS = {
-  pending: ['Waiting for HR', 'orange'],
-  approved: ['Approved', 'teal'],
-  rejected: ['Not approved', 'red'],
-  revoked: ['Removed', 'gray'],
+  pending: ['Waiting for HR', 'warning'],
+  approved: ['Approved', 'success'],
+  rejected: ['Not approved', 'danger'],
+  revoked: ['Removed', 'neutral'],
 };
 
 function guessLabel() {
@@ -87,7 +89,11 @@ export default function MyDevicesPage() {
           </Text>
         </Stack>
       </Paper>
-      {!q.loading && !(q.data?.devices ?? []).length ? <EmptyState compact title="No devices yet" /> : null}
+      {q.loading && !q.data ? <LoadingState label="Loading your devices" lines={2} /> : null}
+      {q.error ? <ErrorState title="Could not load your devices" error={q.error} onRetry={() => void q.reload()} /> : null}
+      {!q.loading && !q.error && !(q.data?.devices ?? []).length ? (
+        <EmptyState compact title="No devices yet" hint="Register this phone or computer above; HR approves it." />
+      ) : null}
       {(q.data?.devices ?? []).map((d) => (
         <Paper key={d.id} withBorder p="sm">
           <Group justify="space-between" wrap="nowrap">
@@ -101,9 +107,7 @@ export default function MyDevicesPage() {
               </Text>
             </div>
             <Group gap="xs" wrap="nowrap">
-              <Badge variant="light" color={STATUS[d.status][1]}>
-                {STATUS[d.status][0]}
-              </Badge>
+              <StatusPill tone={STATUS[d.status]?.[1]}>{STATUS[d.status]?.[0] ?? d.status}</StatusPill>
               <Button
                 size="compact-xs"
                 variant="subtle"

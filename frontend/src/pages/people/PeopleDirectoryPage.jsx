@@ -1,14 +1,18 @@
-import { Badge, Group, Paper, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
+import { Badge, Group, Paper, Pill, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconSearch, IconUsers } from '@tabler/icons-react';
 import { useState } from 'react';
 import { people } from '../../api/people';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState } from '../../components/feedback';
 import { StatStrip } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
 import { PersonAvatar } from '../../components/people/PersonAvatar';
 import { PersonCardModal } from '../../components/people/PersonCardModal';
+import { plural } from '../../lib/format';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 function PersonTile({ p, onOpen }) {
   return (
@@ -43,12 +47,18 @@ function PersonTile({ p, onOpen }) {
   );
 }
 
+/*
+ * Filters live in the URL (audit 03 §4): search, orgUnitId, branchId and joinedWithin (days; the "Joined in the last
+ * 30 days" number sets 30), so a shared link or a number opens the directory already filtered.
+ */
+const DEFAULTS = { search: '', orgUnitId: '', branchId: '', joinedWithin: 0 };
+
 /** Everyone in the company, with work contact details only. */
 export default function PeopleDirectoryPage() {
-  const [search, setSearch] = useState('');
-  const [debounced] = useDebouncedValue(search, 250);
-  const [unit, setUnit] = useState(null);
-  const [branch, setBranch] = useState(null);
+  const canOpen = useCanOpen();
+  const [f, setF] = useUrlFilters(DEFAULTS);
+  const joinedWithin = Number.isInteger(f.joinedWithin) && f.joinedWithin >= 1 && f.joinedWithin <= 366 ? f.joinedWithin : 0;
+  const [debounced] = useDebouncedValue(f.search, 250);
   const [open, setOpen] = useState(null);
   const structure = useQuery(() => people.structure(), []);
   const summary = useQuery(() => people.summary(), []);
@@ -56,25 +66,57 @@ export default function PeopleDirectoryPage() {
     () =>
       people.directory({
         ...(debounced.trim() ? { search: debounced.trim() } : {}),
-        ...(unit ? { orgUnitId: unit } : {}),
-        ...(branch ? { branchId: branch } : {}),
+        ...(f.orgUnitId ? { orgUnitId: f.orgUnitId } : {}),
+        ...(f.branchId ? { branchId: f.branchId } : {}),
+        ...(joinedWithin ? { joinedWithin } : {}),
       }),
-    [debounced, unit, branch],
+    [debounced, f.orgUnitId, f.branchId, joinedWithin],
   );
   const s = summary.data;
-  const filtered = !!(debounced.trim() || unit || branch);
+  const filtered = !!(f.search.trim() || f.orgUnitId || f.branchId || joinedWithin);
+  const clearAll = () => setF(DEFAULTS);
+  const structurePage = canOpen('/employees/structure');
   return (
     <Stack gap="lg">
       <PageHeader title="People" subtitle="Find a colleague, see who they report to and how to reach them at work." />
       {s ? (
         <StatStrip
+          label="People in the company"
           stats={[
-            { key: 'a', label: 'People', value: s.active },
-            { key: 'd', label: 'Departments and teams', value: structure.data?.units.length ?? 0 },
-            { key: 'b', label: 'Branches', value: structure.data?.branches.length ?? 0 },
-            { key: 'j', label: 'Joined in the last 30 days', value: s.joinedLast30Days },
+            {
+              key: 'a',
+              label: 'People',
+              value: s.active,
+              help: 'Everyone working here today. Shows the whole directory.',
+              onClick: clearAll,
+              active: !filtered,
+            },
+            {
+              key: 'd',
+              label: 'Departments and teams',
+              value: structure.data?.units.length ?? 0,
+              help: 'Departments and the teams under them.',
+              ...(structurePage ? { to: '/employees/structure' } : {}),
+            },
+            {
+              key: 'b',
+              label: 'Branches',
+              value: structure.data?.branches.length ?? 0,
+              help: 'Offices and sites of the company.',
+              ...(structurePage ? { to: '/employees/structure#branches' } : {}),
+            },
+            {
+              key: 'j',
+              label: 'Joined in the last 30 days',
+              value: s.joinedLast30Days,
+              help: 'People whose join date is within the last 30 days. Lists them.',
+              onClick: () => setF(joinedWithin === 30 ? { joinedWithin: 0 } : { ...DEFAULTS, joinedWithin: 30 }),
+              active: joinedWithin === 30,
+            },
           ]}
         />
+      ) : summary.error ? (
+        <ErrorState compact error={summary.error} title="Could not load the headcount" onRetry={() => void summary.reload()} />
       ) : (
         <Skeleton h={88} />
       )}
@@ -82,8 +124,8 @@ export default function PeopleDirectoryPage() {
         <TextInput
           placeholder="Search by name, role, team or skill"
           leftSection={<IconSearch size={16} stroke={1.6} />}
-          value={search}
-          onChange={(e) => setSearch(e.currentTarget.value)}
+          value={f.search}
+          onChange={(e) => setF({ search: e.currentTarget.value })}
           style={{ flex: '1 1 260px' }}
           aria-label="Search people"
         />
@@ -91,22 +133,34 @@ export default function PeopleDirectoryPage() {
           placeholder="All departments"
           clearable
           searchable
-          value={unit}
-          onChange={setUnit}
-          w={220}
+          value={f.orgUnitId || null}
+          onChange={(v) => setF({ orgUnitId: v ?? '' })}
+          w={{ base: '100%', xs: 220 }}
           aria-label="Department"
           data={(structure.data?.units ?? []).map((u) => ({ value: u.id, label: u.name_en }))}
         />
         <Select
           placeholder="All branches"
           clearable
-          value={branch}
-          onChange={setBranch}
-          w={180}
+          value={f.branchId || null}
+          onChange={(v) => setF({ branchId: v ?? '' })}
+          w={{ base: '100%', xs: 180 }}
           aria-label="Branch"
           data={(structure.data?.branches ?? []).map((b) => ({ value: b.id, label: b.name_en }))}
         />
       </Group>
+      {joinedWithin ? (
+        <Group gap="xs">
+          <Pill
+            size="md"
+            withRemoveButton
+            onRemove={() => setF({ joinedWithin: 0 })}
+            removeButtonProps={{ 'aria-label': `Remove filter: joined in the last ${joinedWithin} days` }}
+          >
+            Joined in the last {joinedWithin} days
+          </Pill>
+        </Group>
+      ) : null}
       {list.loading && !list.data ? (
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: 4 }}>
           {Array.from({ length: 8 }, (_, i) => (
@@ -114,33 +168,19 @@ export default function PeopleDirectoryPage() {
           ))}
         </SimpleGrid>
       ) : list.error ? (
-        <EmptyState
-          title="We could not load the directory"
-          hint={list.error}
-          action={{ label: 'Try again', onClick: () => void list.reload() }}
-        />
+        <ErrorState error={list.error} title="Could not load the directory" onRetry={() => void list.reload()} />
       ) : !list.data?.people.length ? (
         <EmptyState
           icon={<IconUsers size={20} stroke={1.6} />}
           title={filtered ? 'Nobody matches that search' : 'No one here yet'}
           hint={filtered ? 'Try a shorter name, or clear the filters.' : 'People appear here once HR adds employees.'}
-          {...(filtered
-            ? {
-                action: {
-                  label: 'Clear filters',
-                  onClick: () => {
-                    setSearch('');
-                    setUnit(null);
-                    setBranch(null);
-                  },
-                },
-              }
-            : {})}
+          {...(filtered ? { action: { label: 'Clear filters', onClick: clearAll } } : {})}
         />
       ) : (
         <>
-          <Text size="xs" c="dimmed">
-            {list.data.people.length} {list.data.people.length === 1 ? 'person' : 'people'}
+          <Text size="xs" c="dimmed" aria-live="polite">
+            {plural(list.data.people.length, 'person', 'people')}
+            {list.data.people.length >= 1000 ? ' shown (the first 1,000; search to narrow it down)' : ''}
           </Text>
           <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: 4 }} spacing="sm">
             {list.data.people.map((p) => (

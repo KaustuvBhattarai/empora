@@ -1,20 +1,24 @@
-import { Badge, Button, Group, Modal, Paper, SegmentedControl, Stack, Switch, Text, Textarea } from '@mantine/core';
+import { Button, Group, Modal, Paper, SegmentedControl, Stack, Switch, Text, Textarea } from '@mantine/core';
 import { IconBulb } from '@tabler/icons-react';
 import { useState } from 'react';
 import { engage } from '../../api/engage';
 import { categoryLabel } from '../../components/engage/Panels';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
+import { CategoryBadge, StatusPill } from '../../components/StatusBadge';
 import { fmtDate } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
-const STATUS_COLOR = { new: 'brand', reviewed: 'blue', answered: 'teal', archived: 'gray' };
+const STATUS_TONE = { new: 'warning', reviewed: 'info', answered: 'success', archived: 'neutral' };
 const STATUS_LABEL = { new: 'New', reviewed: 'Reviewed', answered: 'Answered', archived: 'Archived' };
 
 /** HR inbox for the anonymous suggestion box: read, reply, and choose whether the answer is shared with everyone. */
 export default function SuggestionsPage() {
-  const [status, setStatus] = useState('open');
+  const [f, setFilters] = useUrlFilters({ status: 'open' });
+  const status = ['open', 'answered', 'archived'].includes(f.status) ? f.status : 'open';
   const q = useQuery(() => engage.suggestions(status === 'open' ? {} : { status }), [status]);
   const [replying, setReplying] = useState(null);
   const [reply, setReply] = useState('');
@@ -39,7 +43,8 @@ export default function SuggestionsPage() {
           <SegmentedControl
             size="xs"
             value={status}
-            onChange={(v) => setStatus(v)}
+            onChange={(v) => setFilters({ status: v })}
+            aria-label="Which suggestions"
             data={[
               { value: 'open', label: 'To handle' },
               { value: 'answered', label: 'Answered' },
@@ -48,7 +53,11 @@ export default function SuggestionsPage() {
           />
         }
       />
-      {!q.loading && list.length === 0 ? (
+      {q.error ? (
+        <ErrorState title="Could not load the suggestions" error={q.error} onRetry={() => void q.reload()} />
+      ) : q.loading && !q.data ? (
+        <LoadingState label="Loading the suggestions" lines={3} height={96} />
+      ) : list.length === 0 ? (
         <EmptyState
           icon={<IconBulb size={20} stroke={1.6} />}
           title={status === 'open' ? 'No suggestions waiting' : 'Nothing here'}
@@ -60,17 +69,9 @@ export default function SuggestionsPage() {
             <Paper key={s.id} withBorder p="md" radius="lg">
               <Group justify="space-between" mb={6} wrap="nowrap">
                 <Group gap={6}>
-                  <Badge variant="light" color={STATUS_COLOR[s.status ?? 'new']}>
-                    {STATUS_LABEL[s.status ?? 'new']}
-                  </Badge>
-                  <Badge variant="outline" color="gray">
-                    {categoryLabel(s.category)}
-                  </Badge>
-                  {s.isPublic ? (
-                    <Badge variant="outline" color="teal">
-                      Shared
-                    </Badge>
-                  ) : null}
+                  <StatusPill tone={STATUS_TONE[s.status ?? 'new']}>{STATUS_LABEL[s.status ?? 'new']}</StatusPill>
+                  <CategoryBadge>{categoryLabel(s.category)}</CategoryBadge>
+                  {s.isPublic ? <CategoryBadge>Shared</CategoryBadge> : null}
                 </Group>
                 <Text size="xs" c="dimmed">
                   {fmtDate(s.receivedOn)}

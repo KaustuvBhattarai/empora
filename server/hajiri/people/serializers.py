@@ -161,6 +161,8 @@ class DirectoryQuery(serializers.Serializer):
     search = opt_text(100)
     orgUnitId = serializers.UUIDField(required=False)
     branchId = serializers.UUIDField(required=False)
+    # The people behind the summary's "Joined in the last 30 days" (join date within the last N days).
+    joinedWithin = serializers.IntegerField(required=False, min_value=1, max_value=366)
 
 
 class AnyValueField(serializers.Field):

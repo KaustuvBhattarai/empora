@@ -14,6 +14,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
+import { useDebouncedValue } from '@mantine/hooks';
 import { IconLock, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { helpdesk, PRIORITY_LABEL } from '../../api/helpdesk';
@@ -23,23 +24,33 @@ import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { fmtDateShort, fmtTime, relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { TicketBadges, TicketThread } from './TicketThread';
 
 const ICON = { size: 16, stroke: 1.6 };
 
+/** The queue's filters, kept in the URL so a count (or a shared link) opens the queue already filtered (audit 03 §4). */
+const QUEUE_FILTERS = { status: 'active', assignee: '', categoryId: '', search: '', overdue: false };
+const STATUSES = ['active', 'resolved', 'closed'];
+
 function Queue() {
-  const [status, setStatus] = useState('active');
-  const [assignee, setAssignee] = useState(null);
-  const [categoryId, setCategoryId] = useState(null);
-  const [search, setSearch] = useState('');
-  const [overdue, setOverdue] = useState(false);
+  const [f, setFilters] = useUrlFilters(QUEUE_FILTERS);
+  const status = STATUSES.includes(f.status) ? f.status : 'active';
+  const { assignee, categoryId, overdue } = f;
+  const search = f.search.trim();
+  // The search box writes to the URL a moment after typing stops, so the list does not reload on every key.
+  const [searchInput, setSearchInput] = useState(f.search);
+  const [typed] = useDebouncedValue(searchInput, 300);
+  useEffect(() => {
+    if (typed !== f.search) setFilters({ search: typed });
+  }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
   const q = useQuery(
     () =>
       helpdesk.queue({
         status,
         ...(assignee ? { assignee } : {}),
         ...(categoryId ? { categoryId } : {}),
-        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(search ? { search } : {}),
         ...(overdue ? { breached: '1' } : {}),
       }),
     [status, assignee, categoryId, search, overdue],
@@ -53,27 +64,70 @@ function Queue() {
     void q.reload();
     void stats.reload();
   };
+  // A count opens exactly the tickets it counts: its own filters, with the topic and search cleared.
+  const showOnly = (patch) => {
+    setSearchInput('');
+    setFilters({ status: 'active', assignee: '', overdue: false, categoryId: '', search: '', ...patch });
+  };
+  const plain = status === 'active' && !categoryId && !search;
+  const openActive = plain && !assignee && !overdue;
+  const unassignedActive = plain && assignee === 'none' && !overdue;
+  const overdueActive = plain && overdue && !assignee;
   return (
     <Stack gap="md">
       {s ? (
         <StatStrip
+          label="Help desk at a glance"
           stats={[
-            { key: 'o', label: 'Open', value: s.open, hint: `${s.unassigned} unassigned` },
-            { key: 'd', label: 'Past due time', value: s.overdue, tone: s.overdue ? 'bad' : 'ok' },
+            {
+              key: 'o',
+              label: 'Open',
+              value: s.open,
+              help: 'Tickets not yet resolved or closed: new, in progress, and waiting on the employee.',
+              onClick: () => showOnly({}),
+              active: openActive,
+            },
+            {
+              key: 'u',
+              label: 'Unassigned',
+              value: s.unassigned,
+              tone: s.unassigned ? 'warn' : undefined,
+              help: 'Open tickets that nobody is assigned to yet.',
+              ...(s.unassigned || unassignedActive
+                ? { onClick: () => showOnly(unassignedActive ? {} : { assignee: 'none' }), active: unassignedActive }
+                : {}),
+            },
+            {
+              key: 'd',
+              label: 'Past due time',
+              value: s.overdue,
+              tone: s.overdue ? 'bad' : 'ok',
+              help: 'Open tickets whose response time for their priority has run out.',
+              ...(s.overdue || overdueActive
+                ? { onClick: () => showOnly(overdueActive ? {} : { overdue: true }), active: overdueActive }
+                : {}),
+            },
             {
               key: 'r',
               label: 'Average time to resolve',
               value: s.avg_resolution_hours ? `${s.avg_resolution_hours} h` : '—',
               hint: 'Last 90 days',
+              help: 'Average hours from raising a ticket to resolving it, over tickets resolved in the last 90 days.',
             },
-            { key: 's', label: 'Satisfaction', value: s.avg_rating ? `${s.avg_rating} / 5` : '—', hint: `${s.ratings} ratings` },
+            {
+              key: 's',
+              label: 'Satisfaction',
+              value: s.avg_rating ? `${s.avg_rating} / 5` : '—',
+              hint: `${s.ratings} ratings`,
+              help: 'Average rating employees gave their resolved tickets in the last 180 days, out of 5.',
+            },
           ]}
         />
       ) : null}
       <Group gap="sm" wrap="wrap">
         <SegmentedControl
           value={status}
-          onChange={setStatus}
+          onChange={(v) => setFilters({ status: v })}
           data={[
             { value: 'active', label: 'Open' },
             { value: 'resolved', label: 'Resolved' },
@@ -82,10 +136,11 @@ function Queue() {
         />
         <Select
           placeholder="Anyone"
+          aria-label="Assigned to"
           clearable
           w={170}
-          value={assignee}
-          onChange={setAssignee}
+          value={assignee || null}
+          onChange={(v) => setFilters({ assignee: v ?? '' })}
           data={[
             { value: 'me', label: 'Assigned to me' },
             { value: 'none', label: 'Unassigned' },
@@ -94,30 +149,47 @@ function Queue() {
         />
         <Select
           placeholder="All topics"
+          aria-label="Topic"
           clearable
           w={190}
-          value={categoryId}
-          onChange={setCategoryId}
+          value={categoryId || null}
+          onChange={(v) => setFilters({ categoryId: v ?? '' })}
           data={(cats.data?.categories ?? []).map((c) => ({ value: c.id, label: c.name }))}
         />
         <TextInput
           placeholder="Search subject, name or #"
+          aria-label="Search tickets"
           leftSection={<IconSearch {...ICON} />}
-          value={search}
-          onChange={(e) => setSearch(e.currentTarget.value)}
+          value={searchInput}
+          onChange={(e) => setSearchInput(e.currentTarget.value)}
           w={230}
         />
-        <Switch label="Past due only" checked={overdue} onChange={(e) => setOverdue(e.currentTarget.checked)} />
+        <Switch label="Past due only" checked={overdue} onChange={(e) => setFilters({ overdue: e.currentTarget.checked })} />
       </Group>
       <DataTable
         rows={q.data?.tickets ?? []}
         rowKey={(t) => t.id}
         loading={q.loading}
         error={q.error}
+        onRetry={() => void q.reload()}
         onRowClick={(t) => setOpenId(t.id)}
+        rowLabel={(t) => `Open ticket ${t.number}: ${t.subject}`}
         highlight={(t) => ['open', 'in_progress', 'waiting'].includes(t.status) && new Date(t.sla_due_at).getTime() < Date.now()}
-        emptyTitle={status === 'active' ? 'No open tickets' : 'Nothing here'}
-        emptyHint="Employees raise tickets from Help desk in their menu."
+        emptyTitle={
+          assignee || categoryId || search || overdue
+            ? 'No tickets match these filters'
+            : status === 'active'
+              ? 'No open tickets'
+              : 'Nothing here'
+        }
+        emptyHint={
+          assignee || categoryId || search || overdue
+            ? 'Clear a filter to see more tickets.'
+            : 'Employees raise tickets from Help desk in their menu.'
+        }
+        {...(assignee || categoryId || search || overdue
+          ? { emptyAction: { label: 'Clear filters', onClick: () => showOnly({ status }) } }
+          : {})}
         columns={[
           {
             key: 'n',
@@ -134,8 +206,8 @@ function Queue() {
             header: 'Ticket',
             render: (t) => (
               <div>
-                <Group gap={6} wrap="nowrap">
-                  <Text size="sm" fw={500} truncate maw={320}>
+                <Group gap={6} wrap="nowrap" align="flex-start">
+                  <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
                     {t.subject}
                   </Text>
                   {t.confidential ? <IconLock size={14} stroke={1.6} color="var(--mantine-color-grape-6)" /> : null}
@@ -372,20 +444,20 @@ function Setup() {
 }
 
 export default function HelpdeskPage() {
-  const [tab, setTab] = useState('queue');
+  const [{ tab }, setFilters] = useUrlFilters({ tab: 'queue' });
   return (
     <Stack gap="md">
       <PageHeader title="Help desk" subtitle="Questions and requests from employees, with due times by priority." />
       <SegmentedControl
-        value={tab}
-        onChange={setTab}
+        value={tab === 'setup' ? 'setup' : 'queue'}
+        onChange={(v) => setFilters({ tab: v })}
         style={{ alignSelf: 'flex-start' }}
         data={[
           { value: 'queue', label: 'Tickets' },
           { value: 'setup', label: 'Topics & response times' },
         ]}
       />
-      {tab === 'queue' ? <Queue /> : <Setup />}
+      {tab === 'setup' ? <Setup /> : <Queue />}
     </Stack>
   );
 }

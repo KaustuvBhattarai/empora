@@ -380,7 +380,9 @@ def stats(user: AuthUser) -> dict:
 
     s = HelpdeskTicket.objects.for_company(company_id).aggregate(
         open=Count('id', filter=Q(status__in=ACTIVE)),
-        unassigned=Count('id', filter=Q(status=Status.OPEN, assignee_user__isnull=True)),
+        # Every unfinished ticket nobody is assigned to (not only new ones), so the count is exactly the queue's
+        # "status=active&assignee=none" list it opens (audit 03 §4).
+        unassigned=Count('id', filter=Q(status__in=ACTIVE, assignee_user__isnull=True)),
         overdue=Count('id', filter=Q(status__in=ACTIVE, sla_due_at__lt=now)),
         breached_90d=Count('id', filter=Q(breached_at__isnull=False, created_at__gt=since(90))),
         resolved_30d=Count('id', filter=Q(resolved_at__gt=since(30))),

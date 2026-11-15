@@ -28,22 +28,28 @@ import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { StatStrip } from '../../components/Kpi';
 import { SectionTitle } from '../../components/PageHeader';
-import { addDays, fmtMoney, todayNpt } from '../../lib/format';
+import { addDays, fmtAd, fmtMoney, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { CertificateExpiry, DELIVERY, ENROLL_STATUS } from './MyLearningPage';
 import { fmtDateTime, ICON, nptInstant } from './parts';
+
+/** The page's filters, in the URL: the tab, the enrolment filters (with the spend report's period), certificates and spend. */
+const FILTERS = { view: 'courses', course: '', status: '', seatsFrom: '', seatsTo: '', days: '60', from: '', to: '' };
 
 /** Training for managers (their team) and HR (catalogue, sessions, assessments, certificates and spend). */
 export default function LearningAdminPage() {
   const { hasRole } = useAuth();
   const hr = hasRole('hr');
-  const [view, setView] = useState('courses');
+  const [f, setFilters] = useUrlFilters(FILTERS);
+  const view = ['courses', 'enrollments', ...(hr ? ['expiring', 'cost'] : [])].includes(f.view) ? f.view : 'courses';
   return (
     <Stack gap="lg">
       <SegmentedControl
         value={view}
-        onChange={(v) => setView(v)}
+        onChange={(v) => setFilters({ view: v })}
+        aria-label="Section"
         style={{ alignSelf: 'flex-start' }}
         data={[
           { value: 'courses', label: 'Courses' },
@@ -57,9 +63,9 @@ export default function LearningAdminPage() {
         ]}
       />
       {view === 'courses' ? <Courses hr={hr} /> : null}
-      {view === 'enrollments' ? <Enrollments hr={hr} /> : null}
-      {view === 'expiring' && hr ? <Expiring /> : null}
-      {view === 'cost' && hr ? <Cost /> : null}
+      {view === 'enrollments' ? <Enrollments hr={hr} f={f} setFilters={setFilters} /> : null}
+      {view === 'expiring' && hr ? <Expiring days={f.days} setDays={(v) => setFilters({ days: v })} /> : null}
+      {view === 'cost' && hr ? <Cost f={f} setFilters={setFilters} /> : null}
     </Stack>
   );
 }
@@ -613,14 +619,23 @@ function AssignModal({ course, onClose, onDone, hr }) {
   );
 }
 
-function Enrollments({ hr }) {
-  const [status, setStatus] = useState(null);
-  const [course, setCourse] = useState(null);
+function Enrollments({ hr, f, setFilters }) {
+  const status = f.status || null;
+  const course = f.course || null;
+  const seats = f.seatsFrom || f.seatsTo ? { seatsFrom: f.seatsFrom, seatsTo: f.seatsTo } : null;
   const courses = useQuery(() => lrnApi.courses(), []);
   const q = useQuery(
-    () => lrnApi.enrollments({ scope: hr ? 'all' : 'team', ...(course ? { courseId: course } : {}), ...(status ? { status } : {}) }),
-    [hr, course, status],
+    () =>
+      lrnApi.enrollments({
+        scope: hr ? 'all' : 'team',
+        ...(course ? { courseId: course } : {}),
+        ...(status ? { status } : {}),
+        ...(f.seatsFrom ? { seatsFrom: f.seatsFrom } : {}),
+        ...(f.seatsTo ? { seatsTo: f.seatsTo } : {}),
+      }),
+    [hr, course, status, f.seatsFrom, f.seatsTo],
   );
+  const rows = q.data?.enrollments ?? [];
   const act = async (fn, msg) => {
     try {
       await fn();
@@ -640,18 +655,20 @@ function Enrollments({ hr }) {
               size="xs"
               w={200}
               placeholder="All courses"
+              aria-label="Course"
               clearable
               value={course}
-              onChange={setCourse}
+              onChange={(v) => setFilters({ course: v ?? '' })}
               data={(courses.data?.courses ?? []).map((c) => ({ value: c.id, label: c.title }))}
             />
             <Select
               size="xs"
               w={170}
               placeholder="Any status"
+              aria-label="Status"
               clearable
               value={status}
-              onChange={setStatus}
+              onChange={(v) => setFilters({ status: v ?? '' })}
               data={Object.entries(ENROLL_STATUS).map(([v, s]) => ({ value: v, label: s.label }))}
             />
           </Group>
@@ -659,13 +676,28 @@ function Enrollments({ hr }) {
       >
         {hr ? 'Enrolments' : "Your team's training"}
       </SectionTitle>
+      {seats ? (
+        <Group gap="xs" wrap="wrap">
+          <Text size="sm" c="dimmed">
+            {q.data ? `Showing the ${rows.length} ${rows.length === 1 ? 'seat' : 'seats'}` : 'The seats'} the spend report counts
+            {f.seatsFrom ? ` from ${fmtAd(f.seatsFrom)}` : ''}
+            {f.seatsTo ? ` to ${fmtAd(f.seatsTo)}` : ''}: enrolled or completed in that period
+            {rows.length ? `, ${fmtMoney(rows.reduce((a, e) => a + Number(e.cost ?? 0), 0))} in all` : ''}.
+            {rows.length >= 1000 ? ' Only the latest 1,000 are listed; choose a course to see the rest.' : ''}
+          </Text>
+          <Button variant="subtle" size="compact-sm" onClick={() => setFilters({ seatsFrom: '', seatsTo: '' })}>
+            Show all enrolments
+          </Button>
+        </Group>
+      ) : null}
       <DataTable
-        rows={q.data?.enrollments ?? []}
+        rows={rows}
         rowKey={(e) => e.id}
         loading={q.loading}
         error={q.error}
+        onRetry={() => void q.reload()}
         emptyTitle="No enrolments"
-        emptyHint="Assign a course from the Courses tab."
+        emptyHint={seats || course || status ? 'Nothing matches these filters.' : 'Assign a course from the Courses tab.'}
         columns={[
           {
             key: 'who',
@@ -712,6 +744,17 @@ function Enrollments({ hr }) {
             align: 'right',
             render: (e) => <Text size="sm">{e.score !== null ? `${Number(e.score)}%` : '—'}</Text>,
           },
+          ...(seats
+            ? [
+                {
+                  key: 'cost',
+                  header: 'Cost',
+                  align: 'right',
+                  nowrap: true,
+                  render: (e) => <span className="num">{Number(e.cost) ? fmtMoney(e.cost) : 'Free'}</span>,
+                },
+              ]
+            : []),
           {
             key: 'actions',
             header: '',
@@ -765,8 +808,8 @@ function Enrollments({ hr }) {
   );
 }
 
-function Expiring() {
-  const [days, setDays] = useState('60');
+function Expiring({ days: rawDays, setDays }) {
+  const days = ['30', '60', '180'].includes(rawDays) ? rawDays : '60';
   const q = useQuery(() => lrnApi.expiring(Number(days)), [days]);
   return (
     <Stack gap="md">
@@ -821,28 +864,44 @@ function Expiring() {
   );
 }
 
-function Cost() {
-  const [from, setFrom] = useState(addDays(todayNpt(), -365));
-  const [to, setTo] = useState(todayNpt());
+function Cost({ f, setFilters }) {
+  // The last year by default; the period is in the URL (`from`, `to`) once changed.
+  const from = f.from || addDays(todayNpt(), -365);
+  const to = f.to || todayNpt();
   const q = useQuery(() => (from && to ? lrnApi.costReport(from, to) : Promise.resolve(null)), [from, to]);
   const seats = useMemo(() => (q.data?.byCourse ?? []).reduce((s, x) => s + x.seats, 0), [q.data]);
+  // Every number here opens the enrolments it counts, on the Enrolments tab.
+  const openSeats = (extra = {}) => setFilters({ view: 'enrollments', seatsFrom: from, seatsTo: to, course: '', status: '', ...extra });
   return (
     <Stack gap="md">
       <SectionTitle
         hint="Training spend from the cost per person of each course, counting enrolled and completed seats."
         actions={
           <Group gap="xs">
-            <DateField value={from} onChange={setFrom} w={170} />
-            <DateField value={to} onChange={setTo} w={170} />
+            <DateField value={from} onChange={(v) => setFilters({ from: v ?? '' })} w={170} />
+            <DateField value={to} onChange={(v) => setFilters({ to: v ?? '' })} w={170} />
           </Group>
         }
       >
         Training spend
       </SectionTitle>
       <StatStrip
+        label="Training spend in this period"
         stats={[
-          { key: 't', label: 'Total spend (NPR)', value: q.data ? fmtMoney(q.data.total) : '—' },
-          { key: 's', label: 'Seats', value: seats },
+          {
+            key: 't',
+            label: 'Total spend',
+            value: q.data ? fmtMoney(q.data.total) : '—',
+            help: 'The cost per person of each course, added up over the seats counted in this period. Click to list them.',
+            ...(seats ? { onClick: () => openSeats() } : {}),
+          },
+          {
+            key: 's',
+            label: 'Seats',
+            value: seats,
+            help: 'Enrolments that were enrolled or completed in this period (by the day completed, else the day enrolled).',
+            ...(seats ? { onClick: () => openSeats() } : {}),
+          },
         ]}
       />
       <DataTable
@@ -850,29 +909,45 @@ function Cost() {
         rowKey={(r) => r.id}
         loading={q.loading}
         error={q.error}
+        onRetry={() => void q.reload()}
+        onRowClick={(r) => openSeats({ course: r.id })}
+        rowLabel={(r) => `Show the ${r.seats} seats of ${r.title}`}
         emptyTitle="No training in this period"
         columns={[
           { key: 'title', header: 'Course', render: (r) => <Text size="sm">{r.title}</Text> },
           { key: 'seats', header: 'Seats', align: 'right', render: (r) => <Text size="sm">{r.seats}</Text> },
-          { key: 'done', header: 'Completed', align: 'right', render: (r) => <Text size="sm">{r.completed}</Text> },
+          {
+            key: 'done',
+            header: 'Completed',
+            align: 'right',
+            render: (r) =>
+              r.completed ? (
+                <Anchor component="button" type="button" size="sm" onClick={() => openSeats({ course: r.id, status: 'completed' })}>
+                  {r.completed}
+                </Anchor>
+              ) : (
+                <Text size="sm">0</Text>
+              ),
+          },
           {
             key: 'rating',
             header: 'Rating',
             align: 'right',
             render: (r) => <Text size="sm">{r.rating ? `${Number(r.rating).toFixed(1)}/5` : '—'}</Text>,
           },
-          { key: 'cost', header: 'Spend', align: 'right', render: (r) => <Text size="sm">{fmtMoney(r.cost)}</Text> },
+          { key: 'cost', header: 'Spend', align: 'right', nowrap: true, render: (r) => <Text size="sm">{fmtMoney(r.cost)}</Text> },
         ]}
       />
       <DataTable
         rows={q.data?.byDepartment ?? []}
         rowKey={(r) => r.department}
         loading={q.loading}
+        caption="Spend by department"
         emptyTitle="No departments"
         columns={[
           { key: 'd', header: 'Department', render: (r) => <Text size="sm">{r.department}</Text> },
           { key: 's', header: 'Seats', align: 'right', render: (r) => <Text size="sm">{r.seats}</Text> },
-          { key: 'c', header: 'Spend', align: 'right', render: (r) => <Text size="sm">{fmtMoney(r.cost)}</Text> },
+          { key: 'c', header: 'Spend', align: 'right', nowrap: true, render: (r) => <Text size="sm">{fmtMoney(r.cost)}</Text> },
         ]}
       />
     </Stack>

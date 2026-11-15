@@ -14,6 +14,7 @@ import { CameraCapture } from '../../components/CameraCapture';
 import { useI18n } from '../../i18n';
 import { addDays, fmtDateLong, fmtDateShort, fmtTime, greeting, minutesToHm, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { isOfflineError, queueOfflinePunch } from '../../lib/offlinePunch';
 import { HomeTimer } from '../time/HomeTimer';
@@ -140,6 +141,7 @@ function describeRequest(r) {
 export default function HomePage() {
   const { user } = useAuth();
   const { t } = useI18n();
+  const canOpen = useCanOpen();
   const today = useQuery(() => punchApi.today(), [], { enabled: !!user?.employeeId });
   const me = useQuery(() => dashApi.me(), [], { enabled: !!user?.employeeId });
   const shifts = useQuery(() => shiftApi.list(), [], { enabled: !!user?.employeeId });
@@ -266,6 +268,10 @@ export default function HomePage() {
 
   const m = me.data?.month;
   const by = m?.byStatus ?? {};
+  // My attendance opens on this month's calendar, the days behind these numbers (it reads no other filter yet).
+  const monthLink = canOpen('/me/attendance') ? '/me/attendance' : null;
+  // A zero has no days behind it, so it stays static.
+  const monthOpens = (n) => (monthLink && Number(n) > 0 ? { to: monthLink } : {});
   const presentDays = (by.Present ?? 0) + (by.WFH ?? 0) + (by.HalfDay ?? 0);
   const rowBorder = (i) => (i > 0 ? { borderTop: '1px solid var(--hj-line-soft)' } : undefined);
 
@@ -468,11 +474,38 @@ export default function HomePage() {
             This month
           </SectionTitle>
           <StatStrip
+            label="Your attendance this month"
             stats={[
-              { key: 'present', label: 'Present days', value: presentDays },
-              { key: 'late', label: 'Late', value: minutesToHm(m.lateMin), ...(m.lateMin > 0 ? { tone: 'warn' } : {}) },
-              { key: 'ot', label: 'Overtime', value: minutesToHm(m.otMin) },
-              { key: 'absent', label: 'Absent days', value: by.Absent ?? 0, ...((by.Absent ?? 0) > 0 ? { tone: 'bad' } : {}) },
+              {
+                key: 'present',
+                label: 'Present days',
+                value: presentDays,
+                help: 'Days this month you were present, worked from home or worked a half day.',
+                ...monthOpens(presentDays),
+              },
+              {
+                key: 'late',
+                label: 'Late',
+                value: minutesToHm(m.lateMin),
+                help: 'Time you clocked in after your shift start and grace time, added up over this month.',
+                ...monthOpens(m.lateMin),
+                ...(m.lateMin > 0 ? { tone: 'warn' } : {}),
+              },
+              {
+                key: 'ot',
+                label: 'Overtime',
+                value: minutesToHm(m.otMin),
+                help: 'Overtime worked beyond your shift this month, as recorded by attendance (before approval).',
+                ...monthOpens(m.otMin),
+              },
+              {
+                key: 'absent',
+                label: 'Absent days',
+                value: by.Absent ?? 0,
+                help: 'Working days this month with no attendance and no approved leave.',
+                ...monthOpens(by.Absent),
+                ...((by.Absent ?? 0) > 0 ? { tone: 'bad' } : {}),
+              },
             ]}
           />
         </div>
@@ -530,7 +563,7 @@ export default function HomePage() {
                         {describeRequest(r).title}
                       </Text>
                       {r.detail ? (
-                        <Text size="xs" c="dimmed" truncate>
+                        <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
                           {describeRequest(r).detail}
                         </Text>
                       ) : null}

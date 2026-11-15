@@ -23,6 +23,8 @@ import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { performance as perfApi } from '../../api/performance';
 import { DateField } from '../../components/BsDatePicker';
+import { ErrorState, LoadingState } from '../../components/feedback';
+import { StatusPill } from '../../components/StatusBadge';
 import { fmtDateShort, fmtMoney, fmtTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -48,12 +50,18 @@ export const PHASE_COLOR = {
   closed: 'gray',
 };
 
+const PHASE_TONE = {
+  draft: 'neutral',
+  self_review: 'info',
+  manager_review: 'info',
+  peer_review: 'info',
+  calibration: 'warning',
+  released: 'success',
+  closed: 'neutral',
+};
+
 export function PhaseBadge({ phase }) {
-  return (
-    <Badge variant="light" color={PHASE_COLOR[phase]}>
-      {PHASE_LABEL[phase]}
-    </Badge>
-  );
+  return <StatusPill tone={PHASE_TONE[phase] ?? 'neutral'}>{PHASE_LABEL[phase] ?? phase}</StatusPill>;
 }
 
 /** "28 Ashwin, 10:30" in Nepal time. */
@@ -124,28 +132,46 @@ export function krValue(k) {
 }
 
 const CONFIDENCE = {
-  1: { label: 'Off track', color: 'red' },
-  2: { label: 'At risk', color: 'yellow' },
-  3: { label: 'On track', color: 'teal' },
+  1: { label: 'Off track', tone: 'danger' },
+  2: { label: 'At risk', tone: 'warning' },
+  3: { label: 'On track', tone: 'success' },
 };
 export function ConfidenceBadge({ value }) {
-  if (!value) return null;
   const c = CONFIDENCE[value];
+  if (!c) return null;
   return (
-    <Badge size="sm" variant="light" color={c.color}>
+    <StatusPill size="sm" tone={c.tone}>
       {c.label}
-    </Badge>
+    </StatusPill>
   );
 }
+
+const GOAL_STATUS_LABEL = { draft: 'Draft', completed: 'Completed', cancelled: 'Cancelled' };
 
 /** One goal as a card: title, owner, due date, progress and its key results. */
 export function GoalCard({ g, onOpen, showOwner }) {
   return (
-    <Paper withBorder radius="lg" p="md" style={{ cursor: 'pointer' }} onClick={() => onOpen(g)}>
+    <Paper
+      withBorder
+      radius="lg"
+      p="md"
+      style={{ cursor: 'pointer' }}
+      role="button"
+      tabIndex={0}
+      aria-label={`Open goal ${g.title}`}
+      onClick={() => onOpen(g)}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen(g);
+        }
+      }}
+    >
       <Stack gap={8}>
         <Group justify="space-between" wrap="nowrap" align="flex-start">
           <div style={{ minWidth: 0 }}>
-            <Text fw={600} size="sm" lineClamp={2}>
+            <Text fw={600} size="sm" style={{ overflowWrap: 'anywhere' }}>
               {g.title}
             </Text>
             <Text size="xs" c="dimmed">
@@ -161,9 +187,9 @@ export function GoalCard({ g, onOpen, showOwner }) {
           </div>
           <Group gap={4} wrap="nowrap">
             {g.status !== 'active' ? (
-              <Badge size="sm" variant="light" color={g.status === 'completed' ? 'brand' : 'gray'}>
-                {g.status}
-              </Badge>
+              <StatusPill size="sm" tone={g.status === 'completed' ? 'success' : 'neutral'}>
+                {GOAL_STATUS_LABEL[g.status] ?? g.status}
+              </StatusPill>
             ) : null}
             <ConfidenceBadge value={g.last_checkin?.confidence} />
           </Group>
@@ -173,7 +199,7 @@ export function GoalCard({ g, onOpen, showOwner }) {
           <Stack gap={2}>
             {g.key_results.slice(0, 4).map((k) => (
               <Group key={k.id} justify="space-between" wrap="nowrap" gap="xs">
-                <Text size="xs" truncate>
+                <Text size="xs" style={{ overflowWrap: 'anywhere' }}>
                   {k.title}
                 </Text>
                 <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
@@ -445,9 +471,11 @@ export function GoalDetail({ goalId, onClose, onChanged }) {
   return (
     <Drawer opened={!!goalId} onClose={onClose} title={g?.title ?? 'Goal'} position="right" size="lg">
       {!g ? (
-        <Text c="dimmed" size="sm">
-          {q.loading ? 'Loading…' : (q.error ?? '')}
-        </Text>
+        q.error ? (
+          <ErrorState error={q.error} title="This goal could not be loaded" onRetry={() => void q.reload()} />
+        ) : (
+          <LoadingState label="Loading the goal" lines={3} />
+        )
       ) : (
         <Stack gap="md">
           <Group gap="xs">
@@ -465,9 +493,7 @@ export function GoalDetail({ goalId, onClose, onChanged }) {
               </Badge>
             ) : null}
             {g.status !== 'active' ? (
-              <Badge variant="light" color={g.status === 'completed' ? 'brand' : 'gray'}>
-                {g.status}
-              </Badge>
+              <StatusPill tone={g.status === 'completed' ? 'success' : 'neutral'}>{GOAL_STATUS_LABEL[g.status] ?? g.status}</StatusPill>
             ) : null}
           </Group>
           {g.description ? <Text size="sm">{g.description}</Text> : null}

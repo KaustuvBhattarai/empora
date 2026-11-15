@@ -1,6 +1,7 @@
 import {
   ActionIcon,
   Alert,
+  Anchor,
   Badge,
   Box,
   Button,
@@ -18,7 +19,8 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { IconBuilding, IconPencil, IconPlus, IconSitemap, IconTrash } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { people } from '../../api/people';
 import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -26,7 +28,9 @@ import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { EmptyState } from '../../components/EmptyState';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
+import { plural } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { withFilters } from '../../lib/useUrlFilters';
 import { useQuery } from '../../lib/useQuery';
 
 const ICON = { size: 16, stroke: 1.6 };
@@ -45,23 +49,31 @@ function UnitTree({ units, onEdit, onAdd, onDelete }) {
             <IconSitemap size={18} stroke={1.6} color="var(--hj-muted)" />
           )}
           <div style={{ minWidth: 0 }}>
-            <Group gap={6} wrap="nowrap">
-              <Text size="sm" fw={600} truncate>
+            <Group gap={6} wrap="wrap" style={{ rowGap: 0 }}>
+              <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
                 {u.name_en}
               </Text>
               <Text size="xs" c="dimmed" ff="monospace">
                 {u.code}
               </Text>
             </Group>
-            <Text size="xs" c="dimmed" truncate>
+            <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
               {u.head_name ? `Head: ${u.head_name}` : 'No head set'}
             </Text>
           </div>
         </Group>
         <Group gap={4} wrap="nowrap">
-          <Tooltip label="People in this unit and its sub-units">
-            <Badge variant="light" color="gray" size="sm">
-              {total(u)} people
+          <Tooltip label="Active people in this unit and the teams below it. Opens the list.">
+            <Badge
+              component={Link}
+              to={withFilters('/employees', { orgUnitId: u.id })}
+              variant="light"
+              color="gray"
+              size="sm"
+              style={{ cursor: 'pointer', flex: 'none' }}
+              aria-label={`${plural(total(u), 'person', 'people')} in ${u.name_en}. Open the list`}
+            >
+              {plural(total(u), 'person', 'people')}
             </Badge>
           </Tooltip>
           <Tooltip label="Add a team under this unit">
@@ -94,6 +106,12 @@ function UnitTree({ units, onEdit, onAdd, onDelete }) {
 /** HR maintains the company's departments, teams, branches and designations. */
 export default function OrgStructurePage() {
   const q = useQuery(() => people.structure(), []);
+  const loc = useLocation();
+  // /employees/structure#branches (the directory's Branches number) lands on that section once the lists are drawn.
+  useEffect(() => {
+    if (!q.data || !loc.hash) return;
+    document.getElementById(loc.hash.slice(1))?.scrollIntoView({ block: 'start' });
+  }, [q.data, loc.hash]);
   const policy = useQuery(() => people.policy(), []);
   const { hasRole } = useAuth();
   const isAdmin = hasRole('admin');
@@ -299,6 +317,7 @@ export default function OrgStructurePage() {
 
       <div>
         <SectionTitle
+          id="branches"
           hint="Offices and sites. Holidays, devices and reports can be set per branch."
           actions={
             <Button size="xs" leftSection={<IconPlus {...ICON} />} onClick={() => openBranch()}>
@@ -333,7 +352,25 @@ export default function OrgStructurePage() {
             },
             { key: 'a', header: 'Address', render: (x) => x.address ?? '—' },
             { key: 'hd', header: 'Head', render: (x) => x.head_name ?? '—' },
-            { key: 'h', header: 'People', align: 'right', render: (x) => <span className="num">{x.headcount}</span> },
+            {
+              key: 'h',
+              header: 'People',
+              align: 'right',
+              render: (x) =>
+                x.headcount ? (
+                  <Anchor
+                    component={Link}
+                    to={withFilters('/employees', { branchId: x.id })}
+                    size="sm"
+                    className="num"
+                    aria-label={`${plural(x.headcount, 'person', 'people')} in ${x.name_en}. Open the list`}
+                  >
+                    {x.headcount}
+                  </Anchor>
+                ) : (
+                  <span className="num">0</span>
+                ),
+            },
             {
               key: 'x',
               header: '',

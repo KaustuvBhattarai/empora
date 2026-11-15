@@ -24,6 +24,7 @@ import { lifecycle, RESIGN_REASONS } from '../../api/lifecycle';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { FileUpload } from '../../components/FileUpload';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { addDays, fmtAd, relativeTime, todayNpt } from '../../lib/format';
@@ -306,7 +307,7 @@ export default function MyTicketsPage() {
     >
       <Group justify="space-between" wrap="nowrap" gap="sm">
         <div style={{ minWidth: 0 }}>
-          <Text size="sm" fw={500} truncate>
+          <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
             {t.subject}
           </Text>
           <Text size="xs" c="dimmed">
@@ -335,7 +336,8 @@ export default function MyTicketsPage() {
         </Anchor>
         : a committee hears it, never your manager.
       </Alert>
-      {q.error ? <EmptyState title="Could not load your tickets" hint={q.error} /> : null}
+      {q.loading && !q.data ? <LoadingState label="Loading your tickets" lines={3} /> : null}
+      {q.error ? <ErrorState title="Could not load your tickets" error={q.error} onRetry={() => void q.reload()} /> : null}
       {!q.loading && !q.error && !tickets.length ? (
         <EmptyState
           title="No questions yet"

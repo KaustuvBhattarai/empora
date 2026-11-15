@@ -242,6 +242,27 @@ def test_mandatory_assignment_cost_report_and_expiry(w):
     assert performance_reminders()['learning']['expiring'] == 0
 
 
+def test_spend_report_numbers_open_their_enrolments_over_http(w):
+    """GET /enrollments?seatsFrom&seatsTo lists exactly the seats GET /reports/cost counts (the Spend tab's links)."""
+    hr = w.b_hr
+    online, classroom = _catalogue(w)
+    _passed(w, online)
+    assert hr.post('/enrollments/assign', {'courseId': classroom, 'employeeIds': [w.HARI, w.GITA]}).status_code == 201
+    period = {'from': plus_days(-5), 'to': plus_days(5)}
+    cost = hr.get('/reports/cost', period).json()
+    seats = hr.get('/enrollments', {'scope': 'all', 'seatsFrom': period['from'], 'seatsTo': period['to']})
+    assert seats.status_code == 200
+    assert len(seats.json()['enrollments']) == sum(c['seats'] for c in cost['byCourse']) == 3
+    one_course = next(c for c in cost['byCourse'] if c['id'] == classroom)
+    listed = hr.get('/enrollments', {'scope': 'all', 'courseId': classroom, 'seatsFrom': period['from'], 'seatsTo': period['to']})
+    assert len(listed.json()['enrollments']) == one_course['seats'] == 2
+    bad = hr.get('/enrollments', {'scope': 'all', 'seatsFrom': period['to'], 'seatsTo': period['from']})
+    assert bad.status_code == 400 and bad.json()['issues'][0]['path'] == 'seatsTo'
+    assert hr.get('/enrollments', {'scope': 'all', 'seatsFrom': 'yesterday'}).status_code == 400
+    assert w.b_ram.get('/enrollments', {'scope': 'all', 'seatsFrom': period['from']}).status_code == 403
+    assert w.b_other_hr.get('/enrollments', {'scope': 'all', 'seatsFrom': period['from'], 'seatsTo': period['to']}).json() == {'enrollments': []}
+
+
 def test_feature_switch(w):
     set_features_off(w.co, 'learning')
     r = w.b_hr.post('/courses', {'code': 'X', 'title': 'x'})

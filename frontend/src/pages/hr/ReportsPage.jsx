@@ -32,16 +32,17 @@ import {
 } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { reports as repApi } from '../../api';
 import { catalog } from '../../api/catalog';
-import { download, get } from '../../api/client';
+import { get } from '../../api/client';
 import { BsMonthPicker, DateField } from '../../components/BsDatePicker';
 import { EmployeePicker } from '../../components/EmployeePicker';
+import { EmptyState } from '../../components/EmptyState';
 import { PageHeader } from '../../components/PageHeader';
 import { ReportTable } from '../../components/ReportTable';
 import { useFeatures } from '../../lib/features';
 import { addDays, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const CATEGORIES = ['Attendance', 'Leave', 'Payroll', 'People', 'Time', 'Expenses', 'Hiring', 'Learning'];
 
@@ -49,51 +50,61 @@ const CATEGORIES = ['Attendance', 'Leave', 'Payroll', 'People', 'Time', 'Expense
 const ico = (I) => <I size={18} stroke={1.6} />;
 const people = (name) => `/reports/people/${name}`;
 
+/** The breaks endpoint's rows as a report table (the CSV comes from the same endpoint with format=csv). */
+function breaksTable(r) {
+  return {
+    columns: [
+      { key: 'emp_code', header: 'Employee code' },
+      { key: 'name_en', header: 'Name' },
+      { key: 'local_date', header: 'Date', type: 'date' },
+      { key: 'kind', header: 'Break' },
+      { key: 'paid', header: 'Paid', type: 'bool' },
+      { key: 'started_at', header: 'Start', type: 'time' },
+      { key: 'ended_at', header: 'End', type: 'time' },
+      { key: 'minutes', header: 'Minutes', type: 'number' },
+      { key: 'max_min', header: 'Limit (min)', type: 'number' },
+      { key: 'over_limit', header: 'Over limit', type: 'bool' },
+    ],
+    rows: r.breaks ?? [],
+  };
+}
+
+/** The field visits endpoint's rows as a report table. */
+function visitsTable(r) {
+  return {
+    columns: [
+      { key: 'emp_code', header: 'Employee code' },
+      { key: 'name_en', header: 'Name' },
+      { key: 'local_date', header: 'Date', type: 'date' },
+      { key: 'place', header: 'Place' },
+      { key: 'purpose', header: 'Purpose' },
+      { key: 'started_at', header: 'Arrived', type: 'time' },
+      { key: 'ended_at', header: 'Left', type: 'time' },
+      { key: 'minutes', header: 'Minutes', type: 'number' },
+      { key: 'outcome', header: 'Outcome' },
+    ],
+    rows: r.visits ?? [],
+  };
+}
+
 export default function ReportsPage() {
   const { on } = useFeatures();
-  const bs = safeAdToBs(todayNpt());
-  const [ym, setYm] = useState({ year: bs?.year ?? 2083, month: bs?.month ?? 1 });
-  const [date, setDate] = useState(todayNpt());
-  const [from, setFrom] = useState(addDays(todayNpt(), -30));
-  const [to, setTo] = useState(todayNpt());
-  const [emp, setEmp] = useState(null);
-  const [q, setQ] = useState('');
-  const [cat, setCat] = useState('all');
-  const [open, setOpen] = useState(null);
-
-  const dl = (name, params, file) => {
-    if (Object.values(params).some((v) => v === null || v === undefined || v === '')) {
-      toast.info('Pick the dates first, then export.');
-      return;
-    }
-    return repApi.csv(name, params, file).catch((e) => toast.err(e, 'Export failed'));
-  };
-  const range = (
-    <Group gap="xs" wrap="wrap">
-      <DateField value={from} onChange={setFrom} w={170} placeholder="From" {...(to ? { maxDate: to } : {})} />
-      <Text size="sm" c="dimmed">
-        to
-      </Text>
-      <DateField value={to} onChange={setTo} w={170} placeholder="To" {...(from ? { minDate: from } : {})} />
-    </Group>
-  );
-  const fieldCsv = (path, file) => () =>
-    from && to
-      ? download(`${path}?from=${from}&to=${to}&format=csv`, `${file}-${from}_${to}.csv`).catch((e) => toast.err(e, 'Export failed'))
-      : toast.info('Pick the dates first, then export.');
+  // Search, category and the open report are in the URL (report=daily opens that report), so a link can open one.
+  const [filters, setFilters] = useUrlFilters({ q: '', cat: 'all', report: '' });
+  const { q, cat } = filters;
+  const setQ = (v) => setFilters({ q: v });
+  const setCat = (v) => setFilters({ cat: v });
 
   const entries = [
-    // Attendance
+    // Attendance: each opens on screen, filtered by branch and department where the rows belong to people, and
+    // downloads the same view as CSV (05 §6.2 #17).
     {
       key: 'register',
       category: 'Attendance',
       icon: ico(IconCalendarStats),
       title: 'Monthly attendance register',
       desc: 'One row per employee per day with arrival, departure, hours, overtime, leave and breaks. Ready for a labour inspection.',
-      csv: {
-        inputs: <BsMonthPicker value={ym} onChange={setYm} />,
-        onExport: () => void dl('register', { bsYear: ym.year, bsMonth: ym.month }, `register-${ym.year}-${ym.month}.csv`),
-      },
+      table: { path: '/reports/register', params: [{ kind: 'month' }, { kind: 'placement' }], file: 'register', manual: true },
     },
     {
       key: 'daily',
@@ -101,10 +112,7 @@ export default function ReportsPage() {
       icon: ico(IconCalendarEvent),
       title: 'Daily attendance',
       desc: 'Status, clock-in and clock-out, late minutes and overtime for every active employee on one day.',
-      csv: {
-        inputs: <DateField value={date} onChange={setDate} w={170} />,
-        onExport: () => void dl('daily', { date }, `daily-${date}.csv`),
-      },
+      table: { path: '/reports/daily', params: [{ kind: 'date', key: 'date', label: 'Day' }, { kind: 'placement' }], file: 'daily' },
     },
     {
       key: 'ot',
@@ -112,7 +120,7 @@ export default function ReportsPage() {
       icon: ico(IconClockPlus),
       title: 'Overtime register',
       desc: 'Detected and approved overtime hours by day type and rate.',
-      csv: { inputs: range, onExport: () => void dl('ot', { from, to }, `ot-${from}_${to}.csv`) },
+      table: { path: '/reports/ot', params: [{ kind: 'range' }, { kind: 'placement' }], file: 'overtime' },
     },
     {
       key: 'late',
@@ -120,7 +128,7 @@ export default function ReportsPage() {
       icon: ico(IconClockHour4),
       title: 'Late arrivals and early exits',
       desc: 'Count and minutes per employee across the date range.',
-      csv: { inputs: range, onExport: () => void dl('late-early', { from, to }, `late-early-${from}_${to}.csv`) },
+      table: { path: '/reports/late-early', params: [{ kind: 'range' }, { kind: 'placement' }], file: 'late-early' },
     },
     {
       key: 'exceptions',
@@ -128,7 +136,7 @@ export default function ReportsPage() {
       icon: ico(IconAlertTriangle),
       title: 'Exceptions summary',
       desc: 'Missing punches, absences, late arrivals and overtime flags per day.',
-      csv: { inputs: range, onExport: () => void dl('exceptions-summary', { from, to }, `exceptions-${from}_${to}.csv`) },
+      table: { path: '/reports/exceptions-summary', params: [{ kind: 'range' }, { kind: 'placement' }], file: 'exceptions' },
     },
     {
       key: 'breaks',
@@ -137,7 +145,7 @@ export default function ReportsPage() {
       title: 'Breaks',
       feature: 'field',
       desc: 'Every break with its type, start, end, minutes and whether it ran over the limit (up to 92 days).',
-      csv: { inputs: range, onExport: fieldCsv('/field/breaks', 'breaks') },
+      table: { path: '/field/breaks', params: [{ kind: 'range' }], file: 'breaks', transform: breaksTable },
     },
     {
       key: 'visits',
@@ -145,8 +153,8 @@ export default function ReportsPage() {
       icon: ico(IconMapPin),
       title: 'Field visits',
       feature: 'field',
-      desc: 'Client and site visits with place, purpose, arrival, departure, outcome and location (up to 92 days).',
-      csv: { inputs: range, onExport: fieldCsv('/field/visits', 'field-visits') },
+      desc: 'Client and site visits with place, purpose, arrival, departure and outcome (up to 92 days; the CSV adds the location).',
+      table: { path: '/field/visits', params: [{ kind: 'range' }], file: 'field-visits', transform: visitsTable },
     },
     {
       key: 'devices',
@@ -154,7 +162,7 @@ export default function ReportsPage() {
       icon: ico(IconDeviceDesktop),
       title: 'Device health',
       desc: 'Last seen, firmware, punches today and offline status for each terminal.',
-      csv: { onExport: () => void dl('devices', {}, 'devices.csv') },
+      table: { path: '/reports/devices', params: [{ kind: 'placement', unit: false }], file: 'devices' },
     },
     {
       key: 'punches',
@@ -162,21 +170,7 @@ export default function ReportsPage() {
       icon: ico(IconFingerprint),
       title: 'Punch audit for one employee',
       desc: 'Every raw punch with its device, source and any corrections that replaced it.',
-      csv: {
-        inputs: (
-          <Stack gap="xs">
-            <EmployeePicker value={emp} onChange={setEmp} label="" aria-label="Employee" w={{ base: '100%', sm: 360 }} />
-            {range}
-          </Stack>
-        ),
-        onExport: () => {
-          if (!emp) {
-            toast.info('Pick an employee first, then export.');
-            return;
-          }
-          void dl('punch-audit', { employeeId: emp, from, to }, `punches-${emp}.csv`);
-        },
-      },
+      table: { path: '/reports/punch-audit', params: [{ kind: 'employee', key: 'employeeId' }, { kind: 'range' }], file: 'punches' },
     },
     // Leave
     {
@@ -185,7 +179,7 @@ export default function ReportsPage() {
       icon: ico(IconBeach),
       title: 'Leave balances and liability',
       desc: 'Balance per leave type, with encashment liability at current basic pay.',
-      csv: { onExport: () => void dl('leave-balances', {}, 'leave-balances.csv') },
+      table: { path: '/reports/leave-balances', params: [{ kind: 'placement' }], file: 'leave-balances' },
     },
     // Payroll
     {
@@ -401,6 +395,8 @@ export default function ReportsPage() {
   ];
 
   const visible = entries.filter((e) => on(e.feature));
+  const open = visible.find((e) => e.key === filters.report && e.table) ?? null;
+  const setOpen = (r) => setFilters({ report: r ? r.key : '' });
   const needle = q.trim().toLowerCase();
   const shown = visible.filter(
     (e) => (cat === 'all' || e.category === cat) && (!needle || `${e.title} ${e.desc} ${e.category}`.toLowerCase().includes(needle)),
@@ -439,9 +435,11 @@ export default function ReportsPage() {
         </Chip.Group>
       </Group>
       {shown.length === 0 ? (
-        <Text c="dimmed" size="sm" py="lg" ta="center">
-          No report matches “{q}”.
-        </Text>
+        <EmptyState
+          title={`No report matches “${q}”`}
+          hint="Try another word, or show every category."
+          action={{ label: 'Clear the search', onClick: () => setFilters({ q: '', cat: 'all' }) }}
+        />
       ) : null}
       {CATEGORIES.filter((c) => shown.some((e) => e.category === c)).map((c) => (
         <Paper withBorder key={c}>
@@ -468,17 +466,16 @@ export default function ReportsPage() {
                           {r.desc}
                         </Text>
                       </div>
-                      {r.csv?.inputs ?? null}
                     </Stack>
                   </Group>
-                  {r.csv ? (
-                    <Button variant="default" leftSection={<IconDownload size={16} stroke={1.6} />} onClick={r.csv.onExport}>
-                      Export CSV
-                    </Button>
-                  ) : null}
                   {r.table ? (
-                    <Button variant="default" leftSection={<IconEye size={16} stroke={1.6} />} onClick={() => setOpen(r)}>
-                      View
+                    <Button
+                      variant="default"
+                      leftSection={<IconEye size={16} stroke={1.6} />}
+                      onClick={() => setOpen(r)}
+                      aria-label={`Open ${r.title}`}
+                    >
+                      View or export
                     </Button>
                   ) : null}
                   {r.link ? (
@@ -491,10 +488,13 @@ export default function ReportsPage() {
             ))}
         </Paper>
       ))}
-      {open?.table ? <TableReportModal title={open.title} spec={open.table} onClose={() => setOpen(null)} /> : null}
+      {open?.table ? <TableReportModal key={open.key} title={open.title} spec={open.table} onClose={() => setOpen(null)} /> : null}
     </Stack>
   );
 }
+
+/** Rows drawn on screen at most; the CSV always has every row. */
+const SCREEN_ROWS = 1000;
 
 /** A report on screen: its own inputs, branch/department/status filters, the table and a CSV download of the same view. */
 function TableReportModal({ title, spec, onClose }) {
@@ -509,6 +509,11 @@ function TableReportModal({ title, spec, onClose }) {
     if (p.kind === 'days') init[p.key] = String(p.def);
     if (p.kind === 'select') init[p.key] = p.def;
     if (p.kind === 'placement' && p.status) init.status = 'active';
+    if (p.kind === 'month') {
+      const bs = safeAdToBs(today);
+      init.bsYear = String(bs?.year ?? 2083);
+      init.bsMonth = String(bs?.month ?? 1);
+    }
   }
   const [vals, setVals] = useState(init);
   const [data, setData] = useState(null);
@@ -522,6 +527,11 @@ function TableReportModal({ title, spec, onClose }) {
       return n;
     });
   const placement = spec.params.find((p) => p.kind === 'placement');
+
+  // A report that needs a choice first (an employee), or a large one (a month's register), runs when asked.
+  const missing = spec.params.some((p) => p.kind === 'employee' && !vals[p.key]);
+  const [asked, setAsked] = useState(!spec.manual);
+  const ready = asked && !missing;
 
   useEffect(() => {
     if (!placement) return;
@@ -537,12 +547,13 @@ function TableReportModal({ title, spec, onClose }) {
 
   const key = JSON.stringify(vals);
   useEffect(() => {
+    if (!ready) return undefined;
     let alive = true;
     setLoading(true);
     catalog
       .table(spec.path, vals)
       .then((r) => {
-        if (alive) setData(r);
+        if (alive) setData(spec.transform ? spec.transform(r) : r);
       })
       .catch((e) => {
         if (alive) {
@@ -556,7 +567,9 @@ function TableReportModal({ title, spec, onClose }) {
     return () => {
       alive = false;
     };
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  const total = data?.rows.length ?? 0;
+  const rows = total > SCREEN_ROWS ? data.rows.slice(0, SCREEN_ROWS) : (data?.rows ?? []);
 
   return (
     <Modal opened onClose={onClose} title={<Text fw={600}>{title}</Text>} size="min(1200px, 96vw)">
@@ -609,6 +622,26 @@ function TableReportModal({ title, spec, onClose }) {
                     allowDeselect={false}
                   />
                 );
+              case 'month':
+                return (
+                  <BsMonthPicker
+                    key="month"
+                    label="Month"
+                    value={{ year: Number(vals.bsYear), month: Number(vals.bsMonth) }}
+                    onChange={(v) => setVals((x) => ({ ...x, bsYear: String(v.year), bsMonth: String(v.month) }))}
+                  />
+                );
+              case 'employee':
+                return (
+                  <EmployeePicker
+                    key={p.key}
+                    label="Employee"
+                    status="all"
+                    value={vals[p.key] ?? null}
+                    onChange={(v) => set(p.key, v)}
+                    w={{ base: '100%', sm: 320 }}
+                  />
+                );
               case 'placement':
                 return (
                   <Group key="placement" gap="sm" align="flex-end" wrap="wrap">
@@ -622,16 +655,19 @@ function TableReportModal({ title, spec, onClose }) {
                       searchable
                       w={190}
                     />
-                    <Select
-                      label="Department"
-                      placeholder="All departments"
-                      data={lookups.units}
-                      value={vals.orgUnitId ?? null}
-                      onChange={(v) => set('orgUnitId', v)}
-                      clearable
-                      searchable
-                      w={210}
-                    />
+                    {p.unit === false ? null : (
+                      <Select
+                        label="Department"
+                        placeholder="All departments"
+                        description="Includes the teams under it"
+                        data={lookups.units}
+                        value={vals.orgUnitId ?? null}
+                        onChange={(v) => set('orgUnitId', v)}
+                        clearable
+                        searchable
+                        w={210}
+                      />
+                    )}
                     {p.status ? (
                       <Select
                         label="Employees"
@@ -652,22 +688,42 @@ function TableReportModal({ title, spec, onClose }) {
             return null;
           })}
           <Box style={{ flex: 1 }} />
+          {!asked ? (
+            <Button leftSection={<IconEye size={16} stroke={1.6} />} onClick={() => setAsked(true)} disabled={missing}>
+              Show report
+            </Button>
+          ) : null}
           <Button
             variant="default"
             leftSection={<IconDownload size={16} stroke={1.6} />}
+            disabled={missing}
             onClick={() => catalog.tableCsv(spec.path, vals, `${spec.file}.csv`).catch((e) => toast.err(e, 'Export failed'))}
           >
             Export CSV
           </Button>
         </Group>
-        {data ? (
+        {missing ? (
+          <Text size="sm" c="dimmed">
+            Pick an employee to see their punches.
+          </Text>
+        ) : !asked ? (
+          <Text size="sm" c="dimmed">
+            Choose the filters, then show the report on screen or export it.
+          </Text>
+        ) : null}
+        {data && ready ? (
           <Group gap="xs">
             <Badge variant="light" color="gray">
-              {data.rows.length} {data.rows.length === 1 ? 'row' : 'rows'}
+              {total.toLocaleString('en-US')} {total === 1 ? 'row' : 'rows'}
             </Badge>
+            {total > SCREEN_ROWS ? (
+              <Text size="xs" c="dimmed">
+                Showing the first {SCREEN_ROWS.toLocaleString('en-US')} on screen; the CSV has all of them.
+              </Text>
+            ) : null}
           </Group>
         ) : null}
-        <ReportTable columns={data?.columns ?? []} rows={data?.rows ?? []} loading={loading && !data} />
+        {ready ? <ReportTable columns={data?.columns ?? []} rows={rows} loading={loading && !data} /> : null}
       </Stack>
     </Modal>
   );

@@ -1,7 +1,6 @@
 import {
   ActionIcon,
   Anchor,
-  Badge,
   Button,
   Checkbox,
   Divider,
@@ -20,7 +19,9 @@ import { useEffect, useState } from 'react';
 import { PRIORITY_LABEL, tasks as tasksApi } from '../../api/tasks';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { FileUpload } from '../../components/FileUpload';
+import { StatusPill } from '../../components/StatusBadge';
 import { fmtDateShort, relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -260,16 +261,12 @@ export function TaskDrawer({ taskId, onClose, onChanged }) {
               </Button>
             ) : null}
           </Group>
-          {d.task.completed_at ? (
-            <Badge color="teal" variant="light">
-              Done
-            </Badge>
-          ) : null}
+          {d.task.completed_at ? <StatusPill tone="success">Done</StatusPill> : null}
         </Stack>
+      ) : q.error ? (
+        <ErrorState title="Could not open this task" error={q.error} onRetry={() => void q.reload()} />
       ) : (
-        <Text size="sm" c="dimmed">
-          Loading…
-        </Text>
+        <LoadingState label="Opening the task" lines={4} />
       )}
     </Drawer>
   );

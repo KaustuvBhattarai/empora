@@ -260,6 +260,11 @@ def _active_at(d: date) -> Q:
     return Q(joined__lte=d) & (Q(exited__isnull=True) | Q(exited__gt=d))
 
 
+def active_at(d: date) -> Q:
+    """Employed on day d, as the dashboard's headcount counts (for the directory's activeOn filter)."""
+    return _active_at(d)
+
+
 def _placement(today: date):
     """The assignment valid today, else the latest one (correlated to the outer employee)."""
     return (EmployeeAssignment.objects.filter(employee=OuterRef('pk'))

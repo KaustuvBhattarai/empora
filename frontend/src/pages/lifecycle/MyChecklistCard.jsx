@@ -1,6 +1,7 @@
-import { Badge, Group, Paper, Stack, Text } from '@mantine/core';
+import { Group, Paper, Stack, Text } from '@mantine/core';
 import { lifecycle } from '../../api/lifecycle';
 import { SectionTitle } from '../../components/PageHeader';
+import { CategoryBadge } from '../../components/StatusBadge';
 import { useQuery } from '../../lib/useQuery';
 import { TaskRow } from './CaseDrawer';
 
@@ -54,9 +55,7 @@ export function MyChecklistCard() {
                     <Text size="sm" fw={600}>
                       {list[0].employee_name}
                     </Text>
-                    <Badge size="xs" variant="light" color={list[0].kind === 'offboarding' ? 'red' : 'blue'}>
-                      {list[0].kind === 'offboarding' ? 'Leaving' : 'Joining'}
-                    </Badge>
+                    <CategoryBadge size="xs">{list[0].kind === 'offboarding' ? 'Leaving' : 'Joining'}</CategoryBadge>
                   </Group>
                   {list.slice(0, 5).map((t) => (
                     <TaskRow key={t.id} task={t} onChanged={reload} />

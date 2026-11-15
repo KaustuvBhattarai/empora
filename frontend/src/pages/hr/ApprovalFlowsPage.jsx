@@ -14,7 +14,6 @@ import {
   SimpleGrid,
   Stack,
   Switch,
-  Table,
   Text,
   TextInput,
   Tooltip,
@@ -26,6 +25,8 @@ import { flows, toStepInput } from '../../api/flows';
 import { people as peopleApi } from '../../api/people';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
 import { EmptyState } from '../../components/EmptyState';
+import { DataTable } from '../../components/DataTable';
+import { ErrorState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
 import { fmtMoney } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -424,52 +425,50 @@ function CheckPanel({ types, lk }) {
                 All {result.checked} chains reach someone.
               </Alert>
             ) : (
-              <Table.ScrollContainer minWidth={760}>
-                <Table striped verticalSpacing="xs">
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>Employee</Table.Th>
-                      <Table.Th>Request</Table.Th>
-                      <Table.Th>Step</Table.Th>
-                      <Table.Th>Problem</Table.Th>
-                      <Table.Th>Fix</Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {result.problems.slice(0, 500).map((p, i) => (
-                      <Table.Tr key={i}>
-                        <Table.Td>
-                          <Text size="sm">{p.name}</Text>
+              <DataTable
+                caption="Approval chains that reach nobody"
+                rows={result.problems.slice(0, 500).map((p, i) => ({ ...p, __i: i }))}
+                rowKey={(p) => String(p.__i)}
+                columns={[
+                  {
+                    key: 'who',
+                    header: 'Employee',
+                    render: (p) => (
+                      <div>
+                        <Text size="sm">{p.name}</Text>
+                        <Text size="xs" c="dimmed">
+                          {p.empCode}
+                        </Text>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'req',
+                    header: 'Request',
+                    render: (p) => (
+                      <div>
+                        <Text size="sm">{p.typeLabel}</Text>
+                        {p.flow ? (
                           <Text size="xs" c="dimmed">
-                            {p.empCode}
+                            {p.flow}
                           </Text>
-                        </Table.Td>
-                        <Table.Td>
-                          <Text size="sm">{p.typeLabel}</Text>
-                          {p.flow ? (
-                            <Text size="xs" c="dimmed">
-                              {p.flow}
-                            </Text>
-                          ) : null}
-                        </Table.Td>
-                        <Table.Td>
-                          <Text size="sm">
-                            {p.step}. {p.stepLabel}
-                          </Text>
-                        </Table.Td>
-                        <Table.Td>
-                          <Text size="sm">{p.problem}</Text>
-                        </Table.Td>
-                        <Table.Td>
-                          <Text size="sm" c="dimmed">
-                            {p.suggestion}
-                          </Text>
-                        </Table.Td>
-                      </Table.Tr>
-                    ))}
-                  </Table.Tbody>
-                </Table>
-              </Table.ScrollContainer>
+                        ) : null}
+                      </div>
+                    ),
+                  },
+                  { key: 'step', header: 'Step', render: (p) => `${p.step}. ${p.stepLabel}` },
+                  { key: 'problem', header: 'Problem', render: (p) => p.problem },
+                  {
+                    key: 'fix',
+                    header: 'Fix',
+                    render: (p) => (
+                      <Text size="sm" c="dimmed">
+                        {p.suggestion}
+                      </Text>
+                    ),
+                  },
+                ]}
+              />
             )
           ) : null}
         </Stack>
@@ -561,7 +560,7 @@ export default function ApprovalFlowsPage() {
           { value: 'check', label: 'Check & preview' },
         ]}
       />
-      {cfg.error ? <EmptyState title="Could not load approval flows" hint={String(cfg.error)} /> : null}
+      {cfg.error ? <ErrorState error={cfg.error} title="The approval flows could not be loaded" onRetry={() => void cfg.reload()} /> : null}
 
       {tab === 'flows' ? (
         <Accordion variant="separated" radius="md" multiple>
@@ -570,7 +569,7 @@ export default function ApprovalFlowsPage() {
               <Accordion.Control>
                 <Group justify="space-between" wrap="nowrap" pr="sm">
                   <Text fw={600}>{t.label}</Text>
-                  <Text size="sm" c="dimmed" truncate>
+                  <Text size="sm" c="dimmed" ta="right" style={{ overflowWrap: 'anywhere' }}>
                     {t.defaultSteps.map((s) => stepText(s, lk)).join(' → ')}
                     {t.flows.length ? ` · ${t.flows.length} more flow${t.flows.length === 1 ? '' : 's'}` : ''}
                   </Text>

@@ -1,6 +1,5 @@
 import {
   Alert,
-  Badge,
   Box,
   Button,
   Checkbox,
@@ -21,6 +20,7 @@ import { ApiError } from '../../api/client';
 import { documents as docsApi, nptDateOf } from '../../api/documents';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
+import { CategoryBadge, StatusPill } from '../../components/StatusBadge';
 import { fmtDate } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -28,18 +28,18 @@ import { useQuery } from '../../lib/useQuery';
 const ICON = { size: 16, stroke: 1.6 };
 
 const REQ_STATUS = {
-  pending: { label: 'Waiting for HR', color: 'yellow' },
-  approved: { label: 'Being prepared', color: 'blue' },
-  issued: { label: 'Issued', color: 'brand' },
-  rejected: { label: 'Declined', color: 'red' },
-  cancelled: { label: 'Cancelled', color: 'gray' },
+  pending: { label: 'Waiting for HR', tone: 'warning' },
+  approved: { label: 'Being prepared', tone: 'info' },
+  issued: { label: 'Issued', tone: 'success' },
+  rejected: { label: 'Declined', tone: 'danger' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
 };
 export function RequestStatus({ status }) {
-  const s = REQ_STATUS[status];
+  const s = REQ_STATUS[status] ?? { label: status, tone: 'neutral' };
   return (
-    <Badge variant="light" color={s.color} size="sm">
+    <StatusPill tone={s.tone} size="sm">
       {s.label}
-    </Badge>
+    </StatusPill>
   );
 }
 
@@ -294,15 +294,11 @@ export function LetterTable({ letters, loading, error, hr, showEmployee, onChang
               <Group gap={6} wrap="nowrap">
                 <Text size="sm">{l.subject}</Text>
                 {l.voided_at ? (
-                  <Badge size="xs" color="red" variant="light">
+                  <StatusPill tone="danger" size="xs">
                     Void
-                  </Badge>
+                  </StatusPill>
                 ) : null}
-                {hr && !l.visible_to_employee ? (
-                  <Badge size="xs" color="gray" variant="light">
-                    HR only
-                  </Badge>
-                ) : null}
+                {hr && !l.visible_to_employee ? <CategoryBadge size="xs">HR only</CategoryBadge> : null}
               </Group>
             ),
           },
@@ -471,7 +467,7 @@ export function RequestList({ requests, hr, onIssue, onCancel }) {
                 {hr ? `${r.name_en} (${r.emp_code}) · ` : ''}Requested {fmtDate(nptDateOf(r.created_at))} · {r.purpose}
               </Text>
               {r.status === 'rejected' && r.decision_reason ? (
-                <Text size="xs" c="red.7">
+                <Text size="xs" c="var(--hj-danger-text)">
                   “{r.decision_reason}”
                 </Text>
               ) : null}
