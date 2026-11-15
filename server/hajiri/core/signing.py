@@ -92,7 +92,7 @@ def approval_status(kind: str, payload: str, signature: str | None, *, before_cu
 
 
 def cutover() -> tuple[int | None, datetime | None]:
-    """The audit row id and time of the cut-over (None, None before migration 0013 has recorded one)."""
+    """The audit row id and time of the cut-over (None, None until the audit_integrity migration has recorded it)."""
     from hajiri.db.models import AuditChainCheckpoint
     row = AuditChainCheckpoint.objects.filter(kind='cutover').order_by('-id').values('audit_id', 'created_at').first()
     return (row['audit_id'], row['created_at']) if row else (None, None)
@@ -154,8 +154,8 @@ def payroll_approval(company_id: str, run_id: str) -> dict:
 
 
 def _legacy_approval(run: dict) -> dict | None:
-    """A run approved, and not locked, before approvals were signed (migration 0014's snapshot): legacy while its
-    signature and totals are what they were then; None for any other run."""
+    """A run approved, and not locked, before approvals were signed (the punch_signatures migration's snapshot):
+    legacy while its signature and totals are what they were then; None for any other run."""
     from hajiri.core.audit_chain import canonical
     from hajiri.db.models import AuditChainCheckpoint
 
@@ -170,7 +170,9 @@ def _legacy_approval(run: dict) -> dict | None:
 
 
 def require_payroll_approval(company_id: str, run_id: str) -> dict:
-    """Refuse (409) to pay out a run whose approval does not hold, and alert the administrators."""
+    """Refuse (409) to pay out a run whose approval does not hold, and alert the administrators. The documented check
+    for every step that moves a run's money (SEC-B-16): locking (lock_run), and "mark disbursed" or a bank export. Call
+    it before the step opens its transaction: a refusal inside one would roll the security alert back with it."""
     got = payroll_approval(company_id, run_id)
     if got['status'] not in TRUSTED:
         from hajiri.core.audit_chain import raise_alert

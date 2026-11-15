@@ -1,5 +1,5 @@
 """
-Gateway signatures on punches (SEC-B-16, docs/security/AUDIT_CHAIN.md "Punch signatures").
+Gateway signatures on punches (SEC-B-16, docs/security/KEY_MANAGEMENT.md section 5.1).
 
 The gateway signs every punch it stores (Ed25519 over hajiri.gateway.punch.canonical_event). From Phase 2 each punch
 also names the key that signed it (punch_event.signing_key_id) and the public key is recorded once, append-only, in
