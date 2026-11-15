@@ -352,6 +352,23 @@ def test_directory_without_personal_data_search_and_filters(world):
     assert ppl.directory(w.foreign_hr) == []
 
 
+def test_the_directory_pages_with_the_true_number_of_people(world):
+    """Audit 04 §13 E21: the directory stopped at 1,000 and counted only those; it now pages with the real total."""
+    w = world
+    everyone = ppl.directory_page(w.peer)
+    n = everyone['total']
+    assert n == len(everyone['people']) >= 3 and everyone['more'] is False
+    first = ppl.directory_page(w.peer, {'limit': 2})
+    assert first['total'] == n and first['more'] is True and len(first['people']) == 2
+    rest = ppl.directory_page(w.peer, {'limit': 2, 'offset': 2})
+    assert rest['total'] == n and len(rest['people']) == min(2, n - 2)
+    assert {p['id'] for p in first['people']}.isdisjoint({p['id'] for p in rest['people']})
+    assert [p['id'] for p in first['people'] + rest['people']] == [p['id'] for p in everyone['people']][:len(first['people'] + rest['people'])]
+    assert ppl.directory_page(w.foreign_hr, {'limit': 2}) == {'people': [], 'total': 0, 'limit': 2, 'offset': 0, 'more': False}
+    with pytest.raises(ValidationError):
+        ppl.directory_page(w.peer, {'limit': 1001})
+
+
 def test_org_chart_links_active_managers_and_card_lists_reports(world):
     w = world
     nodes = ppl.org_chart(w.sita)

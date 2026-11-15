@@ -111,15 +111,34 @@ def departments(user: AuthUser) -> list[dict]:
                       .order_by('name_en').values('id', 'code', 'name_en'))
 
 
-def colleagues(user: AuthUser, q: str | None = None) -> list[dict]:
-    """Colleagues for pickers (feedback, peer reviewers): name, designation and department only."""
+COLLEAGUES_SHOWN = 500
+
+
+def colleagues_page(user: AuthUser, q: str | None = None, scope: str | None = None) -> dict:
+    """Colleagues for pickers (feedback, peer reviewers): name, designation and department only. At most 500, with
+    `more` saying others match too, so a picker asks for a search instead of hiding them (audit 04 §13 E22).
+
+    scope='team': the people this user sets goals for, keeps a journal on and assigns training to (HR: everyone;
+    anyone else: the people under them in the line-manager chain, as the goals' team scope), complete."""
+    if scope not in (None, '', 'team'):
+        raise BadRequestError('scope must be team')
     q = validate(s.SearchIn, {'q': q}).get('q') if q else None
     qs = (Employee.objects.for_company(company_id_of(user)).filter(status=Employee.Status.ACTIVE)
           .annotate(a=FilteredRelation('employee_assignments', condition=Q(employee_assignments__valid__contains=npt_today()))))
     if q:
-        qs = qs.filter(Q(name_en__icontains=q) | Q(emp_code__istartswith=q))
-    return plain_rows(qs.order_by('name_en').values('id', 'emp_code', 'name_en', 'designation', department=F('a__org_unit__name_en'),
-                                                    manager_id=F('a__manager_id'))[:500])
+        qs = qs.filter(Q(name_en__icontains=q) | Q(emp_code__istartswith=q) | Q(designation__icontains=q))
+    cols = qs.order_by('name_en', 'id').values('id', 'emp_code', 'name_en', 'designation', department=F('a__org_unit__name_en'),
+                                               manager_id=F('a__manager_id'))
+    if scope == 'team':
+        if not has_role(user, 'hr'):
+            cols = cols.filter(pk__in=subordinate_ids(user.employee_id)) if user.employee_id else cols.none()
+        return {'colleagues': plain_rows(cols), 'more': False}
+    rows = plain_rows(cols[:COLLEAGUES_SHOWN + 1])
+    return {'colleagues': rows[:COLLEAGUES_SHOWN], 'more': len(rows) > COLLEAGUES_SHOWN}
+
+
+def colleagues(user: AuthUser, q: str | None = None) -> list[dict]:
+    return colleagues_page(user, q)['colleagues']
 
 
 def list_goals(user: AuthUser, query: dict | None = None) -> list[dict]:

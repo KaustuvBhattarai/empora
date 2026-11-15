@@ -42,7 +42,7 @@ class World:
 def build() -> World:
     co = make_company('DEMO', 'Demo Pvt. Ltd.')
     # One HR user runs these cycles from end to end: the second-HR-approval switch is off as test setup (calibration
-    # overrides under maker-checker are tested in tests/relations/test_four_eyes_decisions.py).
+    # overrides under maker-checker are tested in tests/performance/test_four_eyes_calibration.py).
     set_safeguards(co, maker_checker=False)
     ram_e = make_employee(co, name='Ram Thapa', designation='Engineer')
     sita_e = make_employee(co, name='Sita Sharma', designation='Engineer', manager=ram_e)

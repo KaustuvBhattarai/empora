@@ -14,17 +14,35 @@ import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const STATUS_TONE = { new: 'warning', reviewed: 'info', answered: 'success', archived: 'neutral' };
 const STATUS_LABEL = { new: 'New', reviewed: 'Reviewed', answered: 'Answered', archived: 'Archived' };
+const PAGE = 50;
 
 /** HR inbox for the anonymous suggestion box: read, reply, and choose whether the answer is shared with everyone. */
 export default function SuggestionsPage() {
   const [f, setFilters] = useUrlFilters({ status: 'open' });
   const status = ['open', 'answered', 'archived'].includes(f.status) ? f.status : 'open';
-  const q = useQuery(() => engage.suggestions(status === 'open' ? {} : { status }), [status]);
+  // The server filters by status ('open' is new and reviewed) and says how many match in all, so "To handle" is never
+  // only the open ones among the newest few hundred (audit 04 §13 E23). Later pages load with "Show more".
+  const q = useQuery(() => engage.suggestions({ status, limit: PAGE }), [status]);
+  const [extra, setExtra] = useState({ after: null, rows: [] });
+  const [loadingMore, setLoadingMore] = useState(false);
   const [replying, setReplying] = useState(null);
   const [reply, setReply] = useState('');
   const [share, setShare] = useState(true);
   const [busy, setBusy] = useState(false);
-  const list = (q.data?.suggestions ?? []).filter((s) => status !== 'open' || s.status === 'new' || s.status === 'reviewed');
+  const list = q.data ? [...q.data.suggestions, ...(extra.after === q.data ? extra.rows : [])] : [];
+  const total = q.data?.total ?? list.length;
+  const loadMore = async () => {
+    const first = q.data;
+    setLoadingMore(true);
+    try {
+      const r = await engage.suggestions({ status, limit: PAGE, offset: list.length });
+      setExtra((x) => ({ after: first, rows: [...(x.after === first ? x.rows : []), ...r.suggestions] }));
+    } catch (e) {
+      toast.err(e, 'Could not load more suggestions');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
   const update = async (s, b, ok) => {
     try {
       await engage.updateSuggestion(s.id, b);
@@ -65,6 +83,9 @@ export default function SuggestionsPage() {
         />
       ) : (
         <Stack gap="sm">
+          <Text size="xs" c="dimmed" aria-live="polite">
+            {list.length < total ? `Showing ${list.length} of ${total}` : `${total} ${total === 1 ? 'suggestion' : 'suggestions'}`}
+          </Text>
           {list.map((s) => (
             <Paper key={s.id} withBorder p="md" radius="lg">
               <Group justify="space-between" mb={6} wrap="nowrap">
@@ -123,6 +144,13 @@ export default function SuggestionsPage() {
               </Group>
             </Paper>
           ))}
+          {list.length < total ? (
+            <Group justify="center">
+              <Button variant="default" loading={loadingMore} onClick={loadMore}>
+                Show {Math.min(PAGE, total - list.length)} more
+              </Button>
+            </Group>
+          ) : null}
         </Stack>
       )}
       <Modal opened={!!replying} onClose={() => setReplying(null)} title="Reply to suggestion" centered size="lg">

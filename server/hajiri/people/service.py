@@ -113,11 +113,20 @@ def directory_rows(company_id: str, *extra: str):
                     'branch_name', 'org_unit_id', 'unit_name', 'manager_id', 'manager_name', 'temp_assignment', *extra))
 
 
-def directory(user: AuthUser, query: dict | None = None) -> list[dict]:
+def directory_page(user: AuthUser, query: dict | None = None) -> dict:
+    """One page of active people (?limit=&offset=, at most 1,000 a page) with the true number that match, so a
+    screen never presents a cut list as the whole company (audit 04 §13 E21)."""
     q = plain(validate(DirectoryQuery, query or {}))
     qs = directory_rows(company_id_of(user)).filter(status=ACTIVE)
-    qs = DirectoryFilter(q, queryset=qs).qs.order_by('name_en')
-    return [_sid(r, *_DIR_IDS) for r in qs[:1000]]
+    qs = DirectoryFilter({k: v for k, v in q.items() if k not in ('limit', 'offset')}, queryset=qs).qs.order_by('name_en', 'id')
+    limit, offset = q.get('limit') or 1000, q.get('offset') or 0
+    rows = [_sid(r, *_DIR_IDS) for r in qs[offset:offset + limit]]
+    total = qs.count() if (offset or len(rows) == limit) else offset + len(rows)
+    return {'people': rows, 'total': total, 'limit': limit, 'offset': offset, 'more': offset + len(rows) < total}
+
+
+def directory(user: AuthUser, query: dict | None = None) -> list[dict]:
+    return directory_page(user, query)['people']
 
 
 def summary(user: AuthUser) -> dict:

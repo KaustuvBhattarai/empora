@@ -13,6 +13,6 @@ Template fragments other pages embed (hx-get, hx-trigger="load", hx-swap="outerH
 - 'lifecycle:my_checklist'  /_/lifecycle/my-checklist  Home card (MyChecklistCard.tsx); empty 200 when nothing to do.
 - 'lifecycle:my_leaving'    /_/lifecycle/my-leaving    "Leaving the company" block on /me/help (MyTicketsPage Leaving).
 """
-from .api import my_assets, my_exits, my_tasks  # noqa: F401
+from .api import my_assets, my_exits, my_tasks, my_tasks_page  # noqa: F401
 from .service import (EXIT_KINDS, accept_exit, auto_start_onboarding, clearance_blockers, complete_exit,  # noqa: F401
                       ensure_lifecycle_defaults, lifecycle_daily, lifecycle_policy, record_exit, settlement_status, start_case)

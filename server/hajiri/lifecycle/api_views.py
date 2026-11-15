@@ -122,7 +122,7 @@ class TaskCommentsView(LifecycleView):
 class MyTasksView(LifecycleView):
     @extend_schema(operation_id='lifecycle_my_tasks', responses=dict)
     def get(self, request):
-        return Response({'tasks': lc.my_tasks(request.user)})
+        return Response(lc.my_tasks_page(request.user))
 
 
 class EmployeeSummaryView(LifecycleView):

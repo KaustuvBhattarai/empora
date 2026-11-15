@@ -17,6 +17,7 @@ import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from '@tabler/icons-r
 import { useState } from 'react';
 import { auth as authApi } from '../../api';
 import { ASSIGNEE_LABEL, lifecycle } from '../../api/lifecycle';
+import { people } from '../../api/people';
 import { DataTable } from '../../components/DataTable';
 import { SectionTitle } from '../../components/PageHeader';
 import { CategoryBadge, StatusPill } from '../../components/StatusBadge';
@@ -34,6 +35,9 @@ function offsetText(n, kind) {
 export function TemplatesPanel({ kind }) {
   const q = useQuery(() => lifecycle.templates(kind), [kind]);
   const users = useQuery(() => authApi.users(), []);
+  // Branch and department decide which checklist a person gets (the most specific one), so the editor sets them
+  // (audit 04 §13 C11).
+  const structure = useQuery(() => people.structure(), []);
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState(false);
   const open = (t) =>
@@ -178,6 +182,28 @@ export function TemplatesPanel({ kind }) {
               autosize
               minRows={1}
             />
+            <SimpleGrid cols={{ base: 1, sm: 2 }}>
+              <Select
+                label="Only for the branch"
+                placeholder="Every branch"
+                clearable
+                value={edit.branchId ?? null}
+                onChange={(v) => setEdit({ ...edit, branchId: v })}
+                data={(structure.data?.branches ?? []).map((b) => ({ value: b.id, label: b.name_en }))}
+              />
+              <Select
+                label="Only for the department or team"
+                placeholder="Every department"
+                clearable
+                searchable
+                value={edit.orgUnitId ?? null}
+                onChange={(v) => setEdit({ ...edit, orgUnitId: v })}
+                data={(structure.data?.units ?? []).map((u) => ({ value: u.id, label: u.name_en }))}
+              />
+            </SimpleGrid>
+            <Text size="xs" c="dimmed">
+              A person gets the most specific checklist that matches them: their department, then their branch, then the default.
+            </Text>
             <SectionTitle hint="Days count from the join date (onboarding) or the last working day (exit). Use a minus sign for days before.">
               Tasks
             </SectionTitle>

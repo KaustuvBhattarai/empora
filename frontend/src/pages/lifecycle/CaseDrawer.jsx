@@ -22,6 +22,7 @@ import { Link } from 'react-router-dom';
 import { ASSIGNEE_LABEL, lifecycle } from '../../api/lifecycle';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { fmtAd, relativeTime, todayNpt } from '../../lib/format';
 import { safeNext } from '../../lib/group';
@@ -186,6 +187,7 @@ export function CaseDrawer({ caseId, onClose, onChanged }) {
   const hr = hasRole('hr');
   const q = useQuery(() => (caseId ? lifecycle.case(caseId) : Promise.resolve(null)), [caseId]);
   const [adding, setAdding] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [draft, setDraft] = useState({ title: '', assigneeType: 'hr', dueDate: null });
   const d = q.data;
   const tasks = d?.tasks ?? [];
@@ -281,16 +283,36 @@ export function CaseDrawer({ caseId, onClose, onChanged }) {
                 </Stack>
               </Paper>
             ) : (
-              <Button
-                variant="subtle"
-                leftSection={<IconPlus {...ICON} />}
-                onClick={() => setAdding(true)}
-                style={{ alignSelf: 'flex-start' }}
-              >
-                Add a task
-              </Button>
+              <Group justify="space-between">
+                <Button variant="subtle" leftSection={<IconPlus {...ICON} />} onClick={() => setAdding(true)}>
+                  Add a task
+                </Button>
+                {/* An exit's clearance closes with the exit (cancel it under Exits); an onboarding checklist can be cancelled. */}
+                {d.case.kind === 'onboarding' ? (
+                  <Button variant="subtle" color="red" onClick={() => setCancelling(true)}>
+                    Cancel checklist
+                  </Button>
+                ) : null}
+              </Group>
             )
           ) : null}
+          <ConfirmDialog
+            opened={cancelling}
+            onClose={() => setCancelling(false)}
+            title="Cancel this onboarding checklist?"
+            confirmLabel="Cancel checklist"
+            message={`The open tasks stop, nobody is reminded about them, and the checklist is kept as cancelled. Use this when ${d.employee.name_en} is not joining after all or the checklist was started by mistake.`}
+            onConfirm={async () => {
+              try {
+                await lifecycle.cancelCase(caseId);
+                toast.ok('Checklist cancelled.');
+                setCancelling(false);
+                await changed();
+              } catch (e) {
+                toast.err(e);
+              }
+            }}
+          />
         </Stack>
       ) : null}
     </Drawer>

@@ -38,6 +38,7 @@ export const lifecycle = {
   myAssets: () => get('/lifecycle/assets/mine'),
   createAsset: (b) => post('/lifecycle/assets', b),
   updateAsset: (id, b) => patch(`/lifecycle/assets/${id}`, b),
+  assetHistory: (id) => get(`/lifecycle/assets/${id}/history`),
   assignAsset: (id, b) => post(`/lifecycle/assets/${id}/assign`, b),
   returnAsset: (id, b) => post(`/lifecycle/assets/${id}/return`, b),
 };

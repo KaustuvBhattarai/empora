@@ -111,12 +111,17 @@ def test_goal_drawer_body_and_goal_card_fields(w):
     assert [x['id'] for x in sita.get('/goals', {'scope': 'company'}).json()['goals']] == [company.json()['id']]
 
 
+def cols_more_flag(api):
+    return api.get('/colleagues').json()['more']
+
+
 def test_colleagues_and_kpis_as_the_pages_read_them(w):
     sita, hr = w.b_sita, w.b_hr
     cols = sita.get('/colleagues').json()['colleagues']
     sita_row = next(c for c in cols if c['id'] == w.SITA)
     assert set(sita_row) == {'id', 'emp_code', 'name_en', 'designation', 'department', 'manager_id'}
-    assert sita_row['manager_id'] == w.RAM           # TeamGoalsPage compares it with user.employeeId
+    assert sita_row['manager_id'] == w.RAM
+    assert cols_more_flag(sita) is False               # pickers ask for a search when more than 500 match
 
     # KpiLibrary save body (designation and unit null when empty, defaultTarget a number).
     k = hr.post('/kpis', {'designation': None, 'title': 'Tickets in SLA', 'description': None, 'measure': 'percent',

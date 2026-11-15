@@ -72,7 +72,7 @@ class ColleaguesView(_View):
 
     @extend_schema(operation_id='performance_colleagues', responses=dict)
     def get(self, request):
-        return Response({'colleagues': services.colleagues(request.user, request.query_params.get('q'))})
+        return Response(services.colleagues_page(request.user, request.query_params.get('q'), request.query_params.get('scope')))
 
 
 # ---------------------------------------------------------------- goals and key results

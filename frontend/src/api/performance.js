@@ -2,7 +2,10 @@ import { del, get, patch, post, put } from './client';
 
 export const performance = {
   departments: () => get('/performance/departments'),
-  colleagues: (q) => get('/performance/colleagues', { q }),
+  // At most 500 names, with `more` when others match the search too.
+  colleagues: (q) => get('/performance/colleagues', q ? { q } : {}),
+  // The people this user sets goals for and assigns training to (HR: everyone), complete.
+  team: () => get('/performance/colleagues', { scope: 'team' }),
   goals: (q) => get('/performance/goals', q),
   goal: (id) => get(`/performance/goals/${id}`),
   createGoal: (b) => post('/performance/goals', b),

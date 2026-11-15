@@ -136,6 +136,7 @@ export function AnnouncementComposer({ opened, onClose, onDone }) {
   const [requiresAck, setRequiresAck] = useState(false);
   const [expiresOn, setExpiresOn] = useState(null);
   const [popup, setPopup] = useState(false);
+  const [popupUntil, setPopupUntil] = useState(null);
   const [opts, setOpts] = useState({ branches: [], orgUnits: [] });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -148,6 +149,7 @@ export function AnnouncementComposer({ opened, onClose, onDone }) {
     setRequiresAck(false);
     setExpiresOn(null);
     setPopup(false);
+    setPopupUntil(null);
     if (isHr)
       insights
         .filters()
@@ -205,6 +207,16 @@ export function AnnouncementComposer({ opened, onClose, onDone }) {
               checked={popup}
               onChange={(e) => setPopup(e.currentTarget.checked)}
             />
+            {popup ? (
+              <DateField
+                label="Stop the pop-up after (optional)"
+                description="After this day it stays in the feed but no longer pops up."
+                value={popupUntil}
+                onChange={setPopupUntil}
+                minDate={todayNpt()}
+                maxDate={addDays(todayNpt(), 365)}
+              />
+            ) : null}
           </>
         ) : (
           <Text size="sm" c="dimmed">
@@ -242,7 +254,7 @@ export function AnnouncementComposer({ opened, onClose, onDone }) {
                   pinned,
                   requiresAck,
                   expiresOn,
-                  ...(isHr ? { popup } : {}),
+                  ...(isHr ? { popup, ...(popup && popupUntil ? { popupUntil } : {}) } : {}),
                 });
                 toast.ok(`Posted. ${r.notified} ${r.notified === 1 ? 'person was' : 'people were'} notified.`);
                 onDone();

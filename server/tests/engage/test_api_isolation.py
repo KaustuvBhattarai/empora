@@ -71,7 +71,7 @@ def test_lists_follow_the_active_company(group):
     alpha = g.client(g.admin_a)
     assert aid not in [a['id'] for a in alpha.get(f'{A}/announcements').json()['announcements']]
     assert kid not in [i['id'] for i in alpha.get(f'{A}/feed').json()['items']]
-    assert alpha.get(f'{A}/suggestions').json() == {'suggestions': []}
+    assert alpha.get(f'{A}/suggestions').json() == {'suggestions': [], 'total': 0, 'more': False}
     assert g.beta_colleague.employee_id not in [c['id'] for c in alpha.get(f'{A}/colleagues').json()['colleagues']]
     # The group admin switches to Beta and sees Beta's.
     beta = g.client(g.admin_a, g.beta)

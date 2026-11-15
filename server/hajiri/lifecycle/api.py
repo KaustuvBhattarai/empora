@@ -390,9 +390,17 @@ def add_comment(user: AuthUser, task_id: str, body: dict) -> dict:
     return ins
 
 
+MY_TASKS_SHOWN = 200
+
+
 def my_tasks(user: AuthUser) -> list[dict]:
+    return my_tasks_page(user)['tasks']
+
+
+def my_tasks_page(user: AuthUser) -> dict:
     """Open checklist tasks for me: as the employee, as the named person, as the line manager (on the later of today
-    and the case's anchor date), and, for HR, HR's tasks and manager tasks of people with no manager."""
+    and the case's anchor date), and, for HR, HR's tasks and manager tasks of people with no manager. The first 200
+    by due date, with `total` (all of them), so a screen can say when some are not shown (audit 04 §13 E24)."""
     today = npt_today()
     manager_then = Subquery(
         EmployeeAssignment.objects.filter(employee_id=OuterRef('employee_id'),
@@ -410,7 +418,8 @@ def my_tasks(user: AuthUser) -> list[dict]:
                     own=_flag(Q(employee_id=me)) if me else Value(False, output_field=BooleanField()))
           .filter(mine).order_by(F('due_date').asc(nulls_last=True), 'sort')
           .values(*TASK_COLS, 'kind', 'employee_name', 'emp_code', 'own'))
-    return [task_row(r) for r in qs[:200]]
+    rows = [task_row(r) for r in qs[:MY_TASKS_SHOWN]]
+    return {'tasks': rows, 'total': qs.count() if len(rows) == MY_TASKS_SHOWN else len(rows)}
 
 
 # ------------------------------------------------------------ one employee at a glance (employee page)

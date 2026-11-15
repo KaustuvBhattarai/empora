@@ -178,8 +178,15 @@ describe('visibleNav per role', () => {
     expect(menu(ctxFor(['employee'], { employee: true, featureOn: off('performance') })).growth).toEqual(['/me/growth/learning']);
     expect(menu(ctxFor(['hr'], { featureOn: off('helpdesk') })).helpdesk).toBeUndefined();
     expect(menu(ctxFor(['hr'], { featureOn: off('helpdesk') }))['ask-hr']).toBeUndefined();
-    // Grievances stay open to employees with the Help desk off (SEC-C-06).
-    expect(menu(ctxFor(['employee'], { employee: true, featureOn: off('helpdesk') }))['ask-hr']).toEqual(['/me/help/grievances']);
+    // Grievances stay open to employees with the Help desk off (SEC-C-06), and so does resigning (audit 04 §13 B8).
+    expect(menu(ctxFor(['employee'], { employee: true, featureOn: off('helpdesk') }))['ask-hr']).toEqual([
+      '/me/help/grievances',
+      '/me/help/leaving',
+    ]);
+    expect(menu(ctxFor(['employee'], { employee: true, featureOn: off('lifecycle') }))['ask-hr']).toEqual([
+      '/me/help',
+      '/me/help/grievances',
+    ]);
   });
 
   it('never shows a page the person cannot open, and shows every menu page they can', () => {

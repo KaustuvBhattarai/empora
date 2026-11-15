@@ -40,7 +40,7 @@ export function CommandPalette() {
     let alive = true;
     setSearching(true);
     peopleApi
-      .directory({ search: needle })
+      .directory({ search: needle, limit: PEOPLE_SHOWN })
       .then((r) => {
         if (alive) setFound({ needle, people: (r.people ?? []).slice(0, PEOPLE_SHOWN) });
       })

@@ -564,12 +564,13 @@ function QuestionsEditor({ courseId, initial, onSaved }) {
 
 function AssignModal({ course, onClose, onDone, hr }) {
   const { user } = useAuth();
-  const people = useQuery(() => perfApi.colleagues(), [!!course], { enabled: !!course });
+  // The people this user may assign (HR: everyone; a manager: the people under them), complete and scoped on the server.
+  const people = useQuery(() => perfApi.team(), [!!course], { enabled: !!course });
   const detail = useQuery(() => (course ? lrnApi.course(course.id) : Promise.resolve(null)), [course?.id]);
   const [ids, setIds] = useState([]);
   const [session, setSession] = useState(null);
   const [busy, setBusy] = useState(false);
-  const options = (people.data?.colleagues ?? []).filter((c) => hr || c.manager_id === user?.employeeId);
+  const options = (people.data?.colleagues ?? []).filter((c) => hr || c.id !== user?.employeeId);
   const send = async () => {
     if (!course) return;
     setBusy(true);

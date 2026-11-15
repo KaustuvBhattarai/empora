@@ -259,7 +259,7 @@ class SurveyResultsCsvView(SurveysFeatureView):
 class SuggestionsView(SuggestionsFeatureView):
     @extend_schema(operation_id='api_v1_engage_suggestions_list', responses=dict)
     def get(self, request):
-        return Response({'suggestions': services.list_suggestions(request.user, _query(request))})
+        return Response(services.suggestions_page(request.user, _query(request)))
 
     @extend_schema(request=dict, responses={201: dict})
     def post(self, request):

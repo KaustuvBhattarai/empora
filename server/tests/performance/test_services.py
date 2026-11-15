@@ -110,6 +110,30 @@ def test_managers_set_team_goals_colleagues_and_other_companies_cannot_see(w):
     assert one('SELECT weight, status FROM perf_goal WHERE id = %s', [gid]) == {'weight': 50, 'status': 'completed'}
 
 
+def test_colleague_pickers_search_on_the_server_and_say_when_more_match(w, monkeypatch):
+    """Audit 04 §13 E22: the pickers loaded the first 500 names with no search; the server now searches names, codes
+    and designations and says when more match than it sends."""
+    from hajiri.performance import goals
+    page = perf.colleagues_page(w.sita)
+    assert page['more'] is False and w.SITA in [c['id'] for c in page['colleagues']]
+    assert w.OTHER_EMP not in [c['id'] for c in page['colleagues']]
+    monkeypatch.setattr(goals, 'COLLEAGUES_SHOWN', 1)
+    cut = perf.colleagues_page(w.sita)
+    assert len(cut['colleagues']) == 1 and cut['more'] is True
+    hari = perf.colleagues_page(w.sita, 'Hari')
+    assert [c['name_en'] for c in hari['colleagues']] == ['Hari Karki'] and hari['more'] is False
+    monkeypatch.setattr(goals, 'COLLEAGUES_SHOWN', 500)
+    execute("UPDATE employee SET designation = 'Plant Chemist' WHERE id = %s", [w.GITA])
+    assert [c['id'] for c in perf.colleagues(w.hr, 'chemist')] == [w.GITA]   # designations are searched too
+    # The team scope is complete (never cut at 500): HR everyone, a manager the people under them, others nobody.
+    monkeypatch.setattr(goals, 'COLLEAGUES_SHOWN', 1)
+    assert {c['id'] for c in perf.colleagues_page(w.ram, scope='team')['colleagues']} == {w.SITA, w.HARI, w.GITA}
+    assert perf.colleagues_page(w.sita, scope='team') == {'colleagues': [], 'more': False}
+    assert {w.RAM, w.SITA, w.HARI, w.GITA} <= {c['id'] for c in perf.colleagues_page(w.hr, scope='team')['colleagues']}
+    assert w.OTHER_EMP not in {c['id'] for c in perf.colleagues_page(w.hr, scope='team')['colleagues']}
+    raises(BadRequestError, perf.colleagues_page, w.hr, None, 'everyone')
+
+
 def test_company_goals_by_hr_visible_to_all_and_personal_goals_align(w):
     gid = sita_goal(w)
     e = raises(ForbiddenError, perf.create_goal, w.sita, {'scope': 'company', 'title': 'Grow 30%'})

@@ -112,6 +112,7 @@ def test_joiner_sees_own_tasks_and_only_ticks_their_own(w, a):
     assert my.status_code == 200
     tasks = my.json()['tasks']
     assert tasks and all(t['assignee_type'] == 'employee' for t in tasks)
+    assert my.json()['total'] == len(tasks)     # the true count, so the home card can say when some are not shown
     own = tasks[0]
     ok = joiner.patch(f"/lifecycle/tasks/{own['id']}", {'status': 'done', 'note': 'Uploaded'})
     assert ok.status_code == 200 and ok.json()['task']['status'] == 'done' and ok.json()['caseCompleted'] is False

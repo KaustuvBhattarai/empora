@@ -71,12 +71,18 @@ def test_onboarding_starts_when_hr_adds_employee_with_due_dates_from_join(world)
         api.start_onboarding(w.hr, {'employeeId': new_id})
 
 
-def test_joiner_sees_own_tasks_and_only_ticks_their_own(world):
+def test_joiner_sees_own_tasks_and_only_ticks_their_own(world, monkeypatch):
     w = world
     new_id, case, _ = start_new_joiner(w)
     joiner = make_user(w.company, roles=['employee'], employee=_emp(new_id))
     my = api.my_tasks(joiner)
     assert my and all(t['assignee_type'] == 'employee' for t in my)
+    # Audit 04 §13 E24: when the list is cut, the true number comes with it.
+    if len(my) > 1:
+        monkeypatch.setattr(api, 'MY_TASKS_SHOWN', 1)
+        cut = api.my_tasks_page(joiner)
+        assert len(cut['tasks']) == 1 and cut['total'] == len(my)
+        monkeypatch.undo()
     own = my[0]
     ok = api.update_task(joiner, own['id'], {'status': 'done', 'note': 'Uploaded'})
     assert ok['task']['status'] == 'done'

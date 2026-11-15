@@ -114,14 +114,12 @@ export function CaseDetail({ id, onChanged }) {
       setBusy(false);
     }
   };
+  // The template lookup runs inside `run`, so a failed fetch is shown like any other failure (audit 04 §13 A6).
   const issueLetter = async () => {
     const code = decidedStage?.letter_template_code ?? 'warning';
-    const tpl = (await documents.templates()).templates.find((t) => t.code === code);
-    if (!tpl) {
-      toast.err(new Error(`No "${code}" letter template. Add one under Employees, Documents & letters.`));
-      return;
-    }
     await run(async () => {
+      const tpl = (await documents.templates()).templates.find((t) => t.code === code);
+      if (!tpl) throw new Error(`No "${code}" letter template. Add one under Employees, Documents & letters.`);
       const l = await documents.issue({
         templateId: tpl.id,
         employeeId: k.employeeId,

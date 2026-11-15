@@ -105,13 +105,9 @@ export default function EmployeeDetailPage() {
         actions={
           <>
             <StatusBadge status={e.status} />
-            {canOpen('/me/payslips') ? (
-              <Button
-                component={Link}
-                to={`/me/payslips?employeeId=${id}`}
-                variant="default"
-                leftSection={<IconReceipt size={16} stroke={1.6} />}
-              >
+            {/* HR's payslip list for this person is the Pay tab: /me/payslips is the employee's own page (audit 04 §13 B7). */}
+            {hasRole('hr') ? (
+              <Button variant="default" leftSection={<IconReceipt size={16} stroke={1.6} />} onClick={() => setFilters({ tab: 'pay' })}>
                 Payslips
               </Button>
             ) : null}
