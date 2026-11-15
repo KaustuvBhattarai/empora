@@ -1,5 +1,6 @@
 import {
   ActionIcon,
+  Anchor,
   Button,
   Group,
   Menu,
@@ -11,12 +12,11 @@ import {
   SimpleGrid,
   Stack,
   Switch,
-  Table,
   Text,
 } from '@mantine/core';
 import { IconCopy, IconDots, IconExternalLink, IconPlus, IconSettings } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
 import { EMPLOYMENT, hiring, SOURCE_LABEL, WORK_MODE } from '../../api/hiring';
 import { DataTable } from '../../components/DataTable';
@@ -24,7 +24,9 @@ import { StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { fmtDateShort, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters, withFilters } from '../../lib/useUrlFilters';
 import { JobForm } from './JobForm';
 import { ICON, JobStatusBadge } from './shared';
 
@@ -91,22 +93,76 @@ function PolicyModal({ opened, onClose }) {
   );
 }
 
-function Reports() {
+/** A count that opens its candidates when the viewer can open the pipeline; plain text otherwise. */
+function CountLink({ to, children, size, strong }) {
+  if (!to)
+    return (
+      <Text span size={size} className="num" fw={strong ? 600 : undefined}>
+        {children}
+      </Text>
+    );
+  return (
+    <Anchor component={Link} to={to} size={size} className="num" fw={strong ? 600 : undefined}>
+      {children}
+    </Anchor>
+  );
+}
+
+/**
+ * The jobs behind each headline number (`has` in the URL): the totals are across all jobs, and a candidate list is per
+ * job, so a number lists the jobs that have such candidates and each job's count opens exactly those candidates.
+ */
+const HAS = {
+  any: { test: (j) => (j.applications ?? 0) > 0, text: 'with applications' },
+  active: { test: (j) => (j.active ?? 0) > 0, text: 'with candidates in progress' },
+  hired: { test: (j) => (j.hired ?? 0) > 0, text: 'with hires' },
+};
+
+/** A job's candidates on the pipeline board: in progress (the default), hired, or everyone. */
+function pipelineLink(jobId, show) {
+  return withFilters('/hiring/pipeline', { job: jobId, ...(show && show !== 'active' ? { show } : {}) });
+}
+
+function Reports({ has, onHas, pipeline }) {
   const r = useQuery(() => hiring.reports(), []);
   const d = r.data;
   if (!d) return null;
+  const toggle = (value) => onHas(has === value ? '' : value);
   return (
     <Stack gap="lg">
       <StatStrip
+        label="Hiring across all jobs"
         stats={[
-          { key: 'a', label: 'Applications', value: d.totals.applications },
-          { key: 'p', label: 'In progress', value: d.totals.active },
-          { key: 'h', label: 'Hired', value: d.totals.hired },
+          {
+            key: 'a',
+            label: 'Applications',
+            value: d.totals.applications,
+            help: 'Every application received, across all jobs. Click to list the jobs that have them.',
+            onClick: () => toggle('any'),
+            active: has === 'any',
+          },
+          {
+            key: 'p',
+            label: 'In progress',
+            value: d.totals.active,
+            help: 'Candidates still being considered (not hired, turned down or withdrawn), across all jobs.',
+            onClick: () => toggle('active'),
+            active: has === 'active',
+          },
+          {
+            key: 'h',
+            label: 'Hired',
+            value: d.totals.hired,
+            help: 'Candidates hired, across all jobs.',
+            onClick: () => toggle('hired'),
+            active: has === 'hired',
+          },
           {
             key: 't',
             label: 'Average time to hire',
             value: d.timeToHire.averageDays === null ? '—' : `${d.timeToHire.averageDays} days`,
             hint: d.timeToHire.medianDays === null ? undefined : `Median ${d.timeToHire.medianDays} days`,
+            help: 'Days from application to hire, averaged over hired candidates. The median is the middle value.',
           },
         ]}
       />
@@ -117,13 +173,19 @@ function Reports() {
             <Stack gap="md">
               {d.funnel.slice(0, 5).map((f) => (
                 <div key={f.jobId}>
-                  <Text size="sm" fw={500} mb={4}>
-                    {f.title}
-                  </Text>
+                  {pipeline ? (
+                    <Anchor component={Link} to={pipelineLink(f.jobId, 'all')} size="sm" fw={500} mb={4} display="inline-block">
+                      {f.title} ({f.total})
+                    </Anchor>
+                  ) : (
+                    <Text size="sm" fw={500} mb={4}>
+                      {f.title} ({f.total})
+                    </Text>
+                  )}
                   <Stack gap={3}>
                     {f.stages.map((s) => (
                       <Group key={s.stage} gap="xs" wrap="nowrap">
-                        <Text size="xs" w={80} c="dimmed" truncate>
+                        <Text size="xs" w={96} c="dimmed" style={{ overflowWrap: 'anywhere' }}>
                           {s.stage}
                         </Text>
                         <Progress style={{ flex: 1 }} value={f.total ? (100 * s.reached) / f.total : 0} size="md" radius="sm" />
@@ -140,28 +202,22 @@ function Reports() {
           </Paper>
           <Paper withBorder radius="lg" p="md">
             <SectionTitle hint="Where applicants came from and who was hired">Sources</SectionTitle>
-            <Table>
-              <Table.Thead>
-                <Table.Tr>
-                  <Table.Th>Source</Table.Th>
-                  <Table.Th ta="right">Applications</Table.Th>
-                  <Table.Th ta="right">Hired</Table.Th>
-                </Table.Tr>
-              </Table.Thead>
-              <Table.Tbody>
-                {d.sources.map((s) => (
-                  <Table.Tr key={s.source}>
-                    <Table.Td>{SOURCE_LABEL[s.source] ?? s.source}</Table.Td>
-                    <Table.Td ta="right" className="num">
-                      {s.applications}
-                    </Table.Td>
-                    <Table.Td ta="right" className="num">
-                      {s.hired}
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
-              </Table.Tbody>
-            </Table>
+            <DataTable
+              rows={d.sources}
+              rowKey={(x) => x.source}
+              caption="Applications by source"
+              emptyTitle="No applications yet"
+              columns={[
+                { key: 'source', header: 'Source', render: (x) => <Text size="sm">{SOURCE_LABEL[x.source] ?? x.source}</Text> },
+                {
+                  key: 'applications',
+                  header: 'Applications',
+                  align: 'right',
+                  render: (x) => <span className="num">{x.applications}</span>,
+                },
+                { key: 'hired', header: 'Hired', align: 'right', render: (x) => <span className="num">{x.hired}</span> },
+              ]}
+            />
           </Paper>
         </SimpleGrid>
       ) : null}
@@ -173,9 +229,14 @@ function Reports() {
 export default function JobsPage() {
   const { hasRole } = useAuth();
   const hr = hasRole('hr');
-  const nav = useNavigate();
-  const [status, setStatus] = useState('all');
+  const canOpen = useCanOpen();
+  const pipeline = canOpen('/hiring/pipeline');
+  const [f, setFilters] = useUrlFilters({ status: 'all', has: '' });
+  const status = ['all', 'open', 'draft', 'closed'].includes(f.status) ? f.status : 'all';
+  const has = hr && HAS[f.has] ? f.has : '';
   const q = useQuery(() => hiring.jobs(status === 'all' ? undefined : status), [status]);
+  const jobs = q.data?.jobs ?? [];
+  const shown = has ? jobs.filter(HAS[has].test) : jobs;
   const [edit, setEdit] = useState(undefined);
   const [settings, setSettings] = useState(false);
   const code = q.data?.companyCode ?? null;
@@ -217,11 +278,12 @@ export default function JobsPage() {
             }
           : {})}
       />
-      {hr ? <Reports /> : null}
+      {hr ? <Reports has={has} onHas={(v) => setFilters({ has: v, ...(v ? { status: 'all' } : {}) })} pipeline={pipeline} /> : null}
       <SegmentedControl
         w="fit-content"
         value={status}
-        onChange={setStatus}
+        onChange={(v) => setFilters({ status: v })}
+        aria-label="Show jobs"
         data={[
           { value: 'all', label: 'All' },
           { value: 'open', label: 'Open' },
@@ -229,16 +291,28 @@ export default function JobsPage() {
           { value: 'closed', label: 'Closed' },
         ]}
       />
+      {has ? (
+        <Group gap="xs" wrap="wrap">
+          <Text size="sm" c="dimmed">
+            {q.data ? `Showing the ${shown.length} ${shown.length === 1 ? 'job' : 'jobs'}` : 'The jobs'} {HAS[has].text}. Each job's count
+            opens its candidates.
+          </Text>
+          <Button variant="subtle" size="compact-sm" onClick={() => setFilters({ has: '' })}>
+            Show all jobs
+          </Button>
+        </Group>
+      ) : null}
       <DataTable
-        rows={q.data?.jobs ?? []}
+        rows={shown}
         rowKey={(j) => j.id}
         loading={q.loading}
         error={q.error}
+        onRetry={() => void q.reload()}
         emptyTitle="No jobs here"
         emptyHint={
           hr ? 'Create a job, or turn an approved hiring request into one.' : 'Jobs for your department appear here once HR creates them.'
         }
-        onRowClick={(j) => nav(`/hiring/pipeline?job=${j.id}`)}
+        {...(pipeline ? { rowHref: (j) => pipelineLink(j.id), rowLabel: (j) => `Open the candidates for ${j.title}` } : {})}
         columns={[
           {
             key: 'title',
@@ -261,11 +335,22 @@ export default function JobsPage() {
             align: 'right',
             render: (j) => (
               <div>
-                <Text size="sm" className="num">
-                  {j.active ?? 0} active
-                </Text>
+                <CountLink to={pipeline ? pipelineLink(j.id) : null} size="sm" strong={has === 'active'}>
+                  {j.active ?? 0} in progress
+                </CountLink>
                 <Text size="xs" c="dimmed">
-                  {j.applications ?? 0} total{j.new_this_week ? `, ${j.new_this_week} new this week` : ''}
+                  <CountLink to={pipeline && j.applications ? pipelineLink(j.id, 'all') : null} size="xs" strong={has === 'any'}>
+                    {j.applications ?? 0} in total
+                  </CountLink>
+                  {j.hired ? (
+                    <>
+                      {', '}
+                      <CountLink to={pipeline ? pipelineLink(j.id, 'hired') : null} size="xs" strong={has === 'hired'}>
+                        {j.hired} hired
+                      </CountLink>
+                    </>
+                  ) : null}
+                  {j.new_this_week ? `, ${j.new_this_week} new this week` : ''}
                 </Text>
               </div>
             ),

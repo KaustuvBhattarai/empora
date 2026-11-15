@@ -848,7 +848,7 @@ export function CandidateDrawer({ applicationId, onClose, onChanged }) {
                             <OfferStatusBadge status={o.status} />
                           </Group>
                           <Text size="xs" c="dimmed">
-                            NPR {fmtMoney(o.salary)} a month · joins {fmtDateShort(o.join_date)}
+                            {fmtMoney(o.salary)} a month · joins {fmtDateShort(o.join_date)}
                             {o.expires_on ? ` · valid until ${fmtDateShort(o.expires_on)}` : ''}
                           </Text>
                         </div>
