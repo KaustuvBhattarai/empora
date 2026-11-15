@@ -29,6 +29,9 @@ NARROWER: dict[str, frozenset[str]] = {
     # Append-only: read and add, never change or remove (a trigger refuses it too, for every role).
     'punch_event': frozenset({'SELECT', 'INSERT'}),
     'salary_assignment_history': frozenset({'SELECT', 'INSERT'}),      # SEC-C-04, the payroll workstream's 0014
+    # Reset links are marked used or revoked, never removed: the record of who reset whose password stays
+    # (docs/security/remediation/account-recovery.md).
+    'password_reset_token': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
 }
 
 FULL_PRIVILEGES = frozenset({'SELECT', 'INSERT', 'UPDATE', 'DELETE'})
