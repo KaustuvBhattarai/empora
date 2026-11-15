@@ -136,7 +136,7 @@ def test_api_json_for_a_signed_in_user(db, build):
 
 def test_health_is_json(db, build):
     r = Client().get('/health')
-    assert r.status_code == 200 and r.json() == {'ok': True, 'db': 'up'}
+    assert r.status_code == 200 and r.json() == {'ok': True}
 
 
 def test_other_methods_on_a_page_address_are_the_ts_404(db, build):

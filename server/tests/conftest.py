@@ -15,6 +15,26 @@ def _secrets(settings):
     crypto.field_cipher.cache_clear()
 
 
+@pytest.fixture(autouse=True, scope='session')
+def _browser_fetch_metadata():
+    """The test client acts like the web app in a current browser: every request carries `Sec-Fetch-Site: same-origin`,
+    which browsers set themselves on same-site fetches. Cookie writes need it (or an Origin of this site) since SEC-A-25.
+    A test of a foreign or non-browser request overrides it: HTTP_SEC_FETCH_SITE='cross-site', or None to send none."""
+    from django.test.client import RequestFactory
+    original = RequestFactory._base_environ
+
+    def _base_environ(self, **request):
+        environ = original(self, **request)
+        environ.setdefault('HTTP_SEC_FETCH_SITE', 'same-origin')
+        if environ['HTTP_SEC_FETCH_SITE'] is None:
+            del environ['HTTP_SEC_FETCH_SITE']
+        return environ
+
+    RequestFactory._base_environ = _base_environ
+    yield
+    RequestFactory._base_environ = original
+
+
 @pytest.fixture
 def company(db):
     from hajiri.db.models import Company

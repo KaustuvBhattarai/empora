@@ -42,9 +42,14 @@ def page(who) -> Client:
 
 # ---------------------------------------------------------------- health
 
-def test_health_is_public_and_reports_the_database(db):
+def test_health_is_public_and_reports_the_database_only_to_admins(demo, login_as):
+    """SEC-A-27 note 11: anyone gets a bare liveness answer; the database status is for a signed-in admin."""
     r = Client().get('/health')
-    assert r.status_code == 200 and r.json() == {'ok': True, 'db': 'up'}
+    assert r.status_code == 200 and r.json() == {'ok': True}
+    hr = login_as(['hr']).token
+    assert Client().get('/health', **bearer(hr)).json() == {'ok': True}
+    admin = login_as(['admin']).token
+    assert Client().get('/health', **bearer(admin)).json() == {'ok': True, 'db': 'up'}
 
 
 # ---------------------------------------------------------------- auth and people

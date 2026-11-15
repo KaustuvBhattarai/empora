@@ -14,9 +14,11 @@ Configured as the REST_FRAMEWORK defaults in config/settings.py, so a view only 
     def ticket_stats(request):
         return Response(services.stats(request.user))      # request.user is the AuthUser (active company)
 
-- HajiriAuthentication: the `hajiri_session` cookie (CSRF enforced, as Django does for its own session auth) or an
-  `Authorization: Bearer` token (no CSRF: browsers never add that header by themselves). The session is the one
-  AuthMiddleware already resolved, so it is read once per request.
+- HajiriAuthentication (and its name in the settings, SameOriginAuthentication): the `hajiri_session` cookie, whose
+  writes must come from this site (same_origin: an `Origin` of this site or a trusted origin, or without Origin
+  `Sec-Fetch-Site: same-origin`), or an `Authorization: Bearer` token (no origin check: browsers never add that header
+  by themselves). The session is the one AuthMiddleware already resolved, so it is read once per request. There is no
+  CSRF token: the React app sends the cookie with fetch() and never a token.
 - Permissions (default IsSignedIn): IsSignedIn (signed in, password changed, two-step set up when required),
   SignedInAnyState (only the session, for password change and two-step setup), HasRole(*roles) (admin always
   passes), HasModule(area) (MODULE_ROLES), FeatureEnabled(key) (the company's feature switch). Refusals raise the
@@ -36,7 +38,6 @@ import uuid
 from django.core.exceptions import ObjectDoesNotExist, RequestDataTooBig
 from django.db import DatabaseError
 from django.http import Http404
-from django.middleware.csrf import CsrfViewMiddleware
 from rest_framework import exceptions as drf_exc
 from rest_framework import permissions
 from rest_framework.authentication import BaseAuthentication
@@ -90,13 +91,9 @@ def _bearer(request) -> str | None:
     return header[7:] if header.startswith('Bearer ') else None
 
 
-class _CsrfCheck(CsrfViewMiddleware):
-    def _reject(self, request, reason):
-        return reason
-
-
 class HajiriAuthentication(BaseAuthentication):
-    """The hajiri_session cookie or a Bearer token (same sessions as the TS API). Returns (AuthUser, token)."""
+    """The hajiri_session cookie or a Bearer token (same sessions as the TS API). Returns (AuthUser, token). Cookie
+    writes must pass same_origin; Bearer requests need no origin check."""
 
     def authenticate(self, request):
         raw = request._request
@@ -117,42 +114,70 @@ class HajiriAuthentication(BaseAuthentication):
         return user, token
 
     def enforce_csrf(self, request):
-        check = _CsrfCheck(lambda r: None)
-        check.process_request(request)
-        reason = check.process_view(request, None, (), {})
-        if reason:
+        from .cors import cors_origins
+        if not same_origin(request, cors_origins()):
             raise ForbiddenError(CSRF_REFUSED)
 
     def authenticate_header(self, request):
         return 'Bearer'
 
 
+_SAFE_METHODS = ('GET', 'HEAD', 'OPTIONS')
+
+
+def _origin_of(url: str) -> str | None:
+    from urllib.parse import urlsplit
+    try:
+        u = urlsplit(url)
+    except ValueError:
+        return None
+    return f'{u.scheme}://{u.netloc}' if u.scheme and u.netloc else None
+
+
+def trusted_origins(request, allowed=()) -> set[str]:
+    """This site's own origin (as the request reached it, scheme included), the given origins (CORS_ORIGINS) and
+    CSRF_TRUSTED_ORIGINS."""
+    from django.conf import settings
+    return {f'{request.scheme}://{request.get_host()}', *allowed, *getattr(settings, 'CSRF_TRUSTED_ORIGINS', ())}
+
+
 def same_origin(request, allowed: tuple[str, ...] = ()) -> bool:
-    """The TS sameOriginGuard: a state-changing request carried by the session cookie must come from this site's own
-    origin or a configured CORS origin (Origin header, else Referer; a request with neither passes, `Origin: null`
-    does not). Reads always pass."""
-    from urllib.parse import urlparse
-    if request.method in ('GET', 'HEAD', 'OPTIONS'):
+    """
+    May a state-changing request carried by the session cookie act (SEC-A-25)? Reads always may. A write must name
+    its origin: an `Origin` header that is this site or a trusted origin (`Origin: null` never is), or, without
+    Origin, `Sec-Fetch-Site: same-origin`, which browsers set themselves and scripts cannot. A foreign Referer, or a
+    request with neither header, is refused: every current browser sends one of them, so only a forged or stripped
+    request lacks both.
+    """
+    if request.method in _SAFE_METHODS:
         return True
+    ok = trusted_origins(request, allowed)
     origin = request.headers.get('Origin')
-    if not origin or origin == 'null':
-        ref = request.headers.get('Referer')
-        if not ref:
-            return origin != 'null'
-        u = urlparse(ref)
-        origin = f'{u.scheme}://{u.netloc}'
-    return origin == f'{request.scheme}://{request.get_host()}' or origin in allowed
+    if origin:
+        return origin in ok
+    ref = request.headers.get('Referer')
+    if ref and _origin_of(ref) not in ok:
+        return False
+    return request.headers.get('Sec-Fetch-Site') == 'same-origin'
+
+
+def sign_in_origin_ok(request, allowed: tuple[str, ...] = ()) -> bool:
+    """
+    The sign-in endpoints act without a session (SEC-A-11, login CSRF): a browser request must come from this site or
+    a trusted origin. Browsers mark every request (`Origin` on cross-site posts, `Sec-Fetch-Site` on all of them), so
+    a request with an Origin must name a trusted one, and one without must not be marked cross-site. Clients that are
+    not browsers (scripts, integrations) send neither header and pass; they cannot be made to sign a person in.
+    """
+    origin = request.headers.get('Origin')
+    if origin:
+        return origin in trusted_origins(request, allowed)
+    return request.headers.get('Sec-Fetch-Site') in (None, 'same-origin', 'none')
 
 
 class SameOriginAuthentication(HajiriAuthentication):
-    """The session cookie or a Bearer token, with the TS API's Origin check for cookie requests instead of Django's
-    CSRF token. The React app (frontend/src/api/client.js) sends the cookie with fetch() and never reads a CSRF
-    cookie, exactly as it did against the TS API, so its JSON endpoints authenticate with this class."""
-
-    def enforce_csrf(self, request):
-        from .cors import cors_origins
-        if not same_origin(request, cors_origins()):
-            raise ForbiddenError(CSRF_REFUSED)
+    """The project's default authentication (REST_FRAMEWORK settings): HajiriAuthentication under the name the views
+    and the OpenAPI schema use. The React app (frontend/src/api/client.js) sends the cookie with fetch() and never a
+    CSRF token, and its writes pass same_origin."""
 
 
 # ---------------------------------------------------------------- permissions
