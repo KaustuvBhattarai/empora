@@ -59,7 +59,7 @@ secrets are kept.
 | Option | Effect |
 |---|---|
 | `--company CODE --company-name "Name"` | create your real company (code: 1–20 letters, digits, `_` or `-`) instead of the demo one |
-| `--no-demo` | skip the demo company's sample employees and device |
+| `--with-demo` | also load the demo company's two sample employees and terminal DEMO-01 (a trial install only; the terminal stays pending until you activate it). Without it no demo people or terminals are created (`--no-demo`, the old opt-out, is still accepted) |
 | `--pg-port N` | PostgreSQL port (default 5433 on macOS, so an existing PostgreSQL on 5432 is left alone; 5432 on Linux) |
 | `--with-tests` | install the test tools and run the Python test suite at the end |
 | `HAJIRI_ADMIN_EMAIL=…` | the admin's email (default `admin@hajiri.local`) |
@@ -98,9 +98,10 @@ must keep its secrets:
 
 `start.sh` starts PostgreSQL if it is not running, applies pending migrations, then starts the web app, the worker and
 the gateway, and checks `/health` on both ports. Open http://localhost:3000, sign in with the admin credentials, and
-follow the setup checklist. Point terminals at `http://<this-machine>:8080` (ZKTeco ADMS) or
-`http://<this-machine>:8080/hikvision/event?sn=<serial>` (Hikvision); new terminals appear as pending under Devices and
-must be approved before their punches count (`docs/gateway.md` has the full onboarding procedure).
+follow the setup checklist. Add each terminal by its serial number on Settings, Devices, then point it at
+`http://<this-machine>:8080` (ZKTeco ADMS) or `http://<this-machine>:8080/hikvision/event?sn=<serial>&key=<key>`
+(Hikvision). The gateway refuses serials nobody added, binds each terminal to the address it pushes from, and counts its
+punches only after you activate it (`docs/gateway.md` has the full onboarding procedure).
 
 The boot services are launchd user agents on macOS (`~/Library/LaunchAgents/com.hajiri.{web,worker,gateway}.plist`)
 and systemd units on Linux (`hajiri-{web,worker,gateway}.service`; `sudo systemctl status hajiri-web`,
@@ -149,10 +150,12 @@ readable by the owner only. Never commit them.
 | `PORT` | gateway port (default 8080) |
 | `GATEWAY_SIGNING_KEY` | Ed25519 key (base64 PKCS#8 DER) that signs every stored punch; keep it when moving an install |
 | `DATA_ENCRYPTION_KEY` | same value as the web app; templates are discarded without it |
-| `GATEWAY_MAX_PENDING_DEVICES` | cap on unapproved serials (default 50) |
-| `GATEWAY_MAX_CLOCK_SKEW_MIN` | punches further in the future are flagged `clock_skew` (default 10) |
+| `GATEWAY_MAX_CLOCK_SKEW_MIN` | punches further in the future are held for HR review (default 10) |
+| `GATEWAY_PUNCH_MAX_AGE_DAYS` | punches older than this are held for HR review (default 35) |
+| `GATEWAY_TRUSTED_PROXIES` | addresses or networks of reverse proxies in front of the gateway whose `X-Forwarded-For` is believed (default none) |
+| `GATEWAY_RATE_LIMIT_PER_MIN` / `GATEWAY_FAILURE_LIMIT_PER_MIN` | requests, and refused requests, a minute per source address before HTTP 429 (defaults 600 and 60) |
 | `GATEWAY_RAW_DIR` | raw archive directory; a relative path is relative to `server/` (default `data/raw`) |
-| `GATEWAY_ALLOW_DANGEROUS_COMMANDS` | `CLEAR DATA` and firmware verbs are refused unless `true`; `SHELL` is never allowed |
+| `GATEWAY_ALLOW_DANGEROUS_COMMANDS` | `CLEAR DATA` is refused unless `true`; `SHELL`, firmware and file verbs are never allowed |
 
 For HTTPS, put a reverse proxy (Caddy, nginx) in front of ports 3000 and 8080, set `COOKIE_SECURE=true`, add the
 public host name to `ALLOWED_HOSTS` and set `TRUST_X_FORWARDED_PROTO=true`. `manage.py check --deploy` is clean with
@@ -222,7 +225,7 @@ Run from the repository root as `server/.venv/bin/python server/manage.py <comma
 | `create_company --code ACME --name "Acme Pvt. Ltd."` | a company with its default leave types, workflows and settings |
 | `seed_defaults [--company DEMO]` | leave types, workflows, settings, rule versions, salary components (idempotent) |
 | `seed_bs_calendar` | refresh the Bikram Sambat month table |
-| `seed_demo --database-name <name> --yes` | the small demo set: company DEMO, a branch, a shift, two employees and a ZKTeco device |
+| `seed_demo --database-name <name> --yes` | the small demo set: company DEMO, a branch, a shift, two employees and a ZKTeco terminal DEMO-01, left pending (activate it with the address `127.0.0.1` to use the simulator) |
 | `seed_demo_suite --database <url> --yes [--company DEMO] [--only a,b]` | sample data for every HR module ([below](#demo-data)) |
 | `seed_demo_group --database <url> --yes [--sister DEMOSYS] [--sister-name N] [--group-name N] [--no-suite] [--only a,b]` | a demo group of two companies, both filled with sample data ([below](#a-demo-group-of-companies)) |
 | `run_worker [--once --jobs a,b]` | the background worker: scheduler and task worker (forever, or one pass of the named jobs in this process) |
@@ -239,7 +242,9 @@ Daily reconciliation from cron:
 
 ## Demo data
 
-`setup.sh` without `--company` loads the small demo set (company DEMO, Sita and Ram, device DEMO-01). On a database
+`setup.sh --with-demo` loads the small demo set (company DEMO, Sita and Ram, terminal DEMO-01, which stays pending
+until you activate it on the Devices page); without it, setup creates the DEMO company with no people or terminals. Never
+load it on a live install: the demo terminal's serial is published here. On a database
 that holds a fuller company (at least eight active employees and an HR or admin user who has set their password),
 `seed_demo_suite` fills every HR module with realistic sample data: org structure and full profiles, career history,
 documents, letters and policies, assets, onboarding and an exit, help-desk tickets, time tracking and timesheets, field
@@ -296,8 +301,9 @@ One image (`infra/docker/Dockerfile`, Python 3.13) runs as four services: `postg
 3000), `worker` and `gateway` (port 8080). The `split` profile adds a `scheduler` and `tasks` workers to run in place of
 the worker:
 `docker compose -f infra/docker-compose.yml --env-file infra/docker/.env --profile split up -d --build --scale worker=0 --scale tasks=3`.
-On every start the web container waits for the database, applies migrations and the idempotent seeds (the demo company
-when `COMPANY_CODE=DEMO`, otherwise your company), and creates the admin named in `HAJIRI_ADMIN_EMAIL` /
+On every start the web container waits for the database, applies migrations and the idempotent seeds for the company in
+`COMPANY_CODE` (created empty if it does not exist; demo people and terminals are never loaded, so run `manage seed_demo
+--database-name hajiri --yes` yourself for a trial), and creates the admin named in `HAJIRI_ADMIN_EMAIL` /
 `HAJIRI_ADMIN_PASSWORD` if it does not exist; the worker and the gateway start once the web container is healthy. The
 gateway's raw archive is the `gateway-raw` volume; the database is `pgdata`. Admin commands run through the same image:
 `docker compose -f infra/docker-compose.yml run --rm -e HAJIRI_PASSWORD=<new> web manage reset_password --email admin@hajiri.local`.

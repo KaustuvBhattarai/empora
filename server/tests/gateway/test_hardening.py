@@ -1,22 +1,23 @@
 """Port of apps/gateway/src/hardening.test.ts."""
 import base64
 import os
-import time
 
 import pytest
 
 from hajiri.gateway.adms import drift_seconds, parse_attlog, parse_template_upload
 from hajiri.gateway.archive import RawArchive
-from hajiri.gateway.jsutil import iso_ms, utc_ms
+from hajiri.gateway.jsutil import utc_ms
 from hajiri.gateway.punch import TemplateCipher
 from hajiri.gateway.store import CommandRefused, MemoryStore, assert_allowed_command
+
+from .conftest import npt_now
 
 KEY = bytes([9]) * 32
 
 
 @pytest.fixture
 def hs():
-    store = MemoryStore(max_pending_devices=1)
+    store = MemoryStore()
     device_id = store.add_device('DEMO-01').id
     store.mappings[f'{device_id}:1'] = 'emp-1'
     return store, device_id
@@ -32,24 +33,31 @@ class TestAdmsHardening:
         assert len(res.records) == 1
         assert len(res.malformed) == 2
 
-    def test_caps_pending_device_registrations(self, hs, make_app):
+    def test_unknown_serials_register_nothing(self, hs, make_app):
+        # SEC-B-06: there is no self-registration any more, so there is no pending pool to fill.
         store, _ = hs
         app = make_app(store)
-        assert app.get('/iclock/cdata?SN=NEW-1&options=all').status == 200
-        second = app.get('/iclock/cdata?SN=NEW-2&options=all')
-        assert second.status == 403
-        assert 'too many pending' in second.text
-        assert 'NEW-2' not in store.devices
+        for i in range(5):
+            r = app.get(f'/iclock/cdata?SN=NEW-{i}&options=all')
+            assert (r.status, r.text) == (403, 'ERROR: device not registered')
+        assert list(store.devices) == ['DEMO-01']
 
-    def test_flags_punches_far_in_the_future_as_clock_skew_and_records_drift(self, hs, make_app):
+    def test_quarantines_punches_far_in_the_future_flagged_as_clock_skew(self, hs, make_app):
         store, _ = hs
         app = make_app(store, max_clock_skew_min=10)
-        future = iso_ms(int(time.time() * 1000) + 345 * 60_000 + 3 * 3600_000)[:19].replace('T', ' ')
-        attlog(app, f'1\t{future}\t0\t1\t0\n')
-        assert store.punches[0].raw['clockSkew'] is True
-        assert store.punches[0].raw['clockSkewMs'] > 2 * 3600_000
-        assert store.devices['DEMO-01'].clock_drift_sec > 10_000
+        assert attlog(app, f'1\t{npt_now(3 * 3600_000)}\t0\t1\t0\n').text == 'OK: 1'
+        assert store.punches == [] and store.recompute_queue == []
+        held = store.quarantine[0]
+        assert (held.reason, held.punch.raw['clockSkew']) == ('future', True)
+        assert held.punch.raw['clockSkewMs'] > 2 * 3600_000 and held.detail['skewMs'] > 2 * 3600_000
         assert drift_seconds('2026-09-21 10:00:00', 345, utc_ms(2026, 9, 21, 4, 15, 0)) == 0
+
+    def test_records_drift_from_fresh_punches(self, hs, make_app):
+        store, _ = hs
+        app = make_app(store, max_clock_skew_min=10)
+        attlog(app, f'1\t{npt_now(5 * 60_000)}\t0\t1\t0\n')
+        assert len(store.punches) == 1
+        assert 290 <= store.devices['DEMO-01'].clock_drift_sec <= 310
 
     def test_queues_recompute_for_mapped_employees_only(self, hs, make_app):
         store, _ = hs
@@ -123,8 +131,10 @@ class TestCommandSafety:
             assert_allowed_command('SHELL reboot', True)
         with pytest.raises(CommandRefused, match='dangerous'):
             assert_allowed_command('CLEAR DATA')
-        with pytest.raises(CommandRefused, match='dangerous'):
+        with pytest.raises(CommandRefused, match='allow-list'):
             assert_allowed_command('UPGRADE firmware.bin')
+        with pytest.raises(CommandRefused, match='allow-list'):
+            assert_allowed_command('UPGRADE firmware.bin', True)
         assert_allowed_command('CLEAR DATA', True)
         assert_allowed_command('CLEAR LOG')
         assert_allowed_command('DATA UPDATE USERINFO PIN=1\tName=A')

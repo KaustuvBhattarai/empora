@@ -1,6 +1,7 @@
 """The gateway as a process: the WSGI app under waitress over real HTTP, the simulator, the management commands, and
 the HTTP edge (404s, HEAD, paths, body encodings) a terminal can hit."""
 import gzip
+import hashlib
 import io
 import json
 import re
@@ -62,8 +63,10 @@ def test_simulator_against_a_live_gateway_over_http(waitress_gw):
     assert 'handshake -> 200\nGET OPTION FROM: DEMO-01' in text
     assert 'ATTLOG (2 record(s)) -> 200\nOK: 2' in text
     assert 'OPERLOG template -> 200\nOK: 1' in text
-    assert f'getrequest -> 200\nC:{cid}:INFO' in text
-    assert f'devicecmd ack {cid} -> 200\nOK' in text
+    nonce = store.commands[0].nonce        # each delivery carries a random nonce as its id (SEC-B-04)
+    assert store.commands[0].id == cid and nonce != cid
+    assert f'getrequest -> 200\nC:{nonce}:INFO' in text
+    assert f'devicecmd ack {nonce} -> 200\nOK' in text
     assert [p.device_user_pin for p in store.punches] == ['1', '2']
     assert store.commands[0].status == 'acked'
 
@@ -87,18 +90,24 @@ def test_live_gateway_answers_health_404_and_oversized_bodies_in_plain_text(wait
 
 def test_hikvision_simulator(make_app):
     store = MemoryStore()
-    d = store.add_device('HIK-01', vendor='hikvision', protocol='isapi')
+    d = store.add_device('HIK-01', vendor='hikvision', protocol='isapi',
+                         comm_key_hash=hashlib.sha256(b'bench-key').hexdigest())
     store.mappings[f'{d.id}:1'] = 'emp-1'
     app = make_app(store)
 
     def fetch(method, url, headers, body):
         path = url.removeprefix('http://gw')
-        r = app.post(path, body or b'', content_type=headers.get('Content-Type', 'text/plain')) if method == 'POST' else app.get(path)
+        extra = {k.lower(): v for k, v in headers.items() if k != 'Content-Type'}
+        r = (app.post(path, body or b'', content_type=headers.get('Content-Type', 'text/plain'), headers=extra)
+             if method == 'POST' else app.get(path, headers=extra))
         return r.status, r.text
 
+    args = ['--url', 'http://gw', '--vendor', 'hikvision', '--sn', 'HIK-01', '--pin', '1', '--time', '2026-09-21 10:17:03']
     out = io.StringIO()
-    simulate(['--url', 'http://gw', '--vendor', 'hikvision', '--sn', 'HIK-01', '--pin', '1', '--time', '2026-09-21 10:17:03'],
-             fetch=fetch, out=out)
+    simulate(args, fetch=fetch, out=out)          # the terminal has a key and the simulator was not given it
+    assert out.getvalue().startswith('heartbeat -> 403\nERROR: device key rejected')
+    out = io.StringIO()
+    simulate(args + ['--key', 'bench-key'], fetch=fetch, out=out)
     assert out.getvalue() == 'heartbeat -> 200\nOK\n\nevent pin 1 -> 200\nOK\n\n'
     assert [(p.device_user_pin, p.verify_mode, p.direction) for p in store.punches] == [('1', 'face', 'in')]
 
@@ -111,13 +120,16 @@ def test_run_gateway_check_and_memory_mode(capsys):
 def test_build_gateway_from_the_environment():
     from hajiri.gateway.punch import generate_signing_key
     key = generate_signing_key()
-    gw = build_gateway({'GATEWAY_SIGNING_KEY': key, 'GATEWAY_MAX_PENDING_DEVICES': '3', 'GATEWAY_MAX_CLOCK_SKEW_MIN': '5',
-                        'GATEWAY_ALLOW_DANGEROUS_COMMANDS': 'true', 'GATEWAY_RAW_DIR': '/tmp/hajiri-raw-x'}, memory=True)
+    gw = build_gateway({'GATEWAY_SIGNING_KEY': key, 'GATEWAY_MAX_CLOCK_SKEW_MIN': '5', 'GATEWAY_PUNCH_MAX_AGE_DAYS': '20',
+                        'GATEWAY_TRUSTED_PROXIES': '10.9.0.1', 'GATEWAY_RATE_LIMIT_PER_MIN': '120',
+                        'GATEWAY_FAILURE_LIMIT_PER_MIN': '7', 'GATEWAY_ALLOW_DANGEROUS_COMMANDS': 'true',
+                        'GATEWAY_RAW_DIR': '/tmp/hajiri-raw-x'}, memory=True)
     assert gw.health() == {'ok': True, 'signer': 'configured', 'templates': 'discarded'}
-    assert (gw.store.max_pending_devices, gw.store.allow_dangerous_commands, gw.max_clock_skew_min) == (3, True, 5)
+    assert (gw.store.allow_dangerous_commands, gw.max_clock_skew_min, gw.max_punch_age_days) == (True, 5, 20)
+    assert ([str(n) for n in gw.trusted_proxies], gw.limiter.per_min, gw.limiter.failures_per_min) == (['10.9.0.1/32'], 120, 7)
     assert gw.archive.dir.endswith('hajiri-raw-x')
-    with pytest.raises(ValueError, match='Invalid environment: GATEWAY_MAX_PENDING_DEVICES'):
-        build_gateway({'GATEWAY_MAX_PENDING_DEVICES': '-1'}, memory=True)
+    with pytest.raises(ValueError, match='Invalid environment: GATEWAY_PUNCH_MAX_AGE_DAYS'):
+        build_gateway({'GATEWAY_PUNCH_MAX_AGE_DAYS': '-1'}, memory=True)
     with pytest.raises(ValueError, match='DATA_ENCRYPTION_KEY'):
         build_gateway({'DATA_ENCRYPTION_KEY': 'short'}, memory=True)
 

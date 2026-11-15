@@ -46,7 +46,9 @@ def test_rejects_overlapping_shift_assignments(demo):
 
 
 def test_never_queues_a_shell_command(demo):
-    with pytest.raises(DatabaseError, match='device_command_no_shell'), transaction.atomic():
+    # Refused by the original no-shell check and by the command allow-list (SEC-B-20); PostgreSQL reports whichever
+    # constraint it evaluates first.
+    with pytest.raises(DatabaseError, match='device_command_(no_shell|allowed)'), transaction.atomic():
         execute("INSERT INTO device_command (device_id, command) VALUES (%s, 'SHELL rm -rf /')", [demo['device_id']])
 
 

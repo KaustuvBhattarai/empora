@@ -9,9 +9,9 @@ from pathlib import Path
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 
-from .app import Gateway
+from .app import Gateway, SourceLimiter
 from .archive import RawArchive
-from .config import gateway_environ, load_config
+from .config import gateway_environ, load_config, parse_networks
 from .punch import Signer, TemplateCipher
 from .store import MemoryStore, PostgresStore
 
@@ -57,8 +57,9 @@ def build_gateway(env: dict | None = None, *, memory: bool = False) -> Gateway:
     cipher = TemplateCipher.from_base64(cfg.DATA_ENCRYPTION_KEY) if cfg.DATA_ENCRYPTION_KEY else None
     if not cipher:
         log.warning('DATA_ENCRYPTION_KEY not set: biometric templates will be discarded, not stored')
-    opts = dict(max_pending_devices=cfg.GATEWAY_MAX_PENDING_DEVICES, allow_dangerous_commands=cfg.GATEWAY_ALLOW_DANGEROUS_COMMANDS)
+    opts = dict(allow_dangerous_commands=cfg.GATEWAY_ALLOW_DANGEROUS_COMMANDS)
     if memory:
+        # Development only: nothing is saved, and the simulator's terminal is pre-approved so it can be tried at once.
         store = MemoryStore(**opts)
         d = store.add_device('DEMO-01')
         store.mappings[f'{d.id}:1'] = 'demo-employee-1'
@@ -70,4 +71,6 @@ def build_gateway(env: dict | None = None, *, memory: bool = False) -> Gateway:
         # Relative to the env file that set it, otherwise to server/.
         raw_dir = Path(origin.get('GATEWAY_RAW_DIR') or settings.BASE_DIR) / raw_dir
     return Gateway(store=store, signer=signer, cipher=cipher, archive=RawArchive(str(raw_dir.resolve())),
-                   max_clock_skew_min=cfg.GATEWAY_MAX_CLOCK_SKEW_MIN)
+                   max_clock_skew_min=cfg.GATEWAY_MAX_CLOCK_SKEW_MIN, max_punch_age_days=cfg.GATEWAY_PUNCH_MAX_AGE_DAYS,
+                   trusted_proxies=parse_networks(cfg.GATEWAY_TRUSTED_PROXIES),
+                   limiter=SourceLimiter(cfg.GATEWAY_RATE_LIMIT_PER_MIN, cfg.GATEWAY_FAILURE_LIMIT_PER_MIN))

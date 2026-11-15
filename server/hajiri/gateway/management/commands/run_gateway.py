@@ -2,8 +2,9 @@
 
     manage.py run_gateway [--port 8080] [--host 0.0.0.0] [--threads 8] [--memory] [--check]
 
-Port of apps/gateway/src/server.ts: same environment (PORT, GATEWAY_SIGNING_KEY, DATA_ENCRYPTION_KEY,
-GATEWAY_MAX_PENDING_DEVICES, GATEWAY_MAX_CLOCK_SKEW_MIN, GATEWAY_RAW_DIR, GATEWAY_ALLOW_DANGEROUS_COMMANDS, LOG_LEVEL).
+Port of apps/gateway/src/server.ts: environment PORT, GATEWAY_SIGNING_KEY, DATA_ENCRYPTION_KEY,
+GATEWAY_MAX_CLOCK_SKEW_MIN, GATEWAY_PUNCH_MAX_AGE_DAYS, GATEWAY_TRUSTED_PROXIES, GATEWAY_RATE_LIMIT_PER_MIN,
+GATEWAY_FAILURE_LIMIT_PER_MIN, GATEWAY_RAW_DIR, GATEWAY_ALLOW_DANGEROUS_COMMANDS and LOG_LEVEL (docs/gateway.md).
 Served by waitress (pure Python), which stops cleanly on SIGINT / SIGTERM.
 """
 from __future__ import annotations
@@ -20,6 +21,17 @@ from hajiri.gateway.wsgi import application
 
 class Command(BaseCommand):
     help = 'Run the device gateway (ADMS and ISAPI endpoints) on its own port.'
+
+    @staticmethod
+    def _fleet_warnings() -> list[str]:
+        """A live demo terminal, demo staff, unconfirmed bindings (hajiri.gateway.fleet); never stops the gateway."""
+        from django.db import DatabaseError
+
+        from hajiri.gateway.fleet import fleet_warnings
+        try:
+            return fleet_warnings()
+        except DatabaseError as e:
+            return [f'could not check the terminals ({type(e).__name__}); is the database migrated?']
 
     def add_arguments(self, parser):
         parser.add_argument('--port', type=int, help='listen port (default: PORT or 8080)')
@@ -39,10 +51,15 @@ class Command(BaseCommand):
         if not log.handlers and not logging.getLogger().handlers:
             logging.basicConfig(level=logging.INFO)
         runtime.configure(gw)
+        warnings = [] if opts['memory'] else self._fleet_warnings()
         if opts['check']:
             self.stdout.write(f"gateway ok: signer {gw.health()['signer']}, templates {gw.health()['templates']}, "
                               f"raw archive {gw.archive.dir}")
+            for w in warnings:
+                self.stdout.write(f'warning: {w}')
             return
+        for w in warnings:
+            log.warning(w)
         from waitress import serve
         port = opts['port'] or cfg.PORT
         log.info('hajiri device gateway listening %s', {'port': port, 'rawDir': gw.archive.dir})

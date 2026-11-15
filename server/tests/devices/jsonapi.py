@@ -20,6 +20,9 @@ class Api:
     def post(self, path, body=None):
         return self.c.post(path, json.dumps(body if body is not None else {}), content_type='application/json', **self.h)
 
+    def put(self, path, body=None):
+        return self.c.put(path, json.dumps(body if body is not None else {}), content_type='application/json', **self.h)
+
     def post_raw(self, path, data='', content_type='application/json'):
         return self.c.post(path, data, content_type=content_type, **self.h)
 

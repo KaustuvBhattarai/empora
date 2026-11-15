@@ -163,15 +163,23 @@ def test_a_pin_with_control_characters_cannot_inject_commands_and_a_foreign_bran
 
 # ---------------------------------------------------------------- lifecycle and listing
 
-def test_pending_device_without_a_company_is_listed_activated_and_disabled(demo, hr):
-    pid = str(one("INSERT INTO device (serial_no, vendor, protocol, status) VALUES ('ZK-NEW-1', 'zkteco', 'adms', 'pending') RETURNING id")['id'])
-    listed = {str(d['id']): d for d in dev.list_devices(hr.user)}
+def test_a_terminal_of_no_company_is_hidden_from_hr_and_claimed_only_by_the_install_admin(demo, hr, login_as):
+    # A terminal the old gateway registered by itself (SEC-B-06), which has since made contact.
+    pid = str(one("INSERT INTO device (serial_no, vendor, protocol, status, source_cidr) "
+                  "VALUES ('ZK-NEW-1', 'zkteco', 'adms', 'pending', '10.0.0.8/32') RETURNING id")['id'])
+    assert pid not in {str(d['id']) for d in dev.list_devices(hr.user)}
+    with pytest.raises(NotFoundError):
+        dev.activate(hr.user, pid, {})
+    admin = login_as(['admin'])           # the admin of this single-company install
+    assert dev.is_install_admin(admin.user) and not dev.is_install_admin(hr.user)
+    listed = {str(d['id']): d for d in dev.list_devices(admin.user)}
     assert listed[pid]['status'] == 'pending' and listed[pid]['offline'] is True
     assert listed[demo['device_id']]['mapped_users'] == 2
-    r = dev.activate(hr.user, pid, {'name': 'Back door', 'branchId': demo['branch_id']})
+    r = dev.activate(admin.user, pid, {'name': 'Back door', 'branchId': demo['branch_id']})
     assert r == {'id': pid, 'serial_no': 'ZK-NEW-1', 'status': 'active'}
     row = one('SELECT company_id, branch_id, name FROM device WHERE id = %s', [pid])
     assert (str(row['company_id']), str(row['branch_id']), row['name']) == (demo['company_id'], demo['branch_id'], 'Back door')
+    assert pid in {str(d['id']) for d in dev.list_devices(hr.user)}          # now the company's terminal
     assert dev.disable(hr.user, pid)['status'] == 'disabled'
     assert [a['action'] for a in rows("SELECT action FROM audit_log WHERE table_name = 'device' AND row_id = %s ORDER BY id", [pid])] == ['activate', 'disable']
 

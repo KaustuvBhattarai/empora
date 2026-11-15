@@ -586,6 +586,14 @@ export const SECTIONS = [
             keywords: ['manual punch', 'correction', 'missed punch', 'regularise'],
           },
           {
+            path: '/attendance/quarantine',
+            label: 'Punch review',
+            title: 'Punches held for review',
+            description: 'Punches from terminals that were held back (future, very old or on a locked day) until someone accepts or rejects them.',
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['quarantine', 'held punches', 'suspicious punches', 'terminal', 'gateway'],
+          },
+          {
             path: '/attendance/overtime',
             label: 'Overtime',
             description: 'Overtime worked, to approve, reject or turn into comp-off.',

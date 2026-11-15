@@ -41,6 +41,7 @@ const TYPE_LABEL = {
   profile_change: 'Profile change',
   training_nomination: 'Training',
   tax_declaration: 'Tax savings',
+  device_command_request: 'Terminal command',
   ...EXPENSE_TYPE_LABEL,
 };
 const TYPE_COLOR = {
@@ -58,6 +59,7 @@ const TYPE_COLOR = {
   profile_change: 'cyan',
   training_nomination: 'lime',
   tax_declaration: 'yellow',
+  device_command_request: 'red',
   ...EXPENSE_TYPE_COLOR,
 };
 
@@ -334,6 +336,23 @@ function Summary({ item }) {
       );
       break;
     }
+    case 'device_command_request':
+      // CLEAR LOG deletes every punch stored on the terminal; a second person approves it (SEC-B-20).
+      main = (
+        <>
+          {String(s.command)} on {String(s.deviceName ?? s.serialNo)}
+          {s.deviceName ? ` (${String(s.serialNo)})` : ''}, asked by {String(s.requestedBy)}
+        </>
+      );
+      extra.push(
+        <Text key="r" size="xs" c="dimmed">
+          “{String(s.reason)}”
+        </Text>,
+        <Text key="w" size="xs" c="orange">
+          Deletes every punch stored on the terminal. Approve only if they have all reached Hajiri.
+        </Text>,
+      );
+      break;
     default: {
       const x = expenseSummary(item.objectType, item.objectId, s);
       if (x) {
