@@ -64,6 +64,8 @@ export default function DashboardPage() {
   const firstName = (user?.name ?? '').split(/\s+/)[0];
   const team = canOpen('/attendance');
   const link = (path) => (canOpen(path) ? path : undefined);
+  // A count opens its records only when there are some; a zero has nothing behind it and stays static.
+  const opens = (n, path) => (Number(n) > 0 && path ? path : undefined);
 
   return (
     <Stack gap="lg">
@@ -98,7 +100,7 @@ export default function DashboardPage() {
               value: tile('present'),
               hint: `of ${tile('headcount')} active employees`,
               help: 'People whose day counts as present: at work, working from home, on a half day, or in and not yet out.',
-              to: team ? withFilters('/attendance', { filter: 'in' }) : undefined,
+              to: opens(tile('present'), team && withFilters('/attendance', { filter: 'in' })),
             },
             {
               key: 'late',
@@ -107,7 +109,7 @@ export default function DashboardPage() {
               hint: 'after their shift start and grace',
               help: 'People who clocked in today after their own shift start plus its grace minutes.',
               ...(Number(tile('late')) > 0 ? { tone: 'warn' } : {}),
-              to: team ? withFilters('/attendance', { filter: 'late' }) : undefined,
+              to: opens(tile('late'), team && withFilters('/attendance', { filter: 'late' })),
             },
             {
               key: 'absent',
@@ -115,7 +117,7 @@ export default function DashboardPage() {
               value: tile('absent'),
               hint: `${arrivals.notIn} not clocked in yet`,
               help: 'People whose day today is marked absent. Someone not in yet is counted only once their day is worked out.',
-              to: team ? withFilters('/attendance', { filter: 'absent' }) : undefined,
+              to: opens(tile('absent'), team && withFilters('/attendance', { filter: 'absent' })),
             },
             {
               key: 'approvals',
@@ -123,7 +125,7 @@ export default function DashboardPage() {
               value: d.approvalsForYou ?? 0,
               hint: `${tile('pendingApprovals')} pending in the company`,
               help: 'Requests you can approve or reject now. The note counts every pending request, including those waiting on others.',
-              to: '/approvals',
+              to: opens(d.approvalsForYou, '/approvals'),
             },
             {
               key: 'exceptions',
@@ -131,7 +133,10 @@ export default function DashboardPage() {
               value: tile('exceptions'),
               hint: 'this payroll month',
               help: 'Days this BS month, not yet locked, that are incomplete, absent, or have overtime without approval or over the cap.',
-              to: link('/attendance/exceptions') && withFilters('/attendance/exceptions', { from: bsMonthStart(today), to: today }),
+              to: opens(
+                tile('exceptions'),
+                link('/attendance/exceptions') && withFilters('/attendance/exceptions', { from: bsMonthStart(today), to: today }),
+              ),
             },
           ]}
         />
@@ -182,7 +187,7 @@ export default function DashboardPage() {
                   <IconCircleCheck size={16} />
                 </ThemeIcon>
                 <Text size="sm" c="dimmed">
-                  All clear. Nothing is waiting on you.
+                  All clear. Nothing needs attention.
                 </Text>
               </Group>
             ) : null}

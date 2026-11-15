@@ -415,17 +415,24 @@ td,
 
 /*
  * One panel split into cells. Columns fit the space (never fewer than 160 px), so a label always has room; labels
- * wrap rather than truncate (audit 03 R1, T1-T12). Cells are separated by 1 px of the panel background showing
- * through the grid gap, so dividers stay even however the cells wrap.
+ * wrap rather than truncate (audit 03 R1, T1-T12). Dividers are 1 px lines drawn by the cells (below), so they stay
+ * even however the cells wrap.
  */
 .hj-stats {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--hj-stat-min, 168px)), 1fr));
-  gap: 1px;
-  background: var(--hj-line);
+  background: var(--hj-surface);
   border: 1px solid var(--hj-line);
   border-radius: var(--hj-radius-container);
   overflow: hidden;
+}
+/*
+ * Each cell draws its own right and bottom divider; the grid reaches 1px past the frame on the right and at the bottom
+ * so the outer cells' dividers fall under the frame's edge. A last row that does not fill the width therefore ends in
+ * plain surface instead of a block of divider colour.
+ */
+.hj-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--hj-stat-min, 168px)), 1fr));
+  margin: 0 -1px -1px 0;
 }
 .hj-stat {
   position: relative;
@@ -435,6 +442,9 @@ td,
   min-width: 0;
   padding: 14px 16px;
   background: var(--hj-surface);
+  box-shadow:
+    inset -1px 0 0 var(--hj-line),
+    inset 0 -1px 0 var(--hj-line);
   color: inherit;
   text-align: left;
   text-decoration: none;
@@ -484,9 +494,12 @@ td,
   outline-offset: -2px;
   z-index: 1;
 }
+/* The selected tint is translucent: lay it over the cell's own surface. */
 .hj-stat[data-active] {
-  background: var(--hj-selected);
-  box-shadow: inset 0 -2px 0 var(--hj-accent);
+  background: linear-gradient(var(--hj-selected), var(--hj-selected)), var(--hj-surface);
+  box-shadow:
+    inset 0 -3px 0 var(--hj-accent),
+    inset -1px 0 0 var(--hj-line);
 }
 .hj-stat-go {
   position: absolute;

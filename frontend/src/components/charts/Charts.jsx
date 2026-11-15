@@ -150,7 +150,9 @@ export function ColumnChart({
   const sums = labels.map((_, i) =>
     stacked ? series.reduce((s, x) => s + (x.values[i] ?? 0), 0) : Math.max(0, ...series.map((x) => x.values[i] ?? 0)),
   );
-  const { top: maxV, ticks } = niceScale(Math.max(0, ...sums));
+  const { top: maxV, ticks } = niceScale(Math.max(0, ...sums), {
+    integer: series.every((x) => x.values.every((v) => Number.isInteger(v ?? 0))),
+  });
   const plotH = height - top - bottom;
   const slot = (W - left - right) / Math.max(n, 1);
   const groupW = Math.min(slot * 0.7, 46);
@@ -253,7 +255,9 @@ export function LineChart({ labels, series, height = 200, suffix = '', format, a
   const n = labels.length;
   const fmt = format ?? ((v) => `${v.toLocaleString('en-US')}${suffix}`);
   const all = series.flatMap((s) => s.values.filter((v) => v !== null));
-  const { top: maxV, ticks } = niceScale(Math.max(minZero ? 0 : Math.min(...all, 0), ...all, 0));
+  const { top: maxV, ticks } = niceScale(Math.max(minZero ? 0 : Math.min(...all, 0), ...all, 0), {
+    integer: all.every((v) => Number.isInteger(v)),
+  });
   const plotH = height - top - bottom;
   const slot = (W - left - right) / Math.max(n, 1);
   const x = (i) => left + slot * i + slot / 2;

@@ -23,9 +23,11 @@ function show(value) {
 export function StatStrip({ stats, minWidth = 168, label }) {
   return (
     <div className="hj-stats" style={{ '--hj-stat-min': `${minWidth}px` }} role={label ? 'group' : undefined} aria-label={label}>
-      {stats.map((s) => (
-        <StatCell key={s.key} stat={s} />
-      ))}
+      <div className="hj-stats-grid">
+        {stats.map((s) => (
+          <StatCell key={s.key} stat={s} />
+        ))}
+      </div>
     </div>
   );
 }

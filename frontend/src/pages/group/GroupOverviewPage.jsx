@@ -69,7 +69,7 @@ function stats(d, { canOpen, toTable }) {
       value: t.present,
       hint: `${t.late} late, ${t.absent} absent, ${t.onLeave} on leave`,
       help: "People at work today. Each company's figure below opens its attendance.",
-      onClick: toTable,
+      ...(t.present ? { onClick: toTable } : {}),
     },
     {
       key: 'approvals',
@@ -77,7 +77,7 @@ function stats(d, { canOpen, toTable }) {
       value: t.pendingApprovals,
       tone: t.pendingApprovals ? 'warn' : 'ok',
       help: "Requests waiting for a decision in each company. Each company's figure below opens its approvals.",
-      onClick: toTable,
+      ...(t.pendingApprovals ? { onClick: toTable } : {}),
     },
     {
       key: 'exceptions',
@@ -85,7 +85,7 @@ function stats(d, { canOpen, toTable }) {
       value: t.exceptions,
       tone: t.exceptions ? 'warn' : 'ok',
       help: 'Days this month, not yet locked, with a missing punch, an absence or overtime without approval.',
-      onClick: toTable,
+      ...(t.exceptions ? { onClick: toTable } : {}),
     },
   ];
   if (t.payrollCost !== null && t.payrollCost !== undefined)
@@ -95,7 +95,7 @@ function stats(d, { canOpen, toTable }) {
       value: whole(t.payrollCost),
       hint: `Latest locked run of each company${t.payHidden ? ' you may see' : ''}`,
       help: "Gross pay plus employer contributions of each company's latest locked pay run.",
-      onClick: toTable,
+      ...(Number(t.payrollCost) ? { onClick: toTable } : {}),
     });
   else
     out.push({
@@ -104,7 +104,7 @@ function stats(d, { canOpen, toTable }) {
       value: minutesToHm(t.otMinutes),
       hint: `${t.otAwaiting} awaiting review`,
       help: 'Overtime recorded this month: approved time where reviewed, detected time otherwise.',
-      onClick: toTable,
+      ...(t.otMinutes ? { onClick: toTable } : {}),
     });
   return out;
 }

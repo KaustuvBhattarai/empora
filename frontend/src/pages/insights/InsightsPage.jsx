@@ -92,6 +92,8 @@ function kpiStats(d, { list, payrollReports, focus }) {
         : `${delta > 0 ? '+' : delta < 0 ? '−' : '±'}${k.unit === '%' ? `${Math.abs(delta)} pts` : unitText(Math.abs(delta), k.unit === 'NPR' ? 'NPR' : k.unit === 'h' ? 'h' : '')} vs ${vs}`;
     const to = list && people[k.key] ? list(people[k.key]) : k.key === 'cost' && payrollReports ? '/payroll/reports' : null;
     const chart = CHART_OF[k.key];
+    // No figure, or none of it: nothing behind the number to open, so it stays static.
+    const none = k.value === null || k.value === undefined || Number(k.value) === 0;
     return {
       key: k.key,
       label: k.label,
@@ -99,7 +101,7 @@ function kpiStats(d, { list, payrollReports, focus }) {
       ...(hint ? { hint } : {}),
       ...(tone ? { tone } : {}),
       ...(HELP[k.key] ? { help: HELP[k.key](last.label) } : {}),
-      ...(to ? { to } : chart ? { onClick: () => focus(chart) } : {}),
+      ...(none ? {} : to ? { to } : chart ? { onClick: () => focus(chart) } : {}),
     };
   });
 }

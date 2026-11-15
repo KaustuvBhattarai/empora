@@ -270,6 +270,8 @@ export default function HomePage() {
   const by = m?.byStatus ?? {};
   // My attendance opens on this month's calendar, the days behind these numbers (it reads no other filter yet).
   const monthLink = canOpen('/me/attendance') ? '/me/attendance' : null;
+  // A zero has no days behind it, so it stays static.
+  const monthOpens = (n) => (monthLink && Number(n) > 0 ? { to: monthLink } : {});
   const presentDays = (by.Present ?? 0) + (by.WFH ?? 0) + (by.HalfDay ?? 0);
   const rowBorder = (i) => (i > 0 ? { borderTop: '1px solid var(--hj-line-soft)' } : undefined);
 
@@ -479,14 +481,14 @@ export default function HomePage() {
                 label: 'Present days',
                 value: presentDays,
                 help: 'Days this month you were present, worked from home or worked a half day.',
-                ...(monthLink ? { to: monthLink } : {}),
+                ...monthOpens(presentDays),
               },
               {
                 key: 'late',
                 label: 'Late',
                 value: minutesToHm(m.lateMin),
                 help: 'Time you clocked in after your shift start and grace time, added up over this month.',
-                ...(monthLink ? { to: monthLink } : {}),
+                ...monthOpens(m.lateMin),
                 ...(m.lateMin > 0 ? { tone: 'warn' } : {}),
               },
               {
@@ -494,14 +496,14 @@ export default function HomePage() {
                 label: 'Overtime',
                 value: minutesToHm(m.otMin),
                 help: 'Overtime worked beyond your shift this month, as recorded by attendance (before approval).',
-                ...(monthLink ? { to: monthLink } : {}),
+                ...monthOpens(m.otMin),
               },
               {
                 key: 'absent',
                 label: 'Absent days',
                 value: by.Absent ?? 0,
                 help: 'Working days this month with no attendance and no approved leave.',
-                ...(monthLink ? { to: monthLink } : {}),
+                ...monthOpens(by.Absent),
                 ...((by.Absent ?? 0) > 0 ? { tone: 'bad' } : {}),
               },
             ]}
