@@ -147,6 +147,9 @@ def test_verify_lists_employees_whose_chain_reaches_nobody(flows_world):
 def test_leave_request_follows_configured_chain(flows_world, leave_handler):
     w = flows_world
     flow_admin.set_default(w['hr'].user, 'leave_request', {'steps': [{'kind': 'department_head'}]})
+    # Approval checks the balance again (SEC-A-12), so the worker has the day of home leave the request takes.
+    execute("INSERT INTO leave_ledger (employee_id, leave_type_id, effective_date, delta_days, reason) "
+            "VALUES (%s, %s, '2026-11-01', 1, 'adjustment')", [w['worker'], leave_type(w['c'], 'HOME')])
     f = file_leave(w['c'], w['worker'], '2026-12-07', code='HOME', reason='errand')
     items = service.inbox_for(w['head_l'].user)
     it = next((i for i in items if i['objectId'] == f['requestId']), None)

@@ -104,6 +104,8 @@ def apply_leave_decision(request_id: str, state: str, ctx: DecisionContext) -> N
     emp_id, frm, to = str(lr.employee_id), iso(lr.from_date), iso(lr.to_date)
     if state == Status.APPROVED and has_locked_day(emp_id, frm, to):
         raise ConflictError('the leave falls in a payroll-locked period; reject it and let HR raise an adjustment')
+    if state == Status.APPROVED:
+        _recheck_balance(lr)
     LeaveRequest.objects.filter(pk=lr.pk).update(status=state, decided_at=Now())
     if state == Status.APPROVED:
         _ledger_row(employee_id=emp_id, leave_type_id=lr.leave_type_id, effective_date=lr.from_date,
@@ -115,6 +117,21 @@ def apply_leave_decision(request_id: str, state: str, ctx: DecisionContext) -> N
            template=f'leave.{state}', title='Leave approved' if state == Status.APPROVED else 'Leave rejected',
            body=f"{lr.leave_type.name_en} {bs_range(frm, to)} was {state}{f': {ctx.reason}' if ctx.reason else ''}.",
            payload={'requestId': str(request_id)}, channels=('push', 'sms'))
+
+
+def _recheck_balance(lr: LeaveRequest) -> None:
+    """On approval the balance is checked again under the employee lock (SEC-A-12): an adjustment, an expiry or a
+    year-end since the request was filed may have taken the days away. Approving never takes a paid balance type below
+    its negative-balance limit; the request then stays pending for HR to sort out."""
+    t = lr.leave_type
+    if not t.paid or t.event_days is not None:
+        return
+    list(Employee.objects.select_for_update(no_key=True).filter(pk=lr.employee_id).values_list('pk', flat=True))
+    days = num(lr.days_requested) + (num(lr.bridge_days) if lr.bridge_type_id == lr.leave_type_id else 0)
+    left = ledger_balance(str(lr.employee_id), str(t.id))
+    if days > left + num(t.negative_balance_limit):
+        raise ConflictError(f'only {fixed(max(0.0, left), 1)} day(s) of {t.name_en} are left, so this request for {js(days)} '
+                            'cannot be approved; reject it or ask HR to correct the balance first')
 
 
 def _post_bridge(lr: LeaveRequest, actor_id: str) -> None:
@@ -373,11 +390,6 @@ def create_request(user: AuthUser, body: dict) -> dict:
     days = calc['days']
     bridge = bridge_across(emp, t, b['from'], b['to'], policy['sandwichRule']) if not hourly and not b.get('halfDay') else None
     own_bridge = bridge['days'] if bridge and bridge['typeId'] == t['id'] else 0
-    if bridge and bridge['typeId'] != t['id']:
-        avail = ledger_balance(employee_id, bridge['typeId']) - pending_days(employee_id, bridge['typeId'])
-        if bridge['days'] > avail:
-            raise BadRequestError(f"{bridge['explanation']}, but only {fixed(max(0.0, avail), 1)} day(s) of {bridge['typeName']} "
-                                  'are left. Change the dates or ask HR.')
     # The company's maxContinuousDays limits discretionary leave only; a statutory entitlement cannot be capped by policy.
     max_run = t['max_consecutive_days'] if t['max_consecutive_days'] is not None else (None if t['statutory'] else policy['maxContinuousDays'])
     if max_run is not None and days > max_run:
@@ -410,13 +422,6 @@ def create_request(user: AuthUser, body: dict) -> dict:
                               f"of {t['name_en']} (Sec 44(2))")
     if t['paid'] and t['event_days'] is None:
         allocate_annual_leave(emp['company_id'], npt_today(), employee_id)
-        available = ledger_balance(employee_id, t['id']) - pending_days(employee_id, t['id'])
-        if days + own_bridge > available + num(t['negative_balance_limit']):
-            paid_days = max(0.0, math.floor(available * 2) / 2)
-            raise LeaveSuggestionError(
-                f"You have {fixed(available, 1)} days of {t['name_en']} left but this request needs {js(days)}. Change the dates, "
-                f'or apply {fixed(days - paid_days, 1)} day(s) as unpaid leave.',
-                {'paidDays': out(paid_days), 'lwpDays': out(days - paid_days)})
     overlap = list(LeaveRequest.objects.for_company(emp['company_id'])
                    .filter(status__in=HELD, from_date__lte=day(b['to']), to_date__gte=day(b['from']))
                    .exclude(employee_id=employee_id).values_list('employee__name_en', flat=True)[:10])
@@ -425,6 +430,9 @@ def create_request(user: AuthUser, body: dict) -> dict:
         # both pass the overlap check.
         list(Employee.objects.select_for_update(no_key=True).filter(pk=employee_id).values_list('pk', flat=True))
         assert_no_overlap(employee_id, b['from'], b['to'])
+        # The balance is read under the same lock (SEC-A-12): requests filed at the same moment are checked one after
+        # the other, each seeing the days the earlier ones hold, so together they never exceed the balance.
+        _check_balance(employee_id, t, days, own_bridge, bridge)
         hours = calc.get('hours', 0) if hourly else None
         lr = LeaveRequest.objects.create(
             employee_id=employee_id, leave_type_id=t['id'], from_date=day(b['from']), to_date=day(b['to']),
@@ -444,6 +452,24 @@ def create_request(user: AuthUser, body: dict) -> dict:
         audit('create', 'leave_request', actor_id=user.id, row_id=request_id, after={**b, 'days': days})
     return {'id': request_id, 'days': days, 'explanation': calc['explanation'], 'sandwichApplied': calc['sandwichApplied'],
             'bridge': bridge, 'teamOverlap': overlap}
+
+
+def _check_balance(employee_id: str, t: dict, days: float, own_bridge: float, bridge: dict | None) -> None:
+    """A new request fits the balance less the days pending requests already hold (paid balance types only), and the
+    weekly offs it bridges fit the type that pays for them. Called with the employee row locked."""
+    if bridge and bridge['typeId'] != t['id']:
+        avail = ledger_balance(employee_id, bridge['typeId']) - pending_days(employee_id, bridge['typeId'])
+        if bridge['days'] > avail:
+            raise BadRequestError(f"{bridge['explanation']}, but only {fixed(max(0.0, avail), 1)} day(s) of {bridge['typeName']} "
+                                  'are left. Change the dates or ask HR.')
+    if t['paid'] and t['event_days'] is None:
+        available = ledger_balance(employee_id, t['id']) - pending_days(employee_id, t['id'])
+        if days + own_bridge > available + num(t['negative_balance_limit']):
+            paid_days = max(0.0, math.floor(available * 2) / 2)
+            raise LeaveSuggestionError(
+                f"You have {fixed(available, 1)} days of {t['name_en']} left but this request needs {js(days)}. Change the dates, "
+                f'or apply {fixed(days - paid_days, 1)} day(s) as unpaid leave.',
+                {'paidDays': out(paid_days), 'lwpDays': out(days - paid_days)})
 
 
 _LIST_FIELDS = ('id', 'employee_id', 'leave_type_id', 'from_date', 'to_date', 'half_day', 'days_requested', 'reason',
