@@ -199,14 +199,16 @@ class Sender(Protocol):
 
 
 class LogSender:
-    """Development sender: logs instead of sending."""
+    """The sender of a channel nobody configured: logs instead of sending, with the recipient masked and the template
+    instead of the title (titles can name people or amounts; the logs are not the place for them)."""
 
     def __init__(self, channel: str):
         self.channel = channel
 
     def send(self, row: OutboxRow) -> None:
-        log.info('notification %s id=%s to=%s title=%s', self.channel, row.id,
-                 row.recipient_email or row.recipient_phone, row.title)
+        from hajiri.core.mail import mask_recipient
+        log.info('notification %s id=%s to=%s template=%s (not sent: channel not configured)', self.channel, row.id,
+                 mask_recipient(row.recipient_email or row.recipient_phone), row.template)
 
 
 SIGNATURE_HEADER = 'X-Hajiri-Signature'

@@ -64,7 +64,8 @@ def test_create_validates_refs_pan_and_encrypts(world):
     assert emp.sensitive(w.hr, new_id) == {'pan': '987654321', 'bankAccount': '00112233445566'}
     assert 'read_sensitive' in [r['action'] for r in rows('SELECT action FROM audit_log WHERE row_id = %s', [new_id])]
     a = rows("SELECT after FROM audit_log WHERE action = 'create' AND table_name = 'employee' AND row_id = %s", [new_id])[0]['after']
-    assert a['pan'] == '***' and a['bankAccount'] == '***'
+    # Field names only, never values (WP6 part 1): the audit log is immutable.
+    assert a == {'fields': ['bankAccount', 'empCode', 'nameEn', 'pan']}
     with pytest.raises(ConflictError, match='this PAN is already recorded for employee X1'):
         emp.create_employee(w.hr, {'empCode': 'X2', 'nameEn': 'Y', 'pan': '987654321'})
     with pytest.raises(ForbiddenError):
