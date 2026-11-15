@@ -472,7 +472,9 @@ export function CandidateDrawer({ applicationId, onClose, onChanged }) {
   };
 
   const a = d?.application;
+  // 'full': whoever manages the job; 'view': a manager of its department, who reads the same without changing anything.
   const full = d?.access === 'full';
+  const reads = full || d?.access === 'view';
   const active = a?.status === 'active';
   const acceptedOffer = d?.offers.find((o) => o.status === 'accepted');
   const openOffer = d?.offers.find((o) => ['pending_approval', 'approved', 'accepted'].includes(o.status));
@@ -598,7 +600,13 @@ export function CandidateDrawer({ applicationId, onClose, onChanged }) {
           ) : null}
           {d.access === 'panel' ? (
             <Alert variant="light" color="blue">
-              You are on this candidate's interview panel. You see the profile, the CV and your own scorecard.
+              You are on this candidate's interview panel. You see the profile, the CV and your own scorecard until two weeks after the
+              interview.
+            </Alert>
+          ) : null}
+          {d.access === 'view' ? (
+            <Alert variant="light" color="blue">
+              You follow this job's hiring because it is in your department. Its hiring manager, HR or a recruiter makes the changes.
             </Alert>
           ) : null}
 
@@ -628,8 +636,8 @@ export function CandidateDrawer({ applicationId, onClose, onChanged }) {
             <Tabs.List>
               <Tabs.Tab value="profile">Profile</Tabs.Tab>
               <Tabs.Tab value="interviews">Interviews ({d.interviews.length})</Tabs.Tab>
-              {full ? <Tabs.Tab value="offers">Offers ({d.offers.length})</Tabs.Tab> : null}
-              {full ? <Tabs.Tab value="activity">Activity</Tabs.Tab> : null}
+              {reads ? <Tabs.Tab value="offers">Offers ({d.offers.length})</Tabs.Tab> : null}
+              {reads ? <Tabs.Tab value="activity">Activity</Tabs.Tab> : null}
             </Tabs.List>
 
             <Tabs.Panel value="profile" pt="md">
@@ -829,7 +837,7 @@ export function CandidateDrawer({ applicationId, onClose, onChanged }) {
               </Stack>
             </Tabs.Panel>
 
-            {full ? (
+            {reads ? (
               <Tabs.Panel value="offers" pt="md">
                 <Stack gap="sm">
                   {d.offers.length === 0 ? (
@@ -908,36 +916,38 @@ export function CandidateDrawer({ applicationId, onClose, onChanged }) {
               </Tabs.Panel>
             ) : null}
 
-            {full ? (
+            {reads ? (
               <Tabs.Panel value="activity" pt="md">
                 <Stack gap="md">
-                  <Group align="flex-end" gap="xs" wrap="nowrap">
-                    <Textarea
-                      style={{ flex: 1 }}
-                      placeholder="Add a note for the hiring team"
-                      autosize
-                      minRows={1}
-                      maxLength={4000}
-                      value={note}
-                      onChange={(e) => setNote(e.currentTarget.value)}
-                    />
-                    <Button
-                      disabled={!note.trim()}
-                      loading={busy === 'note'}
-                      onClick={() =>
-                        run(
-                          'note',
-                          async () => {
-                            await hiring.note(a.id, note.trim());
-                            setNote('');
-                          },
-                          'Note added.',
-                        )
-                      }
-                    >
-                      Add
-                    </Button>
-                  </Group>
+                  {full ? (
+                    <Group align="flex-end" gap="xs" wrap="nowrap">
+                      <Textarea
+                        style={{ flex: 1 }}
+                        placeholder="Add a note for the hiring team"
+                        autosize
+                        minRows={1}
+                        maxLength={4000}
+                        value={note}
+                        onChange={(e) => setNote(e.currentTarget.value)}
+                      />
+                      <Button
+                        disabled={!note.trim()}
+                        loading={busy === 'note'}
+                        onClick={() =>
+                          run(
+                            'note',
+                            async () => {
+                              await hiring.note(a.id, note.trim());
+                              setNote('');
+                            },
+                            'Note added.',
+                          )
+                        }
+                      >
+                        Add
+                      </Button>
+                    </Group>
+                  ) : null}
                   <Timeline bulletSize={10} lineWidth={2}>
                     {d.events.map((e) => (
                       <Timeline.Item
