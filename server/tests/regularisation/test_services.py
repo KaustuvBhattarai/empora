@@ -115,7 +115,7 @@ def test_approval_is_refused_once_payroll_has_locked_the_day(demo, reg):
     out = services.create_request(reg['sita'].user, {'localDate': d, 'kind': 'half_day', 'reason': 'doctor'})
     recompute_day(demo['sita'], d)
     execute('UPDATE attendance_day SET locked_at = now() WHERE employee_id = %s AND local_date = %s', [demo['sita'], d])
-    with pytest.raises(ConflictError, match='this day is now locked by payroll; reject the request and let HR raise a supplementary correction'):
+    with pytest.raises(ConflictError, match='this day is now locked by payroll, so the correction cannot be applied; reject the request'):
         _approve(reg['ram'], out['id'])
     assert one('SELECT status FROM regularisation_request WHERE id = %s', [out['id']])['status'] == 'pending'
     assert wf.instance_for_object('regularisation_request', out['id'])['state'] == 'pending'
@@ -126,7 +126,7 @@ def test_creating_on_a_locked_day_is_refused(demo, reg):
     d = workday_ago(2)
     recompute_day(demo['sita'], d)
     execute('UPDATE attendance_day SET locked_at = now() WHERE employee_id = %s AND local_date = %s', [demo['sita'], d])
-    with pytest.raises(ConflictError, match='this day is locked by payroll; HR must raise a supplementary correction'):
+    with pytest.raises(ConflictError, match='this day is locked by payroll, so it can no longer be corrected; if your pay for it was wrong'):
         services.create_request(reg['sita'].user, {'localDate': d, 'kind': 'half_day', 'reason': 'doctor'})
 
 
@@ -221,7 +221,7 @@ def test_manual_punch_guards(demo, reg, login_as, other_company):
     d2 = workday_ago(3)
     recompute_day(demo['ram'], d2)
     execute('UPDATE attendance_day SET locked_at = now() WHERE employee_id = %s AND local_date = %s', [demo['ram'], d2])
-    with pytest.raises(ConflictError, match='this day is locked by payroll; raise a supplementary correction instead'):
+    with pytest.raises(ConflictError, match=r'this day is locked by payroll, so its attendance can no longer change; correct any pay difference in a later pay run \(supplementary or arrears\)'):
         services.manual_punch(reg['hr'].user, {'employeeId': demo['ram'], 'localDate': d2, 'time': '10:00', 'direction': 'in',
                                                'reason': 'locked'})
 

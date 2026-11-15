@@ -105,7 +105,8 @@ def apply_leave_decision(request_id: str, state: str, ctx: DecisionContext) -> N
         raise ConflictError(f'leave request already {lr.status}')
     emp_id, frm, to = str(lr.employee_id), iso(lr.from_date), iso(lr.to_date)
     if state == Status.APPROVED and has_locked_day(emp_id, frm, to):
-        raise ConflictError('the leave falls in a payroll-locked period; reject it and let HR raise an adjustment')
+        raise ConflictError('the leave falls in a payroll-locked period, so its days can no longer change; reject it, and HR can '
+                            'adjust the leave balance and correct any pay difference in a later pay run')
     if state == Status.APPROVED:
         _recheck_balance(lr)
     LeaveRequest.objects.filter(pk=lr.pk).update(status=state, decided_at=Now())
@@ -375,7 +376,8 @@ def create_request(user: AuthUser, body: dict) -> dict:
     if emp['exit_date'] and b['to'] > emp['exit_date']:
         raise BadRequestError(f"leave cannot end after the exit date {emp['exit_date']}")
     if has_locked_day(employee_id, b['from'], b['to']):
-        raise ConflictError('part of this range is locked by payroll; ask HR for an adjustment')
+        raise ConflictError('part of this range is locked by payroll, so leave can no longer be requested for it; ask HR, who '
+                            'can adjust your leave balance and correct pay in a later pay run')
     if t['gender_scope'] != LeaveType.GenderScope.ALL and t['gender_scope'] != emp['gender']:
         raise BadRequestError(f"{t['name_en']} is not available for this employee")
     policy = leave_policy(emp['company_id'])
@@ -580,7 +582,8 @@ def cancel_request(user: AuthUser, request_id: str, body: dict | None = None) ->
         frm, to = iso(lr.from_date), iso(lr.to_date)
         if lr.status == Status.APPROVED:
             if has_locked_day(emp_id, frm, to):
-                raise ConflictError('leave falls in a payroll-locked period; ask HR for an adjustment')
+                raise ConflictError('leave falls in a payroll-locked period, so it can no longer be cancelled; HR can adjust the '
+                                    'leave balance and correct any pay difference in a later pay run')
             give_back = [_ledger_row(employee_id=emp_id, leave_type_id=lr.leave_type_id, effective_date=lr.from_date,
                                      delta_days=num(lr.days_requested), reason=Reason.CANCELLATION, ref_type='leave_request',
                                      ref_id=lr.pk, posted_by_id=user.id, note=reason)]

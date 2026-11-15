@@ -407,7 +407,7 @@ export default function MyAttendancePage() {
               <Group gap={6} wrap="nowrap">
                 <IconLock size={16} stroke={1.6} color="var(--hj-muted)" />
                 <Text size="sm" c="dimmed">
-                  This day is locked for payroll. Ask HR for a supplementary correction.
+                  This day is locked for payroll, so it can no longer be corrected here. If your pay for it was wrong, ask HR to correct it in a later pay run.
                 </Text>
               </Group>
             ) : correct ? (

@@ -415,7 +415,8 @@ def manual(user: AuthUser, body: dict) -> tuple[int, dict]:
     if emp_code is None:
         raise NotFoundError('employee not found')
     if is_attendance_locked(b['employeeId'], b['localDate']):
-        raise ConflictError('this day is locked by payroll; raise a supplementary correction instead')
+        raise ConflictError('this day is locked by payroll, so its attendance can no longer change; correct any pay '
+                            'difference in a later pay run (supplementary or arrears)')
     at = local_time_ms(b['localDate'], b['time'])
     with transaction.atomic():
         device = ensure_pseudo_device(company_id, 'MANUAL')
