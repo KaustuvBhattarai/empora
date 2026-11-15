@@ -1,108 +1,662 @@
-:root {
-  --hj-canvas: #f3f5f7;
-  --hj-surface: #ffffff;
-  --hj-raised: #fbfcfd;
-  --hj-line: #0b0f1721;
-  --hj-line-soft: #0b0f1714;
-  --hj-line-strong: #0b0f1738;
-  --hj-muted: #5b6472;
-  --hj-ok: #12773a;
-  --hj-warn: #b45309;
-  --hj-bad: #dc2626;
-  --hj-info: #0369a1;
-  --hj-idle: #868d9a;
-  --hj-hydro: #12773a;
-  --hj-hydro-soft: rgba(21, 128, 61, 0.08);
-  --hj-on-hydro: #ffffff;
-  --hj-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+/*
+ * Global styles. Colour, type, radius and shadow tokens live in theme.js (Mantine theme + the --hj-* role variables
+ * its cssVariablesResolver emits per colour scheme). This file only applies them; no hex values here.
+ */
+
+body {
+  background: var(--hj-canvas);
+  color: var(--mantine-color-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
-[data-mantine-color-scheme='dark'] {
-  --hj-canvas: #05080d;
-  --hj-surface: #0b0f17;
-  --hj-raised: #11161f;
-  --hj-line: #e8ecef1f;
-  --hj-line-soft: #e8ecef12;
-  --hj-line-strong: #e8ecef33;
-  --hj-muted: #868d9a;
-  --hj-ok: #4ade80;
-  --hj-warn: #fbbf24;
-  --hj-bad: #f87171;
-  --hj-info: #38bdf8;
-  --hj-idle: #778090;
-  --hj-hydro: #4ade80;
-  --hj-hydro-soft: rgba(74, 222, 128, 0.1);
-  --hj-on-hydro: #05080d;
+h1,
+h2,
+.mantine-Title-root[data-order='1'],
+.mantine-Title-root[data-order='2'] {
+  letter-spacing: -0.015em;
+}
+.mono,
+kbd,
+code {
+  font-family: var(--hj-mono);
+}
+.num,
+td,
+.mantine-Badge-label,
+.mantine-Table-td {
+  font-variant-numeric: tabular-nums;
+}
+::selection {
+  background: var(--hj-selected);
 }
 
-body { background: var(--hj-canvas); color: var(--mantine-color-text); -webkit-font-smoothing: antialiased; }
-h1, h2, h3, .mantine-Title-root { letter-spacing: -0.02em; }
-.mono, kbd, code { font-family: var(--hj-mono); }
-.num, td, .mantine-Badge-label { font-variant-numeric: tabular-nums; }
+/* Skip link: the first focus stop on every signed-in page. */
+.hj-skip {
+  position: absolute;
+  left: 12px;
+  top: -48px;
+  z-index: 1000;
+  padding: 8px 14px;
+  border-radius: var(--hj-radius-control);
+  background: var(--hj-raised);
+  color: var(--mantine-color-text);
+  box-shadow: var(--hj-shadow-float);
+  font-weight: 600;
+  text-decoration: none;
+}
+.hj-skip:focus {
+  top: 10px;
+}
 
-/* Tables: quiet headers, hairline rows. */
-.mantine-Table-th { font-family: var(--hj-mono); font-weight: 500; color: var(--hj-muted); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; background: var(--hj-raised); white-space: nowrap; }
-.mantine-Table-thead { border-bottom: 1px solid var(--hj-line); }
-.mantine-Table-tr { border-color: var(--hj-line-soft) !important; }
+/* ------------------------------------------------------------ panels, tables, badges */
 
 /* Panels sit on the canvas with a hairline instead of a shadow. */
-.mantine-Paper-root[data-with-border] { border-color: var(--hj-line); }
-
-/* Sidebar */
-.hj-nav { background: var(--hj-canvas); border-right: 1px solid var(--hj-line) !important; }
-.hj-nav-section { font-family: var(--hj-mono); font-size: 10.5px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--hj-muted); font-weight: 500; padding: 16px 10px 6px; }
-.hj-nav-link { border-radius: 4px; padding: 5px 10px; font-size: 13.5px; color: inherit; height: 32px; }
-.hj-nav-link .mantine-NavLink-section[data-position='left'] { margin-inline-end: 10px; color: var(--hj-muted); }
-.hj-nav-link:hover { background: var(--hj-line-soft); }
-.hj-nav-link[data-active] { background: var(--hj-hydro-soft); color: var(--hj-hydro); font-weight: 650; box-shadow: inset 2px 0 0 var(--hj-hydro); }
-.hj-nav-link[data-active] .mantine-NavLink-section[data-position='left'] { color: var(--hj-hydro); }
-.hj-nav-link[data-active]:hover { background: var(--hj-hydro-soft); }
-.hj-search { width: 100%; height: 32px; border: 1px solid var(--hj-line); background: var(--hj-surface); border-radius: 6px; padding: 0 8px 0 10px; color: var(--hj-muted); font-size: 13px; display: flex; align-items: center; gap: 8px; }
-.hj-search:hover { border-color: var(--mantine-color-gray-4); }
-.hj-kbd { font-family: var(--hj-mono); font-size: 10.5px; border: 1px solid var(--hj-line); border-radius: 4px; padding: 0 5px; line-height: 18px; color: var(--hj-muted); margin-left: auto; }
-
-.hj-main { background: var(--hj-canvas); }
-.hj-page { max-width: 1240px; margin: 0 auto; padding: 28px 32px 64px; }
-@media (max-width: 48em) { .hj-page { padding: 18px 16px 48px; } }
-
-/* Stat strip: one panel split into cells, not a row of cards. */
-.hj-stats { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); border: 1px solid var(--hj-line); border-radius: 8px; overflow: hidden; background: var(--hj-surface); }
-.hj-stat { padding: 16px 18px; border-left: 1px solid var(--hj-line); min-width: 0; }
-.hj-stat:first-child { border-left: 0; }
-.hj-stat-value { font-size: 28px; font-weight: 700; letter-spacing: -0.03em; line-height: 1.1; margin-top: 6px; font-variant-numeric: tabular-nums; }
-@media (max-width: 62em) {
-  .hj-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .hj-stat { border-left: 0; border-top: 1px solid var(--hj-line); }
-  .hj-stat:nth-child(-n + 2) { border-top: 0; }
-  .hj-stat:nth-child(2n) { border-left: 1px solid var(--hj-line); }
+.mantine-Paper-root[data-with-border],
+.mantine-Card-root[data-with-border] {
+  border-color: var(--hj-line);
+  background: var(--hj-surface);
 }
 
-.hj-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; }
+/* Table headers: sentence case, readable, allowed to wrap (audit 03 R8, T27). */
+.mantine-Table-th {
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--hj-muted);
+  background: var(--hj-sunken);
+  white-space: normal;
+  line-height: 1.35;
+  vertical-align: bottom;
+}
+.mantine-Table-thead {
+  border-bottom: 1px solid var(--hj-line);
+}
+.mantine-Table-tr {
+  border-color: var(--hj-line-soft) !important;
+}
+.mantine-Table-td {
+  vertical-align: middle;
+}
 
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+/*
+ * Badges never clip and never shrink (audit 03 R2, T13-T19): 11-14 px text, no ellipsis, no capitals. A status that
+ * does not fit widens its cell instead.
+ */
+.mantine-Badge-root {
+  --badge-fz-xs: 11px;
+  --badge-fz-sm: 12px;
+  --badge-fz-md: 12px;
+  --badge-fz-lg: 13px;
+  --badge-fz-xl: 14px;
+  --badge-height-xs: 18px;
+  --badge-height-sm: 20px;
+  --badge-height-md: 22px;
+  --badge-height-lg: 26px;
+  --badge-height-xl: 30px;
+  overflow: visible;
+  text-overflow: clip;
+  flex-shrink: 0;
+  max-width: none;
+  letter-spacing: 0;
+}
+.mantine-Badge-label {
+  overflow: visible;
+  text-overflow: clip;
+}
+
+/* Status dot (StatusBadge, StatStrip, lists). */
+.hj-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+
+/* ------------------------------------------------------------ form controls */
+
+/* Control boundaries meet 3:1 in both schemes (02 §4.7). Mantine's dark default is dark-4, about 1.5:1. */
+[data-mantine-color-scheme='dark'] .mantine-Input-wrapper[data-variant='default'] {
+  --input-bd: var(--hj-line-strong);
+}
+[data-mantine-color-scheme='dark'] .mantine-Checkbox-input:not(:checked):not(:disabled):not([data-error]),
+[data-mantine-color-scheme='dark'] .mantine-Radio-radio:not(:checked):not(:disabled):not([data-error]) {
+  border-color: var(--hj-line-strong);
+}
+.mantine-InputWrapper-label {
+  font-weight: 500;
+  margin-bottom: 4px;
+}
+.mantine-InputWrapper-description {
+  color: var(--hj-muted);
+}
+
+/* A row of options wraps onto a second line instead of hiding options behind a hidden scroll (audit 03 T28). */
+.mantine-SegmentedControl-root {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+/* ------------------------------------------------------------ app frame */
+
+.hj-main {
+  background: var(--hj-canvas);
+}
+.hj-page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 24px 32px 64px;
+}
+@media (max-width: 62em) {
+  .hj-page {
+    padding: 20px 20px 56px;
+  }
+}
+@media (max-width: 48em) {
+  .hj-page {
+    padding: 16px 16px 48px;
+  }
+}
+
+/* Header */
+.hj-header {
+  background: color-mix(in srgb, var(--hj-canvas) 92%, transparent);
+  backdrop-filter: saturate(1.4) blur(8px);
+  border-bottom: 1px solid var(--hj-line) !important;
+}
+.hj-search-trigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  width: min(420px, 100%);
+  padding: 0 8px 0 12px;
+  border: 1px solid var(--hj-line);
+  border-radius: var(--hj-radius-control);
+  background: var(--hj-surface);
+  color: var(--hj-muted);
+  font-size: var(--mantine-font-size-sm);
+  transition: border-color 120ms var(--hj-ease);
+}
+.hj-search-trigger:hover {
+  border-color: var(--hj-line-strong);
+}
+.hj-kbd {
+  font-family: var(--hj-mono);
+  font-size: 11px;
+  border: 1px solid var(--hj-line);
+  border-radius: 4px;
+  padding: 0 6px;
+  line-height: 20px;
+  color: var(--hj-muted);
+  margin-left: auto;
+  background: var(--hj-canvas);
+}
+
+/* Sidebar */
+.hj-sidebar {
+  background: var(--hj-canvas);
+  border-right: 1px solid var(--hj-line) !important;
+}
+.hj-sidebar-top {
+  display: flex;
+  align-items: center;
+  height: var(--hj-header-h);
+  padding: 0 16px;
+  flex: none;
+}
+.hj-lockup-link {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--hj-radius-control);
+  color: inherit;
+  text-decoration: none;
+  padding: 4px;
+  margin-left: -4px;
+}
+.hj-nav {
+  padding: 4px 12px 16px;
+}
+.hj-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.hj-nav-group + .hj-nav-group {
+  margin-top: 12px;
+}
+.hj-nav-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  border-radius: 6px;
+  color: var(--hj-muted);
+  font: inherit;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.hj-nav-heading:hover {
+  color: var(--mantine-color-text);
+}
+.hj-nav-heading svg {
+  transition: transform 150ms var(--hj-ease);
+}
+.hj-nav-heading[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.hj-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--hj-radius-control);
+  background: none;
+  color: var(--hj-text-2);
+  font: inherit;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.hj-nav-item:hover {
+  background: var(--hj-hover);
+  color: var(--mantine-color-text);
+}
+.hj-nav-item > svg:first-child {
+  flex: none;
+  color: var(--hj-muted);
+}
+.hj-nav-item-label {
+  flex: 1;
+  min-width: 0;
+}
+.hj-nav-item .hj-nav-chevron {
+  flex: none;
+  color: var(--hj-muted);
+  transition: transform 150ms var(--hj-ease);
+}
+.hj-nav-item[aria-expanded='true'] .hj-nav-chevron {
+  transform: rotate(90deg);
+}
+.hj-nav-item[data-within] > svg:first-child {
+  color: var(--hj-accent);
+}
+.hj-nav-item[data-within] {
+  color: var(--mantine-color-text);
+}
+.hj-nav-item[aria-current],
+.hj-nav-subitem[aria-current] {
+  background: var(--hj-selected);
+  color: var(--hj-accent-text);
+  font-weight: 600;
+}
+.hj-nav-item[aria-current] > svg:first-child {
+  color: var(--hj-accent);
+}
+.hj-nav-sub {
+  margin: 2px 0 6px 17px !important;
+  padding-left: 12px !important;
+  border-left: 1px solid var(--hj-line);
+}
+.hj-nav-subitem {
+  display: block;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--hj-muted);
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.3;
+  text-decoration: none;
+}
+.hj-nav-subitem:hover {
+  background: var(--hj-hover);
+  color: var(--mantine-color-text);
+}
+.hj-nav-subitem[aria-current] {
+  position: relative;
+}
+.hj-nav-subitem[aria-current]::before {
+  content: '';
+  position: absolute;
+  left: -13px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--hj-accent);
+}
+.hj-nav-count {
+  flex: none;
+  min-width: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--mantine-color-brand-light);
+  color: var(--mantine-color-brand-light-color);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 20px;
+  text-align: center;
+}
+
+/* Page header */
+.hj-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 6px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--hj-muted);
+}
+.hj-crumbs a {
+  color: var(--hj-muted);
+  text-decoration: none;
+  border-radius: 4px;
+}
+.hj-crumbs a:hover {
+  color: var(--mantine-color-text);
+  text-decoration: underline;
+}
+.hj-crumbs li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.hj-page-desc:empty {
+  display: none;
+}
+.hj-page-desc:not(:empty) + .hj-page-desc-default {
+  display: none;
+}
+.hj-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.hj-page-actions:empty {
+  display: none;
+}
+
+/* ------------------------------------------------------------ stat strip (components/Kpi.jsx) */
+
+/*
+ * One panel split into cells. Columns fit the space (never fewer than 160 px), so a label always has room; labels
+ * wrap rather than truncate (audit 03 R1, T1-T12). Cells are separated by 1 px of the panel background showing
+ * through the grid gap, so dividers stay even however the cells wrap.
+ */
+.hj-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--hj-stat-min, 168px)), 1fr));
+  gap: 1px;
+  background: var(--hj-line);
+  border: 1px solid var(--hj-line);
+  border-radius: var(--hj-radius-container);
+  overflow: hidden;
+}
+.hj-stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--hj-surface);
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  border: 0;
+  font: inherit;
+}
+.hj-stat-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--hj-muted);
+  overflow-wrap: anywhere;
+}
+.hj-stat-label .hj-dot {
+  margin-top: 5px;
+}
+.hj-stat-value {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.hj-stat-hint {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--hj-muted);
+  line-height: 1.4;
+}
+/* Only a cell with somewhere to go looks and acts clickable. */
+.hj-stat[data-interactive] {
+  cursor: pointer;
+  transition: background-color 120ms var(--hj-ease);
+}
+.hj-stat[data-interactive]:hover {
+  background: var(--hj-hover);
+}
+.hj-stat[data-interactive]:hover .hj-stat-go {
+  color: var(--hj-accent);
+  transform: translateX(2px);
+}
+.hj-stat[data-interactive]:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+  z-index: 1;
+}
+.hj-stat[data-active] {
+  background: var(--hj-selected);
+  box-shadow: inset 0 -2px 0 var(--hj-accent);
+}
+.hj-stat-go {
+  position: absolute;
+  top: 14px;
+  right: 12px;
+  color: var(--hj-muted);
+  transition:
+    transform 120ms var(--hj-ease),
+    color 120ms var(--hj-ease);
+}
+.hj-stat[data-interactive] .hj-stat-label {
+  padding-right: 18px;
+}
+
+/* ------------------------------------------------------------ tables on phones (components/DataTable.jsx) */
+
+.hj-table-row[data-selected] {
+  background: var(--hj-selected);
+}
+/* One hover colour for every cell, the sticky first column included. */
+.mantine-Table-table {
+  --table-hover-color: var(--hj-hover);
+}
+/* A sticky first column keeps the row's hover and selection colour (audit 03 TBL-4). */
+.mantine-Table-td.hj-sticky,
+.mantine-Table-th.hj-sticky {
+  background: var(--hj-surface);
+}
+.mantine-Table-th.hj-sticky {
+  background: var(--hj-sunken);
+}
+.hj-table-row:hover > .hj-sticky {
+  background: var(--hj-hover);
+}
+.hj-table-row[data-selected] > .hj-sticky {
+  background: color-mix(in srgb, var(--hj-accent) 8%, var(--hj-surface));
+}
+.hj-row-link {
+  color: inherit;
+  text-decoration: none;
+}
+.hj-row-link:hover {
+  text-decoration: underline;
+}
+
+.hj-table-row[data-clickable] {
+  cursor: pointer;
+}
+.hj-table-row[data-clickable]:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+.hj-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hj-card-row {
+  display: block;
+  padding: 12px 14px;
+  border: 1px solid var(--hj-line);
+  border-radius: var(--hj-radius-container);
+  background: var(--hj-surface);
+  color: inherit;
+  text-align: left;
+  width: 100%;
+  font: inherit;
+}
+.hj-card-row[data-clickable] {
+  cursor: pointer;
+}
+.hj-card-row[data-clickable]:hover {
+  border-color: var(--hj-line-strong);
+}
+.hj-card-row[data-clickable]:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+.hj-card-row[data-selected] {
+  border-color: var(--hj-accent);
+  background: var(--hj-selected);
+}
+.hj-card-fields {
+  display: grid;
+  grid-template-columns: minmax(96px, auto) 1fr;
+  gap: 4px 12px;
+  margin: 8px 0 0;
+  font-size: var(--mantine-font-size-sm);
+}
+.hj-card-fields dt {
+  color: var(--hj-muted);
+}
+.hj-card-fields dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------ misc */
+
+.hj-eyebrow {
+  font-family: var(--hj-mono);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--hj-accent-text);
+}
+.hj-row-hover:hover {
+  background: var(--hj-hover);
+}
+.hj-visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 
 /* Command palette */
-.mantine-Spotlight-action[data-selected] { background: var(--mantine-color-brand-light); color: inherit; }
-.mantine-Spotlight-action[data-selected] .mantine-Spotlight-actionDescription { color: var(--hj-muted); }
-.mantine-Spotlight-action mark { background: transparent; color: var(--hj-hydro); font-weight: 700; }
-.mantine-Spotlight-actionSection[data-position='left'] { color: var(--hj-muted); }
+.mantine-Spotlight-action[data-selected] {
+  background: var(--hj-selected);
+  color: inherit;
+}
+.mantine-Spotlight-action[data-selected] .mantine-Spotlight-actionDescription {
+  color: var(--hj-muted);
+}
+.mantine-Spotlight-action mark {
+  background: transparent;
+  color: var(--hj-accent-text);
+  font-weight: 700;
+}
+.mantine-Spotlight-actionSection[data-position='left'] {
+  color: var(--hj-muted);
+}
+.mantine-Spotlight-actionsGroup::before {
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--hj-muted);
+  text-transform: none;
+  letter-spacing: 0;
+}
 
-/* Tabs inside a hub tab render as quiet pills so the two levels read differently. */
-.hj-embedded .mantine-Tabs-list { gap: 4px; flex-wrap: wrap; }
-.hj-embedded .mantine-Tabs-list::before { display: none; }
-.hj-embedded .mantine-Tabs-tab { border: 0; border-radius: 6px; padding: 6px 12px; font-size: 13.5px; color: var(--hj-muted); }
-.hj-embedded .mantine-Tabs-tab:hover { background: var(--hj-line-soft); }
-.hj-embedded .mantine-Tabs-tab[data-active] { background: var(--hj-line-soft); color: inherit; font-weight: 500; }
+/* Tabs inside a page (not navigation): quiet pills that wrap. */
+.hj-embedded .mantine-Tabs-list,
+.hj-page .mantine-Tabs-list {
+  flex-wrap: wrap;
+}
+.mantine-Tabs-tab {
+  font-weight: 500;
+}
+.mantine-Tabs-tab[data-active] {
+  color: var(--hj-accent-text);
+  font-weight: 600;
+}
 
-/* CoreValley details: mono eyebrows, faint dot grid on the canvas, panels as white sheets. */
-.hj-eyebrow { font-family: var(--hj-mono); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--hj-hydro); }
-.hj-stat-label { font-family: var(--hj-mono); font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; }
-.mantine-Paper-root[data-with-border] { background: var(--hj-surface); }
-.mantine-Tabs-tab { font-weight: 600; }
-.mantine-Tabs-tab[data-active] { color: var(--hj-hydro); }
-.mantine-Badge-root { letter-spacing: 0.01em; }
-.hj-main { background-image: radial-gradient(rgba(11, 15, 23, 0.06) 1px, transparent 1px); background-size: 22px 22px; }
-[data-mantine-color-scheme='dark'] .hj-main { background-image: radial-gradient(rgba(232, 236, 239, 0.05) 1px, transparent 1px); }
-.hj-row-hover:hover { background: var(--hj-line-soft); }
+/* Auth screens (sign-in, password change, two-step) */
+.hj-auth {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: var(--hj-canvas);
+  padding: 48px 16px 24px;
+}
+.hj-auth-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 32px;
+  border: 1px solid var(--hj-line);
+  border-radius: var(--hj-radius-container);
+  background: var(--hj-surface);
+}
+@media (max-width: 30em) {
+  .hj-auth {
+    padding-top: 32px;
+  }
+  .hj-auth-card {
+    padding: 24px 20px;
+  }
+}
 
-/* A row of options wider than a phone scrolls inside itself instead of pushing the whole page sideways. */
-.mantine-SegmentedControl-root { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

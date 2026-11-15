@@ -1,15 +1,18 @@
-import { ActionIcon, Group, Paper, SegmentedControl, Table, Text, Tooltip } from '@mantine/core';
-import { IconDownload } from '@tabler/icons-react';
+import { ActionIcon, Group, Menu, Paper, Table, Text } from '@mantine/core';
+import { IconChartBar, IconDots, IconDownload, IconTable } from '@tabler/icons-react';
 import { useState } from 'react';
 
-/** A chart panel: title, one-line context, legend, CSV download, and a table view of the same numbers. */
+/**
+ * A chart panel: title, one-line context, legend, and the same numbers as a table. The table view and the CSV download
+ * sit in one "More" menu per card (audit 03 CHT-2), so a page of charts is not a page of switches.
+ */
 export function ChartCard({ title, subtitle, legend, onDownload, table, children, empty }) {
   const [view, setView] = useState('chart');
   return (
     <Paper withBorder p="lg" h="100%">
       <Group justify="space-between" align="flex-start" wrap="nowrap" mb="sm" gap="xs">
         <div style={{ minWidth: 0 }}>
-          <Text fw={600} size="sm">
+          <Text component="h3" fw={600} size="sm" m={0}>
             {title}
           </Text>
           {subtitle ? (
@@ -18,26 +21,30 @@ export function ChartCard({ title, subtitle, legend, onDownload, table, children
             </Text>
           ) : null}
         </div>
-        <Group gap={6} wrap="nowrap" style={{ flex: 'none' }}>
-          {table ? (
-            <SegmentedControl
-              size="xs"
-              value={view}
-              onChange={(v) => setView(v)}
-              data={[
-                { value: 'chart', label: 'Chart' },
-                { value: 'table', label: 'Table' },
-              ]}
-            />
-          ) : null}
-          {onDownload ? (
-            <Tooltip label="Download CSV">
-              <ActionIcon variant="subtle" color="gray" onClick={onDownload} aria-label={`Download ${title} as CSV`}>
-                <IconDownload size={16} stroke={1.6} />
+        {table || onDownload ? (
+          <Menu position="bottom-end" width={200}>
+            <Menu.Target>
+              <ActionIcon variant="subtle" color="gray" aria-label={`More for ${title}`} style={{ flex: 'none' }}>
+                <IconDots size={16} stroke={1.8} />
               </ActionIcon>
-            </Tooltip>
-          ) : null}
-        </Group>
+            </Menu.Target>
+            <Menu.Dropdown>
+              {table ? (
+                <Menu.Item
+                  leftSection={view === 'chart' ? <IconTable size={15} stroke={1.6} /> : <IconChartBar size={15} stroke={1.6} />}
+                  onClick={() => setView(view === 'chart' ? 'table' : 'chart')}
+                >
+                  {view === 'chart' ? 'Show as table' : 'Show as chart'}
+                </Menu.Item>
+              ) : null}
+              {onDownload ? (
+                <Menu.Item leftSection={<IconDownload size={15} stroke={1.6} />} onClick={onDownload}>
+                  Download CSV
+                </Menu.Item>
+              ) : null}
+            </Menu.Dropdown>
+          </Menu>
+        ) : null}
       </Group>
       {legend && legend.length > 1 && view === 'chart' ? (
         <Group gap="md" mb="xs">

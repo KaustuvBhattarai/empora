@@ -33,10 +33,10 @@ export function PersonCardModal({ id, onClose }) {
           <Group gap="md" wrap="nowrap">
             <PersonAvatar id={p.id} name={p.name_en} hasAvatar={p.has_avatar} size={64} />
             <div style={{ minWidth: 0 }}>
-              <Text fw={650} size="lg" truncate>
+              <Text fw={650} size="lg" style={{ overflowWrap: 'anywhere' }}>
                 {p.name_en}
               </Text>
-              <Text size="sm" c="dimmed" truncate>
+              <Text size="sm" c="dimmed">
                 {[p.designation, p.unit_name].filter(Boolean).join(', ') || '—'}
               </Text>
               {p.status !== 'active' ? (

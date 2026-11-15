@@ -159,3 +159,17 @@ export function greeting() {
   const h = new Date(Date.now() + NPT_OFFSET_MIN * 60_000).getUTCHours();
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
+
+/** "1 file", "3 files"; `many` defaults to `one` + "s" (audit 03 CPY-3: no "file(s)"). */
+export function plural(n, one, many) {
+  const count = Number(n) || 0;
+  return `${count.toLocaleString('en-US')} ${count === 1 ? one : (many ?? `${one}s`)}`;
+}
+
+/** "Rita, Hari and Sita"; with `max`, "Rita, Hari and 3 others". */
+export function listOf(items, max) {
+  const xs = (items ?? []).filter(Boolean);
+  if (max && xs.length > max) return `${xs.slice(0, max).join(', ')} and ${plural(xs.length - max, 'other')}`;
+  if (xs.length <= 1) return xs[0] ?? '';
+  return `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+}

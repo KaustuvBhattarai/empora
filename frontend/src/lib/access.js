@@ -33,3 +33,10 @@ export const ROLE_HELP = {
   recruiter: 'Hiring: jobs, candidates, interviews and offers (not adding employees)',
   executive: 'Read-only overview, insights and dashboards',
 };
+
+/** Display names of roles, in a readable list: ["manager", "hr"] → "Manager and HR" (or "Manager or HR"). */
+export function roleList(roles, conjunction = 'and') {
+  const names = [...new Set((roles ?? []).map((r) => ROLE_LABEL[r] ?? r))];
+  if (names.length <= 1) return names[0] ?? '';
+  return `${names.slice(0, -1).join(', ')} ${conjunction} ${names[names.length - 1]}`;
+}

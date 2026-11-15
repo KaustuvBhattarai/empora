@@ -1,8 +1,5 @@
 import { lazy } from 'react';
-import { useAuth } from '../auth/AuthProvider';
-import { useCompanies } from '../auth/CompaniesProvider';
 import { Hub } from '../components/Hub';
-import { AREA } from '../lib/access';
 
 const TeamTodayPage = lazy(() => import('./manager/TeamTodayPage'));
 const ExceptionsPage = lazy(() => import('./hr/ExceptionsPage'));
@@ -99,22 +96,22 @@ const GroupAccessPage = lazy(() => import('./group/GroupAccessPage'));
 const GroupTransfersPage = lazy(() => import('./group/GroupTransfersPage'));
 const GroupPoliciesPage = lazy(() => import('./group/GroupPoliciesPage'));
 
-/** Groups of companies: consolidated views (group roles, or HR/executive in two or more companies) and group
- * administration (group admins; transfers also group HR). The server checks every rule again. */
+/*
+ * The hubs: which page each address shows. Titles, descriptions, sibling pages and who may open each page come from
+ * lib/navigation (one source for the menu, the hubs and the route guards). The server checks every rule again.
+ */
+
 export function GroupHub() {
-  const { access, me } = useCompanies();
   return (
     <Hub
-      title="Group"
-      {...(me?.groupName ? { subtitle: me.groupName } : {})}
-      tabs={[
-        { path: '/group', label: 'Overview', element: <GroupOverviewPage />, show: access.view },
-        { path: '/group/people', label: 'People', element: <GroupPeoplePage />, show: access.view },
-        { path: '/group/reports', label: 'Reports', element: <GroupReportsPage />, show: access.view },
-        { path: '/group/companies', label: 'Companies', element: <GroupCompaniesPage />, show: access.admin || access.startGroup },
-        { path: '/group/access', label: 'Access', element: <GroupAccessPage />, show: access.admin },
-        { path: '/group/transfers', label: 'Transfers', element: <GroupTransfersPage />, show: access.transfer },
-        { path: '/group/policies', label: 'Policies', element: <GroupPoliciesPage />, show: access.admin },
+      pages={[
+        { path: '/group', element: <GroupOverviewPage /> },
+        { path: '/group/people', element: <GroupPeoplePage /> },
+        { path: '/group/reports', element: <GroupReportsPage /> },
+        { path: '/group/companies', element: <GroupCompaniesPage /> },
+        { path: '/group/access', element: <GroupAccessPage /> },
+        { path: '/group/transfers', element: <GroupTransfersPage /> },
+        { path: '/group/policies', element: <GroupPoliciesPage /> },
       ]}
     />
   );
@@ -123,10 +120,9 @@ export function GroupHub() {
 export function ReportsHub() {
   return (
     <Hub
-      title="Reports"
-      tabs={[
-        { path: '/reports', label: 'Catalogue', element: <ReportsPage /> },
-        { path: '/reports/builder', label: 'Build a report', element: <ReportBuilderPage /> },
+      pages={[
+        { path: '/reports', element: <ReportsPage /> },
+        { path: '/reports/builder', element: <ReportBuilderPage /> },
       ]}
     />
   );
@@ -135,21 +131,20 @@ export function ReportsHub() {
 export function AttendanceHub() {
   return (
     <Hub
-      title="Attendance"
-      tabs={[
-        { path: '/attendance', label: 'Today', element: <TeamTodayPage /> },
-        { path: '/attendance/from-home', label: 'Work from home', element: <RemoteCheckinsPage /> },
-        { path: '/attendance/exceptions', label: 'Exceptions', element: <ExceptionsPage />, roles: AREA.attendance },
-        { path: '/attendance/overtime', label: 'Overtime', element: <OtSlipsPage />, roles: AREA.attendance },
-        { path: '/attendance/timesheets', label: 'Timesheets', element: <TimesheetsReviewPage />, feature: 'time' },
-        { path: '/attendance/rosters', label: 'Rosters', element: <RostersPage /> },
-        { path: '/attendance/visits', label: 'Field visits', element: <FieldVisitsPage />, feature: 'field' },
-        { path: '/attendance/projects', label: 'Projects', element: <ProjectsPage />, roles: AREA.attendance, feature: 'time' },
-        { path: '/attendance/kiosks', label: 'Kiosks', element: <KiosksPage />, roles: AREA.attendance, feature: 'field' },
-        { path: '/attendance/issues', label: 'Issues', element: <AttendanceIssuesPage /> },
-        { path: '/attendance/penalties', label: 'Late penalties', element: <LatePenaltiesPage />, roles: AREA.attendance },
-        { path: '/attendance/upload', label: 'Upload', element: <AttendanceUploadPage />, roles: AREA.attendance },
-        { path: '/attendance/fix', label: 'Fix a punch', element: <FixPunchPage /> },
+      pages={[
+        { path: '/attendance', element: <TeamTodayPage /> },
+        { path: '/attendance/from-home', element: <RemoteCheckinsPage /> },
+        { path: '/attendance/exceptions', element: <ExceptionsPage /> },
+        { path: '/attendance/overtime', element: <OtSlipsPage /> },
+        { path: '/attendance/timesheets', element: <TimesheetsReviewPage /> },
+        { path: '/attendance/rosters', element: <RostersPage /> },
+        { path: '/attendance/visits', element: <FieldVisitsPage /> },
+        { path: '/attendance/projects', element: <ProjectsPage /> },
+        { path: '/attendance/kiosks', element: <KiosksPage /> },
+        { path: '/attendance/issues', element: <AttendanceIssuesPage /> },
+        { path: '/attendance/penalties', element: <LatePenaltiesPage /> },
+        { path: '/attendance/upload', element: <AttendanceUploadPage /> },
+        { path: '/attendance/fix', element: <FixPunchPage /> },
       ]}
     />
   );
@@ -158,12 +153,11 @@ export function AttendanceHub() {
 export function LeaveHub() {
   return (
     <Hub
-      title="Leave"
-      tabs={[
-        { path: '/leave', label: 'Calendar', element: <TeamCalendarPage /> },
-        { path: '/leave/balances', label: 'Balances', element: <LeaveAdjustPage />, roles: AREA.attendance },
-        { path: '/leave/policies', label: 'Policies', element: <LeaveTypesPage />, roles: AREA.attendance },
-        { path: '/leave/history', label: 'Request history', element: <RequestsPage />, roles: AREA.attendance },
+      pages={[
+        { path: '/leave', element: <TeamCalendarPage /> },
+        { path: '/leave/balances', element: <LeaveAdjustPage /> },
+        { path: '/leave/policies', element: <LeaveTypesPage /> },
+        { path: '/leave/history', element: <RequestsPage /> },
       ]}
     />
   );
@@ -172,18 +166,17 @@ export function LeaveHub() {
 export function PayrollHub() {
   return (
     <Hub
-      title="Payroll"
-      tabs={[
-        { path: '/payroll', label: 'Pay runs', element: <PayrollHubPage /> },
-        { path: '/payroll/structures', label: 'Salary structures', element: <StructuresPage /> },
-        { path: '/payroll/assignments', label: 'Employee salaries', element: <AssignmentsPage /> },
-        { path: '/payroll/declarations', label: 'Tax declarations', element: <DeclarationsPage /> },
-        { path: '/payroll/loans', label: 'Loans & advances', element: <LoansPage /> },
-        { path: '/payroll/reports', label: 'Reports', element: <PayrollReportsPage /> },
-        { path: '/payroll/optimum-cit', label: 'Optimum CIT', element: <OptimumCitPage /> },
-        { path: '/payroll/held-pay', label: 'Held pay', element: <HeldPayPage /> },
-        { path: '/payroll/opening-balances', label: 'Opening balances', element: <OpeningBalancesPage /> },
-        { path: '/payroll/rules', label: 'Tax & SSF rules', element: <RulesPage /> },
+      pages={[
+        { path: '/payroll', element: <PayrollHubPage /> },
+        { path: '/payroll/structures', element: <StructuresPage /> },
+        { path: '/payroll/assignments', element: <AssignmentsPage /> },
+        { path: '/payroll/declarations', element: <DeclarationsPage /> },
+        { path: '/payroll/loans', element: <LoansPage /> },
+        { path: '/payroll/reports', element: <PayrollReportsPage /> },
+        { path: '/payroll/optimum-cit', element: <OptimumCitPage /> },
+        { path: '/payroll/held-pay', element: <HeldPayPage /> },
+        { path: '/payroll/opening-balances', element: <OpeningBalancesPage /> },
+        { path: '/payroll/rules', element: <RulesPage /> },
       ]}
     />
   );
@@ -192,39 +185,30 @@ export function PayrollHub() {
 export function SettingsHub() {
   return (
     <Hub
-      title="Settings"
-      tabs={[
-        { path: '/settings', label: 'Company & rules', element: <SettingsPage /> },
-        { path: '/settings/shifts', label: 'Shifts', element: <ShiftsPage /> },
-        { path: '/settings/holidays', label: 'Holidays', element: <HolidaysPage /> },
-        { path: '/settings/devices', label: 'Devices', element: <DevicesPage /> },
-        { path: '/settings/locations', label: 'Locations', element: <LocationsPage /> },
-        { path: '/settings/users', label: 'Users & roles', element: <UsersPage /> },
-        { path: '/settings/approvals', label: 'Approval flows', element: <ApprovalFlowsPage /> },
-        { path: '/settings/features', label: 'Features', element: <FeaturesPage /> },
-        { path: '/settings/setup', label: 'Setup checklist', element: <SetupPage /> },
+      pages={[
+        { path: '/settings', element: <SettingsPage /> },
+        { path: '/settings/shifts', element: <ShiftsPage /> },
+        { path: '/settings/holidays', element: <HolidaysPage /> },
+        { path: '/settings/devices', element: <DevicesPage /> },
+        { path: '/settings/locations', element: <LocationsPage /> },
+        { path: '/settings/users', element: <UsersPage /> },
+        { path: '/settings/approvals', element: <ApprovalFlowsPage /> },
+        { path: '/settings/features', element: <FeaturesPage /> },
+        { path: '/settings/setup', element: <SetupPage /> },
       ]}
     />
   );
 }
 
 export function ProfileHub() {
-  const { user } = useAuth();
   return (
     <Hub
-      title="Profile"
-      tabs={[
-        { path: '/me/profile', label: 'Profile', element: <ProfilePage /> },
-        {
-          path: '/me/profile/documents',
-          label: 'Documents & letters',
-          element: <MyDocumentsPage />,
-          show: !!user?.employeeId,
-          feature: 'documents',
-        },
-        { path: '/me/profile/security', label: 'Sign-in security', element: <SecurityPage /> },
-        { path: '/me/profile/conduct', label: 'Conduct', element: <MyConductPage />, show: !!user?.employeeId },
-        { path: '/me/profile/privacy', label: 'Privacy & my data', element: <MyDataPage />, show: !!user?.employeeId },
+      pages={[
+        { path: '/me/profile', element: <ProfilePage /> },
+        { path: '/me/profile/documents', element: <MyDocumentsPage /> },
+        { path: '/me/profile/security', element: <SecurityPage /> },
+        { path: '/me/profile/conduct', element: <MyConductPage /> },
+        { path: '/me/profile/privacy', element: <MyDataPage /> },
       ]}
     />
   );
@@ -233,13 +217,12 @@ export function ProfileHub() {
 export function MyAttendanceHub() {
   return (
     <Hub
-      title="My attendance"
-      tabs={[
-        { path: '/me/attendance', label: 'Attendance', element: <MyAttendancePage /> },
-        { path: '/me/attendance/roster', label: 'My roster', element: <MyRosterPage /> },
-        { path: '/me/attendance/visits', label: 'Visits & breaks', element: <MyFieldVisitsPage />, feature: 'field' },
-        { path: '/me/attendance/kiosk', label: 'Kiosk badge', element: <MyKioskPage />, feature: 'field' },
-        { path: '/me/attendance/devices', label: 'Clock-in devices', element: <MyDevicesPage /> },
+      pages={[
+        { path: '/me/attendance', element: <MyAttendancePage /> },
+        { path: '/me/attendance/roster', element: <MyRosterPage /> },
+        { path: '/me/attendance/visits', element: <MyFieldVisitsPage /> },
+        { path: '/me/attendance/kiosk', element: <MyKioskPage /> },
+        { path: '/me/attendance/devices', element: <MyDevicesPage /> },
       ]}
     />
   );
@@ -248,10 +231,9 @@ export function MyAttendanceHub() {
 export function MyPayHub() {
   return (
     <Hub
-      title="Payslips"
-      tabs={[
-        { path: '/me/payslips', label: 'Payslips', element: <PayslipsPage /> },
-        { path: '/me/payslips/tax', label: 'Tax savings', element: <MyTaxPage /> },
+      pages={[
+        { path: '/me/payslips', element: <PayslipsPage /> },
+        { path: '/me/payslips/tax', element: <MyTaxPage /> },
       ]}
     />
   );
@@ -260,10 +242,9 @@ export function MyPayHub() {
 export function MyClaimsHub() {
   return (
     <Hub
-      title="Claims & travel"
-      tabs={[
-        { path: '/me/claims', label: 'Expense claims', element: <MyClaimsPage />, feature: 'expenses' },
-        { path: '/me/claims/travel', label: 'Travel', element: <MyTravelPage />, feature: 'expenses' },
+      pages={[
+        { path: '/me/claims', element: <MyClaimsPage /> },
+        { path: '/me/claims/travel', element: <MyTravelPage /> },
       ]}
     />
   );
@@ -272,29 +253,27 @@ export function MyClaimsHub() {
 export function GrowthHub() {
   return (
     <Hub
-      title="Growth"
-      tabs={[
-        { path: '/me/growth', label: 'Goals', element: <MyGoalsPage />, feature: 'performance' },
-        { path: '/me/growth/reviews', label: 'Reviews', element: <MyReviewsPage />, feature: 'performance' },
-        { path: '/me/growth/one-on-ones', label: '1-on-1s', element: <OneOnOnesPage />, feature: 'performance' },
-        { path: '/me/growth/feedback', label: 'Feedback', element: <FeedbackPage />, feature: 'performance' },
-        { path: '/me/growth/learning', label: 'Learning', element: <MyLearningPage />, feature: 'learning' },
+      pages={[
+        { path: '/me/growth', element: <MyGoalsPage /> },
+        { path: '/me/growth/reviews', element: <MyReviewsPage /> },
+        { path: '/me/growth/one-on-ones', element: <OneOnOnesPage /> },
+        { path: '/me/growth/feedback', element: <FeedbackPage /> },
+        { path: '/me/growth/learning', element: <MyLearningPage /> },
       ]}
     />
   );
 }
 
 export function TimesheetHub() {
-  return <Hub title="Timesheet" tabs={[{ path: '/me/timesheet', label: 'Timesheet', element: <MyTimesheetPage />, feature: 'time' }]} />;
+  return <Hub pages={[{ path: '/me/timesheet', element: <MyTimesheetPage /> }]} />;
 }
 
 export function PeopleHub() {
   return (
     <Hub
-      title="People"
-      tabs={[
-        { path: '/people', label: 'Directory', element: <PeopleDirectoryPage /> },
-        { path: '/people/org-chart', label: 'Org chart', element: <OrgChartPage /> },
+      pages={[
+        { path: '/people', element: <PeopleDirectoryPage /> },
+        { path: '/people/org-chart', element: <OrgChartPage /> },
       ]}
     />
   );
@@ -303,17 +282,16 @@ export function PeopleHub() {
 export function EngageHub() {
   return (
     <Hub
-      title="Engage"
-      tabs={[
-        { path: '/engage', label: 'Feed', element: <EngageFeedPage /> },
-        { path: '/engage/surveys', label: 'Surveys & polls', element: <SurveysPage />, feature: 'surveys' },
-        { path: '/engage/suggestions', label: 'Suggestions', element: <SuggestionsPage />, roles: ['hr'], feature: 'suggestions' },
+      pages={[
+        { path: '/engage', element: <EngageFeedPage /> },
+        { path: '/engage/surveys', element: <SurveysPage /> },
+        { path: '/engage/suggestions', element: <SuggestionsPage /> },
       ]}
     />
   );
 }
 
-/** Tab paths of the Employees hub; App registers each one explicitly so they win over /employees/:id. */
+/** Addresses of the Employees hub; App registers each one explicitly so they win over /employees/:id. */
 export const EMPLOYEES_HUB_PATHS = [
   '/employees',
   '/employees/structure',
@@ -326,14 +304,13 @@ export const EMPLOYEES_HUB_PATHS = [
 export function EmployeesHub() {
   return (
     <Hub
-      title="Employees"
-      tabs={[
-        { path: '/employees', label: 'Directory', element: <EmployeesPage /> },
-        { path: '/employees/structure', label: 'Org structure', element: <OrgStructurePage /> },
-        { path: '/employees/onboarding', label: 'Onboarding', element: <OnboardingPage />, feature: 'lifecycle' },
-        { path: '/employees/exits', label: 'Exits', element: <ExitsPage />, feature: 'lifecycle' },
-        { path: '/employees/documents', label: 'Documents & letters', element: <DocumentsAdminPage />, feature: 'documents' },
-        { path: '/employees/requests', label: 'Change requests', element: <ChangeRequestsPage /> },
+      pages={[
+        { path: '/employees', element: <EmployeesPage /> },
+        { path: '/employees/structure', element: <OrgStructurePage /> },
+        { path: '/employees/onboarding', element: <OnboardingPage /> },
+        { path: '/employees/exits', element: <ExitsPage /> },
+        { path: '/employees/documents', element: <DocumentsAdminPage /> },
+        { path: '/employees/requests', element: <ChangeRequestsPage /> },
       ]}
     />
   );
@@ -342,11 +319,10 @@ export function EmployeesHub() {
 export function ExpensesHub() {
   return (
     <Hub
-      title="Expenses & travel"
-      tabs={[
-        { path: '/expenses', label: 'Claims', element: <ClaimsReviewPage />, feature: 'expenses' },
-        { path: '/expenses/travel', label: 'Travel', element: <TravelReviewPage />, feature: 'expenses' },
-        { path: '/expenses/policies', label: 'Policies', element: <ExpensePoliciesPage />, roles: ['hr'], feature: 'expenses' },
+      pages={[
+        { path: '/expenses', element: <ClaimsReviewPage /> },
+        { path: '/expenses/travel', element: <TravelReviewPage /> },
+        { path: '/expenses/policies', element: <ExpensePoliciesPage /> },
       ]}
     />
   );
@@ -355,11 +331,10 @@ export function ExpensesHub() {
 export function PerformanceHub() {
   return (
     <Hub
-      title="Performance"
-      tabs={[
-        { path: '/performance', label: 'Goals', element: <TeamGoalsPage />, feature: 'performance' },
-        { path: '/performance/reviews', label: 'Review cycles', element: <ReviewCyclesPage />, feature: 'performance' },
-        { path: '/performance/learning', label: 'Learning', element: <LearningAdminPage />, feature: 'learning' },
+      pages={[
+        { path: '/performance', element: <TeamGoalsPage /> },
+        { path: '/performance/reviews', element: <ReviewCyclesPage /> },
+        { path: '/performance/learning', element: <LearningAdminPage /> },
       ]}
     />
   );
@@ -368,12 +343,11 @@ export function PerformanceHub() {
 export function HiringHub() {
   return (
     <Hub
-      title="Hiring"
-      tabs={[
-        { path: '/hiring', label: 'Jobs', element: <JobsPage />, feature: 'hiring' },
-        { path: '/hiring/pipeline', label: 'Candidates', element: <PipelinePage />, feature: 'hiring' },
-        { path: '/hiring/interviews', label: 'Interviews', element: <InterviewsPage />, feature: 'hiring' },
-        { path: '/hiring/requisitions', label: 'Requisitions', element: <RequisitionsPage />, feature: 'hiring' },
+      pages={[
+        { path: '/hiring', element: <JobsPage /> },
+        { path: '/hiring/pipeline', element: <PipelinePage /> },
+        { path: '/hiring/interviews', element: <InterviewsPage /> },
+        { path: '/hiring/requisitions', element: <RequisitionsPage /> },
       ]}
     />
   );
@@ -382,10 +356,9 @@ export function HiringHub() {
 export function HelpHub() {
   return (
     <Hub
-      title="Help desk"
-      tabs={[
-        { path: '/me/help', label: 'Questions', element: <MyTicketsPage /> },
-        { path: '/me/help/grievances', label: 'Grievances', element: <MyGrievancesPage /> },
+      pages={[
+        { path: '/me/help', element: <MyTicketsPage /> },
+        { path: '/me/help/grievances', element: <MyGrievancesPage /> },
       ]}
     />
   );
@@ -394,14 +367,13 @@ export function HelpHub() {
 export function RelationsHub() {
   return (
     <Hub
-      title="Employee relations"
-      tabs={[
-        { path: '/relations', label: 'Grievances', element: <GrievancesAdminPage /> },
-        { path: '/relations/disciplinary', label: 'Disciplinary', element: <DisciplinaryPage /> },
-        { path: '/relations/milestones', label: 'Milestones', element: <MilestonesPage /> },
-        { path: '/relations/assignments', label: 'Acting & deputation', element: <TempAssignmentsPage /> },
-        { path: '/relations/kye', label: 'Know your employee', element: <KyePage /> },
-        { path: '/relations/devices', label: 'Clock-in devices', element: <RegisteredDevicesPage /> },
+      pages={[
+        { path: '/relations', element: <GrievancesAdminPage /> },
+        { path: '/relations/disciplinary', element: <DisciplinaryPage /> },
+        { path: '/relations/milestones', element: <MilestonesPage /> },
+        { path: '/relations/assignments', element: <TempAssignmentsPage /> },
+        { path: '/relations/kye', element: <KyePage /> },
+        { path: '/relations/devices', element: <RegisteredDevicesPage /> },
       ]}
     />
   );

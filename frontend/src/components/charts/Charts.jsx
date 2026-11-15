@@ -1,8 +1,18 @@
 import { Box, Group, Stack, Text } from '@mantine/core';
 import { useRef, useState } from 'react';
 import { compact, niceScale, useVizColors } from './palette';
+import { useElementWidth } from './useElementWidth';
 
-const W = 640;
+/** Charts draw at the card's real width (measured), so text stays 11 px on any screen (audit 03 CHT-1). */
+function useChartWidth() {
+  const [ref, measured] = useElementWidth();
+  return [ref, Math.max(200, measured || 640)];
+}
+
+/** How many category labels fit: about one per 56 px. */
+function labelEvery(n, plotW) {
+  return Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW / 56))));
+}
 
 /** Small floating label that follows the hovered mark; text stays in ink colours, a swatch carries identity. */
 function HoverTip({ x, y, children }) {
@@ -49,7 +59,7 @@ function TipRows({ title, rows, format }) {
   );
 }
 
-function useHoverIndex(n, left, right) {
+function useHoverIndex(n, left, right, W) {
   const ref = useRef(null);
   const [i, setI] = useState(null);
   const onMove = (e) => {
@@ -68,6 +78,7 @@ function useHoverIndex(n, left, right) {
  */
 export function ColumnChart({ labels, series, height = 200, stacked = false, money = false, format, ariaLabel }) {
   const c = useVizColors();
+  const [wref, W] = useChartWidth();
   const left = 40;
   const right = 6;
   const top = 10;
@@ -83,11 +94,11 @@ export function ColumnChart({ labels, series, height = 200, stacked = false, mon
   const groupW = Math.min(slot * 0.7, 46);
   const barW = stacked ? groupW : Math.max(2, (groupW - (series.length - 1) * 2) / series.length);
   const y = (v) => top + plotH - (v / maxV) * plotH;
-  const hover = useHoverIndex(n, left, right);
+  const hover = useHoverIndex(n, left, right, W);
   const colorOf = (s, k) => s.color ?? c.series[k % c.series.length];
-  const every = Math.ceil(n / 12);
+  const every = labelEvery(n, W - left - right);
   return (
-    <Box pos="relative">
+    <Box pos="relative" ref={wref}>
       <svg
         ref={hover.ref}
         viewBox={`0 0 ${W} ${height}`}
@@ -101,7 +112,7 @@ export function ColumnChart({ labels, series, height = 200, stacked = false, mon
         {ticks.map((t) => (
           <g key={t}>
             <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} stroke={t === 0 ? c.axis : c.grid} strokeWidth={1} />
-            <text x={left - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill={c.muted}>
+            <text x={left - 6} y={y(t) + 3} textAnchor="end" fontSize={11} fill={c.muted}>
               {compact(t, money)}
             </text>
           </g>
@@ -132,7 +143,7 @@ export function ColumnChart({ labels, series, height = 200, stacked = false, mon
                 );
               })}
               {i % every === 0 ? (
-                <text x={left + slot * i + slot / 2} y={height - 8} textAnchor="middle" fontSize={10} fill={c.muted}>
+                <text x={left + slot * i + slot / 2} y={height - 8} textAnchor="middle" fontSize={11} fill={c.muted}>
                   {l}
                 </text>
               ) : null}
@@ -156,6 +167,7 @@ export function ColumnChart({ labels, series, height = 200, stacked = false, mon
 /** Lines over months with ≥8px markers and a crosshair tooltip; gaps where a month has no value. */
 export function LineChart({ labels, series, height = 200, suffix = '', format, ariaLabel, minZero = true }) {
   const c = useVizColors();
+  const [wref, W] = useChartWidth();
   const left = 40;
   const right = 10;
   const top = 12;
@@ -168,11 +180,11 @@ export function LineChart({ labels, series, height = 200, suffix = '', format, a
   const slot = (W - left - right) / Math.max(n, 1);
   const x = (i) => left + slot * i + slot / 2;
   const y = (v) => top + plotH - (v / maxV) * plotH;
-  const hover = useHoverIndex(n, left, right);
+  const hover = useHoverIndex(n, left, right, W);
   const colorOf = (s, k) => s.color ?? c.series[k % c.series.length];
-  const every = Math.ceil(n / 12);
+  const every = labelEvery(n, W - left - right);
   return (
-    <Box pos="relative">
+    <Box pos="relative" ref={wref}>
       <svg
         ref={hover.ref}
         viewBox={`0 0 ${W} ${height}`}
@@ -186,7 +198,7 @@ export function LineChart({ labels, series, height = 200, suffix = '', format, a
         {ticks.map((t) => (
           <g key={t}>
             <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} stroke={t === 0 ? c.axis : c.grid} strokeWidth={1} />
-            <text x={left - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill={c.muted}>
+            <text x={left - 6} y={y(t) + 3} textAnchor="end" fontSize={11} fill={c.muted}>
               {compact(t)}
               {suffix && t !== 0 ? suffix : ''}
             </text>
@@ -218,7 +230,7 @@ export function LineChart({ labels, series, height = 200, suffix = '', format, a
         })}
         {labels.map((l, i) =>
           i % every === 0 ? (
-            <text key={i} x={x(i)} y={height - 8} textAnchor="middle" fontSize={10} fill={c.muted}>
+            <text key={i} x={x(i)} y={height - 8} textAnchor="middle" fontSize={11} fill={c.muted}>
               {l}
             </text>
           ) : null,
@@ -281,7 +293,7 @@ export function Donut({ data, size = 160, centerLabel, ariaLabel }) {
         <text x={80} y={78} textAnchor="middle" fontSize={22} fontWeight={700} fill={c.text}>
           {hover !== null ? data[hover].count : total}
         </text>
-        <text x={80} y={96} textAnchor="middle" fontSize={10} fill={c.muted}>
+        <text x={80} y={96} textAnchor="middle" fontSize={11} fill={c.muted}>
           {hover !== null ? data[hover].label : centerLabel}
         </text>
       </svg>
@@ -315,8 +327,8 @@ export function HBars({ data, format, color, max: maxRows = 10 }) {
     <Stack gap={8}>
       {rows.map((d) => (
         <div key={d.label} title={`${d.label}: ${fmt(d.value)}`}>
-          <Group justify="space-between" gap="xs" wrap="nowrap" mb={3}>
-            <Text size="xs" truncate>
+          <Group justify="space-between" gap="xs" wrap="nowrap" align="flex-start" mb={3}>
+            <Text size="xs" style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
               {d.label}
             </Text>
             <Text size="xs" fw={600} className="num" style={{ flex: 'none' }}>

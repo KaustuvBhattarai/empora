@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, dualDate, fiscalLabel, fmtDateLong, fmtMoney, fmtTime, groupDigits, minutesToHm } from './format';
+import { addDays, dualDate, fiscalLabel, fmtDateLong, fmtMoney, fmtTime, groupDigits, listOf, minutesToHm, plural } from './format';
+import { roleList } from './access';
 
 describe('format helpers', () => {
   it('groups digits lakh/crore style and international style', () => {
@@ -35,5 +36,27 @@ describe('format helpers', () => {
     expect(fiscalLabel('2026-08-28')).toBe('2083/84');
     expect(fiscalLabel('2026-07-16')).toBe('2082/83');
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+  });
+});
+
+describe('words for counts and lists', () => {
+  it('pluralises with the count', () => {
+    expect(plural(1, 'employee')).toBe('1 employee');
+    expect(plural(0, 'employee')).toBe('0 employees');
+    expect(plural(1200, 'person', 'people')).toBe('1,200 people');
+    expect(plural(undefined, 'day')).toBe('0 days');
+  });
+  it('joins lists the way people write them', () => {
+    expect(listOf([])).toBe('');
+    expect(listOf(['Rita'])).toBe('Rita');
+    expect(listOf(['Rita', 'Hari'])).toBe('Rita and Hari');
+    expect(listOf(['Rita', 'Hari', null, 'Sita'])).toBe('Rita, Hari and Sita');
+    expect(listOf(['A', 'B', 'C', 'D', 'E'], 2)).toBe('A, B and 3 others');
+    expect(listOf(['A', 'B', 'C'], 2)).toBe('A, B and 1 other');
+  });
+  it('names roles by their display names', () => {
+    expect(roleList(['hr', 'payroll_admin', 'employee'])).toBe('HR, Payroll admin and Employee');
+    expect(roleList(['manager', 'hr'], 'or')).toBe('Manager or HR');
+    expect(roleList([])).toBe('');
   });
 });
