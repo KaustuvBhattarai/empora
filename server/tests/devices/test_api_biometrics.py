@@ -117,6 +117,11 @@ def test_retention_run_shreds_templates_of_employees_exited_more_than_30_days_ag
     assert sita.post(f'{B}/retention/run', {}).status_code == 403
     # An empty body is the TS `req.body ?? {}`; the grace period is validated.
     assert hr.post_raw(f'{B}/retention/run', '', 'application/json').status_code == 200
+    # A dry run counts and changes nothing (SEC-B-14).
+    execute("UPDATE biometric_template SET shredded_at = NULL, ciphertext = '\\x01'::bytea WHERE id = %s", [tid])
+    dry = hr.post(f'{B}/retention/run', {'dryRun': True}).json()
+    assert dry == {'employees': 1, 'templatesShredded': 0, 'photosDeleted': 0, 'dryRun': True, 'templatesToShred': 1}
+    assert one('SELECT shredded_at FROM biometric_template WHERE id = %s', [tid])['shredded_at'] is None
     bad = hr.post(f'{B}/retention/run', {'templateGraceDays': 400})
     assert bad.status_code == 400 and bad.json()['issues'][0]['path'] == 'templateGraceDays'
 

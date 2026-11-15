@@ -1026,6 +1026,13 @@ export const SECTIONS = [
             description: 'What is left to set up before going live.',
             keywords: ['setup', 'getting started', 'go live'],
           },
+          {
+            path: '/settings/privacy',
+            label: 'Privacy & retention',
+            title: 'Privacy and retention',
+            description: 'What the retention schedule would delete, and HR sign-off per category.',
+            keywords: ['retention', 'privacy', 'data protection', 'delete old records', 'gdpr', 'sign-off'],
+          },
         ],
       },
     ],

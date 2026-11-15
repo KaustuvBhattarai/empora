@@ -68,6 +68,7 @@ FULL: frozenset[str] = frozenset({
     'time_activity', 'time_client', 'time_entry', 'time_project', 'time_project_member', 'timesheet', 'travel_bill',
     'travel_request', 'travel_settlement', 'user_group', 'user_group_member', 'user_recovery_code', 'work_break',
     'workflow_definition', 'workflow_instance',
+    'retention_review',                         # WP6 part 1: dry runs and HR sign-offs of the retention schedule
 })
 
 

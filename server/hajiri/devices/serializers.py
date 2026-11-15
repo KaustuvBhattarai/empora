@@ -80,6 +80,8 @@ class EmployeeQuery(serializers.Serializer):
 
 class RetentionRunIn(serializers.Serializer):
     templateGraceDays = serializers.IntegerField(min_value=0, max_value=365, default=30)
+    #: Only count what would be shredded (SEC-B-14: every retention deletion has a dry run).
+    dryRun = serializers.BooleanField(default=False)
 
 
 __all__ = ['ActivateIn', 'DeviceIn', 'SourceIn', 'MapIn', 'CommandIn', 'QuarantineQuery', 'QuarantineDecisionIn',

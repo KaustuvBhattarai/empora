@@ -495,6 +495,12 @@ and payroll in each company, a transfer, leave approvals, and every group figure
 - The gateway's raw archive (`server/data/raw`) no longer keeps templates, pictures, device passwords or card numbers,
   and its files are owner-only. Clean the files written before that with `manage.py raw_archive scrub` (a report;
   `--apply` cleans them), and see [docs/gateway.md](docs/gateway.md#raw-archive) for retention.
+- **Retention schedule:** the worker's nightly `retention` job deletes leavers' biometric templates (30 days after
+  exit), daily attendance records (5 years) and payslips (7 years), but only in the categories HR has signed off under
+  **Settings → Privacy & retention**. Until then every night is a dry run whose report HR is asked to review; each
+  deletion and sign-off is audited, and a failed run changes nothing and e-mails HR and administrators. The horizons
+  are the plan's recommendations, to be confirmed with counsel
+  ([remediation notes](docs/security/remediation/WP6a-privacy.md)).
 - Back up the database and the gateway's raw archive (`server/data/raw`), and keep `server/.env` and
   `server/gateway.env` in the password manager: without `DATA_ENCRYPTION_KEY` (and every version in
   `DATA_ENCRYPTION_KEYS`) a database backup cannot be read. Keep a retired key version as long as a backup uses it.

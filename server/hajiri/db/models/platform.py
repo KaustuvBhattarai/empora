@@ -270,6 +270,33 @@ class ConsentRecord(models.Model):
         return f'ConsentRecord {self.id}'
 
 
+class RetentionReview(models.Model):
+    """One dry run of the retention schedule for a company (hajiri.privacy.retention): what each category would delete.
+    The latest unsigned row is the current report; once HR signs it off, the row records who enabled which categories
+    and when, and stays as the record of that decision."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey(Company, models.DO_NOTHING, related_name='retention_reviews')
+    report = models.JSONField()
+    report_sha256 = models.TextField()
+    generated_at = models.DateTimeField(db_default=Now())
+    notified_at = models.DateTimeField(blank=True, null=True)
+    signed_off_by = models.ForeignKey(AppUser, models.DO_NOTHING, related_name='retention_reviews_signed_off',
+                                      db_column='signed_off_by', blank=True, null=True)
+    signed_off_at = models.DateTimeField(blank=True, null=True)
+    enabled_categories = ArrayField(models.TextField(), db_default=[])
+    note = models.TextField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'retention_review'
+        indexes = [models.Index(fields=['company', '-generated_at'], name='retention_review_company')]
+
+    def __str__(self):
+        return f'RetentionReview {self.id}'
+
+
 class LoginChallenge(models.Model):
     token_hash = models.TextField(primary_key=True)
     user = models.ForeignKey(AppUser, models.DO_NOTHING, related_name='login_challenges')

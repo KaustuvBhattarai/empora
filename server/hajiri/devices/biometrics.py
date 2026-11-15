@@ -25,14 +25,15 @@ from .serializers import MODALITIES, ConsentIn, EmployeeQuery, RetentionRunIn  #
 RETENTION = {
     'templates': {'en': 'Biometric templates: until 30 days after exit, then cryptographically shredded', 'ne': 'बायोमेट्रिक टेम्प्लेट: बहिर्गमनको ३० दिन पछिसम्म, त्यसपछि नष्ट'},
     'photos': {'en': 'Attendance photos: 90 days (only on devices where photo capture is enabled)', 'ne': 'हाजिरी फोटो: ९० दिन (फोटो खिच्ने सुविधा सक्षम भएका यन्त्रमा मात्र)'},
-    'attendance': {'en': 'Attendance records: 5 years', 'ne': 'हाजिरी अभिलेख: ५ वर्ष'},
-    'payroll': {'en': 'Payroll records: 7 years', 'ne': 'तलब अभिलेख: ७ वर्ष'},
+    'attendance': {'en': 'Attendance records: 5 years after the day, then deleted once HR has approved the retention schedule (the punch log itself cannot be edited or deleted and is kept)', 'ne': 'हाजिरी अभिलेख: दिनपछि ५ वर्ष, मानव संसाधनले अवधि तालिका स्वीकृत गरेपछि मेटिन्छ (पन्च लग आफैँ सम्पादन वा मेटाउन नसकिने भएकाले राखिन्छ)'},
+    'payroll': {'en': 'Payroll records: 7 years after the payroll month, then payslips are deleted once HR has approved the retention schedule (company totals are kept)', 'ne': 'तलब अभिलेख: तलब महिनापछि ७ वर्ष, मानव संसाधनले अवधि तालिका स्वीकृत गरेपछि तलबपर्ची मेटिन्छ (कम्पनीको कुल रकम राखिन्छ)'},
+    'deviceLog': {'en': 'Terminal technical log: kept for the period your employer sets; templates, photos, device passwords and card numbers are removed before it is written', 'ne': 'टर्मिनलको प्राविधिक लग: रोजगारदाताले तोकेको अवधिसम्म राखिन्छ; टेम्प्लेट, फोटो, यन्त्रको पासवर्ड र कार्ड नम्बर लेख्नुअघि नै हटाइन्छ'},
 }
 
 TRANSPARENCY = {
     'stored': {
-        'en': ['Face, fingerprint or palm template produced by the terminal (encrypted; the original image is not kept)', 'Punch time, device and verification method', 'Location only at the moment of a mobile punch', 'A photo when you clock in from home (encrypted; seen only by you, your manager and HR; deleted automatically after the retention period)'],
-        'ne': ['यन्त्रले बनाएको अनुहार, औंठाछाप वा हत्केलाको टेम्प्लेट (इन्क्रिप्ट गरिएको; मूल तस्बिर राखिँदैन)', 'हाजिरीको समय, यन्त्र र प्रमाणीकरण विधि', 'मोबाइल हाजिरीको क्षणमा मात्र स्थान', 'घरबाट हाजिरी गर्दा खिचिएको तस्बिर (इन्क्रिप्ट गरिएको; तपाईं, प्रबन्धक र मानव संसाधनले मात्र हेर्न सक्ने; अवधि सकिएपछि स्वतः मेटिने)'],
+        'en': ['Face, fingerprint or palm template produced by the terminal (encrypted; the original image is not kept)', 'Punch time, device and verification method', 'A technical log of what the terminals send, to resolve punch problems (punch lines only: templates, photos, device passwords and card numbers are removed before it is written)', 'Location only at the moment of a mobile punch', 'A photo when you clock in from home (encrypted; seen only by you, your manager and HR; deleted automatically after the retention period)'],
+        'ne': ['यन्त्रले बनाएको अनुहार, औंठाछाप वा हत्केलाको टेम्प्लेट (इन्क्रिप्ट गरिएको; मूल तस्बिर राखिँदैन)', 'हाजिरीको समय, यन्त्र र प्रमाणीकरण विधि', 'हाजिरी समस्या समाधान गर्न टर्मिनलले पठाएको प्राविधिक लग (हाजिरीका लाइन मात्र: टेम्प्लेट, फोटो, यन्त्रको पासवर्ड र कार्ड नम्बर लेख्नुअघि नै हटाइन्छ)', 'मोबाइल हाजिरीको क्षणमा मात्र स्थान', 'घरबाट हाजिरी गर्दा खिचिएको तस्बिर (इन्क्रिप्ट गरिएको; तपाईं, प्रबन्धक र मानव संसाधनले मात्र हेर्न सक्ने; अवधि सकिएपछि स्वतः मेटिने)'],
     },
     'notStored': {'en': ['Continuous location tracking', 'Productivity scores or lateness rankings'], 'ne': ['निरन्तर स्थान ट्र्याकिङ', 'उत्पादकता अंक वा ढिलाइको श्रेणी']},
     'retention': RETENTION,
@@ -223,7 +224,8 @@ def dsar(user: AuthUser, query: dict) -> dict:
 
 
 def run_retention(user: AuthUser | None, body: dict | None = None, *, company_id: str | None = None) -> dict:
-    """Retention schedule (plan §12.11): shred templates 30 days after exit; attendance-photo hook for when photos exist."""
+    """HR's manual run of the template horizon (plan §12.11): shred templates 30 days after exit. With dryRun, only
+    what it would shred. The nightly schedule (hajiri.privacy.retention) does the same once HR has signed it off."""
     if user is not None:
         _require(user, 'hr', 'admin')
         company_id = user.company_id
@@ -232,6 +234,11 @@ def run_retention(user: AuthUser | None, body: dict | None = None, *, company_id
     live = BiometricTemplate.objects.filter(employee=OuterRef('pk'), shredded_at__isnull=True)
     exited = list(Employee.objects.for_company(company_id).filter(exit_date__isnull=False, exit_date__lt=cutoff)
                   .filter(Exists(live)).values_list('id', flat=True))
+    if b['dryRun']:
+        would = (BiometricTemplate.objects.for_company(company_id).filter(employee_id__in=exited, shredded_at__isnull=True)
+                 .count() if exited else 0)
+        return {'employees': len(exited), 'templatesShredded': 0, 'photosDeleted': 0, 'dryRun': True,
+                'templatesToShred': would}
     with transaction.atomic():
         shredded = _shred(BiometricTemplate.objects.filter(employee_id__in=exited)) if exited else 0
         audit('retention_run', 'biometric_template', actor_id=user.id if user else None,

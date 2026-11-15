@@ -200,6 +200,7 @@ INSTALLED_APPS = [
     'hajiri.home',
     'hajiri.group',
     'hajiri.group_admin',
+    'hajiri.privacy',
     'demo',
 ]
 
