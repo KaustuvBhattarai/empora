@@ -1,22 +1,39 @@
 import {
   ActionIcon,
   Alert,
+  Anchor,
   Button,
   Code,
   Drawer,
   Group,
   Menu,
   Modal,
+  NumberInput,
   Paper,
   Select,
   SimpleGrid,
   Stack,
   Tabs,
   Text,
+  Textarea,
   TextInput,
 } from '@mantine/core';
-import { IconBan, IconCheck, IconDots, IconInfoCircle, IconKey, IconLink, IconRefresh } from '@tabler/icons-react';
+import {
+  IconAlertTriangle,
+  IconBan,
+  IconCheck,
+  IconClockPlus,
+  IconDots,
+  IconEraser,
+  IconInfoCircle,
+  IconKey,
+  IconLink,
+  IconMapPin,
+  IconPlus,
+  IconRefresh,
+} from '@tabler/icons-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { devices as devApi } from '../../api';
 import { ApiError } from '../../api/client';
 import { DateField } from '../../components/BsDatePicker';
@@ -40,6 +57,95 @@ function liveStatus(d) {
 
 const VENDOR = { zkteco: 'ZKTeco', hikvision: 'Hikvision', suprema: 'Suprema' };
 const PROTOCOL = { adms: 'ADMS push', isapi: 'ISAPI' };
+/** Terminals that can be added here, as the gateway speaks to them. */
+const ADDABLE = [
+  { value: 'zkteco', label: 'ZKTeco or eSSL (ADMS push)' },
+  { value: 'hikvision', label: 'Hikvision (ISAPI events)' },
+];
+const SERIAL_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
+const REASON_MIN = 10;
+const NEW_TERMINAL = { serialNo: '', vendor: 'zkteco', name: '', sourceCidr: '', hours: 72 };
+const DAY_MS = 86_400_000;
+
+/** A single address reads better without its /32 (or /128). */
+function shortCidr(c) {
+  return c && /\/(32|128)$/.test(c) ? c.replace(/\/(32|128)$/, '') : c;
+}
+
+function untilText(iso) {
+  const h = Math.round((Date.parse(iso) - Date.now()) / 3_600_000);
+  if (h < 1) return 'less than an hour';
+  if (h < 48) return `${h} h`;
+  return `${Math.round(h / 24)} days`;
+}
+
+/** Someone used this terminal's serial number from an address it is not bound to, in the last day. */
+function recentlyRefused(d) {
+  return !!d.source_refused_at && Date.now() - Date.parse(d.source_refused_at) < DAY_MS;
+}
+
+/** The address the terminal must push from (SEC-B-01): confirmed, learned at its first contact, or not known yet. */
+function SourceCell({ d }) {
+  return (
+    <>
+      {d.source_cidr ? (
+        <Text size="sm" ff="monospace">
+          {shortCidr(d.source_cidr)}
+        </Text>
+      ) : (
+        <Text size="sm" c="dimmed">
+          Not bound yet
+        </Text>
+      )}
+      {d.source_cidr ? (
+        <Text size="xs" c={d.source_confirmed ? 'dimmed' : 'orange'}>
+          {d.source_confirmed ? 'Confirmed' : 'Learned, not confirmed'}
+        </Text>
+      ) : (
+        <Text size="xs" c="dimmed">
+          Taken from its first contact
+        </Text>
+      )}
+      {recentlyRefused(d) ? (
+        <Text size="xs" c="red">
+          Refused {d.source_refused_ip} {relativeTime(d.source_refused_at)}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
+/** Pending terminals wait for their first contact only while the registration is open (SEC-B-06). */
+function RegistrationNote({ d }) {
+  if (d.status !== 'pending') return null;
+  if (d.last_source_ip)
+    return (
+      <Text size="xs" c="orange">
+        Made contact: check its address and activate it
+      </Text>
+    );
+  if (d.registration_open)
+    return (
+      <Text size="xs" c="dimmed">
+        Waits {untilText(d.pending_expires_at)} more for contact
+      </Text>
+    );
+  return (
+    <Text size="xs" c="orange">
+      Registration expired
+    </Text>
+  );
+}
+
+/** What the address field of the activation dialog means for this terminal. */
+function activateHint(d) {
+  if (d?.source_cidr && d.last_source_ip)
+    return 'Learned from its first contact; activating confirms it. Change it only if the terminal will push from elsewhere.';
+  if (d?.source_cidr) return 'Given when the terminal was added; activating confirms it.';
+  if (d?.registration_open)
+    return 'The terminal has not contacted the gateway yet. Enter the address or network it pushes from, or wait for its first contact.';
+  return 'The registration expired before the terminal made contact. Enter the address it pushes from, or renew the registration.';
+}
 
 export default function DevicesPage() {
   const q = useQuery(() => devApi.list(), []);
@@ -53,8 +159,17 @@ export default function DevicesPage() {
   const [busy, setBusy] = useState(false);
   const [activate, setActivate] = useState(null);
   const [actName, setActName] = useState('');
+  const [actCidr, setActCidr] = useState('');
   const [disable, setDisable] = useState(null);
   const [issued, setIssued] = useState(null);
+  const [add, setAdd] = useState(null);
+  const [bind, setBind] = useState(null);
+  const [bindCidr, setBindCidr] = useState('');
+  const [clearLog, setClearLog] = useState(null);
+  const [reason, setReason] = useState('');
+  const requests = useQuery(() => devApi.commandRequests(sel.id), [sel?.id], { enabled: !!sel });
+  // Punches the gateway held back (clock ahead, too old, locked day); reviewed on the Punch review page.
+  const held = useQuery(() => devApi.quarantine({ status: 'pending' }), []);
   const issueKey = async (d) => {
     try {
       setIssued({ device: d, key: (await devApi.issueKey(d.id)).key });
@@ -64,6 +179,74 @@ export default function DevicesPage() {
   };
   const physical = (q.data?.devices ?? []).filter((d) => !['mobile', 'kiosk', 'manual'].includes(d.vendor));
   const unmappedRows = unmapped.data?.punches ?? [];
+  const refused = physical.filter(recentlyRefused);
+  const heldCount = held.data?.counts?.pending ?? 0;
+
+  const doAdd = async () => {
+    if (!add) return;
+    setBusy(true);
+    try {
+      const r = await devApi.register({
+        serialNo: add.serialNo.trim(),
+        vendor: add.vendor,
+        ...(add.name.trim() ? { name: add.name.trim() } : {}),
+        ...(add.sourceCidr.trim() ? { sourceCidr: add.sourceCidr.trim() } : {}),
+        expiresInHours: Number(add.hours) || 72,
+      });
+      setAdd(null);
+      toast.ok(`Terminal ${r.serial_no} added. Point it at the gateway within ${Number(add.hours) || 72} h, then activate it here.`);
+      // A Hikvision terminal gets its key now, once.
+      if (r.key) setIssued({ device: { serial_no: r.serial_no, name: add.name.trim() || null }, key: r.key });
+      await q.reload();
+    } catch (e) {
+      toast.err(e, 'Terminal not added');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const renew = async (d) => {
+    try {
+      await devApi.register({ serialNo: d.serial_no, vendor: d.vendor });
+      toast.ok(`Registration of ${d.serial_no} renewed for 72 h.`);
+      await q.reload();
+    } catch (e) {
+      toast.err(e, 'Registration not renewed');
+    }
+  };
+  const openBind = (d) => {
+    setBind(d);
+    setBindCidr(shortCidr(d.source_cidr) ?? '');
+  };
+  const saveBind = async (cidr) => {
+    if (!bind) return;
+    setBusy(true);
+    try {
+      await devApi.setSource(bind.id, cidr);
+      toast.ok(cidr ? 'Address saved. Pushes from anywhere else are refused.' : 'Binding cleared. The next contact is learned again.');
+      setBind(null);
+      setSel(null);
+      await q.reload();
+    } catch (e) {
+      toast.err(e, 'Address not saved');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const askClearLog = async () => {
+    if (!clearLog || reason.trim().length < REASON_MIN) return;
+    setBusy(true);
+    try {
+      await devApi.requestCommand(clearLog.id, 'CLEAR LOG', reason.trim());
+      toast.ok('Sent for approval. Another HR person or an administrator must approve it in Approvals.');
+      setClearLog(null);
+      setReason('');
+      await requests.reload();
+    } catch (e) {
+      toast.err(e, 'Request not sent');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const doMap = async () => {
     if (!map || !mapEmp || !mapFrom) return;
@@ -98,14 +281,37 @@ export default function DevicesPage() {
   const openActivate = (d) => {
     setActivate(d);
     setActName(d.name ?? '');
+    setActCidr(shortCidr(d.source_cidr) ?? '');
   };
+  // Activating confirms the learned address; a changed or newly typed one is sent with the activation.
+  const actCidrChanged = actCidr.trim() !== '' && actCidr.trim() !== (shortCidr(activate?.source_cidr) ?? '');
 
   return (
     <Stack gap="lg">
       <PageHeader
         title="Devices"
-        subtitle="Biometric terminals connected to the gateway. New terminals appear as pending and only send punches after you activate them."
+        subtitle="Biometric terminals connected to the gateway. Add a terminal here before pointing it at the gateway; it sends punches only from its own address, and only after you activate it."
+        actions={
+          <Button leftSection={<IconPlus {...ICON} />} onClick={() => setAdd({ ...NEW_TERMINAL })}>
+            Add terminal
+          </Button>
+        }
       />
+      {refused.length ? (
+        <Alert variant="light" color="red" icon={<IconAlertTriangle {...ICON} />} title="Contact refused from an unexpected address">
+          {refused.map((d) => `${d.name ?? d.serial_no} from ${d.source_refused_ip} (${relativeTime(d.source_refused_at)})`).join('; ')}. If
+          the terminal moved, set its new address; otherwise someone may be using its serial number to send punches.
+        </Alert>
+      ) : null}
+      {heldCount ? (
+        <Alert variant="light" color="orange" icon={<IconInfoCircle {...ICON} />}>
+          {heldCount === 1 ? '1 punch is' : `${heldCount} punches are`} held back for review: a terminal clock ahead of the server, older
+          than the backlog window, or on a day payroll has locked.{' '}
+          <Anchor component={Link} to="/attendance/quarantine" size="sm">
+            Review held punches
+          </Anchor>
+        </Alert>
+      ) : null}
       <Tabs defaultValue="devices">
         <Tabs.List>
           <Tabs.Tab value="devices">
@@ -128,8 +334,8 @@ export default function DevicesPage() {
             rowKey={(d) => d.id}
             loading={q.loading}
             error={q.error}
-            emptyTitle="No terminals have contacted the gateway yet"
-            emptyHint="Point a ZKTeco/eSSL or Hikvision terminal at the gateway (see docs/gateway.md). It shows up here within a minute."
+            emptyTitle="No terminals yet"
+            emptyHint="Add a terminal with its serial number, then point it at the gateway (see docs/gateway.md). The gateway refuses terminals nobody added."
             onRowClick={setSel}
             columns={[
               {
@@ -161,7 +367,17 @@ export default function DevicesPage() {
                   </>
                 ),
               },
-              { key: 'status', header: 'Status', render: (d) => <StatusBadge status={liveStatus(d)} /> },
+              {
+                key: 'status',
+                header: 'Status',
+                render: (d) => (
+                  <>
+                    <StatusBadge status={liveStatus(d)} />
+                    <RegistrationNote d={d} />
+                  </>
+                ),
+              },
+              { key: 'source', header: 'Address', render: (d) => <SourceCell d={d} /> },
               {
                 key: 'seen',
                 header: 'Last seen',
@@ -208,6 +424,14 @@ export default function DevicesPage() {
                             Activate
                           </Menu.Item>
                         ) : null}
+                        {d.status === 'pending' && !d.registration_open && d.company_id && ADDABLE.some((v) => v.value === d.vendor) ? (
+                          <Menu.Item leftSection={<IconClockPlus {...ICON} />} onClick={() => void renew(d)}>
+                            Renew registration
+                          </Menu.Item>
+                        ) : null}
+                        <Menu.Item leftSection={<IconMapPin {...ICON} />} onClick={() => openBind(d)}>
+                          {d.source_cidr && !d.source_confirmed ? 'Confirm or change address' : 'Set address'}
+                        </Menu.Item>
                         <Menu.Item leftSection={<IconLink {...ICON} />} onClick={() => setMap({ deviceId: d.id, pin: '' })}>
                           Map a PIN
                         </Menu.Item>
@@ -322,6 +546,14 @@ export default function DevicesPage() {
               </Field>
               <Field label="Firmware">{sel.fw_version ?? sel.push_version ?? '—'}</Field>
               <Field label="Mapped PINs">{sel.mapped_users}</Field>
+              <Field label="Address">
+                <SourceCell d={sel} />
+              </Field>
+              {sel.status === 'pending' ? (
+                <Field label="Registration">{sel.registration_open ? `Open for ${untilText(sel.pending_expires_at)}` : 'Closed'}</Field>
+              ) : (
+                <Field label="Device key">{sel.protocol === 'isapi' ? (sel.has_key ? 'Issued' : 'None') : 'Not used (ADMS)'}</Field>
+              )}
             </SimpleGrid>
             <Group gap="xs" wrap="wrap">
               <Button size="xs" leftSection={<IconLink {...ICON} />} onClick={() => setMap({ deviceId: sel.id, pin: '' })}>
@@ -329,6 +561,9 @@ export default function DevicesPage() {
               </Button>
               <Button size="xs" variant="default" leftSection={<IconRefresh {...ICON} />} onClick={() => void syncUsers(sel)}>
                 Sync users
+              </Button>
+              <Button size="xs" variant="default" leftSection={<IconMapPin {...ICON} />} onClick={() => openBind(sel)}>
+                Address
               </Button>
               <Select
                 size="xs"
@@ -394,6 +629,44 @@ export default function DevicesPage() {
                 ]}
               />
             </div>
+            {sel.status === 'active' ? (
+              <div>
+                <SectionTitle
+                  hint="Deletes every punch stored on the terminal. Another HR person or an administrator approves it before it is sent."
+                  actions={
+                    <Button size="xs" variant="light" color="red" leftSection={<IconEraser {...ICON} />} onClick={() => setClearLog(sel)}>
+                      Clear the terminal log
+                    </Button>
+                  }
+                >
+                  Clear log requests
+                </SectionTitle>
+                {(requests.data?.requests ?? []).slice(0, 5).map((r) => (
+                  <Paper key={r.id} withBorder p="xs" mb={6}>
+                    <Group justify="space-between" wrap="nowrap" gap="sm">
+                      <Text size="sm">
+                        {r.command}, asked by {r.requested_by_name ?? 'someone'} {relativeTime(r.created_at)}
+                      </Text>
+                      <StatusBadge status={r.status} />
+                    </Group>
+                    <Text size="xs" c="dimmed">
+                      “{r.reason}”
+                    </Text>
+                    {r.decided_by_name ? (
+                      <Text size="xs" c="dimmed">
+                        {r.status === 'approved' ? 'Approved' : 'Decided'} by {r.decided_by_name}
+                        {r.decision_reason ? `: “${r.decision_reason}”` : ''}
+                      </Text>
+                    ) : null}
+                  </Paper>
+                ))}
+                {!requests.loading && !requests.data?.requests?.length ? (
+                  <Text size="sm" c="dimmed">
+                    No requests.
+                  </Text>
+                ) : null}
+              </div>
+            ) : null}
             <div>
               <SectionTitle>Recent commands</SectionTitle>
               <Paper withBorder p="sm" mah={200} style={{ overflow: 'auto' }}>
@@ -460,8 +733,8 @@ export default function DevicesPage() {
       >
         <Stack>
           <Text size="sm" c="dimmed">
-            Enter this key in the terminal's listening-host settings as <Code>?key=…</Code>. It is shown only once; issuing a new key stops
-            the old one working.
+            Enter this key in the terminal's listening-host settings as <Code>?key=…</Code> (or send it as the <Code>X-Device-Key</Code>{' '}
+            header). It is shown only once; issuing a new key stops the old one working.
           </Text>
           <Code block>{issued?.key}</Code>
           <Alert variant="light" color="yellow">
@@ -481,7 +754,7 @@ export default function DevicesPage() {
       <Modal opened={!!activate} onClose={() => setActivate(null)} title={`Activate ${activate?.serial_no ?? ''}`} centered>
         <Stack>
           <Text size="sm" c="dimmed">
-            Only activate terminals you installed. Once active, this device can submit punches for your company.
+            Only activate terminals you installed. Once active, this device can submit punches for your company, from its address only.
           </Text>
           <TextInput
             label="Name"
@@ -489,6 +762,14 @@ export default function DevicesPage() {
             value={actName}
             onChange={(e) => setActName(e.currentTarget.value)}
             placeholder="Front door"
+          />
+          <TextInput
+            label="Address"
+            ff="monospace"
+            description={activateHint(activate)}
+            value={actCidr}
+            onChange={(e) => setActCidr(e.currentTarget.value)}
+            placeholder="192.168.1.50 or 192.168.1.0/24"
           />
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setActivate(null)}>
@@ -499,7 +780,10 @@ export default function DevicesPage() {
               onClick={async () => {
                 if (!activate) return;
                 try {
-                  await devApi.activate(activate.id, actName ? { name: actName } : {});
+                  await devApi.activate(activate.id, {
+                    ...(actName ? { name: actName } : {}),
+                    ...(actCidrChanged ? { sourceCidr: actCidr.trim() } : {}),
+                  });
                   toast.ok('Device activated.');
                   setActivate(null);
                   await q.reload();
@@ -509,6 +793,142 @@ export default function DevicesPage() {
               }}
             >
               Activate device
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      <Modal opened={!!add} onClose={() => setAdd(null)} title="Add a terminal" centered>
+        {add ? (
+          <Stack>
+            <Text size="sm" c="dimmed">
+              The gateway answers only terminals added here. Add it, point it at the gateway, then activate it once it has made contact.
+            </Text>
+            <TextInput
+              label="Serial number"
+              description="From the terminal's system information menu, exactly as shown."
+              ff="monospace"
+              required
+              value={add.serialNo}
+              error={add.serialNo && !SERIAL_RE.test(add.serialNo.trim()) ? 'Letters, digits, dots, dashes, underscores or colons' : null}
+              onChange={(e) => setAdd({ ...add, serialNo: e.currentTarget.value })}
+            />
+            <Select
+              label="Type"
+              data={ADDABLE}
+              value={add.vendor}
+              allowDeselect={false}
+              onChange={(v) => setAdd({ ...add, vendor: v ?? 'zkteco' })}
+            />
+            <TextInput
+              label="Name"
+              placeholder="Front door"
+              value={add.name}
+              onChange={(e) => setAdd({ ...add, name: e.currentTarget.value })}
+            />
+            <TextInput
+              label="Address"
+              ff="monospace"
+              description="The address or network the terminal pushes from. Leave empty to take it from its first contact and confirm it when you activate."
+              placeholder="192.168.1.50"
+              value={add.sourceCidr}
+              onChange={(e) => setAdd({ ...add, sourceCidr: e.currentTarget.value })}
+            />
+            <NumberInput
+              label="Wait for first contact (hours)"
+              description="After this the gateway refuses it again until you renew the registration."
+              min={1}
+              max={720}
+              value={add.hours}
+              onChange={(v) => setAdd({ ...add, hours: v })}
+            />
+            {add.vendor === 'hikvision' ? (
+              <Alert variant="light" color="blue">
+                A Hikvision terminal gets a device key when you add it, shown once.
+              </Alert>
+            ) : null}
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => setAdd(null)}>
+                Cancel
+              </Button>
+              <Button loading={busy} disabled={!SERIAL_RE.test(add.serialNo.trim())} onClick={() => void doAdd()}>
+                Add terminal
+              </Button>
+            </Group>
+          </Stack>
+        ) : null}
+      </Modal>
+
+      <Modal opened={!!bind} onClose={() => setBind(null)} title={`Address of ${bind?.name ?? bind?.serial_no ?? ''}`} centered>
+        <Stack>
+          <Text size="sm" c="dimmed">
+            The gateway accepts this terminal only from this address or network, and refuses and reports every other. Use the narrowest
+            network that covers it (a /16 at the widest).
+          </Text>
+          {bind?.last_source_ip ? (
+            <Text size="sm">
+              Last contact came from <Code>{bind.last_source_ip}</Code>
+              {bind.last_seen_at ? `, ${relativeTime(bind.last_seen_at)}` : ''}.
+            </Text>
+          ) : null}
+          <TextInput
+            label="Address or network"
+            ff="monospace"
+            value={bindCidr}
+            onChange={(e) => setBindCidr(e.currentTarget.value)}
+            placeholder="192.168.1.50 or 192.168.1.0/24"
+          />
+          <Group justify="space-between">
+            <Button variant="subtle" color="gray" disabled={!bind?.source_cidr} loading={busy} onClick={() => void saveBind(null)}>
+              Clear binding
+            </Button>
+            <Group gap="xs">
+              <Button variant="default" onClick={() => setBind(null)}>
+                Cancel
+              </Button>
+              <Button
+                leftSection={<IconCheck {...ICON} />}
+                loading={busy}
+                disabled={!bindCidr.trim()}
+                onClick={() => void saveBind(bindCidr.trim())}
+              >
+                {bind?.source_cidr && !bind.source_confirmed && bindCidr.trim() === shortCidr(bind.source_cidr)
+                  ? 'Confirm address'
+                  : 'Save address'}
+              </Button>
+            </Group>
+          </Group>
+        </Stack>
+      </Modal>
+
+      <Modal
+        opened={!!clearLog}
+        onClose={() => setClearLog(null)}
+        title={`Clear the log of ${clearLog?.name ?? clearLog?.serial_no ?? ''}`}
+        centered
+      >
+        <Stack>
+          <Alert variant="light" color="red" icon={<IconAlertTriangle {...ICON} />}>
+            This deletes every punch stored on the terminal. Ask for it only once all of them have reached Hajiri; another HR person or an
+            administrator must approve it in Approvals before it is sent.
+          </Alert>
+          <Textarea
+            label="Reason"
+            required
+            autosize
+            minRows={2}
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.currentTarget.value)}
+            description={`At least ${REASON_MIN} characters, for the approver and the audit log.`}
+            placeholder="Memory almost full; every punch up to today is in Hajiri"
+          />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setClearLog(null)}>
+              Cancel
+            </Button>
+            <Button color="red" loading={busy} disabled={reason.trim().length < REASON_MIN} onClick={() => void askClearLog()}>
+              Ask for approval
             </Button>
           </Group>
         </Stack>

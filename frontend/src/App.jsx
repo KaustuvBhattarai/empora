@@ -47,6 +47,7 @@ const InsightsPage = lazy(() => import('./pages/insights/InsightsPage'));
 const CareersPage = lazy(() => import('./pages/hiring/CareersPage'));
 const KioskPage = lazy(() => import('./pages/field/KioskPage'));
 const TasksPage = lazy(() => import('./pages/tasks/TasksPage'));
+const PunchQuarantinePage = lazy(() => import('./pages/attendance-tools/PunchQuarantinePage'));
 
 /** Everyone lands where their work is: employees on their own day, HR on the overview, managers on approvals. */
 function Home() {
@@ -153,6 +154,10 @@ export function App() {
           {/* Anyone can be asked to approve (a named person or a group member in a flow); the inbox shows only their items. */}
           <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/group/*" element={<GroupRoute />} />
+          <Route element={<RequireRole roles={AREA.attendance} />}>
+            {/* Punches the device gateway held back for review (SEC-B-05); a static path, so it outranks /attendance/*. */}
+            <Route path="/attendance/quarantine" element={<PunchQuarantinePage />} />
+          </Route>
           <Route element={<RequireRole roles={['manager', ...AREA.attendance]} />}>
             <Route path="/attendance/*" element={<AttendanceHub />} />
             <Route path="/leave/*" element={<LeaveHub />} />
