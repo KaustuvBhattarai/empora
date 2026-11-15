@@ -256,6 +256,10 @@ GENERIC = {
         {'key': 'separateApprover', 'label': 'A different HR user approves', 'type': 'boolean', 'hint': 'The person who prepares a pay run cannot also approve it.'},
         {'key': 'publishOnLock', 'label': 'Publish payslips when a run is locked', 'type': 'boolean', 'hint': 'Otherwise HR publishes them from the pay run when ready.'},
         {'key': 'encashmentDivisor', 'label': 'Leave encashment divisor', 'type': 'select', 'options': [('bs_days', 'Days in the month'), ('fixed_30', 'Fixed 30 days')]},
+        {'key': 'unscheduledDays', 'label': 'Working days with no shift', 'type': 'select',
+         'hint': 'Days with no shift, roster or shift assignment. Until you choose, pay runs stop at pre-flight while there are any. '
+                 'Payroll > Employees without a shift lists them.',
+         'options': [('undecided', 'Not decided yet (pre-flight stops)'), ('paid', 'Paid as worked'), ('unpaid', 'Not paid (deducted)')]},
     ]),
     'notify': ('notifications.policy', 'Notifications', 'When reminders and digests go out.', [
         {'key': 'quietHoursStart', 'label': 'Quiet hours start', 'type': 'text', 'hint': 'HH:MM. No push notifications during quiet hours.'},

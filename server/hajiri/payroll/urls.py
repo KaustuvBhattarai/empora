@@ -22,6 +22,7 @@ urlpatterns = [
     path(P + 'runs/<str:id>', a.run, name='api_run'),
     path(P + 'runs/<str:id>/preflight', a.run_preflight, name='api_run_preflight'),
     path(P + 'runs/<str:id>/lock-attendance', a.run_lock_attendance, name='api_run_lock_attendance'),
+    path(P + 'runs/<str:id>/missing-days', a.run_missing_days, name='api_run_missing_days'),
     path(P + 'runs/<str:id>/inputs', a.run_inputs, name='api_run_inputs'),
     path(P + 'runs/<str:id>/inputs/<str:input_id>', a.run_input, name='api_run_input'),
     path(P + 'runs/<str:id>/compute', a.run_compute, name='api_run_compute'),
@@ -59,5 +60,6 @@ urlpatterns = [
     path(P + 'reports/retirement-deposit', a.report_retirement_deposit, name='api_report_retirement_deposit'),
     path(P + 'reports/pay-variance', a.report_pay_variance, name='api_report_pay_variance'),
     path(P + 'reports/leave-liability', a.report_leave_liability, name='api_report_leave_liability'),
+    path(P + 'reports/no-shift', a.report_no_shift, name='api_report_no_shift'),
     path(P + 'compliance/years', a.compliance_years, name='api_compliance_years'),
 ]

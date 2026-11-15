@@ -33,7 +33,7 @@ from hajiri.db.models import (AttendanceDay, AuditLog, Employee, LeaveLedger, Le
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from hajiri.notifications.service import notify, user_id_for_employee
 
-from . import settlement
+from . import completeness, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -112,6 +112,9 @@ def payroll_policy(company_id: str) -> dict:
         'separateApprover': v.get('separateApprover') is not False,
         'encashmentDivisor': 'bs_days' if enc is None else (str(enc) if not isinstance(enc, bool) else str(enc).lower()),
         'publishOnLock': v.get('publishOnLock') is True,
+        # How working days with no shift, roster or shift assignment are paid (SEC-C-05; completeness.py). Every company
+        # is 'undecided' until HR chooses, and pre-flight stops while such days exist.
+        'unscheduledDays': v['unscheduledDays'] if v.get('unscheduledDays') in completeness.POLICIES else 'undecided',
     }
 
 
@@ -197,6 +200,21 @@ def components_for(company_id: str, structure_version_id: str) -> list[dict]:
              **({'allowNegative': True} if c['allow_negative'] and c['type'] == SalaryComponent.Type.EARNING else {})} for c in r]
 
 
+def salary_day_employees(company_id: str, run: dict, pp: dict, emps: list[dict]) -> list[dict]:
+    """The employees (with a salary assignment) whose salary days this run pays: everyone in a regular run; in a final
+    settlement, the leaver unless a locked regular run already paid the settled month. Other runs pay no days."""
+    if run['run_type'] == RunType.REGULAR:
+        return [e for e in emps if e['assignment']]
+    if run['run_type'] == RunType.FINAL_SETTLEMENT:
+        return [e for e in emps if e['assignment'] and not settlement.regular_payslip(company_id, e['id'], pp['id'])]
+    return []
+
+
+def no_shift_link(p: dict) -> str:
+    """The no-shift report of a period on screen."""
+    return f"/payroll/no-shift?year={p['bs_year']}&month={p['bs_month']}"
+
+
 def _settlement_checks(company_id: str, run: dict, run_period: dict, pp: dict, blockers: list[dict], warnings: list[dict]) -> None:
     """Pre-flight of a final settlement: the exit must be inside (or before) the run's period, and the salary of the
     settled period is paid once: by a locked regular run, or by this settlement."""
@@ -269,6 +287,12 @@ def preflight(company_id: str, run: dict) -> dict:
     if no_assign:
         blockers.append({'code': 'no_salary_assignment', 'message': 'Employees without a salary assignment for the period',
                          'count': len(no_assign), 'employees': [e['emp_code'] for e in no_assign]})
+    # No pay without a schedule or an attendance record (SEC-C-05): unscheduled days by the company's decision, and
+    # days that were never calculated.
+    paid_days_of = salary_day_employees(company_id, run, p, emps)
+    if paid_days_of:
+        completeness.schedule_checks(paid_days_of, p, payroll_policy(company_id)['unscheduledDays'],
+                                     bool(p.get('attendance_locked_at')), blockers, warnings, no_shift_link(p))
 
     incomplete = list(days.filter(status=Day.INCOMPLETE).values('employee__emp_code').annotate(n=Count('id'))
                       .order_by('employee__emp_code').values_list('employee__emp_code', 'n'))
@@ -451,8 +475,12 @@ OT_RUNS = (RunType.REGULAR, RunType.FINAL_SETTLEMENT)
 
 
 def _attendance(employee_id: str, from_: str, to: str) -> dict:
-    lop = latest_days().filter(employee_id=employee_id, local_date__range=(from_, to)).aggregate(lop=LOSS_OF_PAY)['lop']
-    return {'lop': lop}
+    """Loss-of-pay days, Unscheduled days, and days up to today with no attendance record, in [from, to]."""
+    now = completeness.today()
+    a = latest_days().filter(employee_id=employee_id, local_date__range=(from_, to)).aggregate(
+        lop=LOSS_OF_PAY, unscheduled=Count('id', filter=Q(status=Day.UNSCHEDULED)), rows=Count('id', filter=Q(local_date__lte=now)))
+    past = _days_between(from_, min(to, now)) + 1 if from_ <= now else 0
+    return {'lop': a['lop'], 'unscheduled': a['unscheduled'], 'missing': max(0, past - a['rows'])}
 
 
 def late_ot_slips(qs, before: str):
@@ -570,7 +598,12 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             att = _attendance(emp['id'], from_, to)
             # Unpaid days from an applied late-arrival penalty for this BS month count as loss of pay on the salary run.
             penalty = D(str(penalty_unpaid_days(emp['id'], pp['bs_year'], pp['bs_month']))) if carries_salary else D(0)
-            lop = D(att['lop'] or 0) + penalty
+            # Working days nothing scheduled are unpaid only where the company decided so (SEC-C-05); 'paid', and an
+            # 'undecided' that HR overrode at pre-flight, pay them as before.
+            unscheduled = att['unscheduled'] if carries_salary else 0
+            missing = att['missing'] if carries_salary else 0
+            unscheduled_lop = D(unscheduled) if policy['unscheduledDays'] == 'unpaid' else D(0)
+            lop = D(att['lop'] or 0) + penalty + unscheduled_lop
             paid_days = D(employed_days) - lop
             ot_slips = payable_ot_slips(emp['id'], from_, to, bool(emp['ot_eligible'])) if run['run_type'] in OT_RUNS else []
             ot_hours = to_dp(D(sum(s['min'] for s in ot_slips)) / D(60), 2)
@@ -707,6 +740,18 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if arrears:
                 for i, d_ in enumerate(arrears['detail']):
                     result['explain'].insert(i, {'code': 'ARREARS', 'text': d_['text']})
+            if unscheduled:
+                how = {'unpaid': 'are not paid (company setting, Settings > Payroll)',
+                       'paid': 'are paid as worked (company setting, Settings > Payroll)'}.get(
+                    policy['unscheduledDays'], 'are paid as worked: pre-flight was overridden before the company decided how '
+                                               'such days are paid')
+                result['explain'].insert(0, {'code': 'UNSCHEDULED',
+                                             'text': f'{completeness.plural(unscheduled, "working day")} with no shift, roster '
+                                                     f'or shift assignment {how}'})
+            if missing:
+                result['explain'].insert(0, {'code': 'MISSING_ATTENDANCE',
+                                             'text': f'{completeness.plural(missing)} without an attendance record are paid as '
+                                                     'worked (pre-flight was overridden)'})
             if is_final:
                 if paid_by:
                     text = (f'The locked regular run of {pp_label} already paid the salary up to the exit on {emp["exit_date"]}; '
@@ -722,6 +767,10 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 flags.append('SalaryRevised')
             if is_final and paid_by:
                 flags.append('SettlementItemsOnly')
+            if unscheduled:
+                flags.append('UnscheduledDays')
+            if missing:
+                flags.append('MissingAttendance')
             if any(s['date'] < from_ for s in ot_slips) and emp['ot_eligible']:
                 flags.append('LateOvertime')
             prev_net = prev.get(emp['id'])
@@ -750,6 +799,9 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 snapshot['encashment'] = balances
             if arrears:
                 snapshot['arrears'] = [{k: v for k, v in d_.items() if k != 'text'} for d_ in arrears['detail']]
+            if unscheduled or missing:
+                snapshot['days'] = {'unscheduled': unscheduled, 'unscheduledPolicy': policy['unscheduledDays'],
+                                    'unscheduledDeducted': to_fixed(unscheduled_lop, 2), 'missing': missing}
             ytd = {'gross': fx(D(y['gross']) + D(result['gross'])), 'taxable': fx(D(y['taxable']) + D(result['taxable'])),
                    'tds': fx(D(y['tds']) + D(result['tds'])), 'statutory': fx(D(y['ee']) + D(result['employeeStatutory']))}
             ps = Payslip.objects.create(
@@ -1064,8 +1116,10 @@ def cancel_run(company_id: str, run_id: str, actor_id: str, roles, reason: str) 
     release_run_claims(run['id'])
     PayrollHold.objects.filter(run_id=run['id'], status=PayrollHold.Status.HELD).update(
         status=PayrollHold.Status.CANCELLED, release_note='pay run cancelled')
+    cancellation = {'reason': reason, 'by': str(actor_id), 'at': iso_ms(datetime.now(timezone.utc)), 'from': run['status']}
     runs(company_id).filter(pk=run['id'], status=run['status'], locked_at__isnull=True).update(
-        status=RunStatus.CANCELLED, totals={}, variance={}, approved_at=None, checker_id=None, approval_signature=None)
+        status=RunStatus.CANCELLED, totals={}, variance={}, approved_at=None, checker_id=None, approval_signature=None,
+        params={**run['params'], 'cancellation': cancellation})
     audit('cancel', 'payroll_run', actor_id=actor_id, row_id=run['id'], before={'status': run['status'], 'payslips': removed},
           after={'reason': reason})
     return {'status': RunStatus.CANCELLED, 'payslipsRemoved': removed}
@@ -1197,7 +1251,7 @@ def publish_run(company_id: str, run_id: str, actor_id: str) -> int:
 # ---------------------------------------------------------------- bonus pool (plan §11.6)
 
 WORKED = (Day.PRESENT, Day.HALF_DAY, Day.HALF_DAY_LEAVE, Day.WFH, Day.ON_LEAVE)
-NOT_SCHEDULED = (Day.WEEKLY_OFF, Day.HOLIDAY, Day.OFF_SHIFT)
+NOT_SCHEDULED = (Day.WEEKLY_OFF, Day.HOLIDAY, Day.OFF_SHIFT, Day.UNSCHEDULED)
 
 
 def bonus_allocation(company_id: str, fiscal_year_start: int, net_profit: str) -> dict:

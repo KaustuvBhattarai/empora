@@ -24,6 +24,7 @@ import { SecurityPolicySettings } from '../../components/SecurityPolicySettings'
 import { addDays, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { TimeTrackingSettings } from '../time/TimeSettings';
 
 const ICON = { size: 16, stroke: 1.6 };
@@ -310,7 +311,7 @@ function GenericSettings({ settingKey, title, description, value, fields, onSave
       return (
         <Select
           w={CONTROL_W}
-          value={String(p[f.key] ?? '')}
+          value={String(p[f.key] ?? f.default ?? '')}
           onChange={(v) => v && setP({ ...p, [f.key]: v })}
           data={f.options ?? []}
           allowDeselect={false}
@@ -398,13 +399,15 @@ export default function SettingsPage() {
   const [uKind, setUKind] = useState('department');
   const val = (k) => q.data?.settings.find((s) => s.key === k)?.value ?? {};
   const reload = () => void q.reload();
+  // `?tab=payroll` opens a tab directly (for example from a pay run's pre-flight).
+  const [{ tab }, setTab] = useUrlFilters({ tab: 'attendance' });
   return (
     <Stack gap="lg">
       <PageHeader
         title="Attendance rules"
         subtitle="How attendance, leave and pay are calculated. Values fixed by law are locked with their citation, and closed payroll periods are never recalculated."
       />
-      <Tabs defaultValue="attendance" keepMounted={false}>
+      <Tabs value={tab} onChange={(v) => v && setTab({ tab: v })} keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="attendance">Attendance</Tabs.Tab>
           <Tabs.Tab value="leave">Leave</Tabs.Tab>
@@ -517,6 +520,18 @@ export default function SettingsPage() {
                   options: [
                     { value: 'bs_days', label: 'Days in the month' },
                     { value: 'fixed_30', label: 'Fixed 30 days' },
+                  ],
+                },
+                {
+                  key: 'unscheduledDays',
+                  label: 'Working days with no shift',
+                  type: 'select',
+                  default: 'undecided',
+                  hint: 'Days with no shift, roster or shift assignment. Until you choose, pay runs stop at pre-flight while there are any. Payroll > Employees without a shift lists them.',
+                  options: [
+                    { value: 'undecided', label: 'Not decided yet (pre-flight stops)' },
+                    { value: 'paid', label: 'Paid as worked' },
+                    { value: 'unpaid', label: 'Not paid (deducted)' },
                   ],
                 },
               ]}

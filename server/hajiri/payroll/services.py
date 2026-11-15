@@ -13,7 +13,7 @@ from django.db.backends.postgresql.psycopg_any import DateRange
 from django.db.models import BooleanField, DateField, ExpressionWrapper, F, Func, Max, OuterRef, Prefetch, Q, Value
 from django.db.models.functions import Coalesce, Now
 
-from engines.bs_calendar import BsRangeError
+from engines.bs_calendar import BsRangeError, ad_to_bs
 from engines.payroll import formula_references, validate_formula
 from engines.payroll.numeric import ENGINE_CONTEXT, D, ceil
 
@@ -27,8 +27,8 @@ from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (Employee, Loan, LoanInstallment, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
+from . import completeness, settlement
 from . import runs as svc
-from . import settlement
 from .filters import AssignmentFilter, LoanFilter
 from .numbers import column_row, range_text, strs
 from .payslip_html import render_payslip_html
@@ -37,8 +37,8 @@ from .rules import STATUTORY_KEYS, rules_in_force
 from .salary_sheet import salary_sheet, ssf_sheet_csv
 from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, BonusRunIn, ComponentIn, ComponentPatchIn, ComputeIn,
                           DeclarationIn, DeclarationQueryIn, DeclarationVerifyIn, EmployeeQueryIn, InputPatchIn, InputsIn, LoanIn, MarkIn,
-                          PayslipsQueryIn, PeriodIn, ReasonIn, ReviewIn, RuleIn, RulesQueryIn, RunIn, SheetQueryIn, StructureIn,
-                          StructureVersionIn)
+                          NoShiftQueryIn, PayslipsQueryIn, PeriodIn, ReasonIn, ReviewIn, RuleIn, RulesQueryIn, RunIn, SheetQueryIn,
+                          StructureIn, StructureVersionIn)
 from .tax_savings import DECL_COLUMNS, decide_tax_savings, lock_employee, pending_tax_savings, submit_tax_savings, verify
 
 RunType, RunStatus = PayrollRun.RunType, PayrollRun.Status
@@ -49,7 +49,7 @@ __all__ = ['CODE_RE', 'RUN_TYPES', 'require_payroll', 'list_rules', 'create_rule
            'create_component', 'update_component', 'list_structures', 'create_structure', 'add_structure_version', 'list_assignments',
            'create_assignment', 'get_declaration', 'put_declaration', 'verify_declaration', 'list_loans', 'create_loan', 'list_periods',
            'create_period', 'list_runs', 'create_run', 'create_bonus_run', 'run_payslips', 'run_detail', 'run_preflight',
-           'run_lock_attendance', 'add_inputs', 'list_inputs', 'update_input', 'delete_input', 'compute', 'review', 'approve', 'lock',
+           'run_lock_attendance', 'run_missing_days', 'no_shift_report', 'add_inputs', 'list_inputs', 'update_input', 'delete_input', 'compute', 'review', 'approve', 'lock',
            'publish', 'reject', 'reopen', 'cancel', 'mark', 'ssf_sheet',
            'salary_sheet_for', 'can_see_payslip', 'list_payslips', 'load_payslip', 'payslip_detail', 'payslip_html', 'has_nul']
 
@@ -685,17 +685,66 @@ def run_preflight(user: AuthUser, id_: str) -> dict:
     return pf
 
 
-@transaction.atomic
+def _queued_message(n: int) -> str:
+    return (f'{n} days of attendance are not calculated yet. They are queued, and the background worker calculates them '
+            'within a few minutes; try again after that.')
+
+
 def run_lock_attendance(user: AuthUser, id_: str) -> dict:
+    """Lock the period's attendance. Days of salaried employees that have no record yet, or no shift and the old
+    classification, are calculated first (SEC-C-05): once the period is locked they could never be. Too many to do at
+    once are queued, and the lock waits for them (409)."""
     from hajiri.attendance.service import lock_attendance
     require_payroll(user)
     cid = _cid(user)
     run = svc.get_run(cid, parse_uuid(id_))
     p = svc.get_period(cid, run['period_id'])
-    n = lock_attendance(cid, p['start_ad'], p['end_ad'])
-    svc.periods(cid).filter(pk=p['id']).update(attendance_locked_at=Coalesce(F('attendance_locked_at'), Now()))
-    audit('lock_attendance', 'payroll_period', actor_id=user.id, row_id=p['id'], after={'locked': n})
-    return {'locked': n}
+    done = {'recalculated': 0, 'queued': 0, 'failed': 0}
+    if not p['attendance_locked_at']:
+        salaried = [e for e in svc.active_employees(cid, p, {}) if e['assignment']]
+        done = completeness.refresh_days(completeness.employment_windows(salaried, p['start_ad'], p['end_ad'],
+                                                                         until=completeness.today()), 'payroll_lock')
+        if done['queued']:
+            raise ConflictError(_queued_message(done['queued']))
+    with transaction.atomic():
+        n = lock_attendance(cid, p['start_ad'], p['end_ad'])
+        svc.periods(cid).filter(pk=p['id']).update(attendance_locked_at=Coalesce(F('attendance_locked_at'), Now()))
+        audit('lock_attendance', 'payroll_period', actor_id=user.id, row_id=p['id'],
+              after={'locked': n, 'calculatedFirst': done['recalculated'], 'failed': done['failed']})
+    return {'locked': n, 'calculatedFirst': done['recalculated'], 'failed': done['failed']}
+
+
+def run_missing_days(user: AuthUser, id_: str) -> dict:
+    """'Calculate missing days': the days this run pays that have no attendance record, or no shift and the old
+    classification, are calculated now (or queued when there are many). Writes attendance only, never payroll."""
+    require_payroll(user)
+    cid = _cid(user)
+    run = svc.get_run(cid, parse_uuid(id_))
+    pp = svc.pay_period(cid, run, svc.get_period(cid, run['period_id']))
+    if pp.get('attendance_locked_at'):
+        raise ConflictError('attendance for the period is locked, so days without a record can no longer be calculated; '
+                            'calculate the run anyway with a reason (they are then paid as worked)')
+    emps = svc.salary_day_employees(cid, run, pp, svc.active_employees(cid, pp, run))
+    done = completeness.refresh_days(completeness.employment_windows(emps, pp['start_ad'], pp['end_ad'], until=completeness.today()),
+                                     'payroll_check')
+    audit('missing_days', 'payroll_run', actor_id=user.id, row_id=run['id'], after=done)
+    return {**done, **({'message': _queued_message(done['queued'])} if done['queued'] else {})}
+
+
+def no_shift_report(user: AuthUser, query: dict) -> dict:
+    """Employees with a salary and days that nothing schedules, for a BS month (default: the current one)."""
+    require_payroll(user)
+    q = plain(validate(NoShiftQueryIn, query))
+    if (q.get('bsYear') is None) != (q.get('bsMonth') is None):
+        raise BadRequestError('give both bsYear and bsMonth, or neither')
+    if q.get('bsYear') is None:
+        bs = ad_to_bs(completeness.today())
+        q['bsYear'], q['bsMonth'] = bs.year, bs.month
+    try:
+        r = completeness.no_shift_report(_cid(user), q['bsYear'], q['bsMonth'])
+    except BsRangeError as e:
+        raise BadRequestError(str(e)) from e
+    return {**r, 'format': q['format']}
 
 
 def get_input_run(user: AuthUser, id_: str) -> dict:

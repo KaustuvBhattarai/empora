@@ -268,6 +268,9 @@ def test_certificates_and_reports(w):
 def test_publishing_on_lock(w):
     # with the setting on, locking a run publishes its payslips
     set_policy(w['demo']['company_id'], publishOnLock=True)
+    # Kartik's attendance (the fixture covers Bhadra and Ashwin): a day without a record stops pre-flight (SEC-C-05).
+    attendance_for(w['demo']['sita'], '2026-10-18', '2026-11-16')
+    attendance_for(w['demo']['ram'], '2026-10-18', '2026-11-16')
     run = run_through(w, {'bsYear': 2083, 'bsMonth': 7})
     ps = one('SELECT count(*)::int AS n, count(published_at)::int AS p FROM payslip WHERE run_id = %s', [run])
     assert ps['n'] > 0

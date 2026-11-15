@@ -283,6 +283,14 @@ def run_lock_attendance(request, id):
     return Response(services.run_lock_attendance(request.user, id))
 
 
+@extend_schema(request=None, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_missing_days(request, id):
+    return Response(services.run_missing_days(request.user, id))
+
+
 @extend_schema(methods=['POST'], request=s.InputsIn, responses={201: dict})
 @extend_schema(methods=['GET'], responses=dict)
 @api_view(['GET', 'POST'])
@@ -598,6 +606,18 @@ def report_leave_liability(request):
     r = compliance.leave_liability(request.user, _query(request))
     if r['format'] == 'json':
         return Response({'asOf': r['asOf'], 'divisor': r['divisor'], 'total': r['total'], 'byDepartment': r['byDepartment'], 'rows': r['rows']})
+    return report_csv(r)
+
+
+@extend_schema(parameters=[s.NoShiftQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_no_shift(request):
+    r = services.no_shift_report(request.user, _query(request))
+    if r['format'] == 'json':
+        return Response({k: r[k] for k in ('period', 'salaried', 'totals', 'rows')})
     return report_csv(r)
 
 

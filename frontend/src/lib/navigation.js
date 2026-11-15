@@ -767,6 +767,12 @@ export const SECTIONS = [
             keywords: ['hold', 'release', 'withheld'],
           },
           {
+            path: '/payroll/no-shift',
+            label: 'Employees without a shift',
+            description: 'Salaried people with working days no shift or roster covers, to fix before the pay run.',
+            keywords: ['no shift', 'unscheduled', 'roster gaps', 'shift assignment', 'pre-flight'],
+          },
+          {
             path: '/payroll/optimum-cit',
             label: 'Optimum CIT',
             description: 'Who could save tax with a larger CIT contribution.',

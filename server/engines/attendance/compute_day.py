@@ -20,10 +20,18 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
     flags: list[Flag] = []
 
     if not shift:
+        no_shift_type: DayType = 'working'
+        no_shift_status: AttendanceStatus = 'OffShift'
+        if ctx.unscheduled:
+            # Employed, and nothing schedules the day: a working day is Unscheduled, which payroll pays only if the
+            # company decided so (SEC-C-05). An off day keeps its status, as an off day is never Absent either
+            # (plan §10.7). Without a shift there is no window, so punches are not evaluated (as for OffShift).
+            no_shift_type = 'holiday' if ctx.holiday else 'weekly_off' if ctx.weekly_off else 'working'
+            no_shift_status = 'Holiday' if ctx.holiday else 'WeeklyOff' if ctx.weekly_off else 'Unscheduled'
         return _finalize(dict(
-            employee_id=employee_id, local_date=local_date, shift_code=None, status='OffShift', window=None,
+            employee_id=employee_id, local_date=local_date, shift_code=None, status=no_shift_status, window=None,
             scheduled_min=0, first_in_ms=None, last_out_ms=None, worked_min=0, break_min=0, late_min=0, early_min=0,
-            ot=no_ot('working', policy.ot.multiplier_working), flags=(), pairs=(), punch_ids=(),
+            ot=no_ot(no_shift_type, policy.ot.multiplier_working), flags=(), pairs=(), punch_ids=(),
         ), [], inp)
 
     midnight = local_midnight_ms(local_date)

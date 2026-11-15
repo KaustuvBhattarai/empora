@@ -62,6 +62,9 @@ class PayrollPolicyIn(serializers.Serializer):
     separateApprover = JsonBool(default=True)
     encashmentDivisor = serializers.ChoiceField(('bs_days', 'fixed_30'), default='bs_days')
     publishOnLock = JsonBool(default=False)
+    # Working days with no shift, roster or shift assignment (SEC-C-05): 'undecided' stops payroll pre-flight while
+    # there are any; 'paid' pays them as worked (the behaviour before the choice existed); 'unpaid' deducts them.
+    unscheduledDays = serializers.ChoiceField(('undecided', 'paid', 'unpaid'), default='undecided')
 
 
 class PayslipPolicyIn(serializers.Serializer):
@@ -115,7 +118,7 @@ SETTING_KEYS: tuple[str, ...] = tuple(SETTING_SCHEMAS)
 SETTING_DESCRIPTIONS = {
     'attendance.policy': 'Overtime threshold/rounding/approval, holiday work, night premium, auto clock-out, regularisation limits. Statutory OT caps (4 h/day, 24 h/week) cannot be raised.',
     'leave.policy': 'Leave year, sandwich rule, probation restriction, maximum continuous days.',
-    'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock.',
+    'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid.',
     'payslip.policy': 'Payslip language, numerals and PDF protection.',
     'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time.',
     'company.profile': 'Company name, address, PAN, SSF employer ID and logo shown on payslips and the app header.',

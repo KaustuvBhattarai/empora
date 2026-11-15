@@ -351,6 +351,12 @@ class LiabilityQueryIn(serializers.Serializer):
     format = _format()
 
 
+class NoShiftQueryIn(serializers.Serializer):
+    bsYear = fiscal_year(required=False)
+    bsMonth = bs_month(required=False)
+    format = _format()
+
+
 # ---------------------------------------------------------------- tax savings
 
 class SavingsQueryIn(serializers.Serializer):

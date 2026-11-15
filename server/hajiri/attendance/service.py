@@ -92,12 +92,15 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
     join, exit_ = employee['join_date'], employee['exit_date']
     employed = (not join or local_date >= repo.iso(join)) and (not exit_ or local_date <= repo.iso(exit_))
     shift = shift_resolved if employed else None
+    # Employed, and no shift change, roster row or shift assignment: Unscheduled rather than OffShift, so payroll can
+    # tell it from a rostered day off (SEC-C-05). Only set then, so every other day keeps its inputs hash.
+    unscheduled = employed and shift_resolved is None and not repo.has_schedule(employee_id, local_date)
 
     ctx = DayContext(
         holiday=holiday, weekly_off=weekday_of(local_date) in (employee['weekly_off_days'] or []), leave=leave.cover,
         wfh=wfh, ot_eligible=employee['ot_eligible'], ot_preapproved_min=ot_pre, ot_minutes_this_week=ot_week,
         # Only present when there is hourly leave, so days without it keep their existing inputs hash.
-        short_leave=tuple(short_leave) if short_leave else None)
+        short_leave=tuple(short_leave) if short_leave else None, unscheduled=True if unscheduled else None)
     policy = policy_from_settings(policy_raw)
     day = compute_day(ComputeDayInput(employee_id=employee_id, local_date=local_date, shift=shift,
                                       punches=tuple(punches), ctx=ctx, policy=policy))

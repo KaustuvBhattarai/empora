@@ -1,6 +1,7 @@
 import { PayrollAttendanceCheck } from '../attendance-tools/PayrollAttendanceCheck';
 import {
   Alert,
+  Anchor,
   Badge,
   Button,
   Group,
@@ -19,19 +20,27 @@ import {
 import {
   IconAlertCircle,
   IconAlertTriangle,
+  IconArrowBackUp,
+  IconBan,
   IconCalculator,
+  IconCash,
   IconCheck,
   IconChevronLeft,
   IconCircleCheck,
   IconDownload,
+  IconFileCheck,
   IconInfoCircle,
   IconLock,
+  IconLockOpen,
+  IconPencil,
   IconPlus,
+  IconRefresh,
   IconSend,
   IconShieldCheck,
+  IconTrash,
 } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
 import { useAuth } from '../../auth/AuthProvider';
 import { DataTable } from '../../components/DataTable';
@@ -39,6 +48,7 @@ import { EmployeePicker } from '../../components/EmployeePicker';
 import { EmptyState } from '../../components/EmptyState';
 import { StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { StatusBadge } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -60,8 +70,8 @@ const ICON = { size: 16, stroke: 1.6 };
 const stamp = (iso) => `${fmtAd(iso)} at ${fmtTime(iso)}`;
 const sum = (rows, k) => rows.reduce((a, r) => a + Number(r[k] ?? 0), 0);
 
-/** Compact list of pre-flight findings, one line each with an icon. */
-function IssueList({ items, kind }) {
+/** Compact list of pre-flight findings, one line each with an icon; `actions(item)` adds links or buttons under one. */
+function IssueList({ items, kind, actions }) {
   const bad = kind === 'blocker';
   const Icon = bad ? IconAlertCircle : IconAlertTriangle;
   return (
@@ -99,6 +109,7 @@ function IssueList({ items, kind }) {
                       : ''}
                   </Text>
                 ) : null}
+                {actions ? actions(b) : null}
               </div>
             </Group>
           ))}
@@ -125,6 +136,116 @@ function StepNav({ onBack, children }) {
   );
 }
 
+/** The text an action needs: a reason (required) or a reference (optional). */
+function TextActionModal({ action, onClose, onSubmit }) {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setText(''), [action]);
+  if (!action) return null;
+  const min = action.min ?? 0;
+  return (
+    <Modal opened onClose={busy ? () => undefined : onClose} title={action.title} centered>
+      <Stack>
+        <Text size="sm" c="dimmed">
+          {action.message}
+        </Text>
+        <Textarea
+          label={action.label}
+          description={action.hint}
+          value={text}
+          onChange={(e) => setText(e.currentTarget.value)}
+          autosize
+          minRows={2}
+          maxLength={action.max ?? 500}
+          required={min > 0}
+        />
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose} disabled={busy}>
+            Back
+          </Button>
+          <Button
+            {...(action.color ? { color: action.color } : {})}
+            disabled={text.trim().length < min}
+            loading={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                await onSubmit(text.trim());
+                onClose();
+              } catch (e) {
+                toast.err(e);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {action.confirm}
+          </Button>
+        </Group>
+      </Stack>
+    </Modal>
+  );
+}
+
+const REASON = { label: 'Reason', hint: 'At least 5 characters. Kept in the audit log.', min: 5 };
+/** Corrections before lock (reason required) and the paid/filed marks after it (reference optional). */
+const ACTIONS = {
+  reject: {
+    ...REASON,
+    title: 'Send the run back',
+    message:
+      'The run goes back to calculated with your reason. Whoever prepares it corrects it and marks it reviewed again, and it comes back for approval.',
+    confirm: 'Send back',
+    color: 'orange',
+    call: (id, t) => payApi.reject(id, t),
+    ok: 'Run sent back.',
+  },
+  reopen: {
+    ...REASON,
+    title: 'Reopen the approved run',
+    message:
+      'The approval and its signature are withdrawn and the run goes back to calculated, so it can be corrected and approved again. With separate approval on, you cannot approve it yourself afterwards.',
+    confirm: 'Reopen run',
+    color: 'orange',
+    call: (id, t) => payApi.reopen(id, t),
+    ok: 'Run reopened.',
+  },
+  cancel: {
+    ...REASON,
+    title: 'Cancel this run',
+    message:
+      'Its payslips are removed, expense payouts and held pay it included go back to the queue, and holds placed in it are cancelled. A new run can then be created for the period. A locked run can never be cancelled.',
+    confirm: 'Cancel run',
+    color: 'red',
+    call: (id, t) => payApi.cancel(id, t),
+    ok: 'Run cancelled.',
+  },
+  disbursed: {
+    title: 'Mark as paid',
+    message: 'Records that the net pay of this run has been transferred to employees. Hajiri does not move any money.',
+    label: 'Reference',
+    hint: 'Optional: the bank batch or transfer reference.',
+    max: 200,
+    confirm: 'Mark as paid',
+    call: (id, t) => payApi.markDisbursed(id, t || undefined),
+    ok: 'Marked as paid.',
+  },
+  filed: {
+    title: 'Mark as filed',
+    message: 'Records that the TDS and the SSF or PF contributions of this run have been deposited and filed.',
+    label: 'Reference',
+    hint: 'Optional: the deposit voucher or filing number.',
+    max: 200,
+    confirm: 'Mark as filed',
+    call: (id, t) => payApi.markFiled(id, t || undefined),
+    ok: 'Marked as filed.',
+  },
+};
+const CANCELLABLE = ['draft', 'preflight_failed', 'computed', 'reviewed', 'approved'];
+const INPUT_STATUSES = ['draft', 'preflight_failed', 'computed', 'reviewed'];
+const AMOUNT = /^\d+(\.\d{1,2})?$/;
+const SIGNED_AMOUNT = /^-?\d+(\.\d{1,2})?$/;
+
 export default function RunWizardPage() {
   const { id = '' } = useParams();
   const { hasRole } = useAuth();
@@ -141,6 +262,11 @@ export default function RunWizardPage() {
   const [notes, setNotes] = useState('');
   const [override, setOverride] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
+  const [action, setAction] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [editAmt, setEditAmt] = useState('');
+  const [editNote, setEditNote] = useState('');
+  const [removing, setRemoving] = useState(null);
   const comps = useQuery(() => payApi.components(), []);
   const run = q.data?.run;
   const period = q.data?.period;
@@ -148,6 +274,7 @@ export default function RunWizardPage() {
     if (run) {
       setStep(stepOf(run.status));
       if (run.preflight) setPf(run.preflight);
+      setNotes(run.notes ?? '');
     }
   }, [run?.status]);
   if (q.error) return <EmptyState title="Pay run not found" hint={`${q.error} Go back to Pay runs and open it from the list.`} />;
@@ -181,15 +308,125 @@ export default function RunWizardPage() {
   ];
   const reviewStatuses = ['reviewed', 'approved', 'locked', 'disbursed', 'filed'];
   const published = slips.length > 0 && slips.every((x) => x.published_at);
+  const isHr = hasRole('hr');
+  const canCancel = isHr && !locked && CANCELLABLE.includes(run.status);
+  const inputsOpen = !locked && INPUT_STATUSES.includes(run.status);
+  const compOf = (code) => (comps.data?.components ?? []).find((c) => c.code === code);
+  const amountOk = (code, v) => (compOf(code)?.allow_negative ? SIGNED_AMOUNT : AMOUNT).test(v) && Number(v) !== 0;
+  const rejection = run.status === 'computed' ? run.params?.rejection : null;
+  const header = (
+    <PageHeader
+      back={{ to: '/payroll', label: 'Pay runs' }}
+      title={bsMonthLabel(period.bs_year, period.bs_month)}
+      subtitle={`${RUN_TYPE_LABEL[run.run_type] ?? run.run_type.replace(/_/g, ' ')}, ${fmtAd(period.start_ad)} to ${fmtAd(period.end_ad)} (${period.days} days)`}
+      actions={
+        <Group gap="xs">
+          <StatusBadge status={run.status} />
+          {canCancel ? (
+            <Button variant="subtle" color="red" size="xs" leftSection={<IconBan {...ICON} />} onClick={() => setAction('cancel')}>
+              Cancel run
+            </Button>
+          ) : null}
+        </Group>
+      }
+    />
+  );
+  const actionModal = (
+    <TextActionModal
+      action={action ? ACTIONS[action] : null}
+      onClose={() => setAction(null)}
+      onSubmit={async (text) => {
+        await ACTIONS[action].call(id, text);
+        toast.ok(ACTIONS[action].ok);
+        await q.reload();
+      }}
+    />
+  );
+  if (run.status === 'cancelled') {
+    const c = run.params?.cancellation;
+    return (
+      <Stack gap="lg">
+        {header}
+        <Alert variant="light" color="gray" icon={<IconBan {...ICON} />} title="This run was cancelled">
+          {c ? `Cancelled ${stamp(c.at)}: ${c.reason}` : 'It pays nobody.'} Create a new run for the period from Pay runs if it is still
+          needed.
+        </Alert>
+      </Stack>
+    );
+  }
+  const lockAttendance = async () => {
+    setBusy('lock');
+    try {
+      const r = await payApi.lockAttendance(id);
+      toast.ok(
+        `Attendance locked for the period.${r.calculatedFirst ? ` ${r.calculatedFirst} ${r.calculatedFirst === 1 ? 'day' : 'days'} without an up-to-date record were calculated first.` : ''}`,
+      );
+      await q.reload();
+    } catch (e) {
+      toast.err(e, 'Not locked');
+    } finally {
+      setBusy(null);
+    }
+  };
+  const fixMissing = async () => {
+    setBusy('missing');
+    try {
+      const r = await payApi.missingDays(id);
+      if (r.queued) toast.info(r.message);
+      else
+        toast.ok(
+          `${r.recalculated} ${r.recalculated === 1 ? 'day' : 'days'} calculated.${r.failed ? ` ${r.failed} could not be; check them in Attendance.` : ''}`,
+        );
+      setPf(await payApi.preflight(id));
+      await q.reload();
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const issueActions = (b) => {
+    const out = [];
+    if (b.to)
+      out.push(
+        <Anchor key="to" component={Link} to={b.to} size="xs">
+          Open the list
+        </Anchor>,
+      );
+    if (b.code === 'unscheduled_days')
+      out.push(
+        <Anchor key="settings" component={Link} to="/settings?tab=payroll" size="xs">
+          Decide in Settings, Payroll
+        </Anchor>,
+      );
+    if (b.code === 'attendance_days_missing' && b.fixable)
+      out.push(
+        <Button
+          key="fix"
+          size="compact-xs"
+          variant="light"
+          leftSection={<IconRefresh size={14} stroke={1.6} />}
+          loading={busy === 'missing'}
+          onClick={fixMissing}
+        >
+          Calculate missing days
+        </Button>,
+      );
+    return out.length ? (
+      <Group gap="sm" mt={4}>
+        {out}
+      </Group>
+    ) : null;
+  };
 
   return (
     <Stack gap="lg">
-      <PageHeader
-        back={{ to: '/payroll', label: 'Pay runs' }}
-        title={bsMonthLabel(period.bs_year, period.bs_month)}
-        subtitle={`${RUN_TYPE_LABEL[run.run_type] ?? run.run_type.replace(/_/g, ' ')}, ${fmtAd(period.start_ad)} to ${fmtAd(period.end_ad)} (${period.days} days)`}
-        actions={<StatusBadge status={run.status} />}
-      />
+      {header}
+      {rejection ? (
+        <Alert variant="light" color="orange" icon={<IconArrowBackUp {...ICON} />} title="Sent back by the approver">
+          {stamp(rejection.at)}: {rejection.reason}
+        </Alert>
+      ) : null}
 
       <Stepper active={step} onStepClick={setStep} allowNextStepsSelect={ORDER.indexOf(run.status) >= 2} size="sm" iconSize={30}>
         <Stepper.Step
@@ -211,20 +448,22 @@ export default function RunWizardPage() {
             hint="Checks attendance lock, unresolved exceptions, missing bank, PAN and SSF details, joiners and leavers, and unapproved overtime."
             actions={
               <Group gap="xs">
-                {hasRole('hr') && !period.attendance_locked_at ? (
-                  <Button
-                    variant="default"
-                    leftSection={<IconLock {...ICON} />}
-                    loading={busy === 'lock'}
-                    onClick={() => act('lock', () => payApi.lockAttendance(id), 'Attendance locked for the period.')}
-                  >
+                {period.attendance_locked_at ? (
+                  <Group gap={6}>
+                    <IconLock {...ICON} color="var(--hj-ok)" />
+                    <Text size="sm" c="dimmed">
+                      Attendance locked {fmtAd(period.attendance_locked_at.slice(0, 10))}
+                    </Text>
+                  </Group>
+                ) : isHr ? (
+                  <Button variant="default" leftSection={<IconLock {...ICON} />} loading={busy === 'lock'} onClick={lockAttendance}>
                     Lock attendance
                   </Button>
                 ) : (
                   <Group gap={6}>
-                    <IconLock {...ICON} color="var(--hj-ok)" />
+                    <IconLockOpen {...ICON} color="var(--hj-warn)" />
                     <Text size="sm" c="dimmed">
-                      Attendance locked
+                      Attendance not locked yet
                     </Text>
                   </Group>
                 )}
@@ -243,8 +482,8 @@ export default function RunWizardPage() {
           </SectionTitle>
           {pf ? (
             <SimpleGrid cols={{ base: 1, md: 2 }}>
-              <IssueList items={pf.blockers} kind="blocker" />
-              <IssueList items={pf.warnings} kind="warning" />
+              <IssueList items={pf.blockers} kind="blocker" actions={issueActions} />
+              <IssueList items={pf.warnings} kind="warning" actions={issueActions} />
             </SimpleGrid>
           ) : (
             <EmptyState
@@ -275,9 +514,15 @@ export default function RunWizardPage() {
       {step === 1 ? (
         <Stack>
           <SectionTitle
-            hint="Arrears, allowances, advances and deductions for this period only. Approved overtime is picked up automatically."
+            hint={
+              inputsOpen
+                ? 'Arrears, allowances, advances and deductions for this period only. Approved overtime is picked up automatically. Inputs can be corrected or removed until the run is approved.'
+                : run.status === 'approved'
+                  ? 'The run is approved: reopen it (Approve & lock) to change its inputs.'
+                  : 'The run is locked: its inputs are final. Correct it with a supplementary or arrears run.'
+            }
             actions={
-              <Button variant="default" leftSection={<IconPlus {...ICON} />} disabled={locked} onClick={() => setAddInput(true)}>
+              <Button variant="default" leftSection={<IconPlus {...ICON} />} disabled={!inputsOpen} onClick={() => setAddInput(true)}>
                 Add input
               </Button>
             }
@@ -311,6 +556,40 @@ export default function RunWizardPage() {
                   </Text>
                 ),
               },
+              ...(inputsOpen
+                ? [
+                    {
+                      key: 'act',
+                      header: '',
+                      align: 'right',
+                      render: (i) => (
+                        <Group gap={4} justify="flex-end" wrap="nowrap">
+                          <Button
+                            size="compact-xs"
+                            variant="subtle"
+                            leftSection={<IconPencil size={14} stroke={1.6} />}
+                            onClick={() => {
+                              setEditing(i);
+                              setEditAmt(String(i.amount));
+                              setEditNote(i.note ?? '');
+                            }}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            size="compact-xs"
+                            variant="subtle"
+                            color="red"
+                            leftSection={<IconTrash size={14} stroke={1.6} />}
+                            onClick={() => setRemoving(i)}
+                          >
+                            Remove
+                          </Button>
+                        </Group>
+                      ),
+                    },
+                  ]
+                : []),
             ]}
           />
           <StepNav onBack={() => setStep(0)}>
@@ -486,12 +765,16 @@ export default function RunWizardPage() {
           ) : null}
           <Textarea
             label="Reviewer notes"
-            description="Saved with the review."
+            description={
+              run.status === 'computed'
+                ? 'Saved when you mark the run reviewed; the approver sees them.'
+                : 'Saved with the review. Recalculating and reviewing again replaces them.'
+            }
             value={notes}
             onChange={(e) => setNotes(e.currentTarget.value)}
             autosize
             minRows={2}
-            disabled={locked}
+            readOnly={run.status !== 'computed'}
           />
           <StepNav onBack={() => setStep(1)}>
             {run.computed_at ? (
@@ -534,14 +817,34 @@ export default function RunWizardPage() {
               Calculate the run and mark it reviewed before approving.
             </Alert>
           ) : null}
+          {run.notes && reviewStatuses.includes(run.status) ? (
+            <Paper withBorder p="md">
+              <Text size="sm" fw={600}>
+                Reviewer notes
+              </Text>
+              <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+                {run.notes}
+              </Text>
+            </Paper>
+          ) : null}
           <StepNav onBack={() => setStep(2)}>
-            {run.status === 'reviewed' && hasRole('hr') ? (
+            {run.status === 'reviewed' && isHr ? (
+              <Button variant="default" color="orange" leftSection={<IconArrowBackUp {...ICON} />} onClick={() => setAction('reject')}>
+                Send back
+              </Button>
+            ) : null}
+            {run.status === 'reviewed' && isHr ? (
               <Button
                 leftSection={<IconCheck {...ICON} />}
                 loading={busy === 'approve'}
                 onClick={() => act('approve', () => payApi.approve(id), 'Run approved.')}
               >
                 Approve run
+              </Button>
+            ) : null}
+            {run.status === 'approved' && isHr ? (
+              <Button variant="default" leftSection={<IconLockOpen {...ICON} />} onClick={() => setAction('reopen')}>
+                Reopen
               </Button>
             ) : null}
             {run.status === 'approved' ? (
@@ -595,6 +898,36 @@ export default function RunWizardPage() {
               </Group>
             </Group>
           </Paper>
+          {locked ? (
+            <Paper withBorder p="md">
+              <Group justify="space-between" wrap="wrap" gap="sm">
+                <div>
+                  <Text fw={600} size="sm">
+                    Payment and filing
+                  </Text>
+                  <Text size="sm" c="dimmed">
+                    {run.status === 'filed'
+                      ? `Marked as paid ${stamp(run.disbursed_at)} and filed ${stamp(run.filed_at)}.`
+                      : run.status === 'disbursed'
+                        ? `Marked as paid ${stamp(run.disbursed_at)}. Mark it filed once TDS and SSF or PF are deposited and filed.`
+                        : 'Mark the run as paid once salaries are transferred, then as filed once TDS and SSF or PF are deposited. Hajiri records the date and your reference; it does not move money.'}
+                  </Text>
+                </div>
+                <Group gap="xs">
+                  {run.status === 'locked' && isHr ? (
+                    <Button variant="default" leftSection={<IconCash {...ICON} />} onClick={() => setAction('disbursed')}>
+                      Mark as paid
+                    </Button>
+                  ) : null}
+                  {run.status === 'disbursed' && isHr ? (
+                    <Button variant="default" leftSection={<IconFileCheck {...ICON} />} onClick={() => setAction('filed')}>
+                      Mark as filed
+                    </Button>
+                  ) : null}
+                </Group>
+              </Group>
+            </Paper>
+          ) : null}
           <StepNav onBack={() => setStep(3)} />
         </Stack>
       ) : null}
@@ -654,7 +987,9 @@ export default function RunWizardPage() {
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <TextInput
               label="Amount (NPR)"
-              description="Up to 2 decimals."
+              description={
+                compOf(inCode)?.allow_negative ? 'Up to 2 decimals. A negative amount recovers an overpayment.' : 'Up to 2 decimals.'
+              }
               value={inAmt}
               onChange={(e) => setInAmt(e.currentTarget.value)}
               placeholder="0.00"
@@ -667,7 +1002,7 @@ export default function RunWizardPage() {
               Cancel
             </Button>
             <Button
-              disabled={!inEmp || !/^\d+(\.\d{1,2})?$/.test(inAmt)}
+              disabled={!inEmp || !amountOk(inCode, inAmt)}
               onClick={async () => {
                 try {
                   await payApi.addInputs(id, [
@@ -686,6 +1021,69 @@ export default function RunWizardPage() {
           </Group>
         </Stack>
       </Modal>
+      <Modal opened={!!editing} onClose={() => setEditing(null)} title="Correct one-time input" centered>
+        {editing ? (
+          <Stack>
+            <Text size="sm" c="dimmed">
+              {editing.emp_code}, {editing.component_code}. The change is recorded in the audit log with the amount before it; a reviewed
+              run goes back to calculated.
+            </Text>
+            <SimpleGrid cols={{ base: 1, sm: 2 }}>
+              <TextInput
+                label="Amount (NPR)"
+                description={compOf(editing.component_code)?.allow_negative ? 'Negative recovers an overpayment.' : 'Up to 2 decimals.'}
+                value={editAmt}
+                onChange={(e) => setEditAmt(e.currentTarget.value)}
+                required
+              />
+              <TextInput label="Note" value={editNote} onChange={(e) => setEditNote(e.currentTarget.value)} maxLength={200} />
+            </SimpleGrid>
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => setEditing(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={!amountOk(editing.component_code, editAmt)}
+                loading={busy === 'edit'}
+                onClick={() =>
+                  act(
+                    'edit',
+                    async () => {
+                      await payApi.updateInput(id, editing.id, { amount: editAmt, note: editNote.trim() || null });
+                      setEditing(null);
+                      await inputs.reload();
+                    },
+                    'Input corrected.',
+                  )
+                }
+              >
+                Save
+              </Button>
+            </Group>
+          </Stack>
+        ) : null}
+      </Modal>
+      <ConfirmDialog
+        opened={!!removing}
+        title="Remove this input?"
+        message={
+          removing
+            ? `${removing.emp_code}: ${removing.component_code} of ${fmtMoney(removing.amount)} is removed from the run. The removal is recorded in the audit log; recalculate the run afterwards.`
+            : ''
+        }
+        confirmLabel="Remove input"
+        onClose={() => setRemoving(null)}
+        onConfirm={async () => {
+          try {
+            await payApi.deleteInput(id, removing.id);
+            toast.ok('Input removed.');
+            await Promise.all([inputs.reload(), q.reload()]);
+          } catch (e) {
+            toast.err(e);
+          }
+        }}
+      />
+      {actionModal}
     </Stack>
   );
 }
