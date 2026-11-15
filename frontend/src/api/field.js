@@ -1,3 +1,4 @@
+import { deviceHeaders } from '../lib/deviceToken';
 import { api, del, get, post, put } from './client';
 
 const geo = (g) => (g && g.lat !== undefined ? { lat: g.lat, lng: g.lng, accuracyM: g.accuracyM } : {});
@@ -9,13 +10,19 @@ export const field = {
   startBreak: (kind) => post('/field/breaks/start', { kind }),
   endBreak: () => post('/field/breaks/end'),
   breaks: (q) => get('/field/breaks', q),
+  // The first visit of the day can clock the person in, so it carries the registered-device header like POST /punch.
   startVisit: (b) =>
-    post('/field/visits/start', {
-      place: b.place,
-      ...(b.purpose ? { purpose: b.purpose } : {}),
-      ...(b.photo ? { photo: b.photo } : {}),
-      ...geo(b),
-    }),
+    api(
+      'POST',
+      '/field/visits/start',
+      {
+        place: b.place,
+        ...(b.purpose ? { purpose: b.purpose } : {}),
+        ...(b.photo ? { photo: b.photo } : {}),
+        ...geo(b),
+      },
+      { headers: deviceHeaders() },
+    ),
   endVisit: (id, b) => post(`/field/visits/${id}/end`, { ...(b.outcome ? { outcome: b.outcome } : {}), ...geo(b) }),
   visits: (q) => get('/field/visits', q),
   visitPhotoUrl: (id) => `/api/v1/field/visits/${id}/photo`,

@@ -16,5 +16,8 @@ urlpatterns = [
     path('api/v1/attendance-tools/upload/check', api.upload_check, name='api_upload_check'),
     path('api/v1/attendance-tools/upload/import', api.upload_import, name='api_upload_import'),
     path('api/v1/attendance-tools/uploads', api.uploads, name='api_uploads'),
+    path('api/v1/attendance-tools/change-requests', api.change_requests, name='api_change_requests'),
+    path('api/v1/attendance-tools/change-requests/<str:id>/cancel', api.change_request_cancel,
+         name='api_change_request_cancel'),
     path('api/v1/attendance-tools/whos-out', api.whos_out, name='api_whos_out'),
 ]

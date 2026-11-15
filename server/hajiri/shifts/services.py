@@ -24,7 +24,9 @@ from django.db.models import BooleanField, Count, Exists, ExpressionWrapper, F, 
 from django.db.models.functions import Cast
 
 from engines.bs_calendar import weekday_of
+
 from hajiri.attendance.service import date_range, enqueue_recompute
+from hajiri.attendance.weekly_off import weekly_offs
 from hajiri.core.audit import audit
 from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_not_self, has_module, has_role, manages
 from hajiri.core.bsdate import bs_range
@@ -313,14 +315,19 @@ def calendar(user: AuthUser, query: dict) -> dict:
     if q['to'] < q['from'] or (date.fromisoformat(q['to']) - date.fromisoformat(q['from'])).days >= 400:
         raise BadRequestError('range must be 1 to 400 days')
     dates = date_range(q['from'], q['to'])
-    weekly_off = [6]
     emp = None
     if q.get('employeeId'):
         emp = Employee.objects.for_company(user.company_id).filter(pk=q['employeeId']).values('weekly_off_days', 'gender').first()
         if not emp:
             raise NotFoundError('employee not found')
         assert_manages(user, q['employeeId'], 'attendance')  # self, their manager or HR only
-        weekly_off = list(emp['weekly_off_days'] or [])
+        weekly_off_days = sorted(emp['weekly_off_days'] or [])
+        # One person's days off follow their roster first, then their weekly-off weekdays (attendance/weekly_off.py).
+        off = weekly_offs([q['employeeId']], dates, weekly_off_days={q['employeeId']: weekly_off_days})
+        is_off = {d: off[(q['employeeId'], d)] for d in dates}
+    else:
+        weekly_off_days = _shared_weekly_off_days(user)
+        is_off = {d: weekday_of(d) in weekly_off_days for d in dates}
     hol = (Holiday.objects.for_company(user.company_id).filter(local_date__range=(q['from'], q['to'])).order_by('local_date', 'id')
            .values('local_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'branch_id'))
     if emp is not None:
@@ -337,8 +344,24 @@ def calendar(user: AuthUser, query: dict) -> dict:
     for h in hol:
         h = {**h, 'local_date': _iso(h['local_date'])}
         by_day.setdefault(h['local_date'], []).append(h)
-    return {'days': [{'date': d, 'bsDate': bs.get(d), 'weekday': weekday_of(d), 'weeklyOff': weekday_of(d) in weekly_off,
-                      'holidays': by_day.get(d, [])} for d in dates]}
+    return {'days': [{'date': d, 'bsDate': bs.get(d), 'weekday': weekday_of(d), 'weeklyOff': is_off[d],
+                      'holidays': by_day.get(d, [])} for d in dates],
+            'weeklyOffDays': weekly_off_days}
+
+
+def _shared_weekly_off_days(user: AuthUser) -> list[int]:
+    """The weekdays that are a weekly off for every active employee this user's calendar covers (the company for HR,
+    a manager's team), from their weekly-off settings: what a team or company calendar can shade as a day off for
+    everyone. Saturday (Nepal's public weekly holiday) when there is nobody to go by."""
+    people = Employee.objects.for_company(user.company_id).filter(status=ACTIVE)
+    if not has_module(user, 'attendance') and user.employee_id:
+        people = people.filter(manages(user.employee_id) | Q(pk=user.employee_id))
+    shared = None
+    for days in people.values_list('weekly_off_days', flat=True).distinct():
+        shared = set(days or []) if shared is None else shared & set(days or [])
+        if not shared:
+            break
+    return [6] if shared is None else sorted(shared)
 
 
 # ---------------------------------------------------------------- roster (plan §5.3)

@@ -10,25 +10,43 @@ import { SectionTitle } from '../../components/PageHeader';
 import { addDays, bsMonthLabel, fmtDateShort, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const list = (dates) => dates.map(fmtDateShort).join(', ');
 const dayCount = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
+// The people behind each number on the strip.
+const SHOW = {
+  missing: (r) => r.missing.length > 0,
+  absent: (r) => r.absent.length > 0,
+  pending: (r) => r.pending.length > 0,
+};
+
 /**
  * Attendance issues before payroll: missing punches, absences nobody has asked to cover, and leave and time requests still
  * waiting. One click reminds the employee or the approver (at most once a day each). Managers see their team, HR everyone.
+ * URL filters: `mode` = month|recent, `month` = the BS month as YYYY-MM (default the current month) and `show` =
+ * missing|absent|pending, set by the numbers on the strip.
  */
 export default function AttendanceIssuesPage() {
   const now = adToBs(todayNpt());
-  const [mode, setMode] = useState('month');
-  const [month, setMonth] = useState({ year: now.year, month: now.month });
+  const [f, setF] = useUrlFilters({ mode: 'month', month: '', show: '' });
+  const mode = f.mode === 'recent' ? 'recent' : 'month';
+  const m = /^(\d{4})-(\d{2})$/.exec(f.month);
+  const month =
+    m && Number(m[2]) >= 1 && Number(m[2]) <= 12 ? { year: Number(m[1]), month: Number(m[2]) } : { year: now.year, month: now.month };
+  const setMonth = (v) =>
+    setF({ month: v.year === now.year && v.month === now.month ? '' : `${v.year}-${String(v.month).padStart(2, '0')}` });
+  const show = SHOW[f.show] ? f.show : '';
   const bounds = bsMonthBounds(month.year, month.month);
   const from = mode === 'month' ? bounds.startAd : addDays(todayNpt(), -13);
   const to = mode === 'month' ? bounds.endAd : todayNpt();
   const q = useQuery(() => attendanceTools.issues(from, to), [from, to]);
   const [busy, setBusy] = useState(null);
-  const rows = q.data?.rows ?? [];
+  const all = q.data?.rows ?? [];
+  const rows = show ? all.filter(SHOW[show]) : all;
   const s = q.data?.summary;
+  const pick = (key) => ({ onClick: () => setF({ show: show === key ? '' : key }), active: show === key });
 
   const nudge = async (key, fn) => {
     setBusy(key);
@@ -73,7 +91,7 @@ export default function AttendanceIssuesPage() {
             <SegmentedControl
               size="xs"
               value={mode}
-              onChange={(v) => setMode(v)}
+              onChange={(v) => setF({ mode: v })}
               data={[
                 { value: 'month', label: 'Month' },
                 { value: 'recent', label: 'Last 14 days' },
@@ -87,14 +105,36 @@ export default function AttendanceIssuesPage() {
       </SectionTitle>
       <StatStrip
         stats={[
-          { key: 'people', label: 'People with issues', value: s?.employees ?? 0 },
-          { key: 'missing', label: 'Missing punches', value: s?.missing ?? 0, ...(s?.missing ? { tone: 'warn' } : {}) },
-          { key: 'absent', label: 'Unexplained absences', value: s?.absent ?? 0, ...(s?.absent ? { tone: 'bad' } : {}) },
+          {
+            key: 'people',
+            label: 'People with issues',
+            value: s?.employees ?? 0,
+            help: 'People with at least one missing punch, unexplained absence or waiting request. Shows everyone.',
+            onClick: () => setF({ show: '' }),
+          },
+          {
+            key: 'missing',
+            label: 'Missing punches',
+            value: s?.missing ?? 0,
+            help: 'Days with a clock-in but no clock-out (or the reverse). Shows the people they belong to.',
+            ...pick('missing'),
+            ...(s?.missing ? { tone: 'warn' } : {}),
+          },
+          {
+            key: 'absent',
+            label: 'Unexplained absences',
+            value: s?.absent ?? 0,
+            help: 'Working days with no attendance and no leave or time request. Unpaid unless explained.',
+            ...pick('absent'),
+            ...(s?.absent ? { tone: 'bad' } : {}),
+          },
           {
             key: 'pending',
             label: 'Requests waiting',
             value: (s?.pendingLeave ?? 0) + (s?.pendingTime ?? 0),
             hint: s?.oldestPendingDays ? `oldest ${s.oldestPendingDays} days` : undefined,
+            help: 'Leave and time requests in this period still waiting for approval. Approvers decide them in Approvals.',
+            ...pick('pending'),
           },
         ]}
       />
@@ -103,8 +143,12 @@ export default function AttendanceIssuesPage() {
         rowKey={(r) => r.employeeId}
         loading={q.loading}
         error={q.error}
-        emptyTitle="No attendance issues"
-        emptyHint="Everyone's punches, absences and requests for this period are in order."
+        emptyTitle={show ? 'Nobody to show' : 'No attendance issues'}
+        emptyHint={
+          show
+            ? 'No one in this period has this kind of issue. Choose another number on the strip to see the rest.'
+            : "Everyone's punches, absences and requests for this period are in order."
+        }
         columns={[
           {
             key: 'emp',

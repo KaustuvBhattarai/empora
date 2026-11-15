@@ -299,8 +299,8 @@ def _enrollment_rows(qs) -> list[dict]:
 def load_enrollment(company_id: str, eid: str) -> dict:
     r = (LrnEnrollment.objects.for_company(company_id).filter(pk=as_uuid(eid))
          .values('id', 'company_id', 'course_id', 'session_id', 'employee_id', 'status', 'workflow_instance_id', 'certificate_file_id',
-                 delivery=F('course__delivery'), pass_mark=F('course__pass_mark'), title=F('course__title'),
-                 questions=_questions_of_course()).first())
+                 'source', delivery=F('course__delivery'), pass_mark=F('course__pass_mark'), title=F('course__title'),
+                 mandatory=F('course__mandatory'), questions=_questions_of_course()).first())
     if not r:
         raise NotFoundError('enrolment not found')
     return plain_row(r)
@@ -440,15 +440,22 @@ def assign_mandatory(user: AuthUser, course_id: str) -> int:
 
 
 def cancel(user: AuthUser, eid: str) -> None:
+    """Cancel an open enrolment: the learner, their managers or HR. Once enrolled in mandatory training (a mandatory
+    course, or an enrolment HR made mandatory) only a manager or HR can cancel it (SEC-A-27 note 7); a learner may still
+    withdraw a request that is waiting for approval."""
     e = load_enrollment(company_id_of(user), parse_uuid(eid))
-    if not enrollment_role(user, e):
+    role = enrollment_role(user, e)
+    if not role:
         raise NotFoundError('enrolment not found')
     if e['status'] not in OPEN:
         raise ConflictError(f"this enrolment is {_status_text(e['status'])}")
+    if role == 'self' and e['status'] == Status.ENROLLED and (e['mandatory'] or e['source'] == Source.MANDATORY):
+        raise ForbiddenError('this training is mandatory; ask your manager or HR if you cannot take it')
     with transaction.atomic():
         LrnEnrollment.objects.filter(pk=e['id']).update(status=Status.CANCELLED)
         if e['status'] == Status.PENDING_APPROVAL:
             cancel_workflow('training_nomination', e['id'])
+        audit('cancel', 'lrn_enrollment', actor_id=user.id, row_id=e['id'], after={'by': role})
 
 
 def record_attendance(user: AuthUser, eid: str, body: dict) -> None:
@@ -472,9 +479,15 @@ def record_attendance(user: AuthUser, eid: str, body: dict) -> None:
         audit('attendance', 'lrn_enrollment', actor_id=user.id, row_id=e['id'], after=b)
 
 
-def complete(user: AuthUser, eid: str) -> None:
-    """Online courses without an assessment are completed by the learner; managers and HR may complete any."""
-    e = load_enrollment(company_id_of(user), parse_uuid(eid))
+def complete(user: AuthUser, eid: str, body: dict | None = None) -> None:
+    """Online courses without an assessment are completed by the learner with evidence: `fileId`, an upload of
+    theirs (purpose training_certificate, such as the provider's certificate or a screenshot of the finished course),
+    kept on the enrolment as its certificate file (SEC-A-27 note 7). Managers and HR may complete any enrolment, with
+    or without a file."""
+    from hajiri.files.store import attach_file
+    b = plain(validate(s.CompleteIn, body or {}))
+    company_id = company_id_of(user)
+    e = load_enrollment(company_id, parse_uuid(eid))
     role = enrollment_role(user, e)
     if not role:
         raise NotFoundError('enrolment not found')
@@ -483,8 +496,19 @@ def complete(user: AuthUser, eid: str) -> None:
             raise ConflictError('pass the assessment to complete this course')
         if e['delivery'] != LrnCourse.Delivery.ONLINE:
             raise ForbiddenError('classroom attendance is recorded by the trainer or HR')
+        if not b.get('fileId'):
+            raise BadRequestError('Attach proof that you finished the course (the certificate, or a screenshot of the '
+                                  'completed course) to mark it complete.')
+    if e['status'] != Status.ENROLLED:
+        raise ConflictError(f"this enrolment is {_status_text(e['status'])}")
     with transaction.atomic():
+        if b.get('fileId'):
+            attach_file(company_id=company_id, file_id=b['fileId'], user_id=user.id, purpose='training_certificate',
+                        attached_to=f"lrn_enrollment:{e['id']}")
+            LrnEnrollment.objects.filter(pk=e['id']).update(certificate_file_id=b['fileId'])
         complete_enrollment(e['id'])
+        audit('complete', 'lrn_enrollment', actor_id=user.id, row_id=e['id'],
+              after={'by': role, **({'evidenceFileId': b['fileId']} if b.get('fileId') else {})})
 
 
 def _my_enrollment(user: AuthUser, eid: str) -> dict:

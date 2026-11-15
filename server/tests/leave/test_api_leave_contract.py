@@ -25,13 +25,16 @@ def test_hourly_preview_request_and_rows(world):
     one_sided = world.sita.get(f'{L}/preview', {k: v for k, v in q.items() if k != 'toTime'})
     assert one_sided.status_code == 400 and one_sided.json()['error'] == 'give both a start and an end time for hourly leave'
 
-    made = world.sita.post(f'{L}/requests', {**q, 'reason': 'dentist', 'attachmentKey': 'REF-1'})
+    # The attachment is an uploaded file's id since SEC-A-13 (it was free text such as 'REF-1').
+    from tests.leave.test_certificates import upload
+    ref = upload(world.sita)
+    made = world.sita.post(f'{L}/requests', {**q, 'reason': 'dentist', 'attachmentKey': ref})
     assert made.status_code == 201, made.json()
     assert made.json()['days'] == 0.25 and made.json()['teamOverlap'] == []
 
     row = world.sita.get(f'{L}/requests', {'scope': 'own'}).json()['requests'][0]
     assert (row['from_time'], row['to_time'], row['hours'], row['days_requested']) == ('10:00', '12:00', '2.00', '0.25')
-    assert row['attachment_key'] == 'REF-1' and row['bridge_days'] == '0.00' and row['bridge_type_id'] is None
+    assert row['attachment_key'] == ref and row['bridge_days'] == '0.00' and row['bridge_type_id'] is None
     assert row['created_at'].endswith('Z') and row['paid'] is True and row['name_en'] and row['emp_code']
 
     off = world.hr.get(f'{L}/team-calendar', {'from': '2026-09-01', 'to': '2026-09-30'}).json()['days']

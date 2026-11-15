@@ -38,11 +38,26 @@ def default_late_penalty() -> dict:
     return validate(LatePenaltyIn, {})
 
 
+class SecondApprovalIn(serializers.Serializer):
+    """How much attendance one person may enter by hand (manual punches and uploads) in a day before a different HR
+    user must approve the rest (SEC-C-03). A change waits when, with what that person applied alone earlier that day, it
+    comes to more than `rows` rows, more than `employees` people or more than `days` attendance dates."""
+    enabled = serializers.BooleanField(default=True)
+    rows = serializers.IntegerField(min_value=1, max_value=2000, default=20)
+    employees = serializers.IntegerField(min_value=1, max_value=2000, default=10)
+    days = serializers.IntegerField(min_value=1, max_value=366, default=5)
+
+
+def default_second_approval() -> dict:
+    return validate(SecondApprovalIn, {})
+
+
 class ExtrasPolicyIn(serializers.Serializer):
     blockLateClockIn = serializers.BooleanField(default=False)
     blockAfterMin = serializers.IntegerField(min_value=0, max_value=240, default=0)
     whosOutScope = serializers.ChoiceField(('team', 'department', 'company'), default='team')
     latePenalty = LatePenaltyIn(default=default_late_penalty)
+    secondApproval = SecondApprovalIn(default=default_second_approval)
 
 
 def _year(**kw) -> serializers.IntegerField:

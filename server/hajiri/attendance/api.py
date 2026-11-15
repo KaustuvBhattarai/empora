@@ -4,7 +4,8 @@ with the signed-in user; each checks roles, the ACTIVE company and manager scope
 """
 from __future__ import annotations
 
-from django.db.models import BooleanField, Exists, ExpressionWrapper, F, IntegerField, OuterRef, Q, Subquery, Sum, Value
+from django.db.models import (BooleanField, Count, Exists, ExpressionWrapper, F, IntegerField, OuterRef, Q, Subquery, Sum,
+                              Value)
 from django.db.models.fields.json import KT
 from django.db.models.functions import Cast, Coalesce, Extract, Floor, Now
 from rest_framework import serializers
@@ -13,7 +14,7 @@ from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_manages, company_id_
 from hajiri.core.clock import npt_today
 from hajiri.core.errors import BadRequestError, ForbiddenError
 from hajiri.core.validation import IsoDateField, plain, validate
-from hajiri.db.models import AttendanceDay, Employee, FieldVisit, PunchEvent, PunchPhoto, WorkBreak
+from hajiri.db.models import AttendanceDay, Employee, EmployeeAssignment, FieldVisit, PunchEvent, PunchPhoto, WorkBreak
 
 from .repo import latest_days
 from .service import INLINE_RECOMPUTE_MAX, date_range, enqueue_recompute, list_days, recompute_day
@@ -35,8 +36,12 @@ RecomputeRangeIn = _serializer('RecomputeRangeIn', {
     'from': IsoDateField(), 'to': IsoDateField()})
 EmployeeRangeIn = _serializer('EmployeeRangeIn', {'employeeId': serializers.UUIDField(), 'from': IsoDateField(),
                                                   'to': IsoDateField()})
+EXCEPTION_FILTERS = ('all', 'missing', 'absent', 'late', 'ot')
 ExceptionsIn = _serializer('ExceptionsIn', {'from': IsoDateField(), 'to': IsoDateField(),
-                                            'status': serializers.CharField(required=False, trim_whitespace=False)})
+                                            'status': serializers.CharField(required=False, trim_whitespace=False),
+                                            'filter': serializers.ChoiceField(EXCEPTION_FILTERS, required=False)})
+RecomputeDaysIn = _serializer('RecomputeDaysIn', {
+    'days': serializers.ListField(child=RecomputeIn(), min_length=1, max_length=500)})
 TodayIn = _serializer('TodayIn', {'date': IsoDateField()})
 
 # Flags that make a day an exception besides being Incomplete or Absent.
@@ -70,6 +75,25 @@ def recompute_range(user: AuthUser, body: dict) -> dict:
     return {'queued': len(ids) * len(dates), 'recomputed': 0}
 
 
+def recompute_days(user: AuthUser, body: dict) -> dict:
+    """POST /attendance/recompute-days {days: [{employeeId, localDate}]}: recalculate the chosen days in one request
+    (the exceptions queue's bulk action). A small batch is recomputed at once; a larger one goes to the worker. Each
+    employee must be someone the user may recompute (the attendance team: anyone in the company; a manager: their
+    team). Locked days are left as they are and counted."""
+    _require(user, *MODULE_ROLES['attendance'], 'manager')
+    b = plain(validate(RecomputeDaysIn, body))
+    pairs = list(dict.fromkeys((d['employeeId'], d['localDate']) for d in b['days']))
+    for employee_id in dict.fromkeys(e for e, _ in pairs):
+        assert_manages(user, employee_id, 'attendance')
+    if len(pairs) > INLINE_RECOMPUTE_MAX:
+        enqueue_recompute(pairs, 'manual')
+        return {'recomputed': 0, 'queued': len(pairs), 'locked': 0}
+    locked = 0
+    for employee_id, local_date in pairs:
+        locked += recompute_day(employee_id, local_date).locked
+    return {'recomputed': len(pairs) - locked, 'queued': 0, 'locked': locked}
+
+
 def days(user: AuthUser, query: dict) -> list[dict]:
     q = plain(validate(EmployeeRangeIn, query))
     assert_manages(user, q['employeeId'], 'attendance')
@@ -98,22 +122,52 @@ def _team(user: AuthUser, company_wide: bool, on_date, employee='employee_id') -
     return Q(**{employee: user.employee_id}) | Q(manages(user.employee_id, F(employee), on_date))
 
 
-def exceptions(user: AuthUser, query: dict) -> list[dict]:
-    """Latest days with anomalies in a range; the attendance team company-wide, a manager for the people they manage."""
+# The queue's filters, applied by the server so the counts and rows cover the whole range (not the first 1,000 rows).
+EXCEPTION_FILTER_Q = {
+    'missing': Q(status=AttendanceDay.Status.INCOMPLETE),
+    'absent': Q(status=AttendanceDay.Status.ABSENT),
+    'late': Q(late_min__gt=0),
+    'ot': Q(flags__contains=[{'kind': 'OTCapExceeded'}]) | Q(flags__contains=[{'kind': 'OTPreapprovalMissing'}]),
+}
+EXCEPTIONS_MAX = 1000
+ATTENDANCE_TEAM = 'Attendance team'
+
+
+def exceptions(user: AuthUser, query: dict) -> dict:
+    """GET /attendance/exceptions -> {'exceptions', 'counts', 'stillIn', 'truncated'}: the latest days with anomalies in
+    a range (the attendance team company-wide, a manager for the people they manage), optionally of one `status` or
+    queue `filter` (missing|absent|late|ot). Today's days that are only incomplete are people still at work: they are
+    left out and counted in `stillIn`. Each row names its owner: the employee's line manager on that day, else the
+    attendance team."""
     _require(user, *MODULE_ROLES['attendance'], 'manager')
     q = validate(ExceptionsIn, query)
     flagged = Q(status__in=(AttendanceDay.Status.INCOMPLETE, AttendanceDay.Status.ABSENT))
     for kind in EXCEPTION_FLAGS:
         flagged |= Q(flags__contains=[{'kind': kind}])
-    qs = (latest_days().for_company(company_id_of(user))
-          .filter(flagged, local_date__range=(q['from'], q['to']), locked_at__isnull=True)
-          .filter(_team(user, has_module(user, 'attendance'), F('local_date'))))
+    open_today = Q(local_date=npt_today(), status=AttendanceDay.Status.INCOMPLETE)
+    scoped = (latest_days().for_company(company_id_of(user))
+              .filter(flagged, local_date__range=(q['from'], q['to']), locked_at__isnull=True)
+              .filter(_team(user, has_module(user, 'attendance'), F('local_date'))))
+    still_in = scoped.filter(open_today).count()
+    qs = scoped.exclude(open_today)
     if q.get('status') is not None:
         qs = qs.filter(status=q['status'])
-    return list(qs.annotate(emp_code=F('employee__emp_code'), name_en=F('employee__name_en'), name_ne=F('employee__name_ne'))
+    counts = qs.aggregate(all=Count('id'), **{k: Count('id', filter=v) for k, v in EXCEPTION_FILTER_Q.items()})
+    if q.get('filter') in EXCEPTION_FILTER_Q:
+        qs = qs.filter(EXCEPTION_FILTER_Q[q['filter']])
+    on_day = EmployeeAssignment.objects.filter(employee_id=OuterRef('employee_id'), valid__contains=OuterRef('local_date'))
+    rows = list(qs.annotate(emp_code=F('employee__emp_code'), name_en=F('employee__name_en'), name_ne=F('employee__name_ne'),
+                            owner_id=Subquery(on_day.values('manager_id')[:1]),
+                            owner_name=Subquery(on_day.values('manager__name_en')[:1]))
                 .order_by('-local_date', 'employee__emp_code')
                 .values('id', 'employee_id', 'emp_code', 'name_en', 'name_ne', 'local_date', 'bs_date', 'status',
-                        'worked_min', 'late_min', 'early_min', 'ot_min', 'flags')[:1000])
+                        'worked_min', 'late_min', 'early_min', 'ot_min', 'flags', 'owner_id', 'owner_name')[:EXCEPTIONS_MAX + 1])
+    for r in rows:
+        manager_id, manager_name = r.pop('owner_id'), r.pop('owner_name')
+        r['owner'] = ({'kind': 'manager', 'employeeId': str(manager_id), 'name': manager_name} if manager_id
+                      else {'kind': 'role', 'role': 'attendance', 'name': ATTENDANCE_TEAM})
+    return {'exceptions': rows[:EXCEPTIONS_MAX], 'counts': counts, 'stillIn': still_in,
+            'truncated': len(rows) > EXCEPTIONS_MAX}
 
 
 DAY_KEYS = ('status', 'first_in', 'last_out', 'late_min', 'worked_min', 'flags')

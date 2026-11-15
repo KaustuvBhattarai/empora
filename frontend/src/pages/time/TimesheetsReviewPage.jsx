@@ -1,6 +1,6 @@
 import { ActionIcon, Alert, Badge, Button, Drawer, Group, SegmentedControl, Select, Stack, Text, Textarea } from '@mantine/core';
 import { IconChevronLeft, IconChevronRight, IconDownload } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { workflow as wfApi } from '../../api';
 import { time as timeApi, hhmmOf, weekStartOf } from '../../api/time';
 import { useAuth } from '../../auth/AuthProvider';
@@ -11,9 +11,15 @@ import { SectionTitle } from '../../components/PageHeader';
 import { addDays, fmtDateShort, fmtMoney, minutesToHm, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { TimesheetBadge, WeekDays } from './parts';
 
 const weekLabel = (ws) => `${fmtDateShort(ws)} to ${fmtDateShort(addDays(ws, 6))}`;
+const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v ?? '');
+const VIEWS = ['approve', 'week', 'history', 'report'];
+const GROUPS = ['project', 'client', 'employee', 'activity', 'day'];
+const STATUSES = ['submitted', 'approved', 'rejected', 'cancelled'];
+const isSubmitted = (p) => p.status === 'submitted' || p.status === 'approved';
 
 /** Logged minus attended, coloured when it is more than an hour off. */
 function Diff({ min }) {
@@ -31,6 +37,8 @@ function ReviewDrawer({ id, onClose, onDecided }) {
   const q = useQuery(() => (id ? timeApi.timesheet(id) : Promise.resolve(null)), [id]);
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(null);
+  const [checkOnly, setCheckOnly] = useState(false);
+  useEffect(() => setCheckOnly(false), [id]);
   const d = q.data;
   const sub = d?.submission;
   const decide = async (kind) => {
@@ -71,10 +79,26 @@ function ReviewDrawer({ id, onClose, onDecided }) {
           </Group>
           <StatStrip
             stats={[
-              { key: 'logged', label: 'Logged', value: minutesToHm(d.totals.roundedMin) },
-              { key: 'attended', label: 'Attended', value: minutesToHm(d.totals.attendanceMin) },
-              { key: 'billable', label: 'Billable', value: minutesToHm(d.totals.billableMin) },
-              { key: 'flags', label: 'Days to check', value: d.totals.flaggedDays, ...(d.totals.flaggedDays ? { tone: 'warn' } : {}) },
+              {
+                key: 'logged',
+                label: 'Logged',
+                value: minutesToHm(d.totals.roundedMin),
+                help: 'Project time logged this week, after rounding.',
+              },
+              {
+                key: 'attended',
+                label: 'Attended',
+                value: minutesToHm(d.totals.attendanceMin),
+                help: 'Time worked in attendance on the same days.',
+              },
+              { key: 'billable', label: 'Billable', value: minutesToHm(d.totals.billableMin), help: 'Logged time on billable entries.' },
+              {
+                key: 'flags',
+                label: 'Days to check',
+                value: d.totals.flaggedDays,
+                help: 'Days where logged time and attendance disagree, or time was logged with no attendance. Highlights them below.',
+                ...(d.totals.flaggedDays ? { onClick: () => setCheckOnly((v) => !v), active: checkOnly, tone: 'warn' } : {}),
+              },
             ]}
           />
           {sub.note ? (
@@ -87,7 +111,7 @@ function ReviewDrawer({ id, onClose, onDecided }) {
               {sub.decision_comment}
             </Alert>
           ) : null}
-          <WeekDays days={d.days} />
+          <WeekDays days={d.days} highlightFlagged={checkOnly} />
           {sub.status === 'submitted' && sub.workflow_instance_id ? (
             <Stack gap="xs">
               <Textarea
@@ -181,12 +205,18 @@ function ToApprove({ onOpen, version }) {
   );
 }
 
+/** Who has submitted a week. URL filters: `week` (its first day; default this week) and `show` = sub|missing. */
 function TeamWeek({ onOpen }) {
   const thisWeek = weekStartOf(todayNpt());
-  const [week, setWeek] = useState(thisWeek);
+  const [f, setF] = useUrlFilters({ week: '', show: '' });
+  const week = isDate(f.week) ? weekStartOf(f.week) : thisWeek;
+  const setWeek = (w) => setF({ week: w === thisWeek ? '' : w });
+  const show = f.show === 'sub' || f.show === 'missing' ? f.show : '';
   const q = useQuery(() => timeApi.teamWeek(week), [week]);
   const people = q.data?.people ?? [];
-  const submitted = people.filter((p) => p.status === 'submitted' || p.status === 'approved').length;
+  const submitted = people.filter(isSubmitted).length;
+  const shown = show === 'sub' ? people.filter(isSubmitted) : show === 'missing' ? people.filter((p) => !isSubmitted(p)) : people;
+  const pick = (key) => ({ onClick: () => setF({ show: show === key ? '' : key }), active: show === key });
   return (
     <Stack gap="md">
       <SectionTitle
@@ -215,19 +245,38 @@ function TeamWeek({ onOpen }) {
       </SectionTitle>
       <StatStrip
         stats={[
-          { key: 'people', label: 'People', value: people.length },
-          { key: 'sub', label: 'Submitted', value: submitted },
+          {
+            key: 'people',
+            label: 'People',
+            value: people.length,
+            help: 'People whose timesheets you review. Shows everyone.',
+            onClick: () => setF({ show: '' }),
+          },
+          {
+            key: 'sub',
+            label: 'Submitted',
+            value: submitted,
+            help: "This week's timesheets sent for approval or already approved.",
+            ...pick('sub'),
+          },
           {
             key: 'missing',
             label: 'Not submitted',
             value: people.length - submitted,
+            help: "People who have not sent this week's timesheet, or whose timesheet was returned or withdrawn.",
+            ...pick('missing'),
             ...(people.length - submitted > 0 ? { tone: 'warn' } : {}),
           },
-          { key: 'hours', label: 'Logged', value: minutesToHm(people.reduce((s, p) => s + p.tracked_min, 0)) },
+          {
+            key: 'hours',
+            label: 'Logged',
+            value: minutesToHm(people.reduce((s, p) => s + p.tracked_min, 0)),
+            help: 'Project time everyone logged this week.',
+          },
         ]}
       />
       <DataTable
-        rows={people}
+        rows={shown}
         rowKey={(r) => r.employee_id}
         loading={q.loading}
         error={q.error}
@@ -279,8 +328,11 @@ function TeamWeek({ onOpen }) {
   );
 }
 
+/** Every timesheet. URL filter: `status` = submitted|approved|rejected|cancelled. */
 function History({ onOpen, version }) {
-  const [status, setStatus] = useState(null);
+  const [f, setF] = useUrlFilters({ status: '' });
+  const status = STATUSES.includes(f.status) ? f.status : null;
+  const setStatus = (v) => setF({ status: v ?? '' });
   const q = useQuery(() => timeApi.timesheets(status ? { status } : undefined), [status, version]);
   return (
     <Stack gap="md">
@@ -346,11 +398,18 @@ function History({ onOpen, version }) {
   );
 }
 
-/** Hours by project, client, person, activity or day, with billable value and budget use; downloadable. */
+/**
+ * Hours by project, client, person, activity or day, with billable value and budget use; downloadable. URL filters:
+ * `from` and `to` (default the last 30 days) and `groupBy` = project|client|employee|activity|day.
+ */
 export function HoursReport() {
-  const [from, setFrom] = useState(addDays(todayNpt(), -29));
-  const [to, setTo] = useState(todayNpt());
-  const [groupBy, setGroupBy] = useState('project');
+  const [uf, setUf] = useUrlFilters({ from: '', to: '', groupBy: 'project' });
+  const from = isDate(uf.from) ? uf.from : addDays(todayNpt(), -29);
+  const to = isDate(uf.to) ? uf.to : todayNpt();
+  const groupBy = GROUPS.includes(uf.groupBy) ? uf.groupBy : 'project';
+  const setFrom = (v) => setUf({ from: v ?? '' });
+  const setTo = (v) => setUf({ to: v ?? '' });
+  const setGroupBy = (v) => setUf({ groupBy: v });
   const f = from ?? todayNpt();
   const t = to ?? todayNpt();
   const q = useQuery(() => timeApi.summary({ from: f, to: t, groupBy }), [f, t, groupBy]);
@@ -395,9 +454,24 @@ export function HoursReport() {
       </Group>
       <StatStrip
         stats={[
-          { key: 'hours', label: 'Hours', value: q.data ? q.data.totals.hours.toFixed(2) : '—' },
-          { key: 'billable', label: 'Billable hours', value: q.data ? q.data.totals.billableHours.toFixed(2) : '—' },
-          { key: 'amount', label: 'Billable amount', value: q.data ? fmtMoney(q.data.totals.billableAmount) : '—' },
+          {
+            key: 'hours',
+            label: 'Hours',
+            value: q.data ? q.data.totals.hours.toFixed(2) : '—',
+            help: 'All hours logged in this period; the table below breaks them down.',
+          },
+          {
+            key: 'billable',
+            label: 'Billable hours',
+            value: q.data ? q.data.totals.billableHours.toFixed(2) : '—',
+            help: 'Hours on billable entries.',
+          },
+          {
+            key: 'amount',
+            label: 'Billable amount',
+            value: q.data ? fmtMoney(q.data.totals.billableAmount) : '—',
+            help: 'The value of the billable hours at their billing rates.',
+          },
         ]}
       />
       {q.data?.rounding.step ? (
@@ -480,10 +554,12 @@ export function HoursReport() {
   );
 }
 
-/** Managers review their team's timesheets; HR sees everyone. */
+/** Managers review their team's timesheets; HR sees everyone. URL filter: `view` = approve|week|history|report. */
 export default function TimesheetsReviewPage() {
   const { hasRole } = useAuth();
-  const [view, setView] = useState('approve');
+  const [f, setF] = useUrlFilters({ view: 'approve' });
+  const view = VIEWS.includes(f.view) ? f.view : 'approve';
+  const setView = (v) => setF({ view: v });
   const [open, setOpen] = useState(null);
   const [version, setVersion] = useState(0);
   return (

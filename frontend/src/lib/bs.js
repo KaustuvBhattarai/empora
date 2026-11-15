@@ -1,7 +1,16 @@
 import { adToBs, bsToAd, daysInBsMonth, supportedBsYears, weekdayOf } from '@/lib/bs-calendar';
 
-/** Cells for a BS month grid, padded to full weeks starting Sunday (Nepal's week starts Sunday; Saturday is off). */
-export function bsMonthGrid(year, month) {
+/**
+ * Cells for a BS month grid, padded to full weeks starting Sunday (Nepal's week starts Sunday). Each cell's `weeklyOff`
+ * marks the weekdays in `weeklyOffDays` (0 = Sunday … 6 = Saturday), by default Saturday, Nepal's public weekly
+ * holiday. Pages that show a person's or a team's days pass the real ones (GET /shifts/calendar gives them, and its
+ * per-day `weeklyOff` also follows the roster); `saturday` stays for the date picker.
+ */
+export function bsMonthGrid(year, month, weeklyOffDays = [6]) {
+  const cell = (ad, bs, inMonth) => {
+    const weekday = weekdayOf(ad);
+    return { ad, bs, weekday, saturday: weekday === 6, weeklyOff: weeklyOffDays.includes(weekday), inMonth };
+  };
   const days = daysInBsMonth(year, month);
   const cells = [];
   const firstAd = bsToAd({ year, month, day: 1 });
@@ -9,18 +18,18 @@ export function bsMonthGrid(year, month) {
   for (let i = lead; i > 0; i--) {
     const ad = shiftAd(firstAd, -i);
     const bs = safe(ad);
-    if (bs) cells.push({ ad, bs, weekday: weekdayOf(ad), saturday: weekdayOf(ad) === 6, inMonth: false });
+    if (bs) cells.push(cell(ad, bs, false));
   }
   for (let day = 1; day <= days; day++) {
     const ad = bsToAd({ year, month, day });
-    cells.push({ ad, bs: { year, month, day }, weekday: weekdayOf(ad), saturday: weekdayOf(ad) === 6, inMonth: true });
+    cells.push(cell(ad, { year, month, day }, true));
   }
   while (cells.length % 7 !== 0) {
     const last = cells[cells.length - 1];
     const ad = shiftAd(last.ad, 1);
     const bs = safe(ad);
     if (!bs) break;
-    cells.push({ ad, bs, weekday: weekdayOf(ad), saturday: weekdayOf(ad) === 6, inMonth: false });
+    cells.push(cell(ad, bs, false));
   }
   return cells;
 }

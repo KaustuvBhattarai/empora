@@ -72,7 +72,8 @@ export const learning = {
   assignMandatory: (courseId) => post(`/learning/courses/${courseId}/assign-mandatory`),
   cancel: (id) => post(`/learning/enrollments/${id}/cancel`),
   attendance: (id, attended) => post(`/learning/enrollments/${id}/attendance`, { attended }),
-  complete: (id) => post(`/learning/enrollments/${id}/complete`),
+  // A learner completes an online course without an assessment with evidence: { fileId } of a training_certificate upload.
+  complete: (id, b) => post(`/learning/enrollments/${id}/complete`, b),
   assessment: (id) => get(`/learning/enrollments/${id}/assessment`),
   attempt: (id, answers) => post(`/learning/enrollments/${id}/attempts`, { answers }),
   feedback: (id, rating, comment) => post(`/learning/enrollments/${id}/feedback`, { rating, comment }),

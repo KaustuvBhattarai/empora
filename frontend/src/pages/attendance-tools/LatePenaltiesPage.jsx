@@ -20,6 +20,7 @@ import { adToBs } from '@/lib/bs-calendar';
 import { useEffect, useState } from 'react';
 import { leave as leaveApi } from '../../api';
 import { attendanceTools } from '../../api/attendanceTools';
+import { useAuth } from '../../auth/AuthProvider';
 import { BsMonthPicker } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { StatStrip } from '../../components/Kpi';
@@ -27,17 +28,39 @@ import { SectionTitle } from '../../components/PageHeader';
 import { bsMonthLabel, fmtDateShort, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
-/** HR: attendance rules (late penalty, blocking late clock-ins, who's out) and the monthly late-arrival penalty run. */
+const unpaidOf = (l) => (l.applied ? l.applied.unpaidDays : l.unpaidDays);
+// The people behind each number on the strip.
+const SHOW = {
+  due: (l) => l.penaltyDays > 0 && !l.applied,
+  applied: (l) => !!l.applied,
+  unpaid: (l) => unpaidOf(l) > 0,
+};
+
+/**
+ * HR: attendance rules (late penalty, blocking late clock-ins, who's out) and the monthly late-arrival penalty run. URL
+ * filters: `month` = the BS month as YYYY-MM (default the current month) and `show` = due|applied|unpaid, set by the
+ * numbers on the strip.
+ */
 export default function LatePenaltiesPage() {
   const now = adToBs(todayNpt());
-  const [month, setMonth] = useState({ year: now.year, month: now.month });
+  const [f, setF] = useUrlFilters({ month: '', show: '' });
+  const mm = /^(\d{4})-(\d{2})$/.exec(f.month);
+  const month =
+    mm && Number(mm[2]) >= 1 && Number(mm[2]) <= 12 ? { year: Number(mm[1]), month: Number(mm[2]) } : { year: now.year, month: now.month };
+  const setMonth = (v) =>
+    setF({ month: v.year === now.year && v.month === now.month ? '' : `${v.year}-${String(v.month).padStart(2, '0')}` });
+  const show = SHOW[f.show] ? f.show : '';
   const policy = useQuery(() => attendanceTools.policy(), []);
   const types = useQuery(() => leaveApi.types(), []);
   const lines = useQuery(() => attendanceTools.penalties(month.year, month.month), [month.year, month.month]);
+  const { hasRole } = useAuth();
+  const isAdmin = hasRole('admin');
   const [draft, setDraft] = useState(null);
+  const [limitReason, setLimitReason] = useState('');
   const [saving, setSaving] = useState(false);
   const [selected, setSelected] = useState(new Set());
   const [applying, setApplying] = useState(false);
@@ -51,12 +74,22 @@ export default function LatePenaltiesPage() {
     setSelected(new Set());
   }, [month.year, month.month]);
 
+  // The second-approval limits (SEC-C-03): only an administrator changes them, with a reason to switch off or raise.
+  const savedLimits = policy.data?.policy?.secondApproval;
+  const limits = draft?.secondApproval;
+  const setLimit = (k, v) => setDraft((d) => d && { ...d, secondApproval: { ...d.secondApproval, [k]: v } });
+  const weakened = !!(
+    savedLimits &&
+    limits &&
+    ((savedLimits.enabled && !limits.enabled) || (limits.enabled && ['rows', 'employees', 'days'].some((k) => limits[k] > savedLimits[k])))
+  );
   const save = async () => {
     if (!draft) return;
     setSaving(true);
     try {
-      const r = await attendanceTools.savePolicy(draft);
+      const r = await attendanceTools.savePolicy(weakened ? { ...draft, reason: limitReason.trim() } : draft);
       policy.setData(r);
+      setLimitReason('');
       toast.ok('Attendance rules saved.');
       await lines.reload();
     } catch (e) {
@@ -70,7 +103,9 @@ export default function LatePenaltiesPage() {
   const paidTypes = (types.data?.types ?? []).filter((t) => t.paid && !['MATERNITY', 'PATERNITY', 'MOURNING'].includes(t.code));
 
   const rows = lines.data?.lines ?? [];
-  const due = rows.filter((l) => l.penaltyDays > 0 && !l.applied);
+  const due = rows.filter(SHOW.due);
+  const shown = show ? rows.filter(SHOW[show]) : rows;
+  const pick = (key) => ({ onClick: () => setF({ show: show === key ? '' : key }), active: show === key });
   const locked = !!lines.data?.locked;
   const enabled = !!lines.data?.rule.enabled;
   const apply = async (ids) => {
@@ -189,6 +224,72 @@ export default function LatePenaltiesPage() {
         )}
       </Paper>
 
+      {limits ? (
+        <Paper withBorder radius="lg" p="lg">
+          <SectionTitle
+            hint="Attendance one person enters by hand in a day (manual punches and uploads together) applies at once up to these limits; anything beyond waits for a different HR user to approve it in Approvals."
+            actions={
+              isAdmin ? (
+                <Button size="xs" loading={saving} disabled={weakened && limitReason.trim().length < 10} onClick={save}>
+                  Save
+                </Button>
+              ) : undefined
+            }
+          >
+            Second person for bulk and manual attendance changes
+          </SectionTitle>
+          <Stack gap="sm">
+            <Switch
+              label="Ask a second HR user beyond the limits"
+              checked={limits.enabled}
+              disabled={!isAdmin}
+              onChange={(e) => setLimit('enabled', e.currentTarget.checked)}
+            />
+            <SimpleGrid cols={{ base: 1, sm: 3 }}>
+              <NumberInput
+                label="Rows a day"
+                description="Manual punches and upload rows"
+                min={1}
+                max={2000}
+                value={limits.rows}
+                onChange={(v) => setLimit('rows', Number(v) || 1)}
+                disabled={!isAdmin || !limits.enabled}
+              />
+              <NumberInput
+                label="People a day"
+                min={1}
+                max={2000}
+                value={limits.employees}
+                onChange={(v) => setLimit('employees', Number(v) || 1)}
+                disabled={!isAdmin || !limits.enabled}
+              />
+              <NumberInput
+                label="Attendance dates a day"
+                min={1}
+                max={366}
+                value={limits.days}
+                onChange={(v) => setLimit('days', Number(v) || 1)}
+                disabled={!isAdmin || !limits.enabled}
+              />
+            </SimpleGrid>
+            {weakened ? (
+              <TextInput
+                label="Reason"
+                required
+                description="Switching this off or raising a limit is recorded with your reason and sent to the other administrators (at least 10 characters)."
+                value={limitReason}
+                onChange={(e) => setLimitReason(e.currentTarget.value)}
+              />
+            ) : null}
+            {!isAdmin ? (
+              <Text size="xs" c="dimmed">
+                Only an administrator can change these limits.
+              </Text>
+            ) : null}
+          </Stack>
+        </Paper>
+      ) : null}
+
       <Stack gap="md">
         <SectionTitle
           hint="Late days per person for the month and what the penalty would be. Apply before running payroll; unpaid days are deducted in the pay run."
@@ -220,23 +321,43 @@ export default function LatePenaltiesPage() {
         ) : null}
         <StatStrip
           stats={[
-            { key: 'late', label: 'People late', value: rows.length },
+            {
+              key: 'late',
+              label: 'People late',
+              value: rows.length,
+              help: 'People who arrived after their shift start and grace time at least once this month. Shows everyone.',
+              onClick: () => setF({ show: '' }),
+            },
             {
               key: 'due',
               label: 'Penalties to apply',
               value: enabled ? due.length : 0,
+              help: 'People whose late days reached the penalty count and whose penalty is not applied yet.',
+              ...pick('due'),
               ...(due.length && enabled ? { tone: 'warn' } : {}),
             },
-            { key: 'applied', label: 'Applied', value: rows.filter((l) => l.applied).length },
-            { key: 'unpaid', label: 'Unpaid days', value: rows.reduce((s, l) => s + (l.applied ? l.applied.unpaidDays : l.unpaidDays), 0) },
+            {
+              key: 'applied',
+              label: 'Applied',
+              value: rows.filter(SHOW.applied).length,
+              help: 'People whose penalty for this month has been applied (deducted from leave or unpaid).',
+              ...pick('applied'),
+            },
+            {
+              key: 'unpaid',
+              label: 'Unpaid days',
+              value: rows.reduce((s, l) => s + unpaidOf(l), 0),
+              help: 'Penalty days not covered by paid leave, so deducted from pay. Shows the people they belong to.',
+              ...pick('unpaid'),
+            },
           ]}
         />
         <DataTable
-          rows={rows}
+          rows={shown}
           rowKey={(l) => l.employeeId}
           loading={lines.loading}
           error={lines.error}
-          emptyTitle="Nobody was late this month"
+          emptyTitle={show ? 'Nobody to show' : 'Nobody was late this month'}
           emptyHint="Late days come from attendance: arrivals after the shift start and its grace time."
           selectable={enabled && !locked}
           selected={selected}

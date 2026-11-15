@@ -1,11 +1,12 @@
 """
 Leave accrual (port of apps/api/src/modules/leave/accrual.ts, plan §10.6, Labour Act Sec 42-44, 49):
 
-- worked_days basis (home leave): worked days / N, fractions carried in the numeric ledger;
+- worked_days basis (home leave): worked days / N, fractions carried in the numeric ledger; when the attendance of an
+  accrued month changes, the next run (the daily catch-up covers the fiscal year) trues the month up by an adjustment;
 - monthly basis (sick leave): accrual_days per month; nothing for a month the employee joined part-way (Sec 44 proviso);
 - annual basis (casual): allocated once per fiscal year, pro-rated for joiners (allocate_annual_leave);
 - caps: balance above max_balance is expired (and HR is told, so it can be paid out under Sec 49(3) if encashable);
-- substitute leave past expires_on lapses.
+- substitute leave past expires_on lapses, and so does carried-forward leave past its expiry (year_end.py).
 Every posting is idempotent.
 """
 from __future__ import annotations
@@ -23,6 +24,7 @@ from hajiri.db.models import AttendanceDay, Employee, LeaveLedger, LeaveType
 from hajiri.notifications.service import notify
 
 from .service import ZERO, Reason, day, dec, fixed, iso, latest_days, num, round2, type_rows
+from .year_end import expire_carried_leave
 
 Basis = LeaveType.AccrualBasis
 WORKED = (AttendanceDay.Status.PRESENT, AttendanceDay.Status.WFH)
@@ -69,13 +71,19 @@ def run_monthly_accrual(company_id: str, bs_year: int, bs_month: int) -> dict:
         for t in types:
             if not _applies(t, emp['gender']):
                 continue
-            if LeaveLedger.objects.filter(employee_id=emp_id, leave_type_id=t['id'], reason__in=(Reason.ACCRUAL, Reason.ALLOCATION),
-                                          note=key(emp_id, t['id'])).exists():
-                continue
-            delta = 0.0
+            posted = LeaveLedger.objects.filter(employee_id=emp_id, leave_type_id=t['id'], reason__in=(Reason.ACCRUAL, Reason.ALLOCATION),
+                                                note=key(emp_id, t['id'])).exists()
             if t['accrual_basis'] == Basis.WORKED_DAYS:
                 per = t['accrual_per_worked_days'] if t['accrual_per_worked_days'] is not None else 20
-                delta = round2((worked_days / per) * num(t['accrual_days']))
+                target = round2((worked_days / per) * num(t['accrual_days']))
+                if posted:
+                    # Attendance of an accrued month changed since (a correction, a late punch, approved leave): the
+                    # month's accrual is trued up by an adjustment for the difference, once per change.
+                    postings += _true_up_worked_days(emp_id, t, key(emp_id, t['id']), target, end_ad)
+                    continue
+                delta = target
+            elif posted:
+                continue
             elif t['accrual_basis'] == Basis.MONTHLY:
                 delta = num(t['accrual_days'])
                 # First year of service: a month counts once the employee was there for all of it.
@@ -103,8 +111,24 @@ def run_monthly_accrual(company_id: str, bs_year: int, bs_month: int) -> dict:
                                         'excess should be paid out (Sec 49(3)).',
                                    payload={'leaveTypeId': t['id'], 'excess': excess})
     postings += allocate_annual_leave(company_id, end_ad)
-    expired = expire_substitute_leave(company_id, end_ad)
+    expired = expire_substitute_leave(company_id, end_ad) + expire_carried_leave(company_id, end_ad)
     return {'employees': len(emps), 'postings': postings, 'expired': expired, 'bsYear': bs_year, 'bsMonth': bs_month}
+
+
+def _true_up_worked_days(emp_id: str, t: dict, month_key: str, target: float, end_ad: str) -> int:
+    """Post the difference between a month's worked-days accrual as it stands now and what was posted for it (the
+    accrual plus earlier true-ups), as an adjustment. Idempotent: with nothing changed the difference is zero."""
+    rows = LeaveLedger.objects.filter(employee_id=emp_id, leave_type_id=t['id'])
+    done = num(rows.filter(Q(reason=Reason.ACCRUAL, note=month_key) | Q(reason=Reason.ADJUSTMENT, note__startswith=f'{month_key}:true-up'))
+               .aggregate(s=Sum('delta_days'))['s'])
+    diff = round2(target - done)
+    if abs(diff) < 0.01:
+        return 0
+    n = rows.filter(reason=Reason.ADJUSTMENT, note__startswith=f'{month_key}:true-up').count()
+    LeaveLedger.objects.create(employee_id=emp_id, leave_type_id=t['id'], effective_date=day(end_ad), delta_days=dec(diff),
+                               reason=Reason.ADJUSTMENT, ref_type='accrual',
+                               note=f'{month_key}:true-up:{n + 1}')
+    return 1
 
 
 def _months_since(from_ad: str, to_ad: str) -> int:

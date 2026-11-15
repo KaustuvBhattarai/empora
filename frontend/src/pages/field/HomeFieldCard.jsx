@@ -70,7 +70,9 @@ export function HomeFieldCard({ onChange }) {
         ...(photo ? { photo } : {}),
         ...pos,
       });
-      toast.ok(r.message);
+      // A visit can start without clocking in (an unregistered device, or after the late clock-in cut-off).
+      if (r.clockInRefused) toast.info(r.message, 'Visit started, not clocked in');
+      else toast.ok(r.message);
       if (pos.lat === undefined) toast.info('Location was not available, so the visit was saved without it.');
       setVisitOpen(false);
       setCamera(false);

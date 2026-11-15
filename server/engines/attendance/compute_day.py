@@ -19,6 +19,18 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
     employee_id, local_date, shift, ctx, policy = inp.employee_id, inp.local_date, inp.shift, inp.ctx, inp.policy
     flags: list[Flag] = []
 
+    if not shift and ctx.rest_day:
+        # A roster "Off" cell for someone without a regular shift is their weekly off, not a day with no schedule.
+        # With no shift there is no window to measure work in, so punches that day are flagged for a roster fix.
+        midnight = local_midnight_ms(local_date)
+        that_day = sort_punches(p for p in inp.punches if midnight <= p.at < midnight + DAY_MIN * MIN_MS)
+        return _finalize(dict(
+            employee_id=employee_id, local_date=local_date, shift_code=None, status='WeeklyOff', window=None,
+            scheduled_min=0, first_in_ms=None, last_out_ms=None, worked_min=0, break_min=0, late_min=0, early_min=0,
+            ot=no_ot('weekly_off', policy.ot.multiplier_working),
+            flags=(Flag('OffDayPunches', count=len(that_day)),) if that_day else (), pairs=(), punch_ids=(),
+        ), [], inp)
+
     if not shift:
         return _finalize(dict(
             employee_id=employee_id, local_date=local_date, shift_code=None, status='OffShift', window=None,

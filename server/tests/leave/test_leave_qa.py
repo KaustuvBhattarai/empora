@@ -53,7 +53,8 @@ def test_payroll_locked_day_blocks_requests_approval_and_cancellation(qa):
     inst = instance_of(r2.json()['id'])
     ap = qa.ram.post(f'/api/v1/workflow/{inst}/approve', {})
     assert ap.status_code == 409
-    assert ap.json()['error'] == 'the leave falls in a payroll-locked period; reject it and let HR raise an adjustment'
+    assert ap.json()['error'] == ('the leave falls in a payroll-locked period, so its days can no longer change; reject it, '
+                                  'and HR can adjust the leave balance and correct any pay difference in a later pay run')
     assert ledger_balance(sita, t('HOME')) == 20
     assert one('SELECT state FROM workflow_instance WHERE id = %s', [inst]) == {'state': 'pending'}
     rj = qa.ram.post(f'/api/v1/workflow/{inst}/reject', {'reason': 'period closed'})
@@ -69,7 +70,9 @@ def test_cancelling_approved_leave_in_a_locked_period_is_refused(qa):
     if not rows("SELECT 1 AS x FROM attendance_day WHERE employee_id = %s AND local_date = '2026-12-10'", [sita]):
         attendance(sita, '2026-12-10', 'OnLeave', locked=True)
     c = qa.sita.post(f"{L}/requests/{r.json()['id']}/cancel", {})
-    assert c.status_code == 409 and c.json()['error'] == 'leave falls in a payroll-locked period; ask HR for an adjustment'
+    assert c.status_code == 409 and c.json()['error'] == ('leave falls in a payroll-locked period, so it can no longer be '
+                                                          'cancelled; HR can adjust the leave balance and correct any pay '
+                                                          'difference in a later pay run')
     assert ledger_balance(sita, t('HOME')) == 19
 
 

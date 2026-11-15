@@ -124,7 +124,8 @@ def apply_decision(request_id: str, state: str, ctx: DecisionContext) -> None:
     if state == Status.APPROVED:
         # Payroll may have locked the day after the request was filed; a correction must not slip into a locked period.
         if is_attendance_locked(employee_id, local_date):
-            raise ConflictError('this day is now locked by payroll; reject the request and let HR raise a supplementary correction')
+            raise ConflictError('this day is now locked by payroll, so the correction cannot be applied; reject the request, '
+                                'and HR can correct any pay difference in a later pay run (supplementary or arrears)')
     RegularisationRequest.objects.filter(pk=rr.pk).update(status=state, decided_at=Now())
     if state == Status.APPROVED:
         if rr.kind == Kind.MISSED_PUNCH and rr.punch_time:
@@ -223,7 +224,8 @@ def create_request(user: AuthUser, body: dict) -> dict:
             if n >= pol['monthlyCap']:
                 raise BadRequestError(f"monthly limit of {pol['monthlyCap']} corrections reached; contact HR")
     if is_attendance_locked(employee_id, b['localDate']):
-        raise ConflictError('this day is locked by payroll; HR must raise a supplementary correction')
+        raise ConflictError('this day is locked by payroll, so it can no longer be corrected; if your pay for it was wrong, '
+                            'ask HR to correct it in a later pay run')
     if requests.filter(employee_id=employee_id, local_date=b['localDate'], kind=kind, status=Status.PENDING).exists():
         raise ConflictError('a pending request of this kind already exists for that day')
 
@@ -328,7 +330,8 @@ def manual_punch(user: AuthUser, body: dict) -> dict:
     if emp_code is None:
         raise NotFoundError('employee not found')
     if is_attendance_locked(b['employeeId'], b['localDate']):
-        raise ConflictError('this day is locked by payroll; raise a supplementary correction instead')
+        raise ConflictError('this day is locked by payroll, so its attendance can no longer change; correct any pay '
+                            'difference in a later pay run (supplementary or arrears)')
     at = datetime.combine(date.fromisoformat(b['localDate']), time.fromisoformat(b['time']), tzinfo=PUNCH_TZ)
     with transaction.atomic():
         device = ensure_pseudo_device(company_id, 'MANUAL')

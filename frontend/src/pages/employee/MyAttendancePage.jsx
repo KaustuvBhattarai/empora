@@ -14,6 +14,8 @@ import { adSpanLabel } from '../../components/BsDatePicker';
 import { bsMonthLabel, fmtDateLong, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { describeFlag, sourceLabel } from './HomePage';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
 import { LatePenaltyNote } from '../attendance-tools/HomeAttendanceExtras';
@@ -112,12 +114,38 @@ export function CorrectionForm({ employeeId, date, onDone }) {
   );
 }
 
+const CORRECTION_KIND = {
+  wfh: 'Work from home',
+  missed_punch: 'Missed punch',
+  on_duty: 'On duty elsewhere',
+  half_day: 'Half day',
+  shift_change: 'Shift change',
+};
+const correctionLabel = (r) => {
+  const base = CORRECTION_KIND[r.kind] ?? r.kind.replace(/_/g, ' ');
+  if (!r.punch_time) return base;
+  const dir = r.punch_direction === 'in' ? 'clock-in' : r.punch_direction ? 'clock-out' : '';
+  return `${base}, ${dir ? `${dir} ` : ''}at ${fmtTime(r.punch_time)}`;
+};
+const CORRECTION_STATUS = { pending: 'Waiting', approved: 'Approved', rejected: 'Rejected', cancelled: 'Cancelled' };
+
+/**
+ * The employee's own month. URL filters: `month` = the BS month as YYYY-MM (default the current month) and `show` =
+ * present|late|leave|absent|missing|ot, which highlights those days in the calendar (the numbers on the strip set it).
+ */
 export default function MyAttendancePage() {
   const { user } = useAuth();
   const [params] = useSearchParams();
   const todayIso = todayNpt();
   const todayBs = safe(todayIso);
-  const [ym, setYm] = useState({ year: todayBs?.year ?? 2083, month: todayBs?.month ?? 1 });
+  const [f, setF] = useUrlFilters({ month: '', show: '' });
+  const ym = useMemo(() => {
+    const m = /^(\d{4})-(\d{2})$/.exec(f.month);
+    if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) return { year: Number(m[1]), month: Number(m[2]) };
+    return { year: todayBs?.year ?? 2083, month: todayBs?.month ?? 1 };
+  }, [f.month, todayBs?.year, todayBs?.month]);
+  const setYm = ({ year, month }) =>
+    setF({ month: todayBs && year === todayBs.year && month === todayBs.month ? '' : `${year}-${String(month).padStart(2, '0')}` });
   const bounds = useMemo(() => {
     try {
       return bsMonthBounds(ym.year, ym.month);
@@ -135,13 +163,20 @@ export default function MyAttendancePage() {
   const cal = useQuery(() => shiftApi.calendar(bounds.startAd, bounds.endAd, employeeId), [employeeId, bounds?.startAd], {
     enabled: !!employeeId && !!bounds,
   });
+  const regs = useQuery(() => regApi.list({ scope: 'own', from: bounds.startAd, to: bounds.endAd }), [employeeId, bounds?.startAd], {
+    enabled: !!employeeId && !!bounds,
+  });
   const [selected, setSelected] = useState(null);
   const [correct, setCorrect] = useState(false);
+  const [withdraw, setWithdraw] = useState(null);
   useEffect(() => {
     if (params.get('correct')) {
       setSelected(todayNpt());
       setCorrect(true);
+      // Drop it from the URL so that a later filter change (month, highlighted days) does not reopen the form.
+      setF({ correct: '' });
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
   const byDate = new Map((days.data?.days ?? []).map((d) => [d.local_date, d]));
@@ -151,24 +186,54 @@ export default function MyAttendancePage() {
     pByDate.set(k, [...(pByDate.get(k) ?? []), p]);
   }
   const holidays = holidayMap(cal.data?.days);
+  // Days off follow the employee's roster and weekly-off days (the server's calendar), not a fixed Saturday.
+  const offDays = cal.data?.weeklyOffDays;
+  const offKey = (offDays ?? [6]).join(',');
+  const offByDate = new Map((cal.data?.days ?? []).map((d) => [d.date, d.weeklyOff]));
   const grid = useMemo(() => {
     try {
-      return bsMonthGrid(ym.year, ym.month);
+      return bsMonthGrid(ym.year, ym.month, offKey ? offKey.split(',').map(Number) : []);
     } catch {
       return [];
     }
-  }, [ym]);
+  }, [ym, offKey]);
+  const isOff = (c) => offByDate.get(c.ad) ?? c.weeklyOff;
   const sel = selected ? byDate.get(selected) : undefined;
   const selPunches = selected ? (pByDate.get(selected) ?? []) : [];
   const statusOf = (d) =>
     liveStatus(d.status, { date: d.local_date, today: todayIso, lastOut: d.last_out, firstIn: d.first_in }) ?? d.status;
 
   const rows = days.data?.days ?? [];
-  const count = (...s) => rows.filter((d) => s.includes(statusOf(d))).length;
-  const lateDays = rows.filter((d) => d.late_min > 0).length;
+  // One rule per number on the strip; the same rule highlights its days in the calendar.
+  const SHOW = {
+    present: (d) => ['Present', 'WFH', 'HalfDay', 'Working'].includes(statusOf(d)),
+    late: (d) => d.late_min > 0,
+    leave: (d) => ['OnLeave', 'HalfDayLeave'].includes(statusOf(d)),
+    absent: (d) => statusOf(d) === 'Absent',
+    missing: (d) => statusOf(d) === 'Incomplete',
+    ot: (d) => (d.ot_min ?? 0) > 0,
+  };
+  const show = SHOW[f.show] ? f.show : '';
+  const n = (k) => rows.filter(SHOW[k]).length;
+  const lateDays = n('late');
   const otMin = rows.reduce((a, d) => a + (d.ot_min ?? 0), 0);
-  const missing = count('Incomplete');
-  const absent = count('Absent');
+  const missing = n('missing');
+  const absent = n('absent');
+  const highlighted = (ad) => {
+    const d = byDate.get(ad);
+    return !!show && !!d && SHOW[show](d);
+  };
+  const stat = (key, label, value, help, extra = {}) => ({
+    key,
+    label,
+    value,
+    help,
+    onClick: () => setF({ show: show === key ? '' : key }),
+    active: show === key,
+    ...extra,
+  });
+  const corrections = regs.data?.requests ?? [];
+  const dayCorrections = selected ? corrections.filter((r) => r.local_date === selected) : [];
 
   return (
     <Stack gap="lg">
@@ -200,15 +265,30 @@ export default function MyAttendancePage() {
       />
 
       <StatStrip
+        label="This month"
         stats={[
-          { key: 'present', label: 'Present days', value: count('Present', 'WFH', 'HalfDay', 'Working') },
-          { key: 'late', label: 'Late days', value: lateDays, ...(lateDays > 0 ? { tone: 'warn' } : {}) },
-          { key: 'leave', label: 'On leave', value: count('OnLeave', 'HalfDayLeave') },
-          { key: 'absent', label: 'Absent', value: absent, ...(absent > 0 ? { tone: 'bad' } : {}) },
-          { key: 'missing', label: 'Missing clock-out', value: missing, ...(missing > 0 ? { tone: 'warn' } : {}) },
-          { key: 'ot', label: 'Overtime', value: minutesToHm(otMin) },
+          stat('present', 'Present days', n('present'), 'Days you worked, from home, or a half day.'),
+          stat(
+            'late',
+            'Late days',
+            lateDays,
+            'Days you clocked in after your shift start and grace time.',
+            lateDays > 0 ? { tone: 'warn' } : {},
+          ),
+          stat('leave', 'On leave', n('leave'), 'Days of full-day or half-day leave.'),
+          stat('absent', 'Absent', absent, 'Working days with no attendance and no leave.', absent > 0 ? { tone: 'bad' } : {}),
+          stat('missing', 'Missing clock-out', missing, 'Days with a clock-in but no clock-out.', missing > 0 ? { tone: 'warn' } : {}),
+          stat('ot', 'Overtime', minutesToHm(otMin), 'Overtime found from your punches this month, before approval.'),
         ]}
       />
+      {show ? (
+        <Text size="sm" c="dimmed">
+          Highlighting {n(show)} {n(show) === 1 ? 'day' : 'days'} in the calendar.{' '}
+          <Button variant="subtle" size="compact-sm" onClick={() => setF({ show: '' })}>
+            Show all
+          </Button>
+        </Text>
+      ) : null}
       <LatePenaltyNote bsYear={ym.year} bsMonth={ym.month} />
 
       <Paper withBorder p="sm" style={{ overflowX: 'auto' }}>
@@ -250,10 +330,10 @@ export default function MyAttendancePage() {
                   textAlign: 'left',
                   font: 'inherit',
                   color: 'inherit',
-                  border: isSel ? '1px solid var(--hj-hydro)' : '1px solid var(--hj-line-soft)',
-                  boxShadow: isSel ? '0 0 0 1px var(--hj-hydro)' : undefined,
-                  background: c.saturday || hol?.off ? 'var(--hj-canvas)' : 'var(--hj-surface)',
-                  opacity: c.inMonth ? 1 : 0.35,
+                  border: isSel || highlighted(c.ad) ? '1px solid var(--hj-hydro)' : '1px solid var(--hj-line-soft)',
+                  boxShadow: isSel || highlighted(c.ad) ? '0 0 0 1px var(--hj-hydro)' : undefined,
+                  background: isOff(c) || hol?.off ? 'var(--hj-canvas)' : 'var(--hj-surface)',
+                  opacity: !c.inMonth ? 0.35 : show && !highlighted(c.ad) ? 0.55 : 1,
                   cursor: c.inMonth ? 'pointer' : 'default',
                   display: 'flex',
                   flexDirection: 'column',
@@ -266,7 +346,7 @@ export default function MyAttendancePage() {
                     fw={isToday ? 800 : 650}
                     lh={1}
                     className="num"
-                    c={isToday ? 'var(--hj-on-hydro)' : c.saturday || hol?.off ? 'var(--hj-bad)' : 'inherit'}
+                    c={isToday ? 'var(--hj-on-hydro)' : isOff(c) || hol?.off ? 'var(--hj-bad)' : 'inherit'}
                     style={
                       isToday
                         ? {
@@ -323,6 +403,63 @@ export default function MyAttendancePage() {
           })}
         </div>
       </Paper>
+
+      {corrections.length ? (
+        <Paper withBorder p="md">
+          <Text fw={600} mb="xs">
+            Your correction requests this month
+          </Text>
+          <Stack gap={0}>
+            {corrections.map((r, i) => (
+              <Group
+                key={r.id}
+                justify="space-between"
+                wrap="wrap"
+                gap="xs"
+                py={8}
+                style={i > 0 ? { borderTop: '1px solid var(--hj-line-soft)' } : undefined}
+              >
+                <div>
+                  <Text size="sm" fw={500}>
+                    {fmtDateLong(r.local_date)}: {correctionLabel(r)}
+                  </Text>
+                  {r.reason ? (
+                    <Text size="xs" c="dimmed" lineClamp={1}>
+                      {r.reason}
+                    </Text>
+                  ) : null}
+                </div>
+                <Group gap="xs" wrap="nowrap">
+                  <StatusBadge status={r.status} label={CORRECTION_STATUS[r.status] ?? r.status} />
+                  {r.status === 'pending' ? (
+                    <Button size="xs" variant="subtle" color="red" onClick={() => setWithdraw(r)}>
+                      Cancel request
+                    </Button>
+                  ) : null}
+                </Group>
+              </Group>
+            ))}
+          </Stack>
+        </Paper>
+      ) : null}
+
+      <ConfirmDialog
+        opened={!!withdraw}
+        title="Cancel this correction request?"
+        message={withdraw ? `Your request for ${fmtDateLong(withdraw.local_date)} (${correctionLabel(withdraw)}) is withdrawn.` : ''}
+        confirmLabel="Cancel request"
+        onClose={() => setWithdraw(null)}
+        onConfirm={async () => {
+          try {
+            await regApi.cancel(withdraw.id);
+            toast.ok('Correction request cancelled.');
+            setWithdraw(null);
+            await regs.reload();
+          } catch (e) {
+            toast.err(e);
+          }
+        }}
+      />
 
       <Modal
         opened={!!selected}
@@ -398,11 +535,32 @@ export default function MyAttendancePage() {
                 </Text>
               )}
             </div>
+            {dayCorrections.length ? (
+              <Stack gap={4}>
+                <Text size="sm" fw={600}>
+                  Correction requests
+                </Text>
+                {dayCorrections.map((r) => (
+                  <Group key={r.id} justify="space-between" wrap="nowrap" gap="xs">
+                    <Text size="sm">{correctionLabel(r)}</Text>
+                    <Group gap="xs" wrap="nowrap">
+                      <StatusBadge status={r.status} label={CORRECTION_STATUS[r.status] ?? r.status} />
+                      {r.status === 'pending' ? (
+                        <Button size="xs" variant="subtle" color="red" onClick={() => setWithdraw(r)}>
+                          Cancel
+                        </Button>
+                      ) : null}
+                    </Group>
+                  </Group>
+                ))}
+              </Stack>
+            ) : null}
             {sel?.locked_at ? (
               <Group gap={6} wrap="nowrap">
                 <IconLock size={16} stroke={1.6} color="var(--hj-muted)" />
                 <Text size="sm" c="dimmed">
-                  This day is locked for payroll. Ask HR for a supplementary correction.
+                  This day is locked for payroll, so it can no longer be corrected here. If your pay for it was wrong, ask HR to correct it
+                  in a later pay run.
                 </Text>
               </Group>
             ) : correct ? (
@@ -416,6 +574,7 @@ export default function MyAttendancePage() {
                   onDone={() => {
                     setCorrect(false);
                     setSelected(null);
+                    void regs.reload();
                   }}
                 />
               </Paper>

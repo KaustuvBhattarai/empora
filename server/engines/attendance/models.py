@@ -135,6 +135,9 @@ class DayContext(_Json):
     # Approved hourly (short) leave, local 'HH:MM' windows. None = none, and the key is then left out of the hash input
     # so existing inputs hashes do not change. An empty tuple is NOT the same: it is hashed as "shortLeave":[].
     short_leave: Optional[tuple[ShortLeaveWindow, ...]] = _optional()
+    # True when the roster marks the day off (an "Off" cell) and the employee has no regular shift to measure it with.
+    # None = not such a day, and the key is then left out of the hash input, so recorded cases keep their hashes.
+    rest_day: Optional[bool] = _optional()
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> 'DayContext':
@@ -198,6 +201,7 @@ class Flag(_Json):
     """One of the TS Flag union members; only the fields of its kind are set:
     Late/EarlyOut/OTCapExceeded/ShortLeave: minutes. HolidayWork: worked_min. OTPreapprovalMissing: raw_minutes.
     HalfDayLeave: half. UnpairedPunch: punch_id. MissingOut/UnpaidLeave/AutoClockOut: nothing.
+    OffDayPunches: count (punches on a roster "Off" day that has no shift to measure them with).
     ShortLeave is hourly leave inside the shift: its minutes count toward the thresholds and excuse late/early."""
     kind: str
     minutes: Optional[Number] = _optional()
@@ -205,6 +209,7 @@ class Flag(_Json):
     raw_minutes: Optional[Number] = _optional()
     half: Optional[Literal['first_half', 'second_half']] = _optional()
     punch_id: Optional[str] = _optional()
+    count: Optional[Number] = _optional()
 
 
 @dataclass(frozen=True, slots=True)

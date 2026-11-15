@@ -28,7 +28,9 @@ def test_rules_and_penalty_shapes(demo, login_as):
     p = hr.get('/attendance-tools/policy').body
     assert p == {'policy': {'blockLateClockIn': False, 'blockAfterMin': 0, 'whosOutScope': 'team',
                             'latePenalty': {'enabled': False, 'lateCount': 3, 'minLateMinutes': 1, 'penaltyDays': 0.5,
-                                            'leaveTypeIds': []}}}
+                                            'leaveTypeIds': []},
+                            # SEC-C-03: on, with the defaults, for a company that never saved them
+                            'secondApproval': {'enabled': True, 'rows': 20, 'employees': 10, 'days': 5}}}
     # the page sends the whole draft back
     draft = {**p['policy'], 'latePenalty': {**p['policy']['latePenalty'], 'enabled': True, 'penaltyDays': 1,
                                             'minLateMinutes': 5, 'leaveTypeIds': [home]}}
