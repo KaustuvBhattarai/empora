@@ -25,6 +25,8 @@ export default function OptimumCitPage() {
   const [amount, setAmount] = useState(0);
   const [month, setMonth] = useState(String(bs?.month ?? 4));
   const [busy, setBusy] = useState(false);
+  // 'Can save tax' and 'Tax that could be saved' show only the people who can save (audit 03 §4.2 #24).
+  const [savingOnly, setSavingOnly] = useState(false);
   const rows = q.data?.employees ?? [];
   const withSaving = rows.filter((r) => Number(r.annualSaving ?? 0) > 0);
   const total = withSaving.reduce((a, r) => a + Number(r.annualSaving ?? 0), 0);
@@ -65,18 +67,27 @@ export default function OptimumCitPage() {
       />
       <StatStrip
         stats={[
-          { key: 'n', label: 'Can save tax', value: String(withSaving.length), hint: `of ${rows.length} employees` },
+          {
+            key: 'n',
+            label: 'Can save tax',
+            value: String(withSaving.length),
+            hint: `of ${rows.length} employees`,
+            help: 'Employees whose tax this year would be lower with a different monthly CIT. Click to list only them.',
+            ...(withSaving.length ? { onClick: () => setSavingOnly((v) => !v), active: savingOnly } : {}),
+          },
           {
             key: 'total',
             label: 'Tax that could be saved',
             value: money(String(total)),
             hint: `FY ${q.data?.fiscalYearStart ?? ''}`,
+            help: 'The tax those employees would save this fiscal year at the suggested CIT. Click to list them.',
             ...(total > 0 ? { tone: 'ok' } : {}),
+            ...(withSaving.length ? { onClick: () => setSavingOnly((v) => !v), active: savingOnly } : {}),
           },
         ]}
       />
       <DataTable
-        rows={[...rows].sort((a, b) => Number(b.annualSaving ?? 0) - Number(a.annualSaving ?? 0))}
+        rows={[...(savingOnly ? withSaving : rows)].sort((a, b) => Number(b.annualSaving ?? 0) - Number(a.annualSaving ?? 0))}
         rowKey={(r) => r.employeeId}
         loading={q.loading}
         error={q.error}

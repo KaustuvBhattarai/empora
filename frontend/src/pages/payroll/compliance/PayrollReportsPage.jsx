@@ -177,6 +177,8 @@ function VarianceReport() {
 function LiabilityReport() {
   const [asOf, setAsOf] = useState(todayNpt());
   const q = useQuery(() => compliance.leaveLiability(asOf), [asOf]);
+  // A department's total shows that department's rows; the total shows everyone (audit 03 §4.2 #25).
+  const [dept, setDept] = useState(null);
   return (
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap">
@@ -196,10 +198,22 @@ function LiabilityReport() {
       {q.data ? (
         <StatStrip
           stats={[
-            { key: 't', label: 'Total liability', value: fmtMoney(q.data.total, { decimals: 0 }) },
-            ...q.data.byDepartment
-              .slice(0, 3)
-              .map((d) => ({ key: d.department, label: d.department, value: fmtMoney(d.amount, { decimals: 0 }) })),
+            {
+              key: 't',
+              label: 'Total liability',
+              value: fmtMoney(q.data.total, { decimals: 0 }),
+              help: 'What all encashable leave balances would cost if paid out on this date. Click to show every department.',
+              onClick: () => setDept(null),
+              active: dept === null,
+            },
+            ...q.data.byDepartment.slice(0, 3).map((d) => ({
+              key: d.department,
+              label: d.department,
+              value: fmtMoney(d.amount, { decimals: 0 }),
+              help: `The liability for ${d.department}. Click to show only its balances.`,
+              onClick: () => setDept(dept === d.department ? null : d.department),
+              active: dept === d.department,
+            })),
           ]}
         />
       ) : null}
@@ -216,7 +230,7 @@ function LiabilityReport() {
               { key: 'dailyRate', header: 'Daily rate' },
               { key: 'amount', header: 'Amount' },
             ],
-            rows: q.data.rows,
+            rows: dept === null ? q.data.rows : q.data.rows.filter((r) => r.department === dept),
           }}
         />
       ) : null}

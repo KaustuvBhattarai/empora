@@ -252,6 +252,13 @@ export default function RunWizardPage() {
   const q = useQuery(() => payApi.run(id), [id]);
   const inputs = useQuery(() => payApi.inputs(id), [id]);
   const [step, setStep] = useState(0);
+  // The salary sheet opens sorted by the total clicked; the payslip table can show only flagged rows (audit 03 §4.2 #22).
+  const [sheetSort, setSheetSort] = useState('n');
+  const [flaggedOnly, setFlaggedOnly] = useState(false);
+  const openSheet = (sort) => {
+    setSheetSort(sort);
+    setStep(4);
+  };
   const [pf, setPf] = useState(null);
   const [busy, setBusy] = useState(null);
   const [addInput, setAddInput] = useState(false);
@@ -300,12 +307,15 @@ export default function RunWizardPage() {
   const totalGross = totals.gross ?? sum(slips, 'gross');
   const totalTds = totals.tds ?? sum(slips, 'tds');
   const totalNet = totals.net ?? sum(slips, 'net');
+  const toSheet = (key, help) =>
+    run.computed_at ? { help: `${help} Click to open the salary sheet sorted by it.`, onClick: () => openSheet(key) } : { help };
   const summary = [
-    { key: 'n', label: 'Headcount', value: headcount },
-    { key: 'gross', label: 'Gross pay', value: fmtMoney(totalGross) },
-    { key: 'tds', label: 'TDS', value: fmtMoney(totalTds) },
-    { key: 'net', label: 'Net pay', value: fmtMoney(totalNet) },
+    { key: 'n', label: 'Headcount', value: headcount, ...toSheet('n', 'Employees with a payslip in this run.') },
+    { key: 'gross', label: 'Gross pay', value: fmtMoney(totalGross), ...toSheet('gross', 'All earnings before deductions.') },
+    { key: 'tds', label: 'TDS', value: fmtMoney(totalTds), ...toSheet('tds', 'Income tax withheld this month.') },
+    { key: 'net', label: 'Net pay', value: fmtMoney(totalNet), ...toSheet('net', 'What is paid to employees.') },
   ];
+  const flaggedCount = slips.filter((x) => (x.flags?.length ?? 0) > 0).length;
   const reviewStatuses = ['reviewed', 'approved', 'locked', 'disbursed', 'filed'];
   const published = slips.length > 0 && slips.every((x) => x.published_at);
   const isHr = hasRole('hr');
@@ -640,11 +650,23 @@ export default function RunWizardPage() {
           {run.computed_at ? (
             <StatStrip
               stats={[
-                { key: 'n', label: 'Payslips', value: headcount },
-                { key: 'gross', label: 'Gross pay', value: fmtMoney(totalGross) },
-                { key: 'er', label: 'Employer SSF/PF', value: fmtMoney(totals.employerStatutory ?? totals.employer_statutory) },
-                { key: 'tds', label: 'TDS', value: fmtMoney(totalTds) },
-                { key: 'net', label: 'Net pay', value: fmtMoney(totalNet) },
+                { key: 'n', label: 'Payslips', value: headcount, ...toSheet('n', 'Employees with a payslip in this run.') },
+                {
+                  key: 'flagged',
+                  label: 'Flagged',
+                  value: flaggedCount,
+                  help: 'Payslips with something to check (new joiner, big change, missing attendance, caps). Click to show only these.',
+                  ...(flaggedCount ? { onClick: () => setFlaggedOnly((v) => !v), active: flaggedOnly } : {}),
+                },
+                { key: 'gross', label: 'Gross pay', value: fmtMoney(totalGross), ...toSheet('gross', 'All earnings before deductions.') },
+                {
+                  key: 'er',
+                  label: 'Employer SSF/PF',
+                  value: fmtMoney(totals.employerStatutory ?? totals.employer_statutory),
+                  ...toSheet('er', "The employer's SSF or PF and gratuity, on top of gross pay."),
+                },
+                { key: 'tds', label: 'TDS', value: fmtMoney(totalTds), ...toSheet('tds', 'Income tax withheld this month.') },
+                { key: 'net', label: 'Net pay', value: fmtMoney(totalNet), ...toSheet('net', 'What is paid to employees.') },
               ]}
             />
           ) : null}
@@ -681,68 +703,70 @@ export default function RunWizardPage() {
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
-                    {slips.map((s) => {
-                      const flagged = (s.flags?.length ?? 0) > 0;
-                      const v = varianceRows.find((x) => x.employeeId === s.employee_id);
-                      let delta;
-                      if (!v || v.previousNet === null)
-                        delta = (
-                          <Text size="xs" c="dimmed">
-                            New
-                          </Text>
-                        );
-                      else {
-                        const d = Number(v.net) - Number(v.previousNet);
-                        const p = Number(v.previousNet) ? Math.round((d / Number(v.previousNet)) * 100) : 0;
-                        delta = (
-                          <Text size="xs" className="num" c={Math.abs(p) > 10 ? 'orange' : 'dimmed'}>
-                            {d >= 0 ? '+' : '−'}
-                            {Math.abs(p)}%
-                          </Text>
-                        );
-                      }
-                      return (
-                        <Table.Tr
-                          key={s.id}
-                          onClick={() => window.open(`/me/payslips/${s.id}`, '_blank')}
-                          style={{ cursor: 'pointer', background: flagged ? 'var(--mantine-color-yellow-light)' : undefined }}
-                        >
-                          <Table.Td>
-                            <Text size="sm" fw={500}>
-                              {s.name_en}
-                            </Text>
+                    {slips
+                      .filter((x) => !flaggedOnly || (x.flags?.length ?? 0) > 0)
+                      .map((s) => {
+                        const flagged = (s.flags?.length ?? 0) > 0;
+                        const v = varianceRows.find((x) => x.employeeId === s.employee_id);
+                        let delta;
+                        if (!v || v.previousNet === null)
+                          delta = (
                             <Text size="xs" c="dimmed">
-                              {s.emp_code}
+                              New
                             </Text>
-                          </Table.Td>
-                          <Table.Td ta="right" className="num">
-                            {s.paid_days}
-                          </Table.Td>
-                          <Table.Td ta="right" className="num">
-                            {s.lop_days}
-                          </Table.Td>
-                          <Table.Td ta="right" className="num">
-                            {fmtMoney(s.gross, { currency: false })}
-                          </Table.Td>
-                          <Table.Td ta="right" className="num">
-                            {fmtMoney(s.tds, { currency: false })}
-                          </Table.Td>
-                          <Table.Td ta="right" className="num" fw={600}>
-                            {fmtMoney(s.net, { currency: false })}
-                          </Table.Td>
-                          <Table.Td ta="right">{delta}</Table.Td>
-                          <Table.Td>
-                            <Group gap={4}>
-                              {(s.flags ?? []).map((f) => (
-                                <Badge key={f} size="sm" variant="light" color="orange">
-                                  {f}
-                                </Badge>
-                              ))}
-                            </Group>
-                          </Table.Td>
-                        </Table.Tr>
-                      );
-                    })}
+                          );
+                        else {
+                          const d = Number(v.net) - Number(v.previousNet);
+                          const p = Number(v.previousNet) ? Math.round((d / Number(v.previousNet)) * 100) : 0;
+                          delta = (
+                            <Text size="xs" className="num" c={Math.abs(p) > 10 ? 'orange' : 'dimmed'}>
+                              {d >= 0 ? '+' : '−'}
+                              {Math.abs(p)}%
+                            </Text>
+                          );
+                        }
+                        return (
+                          <Table.Tr
+                            key={s.id}
+                            onClick={() => window.open(`/me/payslips/${s.id}`, '_blank')}
+                            style={{ cursor: 'pointer', background: flagged ? 'var(--mantine-color-yellow-light)' : undefined }}
+                          >
+                            <Table.Td>
+                              <Text size="sm" fw={500}>
+                                {s.name_en}
+                              </Text>
+                              <Text size="xs" c="dimmed">
+                                {s.emp_code}
+                              </Text>
+                            </Table.Td>
+                            <Table.Td ta="right" className="num">
+                              {s.paid_days}
+                            </Table.Td>
+                            <Table.Td ta="right" className="num">
+                              {s.lop_days}
+                            </Table.Td>
+                            <Table.Td ta="right" className="num">
+                              {fmtMoney(s.gross, { currency: false })}
+                            </Table.Td>
+                            <Table.Td ta="right" className="num">
+                              {fmtMoney(s.tds, { currency: false })}
+                            </Table.Td>
+                            <Table.Td ta="right" className="num" fw={600}>
+                              {fmtMoney(s.net, { currency: false })}
+                            </Table.Td>
+                            <Table.Td ta="right">{delta}</Table.Td>
+                            <Table.Td>
+                              <Group gap={4}>
+                                {(s.flags ?? []).map((f) => (
+                                  <Badge key={f} size="sm" variant="light" color="orange">
+                                    {f}
+                                  </Badge>
+                                ))}
+                              </Group>
+                            </Table.Td>
+                          </Table.Tr>
+                        );
+                      })}
                   </Table.Tbody>
                   <Table.Tfoot style={{ borderTop: '1px solid var(--hj-line)' }}>
                     <Table.Tr>
@@ -869,7 +893,7 @@ export default function RunWizardPage() {
 
       {step === 4 ? (
         <Stack>
-          <SalarySheet runId={id} version={`${run.status}:${run.computed_at ?? ''}`} />
+          <SalarySheet runId={id} version={`${run.status}:${run.computed_at ?? ''}`} sortBy={sheetSort} />
           <Paper withBorder p="md">
             <Group justify="space-between" wrap="wrap" gap="sm">
               <div>
