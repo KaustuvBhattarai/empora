@@ -27,30 +27,38 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
+import { ExpandableText } from '../../components/ExpandableText';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { Field, StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
+import { StatusPill } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { TaskRow } from './CaseDrawer';
 import { progressCell } from './OnboardingPage';
 import { TemplatesPanel } from './TemplatesPanel';
 
 const ICON = { size: 16, stroke: 1.6 };
 const STATUS = {
-  pending: { label: 'Awaiting approval', color: 'yellow' },
-  accepted: { label: 'Serving notice', color: 'blue' },
-  completed: { label: 'Left', color: 'gray' },
-  rejected: { label: 'Not accepted', color: 'gray' },
-  withdrawn: { label: 'Withdrawn', color: 'gray' },
-  cancelled: { label: 'Cancelled', color: 'gray' },
+  pending: { label: 'Awaiting approval', tone: 'warning' },
+  accepted: { label: 'Serving notice', tone: 'info' },
+  completed: { label: 'Left', tone: 'neutral' },
+  rejected: { label: 'Not accepted', tone: 'neutral' },
+  withdrawn: { label: 'Withdrawn', tone: 'neutral' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
 };
-export const exitStatusBadge = (s) => (
-  <Badge variant="light" color={STATUS[s].color}>
-    {STATUS[s].label}
-  </Badge>
-);
+export const exitStatusBadge = (s) => <StatusPill tone={STATUS[s]?.tone}>{STATUS[s]?.label ?? s}</StatusPill>;
 const lwdOf = (x) => x.accepted_lwd ?? x.proposed_lwd;
+
+/** The list's filters in the URL (audit 03 §4): which exits, and the stage a count above the list opens. */
+const EXIT_FILTERS = { tab: 'exits', status: 'open', filter: '' };
+const STAGES = {
+  pending: (r) => r.status === 'pending',
+  accepted: (r) => r.status === 'accepted',
+  overdue: (r) => r.status === 'accepted' && lwdOf(r) < todayNpt(),
+};
 
 function ExitDrawer({ exitId, onClose, onChanged }) {
   const q = useQuery(() => (exitId ? lifecycle.exit(exitId) : Promise.resolve(null)), [exitId]);
@@ -116,9 +124,9 @@ function ExitDrawer({ exitId, onClose, onChanged }) {
             <Field label="Joined">{fmtAd(x.join_date)}</Field>
           </SimpleGrid>
           {x.reason ? (
-            <Text size="sm" c="dimmed" style={{ whiteSpace: 'pre-wrap' }}>
+            <ExpandableText size="sm" c="dimmed" lines={4}>
               “{x.reason}”
-            </Text>
+            </ExpandableText>
           ) : null}
           {open ? (
             <Group align="flex-end" gap="sm">
@@ -281,7 +289,11 @@ function ExitDrawer({ exitId, onClose, onChanged }) {
             </Stack>
           </Modal>
         </Stack>
-      ) : null}
+      ) : q.error ? (
+        <ErrorState title="Could not open this exit" error={q.error} onRetry={() => void q.reload()} />
+      ) : (
+        <LoadingState label="Opening the exit" />
+      )}
     </Drawer>
   );
 }
@@ -309,6 +321,8 @@ export function InterviewForm({ exitId, onDone }) {
       setBusy(false);
     }
   };
+  if (q.loading && !q.data) return <LoadingState label="Loading the questions" lines={2} />;
+  if (q.error) return <ErrorState compact title="Could not load the questions" error={q.error} onRetry={() => void q.reload()} />;
   if (!qs.length)
     return (
       <Text size="sm" c="dimmed">
@@ -388,6 +402,8 @@ function QuestionsEditor() {
       <SectionTitle hint="Answers are encrypted and only HR can read them. Removing a question switches it off; old answers keep it.">
         Exit interview questions
       </SectionTitle>
+      {q.loading && !q.data ? <LoadingState label="Loading the questions" lines={3} /> : null}
+      {q.error ? <ErrorState title="Could not load the questions" error={q.error} onRetry={() => void q.reload()} /> : null}
       {rows.map((r, i) => (
         <Paper key={r.id ?? `new-${i}`} withBorder p="sm">
           <Group align="flex-end" gap="xs" wrap="nowrap">
@@ -444,12 +460,18 @@ function QuestionsEditor() {
 }
 
 function ExitsList() {
-  const [status, setStatus] = useState('open');
+  const [f, setFilters] = useUrlFilters(EXIT_FILTERS);
+  const status = ['open', 'completed', 'all'].includes(f.status) ? f.status : 'open';
+  // The stages are parts of the in-progress list (at most 500, so it is complete and the counts match the rows).
+  const stage = status === 'open' && STAGES[f.filter] ? f.filter : '';
   const q = useQuery(() => lifecycle.exits(status === 'all' ? undefined : status), [status]);
   const [openId, setOpenId] = useState(null);
   const [rec, setRec] = useState(null);
   const [confirmRec, setConfirmRec] = useState(false);
-  const rows = q.data?.exits ?? [];
+  const all = q.data?.exits ?? [];
+  const rows = stage ? all.filter(STAGES[stage]) : all;
+  const count = (k) => all.filter(STAGES[k]).length;
+  const toggle = (k) => setFilters({ filter: stage === k ? '' : k });
   const save = async () => {
     if (!rec?.employeeId || !rec.lwd) return;
     try {
@@ -471,16 +493,31 @@ function ExitsList() {
   };
   return (
     <Stack gap="md">
-      {status === 'open' ? (
+      {status === 'open' && q.data ? (
         <StatStrip
+          label="Exits in progress"
           stats={[
-            { key: 'p', label: 'Waiting for approval', value: rows.filter((r) => r.status === 'pending').length },
-            { key: 'n', label: 'Serving notice', value: rows.filter((r) => r.status === 'accepted').length },
+            {
+              key: 'p',
+              label: 'Waiting for approval',
+              value: count('pending'),
+              help: 'Resignations and recorded exits that nobody has approved yet.',
+              ...(count('pending') || stage === 'pending' ? { onClick: () => toggle('pending'), active: stage === 'pending' } : {}),
+            },
+            {
+              key: 'n',
+              label: 'Serving notice',
+              value: count('accepted'),
+              help: 'Approved exits not completed yet, including those past their last working day.',
+              ...(count('accepted') || stage === 'accepted' ? { onClick: () => toggle('accepted'), active: stage === 'accepted' } : {}),
+            },
             {
               key: 'c',
               label: 'Clearance overdue',
-              value: rows.filter((r) => r.status === 'accepted' && lwdOf(r) < todayNpt()).length,
-              tone: rows.some((r) => r.status === 'accepted' && lwdOf(r) < todayNpt()) ? 'warn' : 'ok',
+              value: count('overdue'),
+              tone: count('overdue') ? 'warn' : 'ok',
+              help: 'Approved exits whose last working day has passed but which are not completed yet.',
+              ...(count('overdue') || stage === 'overdue' ? { onClick: () => toggle('overdue'), active: stage === 'overdue' } : {}),
             },
           ]}
         />
@@ -488,7 +525,7 @@ function ExitsList() {
       <Group justify="space-between" wrap="wrap">
         <SegmentedControl
           value={status}
-          onChange={setStatus}
+          onChange={(v) => setFilters({ status: v, filter: '' })}
           data={[
             { value: 'open', label: 'In progress' },
             { value: 'completed', label: 'Left' },
@@ -507,9 +544,16 @@ function ExitsList() {
         rowKey={(r) => r.id}
         loading={q.loading}
         error={q.error}
+        onRetry={() => void q.reload()}
         onRowClick={(r) => setOpenId(r.id)}
-        emptyTitle={status === 'open' ? 'Nobody is leaving right now' : 'No exits recorded'}
-        emptyHint="Resignations submitted by employees appear here, or record a termination, retirement or contract end."
+        rowLabel={(r) => `Open the exit of ${r.name_en}`}
+        emptyTitle={stage ? 'No exits at this stage' : status === 'open' ? 'Nobody is leaving right now' : 'No exits recorded'}
+        emptyHint={
+          stage
+            ? 'Every exit in progress is at another stage.'
+            : 'Resignations submitted by employees appear here, or record a termination, retirement or contract end.'
+        }
+        {...(stage ? { emptyAction: { label: 'Show all in progress', onClick: () => setFilters({ filter: '' }) } } : {})}
         columns={[
           {
             key: 'name',
@@ -628,7 +672,7 @@ function ExitsList() {
 }
 
 export default function ExitsPage() {
-  const [tab, setTab] = useState('exits');
+  const [{ tab }, setFilters] = useUrlFilters(EXIT_FILTERS);
   return (
     <Stack gap="md">
       <PageHeader
@@ -637,7 +681,7 @@ export default function ExitsPage() {
       />
       <SegmentedControl
         value={tab}
-        onChange={setTab}
+        onChange={(v) => setFilters({ tab: v })}
         style={{ alignSelf: 'flex-start' }}
         data={[
           { value: 'exits', label: 'Exits' },
@@ -645,7 +689,7 @@ export default function ExitsPage() {
           { value: 'questions', label: 'Interview questions' },
         ]}
       />
-      {tab === 'exits' ? <ExitsList /> : null}
+      {tab !== 'templates' && tab !== 'questions' ? <ExitsList /> : null}
       {tab === 'templates' ? <TemplatesPanel kind="offboarding" /> : null}
       {tab === 'questions' ? <QuestionsEditor /> : null}
     </Stack>

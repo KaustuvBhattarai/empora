@@ -1,23 +1,10 @@
-import {
-  Accordion,
-  Badge,
-  Button,
-  Checkbox,
-  Group,
-  MultiSelect,
-  Paper,
-  Radio,
-  Select,
-  SimpleGrid,
-  Stack,
-  Table,
-  Text,
-} from '@mantine/core';
+import { Accordion, Badge, Button, Checkbox, Group, MultiSelect, Paper, Radio, Select, SimpleGrid, Stack, Text } from '@mantine/core';
 import { IconCopy, IconEye } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { group as groupApi } from '../../api/group';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { EmptyState } from '../../components/EmptyState';
+import { DataTable } from '../../components/DataTable';
+import { ErrorState } from '../../components/feedback';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { POLICY_ACTION, policyTotalsLabel, previewChanges } from '../../lib/group';
 import { toast } from '../../lib/toast';
@@ -77,19 +64,23 @@ function PlanView({ plan, applied }) {
                 </Accordion.Control>
                 <Accordion.Panel>
                   {s.items.length ? (
-                    <Table fz="sm" verticalSpacing={4}>
-                      <Table.Tbody>
-                        {s.items.map((i) => (
-                          <Table.Tr key={i.key}>
-                            <Table.Td>{i.label}</Table.Td>
-                            <Table.Td w={150}>
-                              <ActionBadge action={i.action} />
-                            </Table.Td>
-                            <Table.Td c="dimmed">{i.reason ?? ''}</Table.Td>
-                          </Table.Tr>
-                        ))}
-                      </Table.Tbody>
-                    </Table>
+                    <DataTable
+                      rows={s.items}
+                      rowKey={(i) => i.key}
+                      columns={[
+                        { key: 'label', header: s.label },
+                        { key: 'action', header: 'What happens', width: 150, render: (i) => <ActionBadge action={i.action} /> },
+                        {
+                          key: 'reason',
+                          header: 'Why',
+                          render: (i) => (
+                            <Text size="sm" c="dimmed">
+                              {i.reason ?? '—'}
+                            </Text>
+                          ),
+                        },
+                      ]}
+                    />
                   ) : (
                     <Text size="sm" c="dimmed">
                       The source company has nothing in this section.
@@ -151,7 +142,8 @@ export default function GroupPoliciesPage() {
     }
   };
 
-  if (companiesQ.error) return <EmptyState title="Could not load the companies" hint={companiesQ.error} />;
+  if (companiesQ.error)
+    return <ErrorState error={companiesQ.error} title="Could not load the companies" onRetry={() => void companiesQ.reload()} />;
   const allSections = sectionsQ.data?.items ?? [];
 
   return (

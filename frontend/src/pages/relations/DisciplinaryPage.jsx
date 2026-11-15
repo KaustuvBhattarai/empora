@@ -1,6 +1,5 @@
 import {
   Anchor,
-  Badge,
   Button,
   Checkbox,
   Drawer,
@@ -10,7 +9,6 @@ import {
   Paper,
   Select,
   Stack,
-  Table,
   Text,
   Textarea,
   TextInput,
@@ -22,19 +20,16 @@ import { CASE_CATEGORY_LABEL, CASE_STATUS_LABEL, relations } from '../../api/rel
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
-import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
+import { StatusPill } from '../../components/StatusBadge';
 import { addDays, fmtAd, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
 const CATEGORIES = Object.keys(CASE_CATEGORY_LABEL).map((v) => ({ value: v, label: CASE_CATEGORY_LABEL[v] }));
-const STATUS_COLOR = { open: 'blue', show_cause: 'orange', responded: 'violet', decided: 'teal', withdrawn: 'gray' };
-export const CaseStatusBadge = ({ status }) => (
-  <Badge variant="light" color={STATUS_COLOR[status]}>
-    {CASE_STATUS_LABEL[status]}
-  </Badge>
-);
+const STATUS_TONE = { open: 'info', show_cause: 'warning', responded: 'info', decided: 'success', withdrawn: 'neutral' };
+export const CaseStatusBadge = ({ status }) => <StatusPill tone={STATUS_TONE[status]}>{CASE_STATUS_LABEL[status] ?? status}</StatusPill>;
 
 function OpenCase({ opened, onClose, onCreated, employeeId }) {
   const [emp, setEmp] = useState(employeeId ?? null);
@@ -97,13 +92,8 @@ export function CaseDetail({ id, onChanged }) {
   const [decide, setDecide] = useState(null);
   const [withdraw, setWithdraw] = useState(null);
   const [busy, setBusy] = useState(false);
-  if (q.error) return <EmptyState title="Could not open this case" hint={q.error} />;
-  if (!q.data)
-    return (
-      <Text size="sm" c="dimmed">
-        Loading…
-      </Text>
-    );
+  if (q.error) return <ErrorState title="Could not open this case" error={q.error} onRetry={() => void q.reload()} />;
+  if (!q.data) return <LoadingState label="Opening the case" lines={4} />;
   const k = q.data.case;
   const stage = stages.data?.stages.find((s) => s.id === decide?.stageId) ?? null;
   const decidedStage = stages.data?.stages.find((s) => s.id === k.stageId) ?? null;
@@ -199,15 +189,11 @@ export function CaseDetail({ id, onChanged }) {
               {k.status === 'withdrawn' ? 'Withdrawn' : (k.stageName ?? 'No action')}
             </Text>
             {k.suspensionFrom ? (
-              <Badge variant="light" color="orange">
+              <StatusPill tone="warning">
                 Suspended {fmtAd(k.suspensionFrom)} to {fmtAd(k.suspensionTo)}
-              </Badge>
+              </StatusPill>
             ) : null}
-            {k.exitId ? (
-              <Badge variant="light" color="red">
-                Exit recorded
-              </Badge>
-            ) : null}
+            {k.exitId ? <StatusPill tone="danger">Exit recorded</StatusPill> : null}
           </Group>
           <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
             {k.decisionNote}
@@ -414,63 +400,89 @@ function StagesEditor({ opened, onClose }) {
           The actions HR can decide, from least to most serious. Suspension asks for dates and goes on the career timeline; termination
           starts the exit.
         </Text>
-        <Table.ScrollContainer minWidth={640}>
-          <Table>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Name</Table.Th>
-                <Table.Th>Severity</Table.Th>
-                <Table.Th>Effect</Table.Th>
-                <Table.Th>Letter template code</Table.Th>
-                <Table.Th>Active</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {list.map((s, i) => (
-                <Table.Tr key={s.id || i}>
-                  <Table.Td>
-                    <TextInput size="xs" value={s.name} onChange={(e) => set(i, { name: e.currentTarget.value })} />
-                  </Table.Td>
-                  <Table.Td>
-                    <NumberInput
-                      size="xs"
-                      w={70}
-                      min={1}
-                      max={9}
-                      value={s.severity}
-                      onChange={(v) => set(i, { severity: Number(v) || 1 })}
-                    />
-                  </Table.Td>
-                  <Table.Td>
-                    <Select
-                      size="xs"
-                      w={140}
-                      value={s.effect}
-                      allowDeselect={false}
-                      onChange={(v) => set(i, { effect: v })}
-                      data={[
-                        { value: 'none', label: 'None' },
-                        { value: 'suspension', label: 'Suspension' },
-                        { value: 'termination', label: 'Termination' },
-                      ]}
-                    />
-                  </Table.Td>
-                  <Table.Td>
-                    <TextInput
-                      size="xs"
-                      w={130}
-                      value={s.letter_template_code ?? ''}
-                      onChange={(e) => set(i, { letter_template_code: e.currentTarget.value || null })}
-                    />
-                  </Table.Td>
-                  <Table.Td>
-                    <Checkbox checked={s.active} onChange={(e) => set(i, { active: e.currentTarget.checked })} />
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
+        <DataTable
+          rows={list.map((s, i) => ({ ...s, _i: i }))}
+          rowKey={(s) => s.id || `new-${s._i}`}
+          loading={q.loading}
+          error={q.error}
+          onRetry={() => void q.reload()}
+          caption="Disciplinary stages"
+          minWidth={640}
+          emptyTitle="No stages yet"
+          emptyHint="Add the actions HR can decide, from a warning to termination."
+          columns={[
+            {
+              key: 'name',
+              header: 'Name',
+              render: (s) => (
+                <TextInput
+                  size="xs"
+                  aria-label={`Name of stage ${s._i + 1}`}
+                  value={s.name}
+                  onChange={(e) => set(s._i, { name: e.currentTarget.value })}
+                />
+              ),
+            },
+            {
+              key: 'severity',
+              header: 'Severity',
+              render: (s) => (
+                <NumberInput
+                  size="xs"
+                  w={70}
+                  min={1}
+                  max={9}
+                  aria-label={`Severity of ${s.name || `stage ${s._i + 1}`}`}
+                  value={s.severity}
+                  onChange={(v) => set(s._i, { severity: Number(v) || 1 })}
+                />
+              ),
+            },
+            {
+              key: 'effect',
+              header: 'Effect',
+              render: (s) => (
+                <Select
+                  size="xs"
+                  w={140}
+                  aria-label={`Effect of ${s.name || `stage ${s._i + 1}`}`}
+                  value={s.effect}
+                  allowDeselect={false}
+                  onChange={(v) => set(s._i, { effect: v })}
+                  data={[
+                    { value: 'none', label: 'None' },
+                    { value: 'suspension', label: 'Suspension' },
+                    { value: 'termination', label: 'Termination' },
+                  ]}
+                />
+              ),
+            },
+            {
+              key: 'letter',
+              header: 'Letter template code',
+              render: (s) => (
+                <TextInput
+                  size="xs"
+                  w={130}
+                  aria-label={`Letter template code of ${s.name || `stage ${s._i + 1}`}`}
+                  value={s.letter_template_code ?? ''}
+                  onChange={(e) => set(s._i, { letter_template_code: e.currentTarget.value || null })}
+                />
+              ),
+            },
+            {
+              key: 'active',
+              header: 'Active',
+              render: (s) => (
+                <Checkbox
+                  aria-label={`${s.name || `Stage ${s._i + 1}`} is in use`}
+                  checked={s.active}
+                  onChange={(e) => set(s._i, { active: e.currentTarget.checked })}
+                />
+              ),
+            },
+          ]}
+        />
         <Group justify="space-between">
           <Button
             size="xs"
@@ -557,7 +569,9 @@ export default function DisciplinaryPage() {
         rowKey={(r) => r.id}
         loading={q.loading}
         error={q.error}
+        onRetry={() => void q.reload()}
         onRowClick={(r) => setOpenId(r.id)}
+        rowLabel={(r) => `Open case D-${r.number} of ${r.employeeName}`}
         emptyTitle="No disciplinary cases"
         emptyHint="Open a case when an incident needs a formal response."
         columns={[

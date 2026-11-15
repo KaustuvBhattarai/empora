@@ -5,6 +5,7 @@ import { group as groupApi } from '../../api/group';
 import { useCompanies } from '../../auth/CompaniesProvider';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
+import { NepaliName } from '../../components/NepaliName';
 import { PageHeader } from '../../components/PageHeader';
 import { companyChanges, validCompanyCode } from '../../lib/group';
 import { fmtDate } from '../../lib/format';
@@ -252,7 +253,7 @@ export default function GroupCompaniesPage() {
                 </Avatar>
                 <div style={{ minWidth: 0 }}>
                   <Group gap={6} wrap="nowrap">
-                    <Text size="sm" fw={500} truncate>
+                    <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
                       {c.nameEn}
                     </Text>
                     {c.active ? (
@@ -261,9 +262,10 @@ export default function GroupCompaniesPage() {
                       </Badge>
                     ) : null}
                   </Group>
-                  <Text size="xs" c="dimmed" truncate>
+                  <Text size="xs" c="dimmed">
                     {c.code}
-                    {c.nameNe ? ` · ${c.nameNe}` : ''}
+                    {c.nameNe ? ' · ' : ''}
+                    <NepaliName>{c.nameNe}</NepaliName>
                   </Text>
                 </div>
               </Group>

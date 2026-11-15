@@ -9,10 +9,10 @@ import {
   NumberInput,
   Paper,
   ScrollArea,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
-  Switch,
   Text,
   Textarea,
   TextInput,
@@ -20,28 +20,29 @@ import {
 } from '@mantine/core';
 import { IconArrowRight, IconCalendarEvent, IconDots, IconPlus, IconStarFilled, IconUsers } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
 import { hiring } from '../../api/hiring';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState } from '../../components/feedback';
 import { FileUpload } from '../../components/FileUpload';
 import { PageHeader } from '../../components/PageHeader';
 import { relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { CandidateDrawer } from './CandidateDrawer';
 import { fmtWhen, ICON, ScoreBadge } from './shared';
 
 function Card({ c, stages, onOpen, onMove }) {
   const next = stages[stages.indexOf(c.stage) + 1];
   return (
-    <Paper withBorder radius="md" p="sm" style={{ opacity: c.status === 'active' ? 1 : 0.6 }}>
+    <Paper withBorder radius="md" p="sm">
       <Group justify="space-between" wrap="nowrap" gap={4} align="flex-start">
-        <UnstyledButton onClick={onOpen} style={{ minWidth: 0, flex: 1 }}>
-          <Text size="sm" fw={600} truncate>
+        <UnstyledButton onClick={onOpen} style={{ minWidth: 0, flex: 1 }} aria-label={`Open ${c.name}`}>
+          <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
             {c.name}
           </Text>
-          <Text size="xs" c="dimmed" truncate>
+          <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
             {c.experience_years === null ? 'Experience not given' : `${Number(c.experience_years)} yrs`}
             {c.current_employer ? ` · ${c.current_employer}` : ''}
           </Text>
@@ -218,22 +219,29 @@ function AddCandidate({ opened, jobId, onClose, onSaved }) {
 }
 
 /** One job's candidates as columns by stage, best screening score first; open a card for the full profile and actions. */
+/** Which candidates the board shows (`show` in the URL): in progress (the default), hired, or everyone. */
+const SHOW = {
+  active: { include: 'active', test: () => true },
+  hired: { include: 'all', test: (c) => c.status === 'hired' },
+  all: { include: 'all', test: () => true },
+};
+
 export default function PipelinePage() {
   const { hasRole } = useAuth();
-  const [params, setParams] = useSearchParams();
+  // The job, the candidates shown and the open candidate are in the URL, so the Jobs page can link to exactly them.
+  const [f, setFilters] = useUrlFilters({ job: '', show: 'active', candidate: '' });
   const jobs = useQuery(() => hiring.jobs(), []);
-  const jobId = params.get('job') ?? jobs.data?.jobs.find((j) => j.status === 'open')?.id ?? jobs.data?.jobs[0]?.id ?? null;
-  const [includeClosed, setIncludeClosed] = useState(false);
-  const board = useQuery(
-    () => (jobId ? hiring.board(jobId, includeClosed ? 'all' : 'active') : Promise.resolve(null)),
-    [jobId, includeClosed],
-  );
-  const [open, setOpen] = useState(params.get('candidate'));
+  const jobId = f.job || jobs.data?.jobs.find((j) => j.status === 'open')?.id || jobs.data?.jobs[0]?.id || null;
+  const show = SHOW[f.show] ? f.show : 'active';
+  const board = useQuery(() => (jobId ? hiring.board(jobId, SHOW[show].include) : Promise.resolve(null)), [jobId, show]);
+  const open = f.candidate || null;
+  const setOpen = (id) => setFilters({ candidate: id ?? '' });
   const [adding, setAdding] = useState(false);
+  const cards = useMemo(() => (board.data?.applications ?? []).filter(SHOW[show].test), [board.data, show]);
   const columns = useMemo(() => {
     const stages = board.data?.stages ?? [];
-    return stages.map((s) => ({ stage: s, cards: (board.data?.applications ?? []).filter((c) => c.stage === s) }));
-  }, [board.data]);
+    return stages.map((s) => ({ stage: s, cards: cards.filter((c) => c.stage === s) }));
+  }, [board.data, cards]);
   const stages = board.data?.stages ?? [];
 
   const move = async (c, stage) => {
@@ -260,7 +268,8 @@ export default function PipelinePage() {
               searchable
               allowDeselect={false}
               value={jobId}
-              onChange={(v) => v && setParams({ job: v })}
+              onChange={(v) => v && setFilters({ job: v, candidate: '' })}
+              aria-label="Job"
               data={(jobs.data?.jobs ?? []).map((j) => ({
                 value: j.id,
                 label: `${j.title}${j.status === 'open' ? '' : ` (${j.status})`}`,
@@ -283,17 +292,25 @@ export default function PipelinePage() {
       ) : null}
       {jobId ? (
         <>
-          <Group justify="space-between">
+          <Group justify="space-between" wrap="wrap">
             <Text size="sm" c="dimmed">
-              {job ? `${job.active ?? 0} in progress · ${job.applications ?? 0} applications in total` : ''}
+              {job ? `${job.active ?? 0} in progress · ${job.hired ?? 0} hired · ${job.applications ?? 0} applications in total` : ''}
             </Text>
-            <Switch
-              size="sm"
-              label="Show hired and closed"
-              checked={includeClosed}
-              onChange={(e) => setIncludeClosed(e.currentTarget.checked)}
+            <SegmentedControl
+              size="xs"
+              value={show}
+              onChange={(v) => setFilters({ show: v })}
+              aria-label="Show candidates"
+              data={[
+                { value: 'active', label: 'In progress' },
+                { value: 'hired', label: 'Hired' },
+                { value: 'all', label: 'Everyone' },
+              ]}
             />
           </Group>
+          {board.error ? (
+            <ErrorState error={board.error} title="The candidates could not be loaded" onRetry={() => void board.reload()} />
+          ) : null}
           <ScrollArea type="auto" offsetScrollbars>
             <Group align="flex-start" wrap="nowrap" gap="md" pb="sm">
               {columns.map((col) => (
@@ -306,7 +323,7 @@ export default function PipelinePage() {
                       {col.cards.length}
                     </Badge>
                   </Group>
-                  <Stack gap="xs" p={6} style={{ background: 'var(--hj-surface-2, rgba(0,0,0,0.03))', borderRadius: 12, minHeight: 120 }}>
+                  <Stack gap="xs" p={6} style={{ background: 'var(--hj-sunken)', borderRadius: 12, minHeight: 120 }}>
                     {col.cards.map((c) => (
                       <Card key={c.id} c={c} stages={stages} onOpen={() => setOpen(c.id)} onMove={(s) => move(c, s)} />
                     ))}

@@ -2,7 +2,8 @@
 Attendance reports, the ad-hoc report builder and saved reports (port of apps/api/src/modules/reports/routes.ts and
 the builder half of catalog.ts). HR sees the active company, a manager the people they manage and themselves;
 salary-based and device reports, and the builder, are HR only. Each report returns a Table (send_report / send_table
-turn it into CSV for `?format=csv`).
+turn it into CSV for `?format=csv`). The people-based attendance reports take the People reports' branch and
+department filters (placed_in); the device report takes a branch.
 """
 from __future__ import annotations
 
@@ -41,12 +42,20 @@ def query_serializer(name: str, fields: dict) -> type[serializers.Serializer]:
     return type(name, (serializers.Serializer,), {'format': serializers.ChoiceField(('json', 'csv'), required=False), **fields})
 
 
+def _placement_fields() -> dict:
+    """?branchId= and ?orgUnitId= (a department with the units below it), as the People reports take them."""
+    return {'branchId': serializers.UUIDField(required=False), 'orgUnitId': serializers.UUIDField(required=False)}
+
+
 FormatQuery = query_serializer('FormatQuery', {})
-RangeQuery = query_serializer('RangeQuery', {'from': IsoDateField(), 'to': IsoDateField()})
-DateQuery = query_serializer('DateQuery', {'date': IsoDateField()})
+PlacedQuery = query_serializer('PlacedQuery', _placement_fields())
+RangeQuery = query_serializer('RangeQuery', {'from': IsoDateField(), 'to': IsoDateField(), **_placement_fields()})
+DateQuery = query_serializer('DateQuery', {'date': IsoDateField(), **_placement_fields()})
+DevicesQuery = query_serializer('DevicesQuery', {'branchId': serializers.UUIDField(required=False)})
 RegisterQuery = query_serializer('RegisterQuery', {'bsYear': serializers.IntegerField(),
                                                    'bsMonth': serializers.IntegerField(min_value=1, max_value=12),
-                                                   'employeeId': serializers.UUIDField(required=False)})
+                                                   'employeeId': serializers.UUIDField(required=False),
+                                                   **_placement_fields()})
 PunchAuditQuery = query_serializer('PunchAuditQuery', {'from': IsoDateField(), 'to': IsoDateField(),
                                                        'employeeId': serializers.UUIDField()})
 
@@ -73,6 +82,28 @@ def placement(on_date, path: str, ref: str = 'pk') -> Subquery:
     return Subquery(EmployeeAssignment.objects.filter(employee=OuterRef(ref), valid__contains=on).values(path)[:1])
 
 
+def placed_in(cid: str, q: dict, *, ref: str = 'employee_id', on=None, on_ref: str | None = None, period=None) -> Q:
+    """Rows whose employee works in the chosen branch and department (with the units below it): on a fixed date
+    (`on`), on each row's own date (`on_ref`, so a transfer splits the rows at the day it happened) or at any time in
+    a period. No filter chosen: every row. A branch or department of another company matches nobody."""
+    if not (q.get('branchId') or q.get('orgUnitId')):
+        return Q()
+    from django.db.backends.postgresql.psycopg_any import DateRange
+    from .people import _subtree
+    a = EmployeeAssignment.objects.filter(employee=OuterRef(ref))
+    if on_ref:
+        a = a.filter(valid__contains=OuterRef(on_ref))
+    elif period:
+        a = a.filter(valid__overlap=DateRange(period[0], period[1], '[]'))
+    else:
+        a = a.filter(valid__contains=date.fromisoformat(on) if isinstance(on, str) else on)
+    if q.get('branchId'):
+        a = a.filter(branch_id=q['branchId'])
+    if q.get('orgUnitId'):
+        a = a.filter(org_unit_id__in=_subtree(cid, q['orgUnitId']))
+    return Q(Exists(a))
+
+
 DAY_FIELDS = ('status', 'first_in', 'last_out', 'worked_min', 'late_min', 'early_min', 'ot_min', 'flags')
 
 
@@ -90,6 +121,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
         q = _q(DateQuery, query)
         d = q['date']
         people = (Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE).filter(team(user, 'id'))
+                  .filter(placed_in(cid, q, ref='pk', on=d))
                   .annotate(branch_name=placement(d, 'branch__name_en')).order_by('emp_code')
                   .values('id', 'emp_code', 'name_en', 'name_ne', 'branch_name'))
         on_day = {r.pop('employee_id'): r for r in days.filter(local_date=d).values('employee_id', *DAY_FIELDS)}
@@ -114,7 +146,8 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
         bounds = bs_month_bounds(q['bsYear'], q['bsMonth'])
         start, end = date.fromisoformat(bounds['startAd']), date.fromisoformat(bounds['endAd'])
         people = (Employee.objects.for_company(cid).filter(Q(join_date__isnull=True) | Q(join_date__lte=end))
-                  .filter(Q(exit_date__isnull=True) | Q(exit_date__gte=start)).filter(team(user, 'id')))
+                  .filter(Q(exit_date__isnull=True) | Q(exit_date__gte=start)).filter(team(user, 'id'))
+                  .filter(placed_in(cid, q, ref='pk', period=(start, end))))
         if q.get('employeeId'):
             people = people.filter(pk=q['employeeId'])
         people = list(people.order_by('emp_code').values('id', 'emp_code', 'name_en', 'name_ne'))
@@ -146,6 +179,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'ot':
         q = _q(RangeQuery, query)
         found = (OtSlip.objects.for_company(cid).filter(local_date__range=(q['from'], q['to'])).filter(team(user))
+                 .filter(placed_in(cid, q, on_ref='local_date'))
                  .annotate(emp_code=F('employee__emp_code'), name_en=F('employee__name_en'))
                  .order_by('local_date', 'employee__emp_code')
                  .values('emp_code', 'name_en', 'local_date', 'day_type', 'detected_min', 'approved_min', 'multiplier', 'status'))
@@ -157,6 +191,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'late-early':
         q = _q(RangeQuery, query)
         found = list(days.filter(local_date__range=(q['from'], q['to'])).filter(team(user))
+                     .filter(placed_in(cid, q, on_ref='local_date'))
                      .values('employee_id').annotate(
                          emp_code=F('employee__emp_code'), name_en=F('employee__name_en'),
                          late_days=Count('id', filter=Q(late_min__gt=0)), late_min=Coalesce(Sum('late_min'), 0),
@@ -173,8 +208,9 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'leave-balances':
         # Balance per employee and type; liability = balance x daily basic for encashable types.
         _require(user, 'hr')
-        _q(FormatQuery, query)
-        people = list(Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE).order_by('emp_code')
+        q = _q(PlacedQuery, query)
+        people = list(Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE)
+                      .filter(placed_in(cid, q, ref='pk', on=today)).order_by('emp_code')
                       .values('id', 'emp_code', 'name_en'))
         types = list(LeaveType.objects.for_company(cid).exclude(accrual_basis=LeaveType.AccrualBasis.NONE)
                      .order_by('sort_order', 'code').values('id', 'code', 'encashable'))
@@ -214,6 +250,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'exceptions-summary':
         q = _q(RangeQuery, query)
         found = list(days.filter(local_date__range=(q['from'], q['to'])).filter(team(user))
+                     .filter(placed_in(cid, q, on_ref='local_date'))
                      .values('local_date').annotate(
                          incomplete=Count('id', filter=Q(status=AttendanceDay.Status.INCOMPLETE)),
                          absent=Count('id', filter=Q(status=AttendanceDay.Status.ABSENT)),
@@ -227,11 +264,11 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
 
     if name == 'devices':
         _require(user, 'hr')
-        _q(FormatQuery, query)
+        q = _q(DevicesQuery, query)
         punches_today = (PunchEvent.objects.filter(device=OuterRef('pk'), local_date=today).values('device')
                          .annotate(n=Count('*')).values('n')[:1])
         unattended = (Device.Vendor.MOBILE, Device.Vendor.KIOSK, Device.Vendor.MANUAL)
-        found = list(Device.objects.for_company(cid)
+        found = list(Device.objects.for_company(cid).filter(**({'branch_id': q['branchId']} if q.get('branchId') else {}))
                      .annotate(offline=ExpressionWrapper(
                                    Q(status=Device.Status.ACTIVE) & ~Q(vendor__in=unattended)
                                    & (Q(last_seen_at__isnull=True) | Q(last_seen_at__lt=Now() - timedelta(seconds=120))),

@@ -46,6 +46,7 @@ import { StatusBadge, toneColor } from '../../components/StatusBadge';
 import { fmtAd, fmtTime, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const ICON = { size: 16, stroke: 1.6 };
 
@@ -148,6 +149,8 @@ function activateHint(d) {
 }
 
 export default function DevicesPage() {
+  // The tab is in the URL (tab=unmapped), so the Overview's "Map the PINs" opens the unmapped punches directly.
+  const [view, setView] = useUrlFilters({ tab: 'devices' });
   const q = useQuery(() => devApi.list(), []);
   const unmapped = useQuery(() => devApi.unmapped(), []);
   const [sel, setSel] = useState(null);
@@ -312,7 +315,7 @@ export default function DevicesPage() {
           </Anchor>
         </Alert>
       ) : null}
-      <Tabs defaultValue="devices">
+      <Tabs value={view.tab === 'unmapped' ? 'unmapped' : 'devices'} onChange={(v) => setView({ tab: v ?? 'devices' })}>
         <Tabs.List>
           <Tabs.Tab value="devices">
             Terminals{' '}
@@ -345,7 +348,7 @@ export default function DevicesPage() {
                   <Group gap={10} wrap="nowrap">
                     <span className="hj-dot" style={{ background: toneColor(liveStatus(d)) }} aria-hidden />
                     <div style={{ minWidth: 0 }}>
-                      <Text size="sm" fw={500} truncate>
+                      <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
                         {d.name ?? 'Unnamed terminal'}
                       </Text>
                       <Text size="xs" c="dimmed" ff="monospace">

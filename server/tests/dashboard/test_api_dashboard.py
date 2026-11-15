@@ -26,7 +26,8 @@ def test_executive_dashboard_has_at_most_6_tiles_a_trend_and_a_needs_attention_l
     r = hr.get('/api/v1/dashboard/executive')
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {'date', 'tiles', 'trend', 'needsAttention', 'otMinutesThisMonth', 'lastPayrollRun'}
+    assert set(body) == {'date', 'tiles', 'trend', 'needsAttention', 'otMinutesThisMonth', 'lastPayrollRun', 'approvalsForYou',
+                         'arrivals'}
     assert len(body['tiles']) <= 6
     assert next(t for t in body['tiles'] if t['key'] == 'headcount')['value'] == 2
     assert isinstance(body['trend'], list)

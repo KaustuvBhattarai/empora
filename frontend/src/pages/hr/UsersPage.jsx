@@ -82,10 +82,10 @@ export default function UsersPage() {
               <Group gap="sm" wrap="nowrap">
                 <Avatar name={u.name} size={32} radius="xl" color="brand" variant="light" />
                 <div style={{ minWidth: 0 }}>
-                  <Text size="sm" fw={500} truncate>
+                  <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
                     {u.name}
                   </Text>
-                  <Text size="xs" c="dimmed" truncate>
+                  <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
                     {u.email}
                   </Text>
                 </div>

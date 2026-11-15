@@ -5,6 +5,7 @@ from rest_framework import serializers
 
 from engines.bs_calendar import MAX_YEAR, MIN_YEAR
 from hajiri.core.auth import GROUP_ROLES
+from hajiri.core.validation import IsoDateField
 from hajiri.db.models import Employee, EmployeeAssignment
 
 from . import services
@@ -28,7 +29,7 @@ REPORT_KINDS = tuple(services.REPORTS)
 
 
 class DirectoryQueryIn(serializers.Serializer):
-    """GET /api/v1/group/people?companyId=&status=&gender=&employmentType=&branch=&department=&q=&page=&pageSize="""
+    """GET /api/v1/group/people?companyId=&status=&gender=&employmentType=&branch=&department=&q=&activeOn=&page=&pageSize="""
     companyId = serializers.UUIDField(required=False, allow_null=True)
     status = serializers.ChoiceField([*Employee.Status.values, 'all'], default=Employee.Status.ACTIVE)
     gender = serializers.ChoiceField(Employee.Gender.values, required=False)
@@ -36,6 +37,8 @@ class DirectoryQueryIn(serializers.Serializer):
     branch = serializers.CharField(max_length=120, required=False)
     department = serializers.CharField(max_length=120, required=False)
     q = serializers.CharField(max_length=100, required=False)
+    # Employed on that day (joined by then, exit date after it): the group overview's headcount opens this list.
+    activeOn = IsoDateField(required=False, as_string=False)
     sort = serializers.ChoiceField(('name', 'code', 'company', 'joined', '-joined'), default='name')
     page = serializers.IntegerField(min_value=1, default=1)
     pageSize = serializers.IntegerField(min_value=1, max_value=500, default=50)

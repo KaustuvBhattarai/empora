@@ -13,7 +13,6 @@ import {
   SimpleGrid,
   Stack,
   Switch,
-  Table,
   Text,
   Textarea,
   TextInput,
@@ -25,11 +24,14 @@ import { performance as perfApi } from '../../api/performance';
 import { DateField } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
+import { ExpandableText } from '../../components/ExpandableText';
 import { StatStrip } from '../../components/Kpi';
 import { SectionTitle } from '../../components/PageHeader';
+import { StatusPill } from '../../components/StatusBadge';
 import { fmtDateShort, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { ICON, PHASE_LABEL, PhaseBadge, ratingLabel } from './parts';
 import { ReviewForm } from './ReviewForm';
 
@@ -45,15 +47,25 @@ const NEXT = {
 export default function ReviewCyclesPage() {
   const { hasRole } = useAuth();
   const hr = hasRole('hr');
-  const [view, setView] = useState('cycles');
-  const [cycleId, setCycleId] = useState(null);
-  if (cycleId) return <CycleDetail id={cycleId} hr={hr} onBack={() => setCycleId(null)} />;
+  // The open cycle and its participant filter are in the URL, so a link can open "who has not done their self review".
+  const [f, setFilters] = useUrlFilters({ view: 'cycles', cycle: '', filter: 'all' });
+  const view = hr && f.view === 'competencies' ? 'competencies' : 'cycles';
+  if (f.cycle)
+    return (
+      <CycleDetail
+        id={f.cycle}
+        hr={hr}
+        filter={f.filter}
+        setFilter={(v) => setFilters({ filter: v })}
+        onBack={() => setFilters({ cycle: '', filter: 'all' })}
+      />
+    );
   return (
     <Stack gap="lg">
       {hr ? (
         <SegmentedControl
           value={view}
-          onChange={(v) => setView(v)}
+          onChange={(v) => setFilters({ view: v })}
           data={[
             { value: 'cycles', label: 'Review cycles' },
             { value: 'competencies', label: 'Competencies' },
@@ -61,7 +73,7 @@ export default function ReviewCyclesPage() {
           style={{ alignSelf: 'flex-start' }}
         />
       ) : null}
-      {view === 'cycles' ? <CycleList hr={hr} onOpen={setCycleId} /> : <Competencies />}
+      {view === 'cycles' ? <CycleList hr={hr} onOpen={(id) => setFilters({ cycle: id, filter: 'all' })} /> : <Competencies />}
     </Stack>
   );
 }
@@ -92,7 +104,9 @@ function CycleList({ hr, onOpen }) {
         rowKey={(c) => c.id}
         loading={q.loading}
         error={q.error}
+        onRetry={() => void q.reload()}
         onRowClick={(c) => onOpen(c.id)}
+        rowLabel={(c) => `Open the review cycle ${c.name}`}
         emptyTitle="No review cycles yet"
         emptyHint={hr ? 'Create an annual or half-yearly cycle, then launch it.' : 'HR has not started a cycle for your team.'}
         columns={[
@@ -358,15 +372,24 @@ function CycleDrawer({ cycle, onClose, onSaved }) {
   );
 }
 
-function CycleDetail({ id, hr, onBack }) {
+/** The participants behind each headline number (`filter` in the URL). */
+const PARTICIPANTS = {
+  all: () => true,
+  self: (r) => !r.self_submitted_at,
+  manager: (r) => !r.manager_submitted_at,
+  acknowledged: (r) => !!r.acknowledged_at,
+};
+
+function CycleDetail({ id, hr, filter: rawFilter, setFilter, onBack }) {
   const q = useQuery(() => perfApi.cycle(id), [id]);
   const cal = useQuery(() => perfApi.calibration(id), [id], { enabled: hr && q.data?.cycle.status === 'calibration' });
   const [open, setOpen] = useState(null);
   const [confirm, setConfirm] = useState(null);
-  const [filter, setFilter] = useState('all');
+  const filter = PARTICIPANTS[rawFilter] ? rawFilter : 'all';
   const c = q.data?.cycle;
   const rows = q.data?.reviews ?? [];
-  const shown = rows.filter((r) => (filter === 'self' ? !r.self_submitted_at : filter === 'manager' ? !r.manager_submitted_at : true));
+  const shown = rows.filter(PARTICIPANTS[filter]);
+  const toggle = (value) => setFilter(filter === value ? 'all' : value);
   const run = async () => {
     if (!c || !confirm) return;
     try {
@@ -386,6 +409,7 @@ function CycleDetail({ id, hr, onBack }) {
   };
   const selfDone = rows.filter((r) => r.self_submitted_at).length;
   const mgrDone = rows.filter((r) => r.manager_submitted_at).length;
+  const acknowledged = rows.filter(PARTICIPANTS.acknowledged).length;
   return (
     <Stack gap="lg">
       <Group justify="space-between" wrap="wrap">
@@ -423,16 +447,43 @@ function CycleDetail({ id, hr, onBack }) {
       </Group>
       {c && c.status !== 'draft' ? (
         <StatStrip
+          label="Progress of this cycle"
           stats={[
-            { key: 'n', label: 'People', value: rows.length },
-            { key: 's', label: 'Self reviews done', value: `${selfDone} / ${rows.length}` },
+            {
+              key: 'n',
+              label: 'People',
+              value: rows.length,
+              help: 'Everyone with a review in this cycle.',
+              onClick: () => setFilter('all'),
+              active: filter === 'all',
+            },
+            {
+              key: 's',
+              label: 'Self reviews pending',
+              value: rows.length - selfDone,
+              hint: `${selfDone} of ${rows.length} done`,
+              help: 'People who have not submitted their self review yet.',
+              onClick: () => toggle('self'),
+              active: filter === 'self',
+            },
             {
               key: 'm',
-              label: 'Manager reviews done',
-              value: `${mgrDone} / ${rows.length}`,
+              label: 'Manager reviews pending',
+              value: rows.length - mgrDone,
+              hint: `${mgrDone} of ${rows.length} done`,
+              help: 'Reviews the manager (or HR, for people without a manager) has not submitted yet.',
+              onClick: () => toggle('manager'),
+              active: filter === 'manager',
               ...(mgrDone < rows.length && ['calibration', 'released'].includes(c.status) ? { tone: 'warn' } : {}),
             },
-            { key: 'a', label: 'Acknowledged', value: rows.filter((r) => r.acknowledged_at).length },
+            {
+              key: 'a',
+              label: 'Acknowledged',
+              value: acknowledged,
+              help: 'People who have read and acknowledged their released review.',
+              onClick: () => toggle('acknowledged'),
+              active: filter === 'acknowledged',
+            },
           ]}
         />
       ) : null}
@@ -455,11 +506,13 @@ function CycleDetail({ id, hr, onBack }) {
             size="xs"
             value={filter}
             onChange={(v) => setFilter(v)}
-            style={{ alignSelf: 'flex-start' }}
+            style={{ alignSelf: 'flex-start', maxWidth: '100%' }}
+            aria-label="Show participants"
             data={[
               { value: 'all', label: 'Everyone' },
               { value: 'self', label: 'Self review pending' },
               { value: 'manager', label: 'Manager review pending' },
+              { value: 'acknowledged', label: 'Acknowledged' },
             ]}
           />
           <DataTable
@@ -467,8 +520,12 @@ function CycleDetail({ id, hr, onBack }) {
             rowKey={(r) => r.id}
             loading={q.loading}
             error={q.error}
+            onRetry={() => void q.reload()}
             onRowClick={(r) => setOpen(r.id)}
-            emptyTitle="Nobody here"
+            rowLabel={(r) => `Open the review of ${r.name_en}`}
+            emptyTitle={filter === 'all' ? 'Nobody in this cycle' : 'Nobody here'}
+            emptyHint={filter === 'all' ? undefined : 'Everyone is past this step.'}
+            {...(filter === 'all' ? {} : { emptyAction: { label: 'Show everyone', onClick: () => setFilter('all'), variant: 'default' } })}
             columns={[
               {
                 key: 'name',
@@ -490,7 +547,7 @@ function CycleDetail({ id, hr, onBack }) {
                 render: (r) => (
                   <Text size="sm">
                     {r.manager_name ?? (
-                      <Text span c="orange.7" size="sm">
+                      <Text span c="var(--hj-warning-text)" size="sm">
                         None (HR reviews)
                       </Text>
                     )}
@@ -499,20 +556,18 @@ function CycleDetail({ id, hr, onBack }) {
               },
               {
                 key: 'self',
-                header: 'Self',
+                header: 'Self review',
                 render: (r) => (
-                  <Badge size="sm" variant="light" color={r.self_submitted_at ? 'teal' : 'gray'}>
-                    {r.self_submitted_at ? 'Done' : 'Pending'}
-                  </Badge>
+                  <StatusPill tone={r.self_submitted_at ? 'success' : 'neutral'}>{r.self_submitted_at ? 'Done' : 'Pending'}</StatusPill>
                 ),
               },
               {
                 key: 'm',
-                header: 'Manager',
+                header: 'Manager review',
                 render: (r) => (
-                  <Badge size="sm" variant="light" color={r.manager_submitted_at ? 'teal' : 'gray'}>
+                  <StatusPill tone={r.manager_submitted_at ? 'success' : 'neutral'}>
                     {r.manager_submitted_at ? 'Done' : 'Pending'}
-                  </Badge>
+                  </StatusPill>
                 ),
               },
               ...(c.peer_enabled
@@ -524,7 +579,7 @@ function CycleDetail({ id, hr, onBack }) {
                         <Text size="sm">
                           {r.peers_done}/{r.peers_total}
                           {r.peers_pending ? (
-                            <Text span c="orange.7" size="xs">
+                            <Text span c="var(--hj-warning-text)" size="xs">
                               {' '}
                               · {r.peers_pending} to approve
                             </Text>
@@ -611,36 +666,25 @@ function Distribution({ overall, byDepartment, labels }) {
             </Text>
           ))}
         </Group>
-        <Table striped={false} highlightOnHover={false} verticalSpacing={4}>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th>Department</Table.Th>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <Table.Th key={n} ta="right">
-                  {n}
-                </Table.Th>
-              ))}
-              <Table.Th ta="right">Average</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {Object.entries(byDepartment).map(([d, xs]) => {
-              const cnt = xs.reduce((a, b) => a + b, 0);
-              const avg = cnt ? xs.reduce((s, n, i) => s + n * (i + 1), 0) / cnt : 0;
-              return (
-                <Table.Tr key={d}>
-                  <Table.Td>{d}</Table.Td>
-                  {xs.map((n, i) => (
-                    <Table.Td key={i} ta="right">
-                      {n || ''}
-                    </Table.Td>
-                  ))}
-                  <Table.Td ta="right">{avg.toFixed(2)}</Table.Td>
-                </Table.Tr>
-              );
-            })}
-          </Table.Tbody>
-        </Table>
+        <DataTable
+          rows={Object.entries(byDepartment).map(([department, counts]) => {
+            const cnt = counts.reduce((a, b) => a + b, 0);
+            return { department, counts, avg: cnt ? counts.reduce((sum, n, i) => sum + n * (i + 1), 0) / cnt : 0 };
+          })}
+          rowKey={(r) => r.department}
+          caption="Ratings by department"
+          emptyTitle="No final ratings yet"
+          columns={[
+            { key: 'department', header: 'Department', render: (r) => <Text size="sm">{r.department}</Text> },
+            ...[1, 2, 3, 4, 5].map((n) => ({
+              key: `r${n}`,
+              header: labels[n - 1] ? `${n} · ${labels[n - 1]}` : String(n),
+              align: 'right',
+              render: (r) => <span className="num">{r.counts[n - 1] || '—'}</span>,
+            })),
+            { key: 'avg', header: 'Average', align: 'right', render: (r) => <span className="num">{r.avg.toFixed(2)}</span> },
+          ]}
+        />
         <Text size="xs" c="dimmed">
           Open a review to set its final rating. Every change needs a reason and is recorded.
         </Text>
@@ -726,9 +770,9 @@ function Competencies() {
                   {c.name}
                 </Text>
                 {c.description ? (
-                  <Text size="xs" c="dimmed" lineClamp={1}>
+                  <ExpandableText size="xs" c="dimmed" lines={2}>
                     {c.description}
-                  </Text>
+                  </ExpandableText>
                 ) : null}
               </div>
             ),
@@ -738,7 +782,7 @@ function Competencies() {
             header: 'Type',
             render: (c) => (
               <Badge variant="light" color={c.kind === 'knowledge' ? 'blue' : c.kind === 'skill' ? 'grape' : 'teal'}>
-                {c.kind}
+                {KIND.find((k) => k.value === c.kind)?.label ?? c.kind}
               </Badge>
             ),
           },

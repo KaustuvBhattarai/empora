@@ -326,10 +326,24 @@ def _session_has_room(session_id: str, course_id: str, company_id: str) -> None:
         raise ConflictError('this session is full')
 
 
+def seats_in_period(qs, start: str | None, end: str | None):
+    """The seats the spend report counts: enrolled or completed enrolments whose day (the completion day, else the day
+    of enrolment, in Nepal time) falls in the period. One definition for the report and the list its numbers open."""
+    qs = (qs.filter(status__in=(Status.ENROLLED, Status.COMPLETED))
+          .annotate(seat_day=TruncDate(Coalesce('completed_at', 'created_at'), tzinfo=NPT)))
+    if start:
+        qs = qs.filter(seat_day__gte=start)
+    if end:
+        qs = qs.filter(seat_day__lte=end)
+    return qs
+
+
 def list_enrollments(user: AuthUser, query: dict | None = None) -> list[dict]:
     q = plain(validate(s.EnrollmentQueryIn, query or {}))
     qs = EnrollmentFilter({k: q[k] for k in ('courseId', 'status') if q.get(k)},
                           queryset=LrnEnrollment.objects.for_company(company_id_of(user))).qs
+    if q.get('seatsFrom') or q.get('seatsTo'):
+        qs = seats_in_period(qs, q.get('seatsFrom'), q.get('seatsTo'))
     if q['scope'] == 'mine':
         if not user.employee_id:
             return []
@@ -622,8 +636,7 @@ def cost_report(user: AuthUser, query: dict) -> dict:
     q = validate(s.PeriodIn, query)
     if q['to'] < q['from']:
         raise BadRequestError('the period ends before it starts')
-    base = (LrnEnrollment.objects.for_company(company_id_of(user)).filter(status__in=(Status.ENROLLED, Status.COMPLETED))
-            .annotate(day=TruncDate(Coalesce('completed_at', 'created_at'), tzinfo=NPT)).filter(day__range=(q['from'], q['to'])))
+    base = seats_in_period(LrnEnrollment.objects.for_company(company_id_of(user)), q['from'], q['to'])
     totals = {'seats': Count('id'), 'spend': Coalesce(Sum('cost'), Value(Decimal(0)))}
     by_course = []
     for r in (base.values('course_id', 'course__code', 'course__title')

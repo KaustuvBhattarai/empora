@@ -4,6 +4,7 @@ import { IconChevronDown, IconChevronRight, IconSearch, IconSitemap } from '@tab
 import { useMemo, useState } from 'react';
 import { people } from '../../api/people';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
 import { PersonAvatar } from '../../components/people/PersonAvatar';
 import { PersonCardModal } from '../../components/people/PersonCardModal';
@@ -71,10 +72,10 @@ function NodeRow({ node, tree, depth, expanded, toggle, highlight, onOpen }) {
           <Group gap="sm" wrap="nowrap">
             <PersonAvatar id={node.id} name={node.name_en} hasAvatar={node.has_avatar} size={32} />
             <div style={{ minWidth: 0 }}>
-              <Text size="sm" fw={hit ? 700 : 600} truncate>
+              <Text size="sm" fw={hit ? 700 : 600} style={{ overflowWrap: 'anywhere' }}>
                 {node.name_en}
               </Text>
-              <Text size="xs" c="dimmed" truncate>
+              <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
                 {[node.designation, node.unit_name].filter(Boolean).join(', ') || '—'}
               </Text>
             </div>
@@ -169,11 +170,7 @@ export default function OrgChartPage() {
           ))}
         </Stack>
       ) : q.error ? (
-        <EmptyState
-          title="We could not load the org chart"
-          hint={q.error}
-          action={{ label: 'Try again', onClick: () => void q.reload() }}
-        />
+        <ErrorState error={q.error} title="Could not load the org chart" onRetry={() => void q.reload()} />
       ) : !tree.roots.length ? (
         <EmptyState
           icon={<IconSitemap size={20} stroke={1.6} />}

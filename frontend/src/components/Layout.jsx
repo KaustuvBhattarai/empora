@@ -112,11 +112,11 @@ export function Layout() {
             <UnstyledButton
               className="hj-search-trigger"
               onClick={openPalette}
-              aria-label="Search pages"
+              aria-label="Search pages and people"
               aria-keyshortcuts="Control+K Meta+K"
             >
               <IconSearch size={16} stroke={1.8} aria-hidden />
-              <span>Search pages</span>
+              <span>Search pages and people</span>
               <span className="hj-kbd" aria-hidden>
                 {SHORTCUT}
               </span>
@@ -124,7 +124,7 @@ export function Layout() {
           )}
           <Group gap={phone ? 2 : 8} wrap="nowrap" style={{ flex: 'none' }}>
             {phone ? (
-              <ActionIcon variant="subtle" color="gray" size={36} onClick={openPalette} aria-label="Search pages">
+              <ActionIcon variant="subtle" color="gray" size={36} onClick={openPalette} aria-label="Search pages and people">
                 <IconSearch size={19} stroke={1.6} />
               </ActionIcon>
             ) : (

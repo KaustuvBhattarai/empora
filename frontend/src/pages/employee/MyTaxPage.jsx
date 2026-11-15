@@ -1,6 +1,6 @@
 import { Alert, Anchor, Badge, Button, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Text, Textarea } from '@mantine/core';
 import { IconInfoCircle, IconSend } from '@tabler/icons-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { taxSavings } from '../../api/security';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
@@ -11,6 +11,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, NPT_OFFSET_MIN, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { OptimumCitCard } from '../payroll/compliance/OptimumCitCard';
 
 const EMPTY = { lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0 };
@@ -37,7 +38,10 @@ const money = (v) => fmtMoney(v, { decimals: 0 });
 export default function MyTaxPage() {
   const bs = safeAdToBs(todayNpt());
   const currentFy = bs ? (bs.month >= 4 ? bs.year : bs.year - 1) : 2083;
-  const [fy, setFy] = useState(currentFy);
+  // The fiscal year is in the URL (`fy`): the previous, this or the next one.
+  const [urlF, setUrlF] = useUrlFilters({ fy: String(currentFy) });
+  const fy = [currentFy - 1, currentFy, currentFy + 1].includes(Number(urlF.fy)) ? Number(urlF.fy) : currentFy;
+  const setFy = (v) => setUrlF({ fy: String(v) });
   const q = useQuery(() => taxSavings.get(fy), [fy]);
   const [f, setF] = useState(EMPTY);
   const [note, setNote] = useState('');
@@ -124,6 +128,13 @@ export default function MyTaxPage() {
   }));
   const cur = estimate?.current;
   const prop = estimate?.proposed;
+  // A headline number opens the line of "How your tax is worked out" it comes from (audit 03 §4, row 30).
+  const [focus, setFocus] = useState(null);
+  const breakdownRef = useRef(null);
+  const showLine = (key) => {
+    setFocus(focus === key ? null : key);
+    if (focus !== key) breakdownRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return (
     <Stack gap="lg">
@@ -149,19 +160,34 @@ export default function MyTaxPage() {
           </Alert>
         ) : cur ? (
           <StatStrip
+            label="Your tax this fiscal year"
             stats={[
               {
                 key: 'taxable',
                 label: 'Projected taxable income',
                 value: money(cur.projectedAnnualTaxable),
                 hint: `For FY ${fy}/${String(fy + 1).slice(-2)}`,
+                help: 'Your taxable pay for the whole fiscal year: what you were paid so far plus your current salary for the months left.',
+                onClick: () => showLine('taxable'),
+                active: focus === 'taxable',
               },
-              { key: 'annual', label: 'Tax for the year', value: money(cur.annualTax), hint: 'With what HR has verified' },
+              {
+                key: 'annual',
+                label: 'Tax for the year',
+                value: money(cur.annualTax),
+                hint: 'With what HR has verified',
+                help: 'Income tax on your taxable income after the deductions HR has verified, less any rebate and the medical tax credit.',
+                onClick: () => showLine('annual'),
+                active: focus === 'annual',
+              },
               {
                 key: 'month',
                 label: 'Tax this month',
                 value: money(cur.tdsThisMonth),
                 hint: estimate?.bsYear ? bsMonthLabel(estimate.bsYear, estimate.bsMonth) : undefined,
+                help: 'The tax still due this year, spread over the months left in the fiscal year. It is deducted from this month’s salary.',
+                onClick: () => showLine('month'),
+                active: focus === 'month',
               },
               ...(prop && changed
                 ? [
@@ -170,6 +196,9 @@ export default function MyTaxPage() {
                       label: 'With your new figures',
                       value: money(prop.tdsThisMonth),
                       hint: Number(estimate?.annualSaving) > 0 ? `a month; saves ${money(estimate?.annualSaving)} this year` : 'a month',
+                      help: 'Your monthly tax if HR verifies the figures you have entered below but not sent yet.',
+                      onClick: () => showLine('after'),
+                      active: focus === 'after',
                       ...(Number(estimate?.annualSaving) > 0 ? { tone: 'ok' } : {}),
                     },
                   ]
@@ -182,6 +211,11 @@ export default function MyTaxPage() {
           Tax estimates are shown for the current fiscal year.
         </Text>
       )}
+      {fy === currentFy && cur && !(estimate && !estimate.available) ? (
+        <div ref={breakdownRef} style={{ scrollMarginTop: 80 }}>
+          <TaxBreakdown cur={cur} prop={prop && changed ? prop : null} focus={focus} />
+        </div>
+      ) : null}
       {fy === currentFy ? <OptimumCitCard onUse={(monthly) => setF((x) => ({ ...x, citMonthly: monthly }))} /> : null}
 
       <Paper withBorder p="lg">
@@ -346,5 +380,96 @@ export default function MyTaxPage() {
         )}
       </div>
     </Stack>
+  );
+}
+
+/**
+ * How the estimate is worked out, line by line, from the figures the tax estimate returns (no other data). Some
+ * deductions (remote area, disability) and the women's rebate are inside "after all deductions" and "tax for the year".
+ */
+function TaxBreakdown({ cur, prop, focus }) {
+  const lines = [
+    { key: 'taxable', label: 'Projected taxable income for the year', cur: cur.projectedAnnualTaxable, prop: prop?.projectedAnnualTaxable },
+    { key: 'retirement', label: 'Retirement contributions deducted', cur: cur.retirementDeduction, prop: prop?.retirementDeduction },
+    { key: 'insurance', label: 'Insurance premiums deducted', cur: cur.insuranceDeduction, prop: prop?.insuranceDeduction },
+    ...(Number(cur.donationDeduction) > 0 || Number(prop?.donationDeduction) > 0
+      ? [{ key: 'donation', label: 'Donations deducted', cur: cur.donationDeduction, prop: prop?.donationDeduction }]
+      : []),
+    {
+      key: 'after-deductions',
+      label: 'Taxable income after all deductions',
+      note: 'Also less any remote area or disability deduction you qualify for.',
+      cur: cur.taxableAfterDeductions,
+      prop: prop?.taxableAfterDeductions,
+    },
+    ...(Number(cur.medicalCredit) > 0 || Number(prop?.medicalCredit) > 0
+      ? [{ key: 'medical', label: 'Medical tax credit', cur: cur.medicalCredit, prop: prop?.medicalCredit }]
+      : []),
+    {
+      key: 'annual',
+      label: 'Tax for the year',
+      note: 'After any rebate and the medical tax credit.',
+      cur: cur.annualTax,
+      prop: prop?.annualTax,
+    },
+    {
+      key: 'month',
+      label: 'Tax this month',
+      note: `The tax still due this year, spread over the ${cur.remainingMonths} ${
+        Number(cur.remainingMonths) === 1 ? 'month' : 'months'
+      } left in the fiscal year.`,
+      cur: cur.tdsThisMonth,
+      prop: prop?.tdsThisMonth,
+    },
+  ];
+  // "With your new figures" is the monthly tax with the proposed declaration.
+  const highlighted = focus === 'after' ? 'month' : focus;
+  return (
+    <Paper withBorder p="lg">
+      <SectionTitle hint="The estimate for this month's payslip, with full attendance and no one-off payments.">
+        How your tax is worked out
+      </SectionTitle>
+      <DataTable
+        rows={lines}
+        rowKey={(l) => l.key}
+        highlight={(l) => l.key === highlighted}
+        columns={[
+          {
+            key: 'label',
+            header: 'Line',
+            render: (l) => (
+              <div>
+                <Text size="sm" fw={l.key === 'annual' || l.key === 'month' ? 600 : 400}>
+                  {l.label}
+                </Text>
+                {l.note ? (
+                  <Text size="xs" c="dimmed">
+                    {l.note}
+                  </Text>
+                ) : null}
+              </div>
+            ),
+          },
+          {
+            key: 'cur',
+            header: 'With verified figures',
+            align: 'right',
+            nowrap: true,
+            render: (l) => <span className="num">{money(l.cur)}</span>,
+          },
+          ...(prop
+            ? [
+                {
+                  key: 'prop',
+                  header: 'With your new figures',
+                  align: 'right',
+                  nowrap: true,
+                  render: (l) => <span className="num">{money(l.prop)}</span>,
+                },
+              ]
+            : []),
+        ]}
+      />
+    </Paper>
   );
 }

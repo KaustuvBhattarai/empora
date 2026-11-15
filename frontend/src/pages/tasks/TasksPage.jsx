@@ -1,5 +1,6 @@
 import {
   ActionIcon,
+  Anchor,
   Avatar,
   Badge,
   Button,
@@ -18,16 +19,18 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { IconCalendar, IconChecklist, IconMessage, IconPaperclip, IconPlus, IconSettings, IconTrash } from '@tabler/icons-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { PRIORITY_COLOR, PRIORITY_LABEL, tasks as tasksApi } from '../../api/tasks';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { fmtDateShort, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 import { TaskDrawer } from './TaskDrawer';
 
 const initials = (name) =>
@@ -252,19 +255,89 @@ function BoardSettings({ board, members, onClose, onSaved }) {
   );
 }
 
-function BoardReport({ boardId }) {
+/**
+ * The board's card filters, the same definitions as the board report's counts (tasks/services.py board_report), so a
+ * count opens exactly the cards it counts. In the URL as `filter`, with `assignee` (a person's user id).
+ */
+const DAY_MS = 86_400_000;
+const TASK_FILTERS = {
+  open: { label: 'open tasks', test: (t) => !t.completed_at },
+  overdue: { label: 'overdue tasks', test: (t, today) => !t.completed_at && !!t.due_date && t.due_date < today },
+  done_week: {
+    label: 'tasks done in the last 7 days',
+    test: (t) => !!t.completed_at && Date.parse(t.completed_at) >= Date.now() - 7 * DAY_MS,
+  },
+  unassigned: { label: 'open tasks nobody is assigned to', test: (t) => !t.completed_at && !t.assignees.length },
+  done: { label: 'done tasks', test: (t) => !!t.completed_at },
+};
+
+/** A count in the report table that opens the board filtered to those cards. */
+function CountLink({ n, onClick, danger, label }) {
+  if (!n)
+    return (
+      <Text size="sm" className="num" c="dimmed">
+        0
+      </Text>
+    );
+  return (
+    <Anchor
+      component="button"
+      type="button"
+      size="sm"
+      className="num"
+      onClick={onClick}
+      aria-label={label}
+      {...(danger ? { c: 'red' } : {})}
+    >
+      {n}
+    </Anchor>
+  );
+}
+
+function BoardReport({ boardId, onShow, onOpenTask }) {
   const q = useQuery(() => tasksApi.report(boardId), [boardId]);
   const d = q.data;
   return (
     <Stack gap="lg">
-      <StatStrip
-        stats={[
-          { key: 'open', label: 'Open', value: d?.totals.open ?? 0 },
-          { key: 'overdue', label: 'Overdue', value: d?.totals.overdue ?? 0, ...(d?.totals.overdue ? { tone: 'bad' } : {}) },
-          { key: 'week', label: 'Done this week', value: d?.totals.done_this_week ?? 0 },
-          { key: 'un', label: 'Unassigned', value: d?.totals.unassigned ?? 0 },
-        ]}
-      />
+      {q.error && !d ? <ErrorState title="Could not load the board report" error={q.error} onRetry={() => void q.reload()} /> : null}
+      {d ? (
+        <StatStrip
+          label="Board report"
+          stats={[
+            {
+              key: 'open',
+              label: 'Open',
+              value: d.totals.open,
+              help: 'Tasks on this board that are not done yet.',
+              ...(d.totals.open ? { onClick: () => onShow({ filter: 'open' }) } : {}),
+            },
+            {
+              key: 'overdue',
+              label: 'Overdue',
+              value: d.totals.overdue,
+              ...(d.totals.overdue ? { tone: 'bad' } : {}),
+              help: 'Open tasks whose due date has passed.',
+              ...(d.totals.overdue ? { onClick: () => onShow({ filter: 'overdue' }) } : {}),
+            },
+            {
+              key: 'week',
+              label: 'Done this week',
+              value: d.totals.done_this_week,
+              help: 'Tasks completed in the last 7 days.',
+              ...(d.totals.done_this_week ? { onClick: () => onShow({ filter: 'done_week' }) } : {}),
+            },
+            {
+              key: 'un',
+              label: 'Unassigned',
+              value: d.totals.unassigned,
+              help: 'Open tasks that nobody is assigned to.',
+              ...(d.totals.unassigned ? { onClick: () => onShow({ filter: 'unassigned' }) } : {}),
+            },
+          ]}
+        />
+      ) : q.loading ? (
+        <LoadingState label="Loading the board report" lines={1} height={88} />
+      ) : null}
       <Group gap="xs">
         {(d?.columns ?? []).map((c) => (
           <Badge key={c.id} variant="light" size="lg" color={c.done ? 'teal' : 'gray'}>
@@ -282,26 +355,54 @@ function BoardReport({ boardId }) {
           emptyTitle="No assigned tasks"
           columns={[
             { key: 'n', header: 'Name', render: (a) => a.name },
-            { key: 'o', header: 'Open', align: 'right', render: (a) => <span className="num">{a.open}</span> },
+            {
+              key: 'o',
+              header: 'Open',
+              align: 'right',
+              render: (a) => (
+                <CountLink
+                  n={a.open}
+                  label={`Show the ${a.open} open tasks of ${a.name}`}
+                  onClick={() => onShow({ filter: 'open', assignee: a.user_id })}
+                />
+              ),
+            },
             {
               key: 'od',
               header: 'Overdue',
               align: 'right',
               render: (a) => (
-                <Text size="sm" className="num" {...(a.overdue ? { c: 'red' } : {})}>
-                  {a.overdue}
-                </Text>
+                <CountLink
+                  n={a.overdue}
+                  danger
+                  label={`Show the ${a.overdue} overdue tasks of ${a.name}`}
+                  onClick={() => onShow({ filter: 'overdue', assignee: a.user_id })}
+                />
               ),
             },
-            { key: 'd', header: 'Done', align: 'right', render: (a) => <span className="num">{a.done}</span> },
+            {
+              key: 'd',
+              header: 'Done',
+              align: 'right',
+              render: (a) => (
+                <CountLink
+                  n={a.done}
+                  label={`Show the ${a.done} done tasks of ${a.name}`}
+                  onClick={() => onShow({ filter: 'done', assignee: a.user_id })}
+                />
+              ),
+            },
           ]}
         />
       </div>
       <div>
-        <SectionTitle>Overdue tasks</SectionTitle>
+        <SectionTitle hint="The 50 that are most overdue. Open one to see it.">Overdue tasks</SectionTitle>
         <DataTable
           rows={d?.overdueTasks ?? []}
           rowKey={(t) => t.id}
+          loading={q.loading}
+          onRowClick={(t) => onOpenTask(t.id)}
+          rowLabel={(t) => `Open ${t.title}`}
           emptyTitle="Nothing overdue"
           columns={[
             { key: 't', header: 'Task', render: (t) => t.title },
@@ -322,7 +423,11 @@ export default function TasksPage() {
   const list = boards.data?.boards ?? [];
   const currentId = boardId ?? list.find((b) => b.kind === 'personal')?.id ?? list[0]?.id ?? null;
   const board = useQuery(() => tasksApi.board(currentId), [currentId], { enabled: !!currentId });
-  const [view, setView] = useState('board');
+  // The view and the card filter are in the URL, so a count in the report opens the board filtered (audit 03 §4).
+  const [f, setFilters] = useUrlFilters({ view: 'board', filter: '', assignee: '' });
+  const view = f.view === 'report' ? 'report' : 'board';
+  const shown = TASK_FILTERS[f.filter] ? f.filter : '';
+  const assignee = f.assignee;
   const [open, setOpen] = useState(null);
   const [adding, setAdding] = useState(null);
   const [newTitle, setNewTitle] = useState('');
@@ -331,17 +436,22 @@ export default function TasksPage() {
   const [newName, setNewName] = useState('');
   const [withReports, setWithReports] = useState(true);
   const [dragId, setDragId] = useState(null);
-  useEffect(() => {
-    setView('board');
-  }, [currentId]);
 
   const b = board.data;
+  const filtering = !!(shown || assignee);
+  const visible = useMemo(() => {
+    const today = todayNpt();
+    return (b?.tasks ?? []).filter(
+      (t) => (!shown || TASK_FILTERS[shown].test(t, today)) && (!assignee || t.assignees.some((a) => a.userId === assignee)),
+    );
+  }, [b, shown, assignee]);
   const byColumn = useMemo(() => {
     const m = new Map();
     for (const c of b?.board.columns ?? []) m.set(c.id, []);
-    for (const t of b?.tasks ?? []) m.get(t.column_id)?.push(t);
+    for (const t of visible) m.get(t.column_id)?.push(t);
     return m;
-  }, [b]);
+  }, [b, visible]);
+  const assigneeName = assignee ? (b?.tasks ?? []).flatMap((t) => t.assignees).find((a) => a.userId === assignee)?.name : null;
   const reload = async () => {
     await Promise.all([board.reload(), boards.reload()]);
   };
@@ -423,15 +533,31 @@ export default function TasksPage() {
             <SegmentedControl
               size="xs"
               value={view}
-              onChange={(v) => setView(v)}
+              onChange={(v) => setFilters({ view: v })}
+              aria-label="View"
               data={[
                 { value: 'board', label: 'Board' },
                 { value: 'report', label: 'Report' },
               ]}
             />
           </Group>
+          {view === 'board' && filtering ? (
+            <Group gap="sm" wrap="wrap" role="status">
+              <Text size="sm">
+                Showing {visible.length} {shown ? TASK_FILTERS[shown].label : visible.length === 1 ? 'task' : 'tasks'}
+                {assigneeName ? ` of ${assigneeName}` : ''}.
+              </Text>
+              <Button size="compact-sm" variant="default" onClick={() => setFilters({ filter: '', assignee: '' })}>
+                Show every task
+              </Button>
+            </Group>
+          ) : null}
           {view === 'report' ? (
-            <BoardReport boardId={b.board.id} />
+            <BoardReport
+              boardId={b.board.id}
+              onShow={(patch) => setFilters({ view: 'board', filter: '', assignee: '', ...patch })}
+              onOpenTask={(id) => setOpen(id)}
+            />
           ) : (
             <ScrollArea type="auto" offsetScrollbars>
               <Group align="flex-start" wrap="nowrap" gap="md" pb="sm">
@@ -488,7 +614,7 @@ export default function TasksPage() {
                         ))}
                         {!items.length && adding !== c.id ? (
                           <Text size="xs" c="dimmed" ta="center" py="md">
-                            Drop tasks here
+                            {filtering ? 'None here' : 'Drop tasks here'}
                           </Text>
                         ) : null}
                       </Stack>
@@ -499,7 +625,15 @@ export default function TasksPage() {
             </ScrollArea>
           )}
         </>
-      ) : boards.loading || board.loading ? null : (
+      ) : boards.error || board.error ? (
+        <ErrorState
+          title="Could not load your tasks"
+          error={boards.error || board.error}
+          onRetry={() => void (boards.error ? boards.reload() : board.reload())}
+        />
+      ) : boards.loading || board.loading ? (
+        <LoadingState label="Loading the board" lines={3} height={120} />
+      ) : (
         <EmptyState title="No boards yet" hint="Your personal board appears here as soon as it loads." />
       )}
 

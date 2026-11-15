@@ -1,4 +1,4 @@
-import { ActionIcon, Badge, Button, Group, Menu, Modal, Paper, SimpleGrid, Stack, Table, Text } from '@mantine/core';
+import { ActionIcon, Button, Group, Menu, Modal, Paper, SimpleGrid, Stack, Text } from '@mantine/core';
 import {
   IconChartBar,
   IconDots,
@@ -16,8 +16,11 @@ import { download } from '../../api/client';
 import { engage } from '../../api/engage';
 import { useAuth } from '../../auth/AuthProvider';
 import { SurveyAnswerModal, SurveyBuilder, SurveyResultsView, statusBadge } from '../../components/engage/SurveyForms';
+import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
+import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
+import { CategoryBadge } from '../../components/StatusBadge';
 import { fmtDate } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -70,7 +73,11 @@ export default function SurveysPage() {
         {user?.employeeId ? (
           <div>
             <SectionTitle hint="Surveys and polls you can answer now.">Open for you</SectionTitle>
-            {!mine.loading && open.length === 0 ? (
+            {mine.error ? (
+              <ErrorState title="Could not load your surveys" error={mine.error} onRetry={() => void mine.reload()} />
+            ) : mine.loading && !mine.data ? (
+              <LoadingState label="Loading your surveys" lines={2} height={96} />
+            ) : open.length === 0 ? (
               <EmptyState
                 compact
                 icon={<IconClipboardList size={20} stroke={1.6} />}
@@ -84,13 +91,11 @@ export default function SurveysPage() {
                     <Stack gap={6} h="100%" justify="space-between">
                       <div>
                         <Group gap={6} mb={4}>
-                          <Badge size="xs" variant="light" color={s.kind === 'poll' ? 'blue' : 'brand'}>
-                            {s.kind === 'poll' ? 'Poll' : 'Survey'}
-                          </Badge>
+                          <CategoryBadge size="xs">{s.kind === 'poll' ? 'Poll' : 'Survey'}</CategoryBadge>
                           {s.anonymous ? (
-                            <Badge size="xs" variant="outline" color="gray" leftSection={<IconLock size={10} />}>
+                            <CategoryBadge size="xs" icon={<IconLock size={10} />}>
                               Anonymous
-                            </Badge>
+                            </CategoryBadge>
                           ) : null}
                         </Group>
                         <Text fw={600}>{s.title}</Text>
@@ -127,124 +132,115 @@ export default function SurveysPage() {
             <SectionTitle hint="Drafts can be edited. Once published, questions are fixed; you can move the closing day or close early.">
               All surveys
             </SectionTitle>
-            {!manage.loading && (manage.data?.surveys.length ?? 0) === 0 ? (
-              <EmptyState
-                compact
-                title="No surveys yet"
-                hint="Start with a monthly pulse: one eNPS question, two ratings and a comment box."
-                action={{ label: 'New survey', onClick: () => setBuilder({ open: true, editing: null }) }}
-              />
-            ) : (
-              <Paper withBorder radius="lg">
-                <Table.ScrollContainer minWidth={640}>
-                  <Table verticalSpacing="sm" highlightOnHover>
-                    <Table.Thead>
-                      <Table.Tr>
-                        <Table.Th>Title</Table.Th>
-                        <Table.Th>Status</Table.Th>
-                        <Table.Th>Dates</Table.Th>
-                        <Table.Th ta="right">Answers</Table.Th>
-                        <Table.Th />
-                      </Table.Tr>
-                    </Table.Thead>
-                    <Table.Tbody>
-                      {manage.data?.surveys.map((s) => (
-                        <Table.Tr key={s.id}>
-                          <Table.Td>
-                            <Text size="sm" fw={500}>
-                              {s.title}
-                            </Text>
-                            <Text size="xs" c="dimmed">
-                              {s.kind === 'poll' ? 'Poll' : 'Survey'}
-                              {s.anonymous ? ' · anonymous' : ''}
-                              {REPEAT[s.recurrence] ? ` · ${REPEAT[s.recurrence]}` : ''}
-                            </Text>
-                          </Table.Td>
-                          <Table.Td>{statusBadge(s)}</Table.Td>
-                          <Table.Td>
-                            <Text size="sm">
-                              {fmtDate(s.opensOn)} to {fmtDate(s.closesOn)}
-                            </Text>
-                          </Table.Td>
-                          <Table.Td ta="right" className="num">
-                            {s.responses ?? 0}
-                          </Table.Td>
-                          <Table.Td>
-                            <Group gap={4} justify="flex-end" wrap="nowrap">
-                              {s.status !== 'draft' ? (
-                                <Button
-                                  size="compact-sm"
-                                  variant="subtle"
-                                  leftSection={<IconChartBar size={14} />}
-                                  onClick={() => void showResults(s.id)}
-                                >
-                                  Results
-                                </Button>
-                              ) : null}
-                              <Menu position="bottom-end" withinPortal>
-                                <Menu.Target>
-                                  <ActionIcon variant="subtle" color="gray" aria-label={`Actions for ${s.title}`}>
-                                    <IconDots size={16} />
-                                  </ActionIcon>
-                                </Menu.Target>
-                                <Menu.Dropdown>
-                                  {s.status === 'draft' ? (
-                                    <>
-                                      <Menu.Item
-                                        leftSection={<IconSend size={14} />}
-                                        onClick={() =>
-                                          void act(
-                                            () => engage.publishSurvey(s.id),
-                                            'Published. People in the audience have been notified.',
-                                          )
-                                        }
-                                      >
-                                        Publish
-                                      </Menu.Item>
-                                      <Menu.Item
-                                        leftSection={<IconEdit size={14} />}
-                                        onClick={() => setBuilder({ open: true, editing: s })}
-                                      >
-                                        Edit
-                                      </Menu.Item>
-                                      <Menu.Item
-                                        color="red"
-                                        leftSection={<IconTrash size={14} />}
-                                        onClick={() => void act(() => engage.deleteSurvey(s.id), 'Draft deleted.')}
-                                      >
-                                        Delete
-                                      </Menu.Item>
-                                    </>
-                                  ) : null}
-                                  {s.status === 'published' ? (
-                                    <Menu.Item
-                                      leftSection={<IconPlayerStop size={14} />}
-                                      onClick={() => void act(() => engage.closeSurvey(s.id), 'Closed.')}
-                                    >
-                                      Close now{s.recurrence !== 'none' ? ' and stop repeating' : ''}
-                                    </Menu.Item>
-                                  ) : null}
-                                  {s.status !== 'draft' ? (
-                                    <Menu.Item
-                                      leftSection={<IconDownload size={14} />}
-                                      onClick={() => {
-                                        download(`/engage/surveys/${s.id}/results.csv`, `survey-results.csv`).catch((e) => toast.err(e));
-                                      }}
-                                    >
-                                      Download results (CSV)
-                                    </Menu.Item>
-                                  ) : null}
-                                </Menu.Dropdown>
-                              </Menu>
-                            </Group>
-                          </Table.Td>
-                        </Table.Tr>
-                      ))}
-                    </Table.Tbody>
-                  </Table>
-                </Table.ScrollContainer>
-              </Paper>
-            )}
+            <DataTable
+              rows={manage.data?.surveys ?? []}
+              rowKey={(s) => s.id}
+              loading={manage.loading}
+              error={manage.error}
+              onRetry={() => void manage.reload()}
+              caption="All surveys"
+              minWidth={640}
+              emptyTitle="No surveys yet"
+              emptyHint="Start with a monthly pulse: one eNPS question, two ratings and a comment box."
+              emptyAction={{ label: 'New survey', onClick: () => setBuilder({ open: true, editing: null }) }}
+              columns={[
+                {
+                  key: 'title',
+                  header: 'Title',
+                  render: (s) => (
+                    <div>
+                      <Text size="sm" fw={500}>
+                        {s.title}
+                      </Text>
+                      <Text size="xs" c="dimmed">
+                        {s.kind === 'poll' ? 'Poll' : 'Survey'}
+                        {s.anonymous ? ' · anonymous' : ''}
+                        {REPEAT[s.recurrence] ? ` · ${REPEAT[s.recurrence]}` : ''}
+                      </Text>
+                    </div>
+                  ),
+                },
+                { key: 'status', header: 'Status', render: (s) => statusBadge(s) },
+                {
+                  key: 'dates',
+                  header: 'Dates',
+                  render: (s) => (
+                    <Text size="sm" className="num">
+                      {fmtDate(s.opensOn)} to {fmtDate(s.closesOn)}
+                    </Text>
+                  ),
+                },
+                { key: 'answers', header: 'Answers', align: 'right', render: (s) => <span className="num">{s.responses ?? 0}</span> },
+                {
+                  key: 'act',
+                  header: '',
+                  align: 'right',
+                  render: (s) => (
+                    <Group gap={4} justify="flex-end" wrap="nowrap">
+                      {s.status !== 'draft' ? (
+                        <Button
+                          size="compact-sm"
+                          variant="subtle"
+                          leftSection={<IconChartBar size={14} />}
+                          onClick={() => void showResults(s.id)}
+                        >
+                          Results
+                        </Button>
+                      ) : null}
+                      <Menu position="bottom-end" withinPortal>
+                        <Menu.Target>
+                          <ActionIcon variant="subtle" color="gray" aria-label={`Actions for ${s.title}`}>
+                            <IconDots size={16} />
+                          </ActionIcon>
+                        </Menu.Target>
+                        <Menu.Dropdown>
+                          {s.status === 'draft' ? (
+                            <>
+                              <Menu.Item
+                                leftSection={<IconSend size={14} />}
+                                onClick={() =>
+                                  void act(() => engage.publishSurvey(s.id), 'Published. People in the audience have been notified.')
+                                }
+                              >
+                                Publish
+                              </Menu.Item>
+                              <Menu.Item leftSection={<IconEdit size={14} />} onClick={() => setBuilder({ open: true, editing: s })}>
+                                Edit
+                              </Menu.Item>
+                              <Menu.Item
+                                color="red"
+                                leftSection={<IconTrash size={14} />}
+                                onClick={() => void act(() => engage.deleteSurvey(s.id), 'Draft deleted.')}
+                              >
+                                Delete
+                              </Menu.Item>
+                            </>
+                          ) : null}
+                          {s.status === 'published' ? (
+                            <Menu.Item
+                              leftSection={<IconPlayerStop size={14} />}
+                              onClick={() => void act(() => engage.closeSurvey(s.id), 'Closed.')}
+                            >
+                              Close now{s.recurrence !== 'none' ? ' and stop repeating' : ''}
+                            </Menu.Item>
+                          ) : null}
+                          {s.status !== 'draft' ? (
+                            <Menu.Item
+                              leftSection={<IconDownload size={14} />}
+                              onClick={() => {
+                                download(`/engage/surveys/${s.id}/results.csv`, `survey-results.csv`).catch((e) => toast.err(e));
+                              }}
+                            >
+                              Download results (CSV)
+                            </Menu.Item>
+                          ) : null}
+                        </Menu.Dropdown>
+                      </Menu>
+                    </Group>
+                  ),
+                },
+              ]}
+            />
           </div>
         ) : null}
       </Stack>

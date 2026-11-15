@@ -176,7 +176,7 @@ export default function RequisitionsPage() {
     r.salary_min || r.salary_max
       ? `NPR ${[r.salary_min, r.salary_max]
           .filter(Boolean)
-          .map((x) => fmtMoney(x, { decimals: 0 }))
+          .map((x) => fmtMoney(x, { decimals: 0, currency: false }))
           .join(' – ')}`
       : '—';
   return (
