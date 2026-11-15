@@ -3,6 +3,7 @@ jurisdiction-wide, not per company; idempotent on (rule_key, valid_from_ad)."""
 from __future__ import annotations
 
 from django.db import transaction
+from django.db.models.functions import Now
 
 from engines.payroll import DEFAULT_COMPONENTS, DEFAULT_RULES, TAX_SCHEDULE_2082, TAX_SCHEDULE_2083
 
@@ -44,12 +45,15 @@ RULES = [
 
 
 def seed_payroll_defaults(company_id: str) -> dict[str, int]:
+    """The shipped rule versions are part of the release (reviewed with the code), so they are stored approved, source
+    'seed'. A version that already exists for the same rule and start date is left as it is (approved or not)."""
     rules = 0
     for r in RULES:
         _, created = RuleVersion.objects.get_or_create(
             rule_key=r['key'], jurisdiction='NP', valid_from_ad=r['fromAd'],
             defaults={'valid_to_ad': r['toAd'], 'valid_from_bs': r['fromBs'], 'valid_to_bs': r['toBs'], 'value': r['value'],
-                      'source_url': r['source'], 'note': r.get('note')})
+                      'source_url': r['source'], 'note': r.get('note'), 'approved_at': Now(),
+                      'approval_source': RuleVersion.ApprovalSource.SEED, 'approval_note': 'Shipped with the release'})
         rules += created
     have = set(SalaryComponent.objects.for_company(company_id).values_list('code', flat=True))
     missing = [SalaryComponent(company_id=company_id, code=c['code'], name_en=c['nameEn'], name_ne=c.get('nameNe'), type=c['type'],

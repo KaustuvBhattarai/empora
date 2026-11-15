@@ -10,6 +10,8 @@ from engines.payroll.numeric import D
 
 from hajiri.core import auth
 
+from tests.web.factories import make_platform_admin
+
 from .helpers import attendance_for, execute, get, master_data, one, post, put, rows, set_policy
 
 PASS = 'correct-horse-battery-staple'
@@ -51,16 +53,22 @@ def tenant_block(w):
     assert post(hr, '/assignments', {'employeeId': demo['sita'], 'structureVersionId': str(fv), 'from': '2026-02-01',
                                      'baseAmounts': {'BASIC': '1.00'}}).status == 404
 
-    # rule versions are jurisdiction-wide: HR cannot add them, admin can; HR signs them off
+    # rule versions are install-wide (SEC-A-01): neither HR nor a company admin adds or approves them; a platform
+    # administrator adds one and a second platform administrator signs it off
     body = {'ruleKey': 'test.rule', 'validFromAd': '2026-01-01', 'validFromBs': '2082-09-17', 'value': {'x': 1}}
     assert post(hr, '/rules', body).status == 403
-    created = post(w['admin'], '/rules', body)
+    assert post(w['admin'], '/rules', body).status == 403
+    pa, _ = make_platform_admin(w['demo']['company_id'])
+    pb, _ = make_platform_admin(w['demo']['company_id'])
+    created = post(pa, '/rules', body)
     assert created.status == 201
     emp = w['login_as'](['employee']).token
     assert post(emp, f"/rules/{created.body['id']}/approve").status == 403
-    assert post(hr, f"/rules/{created.body['id']}/approve").status == 200
+    assert post(hr, f"/rules/{created.body['id']}/approve").status == 403
+    assert post(pa, f"/rules/{created.body['id']}/approve").status == 403
+    assert post(pb, f"/rules/{created.body['id']}/approve").status == 200
     assert one('SELECT approved_by, approved_at FROM rule_version WHERE id = %s', [created.body['id']])['approved_at'] is not None
-    assert post(hr, '/rules/00000000-0000-7000-8000-00000000ffff/approve').status == 404
+    assert post(pb, '/rules/00000000-0000-7000-8000-00000000ffff/approve').status == 404
 
     # period creation outside the calendar table is a 400, not a crash
     r = post(hr, '/periods', {'bsYear': 2099, 'bsMonth': 1})

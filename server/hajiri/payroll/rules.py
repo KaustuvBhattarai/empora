@@ -16,9 +16,21 @@ def rules_in_force(as_of_ad):
     return RuleVersion.objects.filter(Q(valid_to_ad__isnull=True) | Q(valid_to_ad__gte=as_of_ad), valid_from_ad__lte=as_of_ad)
 
 
+def approved_in_force(as_of_ad):
+    """The versions payroll may use on a date: in force AND approved by a platform administrator (or shipped, or
+    approved by the migration that introduced approval). A pending version is never used (SEC-A-01)."""
+    return rules_in_force(as_of_ad).filter(approved_at__isnull=False)
+
+
+def pending_in_force(as_of_ad) -> list[dict]:
+    """Versions that would be in force on the date but are not approved, so payroll ignores them (preflight warns)."""
+    return list(rules_in_force(str(as_of_ad)).filter(approved_at__isnull=True, jurisdiction='NP')
+                .order_by('rule_key', 'valid_from_ad').values('id', 'rule_key', 'valid_from_ad'))
+
+
 def resolve_rules(as_of_ad: str) -> tuple[dict, list[str]]:
-    """Every rule as of a date (plan §6.13): the newest version whose validity covers it. Returns (rules, ids)."""
-    newest = (rules_in_force(str(as_of_ad)).filter(jurisdiction='NP')
+    """Every rule as of a date (plan §6.13): the newest APPROVED version whose validity covers it. Returns (rules, ids)."""
+    newest = (approved_in_force(str(as_of_ad)).filter(jurisdiction='NP')
               .order_by('rule_key', '-valid_from_ad', '-created_at').distinct('rule_key').values('id', 'rule_key', 'value'))
     rules: dict = {}
     ids: list[str] = []
@@ -27,5 +39,6 @@ def resolve_rules(as_of_ad: str) -> tuple[dict, list[str]]:
         ids.append(str(row['id']))
     missing = [k for k in REQUIRED if k not in rules]
     if missing:
-        raise BadRequestError(f"statutory rules missing for {as_of_ad}: {', '.join(missing)} (run db:seed:defaults or add rule versions)")
+        raise BadRequestError(f"statutory rules missing for {as_of_ad}: {', '.join(missing)} (run seed_defaults, or add rule "
+                              "versions and have a second platform administrator approve them)")
     return rules, ids

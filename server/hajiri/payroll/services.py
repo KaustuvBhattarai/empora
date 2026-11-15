@@ -5,12 +5,12 @@ routes. The JSON API (api.py) and the pages (views.py) both call these; the run 
 """
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import localcontext
 
 from django.db import transaction
 from django.db.backends.postgresql.psycopg_any import DateRange
-from django.db.models import BooleanField, DateField, ExpressionWrapper, F, Func, JSONField, Max, OuterRef, Prefetch, Q, Value
+from django.db.models import BooleanField, DateField, ExpressionWrapper, F, Func, Max, OuterRef, Prefetch, Q, Value
 from django.db.models.functions import Coalesce, Now
 
 from engines.bs_calendar import BsRangeError
@@ -18,9 +18,9 @@ from engines.payroll import formula_references, validate_formula
 from engines.payroll.numeric import ENGINE_CONTEXT, D, ceil
 
 from hajiri.core.audit import audit
-from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_manages, company_id_of, has_module, has_role
+from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_manages, company_id_of, has_module
 from hajiri.core.crypto import field_cipher
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 from hajiri.core.scoping import as_uuid, exists_in_company
 from hajiri.core.settings_store import get_setting
 from hajiri.core.validation import parse_uuid, plain, validate
@@ -67,11 +67,14 @@ def _employee_in(company_id: str, employee_id) -> bool:
 # ---------------------------------------------------------------- rule versions (plan §6.13)
 
 RULE_FIELDS = ('id', 'rule_key', 'jurisdiction', 'valid_from_ad', 'valid_to_ad', 'valid_from_bs', 'valid_to_bs', 'value', 'source_url', 'note',
-               'approved_by_id', 'approved_at', 'supersedes_id', 'created_at')
+               'approved_by_id', 'approved_at', 'supersedes_id', 'created_at', 'created_by_id', 'approval_source', 'approval_note')
 
 
 def list_rules(user: AuthUser, query: dict) -> dict:
-    """Rule versions are jurisdiction-wide (shared by every company): every payroll user may read them."""
+    """Rule versions are jurisdiction-wide (shared by every company): every payroll user may read them, pending ones
+    included (payroll uses only approved versions). canManage: the user may add and approve versions (a platform
+    administrator); canApprove per row: they may approve that one (pending, and added by someone else)."""
+    from hajiri.core.companies import is_platform_admin
     require_payroll(user)
     qy = validate(RulesQueryIn, query)
     qs = RuleVersion.objects.all()
@@ -79,36 +82,115 @@ def list_rules(user: AuthUser, query: dict) -> dict:
         qs = qs.filter(rule_key=qy['key'])
     if qy.get('asOf') is not None:
         qs = qs & rules_in_force(qy['asOf'])
-    r = qs.order_by('rule_key', '-valid_from_ad').values(*RULE_FIELDS)
-    return {'rules': [{**strs(column_row(RuleVersion, x_), 'id', 'approved_by', 'supersedes_id'), 'locked': x_['rule_key'] in STATUTORY_KEYS}
-                      for x_ in r]}
+    platform = is_platform_admin(user)
+    r = qs.order_by('rule_key', '-valid_from_ad').values(*RULE_FIELDS, created_by_name=F('created_by__name'),
+                                                         approved_by_name=F('approved_by__name'))
+    out = []
+    for x_ in r:
+        row = strs(column_row(RuleVersion, x_), 'id', 'approved_by', 'supersedes_id', 'created_by')
+        row.update({'locked': x_['rule_key'] in STATUTORY_KEYS, 'status': 'approved' if x_['approved_at'] else 'pending',
+                    'canApprove': platform and not x_['approved_at'] and row['created_by'] != user.id})
+        out.append(row)
+    return {'rules': out, 'canManage': platform}
+
+
+def _require_platform_admin(user: AuthUser) -> None:
+    from hajiri.core.companies import is_platform_admin
+    if not is_platform_admin(user):
+        raise ForbiddenError('statutory rules are shared by every company on this server: only a platform administrator '
+                             '(group admin of a group that holds every company) can add or approve them, or the server '
+                             'operator with manage.py statutory_rules')
+
+
+def create_rule(user: AuthUser, body: dict) -> dict:
+    """POST /payroll/rules: a platform administrator adds a version; it is pending until someone else approves it."""
+    _require_platform_admin(user)
+    return create_rule_version(body, actor_id=user.id)
+
+
+def approve_rule(user: AuthUser, id_: str) -> dict:
+    """POST /payroll/rules/:id/approve: a platform administrator other than the one who added it."""
+    _require_platform_admin(user)
+    return approve_rule_version(parse_uuid(id_), actor_id=user.id, source=RuleVersion.ApprovalSource.USER)
 
 
 @transaction.atomic
-def create_rule(user: AuthUser, body: dict) -> dict:
-    """Rule versions are jurisdiction-wide (not per company), so only an administrator may add them."""
-    if not has_role(user):
-        raise ForbiddenError('requires role admin')
+def create_rule_version(body: dict, *, actor_id: str | None) -> dict:
+    """A new pending version (the API and manage.py statutory_rules). The value must be one payroll can use; a version
+    may supersede only an earlier version of the same rule, and the earlier one is closed when the new one is approved."""
+    from .rule_schemas import rule_value_issues
     b = plain(validate(RuleIn, body))
+    issues = rule_value_issues(b['ruleKey'], b.get('value'))
+    if issues:
+        raise ValidationError(issues)
+    if b.get('validToAd') and b['validToAd'] < b['validFromAd']:
+        raise BadRequestError('the end date cannot be before the start date')
+    if b.get('supersedesId'):
+        old = RuleVersion.objects.filter(pk=b['supersedesId']).values('rule_key', 'valid_from_ad', 'jurisdiction').first()
+        if not old:
+            raise NotFoundError('the version to supersede was not found')
+        if old['rule_key'] != b['ruleKey']:
+            raise BadRequestError(f"a version can only supersede a version of the same rule ({old['rule_key']} is not {b['ruleKey']})")
+        if str(old['valid_from_ad']) >= b['validFromAd']:
+            raise BadRequestError('a new version must start after the version it supersedes')
     r = RuleVersion.objects.create(
         rule_key=b['ruleKey'], valid_from_ad=b['validFromAd'], valid_to_ad=b.get('validToAd'), valid_from_bs=b['validFromBs'],
-        valid_to_bs=b.get('validToBs'), value=b['value'] if b.get('value') is not None else Value(None, JSONField()),
-        source_url=b.get('sourceUrl'), note=b.get('note'), supersedes_id=b.get('supersedesId'))
-    if b.get('supersedesId'):
-        day_before = date.fromisoformat(b['validFromAd']) - timedelta(days=1)
-        RuleVersion.objects.filter(pk=b['supersedesId']).update(valid_to_ad=Coalesce(F('valid_to_ad'), Value(day_before)))
-    audit('create', 'rule_version', actor_id=user.id, row_id=str(r.pk), after=b)
-    return {'id': str(r.pk)}
+        valid_to_bs=b.get('validToBs'), value=b['value'], source_url=b.get('sourceUrl'), note=b.get('note'),
+        supersedes_id=b.get('supersedesId'), created_by_id=actor_id)
+    audit('create', 'rule_version', actor_id=actor_id, row_id=str(r.pk), after=b)
+    _notify_platform_admins(str(r.pk), b['ruleKey'], b['validFromAd'], exclude=actor_id)
+    return {'id': str(r.pk), 'status': 'pending'}
 
 
 @transaction.atomic
-def approve_rule(user: AuthUser, id_: str) -> dict:
-    require_payroll(user)
-    rid = parse_uuid(id_)
-    if not RuleVersion.objects.filter(pk=rid).update(approved_by_id=user.id, approved_at=Now()):
+def approve_rule_version(rid: str, *, actor_id: str | None, source: str, note: str | None = None) -> dict:
+    """Approve a pending version: payroll uses it from its start date. The approver is never the person who added it.
+    A version that supersedes another closes the older one the day before it starts. Every company's payroll staff
+    are told."""
+    from .rule_schemas import rule_value_issues
+    r = RuleVersion.objects.select_for_update().filter(pk=rid).values(
+        'id', 'rule_key', 'valid_from_ad', 'value', 'approved_at', 'created_by_id', 'supersedes_id').first()
+    if not r:
         raise NotFoundError('rule not found')
-    audit('approve', 'rule_version', actor_id=user.id, row_id=rid)
+    if r['approved_at']:
+        raise ConflictError('this rule version is already approved')
+    if actor_id and r['created_by_id'] and str(r['created_by_id']) == str(actor_id):
+        raise ForbiddenError('a different platform administrator must approve a rule version you added')
+    issues = rule_value_issues(r['rule_key'], r['value'])
+    if issues:
+        raise ValidationError(issues)
+    RuleVersion.objects.filter(pk=rid).update(approved_by_id=actor_id, approved_at=Now(), approval_source=source, approval_note=note)
+    if r['supersedes_id']:
+        day_before = r['valid_from_ad'] - timedelta(days=1)
+        RuleVersion.objects.filter(pk=r['supersedes_id']).update(valid_to_ad=Coalesce(F('valid_to_ad'), Value(day_before)))
+    audit('approve', 'rule_version', actor_id=actor_id, row_id=rid, after={'source': source, 'note': note, 'ruleKey': r['rule_key']})
+    _notify_payroll_staff(str(rid), r['rule_key'], r['valid_from_ad'])
     return {'ok': True}
+
+
+def _notify_payroll_staff(rid: str, rule_key: str, valid_from) -> None:
+    """Tell HR, payroll admins and admins of EVERY company that a statutory value changed (it applies to all of them)."""
+    from hajiri.core.users import user_ids_with_role
+    from hajiri.db.models import Company
+    from hajiri.notifications.service import notify
+    for cid in Company.objects.values_list('id', flat=True):
+        cid = str(cid)
+        for uid in dict.fromkeys([*user_ids_with_role(cid, 'hr'), *user_ids_with_role(cid, 'payroll_admin')]):
+            notify(company_id=cid, user_id=uid, template='payroll.rule.approved', title='Statutory rule changed',
+                   body=f'A new version of {rule_key} applies from {valid_from}. Pay runs for periods from that date use it.',
+                   payload={'ruleId': rid, 'ruleKey': rule_key})
+
+
+def _notify_platform_admins(rid: str, rule_key: str, valid_from, exclude: str | None) -> None:
+    from hajiri.core.companies import platform_admin_ids
+    from hajiri.db.models import AppUser
+    from hajiri.notifications.service import notify
+    homes = dict(AppUser.objects.filter(pk__in=platform_admin_ids()).values_list('id', 'company_id'))
+    for uid, cid in homes.items():
+        if str(uid) != str(exclude or ''):
+            notify(company_id=cid and str(cid), user_id=str(uid), template='payroll.rule.pending', title='Statutory rule to approve',
+                   body=f'A new version of {rule_key} (from {valid_from}) waits for a second platform administrator.',
+                   payload={'ruleId': rid, 'ruleKey': rule_key})
 
 
 # ---------------------------------------------------------------- components, structures, assignments (plan §9.2)
@@ -200,7 +282,11 @@ def update_component(user: AuthUser, code: str, body: dict) -> dict:
     cur = found.values(*COMPONENT_FIELDS).first()
     if not cur:
         raise NotFoundError('component not found')
-    if cur['statutory'] and ('formula' in b or 'type' in b):
+    # Statutory components (SSF, PF, TDS) follow the law, not the company: their formula, type, condition, taxability
+    # and whether they apply at all cannot be changed (sending the current value back is fine). SEC-A-27 note 8.
+    if cur['statutory'] and ('formula' in b or 'type' in b or any(
+            k in b and b[k] is not None and b[k] != cur[col] for k, col in (('active', 'active'), ('taxable', 'taxable')))
+            or ('condition' in b and b['condition'] != cur['condition'])):
         raise ForbiddenError('statutory components are locked (plan §13.8)')
     check_formulas(cid, code, b['formula'] if 'formula' in b else _MISSING, b['condition'] if 'condition' in b else _MISSING)
     changes = {col: b[key] for key, col in (('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('dependsOnPaymentDays', 'depends_on_payment_days'),

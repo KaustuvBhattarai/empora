@@ -37,7 +37,7 @@ from .compliance_service import (claim_releases, effective_cit, hold_preflight, 
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
 from .queries import MONEY, count_of, in_fiscal_window, latest_days, locked_payslips, sum_of, tuple_at_most, tuple_before
-from .rules import resolve_rules
+from .rules import pending_in_force, resolve_rules
 
 Run = PayrollRun
 RunType, RunStatus = PayrollRun.RunType, PayrollRun.Status
@@ -240,6 +240,13 @@ def preflight(company_id: str, run: dict) -> dict:
                 warnings.append({'code': 'late_penalties_pending', 'message': 'Late-arrival penalties for this month have not been applied yet',
                                  'count': len(due), 'employees': [f"{ln['empCode']}: {ln['lateDays']} late days" for ln in due]})
     warnings.extend(hold_preflight(company_id, run, assigned))
+    # A statutory version that would apply to this period but is not approved is ignored by compute (SEC-A-01).
+    pending_rules = pending_in_force(p['end_ad'])
+    if pending_rules:
+        warnings.append({'code': 'statutory_rules_pending',
+                         'message': 'Statutory rule versions waiting for platform approval are not used for this period',
+                         'count': len(pending_rules),
+                         'rules': [f"{r['rule_key']} from {r['valid_from_ad']}" for r in pending_rules]})
 
     joiners = [e['emp_code'] for e in emps if e['join_date'] and p['start_ad'] <= e['join_date'] <= p['end_ad']]
     leavers = [e['emp_code'] for e in emps if e['exit_date'] and p['start_ad'] <= e['exit_date'] <= p['end_ad']]

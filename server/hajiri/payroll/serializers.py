@@ -98,7 +98,7 @@ class RuleIn(serializers.Serializer):
     validToAd = IsoDateField(required=False, allow_null=True)
     validFromBs = text()
     validToBs = text(required=False, null=True)
-    value = serializers.JSONField(required=False)
+    value = serializers.JSONField(required=False, allow_null=True)   # null is refused by the service with a clear message
     sourceUrl = text(required=False, regex=r'^https?://', regex_message='source must be an http(s) link')
     note = text(max=500, required=False)
     supersedesId = serializers.UUIDField(required=False)

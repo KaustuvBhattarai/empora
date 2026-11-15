@@ -185,8 +185,11 @@ def _held_and_locked(s) -> str:
 
 
 def test_rule_source_must_be_a_web_link(demo, login_as):
-    """routes.ts POST /rules: sourceUrl is z.string().url() and must be http(s); a supersedesId closes the old version."""
-    admin = login_as(['admin']).token
+    """routes.ts POST /rules: sourceUrl is z.string().url() and must be http(s); a supersedesId closes the old version
+    once the new version is approved (by a second platform administrator, SEC-A-01)."""
+    from tests.web.factories import make_platform_admin
+    admin, _ = make_platform_admin(demo['company_id'])
+    checker, _ = make_platform_admin(demo['company_id'])
     base = {'ruleKey': 'test.src', 'validFromAd': '2026-01-01', 'validFromBs': '2082-09-17', 'value': {'x': 1}}
     bad = post(admin, '/rules', {**base, 'sourceUrl': 'http://'})
     assert bad.status == 400 and bad.body['issues'][0]['message'] == 'Invalid URL'
@@ -196,6 +199,8 @@ def test_rule_source_must_be_a_web_link(demo, login_as):
     assert first.status == 201
     second = post(admin, '/rules', {**base, 'validFromAd': '2026-07-17', 'validFromBs': '2083-04-01', 'supersedesId': first.body['id']})
     assert second.status == 201
+    assert one('SELECT valid_to_ad FROM rule_version WHERE id = %s', [first.body['id']])['valid_to_ad'] is None
+    assert post(checker, f"/rules/{second.body['id']}/approve").status == 200
     assert str(one('SELECT valid_to_ad FROM rule_version WHERE id = %s', [first.body['id']])['valid_to_ad']) == '2026-07-16'
 
 
