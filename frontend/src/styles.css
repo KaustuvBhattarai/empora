@@ -584,13 +584,16 @@ td,
 }
 .hj-card-fields {
   display: grid;
-  grid-template-columns: minmax(96px, auto) 1fr;
+  /* The label column takes at most 40 % of the card (labels wrap), so a long column header cannot squeeze the
+     value off a phone screen; the value column may shrink below its content's width. */
+  grid-template-columns: fit-content(40%) minmax(0, 1fr);
   gap: 4px 12px;
   margin: 8px 0 0;
   font-size: var(--mantine-font-size-sm);
 }
 .hj-card-fields dt {
   color: var(--hj-muted);
+  min-width: 96px;
 }
 .hj-card-fields dd {
   margin: 0;
