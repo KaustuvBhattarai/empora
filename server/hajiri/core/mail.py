@@ -4,14 +4,17 @@ Email through Django's email framework. SMTP_URL (the TS setting) configures it:
     SMTP_URL=smtp://user:pass@mail.example.com:587?from=hr@example.com    # STARTTLS when the server offers it
     SMTP_URL=smtps://user:pass@mail.example.com:465                       # implicit TLS
 
-config/settings.py turns it into EMAIL_BACKEND / EMAIL_HOST / ... with `email_settings(url)`; without SMTP_URL the
-console backend logs messages (development, like the TS LogSender). Notification delivery sends with
+config/settings.py turns it into EMAIL_BACKEND / EMAIL_HOST / ... with `email_settings(url)`; without SMTP_URL nothing
+is sent: RedactedConsoleBackend writes one line per message with the recipients masked and no subject or body (a
+password-reset link or a payslip must not land in the logs). With DEBUG on it prints whole messages, as Django's
+console backend does, for development. Notification delivery sends with
 `EmailSender` (the notifications Sender protocol: `.channel`, `.send(row)`), which uses `django.core.mail`, so tests
 read `django.core.mail.outbox` with the locmem backend.
 
 A message that carries a secret (a password reset link) never goes through the notification outbox, which stores the
 body: `send_in_background` builds it in memory and sends it from a background thread, and only when
-`outgoing_mail_configured()` (without SMTP_URL the console backend would write the link to the log).
+`outgoing_mail_configured()` (without SMTP_URL nothing would arrive, and with DEBUG on the console backend would write
+the link to the log).
 """
 from __future__ import annotations
 
@@ -23,15 +26,39 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from django.conf import settings
 from django.core.mail import EmailMessage, get_connection
+from django.core.mail.backends.console import EmailBackend as ConsoleBackend
 from django.core.mail.backends.smtp import EmailBackend as SmtpBackend
 
 log = logging.getLogger('hajiri.mail')
 
 
+def mask_recipient(addr: str | None) -> str:
+    """A recipient as logs may show it: 'sita.sharma@example.com' is 's***@e***.com', '+9779812345678' is '***5678'."""
+    if not addr:
+        return '-'
+    addr = str(addr).strip()
+    if '@' in addr:
+        local, _, domain = addr.rpartition('@')
+        host, dot, tld = domain.rpartition('.')
+        return f"{local[:1]}***@{(host or tld)[:1]}***{dot}{tld if host else ''}"
+    return f'***{addr[-4:]}' if len(addr) > 4 else '***'
+
+
+class RedactedConsoleBackend(ConsoleBackend):
+    """The backend without SMTP_URL: nothing is sent, and the log line names masked recipients only."""
+
+    def write_message(self, message):
+        if settings.DEBUG:
+            return super().write_message(message)
+        log.info('e-mail not sent (no SMTP_URL configured) to=%s',
+                 ', '.join(mask_recipient(a) for a in message.recipients()) or '-')
+        return None
+
+
 def email_settings(url: str) -> dict:
     """Django EMAIL_* settings for an SMTP_URL (empty URL: the console backend)."""
     if not url:
-        return {'EMAIL_BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        return {'EMAIL_BACKEND': 'hajiri.core.mail.RedactedConsoleBackend',
                 'DEFAULT_FROM_EMAIL': 'hajiri@localhost'}
     u = urlparse(url)
     if u.scheme not in ('smtp', 'smtps'):
@@ -93,8 +120,8 @@ _NEVER_DELIVERED = ('.test', '.example', '.invalid', '.localhost', '@example.com
 
 
 def outgoing_mail_configured() -> bool:
-    """E-mail really leaves this server (SMTP_URL is set). Without it the console backend writes every message to the
-    log, so nothing secret may be sent."""
+    """E-mail really leaves this server (SMTP_URL is set). Without it nothing is delivered, and with DEBUG on the
+    console backend writes whole messages to the log, so nothing secret may be sent."""
     return bool(getattr(settings, 'SMTP_URL', ''))
 
 

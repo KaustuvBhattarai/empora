@@ -354,7 +354,9 @@ class SurveyQuestion(models.Model):
 class SurveyResponse(models.Model):
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='gen_random_uuid', output_field=models.UUIDField()))
     survey = models.ForeignKey(Survey, models.DO_NOTHING, related_name='survey_responses')
-    respondent_key = models.TextField()
+    # Empty since SEC-B-15/A-24: who answered is kept apart, in survey_participation, so no key ties a response to the
+    # person who gave it. Responses stored before keep theirs only for named surveys (migration survey_participation).
+    respondent_key = models.TextField(blank=True, null=True)
     employee = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='survey_responses', blank=True, null=True)
     org_unit = models.ForeignKey('hajiri.OrgUnit', models.DO_NOTHING, related_name='survey_responses', blank=True, null=True)
     branch = models.ForeignKey('hajiri.Branch', models.DO_NOTHING, related_name='survey_responses', blank=True, null=True)
@@ -370,3 +372,20 @@ class SurveyResponse(models.Model):
 
     def __str__(self):
         return f'SurveyResponse {self.id}'
+
+
+class SurveyParticipation(models.Model):
+    """Who has answered a survey, kept apart from what they answered (SEC-B-15/A-24): the respondent keys
+    (engage.surveys.respondent_key) of everyone who answered, as one sorted list per survey. A key stops a second answer
+    and tells the reminder job whom to skip; nothing in it says which response is whose, or when it came."""
+    survey = models.OneToOneField(Survey, models.DO_NOTHING, primary_key=True, related_name='participation')
+    keys = ArrayField(models.TextField(), db_default=[])
+
+    company_scope = 'survey__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'survey_participation'
+
+    def __str__(self):
+        return f'SurveyParticipation {self.survey_id}'

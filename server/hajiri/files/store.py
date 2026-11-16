@@ -2,6 +2,12 @@
 Encrypted file store (port of apps/api/src/modules/files/store.ts). Files live in stored_file.data_enc, encrypted with
 the field cipher (AAD `stored_file:<company>:<id>`, base64 of the bytes as plaintext, so either stack reads the other's
 files). Only real PDFs and images are accepted: the declared type must match the file's magic bytes.
+
+Before a file is stored (save_file, WP6 part 1): an image is drawn again without its metadata (EXIF GPS position,
+camera, hidden trailing bytes; core.images.strip_metadata); a PDF must be complete (%%EOF at its end) and free of
+active content (pdf_scan: scripts, automatic actions, attachments, encryption); the optional virus scanner checks the
+bytes (antivirus, CLAMAV_URL); and the file name ends in the extension of its real type, so a download named
+"invoice.html" cannot open as a web page.
 """
 from __future__ import annotations
 
@@ -27,6 +33,10 @@ from hajiri.db.models import StoredFile
 FILE_MAX_BYTES = 4 * 1024 * 1024
 DOCUMENT_MIMES = ('application/pdf', 'image/jpeg', 'image/png', 'image/webp')
 IMAGE_MIMES = ('image/jpeg', 'image/png', 'image/webp')
+#: The extension a stored file's name ends in, by its real type (the first one is added when the name has none of them).
+EXTENSIONS = {'application/pdf': ('.pdf',), 'image/jpeg': ('.jpg', '.jpeg'), 'image/png': ('.png',),
+              'image/webp': ('.webp',)}
+INCOMPLETE_PDF = 'This PDF is incomplete or damaged. Save or print it again and attach that.'
 
 _SIGNATURES = {
     'application/pdf': lambda b: len(b) > 5 and b[:5] == b'%PDF-',
@@ -99,6 +109,34 @@ def clean_filename(name: str) -> str:
     return (s or 'file')[:200]
 
 
+def filename_for(name: str, mime: str) -> str:
+    """The display name with the extension of the file's real type: 'cv.html' (a PDF) becomes 'cv.html.pdf'."""
+    exts = EXTENSIONS.get(mime)
+    if not exts or name.lower().endswith(exts):
+        return name
+    return name[:200 - len(exts[0])] + exts[0]
+
+
+def sanitise(file: ParsedFile) -> ParsedFile:
+    """What is stored for an accepted upload: images without metadata, PDFs checked, every file scanned if a virus
+    scanner is configured. Raises BadRequestError with the reason to show the person."""
+    from hajiri.core.images import strip_metadata
+
+    from .antivirus import scan
+    from .pdf_scan import pdf_problem
+    data = file.data
+    if file.mime in IMAGE_MIMES:
+        data = strip_metadata(data, file.mime)
+    elif file.mime == 'application/pdf':
+        if b'%%EOF' not in data[-2048:]:
+            raise BadRequestError(INCOMPLETE_PDF)
+        problem = pdf_problem(data)
+        if problem:
+            raise BadRequestError(problem)
+    scan(data)
+    return ParsedFile(file.mime, data)
+
+
 def _aad(company_id: str, file_id: str) -> str:
     return f'stored_file:{company_id}:{file_id}'
 
@@ -122,8 +160,10 @@ def _row(r: dict | None) -> dict | None:
 @transaction.atomic
 def save_file(*, company_id: str, purpose: str, filename: str, file: ParsedFile, uploaded_by: str | None,
               attached_to: str | None = None) -> dict:
+    file = sanitise(file)
     # The cipher binds the bytes to the row id, which the database assigns (uuidv7): insert, then store the blob.
-    f = StoredFile.objects.create(company_id=company_id, purpose=purpose, filename=clean_filename(filename), mime=file.mime,
+    f = StoredFile.objects.create(company_id=company_id, purpose=purpose,
+                                  filename=filename_for(clean_filename(filename), file.mime), mime=file.mime,
                                   bytes=len(file.data), sha256=hashlib.sha256(file.data).hexdigest(),
                                   uploaded_by_id=uploaded_by, attached_to=attached_to,
                                   attached_at=Now() if attached_to is not None else None)
@@ -169,8 +209,9 @@ def delete_file(company_id: str, file_id: str) -> None:
 
 
 def stored_file_response(f: dict, *, download: bool = False) -> HttpResponse:
-    """A decrypted file. PDFs and images open in the browser unless `download`; nothing is ever sniffed as HTML."""
-    name = f['filename']
+    """A decrypted file. PDFs and images open in the browser unless `download`; nothing is ever sniffed as HTML. The
+    name ends in the extension of the real type (files stored before that rule get it here)."""
+    name = filename_for(f['filename'], f['mime'])
     ascii_name = re.sub(r'[^\x20-\x7e]', '_', name).replace('"', "'")
     res = HttpResponse(f['data'], content_type=f['mime'])
     res['X-Content-Type-Options'] = 'nosniff'

@@ -143,8 +143,9 @@ readable by the owner only. Never commit them.
 | `WORKER_MODE` | `combined` (default: one worker process) or `split` (a scheduler plus task workers) |
 | `TASK_WORKERS` | with `WORKER_MODE=split`, how many task-worker processes to run (default 1) |
 | `LOG_LEVEL` | `info` (also `debug`, `warn`, `error`) |
-| `SMTP_URL` | outgoing email through Django's SMTP backend (`smtp://user:password@host:587`); without it emails are logged. Also turns on "Forgot password?" on the sign-in page ([Sign-in protection](#sign-in-protection)) |
+| `SMTP_URL` | outgoing email through Django's SMTP backend (`smtp://user:password@host:587`); without it nothing is sent and the log names only the masked recipients (whole messages only with `DEBUG`). Also turns on "Forgot password?" on the sign-in page ([Sign-in protection](#sign-in-protection)) |
 | `PUBLIC_URL` | optional: the address people open Hajiri at (`https://hr.example.com`), used in e-mailed password reset links. Unset: the address the request came to, which needs every `ALLOWED_HOSTS` entry to be an exact host name |
+| `CLAMAV_URL` | optional virus scan of every upload by a ClamAV daemon you run (`tcp://127.0.0.1:3310` or `unix:///run/clamav/clamd.ctl`); when set, uploads are refused while it finds something or cannot be reached. Off when empty |
 | `SMS_WEBHOOK_URL`, `EMAIL_WEBHOOK_URL`, `PUSH_WEBHOOK_URL`, `WEBHOOK_URL` | outgoing SMS, e-mail (without `SMTP_URL`), push and generic notifications through a webhook bridge: `https://` only, see [Notification webhooks](#notification-webhooks) |
 | `SMS_WEBHOOK_SECRET`, `EMAIL_WEBHOOK_SECRET`, `PUSH_WEBHOOK_SECRET`, `WEBHOOK_SECRET` | the signing secret of each webhook (a long random value, different for each) |
 | `WEBHOOK_ALLOW_HTTP_HOSTS` | hosts a webhook may reach over plain `http` (comma-separated; loopback is always allowed) |
@@ -169,6 +170,7 @@ readable by the owner only. Never commit them.
 | `GATEWAY_TRUSTED_PROXIES` | addresses or networks of reverse proxies in front of the gateway whose `X-Forwarded-For` is believed (default none) |
 | `GATEWAY_RATE_LIMIT_PER_MIN` / `GATEWAY_FAILURE_LIMIT_PER_MIN` | requests, and refused requests, a minute per source address before HTTP 429 (defaults 600 and 60) |
 | `GATEWAY_RAW_DIR` | raw archive directory; a relative path is relative to `server/` (default `data/raw`) |
+| `GATEWAY_RAW_RETENTION_DAYS` | delete raw archive day files older than this many days, with an audit entry (default 0: keep them; preview with `manage.py raw_archive purge --keep-days N`) |
 | `GATEWAY_ALLOW_DANGEROUS_COMMANDS` | `CLEAR DATA` is refused unless `true`; `SHELL`, firmware and file verbs are never allowed |
 | `HAJIRI_GATEWAY_HOST` | interface the gateway listens on (default `0.0.0.0`): set the address of the network card on the terminals' network |
 | `GATEWAY_ALLOWED_HOSTS` | host names or addresses the terminals use for the gateway (default: any) |
@@ -504,6 +506,15 @@ and payroll in each company, a transfer, leave approvals, and every group figure
   page load.
 - Logs are written to `logs/<service>.log` (`web`, `worker` or `scheduler` and `tasks*`, `gateway`; owner-only: they
   hold employee names and request details).
+- The gateway's raw archive (`server/data/raw`) no longer keeps templates, pictures, device passwords or card numbers,
+  and its files are owner-only. Clean the files written before that with `manage.py raw_archive scrub` (a report;
+  `--apply` cleans them), and see [docs/gateway.md](docs/gateway.md#raw-archive) for retention.
+- **Retention schedule:** the worker's nightly `retention` job deletes leavers' biometric templates (30 days after
+  exit), daily attendance records (5 years) and payslips (7 years), but only in the categories HR has signed off under
+  **Settings → Privacy & retention**. Until then every night is a dry run whose report HR is asked to review; each
+  deletion and sign-off is audited, and a failed run changes nothing and e-mails HR and administrators. The horizons
+  are the plan's recommendations, to be confirmed with counsel
+  ([remediation notes](docs/security/remediation/WP6a-privacy.md)).
 - Back up the database and the gateway's raw archive (`server/data/raw`), and keep `server/.env` and
   `server/gateway.env` in the password manager: without `DATA_ENCRYPTION_KEY` (and every version in
   `DATA_ENCRYPTION_KEYS`) a database backup cannot be read. Keep a retired key version as long as a backup uses it.

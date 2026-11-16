@@ -23,6 +23,7 @@ urlpatterns = [
     path('api/v1/biometrics/transparency', api.transparency, name='api_transparency'),
     path('api/v1/biometrics/consent', api.consent, name='api_consent'),
     path('api/v1/biometrics/consent/<str:id>/revoke', api.consent_revoke, name='api_consent_revoke'),
+    path('api/v1/biometrics/consent/<str:id>/form', api.consent_form, name='api_consent_form'),
     path('api/v1/biometrics/templates', api.templates, name='api_templates'),
     path('api/v1/biometrics/templates/unmapped', api.templates_unmapped, name='api_templates_unmapped'),
     path('api/v1/biometrics/templates/<str:id>/shred', api.template_shred, name='api_template_shred'),

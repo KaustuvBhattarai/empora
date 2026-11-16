@@ -40,7 +40,7 @@ class TestSerialsAndArchivePaths:
         f = a.append('../../escape', 'cdata', 'x')
         assert f and os.path.abspath(f).startswith(os.path.abspath(tmp_path) + os.sep)
         assert not (tmp_path.parent / 'escape').exists()
-        assert os.listdir(tmp_path) == ['______escape']
+        assert os.listdir(tmp_path) == ['_2E_2E_2F_2E_2E_2Fescape']    # every byte but [A-Za-z0-9-] encoded
 
     def test_archive_caps_files_per_day(self, tmp_path, monkeypatch):
         import hajiri.gateway.archive as arch

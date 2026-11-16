@@ -353,8 +353,8 @@ def test_anonymous_answers_are_not_linked_and_results_hidden_below_minimum(world
     # All three are in Engineering, which reaches the minimum; a single group gives no breakdown.
     assert enps['breakdown'] == []
     stored = rows('SELECT employee_id, respondent_key FROM survey_response WHERE survey_id = %s', [sid])
-    assert all(r['employee_id'] is None for r in stored)
-    assert not any(w.sita_id in r['respondent_key'] for r in stored)
+    # Nothing on a response says whose it is (SEC-B-15/A-24): no employee and no respondent key.
+    assert all(r['employee_id'] is None and r['respondent_key'] is None for r in stored)
     csv = S.results_csv(w.hr, sid)
     assert 'More tools please' in csv
     assert 'Sita' not in csv

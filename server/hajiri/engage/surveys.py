@@ -18,8 +18,8 @@ from django.db.models.functions import Now
 from hajiri.core.bsdate import bs_label
 from hajiri.core.numbers import round_half_up
 from hajiri.core.crypto import Keyring, field_cipher
-from hajiri.core.errors import BadRequestError, ValidationError
-from hajiri.db.models import Survey, SurveyAnswer, SurveyQuestion, SurveyResponse
+from hajiri.core.errors import BadRequestError, ConflictError, ValidationError
+from hajiri.db.models import Survey, SurveyAnswer, SurveyParticipation, SurveyQuestion, SurveyResponse
 
 from .audience import audience_members
 from .serializers import QUESTION_KINDS  # noqa: F401  (re-exported)
@@ -55,6 +55,25 @@ def respondent_key(cipher: Keyring, survey_id: str, user_id: str, version: int =
         return cipher.blind_index(text)
     return f'k{version}:' + hmac.new(cipher.subkey('survey-respondent', version), text.encode('utf-8'),
                                      hashlib.sha256).hexdigest()[:32]
+
+
+def participants(company_id: str, survey_ids) -> dict[str, set[str]]:
+    """{survey id: the respondent keys of everyone who answered it} (survey_participation, SEC-B-15/A-24)."""
+    rows = (SurveyParticipation.objects.for_company(company_id).filter(survey_id__in=list(survey_ids))
+            .values_list('survey_id', 'keys'))
+    return {str(sid): set(keys or ()) for sid, keys in rows}
+
+
+def record_participation(company_id: str, survey_id: str, key: str) -> None:
+    """Add one respondent key to the survey's sorted list, or ConflictError if it is there already. Call inside the
+    response's transaction: the row lock makes a second answer of the same person wait and then fail. The list is
+    kept sorted, so its order says nothing about who answered when."""
+    SurveyParticipation.objects.get_or_create(survey_id=survey_id, defaults={'keys': []})   # the survey is checked
+    keys = set(SurveyParticipation.objects.for_company(company_id).select_for_update().filter(survey_id=survey_id)
+               .values_list('keys', flat=True).first() or ())
+    if key in keys:
+        raise ConflictError('You have already answered this.')
+    SurveyParticipation.objects.for_company(company_id).filter(survey_id=survey_id).update(keys=sorted(keys | {key}))
 
 
 def new_survey_key_version() -> int:
@@ -195,17 +214,7 @@ def survey_results(s: Survey, audience_size: int) -> dict:
                 r = resp_by_id.get(str(a['response_id']))
                 g = (r or {}).get('unit_name') or 'No department'
                 groups.setdefault(g, []).append(a['value_num'])
-            shown, pooled = [], []
-            for group, v in groups.items():
-                if len(v) >= mg:
-                    shown.append({'group': group, 'responses': len(v),
-                                  'average': enps_of(v)['score'] if q['kind'] == Kind.ENPS else avg(v)})
-                else:
-                    pooled.extend(v)
-            if len(pooled) >= mg and shown:
-                shown.append({'group': 'Other groups', 'responses': len(pooled),
-                              'average': enps_of(pooled)['score'] if q['kind'] == Kind.ENPS else avg(pooled)})
-            base['breakdown'] = sorted(shown, key=lambda b: -b['responses']) if len(shown) > 1 else []
+            base['breakdown'] = breakdown(groups, mg, q['kind'] == Kind.ENPS)
         elif q['kind'] in CHOICE_KINDS:
             base['distribution'] = [{'label': o, 'count': sum(1 for a in qrows if o in (a['choices'] or []))}
                                     for o in q['options']]
@@ -221,6 +230,24 @@ def survey_results(s: Survey, audience_size: int) -> dict:
             base['texts'] = shuffle(texts) if s.anonymous else texts
         results.append(base)
     return {'responses': n, 'audience': audience_size, 'hidden': False, 'minGroup': mg, 'questions': results}
+
+
+def breakdown(groups: dict[str, list], mg: int, enps: bool) -> list[dict]:
+    """Per-department figures without a cell below the minimum group size, including by subtraction (SEC-A-24).
+    Groups below `mg` are pooled into "Other groups". A pool that stays below `mg` would be the overall figure minus the
+    groups shown, so the smallest shown groups join it until it reaches `mg`; if no group is left to join, there is no
+    breakdown. With fewer than two rows left the breakdown would repeat the overall figure, so it is empty."""
+    shown = sorted(((g, v) for g, v in groups.items() if len(v) >= mg), key=lambda gv: (len(gv[1]), gv[0]))
+    pooled = [x for v in groups.values() if len(v) < mg for x in v]
+    while pooled and len(pooled) < mg and shown:
+        pooled.extend(shown.pop(0)[1])
+    if pooled and len(pooled) < mg:
+        return []
+
+    def row(group: str, v: list) -> dict:
+        return {'group': group, 'responses': len(v), 'average': enps_of(v)['score'] if enps else avg(v)}
+    rows = [row(g, v) for g, v in shown] + ([row('Other groups', pooled)] if pooled and shown else [])
+    return sorted(rows, key=lambda b: -b['responses']) if len(rows) > 1 else []
 
 
 # ---------------------------------------------------------------- daily job
@@ -297,7 +324,7 @@ def run_survey_jobs(today: str, cipher: Keyring | None = None) -> dict:
         out['opened'] += 1
     for s in list(published.filter(reminded_at__isnull=True, closes_on=day + timedelta(days=1), opens_on__lt=day)):
         sid = str(s.id)
-        answered = set(SurveyResponse.objects.filter(survey_id=sid).values_list('respondent_key', flat=True))
+        answered = participants(str(s.company_id), [sid]).get(sid, set())
         for m in members_of(s):
             if not m['user_id'] or respondent_key(cipher, sid, m['user_id'], s.respondent_key_version) in answered:
                 continue

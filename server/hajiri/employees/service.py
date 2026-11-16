@@ -247,15 +247,12 @@ def sensitive(user: AuthUser, id_: str) -> dict:
             'bankAccount': c.decrypt(bytes(row['bank_account_enc']), f'employee:{id_}:bank') if row['bank_account_enc'] else None}
 
 
-def _masked(b: dict) -> dict:
-    """The body for the audit log, with PAN and bank account replaced by *** (as the TS route)."""
-    out = dict(b)
-    for k in ('pan', 'bankAccount'):
-        if out.get(k):
-            out[k] = '***'
-        else:
-            out.pop(k, None)
-    return out
+def _audit_fields(b: dict) -> dict:
+    """What the audit log keeps of an employee change: which fields, never their values (WP6 part 1). The audit log is
+    immutable and kept longer than the record itself, so a name, date of birth, phone or bank detail copied into it
+    could never be corrected or deleted. The values, masked where secret, are in the record's field history
+    (employee_field_history), which the profile's History tab shows."""
+    return {'fields': sorted(k for k, v in b.items() if v is not None and v != '')}
 
 
 def _secrets(id_: str, b: dict) -> dict:
@@ -301,7 +298,7 @@ def create_employee(user: AuthUser, body: dict) -> str:
             link_designation(id_)
         details = {**({'designation': b['designation']} if b.get('designation') else {}), **({'grade': b['grade']} if b.get('grade') else {})}
         record_career_event(company_id=company_id, employee_id=id_, kind='hire', effective_date=frm, details=details, actor_id=user.id)
-        audit('create', 'employee', actor_id=user.id, row_id=id_, after=_masked(b))
+        audit('create', 'employee', actor_id=user.id, row_id=id_, after=_audit_fields(b))
         auto_start_onboarding(company_id, id_, b.get('joinDate') or npt_today().isoformat(), user.id)
     return id_
 
@@ -412,8 +409,8 @@ def update_employee(user: AuthUser, id_: str, body: dict) -> dict:
             changes.append({'field': 'pan', 'label': 'PAN', 'from': 'Recorded' if before['has_pan'] else None, 'to': f"•••• {b['pan'][-4:]}"})
             changes = [x for x in changes if x['field'] != 'has_pan']
         record_field_changes(company_id=company_id, employee_id=id_, changes=changes, source='hr_edit', actor_id=user.id)
-        audit('update', 'employee', actor_id=user.id, row_id=id_, before=before,
-              after=_masked({k: v for k, v in b.items() if k in ('pan', 'bankAccount') or _changed(k, v, before)}))
+        audit('update', 'employee', actor_id=user.id, row_id=id_,
+              after={'fields': sorted(k for k, v in b.items() if (k in ('pan', 'bankAccount') and v) or _changed(k, v, before))})
         if b.get('bankAccount') or any(_norm(b[k]) != _norm(before[col]) for k, col in (('bankCode', 'bank_code'), ('bankBranch', 'bank_branch'))
                                        if k in b):
             from hajiri.people.profile import notify_bank_change

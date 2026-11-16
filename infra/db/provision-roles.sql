@@ -116,7 +116,7 @@ BEGIN
   -- Records kept for good: added and updated (a status, a withdrawal), never removed by the application. Password
   -- reset links are marked used or revoked, never removed (docs/security/remediation/account-recovery.md).
   FOR r IN SELECT to_regclass(v.t) AS rel
-             FROM (VALUES ('public.holiday_calendar'), ('public.holiday_election'), ('public.holiday_adjustment'),
+             FROM (VALUES ('public.holiday_calendar'), ('public.holiday_adjustment'),
                           ('public.bs_calendar_correction'), ('public.password_reset_token')) AS v(t)
            WHERE to_regclass(v.t) IS NOT NULL
   LOOP

@@ -12,10 +12,11 @@ from hajiri.core.errors import BadRequestError, ForbiddenError, NotFoundError, T
 from hajiri.files import service
 from hajiri.files.store import attach_file, clean_filename, parse_upload, purge_unattached_files, read_file
 from tests.core.fixtures import bearer
+from tests.support.images import png_bytes
 
 PDF_BYTES = b'%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF'
 PDF = 'data:application/pdf;base64,' + base64.b64encode(PDF_BYTES).decode()
-PNG = 'data:image/png;base64,' + base64.b64encode(b'\x89PNG\r\n\x1a\n' + b'\x00' * 16).decode()
+PNG = 'data:image/png;base64,' + base64.b64encode(png_bytes()).decode()   # a real image: uploads are re-encoded
 
 
 def post(token, body):

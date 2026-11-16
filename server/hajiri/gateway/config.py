@@ -40,6 +40,9 @@ class GatewayConfig:
     GATEWAY_FAILURE_LIMIT_PER_MIN: int = 60
     #: Raw request archive directory (plan §8.2 "raw payload archive").
     GATEWAY_RAW_DIR: str = 'data/raw'
+    #: Day files of the raw archive older than this many days are deleted by the gateway, once a day, after an audit
+    #: entry (SEC-B-07). 0, the default, keeps them: preview with `manage.py raw_archive purge --keep-days N` first.
+    GATEWAY_RAW_RETENTION_DAYS: int = 0
     #: CLEAR DATA / firmware commands are refused unless explicitly enabled. SHELL is always refused.
     GATEWAY_ALLOW_DANGEROUS_COMMANDS: bool = False
 
@@ -63,6 +66,21 @@ class PositiveIntEnv(serializers.Field):
         if n <= 0:
             self.fail('small')
         return int(n)
+
+    def to_representation(self, value):
+        return value
+
+
+class DaysEnv(serializers.Field):
+    """A whole number of days; empty means 0 (off)."""
+
+    def to_internal_value(self, data) -> int:
+        s = str(data).strip()
+        if not s:
+            return 0
+        if not s.isascii() or not s.isdigit() or len(s) > 5:
+            raise serializers.ValidationError('expected a whole number of days (0: off)')
+        return int(s)
 
     def to_representation(self, value):
         return value
@@ -92,6 +110,7 @@ class GatewayEnv(serializers.Serializer):
     GATEWAY_RATE_LIMIT_PER_MIN = PositiveIntEnv(required=False, default=600)
     GATEWAY_FAILURE_LIMIT_PER_MIN = PositiveIntEnv(required=False, default=60)
     GATEWAY_RAW_DIR = _text(allow_blank=True, default='data/raw')
+    GATEWAY_RAW_RETENTION_DAYS = DaysEnv(required=False, default=0)
     GATEWAY_ALLOW_DANGEROUS_COMMANDS = serializers.ChoiceField(('true', 'false'), required=False, default='false', error_messages={
         'invalid_choice': choice_message(('true', 'false')), 'blank': choice_message(('true', 'false'))})
 
@@ -128,7 +147,8 @@ def load_config(env: dict | None = None) -> GatewayConfig:
         GATEWAY_MAX_CLOCK_SKEW_MIN=v['GATEWAY_MAX_CLOCK_SKEW_MIN'], GATEWAY_PUNCH_MAX_AGE_DAYS=v['GATEWAY_PUNCH_MAX_AGE_DAYS'],
         GATEWAY_TRUSTED_PROXIES=v['GATEWAY_TRUSTED_PROXIES'], GATEWAY_RATE_LIMIT_PER_MIN=v['GATEWAY_RATE_LIMIT_PER_MIN'],
         GATEWAY_FAILURE_LIMIT_PER_MIN=v['GATEWAY_FAILURE_LIMIT_PER_MIN'],
-        GATEWAY_RAW_DIR=v['GATEWAY_RAW_DIR'], GATEWAY_ALLOW_DANGEROUS_COMMANDS=v['GATEWAY_ALLOW_DANGEROUS_COMMANDS'] == 'true',
+        GATEWAY_RAW_DIR=v['GATEWAY_RAW_DIR'], GATEWAY_RAW_RETENTION_DAYS=v['GATEWAY_RAW_RETENTION_DAYS'],
+        GATEWAY_ALLOW_DANGEROUS_COMMANDS=v['GATEWAY_ALLOW_DANGEROUS_COMMANDS'] == 'true',
     )
 
 

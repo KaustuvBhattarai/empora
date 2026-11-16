@@ -55,6 +55,7 @@ x-env: &env
   SMTP_URL: ${SMTP_URL:-}
   PUBLIC_URL: ${PUBLIC_URL:-}
   SMS_WEBHOOK_URL: ${SMS_WEBHOOK_URL:-}
+  CLAMAV_URL: ${CLAMAV_URL:-}
   SMS_WEBHOOK_SECRET: ${SMS_WEBHOOK_SECRET:-}
   EMAIL_WEBHOOK_URL: ${EMAIL_WEBHOOK_URL:-}
   EMAIL_WEBHOOK_SECRET: ${EMAIL_WEBHOOK_SECRET:-}
@@ -164,6 +165,8 @@ services:
       GATEWAY_RATE_LIMIT_PER_MIN: ${GATEWAY_RATE_LIMIT_PER_MIN:-600}
       GATEWAY_FAILURE_LIMIT_PER_MIN: ${GATEWAY_FAILURE_LIMIT_PER_MIN:-60}
       GATEWAY_RAW_DIR: /app/server/data/raw
+      # Raw archive day files older than this many days are deleted, each deletion audited; 0 keeps them (docs/gateway.md).
+      GATEWAY_RAW_RETENTION_DAYS: ${GATEWAY_RAW_RETENTION_DAYS:-0}
       GATEWAY_ALLOW_DANGEROUS_COMMANDS: "false"
       GATEWAY_ALLOWED_HOSTS: ${GATEWAY_ALLOWED_HOSTS:-*}
     ports: ["${HAJIRI_GATEWAY_BIND:?set HAJIRI_GATEWAY_BIND to the address of the network card the terminals reach (127.0.0.1 without terminals)}:8080:8080"]

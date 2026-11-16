@@ -218,6 +218,7 @@ class MemoryStore:
         self.commands: list[MemoryCommand] = []
         self.consents: dict[str, str] = {}      # f'{employee_id}:{modality}' -> consent id
         self.source_refusals: list[tuple[str, str]] = []   # (serial, address) alerts raised
+        self.audit_events: list[tuple[str, str, dict]] = []   # (action, table, after) queued for the audit log
         self._next_cmd = 1
 
     def add_device(self, serial_no: str, **kw) -> DeviceRecord:
@@ -247,6 +248,9 @@ class MemoryStore:
             return False
         self.source_refusals.append((device.serial_no, ip))
         return True
+
+    def audit_archive(self, action: str, after: dict) -> None:
+        self.audit_events.append((action, 'raw_archive', after))
 
     def resolve_employee(self, device_id: str, pin: str, local_date: str | None = None) -> str | None:
         return self.mappings.get(f'{device_id}:{pin}')
@@ -437,6 +441,14 @@ class PostgresStore:
         with connections[self.using].cursor() as cur:
             cur.execute('INSERT INTO gateway_audit_event (action, table_name, row_id, after) VALUES (%s, %s, %s, %s)',
                         [action, 'device', str(device.id), Jsonb(after)])
+
+    def audit_archive(self, action: str, after: dict) -> None:
+        """The raw archive's own deletions (GATEWAY_RAW_RETENTION_DAYS) and manage.py raw_archive, queued for the audit
+        log like _audit (a summary: folders, file counts, bytes, dates; never a body)."""
+        from psycopg.types.json import Jsonb
+        with connections[self.using].cursor() as cur:
+            cur.execute('INSERT INTO gateway_audit_event (action, table_name, row_id, after) VALUES (%s, %s, NULL, %s)',
+                        [action, 'raw_archive', Jsonb(after)])
 
     def learn_source(self, device: DeviceRecord, ip: str) -> str | None:
         """Trust on first use for a device with no binding (a terminal registered or approved before binding existed):

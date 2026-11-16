@@ -225,7 +225,7 @@ def test_email_sender_and_smtp_url():
     assert (s['EMAIL_HOST'], s['EMAIL_PORT'], s['EMAIL_HOST_USER'], s['DEFAULT_FROM_EMAIL']) == \
         ('mail.example.com', 2525, 'u@x', 'hr@example.com')
     assert email_settings('smtps://a:b@h')['EMAIL_USE_SSL'] is True
-    assert email_settings('')['EMAIL_BACKEND'].endswith('console.EmailBackend')
+    assert email_settings('')['EMAIL_BACKEND'] == 'hajiri.core.mail.RedactedConsoleBackend'
     with pytest.raises(ValueError):
         email_settings('http://nope')
     with pytest.raises(Exception):

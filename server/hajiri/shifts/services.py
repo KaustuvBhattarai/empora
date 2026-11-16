@@ -99,6 +99,14 @@ def _changes(b: dict, columns: list[tuple[str, str]], nullable: tuple[str, ...] 
 # elected it (an optional holiday) and its status (a provisional holiday is shown as such).
 CALENDAR_HOLIDAY_KEYS = ('local_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'branch_id', 'applies', 'elected',
                          'status')
+#: An optional holiday a person takes, as their manager's view of that person's calendar shows it: a day off, not which
+#: holiday (observing a festival can reveal a religious belief). Optional holidays they do not take are left out.
+DAY_OFF = {'name_en': 'Day off', 'name_ne': 'बिदा', 'gender_scope': 'all', 'optional': False, 'branch_id': None,
+           'elected': False}
+
+
+def _without_elections(rows: list[dict]) -> list[dict]:
+    return [r if not r['optional'] else {**r, **DAY_OFF} for r in rows if not r['optional'] or r['applies']]
 
 
 def holidays(user: AuthUser, query: dict | None = None) -> list[dict]:
@@ -203,8 +211,11 @@ def calendar(user: AuthUser, query: dict) -> dict:
         # optional holiday when they elected it. Optional ones they could still elect stay, flagged (applies false).
         found = holiday_map(user.company_id, [{'id': q['employeeId'], 'gender': emp['gender']}], q['from'], q['to'],
                             include_unelected=True)
+        # Which optional holidays someone takes is theirs and HR's to see; their manager sees a day off.
+        sees_elections = user.employee_id == q['employeeId'] or has_role(user, 'hr') or has_module(user, 'attendance')
         for (_e, d), rows in sorted(found.items()):
-            by_day[d] = [{k: r[k] for k in CALENDAR_HOLIDAY_KEYS} for r in rows]
+            shown = [{k: r[k] for k in CALENDAR_HOLIDAY_KEYS} for r in rows]
+            by_day[d] = shown if sees_elections else _without_elections(shown)
     else:
         # The company or team calendar lists every holiday; `applies` is true when it is a day off for everyone it
         # covers (an optional one is a day off only for those who elect it).

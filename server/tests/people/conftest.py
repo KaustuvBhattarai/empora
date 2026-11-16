@@ -11,10 +11,11 @@ import pytest
 from hajiri.core.auth import AuthUser
 from hajiri.core.clock import npt_today
 from tests.support.sql import execute, one
+from tests.support.images import png_bytes
 from tests.web.factories import make_company, make_employee, make_user, set_safeguards
 from tests.web.fixtures import *  # noqa: F401,F403
 
-PNG = 'data:image/png;base64,' + base64.b64encode(bytes([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) + b'tiny-avatar').decode()
+PNG = 'data:image/png;base64,' + base64.b64encode(png_bytes()).decode()   # a real image: uploads are re-encoded
 PDF = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-1.4\n%%EOF').decode()
 
 

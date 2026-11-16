@@ -2,6 +2,7 @@
 `biometrics`), sent the way client.js sends it: the session cookie, no CSRF token, the page's own Origin, and no body
 at all on the bodiless POSTs. Each response is compared key by key with the columns the TS route (devices/routes.ts,
 biometrics/routes.ts at 65a9079) selected, including the bigint counters the TS API sent as strings."""
+import base64
 import json
 
 import pytest
@@ -9,6 +10,7 @@ from django.test import Client
 
 from hajiri.db.models import Company, Employee
 from tests.core.punches import insert_punch
+from tests.support.images import png_bytes
 from tests.support.sql import one
 from tests.web.factories import make_user, sign_in
 
@@ -26,7 +28,7 @@ DEVICE_KEYS = {'id', 'company_id', 'branch_id', 'serial_no', 'vendor', 'protocol
 PUNCH_KEYS = {'id', 'device_id', 'device_sn', 'device_user_pin', 'punched_at', 'local_date', 'verify_mode', 'total_for_pin'}
 MAPPING_KEYS = {'device_user_pin', 'employee_id', 'emp_code', 'name_en', 'valid'}
 COMMAND_KEYS = {'id', 'command', 'status', 'return_code', 'queued_at', 'sent_at', 'acked_at'}
-CONSENT_KEYS = {'id', 'purpose', 'modality', 'notice_version', 'granted_at', 'revoked_at'}
+CONSENT_KEYS = {'id', 'purpose', 'modality', 'notice_version', 'granted_at', 'revoked_at', 'method', 'has_form'}
 TEMPLATE_KEYS = {'id', 'modality', 'vendor_format', 'device_user_pin', 'device_sn', 'key_version', 'consent_id',
                  'created_at', 'shredded_at'}
 
@@ -161,10 +163,10 @@ def test_an_employee_gets_403_from_every_devices_call(demo, sita):
 def test_my_data_page_calls_with_the_cookie_session(demo, sita):
     me = demo['sita']
     t = sita.get('/biometrics/transparency').json()
-    assert set(t) == {'stored', 'notStored', 'retention', 'access', 'withdraw', 'legalBasis'}
+    assert set(t) == {'stored', 'notStored', 'retention', 'access', 'withdraw', 'legalBasis', 'version'}
     assert isinstance(t['stored']['en'], list) and isinstance(t['withdraw']['en'], str)
 
-    c = sita.post('/biometrics/consent', {'employeeId': me, 'modality': 'face', 'noticeVersion': '2026-10'})
+    c = sita.post('/biometrics/consent', {'employeeId': me, 'modality': 'face', 'noticeVersion': t['version']})
     assert c.status_code == 201 and set(c.json()['consent']) == {'id', 'grantedAt'}
     cs = sita.get('/biometrics/consent', {'employeeId': me}).json()
     assert set(cs) == {'consents'} and set(cs['consents'][0]) == CONSENT_KEYS
@@ -185,14 +187,22 @@ def test_my_data_page_calls_with_the_cookie_session(demo, sita):
     assert d.status_code == 200 and d['Content-Type'].startswith('application/json')
     body = d.json()
     assert set(body) == {'generatedAt', 'employee', 'consents', 'templates', 'attendance', 'punches', 'leaveLedger',
-                         'requests', 'notifications', 'retention'}
+                         'requests', 'notifications', 'retention', 'profile', 'records', 'notIncluded'}
     assert body['employee']['id'] == me and 'has_pan' in body['employee'] and 'pan_enc' not in body['employee']
 
 
 def test_employee_detail_page_biometrics_calls_with_the_cookie_session(demo, hr):
     emp = demo['ram']
-    c = hr.post('/biometrics/consent', {'employeeId': emp, 'modality': 'fingerprint', 'noticeVersion': '2026-10'})
+    # HR records a signed paper form: the scan is uploaded first, then attached (SEC-C-07).
+    data = 'data:image/png;base64,' + base64.b64encode(png_bytes()).decode()
+    form = hr.post('/files', {'purpose': 'consent_form', 'filename': 'signed.png', 'dataUrl': data}).json()['file']
+    version = hr.get('/biometrics/transparency').json()['version']
+    c = hr.post('/biometrics/consent', {'employeeId': emp, 'modality': 'fingerprint', 'noticeVersion': version,
+                                        'formFileId': form['id']})
     assert c.status_code == 201
+    listed = hr.get('/biometrics/consent', {'employeeId': emp}).json()['consents'][0]
+    assert listed['method'] == 'paper' and listed['has_form'] is True
+    assert hr.get(f"/biometrics/consent/{listed['id']}/form").status_code == 200
     insert_template(demo, emp, 'fingerprint')
     assert len(hr.get('/biometrics/templates', {'employeeId': emp}).json()['templates']) == 1
     r = hr.post(f'/biometrics/employees/{emp}/shred-all')

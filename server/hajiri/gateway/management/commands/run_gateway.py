@@ -4,7 +4,7 @@
 
 Port of apps/gateway/src/server.ts: environment PORT, GATEWAY_SIGNING_KEY, DATA_ENCRYPTION_KEY,
 GATEWAY_MAX_CLOCK_SKEW_MIN, GATEWAY_PUNCH_MAX_AGE_DAYS, GATEWAY_TRUSTED_PROXIES, GATEWAY_RATE_LIMIT_PER_MIN,
-GATEWAY_FAILURE_LIMIT_PER_MIN, GATEWAY_RAW_DIR, GATEWAY_ALLOW_DANGEROUS_COMMANDS and LOG_LEVEL (docs/gateway.md).
+GATEWAY_FAILURE_LIMIT_PER_MIN, GATEWAY_RAW_DIR, GATEWAY_RAW_RETENTION_DAYS, GATEWAY_ALLOW_DANGEROUS_COMMANDS and LOG_LEVEL (docs/gateway.md).
 Served by waitress (pure Python), which stops cleanly on SIGINT / SIGTERM.
 """
 from __future__ import annotations
@@ -54,7 +54,8 @@ class Command(BaseCommand):
         warnings = [] if opts['memory'] else self._fleet_warnings()
         if opts['check']:
             self.stdout.write(f"gateway ok: signer {gw.health()['signer']}, templates {gw.health()['templates']}, "
-                              f"raw archive {gw.archive.dir}")
+                              f"raw archive {gw.archive.dir} (day files "
+                              f"{f'deleted after {gw.archive.retention_days} days' if gw.archive.retention_days else 'kept'})")
             self.stdout.write(f'signing key id: {gw.signer.key_id} (list it in the web app\'s GATEWAY_TRUSTED_SIGNING_KEYS)')
             for w in warnings:
                 self.stdout.write(f'warning: {w}')
