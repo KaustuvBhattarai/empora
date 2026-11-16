@@ -1115,8 +1115,39 @@ html:root[data-mantine-color-scheme='dark'][data-hj-wallpaper='custom'] {
   font-weight: 600;
   letter-spacing: -0.012em;
 }
+/*
+ * A tall modal scrolls its body, not the whole sheet: the title stays put above it and nothing passes behind it. The
+ * scrollbar is thin and stops short of the rounded corners.
+ */
+.mantine-Modal-content {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.mantine-Modal-header {
+  position: relative;
+  flex: none;
+}
 .mantine-Modal-body {
-  padding: 4px 24px 24px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin-bottom: 12px;
+  padding: 4px 24px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--hj-line-strong) transparent;
+}
+/* A modal whose title is centred (a date, a name): the close button leaves the row, so the title centres on the sheet. */
+.hj-modal-head-centred .mantine-Modal-title {
+  flex: 1;
+  padding: 0 36px;
+  text-align: center;
+}
+.hj-modal-head-centred .mantine-Modal-close {
+  position: absolute;
+  top: 16px;
+  right: 18px;
 }
 
 .mantine-Tooltip-tooltip {

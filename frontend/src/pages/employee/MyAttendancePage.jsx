@@ -78,7 +78,6 @@ export function CorrectionForm({ employeeId, date, onDone }) {
           />
           <TextInput
             label="Time"
-            description="24-hour, e.g. 18:00"
             value={time}
             onChange={(e) => setTime(e.currentTarget.value)}
             placeholder="HH:MM"
@@ -454,6 +453,7 @@ export default function MyAttendancePage() {
         title={selected ? <Text fw={600}>{fmtDateLong(selected)}</Text> : ''}
         size="lg"
         centered
+        classNames={{ header: 'hj-modal-head-centred' }}
       >
         {selected ? (
           <Stack>
