@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime
 import re
+import secrets
 import time
 
 import pytest
@@ -284,7 +285,8 @@ def test_raise_a_help_desk_ticket(tab, users):
     subject = f'Browser test question {int(time.time())}'
     t.go('/me/help')
     t.where = 'ask HR'
-    t.page.get_by_role('button', name='Ask HR').first.click()
+    # The page's own button: the sidebar's "Ask HR" group is a button with the same name.
+    t.page.locator('#main').get_by_role('button', name='Ask HR').first.click()
     d = dialog(t)
     d.get_by_label(re.compile('^What is it about')).first.click()
     t.page.get_by_role('option').filter(visible=True).first.click()
@@ -337,3 +339,60 @@ def test_group_dashboard(tab, users):
     t.go('/group/people')
     t.go('/group/reports')
     ok(t)
+
+
+def test_hr_resets_a_password_with_a_link_and_the_person_chooses_a_new_one(tab, users):
+    """Account recovery (docs/security/remediation/account-recovery.md): an admin adds an account, HR resets its
+    password with a one-time link from Users & roles, the person opens the link signed out, chooses a new password and
+    signs in with it, and the same link no longer works."""
+    stamp = int(time.time()) % 100000
+    # The passwords share nothing with the name or address (the password policy refuses that).
+    email, first, chosen = (f'reset{stamp}@e2e.test', f'Kettle-Orbit-Lamp-{secrets.token_hex(3)}',
+                            f'Willow-Harbor-Quartz-{secrets.token_hex(3)}')
+    a = tab('reset: add user', 'DEMO:admin', users)
+    a.go('/settings/users')
+    a.where = 'add user'
+    a.page.get_by_role('button', name='Add user').first.click()
+    d = dialog(a)
+    d.get_by_label('Full name').fill(f'Reset Test {stamp}')
+    d.get_by_label(re.compile(r'^Email')).fill(email)
+    d.get_by_label(re.compile(r'^Temporary password')).fill(first)
+    d.get_by_role('button', name='Add user').click()
+    a.settle()
+    assert wait_until(lambda: any(u['email'] == email for u in (a.api_get('/api/v1/auth/users') or {}).get('users', []))), \
+        'the new account is listed; ' + report(a)
+    ok(a)
+
+    h = tab('reset: HR', 'DEMO:hr', users)
+    h.go('/settings/users')
+    h.where = 'reset password'
+    h.page.get_by_role('row').filter(has_text=email).get_by_role('button', name='Reset password').click()
+    d = dialog(h)
+    d.get_by_text('Reset link', exact=True).click()
+    d.get_by_label('Reason').fill('Forgot the password; identity checked in person (browser test)')
+    d.get_by_role('button', name='Reset password').click()
+    h.settle()
+    link = dialog(h).locator('pre').first.inner_text().strip()
+    assert '/reset-password#' in link, 'HR is shown the one-time link'
+    token = link.split('#', 1)[1]
+    dialog(h).get_by_role('button', name='Done').click()
+    ok(h)
+
+    p = tab('reset: choose a password')
+    p.go(f'/reset-password#{token}', client_side=False)
+    p.where = 'choose a password'
+    p.page.get_by_label(re.compile(r'^New password')).fill(chosen)
+    p.page.get_by_label(re.compile(r'^Repeat new password')).fill(chosen)
+    p.page.get_by_role('button', name='Save new password').click()
+    p.settle()
+    assert p.page.get_by_text('Password changed').first.is_visible()
+    p.sign_in(email, chosen)
+    assert not p.path().startswith('/login'), 'signed in with the chosen password'
+    ok(p)
+
+    # The link was used up: opening it again says so (the check answers 400), with nothing else going wrong.
+    q = tab('reset: used link')
+    q.allow(400, r'^/api/v1/auth/password/reset/check$')
+    q.go(f'/reset-password#{token}', client_side=False)
+    assert q.page.get_by_text('This link no longer works').first.is_visible()
+    ok(q)

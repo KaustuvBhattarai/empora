@@ -28,8 +28,8 @@ from .browse import Tab
 # Every route of the router, with the hub tabs (frontend/src/App.jsx, frontend/src/pages/hubs.jsx).
 ROUTES = [
     '/', '/me/attendance', '/me/attendance/roster', '/me/attendance/visits', '/me/attendance/kiosk',
-    '/me/attendance/devices', '/me/timesheet', '/me/claims', '/me/claims/travel', '/me/growth', '/me/growth/reviews',
-    '/me/growth/one-on-ones', '/me/growth/feedback', '/me/growth/learning', '/me/help', '/me/help/grievances', '/tasks',
+    '/me/attendance/devices', '/me/attendance/holidays', '/me/attendance/overtime', '/me/timesheet', '/me/claims', '/me/claims/travel', '/me/growth', '/me/growth/reviews',
+    '/me/growth/one-on-ones', '/me/growth/feedback', '/me/growth/learning', '/me/help', '/me/help/grievances', '/me/help/leaving', '/tasks',
     '/people', '/people/org-chart', '/engage', '/engage/surveys', '/engage/suggestions', '/me/leave', '/me/payslips',
     '/me/payslips/tax', '/me/notifications', '/me/profile', '/me/profile/documents', '/me/profile/security',
     '/me/profile/conduct', '/me/profile/privacy', '/approvals',
@@ -37,14 +37,14 @@ ROUTES = [
     '/group/policies',
     '/attendance', '/attendance/from-home', '/attendance/exceptions', '/attendance/overtime', '/attendance/timesheets',
     '/attendance/rosters', '/attendance/visits', '/attendance/projects', '/attendance/kiosks', '/attendance/issues',
-    '/attendance/penalties', '/attendance/upload', '/attendance/fix',
-    '/leave', '/leave/balances', '/leave/policies', '/leave/history',
+    '/attendance/penalties', '/attendance/upload', '/attendance/fix', '/attendance/quarantine', '/attendance/rotations',
+    '/leave', '/leave/balances', '/leave/policies', '/leave/history', '/leave/year-end',
     '/expenses', '/expenses/travel', '/expenses/policies',
     '/performance', '/performance/reviews', '/performance/learning',
     '/hiring', '/hiring/pipeline', '/hiring/interviews', '/hiring/requisitions',
     '/overview', '/insights',
     '/employees', '/employees/structure', '/employees/onboarding', '/employees/exits', '/employees/documents',
-    '/employees/requests',
+    '/employees/requests', '/employees/workforce',
     '/helpdesk',
     '/relations', '/relations/disciplinary', '/relations/milestones', '/relations/assignments', '/relations/kye',
     '/relations/devices',
@@ -53,6 +53,7 @@ ROUTES = [
     '/settings/users', '/settings/approvals', '/settings/features', '/settings/setup',
     '/payroll', '/payroll/structures', '/payroll/assignments', '/payroll/declarations', '/payroll/loans',
     '/payroll/reports', '/payroll/optimum-cit', '/payroll/held-pay', '/payroll/opening-balances', '/payroll/rules',
+    '/payroll/allowances', '/payroll/cost-centres', '/payroll/no-shift',
     # Addresses of the earlier layout (redirects).
     '/hr/dashboard', '/hr/employees', '/manager/approvals', '/manager/team', '/hr/exceptions', '/hr/ot-slips',
     '/manager/fix-punch', '/manager/calendar', '/hr/requests', '/hr/leave-adjust', '/hr/leave-types', '/hr/reports',
@@ -154,6 +155,12 @@ def test_public_pages(tab, users):
     t.go(f"/careers/{jobs['jobs'][0]['id']}", client_side=False)
     # The kiosk tablet page before pairing.
     t.go('/kiosk', client_side=False)
+    # Account recovery pages (docs/security/remediation/account-recovery.md). This install sends no e-mail, so the
+    # forgotten-password page sends people to HR; a reset address without its link token says the link does not work.
+    t.go('/forgot-password', client_side=False)
+    assert t.page.get_by_text(re.compile('Ask your HR team to reset it')).first.is_visible()
+    t.go('/reset-password', client_side=False)
+    assert t.page.get_by_text('This link no longer works').first.is_visible()
     # A signed-out visit to an app page goes to the login page.
     t.go('/employees', client_side=False)
     assert t.path().startswith('/login')

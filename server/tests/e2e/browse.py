@@ -135,7 +135,8 @@ class Tab:
         p.goto('/login')
         p.locator('input[type=email]').fill(email)
         p.locator('input[type=password]').fill(password)
-        p.get_by_role('button', name=re.compile('sign in', re.I)).click()
+        # Exact: the login page also has "No work email? Sign in with your employee code" (employee-code mode).
+        p.get_by_role('button', name='Sign in', exact=True).click()
         p.wait_for_url(lambda u: '/login' not in u, timeout=20000)
         self.settle()
         path = self.path()
