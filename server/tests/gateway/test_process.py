@@ -13,6 +13,7 @@ from django.core.management import call_command
 
 from hajiri.gateway import runtime
 from hajiri.gateway.app import Gateway
+from hajiri.gateway.management.commands.run_gateway import SERVE_OPTIONS
 from hajiri.gateway.runtime import build_gateway
 from hajiri.gateway.simulate import simulate
 from hajiri.gateway.store import MemoryStore
@@ -30,26 +31,66 @@ def demo():
 
 
 @pytest.fixture
-def waitress_gw(settings, demo):
-    """waitress on an ephemeral port serving the gateway WSGI app, with an in-memory store."""
+def live(settings):
+    """live(gateway) -> the base URL of waitress on an ephemeral port serving that gateway, with the options of the
+    gateway process itself (run_gateway.SERVE_OPTIONS)."""
     from waitress.server import create_server
     for k, v in (('DEBUG', False), ('DATA_UPLOAD_MAX_MEMORY_SIZE', None)):
         setattr(settings, k, v)         # recorded so the fixture restores what application() changes
-    store, _ = demo
-    runtime.configure(Gateway(store=store, signer=SIGNER))
-    srv = create_server(application(), host='127.0.0.1', port=0, threads=2)
-    def serve():
-        try:
-            srv.run()
-        except (OSError, ValueError):   # the listening socket was closed by the teardown below
-            pass
+    running = []
 
-    t = threading.Thread(target=serve, daemon=True)
-    t.start()
-    yield f'http://127.0.0.1:{srv.effective_port}', store
-    srv.task_dispatcher.shutdown()
-    srv.close()
-    t.join(5)
+    def start(gw):
+        runtime.configure(gw)
+        srv = create_server(application(), host='127.0.0.1', port=0, threads=2, **SERVE_OPTIONS)
+
+        def serve():
+            try:
+                srv.run()
+            except (OSError, ValueError):   # the listening socket was closed by the teardown below
+                pass
+
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        running.append((srv, t))
+        return f'http://127.0.0.1:{srv.effective_port}'
+
+    yield start
+    for srv, t in running:
+        srv.task_dispatcher.shutdown()
+        srv.close()
+        t.join(5)
+
+
+@pytest.fixture
+def waitress_gw(live, demo):
+    """waitress on an ephemeral port serving the gateway WSGI app, with an in-memory store."""
+    store, _ = demo
+    return live(Gateway(store=store, signer=SIGNER)), store
+
+
+def test_a_trusted_proxy_passes_the_terminal_address_through_waitress(live):
+    """SEC-B-23 (Phase 7 live gateway retest): waitress strips X-Forwarded-For unless told not to, so
+    GATEWAY_TRUSTED_PROXIES did nothing in the real process and every terminal behind a proxy showed the proxy's
+    address. Only the proxy's header counts; it names the terminal's bound address."""
+    import urllib.error
+    import urllib.request
+    from ipaddress import ip_network
+    store = MemoryStore()
+    d = store.add_device('ZK-PROXY')
+    d.source_cidr = '10.0.0.5/32'
+    url = live(Gateway(store=store, signer=SIGNER, trusted_proxies=(ip_network('127.0.0.1/32'),)))
+
+    def get(headers):
+        req = urllib.request.Request(f'{url}/iclock/getrequest?SN=ZK-PROXY', headers=headers)
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode()
+
+    assert get({'X-Forwarded-For': '10.0.0.5'}) == (200, 'OK')
+    assert get({})[0] == 403                                  # the proxy's own address is not the terminal's
+    assert get({'X-Forwarded-For': '10.0.0.6'})[0] == 403
 
 
 def test_simulator_against_a_live_gateway_over_http(waitress_gw):

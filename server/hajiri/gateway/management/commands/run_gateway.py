@@ -14,9 +14,14 @@ import logging
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management.base import BaseCommand, CommandError
 
+from hajiri.core.net import WAITRESS_PROXY_OPTIONS
 from hajiri.gateway import runtime
 from hajiri.gateway.config import gateway_environ, load_config
 from hajiri.gateway.wsgi import application
+
+
+#: waitress options of the gateway process; GATEWAY_TRUSTED_PROXIES works only because proxy headers reach the app.
+SERVE_OPTIONS = {'ident': None, 'max_request_body_size': 11 * 1024 * 1024, **WAITRESS_PROXY_OPTIONS}
 
 
 class Command(BaseCommand):
@@ -67,5 +72,4 @@ class Command(BaseCommand):
         from waitress import serve
         port = opts['port'] or cfg.PORT
         log.info('hajiri device gateway listening %s', {'port': port, 'rawDir': gw.archive.dir})
-        serve(application(), host=opts['host'], port=port, threads=opts['threads'], ident=None,
-              max_request_body_size=11 * 1024 * 1024)
+        serve(application(), host=opts['host'], port=port, threads=opts['threads'], **SERVE_OPTIONS)

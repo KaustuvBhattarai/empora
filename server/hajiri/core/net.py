@@ -18,6 +18,16 @@ from functools import lru_cache
 
 from django.core.exceptions import ImproperlyConfigured
 
+#: waitress options for every Hajiri server process (the web app and the gateway; SEC-B-23). waitress 3 strips every
+#: proxy header (Forwarded, X-Forwarded-For, -Proto, -Host, -Port, -By) unless it trusts the peer itself, and it can
+#: trust only one address. Hajiri decides instead: TRUSTED_PROXIES (web) and GATEWAY_TRUSTED_PROXIES (gateway) name the
+#: proxies whose headers count, and the same headers from any other peer are ignored (client_address,
+#: TrustedProxyMiddleware, Gateway.client_ip). Without this, both settings and X-Forwarded-Proto did nothing under
+#: waitress: behind a proxy every client shared the proxy's address and an HTTPS-only install redirected forever.
+WAITRESS_PROXY_OPTIONS = {'clear_untrusted_proxy_headers': False}
+#: The same on the waitress command line (infra/docker/entrypoint.sh, scripts/lib.sh).
+WAITRESS_PROXY_ARGS = ('--no-clear-untrusted-proxy-headers',)
+
 IPAddress = ipaddress.IPv4Address | ipaddress.IPv6Address
 _WILDCARDS = {'*', 'all', 'any', 'true'}
 

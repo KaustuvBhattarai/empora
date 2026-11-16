@@ -64,8 +64,9 @@ case "$svc" in
       true|1|yes|on) ;;
       *) echo "WARNING: the web app serves plain HTTP on port ${PORT:-3000}. Keep HAJIRI_WEB_BIND=127.0.0.1 and use the bundled Caddy (--profile tls) or your own HTTPS proxy, then set HTTPS_ONLY=true. Published on a network interface, sign-in passwords and sessions can be read on the wire." >&2 ;;
     esac
+    # Proxy headers reach the app, which believes them only from TRUSTED_PROXIES (SEC-B-23; hajiri.core.net).
     exec python -m waitress --host=0.0.0.0 --port="${PORT:-3000}" --threads="${WEB_THREADS:-8}" --ident=hajiri --channel-timeout=120 \
-      config.wsgi:application
+      --no-clear-untrusted-proxy-headers config.wsgi:application
     ;;
   worker)
     wait_db

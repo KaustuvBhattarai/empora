@@ -220,8 +220,9 @@ service_exec() {
   cd "$SERVER" || exit 1
   case "$svc" in
     web)       warn_plain_http "$(web_host)"
+               # Proxy headers reach the app, which believes them only from TRUSTED_PROXIES (SEC-B-23).
                RUN_WORKER=false exec "$VENV_PY" -m waitress --host="$(web_host)" --port="$(web_port)" --threads="$(web_threads)" \
-                 --ident=hajiri --channel-timeout=120 config.wsgi:application ;;
+                 --ident=hajiri --channel-timeout=120 --no-clear-untrusted-proxy-headers config.wsgi:application ;;
     worker)    exec "$VENV_PY" manage.py run_worker ;;
     scheduler) exec "$VENV_PY" manage.py run_scheduler ;;
     tasks|tasks-[0-9]*) exec "$VENV_PY" manage.py db_worker --queue-name default --interval 1 ;;
