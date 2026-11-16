@@ -6,7 +6,10 @@ from engines.bs_calendar import all_supported_days, format_bs
 
 
 def seed_bs_calendar() -> int:
-    """Upsert every supported day in one statement; returns the rows written."""
+    """Upsert every supported day in one statement; returns the rows written. The engine first takes the month lengths
+    of any approved calendar correction (bs_calendar_month), so a reseed never brings back the shipped lengths."""
+    from hajiri.core.bs_months import sync_engine
+    sync_engine(force=True)
     y, m, d, label, ad = [], [], [], [], []
     for bs, ad_iso in all_supported_days():
         y.append(bs.year); m.append(bs.month); d.append(bs.day); label.append(format_bs(bs)); ad.append(ad_iso)  # noqa: E702

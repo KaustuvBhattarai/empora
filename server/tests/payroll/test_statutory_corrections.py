@@ -89,19 +89,24 @@ def test_a_fresh_database_gets_no_proposals(demo):
     assert RuleVersion.objects.count() == 0
 
 
-def test_a_projected_bs_year_is_flagged_at_pre_flight(demo, login_as):
+def test_a_projected_bs_month_is_flagged_at_pre_flight(demo, login_as):
+    # The month's own provenance decides (bs_calendar_month, hajiri/core/bs_months.py): Chaitra 2083's length is
+    # unverified until the 2084 notice (audit 07 section 4.1), so it is projected like 2084; a projected month's period
+    # and run need an explicit reason (tests/shifts/test_bs_calendar_months.py).
     hr = login_as(['hr']).token
     master_data(demo)
     std = get(hr, '/structures').body['structures'][0]['versions'][0]['id']
     post(hr, '/assignments', {'employeeId': demo['sita'], 'structureVersionId': std, 'from': '2026-01-01', 'baseAmounts': {'BASIC': '40000.00'}})
-    for (y, m), flagged in (((2084, 1), True), ((2083, 12), False)):
-        pid = post(hr, '/periods', {'bsYear': y, 'bsMonth': m}).body['period']['id']
-        run = post(hr, '/runs', {'periodId': pid}).body['id']
+    why = {'projectedOverride': {'reason': 'Paying before the patro is out'}}
+    for (y, m), flagged in (((2084, 1), True), ((2083, 12), True), ((2083, 11), False)):
+        pid = post(hr, '/periods', {'bsYear': y, 'bsMonth': m, **(why if flagged else {})}).body['period']['id']
+        run = post(hr, '/runs', {'periodId': pid, **(why if flagged else {})}).body['id']
         pf = post(hr, f'/runs/{run}/preflight').body
         warn = [x for x in pf['warnings'] if x['code'] == 'projected_calendar']
         assert bool(warn) is flagged
-        if flagged:
-            assert 'BS 2084' in warn[0]['message'] and '2027-04-14' in warn[0]['message'] and 'audit 07 §4.2' in warn[0]['message']
+        if (y, m) == (2084, 1):
+            assert 'BS 2084-01' in warn[0]['message'] and '2027-04-14' in warn[0]['message']
+            assert 'audit 07 section 4.2' in warn[0]['message']
 
 
 def test_a_final_settlement_shows_when_the_dues_are_due_and_warns_when_late(demo, login_as, monkeypatch):

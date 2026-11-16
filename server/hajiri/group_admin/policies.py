@@ -25,8 +25,10 @@ from hajiri.core.auth import AuthUser
 from hajiri.core.clock import npt_today
 from hajiri.core.errors import BadRequestError
 from hajiri.core.validation import plain, validate
-from hajiri.db.models import (ApprovalFlow, Holiday, LeaveType, SalaryComponent, SalaryStructure,
+from hajiri.db.models import (ApprovalFlow, Holiday, HolidayCalendar, LeaveType, SalaryComponent, SalaryStructure,
                               SalaryStructureVersion, Shift, WorkflowDefinition)
+from hajiri.shifts.holiday_rules import in_force
+from hajiri.shifts.holidays import calendar_for, holiday_changed
 
 from .common import group_scope
 from .serializers import PolicyCopyIn
@@ -246,7 +248,8 @@ class Holidays(Section):
     key, label, table = 'holidays', 'Holidays (from today)', 'holiday'
 
     def items(self, cid):
-        rows = (Holiday.objects.for_company(cid).filter(branch__isnull=True, local_date__gte=npt_today())
+        # Holidays in force only: not cancelled, and not in a draft calendar (shifts/holiday_rules.py).
+        rows = (in_force(Holiday.objects.for_company(cid)).filter(branch__isnull=True, local_date__gte=npt_today())
                 .order_by('local_date', 'name_en').values('local_date', 'bs_date', 'name_en', 'name_ne', 'gender_scope', 'optional'))
         return [Item(f"{r['local_date'].isoformat()}|{r['name_en']}", r['name_en'],
                      {k: v for k, v in r.items() if k not in ('local_date', 'name_en')} | {'date': r['local_date']})
@@ -256,14 +259,21 @@ class Holidays(Section):
         return {k: v for k, v in item.values.items() if k != 'date'}
 
     def create(self, target, item):
+        # The holiday joins the target's calendar for its year (made, published, if there is none) and its day is
+        # recomputed there (shifts/holidays.py).
         name = item.key.split('|', 1)[1]
-        return str(Holiday.objects.create(company_id=target.company_id, local_date=item.values['date'], name_en=name,
-                                          **self._vals(item)).pk)
+        cal = calendar_for(target.company_id, item.values['date'], None)
+        pk = Holiday.objects.create(company_id=target.company_id, local_date=item.values['date'], name_en=name,
+                                    calendar=cal, source=Holiday.Source.GROUP_POLICY, **self._vals(item)).pk
+        if cal is None or cal.status == HolidayCalendar.Status.PUBLISHED:
+            holiday_changed(target.company_id, [item.values['date']], 'holiday_added')
+        return str(pk)
 
     def overwrite(self, target, item):
         name = item.key.split('|', 1)[1]
         qs = Holiday.objects.for_company(target.company_id).filter(branch__isnull=True, local_date=item.values['date'], name_en=name)
-        qs.update(**self._vals(item))
+        qs.update(**self._vals(item), updated_at=Now())
+        holiday_changed(target.company_id, [item.values['date']], 'holiday_changed')
         return str(qs.values_list('pk', flat=True).first())
 
 

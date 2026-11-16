@@ -40,9 +40,12 @@ def render_payslip_html(v: dict) -> str:
             if v.get('held') else '')
     explain = ''.join(f"<li><b>{esc(x.get('code'))}</b>: {esc(x.get('text'))}</li>" for x in v['explain'])
     negative = ' Net pay is negative.' if D(v['net']).is_signed() and not D(v['net']).is_zero() else ''
+    # A projected BS month (no official source for its length yet; hajiri/core/bs_months.py) says so on the payslip.
+    projected = ('<div class="muted">Projected BS month: its dates are not official yet</div>'
+                 if v['period'].get('projected') else '')
     return (f"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Payslip {esc(e['code'])} {esc(period)}</title>\n<style>\n{CSS}\n</style></head><body>\n"
             f"<div class=\"hdr\"><div><h1>{esc(v['company']['nameEn'])}</h1><div class=\"sub\">Payslip</div></div>\n"
-            f"<div class=\"period\"><div class=\"sub\">Pay period</div><b>{esc(period)}</b><div class=\"muted\">{esc(bs_label(v['period']['startAd']))} to {esc(bs_label(v['period']['endAd']))}</div></div></div>\n"
+            f"<div class=\"period\"><div class=\"sub\">Pay period</div><b>{esc(period)}</b><div class=\"muted\">{esc(bs_label(v['period']['startAd']))} to {esc(bs_label(v['period']['endAd']))}</div>{projected}</div></div>\n"
             '<div class="meta">\n'
             f"<div><span>Employee</span>{esc(e['nameEn'])} ({esc(e['code'])})</div>\n"
             f"<div><span>Designation</span>{esc(e['designation']) or '—'}</div><div><span>Department</span>{esc(e['department']) or '—'}</div>\n"

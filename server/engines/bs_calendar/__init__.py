@@ -22,7 +22,8 @@ __all__ = [
     'PROJECTED_BS_YEARS', 'LIBRARY_KNOWN_ERRORS', 'BsDate', 'FiscalYear', 'is_projected_bs_year',
     'supported_bs_years', 'days_in_bs_month', 'days_in_bs_year', 'is_valid_bs_date', 'parse_iso_date', 'bs_to_ad',
     'ad_to_bs', 'add_bs_days', 'bs_month_bounds', 'fiscal_year_of', 'fiscal_year', 'weekday_of',
-    'to_devanagari_numerals', 'format_bs', 'parse_bs', 'all_supported_days',
+    'to_devanagari_numerals', 'format_bs', 'parse_bs', 'all_supported_days', 'shipped_month_days', 'check_month_days',
+    'use_month_days',
 ]
 
 
@@ -40,6 +41,8 @@ class BsDate:
 _YEARS = sorted(BS_MONTH_DAYS)
 MIN_YEAR = _YEARS[0]
 MAX_YEAR = _YEARS[-1]
+# The table as shipped with this release (data.py); use_month_days() may replace the one in use at run time.
+_SHIPPED: dict[int, tuple[int, ...]] = dict(BS_MONTH_DAYS)
 
 # Validate the table once at import: 12 months per year, 365/366 days, contiguous years.
 for _y in range(MIN_YEAR, MAX_YEAR + 1):
@@ -101,6 +104,42 @@ def _ordinal(bs: BsDate) -> int:
 
 
 _ANCHOR_ORDINAL = _ordinal(BsDate(*ANCHOR_BS))
+
+
+def shipped_month_days() -> dict[int, tuple[int, ...]]:
+    """The month lengths shipped with this release (data.py), whatever table is in use."""
+    return dict(_SHIPPED)
+
+
+def check_month_days(table: dict[int, tuple[int, ...] | list[int]]) -> dict[int, tuple[int, ...]]:
+    """A month-length table in the engine's form, or BsRangeError: the years Hajiri ships, 12 months of 29 to 32 days
+    each, 365 or 366 days a year."""
+    new = {int(y): tuple(int(d) for d in months) for y, months in table.items()}
+    if sorted(new) != _YEARS:
+        raise BsRangeError(f'a calendar table must cover BS {MIN_YEAR}-{MAX_YEAR}, the years Hajiri ships')
+    for y, months in new.items():
+        if len(months) != 12 or not all(29 <= d <= 32 for d in months) or sum(months) not in (365, 366):
+            raise BsRangeError(f'BS {y}: 12 months of 29 to 32 days, 365 or 366 days in all (got {list(months)})')
+    return new
+
+
+def use_month_days(table: dict[int, tuple[int, ...] | list[int]]) -> None:
+    """
+    Use these month lengths from now on in this process: a calendar correction approved in the application
+    (hajiri/core/bs_months.py loads them from the bs_calendar_month table). See check_month_days for what a table must
+    be. The anchor (ANCHOR_BS = ANCHOR_AD, an official date) stays where it is, so a corrected month moves the AD dates
+    after it, or before it when it precedes the anchor. BS_MONTH_DAYS is updated in place, so modules holding it see
+    the new lengths.
+    """
+    global _YEAR_STARTS, _YEAR_START, _TOTAL_DAYS, _MONTH_STARTS, _ANCHOR_ORDINAL
+    new = check_month_days(table)
+    BS_MONTH_DAYS.clear()
+    BS_MONTH_DAYS.update(new)
+    _YEAR_STARTS = (0, *accumulate(sum(BS_MONTH_DAYS[y]) for y in _YEARS))
+    _YEAR_START = dict(zip(_YEARS, _YEAR_STARTS))
+    _TOTAL_DAYS = _YEAR_STARTS[-1]
+    _MONTH_STARTS = {y: (0, *accumulate(BS_MONTH_DAYS[y])) for y in _YEARS}
+    _ANCHOR_ORDINAL = _ordinal(BsDate(*ANCHOR_BS))
 # [0-9] and fullmatch, as in the JS /^(\d{4})-(\d{2})-(\d{2})$/: Python's \d also matches other scripts' digits
 # and its $ also matches before a trailing newline.
 _ISO = re.compile(r'([0-9]{4})-([0-9]{2})-([0-9]{2})')

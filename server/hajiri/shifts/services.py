@@ -34,17 +34,16 @@ from hajiri.core.clock import npt_today
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (
-    AttendanceDay, Branch, BsCalendar, Company, Employee, EmployeeAssignment, Holiday, Location, Roster, Shift,
-    ShiftAssignment, ShiftSwap,
+    AttendanceDay, Branch, BsCalendar, Employee, EmployeeAssignment, Location, Roster, Shift, ShiftAssignment, ShiftSwap,
 )
 from hajiri.notifications.service import notify, user_id_for_employee
 # The TS shifts routes used the workflow helper (assertManages): 'not allowed to act for this employee'.
 from hajiri.workflow.service import assert_manages
 
-from .filters import HolidayFilter
+from . import holidays as holiday_admin
+from .holiday_rules import candidate_holidays, holiday_map
 from .serializers import (
-    AssignIn, CalendarQueryIn, CopyWeekIn, HolidayIn, HolidayQueryIn, ImportDefaultIn, LocationIn, PublishIn,
-    RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
+    AssignIn, CalendarQueryIn, CopyWeekIn, LocationIn, PublishIn, RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
 )
 
 ACTIVE = Employee.Status.ACTIVE
@@ -85,16 +84,6 @@ def _assert_branch(company_id: str | None, branch_id: str | None) -> None:
         raise NotFoundError('branch not found')
 
 
-def _active_employee_ids(company_id: str) -> list[str]:
-    return [str(i) for i in Employee.objects.for_company(company_id).filter(status=ACTIVE).values_list('id', flat=True)]
-
-
-def _lock_company(company_id: str) -> None:
-    """Serialise duplicate checks of one company's holidays (a NULL branch_id never conflicts in the UNIQUE
-    constraint) without blocking inserts that reference the company row."""
-    Company.objects.select_for_update(no_key=True).filter(pk=company_id).first()
-
-
 def _changes(b: dict, columns: list[tuple[str, str]], nullable: tuple[str, ...] = ()) -> dict:
     """PATCH: the columns of the keys that were sent with a value (null keeps the column, as coalesce() did), plus
     the `nullable` keys, which are written whenever they are present (null clears them)."""
@@ -103,162 +92,40 @@ def _changes(b: dict, columns: list[tuple[str, str]], nullable: tuple[str, ...] 
     return out
 
 
-# ---------------------------------------------------------------- the default holiday list
-
-# Public holidays for BS 2083 (14 Apr 2026 to 13 Apr 2027), checked in October 2026 against the published lists on
-# hamropatro.com and katigate.com. Community or region-specific days (Eid, Lhosars, Indra Jatra, Holi by region) are
-# imported as optional so HR can decide which to observe. The employer still picks the paid days (Sec 41).
-HOLIDAYS_2083: list[tuple[str, str, str, bool]] = [
-    ('2026-04-14', 'Nepali New Year', 'all', False),
-    ('2026-05-01', 'Buddha Jayanti and Labour Day', 'all', False),
-    ('2026-05-28', 'Bakar Eid', 'all', True),
-    ('2026-05-29', 'Republic Day', 'all', False),
-    ('2026-08-26', "Prophet Muhammad's Birthday", 'all', True),
-    ('2026-08-28', 'Janai Purnima', 'all', False),
-    ('2026-09-04', 'Krishna Janmashtami', 'all', False),
-    ('2026-09-08', "Gen Z Martyrs' Day", 'all', False),
-    ('2026-09-14', 'Haritalika Teej', 'female', False),
-    ('2026-09-19', 'Constitution Day', 'all', False),
-    ('2026-09-25', 'Indra Jatra', 'all', True),
-    ('2026-10-04', 'Jitiya', 'female', True),
-    ('2026-10-11', 'Ghatasthapana', 'all', False),
-    ('2026-10-17', 'Dashain (Phulpati)', 'all', False),
-    ('2026-10-18', 'Dashain (Maha Ashtami)', 'all', False),
-    ('2026-10-19', 'Dashain holiday', 'all', False),
-    ('2026-10-20', 'Dashain (Maha Navami)', 'all', False),
-    ('2026-10-21', 'Dashain (Vijaya Dashami)', 'all', False),
-    ('2026-10-22', 'Dashain (Ekadashi)', 'all', False),
-    ('2026-10-23', 'Dashain holiday', 'all', False),
-    ('2026-11-08', 'Tihar (Laxmi Puja)', 'all', False),
-    ('2026-11-09', 'Tihar (Gai Puja)', 'all', False),
-    ('2026-11-10', 'Tihar (Govardhan Puja and Mha Puja)', 'all', False),
-    ('2026-11-11', 'Tihar (Bhai Tika)', 'all', False),
-    ('2026-11-12', 'Tihar holiday', 'all', False),
-    ('2026-11-15', 'Chhath', 'all', False),
-    ('2026-11-24', 'Guru Nanak Jayanti', 'all', True),
-    ('2026-12-03', 'International Day of Persons with Disabilities', 'all', True),
-    ('2026-12-24', 'Udhauli Parva', 'all', True),
-    ('2026-12-25', 'Christmas', 'all', False),
-    ('2026-12-30', 'Tamu Lhosar', 'all', True),
-    ('2027-01-11', 'Prithvi Jayanti', 'all', False),
-    ('2027-01-15', 'Maghe Sankranti', 'all', False),
-    ('2027-02-07', 'Sonam Lhosar', 'all', True),
-    ('2027-02-11', 'Basanta Panchami', 'all', True),
-    ('2027-02-19', 'Democracy Day', 'all', False),
-    ('2027-03-06', 'Maha Shivaratri', 'all', False),
-    ('2027-03-08', "International Women's Day", 'female', False),
-    ('2027-03-09', 'Gyalpo Lhosar', 'all', True),
-    ('2027-03-21', 'Holi (hill districts)', 'all', True),
-    ('2027-03-22', 'Holi (Terai districts)', 'all', True),
-    ('2027-04-06', 'Ghode Jatra', 'all', True),
-]
-
-
-def _bs_of(ad) -> str | None:
-    return BsCalendar.objects.filter(ad_date=ad).values_list('bs_date', flat=True).first()
-
-
 # ---------------------------------------------------------------- holidays (plan §5.7)
 
-HOLIDAY_VALUES = ('id', 'branch_id', 'local_date', 'bs_date', 'name_en', 'name_ne', 'gender_scope', 'optional')
-_HOLIDAY_COLUMNS = [('localDate', 'local_date'), ('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('branchId', 'branch_id'),
-                    ('genderScope', 'gender_scope'), ('optional', 'optional')]
+# Adding, changing and cancelling holidays, with their calendar, source and scope, is holidays.py.
+# One holiday in GET /shifts/calendar: the TS keys, plus whether it is a day off for the person (applies), whether they
+# elected it (an optional holiday) and its status (a provisional holiday is shown as such).
+CALENDAR_HOLIDAY_KEYS = ('local_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'branch_id', 'applies', 'elected',
+                         'status')
 
 
 def holidays(user: AuthUser, query: dict | None = None) -> list[dict]:
-    q = plain(validate(HolidayQueryIn, query or {}))
-    f = HolidayFilter({'date_from': q.get('from'), 'date_to': q.get('to'), 'branch': q.get('branchId')},
-                      queryset=Holiday.objects.for_company(user.company_id))
-    return list(f.qs.order_by('local_date', 'id').values(*HOLIDAY_VALUES))
+    return holiday_admin.list_holidays(user, query)
 
 
 def get_holiday(user: AuthUser, holiday_id: str) -> dict:
-    hid = parse_uuid(holiday_id)
-    r = Holiday.objects.for_company(user.company_id).filter(pk=hid).values(*HOLIDAY_VALUES).first()
-    if not r:
-        raise NotFoundError('holiday not found')
-    return r
+    return holiday_admin.get_holiday(user, holiday_id)
 
 
 def create_holiday(user: AuthUser, body: dict) -> dict:
-    _require_module(user, 'attendance')
-    b = plain(validate(HolidayIn, body))
-    cid = user.company_id
-    with transaction.atomic():
-        _assert_branch(cid, b.get('branchId'))
-        _lock_company(cid)
-        # The UNIQUE constraint treats NULL branch_id as distinct, so company-wide duplicates must be refused explicitly.
-        if Holiday.objects.for_company(cid).filter(branch_id=b.get('branchId'), local_date=b['localDate'], name_en=b['nameEn']).exists():
-            raise ConflictError('this holiday already exists for that date')
-        h = Holiday.objects.create(company_id=cid, branch_id=b.get('branchId'), local_date=b['localDate'], bs_date=_bs_of(b['localDate']),
-                                   name_en=b['nameEn'], name_ne=b.get('nameNe'), gender_scope=b['genderScope'], optional=b['optional'])
-        ids = _active_employee_ids(_company_of(user))
-        enqueue_recompute([(e, b['localDate']) for e in ids], 'holiday_added')
-        audit('create', 'holiday', actor_id=user.id, row_id=h.id, after=b)
-    return {'id': str(h.id), 'recomputeQueued': len(ids)}
+    return holiday_admin.create_holiday(user, body)
 
 
 def update_holiday(user: AuthUser, holiday_id: str, body: dict) -> dict:
-    _require_module(user, 'attendance')
-    hid = parse_uuid(holiday_id)
-    b = plain(validate(HolidayIn, body, partial=True))
-    cid = user.company_id
-    with transaction.atomic():
-        _assert_branch(cid, b.get('branchId'))
-        before = Holiday.objects.for_company(cid).select_for_update().filter(pk=hid).values('local_date').first()
-        if not before:
-            raise NotFoundError('holiday not found')
-        changes = _changes(b, _HOLIDAY_COLUMNS, nullable=('branchId',))
-        bs = _bs_of(b['localDate']) if b.get('localDate') else None
-        if bs is not None:
-            changes['bs_date'] = bs
-        if changes:
-            Holiday.objects.filter(pk=hid).update(**changes)
-        ids = _active_employee_ids(_company_of(user))
-        dates = list(dict.fromkeys([_iso(before['local_date'])] + ([b['localDate']] if b.get('localDate') else [])))
-        enqueue_recompute([(e, d) for e in ids for d in dates], 'holiday_changed')
-        audit('update', 'holiday', actor_id=user.id, row_id=hid, before={'local_date': _iso(before['local_date'])}, after=b)
-    return {'ok': True}
+    return holiday_admin.update_holiday(user, holiday_id, body)
 
 
-def delete_holiday(user: AuthUser, holiday_id: str) -> dict:
-    _require_module(user, 'attendance')
-    hid = parse_uuid(holiday_id)
-    with transaction.atomic():
-        found = Holiday.objects.for_company(user.company_id).select_for_update().filter(pk=hid).values('local_date').first()
-        if not found:
-            raise NotFoundError('holiday not found')
-        Holiday.objects.filter(pk=hid).delete()
-        day = _iso(found['local_date'])
-        ids = _active_employee_ids(_company_of(user))
-        enqueue_recompute([(e, day) for e in ids], 'holiday_removed')
-        audit('delete', 'holiday', actor_id=user.id, row_id=hid, before={'local_date': day})
-    return {'ok': True}
+def delete_holiday(user: AuthUser, holiday_id: str, body: dict | None = None) -> dict:
+    """Cancels the holiday (the row is kept)."""
+    return holiday_admin.cancel_holiday(user, holiday_id, body)
 
 
 def import_default_holidays(user: AuthUser, body: dict) -> dict:
-    """Load the default MoHA-style list for a BS year (only 2083 shipped; plan §16.7 SOP updates it each Chaitra)."""
-    _require_module(user, 'attendance')
-    b = validate(ImportDefaultIn, body)
-    if b['bsYear'] != 2083:
-        raise BadRequestError('default list available for BS 2083 only; add others via POST /shifts/holidays')
-    cid = user.company_id
-    days = [date.fromisoformat(ad) for ad, *_ in HOLIDAYS_2083]
-    with transaction.atomic():
-        _lock_company(cid)
-        # UNIQUE with a NULL branch_id never conflicts in SQL, so idempotency is an explicit existence check.
-        existing = set(Holiday.objects.for_company(cid).filter(branch__isnull=True, local_date__in=days)
-                       .values_list('local_date', 'name_en'))
-        bs = dict(BsCalendar.objects.filter(ad_date__in=days).values_list('ad_date', 'bs_date'))
-        new = [Holiday(company_id=cid, branch=None, local_date=d, bs_date=bs.get(d), name_en=en, gender_scope=scope, optional=optional)
-               for d, (_ad, en, scope, optional) in zip(days, HOLIDAYS_2083) if (d, en) not in existing]
-        Holiday.objects.bulk_create(new)
-        inserted_dates = [h.local_date.isoformat() for h in new]
-        if inserted_dates:
-            ids = _active_employee_ids(_company_of(user))
-            enqueue_recompute([(e, ad) for e in ids for ad in inserted_dates], 'holiday_import')
-        audit('import', 'holiday', actor_id=user.id, after={'bsYear': b['bsYear'], 'inserted': len(inserted_dates)})
-    return {'inserted': len(inserted_dates), 'total': len(HOLIDAYS_2083)}
+    """POST /shifts/holidays/import-default {bsYear}: add the official list's holidays the company does not have yet
+    (holidays.py; the list and its sources are holiday_catalog.py)."""
+    return holiday_admin.import_defaults(user, body)
 
 
 # ---------------------------------------------------------------- locations (mobile geofence, plan §5.2)
@@ -310,7 +177,8 @@ def delete_location(user: AuthUser, location_id: str) -> dict:
 # ---------------------------------------------------------------- calendar for the UI (holidays + weekly offs)
 
 def calendar(user: AuthUser, query: dict) -> dict:
-    """{'days': [{date, bsDate, weekday, weeklyOff, holidays: [{local_date, name_en, name_ne, gender_scope, optional, branch_id}]}]}"""
+    """{'days': [{date, bsDate, weekday, weeklyOff, holidays: [{local_date, name_en, name_ne, gender_scope, optional,
+    branch_id, applies, elected, status}]}]}"""
     q = plain(validate(CalendarQueryIn, query))
     if q['to'] < q['from'] or (date.fromisoformat(q['to']) - date.fromisoformat(q['from'])).days >= 400:
         raise BadRequestError('range must be 1 to 400 days')
@@ -328,22 +196,23 @@ def calendar(user: AuthUser, query: dict) -> dict:
     else:
         weekly_off_days = _shared_weekly_off_days(user)
         is_off = {d: weekday_of(d) in weekly_off_days for d in dates}
-    hol = (Holiday.objects.for_company(user.company_id).filter(local_date__range=(q['from'], q['to'])).order_by('local_date', 'id')
-           .values('local_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'branch_id'))
-    if emp is not None:
-        # One person's calendar shows the holidays that apply to them, by the attendance engine's rule (is_holiday):
-        # company-wide or their branch on that day, for everyone or their gender. Optional ones stay, flagged.
-        from hajiri.attendance.repo import get_branch_id
-        branch_on = {}
-        hol = [h for h in hol
-               if h['gender_scope'] in (Holiday.GenderScope.ALL, emp['gender'])
-               and (h['branch_id'] is None
-                    or str(h['branch_id']) == str(branch_on.setdefault(h['local_date'], get_branch_id(q['employeeId'], _iso(h['local_date'])))))]
-    bs = {_iso(ad): b for ad, b in BsCalendar.objects.filter(ad_date__range=(q['from'], q['to'])).values_list('ad_date', 'bs_date')}
     by_day: dict[str, list[dict]] = {}
-    for h in hol:
-        h = {**h, 'local_date': _iso(h['local_date'])}
-        by_day.setdefault(h['local_date'], []).append(h)
+    if emp is not None:
+        # One person's calendar shows the holidays that apply to them, by the attendance engine's rule
+        # (shifts/holiday_rules.py): company-wide or their branch on that day, for everyone or their gender, and an
+        # optional holiday when they elected it. Optional ones they could still elect stay, flagged (applies false).
+        found = holiday_map(user.company_id, [{'id': q['employeeId'], 'gender': emp['gender']}], q['from'], q['to'],
+                            include_unelected=True)
+        for (_e, d), rows in sorted(found.items()):
+            by_day[d] = [{k: r[k] for k in CALENDAR_HOLIDAY_KEYS} for r in rows]
+    else:
+        # The company or team calendar lists every holiday; `applies` is true when it is a day off for everyone it
+        # covers (an optional one is a day off only for those who elect it).
+        for h in (candidate_holidays(user.company_id, q['from'], q['to']).order_by('local_date', 'id')
+                  .values('local_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'branch_id', 'status')):
+            row = {**h, 'local_date': _iso(h['local_date']), 'applies': not h['optional'], 'elected': False}
+            by_day.setdefault(row['local_date'], []).append(row)
+    bs = {_iso(ad): b for ad, b in BsCalendar.objects.filter(ad_date__range=(q['from'], q['to'])).values_list('ad_date', 'bs_date')}
     return {'days': [{'date': d, 'bsDate': bs.get(d), 'weekday': weekday_of(d), 'weeklyOff': is_off[d],
                       'holidays': by_day.get(d, [])} for d in dates],
             'weeklyOffDays': weekly_off_days}

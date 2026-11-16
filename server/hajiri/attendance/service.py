@@ -20,6 +20,7 @@ from engines.attendance import (
 
 from hajiri.core.errors import BadRequestError, NotFoundError
 from hajiri.db.models import AttendanceDay, Employee, OtSlip, PayrollPeriod, RecomputeQueue
+from hajiri.shifts import holiday_adjustments
 
 from . import repo
 from .repo import latest_days  # noqa: F401 - the queryset of latest day versions, used by other modules
@@ -97,7 +98,7 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
     ot_week = repo.ot_minutes_this_week(employee_id, local_date)
     policy_raw = repo.attendance_policy(employee['company_id'])
     short_leave = repo.approved_short_leave(employee_id, local_date)
-    holiday = repo.is_holiday(employee['company_id'], branch_id, local_date, employee['gender'])
+    holiday = repo.is_holiday(employee['company_id'], branch_id, local_date, employee['gender'], employee_id)
 
     # Before joining or after exit there is no shift to work.
     join, exit_ = employee['join_date'], employee['exit_date']
@@ -122,6 +123,8 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
 
     latest = repo.latest_version(employee_id, local_date)
     if latest and latest['locked_at']:
+        # The locked day stays as payroll has it; a holiday change that would alter it becomes an adjustment item.
+        holiday_adjustments.locked_day(employee['company_id'], employee_id, local_date, replace(day, flags=flags))
         return RecomputeResult(day, latest['version'], False, True)
     # A payroll period whose attendance is locked is frozen even for days that had no row yet.
     if not latest and _period_locked(employee['company_id'], local_date):
@@ -150,6 +153,8 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
                                        ignore_conflicts=True)
     else:
         slip.filter(status=OtSlip.Status.DETECTED).delete()
+    # An approved, paid or comp-off slip keeps its day type; a holiday change that moved it becomes an adjustment item.
+    holiday_adjustments.settled_slip(employee['company_id'], employee_id, local_date, row.pk, day)
     return RecomputeResult(replace(day, flags=flags), version, True, False)
 
 

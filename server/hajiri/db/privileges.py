@@ -29,6 +29,18 @@ NARROWER: dict[str, frozenset[str]] = {
     # Append-only: read and add, never change or remove (a trigger refuses it too, for every role).
     'punch_event': frozenset({'SELECT', 'INSERT'}),
     'salary_assignment_history': frozenset({'SELECT', 'INSERT'}),      # SEC-C-04, the payroll workstream's 0014
+    # BS month lengths and their provenance (hajiri/core/bs_months.py): a correction adds rows, earlier ones stay.
+    # Its trigger refuses UPDATE and DELETE too.
+    'bs_calendar_month': frozenset({'SELECT', 'INSERT'}),
+    # Holiday records kept for good (docs/calendar-holidays.md): added and updated (a calendar published, an election
+    # withdrawn), never removed. A holiday's own elections go with it through the foreign key, which runs as the owner.
+    'holiday_calendar': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
+    'holiday_election': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
+    # Holiday adjustments for locked payroll (docs/calendar-holidays.md section 4): settled, dismissed or closed by a
+    # status change, never removed.
+    'holiday_adjustment': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
+    # Calendar corrections (hajiri/core/bs_corrections.py): decided and applied by a status change, never removed.
+    'bs_calendar_correction': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
     # Reset links are marked used or revoked, never removed: the record of who reset whose password stays
     # (docs/security/remediation/account-recovery.md).
     'password_reset_token': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
@@ -52,7 +64,8 @@ FULL: frozenset[str] = frozenset({
     'gateway_audit_event', 'grievance', 'grievance_committee_member', 'grievance_file', 'grievance_note',
     'group_member', 'helpdesk_category', 'helpdesk_message', 'helpdesk_ticket', 'hiring_application',
     'hiring_candidate', 'hiring_event', 'hiring_interview', 'hiring_job', 'hiring_offer', 'hiring_requisition',
-    'hiring_scorecard', 'holiday', 'issued_letter', 'kiosk', 'kiosk_credential', 'kiosk_qr_use', 'kiosk_ticket_use',
+    'hiring_scorecard', 'holiday', 'holiday_applicability', 'issued_letter', 'kiosk', 'kiosk_credential',
+    'kiosk_qr_use', 'kiosk_ticket_use',
     'kudos', 'kudos_recipient', 'kye_campaign', 'kye_response', 'late_penalty', 'leave_ledger', 'leave_request',
     'leave_type', 'letter_request', 'letter_sequence', 'letter_template', 'lifecycle_case', 'lifecycle_reminder',
     'lifecycle_task', 'lifecycle_task_comment', 'lifecycle_template', 'lifecycle_template_task', 'loan',

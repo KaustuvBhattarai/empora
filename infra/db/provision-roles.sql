@@ -108,13 +108,16 @@ BEGIN
   -- Append-only tables of the other modules: read and add rows, never change or remove one. Every table's decision is
   -- in server/hajiri/db/privileges.py; a table listed there as narrower gets its line here too (the run as the runtime
   -- role checks that the two agree). A table that does not exist yet is skipped.
-  FOR r IN SELECT to_regclass(v.t) AS rel FROM (VALUES ('public.salary_assignment_history')) AS v(t)
+  FOR r IN SELECT to_regclass(v.t) AS rel FROM (VALUES ('public.salary_assignment_history'), ('public.bs_calendar_month')) AS v(t)
            WHERE to_regclass(v.t) IS NOT NULL
   LOOP
     EXECUTE format('REVOKE UPDATE, DELETE ON %s FROM %I', r.rel, app);
   END LOOP;
-  -- Password reset links are marked used or revoked, never removed (docs/security/remediation/account-recovery.md).
-  FOR r IN SELECT to_regclass(v.t) AS rel FROM (VALUES ('public.password_reset_token')) AS v(t)
+  -- Records kept for good: added and updated (a status, a withdrawal), never removed by the application. Password
+  -- reset links are marked used or revoked, never removed (docs/security/remediation/account-recovery.md).
+  FOR r IN SELECT to_regclass(v.t) AS rel
+             FROM (VALUES ('public.holiday_calendar'), ('public.holiday_election'), ('public.holiday_adjustment'),
+                          ('public.bs_calendar_correction'), ('public.password_reset_token')) AS v(t)
            WHERE to_regclass(v.t) IS NOT NULL
   LOOP
     EXECUTE format('REVOKE DELETE ON %s FROM %I', r.rel, app);

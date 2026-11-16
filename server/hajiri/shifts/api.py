@@ -13,9 +13,11 @@ from rest_framework.response import Response
 
 from hajiri.core.api import IsSignedIn
 
-from . import services
+from . import bs_calendar_api, elections, holiday_adjustments, holiday_calendars, holidays, sec41, services
 from .serializers import (
-    AssignIn, CalendarQueryIn, CopyWeekIn, HolidayIn, HolidayQueryIn, ImportDefaultIn, LocationIn, PublishIn,
+    AdjustmentDismissIn, AdjustmentQueryIn, AdjustmentSettleIn, ApplyDefaultsIn, AssignIn, BsMonthsQueryIn, CalendarQueryIn,
+    CopyWeekIn, CorrectionIn, CorrectionPreviewIn, ElectionIn, ElectionQueryIn, HolidayCalendarIn,
+    HolidayCancelIn, HolidayIn, HolidayQueryIn, ImportDefaultIn, LocationIn, PublishCalendarIn, PublishIn,
     RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
 )
 
@@ -69,7 +71,7 @@ class ShiftViewSet(viewsets.ViewSet):
 
 
 class HolidayViewSet(viewsets.ViewSet):
-    """/api/v1/shifts/holidays[/<id>|/import-default]."""
+    """/api/v1/shifts/holidays[/<id>|/import-default|/defaults|/defaults/apply|/<id>/elections]."""
     permission_classes = [IsSignedIn]
     lookup_value_regex = ID
 
@@ -85,14 +87,137 @@ class HolidayViewSet(viewsets.ViewSet):
     def partial_update(self, request, pk=None):
         return Response(services.update_holiday(request.user, pk, request.data))
 
-    @extend_schema(request=None, responses=dict)
+    @extend_schema(request=HolidayCancelIn, responses=dict)
     def destroy(self, request, pk=None):
-        return Response(services.delete_holiday(request.user, pk))
+        """Cancels the holiday: the row is kept with who cancelled it, when and why."""
+        return Response(services.delete_holiday(request.user, pk, request.data))
 
     @extend_schema(request=ImportDefaultIn, responses=dict)
     @action(detail=False, methods=['post'], url_path='import-default')
     def import_default(self, request):
         return Response(services.import_default_holidays(request.user, request.data))
+
+    @extend_schema(parameters=[ImportDefaultIn], responses=dict)
+    @action(detail=False, methods=['get'])
+    def defaults(self, request):
+        """The official list for a BS year against the company's holidays: missing days, days awaiting a MoHA notice,
+        and corrections to existing holidays."""
+        return Response(holidays.defaults(request.user, _query(request)))
+
+    @extend_schema(request=ApplyDefaultsIn, responses=dict)
+    @action(detail=False, methods=['post'], url_path='defaults/apply')
+    def apply_defaults(self, request):
+        return Response(holidays.apply_defaults(request.user, request.data))
+
+    @extend_schema(request=None, responses=dict)
+    @action(detail=True, methods=['get'], url_path='elections')
+    def electors(self, request, pk=None):
+        """Who elected an optional holiday (HR and attendance admins)."""
+        return Response(elections.electors(request.user, pk))
+
+
+class HolidayCalendarViewSet(viewsets.ViewSet):
+    """/api/v1/shifts/holiday-calendars[/<bsYear>[/publish]]: the company's holiday calendar per BS year, built as a
+    draft and then published (HR and attendance admins)."""
+    permission_classes = [IsSignedIn]
+    lookup_value_regex = '[0-9]+'      # the year itself is checked by the service (404 outside 2000-2200)
+
+    @extend_schema(responses=dict)
+    def list(self, request):
+        return Response(holiday_calendars.list_calendars(request.user))
+
+    @extend_schema(request=HolidayCalendarIn, responses={201: dict})
+    def create(self, request):
+        return Response(holiday_calendars.create_calendar(request.user, request.data), status=status.HTTP_201_CREATED)
+
+    @extend_schema(responses=dict)
+    def retrieve(self, request, pk=None):
+        return Response(holiday_calendars.get_calendar(request.user, pk))
+
+    @extend_schema(request=PublishCalendarIn, responses=dict)
+    @action(detail=True, methods=['post'])
+    def publish(self, request, pk=None):
+        return Response(holiday_calendars.publish_calendar(request.user, pk, request.data))
+
+    @extend_schema(responses=dict)
+    @action(detail=True, methods=['get'])
+    def sec41(self, request, pk=None):
+        """The Labour Act Sec 41 check of the year's calendar, per employee (a draft is checked as if published)."""
+        return Response(sec41.report(request.user, pk))
+
+
+class HolidayAdjustmentViewSet(viewsets.ViewSet):
+    """/api/v1/shifts/holiday-adjustments[/<id>/dismiss|settle]: holiday changes that would alter a day payroll has
+    locked, or overtime already approved or paid; nothing locked is rewritten (shifts/holiday_adjustments.py)."""
+    permission_classes = [IsSignedIn]
+    lookup_value_regex = ID
+
+    @extend_schema(parameters=[AdjustmentQueryIn], responses=dict)
+    def list(self, request):
+        return Response(holiday_adjustments.list_adjustments(request.user, _query(request)))
+
+    @extend_schema(request=AdjustmentDismissIn, responses=dict)
+    @action(detail=True, methods=['post'])
+    def dismiss(self, request, pk=None):
+        return Response(holiday_adjustments.dismiss(request.user, pk, request.data))
+
+    @extend_schema(request=AdjustmentSettleIn, responses=dict)
+    @action(detail=True, methods=['post'])
+    def settle(self, request, pk=None):
+        return Response(holiday_adjustments.settle(request.user, pk, request.data))
+
+
+class BsCalendarViewSet(viewsets.ViewSet):
+    """/api/v1/shifts/bs-calendar[/months|/corrections[/preview|/<id>[/cancel]]]: the BS month lengths in force with
+    their provenance (official, secondary or projected), and their corrections (a platform administrator proposes, a
+    second one approves in Approvals; hajiri/core/bs_corrections.py)."""
+    permission_classes = [IsSignedIn]
+
+    @extend_schema(responses=dict)
+    def calendar(self, request):
+        return Response(bs_calendar_api.calendar(request.user))
+
+    @extend_schema(parameters=[BsMonthsQueryIn], responses=dict)
+    def months(self, request):
+        return Response(bs_calendar_api.months(request.user, _query(request)))
+
+    @extend_schema(responses=dict)
+    def corrections(self, request):
+        return Response(bs_calendar_api.corrections(request.user))
+
+    @extend_schema(request=CorrectionIn, responses={201: dict})
+    def propose(self, request):
+        return Response(bs_calendar_api.propose(request.user, request.data), status=status.HTTP_201_CREATED)
+
+    @extend_schema(request=CorrectionPreviewIn, responses=dict)
+    def preview(self, request):
+        return Response(bs_calendar_api.preview(request.user, request.data))
+
+    @extend_schema(responses=dict)
+    def correction(self, request, pk=None):
+        return Response(bs_calendar_api.correction(request.user, pk))
+
+    @extend_schema(request=None, responses=dict)
+    def cancel(self, request, pk=None):
+        return Response(bs_calendar_api.cancel(request.user, pk))
+
+
+class HolidayElectionViewSet(viewsets.ViewSet):
+    """/api/v1/shifts/holiday-elections[/<id>]: the optional holidays an employee takes (self, or HR for anyone)."""
+    permission_classes = [IsSignedIn]
+    lookup_value_regex = ID
+
+    @extend_schema(parameters=[ElectionQueryIn], responses=dict)
+    def list(self, request):
+        return Response(elections.options(request.user, _query(request)))
+
+    @extend_schema(request=ElectionIn, responses={201: dict})
+    def create(self, request):
+        return Response(elections.elect(request.user, request.data), status=status.HTTP_201_CREATED)
+
+    @extend_schema(request=None, responses=dict)
+    def destroy(self, request, pk=None):
+        return Response(elections.withdraw(request.user, pk))
 
 
 class LocationViewSet(viewsets.ViewSet):

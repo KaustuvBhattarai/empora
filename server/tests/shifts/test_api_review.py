@@ -53,7 +53,11 @@ def test_holiday_rows_have_text_dates_and_the_ts_columns(api, demo):
     hid = created.json()['id']
     rows = sita('get', '/holidays').json()['holidays']                    # everyone reads holidays (SetupPage, pickers)
     assert rows == [{'id': hid, 'branch_id': None, 'local_date': '2026-12-31', 'bs_date': rows[0]['bs_date'],
-                     'name_en': 'Anniversary', 'name_ne': '', 'gender_scope': 'all', 'optional': False}]
+                     'name_en': 'Anniversary', 'name_ne': '', 'gender_scope': 'all', 'optional': False,
+                     'kind': 'company', 'source': 'company', 'source_ref': None, 'source_url': None, 'source_date': None,
+                     'date_rule': 'fixed', 'status': 'confirmed', 'counts_toward_sec41': True, 'observances': [],
+                     'catalog_key': None, 'note': None, 'cancel_reason': None, 'cancelled_at': None,
+                     'calendar_status': 'published', 'applicability': []}]
     assert rows[0]['bs_date'] and rows[0]['bs_date'].startswith('2083-09-')
     # HolidaysPage edit sends {localDate, nameEn, nameNe, genderScope, optional}.
     assert hr('patch', f'/holidays/{hid}', {'localDate': '2027-01-01', 'nameEn': 'New year', 'nameNe': '', 'genderScope': 'female',
@@ -61,7 +65,8 @@ def test_holiday_rows_have_text_dates_and_the_ts_columns(api, demo):
     row = hr('get', '/holidays').json()['holidays'][0]
     assert (row['local_date'], row['name_en'], row['gender_scope'], row['optional']) == ('2027-01-01', 'New year', 'female', True)
     assert row['bs_date'].startswith('2083-09-')
-    assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json() == {'inserted': 42, 'total': 42}
+    assert hr('post', '/holidays/import-default', {'bsYear': 2083}).json() == {'inserted': 48, 'total': 48,
+                                                                                'calendarStatus': 'published'}
     bad = hr('post', '/holidays/import-default', {'bsYear': 2082})
     assert bad.status_code == 400 and bad.json() == {'error': 'default list available for BS 2083 only; add others via POST /shifts/holidays'}
     assert hr('delete', f'/holidays/{hid}').json() == {'ok': True}
@@ -83,7 +88,8 @@ def test_calendar_days_shape(api, demo):
     assert set(sat) == {'date', 'bsDate', 'weekday', 'weeklyOff', 'holidays'}
     assert sat['weekday'] == 6 and sat['weeklyOff'] is True and sat['bsDate'].startswith('2083-07-')
     assert sat['holidays'] == [{'local_date': '2026-10-31', 'name_en': 'Company day', 'name_ne': None, 'gender_scope': 'all',
-                                'optional': False, 'branch_id': None}]
+                                'optional': False, 'branch_id': None, 'applies': True, 'elected': False,
+                                'status': 'confirmed'}]
     assert days[0]['holidays'] == [] and days[0]['weeklyOff'] is False
     bad = sita('get', '/calendar', **{'from': '2026-11-02', 'to': '2026-11-01'})
     assert bad.status_code == 400 and bad.json() == {'error': 'range must be 1 to 400 days'}
