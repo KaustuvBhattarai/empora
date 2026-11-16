@@ -330,3 +330,20 @@ class TestAutomaticRetention:
         assert load_config({'GATEWAY_RAW_RETENTION_DAYS': ''}).GATEWAY_RAW_RETENTION_DAYS == 0
         with pytest.raises(ValueError, match='GATEWAY_RAW_RETENTION_DAYS'):
             load_config({'GATEWAY_RAW_RETENTION_DAYS': '-1'})
+
+
+@pytest.mark.parametrize('key', ['fingerPrintData', 'payload'])
+def test_a_long_json_template_with_escaped_slashes_leaves_nothing_behind(key):
+    """SEC-B-24 (Phase 7 live gateway retest): a JSON value over 4,096 characters escaped the field rule, and every `\\/`
+    cut the base64 rule's run short, so about 63 % of a template stayed in the archive. Checked under a template field
+    and under a field no rule names (the base64 rule alone)."""
+    import base64
+    import json
+    template = base64.b64encode(os.urandom(6000)).decode()          # 8,000 characters, about 125 of them slashes
+    body = json.dumps({'eventType': 'enroll', key: template}).replace('/', '\\/')
+    out, n = redact('hikvision', body.encode())
+    text = out.decode()
+    assert n >= 1
+    fragments = [f for f in template.split('/') if len(f) >= 12]
+    assert fragments and not [f for f in fragments if f in text]
+    assert redact('hikvision', out) == (out, 0)                       # idempotent

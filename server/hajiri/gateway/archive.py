@@ -76,12 +76,16 @@ _REMOVED = re.compile(r'\[removed [a-z]+ \d+B(?: sha256:[0-9a-f]{16})?\]')
 _HASHED = frozenset({'template', 'picture', 'blob', 'binary'})
 #: An ADMS field name, after an optional table word (`FP PIN`, `BIODATA Tmp`, `Card`).
 _ADMS_KEY = re.compile(r'\s*(?:[A-Za-z]+\s+)?([A-Za-z_][A-Za-z0-9_]{0,40})\s*')
-_JSON_FIELD = re.compile(r'"([A-Za-z_][A-Za-z0-9_]{0,63})"(\s*:\s*)"((?:[^"\\]|\\.){1,4096})"')
-_XML_FIELD = re.compile(r'<([A-Za-z_][\w.-]{0,63})>([^<]{1,4096})</\1>')
+#: Field values of any length (SEC-B-24: a cap of 4,096 characters let a longer template through to the base64 rule).
+#: Both scans are linear, and the JSON value's repeat is possessive (its alternatives cannot overlap, so giving back
+#: characters can never find the closing quote), which keeps a long value from piling up backtracking state.
+_JSON_FIELD = re.compile(r'"([A-Za-z_][A-Za-z0-9_]{0,63})"(\s*:\s*)"((?:[^"\\]|\\.)++)"')
+_XML_FIELD = re.compile(r'<([A-Za-z_][\w.-]{0,63})>([^<]+)</\1>')
 #: Base64 that no field rule caught: a run of 128 or more characters in a line, or a line of 64 or more (a template
-#: wrapped over several lines). Nothing a terminal sends for a punch looks like this.
-_B64_RUN = re.compile(r'(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{128,}={0,2}')    # tried once per run
-_B64_LINE = re.compile(r'[A-Za-z0-9+/_-]{64,}={0,2}')
+#: wrapped over several lines). Nothing a terminal sends for a punch looks like this. JSON may escape the slash as
+#: `\/`, so a backslash counts as part of a run (SEC-B-24: otherwise every escaped slash cut the run short).
+_B64_RUN = re.compile(r'(?<![A-Za-z0-9+/_\\-])[A-Za-z0-9+/_\\-]{128,}={0,2}')    # tried once per run
+_B64_LINE = re.compile(r'[A-Za-z0-9+/_\\-]{64,}={0,2}')
 #: A line with any of these is binary (a picture), or text in an encoding that is not UTF-8 (shown as U+FFFD; a
 #: single-byte charset the terminal declared turns bytes into C0 and C1 control characters instead).
 _BINARY = re.compile('[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufffd]')
