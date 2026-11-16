@@ -5,6 +5,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { breadcrumbsFor, canOpen, findPage } from '../lib/navigation';
 import { useAccess, useDocumentTitle } from '../lib/useAccess';
 import { useHubSlots } from './embedded';
+import { SkyStrip, useSky } from './sky/SkyScene';
 
 /** The trail above a page title: the module, then the page above a record. Links only to pages this person opens. */
 export function Breadcrumbs({ items }) {
@@ -30,10 +31,11 @@ export function Breadcrumbs({ items }) {
  * - `subtitle`: what the page is for or its current context. Without one, the menu's description of the page is used.
  * - `back`: `{ to, label }`, shown in the trail when the menu does not already lead there and the person can open it.
  * - `documentTitle`: the tab title when `title` is not plain text.
+ * - `greeting`: the home pages' form, a strip of this hour's sky with the title, the date and the actions on it.
  *
  * Inside a hub, the hub draws the header; this component then only hands its subtitle and actions to it.
  */
-export function PageHeader({ title, subtitle, actions, back, documentTitle }) {
+export function PageHeader({ title, subtitle, actions, back, documentTitle, greeting = false }) {
   const slots = useHubSlots();
   const loc = useLocation();
   const ctx = useAccess();
@@ -60,6 +62,7 @@ export function PageHeader({ title, subtitle, actions, back, documentTitle }) {
   const crumbs = breadcrumbsFor(loc.pathname, ctx);
   if (back && canOpen(back.to, ctx) && !crumbs.some((c) => c.to === back.to)) crumbs.push({ label: back.label, to: back.to });
   const description = subtitle ?? findPage(loc.pathname)?.page.description;
+  if (greeting) return <Greeting title={title} subtitle={description} actions={actions} />;
   return (
     <Stack gap={0} mb={24} component="header">
       <Breadcrumbs items={crumbs} />
@@ -81,6 +84,26 @@ export function PageHeader({ title, subtitle, actions, back, documentTitle }) {
         ) : null}
       </Group>
     </Stack>
+  );
+}
+
+/**
+ * The top of a home page: the sky over Nepal at this hour (components/sky, the same sky as the sign-in screen) as a
+ * wide strip, with the greeting (the page's h1), the date and the page's main actions on it. The words stay on the
+ * plain side of the strip; the sun, the ridge and the clouds keep to the other side.
+ */
+function Greeting({ title, subtitle, actions }) {
+  const scene = useSky();
+  return (
+    // The plain colour under the sky is its harder stop for the words, so a contrast check reads the worst case.
+    <header className="hj-greeting" data-tone={scene.sky.tone} style={{ backgroundColor: scene.sky.strip[scene.sky.tone === 'dark' ? 1 : 0] }}>
+      <SkyStrip scene={scene} />
+      <div className="hj-greeting-words">
+        <Title order={1}>{title}</Title>
+        {subtitle ? <p>{subtitle}</p> : null}
+      </div>
+      {actions ? <div className="hj-greeting-actions">{actions}</div> : null}
+    </header>
   );
 }
 

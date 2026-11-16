@@ -1,30 +1,63 @@
 /*
- * Global styles. Colour, type, radius and shadow tokens live in theme.js (Mantine theme + the --hj-* role variables
- * its cssVariablesResolver emits per colour scheme). This file only applies them; no hex values here.
+ * Global styles (docs/design-system.md). Colour, type, radius and shadow tokens live in theme.js (the Mantine theme and
+ * the --hj-* role variables its cssVariablesResolver emits per colour scheme). This file applies them. The only hex
+ * values here are the pitch-black scheme's surfaces, which override the dark scheme's variables in one place.
+ *
+ * Layers, back to front: the wallpaper; the page sheet (solid, grouped background) holding solid cards; the navigation
+ * layer (sidebar and toolbar) and overlays, which are glass.
  */
 
+/* ------------------------------------------------------------ base */
+
+/*
+ * Typeface: on Apple devices Safari uses San Francisco, the system font, with its own optical sizes and tracking.
+ * Everywhere else the bundled Inter is used (theme.js). `font: -apple-system-body` is understood only by WebKit on
+ * Apple platforms, so the test cannot match a Linux or Windows browser.
+ */
+@supports (font: -apple-system-body) {
+  html:root {
+    --mantine-font-family: -apple-system, 'SF Pro Text', 'Noto Sans Devanagari Variable', 'Helvetica Neue', sans-serif;
+    --mantine-font-family-headings: -apple-system, 'SF Pro Display', 'Noto Sans Devanagari Variable', 'Helvetica Neue', sans-serif;
+    --mantine-font-family-monospace: ui-monospace, 'SF Mono', SFMono-Regular, 'Noto Sans Devanagari Variable', Menlo, monospace;
+    --hj-mono: ui-monospace, 'SF Mono', SFMono-Regular, 'Noto Sans Devanagari Variable', Menlo, monospace;
+  }
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scrollbar-color: rgba(120, 120, 128, 0.45) transparent;
+}
 body {
   background: var(--hj-canvas);
   color: var(--mantine-color-text);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  text-rendering: optimizeLegibility;
+  font-optical-sizing: auto;
 }
+/* Titles tighten as they grow, as San Francisco's display sizes do. */
 h1,
+.mantine-Title-root[data-order='1'] {
+  letter-spacing: -0.022em;
+}
 h2,
-.mantine-Title-root[data-order='1'],
 .mantine-Title-root[data-order='2'] {
-  letter-spacing: -0.015em;
+  letter-spacing: -0.018em;
+}
+h3,
+.mantine-Title-root[data-order='3'] {
+  letter-spacing: -0.012em;
 }
 .mono,
 kbd,
 code {
   font-family: var(--hj-mono);
+  letter-spacing: 0;
 }
 /* Nepali text (NepaliName): the font stack already falls through to Noto Sans Devanagari; Devanagari needs taller
    lines for the vowel signs above and below its letters. */
 .hj-ne {
   line-height: 1.6;
+  letter-spacing: 0;
 }
 .num,
 td,
@@ -33,32 +66,31 @@ td,
   font-variant-numeric: tabular-nums;
 }
 ::selection {
-  background: var(--hj-selected);
+  background: var(--hj-focus);
+}
+:root {
+  /* Names some pages still use. */
+  --hj-surface-2: var(--hj-sunken);
+  --hj-ink: var(--mantine-color-text);
+  --hj-wallpaper-plain: #e5e5ea;
+}
+:root[data-mantine-color-scheme='dark'] {
+  --hj-wallpaper-plain: #000000;
 }
 
-/* Clickable chart bars (TrendBars hrefFor): a visible focus ring and a hover cue. */
-.hj-bar-link {
-  cursor: pointer;
-  outline: none;
-}
-.hj-bar-link:hover rect:last-child,
-.hj-bar-link:focus-visible rect:last-child {
-  opacity: 1;
-  filter: brightness(1.12);
-}
-.hj-bar-link:focus-visible rect:first-child {
-  stroke: var(--mantine-primary-color-filled);
-  stroke-width: 2;
+/* Keyboard focus: one ring everywhere, in the accent colour. */
+:focus-visible {
+  outline-color: var(--hj-accent);
 }
 
 /* Skip link: the first focus stop on every signed-in page. */
 .hj-skip {
   position: absolute;
-  left: 12px;
-  top: -48px;
+  left: 16px;
+  top: -64px;
   z-index: 1000;
-  padding: 8px 14px;
-  border-radius: var(--hj-radius-control);
+  padding: 9px 16px;
+  border-radius: 999px;
   background: var(--hj-raised);
   color: var(--mantine-color-text);
   box-shadow: var(--hj-shadow-float);
@@ -66,176 +98,301 @@ td,
   text-decoration: none;
 }
 .hj-skip:focus {
-  top: 10px;
+  top: 14px;
 }
 
-/* ------------------------------------------------------------ panels, tables, badges */
-
-/* Panels sit on the canvas with a hairline instead of a shadow. */
-.mantine-Paper-root[data-with-border],
-.mantine-Card-root[data-with-border] {
-  border-color: var(--hj-line);
-  background: var(--hj-surface);
-}
-
-/* Table headers: sentence case, readable, allowed to wrap (audit 03 R8, T27). */
-.mantine-Table-th {
-  font-size: var(--mantine-font-size-xs);
-  font-weight: 600;
-  color: var(--hj-muted);
-  background: var(--hj-sunken);
-  white-space: normal;
-  line-height: 1.35;
-  vertical-align: bottom;
-}
-.mantine-Table-thead {
-  border-bottom: 1px solid var(--hj-line);
-}
-.mantine-Table-tr {
-  border-color: var(--hj-line-soft) !important;
-}
-.mantine-Table-td {
-  vertical-align: middle;
-}
+/* ------------------------------------------------------------ glass (the navigation layer and overlays) */
 
 /*
- * Badges never clip and never shrink (audit 03 R2, T13-T19): 11-14 px text, no ellipsis, no capitals. A status that
- * does not fit widens its cell instead.
+ * The regular material: it blurs and brightens what is behind it so text on it stays readable (HIG, Materials). The
+ * edge is a one-pixel highlight inside the shape, the way light catches the rim of a pane.
  */
-.mantine-Badge-root {
-  --badge-fz-xs: 11px;
-  --badge-fz-sm: 12px;
-  --badge-fz-md: 12px;
-  --badge-fz-lg: 13px;
-  --badge-fz-xl: 14px;
-  --badge-height-xs: 18px;
-  --badge-height-sm: 20px;
-  --badge-height-md: 22px;
-  --badge-height-lg: 26px;
-  --badge-height-xl: 30px;
-  overflow: visible;
-  text-overflow: clip;
-  flex-shrink: 0;
-  max-width: none;
-  letter-spacing: 0;
+.hj-glass {
+  background: var(--hj-glass);
+  -webkit-backdrop-filter: var(--hj-glass-filter);
+  backdrop-filter: var(--hj-glass-filter);
+  box-shadow:
+    inset 0 0 0 1px var(--hj-glass-edge),
+    var(--hj-shadow-pane);
 }
-.mantine-Badge-label {
-  overflow: visible;
-  text-overflow: clip;
+/* Small floating controls (the search field, toolbar buttons). */
+.hj-glass-control {
+  background: var(--hj-glass);
+  -webkit-backdrop-filter: var(--hj-glass-filter);
+  backdrop-filter: var(--hj-glass-filter);
+  box-shadow:
+    inset 0 0 0 1px var(--hj-glass-edge),
+    var(--hj-shadow-float);
 }
-
-/* Status dot (StatusBadge, StatStrip, lists). */
-.hj-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  display: inline-block;
-  flex: none;
+/* Text on glass that is secondary: darker than on a card, because the wallpaper shows through. */
+:root {
+  --hj-glass-muted: #545458;
 }
-
-/* ------------------------------------------------------------ form controls */
-
-/* Control boundaries meet 3:1 in both schemes (02 §4.7). Mantine's dark default is dark-4, about 1.5:1. */
-[data-mantine-color-scheme='dark'] .mantine-Input-wrapper[data-variant='default'] {
-  --input-bd: var(--hj-line-strong);
+:root[data-mantine-color-scheme='dark'] {
+  --hj-glass-muted: #c7c7cc;
 }
-[data-mantine-color-scheme='dark'] .mantine-Checkbox-input:not(:checked):not(:disabled):not([data-error]),
-[data-mantine-color-scheme='dark'] .mantine-Radio-radio:not(:checked):not(:disabled):not([data-error]) {
-  border-color: var(--hj-line-strong);
+/* Over a person's own picture the glass is more opaque: the picture may be anything. (`html:root` outranks the
+   theme's own per-scheme variables, which Mantine writes on `:root[data-mantine-color-scheme]`.) */
+html:root[data-hj-wallpaper='custom'] {
+  --hj-glass: rgba(255, 255, 255, 0.8);
+  --hj-glass-thin: rgba(255, 255, 255, 0.7);
 }
-.mantine-InputWrapper-label {
-  font-weight: 500;
-  margin-bottom: 4px;
-}
-.mantine-InputWrapper-description {
-  color: var(--hj-muted);
-}
-
-/* A row of options wraps onto a second line instead of hiding options behind a hidden scroll (audit 03 T28). */
-.mantine-SegmentedControl-root {
-  max-width: 100%;
-  flex-wrap: wrap;
+html:root[data-mantine-color-scheme='dark'][data-hj-wallpaper='custom'] {
+  --hj-glass: rgba(36, 36, 38, 0.8);
+  --hj-glass-thin: rgba(44, 44, 46, 0.72);
 }
 
 /* ------------------------------------------------------------ app frame */
 
-.hj-main {
+.hj-frame {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+}
+/*
+ * The wallpaper: a built-in wash of light, the person's own picture, or the plain page colour. It is the lowest layer
+ * of the frame and the page (.hj-main) is a layer above it: positive layers, not a negative one under the content,
+ * because tools that check contrast read a negative layer as lying over the page.
+ */
+.hj-wallpaper {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: var(--hj-wallpaper-plain);
+}
+.hj-wallpaper::before {
+  content: '';
+  position: absolute;
+  /* Reaches past the screen so a blurred picture has no soft transparent rim. */
+  inset: calc(var(--hj-wallpaper-blur, 0px) * -2);
+  background: var(--hj-wallpaper, transparent);
+  filter: blur(var(--hj-wallpaper-blur, 0px));
+}
+.hj-wallpaper::after {
+  content: '';
+  position: absolute;
+  inset: 0;
   background: var(--hj-canvas);
-}
-.hj-page {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 24px 32px 64px;
-}
-@media (max-width: 62em) {
-  .hj-page {
-    padding: 20px 20px 56px;
-  }
-}
-@media (max-width: 48em) {
-  .hj-page {
-    padding: 16px 16px 48px;
-  }
+  opacity: var(--hj-wallpaper-soften, 0);
 }
 
-/* Header */
-.hj-header {
-  background: color-mix(in srgb, var(--hj-canvas) 92%, transparent);
-  backdrop-filter: saturate(1.4) blur(8px);
-  border-bottom: 1px solid var(--hj-line) !important;
-}
-.hj-search-trigger {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  width: min(420px, 100%);
-  padding: 0 8px 0 12px;
-  border: 1px solid var(--hj-line);
-  border-radius: var(--hj-radius-control);
-  background: var(--hj-surface);
-  color: var(--hj-muted);
-  font-size: var(--mantine-font-size-sm);
-  transition: border-color 120ms var(--hj-ease);
-}
-.hj-search-trigger:hover {
-  border-color: var(--hj-line-strong);
-}
-.hj-kbd {
-  font-family: var(--hj-mono);
-  font-size: 11px;
-  border: 1px solid var(--hj-line);
-  border-radius: 4px;
-  padding: 0 6px;
-  line-height: 20px;
-  color: var(--hj-muted);
-  margin-left: auto;
-  background: var(--hj-canvas);
-}
-
-/* Sidebar */
+/* Sidebar: a pane of glass floating at the left edge. */
 .hj-sidebar {
-  background: var(--hj-canvas);
-  border-right: 1px solid var(--hj-line) !important;
+  position: fixed;
+  left: var(--hj-gap);
+  top: var(--hj-gap);
+  bottom: var(--hj-gap);
+  z-index: 100;
+  width: var(--hj-nav-w);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--hj-radius-pane);
 }
 .hj-sidebar-top {
   display: flex;
   align-items: center;
-  height: var(--hj-header-h);
-  padding: 0 16px;
   flex: none;
+  height: 60px;
+  padding: 6px 18px 0;
+}
+.hj-sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+}
+.hj-sidebar-foot {
+  flex: none;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--hj-line-soft);
 }
 .hj-lockup-link {
   display: inline-flex;
   align-items: center;
-  border-radius: var(--hj-radius-control);
+  border-radius: 10px;
   color: inherit;
   text-decoration: none;
   padding: 4px;
   margin-left: -4px;
 }
+
+/* Toolbar: floating controls above the page. The bar itself is not a surface; only its controls are. */
+.hj-toolbar {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: calc(var(--hj-nav-w) + var(--hj-gap) * 2);
+  z-index: 99;
+  height: var(--hj-header-h);
+  padding: var(--hj-gap) var(--hj-gap) 0 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 34rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+}
+.hj-toolbar > * {
+  pointer-events: auto;
+}
+/* Scroll edge: what scrolls under the toolbar blurs and fades instead of colliding with the controls. */
+.hj-toolbar::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -14px 0;
+  z-index: -1;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
+  mask-image: linear-gradient(to bottom, #000 45%, transparent);
+  pointer-events: none;
+}
+.hj-toolbar-start {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.hj-toolbar-end {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+/* A capsule holding several toolbar buttons. */
+.hj-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--hj-toolbar-h);
+  padding: 0 4px;
+  border-radius: 999px;
+}
+.hj-toolbar-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--mantine-color-text);
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 140ms var(--hj-ease);
+}
+.hj-toolbar-button:hover {
+  background: var(--hj-fill);
+}
+
+/* The search field: a floating capsule in the middle of the toolbar. */
+.hj-search-trigger {
+  grid-column: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: var(--hj-toolbar-h);
+  padding: 0 8px 0 16px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--hj-glass-muted);
+  font-size: var(--mantine-font-size-md);
+  cursor: text;
+  transition:
+    box-shadow 160ms var(--hj-ease),
+    transform 160ms var(--hj-ease);
+}
+.hj-search-trigger:hover {
+  transform: translateY(-0.5px);
+  box-shadow:
+    inset 0 0 0 1px var(--hj-glass-edge),
+    0 0 0 0.5px rgba(0, 0, 0, 0.08),
+    0 14px 34px -8px rgba(15, 23, 42, 0.24),
+    0 3px 8px rgba(15, 23, 42, 0.06);
+}
+.hj-search-trigger > svg {
+  flex: none;
+  color: var(--mantine-color-text);
+}
+.hj-search-trigger > span:first-of-type {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.hj-kbd {
+  flex: none;
+  font-family: var(--mantine-font-family);
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 999px;
+  padding: 0 10px;
+  line-height: 26px;
+  color: var(--hj-glass-muted);
+  background: var(--hj-fill);
+}
+
+/* The page: a solid sheet beside the sidebar. */
+.hj-main {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  margin-left: calc(var(--hj-nav-w) + var(--hj-gap) * 2);
+  padding: var(--hj-header-h) var(--hj-gap) var(--hj-gap) 0;
+  outline: none;
+}
+.hj-sheet {
+  flex: 1;
+  min-width: 0;
+  background: var(--hj-canvas);
+  border-radius: var(--hj-radius-pane);
+  box-shadow: var(--hj-shadow-pane);
+}
+.hj-page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 28px 32px 64px;
+}
+@media (max-width: 62em) {
+  .hj-page {
+    padding: 22px 20px 56px;
+  }
+}
+
+/* Phones: no sidebar; one glass bar; the sheet runs edge to edge with rounded top corners. */
+@media (max-width: 48em) {
+  :root {
+    --hj-gap: 8px;
+    --hj-header-h: 60px;
+  }
+  .hj-toolbar {
+    left: 0;
+    padding: var(--hj-gap) var(--hj-gap) 0;
+    display: flex;
+    justify-content: space-between;
+  }
+  .hj-main {
+    margin-left: 0;
+    padding: var(--hj-header-h) 0 0;
+  }
+  .hj-sheet {
+    border-radius: 22px 22px 0 0;
+  }
+  .hj-page {
+    padding: 18px 16px 48px;
+  }
+}
+
+/* ------------------------------------------------------------ sidebar menu */
+
 .hj-nav {
-  padding: 4px 12px 16px;
+  padding: 4px 10px 16px;
 }
 .hj-nav ul {
   list-style: none;
@@ -243,7 +400,7 @@ td,
   padding: 0;
 }
 .hj-nav-group + .hj-nav-group {
-  margin-top: 12px;
+  margin-top: 14px;
 }
 .hj-nav-heading {
   display: flex;
@@ -251,11 +408,11 @@ td,
   justify-content: space-between;
   width: 100%;
   min-height: 28px;
-  padding: 4px 8px;
+  padding: 4px 10px;
   border: 0;
   background: none;
-  border-radius: 6px;
-  color: var(--hj-muted);
+  border-radius: 8px;
+  color: var(--hj-glass-muted);
   font: inherit;
   font-size: var(--mantine-font-size-xs);
   font-weight: 600;
@@ -266,7 +423,15 @@ td,
   color: var(--mantine-color-text);
 }
 .hj-nav-heading svg {
-  transition: transform 150ms var(--hj-ease);
+  opacity: 0;
+  transition:
+    transform 180ms var(--hj-ease),
+    opacity 120ms linear;
+}
+.hj-nav-heading:hover svg,
+.hj-nav-heading:focus-visible svg,
+.hj-nav-heading[aria-expanded='false'] svg {
+  opacity: 1;
 }
 .hj-nav-heading[aria-expanded='false'] svg {
   transform: rotate(-90deg);
@@ -276,27 +441,27 @@ td,
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 34px;
-  padding: 6px 8px;
+  min-height: 36px;
+  padding: 7px 10px;
   border: 0;
-  border-radius: var(--hj-radius-control);
+  border-radius: 11px;
   background: none;
-  color: var(--hj-text-2);
+  color: var(--mantine-color-text);
   font: inherit;
-  font-size: var(--mantine-font-size-sm);
+  font-size: var(--mantine-font-size-md);
   font-weight: 500;
   line-height: 1.3;
   text-align: left;
   text-decoration: none;
   cursor: pointer;
+  transition: background-color 120ms var(--hj-ease);
 }
 .hj-nav-item:hover {
-  background: var(--hj-hover);
-  color: var(--mantine-color-text);
+  background: var(--hj-fill-soft);
 }
 .hj-nav-item > svg:first-child {
   flex: none;
-  color: var(--hj-muted);
+  color: var(--hj-glass-muted);
 }
 .hj-nav-item-label {
   flex: 1;
@@ -304,78 +469,144 @@ td,
 }
 .hj-nav-item .hj-nav-chevron {
   flex: none;
-  color: var(--hj-muted);
-  transition: transform 150ms var(--hj-ease);
+  color: var(--hj-text-3);
+  transition: transform 180ms var(--hj-ease);
 }
 .hj-nav-item[aria-expanded='true'] .hj-nav-chevron {
   transform: rotate(90deg);
 }
-.hj-nav-item[data-within] > svg:first-child {
-  color: var(--hj-accent);
-}
-.hj-nav-item[data-within] {
-  color: var(--mantine-color-text);
-}
-.hj-nav-item[aria-current],
-.hj-nav-subitem[aria-current] {
-  background: var(--hj-selected);
-  color: var(--hj-accent-text);
-  font-weight: 600;
-}
+.hj-nav-item[data-within] > svg:first-child,
 .hj-nav-item[aria-current] > svg:first-child {
   color: var(--hj-accent);
 }
+/* The current page: a lit pane on the glass, the label in full ink. */
+.hj-nav-item[aria-current] {
+  background: var(--hj-nav-current);
+  box-shadow: var(--hj-nav-current-shadow);
+  font-weight: 600;
+}
+:root {
+  --hj-nav-current: rgba(255, 255, 255, 0.82);
+  --hj-nav-current-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+:root[data-mantine-color-scheme='dark'] {
+  --hj-nav-current: rgba(255, 255, 255, 0.14);
+  --hj-nav-current-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.08);
+}
 .hj-nav-sub {
-  margin: 2px 0 6px 17px !important;
-  padding-left: 12px !important;
-  border-left: 1px solid var(--hj-line);
+  margin: 2px 0 6px !important;
+  padding-left: 37px !important;
 }
 .hj-nav-subitem {
   display: block;
-  padding: 6px 8px;
-  border-radius: 6px;
-  color: var(--hj-muted);
+  padding: 6px 10px;
+  border-radius: 9px;
+  color: var(--hj-glass-muted);
   font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
   line-height: 1.3;
   text-decoration: none;
+  transition: background-color 120ms var(--hj-ease);
 }
 .hj-nav-subitem:hover {
-  background: var(--hj-hover);
+  background: var(--hj-fill-soft);
   color: var(--mantine-color-text);
 }
 .hj-nav-subitem[aria-current] {
-  position: relative;
-}
-.hj-nav-subitem[aria-current]::before {
-  content: '';
-  position: absolute;
-  left: -13px;
-  top: 6px;
-  bottom: 6px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--hj-accent);
-}
-.hj-nav-count {
-  flex: none;
-  min-width: 22px;
-  padding: 0 7px;
-  border-radius: 999px;
-  background: var(--mantine-color-brand-light);
-  color: var(--mantine-color-brand-light-color);
-  font-size: 12px;
+  background: var(--hj-nav-current);
+  box-shadow: var(--hj-nav-current-shadow);
+  color: var(--mantine-color-text);
   font-weight: 600;
-  line-height: 20px;
-  text-align: center;
 }
 
-/* Page header */
+/* A count (requests waiting): a small filled circle; wider only when the number needs it. */
+.hj-count,
+.hj-nav-count {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--hj-count-bg);
+  color: var(--hj-count-fg);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.hj-nav-count {
+  background: var(--hj-accent-fill);
+  color: var(--hj-on-filled);
+}
+
+/* The account row at the foot of the sidebar. */
+.hj-account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--hj-ease);
+}
+.hj-account:hover,
+.hj-account[aria-expanded='true'] {
+  background: var(--hj-fill-soft);
+}
+.hj-account-name {
+  display: block;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hj-account-role {
+  display: block;
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--hj-glass-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The company switcher. */
+.hj-company-switch {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  transition: background-color 120ms var(--hj-ease);
+}
+.hj-company-switch[data-wide] {
+  width: 100%;
+  border-radius: 14px;
+  background: var(--hj-fill-soft);
+}
+.hj-company-switch:hover {
+  background: var(--hj-fill);
+}
+
+/* ------------------------------------------------------------ page header */
+
 .hj-crumbs {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  margin: 0 0 6px;
+  margin: 0 0 8px;
   padding: 0;
   list-style: none;
   font-size: var(--mantine-font-size-sm);
@@ -384,11 +615,10 @@ td,
 .hj-crumbs a {
   color: var(--hj-muted);
   text-decoration: none;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 .hj-crumbs a:hover {
   color: var(--mantine-color-text);
-  text-decoration: underline;
 }
 .hj-crumbs li {
   display: inline-flex;
@@ -411,23 +641,581 @@ td,
   display: none;
 }
 
+/* ------------------------------------------------------------ cards, tables, tags */
+
+/* Cards rest on the grouped background: a solid surface with a hairline, no shadow. */
+.mantine-Paper-root[data-with-border],
+.mantine-Card-root[data-with-border] {
+  border-color: var(--hj-line-soft);
+  background: var(--hj-surface);
+}
+.mantine-Divider-root {
+  --divider-color: var(--hj-line-soft);
+}
+
+/* Tables: quiet headers in sentence case that may wrap, hairlines between rows. */
+.mantine-Table-table {
+  --table-hover-color: var(--hj-hover);
+  --table-border-color: var(--hj-line-soft);
+}
+.mantine-Table-th {
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--hj-muted);
+  background: var(--hj-sunken);
+  white-space: normal;
+  line-height: 1.35;
+  vertical-align: bottom;
+}
+.mantine-Table-thead {
+  border-bottom: 1px solid var(--hj-line-soft);
+}
+.mantine-Table-tr {
+  border-color: var(--hj-line-soft) !important;
+}
+.mantine-Table-td {
+  vertical-align: middle;
+}
+
+/*
+ * Tags (Mantine Badge). theme.js (badgeForm) gives every tag one of four forms, so no page draws a pill of colour:
+ *   status  a dot in the colour and a word in the text colour (any coloured tag);
+ *   tag     a neutral label on the gray fill (a gray tag: a type, a category, a skill);
+ *   count   a number in a small filled circle;
+ *   solid   a filled tag (rare: one mark that must stand out).
+ * None of them clips or shrinks: no ellipsis, no capitals; a label that does not fit widens its cell.
+ */
+.mantine-Badge-root {
+  --badge-fz-xs: 11px;
+  --badge-fz-sm: 11px;
+  --badge-fz-md: 12px;
+  --badge-fz-lg: 13px;
+  --badge-fz-xl: 14px;
+  --badge-height-xs: 18px;
+  --badge-height-sm: 20px;
+  --badge-height-md: 22px;
+  --badge-height-lg: 26px;
+  --badge-height-xl: 30px;
+  --badge-padding-x-xs: 6px;
+  --badge-padding-x-sm: 7px;
+  --badge-padding-x-md: 8px;
+  --badge-padding-x-lg: 10px;
+  --badge-padding-x-xl: 12px;
+  overflow: visible;
+  text-overflow: clip;
+  flex-shrink: 0;
+  max-width: none;
+  letter-spacing: 0;
+}
+.mantine-Badge-label {
+  overflow: visible;
+  text-overflow: clip;
+}
+.mantine-Badge-root.hj-badge-tag {
+  border: 0;
+  background: var(--hj-fill);
+  color: var(--hj-text-2);
+}
+.mantine-Badge-root.hj-badge-status {
+  --badge-fz-xs: 11px;
+  --badge-fz-sm: 12px;
+  --badge-fz-md: 13px;
+  --badge-fz-lg: 14px;
+  --badge-fz-xl: 15px;
+  display: inline-flex;
+  gap: 6px;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--mantine-color-text);
+  line-height: 1.4;
+}
+.mantine-Badge-root.hj-badge-status::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--hj-badge-dot);
+}
+/* A status with its own icon: the icon carries the colour and the dot goes. */
+.mantine-Badge-root.hj-badge-status[data-with-left-section]::before {
+  display: none;
+}
+.mantine-Badge-root.hj-badge-status .mantine-Badge-section {
+  margin: 0;
+  color: var(--badge-color);
+}
+.mantine-Badge-root.hj-badge-count {
+  min-width: var(--badge-height);
+  padding: 0 5px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--hj-badge-fill);
+  color: var(--hj-badge-on);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.mantine-Badge-root.hj-badge-solid {
+  border: 0;
+}
+
+/* A status: a dot and a word, no pill (components/StatusBadge.jsx). */
+.hj-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--mantine-color-text);
+  white-space: nowrap;
+}
+.hj-status[data-size='sm'],
+.hj-status[data-size='xs'] {
+  font-size: var(--mantine-font-size-xs);
+}
+.hj-status[data-size='lg'] {
+  font-size: var(--mantine-font-size-md);
+}
+/* A neutral tag for things that are not statuses (a request type, a module). */
+.hj-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--hj-fill);
+  color: var(--hj-text-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  flex: none;
+}
+.hj-tag[data-size='sm'],
+.hj-tag[data-size='xs'] {
+  height: 20px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+.hj-tag[data-size='lg'] {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+/* A quiet note beside an action ("Deciding for Line manager"): words with an icon, not a coloured pill. */
+.hj-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  color: var(--hj-muted);
+  white-space: nowrap;
+}
+
+/* Status dot (StatusBadge, stat tiles, lists). */
+.hj-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex: none;
+}
+
+/*
+ * Filter chips (Mantine Chip): capsules on the gray fill, whatever variant a page asks for; the chosen one is filled
+ * with the accent. A count sits in a small filled circle (.hj-count) at the end, so the capsule is tighter there.
+ */
+.mantine-Chip-root .mantine-Chip-label {
+  height: 32px;
+  padding-inline: 14px;
+  border: 0;
+  background: var(--hj-fill);
+  color: var(--mantine-color-text);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  transition: background-color 140ms var(--hj-ease);
+}
+.mantine-Chip-root .mantine-Chip-label[data-size='xs'] {
+  height: 28px;
+  padding-inline: 12px;
+  font-size: var(--mantine-font-size-xs);
+}
+.mantine-Chip-root .mantine-Chip-label:hover {
+  background: var(--hj-fill-strong);
+}
+.mantine-Chip-root .mantine-Chip-label[data-checked],
+.mantine-Chip-root .mantine-Chip-label[data-checked]:hover {
+  border: 0;
+  background: var(--hj-accent-fill);
+  color: var(--hj-on-filled);
+}
+.mantine-Chip-root .mantine-Chip-label:has(.hj-count) {
+  padding-inline: 14px 7px;
+}
+.mantine-Chip-iconWrapper {
+  display: none;
+}
+.hj-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* In the chosen chip the circle is white and the number takes the chip's colour. */
+.mantine-Chip-label[data-checked] .hj-count {
+  background: #ffffff;
+  color: var(--hj-accent-fill);
+}
+
+/* ------------------------------------------------------------ buttons */
+
+.mantine-Button-root {
+  --button-height-xs: 28px;
+  --button-height-sm: 34px;
+  --button-height-md: 40px;
+  --button-height-lg: 48px;
+  --button-height-xl: 56px;
+  --button-padding-x-xs: 12px;
+  --button-padding-x-sm: 16px;
+  --button-padding-x-md: 20px;
+  --button-padding-x-lg: 24px;
+  --button-padding-x-xl: 28px;
+  font-weight: 600;
+  letter-spacing: 0;
+  transition:
+    background-color 140ms var(--hj-ease),
+    transform 140ms var(--hj-ease),
+    opacity 140ms linear;
+}
+.mantine-Button-root:active:not([data-disabled]):not([data-loading]),
+.mantine-ActionIcon-root:active:not([data-disabled]):not([data-loading]) {
+  transform: scale(0.97);
+}
+/* The plain button: Apple's gray fill, no outline. */
+.mantine-Button-root[data-variant='default'],
+.mantine-ActionIcon-root[data-variant='default'] {
+  border-color: transparent;
+  background: var(--hj-fill);
+  color: var(--mantine-color-text);
+}
+.mantine-Button-root[data-variant='default']:hover:not([data-disabled]),
+.mantine-ActionIcon-root[data-variant='default']:hover:not([data-disabled]) {
+  background: var(--hj-fill-strong);
+}
+.mantine-Button-root[data-variant='outline'] {
+  --button-bd: 1px solid var(--hj-line);
+}
+.mantine-Button-root[data-disabled],
+.mantine-ActionIcon-root[data-disabled] {
+  background: var(--hj-fill-soft);
+  border-color: transparent;
+  color: var(--hj-text-3);
+}
+
+/* ------------------------------------------------------------ form controls */
+
+/* Control boundaries meet 3:1 in every scheme. Focus is a soft ring in the accent colour. */
+.mantine-Input-wrapper[data-variant='default'] {
+  --input-bd: var(--hj-line-strong);
+  --input-bd-focus: var(--hj-accent-fill);
+}
+.mantine-Input-input {
+  transition:
+    border-color 120ms var(--hj-ease),
+    box-shadow 120ms var(--hj-ease);
+}
+.mantine-Input-input:focus,
+.mantine-Input-input:focus-within {
+  box-shadow: 0 0 0 3.5px var(--hj-focus);
+}
+.mantine-Input-input[data-variant='filled'] {
+  --input-bg: var(--hj-fill);
+}
+.mantine-Checkbox-input:not(:checked):not(:disabled):not([data-error]),
+.mantine-Radio-radio:not(:checked):not(:disabled):not([data-error]) {
+  border-color: var(--hj-line-strong);
+}
+.mantine-InputWrapper-label {
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+.mantine-InputWrapper-description {
+  color: var(--hj-muted);
+}
+
+/*
+ * Switch: Apple's toggle. A gray track that fills with the accent when on, and a white thumb with a soft shadow.
+ * Mantine's dot inside the thumb is not drawn.
+ */
+.mantine-Switch-root {
+  --switch-height-xs: 18px;
+  --switch-height-sm: 22px;
+  --switch-height-md: 26px;
+  --switch-height-lg: 31px;
+  --switch-width-xs: 30px;
+  --switch-width-sm: 38px;
+  --switch-width-md: 44px;
+  --switch-width-lg: 51px;
+  --switch-thumb-size-xs: 14px;
+  --switch-thumb-size-sm: 18px;
+  --switch-thumb-size-md: 22px;
+  --switch-thumb-size-lg: 27px;
+  --switch-track-label-padding-xs: 2px;
+  --switch-track-label-padding-sm: 2px;
+  --switch-track-label-padding-md: 2px;
+  --switch-track-label-padding-lg: 2px;
+}
+:root .mantine-Switch-track {
+  --switch-bg: var(--hj-fill-strong);
+  border: 0;
+}
+:root .mantine-Switch-input:checked + .mantine-Switch-track {
+  --switch-bg: var(--hj-accent-fill);
+}
+:root .mantine-Switch-input:disabled + .mantine-Switch-track {
+  opacity: 0.5;
+}
+.mantine-Switch-thumb {
+  border: 0;
+  background: #fff;
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.18),
+    0 0 0 0.5px rgba(0, 0, 0, 0.06);
+}
+.mantine-Switch-thumb::before {
+  display: none;
+}
+
+/* Segmented control: a soft track with a lit thumb. A row of options wraps instead of hiding behind a scroll. */
+.mantine-SegmentedControl-root {
+  max-width: 100%;
+  flex-wrap: wrap;
+  background: var(--hj-fill);
+}
+.mantine-SegmentedControl-indicator {
+  background: var(--hj-thumb);
+  box-shadow:
+    0 2px 6px rgba(0, 0, 0, 0.1),
+    0 0 0 0.5px rgba(0, 0, 0, 0.05);
+}
+:root {
+  --hj-thumb: #ffffff;
+}
+:root[data-mantine-color-scheme='dark'] {
+  --hj-thumb: #636366;
+}
+.mantine-SegmentedControl-label {
+  font-weight: 500;
+  color: var(--hj-text-2);
+}
+.mantine-SegmentedControl-label[data-active] {
+  font-weight: 600;
+  color: var(--mantine-color-text);
+}
+
+/* Tabs inside a page: capsules that wrap; the chosen one is a soft fill. No rule under the row. */
+.mantine-Tabs-root[data-variant='default'] .mantine-Tabs-list {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.mantine-Tabs-root[data-variant='default'] .mantine-Tabs-list::before {
+  display: none;
+}
+.mantine-Tabs-root[data-variant='default'] .mantine-Tabs-tab {
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  color: var(--hj-text-2);
+  font-weight: 500;
+}
+.mantine-Tabs-root[data-variant='default'] .mantine-Tabs-tab:hover {
+  background: var(--hj-fill-soft);
+}
+.mantine-Tabs-root[data-variant='default'] .mantine-Tabs-tab[data-active] {
+  background: var(--hj-fill);
+  color: var(--mantine-color-text);
+  font-weight: 600;
+}
+.hj-embedded .mantine-Tabs-list,
+.hj-page .mantine-Tabs-list {
+  flex-wrap: wrap;
+}
+
+/* ------------------------------------------------------------ overlays (glass) */
+
+.mantine-Menu-dropdown,
+.mantine-Popover-dropdown,
+.mantine-Combobox-dropdown,
+.mantine-HoverCard-dropdown {
+  border: 0;
+  border-radius: 16px;
+  background: var(--hj-glass-thick);
+  -webkit-backdrop-filter: var(--hj-glass-filter);
+  backdrop-filter: var(--hj-glass-filter);
+  box-shadow:
+    inset 0 0 0 1px var(--hj-glass-edge),
+    var(--hj-shadow-float);
+}
+.mantine-Menu-dropdown {
+  padding: 6px;
+}
+.mantine-Menu-item,
+.mantine-Combobox-option {
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: var(--mantine-font-size-md);
+}
+.mantine-Menu-item:where([data-hovered]),
+.mantine-Combobox-option:where([data-combobox-selected]:not([data-combobox-active])) {
+  background: var(--hj-fill);
+  color: var(--mantine-color-text);
+}
+.mantine-Combobox-option:where([data-combobox-active]) {
+  background: var(--hj-accent-fill);
+  color: var(--hj-on-filled);
+}
+.mantine-Menu-label {
+  padding: 6px 10px 4px;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--hj-muted);
+}
+.mantine-Menu-divider {
+  margin: 6px 4px;
+  border-color: var(--hj-line-soft);
+}
+
+.mantine-Modal-content,
+.mantine-Drawer-content {
+  background: var(--hj-glass-thick);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  backdrop-filter: blur(40px) saturate(180%);
+  box-shadow:
+    inset 0 0 0 1px var(--hj-glass-edge),
+    var(--hj-shadow-float);
+}
+.mantine-Modal-header,
+.mantine-Drawer-header {
+  background: transparent;
+  padding: 20px 24px 12px;
+}
+.mantine-Modal-title,
+.mantine-Drawer-title {
+  font-size: var(--mantine-font-size-lg);
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+.mantine-Modal-body {
+  padding: 4px 24px 24px;
+}
+
+.mantine-Tooltip-tooltip {
+  padding: 6px 10px;
+  border-radius: 9px;
+  background: rgba(44, 44, 46, 0.94);
+  color: #fff;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  line-height: 1.35;
+  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, 0.4);
+}
+:root[data-mantine-color-scheme='dark'] .mantine-Tooltip-tooltip {
+  background: rgba(84, 84, 88, 0.96);
+}
+
+.mantine-Notification-root {
+  background: var(--hj-glass-thick);
+  -webkit-backdrop-filter: var(--hj-glass-filter);
+  backdrop-filter: var(--hj-glass-filter);
+  border: 0;
+  box-shadow:
+    inset 0 0 0 1px var(--hj-glass-edge),
+    var(--hj-shadow-float);
+  padding: 12px 14px 12px 20px;
+}
+.mantine-Notification-title {
+  font-weight: 600;
+}
+.mantine-Notification-description {
+  color: var(--hj-text-2);
+}
+
+/* Command palette */
+.mantine-Spotlight-content {
+  border-radius: 24px;
+}
+.mantine-Spotlight-search {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--hj-line-soft);
+  border-radius: 0;
+  font-size: var(--mantine-font-size-lg);
+  height: 56px;
+}
+.mantine-Spotlight-search:focus,
+.mantine-Spotlight-search:focus-within {
+  box-shadow: none;
+}
+.mantine-Spotlight-action {
+  border-radius: 12px;
+}
+.mantine-Spotlight-action[data-selected] {
+  background: var(--hj-fill);
+  color: inherit;
+}
+.mantine-Spotlight-action[data-selected] .mantine-Spotlight-actionDescription {
+  color: var(--hj-muted);
+}
+.mantine-Spotlight-action mark {
+  background: transparent;
+  color: var(--hj-accent-text);
+  font-weight: 700;
+}
+.mantine-Spotlight-actionSection[data-position='left'] {
+  color: var(--hj-muted);
+}
+.mantine-Spotlight-actionsGroup::before {
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--hj-muted);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* ------------------------------------------------------------ feedback */
+
+.mantine-Progress-root {
+  --progress-radius: 999px;
+  background: var(--hj-fill);
+}
+.mantine-Skeleton-root {
+  --skeleton-radius: 10px;
+}
+.mantine-Alert-title {
+  font-weight: 600;
+}
+
 /* ------------------------------------------------------------ stat strip (components/Kpi.jsx) */
 
 /*
- * One panel split into cells. Columns fit the space (never fewer than 160 px), so a label always has room; labels
- * wrap rather than truncate (audit 03 R1, T1-T12). Dividers are 1 px lines drawn by the cells (below), so they stay
- * even however the cells wrap.
+ * One card split into cells. Columns fit the space (never fewer than 160 px), so a label always has room; labels wrap
+ * rather than truncate. Dividers are hairlines drawn by the cells, so they stay even however the cells wrap.
  */
 .hj-stats {
   background: var(--hj-surface);
-  border: 1px solid var(--hj-line);
+  border: 1px solid var(--hj-line-soft);
   border-radius: var(--hj-radius-container);
   overflow: hidden;
 }
 /*
  * Each cell draws its own right and bottom divider; the grid reaches 1px past the frame on the right and at the bottom
- * so the outer cells' dividers fall under the frame's edge. A last row that does not fill the width therefore ends in
- * plain surface instead of a block of divider colour.
+ * so the outer cells' dividers fall under the frame's edge.
  */
 .hj-stats-grid {
   display: grid;
@@ -436,15 +1224,16 @@ td,
 }
 .hj-stat {
   position: relative;
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
-  padding: 14px 16px;
+  padding: 16px 18px;
   background: var(--hj-surface);
   box-shadow:
-    inset -1px 0 0 var(--hj-line),
-    inset 0 -1px 0 var(--hj-line);
+    inset -1px 0 0 var(--hj-line-soft),
+    inset 0 -1px 0 var(--hj-line-soft);
   color: inherit;
   text-align: left;
   text-decoration: none;
@@ -454,7 +1243,7 @@ td,
 .hj-stat-label {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: 7px;
   font-size: var(--mantine-font-size-sm);
   font-weight: 500;
   line-height: 1.35;
@@ -464,12 +1253,15 @@ td,
 .hj-stat-label .hj-dot {
   margin-top: 5px;
 }
+/* The figure scales with its cell, so "NPR 38,226" stays on one line in a narrow cell. Proportional digits: a large
+   standalone number with equal-width digits looks loose. */
 .hj-stat-value {
   font-size: 26px;
-  font-weight: 650;
-  letter-spacing: -0.02em;
+  font-size: clamp(21px, 13.5cqi, 30px);
+  font-weight: 700;
+  letter-spacing: -0.028em;
   line-height: 1.15;
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: proportional-nums;
   overflow-wrap: anywhere;
 }
 .hj-stat-hint {
@@ -486,29 +1278,26 @@ td,
   background: var(--hj-hover);
 }
 .hj-stat[data-interactive]:hover .hj-stat-go {
-  color: var(--hj-accent);
+  color: var(--hj-accent-text);
   transform: translateX(2px);
 }
 .hj-stat[data-interactive]:focus-visible {
-  outline: 2px solid var(--mantine-primary-color-filled);
+  outline: 2px solid var(--hj-accent);
   outline-offset: -2px;
   z-index: 1;
 }
 /* The selected tint is translucent: lay it over the cell's own surface. */
 .hj-stat[data-active] {
   background: linear-gradient(var(--hj-selected), var(--hj-selected)), var(--hj-surface);
-  box-shadow:
-    inset 0 -3px 0 var(--hj-accent),
-    inset -1px 0 0 var(--hj-line);
 }
 .hj-stat-go {
   position: absolute;
-  top: 14px;
-  right: 12px;
-  color: var(--hj-muted);
+  top: 16px;
+  right: 14px;
+  color: var(--hj-text-3);
   transition:
-    transform 120ms var(--hj-ease),
-    color 120ms var(--hj-ease);
+    transform 140ms var(--hj-ease),
+    color 140ms var(--hj-ease);
 }
 .hj-stat[data-interactive] .hj-stat-label {
   padding-right: 18px;
@@ -519,11 +1308,7 @@ td,
 .hj-table-row[data-selected] {
   background: var(--hj-selected);
 }
-/* One hover colour for every cell, the sticky first column included. */
-.mantine-Table-table {
-  --table-hover-color: var(--hj-hover);
-}
-/* A sticky first column keeps the row's hover and selection colour (audit 03 TBL-4). */
+/* A sticky first column keeps the row's hover and selection colour. */
 .mantine-Table-td.hj-sticky,
 .mantine-Table-th.hj-sticky {
   background: var(--hj-surface);
@@ -535,7 +1320,7 @@ td,
   background: var(--hj-hover);
 }
 .hj-table-row[data-selected] > .hj-sticky {
-  background: color-mix(in srgb, var(--hj-accent) 8%, var(--hj-surface));
+  background: color-mix(in srgb, var(--hj-accent) 12%, var(--hj-surface));
 }
 .hj-row-link {
   color: inherit;
@@ -544,12 +1329,11 @@ td,
 .hj-row-link:hover {
   text-decoration: underline;
 }
-
 .hj-table-row[data-clickable] {
   cursor: pointer;
 }
 .hj-table-row[data-clickable]:focus-visible {
-  outline: 2px solid var(--mantine-primary-color-filled);
+  outline: 2px solid var(--hj-accent);
   outline-offset: -2px;
 }
 .hj-cards {
@@ -559,9 +1343,9 @@ td,
 }
 .hj-card-row {
   display: block;
-  padding: 12px 14px;
-  border: 1px solid var(--hj-line);
-  border-radius: var(--hj-radius-container);
+  padding: 14px 16px;
+  border: 1px solid var(--hj-line-soft);
+  border-radius: 16px;
   background: var(--hj-surface);
   color: inherit;
   text-align: left;
@@ -572,10 +1356,10 @@ td,
   cursor: pointer;
 }
 .hj-card-row[data-clickable]:hover {
-  border-color: var(--hj-line-strong);
+  background: var(--hj-hover);
 }
 .hj-card-row[data-clickable]:focus-visible {
-  outline: 2px solid var(--mantine-primary-color-filled);
+  outline: 2px solid var(--hj-accent);
   outline-offset: 2px;
 }
 .hj-card-row[data-selected] {
@@ -601,13 +1385,169 @@ td,
   overflow-wrap: anywhere;
 }
 
+/* ------------------------------------------------------------ charts (components/charts) */
+
+/* Clickable chart bars: a visible focus ring and a hover cue. */
+.hj-bar-link {
+  cursor: pointer;
+  outline: none;
+}
+.hj-chart {
+  position: relative;
+  width: 100%;
+}
+.hj-chart .recharts-surface {
+  overflow: visible;
+}
+.hj-chart .recharts-wrapper:focus,
+.hj-chart .recharts-surface:focus,
+.hj-chart .recharts-sector:focus,
+.hj-chart .recharts-rectangle:focus {
+  outline: none;
+}
+.hj-chart text {
+  font-family: var(--mantine-font-family);
+  font-variant-numeric: tabular-nums;
+}
+/* The tooltip of a chart: a small pane of glass. */
+.hj-chart-tip {
+  min-width: 120px;
+  max-width: min(280px, calc(100vw - 32px));
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: var(--hj-glass-thick);
+  -webkit-backdrop-filter: var(--hj-glass-filter);
+  backdrop-filter: var(--hj-glass-filter);
+  box-shadow:
+    inset 0 0 0 1px var(--hj-glass-edge),
+    var(--hj-shadow-float);
+  pointer-events: none;
+}
+.hj-chart-tip-title {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mantine-color-text);
+  white-space: nowrap;
+}
+.hj-chart-tip-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+/* The key of a row: a short stroke of the series colour. */
+.hj-chart-tip-row > i {
+  flex: none;
+  width: 10px;
+  height: 3px;
+  border-radius: 2px;
+}
+.hj-chart-tip-row > span {
+  color: var(--hj-glass-muted);
+}
+.hj-chart-tip-row > b {
+  margin-left: auto;
+  padding-left: 14px;
+  font-weight: 600;
+  color: var(--mantine-color-text);
+}
+.hj-chart-tip-at {
+  position: absolute;
+  top: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+/* The hit areas of a column chart: one cell per category, over the whole height of the plot. */
+.hj-chart-hits {
+  position: absolute;
+  display: grid;
+}
+.hj-chart-hit {
+  display: block;
+  min-width: 0;
+  margin: 0 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  appearance: none;
+}
+.hj-chart-hit[data-active] {
+  background: var(--hj-fill-soft);
+}
+.hj-chart-hit[data-selected] {
+  background: var(--hj-selected);
+}
+a.hj-chart-hit,
+button.hj-chart-hit {
+  cursor: pointer;
+}
+.hj-chart-hit:focus-visible {
+  outline: 2px solid var(--hj-accent-fill);
+  outline-offset: -2px;
+}
+.hj-donut {
+  position: relative;
+}
+.hj-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+.hj-donut-center > b {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.hj-donut-center > span {
+  max-width: 58%;
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--hj-muted);
+  overflow-wrap: anywhere;
+}
+/* A ranked bar: thin, a rounded data-end, a square foot on the baseline. */
+.hj-hbar > div {
+  height: 8px;
+  border-radius: 0 4px 4px 0;
+}
+.hj-hbar-link:hover .hj-hbar > div {
+  filter: brightness(0.92);
+}
+/* A legend entry: a dot and a name. */
+.hj-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.hj-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--hj-muted);
+}
+.hj-legend-item > i {
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  flex: none;
+}
+
 /* ------------------------------------------------------------ misc */
 
 .hj-eyebrow {
-  font-family: var(--hj-mono);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
   color: var(--hj-accent-text);
 }
 .hj-row-hover:hover {
@@ -625,69 +1565,64 @@ td,
   border: 0;
 }
 
-/* Command palette */
-.mantine-Spotlight-action[data-selected] {
-  background: var(--hj-selected);
-  color: inherit;
-}
-.mantine-Spotlight-action[data-selected] .mantine-Spotlight-actionDescription {
-  color: var(--hj-muted);
-}
-.mantine-Spotlight-action mark {
-  background: transparent;
-  color: var(--hj-accent-text);
-  font-weight: 700;
-}
-.mantine-Spotlight-actionSection[data-position='left'] {
-  color: var(--hj-muted);
-}
-.mantine-Spotlight-actionsGroup::before {
-  font-size: var(--mantine-font-size-xs);
-  font-weight: 600;
-  color: var(--hj-muted);
-  text-transform: none;
-  letter-spacing: 0;
+/* ------------------------------------------------------------ pitch black (My profile, Appearance) */
+
+/*
+ * The dark scheme with true-black surfaces, for OLED screens and dark rooms: Apple's base dark palette (black page,
+ * #1C1C1E cards) in place of the elevated one. Mantine's own dark steps move with it.
+ */
+:root[data-mantine-color-scheme='dark'][data-hj-dark='black'] {
+  --mantine-color-dark-4: #3a3a3c;
+  --mantine-color-dark-5: #2c2c2e;
+  --mantine-color-dark-6: #1c1c1e;
+  --mantine-color-dark-7: #000000;
+  --mantine-color-dark-8: #000000;
+  --mantine-color-body: #1c1c1e;
+  --mantine-color-default: #1c1c1e;
+  --mantine-color-default-hover: #2c2c2e;
+  --hj-canvas: #000000;
+  --hj-surface: #1c1c1e;
+  --hj-raised: #2c2c2e;
+  --hj-sunken: #232325;
+  --hj-hover: #2c2c2e;
+  --hj-line: rgba(235, 235, 245, 0.18);
+  --hj-line-soft: rgba(235, 235, 245, 0.1);
+  --hj-glass: rgba(18, 18, 20, 0.7);
+  --hj-glass-thick: rgba(22, 22, 24, 0.9);
+  --hj-glass-thin: rgba(28, 28, 30, 0.6);
+  --hj-glass-edge: rgba(255, 255, 255, 0.12);
+  --hj-shadow-pane: 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --hj-shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.08);
 }
 
-/* Tabs inside a page (not navigation): quiet pills that wrap. */
-.hj-embedded .mantine-Tabs-list,
-.hj-page .mantine-Tabs-list {
-  flex-wrap: wrap;
-}
-.mantine-Tabs-tab {
-  font-weight: 500;
-}
-.mantine-Tabs-tab[data-active] {
-  color: var(--hj-accent-text);
-  font-weight: 600;
-}
+/* ------------------------------------------------------------ comfort settings of the device */
 
-/* Auth screens (sign-in, password change, two-step) */
-.hj-auth {
-  min-height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  background: var(--hj-canvas);
-  padding: 48px 16px 24px;
-}
-.hj-auth-card {
-  width: 100%;
-  max-width: 400px;
-  padding: 32px;
-  border: 1px solid var(--hj-line);
-  border-radius: var(--hj-radius-container);
-  background: var(--hj-surface);
-}
-@media (max-width: 30em) {
-  .hj-auth {
-    padding-top: 32px;
-  }
-  .hj-auth-card {
-    padding: 24px 20px;
+/*
+ * Reduce transparency: glass becomes the solid surface it sits closest to. The selector outranks the theme's
+ * per-scheme variables and the pitch-black ones.
+ */
+@media (prefers-reduced-transparency: reduce) {
+  html:root:root:root {
+    --hj-glass: var(--hj-raised);
+    --hj-glass-thick: var(--hj-raised);
+    --hj-glass-thin: var(--hj-raised);
+    --hj-glass-filter: none;
   }
 }
-
+/* More contrast: solid glass, hairlines at the strength of a control boundary, and darker secondary text. */
+@media (prefers-contrast: more) {
+  html:root:root:root {
+    --hj-glass: var(--hj-raised);
+    --hj-glass-thick: var(--hj-raised);
+    --hj-glass-thin: var(--hj-raised);
+    --hj-glass-filter: none;
+    --hj-line: var(--hj-line-strong);
+    --hj-line-soft: var(--hj-line-strong);
+    --hj-muted: var(--hj-text-2);
+    --hj-glass-muted: var(--hj-text-2);
+    --mantine-color-dimmed: var(--hj-text-2);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -695,4 +1630,686 @@ td,
     transition: none !important;
     animation: none !important;
   }
+}
+
+/*
+ * A row or card that is over, hidden or cancelled: muted by colour (and, for a card, by its ground), never by
+ * opacity. Faded text falls under the 4.5:1 minimum; the secondary text colour holds it.
+ */
+.hj-quiet {
+  color: var(--mantine-color-dimmed);
+}
+.mantine-Paper-root.hj-quiet-ground {
+  background: var(--hj-sunken);
+}
+
+/* The unread dot on the bell. */
+.hj-bell-dot {
+  position: absolute;
+  top: 7px;
+  right: 8px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--hj-danger);
+  box-shadow: 0 0 0 2px var(--hj-bell-ring, transparent);
+}
+
+/* Scroll areas: a slim, soft thumb. */
+.mantine-ScrollArea-thumb {
+  background-color: rgba(120, 120, 128, 0.42);
+}
+.mantine-ScrollArea-scrollbar:hover {
+  background: transparent;
+}
+
+/* ------------------------------------------------------------ the sky (components/sky) */
+
+.hj-sky {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* What is laid over a sky (the sign-in screen, the greeting strip) is a layer above it. */
+.hj-auth > :not(.hj-sky),
+.hj-greeting > :not(.hj-sky) {
+  position: relative;
+  z-index: 1;
+}
+.hj-sky-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+/* Two copies of one tileable cloud texture, sliding left by one copy's width. */
+.hj-sky-clouds {
+  position: absolute;
+  left: 0;
+  /* Never narrower than the painted texture, so clouds are not squeezed on a phone. */
+  width: max(200%, 2048px);
+  display: flex;
+  opacity: 0;
+  transition: opacity 1400ms ease;
+  animation: hj-drift linear infinite;
+  will-change: transform;
+}
+.hj-sky-clouds[data-ready] {
+  opacity: var(--hj-cloud-opacity, 1);
+}
+.hj-sky-clouds canvas {
+  width: 50%;
+  height: 100%;
+  display: block;
+}
+.hj-sky-clouds-high {
+  top: 3%;
+  height: 26%;
+  --hj-cloud-opacity: 0.55;
+  filter: blur(2px);
+}
+.hj-sky-clouds-mid {
+  bottom: 8%;
+  height: 40%;
+  --hj-cloud-opacity: 0.9;
+}
+.hj-sky-clouds-front {
+  bottom: -8%;
+  height: 40%;
+}
+.hj-sky-haze {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 20%;
+}
+.hj-sky-twinkle {
+  animation: hj-twinkle 4.8s ease-in-out infinite;
+}
+@keyframes hj-drift {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes hj-twinkle {
+  50% {
+    opacity: 0.12;
+  }
+}
+
+/* ------------------------------------------------------------ sign-in screens (components/AuthLayout.jsx) */
+
+.hj-auth {
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  /* Ink over the sky: dark by day, white once the sky is dark. */
+  --hj-sky-ink: #1d1d1f;
+  --hj-sky-ink-low: #1d1d1f;
+  --hj-auth-card: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.8) 36%, rgba(255, 255, 255, 0.9) 100%);
+  --hj-auth-edge: rgba(255, 255, 255, 0.85);
+  --hj-auth-shadow: 0 40px 80px -32px rgba(23, 50, 92, 0.5), 0 14px 32px -14px rgba(23, 50, 92, 0.25);
+  --hj-auth-tile: linear-gradient(180deg, #ffffff, #f1f6fc);
+  --hj-auth-fill: rgba(116, 124, 140, 0.13);
+  --hj-auth-fill-focus: rgba(255, 255, 255, 0.9);
+  --hj-auth-ink: #1d1d1f;
+  --hj-auth-ink-hover: #3a3a3c;
+  --hj-auth-ink-on: #ffffff;
+  --hj-auth-chip: rgba(255, 255, 255, 0.4);
+}
+.hj-auth[data-phase='dusk'] {
+  --hj-sky-ink: #ffffff;
+}
+.hj-auth[data-phase='night'] {
+  --hj-sky-ink: #ffffff;
+  --hj-sky-ink-low: #ffffff;
+}
+:root[data-mantine-color-scheme='dark'] .hj-auth {
+  --hj-auth-card: linear-gradient(180deg, rgba(40, 50, 84, 0.46) 0%, rgba(22, 26, 42, 0.72) 40%, rgba(16, 18, 28, 0.82) 100%);
+  --hj-auth-edge: rgba(255, 255, 255, 0.16);
+  --hj-auth-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.8), 0 14px 32px -14px rgba(0, 0, 0, 0.5);
+  --hj-auth-tile: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.07));
+  --hj-auth-fill: rgba(255, 255, 255, 0.1);
+  --hj-auth-fill-focus: rgba(255, 255, 255, 0.14);
+  --hj-auth-ink: #f5f5f7;
+  --hj-auth-ink-hover: #ffffff;
+  --hj-auth-ink-on: #1d1d1f;
+  --hj-auth-chip: rgba(255, 255, 255, 0.12);
+}
+:root[data-mantine-color-scheme='dark'][data-hj-dark='black'] .hj-auth {
+  --hj-auth-card: linear-gradient(180deg, rgba(10, 12, 20, 0.5) 0%, rgba(0, 0, 0, 0.78) 40%, rgba(0, 0, 0, 0.88) 100%);
+}
+.hj-auth-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 22px 28px 0;
+  color: var(--hj-sky-ink);
+}
+.hj-auth-stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+/* The card: a thick pane of glass. More sky shows through its top than its foot, where the form is read. */
+.hj-auth-card {
+  width: 100%;
+  padding: 34px 34px 30px;
+  border-radius: 34px;
+  background: var(--hj-auth-card);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  backdrop-filter: blur(26px) saturate(170%);
+  box-shadow:
+    inset 0 0 0 1px var(--hj-auth-edge),
+    inset 0 1.5px 0 var(--hj-auth-edge),
+    var(--hj-auth-shadow);
+  animation: hj-rise 720ms var(--hj-ease-out) both;
+}
+@keyframes hj-rise {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.985);
+  }
+}
+.hj-auth-below {
+  margin-top: 18px;
+  text-align: center;
+  color: var(--hj-sky-ink-low);
+}
+.hj-auth-below a,
+.hj-auth-below button {
+  color: inherit;
+  font-weight: 500;
+}
+.hj-auth-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 0 28px 20px;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  color: var(--hj-sky-ink-low);
+}
+
+.hj-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.hj-auth-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 10px;
+}
+.hj-auth-tile {
+  width: 60px;
+  height: 60px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 18px;
+  border-radius: 19px;
+  background: var(--hj-auth-tile);
+  color: var(--mantine-color-text);
+  box-shadow:
+    inset 0 0 0 1px var(--hj-auth-edge),
+    0 12px 24px -10px rgba(23, 50, 92, 0.4),
+    0 2px 6px rgba(23, 50, 92, 0.12);
+}
+.hj-auth-heading .mantine-Title-root,
+.hj-auth-card .mantine-Title-root[data-order='1'] {
+  font-size: 24px;
+  line-height: 1.2;
+}
+.hj-auth-lead {
+  margin-top: 6px;
+  max-width: 44ch;
+  color: var(--hj-glass-muted);
+  text-wrap: balance;
+}
+.hj-auth-note {
+  color: var(--hj-glass-muted);
+  text-wrap: balance;
+}
+.hj-auth-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  color: var(--hj-glass-muted);
+}
+.hj-auth-link {
+  align-self: center;
+}
+.hj-auth-forgot {
+  align-self: flex-end;
+  color: var(--mantine-color-text);
+  font-weight: 500;
+}
+
+/* A field: tall and filled, an icon at the left, the label resting inside until the field has focus or a value. */
+.hj-auth-field {
+  position: relative;
+}
+.hj-auth-field .mantine-InputWrapper-label {
+  position: absolute;
+  z-index: 1;
+  left: 48px;
+  top: 17px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 20px;
+  color: var(--hj-glass-muted);
+  pointer-events: none;
+  transform-origin: left top;
+  /* Raised by default: a browser without :has() never lays the label over what was typed. */
+  transform: translateY(-9px) scale(0.76);
+  transition: transform 180ms var(--hj-ease);
+}
+@supports selector(:has(*)) {
+  /* The label rests in the middle of an empty field that does not have focus. */
+  .hj-auth-field:has(input:placeholder-shown:not(:focus)) .mantine-InputWrapper-label {
+    transform: none;
+  }
+  /* A field the browser filled in counts as filled, though it may still report its placeholder as shown. */
+  .hj-auth-field:has(input:autofill) .mantine-InputWrapper-label {
+    transform: translateY(-9px) scale(0.76);
+  }
+  .hj-auth-field:has(input:-webkit-autofill) .mantine-InputWrapper-label {
+    transform: translateY(-9px) scale(0.76);
+  }
+}
+.hj-auth-field .mantine-InputWrapper-required {
+  display: none;
+}
+/* Mantine sets these on the element itself, so they are overridden with !important. */
+.hj-auth-field .mantine-Input-wrapper {
+  --input-bd: transparent !important;
+  --input-bg: var(--hj-auth-fill) !important;
+  --input-height: 54px !important;
+  --input-radius: 16px !important;
+  --input-fz: 15px !important;
+  --input-left-section-size: 48px !important;
+  --input-padding-inline-start: 48px !important;
+  --input-padding-y: 0 !important;
+}
+.hj-auth-field .mantine-Input-input {
+  padding-top: 18px;
+  font-weight: 500;
+}
+.hj-auth-field .mantine-PasswordInput-input {
+  padding-top: 0;
+}
+.hj-auth-field .mantine-PasswordInput-innerInput {
+  padding-top: 18px;
+  font-weight: 500;
+}
+.hj-auth-field .mantine-Input-wrapper:focus-within {
+  --input-bg: var(--hj-auth-fill-focus) !important;
+  --input-bd: var(--hj-accent-fill) !important;
+}
+.hj-auth-field .mantine-Input-section[data-position='left'] {
+  color: var(--hj-glass-muted);
+}
+.hj-auth-field input:-webkit-autofill {
+  -webkit-text-fill-color: var(--mantine-color-text);
+  /* Keeps the browser's autofill tint from ever painting over the glass. */
+  transition: background-color 99999s;
+}
+.hj-auth-field .mantine-InputWrapper-description,
+.hj-auth-field .mantine-InputWrapper-error {
+  margin: 6px 4px 0;
+}
+
+/* The main button of the card: ink on glass. */
+.hj-auth-submit {
+  --button-height: 50px !important;
+  --button-fz: 15px !important;
+  --button-bg: var(--hj-auth-ink) !important;
+  --button-hover: var(--hj-auth-ink-hover) !important;
+  --button-color: var(--hj-auth-ink-on) !important;
+  margin-top: 4px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 12px 22px -12px rgba(0, 0, 0, 0.55);
+}
+.hj-auth-alt {
+  --button-height: 46px !important;
+  --button-fz: 14px !important;
+  font-weight: 500;
+}
+.hj-auth-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 2px 0;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--hj-glass-muted);
+}
+.hj-auth-or::before,
+.hj-auth-or::after {
+  content: '';
+  flex: 1;
+  height: 2px;
+  background-image: radial-gradient(circle, currentColor 0.9px, transparent 1.1px);
+  background-size: 7px 2px;
+  opacity: 0.55;
+}
+
+/* The look switch: four small buttons in a capsule of glass. */
+.hj-look {
+  display: inline-flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--hj-auth-chip, var(--hj-fill));
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+.hj-look button {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.hj-look button[aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.9);
+  color: #1d1d1f;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
+}
+@media (max-width: 30em) {
+  .hj-auth-top {
+    padding: 16px 16px 0;
+  }
+  .hj-auth-card {
+    padding: 28px 22px 24px;
+    border-radius: 28px;
+  }
+  .hj-auth-foot {
+    padding: 0 16px 16px;
+  }
+}
+
+/* ------------------------------------------------------------ the greeting on the home pages (PageHeader, greeting) */
+
+.hj-greeting {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+  min-height: 136px;
+  margin-bottom: 4px;
+  padding: 26px 28px 24px;
+  border-radius: 24px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+  color: #1d1d1f;
+  --hj-greeting-plate: rgba(255, 255, 255, 0.62);
+  --hj-greeting-plate-hover: rgba(255, 255, 255, 0.82);
+  --hj-greeting-ink: #1d1d1f;
+  --hj-greeting-ink-hover: #3a3a3c;
+  --hj-greeting-ink-on: #ffffff;
+}
+.hj-greeting[data-tone='dark'] {
+  color: #ffffff;
+  /* A dark plate: white words stay readable where a pale cloud drifts behind the button. */
+  --hj-greeting-plate: rgba(18, 20, 46, 0.46);
+  --hj-greeting-plate-hover: rgba(18, 20, 46, 0.62);
+  --hj-greeting-ink: #ffffff;
+  --hj-greeting-ink-hover: #e8e8ed;
+  --hj-greeting-ink-on: #1d1d1f;
+}
+.hj-greeting-words {
+  min-width: 0;
+  flex: 1 1 280px;
+}
+.hj-greeting-words .mantine-Title-root {
+  font-size: 30px;
+  line-height: 1.15;
+  color: inherit;
+  text-wrap: balance;
+}
+.hj-greeting-words p {
+  margin: 6px 0 0;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  color: inherit;
+}
+.hj-greeting-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+/* On the sky the plain button is a frosted plate and the main one is ink, as on the sign-in card. */
+.hj-greeting .mantine-Button-root[data-variant='default'] {
+  background: var(--hj-greeting-plate);
+  color: inherit;
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(160%);
+}
+.hj-greeting .mantine-Button-root[data-variant='default']:hover:not([data-disabled]) {
+  background: var(--hj-greeting-plate-hover);
+}
+.hj-greeting .mantine-Button-root:not([data-variant]),
+.hj-greeting .mantine-Button-root[data-variant='filled'] {
+  --button-bg: var(--hj-greeting-ink) !important;
+  --button-hover: var(--hj-greeting-ink-hover) !important;
+  --button-color: var(--hj-greeting-ink-on) !important;
+}
+/* The sun, the ridge and the clouds keep to the far side, clear of the words. */
+.hj-sky-strip-art {
+  position: absolute;
+  inset: 0;
+  -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 62%);
+  mask-image: linear-gradient(90deg, transparent 30%, #000 62%);
+}
+.hj-sky-clouds-strip {
+  bottom: -12%;
+  height: 78%;
+  --hj-cloud-opacity: 0.9;
+}
+@media (max-width: 48em) {
+  .hj-greeting {
+    min-height: 0;
+    padding: 20px 18px 18px;
+    border-radius: 20px;
+  }
+  .hj-greeting-words .mantine-Title-root {
+    font-size: 24px;
+  }
+  /* On a phone the words take the whole width, so the scenery steps back to the sky alone. */
+  .hj-sky-strip-art {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------ appearance (My profile, Appearance) */
+
+/* A set of choices where one is chosen: each a card around a real radio input. */
+.hj-choices {
+  display: grid;
+  gap: 12px;
+}
+.hj-choices-looks {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.hj-choices-backgrounds {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+.hj-choices-accents {
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+}
+@media (max-width: 62em) {
+  .hj-choices-looks {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hj-choices-accents {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.hj-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 8px 10px;
+  border-radius: 18px;
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--hj-line-soft);
+  transition:
+    box-shadow 140ms var(--hj-ease),
+    background-color 140ms var(--hj-ease);
+}
+.hj-choice:hover {
+  background: var(--hj-fill-soft);
+}
+.hj-choice[data-checked] {
+  background: var(--hj-selected);
+  box-shadow: inset 0 0 0 2px var(--hj-accent-fill);
+}
+.hj-choice input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.hj-choice:has(input:focus-visible) {
+  outline: 2px solid var(--hj-accent-fill);
+  outline-offset: 2px;
+}
+.hj-choice-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 4px 0;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  color: var(--mantine-color-text);
+}
+.hj-choice-label svg {
+  flex: none;
+  color: var(--hj-accent-text);
+}
+.hj-choice-hint {
+  padding: 0 4px;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.4;
+  color: var(--hj-muted);
+}
+.hj-choice-accent {
+  align-items: center;
+  padding: 12px 6px 10px;
+}
+.hj-choice-accent .hj-choice-label {
+  justify-content: center;
+  padding: 2px 0 0;
+  font-weight: 500;
+}
+.hj-accent-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px rgba(0, 0, 0, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.12);
+}
+.hj-wallpaper-thumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1px var(--hj-line-soft);
+}
+/* The small drawing of a look: wallpaper, a sidebar of glass, a page with two cards. Colours are fixed per look. */
+.hj-look-preview {
+  --lp-wall: linear-gradient(135deg, #b8dcff, #dad6ff 55%, #ffe7cf);
+  --lp-side: rgba(255, 255, 255, 0.7);
+  --lp-page: #f2f2f7;
+  --lp-card: #ffffff;
+  display: flex;
+  gap: 5px;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  padding: 7px;
+  border-radius: 12px;
+  background: var(--lp-wall);
+  box-shadow: inset 0 0 0 1px var(--hj-line-soft);
+}
+.hj-look-preview[data-look='dark'] {
+  --lp-wall: linear-gradient(135deg, #16324f, #2a2552 55%, #3a2618);
+  --lp-side: rgba(60, 60, 64, 0.72);
+  --lp-page: #1c1c1e;
+  --lp-card: #2c2c2e;
+}
+.hj-look-preview[data-look='black'] {
+  --lp-wall: #000000;
+  --lp-side: rgba(34, 34, 36, 0.9);
+  --lp-page: #000000;
+  --lp-card: #1c1c1e;
+}
+/* "Match my device": half light, half dark. */
+.hj-look-preview[data-look='auto'] {
+  --lp-wall: linear-gradient(105deg, #b8dcff 0 50%, #16324f 50% 100%);
+  --lp-side: rgba(255, 255, 255, 0.7);
+  --lp-page: linear-gradient(105deg, #f2f2f7 0 44%, #1c1c1e 44% 100%);
+  --lp-card: linear-gradient(105deg, #ffffff 0 40%, #2c2c2e 40% 100%);
+}
+.hj-look-preview-side {
+  flex: none;
+  width: 24%;
+  border-radius: 7px;
+  background: var(--lp-side);
+}
+.hj-look-preview-page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 7px;
+  background: var(--lp-page);
+}
+.hj-look-preview-page i {
+  flex: 1;
+  border-radius: 4px;
+  background: var(--lp-card);
+}
+.hj-look-preview-page i:first-child {
+  flex: 0.6;
+}
+.hj-appearance-sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 20px 32px;
+  margin-top: 8px;
+  padding-bottom: 12px;
 }

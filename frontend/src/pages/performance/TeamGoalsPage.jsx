@@ -189,7 +189,7 @@ function CompanyGoals({ hr }) {
             key: 'status',
             header: 'Status',
             render: (g) => (
-              <Badge variant="light" color={g.status === 'completed' ? 'brand' : 'gray'}>
+              <Badge variant="light" color={g.status === 'completed' ? 'green' : 'gray'}>
                 {g.status}
               </Badge>
             ),

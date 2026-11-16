@@ -297,7 +297,7 @@ export function ValuesManager({ opened, onClose }) {
         </Text>
         <Stack gap={6}>
           {values.map((v) => (
-            <Group key={v.id} justify="space-between" wrap="nowrap" style={{ opacity: v.active ? 1 : 0.55 }}>
+            <Group key={v.id} justify="space-between" wrap="nowrap" className={v.active ? undefined : 'hj-quiet'}>
               <div style={{ minWidth: 0 }}>
                 <Text size="sm" fw={500}>
                   {v.emoji} {v.name}

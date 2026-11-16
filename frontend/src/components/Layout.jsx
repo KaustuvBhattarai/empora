@@ -1,4 +1,4 @@
-import { ActionIcon, AppShell, Box, Burger, Drawer, Group, Indicator, ScrollArea, Tooltip, UnstyledButton } from '@mantine/core';
+import { Box, Burger, Drawer, ScrollArea, Tooltip, UnstyledButton } from '@mantine/core';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { IconBell, IconSearch } from '@tabler/icons-react';
 import { Suspense, useEffect, useLayoutEffect, useState } from 'react';
@@ -16,9 +16,9 @@ import { OfflineBanner } from './OfflineBanner';
 import { PopupNotices } from './relations/PopupNotices';
 
 const SHORTCUT =
-  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '') ? '⌘ K' : 'Ctrl K';
+  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '') ? '⌘K' : 'Ctrl K';
 
-function Lockup({ height = 22 }) {
+function Lockup({ height = 24 }) {
   return (
     <Link to="/" className="hj-lockup-link" aria-label="Hajiri home">
       <Brand height={height} decorative />
@@ -27,9 +27,10 @@ function Lockup({ height = 22 }) {
 }
 
 /**
- * The signed-in frame (audit 03 NAV-1 to NAV-10, A11Y-2): a full-height sidebar with the grouped menu on wide
- * screens, and a compact header with search, the company switcher, notifications and the account menu. On phones the
- * menu opens in a drawer from the header. Nothing is rendered off-screen, so every focus stop is visible.
+ * The signed-in frame (docs/design-system.md, "The frame"). Back to front: the wallpaper; the page, a solid sheet
+ * beside the sidebar; and the navigation layer floating over both as glass: the sidebar (menu, with the account row
+ * at its foot) and the toolbar (search in the middle; company and notifications at the end). On phones the menu opens
+ * in a drawer and the toolbar is two capsules. Nothing is rendered off-screen, so every focus stop is visible.
  */
 export function Layout() {
   const [opened, { toggle, close }] = useDisclosure(false);
@@ -76,105 +77,109 @@ export function Layout() {
 
   const bell = (
     <Tooltip label={unread ? `Notifications: ${unread} unread` : 'Notifications'}>
-      <Indicator disabled={unread === 0} size={8} offset={7} color="red" processing={false}>
-        <ActionIcon
-          variant="subtle"
-          color="gray"
-          size={36}
-          component={Link}
-          to="/me/notifications"
-          aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
-        >
-          <IconBell size={19} stroke={1.6} />
-        </ActionIcon>
-      </Indicator>
+      <Link
+        className="hj-toolbar-button"
+        to="/me/notifications"
+        aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
+        style={{ position: 'relative' }}
+      >
+        <IconBell size={19} stroke={1.7} aria-hidden />
+        {unread > 0 ? <span className="hj-bell-dot" aria-hidden /> : null}
+      </Link>
     </Tooltip>
   );
 
   return (
-    <AppShell
-      layout="alt"
-      header={{ height: 56 }}
-      navbar={{ width: 256, breakpoint: 'sm', collapsed: { mobile: true, desktop: false } }}
-      padding={0}
-    >
+    <div className="hj-frame">
+      <div className="hj-wallpaper" aria-hidden />
       <a href="#main" className="hj-skip">
         Skip to content
       </a>
-      <AppShell.Header className="hj-header" withBorder={false}>
-        <Group h="100%" px={phone ? 'sm' : 'lg'} justify="space-between" wrap="nowrap" gap="sm">
-          {phone ? (
-            <Group gap={6} wrap="nowrap" style={{ minWidth: 0 }}>
-              <Burger opened={opened} onClick={toggle} size="sm" aria-label={opened ? 'Close menu' : 'Open menu'} aria-expanded={opened} />
+
+      {phone ? null : (
+        <div className="hj-sidebar hj-glass">
+          <div className="hj-sidebar-top">
+            <Lockup />
+          </div>
+          <ScrollArea className="hj-sidebar-scroll" type="hover" scrollbarSize={6}>
+            <SidebarNav pendingApprovals={pendingApprovals} />
+          </ScrollArea>
+          <div className="hj-sidebar-foot">
+            <AccountMenu row />
+          </div>
+        </div>
+      )}
+
+      <header className="hj-toolbar">
+        {phone ? (
+          <>
+            <div className="hj-toolbar-group hj-glass-control" style={{ paddingRight: 12, gap: 4 }}>
+              <span className="hj-toolbar-button">
+                <Burger opened={opened} onClick={toggle} size="sm" aria-label={opened ? 'Close menu' : 'Open menu'} aria-expanded={opened} />
+              </span>
               <Lockup height={20} />
-            </Group>
-          ) : (
+            </div>
+            <div className="hj-toolbar-group hj-glass-control">
+              <button type="button" className="hj-toolbar-button" onClick={openPalette} aria-label="Search pages and people">
+                <IconSearch size={19} stroke={1.7} aria-hidden />
+              </button>
+              {bell}
+              <AccountMenu />
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="hj-toolbar-start" />
             <UnstyledButton
-              className="hj-search-trigger"
+              className="hj-search-trigger hj-glass-control"
               onClick={openPalette}
               aria-label="Search pages and people"
               aria-keyshortcuts="Control+K Meta+K"
             >
-              <IconSearch size={16} stroke={1.8} aria-hidden />
+              <IconSearch size={17} stroke={1.9} aria-hidden />
               <span>Search pages and people</span>
               <span className="hj-kbd" aria-hidden>
                 {SHORTCUT}
               </span>
             </UnstyledButton>
-          )}
-          <Group gap={phone ? 2 : 8} wrap="nowrap" style={{ flex: 'none' }}>
-            {phone ? (
-              <ActionIcon variant="subtle" color="gray" size={36} onClick={openPalette} aria-label="Search pages and people">
-                <IconSearch size={19} stroke={1.6} />
-              </ActionIcon>
-            ) : (
+            <div className="hj-toolbar-end">
               <CompanySwitcher compact />
-            )}
-            {bell}
-            <AccountMenu />
-          </Group>
-        </Group>
-      </AppShell.Header>
-
-      {phone ? null : (
-        <AppShell.Navbar className="hj-sidebar" withBorder={false}>
-          <div className="hj-sidebar-top">
-            <Lockup />
-          </div>
-          <AppShell.Section grow component={ScrollArea} type="hover" scrollbarSize={6}>
-            <SidebarNav pendingApprovals={pendingApprovals} />
-          </AppShell.Section>
-        </AppShell.Navbar>
-      )}
+              <div className="hj-toolbar-group hj-glass-control">{bell}</div>
+            </div>
+          </>
+        )}
+      </header>
 
       {phone ? (
         <Drawer
           opened={opened}
           onClose={close}
-          size={304}
+          size={312}
           padding={0}
           title={<Lockup height={20} />}
-          styles={{ header: { paddingInline: 16, minHeight: 56 }, body: { padding: 0 } }}
+          styles={{ header: { paddingInline: 18, minHeight: 60 }, body: { padding: 0 } }}
           closeButtonProps={{ 'aria-label': 'Close menu' }}
         >
-          <Box px="md" pb="sm">
+          <Box px="sm" pb="sm">
             <CompanySwitcher />
           </Box>
           <SidebarNav pendingApprovals={pendingApprovals} />
         </Drawer>
       ) : null}
 
-      <AppShell.Main className="hj-main" id="main" tabIndex={-1} style={{ outline: 'none' }}>
-        <OfflineBanner />
-        <Suspense fallback={<PageLoader />}>
-          <div className="hj-page">
-            <Outlet />
-          </div>
-          <PopupNotices />
-        </Suspense>
-      </AppShell.Main>
+      <main className="hj-main" id="main" tabIndex={-1}>
+        <div className="hj-sheet">
+          <OfflineBanner />
+          <Suspense fallback={<PageLoader />}>
+            <div className="hj-page">
+              <Outlet />
+            </div>
+            <PopupNotices />
+          </Suspense>
+        </div>
+      </main>
 
       <CommandPalette />
-    </AppShell>
+    </div>
   );
 }

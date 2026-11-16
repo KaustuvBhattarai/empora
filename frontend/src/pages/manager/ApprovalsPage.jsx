@@ -1,5 +1,5 @@
-import { Anchor, Avatar, Badge, Button, Chip, Divider, Group, List, Modal, Paper, Stack, Text, Textarea, Timeline } from '@mantine/core';
-import { IconCheck, IconChecks, IconCircleCheck, IconX } from '@tabler/icons-react';
+import { Anchor, Badge, Button, Chip, Divider, Group, List, Modal, Paper, Stack, Text, Textarea, Timeline } from '@mantine/core';
+import { IconCheck, IconChecks, IconCircleCheck, IconUserShield, IconX } from '@tabler/icons-react';
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { leave as leaveApi, workflow as wfApi } from '../../api';
@@ -11,7 +11,6 @@ import { NepaliName } from '../../components/NepaliName';
 import { PageHeader } from '../../components/PageHeader';
 import {
   approveInBatches,
-  HR_ACTION_COLOR,
   HR_ACTION_LABEL,
   humanize,
   inBulk,
@@ -24,8 +23,9 @@ import { toast } from '../../lib/toast';
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
-import { EXPENSE_TYPE_COLOR, EXPENSE_TYPE_LABEL, expenseSummary } from '../expenses/approvalSummary';
+import { EXPENSE_TYPE_LABEL, expenseSummary } from '../expenses/approvalSummary';
 import { ProfileChangeSummary } from '../../components/people/ProfileChangeSummary';
+import { PersonAvatar } from '../../components/people/PersonAvatar';
 
 const TYPE_LABEL = {
   leave_request: 'Leave',
@@ -47,38 +47,9 @@ const TYPE_LABEL = {
   ...HR_ACTION_LABEL,
   ...EXPENSE_TYPE_LABEL,
 };
-const TYPE_COLOR = {
-  leave_request: 'blue',
-  regularisation_request: 'orange',
-  ot_request: 'grape',
-  payroll_run: 'brand',
-  timesheet: 'teal',
-  shift_swap: 'cyan',
-  letter_request: 'indigo',
-  probation_review: 'violet',
-  resignation: 'red',
-  job_requisition: 'pink',
-  job_offer: 'green',
-  profile_change: 'cyan',
-  training_nomination: 'lime',
-  tax_declaration: 'yellow',
-  device_command_request: 'red',
-  attendance_change_request: 'orange',
-  ...HR_ACTION_COLOR,
-  ...EXPENSE_TYPE_COLOR,
-};
 
 const typeLabel = (k) => TYPE_LABEL[k] ?? humanize(k);
 
-function initials(name) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
-}
 
 function dateRange(from, to) {
   const f = String(from);
@@ -589,12 +560,16 @@ export default function ApprovalsPage() {
       {kinds.length > 1 || kind !== 'all' ? (
         <Chip.Group multiple={false} value={kind} onChange={(v) => setFilters({ kind: v })}>
           <Group gap="xs" wrap="wrap" role="radiogroup" aria-label="Show requests of one type">
-            <Chip value="all" variant="outline" size="sm">
-              All {items.length}
+            <Chip value="all">
+              <span className="hj-chip">
+                All <span className="hj-count num">{items.length}</span>
+              </span>
             </Chip>
             {kinds.map((k) => (
-              <Chip key={k} value={k} variant="outline" size="sm" color={TYPE_COLOR[k] ?? 'gray'}>
-                {typeLabel(k)} {counts.get(k) ?? 0}
+              <Chip key={k} value={k}>
+                <span className="hj-chip">
+                  {typeLabel(k)} <span className="hj-count num">{counts.get(k) ?? 0}</span>
+                </span>
               </Chip>
             ))}
           </Group>
@@ -633,9 +608,7 @@ export default function ApprovalsPage() {
               <Fragment key={it.instanceId}>
                 {idx > 0 ? <Divider color="var(--hj-line-soft)" /> : null}
                 <Group px="md" py="sm" gap="md" wrap="wrap" align="flex-start">
-                  <Avatar radius="xl" size={36} color="brand" variant="light">
-                    {initials(name)}
-                  </Avatar>
+                  <PersonAvatar name={name} size={36} />
                   <Stack gap={3} style={{ flex: 1, minWidth: 220 }}>
                     <Group gap={8} wrap="wrap">
                       {profile && canOpen(profile) ? (
@@ -654,11 +627,11 @@ export default function ApprovalsPage() {
                         </Text>
                       ) : null}
                       {it.summary?.kind === 'wfh' ? (
-                        <Badge variant="light" color="blue" size="sm">
+                        <Badge color="gray" size="sm">
                           Work from home
                         </Badge>
                       ) : (
-                        <Badge variant="light" color={TYPE_COLOR[it.objectType] ?? 'gray'} size="sm">
+                        <Badge color="gray" size="sm">
                           {typeLabel(it.objectType)}
                         </Badge>
                       )}
@@ -671,14 +644,10 @@ export default function ApprovalsPage() {
                       {it.totalSteps > 1 ? `, step ${it.step + 1} of ${it.totalSteps}` : ''}
                     </Text>
                     {it.override ? (
-                      <Badge
-                        variant="light"
-                        color="orange"
-                        size="sm"
-                        title="You would decide instead of the approver for this step; a reason is required."
-                      >
+                      <span className="hj-note" title="You would decide instead of the approver for this step; a reason is required.">
+                        <IconUserShield size={14} stroke={1.7} aria-hidden />
                         Deciding for {it.stepLabel ?? 'the approver'}
-                      </Badge>
+                      </span>
                     ) : null}
                     <Group gap={6} wrap="nowrap">
                       <Button

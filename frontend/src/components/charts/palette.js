@@ -1,16 +1,24 @@
 import { useComputedColorScheme } from '@mantine/core';
 
 /**
- * Chart colours. Series identity uses a fixed categorical order (never cycled); slot 1 is the CoreValley hydro green so
- * single-series charts match the brand. Dark mode uses its own steps chosen for the dark surface, not an inversion.
+ * Chart colours (docs/design-system.md, "Charts"). Series identity uses Apple's system colours in one fixed order,
+ * never cycled and never tied to the accent a person picks, so "blue is this year" stays true for everyone. The order
+ * was chosen with the colour-vision checks of the data-viz method: every neighbouring pair stays apart for protan and
+ * deutan readers (worst pair 16.5 in light, 12.3 in dark; the target is 8) and for full-colour readers (23.6 and
+ * 15.6; the floor is 15). Dark has its own steps: the bright dark-mode system colours are stepped down so they do not
+ * glare on a dark card. In light, orange, mint and cyan are under 3:1 on white, which is why every chart also has a
+ * table view (ChartCard).
+ *
+ * A series that means a state (absent, late) wears the status colours instead, never a slot.
  */
-const LIGHT = ['#007F3D', '#2a78d6', '#eb6834', '#6250d6', '#eda100', '#e87ba4', '#1baf7a', '#e34948'];
-const DARK = ['#2f9e5c', '#3987e5', '#d95926', '#9085e9', '#c98500', '#d55181', '#199e70', '#e66767'];
+const LIGHT = ['#0088FF', '#FF8D28', '#00C8B3', '#CB30E0', '#FF2D55', '#00C0E8', '#6155F5', '#A16A00'];
+const DARK = ['#0091FF', '#DA7505', '#00AB99', '#DB34F2', '#FF375F', '#09A4C9', '#6D7CFF', '#AE9201'];
 
 export function useVizColors() {
   const dark = useComputedColorScheme('light') === 'dark';
   return {
     series: dark ? DARK : LIGHT,
+    status: { good: 'var(--hj-success)', warning: 'var(--hj-warning)', danger: 'var(--hj-danger)' },
     grid: 'var(--hj-line-soft)',
     axis: 'var(--hj-line)',
     text: 'var(--mantine-color-text)',

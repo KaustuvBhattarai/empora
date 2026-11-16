@@ -35,14 +35,14 @@ import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
 export const CLAIM_STATUS = {
   draft: { label: 'Draft', color: 'gray' },
   pending: { label: 'Waiting for approval', color: 'yellow' },
-  approved: { label: 'Approved', color: 'brand' },
+  approved: { label: 'Approved', color: 'green' },
   rejected: { label: 'Rejected', color: 'red' },
   cancelled: { label: 'Cancelled', color: 'gray' },
   paid: { label: 'Paid', color: 'teal' },
 };
 export const TRIP_STATUS = {
   pending: { label: 'Waiting for approval', color: 'yellow' },
-  approved: { label: 'Approved', color: 'brand' },
+  approved: { label: 'Approved', color: 'green' },
   rejected: { label: 'Rejected', color: 'red' },
   cancelled: { label: 'Cancelled', color: 'gray' },
   settling: { label: 'Settlement submitted', color: 'blue' },

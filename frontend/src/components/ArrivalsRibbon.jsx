@@ -38,7 +38,8 @@ function Ribbon({ marks, start, grace }) {
   const rowH = 11;
   const height = maxLevel * rowH + 8;
   return (
-    <div>
+    // Inset by half a time label, so the labels centred under the two ends of the axis stay inside the card.
+    <div style={{ padding: '0 18px' }}>
       <div style={{ position: 'relative', height, borderBottom: '1px solid var(--hj-line)' }}>
         {start !== null ? (
           <div
@@ -48,8 +49,8 @@ function Ribbon({ marks, start, grace }) {
               width: `${((grace ?? 0) / span) * 100}%`,
               top: 0,
               bottom: 0,
-              background: 'var(--hj-hydro-soft)',
-              borderLeft: '1.5px solid var(--hj-hydro)',
+              background: 'var(--mantine-color-green-light)',
+              borderLeft: '1.5px solid var(--hj-success)',
             }}
           />
         ) : null}
@@ -63,7 +64,7 @@ function Ribbon({ marks, start, grace }) {
                 width: 9,
                 height: 9,
                 borderRadius: 2,
-                background: m.lateMin > 0 ? 'var(--hj-warn)' : 'var(--hj-hydro)',
+                background: m.lateMin > 0 ? 'var(--hj-warning)' : 'var(--hj-success)',
               }}
             />
           </Tooltip>
@@ -126,19 +127,19 @@ export function ArrivalsRibbon({ shifts, marks }) {
       ))}
       <Group gap="lg">
         <Group gap={6}>
-          <span style={{ width: 9, height: 9, borderRadius: 2, background: 'var(--hj-hydro)' }} />
+          <span style={{ width: 9, height: 9, borderRadius: 2, background: 'var(--hj-success)' }} />
           <Text size="xs" c="dimmed">
             On time
           </Text>
         </Group>
         <Group gap={6}>
-          <span style={{ width: 9, height: 9, borderRadius: 2, background: 'var(--hj-warn)' }} />
+          <span style={{ width: 9, height: 9, borderRadius: 2, background: 'var(--hj-warning)' }} />
           <Text size="xs" c="dimmed">
             Late
           </Text>
         </Group>
         <Group gap={6}>
-          <span style={{ width: 10, height: 10, background: 'var(--hj-hydro-soft)', borderLeft: '1.5px solid var(--hj-hydro)' }} />
+          <span style={{ width: 10, height: 10, background: 'var(--mantine-color-green-light)', borderLeft: '1.5px solid var(--hj-success)' }} />
           <Text size="xs" c="dimmed">
             {lanes.length === 1 && lanes[0].id
               ? `Shift start ${lanes[0].start} and ${plural(lanes[0].graceMin ?? 0, 'minute')} grace`

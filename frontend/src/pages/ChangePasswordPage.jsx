@@ -1,10 +1,10 @@
-import { Alert, Anchor, Button, PasswordInput, Stack, Text, Title } from '@mantine/core';
-import { IconAlertCircle } from '@tabler/icons-react';
+import { Alert, Anchor, Button } from '@mantine/core';
+import { IconAlertCircle, IconKey, IconLock, IconLockCheck } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { auth as authApi } from '../api';
 import { useAuth } from '../auth/AuthProvider';
-import { AuthLayout } from '../components/AuthLayout';
+import { AuthField, AuthHeading, AuthLayout } from '../components/AuthLayout';
 import { sentence } from '../lib/errors';
 import { toast } from '../lib/toast';
 
@@ -53,67 +53,65 @@ export default function ChangePasswordPage() {
       title={forced ? 'Choose a new password' : 'Change password'}
       below={
         forced ? (
-          <Anchor component="button" type="button" size="sm" c="dimmed" onClick={signOut}>
+          <Anchor component="button" type="button" size="sm" onClick={signOut}>
             Sign out
           </Anchor>
         ) : (
-          <Anchor component={Link} to="/me/profile/security" size="sm" c="dimmed">
+          <Anchor component={Link} to="/me/profile/security" size="sm">
             Back to Sign-in security
           </Anchor>
         )
       }
     >
-      <Stack gap="lg" component="form" onSubmit={submit}>
-        <div>
-          <Title order={1} fz={24}>
-            {forced ? 'Choose a new password' : 'Change password'}
-          </Title>
-          <Text size="sm" c="dimmed" mt={6}>
-            {forced
-              ? 'Your account needs a new password before you continue. You will then sign in again with it.'
-              : 'You will be signed out everywhere and asked to sign in again.'}
-          </Text>
-        </div>
+      <form className="hj-auth-form" onSubmit={submit}>
+        <AuthHeading title={forced ? 'Choose a new password' : 'Change password'} icon={<IconLockCheck size={26} stroke={1.6} />}>
+          {forced
+            ? 'Your account needs a new password before you continue. You will then sign in again with it.'
+            : 'You will be signed out everywhere and asked to sign in again.'}
+        </AuthHeading>
         {error ? (
-          <Alert role="alert" color="red" variant="light" radius="md" icon={<IconAlertCircle size={18} stroke={1.8} />}>
+          <Alert role="alert" color="red" variant="light" icon={<IconAlertCircle size={18} stroke={1.8} />}>
             {error}
           </Alert>
         ) : null}
-        <PasswordInput
+        <AuthField
+          password
+          icon={<IconKey size={18} stroke={1.7} aria-hidden />}
           label={forced ? 'Password you were given' : 'Current password'}
           value={cur}
           onChange={(e) => setCur(e.currentTarget.value)}
           required
           autoComplete="current-password"
-          size="md"
           visibilityToggleButtonProps={{ 'aria-label': 'Show password' }}
           visibilityToggleFocusable
         />
-        <PasswordInput
+        <AuthField
+          password
+          icon={<IconLock size={18} stroke={1.7} aria-hidden />}
           label="New password"
           description="At least 12 characters. A short sentence is easy to remember and hard to guess."
           value={next}
           onChange={(e) => setNext(e.currentTarget.value)}
           required
           autoComplete="new-password"
-          size="md"
           visibilityToggleButtonProps={{ 'aria-label': 'Show new password' }}
           visibilityToggleFocusable
         />
-        <PasswordInput
+        <AuthField
+          password
+          icon={<IconLock size={18} stroke={1.7} aria-hidden />}
           label="Repeat new password"
           value={again}
           onChange={(e) => setAgain(e.currentTarget.value)}
           required
           autoComplete="new-password"
-          size="md"
           visibilityToggleButtonProps={{ 'aria-label': 'Show repeated password' }}
           visibilityToggleFocusable
         />
-        <Button type="submit" loading={busy} size="md" fullWidth>
+        <Button type="submit" loading={busy} className="hj-auth-submit" fullWidth>
           Change password
         </Button>
-      </Stack>
+      </form>
     </AuthLayout>
   );
 }

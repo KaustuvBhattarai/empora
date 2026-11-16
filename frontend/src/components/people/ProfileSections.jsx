@@ -171,7 +171,7 @@ function SectionView({ section, p }) {
                   </Badge>
                 ) : null}
                 {m.isNominee ? (
-                  <Badge size="sm" variant="light" color="brand">
+                  <Badge size="sm" variant="light" color="gray">
                     Nominee {m.nomineeShare}%
                   </Badge>
                 ) : null}
@@ -227,7 +227,7 @@ function SectionView({ section, p }) {
       return p.skills.skills.length || p.skills.languages.length ? (
         <Group gap={6}>
           {p.skills.skills.map((s) => (
-            <Badge key={`s${s}`} variant="light" color="brand">
+            <Badge key={`s${s}`} variant="light" color="gray">
               {s}
             </Badge>
           ))}

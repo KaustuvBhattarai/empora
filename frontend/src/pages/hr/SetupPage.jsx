@@ -191,7 +191,7 @@ export default function SetupPage() {
                 <Group justify="space-between" wrap="wrap" gap="md">
                   <Group gap="md" wrap="nowrap" align="flex-start" style={{ flex: '1 1 360px', minWidth: 0 }}>
                     {s.done ? (
-                      <ThemeIcon radius="xl" size={26} color="brand" variant="light" aria-label="Done">
+                      <ThemeIcon radius="xl" size={26} color="green" variant="light" aria-label="Done">
                         <IconCheck size={15} stroke={2} />
                       </ThemeIcon>
                     ) : (

@@ -1,4 +1,4 @@
-import { Avatar, Button, Group, Paper, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Button, Group, Paper, SimpleGrid, Stack, Text } from '@mantine/core';
 import { IconKey } from '@tabler/icons-react';
 import { Link } from 'react-router-dom';
 import { employees as empApi } from '../../api';
@@ -12,14 +12,10 @@ import { AvatarEditor } from '../../components/people/AvatarEditor';
 import { CareerTimeline } from '../../components/people/CareerTimeline';
 import { MyChangeRequests } from '../../components/people/MyChangeRequests';
 import { ProfileSections } from '../../components/people/ProfileSections';
+import { PersonAvatar } from '../../components/people/PersonAvatar';
 
 const ROLE = { admin: 'Admin', hr: 'HR', manager: 'Manager', employee: 'Employee' };
 const REGIME = { ssf: 'Social Security Fund (SSF)', pf: 'Provident Fund (PF)', none: 'None' };
-
-function initials(name) {
-  const parts = (name ?? '').trim().split(/\s+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
-}
 
 export default function ProfilePage() {
   const { user } = useAuth();
@@ -35,9 +31,7 @@ export default function ProfilePage() {
         <Group gap="md" wrap="wrap" mb="lg" justify="space-between">
           <Group gap="md" wrap="nowrap">
             {card.data ? null : (
-              <Avatar color="brand" radius="xl" size={48}>
-                {initials(user?.name)}
-              </Avatar>
+              <PersonAvatar name={user?.name} size={48} />
             )}
             <div style={{ minWidth: 0 }}>
               <Text fw={600} size="lg" truncate>

@@ -87,7 +87,7 @@ export function PersonCardModal({ id, onClose }) {
               </Text>
               <Group gap={6}>
                 {p.skills.map((s) => (
-                  <Badge key={`s-${s}`} variant="light" color="brand" size="sm">
+                  <Badge key={`s-${s}`} variant="light" color="gray" size="sm">
                     {s}
                   </Badge>
                 ))}

@@ -643,7 +643,7 @@ function nextPhase(c) {
 /** Rating distribution overall and by department, for calibration. */
 function Distribution({ overall, byDepartment, labels }) {
   const total = overall.reduce((a, b) => a + b, 0) || 1;
-  const COLORS = ['red', 'orange', 'gray', 'teal', 'brand'];
+  const COLORS = ['red', 'orange', 'gray', 'teal', 'green'];
   return (
     <Paper withBorder radius="lg" p="md">
       <Stack gap="sm">

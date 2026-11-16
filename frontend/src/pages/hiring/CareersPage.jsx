@@ -83,7 +83,7 @@ function Meta({ job }) {
       : null;
   return (
     <Group gap={6} wrap="wrap">
-      <Badge variant="light" color="brand">
+      <Badge variant="light" color="gray">
         {WORK_MODE[job.work_mode]}
       </Badge>
       <Badge variant="light" color="gray">
@@ -319,7 +319,7 @@ function JobDetail({ jobId, company }) {
             <Paper withBorder radius="lg" p="lg" id="apply">
               {done ? (
                 <Stack align="center" gap="xs" py="lg" ta="center">
-                  <IconCircleCheck size={40} stroke={1.5} color="var(--mantine-color-teal-6)" />
+                  <IconCircleCheck size={40} stroke={1.5} color="var(--hj-success-text)" />
                   <Text fw={600} size="lg">
                     {done}
                   </Text>

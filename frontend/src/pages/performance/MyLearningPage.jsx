@@ -30,7 +30,7 @@ import { fmtDateTime, RatingPicker } from './parts';
 export const ENROLL_STATUS = {
   pending_approval: { label: 'Awaiting approval', color: 'yellow' },
   enrolled: { label: 'Enrolled', color: 'blue' },
-  completed: { label: 'Completed', color: 'brand' },
+  completed: { label: 'Completed', color: 'green' },
   rejected: { label: 'Not approved', color: 'gray' },
   cancelled: { label: 'Cancelled', color: 'gray' },
   no_show: { label: 'Did not attend', color: 'red' },

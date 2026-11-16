@@ -1,1 +1,0 @@
-import{O as e,q as t}from"./createReactComponent-CFs3dIle.js";var n=t();function r({children:t,size:r=`xs`,c:i=`dimmed`,...a}){return t?(0,n.jsx)(e,{component:`span`,lang:`ne`,className:`hj-ne`,size:r,c:i,...a,children:t}):null}export{r as t};

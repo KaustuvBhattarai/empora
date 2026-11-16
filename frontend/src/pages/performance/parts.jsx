@@ -48,7 +48,7 @@ export const PHASE_COLOR = {
   manager_review: 'grape',
   peer_review: 'cyan',
   calibration: 'orange',
-  released: 'brand',
+  released: 'green',
   closed: 'gray',
 };
 
@@ -115,7 +115,7 @@ export function RatingPicker({ value, onChange, labels, disabled }) {
 
 export function GoalProgress({ value, size = 'sm' }) {
   const v = Math.round(Number(value));
-  const color = v >= 100 ? 'brand' : v >= 60 ? 'teal' : v >= 30 ? 'yellow' : 'orange';
+  const color = v >= 100 ? 'green' : v >= 60 ? 'teal' : v >= 30 ? 'yellow' : 'orange';
   return (
     <Group gap="xs" wrap="nowrap">
       <Progress value={v} color={color} size={size} radius="xl" style={{ flex: 1, minWidth: 60 }} aria-label={`${v}% done`} />

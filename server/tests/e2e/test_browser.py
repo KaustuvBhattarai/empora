@@ -31,7 +31,7 @@ ROUTES = [
     '/me/attendance/devices', '/me/attendance/holidays', '/me/attendance/overtime', '/me/timesheet', '/me/claims', '/me/claims/travel', '/me/growth', '/me/growth/reviews',
     '/me/growth/one-on-ones', '/me/growth/feedback', '/me/growth/learning', '/me/help', '/me/help/grievances', '/me/help/leaving', '/tasks',
     '/people', '/people/org-chart', '/engage', '/engage/surveys', '/engage/suggestions', '/me/leave', '/me/payslips',
-    '/me/payslips/tax', '/me/notifications', '/me/profile', '/me/profile/documents', '/me/profile/security',
+    '/me/payslips/tax', '/me/notifications', '/me/profile', '/me/profile/documents', '/me/profile/security', '/me/profile/appearance',
     '/me/profile/conduct', '/me/profile/privacy', '/approvals',
     '/group', '/group/people', '/group/reports', '/group/companies', '/group/access', '/group/transfers',
     '/group/policies',

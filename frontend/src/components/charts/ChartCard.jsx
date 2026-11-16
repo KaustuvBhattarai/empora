@@ -19,7 +19,7 @@ export function ChartCard({ title, subtitle, legend, onDownload, table, children
       id={id}
       style={
         highlight
-          ? { outline: '2px solid var(--mantine-primary-color-filled)', outlineOffset: 2, transition: 'outline-color .2s' }
+          ? { outline: '2px solid var(--hj-accent-fill)', outlineOffset: 2, transition: 'outline-color .2s' }
           : undefined
       }
     >
@@ -60,16 +60,14 @@ export function ChartCard({ title, subtitle, legend, onDownload, table, children
         ) : null}
       </Group>
       {legend && legend.length > 1 && view === 'chart' ? (
-        <Group gap="md" mb="xs">
+        <div className="hj-legend" style={{ marginBottom: 8 }}>
           {legend.map((l) => (
-            <Group key={l.label} gap={6} wrap="nowrap">
-              <span aria-hidden style={{ width: 10, height: 10, borderRadius: 3, background: l.color, display: 'inline-block' }} />
-              <Text size="xs" c="dimmed">
-                {l.label}
-              </Text>
-            </Group>
+            <span key={l.label} className="hj-legend-item">
+              <i aria-hidden style={{ background: l.color }} />
+              {l.label}
+            </span>
           ))}
-        </Group>
+        </div>
       ) : null}
       {empty ??
         (view === 'table' && table ? (

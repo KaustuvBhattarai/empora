@@ -350,7 +350,7 @@ export default function MyAttendancePage() {
                     style={
                       isToday
                         ? {
-                            background: 'var(--hj-hydro)',
+                            background: 'var(--hj-accent-fill)',
                             borderRadius: 6,
                             minWidth: 26,
                             height: 24,

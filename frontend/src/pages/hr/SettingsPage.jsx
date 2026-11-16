@@ -36,7 +36,7 @@ const ICON = { size: 16, stroke: 1.6 };
 function SettingsSection({ title, description, children }) {
   return (
     <Paper withBorder>
-      <Box px="lg" py="md" style={{ borderBottom: '1px solid var(--hj-line)' }}>
+      <Box px="lg" py="md">
         <Text fw={600}>{title}</Text>
         {description ? (
           <Text size="sm" c="dimmed">
@@ -46,6 +46,17 @@ function SettingsSection({ title, description, children }) {
       </Box>
       <div>{children}</div>
     </Paper>
+  );
+}
+
+/** A line of explanation inside a panel: padded and ruled like a row, so it never runs to the panel's edge. */
+function SettingNote({ children }) {
+  return (
+    <Box px="lg" py="md" style={{ borderTop: '1px solid var(--hj-line-soft)' }}>
+      <Text size="sm" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+        {children}
+      </Text>
+    </Box>
   );
 }
 
@@ -241,7 +252,7 @@ function AttendanceRules({ value, onSaved }) {
                 aria-label="Penalty"
               />
             </SettingRow>
-            <Text size="sm" c="dimmed">
+            <SettingNote>
               A day counts as late from {penalty.minLateMinutes} min after the grace time;{' '}
               {typeNames.length
                 ? `penalty days come from ${typeNames.join(', ')}, then are unpaid.`
@@ -251,12 +262,10 @@ function AttendanceRules({ value, onSaved }) {
                 Late penalties page
               </Anchor>
               .
-            </Text>
+            </SettingNote>
           </>
         ) : (
-          <Text size="sm" c="dimmed">
-            {extras.error ? 'The late penalty rule could not be loaded.' : 'Loading the late penalty rule…'}
-          </Text>
+          <SettingNote>{extras.error ? 'The late penalty rule could not be loaded.' : 'Loading the late penalty rule…'}</SettingNote>
         )}
       </SettingsSection>
 

@@ -69,7 +69,7 @@ export default function InterviewsPage() {
           <SectionTitle>{day === today ? `Today, ${fmtDateLong(day)}` : fmtDateLong(day)}</SectionTitle>
           <Stack gap="sm">
             {list.map((i) => (
-              <Paper key={i.id} withBorder radius="md" p="sm" style={{ opacity: i.status === 'cancelled' ? 0.55 : 1 }}>
+              <Paper key={i.id} withBorder radius="md" p="sm" className={i.status === 'cancelled' ? 'hj-quiet hj-quiet-ground' : undefined}>
                 <Group justify="space-between" wrap="wrap" gap="sm">
                   <Group gap="md" wrap="nowrap">
                     <Text fw={600} className="num" w={52}>

@@ -1,17 +1,19 @@
-import { Alert, Anchor, Button, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
-import { IconAlertCircle, IconArrowLeft } from '@tabler/icons-react';
+import { Alert, Anchor, Button, Text } from '@mantine/core';
+import { IconAlertCircle, IconArrowLeft, IconBuilding, IconId, IconKey, IconLock, IconMail, IconShieldLock } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { auth as authApi } from '../api';
 import { useAuth } from '../auth/AuthProvider';
-import { AuthLayout } from '../components/AuthLayout';
+import { AuthField, AuthHeading, AuthLayout } from '../components/AuthLayout';
 import { signInError } from '../lib/errors';
 import { toast } from '../lib/toast';
+
+const FIELD_ICON = { size: 18, stroke: 1.7, 'aria-hidden': true };
 
 function ErrorNote({ children }) {
   if (!children) return null;
   return (
-    <Alert role="alert" color="red" variant="light" radius="md" icon={<IconAlertCircle size={18} stroke={1.8} />}>
+    <Alert role="alert" color="red" variant="light" icon={<IconAlertCircle size={18} stroke={1.8} />}>
       {children}
     </Alert>
   );
@@ -109,52 +111,45 @@ export default function LoginPage() {
   if (challenge) {
     return (
       <AuthLayout title="Two-step sign-in">
-        <Stack gap="lg" component="form" onSubmit={submit}>
+        <form className="hj-auth-form" onSubmit={submit}>
           <Anchor
             component="button"
             type="button"
             size="sm"
-            c="dimmed"
+            className="hj-auth-back"
             onClick={() => {
               backToPassword();
               setError(null);
             }}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 4, alignSelf: 'flex-start' }}
           >
             <IconArrowLeft size={15} stroke={1.8} aria-hidden />
             Back
           </Anchor>
-          <div>
-            <Title order={1} fz={24}>
-              Two-step sign-in
-            </Title>
-            <Text c="dimmed" size="sm" mt={6}>
-              {useRecovery
-                ? 'Type one of the recovery codes you saved when you turned on two-step sign-in. Each code works once.'
-                : 'Open your authenticator app and type the 6-digit code it shows for Hajiri.'}
-            </Text>
-          </div>
+          <AuthHeading title="Two-step sign-in" icon={<IconShieldLock size={26} stroke={1.6} />}>
+            {useRecovery
+              ? 'Type one of the recovery codes you saved when you turned on two-step sign-in. Each code works once.'
+              : 'Open your authenticator app and type the 6-digit code it shows for Hajiri.'}
+          </AuthHeading>
           <ErrorNote>{error}</ErrorNote>
           {useRecovery ? (
-            <TextInput
+            <AuthField
               key="recovery"
+              icon={<IconKey {...FIELD_ICON} />}
               label="Recovery code"
-              placeholder="XXXX-XXXX-XXXX"
               value={code}
               onChange={(e) => setCode(e.currentTarget.value)}
               required
               autoFocus
-              size="md"
               autoComplete="off"
               autoCapitalize="characters"
               spellCheck={false}
               classNames={{ input: 'mono' }}
             />
           ) : (
-            <TextInput
+            <AuthField
               key="code"
+              icon={<IconShieldLock {...FIELD_ICON} />}
               label="6-digit code"
-              placeholder="123 456"
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={7}
@@ -162,53 +157,48 @@ export default function LoginPage() {
               onChange={(e) => setCode(e.currentTarget.value.replace(/[^\d ]/g, ''))}
               required
               autoFocus
-              size="md"
               classNames={{ input: 'mono' }}
               styles={{ input: { letterSpacing: '0.12em' } }}
             />
           )}
-          <Button type="submit" loading={busy} size="md" fullWidth>
+          <Button type="submit" loading={busy} className="hj-auth-submit" fullWidth>
             Verify and continue
           </Button>
           <Anchor
             component="button"
             type="button"
             size="sm"
+            className="hj-auth-link"
             onClick={() => {
               setUseRecovery(!useRecovery);
               setCode('');
               setError(null);
             }}
-            style={{ alignSelf: 'flex-start' }}
           >
             {useRecovery ? 'Use the code from my authenticator app' : 'Lost your phone? Use a recovery code'}
           </Anchor>
-          <Text size="xs" c="dimmed">
+          <Text size="xs" className="hj-auth-note">
             No phone and no recovery codes? Ask your administrator to reset your two-step sign-in.
           </Text>
-        </Stack>
+        </form>
       </AuthLayout>
     );
   }
 
   return (
     <AuthLayout title="Sign in">
-      <Stack gap="lg" component="form" onSubmit={submit}>
-        <div>
-          <Title order={1} fz={24}>
-            Sign in
-          </Title>
-          <Text c="dimmed" size="sm" mt={6}>
-            {byCode
-              ? 'Use your employee code and the PIN HR gave you, or your Hajiri password.'
-              : 'Use your work email and your Hajiri password.'}
-          </Text>
-        </div>
+      <form className="hj-auth-form" onSubmit={submit}>
+        <AuthHeading title="Sign in to Hajiri">
+          {byCode
+            ? 'Use your employee code and the PIN HR gave you, or your Hajiri password.'
+            : 'Use your work email and your Hajiri password.'}
+        </AuthHeading>
         <ErrorNote>{error}</ErrorNote>
         {byCode ? (
           <>
-            <TextInput
+            <AuthField
               key="employee-code"
+              icon={<IconId {...FIELD_ICON} />}
               label="Employee code"
               autoComplete="username"
               autoCapitalize="characters"
@@ -217,26 +207,24 @@ export default function LoginPage() {
               onChange={(e) => setEmployeeCode(e.currentTarget.value)}
               required
               autoFocus
-              size="md"
               classNames={{ input: 'mono' }}
             />
-            <TextInput
+            <AuthField
+              icon={<IconBuilding {...FIELD_ICON} />}
               label="Company code"
               description="Only if your employee code is used in more than one company."
               autoCapitalize="characters"
               spellCheck={false}
               value={companyCode}
               onChange={(e) => setCompanyCode(e.currentTarget.value)}
-              size="md"
-              inputWrapperOrder={['label', 'input', 'description', 'error']}
             />
           </>
         ) : (
-          <TextInput
+          <AuthField
             key="email"
+            icon={<IconMail {...FIELD_ICON} />}
             label="Work email"
             type="email"
-            placeholder="name@company.com"
             autoComplete="username"
             inputMode="email"
             autoCapitalize="none"
@@ -245,49 +233,52 @@ export default function LoginPage() {
             onChange={(e) => setEmail(e.currentTarget.value)}
             required
             autoFocus
-            size="md"
           />
         )}
-        <PasswordInput
+        <AuthField
+          password
+          icon={<IconLock {...FIELD_ICON} />}
           label={byCode ? 'PIN or password' : 'Password'}
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.currentTarget.value)}
           required
-          size="md"
           visibilityToggleButtonProps={{ 'aria-label': 'Show password' }}
           visibilityToggleFocusable
           description={capsLock ? 'Caps Lock is on.' : undefined}
-          inputWrapperOrder={['label', 'input', 'description', 'error']}
           {...capsProps}
         />
-        <Button type="submit" loading={busy} size="md" fullWidth>
+        {/* The e-mailed link only in the email mode: with the employee code there is no e-mail form, HR resets. */}
+        {!byCode && resetByEmail ? (
+          <Anchor component={Link} to="/forgot-password" size="sm" className="hj-auth-forgot">
+            Forgot password?
+          </Anchor>
+        ) : (
+          <Text size="sm" className="hj-auth-note" ta="center">
+            {byCode ? 'Forgot your PIN or password? Ask your HR team to reset it.' : 'Forgot your password? Ask your HR team to reset it.'}
+          </Text>
+        )}
+        <Button type="submit" loading={busy} className="hj-auth-submit" fullWidth>
           Sign in
         </Button>
-        <Anchor
-          component="button"
+        <div className="hj-auth-or" role="presentation">
+          <span>or</span>
+        </div>
+        <Button
           type="button"
-          size="sm"
+          variant="default"
+          className="hj-auth-alt"
+          fullWidth
+          leftSection={byCode ? <IconMail {...FIELD_ICON} /> : <IconId {...FIELD_ICON} />}
           onClick={() => {
             setByCode(!byCode);
             setPassword('');
             setError(null);
           }}
-          style={{ alignSelf: 'flex-start' }}
         >
-          {byCode ? 'Sign in with your work email instead' : 'No work email? Sign in with your employee code'}
-        </Anchor>
-        {/* The e-mailed link only in the email mode: with the employee code there is no e-mail form, HR resets. */}
-        {!byCode && resetByEmail ? (
-          <Anchor component={Link} to="/forgot-password" size="sm" style={{ alignSelf: 'flex-start' }}>
-            Forgot password?
-          </Anchor>
-        ) : (
-          <Text size="sm" c="dimmed">
-            {byCode ? 'Forgot your PIN or password? Ask your HR team to reset it.' : 'Forgot your password? Ask your HR team to reset it.'}
-          </Text>
-        )}
-      </Stack>
+          {byCode ? 'Sign in with your work email' : 'Sign in with your employee code'}
+        </Button>
+      </form>
     </AuthLayout>
   );
 }

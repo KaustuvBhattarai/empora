@@ -1,4 +1,4 @@
-import { Anchor, Avatar, Button, Drawer, Group, Paper, SimpleGrid, Stack, Table, Tabs, Text } from '@mantine/core';
+import { Anchor, Button, Drawer, Group, Paper, SimpleGrid, Stack, Table, Tabs, Text } from '@mantine/core';
 import { IconEye, IconFingerprint, IconLock, IconPencil, IconReceipt, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
@@ -28,6 +28,7 @@ import { EmployeeProfilePanel } from '../../components/people/EmployeeProfilePan
 import { FieldHistory } from '../../components/people/FieldHistory';
 import { ShopFloorAccess } from '../../components/workforce/ShopFloorAccess';
 import { WorkforcePanel } from '../../components/workforce/WorkforcePanel';
+import { PersonAvatar } from '../../components/people/PersonAvatar';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const EMPLOYMENT = { regular: 'Regular', work_based: 'Work-based', time_based: 'Time-based', casual: 'Casual', part_time: 'Part-time' };
@@ -92,7 +93,7 @@ export default function EmployeeDetailPage() {
         documentTitle={e.name_en}
         title={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
-            <Avatar component="span" name={e.name_en} size={40} radius="xl" color="brand" variant="light" />
+            <PersonAvatar component="span" name={e.name_en} size={40} />
             {e.name_en}
             <NepaliName size="md">{e.name_ne}</NepaliName>
           </span>

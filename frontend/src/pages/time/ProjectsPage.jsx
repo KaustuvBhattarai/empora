@@ -25,8 +25,9 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { ProjectDot } from './parts';
 
-const BRAND = '#12773a';
-const SWATCHES = [BRAND, '#0b7285', '#1971c2', '#6741d9', '#c2255c', '#e8590c', '#f08c00', '#495057'];
+/** A project's colour: Apple's system colours, blue unless another is picked. */
+const BRAND = '#0088FF';
+const SWATCHES = [BRAND, '#6155F5', '#CB30E0', '#FF2D55', '#FF8D28', '#00C8B3', '#34C759', '#8E8E93'];
 
 function ProjectModal({ project, opened, onClose, clients, onSaved }) {
   const [f, setF] = useState({ code: '', name: '' });

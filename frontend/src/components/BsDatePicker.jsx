@@ -288,7 +288,7 @@ export function DateField({ value, onChange, label, description, holidays, minDa
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      background: selected ? 'var(--hj-hydro)' : c.saturday && c.inMonth ? 'rgba(220, 38, 38, 0.06)' : undefined,
+                      background: selected ? 'var(--hj-accent-fill)' : c.saturday && c.inMonth ? 'color-mix(in srgb, var(--hj-danger) 7%, transparent)' : undefined,
                       color: selected ? 'var(--hj-on-hydro)' : c.saturday ? 'var(--hj-bad)' : undefined,
                       boxShadow:
                         isToday && !selected

@@ -1,6 +1,5 @@
 import {
   Alert,
-  Avatar,
   Badge,
   Button,
   Code,
@@ -31,6 +30,7 @@ import { relativeTime } from '../../lib/format';
 import { RESET_METHODS, validUntil } from '../../lib/recovery';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { PersonAvatar } from '../../components/people/PersonAvatar';
 
 const ROLES = ['admin', 'hr', 'manager', 'employee', 'payroll_admin', 'attendance_admin', 'recruiter', 'executive'];
 const ROLE_OPTIONS = ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }));
@@ -160,7 +160,7 @@ export default function UsersPage() {
             header: 'Name',
             render: (u) => (
               <Group gap="sm" wrap="nowrap">
-                <Avatar name={u.name} size={32} radius="xl" color="brand" variant="light" />
+                <PersonAvatar name={u.name} size={32} />
                 <div style={{ minWidth: 0 }}>
                   <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
                     {u.name}

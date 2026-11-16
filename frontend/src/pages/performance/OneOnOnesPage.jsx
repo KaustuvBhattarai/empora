@@ -107,7 +107,7 @@ export default function OneOnOnesPage() {
                     </Badge>
                   ) : null}
                   {m.status !== 'scheduled' ? (
-                    <Badge variant="light" color={m.status === 'done' ? 'brand' : 'gray'}>
+                    <Badge variant="light" color={m.status === 'done' ? 'green' : 'gray'}>
                       {m.status}
                     </Badge>
                   ) : null}
@@ -288,7 +288,7 @@ function MeetingDrawer({ id, onClose, onChanged, onOpen }) {
               </Button>
             </Group>
           ) : (
-            <Badge variant="light" color={m.status === 'done' ? 'brand' : 'gray'}>
+            <Badge variant="light" color={m.status === 'done' ? 'green' : 'gray'}>
               {m.status}
             </Badge>
           )}

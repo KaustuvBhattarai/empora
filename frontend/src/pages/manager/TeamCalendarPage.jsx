@@ -111,7 +111,7 @@ export default function TeamCalendarPage() {
         <div>
           <Text fz={24} fw={700} lh={1.1} style={{ letterSpacing: '-0.02em' }}>
             {BS_MONTH_NAMES_EN[month.month - 1]}{' '}
-            <Text span inherit c="var(--hj-hydro)">
+            <Text span inherit c="dimmed" fw={500}>
               {month.year}
             </Text>
           </Text>
@@ -169,7 +169,7 @@ export default function TeamCalendarPage() {
                         : h?.holidays.length
                           ? 'rgba(180, 83, 9, 0.05)'
                           : (h ? h.weeklyOff : c.weeklyOff)
-                            ? 'rgba(220, 38, 38, 0.035)'
+                            ? 'color-mix(in srgb, var(--hj-danger) 4%, transparent)'
                             : undefined,
                     }}
                   >
@@ -191,7 +191,7 @@ export default function TeamCalendarPage() {
                         style={
                           isToday
                             ? {
-                                background: 'var(--hj-hydro)',
+                                background: 'var(--hj-accent-fill)',
                                 borderRadius: 6,
                                 minWidth: 28,
                                 height: 26,

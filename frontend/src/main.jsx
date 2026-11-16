@@ -1,4 +1,5 @@
-import '@fontsource-variable/inter';
+// Inter with its optical-size axis: large titles get the tighter display cut, as San Francisco does on Apple devices.
+import '@fontsource-variable/inter/opsz.css';
 import '@fontsource-variable/jetbrains-mono';
 // Devanagari for Nepali names: font-display swap and unicode-range subsets, so it never delays the first paint.
 import '@fontsource-variable/noto-sans-devanagari/wght.css';
@@ -8,10 +9,9 @@ import '@mantine/spotlight/styles.css';
 import './styles.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MantineProvider } from '@mantine/core';
 import { Notifications } from '@mantine/notifications';
 import { BrowserRouter } from 'react-router-dom';
-import { cssVariablesResolver, theme } from './theme';
+import { AppearanceProvider } from './components/AppearanceProvider';
 import { AuthProvider } from './auth/AuthProvider';
 import { App } from './App';
 
@@ -45,13 +45,13 @@ window.addEventListener('vite:preloadError', (event) => {
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} defaultColorScheme="auto">
+    <AppearanceProvider>
       <Notifications position="bottom-right" />
       <AuthProvider>
         <BrowserRouter>
           <App />
         </BrowserRouter>
       </AuthProvider>
-    </MantineProvider>
+    </AppearanceProvider>
   </StrictMode>,
 );

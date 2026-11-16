@@ -61,7 +61,7 @@ export function ErrorState({ error, title = 'This could not be loaded', onRetry,
 export function SuccessState({ title, hint, action }) {
   return (
     <Stack align="center" gap={6} ta="center" py={40} px="md" role="status">
-      <ThemeIcon variant="light" color="brand" size={44} radius="xl" aria-hidden>
+      <ThemeIcon variant="light" color="green" size={44} radius="xl" aria-hidden>
         <IconCircleCheck size={24} stroke={1.8} />
       </ThemeIcon>
       <Title order={2} fz="lg" mt={4}>

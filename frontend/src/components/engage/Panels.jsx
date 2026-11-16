@@ -45,7 +45,7 @@ export function CelebrationsPanel() {
           {list.map((c) => (
             <div key={c.targetId}>
               <Group gap="sm" wrap="nowrap" align="flex-start">
-                <Avatar radius="xl" size={34} color={c.kind === 'birthday' ? 'pink' : c.kind === 'joined' ? 'blue' : 'brand'}>
+                <Avatar radius="xl" size={34} color={c.kind === 'birthday' ? 'pink' : c.kind === 'joined' ? 'blue' : 'gray'}>
                   {c.kind === 'birthday' ? <IconBalloon size={16} /> : c.kind === 'joined' ? <IconUserPlus size={16} /> : initials(c.name)}
                 </Avatar>
                 <div style={{ flex: 1, minWidth: 0 }}>

@@ -25,7 +25,7 @@ const isSubmitted = (p) => p.status === 'submitted' || p.status === 'approved';
 function Diff({ min }) {
   const off = Math.abs(min) > 60;
   return (
-    <Text size="sm" ff="monospace" c={off ? 'orange.7' : 'dimmed'}>
+    <Text size="sm" ff="monospace" c={off ? 'orange' : 'dimmed'}>
       {min > 0 ? '+' : min < 0 ? '−' : ''}
       {hhmmOf(Math.abs(min))}
     </Text>

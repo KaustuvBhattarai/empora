@@ -49,7 +49,7 @@ export function HomeCompanyCard() {
               <Badge
                 key={c.targetId}
                 variant="light"
-                color={c.kind === 'birthday' ? 'pink' : c.kind === 'joined' ? 'blue' : 'brand'}
+                color={c.kind === 'birthday' ? 'pink' : c.kind === 'joined' ? 'blue' : 'gray'}
                 size="lg"
                 radius="sm"
                 leftSection={

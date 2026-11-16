@@ -830,7 +830,7 @@ export default function RunWizardPage() {
           </SectionTitle>
           <StatStrip stats={summary} />
           {run.approved_at ? (
-            <Alert variant="light" color="brand" icon={<IconCircleCheck {...ICON} />} title="Approved">
+            <Alert variant="light" color="green" icon={<IconCircleCheck {...ICON} />} title="Approved">
               Signed {stamp(run.approved_at)}. Signature{' '}
               <Text span ff="monospace" size="xs">
                 {run.approval_signature?.slice(0, 20) ?? ''}
@@ -838,7 +838,7 @@ export default function RunWizardPage() {
             </Alert>
           ) : null}
           {locked ? (
-            <Alert variant="light" color="brand" icon={<IconLock {...ICON} />} title="Locked">
+            <Alert variant="light" color="green" icon={<IconLock {...ICON} />} title="Locked">
               Locked {stamp(run.locked_at)}. The salary sheet is final.
             </Alert>
           ) : null}

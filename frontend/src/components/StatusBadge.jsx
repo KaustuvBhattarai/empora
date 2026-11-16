@@ -2,9 +2,10 @@ import { Badge, Group } from '@mantine/core';
 import { TONES } from '../theme';
 
 /**
- * Status badges (audit 03 VIS-1, VIS-2). A status has one of five tones (success, warning, danger, info, neutral),
- * always a dot and a word so colour is never the only signal, text of at least 4.5:1 in both schemes, and it never
- * clips or shrinks. Categories that are not statuses (an approval type, a leave type) use CategoryBadge instead.
+ * Statuses (audit 03 VIS-1, VIS-2). A status has one of five tones (success, warning, danger, info, neutral) and is
+ * drawn as a dot in the tone's colour and a word in the text colour: colour is never the only signal, the word always
+ * meets 4.5:1, and nothing clips or shrinks. There is no pill of colour (docs/design-system.md, "Tags"). Categories
+ * that are not statuses (an approval type, a leave type) use CategoryBadge: a neutral tag.
  */
 const MAP = {
   Present: { tone: 'success', label: 'Present' },
@@ -82,27 +83,19 @@ export function statusLabel(status, _lang = 'en') {
   return MAP[status]?.label ?? humanize(status);
 }
 
-/** A badge in one of the five tones, with a dot. For statuses that are not in the map. */
+/** A status in one of the five tones: a dot and a word. For statuses that are not in the map. */
 export function StatusPill({ tone, children, size = 'md' }) {
-  const t = normalizeTone(tone);
   return (
-    <Badge
-      variant="light"
-      color={TONES[t]}
-      size={size}
-      radius="xl"
-      leftSection={<span className="hj-dot" style={{ background: toneVar(t), width: 7, height: 7 }} aria-hidden />}
-      styles={{ root: { paddingInline: 8, fontWeight: 500 } }}
-    >
+    <Badge data-form="status" color={TONES[normalizeTone(tone)]} size={size}>
       {children}
     </Badge>
   );
 }
 
-/** A label that is not a status (an approval type, a module): neutral outline, optional icon. */
+/** A label that is not a status (an approval type, a module): a neutral tag, with an optional icon. */
 export function CategoryBadge({ children, icon, size = 'md' }) {
   return (
-    <Badge variant="outline" color="gray" size={size} radius="sm" leftSection={icon ?? null} styles={{ root: { fontWeight: 500 } }}>
+    <Badge color="gray" size={size} leftSection={icon ?? null}>
       {children}
     </Badge>
   );

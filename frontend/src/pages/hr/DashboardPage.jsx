@@ -1,4 +1,4 @@
-import { Anchor, Avatar, Button, Grid, Group, Paper, Skeleton, Stack, Text, ThemeIcon } from '@mantine/core';
+import { Anchor, Button, Grid, Group, Paper, Skeleton, Stack, Text, ThemeIcon } from '@mantine/core';
 import {
   IconAlertTriangle,
   IconArrowUpRight,
@@ -13,7 +13,8 @@ import { Link } from 'react-router-dom';
 import { dashboard as dashApi } from '../../api';
 import { ArrivalsRibbon } from '../../components/ArrivalsRibbon';
 import { ErrorState } from '../../components/feedback';
-import { StatStrip, TrendBars } from '../../components/Kpi';
+import { TrendBars } from '../../components/charts/TrendBars';
+import { StatStrip } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
 import { liveStatus, StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../auth/AuthProvider';
@@ -23,6 +24,7 @@ import { bsMonthLabel, fmtDateLong, fmtMoney, fmtTime, greeting, minutesToHm, pl
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { withFilters } from '../../lib/useUrlFilters';
+import { PersonAvatar } from '../../components/people/PersonAvatar';
 
 // Icons for the "Needs attention" kinds; where each one is dealt with is lib/attention.js.
 const ATTENTION_ICON = {
@@ -40,14 +42,6 @@ function bsMonthStart(today) {
   } catch {
     return today;
   }
-}
-
-function initials(name) {
-  return (name ?? '')
-    .split(' ')
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join('');
 }
 
 /** Overview for HR and executives: today's attendance, what needs attention, the month's trend and the last pay run. */
@@ -70,6 +64,7 @@ export default function DashboardPage() {
   return (
     <Stack gap="lg">
       <PageHeader
+        greeting
         title={`${greeting()}${firstName ? `, ${firstName}` : ''}`}
         subtitle={fmtDateLong(today)}
         actions={
@@ -246,9 +241,7 @@ export default function DashboardPage() {
                     style={{ borderTop: '1px solid var(--hj-line-soft)' }}
                   >
                     <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
-                      <Avatar size={28} radius="xl" color="brand" variant="light">
-                        {initials(r.name)}
-                      </Avatar>
+                      <PersonAvatar name={r.name} size={28} />
                       {canOpen(`/employees/${r.employeeId}`) ? (
                         <Anchor
                           component={Link}

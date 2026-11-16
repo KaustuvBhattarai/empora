@@ -1103,6 +1103,12 @@ export const ACCOUNT = {
           keywords: ['password', 'two-step', '2fa', 'sessions', 'change password'],
         },
         {
+          path: '/me/profile/appearance',
+          label: 'Appearance',
+          description: 'How Hajiri looks for you on this device: light, dark or pitch black, the accent colour and the background.',
+          keywords: ['appearance', 'theme', 'dark mode', 'pitch black', 'black', 'background', 'wallpaper', 'accent', 'colour', 'color'],
+        },
+        {
           path: '/me/profile/conduct',
           label: 'Conduct',
           description: 'Notices and warnings addressed to you.',

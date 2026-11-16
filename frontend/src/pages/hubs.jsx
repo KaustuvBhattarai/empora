@@ -51,6 +51,7 @@ const MyOptionalHolidaysPage = lazy(() => import('./employee/MyOptionalHolidaysP
 const PayslipsPage = lazy(() => import('./employee/PayslipsPage'));
 const EmployeesPage = lazy(() => import('./hr/EmployeesPage'));
 const SecurityPage = lazy(() => import('./employee/SecurityPage'));
+const AppearancePage = lazy(() => import('./employee/AppearancePage'));
 const MyTaxPage = lazy(() => import('./employee/MyTaxPage'));
 const MyTimesheetPage = lazy(() => import('./time/MyTimesheetPage'));
 const TimesheetsReviewPage = lazy(() => import('./time/TimesheetsReviewPage'));
@@ -225,6 +226,7 @@ export function ProfileHub() {
         { path: '/me/profile', element: <ProfilePage /> },
         { path: '/me/profile/documents', element: <MyDocumentsPage /> },
         { path: '/me/profile/security', element: <SecurityPage /> },
+        { path: '/me/profile/appearance', element: <AppearancePage /> },
         { path: '/me/profile/conduct', element: <MyConductPage /> },
         { path: '/me/profile/privacy', element: <MyDataPage /> },
       ]}

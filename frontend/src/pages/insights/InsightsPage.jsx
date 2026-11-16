@@ -278,7 +278,7 @@ export default function InsightsPage() {
                 onDownload={dl('headcount')}
                 legend={[
                   { label: 'Joined', color: c.series[0] },
-                  { label: 'Left', color: c.series[2] },
+                  { label: 'Left', color: c.series[1] },
                 ]}
                 table={{ columns: ['Month', 'Joined', 'Left', 'Net'], rows: d.headcount.map((h) => [h.label, h.joins, h.exits, h.net]) }}
               >
@@ -287,7 +287,7 @@ export default function InsightsPage() {
                   labels={labels}
                   series={[
                     { key: 'j', label: 'Joined', values: d.headcount.map((h) => h.joins), color: c.series[0] },
-                    { key: 'x', label: 'Left', values: d.headcount.map((h) => h.exits), color: c.series[2] },
+                    { key: 'x', label: 'Left', values: d.headcount.map((h) => h.exits), color: c.series[1] },
                   ]}
                   {...(list
                     ? {
@@ -375,8 +375,8 @@ export default function InsightsPage() {
                 subtitle="Share of working days absent, and of days worked that started late"
                 onDownload={dl('attendance')}
                 legend={[
-                  { label: 'Absent', color: c.series[2] },
-                  { label: 'Late', color: c.series[3] },
+                  { label: 'Absent', color: c.status.danger },
+                  { label: 'Late', color: c.status.warning },
                 ]}
                 table={{
                   columns: ['Month', 'Absent %', 'Late %', 'Absent days', 'Late days'],
@@ -388,8 +388,8 @@ export default function InsightsPage() {
                   labels={labels}
                   suffix="%"
                   series={[
-                    { key: 'abs', label: 'Absent', values: d.attendance.map((a) => a.absenteeismPct), color: c.series[2] },
-                    { key: 'late', label: 'Late', values: d.attendance.map((a) => a.latePct), color: c.series[3] },
+                    { key: 'abs', label: 'Absent', values: d.attendance.map((a) => a.absenteeismPct), color: c.status.danger },
+                    { key: 'late', label: 'Late', values: d.attendance.map((a) => a.latePct), color: c.status.warning },
                   ]}
                 />
               </ChartCard>

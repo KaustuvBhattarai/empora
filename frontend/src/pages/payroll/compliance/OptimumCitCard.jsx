@@ -22,11 +22,11 @@ export function OptimumCitCard({ onUse }) {
     );
   }
   return (
-    <Paper withBorder p="md" style={{ borderColor: 'var(--mantine-color-brand-4)' }}>
+    <Paper withBorder p="md" style={{ borderColor: 'var(--hj-accent)' }}>
       <Group justify="space-between" align="flex-start" wrap="wrap" gap="md">
         <div style={{ maxWidth: 620 }}>
           <Group gap={8} mb={4}>
-            <IconBulb size={18} stroke={1.6} color="var(--mantine-color-brand-6)" />
+            <IconBulb size={18} stroke={1.6} color="var(--hj-accent)" />
             <Text fw={600}>Save {money(o.annualSaving)} in tax this year</Text>
           </Group>
           <Text size="sm" c="dimmed">

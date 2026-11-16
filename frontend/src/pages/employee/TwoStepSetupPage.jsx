@@ -1,7 +1,8 @@
-import { Anchor, Stack, Text, Title } from '@mantine/core';
+import { Anchor, Stack } from '@mantine/core';
+import { IconShieldLock } from '@tabler/icons-react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
-import { AuthLayout } from '../../components/AuthLayout';
+import { AuthHeading, AuthLayout } from '../../components/AuthLayout';
 import { TwoFactorSetup } from '../../components/TwoFactorSetup';
 import { toast } from '../../lib/toast';
 
@@ -19,7 +20,6 @@ export default function TwoStepSetupPage() {
           component="button"
           type="button"
           size="sm"
-          c="dimmed"
           onClick={async () => {
             await logout();
             nav('/login');
@@ -30,15 +30,10 @@ export default function TwoStepSetupPage() {
       }
     >
       <Stack gap="lg">
-        <div>
-          <Title order={1} fz={24}>
-            Set up two-step sign-in
-          </Title>
-          <Text size="sm" c="dimmed" mt={6}>
-            Your company asks for a second step for your role. It takes a minute and protects salaries and personal records if your password
-            is ever leaked.
-          </Text>
-        </div>
+        <AuthHeading title="Set up two-step sign-in" icon={<IconShieldLock size={26} stroke={1.6} />}>
+          Your company asks for a second step for your role. It takes a minute and protects salaries and personal records if your password
+          is ever leaked.
+        </AuthHeading>
         <TwoFactorSetup
           onEnabled={async () => {
             await refresh();

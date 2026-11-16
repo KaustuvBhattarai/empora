@@ -1,6 +1,5 @@
 import {
   Alert,
-  Avatar,
   Button,
   Code,
   Drawer,
@@ -31,6 +30,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { dateRangeText } from '../people/drilldown';
+import { PersonAvatar } from '../../components/people/PersonAvatar';
 
 /*
  * Filters live in the URL (audit 03 §4), so a number elsewhere (Insights, the group overview) opens this list showing
@@ -241,7 +241,7 @@ export default function EmployeesPage() {
             header: 'Name',
             render: (r) => (
               <Group gap="sm" wrap="nowrap">
-                <Avatar name={r.name_en} size={32} radius="xl" color="brand" variant="light" />
+                <PersonAvatar name={r.name_en} size={32} />
                 <div style={{ minWidth: 0 }}>
                   <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
                     {r.name_en}
@@ -350,7 +350,7 @@ export default function EmployeesPage() {
               </Alert>
             ) : (
               <Alert
-                color="brand"
+                color="green"
                 variant="light"
                 icon={<IconCheck size={16} stroke={1.6} />}
                 title={`${impResult.valid ?? impResult.imported} ${(impResult.valid ?? impResult.imported) === 1 ? 'row' : 'rows'} valid`}

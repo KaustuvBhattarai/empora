@@ -167,7 +167,7 @@ export default function HomePage() {
   if (!user?.employeeId) {
     return (
       <Stack gap="lg">
-        <PageHeader title={`${greeting()}${firstName ? `, ${firstName}` : ''}`} subtitle={fmtDateLong(dateIso)} />
+        <PageHeader greeting title={`${greeting()}${firstName ? `, ${firstName}` : ''}`} subtitle={fmtDateLong(dateIso)} />
         <EmptyState
           title="No employee record linked"
           hint="Your account is not linked to an employee record, so there is nothing to clock in to. Use the menu to reach the tools for your role."
@@ -278,6 +278,7 @@ export default function HomePage() {
   return (
     <Stack gap="xl">
       <PageHeader
+        greeting
         title={`${greeting()}, ${firstName || 'there'}`}
         subtitle={fmtDateLong(dateIso)}
         actions={

@@ -708,9 +708,11 @@ export default function HolidaysPage() {
               </Group>
               {list.map((h, i) => {
                 const b = safeAdToBs(h.local_date);
-                const past = h.local_date < today;
                 const cancelled = h.status === 'cancelled';
+                // A day that is over or cancelled is drawn in the secondary colour. Not faded: faded text is hard to read.
+                const quiet = h.local_date < today || cancelled;
                 const scope = scopeText(h.applicability, categoryName);
+                const tagged = h.status === 'provisional' || cancelled || h.gender_scope === 'female' || h.optional;
                 return (
                   <Group
                     key={h.id}
@@ -719,11 +721,7 @@ export default function HolidaysPage() {
                     px="md"
                     py={10}
                     onClick={() => (cancelled ? undefined : setEdit(formOf(h)))}
-                    style={{
-                      cursor: cancelled ? 'default' : 'pointer',
-                      borderTop: i ? '1px solid var(--hj-line-soft)' : undefined,
-                      opacity: past || cancelled ? 0.6 : 1,
-                    }}
+                    style={{ cursor: cancelled ? 'default' : 'pointer', borderTop: i ? '1px solid var(--hj-line-soft)' : undefined }}
                   >
                     <Stack
                       gap={0}
@@ -731,76 +729,83 @@ export default function HolidaysPage() {
                       w={52}
                       py={4}
                       style={{
-                        borderRadius: 6,
+                        borderRadius: 8,
                         border: '1px solid var(--hj-line)',
-                        background: h.optional ? 'transparent' : 'rgba(220, 38, 38, 0.06)',
+                        background: h.optional || quiet ? 'transparent' : 'color-mix(in srgb, var(--hj-danger) 7%, transparent)',
                         flex: 'none',
                       }}
                     >
-                      <Text fz={20} fw={800} lh={1.1} className="num" c={h.optional ? 'inherit' : 'var(--hj-bad)'}>
+                      <Text fz={20} fw={800} lh={1.1} className="num" c={quiet ? 'dimmed' : h.optional ? 'inherit' : 'var(--hj-bad)'}>
                         {b.day}
                       </Text>
                       <Text className="mono" fz={9.5} c="dimmed" style={{ letterSpacing: '0.06em', textTransform: 'uppercase' }}>
                         {WEEKDAY[new Date(`${h.local_date}T00:00:00Z`).getUTCDay()]}
                       </Text>
                     </Stack>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <Text size="sm" fw={600} truncate td={cancelled ? 'line-through' : undefined}>
-                        {h.name_en}
-                      </Text>
-                      <Text size="xs" c="dimmed">
-                        {fmtGregorian(h.local_date)}
-                        {scope ? ` · ${scope}` : ''}
-                      </Text>
-                      <Text size="xs" c="dimmed" truncate>
-                        {cancelled ? (
-                          `Cancelled${h.cancel_reason ? `: ${h.cancel_reason}` : ''}`
-                        ) : h.source_url ? (
-                          <Anchor href={h.source_url} target="_blank" rel="noreferrer" size="xs" onClick={(e) => e.stopPropagation()}>
-                            {h.source_ref || SOURCE_LABEL[h.source]}
-                          </Anchor>
-                        ) : (
-                          h.source_ref || SOURCE_LABEL[h.source]
-                        )}
-                      </Text>
+                    {/* The name and its notes take the room; the tags sit beside them, and under them on a narrow screen. */}
+                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px 12px' }}>
+                      <div style={{ flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>
+                        <Text size="sm" fw={600} c={quiet ? 'dimmed' : undefined} td={cancelled ? 'line-through' : undefined}>
+                          {h.name_en}
+                        </Text>
+                        <Text size="xs" c="dimmed">
+                          {fmtGregorian(h.local_date)}
+                          {scope ? ` · ${scope}` : ''}
+                        </Text>
+                        <Text size="xs" c="dimmed">
+                          {cancelled ? (
+                            `Cancelled${h.cancel_reason ? `: ${h.cancel_reason}` : ''}`
+                          ) : h.source_url ? (
+                            <Anchor href={h.source_url} target="_blank" rel="noreferrer" size="xs" onClick={(e) => e.stopPropagation()}>
+                              {h.source_ref || SOURCE_LABEL[h.source]}
+                            </Anchor>
+                          ) : (
+                            h.source_ref || SOURCE_LABEL[h.source]
+                          )}
+                        </Text>
+                      </div>
+                      {tagged ? (
+                        <Group gap={10} wrap="wrap">
+                          {h.status === 'provisional' ? (
+                            <Tooltip label={h.date_rule === 'tentative' ? 'Expected date: waiting for the notice' : 'Not confirmed yet'}>
+                              <Badge variant="outline" color="yellow" size="sm">
+                                {h.date_rule === 'tentative' ? 'Expected' : 'Provisional'}
+                              </Badge>
+                            </Tooltip>
+                          ) : null}
+                          {cancelled ? (
+                            <Badge variant="light" color="gray" size="sm">
+                              Cancelled
+                            </Badge>
+                          ) : null}
+                          {h.gender_scope === 'female' ? (
+                            <Badge variant="light" color="grape" size="sm">
+                              Women only
+                            </Badge>
+                          ) : null}
+                          {h.optional && !cancelled ? (
+                            <Badge variant="outline" color="gray" size="sm">
+                              Optional
+                            </Badge>
+                          ) : null}
+                        </Group>
+                      ) : null}
                     </div>
-                    <Group gap={6} wrap="nowrap">
-                      {h.status === 'provisional' ? (
-                        <Tooltip label={h.date_rule === 'tentative' ? 'Expected date: waiting for the notice' : 'Not confirmed yet'}>
-                          <Badge variant="outline" color="yellow" size="sm">
-                            {h.date_rule === 'tentative' ? 'Expected' : 'Provisional'}
-                          </Badge>
-                        </Tooltip>
-                      ) : null}
-                      {cancelled ? (
-                        <Badge variant="light" color="gray" size="sm">
-                          Cancelled
-                        </Badge>
-                      ) : null}
-                      {h.gender_scope === 'female' ? (
-                        <Badge variant="light" color="grape" size="sm">
-                          Women only
-                        </Badge>
-                      ) : null}
+                    <Group gap={2} wrap="nowrap" style={{ flex: 'none' }}>
                       {h.optional && !cancelled ? (
-                        <>
-                          <Badge variant="outline" color="gray" size="sm">
-                            Optional
-                          </Badge>
-                          <Tooltip label="Who takes it">
-                            <ActionIcon
-                              variant="subtle"
-                              color="gray"
-                              aria-label={`Who takes ${h.name_en}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setElectors(h);
-                              }}
-                            >
-                              <IconUsers {...ICON} />
-                            </ActionIcon>
-                          </Tooltip>
-                        </>
+                        <Tooltip label="Who takes it">
+                          <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            aria-label={`Who takes ${h.name_en}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setElectors(h);
+                            }}
+                          >
+                            <IconUsers {...ICON} />
+                          </ActionIcon>
+                        </Tooltip>
                       ) : null}
                       {cancelled ? (
                         <Tooltip label="Restore holiday">

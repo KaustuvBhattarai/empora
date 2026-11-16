@@ -181,7 +181,7 @@ export default function LeaveAdjustPage() {
                 render: (r) => {
                   const v = Number(r.delta_days);
                   return (
-                    <Text size="sm" fw={500} className="num" c={v < 0 ? 'red' : v > 0 ? 'brand' : 'inherit'}>
+                    <Text size="sm" fw={500} className="num" c={v < 0 ? 'red' : v > 0 ? 'green' : 'inherit'}>
                       {v > 0 ? '+' : ''}
                       {String(r.delta_days)}
                     </Text>

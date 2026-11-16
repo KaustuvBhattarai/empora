@@ -230,7 +230,7 @@ export function EmployeeDocuments({ employeeId, mode }) {
 
       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing="md">
         {docs.map((d) => (
-          <Paper key={d.id} withBorder radius="lg" p="md" style={{ opacity: d.is_current ? 1 : 0.6 }}>
+          <Paper key={d.id} withBorder radius="lg" p="md" className={d.is_current ? undefined : 'hj-quiet hj-quiet-ground'}>
             <Stack gap={8}>
               <Group justify="space-between" wrap="nowrap" align="flex-start">
                 <Group gap={10} wrap="nowrap" style={{ minWidth: 0 }}>

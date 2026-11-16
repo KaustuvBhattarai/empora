@@ -57,7 +57,7 @@ function ScaleButtons({ from, to, value, onChange, lowLabel, highLabel }) {
               textAlign: 'center',
               fontWeight: 600,
               border: `1px solid ${value === n ? 'var(--hj-hydro)' : 'var(--hj-line)'}`,
-              background: value === n ? 'var(--hj-hydro)' : 'transparent',
+              background: value === n ? 'var(--hj-accent-fill)' : 'transparent',
               color: value === n ? 'var(--hj-on-hydro, #fff)' : undefined,
             }}
           >
@@ -763,7 +763,7 @@ export function statusBadge(s, today = todayNpt()) {
       </Badge>
     );
   return (
-    <Badge variant="light" color="brand">
+    <Badge variant="light" color="green">
       Open
     </Badge>
   );

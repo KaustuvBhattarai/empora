@@ -434,7 +434,7 @@ function Sessions({ courseId, sessions, onChanged }) {
                 </Button>
               </Group>
             ) : (
-              <Badge size="sm" variant="light" color={s.status === 'completed' ? 'brand' : 'gray'}>
+              <Badge size="sm" variant="light" color={s.status === 'completed' ? 'green' : 'gray'}>
                 {s.status}
               </Badge>
             )}

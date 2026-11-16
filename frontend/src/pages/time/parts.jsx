@@ -447,7 +447,7 @@ export function WeekDays({ days, onEdit, onDelete, onAdd, highlightFlagged = fal
                       ) : null}
                     </Text>
                     {e.billable ? (
-                      <Badge size="xs" variant="light" color="brand">
+                      <Badge size="xs" variant="light" color="gray">
                         Billable
                       </Badge>
                     ) : null}

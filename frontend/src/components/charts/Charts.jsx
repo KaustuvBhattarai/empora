@@ -1,388 +1,349 @@
-import { Anchor, Box, Group, Stack, Text } from '@mantine/core';
-import { useRef, useState } from 'react';
+import { Anchor, Group, Stack, Text } from '@mantine/core';
+import { useReducedMotion } from '@mantine/hooks';
+import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { compact, niceScale, useVizColors } from './palette';
-import { useElementWidth } from './useElementWidth';
 
-/** Charts draw at the card's real width (measured), so text stays 11 px on any screen (audit 03 CHT-1). */
-function useChartWidth() {
-  const [ref, measured] = useElementWidth();
-  return [ref, Math.max(200, measured || 640)];
-}
-
-/** How many category labels fit: about one per 56 px. */
-function labelEvery(n, plotW) {
-  return Math.max(1, Math.ceil(n / Math.max(2, Math.floor(plotW / 56))));
-}
-
-/** Small floating label that follows the hovered mark; text stays in ink colours, a swatch carries identity. */
-function HoverTip({ x, y, children }) {
-  return (
-    <Box
-      style={{
-        position: 'absolute',
-        left: `${x}%`,
-        top: y,
-        transform: `translate(${x > 70 ? '-100%' : x < 30 ? '0' : '-50%'}, -100%)`,
-        pointerEvents: 'none',
-        zIndex: 2,
-        background: 'var(--hj-raised, var(--mantine-color-body))',
-        border: '1px solid var(--hj-line)',
-        borderRadius: 8,
-        padding: '6px 10px',
-        boxShadow: '0 4px 14px rgba(0,0,0,.12)',
-        whiteSpace: 'nowrap',
-        // Never wider than a phone screen, so a tip near the edge cannot push the page sideways.
-        maxWidth: 'calc(100vw - 32px)',
-        overflow: 'hidden',
-      }}
-    >
-      {children}
-    </Box>
-  );
-}
-
-function TipRows({ title, rows, format }) {
-  return (
-    <Stack gap={2}>
-      <Text size="xs" fw={600}>
-        {title}
-      </Text>
-      {rows.map((r) => (
-        <Group key={r.label} gap={6} wrap="nowrap">
-          <span aria-hidden style={{ width: 8, height: 8, borderRadius: 2, background: r.color, display: 'inline-block' }} />
-          <Text size="xs" c="dimmed">
-            {r.label}
-          </Text>
-          <Text size="xs" fw={600} className="num" ml="auto">
-            {r.value === null ? '—' : format(r.value)}
-          </Text>
-        </Group>
-      ))}
-    </Stack>
-  );
-}
-
-function useHoverIndex(n, left, right, W) {
-  const ref = useRef(null);
-  const [i, setI] = useState(null);
-  const onMove = (e) => {
-    const box = ref.current?.getBoundingClientRect();
-    if (!box) return;
-    const x = ((e.clientX - box.left) / box.width) * W;
-    const idx = Math.floor(((x - left) / (W - left - right)) * n);
-    setI(idx >= 0 && idx < n ? idx : null);
-  };
-  return { ref, i, onMove, onLeave: () => setI(null) };
-}
-
-/**
- * Invisible, focusable hit areas over each column, for charts whose columns open something (audit 03 §4): a click, Enter
- * or Space calls `onColumnClick(index)`. `columnLabel(index)` is what a screen reader announces for the column.
+/*
+ * Charts (docs/design-system.md, "Charts"), drawn with Recharts. The plot is quiet so the data is the only loud thing:
+ * hairline horizontal grid, no axis lines, 11 px axis text, bars at most 24 px wide with a rounded data-end, 2 px
+ * lines, and a readout on hover and on keyboard focus. Every chart sits in a ChartCard, which holds the same numbers
+ * as a table.
  */
-function ColumnHits({ n, left, slot, top, height, onColumnClick, columnLabel, labels }) {
-  const [focus, setFocus] = useState(null);
-  return labels.slice(0, n).map((l, i) => (
-    <g key={`hit${i}`}>
-      {focus === i ? (
-        <rect
-          x={left + slot * i + 1}
-          y={top}
-          width={Math.max(2, slot - 2)}
-          height={height - top - 2}
-          fill="none"
-          stroke="var(--mantine-primary-color-filled)"
-          strokeWidth={2}
-          rx={4}
-        />
-      ) : null}
-      <rect
-        x={left + slot * i}
-        y={top}
-        width={slot}
-        height={height - top}
-        fill="transparent"
-        role="button"
-        tabIndex={0}
-        aria-label={columnLabel ? columnLabel(i) : l}
-        style={{ cursor: 'pointer', outline: 'none' }}
-        onClick={() => onColumnClick(i)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onColumnClick(i);
-          }
-        }}
-        onFocus={() => setFocus(i)}
-        onBlur={() => setFocus(null)}
-      />
-    </g>
-  ));
+
+/** The plot frame, the same for every chart, so the readouts and hit areas of a column chart can be laid over it. */
+const AXIS_W = 44;
+const AXIS_H = 26;
+const MARGIN = { top: 10, right: 8, bottom: 0, left: 0 };
+const TICK = { fontSize: 11, fill: 'var(--hj-muted)' };
+
+/**
+ * The readout of a hovered or focused mark: the value leads, the series name follows, and a short stroke of the
+ * series colour keys each row. Text stays in ink colours.
+ */
+export function ChartTip({ title, rows, format }) {
+  return (
+    <div className="hj-chart-tip">
+      <div className="hj-chart-tip-title">{title}</div>
+      {rows.map((r) => (
+        <div key={r.label} className="hj-chart-tip-row">
+          <i style={{ background: r.color }} aria-hidden />
+          <span>{r.label}</span>
+          <b className="num">{r.value === null || r.value === undefined ? '—' : format(r.value)}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Where a readout sits over column `i` of `n`: above the plot, kept inside the card at both edges. */
+function tipStyle(i, n) {
+  const at = (i + 0.5) / n;
+  return {
+    left: `calc(${AXIS_W}px + (100% - ${AXIS_W + MARGIN.right}px) * ${at})`,
+    transform: `translate(${at > 0.7 ? '-100%' : at < 0.3 ? '0' : '-50%'}, 0)`,
+  };
 }
 
 /**
- * Columns per month. Several series are drawn side by side, or stacked when `stacked`; bars have rounded data-ends on the
- * baseline side away, a 2px gap between neighbours, and a hover tooltip for the whole month.
+ * The hit areas of a column chart: one cell per category over the whole height of the plot, so a short bar is as easy
+ * to point at as a tall one. A cell shows the readout on hover and on keyboard focus. With `onPick` it is a button;
+ * with `hrefOf` a link; otherwise it only answers the pointer.
+ */
+function ColumnHits({ n, active, setActive, selected, onPick, hrefOf, labelOf }) {
+  return (
+    <div
+      className="hj-chart-hits"
+      style={{ left: AXIS_W, right: MARGIN.right, top: MARGIN.top, bottom: AXIS_H, gridTemplateColumns: `repeat(${Math.max(n, 1)}, 1fr)` }}
+      onPointerLeave={() => setActive(null)}
+    >
+      {Array.from({ length: n }, (_, i) => {
+        const common = {
+          className: 'hj-chart-hit',
+          'data-active': active === i || undefined,
+          'data-selected': selected === i || undefined,
+          onPointerEnter: () => setActive(i),
+          onFocus: () => setActive(i),
+          onBlur: () => setActive(null),
+        };
+        const href = hrefOf ? hrefOf(i) : null;
+        if (href)
+          return (
+            <Link key={i} {...common} to={href} aria-label={labelOf(i)}>
+              {null}
+            </Link>
+          );
+        if (onPick)
+          return <button key={i} {...common} type="button" aria-label={labelOf(i)} aria-pressed={selected === i} onClick={() => onPick(i)} />;
+        return <span key={i} {...common} aria-hidden />;
+      })}
+    </div>
+  );
+}
+
+/**
+ * One bar of a column chart: a rounded data-end and a square foot on the baseline. In a stack, only the top segment
+ * is rounded, and a 2 px gap in the surface colour separates each segment from the one under it.
+ */
+function ColumnShape({ x, y, width, height, fill, opacity, payload, keys, k, stacked }) {
+  if (!(height > 0) || !(width > 0)) return null;
+  const top = !stacked || keys.slice(k + 1).every((key) => !(payload[key] > 0));
+  const bottom = !stacked || keys.slice(0, k).every((key) => !(payload[key] > 0));
+  const h = Math.max(1, height - (bottom ? 0 : 2));
+  const r = top ? Math.min(4, width / 2, h) : 0;
+  return (
+    <path
+      d={`M${x},${y + h} V${y + r} Q${x},${y} ${x + r},${y} H${x + width - r} Q${x + width},${y} ${x + width},${y + r} V${y + h} Z`}
+      fill={fill}
+      opacity={opacity}
+    />
+  );
+}
+
+/**
+ * Columns per category (a month, a day). Several series stand side by side, or are stacked with `stacked`. `money`
+ * writes rupee amounts (lakh and crore on the axis).
  *
- * Drill-down (audit 03 §4): with `onColumnClick(index)` every column is a button (mouse, Enter or Space) announced as
- * `columnLabel(index)`; `selected` keeps one column highlighted (the month whose records are shown below the chart).
+ * Drill-down (audit 03 §4): with `onColumnClick(index)` every column is a button (pointer, Enter or Space) announced
+ * as `columnLabel(index)`; `selected` keeps one column marked (the month whose records are shown under the chart).
+ * `hrefFor(index)` makes a column a link instead.
  */
 export function ColumnChart({
   labels,
   series,
-  height = 200,
+  height = 220,
   stacked = false,
   money = false,
   format,
   ariaLabel,
   onColumnClick,
   columnLabel,
+  hrefFor,
   selected = null,
+  max,
+  suffix = '',
 }) {
   const c = useVizColors();
-  const [wref, W] = useChartWidth();
-  const left = 40;
-  const right = 6;
-  const top = 10;
-  const bottom = 24;
+  const still = useReducedMotion();
+  const [active, setActive] = useState(null);
   const n = labels.length;
-  const fmt = format ?? ((v) => (money ? `Rs ${Math.round(v).toLocaleString('en-IN')}` : v.toLocaleString('en-US')));
+  const fmt = format ?? ((v) => (money ? `Rs ${Math.round(v).toLocaleString('en-IN')}` : `${v.toLocaleString('en-US')}${suffix}`));
+  const keys = series.map((s) => s.key);
+  const colors = series.map((s, k) => s.color ?? c.series[k % c.series.length]);
+  const data = labels.map((label, i) => {
+    const row = { label };
+    for (const s of series) row[s.key] = Math.max(0, s.values[i] ?? 0);
+    return row;
+  });
   const sums = labels.map((_, i) =>
-    stacked ? series.reduce((s, x) => s + (x.values[i] ?? 0), 0) : Math.max(0, ...series.map((x) => x.values[i] ?? 0)),
+    stacked ? series.reduce((sum, s) => sum + Math.max(0, s.values[i] ?? 0), 0) : Math.max(0, ...series.map((s) => s.values[i] ?? 0)),
   );
-  const { top: maxV, ticks } = niceScale(Math.max(0, ...sums), {
-    integer: series.every((x) => x.values.every((v) => Number.isInteger(v ?? 0))),
-  });
-  const plotH = height - top - bottom;
-  const slot = (W - left - right) / Math.max(n, 1);
-  const groupW = Math.min(slot * 0.7, 46);
-  const barW = stacked ? groupW : Math.max(2, (groupW - (series.length - 1) * 2) / series.length);
-  const y = (v) => top + plotH - (v / maxV) * plotH;
-  const hover = useHoverIndex(n, left, right, W);
-  const colorOf = (s, k) => s.color ?? c.series[k % c.series.length];
-  const every = labelEvery(n, W - left - right);
+  const scale = max
+    ? { top: max, ticks: [0, max / 2, max] }
+    : niceScale(Math.max(0, ...sums), { integer: series.every((s) => s.values.every((v) => Number.isInteger(v ?? 0))) });
+  const interactive = Boolean(onColumnClick || hrefFor);
+  const labelOf = (i) => (columnLabel ? columnLabel(i) : `${labels[i]}: ${series.map((s) => `${s.label} ${fmt(s.values[i] ?? 0)}`).join(', ')}`);
   return (
-    <Box pos="relative" ref={wref}>
-      <svg
-        ref={hover.ref}
-        viewBox={`0 0 ${W} ${height}`}
-        width="100%"
-        role={onColumnClick ? 'group' : 'img'}
-        aria-label={ariaLabel}
-        onMouseMove={hover.onMove}
-        onMouseLeave={hover.onLeave}
-        style={{ display: 'block' }}
-      >
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} stroke={t === 0 ? c.axis : c.grid} strokeWidth={1} />
-            <text x={left - 6} y={y(t) + 3} textAnchor="end" fontSize={11} fill={c.muted}>
-              {compact(t, money)}
-            </text>
-          </g>
-        ))}
-        {labels.map((l, i) => {
-          const gx = left + slot * i + (slot - groupW) / 2;
-          return (
-            <g key={i}>
-              {selected === i ? (
-                <rect x={left + slot * i} y={top} width={slot} height={plotH} fill="var(--hj-selected)" rx={4} />
-              ) : hover.i === i ? (
-                <rect x={left + slot * i} y={top} width={slot} height={plotH} fill={c.grid} opacity={0.5} />
-              ) : null}
-              {series.map((s, k) => {
-                const v = s.values[i] ?? 0;
-                if (v <= 0) return null;
-                const base = stacked ? series.slice(0, k).reduce((sum, o) => sum + Math.max(0, o.values[i] ?? 0), 0) : 0;
-                const x = stacked ? gx : gx + k * (barW + 2);
-                const yTop = y(base + v);
-                // A 2px surface gap separates stacked segments.
-                const h = Math.max(1, y(base) - yTop - (base > 0 ? 2 : 0));
-                const r = Math.min(4, barW / 2, h);
-                const isTop = !stacked || series.slice(k + 1).every((o) => (o.values[i] ?? 0) <= 0);
-                return isTop ? (
-                  <path
-                    key={s.key}
-                    d={`M${x},${yTop + h} V${yTop + r} Q${x},${yTop} ${x + r},${yTop} H${x + barW - r} Q${x + barW},${yTop} ${x + barW},${yTop + r} V${yTop + h} Z`}
-                    fill={colorOf(s, k)}
-                  />
-                ) : (
-                  <rect key={s.key} x={x} y={yTop} width={barW} height={h} fill={colorOf(s, k)} />
-                );
-              })}
-              {i % every === 0 ? (
-                <text x={left + slot * i + slot / 2} y={height - 8} textAnchor="middle" fontSize={11} fill={c.muted}>
-                  {l}
-                </text>
-              ) : null}
-            </g>
-          );
-        })}
-        {onColumnClick ? (
-          <ColumnHits
-            n={n}
-            left={left}
-            slot={slot}
-            top={top}
-            height={height}
-            labels={labels}
-            onColumnClick={onColumnClick}
-            columnLabel={columnLabel}
+    <div className="hj-chart" style={{ height }} role={interactive ? 'group' : 'img'} aria-label={ariaLabel}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} margin={MARGIN} barGap={2} barCategoryGap="24%" accessibilityLayer={false}>
+          <CartesianGrid vertical={false} stroke={c.grid} />
+          <XAxis dataKey="label" height={AXIS_H} tickLine={false} axisLine={false} tick={TICK} interval="preserveStartEnd" minTickGap={10} />
+          <YAxis
+            width={AXIS_W}
+            domain={[0, scale.top]}
+            ticks={scale.ticks}
+            tickLine={false}
+            axisLine={false}
+            tick={TICK}
+            tickFormatter={(t) => `${compact(t, money)}${suffix && t !== 0 ? suffix : ''}`}
           />
-        ) : null}
-      </svg>
-      {hover.i !== null ? (
-        <HoverTip x={((left + slot * (hover.i + 0.5)) / W) * 100} y={top + 4}>
-          <TipRows
-            title={labels[hover.i]}
+          {series.map((s, k) => (
+            <Bar
+              key={s.key}
+              dataKey={s.key}
+              stackId={stacked ? 'stack' : undefined}
+              fill={colors[k]}
+              maxBarSize={24}
+              isAnimationActive={!still}
+              animationDuration={520}
+              shape={(p) => <ColumnShape {...p} keys={keys} k={k} stacked={stacked} opacity={s.fade ? s.fade(p.index) : undefined} />}
+            />
+          ))}
+        </BarChart>
+      </ResponsiveContainer>
+      <ColumnHits
+        n={n}
+        active={active}
+        setActive={setActive}
+        selected={selected}
+        onPick={onColumnClick}
+        hrefOf={hrefFor}
+        labelOf={labelOf}
+      />
+      {active !== null && active < n ? (
+        <div className="hj-chart-tip-at" style={tipStyle(active, n)}>
+          <ChartTip
+            title={labels[active]}
             format={fmt}
-            rows={series.map((s, k) => ({ label: s.label, value: s.values[hover.i] ?? null, color: colorOf(s, k) }))}
+            rows={series.map((s, k) => ({ label: s.label, value: s.values[active] ?? null, color: colors[k] }))}
           />
-        </HoverTip>
+        </div>
       ) : null}
-    </Box>
+    </div>
   );
 }
 
-/** Lines over months with ≥8px markers and a crosshair tooltip; gaps where a month has no value. */
-export function LineChart({ labels, series, height = 200, suffix = '', format, ariaLabel, minZero = true }) {
+function LineTip({ active, payload, label, format, colors }) {
+  if (!active || !payload?.length) return null;
+  return <ChartTip title={label} format={format} rows={payload.map((p, k) => ({ label: p.name, value: p.value ?? null, color: colors[p.dataKey] ?? colors[k] }))} />;
+}
+
+/**
+ * Lines over time, with a crosshair readout that lists every series (pointer, or the arrow keys once the chart has
+ * focus). A single series gets a soft wash under its line; several stay plain lines so they never muddy each other.
+ * A month without a value is a gap, and a value with no neighbours still shows as a point.
+ */
+export function LineChart({ labels, series, height = 220, suffix = '', format, ariaLabel }) {
   const c = useVizColors();
-  const [wref, W] = useChartWidth();
-  const left = 40;
-  const right = 10;
-  const top = 12;
-  const bottom = 24;
-  const n = labels.length;
+  const still = useReducedMotion();
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, '');
   const fmt = format ?? ((v) => `${v.toLocaleString('en-US')}${suffix}`);
-  const all = series.flatMap((s) => s.values.filter((v) => v !== null));
-  const { top: maxV, ticks } = niceScale(Math.max(minZero ? 0 : Math.min(...all, 0), ...all, 0), {
-    integer: all.every((v) => Number.isInteger(v)),
+  const colors = series.map((s, k) => s.color ?? c.series[k % c.series.length]);
+  const colorByKey = Object.fromEntries(series.map((s, k) => [s.key, colors[k]]));
+  const data = labels.map((label, i) => {
+    const row = { label };
+    for (const s of series) row[s.key] = s.values[i] ?? null;
+    return row;
   });
-  const plotH = height - top - bottom;
-  const slot = (W - left - right) / Math.max(n, 1);
-  const x = (i) => left + slot * i + slot / 2;
-  const y = (v) => top + plotH - (v / maxV) * plotH;
-  const hover = useHoverIndex(n, left, right, W);
-  const colorOf = (s, k) => s.color ?? c.series[k % c.series.length];
-  const every = labelEvery(n, W - left - right);
+  const all = series.flatMap((s) => s.values.filter((v) => v !== null && v !== undefined));
+  const scale = niceScale(Math.max(0, ...all), { integer: all.every((v) => Number.isInteger(v)) });
+  const wash = series.length === 1;
+  const few = labels.length <= 14;
   return (
-    <Box pos="relative" ref={wref}>
-      <svg
-        ref={hover.ref}
-        viewBox={`0 0 ${W} ${height}`}
-        width="100%"
-        role="img"
-        aria-label={ariaLabel}
-        onMouseMove={hover.onMove}
-        onMouseLeave={hover.onLeave}
-        style={{ display: 'block' }}
-      >
-        {ticks.map((t) => (
-          <g key={t}>
-            <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} stroke={t === 0 ? c.axis : c.grid} strokeWidth={1} />
-            <text x={left - 6} y={y(t) + 3} textAnchor="end" fontSize={11} fill={c.muted}>
-              {compact(t)}
-              {suffix && t !== 0 ? suffix : ''}
-            </text>
-          </g>
-        ))}
-        {hover.i !== null ? <line x1={x(hover.i)} x2={x(hover.i)} y1={top} y2={top + plotH} stroke={c.axis} strokeDasharray="3 3" /> : null}
-        {series.map((s, k) => {
-          const segs = [];
-          let cur = '';
-          s.values.forEach((v, i) => {
-            if (v === null) {
-              if (cur) segs.push(cur);
-              cur = '';
-            } else cur += `${cur ? 'L' : 'M'}${x(i)},${y(v)} `;
-          });
-          if (cur) segs.push(cur);
-          return (
-            <g key={s.key}>
-              {segs.map((d, j) => (
-                <path key={j} d={d} fill="none" stroke={colorOf(s, k)} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-              ))}
-              {s.values.map((v, i) =>
-                v === null ? null : (
-                  <circle key={i} cx={x(i)} cy={y(v)} r={hover.i === i ? 5 : 4} fill={colorOf(s, k)} stroke={c.surface} strokeWidth={2} />
-                ),
-              )}
-            </g>
-          );
-        })}
-        {labels.map((l, i) =>
-          i % every === 0 ? (
-            <text key={i} x={x(i)} y={height - 8} textAnchor="middle" fontSize={11} fill={c.muted}>
-              {l}
-            </text>
-          ) : null,
-        )}
-      </svg>
-      {hover.i !== null ? (
-        <HoverTip x={(x(hover.i) / W) * 100} y={top + 4}>
-          <TipRows
-            title={labels[hover.i]}
-            format={fmt}
-            rows={series.map((s, k) => ({ label: s.label, value: s.values[hover.i] ?? null, color: colorOf(s, k) }))}
+    <div className="hj-chart" style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={data} margin={MARGIN} title={ariaLabel}>
+          <defs>
+            {colors.map((color, k) => (
+              <linearGradient key={k} id={`${uid}w${k}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor={color} stopOpacity={0.24} />
+                <stop offset="1" stopColor={color} stopOpacity={0} />
+              </linearGradient>
+            ))}
+          </defs>
+          <CartesianGrid vertical={false} stroke={c.grid} />
+          <XAxis
+            dataKey="label"
+            height={AXIS_H}
+            tickLine={false}
+            axisLine={false}
+            tick={TICK}
+            interval="preserveStartEnd"
+            minTickGap={10}
+            padding={{ left: 14, right: 14 }}
           />
-        </HoverTip>
-      ) : null}
-    </Box>
+          <YAxis
+            width={AXIS_W}
+            domain={[0, scale.top]}
+            ticks={scale.ticks}
+            tickLine={false}
+            axisLine={false}
+            tick={TICK}
+            tickFormatter={(t) => `${compact(t)}${suffix && t !== 0 ? suffix : ''}`}
+          />
+          <Tooltip
+            content={<LineTip format={fmt} colors={colorByKey} />}
+            cursor={{ stroke: 'var(--hj-line-strong)', strokeWidth: 1 }}
+            isAnimationActive={false}
+            offset={14}
+            wrapperStyle={{ outline: 'none', zIndex: 3 }}
+          />
+          {series.map((s, k) => (
+            <Area
+              key={s.key}
+              type="monotone"
+              dataKey={s.key}
+              name={s.label}
+              stroke={colors[k]}
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill={wash ? `url(#${uid}w${k})` : 'none'}
+              fillOpacity={1}
+              connectNulls={false}
+              isAnimationActive={!still}
+              animationDuration={640}
+              activeDot={{ r: 5, fill: colors[k], stroke: c.surface, strokeWidth: 2 }}
+              dot={({ cx, cy, index }) => {
+                const v = s.values[index];
+                const lone = (s.values[index - 1] ?? null) === null && (s.values[index + 1] ?? null) === null;
+                if (v === null || v === undefined || cy === null || cy === undefined || !(few || lone)) return <g key={index} />;
+                return <circle key={index} cx={cx} cy={cy} r={4} fill={colors[k]} stroke={c.surface} strokeWidth={2} />;
+              }}
+            />
+          ))}
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
   );
 }
 
-/** Part-to-whole for a few categories: a ring with a 2px surface gap between segments, the total in the middle and a labelled legend. */
+/**
+ * Part of a whole for a few categories: a ring with a gap between its segments, the total in the middle, and a list
+ * that names every part with its count and share. Pointing at a segment or its row brings that part forward.
+ */
 export function Donut({ data, size = 160, centerLabel, ariaLabel }) {
   const c = useVizColors();
+  const still = useReducedMotion();
   const [hover, setHover] = useState(null);
-  const total = data.reduce((s, d) => s + d.count, 0);
-  const r = 60;
-  const stroke = 18;
-  const circ = 2 * Math.PI * r;
-  let offset = 0;
+  const total = data.reduce((sum, d) => sum + d.count, 0);
+  const parts = data.map((d, i) => ({ ...d, i })).filter((d) => d.count > 0);
+  const colorOf = (i) => c.series[i % c.series.length];
   return (
     <Group gap="lg" wrap="wrap" align="center">
-      <svg viewBox="0 0 160 160" width={size} height={size} role="img" aria-label={ariaLabel} style={{ flex: 'none' }}>
-        <circle cx={80} cy={80} r={r} fill="none" stroke={c.grid} strokeWidth={stroke} />
-        {total > 0
-          ? data.map((d, i) => {
-              if (!d.count) return null;
-              const len = (d.count / total) * circ;
-              const gap = data.filter((x) => x.count > 0).length > 1 ? 2 : 0;
-              const el = (
-                <circle
-                  key={d.label}
-                  cx={80}
-                  cy={80}
-                  r={r}
-                  fill="none"
-                  stroke={c.series[i % c.series.length]}
-                  strokeWidth={hover === i ? stroke + 4 : stroke}
-                  strokeDasharray={`${Math.max(0, len - gap)} ${circ}`}
-                  strokeDashoffset={-offset}
-                  transform="rotate(-90 80 80)"
-                  onMouseEnter={() => setHover(i)}
-                  onMouseLeave={() => setHover(null)}
-                  style={{ cursor: 'default' }}
-                >
-                  <title>{`${d.label}: ${d.count}`}</title>
-                </circle>
-              );
-              offset += len;
-              return el;
-            })
-          : null}
-        <text x={80} y={78} textAnchor="middle" fontSize={22} fontWeight={700} fill={c.text}>
-          {hover !== null ? data[hover].count : total}
-        </text>
-        <text x={80} y={96} textAnchor="middle" fontSize={11} fill={c.muted}>
-          {hover !== null ? data[hover].label : centerLabel}
-        </text>
-      </svg>
-      <Stack gap={4} style={{ flex: 1, minWidth: 140 }}>
+      <div className="hj-chart hj-donut" style={{ width: size, height: size, flex: 'none' }} role="img" aria-label={ariaLabel}>
+        <PieChart width={size} height={size} accessibilityLayer={false}>
+          <Pie
+            data={parts.length ? parts : [{ label: '', count: 1, i: -1 }]}
+            dataKey="count"
+            nameKey="label"
+            cx="50%"
+            cy="50%"
+            innerRadius={size * 0.34}
+            outerRadius={size * 0.47}
+            startAngle={90}
+            endAngle={-270}
+            paddingAngle={parts.length > 1 ? 2.5 : 0}
+            cornerRadius={parts.length > 1 ? 4 : 0}
+            stroke="none"
+            isAnimationActive={!still}
+            animationDuration={640}
+            onMouseEnter={(_, idx) => setHover(parts[idx]?.i ?? null)}
+            onMouseLeave={() => setHover(null)}
+          >
+            {(parts.length ? parts : [{ i: -1 }]).map((d) => (
+              <Cell key={d.i} fill={d.i < 0 ? 'var(--hj-fill)' : colorOf(d.i)} opacity={hover === null || hover === d.i ? 1 : 0.35} />
+            ))}
+          </Pie>
+        </PieChart>
+        <div className="hj-donut-center">
+          <b>{hover !== null ? data[hover].count : total}</b>
+          <span>{hover !== null ? data[hover].label : centerLabel}</span>
+        </div>
+      </div>
+      <Stack gap={6} style={{ flex: 1, minWidth: 140 }}>
         {data.map((d, i) => (
-          <Group key={d.label} gap={8} wrap="nowrap" onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
-            <span aria-hidden style={{ width: 10, height: 10, borderRadius: 3, background: c.series[i % c.series.length], flex: 'none' }} />
+          <Group
+            key={d.label}
+            gap={8}
+            wrap="nowrap"
+            onMouseEnter={() => setHover(i)}
+            onMouseLeave={() => setHover(null)}
+            style={{ opacity: hover === null || hover === i ? 1 : 0.55 }}
+          >
+            <span aria-hidden style={{ width: 8, height: 8, borderRadius: 3, background: colorOf(i), flex: 'none' }} />
             <Text size="sm" style={{ flex: 1 }}>
               {d.label}
             </Text>
@@ -400,8 +361,8 @@ export function Donut({ data, size = 160, centerLabel, ariaLabel }) {
 }
 
 /**
- * Ranked categories as horizontal bars with the value written at the end of each bar. A row with `to` (a path with its
- * filters) is a link to the records it counts (audit 03 §4); `linkLabel(row)` is its accessible name.
+ * Ranked categories as thin horizontal bars, the value written at the end of each row. A row with `to` (a path with
+ * its filters) is a link to the records it counts (audit 03 §4); `linkLabel(row)` is its accessible name.
  */
 export function HBars({ data, format, color, max: maxRows = 10, linkLabel }) {
   const c = useVizColors();
@@ -409,22 +370,20 @@ export function HBars({ data, format, color, max: maxRows = 10, linkLabel }) {
   const max = Math.max(1, ...rows.map((d) => d.value));
   const fmt = format ?? ((n) => n.toLocaleString('en-US'));
   return (
-    <Stack gap={8}>
+    <Stack gap={10}>
       {rows.map((d) => {
         const body = (
           <>
-            <Group justify="space-between" gap="xs" wrap="nowrap" align="flex-start" mb={3}>
-              <Text size="xs" c={d.to ? 'var(--mantine-color-anchor)' : undefined} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+            <Group justify="space-between" gap="xs" wrap="nowrap" align="flex-start" mb={5}>
+              <Text size="sm" c={d.to ? 'var(--mantine-color-anchor)' : undefined} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                 {d.label}
               </Text>
-              <Text size="xs" fw={600} className="num" style={{ flex: 'none' }}>
+              <Text size="sm" fw={600} className="num" style={{ flex: 'none' }}>
                 {fmt(d.value)}
               </Text>
             </Group>
-            <div style={{ height: 8, borderRadius: 4, background: c.grid }}>
-              <div
-                style={{ width: `${Math.max(1.5, (d.value / max) * 100)}%`, height: 8, borderRadius: 4, background: color ?? c.series[0] }}
-              />
+            <div className="hj-hbar">
+              {d.value > 0 ? <div style={{ width: `${Math.max(1.5, (d.value / max) * 100)}%`, background: color ?? c.series[0] }} /> : null}
             </div>
           </>
         );
@@ -433,9 +392,10 @@ export function HBars({ data, format, color, max: maxRows = 10, linkLabel }) {
             key={d.label}
             component={Link}
             to={d.to}
-            underline="hover"
+            underline="never"
             c="inherit"
             display="block"
+            className="hj-hbar-link"
             title={`${d.label}: ${fmt(d.value)}`}
             aria-label={linkLabel ? linkLabel(d) : `${d.label}: ${fmt(d.value)}`}
           >

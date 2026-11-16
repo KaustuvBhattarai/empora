@@ -167,7 +167,7 @@ function ReviewBody({ d, reload }) {
               <Text size="sm" c="dimmed">
                 Final rating
               </Text>
-              <Text fw={700} size="xl" c="brand.7">
+              <Text fw={700} size="xl" c="brand">
                 {ratingLabel(d.review.final_rating, labels)}
               </Text>
             </div>

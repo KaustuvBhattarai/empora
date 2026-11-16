@@ -224,7 +224,7 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
                         {signed(r.rounding)}
                       </Table.Td>
                     ) : null}
-                    <Table.Td ta="right" className="num" fw={700} c="brand">
+                    <Table.Td ta="right" className="num" fw={700}>
                       {m(r.net)}
                       {r.flags?.includes('PayHeld') ? (
                         <Text size="xs" c="orange" fw={500}>
@@ -282,7 +282,7 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
                       {signed(t.rounding)}
                     </Table.Th>
                   ) : null}
-                  <Table.Th ta="right" className="num" c="brand">
+                  <Table.Th ta="right" className="num">
                     {m(t.net)}
                   </Table.Th>
                   {employer.map((c) => (

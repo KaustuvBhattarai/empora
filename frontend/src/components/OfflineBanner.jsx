@@ -38,7 +38,7 @@ export function OfflineBanner() {
       py={6}
       role="status"
       style={{
-        background: online ? 'var(--hj-hydro-soft)' : 'var(--mantine-color-orange-light)',
+        background: online ? 'var(--mantine-color-green-light)' : 'var(--mantine-color-orange-light)',
         borderBottom: '1px solid var(--hj-line)',
       }}
     >

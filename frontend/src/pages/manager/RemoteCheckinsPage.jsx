@@ -56,7 +56,7 @@ function CheckinCard({ p, onOpen }) {
               {p.designation ? ` · ${p.designation}` : ''}
             </Text>
           </div>
-          <Badge variant="light" color={p.direction === 'in' ? 'brand' : 'gray'} style={{ flex: 'none' }}>
+          <Badge variant="light" color={p.direction === 'in' ? 'green' : 'gray'} style={{ flex: 'none' }}>
             {dirLabel(p.direction)} {fmtTime(p.punched_at)}
           </Badge>
         </Group>

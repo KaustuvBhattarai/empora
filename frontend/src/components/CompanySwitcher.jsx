@@ -31,23 +31,16 @@ export function CompanySwitcher({ compact }) {
     <Menu position={compact ? 'bottom-end' : 'bottom-start'} width={280} shadow="md" offset={6}>
       <Menu.Target>
         <UnstyledButton
-          className="hj-company-switch"
+          className={compact ? 'hj-company-switch hj-glass-control' : 'hj-company-switch'}
+          data-wide={compact ? undefined : true}
           aria-label={`Working in ${active.name}. Switch company`}
-          px={10}
-          py={compact ? 0 : 8}
-          h={compact ? 36 : undefined}
-          w={compact ? undefined : '100%'}
-          style={{
-            borderRadius: 'var(--hj-radius-control)',
-            border: '1px solid var(--hj-line)',
-            background: 'var(--hj-surface)',
-            maxWidth: compact ? 260 : undefined,
-            display: 'inline-flex',
-            alignItems: 'center',
-          }}
+          px={compact ? 14 : 12}
+          py={compact ? 0 : 10}
+          h={compact ? 44 : undefined}
+          style={{ maxWidth: compact ? 260 : undefined }}
         >
           <Group gap={8} wrap="nowrap">
-            {busy ? <Loader size={16} /> : <IconBuildingSkyscraper size={17} stroke={1.6} color="var(--hj-muted)" />}
+            {busy ? <Loader size={16} /> : <IconBuildingSkyscraper size={17} stroke={1.7} aria-hidden />}
             <div style={{ minWidth: 0, flex: 1 }}>
               {/* The header form is one line (full name on hover and in the menu); the drawer form wraps. */}
               <Text size="sm" fw={500} truncate={compact ? 'end' : undefined} lh={1.25} title={compact ? active.name : undefined}>
@@ -60,7 +53,7 @@ export function CompanySwitcher({ compact }) {
                 </Text>
               )}
             </div>
-            <IconSelector size={15} color="var(--hj-muted)" />
+            <IconSelector size={15} color="var(--hj-text-3)" aria-hidden />
           </Group>
         </UnstyledButton>
       </Menu.Target>

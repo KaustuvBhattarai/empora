@@ -32,15 +32,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { TaskDrawer } from './TaskDrawer';
-
-const initials = (name) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((w) => w[0])
-    .join('')
-    .slice(0, 2)
-    .toUpperCase();
+import { PersonAvatar } from '../../components/people/PersonAvatar';
 
 function TaskCard({ t, onOpen, onDragStart }) {
   const today = todayNpt();
@@ -110,9 +102,7 @@ function TaskCard({ t, onOpen, onDragStart }) {
           <Avatar.Group spacing={6}>
             {t.assignees.slice(0, 3).map((a) => (
               <Tooltip key={a.userId} label={a.name}>
-                <Avatar size={22} radius="xl" color="brand">
-                  {initials(a.name)}
-                </Avatar>
+                <PersonAvatar name={a.name} size={22} />
               </Tooltip>
             ))}
           </Avatar.Group>

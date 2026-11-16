@@ -75,7 +75,8 @@ function SiblingMenu({ module, pages, current }) {
           {at >= 0 ? (
             <span style={{ display: 'inline-flex', gap: 8, alignItems: 'baseline' }}>
               <span>{pages[at].label}</span>
-              <span style={{ color: 'var(--hj-muted)', fontWeight: 400, fontSize: 'var(--mantine-font-size-xs)' }}>
+              {/* On a gray fill, secondary text is the darker step: the muted one falls under 4.5:1 there. */}
+              <span style={{ color: 'var(--hj-text-2)', fontWeight: 400, fontSize: 'var(--mantine-font-size-xs)' }}>
                 {`${at + 1} of ${pages.length} in ${module.label}`}
               </span>
             </span>

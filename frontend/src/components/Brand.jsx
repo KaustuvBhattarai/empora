@@ -31,7 +31,7 @@ export function Brandmark({ size = 24, title }) {
   );
 }
 
-/** The "corevalley" lettering: "core" in the text colour, "valley" in brand green. Always decorative. */
+/** The "corevalley" lettering: "core" in the text colour, "valley" in the logo's green. Always decorative. */
 export function Wordmark({ height = 14 }) {
   return (
     <svg
@@ -57,34 +57,34 @@ export function Wordmark({ height = 14 }) {
 }
 
 /**
- * The product lockup: CoreValley's mark and lettering, then the product name. CoreValley makes Hajiri; the employer
- * using it is never named here. `height` is the mark's height; `product={false}` leaves the product name out.
- * The lockup is an image named "CoreValley Hajiri"; inside a link, give the link its own name and pass `decorative`.
+ * The product lockup: CoreValley's mark and lettering (the official artwork, in its own colours), then the product
+ * name in the app's typeface. CoreValley makes Hajiri; the employer using it is never named here. `height` is the
+ * mark's height; `product={false}` leaves the product name out; `wordmark={false}` leaves the lettering out (tight
+ * places such as a phone toolbar). The lockup is an image named "CoreValley Hajiri"; inside a link, give the link its
+ * own name and pass `decorative`.
  */
-export function Brand({ height = 22, product = true, decorative = false }) {
+export function Brand({ height = 22, product = true, wordmark = true, decorative = false }) {
   const label = product ? 'CoreValley Hajiri' : 'CoreValley';
   return (
     <span
       role={decorative ? undefined : 'img'}
       aria-label={decorative ? undefined : label}
       aria-hidden={decorative ? true : undefined}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: Math.round(height * 0.3), color: 'var(--mantine-color-text)' }}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: Math.round(height * 0.36), color: 'inherit' }}
     >
-      <span style={{ display: 'inline-flex', alignItems: 'center', gap: Math.round(height * 0.16) }}>
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: Math.round(height * 0.2) }}>
         <Brandmark size={height} />
-        <Wordmark height={Math.round(height * 0.6)} />
+        {wordmark ? <Wordmark height={Math.round(height * 0.56)} /> : null}
       </span>
       {product ? (
         <span
-          className="mono"
           style={{
-            fontSize: Math.max(11, Math.round(height * 0.46)),
+            fontSize: Math.max(13, Math.round(height * 0.64)),
             fontWeight: 600,
-            letterSpacing: '0.14em',
-            textTransform: 'uppercase',
-            color: 'var(--hj-muted)',
-            paddingLeft: Math.round(height * 0.3),
-            borderLeft: '1px solid var(--hj-line-strong)',
+            letterSpacing: '-0.01em',
+            color: 'inherit',
+            paddingLeft: wordmark ? Math.round(height * 0.36) : 0,
+            borderLeft: wordmark ? '1px solid color-mix(in srgb, currentColor 28%, transparent)' : 0,
             lineHeight: 1.2,
           }}
         >

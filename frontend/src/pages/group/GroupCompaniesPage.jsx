@@ -248,7 +248,7 @@ export default function GroupCompaniesPage() {
             header: 'Company',
             render: (c) => (
               <Group gap="sm" wrap="nowrap">
-                <Avatar src={c.logoDataUrl} size={32} radius="sm" color="brand" variant="light">
+                <Avatar src={c.logoDataUrl} size={32} radius="sm" color="gray" variant="light">
                   {c.code.slice(0, 2)}
                 </Avatar>
                 <div style={{ minWidth: 0 }}>

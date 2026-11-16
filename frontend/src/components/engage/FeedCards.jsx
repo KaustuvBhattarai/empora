@@ -5,6 +5,7 @@ import { engage } from '../../api/engage';
 import { fmtDate, fmtDateShort, relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { SocialBar } from './Social';
+import { PersonAvatar } from '../people/PersonAvatar';
 
 export const initials = (name) =>
   name
@@ -19,9 +20,7 @@ export function KudosCard({ k, onRemoved }) {
     <Paper withBorder p="md" radius="lg">
       <Group justify="space-between" align="flex-start" wrap="nowrap" gap="sm">
         <Group gap="sm" wrap="nowrap" align="flex-start" style={{ minWidth: 0 }}>
-          <Avatar radius="xl" color="brand" size={38}>
-            {initials(k.giver.name)}
-          </Avatar>
+          <PersonAvatar name={k.giver.name} size={38} />
           <div style={{ minWidth: 0 }}>
             <Text size="sm">
               <Text span fw={600}>

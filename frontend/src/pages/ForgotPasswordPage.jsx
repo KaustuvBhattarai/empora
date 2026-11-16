@@ -1,9 +1,9 @@
-import { Alert, Anchor, Button, Loader, Stack, Text, TextInput, Title } from '@mantine/core';
-import { IconAlertCircle } from '@tabler/icons-react';
+import { Alert, Anchor, Button, Loader, Stack, Text } from '@mantine/core';
+import { IconAlertCircle, IconMail, IconMailCheck } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { auth as authApi } from '../api';
-import { AuthLayout } from '../components/AuthLayout';
+import { AuthField, AuthHeading, AuthLayout } from '../components/AuthLayout';
 import { resetError } from '../lib/recovery';
 
 /**
@@ -45,7 +45,7 @@ export default function ForgotPasswordPage() {
   };
 
   const back = (
-    <Anchor component={Link} to="/login" size="sm" c="dimmed">
+    <Anchor component={Link} to="/login" size="sm">
       Back to sign in
     </Anchor>
   );
@@ -63,15 +63,10 @@ export default function ForgotPasswordPage() {
   if (!offered) {
     return (
       <AuthLayout title="Forgot password" below={back}>
-        <Stack gap="md">
-          <Title order={1} fz={24}>
-            Forgot your password?
-          </Title>
-          <Text size="sm" c="dimmed">
-            Ask your HR team to reset it. They give you a temporary password or a link, each good for one use, and you then choose your own
-            password.
-          </Text>
-        </Stack>
+        <AuthHeading title="Forgot your password?">
+          Ask your HR team to reset it. They give you a temporary password or a link, each good for one use, and you then choose your own
+          password.
+        </AuthHeading>
       </AuthLayout>
     );
   }
@@ -79,38 +74,28 @@ export default function ForgotPasswordPage() {
   if (sent) {
     return (
       <AuthLayout title="Check your email" below={back}>
-        <Stack gap="md">
-          <Title order={1} fz={24}>
-            Check your email
-          </Title>
-          <Text size="sm" c="dimmed">
-            {sent}
-          </Text>
-        </Stack>
+        <AuthHeading title="Check your email" icon={<IconMailCheck size={26} stroke={1.6} />}>
+          {sent}
+        </AuthHeading>
       </AuthLayout>
     );
   }
 
   return (
     <AuthLayout title="Forgot password" below={back}>
-      <Stack gap="lg" component="form" onSubmit={submit}>
-        <div>
-          <Title order={1} fz={24}>
-            Forgot your password?
-          </Title>
-          <Text c="dimmed" size="sm" mt={6}>
-            Type your work email. If it belongs to an account here, we send it a link to choose a new password.
-          </Text>
-        </div>
+      <form className="hj-auth-form" onSubmit={submit}>
+        <AuthHeading title="Forgot your password?">
+          Type your work email. If it belongs to an account here, we send it a link to choose a new password.
+        </AuthHeading>
         {error ? (
-          <Alert role="alert" color="red" variant="light" radius="md" icon={<IconAlertCircle size={18} stroke={1.8} />}>
+          <Alert role="alert" color="red" variant="light" icon={<IconAlertCircle size={18} stroke={1.8} />}>
             {error}
           </Alert>
         ) : null}
-        <TextInput
+        <AuthField
+          icon={<IconMail size={18} stroke={1.7} aria-hidden />}
           label="Work email"
           type="email"
-          placeholder="name@company.com"
           autoComplete="username"
           inputMode="email"
           autoCapitalize="none"
@@ -119,15 +104,14 @@ export default function ForgotPasswordPage() {
           onChange={(e) => setEmail(e.currentTarget.value)}
           required
           autoFocus
-          size="md"
         />
-        <Button type="submit" loading={busy} size="md" fullWidth>
+        <Button type="submit" loading={busy} className="hj-auth-submit" fullWidth>
           Send reset link
         </Button>
-        <Text size="xs" c="dimmed">
+        <Text size="xs" className="hj-auth-note" ta="center">
           No work email, or nothing arrives? Ask your HR team: they can reset your password.
         </Text>
-      </Stack>
+      </form>
     </AuthLayout>
   );
 }

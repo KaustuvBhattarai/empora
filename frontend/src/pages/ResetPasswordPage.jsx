@@ -1,10 +1,10 @@
-import { Alert, Anchor, Button, Loader, PasswordInput, Stack, Text, Title } from '@mantine/core';
-import { IconAlertCircle, IconCircleCheck } from '@tabler/icons-react';
+import { Alert, Anchor, Button, Loader, Stack, Text } from '@mantine/core';
+import { IconAlertCircle, IconCircleCheck, IconLinkOff, IconLock, IconLockCheck } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { auth as authApi } from '../api';
 import { useAuth } from '../auth/AuthProvider';
-import { AuthLayout } from '../components/AuthLayout';
+import { AuthField, AuthHeading, AuthLayout } from '../components/AuthLayout';
 import { newPasswordProblem, resetError, tokenFromHash } from '../lib/recovery';
 
 function ErrorNote({ children }) {
@@ -82,7 +82,7 @@ export default function ResetPasswordPage() {
   };
 
   const back = (
-    <Anchor component={Link} to="/login" size="sm" c="dimmed">
+    <Anchor component={Link} to="/login" size="sm">
       Back to sign in
     </Anchor>
   );
@@ -100,20 +100,17 @@ export default function ResetPasswordPage() {
   if (stage === 'invalid') {
     return (
       <AuthLayout title="Link no longer works" below={back}>
-        <Stack gap="md">
-          <Title order={1} fz={24}>
-            This link no longer works
-          </Title>
-          <Text size="sm" c="dimmed">
+        <div className="hj-auth-form">
+          <AuthHeading title="This link no longer works" icon={<IconLinkOff size={26} stroke={1.6} />}>
             {error ?? 'The link is incomplete. Open it again from your email, or copy the whole address into the browser.'}
-          </Text>
-          <Text size="sm" c="dimmed">
+          </AuthHeading>
+          <Text size="sm" className="hj-auth-note" ta="center">
             Ask for a new link, or ask your HR team to reset your password.
           </Text>
-          <Button component={Link} to="/forgot-password" variant="default" size="md" fullWidth>
+          <Button component={Link} to="/forgot-password" className="hj-auth-submit" fullWidth>
             Ask for a new link
           </Button>
-        </Stack>
+        </div>
       </AuthLayout>
     );
   }
@@ -121,44 +118,37 @@ export default function ResetPasswordPage() {
   if (stage === 'done') {
     return (
       <AuthLayout title="Password changed">
-        <Stack gap="md">
-          <IconCircleCheck size={36} stroke={1.6} color="var(--mantine-color-teal-6)" aria-hidden />
-          <Title order={1} fz={24}>
-            Password changed
-          </Title>
-          <Text size="sm" c="dimmed">
+        <div className="hj-auth-form">
+          <AuthHeading title="Password changed" icon={<IconCircleCheck size={28} stroke={1.6} color="var(--hj-success-text)" />}>
             Every device signed in to your account has been signed out. Sign in with your new password; if you use two-step sign-in, you
             still need your code.
-          </Text>
-          <Button component={Link} to="/login" size="md" fullWidth>
+          </AuthHeading>
+          <Button component={Link} to="/login" className="hj-auth-submit" fullWidth>
             Sign in
           </Button>
-        </Stack>
+        </div>
       </AuthLayout>
     );
   }
 
   return (
     <AuthLayout title="Choose a new password" below={back}>
-      <Stack gap="lg" component="form" onSubmit={submit}>
-        <div>
-          <Title order={1} fz={24}>
-            Choose a new password
-          </Title>
-          <Text size="sm" c="dimmed" mt={6}>
-            {email ? (
-              <>
-                For the account <b style={{ overflowWrap: 'anywhere' }}>{email}</b>. You sign in with this email afterwards.
-              </>
-            ) : (
-              'You sign in with your new password afterwards.'
-            )}
-          </Text>
-        </div>
+      <form className="hj-auth-form" onSubmit={submit}>
+        <AuthHeading title="Choose a new password" icon={<IconLockCheck size={26} stroke={1.6} />}>
+          {email ? (
+            <>
+              For the account <b style={{ overflowWrap: 'anywhere' }}>{email}</b>. You sign in with this email afterwards.
+            </>
+          ) : (
+            'You sign in with your new password afterwards.'
+          )}
+        </AuthHeading>
         <ErrorNote>{error}</ErrorNote>
         {/* Lets password managers save the new password under the right account. */}
         <input type="email" name="username" autoComplete="username" value={email} readOnly hidden />
-        <PasswordInput
+        <AuthField
+          password
+          icon={<IconLock size={18} stroke={1.7} aria-hidden />}
           label="New password"
           description="At least 12 characters. A short sentence is easy to remember and hard to guess."
           value={next}
@@ -166,24 +156,24 @@ export default function ResetPasswordPage() {
           required
           autoFocus
           autoComplete="new-password"
-          size="md"
           visibilityToggleButtonProps={{ 'aria-label': 'Show new password' }}
           visibilityToggleFocusable
         />
-        <PasswordInput
+        <AuthField
+          password
+          icon={<IconLock size={18} stroke={1.7} aria-hidden />}
           label="Repeat new password"
           value={again}
           onChange={(e) => setAgain(e.currentTarget.value)}
           required
           autoComplete="new-password"
-          size="md"
           visibilityToggleButtonProps={{ 'aria-label': 'Show repeated password' }}
           visibilityToggleFocusable
         />
-        <Button type="submit" loading={busy} size="md" fullWidth>
+        <Button type="submit" loading={busy} className="hj-auth-submit" fullWidth>
           Save new password
         </Button>
-      </Stack>
+      </form>
     </AuthLayout>
   );
 }

@@ -55,7 +55,7 @@ export function MyChangeRequests({ q, onChanged }) {
           </Group>
           <ChangeList changes={r.summary.changes ?? []} />
           {r.status === 'rejected' && r.decision_reason ? (
-            <Text size="sm" c="red.7" mt="xs">
+            <Text size="sm" c="red" mt="xs">
               HR: {r.decision_reason}
             </Text>
           ) : null}
