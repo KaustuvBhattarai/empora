@@ -134,3 +134,24 @@ def test_lists_show_only_the_active_company(world, beta):  # noqa: F811
     assert [s['code'] for s in in_beta('get', '').json()['shifts']] == ['BDAY', 'BSPARE']
     assert 'Bina Beta' in world.signed_in(world.admin_a, world.beta).get('/api/v1/shifts/roster', week).content.decode()
 
+
+
+def test_optional_holiday_elections_of_another_company_are_not_found(world, beta):  # noqa: F811
+    """Electing, listing and withdrawing optional holidays never reach another company's holidays or people."""
+    from hajiri.db.models import HolidayElection
+    Holiday.objects.filter(pk=beta['holiday']).update(optional=True)
+    _, admin_a = world.session(world.admin_a, world.alpha)
+    alpha_hid = svc.create_holiday(admin_a, {'localDate': '2027-01-05', 'nameEn': 'Alpha optional', 'optional': True})['id']
+    for call in (_api(world, world.admin_c), _api(world, world.admin_a, world.alpha)):
+        assert call('post', '/holiday-elections', {'holidayId': beta['holiday'], 'employeeId': beta['employee']}).status_code == 404
+        assert call('get', '/holiday-elections', employeeId=beta['employee']).status_code == 404
+        assert call('get', f"/holidays/{beta['holiday']}/elections").status_code == 404
+    # A Beta employee cannot be given Alpha's holiday from Alpha, and Alpha's holiday is not found from Beta.
+    alpha = _api(world, world.admin_a, world.alpha)
+    assert alpha('post', '/holiday-elections', {'holidayId': alpha_hid, 'employeeId': beta['employee']}).status_code == 404
+    owner = _api(world, world.admin_b)
+    assert owner('post', '/holiday-elections', {'holidayId': alpha_hid, 'employeeId': beta['employee']}).status_code == 404
+    assert not HolidayElection.objects.exists()
+    r = owner('post', '/holiday-elections', {'holidayId': beta['holiday'], 'employeeId': beta['employee']})
+    assert r.status_code == 201, r.content
+    assert HolidayElection.objects.get(pk=r.json()['id']).company_id == world.beta.id

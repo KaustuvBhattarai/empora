@@ -8,9 +8,10 @@ booleans (zod refused "5" and "true").
 """
 from __future__ import annotations
 
+from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
-from hajiri.core.validation import HhmmField, IsoDateField
+from hajiri.core.validation import HhmmField, IsoDateField, MoneyField
 from hajiri.db.models import Holiday, Shift
 
 
@@ -89,6 +90,18 @@ class AssignIn(_KeywordFields):
 
 # ---------------------------------------------------------------- holidays
 
+# Sources HR can give a holiday; 'existing' (rows from before sources were recorded) and 'group_policy' are the system's.
+HOLIDAY_SOURCES = [s for s in Holiday.Source.values if s not in (Holiday.Source.EXISTING, Holiday.Source.GROUP_POLICY)]
+OBSERVANCE = r'^[a-z0-9_:-]{1,60}$'
+
+
+class ApplicabilityIn(serializers.Serializer):
+    """One applicability row: the holiday applies only to employees whose `dimension` (a registered one, see
+    shifts/holiday_rules.py) is `value`; several rows of one dimension mean any of them."""
+    dimension = serializers.RegexField(r'^[a-z][a-z_]{0,39}$')
+    value = serializers.CharField(max_length=120, trim_whitespace=True)
+
+
 class HolidayIn(serializers.Serializer):
     localDate = IsoDateField()
     nameEn = _text(120)
@@ -96,15 +109,113 @@ class HolidayIn(serializers.Serializer):
     branchId = serializers.UUIDField(required=False, allow_null=True)
     genderScope = serializers.ChoiceField(Holiday.GenderScope.values, default=Holiday.GenderScope.ALL)
     optional = StrictBooleanField(default=False)
+    # Provenance and status (audit 07 section 6 item 1). Cancelling is DELETE.
+    kind = serializers.ChoiceField(Holiday.Kind.values, default=Holiday.Kind.COMPANY)
+    source = serializers.ChoiceField(HOLIDAY_SOURCES, default=Holiday.Source.COMPANY)
+    sourceRef = serializers.CharField(max_length=300, required=False, allow_null=True, allow_blank=True)
+    sourceUrl = serializers.URLField(max_length=500, required=False, allow_null=True, allow_blank=True)
+    sourceDate = IsoDateField(required=False, allow_null=True)
+    dateRule = serializers.ChoiceField(Holiday.DateRule.values, default=Holiday.DateRule.FIXED)
+    status = serializers.ChoiceField([Holiday.Status.PROVISIONAL, Holiday.Status.CONFIRMED], default=Holiday.Status.CONFIRMED)
+    countsTowardSec41 = StrictBooleanField(default=True)
+    observances = serializers.ListField(child=serializers.RegexField(OBSERVANCE), max_length=10, default=list)
+    note = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
+    applicability = ApplicabilityIn(many=True, required=False, max_length=200)
+
+
+class HolidayCancelIn(serializers.Serializer):
+    """DELETE /shifts/holidays/<id>: cancel (the row is kept), optionally saying why."""
+    reason = serializers.CharField(max_length=300, required=False, allow_null=True, allow_blank=True)
 
 
 class HolidayQueryIn(_KeywordFields):
     branchId = serializers.UUIDField(required=False)
+    includeCancelled = serializers.BooleanField(required=False, default=False)
     keyword_fields = {'from': lambda: IsoDateField(required=False), 'to': lambda: IsoDateField(required=False)}
+
+
+class HolidayCalendarIn(serializers.Serializer):
+    """POST /shifts/holiday-calendars: start a draft calendar for a BS year."""
+    bsYear = StrictIntegerField(min_value=2000, max_value=2200)
+    note = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
+
+
+class PublishCalendarIn(serializers.Serializer):
+    note = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
+
+
+class AdjustmentQueryIn(_KeywordFields):
+    """GET /shifts/holiday-adjustments: open items by default."""
+    status = serializers.ChoiceField(['open', 'arrears', 'dismissed', 'all'], required=False, default='open')
+    employeeId = serializers.UUIDField(required=False)
+    limit = StrictIntegerField(min_value=1, max_value=1000, required=False, default=200)
+    keyword_fields = {'from': lambda: IsoDateField(required=False), 'to': lambda: IsoDateField(required=False)}
+
+
+class AdjustmentDismissIn(serializers.Serializer):
+    """Why the pay is not corrected for it (kept in the item and the audit log)."""
+    reason = serializers.CharField(min_length=5, max_length=300)
+
+
+class AdjustmentSettleIn(serializers.Serializer):
+    """The payroll run (still open) that pays or recovers the difference, as an ARREARS one-time input."""
+    runId = serializers.UUIDField()
+    amount = MoneyField(trim_whitespace=False)
+    note = serializers.CharField(max_length=200, required=False, allow_null=True, allow_blank=True)
+
+
+@extend_schema_serializer(component_name='HolidayProjectedOverrideIn')
+class ProjectedOverrideIn(serializers.Serializer):
+    """An explicit reason to use dates of a projected BS month (audited; hajiri/core/bs_months.py)."""
+    reason = serializers.CharField(min_length=5, max_length=500, trim_whitespace=True)
+
+
+class BsMonthsQueryIn(serializers.Serializer):
+    year = serializers.IntegerField()
+
+
+class CorrectionMonthIn(serializers.Serializer):
+    """One month of a BS calendar correction (hajiri/core/bs_corrections.py): what changes; the rest stays."""
+    bsYear = StrictIntegerField()
+    bsMonth = StrictIntegerField(min_value=1, max_value=12)
+    days = StrictIntegerField(min_value=29, max_value=32, required=False)
+    status = serializers.ChoiceField(['official', 'secondary', 'projected'], required=False)
+    sourceRef = serializers.CharField(max_length=300, required=False, trim_whitespace=True)
+    sourceUrl = serializers.URLField(max_length=500, required=False)
+    note = serializers.CharField(max_length=1000, required=False, trim_whitespace=True)
+
+
+class CorrectionPreviewIn(serializers.Serializer):
+    months = CorrectionMonthIn(many=True, min_length=1, max_length=24)
+
+
+@extend_schema_serializer(component_name='BsCalendarCorrectionIn')
+class CorrectionIn(CorrectionPreviewIn):
+    reason = serializers.CharField(min_length=10, max_length=1000, trim_whitespace=True)
 
 
 class ImportDefaultIn(serializers.Serializer):
     bsYear = StrictIntegerField()
+    # Holidays whose AD date is not fixed by official months yet (bs_months.unfixed_days) are held back without one.
+    projectedOverride = ProjectedOverrideIn(required=False)
+
+
+class ApplyDefaultsIn(serializers.Serializer):
+    """POST /shifts/holidays/defaults/apply: the corrections to apply, by the official list's keys."""
+    bsYear = StrictIntegerField()
+    keys = serializers.ListField(child=serializers.RegexField(r'^[a-z0-9_]{1,60}$'), min_length=1, max_length=100)
+
+
+class ElectionQueryIn(_KeywordFields):
+    """GET /shifts/holiday-elections: one employee (default: the caller) and a date range (default: a year from today)."""
+    employeeId = serializers.UUIDField(required=False)
+    keyword_fields = {'from': lambda: IsoDateField(required=False), 'to': lambda: IsoDateField(required=False)}
+
+
+class ElectionIn(serializers.Serializer):
+    """POST /shifts/holiday-elections: an employee (default: the caller) takes an optional holiday."""
+    employeeId = serializers.UUIDField(required=False)
+    holidayId = serializers.UUIDField()
 
 
 # ---------------------------------------------------------------- locations

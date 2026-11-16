@@ -24,7 +24,8 @@ from hajiri.attendance.repo import resolve_shift
 from hajiri.attendance.service import date_range
 from hajiri.attendance.weekly_off import weekly_offs
 from hajiri.core.errors import BadRequestError, ConflictError, NotFoundError
-from hajiri.db.models import AttendanceDay, Employee, EmployeeAssignment, Holiday, LeaveLedger, LeaveRequest, LeaveType
+from hajiri.db.models import AttendanceDay, Employee, LeaveLedger, LeaveRequest, LeaveType
+from hajiri.shifts.holiday_rules import holiday_dates
 from hajiri.web.format import to_fixed
 
 Status = LeaveRequest.Status
@@ -159,12 +160,8 @@ def working_days_between(emp: dict, from_: str, to: str) -> tuple[list[str], lis
     """Dates in [from, to] that are neither weekly offs nor (gender-aware, branch-aware) holidays: (working, non_working).
     Weekly offs follow the roster first (attendance/weekly_off.py): a rostered shift on the usual day off is a working
     day the leave covers, and a roster "Off" day is not."""
-    branch = next(iter(EmployeeAssignment.objects.filter(employee_id=emp['id'], valid__contains=day(from_))
-                       .values_list('branch_id', flat=True)[:1]), None)
-    holidays = {iso(d) for d in Holiday.objects.for_company(emp['company_id'])
-                .filter(Q(branch__isnull=True) | Q(branch_id=branch), local_date__range=(day(from_), day(to)), optional=False)
-                .filter(Q(gender_scope=Holiday.GenderScope.ALL) | Q(gender_scope=emp['gender']))
-                .values_list('local_date', flat=True)}
+    # Holidays that apply to this person on each day (their branch that day, gender, elected optional holidays).
+    holidays = holiday_dates(emp['company_id'], {'id': emp['id'], 'gender': emp['gender']}, day(from_), day(to))
     working: list[str] = []
     non_working: list[str] = []
     dates = date_range(from_, to)

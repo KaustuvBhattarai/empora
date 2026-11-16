@@ -112,8 +112,46 @@ export const shifts = {
   holidays: (q) => get('/shifts/holidays', q),
   createHoliday: (b) => post('/shifts/holidays', b),
   updateHoliday: (id, b) => patch(`/shifts/holidays/${id}`, b),
-  deleteHoliday: (id) => del(`/shifts/holidays/${id}`),
-  importHolidays: (bsYear) => post('/shifts/holidays/import-default', { bsYear }),
+  /** Cancels the holiday (the row is kept with the reason); adding the same holiday again restores it. */
+  deleteHoliday: (id, reason) => del(`/shifts/holidays/${id}`, reason ? { reason } : undefined),
+  /**
+   * Adds the year's official holidays. Holidays on days not fixed by official months yet come back in heldProjected;
+   * pass projectedOverride {reason} to add them anyway (audited).
+   */
+  importHolidays: (bsYear, projectedOverride) =>
+    post('/shifts/holidays/import-default', projectedOverride ? { bsYear, projectedOverride } : { bsYear }),
+  /** The official list for a BS year against the company's holidays: {available, years, total, missing, awaitingNotice, corrections}. */
+  holidayDefaults: (bsYear) => get('/shifts/holidays/defaults', { bsYear }),
+  applyHolidayDefaults: (bsYear, keys) => post('/shifts/holidays/defaults/apply', { bsYear, keys }),
+  /** The company's holiday calendars, one per BS year, draft or published, with their counts. */
+  holidayCalendars: () => get('/shifts/holiday-calendars'),
+  holidayCalendar: (bsYear) => get(`/shifts/holiday-calendars/${bsYear}`),
+  createHolidayCalendar: (bsYear, note) => post('/shifts/holiday-calendars', note ? { bsYear, note } : { bsYear }),
+  /** The Labour Act Sec 41 check of a year's calendar, per employee (a draft is checked as if published). */
+  holidaySec41: (bsYear) => get(`/shifts/holiday-calendars/${bsYear}/sec41`),
+  /** Publishes a draft calendar: its holidays start to apply and their days are recalculated. */
+  publishHolidayCalendar: (bsYear, note) => post(`/shifts/holiday-calendars/${bsYear}/publish`, note ? { note } : {}),
+  /** Who elected an optional holiday (HR). */
+  holidayElectors: (id) => get(`/shifts/holidays/${id}/elections`),
+  /** The optional holidays one employee can take ({employeeId?, from?, to?}; default: the caller, a year from today). */
+  holidayElections: (q) => get('/shifts/holiday-elections', q),
+  electHoliday: (holidayId, employeeId) => post('/shifts/holiday-elections', employeeId ? { holidayId, employeeId } : { holidayId }),
+  withdrawHolidayElection: (id) => del(`/shifts/holiday-elections/${id}`),
+  /** Holiday changes that reach locked payroll ({status?: open|arrears|dismissed|all, from?, to?, employeeId?}). */
+  holidayAdjustments: (q) => get('/shifts/holiday-adjustments', q),
+  /** No pay change for an item (payroll roles; the reason is kept). */
+  dismissHolidayAdjustment: (id, reason) => post(`/shifts/holiday-adjustments/${id}/dismiss`, { reason }),
+  /** Pays or recovers the difference in an open payroll run as an ARREARS one-time input ({runId, amount, note?}). */
+  settleHolidayAdjustment: (id, b) => post(`/shifts/holiday-adjustments/${id}/settle`, b),
+  /** The BS month lengths in force and each month's status ({version, months, status, canCorrect}). */
+  bsCalendar: () => get('/shifts/bs-calendar'),
+  /** A BS year's months with their provenance (status, source, note, verification). */
+  bsCalendarMonths: (year) => get('/shifts/bs-calendar/months', { year }),
+  /** Calendar corrections (platform administrators): list, preview (diff and impact), propose, withdraw. */
+  bsCorrections: () => get('/shifts/bs-calendar/corrections'),
+  previewBsCorrection: (months) => post('/shifts/bs-calendar/corrections/preview', { months }),
+  proposeBsCorrection: (months, reason) => post('/shifts/bs-calendar/corrections', { months, reason }),
+  cancelBsCorrection: (id) => post(`/shifts/bs-calendar/corrections/${id}/cancel`),
   locations: () => get('/shifts/locations'),
   createLocation: (b) => post('/shifts/locations', b),
   updateLocation: (id, b) => patch(`/shifts/locations/${id}`, b),
@@ -205,7 +243,9 @@ export const payroll = {
   createLoan: (b) => post('/payroll/loans', b),
   updateLoan: (id, b) => patch(`/payroll/loans/${id}`, b),
   periods: () => get('/payroll/periods'),
-  createPeriod: (bsYear, bsMonth) => post('/payroll/periods', { bsYear, bsMonth }),
+  /** A projected BS month needs projectedOverride {reason} (audited); without it the server answers 409. */
+  createPeriod: (bsYear, bsMonth, projectedOverride) =>
+    post('/payroll/periods', projectedOverride ? { bsYear, bsMonth, projectedOverride } : { bsYear, bsMonth }),
   runs: () => get('/payroll/runs'),
   createRun: (b) => post('/payroll/runs', b),
   bonusRun: (b) => post('/payroll/runs/bonus', b),

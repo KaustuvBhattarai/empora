@@ -1,0 +1,1 @@
+import{_ as e,h as t}from"./createReactComponent-CFs3dIle.js";var n={get:t=>e(`/insights`,t),filters:()=>e(`/insights/filters`),exportCsv:(e,n)=>{let r=new URLSearchParams;for(let[e,t]of Object.entries(n))t!=null&&t!==``&&r.set(e,String(t));let i=r.toString();return t(`/insights/export/${e}${i?`?${i}`:``}`,`insights-${e}.csv`)}};export{n as t};

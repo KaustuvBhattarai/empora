@@ -53,14 +53,15 @@ from hajiri.core.scoping import as_uuid, exists_in_company
 from hajiri.core.settings_store import get_setting, put_setting
 from hajiri.core.validation import parse_uuid, plain, validate
 from hajiri.db.models import (
-    Branch, Company, Device, Employee, EmployeeAssignment, FieldVisit, Holiday, Kiosk, KioskCredential, Location,
+    Branch, Company, Device, Employee, EmployeeAssignment, FieldVisit, Kiosk, KioskCredential, Location,
     LocationAssignment, PunchEvent, Roster, Shift, ShiftAssignment, ShiftSwap, WorkBreak,
 )
 from hajiri.notifications.service import notify, user_id_for_employee
 from hajiri.punch.services import (
-    PHOTO_FIELD_MAX, current_branch, device_for, ensure_pseudo_device, is_duplicate, npt_hm, npt_local_time, parse_photo,
+    PHOTO_FIELD_MAX, device_for, ensure_pseudo_device, is_duplicate, npt_hm, npt_local_time, parse_photo,
     round_half_up, store_punch_photo, visible_to,
 )
+from hajiri.shifts.holiday_rules import holiday_map
 
 from .serializers import (
     BREAK_KINDS, BreaksQueryIn, BreakStartIn, DateQueryIn, FieldPolicyIn, KioskIn, FieldLocationIn, SwapNoteIn, PinIn,
@@ -857,9 +858,8 @@ def my_roster(user: AuthUser, query: dict) -> dict:
     q = validate(RosterQueryIn, query)
     check_range(q['from'], q['to'], 62)
     shifts = _shift_info(e['company_id'])
-    branch_that_day = current_branch(on_date=OuterRef('local_date'), employee_ref=e['id'])
-    hol = list(Holiday.objects.for_company(e['company_id']).filter(local_date__range=(q['from'], q['to']))
-               .filter(Q(branch__isnull=True) | Q(branch_id=branch_that_day)).values('local_date', 'name_en'))
+    # The holidays that apply to this person (shifts/holiday_rules.py: branch that day, gender, elected optional ones).
+    hol = holiday_map(e['company_id'], None, q['from'], q['to'], employee_ids=[e['id']])
     dates = date_range(q['from'], q['to'])
     effective = effective_shifts([e['id']], dates)
     days = []
@@ -867,7 +867,7 @@ def my_roster(user: AuthUser, query: dict) -> dict:
         eff = effective[(e['id'], d)]
         days.append({'date': d, 'weekday': weekday_of(d), 'source': eff['source'],
                      'shift': shifts.get(eff['shiftId']) if eff['shiftId'] else None,
-                     'holidays': [h['name_en'] for h in hol if h['local_date'].isoformat() == d]})
+                     'holidays': [h['name_en'] for h in hol.get((str(e['id']), d), ()) if h['applies']]})
     return {'days': days}
 
 

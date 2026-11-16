@@ -12,6 +12,7 @@ import {
 } from '../../api';
 import { ErrorState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
+import { safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
@@ -69,8 +70,14 @@ export default function SetupPage() {
           auto: {
             label: 'Add public holidays',
             run: async () => {
-              const r = await shiftApi.importHolidays(2083);
-              toast.ok(`${r.inserted} holidays added.`);
+              // The current BS year's official list (the server says which years it has).
+              const year = safeAdToBs(todayNpt())?.year;
+              const r = await shiftApi.importHolidays(year);
+              toast.ok(
+                r.calendarStatus === 'draft'
+                  ? `${r.inserted} holidays for ${year} added as a draft. Review and publish them in Settings, Holidays.`
+                  : `${r.inserted} holidays for ${year} added.`,
+              );
             },
           },
         },

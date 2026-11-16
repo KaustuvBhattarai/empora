@@ -210,7 +210,8 @@ def structure(user: AuthUser) -> dict:
     today = npt_today()
     branches = [_sid(r, 'id', 'head_employee_id') for r in Branch.objects.for_company(company_id)
                 .annotate(head_name=F('head_employee__name_en'), headcount=_headcount('employee_assignments', today))
-                .order_by('code').values('id', 'code', 'name_en', 'address', 'phone', 'head_employee_id', 'head_name', 'headcount')]
+                .order_by('code').values('id', 'code', 'name_en', 'address', 'phone', 'head_employee_id', 'head_name', 'headcount',
+                                         'province', 'district', 'municipality')]
     units = [_sid(r, 'id', 'parent_id', 'branch_id', 'head_employee_id', 'cost_centre_id') for r in OrgUnit.objects.for_company(company_id)
              .annotate(head_name=F('head_employee__name_en'), headcount=_headcount('employee_assignments', today))
              .order_by('name_en').values('id', 'code', 'name_en', 'kind', 'parent_id', 'branch_id', 'description', 'head_employee_id',
@@ -244,7 +245,9 @@ def _fields(b: dict, mapping: dict[str, str]) -> dict:
     return {col: b[k] for k, col in mapping.items() if k in b}
 
 
-BRANCH_FIELDS = {'code': 'code', 'nameEn': 'name_en', 'address': 'address', 'phone': 'phone', 'headEmployeeId': 'head_employee_id'}
+BRANCH_FIELDS = {'code': 'code', 'nameEn': 'name_en', 'address': 'address', 'phone': 'phone', 'headEmployeeId': 'head_employee_id',
+                 'province': 'province', 'district': 'district', 'municipality': 'municipality'}
+BRANCH_PLACE = ('province', 'district', 'municipality')
 UNIT_FIELDS = {'kind': 'kind', 'code': 'code', 'nameEn': 'name_en', 'parentId': 'parent_id', 'branchId': 'branch_id',
                'headEmployeeId': 'head_employee_id', 'description': 'description', 'costCentreId': 'cost_centre_id'}
 DESIGNATION_FIELDS = {'code': 'code', 'nameEn': 'name_en', 'grade': 'grade', 'jobLevel': 'job_level', 'orgUnitId': 'org_unit_id',
@@ -280,9 +283,14 @@ def update_branch(user: AuthUser, id_: str, body: dict) -> dict:
     try:
         with transaction.atomic():
             qs = Branch.objects.for_company(company_id).filter(pk=id_)
+            place = qs.values(*BRANCH_PLACE).first()
             if not (qs.update(**_fields(b, BRANCH_FIELDS)) if _fields(b, BRANCH_FIELDS) else qs.exists()):
                 raise NotFoundError('branch not found')
             audit('update', 'branch', actor_id=user.id, row_id=id_, after=b)
+            if place and any(k in b and b[k] != place[k] for k in BRANCH_PLACE):
+                # Holidays limited to a province, district or municipality follow the branch (shifts/holidays.py).
+                from hajiri.shifts.holidays import branch_location_changed
+                branch_location_changed(company_id, id_)
     except IntegrityError as e:
         if _unique_violation(e):
             raise _dup('branch') from e

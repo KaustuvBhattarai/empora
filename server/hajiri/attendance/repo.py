@@ -10,16 +10,17 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 
 from django.db.backends.postgresql.psycopg_any import DateRange
-from django.db.models import Exists, F, OuterRef, Q, Sum
+from django.db.models import Exists, F, OuterRef, Sum
 from django.db.models.functions import Coalesce
 
 from engines.attendance import DAY_MIN, MIN_MS, Punch, Shift, ShortLeaveWindow, local_midnight_ms
 
 from hajiri.core.settings_store import get_setting
 from hajiri.db.models import (
-    AttendanceDay, BsCalendar, Employee, EmployeeAssignment, Holiday, LeaveRequest, OtRequest, PunchEvent,
-    RegularisationRequest, Roster, Shift as ShiftRow, ShiftAssignment,
+    AttendanceDay, BsCalendar, Employee, EmployeeAssignment, LeaveRequest, OtRequest, PunchEvent, RegularisationRequest,
+    Roster, Shift as ShiftRow, ShiftAssignment,
 )
+from hajiri.shifts.holiday_rules import holiday_map, is_holiday_for
 
 from .weekly_off import NOT_ROSTERED, is_weekly_off
 
@@ -168,10 +169,11 @@ def get_punches_around(employee_id: str, local_date: str) -> list[Punch]:
     return [_punch(p) for p in found]
 
 
-def is_holiday(company_id: str, branch_id: str | None, local_date: str, gender: str | None) -> bool:
-    return (Holiday.objects.for_company(company_id)
-            .filter(Q(branch__isnull=True) | Q(branch_id=branch_id), local_date=local_date, optional=False)
-            .filter(Q(gender_scope=Holiday.GenderScope.ALL) | Q(gender_scope=gender)).exists())
+def is_holiday(company_id: str, branch_id: str | None, local_date: str, gender: str | None,
+               employee_id: str | None = None) -> bool:
+    """Whether the day is a holiday for the employee (shifts/holiday_rules.py: branch, gender and, for an optional
+    holiday, the employee's election)."""
+    return is_holiday_for(company_id, employee_id, local_date, gender=gender, branch_id=branch_id)
 
 
 @dataclass(frozen=True)
@@ -297,8 +299,7 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
               .order_by(F('decided_at').desc(nulls_last=True)).values('employee_id', 'local_date', 'approved_min'))
     stored = list(latest_days().filter(**mine, local_date__range=(week_start(lo), add_days(hi, 6)))
                   .values('employee_id', 'local_date', 'status', 'late_min', 'ot_min'))
-    holidays = list(Holiday.objects.for_company(company_id).filter(optional=False, local_date__range=(lo, hi))
-                    .values('local_date', 'branch_id', 'gender_scope'))
+    holidays = holiday_map(company_id, [{'id': e['id'], 'gender': e.get('gender')} for e in employees], lo, hi)
     shift_ids = {str(x['shift_id']) for x in regs + roster + sa if x.get('shift_id')}
     shifts = {str(r['id']): to_shift(r) for r in ShiftRow.objects.filter(pk__in=shift_ids).values(*SHIFT_FIELDS)}
 
@@ -354,9 +355,7 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
             out[k] = DayInputs(
                 shift=shifts.get(str(shift_id)) if shift_id else None,
                 punches=[p for p in allp if lo_ms <= p.at < hi_ms],
-                holiday=any(iso(h['local_date']) == d and (h['branch_id'] is None or h['branch_id'] == branch_id)
-                            and (h['gender_scope'] == Holiday.GenderScope.ALL or h['gender_scope'] == e.get('gender'))
-                            for h in holidays),
+                holiday=any(h['applies'] for h in holidays.get((eid, d), ())),
                 leave=cover, wfh=k in wfh_reg, ot_preapproved_min=(ot_by.get(k) or {}).get('approved_min'),
                 ot_minutes_this_week=week, stored=stored_by.get(k), short_leave=short,
                 weekly_off=is_weekly_off(d, e.get('weekly_off_days'), cell), rest_day=cell is None and not shift_id)

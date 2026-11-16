@@ -678,18 +678,37 @@ def update_loan(user: AuthUser, id_: str, body: dict) -> dict:
 
 # ---------------------------------------------------------------- periods and runs (plan §13.6 wizard)
 
+def _with_calendar(periods: list[dict]) -> list[dict]:
+    """Each period with the provenance of its BS month (calendar: status official/secondary/projected, source;
+    hajiri/core/bs_months.py), so that a projected month says so wherever periods are listed."""
+    from hajiri.core.bs_months import statuses
+    found = statuses((p['bs_year'], p['bs_month']) for p in periods)
+    for p in periods:
+        st = found.get((p['bs_year'], p['bs_month']))
+        p['calendar'] = st and {k: st[k] for k in ('status', 'projected', 'sourceRef', 'note')}
+    return periods
+
+
+def _projected_override(user: AuthUser, bs_year: int, bs_month: int, override: dict | None, action: str, **context) -> None:
+    """A projected BS month needs an explicit, audited reason (409 projected_calendar_month without one)."""
+    from hajiri.core.bs_months import require_projected_override
+    require_projected_override(actor_id=user.id, company_id=_cid(user), bs_year=bs_year, bs_month=bs_month, override=override,
+                               action=action, context=context)
+
+
 def list_periods(user: AuthUser) -> dict:
     require_payroll(user)
     r = svc.periods(_cid(user)).order_by('-bs_year', '-bs_month').values()
-    return {'periods': [svc._period(p) for p in r]}
+    return {'periods': _with_calendar([svc._period(p) for p in r])}
 
 
 @transaction.atomic
 def create_period(user: AuthUser, body: dict) -> dict:
     require_payroll(user)
     b = validate(PeriodIn, body)
+    _projected_override(user, b['bsYear'], b['bsMonth'], b.get('projectedOverride'), 'payroll_period')
     try:
-        return {'period': svc.ensure_period(_cid(user), b['bsYear'], b['bsMonth'])}
+        return {'period': _with_calendar([svc.ensure_period(_cid(user), b['bsYear'], b['bsMonth'])])[0]}
     except BsRangeError as e:
         raise BadRequestError(f"BS {b['bsYear']}-{b['bsMonth']} is outside the supported calendar: {e}")
 
@@ -711,6 +730,8 @@ def create_run(user: AuthUser, body: dict) -> dict:
     b = plain(validate(RunIn, body))
     cid = _cid(user)
     p = svc.get_period(cid, b['periodId'])
+    _projected_override(user, p['bs_year'], p['bs_month'], b.get('projectedOverride'), 'payroll_run', periodId=p['id'],
+                        runType=b['runType'])
     if b['runType'] == RunType.REGULAR:
         dup = (svc.runs(cid).filter(period_id=p['id'], run_type=RunType.REGULAR).exclude(status=RunStatus.CANCELLED)
                .order_by('-created_at').values('id', 'locked_at').first())
@@ -756,6 +777,8 @@ def create_bonus_run(user: AuthUser, body: dict) -> dict:
     b = plain(validate(BonusRunIn, body))
     cid = _cid(user)
     p = svc.get_period(cid, b['periodId'])
+    _projected_override(user, p['bs_year'], p['bs_month'], b.get('projectedOverride'), 'payroll_run', periodId=p['id'],
+                        runType=RunType.BONUS)
     alloc = svc.bonus_allocation(cid, b['fiscalYearStart'], b['netProfit'])
     params = {'fiscalYearStart': b['fiscalYearStart'], 'netProfit': b['netProfit'], 'pool': alloc['pool'], 'bonusByEmployee': alloc['byEmployee'],
               'detail': alloc['detail'], 'employeeIds': list(alloc['byEmployee'])}
@@ -1125,6 +1148,14 @@ def payslip_detail(user: AuthUser, id_: str) -> dict:
     return {'payslip': rest, 'lines': lines, 'tax': ((row.get('inputs_snapshot') or {}).get('result') or {}).get('tax')}
 
 
+def _month_projected(bs_year: int, bs_month: int) -> bool:
+    from hajiri.core.bs_months import month_status
+    try:
+        return month_status(bs_year, bs_month)['projected']
+    except BsRangeError:
+        return False
+
+
 def payslip_html(user: AuthUser, id_: str) -> str:
     row, lines = load_payslip(user, id_)
     pol = get_setting(_cid(user), 'payslip.policy', {}) or {}
@@ -1137,7 +1168,8 @@ def payslip_html(user: AuthUser, id_: str) -> str:
                      'department': row['department'], 'panMasked': f'*****{pan[-4:]}' if pan else None,
                      'ssfMasked': f"*******{str(row['ssf_id'])[-4:]}" if row['ssf_id'] else None,
                      'bankMasked': f"****{row['bank_account_last4']}" if row['bank_account_last4'] else None},
-        'period': {'bsYear': row['bs_year'], 'bsMonth': row['bs_month'], 'startAd': row['start_ad'], 'endAd': row['end_ad']},
+        'period': {'bsYear': row['bs_year'], 'bsMonth': row['bs_month'], 'startAd': row['start_ad'], 'endAd': row['end_ad'],
+                   'projected': _month_projected(row['bs_year'], row['bs_month'])},
         'paidDays': str(row['paid_days']), 'lopDays': str(row['lop_days']), 'otHours': str(row['ot_hours']),
         'lines': [{'code': ln['code'], 'type': ln['type'], 'nameEn': ln['name_en'], 'nameNe': ln['name_ne'], 'amount': str(ln['amount'])} for ln in lines],
         'gross': str(row['gross']), 'totalDeductions': str(row['total_deductions']), 'employerStatutory': str(row['employer_statutory']),

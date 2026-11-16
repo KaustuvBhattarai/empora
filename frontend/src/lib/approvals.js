@@ -37,7 +37,14 @@ export const BULK_LIMIT = 200;
  * Requests "Approve all" leaves out: each needs its own look (CLEAR LOG deletes a terminal's stored punches; exits,
  * terminations and disciplinary decisions end or mark someone's employment).
  */
-export const NOT_IN_BULK = new Set(['device_command_request', 'separation', 'termination', 'disciplinary_decision']);
+export const NOT_IN_BULK = new Set([
+  'device_command_request',
+  'separation',
+  'termination',
+  'disciplinary_decision',
+  // A BS calendar correction changes every company's calendar: its own look, by a platform administrator.
+  'bs_calendar_correction',
+]);
 
 /**
  * Whether "Approve all" may include an inbox item: not one that needs its own look, and not a step the viewer would

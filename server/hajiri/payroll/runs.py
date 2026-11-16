@@ -17,7 +17,7 @@ from django.db.models import (BooleanField, Case, Count, DecimalField, Exists, E
                               Subquery, Sum, UUIDField, Value, When)
 from django.db.models.functions import Coalesce, Greatest, Now
 
-from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of, is_projected_bs_year
+from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of
 from engines.payroll import PayrollError, compute_payslip
 from engines.payroll.formula import FormulaError
 from engines.payroll.numeric import ENGINE_CONTEXT, D, dmin, to_dp, to_fixed
@@ -510,13 +510,15 @@ def preflight(company_id: str, run: dict) -> dict:
                          'count': len(pending_rules),
                          'rules': [f"{r['rule_key']} from {r['valid_from_ad']}" for r in pending_rules]})
 
-    if is_projected_bs_year(p['bs_year']):
+    # The month's own provenance (hajiri/core/bs_months.py, bs_calendar_month): projected while no official source
+    # gives its length.
+    from hajiri.core.bs_months import month_status
+    cal = month_status(p['bs_year'], p['bs_month'])
+    if cal['projected']:
         warnings.append({'code': 'projected_calendar',
-                         'message': f"BS {p['bs_year']} month lengths are projected, not official: no approved calendar (patro) "
-                                    f"for {p['bs_year']} has been published, so this period's dates and number of days "
-                                    f"({p['start_ad']} to {p['end_ad']}, {p['days']} days) may change. Check them against the "
-                                    'official patro before locking (source: audit 07 §4.2; Hajiri lists BS 2084 to 2090 as '
-                                    'projected).'})
+                         'message': f"BS {p['bs_year']}-{p['bs_month']:02d} ({cal['label']}) is a projected month, not official: "
+                                    f"{cal['note']} This period's dates and number of days ({p['start_ad']} to {p['end_ad']}, "
+                                    f"{p['days']} days) may change. Check them against the official patro before locking."})
 
     joiners = [e['emp_code'] for e in emps if e['join_date'] and p['start_ad'] <= e['join_date'] <= p['end_ad']]
     leavers = [e['emp_code'] for e in emps if e['exit_date'] and p['start_ad'] <= e['exit_date'] <= p['end_ad']]

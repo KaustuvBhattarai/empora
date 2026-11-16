@@ -1,5 +1,6 @@
-import { Button, Group, Modal, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Group, Modal, NumberInput, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { IconCoins, IconPlus, IconReceipt2 } from '@tabler/icons-react';
+import { isProjectedBsMonth } from '@/lib/bs-calendar';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
@@ -12,6 +13,35 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+
+/**
+ * A projected BS month (no official source for its length yet, hajiri/core/bs_months.py): its dates and number of
+ * days may still change, so the server wants a reason, kept in the audit log, before it opens a period or a run.
+ */
+function ProjectedMonthReason({ ym, reason, onReason }) {
+  if (!isProjectedBsMonth(ym.year, ym.month)) return null;
+  return (
+    <Alert color="orange" variant="light" title={`${bsMonthLabel(ym.year, ym.month)} is a projected month`}>
+      <Stack gap="xs">
+        <Text size="sm">
+          No official calendar gives this month&apos;s length yet, so its dates and number of days may change. Payslips will say it is
+          projected.
+        </Text>
+        <Textarea
+          label="Why pay it now?"
+          description="Kept in the audit log"
+          required
+          minLength={5}
+          maxLength={500}
+          autosize
+          minRows={2}
+          value={reason}
+          onChange={(e) => onReason(e.currentTarget.value)}
+        />
+      </Stack>
+    </Alert>
+  );
+}
 
 const RUN_TYPE_LABEL = {
   regular: 'Regular',
@@ -39,15 +69,20 @@ export default function PayrollHubPage() {
   const [bonus, setBonus] = useState(false);
   const [profit, setProfit] = useState(0);
   const [fy, setFy] = useState(bs ? (bs.month >= 4 ? bs.year : bs.year - 1) - 1 : 2082);
+  const [projectedWhy, setProjectedWhy] = useState('');
+  const projected = isProjectedBsMonth(ym.year, ym.month);
+  const override = projected ? { reason: projectedWhy.trim() } : undefined;
+  const overrideMissing = projected && projectedWhy.trim().length < 5;
   const rows = runs.data?.runs ?? [];
   const lockedRuns = rows.filter((r) => r.locked_at);
   const createRun = async () => {
     setBusy(true);
     try {
-      const p = await payApi.createPeriod(ym.year, ym.month);
+      const p = await payApi.createPeriod(ym.year, ym.month, override);
       const r = await payApi.createRun({
         periodId: p.period.id,
         runType,
+        ...(override ? { projectedOverride: override } : {}),
         ...(refRun ? { referencesRunId: refRun } : {}),
         ...(emp ? { employeeIds: [emp] } : {}),
         ...(noticePay ? { noticePay } : {}),
@@ -64,8 +99,13 @@ export default function PayrollHubPage() {
   const createBonus = async () => {
     setBusy(true);
     try {
-      const p = await payApi.createPeriod(ym.year, ym.month);
-      const r = await payApi.bonusRun({ periodId: p.period.id, fiscalYearStart: Number(fy), netProfit: String(profit) });
+      const p = await payApi.createPeriod(ym.year, ym.month, override);
+      const r = await payApi.bonusRun({
+        periodId: p.period.id,
+        fiscalYearStart: Number(fy),
+        netProfit: String(profit),
+        ...(override ? { projectedOverride: override } : {}),
+      });
       toast.ok(`Bonus run created with a pool of ${fmtMoney(r.pool)}.`);
       setBonus(false);
       nav(`/payroll/runs/${r.id}`);
@@ -167,6 +207,7 @@ export default function PayrollHubPage() {
       <Modal opened={open} onClose={() => setOpen(false)} title="New pay run" centered>
         <Stack>
           <BsMonthPicker label="Pay period" value={ym} onChange={setYm} />
+          <ProjectedMonthReason ym={ym} reason={projectedWhy} onReason={setProjectedWhy} />
           <Select
             label="Run type"
             value={runType}
@@ -209,7 +250,7 @@ export default function PayrollHubPage() {
             <Button variant="default" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button loading={busy} onClick={createRun}>
+            <Button loading={busy} onClick={createRun} disabled={overrideMissing}>
               Create pay run
             </Button>
           </Group>
@@ -223,6 +264,7 @@ export default function PayrollHubPage() {
             39,100) or 6 months'. Employees qualify after working at least half the fiscal year (Bonus Act, sections 5 to 7).
           </Text>
           <BsMonthPicker label="Pay period" value={ym} onChange={setYm} />
+          <ProjectedMonthReason ym={ym} reason={projectedWhy} onReason={setProjectedWhy} />
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <NumberInput label="Fiscal year start" description="Nepali year, e.g. 2082" value={fy} onChange={setFy} />
             <NumberInput label="Assessed net profit (NPR)" value={profit} onChange={setProfit} thousandSeparator="," min={0} />
@@ -231,7 +273,7 @@ export default function PayrollHubPage() {
             <Button variant="default" onClick={() => setBonus(false)}>
               Cancel
             </Button>
-            <Button loading={busy} onClick={createBonus}>
+            <Button loading={busy} onClick={createBonus} disabled={overrideMissing}>
               Create bonus run
             </Button>
           </Group>

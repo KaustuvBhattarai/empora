@@ -20,6 +20,10 @@ class Branch(models.Model):
     address = models.TextField(blank=True, null=True)
     phone = models.TextField(blank=True, null=True)
     head_employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='branches_as_head', blank=True, null=True)
+    # Where the branch is, for holidays given to a province, district or municipality (audit 07 section 6 item 2).
+    province = models.TextField(blank=True, null=True)
+    district = models.TextField(blank=True, null=True)
+    municipality = models.TextField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
