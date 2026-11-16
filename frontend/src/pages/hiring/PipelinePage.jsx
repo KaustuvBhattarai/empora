@@ -240,10 +240,10 @@ export default function PipelinePage() {
   const cards = useMemo(() => (board.data?.applications ?? []).filter(SHOW[show].test), [board.data, show]);
   const columns = useMemo(() => {
     const stages = board.data?.stages ?? [];
-    // A manager of the job's department follows it read-only; its hiring manager, HR or a recruiter moves candidates.
-    const readOnly = board.data?.access === 'view';
     return stages.map((s) => ({ stage: s, cards: cards.filter((c) => c.stage === s) }));
   }, [board.data, cards]);
+  // A manager of the job's department follows it read-only; its hiring manager, HR or a recruiter moves candidates.
+  const readOnly = board.data?.access === 'view';
   const stages = board.data?.stages ?? [];
 
   const move = async (c, stage) => {
