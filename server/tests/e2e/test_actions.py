@@ -176,15 +176,50 @@ def test_payroll_run_for_a_month_locked_and_published(tab, users):
             break
     # The employee needs a salary for the run to pay them: HR assigns one from the month's first day.
     emp_id = users['companies']['DEMO']['employee_id']
-    has = (t.api_get(f'/api/v1/payroll/assignments?employeeId={emp_id}') or {}).get('assignments')
-    if has:
+    person = next(e for e in t.api_get('/api/v1/employees')['employees'] if e['id'] == emp_id)
+
+    def paid_in_month():
+        has = (t.api_get(f'/api/v1/payroll/assignments?employeeId={emp_id}') or {}).get('assignments')
+        if not has:
+            return False
         # valid is the daterange text '[2026-07-17,)'; a salary that starts after the month pays nobody in it.
         start = datetime.date.fromisoformat(has[-1]['valid'][1:11])
         day = t.api_get(f'/api/v1/shifts/calendar?from={start}&to={start}')['days'][0]
-        if tuple(int(x) for x in day['bsDate'].split('-')[:2]) > (y, m):
-            has = None
-    if not has:
-        person = next(e for e in t.api_get('/api/v1/employees')['employees'] if e['id'] == emp_id)
+        return tuple(int(x) for x in day['bsDate'].split('-')[:2]) <= (y, m)
+
+    second = {}
+
+    def second_hr_user_approves():
+        """Once any month is locked, a salary starting on or before its end is backdated and waits for a second HR
+        user (SEC-C-03), as does one an earlier run left waiting: the administrator approves it in the inbox."""
+        a = second.get('tab') or second.setdefault('tab', tab('payroll: second HR user', 'DEMO:admin', users))
+
+        def held():
+            return [i for i in (a.api_get('/api/v1/workflow/inbox') or {}).get('items', [])
+                    if i['objectType'] == 'profile_change'
+                    and (i.get('employee') or {}).get('empCode') == person['emp_code']
+                    and any(c.get('label') == 'Salary structure' for c in (i.get('summary') or {}).get('changes', []))]
+        waiting = len(held())
+        if not waiting:
+            return
+        a.go('/approvals', client_side=False)  # a full load: the tab may already show an inbox from before the request
+        a.where = 'second HR user approves the salary'
+        for _ in range(waiting):
+            a.page.locator('div.mantine-Group-root').filter(has_text=person['emp_code']).filter(
+                has_text='Salary structure').filter(has=a.page.get_by_role('button', name='Approve', exact=True)
+            ).first.get_by_role('button', name='Approve', exact=True).click()
+            a.settle()
+            why = a.page.get_by_role('dialog').filter(visible=True)
+            if why.count():  # deciding instead of the step's approver asks for a reason
+                why.last.get_by_label('Reason').fill('Browser test: the second HR user approves the salary')
+                why.last.get_by_role('button', name=re.compile('Approve')).last.click()
+                a.settle()
+        assert wait_until(lambda: not held()), 'the second HR user approved the salary change'
+        ok(a)
+
+    if not paid_in_month():
+        second_hr_user_approves()  # a salary change an earlier run left waiting
+    if not paid_in_month():
         t.go('/payroll/assignments')
         t.where = 'assign salary'
         p.get_by_role('button', name='Assign salary').first.click()
@@ -199,7 +234,8 @@ def test_payroll_run_for_a_month_locked_and_published(tab, users):
         d.get_by_label('DA', exact=True).fill('15000')
         d.get_by_role('button', name='Assign salary').click()
         t.settle()
-        assert wait_until(lambda: (t.api_get(f'/api/v1/payroll/assignments?employeeId={emp_id}') or {}).get('assignments'))
+        second_hr_user_approves()  # backdated once any month is locked
+        assert wait_until(paid_in_month), 'the salary covers the month of the run'
     t.go('/payroll')
     t.where = f'new pay run {y}-{m}'
     p.get_by_role('button', name='New pay run').click()
