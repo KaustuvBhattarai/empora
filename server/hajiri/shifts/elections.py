@@ -36,6 +36,16 @@ def _hr(user: AuthUser) -> bool:
     return has_role(user, 'hr') or has_module(user, 'attendance')
 
 
+ONLY_SELF_OR_HR = 'Only the employee or HR can change this.'
+
+
+def _self_or_hr(user: AuthUser, employee_id: str, message: str = ONLY_SELF_OR_HR) -> None:
+    """Elections are the employee's and HR's business. Observing a festival can reveal a religious belief, so a manager
+    sees only that the person is off (attendance, leave, calendars), never which optional holiday they take."""
+    if not (_hr(user) or user.employee_id == employee_id):
+        raise ForbiddenError(message)
+
+
 def _employee_id(user: AuthUser, given) -> str:
     eid = str(given) if given else user.employee_id
     if not eid:
@@ -46,7 +56,7 @@ def _employee_id(user: AuthUser, given) -> str:
 def _may_change(user: AuthUser, employee_id: str, day: date) -> tuple[bool, str | None]:
     """Whether the caller may elect or withdraw this employee's optional holiday on `day`, and why not."""
     if not (_hr(user) or user.employee_id == employee_id):
-        return False, 'Only the employee or HR can change this.'
+        return False, ONLY_SELF_OR_HR
     if not _hr(user) and day < npt_today():
         return False, 'The day has passed; ask HR to record it.'
     if is_attendance_locked(employee_id, day.isoformat()):
@@ -59,7 +69,8 @@ def options(user: AuthUser, query: dict) -> dict:
     (default: a year from today), each with whether they elected it and whether the caller may change that."""
     q = plain(validate(ElectionQueryIn, query))
     eid = _employee_id(user, q.get('employeeId'))
-    assert_manages(user, eid, 'attendance')  # self, their manager or HR
+    assert_manages(user, eid, 'attendance')
+    _self_or_hr(user, eid, 'Only the employee or HR can see which optional holidays someone takes.')
     lo = date.fromisoformat(q['from']) if q.get('from') else npt_today()
     hi = date.fromisoformat(q['to']) if q.get('to') else lo + timedelta(days=365)
     if hi < lo or (hi - lo).days > MAX_RANGE_DAYS:
@@ -91,6 +102,7 @@ def elect(user: AuthUser, body: dict) -> dict:
     b = plain(validate(ElectionIn, body))
     eid = _employee_id(user, b.get('employeeId'))
     assert_manages(user, eid, 'attendance')
+    _self_or_hr(user, eid)
     cid = user.company_id
     with transaction.atomic():
         hol = Holiday.objects.for_company(cid).filter(pk=b['holidayId']).values(*HOLIDAY_FIELDS).first()
@@ -133,6 +145,7 @@ def withdraw(user: AuthUser, election_id: str) -> dict:
             raise NotFoundError('election not found')
         eid = str(row['employee_id'])
         assert_manages(user, eid, 'attendance')
+        _self_or_hr(user, eid)
         day = row['holiday__local_date']
         ok, why = _may_change(user, eid, day)
         if not ok:
