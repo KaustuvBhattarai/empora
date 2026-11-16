@@ -341,27 +341,14 @@ export default function MyAttendancePage() {
                 }}
               >
                 <Group justify="space-between" wrap="nowrap" gap={4}>
-                  <Text
-                    fz={16}
-                    fw={isToday ? 800 : 650}
-                    lh={1}
-                    className="num"
-                    c={isToday ? 'var(--hj-on-hydro)' : isOff(c) || hol?.off ? 'var(--hj-bad)' : 'inherit'}
-                    style={
-                      isToday
-                        ? {
-                            background: 'var(--hj-accent-fill)',
-                            borderRadius: 6,
-                            minWidth: 26,
-                            height: 24,
-                            lineHeight: '24px',
-                            textAlign: 'center',
-                          }
-                        : undefined
-                    }
+                  <span
+                    className="hj-day num"
+                    data-size="sm"
+                    data-today={isToday || undefined}
+                    style={isToday ? undefined : { color: isOff(c) || hol?.off ? 'var(--hj-bad)' : undefined }}
                   >
                     {c.bs.day}
-                  </Text>
+                  </span>
                   <Text className="mono" fz={9.5} c="dimmed">
                     {adDay === 1 || c === grid[0]
                       ? `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(c.ad.slice(5, 7)) - 1]} ${adDay}`

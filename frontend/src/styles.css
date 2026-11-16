@@ -193,9 +193,13 @@ html:root[data-mantine-color-scheme='dark'][data-hj-wallpaper='custom'] {
 .hj-sidebar-top {
   display: flex;
   align-items: center;
+  justify-content: center;
   flex: none;
   height: 60px;
   padding: 6px 18px 0;
+}
+.hj-sidebar-top .hj-lockup-link {
+  margin-left: 0;
 }
 .hj-sidebar-scroll {
   flex: 1;
@@ -1632,6 +1636,18 @@ button.hj-chart-hit {
   }
 }
 
+/* The glass of the sign-in screens becomes solid too. */
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .hj-auth-card,
+  .hj-auth-below a,
+  .hj-auth-below button,
+  .hj-look {
+    background: var(--hj-raised);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 /*
  * A row or card that is over, hidden or cancelled: muted by colour (and, for a card, by its ground), never by
  * opacity. Faded text falls under the 4.5:1 minimum; the secondary text colour holds it.
@@ -1641,6 +1657,58 @@ button.hj-chart-hit {
 }
 .mantine-Paper-root.hj-quiet-ground {
   background: var(--hj-sunken);
+}
+
+/*
+ * The day number of a calendar cell (leave calendar, my attendance). Every number sits in a box of one height, so
+ * today's filled circle does not move its row; the grid centres the digits in the circle, not a line height.
+ */
+.hj-day {
+  --hj-day-box: 28px;
+  display: inline-grid;
+  align-items: center;
+  height: var(--hj-day-box);
+  padding-left: 2px;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1;
+}
+.hj-day[data-size='sm'] {
+  --hj-day-box: 26px;
+  font-size: 16px;
+}
+.hj-day[data-today] {
+  justify-items: center;
+  min-width: var(--hj-day-box);
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--hj-accent-fill);
+  color: var(--hj-on-filled);
+  font-weight: 700;
+}
+
+/*
+ * The task board: one card holding the lanes. A lane is sunk into the card (the page colour), tasks are cards on it.
+ * Lanes share the width and are as tall as the tallest, so a task can be dropped anywhere in a lane.
+ */
+.hj-board-lanes {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+}
+.hj-board-lane {
+  flex: 1 0 260px;
+  min-width: 260px;
+  max-width: 460px;
+  min-height: 220px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--hj-canvas);
+}
+.hj-board-empty {
+  padding: 22px 8px;
+  border: 1px dashed var(--hj-line-strong);
+  border-radius: 12px;
 }
 
 /* The unread dot on the bell. */
@@ -1672,8 +1740,8 @@ button.hj-chart-hit {
   overflow: hidden;
   pointer-events: none;
 }
-/* What is laid over a sky (the sign-in screen, the greeting strip) is a layer above it. */
-.hj-auth > :not(.hj-sky),
+/* What is laid over a picture or a sky (the sign-in screen, the greeting strip) is a layer above it. */
+.hj-auth > :not(.hj-auth-backdrop),
 .hj-greeting > :not(.hj-sky) {
   position: relative;
   z-index: 1;
@@ -1685,59 +1753,18 @@ button.hj-chart-hit {
   height: 100%;
   display: block;
 }
-/* Two copies of one tileable cloud texture, sliding left by one copy's width. */
-.hj-sky-clouds {
-  position: absolute;
-  left: 0;
-  /* Never narrower than the painted texture, so clouds are not squeezed on a phone. */
-  width: max(200%, 2048px);
-  display: flex;
-  opacity: 0;
-  transition: opacity 1400ms ease;
-  animation: hj-drift linear infinite;
+/* The mist drifts a little, as one finished layer; what leaves the box is cut by the strip, not by the layer. */
+.hj-sky-mist {
+  overflow: visible;
+  animation: hj-mist 44s ease-in-out infinite alternate;
   will-change: transform;
 }
-.hj-sky-clouds[data-ready] {
-  opacity: var(--hj-cloud-opacity, 1);
-}
-.hj-sky-clouds canvas {
-  width: 50%;
-  height: 100%;
-  display: block;
-}
-.hj-sky-clouds-high {
-  top: 3%;
-  height: 26%;
-  --hj-cloud-opacity: 0.55;
-  filter: blur(2px);
-}
-.hj-sky-clouds-mid {
-  bottom: 8%;
-  height: 40%;
-  --hj-cloud-opacity: 0.9;
-}
-.hj-sky-clouds-front {
-  bottom: -8%;
-  height: 40%;
-}
-.hj-sky-haze {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 20%;
-}
-.hj-sky-twinkle {
-  animation: hj-twinkle 4.8s ease-in-out infinite;
-}
-@keyframes hj-drift {
-  to {
-    transform: translateX(-50%);
+@keyframes hj-mist {
+  from {
+    transform: translateX(-12px);
   }
-}
-@keyframes hj-twinkle {
-  50% {
-    opacity: 0.12;
+  to {
+    transform: translateX(14px);
   }
 }
 
@@ -1750,11 +1777,11 @@ button.hj-chart-hit {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  /* Ink over the sky: dark by day, white once the sky is dark. */
-  --hj-sky-ink: #1d1d1f;
-  --hj-sky-ink-low: #1d1d1f;
-  --hj-auth-card: linear-gradient(180deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.8) 36%, rgba(255, 255, 255, 0.9) 100%);
-  --hj-auth-edge: rgba(255, 255, 255, 0.85);
+  /* Words laid on the picture itself, and the veil at its top and foot that keeps them readable on any crop. */
+  --hj-auth-over: #1d1d1f;
+  --hj-auth-veil: 255, 255, 255;
+  --hj-auth-card: linear-gradient(180deg, rgba(255, 255, 255, 0.74) 0%, rgba(255, 255, 255, 0.84) 40%, rgba(255, 255, 255, 0.9) 100%);
+  --hj-auth-edge: rgba(255, 255, 255, 0.9);
   --hj-auth-shadow: 0 40px 80px -32px rgba(23, 50, 92, 0.5), 0 14px 32px -14px rgba(23, 50, 92, 0.25);
   --hj-auth-tile: linear-gradient(180deg, #ffffff, #f1f6fc);
   --hj-auth-fill: rgba(116, 124, 140, 0.13);
@@ -1762,17 +1789,13 @@ button.hj-chart-hit {
   --hj-auth-ink: #1d1d1f;
   --hj-auth-ink-hover: #3a3a3c;
   --hj-auth-ink-on: #ffffff;
-  --hj-auth-chip: rgba(255, 255, 255, 0.4);
-}
-.hj-auth[data-phase='dusk'] {
-  --hj-sky-ink: #ffffff;
-}
-.hj-auth[data-phase='night'] {
-  --hj-sky-ink: #ffffff;
-  --hj-sky-ink-low: #ffffff;
+  --hj-auth-chip: rgba(255, 255, 255, 0.5);
+  --hj-auth-plate: rgba(255, 255, 255, 0.78);
 }
 :root[data-mantine-color-scheme='dark'] .hj-auth {
-  --hj-auth-card: linear-gradient(180deg, rgba(40, 50, 84, 0.46) 0%, rgba(22, 26, 42, 0.72) 40%, rgba(16, 18, 28, 0.82) 100%);
+  --hj-auth-over: #ffffff;
+  --hj-auth-veil: 3, 14, 18;
+  --hj-auth-card: linear-gradient(180deg, rgba(16, 30, 36, 0.66) 0%, rgba(12, 22, 27, 0.8) 40%, rgba(10, 17, 21, 0.86) 100%);
   --hj-auth-edge: rgba(255, 255, 255, 0.16);
   --hj-auth-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.8), 0 14px 32px -14px rgba(0, 0, 0, 0.5);
   --hj-auth-tile: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.07));
@@ -1782,9 +1805,41 @@ button.hj-chart-hit {
   --hj-auth-ink-hover: #ffffff;
   --hj-auth-ink-on: #1d1d1f;
   --hj-auth-chip: rgba(255, 255, 255, 0.12);
+  --hj-auth-plate: rgba(8, 16, 20, 0.72);
 }
 :root[data-mantine-color-scheme='dark'][data-hj-dark='black'] .hj-auth {
-  --hj-auth-card: linear-gradient(180deg, rgba(10, 12, 20, 0.5) 0%, rgba(0, 0, 0, 0.78) 40%, rgba(0, 0, 0, 0.88) 100%);
+  --hj-auth-veil: 0, 0, 0;
+  --hj-auth-card: linear-gradient(180deg, rgba(16, 13, 20, 0.62) 0%, rgba(6, 5, 8, 0.8) 40%, rgba(0, 0, 0, 0.88) 100%);
+  --hj-auth-plate: rgba(0, 0, 0, 0.72);
+}
+/* The picture: it covers the screen and fades in over its own average colour. */
+.hj-auth-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: background-color 400ms ease;
+}
+.hj-auth-backdrop img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity 700ms ease;
+}
+.hj-auth-backdrop img[data-loaded] {
+  opacity: 1;
+}
+.hj-auth-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(var(--hj-auth-veil), 0.66) 0, rgba(var(--hj-auth-veil), 0.5) 44px, rgba(var(--hj-auth-veil), 0.2) 104px, rgba(var(--hj-auth-veil), 0) 168px),
+    linear-gradient(0deg, rgba(var(--hj-auth-veil), 0.66) 0, rgba(var(--hj-auth-veil), 0.5) 40px, rgba(var(--hj-auth-veil), 0.2) 96px, rgba(var(--hj-auth-veil), 0) 150px);
 }
 .hj-auth-top {
   display: flex;
@@ -1792,7 +1847,7 @@ button.hj-chart-hit {
   justify-content: space-between;
   gap: 16px;
   padding: 22px 28px 0;
-  color: var(--hj-sky-ink);
+  color: var(--hj-auth-over);
 }
 .hj-auth-stage {
   flex: 1;
@@ -1802,7 +1857,7 @@ button.hj-chart-hit {
   justify-content: center;
   padding: 24px 16px;
 }
-/* The card: a thick pane of glass. More sky shows through its top than its foot, where the form is read. */
+/* The card: a thick pane of glass. A little more of the picture shows through its top than its foot. */
 .hj-auth-card {
   width: 100%;
   padding: 34px 34px 30px;
@@ -1823,13 +1878,22 @@ button.hj-chart-hit {
   }
 }
 .hj-auth-below {
-  margin-top: 18px;
+  margin-top: 16px;
   text-align: center;
-  color: var(--hj-sky-ink-low);
 }
+/* A way back, under the card: on a small plate of glass, since any part of the picture may lie behind it. */
 .hj-auth-below a,
 .hj-auth-below button {
-  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--hj-auth-plate);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  box-shadow: inset 0 0 0 1px var(--hj-auth-edge);
+  color: var(--hj-auth-over);
   font-weight: 500;
 }
 .hj-auth-foot {
@@ -1841,7 +1905,7 @@ button.hj-chart-hit {
   padding: 0 28px 20px;
   font-size: var(--mantine-font-size-xs);
   font-weight: 500;
-  color: var(--hj-sky-ink-low);
+  color: var(--hj-auth-over);
 }
 
 .hj-auth-form {
@@ -1870,13 +1934,18 @@ button.hj-chart-hit {
     0 12px 24px -10px rgba(23, 50, 92, 0.4),
     0 2px 6px rgba(23, 50, 92, 0.12);
 }
+/* The title: the display face, larger and lighter than a page title. */
 .hj-auth-heading .mantine-Title-root,
 .hj-auth-card .mantine-Title-root[data-order='1'] {
-  font-size: 24px;
-  line-height: 1.2;
+  font-family: var(--hj-display);
+  font-size: 31px;
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
 }
 .hj-auth-lead {
-  margin-top: 6px;
+  margin-top: 8px;
   max-width: 44ch;
   color: var(--hj-glass-muted);
   text-wrap: balance;
@@ -2046,6 +2115,10 @@ button.hj-chart-hit {
     padding: 28px 22px 24px;
     border-radius: 28px;
   }
+  .hj-auth-heading .mantine-Title-root,
+  .hj-auth-card .mantine-Title-root[data-order='1'] {
+    font-size: 27px;
+  }
   .hj-auth-foot {
     padding: 0 16px 16px;
   }
@@ -2076,7 +2149,7 @@ button.hj-chart-hit {
 }
 .hj-greeting[data-tone='dark'] {
   color: #ffffff;
-  /* A dark plate: white words stay readable where a pale cloud drifts behind the button. */
+  /* A dark plate: white words stay readable where pale mist lies behind the button. */
   --hj-greeting-plate: rgba(18, 20, 46, 0.46);
   --hj-greeting-plate-hover: rgba(18, 20, 46, 0.62);
   --hj-greeting-ink: #ffffff;
@@ -2121,17 +2194,12 @@ button.hj-chart-hit {
   --button-hover: var(--hj-greeting-ink-hover) !important;
   --button-color: var(--hj-greeting-ink-on) !important;
 }
-/* The sun, the ridge and the clouds keep to the far side, clear of the words. */
+/* The sun, the ridges and the mist keep to the far side, clear of the words. */
 .hj-sky-strip-art {
   position: absolute;
   inset: 0;
   -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 62%);
   mask-image: linear-gradient(90deg, transparent 30%, #000 62%);
-}
-.hj-sky-clouds-strip {
-  bottom: -12%;
-  height: 78%;
-  --hj-cloud-opacity: 0.9;
 }
 @media (max-width: 48em) {
   .hj-greeting {

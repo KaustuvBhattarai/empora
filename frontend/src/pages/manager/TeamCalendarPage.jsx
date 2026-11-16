@@ -174,35 +174,23 @@ export default function TeamCalendarPage() {
                     }}
                   >
                     <Group gap={6} wrap="nowrap" justify="space-between">
-                      <Text
-                        fz={17}
-                        fw={isToday ? 800 : 650}
-                        lh={1}
-                        className="num"
-                        c={
-                          isToday
-                            ? 'var(--hj-on-hydro)'
-                            : !c.inMonth
-                              ? 'dimmed'
-                              : (h ? h.weeklyOff : c.weeklyOff) || h?.holidays.length
-                                ? 'var(--hj-bad)'
-                                : 'inherit'
-                        }
+                      <span
+                        className="hj-day num"
+                        data-today={isToday || undefined}
                         style={
                           isToday
-                            ? {
-                                background: 'var(--hj-accent-fill)',
-                                borderRadius: 6,
-                                minWidth: 28,
-                                height: 26,
-                                lineHeight: '26px',
-                                textAlign: 'center',
+                            ? undefined
+                            : {
+                                color: !c.inMonth
+                                  ? 'var(--mantine-color-dimmed)'
+                                  : (h ? h.weeklyOff : c.weeklyOff) || h?.holidays.length
+                                    ? 'var(--hj-bad)'
+                                    : undefined,
                               }
-                            : { paddingLeft: 2 }
                         }
                       >
                         {c.bs.day}
-                      </Text>
+                      </span>
                       <Text className="mono" fz={10} c="dimmed">
                         {adDay === 1 || i === 0 ? `${AD_MONTHS[Number(d.slice(5, 7)) - 1]} ${adDay}` : adDay}
                       </Text>

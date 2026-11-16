@@ -66,10 +66,17 @@ export default function AppearancePage() {
   };
 
   const backgrounds = [
-    { value: 'auto', label: 'Automatic', hint: 'Clear sky; plain in pitch black.', style: { background: dark ? WALLPAPERS[0].dark : WALLPAPERS[0].light } },
+    {
+      value: 'auto',
+      label: 'Automatic',
+      hint: 'Clear sky; plain in pitch black.',
+      style: { background: dark ? WALLPAPERS[0].dark : WALLPAPERS[0].light },
+    },
     { value: 'none', label: 'None', hint: 'The plain page colour.', style: { background: 'var(--hj-wallpaper-plain)' } },
     ...WALLPAPERS.map((w) => ({ value: w.id, label: w.label, style: { background: dark ? w.dark : w.light } })),
-    ...(pictureUrl ? [{ value: 'custom', label: 'My picture', style: { background: `url("${pictureUrl}") center / cover no-repeat` } }] : []),
+    ...(pictureUrl
+      ? [{ value: 'custom', label: 'My picture', style: { background: `url("${pictureUrl}") center / cover no-repeat` } }]
+      : []),
   ];
 
   return (
@@ -80,7 +87,15 @@ export default function AppearancePage() {
         <SectionTitle hint="Pitch black is the dark look with a true black page.">Look</SectionTitle>
         <div className="hj-choices hj-choices-looks" role="radiogroup" aria-label="Look">
           {LOOKS.map((l) => (
-            <Choice key={l.value} name="look" value={l.value} checked={look === l.value} onChoose={setLook} label={l.label} hint={LOOK_HINT[l.value]}>
+            <Choice
+              key={l.value}
+              name="look"
+              value={l.value}
+              checked={look === l.value}
+              onChoose={setLook}
+              label={l.label}
+              hint={LOOK_HINT[l.value]}
+            >
               <LookPreview look={l.value} />
             </Choice>
           ))}
@@ -134,8 +149,8 @@ export default function AppearancePage() {
               Your own picture
             </Text>
             <Text size="sm" c="dimmed">
-              A JPEG, PNG, WebP or AVIF up to 20 MB. It stays in this browser and is never uploaded; Hajiri makes a smaller copy and drops any
-              location stored in the file.
+              A JPEG, PNG, WebP or AVIF up to 20 MB. It stays in this browser and is never uploaded; Hajiri makes a smaller copy and drops
+              any location stored in the file.
             </Text>
           </div>
           {problem ? (
@@ -191,7 +206,15 @@ export default function AppearancePage() {
                 <Text size="xs" c="dimmed" mb={8}>
                   Blurs the picture a little, like frosted glass.
                 </Text>
-                <Slider aria-labelledby="blur-label" value={prefs.blur} onChange={(v) => update({ blur: v })} min={0} max={40} step={2} label={(v) => `${v} px`} />
+                <Slider
+                  aria-labelledby="blur-label"
+                  value={prefs.blur}
+                  onChange={(v) => update({ blur: v })}
+                  min={0}
+                  max={40}
+                  step={2}
+                  label={(v) => `${v} px`}
+                />
               </div>
             </div>
           ) : null}

@@ -75,7 +75,9 @@ function ColumnHits({ n, active, setActive, selected, onPick, hrefOf, labelOf })
             </Link>
           );
         if (onPick)
-          return <button key={i} {...common} type="button" aria-label={labelOf(i)} aria-pressed={selected === i} onClick={() => onPick(i)} />;
+          return (
+            <button key={i} {...common} type="button" aria-label={labelOf(i)} aria-pressed={selected === i} onClick={() => onPick(i)} />
+          );
         return <span key={i} {...common} aria-hidden />;
       })}
     </div>
@@ -143,13 +145,22 @@ export function ColumnChart({
     ? { top: max, ticks: [0, max / 2, max] }
     : niceScale(Math.max(0, ...sums), { integer: series.every((s) => s.values.every((v) => Number.isInteger(v ?? 0))) });
   const interactive = Boolean(onColumnClick || hrefFor);
-  const labelOf = (i) => (columnLabel ? columnLabel(i) : `${labels[i]}: ${series.map((s) => `${s.label} ${fmt(s.values[i] ?? 0)}`).join(', ')}`);
+  const labelOf = (i) =>
+    columnLabel ? columnLabel(i) : `${labels[i]}: ${series.map((s) => `${s.label} ${fmt(s.values[i] ?? 0)}`).join(', ')}`;
   return (
     <div className="hj-chart" style={{ height }} role={interactive ? 'group' : 'img'} aria-label={ariaLabel}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={MARGIN} barGap={2} barCategoryGap="24%" accessibilityLayer={false}>
           <CartesianGrid vertical={false} stroke={c.grid} />
-          <XAxis dataKey="label" height={AXIS_H} tickLine={false} axisLine={false} tick={TICK} interval="preserveStartEnd" minTickGap={10} />
+          <XAxis
+            dataKey="label"
+            height={AXIS_H}
+            tickLine={false}
+            axisLine={false}
+            tick={TICK}
+            interval="preserveStartEnd"
+            minTickGap={10}
+          />
           <YAxis
             width={AXIS_W}
             domain={[0, scale.top]}
@@ -197,7 +208,13 @@ export function ColumnChart({
 
 function LineTip({ active, payload, label, format, colors }) {
   if (!active || !payload?.length) return null;
-  return <ChartTip title={label} format={format} rows={payload.map((p, k) => ({ label: p.name, value: p.value ?? null, color: colors[p.dataKey] ?? colors[k] }))} />;
+  return (
+    <ChartTip
+      title={label}
+      format={format}
+      rows={payload.map((p, k) => ({ label: p.name, value: p.value ?? null, color: colors[p.dataKey] ?? colors[k] }))}
+    />
+  );
 }
 
 /**

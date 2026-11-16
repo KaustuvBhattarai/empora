@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { arcPosition, nepalMinutes, ridgePath, seeded, SKIES, skyPhase, starField } from './sky';
+import { arcPosition, mistBanks, nepalMinutes, ridgePath, seeded, SKIES, skyPhase, starField } from './sky';
 
 const at = (h, m = 0) => h * 60 + m;
 
 /** WCAG contrast ratio of two #RRGGBB colours. */
 function contrast(a, b) {
   const lum = (hex) => {
-    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    const [r, g, bl] = [1, 3, 5]
+      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
   };
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
@@ -58,6 +60,20 @@ describe('the sky over Nepal', () => {
     expect(path.startsWith('M0,800')).toBe(true);
     expect(path.endsWith('L1200,800 Z')).toBe(true);
     expect(path).not.toMatch(/NaN/);
+  });
+
+  it('lays the mist on the far side of the strip, the same on every visit', () => {
+    const banks = mistBanks();
+    expect(banks).toEqual(mistBanks());
+    expect(banks.length).toBeGreaterThan(3);
+    for (const b of banks) {
+      // Clear of the words, which are read on the left third.
+      expect(b.x - b.rx).toBeGreaterThan(0.2);
+      expect(b.y).toBeGreaterThan(0);
+      expect(b.y).toBeLessThan(1);
+      expect(b.o).toBeGreaterThan(0);
+      expect(b.o).toBeLessThanOrEqual(0.7);
+    }
   });
 
   it('keeps stars inside the sky', () => {

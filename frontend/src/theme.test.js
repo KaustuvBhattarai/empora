@@ -4,7 +4,9 @@ import { ACCENTS, badgeForm, createHajiriTheme, cssVariablesResolver, DEFAULT_AC
 /** WCAG contrast ratio of two #RRGGBB colours. */
 function contrast(a, b) {
   const lum = (hex) => {
-    const [r, g, bl] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    const [r, g, bl] = [1, 3, 5]
+      .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
     return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
   };
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
@@ -18,7 +20,13 @@ function over(color, base) {
   if (color.startsWith('#')) return color;
   const [r, g, b, a] = color.match(/[\d.]+/g).map(Number);
   const under = [1, 3, 5].map((i) => parseInt(base.slice(i, i + 2), 16));
-  return `#${[r, g, b].map((c, i) => Math.round(c * a + under[i] * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
+  return `#${[r, g, b]
+    .map((c, i) =>
+      Math.round(c * a + under[i] * (1 - a))
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
 }
 
 /** Every surface text can sit on: card, page, band and hovered row; in dark also the pitch-black page. */
@@ -69,11 +77,16 @@ describe('colour contrast of the theme', () => {
           const text = vars[scheme][`${p}-light-color`];
           for (const surface of SURFACES[scheme]) {
             for (const tint of [vars[scheme][`${p}-light`], vars[scheme][`${p}-light-hover`]]) {
-              expect(contrast(text, over(tint, surface)), `${scheme} ${hue} ${text} on ${tint} over ${surface}`).toBeGreaterThanOrEqual(4.5);
+              expect(contrast(text, over(tint, surface)), `${scheme} ${hue} ${text} on ${tint} over ${surface}`).toBeGreaterThanOrEqual(
+                4.5,
+              );
             }
             if (hue === 'gray') continue;
             const outline = vars[scheme][`${p}-outline`];
-            expect(contrast(outline, over(vars[scheme][`${p}-outline-hover`], surface)), `${scheme} ${hue} outline over ${surface}`).toBeGreaterThanOrEqual(4.5);
+            expect(
+              contrast(outline, over(vars[scheme][`${p}-outline-hover`], surface)),
+              `${scheme} ${hue} outline over ${surface}`,
+            ).toBeGreaterThanOrEqual(4.5);
           }
         }
       }

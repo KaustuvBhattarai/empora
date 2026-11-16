@@ -139,7 +139,9 @@ export function ArrivalsRibbon({ shifts, marks }) {
           </Text>
         </Group>
         <Group gap={6}>
-          <span style={{ width: 10, height: 10, background: 'var(--mantine-color-green-light)', borderLeft: '1.5px solid var(--hj-success)' }} />
+          <span
+            style={{ width: 10, height: 10, background: 'var(--mantine-color-green-light)', borderLeft: '1.5px solid var(--hj-success)' }}
+          />
           <Text size="xs" c="dimmed">
             {lanes.length === 1 && lanes[0].id
               ? `Shift start ${lanes[0].start} and ${plural(lanes[0].graceMin ?? 0, 'minute')} grace`

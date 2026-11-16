@@ -147,6 +147,13 @@ export function useAppearance() {
   return ctx;
 }
 
+/** The look on screen right now: 'light', 'dark' or 'black' ("Match my device" already worked out). */
+export function useShownLook() {
+  const dark = useComputedColorScheme('light', { getInitialValueInEffect: false }) === 'dark';
+  const { prefs } = useAppearance();
+  return dark ? (prefs.darkStyle === 'black' ? 'black' : 'dark') : 'light';
+}
+
 /**
  * The four looks a person switches between: light, dark, pitch black, or whatever the device uses. "Black" is the dark
  * scheme with the pitch-black style; with "Match my device" the dark style last chosen is used when the device is dark.

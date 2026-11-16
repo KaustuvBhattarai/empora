@@ -106,4 +106,3 @@ export function AccountMenu({ row = false }) {
     </Menu>
   );
 }
-

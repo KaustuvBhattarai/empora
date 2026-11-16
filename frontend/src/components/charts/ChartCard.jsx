@@ -17,11 +17,7 @@ export function ChartCard({ title, subtitle, legend, onDownload, table, children
       p="lg"
       h="100%"
       id={id}
-      style={
-        highlight
-          ? { outline: '2px solid var(--hj-accent-fill)', outlineOffset: 2, transition: 'outline-color .2s' }
-          : undefined
-      }
+      style={highlight ? { outline: '2px solid var(--hj-accent-fill)', outlineOffset: 2, transition: 'outline-color .2s' } : undefined}
     >
       <Group justify="space-between" align="flex-start" wrap="nowrap" mb="sm" gap="xs">
         <div style={{ minWidth: 0 }}>

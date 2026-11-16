@@ -1,16 +1,4 @@
-import {
-  Badge,
-  Checkbox,
-  createTheme,
-  Indicator,
-  Pagination,
-  Radio,
-  rem,
-  SegmentedControl,
-  Stepper,
-  Tabs,
-  Timeline,
-} from '@mantine/core';
+import { Badge, Checkbox, createTheme, Indicator, Pagination, Radio, rem, SegmentedControl, Stepper, Tabs, Timeline } from '@mantine/core';
 
 /**
  * Hajiri's design tokens (docs/design-system.md). The visual language follows Apple's Human Interface Guidelines:
@@ -91,7 +79,21 @@ export function accentSwatch(name) {
   return (RAMPS[name] ?? RAMPS[DEFAULT_ACCENT])[5];
 }
 
-const BADGE_HUES = new Set(['brand', 'blue', 'indigo', 'violet', 'grape', 'pink', 'red', 'orange', 'yellow', 'green', 'lime', 'teal', 'cyan']);
+const BADGE_HUES = new Set([
+  'brand',
+  'blue',
+  'indigo',
+  'violet',
+  'grape',
+  'pink',
+  'red',
+  'orange',
+  'yellow',
+  'green',
+  'lime',
+  'teal',
+  'cyan',
+]);
 
 /** The colour name of a tag, or 'gray' for none of ours ("gray.3", a CSS colour). No colour means the accent. */
 function badgeHue(color) {
@@ -114,8 +116,13 @@ export function badgeForm(props) {
 
 function badgeVars(props) {
   const hue = badgeHue(props.color);
-  if (hue === 'gray') return { '--hj-badge-dot': 'var(--hj-dot-gray)', '--hj-badge-fill': 'var(--hj-count-bg)', '--hj-badge-on': 'var(--hj-count-fg)' };
-  return { '--hj-badge-dot': `var(--hj-dot-${hue})`, '--hj-badge-fill': `var(--mantine-color-${hue}-filled)`, '--hj-badge-on': 'var(--hj-on-filled)' };
+  if (hue === 'gray')
+    return { '--hj-badge-dot': 'var(--hj-dot-gray)', '--hj-badge-fill': 'var(--hj-count-bg)', '--hj-badge-on': 'var(--hj-count-fg)' };
+  return {
+    '--hj-badge-dot': `var(--hj-dot-${hue})`,
+    '--hj-badge-fill': `var(--mantine-color-${hue}-filled)`,
+    '--hj-badge-on': 'var(--hj-on-filled)',
+  };
 }
 
 /** The five status tones. StatusBadge, stat dots and alerts use only these. */
@@ -136,6 +143,8 @@ export const TONES = {
  */
 const sans = '"Inter Variable", "Noto Sans Devanagari Variable", Inter, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
 const mono = '"JetBrains Mono Variable", "JetBrains Mono", "Noto Sans Devanagari Variable", ui-monospace, SFMono-Regular, Menlo, monospace';
+/** The display face: the titles of the sign-in screens. Everything else is set in `sans`. */
+const display = `"Outfit Variable", ${sans}`;
 
 /** Components that compute a contrast colour in JS get the role variable instead (white on every accent fill). */
 const onFilled = 'var(--hj-on-filled)';
@@ -369,6 +378,7 @@ export function cssVariablesResolver(t) {
   return {
     variables: {
       '--hj-mono': mono,
+      '--hj-display': display,
       '--hj-radius-control': rem(12),
       '--hj-radius-container': rem(20),
       '--hj-radius-pane': rem(28),

@@ -30,9 +30,7 @@ export default function ProfilePage() {
       <Paper withBorder p="lg">
         <Group gap="md" wrap="wrap" mb="lg" justify="space-between">
           <Group gap="md" wrap="nowrap">
-            {card.data ? null : (
-              <PersonAvatar name={user?.name} size={48} />
-            )}
+            {card.data ? null : <PersonAvatar name={user?.name} size={48} />}
             <div style={{ minWidth: 0 }}>
               <Text fw={600} size="lg" truncate>
                 {user?.name}

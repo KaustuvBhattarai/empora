@@ -115,7 +115,13 @@ export function Layout() {
           <>
             <div className="hj-toolbar-group hj-glass-control" style={{ paddingRight: 12, gap: 4 }}>
               <span className="hj-toolbar-button">
-                <Burger opened={opened} onClick={toggle} size="sm" aria-label={opened ? 'Close menu' : 'Open menu'} aria-expanded={opened} />
+                <Burger
+                  opened={opened}
+                  onClick={toggle}
+                  size="sm"
+                  aria-label={opened ? 'Close menu' : 'Open menu'}
+                  aria-expanded={opened}
+                />
               </span>
               <Lockup height={20} />
             </div>

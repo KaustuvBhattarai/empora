@@ -5,7 +5,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { breadcrumbsFor, canOpen, findPage } from '../lib/navigation';
 import { useAccess, useDocumentTitle } from '../lib/useAccess';
 import { useHubSlots } from './embedded';
-import { SkyStrip, useSky } from './sky/SkyScene';
+import { SkyStrip, useSky } from './sky/SkyStrip';
 
 /** The trail above a page title: the module, then the page above a record. Links only to pages this person opens. */
 export function Breadcrumbs({ items }) {
@@ -96,7 +96,11 @@ function Greeting({ title, subtitle, actions }) {
   const scene = useSky();
   return (
     // The plain colour under the sky is its harder stop for the words, so a contrast check reads the worst case.
-    <header className="hj-greeting" data-tone={scene.sky.tone} style={{ backgroundColor: scene.sky.strip[scene.sky.tone === 'dark' ? 1 : 0] }}>
+    <header
+      className="hj-greeting"
+      data-tone={scene.sky.tone}
+      style={{ backgroundColor: scene.sky.strip[scene.sky.tone === 'dark' ? 1 : 0] }}
+    >
       <SkyStrip scene={scene} />
       <div className="hj-greeting-words">
         <Title order={1}>{title}</Title>

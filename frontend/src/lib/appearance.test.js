@@ -5,7 +5,9 @@ describe('appearance settings', () => {
   it('keeps only known values, whatever storage holds', () => {
     expect(normalizePrefs(null)).toEqual(DEFAULTS);
     expect(normalizePrefs('nonsense')).toEqual(DEFAULTS);
-    expect(normalizePrefs({ darkStyle: 'neon', accent: 'chartreuse', wallpaper: '../../etc', soften: 'lots', blur: null })).toEqual(DEFAULTS);
+    expect(normalizePrefs({ darkStyle: 'neon', accent: 'chartreuse', wallpaper: '../../etc', soften: 'lots', blur: null })).toEqual(
+      DEFAULTS,
+    );
     expect(normalizePrefs({ darkStyle: 'black', accent: 'purple', wallpaper: 'phewa', soften: 40, blur: 12 })).toEqual({
       darkStyle: 'black',
       accent: 'purple',

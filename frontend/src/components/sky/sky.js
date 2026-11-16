@@ -1,9 +1,9 @@
 import { NPT_OFFSET_MIN } from '../../lib/format';
 
 /**
- * The sky behind the sign-in screens and the greeting on the home page: what the sky over Nepal looks like right now.
- * Attendance is about the time of day, and CoreValley's mark is a cloud over a valley, so the scene is that: the sky
- * at this hour, clouds, and a valley's ridges. Pure functions here; components/sky/SkyScene.jsx draws them.
+ * The sky behind the greeting on the home pages: what the sky over Nepal looks like right now. Attendance is about the
+ * time of day, and CoreValley's mark is a cloud over a valley, so the scene is that: the sky at this hour, the sun or
+ * the moon, a valley's ridges and the mist between them. Pure functions here; components/sky/SkyStrip.jsx draws them.
  */
 
 /** Minutes since midnight in Nepal time. */
@@ -41,67 +41,50 @@ export function arcPosition(minutes) {
 }
 
 /**
- * Colours of each phase. `sky`: gradient stops, top to horizon. `cloud` and `cloudShade`: the lit and shaded sides of
- * the clouds. `ridges`: far to near. `haze`: the mist at the foot of the scene. `glow`: the light around the sun or moon.
- * `tone`: whether the sky is light or dark, which decides the colour of words laid over it. `strip`: the two stops of
- * the greeting strip on the home pages (PageHeader, greeting), which carries text: on a light sky the text is dark, on
- * a dark sky white, and both stops keep it above 4.5:1.
+ * Colours of each phase. `strip`: the sky, top and bottom; the greeting's words are read on it, dark on a light sky and
+ * white on a dark one (`tone`), and both stops keep them above 4.5:1. `ridges`: the far and the near ridge. `mist`: the
+ * banks of mist between them. `glow`: the light around the sun or the moon. `arc`: the line of its path.
  */
 export const SKIES = {
   dawn: {
-    sky: ['#6C93D6', '#A9B4E6', '#EBC1CF', '#FFD9B0'],
-    cloud: '#FFF3EA',
-    cloudShade: '#E9B9BE',
-    ridges: ['#C9BEDD', '#A9A1CC', '#8A86B8'],
-    haze: 'rgba(255, 236, 220, 0.9)',
+    strip: ['#86A6DF', '#D3C6E6'],
+    ridges: ['#C9BEDD', '#A9A1CC'],
+    mist: '#FFF3EA',
     glow: 'rgba(255, 214, 170, 0.95)',
     arc: 'rgba(255, 255, 255, 0.55)',
     tone: 'light',
-    strip: ['#86A6DF', '#D3C6E6'],
   },
   day: {
-    sky: ['#69B4F3', '#93CBF8', '#C6E3FB', '#EEF7FE'],
-    cloud: '#FFFFFF',
-    cloudShade: '#C9DDF0',
-    ridges: ['#CFE2F5', '#AFCBE8', '#8DB3D9'],
-    haze: 'rgba(255, 255, 255, 0.92)',
+    strip: ['#74BAF5', '#C4E2FB'],
+    ridges: ['#CFE2F5', '#AFCBE8'],
+    mist: '#FFFFFF',
     glow: 'rgba(255, 252, 235, 0.95)',
     arc: 'rgba(255, 255, 255, 0.6)',
     tone: 'light',
-    strip: ['#74BAF5', '#C4E2FB'],
   },
   golden: {
-    sky: ['#5C8FD2', '#A8BBE2', '#F3CFB1', '#FFE0A8'],
-    cloud: '#FFF6E6',
-    cloudShade: '#EDBE9B',
-    ridges: ['#D9C4C9', '#B9A2B5', '#93819F'],
-    haze: 'rgba(255, 240, 214, 0.9)',
+    strip: ['#7FA5DC', '#F0CDB6'],
+    ridges: ['#D9C4C9', '#B9A2B5'],
+    mist: '#FFF6E6',
     glow: 'rgba(255, 220, 150, 0.95)',
     arc: 'rgba(255, 255, 255, 0.55)',
     tone: 'light',
-    strip: ['#7FA5DC', '#F0CDB6'],
   },
   dusk: {
-    sky: ['#3A4FA8', '#7C74C4', '#D897B4', '#F7B892'],
-    cloud: '#F6DDE4',
-    cloudShade: '#A58BB8',
-    ridges: ['#8E86C2', '#6C66A8', '#4F4B8C'],
-    haze: 'rgba(240, 214, 226, 0.82)',
+    strip: ['#2F4192', '#655EB3'],
+    ridges: ['#8E86C2', '#6C66A8'],
+    mist: '#F6DDE4',
     glow: 'rgba(255, 236, 214, 0.9)',
     arc: 'rgba(255, 255, 255, 0.4)',
     tone: 'dark',
-    strip: ['#2F4192', '#655EB3'],
   },
   night: {
-    sky: ['#03050C', '#0A1024', '#141D3D', '#243258'],
-    cloud: '#3B4A72',
-    cloudShade: '#1B2444',
-    ridges: ['#1B2545', '#131A33', '#0B1022'],
-    haze: 'rgba(16, 22, 44, 0.85)',
+    strip: ['#070B1A', '#1B2752'],
+    ridges: ['#1B2545', '#131A33'],
+    mist: '#3B4A72',
     glow: 'rgba(214, 226, 255, 0.85)',
     arc: 'rgba(255, 255, 255, 0.16)',
     tone: 'dark',
-    strip: ['#070B1A', '#1B2752'],
   },
 };
 
@@ -157,96 +140,26 @@ export function starField(count, seed = 7) {
   }));
 }
 
-function hexToRgb(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-
 /**
- * Paints a tileable cloud layer into `canvas`: fractal value noise, thresholded into soft cloud shapes and lit from
- * above. The left and right edges match, so two copies side by side drift without a seam, and the layer fades out at
- * its own edges, so no straight line shows where it ends. `shape`: 'bank' gathers toward the bottom of the layer and
- * stays solid there (the layer runs off the foot of the screen); 'band' is densest in the middle and fades at the top
- * and the bottom. `coverage` 0–1: how much of the layer is cloud. `stretch`: wider than tall (high streaks) above 1.
+ * Banks of mist for the strip, as fractions of its box: low ones lying along the ridges and thin ones higher up, all on
+ * the far side from the words. Seeded, so the scene is the same on every visit. They are drawn as soft shapes, not as
+ * a texture, so they stay smooth at any size.
  */
-export function paintClouds(canvas, { seed = 1, color, shade, coverage = 0.5, stretch = 1, shape = 'bank', rise = 0.6 }) {
-  const w = canvas.width;
-  const h = canvas.height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
+export function mistBanks(seed = 5) {
   const rnd = seeded(seed);
-  const period = 8; // lattice cells across the width at the first octave (the noise repeats after this many)
-  const octaves = 5;
-  const grids = [];
-  for (let o = 0; o < octaves; o++) {
-    const cols = period * 2 ** o;
-    const rows = Math.max(2, Math.ceil((cols * h * stretch) / w) + 2);
-    const g = new Float32Array(cols * rows);
-    for (let i = 0; i < g.length; i++) g[i] = rnd();
-    grids.push({ cols, rows, g });
-  }
-  const smooth = (t) => t * t * (3 - 2 * t);
-  const noise = (o, x, y) => {
-    const { cols, rows, g } = grids[o];
-    const xi = Math.floor(x);
-    const yi = Math.floor(y);
-    const tx = smooth(x - xi);
-    const ty = smooth(y - yi);
-    const x0 = ((xi % cols) + cols) % cols;
-    const x1 = (x0 + 1) % cols;
-    const y0 = Math.min(rows - 1, Math.max(0, yi));
-    const y1 = Math.min(rows - 1, y0 + 1);
-    const a = g[y0 * cols + x0];
-    const b = g[y0 * cols + x1];
-    const c = g[y1 * cols + x0];
-    const d = g[y1 * cols + x1];
-    return a + (b - a) * tx + (c - a) * ty + (a - b - c + d) * tx * ty;
-  };
-  const fbm = (u, v) => {
-    let sum = 0;
-    let amp = 0.5;
-    let norm = 0;
-    for (let o = 0; o < octaves; o++) {
-      const cols = grids[o].cols;
-      sum += amp * noise(o, u * cols, (v * cols * h * stretch) / w);
-      norm += amp;
-      amp *= 0.5;
-    }
-    return sum / norm;
-  };
-  const [cr, cg, cb] = hexToRgb(color);
-  const [sr, sg, sb] = hexToRgb(shade);
-  const img = ctx.createImageData(w, h);
-  const px = img.data;
-  const cut = 1 - coverage;
-  const clamp = (x) => Math.min(1, Math.max(0, x));
-  for (let y = 0; y < h; y++) {
-    const v = y / h;
-    let mask;
-    let edge;
-    if (shape === 'band') {
-      mask = Math.sin(Math.PI * v);
-      edge = smooth(clamp(v / 0.32)) * smooth(clamp((1 - v) / 0.32));
-    } else {
-      mask = smooth(clamp((v - (1 - rise)) / rise));
-      edge = smooth(clamp(v / 0.4));
-    }
-    if (edge <= 0) continue;
-    for (let x = 0; x < w; x++) {
-      const u = x / w;
-      const n = fbm(u, v);
-      const density = n * (0.55 + 0.6 * mask);
-      const alpha = clamp((density - cut * 0.62) / 0.16) * edge;
-      if (alpha <= 0.003) continue;
-      // Light from above: where the cloud above this point is thinner, this point is lit.
-      const above = fbm(u, v - 0.035);
-      const lit = Math.min(1, Math.max(0, 0.62 + (n - above) * 5.5));
-      const i = (y * w + x) * 4;
-      px[i] = sr + (cr - sr) * lit;
-      px[i + 1] = sg + (cg - sg) * lit;
-      px[i + 2] = sb + (cb - sb) * lit;
-      px[i + 3] = alpha * 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
+  const low = Array.from({ length: 4 }, (_, i) => ({
+    x: 0.42 + i * 0.17 + (rnd() - 0.5) * 0.06,
+    y: 0.7 + (rnd() - 0.5) * 0.1,
+    rx: 0.11 + rnd() * 0.07,
+    ry: 0.09 + rnd() * 0.05,
+    o: 0.42 + rnd() * 0.22,
+  }));
+  const high = Array.from({ length: 3 }, (_, i) => ({
+    x: 0.5 + i * 0.19 + (rnd() - 0.5) * 0.08,
+    y: 0.2 + rnd() * 0.16,
+    rx: 0.07 + rnd() * 0.06,
+    ry: 0.028 + rnd() * 0.02,
+    o: 0.22 + rnd() * 0.16,
+  }));
+  return [...low, ...high];
 }

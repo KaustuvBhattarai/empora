@@ -9,15 +9,7 @@ import { DelegateApprovals } from '../../components/DelegateApprovals';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { NepaliName } from '../../components/NepaliName';
 import { PageHeader } from '../../components/PageHeader';
-import {
-  approveInBatches,
-  HR_ACTION_LABEL,
-  humanize,
-  inBulk,
-  isHrAction,
-  NOT_IN_BULK,
-  summaryFields,
-} from '../../lib/approvals';
+import { approveInBatches, HR_ACTION_LABEL, humanize, inBulk, isHrAction, NOT_IN_BULK, summaryFields } from '../../lib/approvals';
 import { bsMonthLabel, fmtDateShort, fmtMoney, fmtTime, minutesToHm, plural, relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useCanOpen } from '../../lib/useAccess';
@@ -49,7 +41,6 @@ const TYPE_LABEL = {
 };
 
 const typeLabel = (k) => TYPE_LABEL[k] ?? humanize(k);
-
 
 function dateRange(from, to) {
   const f = String(from);

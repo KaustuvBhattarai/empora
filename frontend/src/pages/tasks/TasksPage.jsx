@@ -549,70 +549,70 @@ export default function TasksPage() {
               onOpenTask={(id) => setOpen(id)}
             />
           ) : (
-            <ScrollArea type="auto" offsetScrollbars>
-              <Group align="flex-start" wrap="nowrap" gap="md" pb="sm">
-                {b.board.columns.map((c) => {
-                  const items = byColumn.get(c.id) ?? [];
-                  return (
-                    <Paper
-                      key={c.id}
-                      radius="lg"
-                      p="sm"
-                      w={290}
-                      miw={260}
-                      style={{ background: 'var(--hj-canvas)', flexShrink: 0 }}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => void drop(c.id)}
-                    >
-                      <Group justify="space-between" mb="sm">
-                        <Group gap={6}>
-                          <Text fw={600} size="sm">
-                            {c.name}
-                          </Text>
-                          <Badge size="sm" variant="light" color={c.done ? 'teal' : 'gray'}>
-                            {items.length}
-                          </Badge>
-                        </Group>
-                        <ActionIcon
-                          variant="subtle"
-                          size="sm"
-                          aria-label={`Add a task to ${c.name}`}
-                          onClick={() => {
-                            setAdding(c.id);
-                            setNewTitle('');
-                          }}
-                        >
-                          <IconPlus size={14} />
-                        </ActionIcon>
-                      </Group>
-                      <Stack gap="xs">
-                        {adding === c.id ? (
-                          <TextInput
-                            autoFocus
-                            placeholder="Task title, then Enter"
-                            value={newTitle}
-                            onChange={(e) => setNewTitle(e.currentTarget.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') void add(c.id);
-                              if (e.key === 'Escape') setAdding(null);
+            // The board is one card; each column is a lane sunk into it, and tasks are cards on the lanes.
+            <Paper withBorder p="sm" className="hj-board">
+              <ScrollArea type="auto">
+                <div className="hj-board-lanes">
+                  {b.board.columns.map((c) => {
+                    const items = byColumn.get(c.id) ?? [];
+                    return (
+                      <section
+                        key={c.id}
+                        className="hj-board-lane"
+                        aria-label={c.name}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => void drop(c.id)}
+                      >
+                        <Group justify="space-between" mb="sm">
+                          <Group gap={6}>
+                            <Text fw={600} size="sm">
+                              {c.name}
+                            </Text>
+                            <Badge size="sm" variant="light" color={c.done ? 'teal' : 'gray'}>
+                              {items.length}
+                            </Badge>
+                          </Group>
+                          <ActionIcon
+                            variant="subtle"
+                            size="sm"
+                            aria-label={`Add a task to ${c.name}`}
+                            onClick={() => {
+                              setAdding(c.id);
+                              setNewTitle('');
                             }}
-                            onBlur={() => !newTitle && setAdding(null)}
-                          />
-                        ) : null}
-                        {items.map((t) => (
-                          <TaskCard key={t.id} t={t} onOpen={() => setOpen(t.id)} onDragStart={() => setDragId(t.id)} />
-                        ))}
-                        {!items.length && adding !== c.id ? (
-                          <Text size="xs" c="dimmed" ta="center" py="md">
-                            {filtering ? 'None here' : 'Drop tasks here'}
-                          </Text>
-                        ) : null}
-                      </Stack>
-                    </Paper>
-                  );
-                })}
-              </Group>
-            </ScrollArea>
+                          >
+                            <IconPlus size={14} />
+                          </ActionIcon>
+                        </Group>
+                        <Stack gap="xs">
+                          {adding === c.id ? (
+                            <TextInput
+                              autoFocus
+                              placeholder="Task title, then Enter"
+                              value={newTitle}
+                              onChange={(e) => setNewTitle(e.currentTarget.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') void add(c.id);
+                                if (e.key === 'Escape') setAdding(null);
+                              }}
+                              onBlur={() => !newTitle && setAdding(null)}
+                            />
+                          ) : null}
+                          {items.map((t) => (
+                            <TaskCard key={t.id} t={t} onOpen={() => setOpen(t.id)} onDragStart={() => setDragId(t.id)} />
+                          ))}
+                          {!items.length && adding !== c.id ? (
+                            <Text size="xs" c="dimmed" ta="center" className="hj-board-empty">
+                              {filtering ? 'None here' : 'Drop tasks here'}
+                            </Text>
+                          ) : null}
+                        </Stack>
+                      </section>
+                    );
+                  })}
+                </div>
+              </ScrollArea>
+            </Paper>
           )}
         </>
       ) : boards.error || board.error ? (
