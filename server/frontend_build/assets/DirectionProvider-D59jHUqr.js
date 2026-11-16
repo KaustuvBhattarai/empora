@@ -1,0 +1,1 @@
+import{Mt as e,kt as t,q as n}from"./createReactComponent-CFs3dIle.js";var r=e(t(),1);n();var i=(0,r.createContext)({dir:`ltr`,toggleDirection:()=>{},setDirection:()=>{}});function a(){return(0,r.use)(i)}export{a as t};
