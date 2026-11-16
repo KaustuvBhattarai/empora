@@ -8,6 +8,7 @@ booleans (zod refused "5" and "true").
 """
 from __future__ import annotations
 
+from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
 from hajiri.core.validation import HhmmField, IsoDateField, MoneyField
@@ -163,6 +164,7 @@ class AdjustmentSettleIn(serializers.Serializer):
     note = serializers.CharField(max_length=200, required=False, allow_null=True, allow_blank=True)
 
 
+@extend_schema_serializer(component_name='HolidayProjectedOverrideIn')
 class ProjectedOverrideIn(serializers.Serializer):
     """An explicit reason to use dates of a projected BS month (audited; hajiri/core/bs_months.py)."""
     reason = serializers.CharField(min_length=5, max_length=500, trim_whitespace=True)
@@ -187,6 +189,7 @@ class CorrectionPreviewIn(serializers.Serializer):
     months = CorrectionMonthIn(many=True, min_length=1, max_length=24)
 
 
+@extend_schema_serializer(component_name='BsCalendarCorrectionIn')
 class CorrectionIn(CorrectionPreviewIn):
     reason = serializers.CharField(min_length=10, max_length=1000, trim_whitespace=True)
 
