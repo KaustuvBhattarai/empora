@@ -50,7 +50,7 @@ ROUTES = [
     '/relations/devices',
     '/reports', '/reports/builder',
     '/settings', '/settings/shifts', '/settings/holidays', '/settings/devices', '/settings/locations',
-    '/settings/users', '/settings/approvals', '/settings/features', '/settings/setup',
+    '/settings/users', '/settings/approvals', '/settings/features', '/settings/setup', '/settings/privacy',
     '/payroll', '/payroll/structures', '/payroll/assignments', '/payroll/declarations', '/payroll/loans',
     '/payroll/reports', '/payroll/optimum-cit', '/payroll/held-pay', '/payroll/opening-balances', '/payroll/rules',
     '/payroll/allowances', '/payroll/cost-centres', '/payroll/no-shift',

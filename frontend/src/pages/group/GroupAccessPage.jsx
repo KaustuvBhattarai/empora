@@ -273,7 +273,7 @@ export default function GroupAccessPage() {
             render: (p) => (
               <Stack gap={6}>
                 {p.companies.map((r) => (
-                  <Group key={r.companyId} gap="xs" wrap="nowrap" justify="space-between">
+                  <Group key={r.companyId} gap="xs" wrap="wrap" justify="space-between">
                     <Group gap={6} wrap="wrap" style={{ minWidth: 0 }}>
                       <Text size="sm" fw={500}>
                         {r.companyName}

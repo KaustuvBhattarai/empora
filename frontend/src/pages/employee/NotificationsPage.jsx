@@ -83,7 +83,7 @@ export default function NotificationsPage() {
                 />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <Group justify="space-between" wrap="nowrap" gap="sm">
-                    <Text size="sm" fw={n.read_at ? 400 : 600} truncate>
+                    <Text size="sm" fw={n.read_at ? 400 : 600} lineClamp={2} title={n.title}>
                       {n.title}
                     </Text>
                     <Text size="xs" c="dimmed" style={{ flex: 'none' }}>

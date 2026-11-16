@@ -82,7 +82,7 @@ export function HomeCompanyCard() {
           <Group justify="space-between" wrap="nowrap" gap="sm">
             <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
               <IconClipboardList {...ICON} />
-              <Text size="sm" truncate>
+              <Text size="sm" truncate title={d.survey.title}>
                 {d.survey.title}{' '}
                 <Text span c="dimmed" size="xs">
                   until {fmtDate(d.survey.closesOn)}

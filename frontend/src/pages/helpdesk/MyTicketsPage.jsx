@@ -177,7 +177,8 @@ export default function MyTicketsPage() {
       />
       <Alert variant="light" color="grape" icon={<IconLock {...ICON} />}>
         A formal complaint about how you are treated at work?{' '}
-        <Anchor component={Link} to="/me/help/grievances" size="sm">
+        {/* The alert's own text colour, underlined: the brand green on the purple tint was 3.9:1. */}
+        <Anchor component={Link} to="/me/help/grievances" size="sm" c="inherit" fw={600} underline="always">
           Raise a grievance
         </Anchor>
         : a committee hears it, never your manager.

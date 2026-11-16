@@ -144,7 +144,11 @@ export function TimerCard({ compact, onChange }) {
           {running ? (
             <Group gap={6} wrap="nowrap">
               <ProjectDot color={running.project_color} />
-              <Text size="sm" truncate>
+              <Text
+                size="sm"
+                truncate
+                title={[running.project_name ?? 'No project', running.activity_name, running.note].filter(Boolean).join(' · ')}
+              >
                 {running.project_name ?? 'No project'}
                 {running.activity_name ? ` · ${running.activity_name}` : ''}
                 {running.note ? ` · ${running.note}` : ''}
@@ -391,13 +395,14 @@ export function WeekDays({ days, onEdit, onDelete, onAdd, highlightFlagged = fal
           py="sm"
           style={{
             borderTop: i ? '1px solid var(--hj-line-soft)' : undefined,
-            opacity: d.date > today ? 0.55 : highlightFlagged && !d.flag ? 0.45 : 1,
+            // Muted by background and colour, not opacity: faded text fell below the AA contrast minimum.
+            background: d.date > today || (highlightFlagged && !d.flag) ? 'var(--hj-canvas)' : undefined,
             boxShadow: highlightFlagged && d.flag ? 'inset 3px 0 0 var(--hj-warn)' : undefined,
           }}
         >
           <Group justify="space-between" wrap="nowrap" gap="sm">
             <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-              <Text size="sm" fw={600} truncate>
+              <Text size="sm" fw={600} truncate c={d.date > today || (highlightFlagged && !d.flag) ? 'dimmed' : undefined}>
                 {fmtDateLong(d.date)}
               </Text>
               {d.flag ? (
@@ -426,7 +431,7 @@ export function WeekDays({ days, onEdit, onDelete, onAdd, highlightFlagged = fal
                 <Group key={e.id} justify="space-between" wrap="nowrap" gap="xs">
                   <Group gap={8} wrap="nowrap" style={{ minWidth: 0 }}>
                     <ProjectDot color={e.project_color} />
-                    <Text size="sm" truncate>
+                    <Text size="sm" truncate title={[e.project_name ?? 'No project', e.activity_name, e.note].filter(Boolean).join(' · ')}>
                       {e.project_name ?? 'No project'}
                       {e.activity_name ? (
                         <Text span c="dimmed">

@@ -163,12 +163,14 @@ export default function TeamCalendarPage() {
                       minWidth: 0,
                       borderLeft: i % 7 ? '1px solid var(--hj-line-soft)' : undefined,
                       borderTop: i >= 7 ? '1px solid var(--hj-line-soft)' : undefined,
-                      background: h?.holidays.length
-                        ? 'rgba(180, 83, 9, 0.05)'
-                        : (h ? h.weeklyOff : c.weeklyOff)
-                          ? 'rgba(220, 38, 38, 0.035)'
-                          : undefined,
-                      opacity: c.inMonth ? 1 : 0.45,
+                      // Other months' days are muted by background and colour; faded text fell below AA contrast.
+                      background: !c.inMonth
+                        ? 'var(--hj-canvas)'
+                        : h?.holidays.length
+                          ? 'rgba(180, 83, 9, 0.05)'
+                          : (h ? h.weeklyOff : c.weeklyOff)
+                            ? 'rgba(220, 38, 38, 0.035)'
+                            : undefined,
                     }}
                   >
                     <Group gap={6} wrap="nowrap" justify="space-between">
@@ -180,9 +182,11 @@ export default function TeamCalendarPage() {
                         c={
                           isToday
                             ? 'var(--hj-on-hydro)'
-                            : (h ? h.weeklyOff : c.weeklyOff) || h?.holidays.length
-                              ? 'var(--hj-bad)'
-                              : 'inherit'
+                            : !c.inMonth
+                              ? 'dimmed'
+                              : (h ? h.weeklyOff : c.weeklyOff) || h?.holidays.length
+                                ? 'var(--hj-bad)'
+                                : 'inherit'
                         }
                         style={
                           isToday

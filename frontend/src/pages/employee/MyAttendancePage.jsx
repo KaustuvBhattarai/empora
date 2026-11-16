@@ -322,7 +322,7 @@ export default function MyAttendancePage() {
                   setCorrect(false);
                 }}
                 disabled={!c.inMonth}
-                aria-label={fmtDateLong(c.ad)}
+                aria-label={`${fmtDateLong(c.ad)}${st ? `, ${statusLabel(st)}` : hol ? `, ${hol.label}` : ''}`}
                 style={{
                   minHeight: 72,
                   borderRadius: 8,
@@ -376,20 +376,20 @@ export default function MyAttendancePage() {
                   </Tooltip>
                 ) : null}
                 {st ? (
-                  <Group gap={5} wrap="nowrap" visibleFrom="sm">
+                  <Group gap={5} wrap="nowrap" visibleFrom="md">
                     <span className="hj-dot" style={{ background: toneColor(st) }} aria-hidden />
-                    <Text size="xs" truncate>
+                    <Text size="xs" truncate title={statusLabel(st)}>
                       {statusLabel(st)}
                     </Text>
                   </Group>
                 ) : hol ? (
-                  <Text size="xs" c="dimmed" truncate visibleFrom="sm">
+                  <Text size="xs" c="dimmed" truncate visibleFrom="md" title={hol.label}>
                     {hol.label}
                   </Text>
                 ) : null}
                 {st ? (
-                  <Group hiddenFrom="sm">
-                    <span className="hj-dot" style={{ background: toneColor(st) }} aria-label={statusLabel(st)} />
+                  <Group hiddenFrom="md">
+                    <span className="hj-dot" style={{ background: toneColor(st) }} aria-hidden title={statusLabel(st)} />
                   </Group>
                 ) : null}
                 {d?.first_in ? (
