@@ -121,3 +121,34 @@ def test_two_step_setup_waits_for_the_new_password(company):
     r = post(Client(), '/api/v1/auth/2fa/enable', {'code': totp_at(secret, time.time())}, **bearer(token))
     assert r.status_code == 400 and r.json() == {'error': 'choose a new password first'}
     assert one('SELECT totp_enabled_at FROM app_user WHERE id = %s', [u.id])['totp_enabled_at'] is None
+
+
+def test_second_step_guesses_are_capped_per_day_across_networks(company):
+    """SEC-A-34 (Phase 7 runtime retest): with the password, the per-network limit and the 15-minute pause still let
+    someone guess codes from one new network after another, about 960 a day. Wrong codes now also count per account over
+    every network: past the daily cap the second step answers like a wrong code without trying it (so no recovery code
+    is used up), until the owner signs in, the password changes or the day has passed."""
+    u = person(company, 'many-networks@test.local')
+    codes = with_two_step(u)
+    cap = auth_api.SECOND_STEP_LIMITS[0][0]
+
+    def from_new_network(i):
+        # Each guess from a network the owner never used; the account's 15-minute pause is taken as over.
+        execute("UPDATE app_user SET locked_until = now() - interval '1 second' WHERE id = %s AND locked_until IS NOT NULL",
+                [u.id])
+        ip = f'198.18.{i // 250}.{i % 250 + 1}'
+        challenge = post(Client(), LOGIN, {'email': u.email, 'password': PW}, REMOTE_ADDR=ip).json()['challenge']
+        return ip, challenge
+
+    for i in range(cap):
+        ip, challenge = from_new_network(i)
+        assert post(Client(), SECOND, {'challenge': challenge, 'code': '000000'}, REMOTE_ADDR=ip).status_code == 401
+    ip, challenge = from_new_network(cap)
+    refused = post(Client(), SECOND, {'challenge': challenge, 'code': codes[0]}, REMOTE_ADDR=ip)
+    assert refused.status_code == 401 and 'not correct' in refused.json()['error']
+    assert unused_codes(u) == 10
+    # A password change (here HR's reset path clears the same counters) lets the owner in again.
+    from hajiri.core import ratelimit
+    ratelimit.clear(ratelimit.Scope.LOGIN_ACCOUNT, subject=ratelimit.digest('login-account', u.email))
+    ip, challenge = from_new_network(cap + 1)
+    assert post(Client(), SECOND, {'challenge': challenge, 'code': codes[0]}, REMOTE_ADDR=ip).status_code == 200

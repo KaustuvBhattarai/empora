@@ -47,6 +47,10 @@ THROTTLED = 'too many failed sign-in attempts; try again in 15 minutes'
 # Wrong current passwords and codes while signed in, per account.
 REAUTH_LIMITS = ((10, timedelta(minutes=15)), (30, timedelta(days=1)))
 REAUTH_THROTTLED = 'too many wrong attempts; wait 15 minutes and try again'
+# Wrong second-step codes per account over every network (SEC-A-34). Only someone who holds the password reaches that
+# step, so this cap cannot be used to lock out an owner whose password is safe; without it the per-network limit and the
+# 15-minute pause let a password holder guess about 960 codes a day from network after network.
+SECOND_STEP_LIMITS = ((20, timedelta(days=1)),)
 
 
 def reset_throttle() -> None:
@@ -70,6 +74,12 @@ def _account_buckets(request, email: str) -> tuple[str, str]:
     """(bucket, subject) of one account (the e-mail as typed, case-folded; known or not) from this client network."""
     e = email.strip().lower()
     return ratelimit.digest('login-account', e, client_network(_ip(request))), ratelimit.digest('login-account', e)
+
+
+def _second_step_bucket(email: str) -> str:
+    """One account's wrong second-step codes from every network; its rows carry the account's subject, so a password
+    change or reset clears them with the other sign-in counters."""
+    return ratelimit.digest('login-second-step', email.strip().lower())
 
 
 def _check_sign_in_request(request) -> None:
@@ -234,15 +244,19 @@ def login_2fa(request):
     # lockout there) codes could otherwise be guessed at the per-network rate.
     email = auth.challenge_email(b['challenge'])
     account, subject = _account_buckets(request, email) if email else (None, None)
-    refuse = account is not None and ratelimit.over(ratelimit.Scope.LOGIN_ACCOUNT, account, ACCOUNT_LIMITS)
+    daily = _second_step_bucket(email) if email else None
+    refuse = account is not None and (ratelimit.over(ratelimit.Scope.LOGIN_ACCOUNT, account, ACCOUNT_LIMITS)
+                                      or ratelimit.over(ratelimit.Scope.LOGIN_ACCOUNT, daily, SECOND_STEP_LIMITS))
     try:
         r = auth.complete_two_factor_login(b['challenge'], b['code'], _meta(request), refuse=refuse)
     except HttpError:
         ratelimit.hit(ratelimit.Scope.LOGIN_ADDRESS, address)
         if account is not None:
             ratelimit.hit(ratelimit.Scope.LOGIN_ACCOUNT, account, subject)
+            ratelimit.hit(ratelimit.Scope.LOGIN_ACCOUNT, daily, subject)
         raise
     ratelimit.clear(ratelimit.Scope.LOGIN_ACCOUNT, bucket=_account_buckets(request, r.user.email)[0])
+    ratelimit.clear(ratelimit.Scope.LOGIN_ACCOUNT, bucket=_second_step_bucket(r.user.email))
     body = {'user': user_json(r.user), **({'token': r.token} if _wants_token(request, b) else {}),
             **({'usedRecoveryCode': True} if r.method == 'recovery' else {})}
     return _with_cookie(Response(body), r.token)
