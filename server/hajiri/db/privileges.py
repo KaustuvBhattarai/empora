@@ -32,10 +32,9 @@ NARROWER: dict[str, frozenset[str]] = {
     # BS month lengths and their provenance (hajiri/core/bs_months.py): a correction adds rows, earlier ones stay.
     # Its trigger refuses UPDATE and DELETE too.
     'bs_calendar_month': frozenset({'SELECT', 'INSERT'}),
-    # Holiday records kept for good (docs/calendar-holidays.md): added and updated (a calendar published, an election
-    # withdrawn), never removed. A holiday's own elections go with it through the foreign key, which runs as the owner.
+    # Holiday calendars kept for good (docs/calendar-holidays.md): added and updated (a calendar published), never
+    # removed.
     'holiday_calendar': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
-    'holiday_election': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
     # Holiday adjustments for locked payroll (docs/calendar-holidays.md section 4): settled, dismissed or closed by a
     # status change, never removed.
     'holiday_adjustment': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
@@ -94,6 +93,10 @@ FULL: frozenset[str] = frozenset({
     # WP6 part 1 (data protection).
     'retention_review',                         # dry runs and HR sign-offs of the retention schedule
     'survey_participation',                     # who answered a survey, apart from the answers
+    # Optional-holiday elections: the elections code withdraws them and never deletes one, but observing a festival can
+    # reveal a religious belief, so the retention schedule (hajiri/privacy/retention.py) deletes those that no longer
+    # bear on a kept attendance day, after HR's sign-off and audited. A holiday's own elections still go with it.
+    'holiday_election',
 })
 
 

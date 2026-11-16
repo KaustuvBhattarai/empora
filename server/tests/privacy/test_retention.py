@@ -10,14 +10,16 @@ from decimal import Decimal
 import pytest
 
 from hajiri.core.clock import npt_today
-from hajiri.db.models import (AttendanceDay, AuditLog, BiometricTemplate, CompanySetting, Loan, LoanInstallment,
-                              NotificationOutbox, OtSlip, PayrollPeriod, PayrollRun, Payslip, PayslipLine,
-                              PunchQuarantine, RetentionReview, WorkBreak)
+from hajiri.db.models import (AttendanceDay, AuditLog, BiometricTemplate, Company, CompanySetting, Holiday,
+                              HolidayAdjustment, HolidayElection, Loan, LoanInstallment, NotificationOutbox, OtSlip,
+                              PayrollPeriod, PayrollRun, Payslip, PayslipLine, PunchQuarantine, RetentionReview,
+                              WorkBreak)
 from hajiri.privacy import retention
 from hajiri.worker import registry
 from tests.devices.jsonapi import Api
 from tests.devices.test_biometrics import insert_template
 from tests.support.sql import execute
+from tests.web.factories import make_employee
 
 R = '/api/v1/privacy/retention'
 TODAY = date(2026, 11, 16)
@@ -168,6 +170,43 @@ def test_attendance_horizon_keeps_payroll_records_and_punches(demo, hr, monkeypa
     assert OtSlip.objects.get(pk=data['ot_slip'].pk).attendance_day_id is None      # the OT slip is payroll's (7 years)
     assert not WorkBreak.objects.filter(employee_id=demo['sita']).exists()
     assert PunchQuarantine.objects.filter(employee_id=demo['sita']).count() == 1     # append-only
+
+
+def test_optional_holiday_elections_go_with_the_attendance_they_explained(demo, hr, monkeypatch):
+    """Elections can reveal a religious observance: the attendance horizon takes those that bear on no kept day.
+    Holiday adjustments are pay records the calendar keeps: they lose their links to deleted days and slips."""
+    data = old_data(demo)
+    monkeypatch.setattr(retention, 'npt_today', lambda: TODAY)
+    cid, sita = demo['company_id'], demo['sita']
+    old_fest = Holiday.objects.create(company_id=cid, local_date=date(2020, 6, 1), name_en='Old festival', optional=True)
+    new_fest = Holiday.objects.create(company_id=cid, local_date=TODAY + timedelta(days=2), name_en='Festival', optional=True)
+    left = make_employee(Company.objects.get(pk=cid), code='E950', name='Left long ago')
+    execute("UPDATE employee SET exit_date = '2019-03-31', status = 'exited' WHERE id = %s", [left.id])
+    gone = [HolidayElection.objects.create(company_id=cid, employee_id=sita, holiday=old_fest).pk,
+            HolidayElection.objects.create(company_id=cid, employee_id=sita, observance='harvest_festival',
+                                           withdrawn_at='2020-07-01T00:00:00Z').pk,
+            HolidayElection.objects.create(company_id=cid, employee_id=left.id, observance='harvest_festival').pk]
+    kept = [HolidayElection.objects.create(company_id=cid, employee_id=sita, holiday=new_fest).pk,
+            HolidayElection.objects.create(company_id=cid, employee_id=sita, observance='lantern_festival').pk]
+    d_old = AttendanceDay.objects.get(employee_id=sita, local_date=date(2020, 6, 1))
+    adjustments = [
+        HolidayAdjustment.objects.create(company_id=cid, employee_id=sita, local_date=d_old.local_date, kind='locked_day',
+                                         reason='Holiday now applies: Old festival.', before={}, after={}, effect='-',
+                                         attendance_day=d_old).pk,
+        HolidayAdjustment.objects.create(company_id=cid, employee_id=sita, local_date=date(2018, 6, 1), kind='ot_slip',
+                                         reason='Holiday now applies: Old festival.', before={}, after={}, effect='-',
+                                         ot_slip=data['ot_slip']).pk]
+    report = hr.post(f'{R}/report').json()
+    assert counts(report['report'], 'attendance')['wouldDelete']['holiday_election'] == 3
+    assert counts(report['report'], 'payroll')['kept']['holiday_adjustment (kept for good by the calendar)'] == 1  # 2018
+    hr.post(f'{R}/sign-off', {'reviewId': report['id'], 'categories': ['attendance', 'payroll'],
+                              'note': 'Counts match the HR files.'})
+    out = retention.run_all(today=TODAY)
+    assert out['failed'] == 0 and out['applied'][cid]['attendance']['holiday_election'] == 3
+    assert sorted(HolidayElection.objects.filter(pk__in=gone + kept).values_list('pk', flat=True)) == sorted(kept)
+    links = HolidayAdjustment.objects.filter(pk__in=adjustments).values_list('attendance_day_id', 'ot_slip_id')
+    assert list(links) == [(None, None), (None, None)]
+    assert not OtSlip.objects.filter(pk=data['ot_slip'].pk).exists()
 
 
 def test_disable_stops_deleting_and_a_stale_report_cannot_be_signed(demo, hr, monkeypatch):

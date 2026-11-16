@@ -37,15 +37,16 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from django.db.models.functions import Now
 
 from hajiri.core import settings_store
 from hajiri.core.audit import audit
 from hajiri.core.clock import npt_today
-from hajiri.db.models import (AttendanceDay, BankFile, BiometricTemplate, Employee, FieldVisit, LoanInstallment, OtSlip,
-                              PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, PunchEvent, PunchPhoto,
-                              PunchQuarantine, RegularisationRequest, RetentionReview, SalaryAssignmentHistory,
-                              StoredFile, WorkBreak)
+from hajiri.db.models import (AttendanceDay, BankFile, BiometricTemplate, Employee, FieldVisit, HolidayAdjustment,
+                              HolidayElection, LoanInstallment, OtSlip, PayrollHold, PayrollInput, PayrollRun, Payslip,
+                              PayslipLine, PunchEvent, PunchPhoto, PunchQuarantine, RegularisationRequest,
+                              RetentionReview, SalaryAssignmentHistory, StoredFile, WorkBreak)
 
 log = logging.getLogger('hajiri.privacy')
 
@@ -83,6 +84,14 @@ def templates_apply(company_id: str, cutoff: date) -> dict:
 
 
 # ---------------------------------------------------------------- attendance
+def _elections(company_id: str, cutoff: date):
+    """Optional-holiday elections that no longer bear on a day the schedule keeps: for a holiday before the cutoff,
+    withdrawn before it, or of someone who left before it. Observing a festival can reveal a religious belief, so an
+    election goes with the attendance it explained."""
+    return HolidayElection.objects.for_company(company_id).filter(
+        Q(holiday__local_date__lt=cutoff) | Q(withdrawn_at__date__lt=cutoff) | Q(employee__exit_date__lt=cutoff))
+
+
 def _attendance(company_id: str, cutoff: date) -> dict:
     return {
         'attendance_day': AttendanceDay.objects.for_company(company_id).filter(local_date__lt=cutoff),
@@ -91,6 +100,7 @@ def _attendance(company_id: str, cutoff: date) -> dict:
         .exclude(status=RegularisationRequest.Status.PENDING),
         'punch_photo': PunchPhoto.objects.for_company(company_id).filter(local_date__lt=cutoff),
         'field_visit': FieldVisit.objects.for_company(company_id).filter(local_date__lt=cutoff),
+        'holiday_election': _elections(company_id, cutoff),
     }
 
 
@@ -103,8 +113,10 @@ def attendance_count(company_id: str, cutoff: date) -> dict:
 
 def attendance_apply(company_id: str, cutoff: date) -> dict:
     sets = _attendance(company_id, cutoff)
-    # OT slips belong to payroll (7 years): they lose the link to the day, not their record.
+    # OT slips and holiday adjustments belong to payroll: they lose the link to the day, not their record.
     OtSlip.objects.for_company(company_id).filter(attendance_day__in=sets['attendance_day']).update(attendance_day=None)
+    HolidayAdjustment.objects.for_company(company_id).filter(attendance_day__in=sets['attendance_day']).update(
+        attendance_day=None)
     photos = list(sets['field_visit'].filter(photo_file__isnull=False).values_list('photo_file_id', flat=True))
     out = {k: qs.delete()[0] for k, qs in sets.items()}
     # A field visit's photo is a stored file: wiped like files.store.delete_file (the row stays as a record).
@@ -136,6 +148,9 @@ def _payroll(company_id: str, cutoff: date) -> tuple[dict, dict]:
         'payslip (a loan installment points to it)': unlocked.filter(pk__in=on_loans),
         'salary_assignment_history (append-only)': SalaryAssignmentHistory.objects.for_company(company_id)
         .filter(changed_at__date__lt=cutoff),
+        # The calendar keeps these for good (no DELETE for the runtime role, docs/calendar-holidays.md section 4).
+        'holiday_adjustment (kept for good by the calendar)': HolidayAdjustment.objects.for_company(company_id)
+        .filter(local_date__lt=cutoff),
     }
     return delete, keep
 
@@ -147,8 +162,10 @@ def payroll_count(company_id: str, cutoff: date) -> dict:
 
 def payroll_apply(company_id: str, cutoff: date) -> dict:
     delete, _ = _payroll(company_id, cutoff)
-    # The day records point at OT slips too; that link goes first (the day itself follows the attendance horizon).
+    # The day records and holiday adjustments point at OT slips too; those links go first (the day follows the
+    # attendance horizon, the adjustment is kept).
     AttendanceDay.objects.for_company(company_id).filter(ot_slip__in=delete['ot_slip']).update(ot_slip=None)
+    HolidayAdjustment.objects.for_company(company_id).filter(ot_slip__in=delete['ot_slip']).update(ot_slip=None)
     out = {}
     for table in ('payslip_line', 'payslip', 'payroll_input', 'payroll_hold', 'bank_file', 'ot_slip'):
         out[table] = delete[table].delete()[0]

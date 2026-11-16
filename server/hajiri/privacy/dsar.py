@@ -33,7 +33,7 @@ from hajiri.db.models import (AnnouncementAck, AppUser, AssetAssignment, BranchD
                               EmployeeAssignment, EmployeeBadge, EmployeeConfirmation, EmployeeDocument,
                               EmployeeExit, EmployeeFieldHistory, EmployeeTempAssignment, EngageComment, EngagePref,
                               EngageReaction, ExpenseClaim, ExpensePayout, FieldVisit, Grievance, GroupMember,
-                              HelpdeskTicket, HiringApplication, IssuedLetter,
+                              HelpdeskTicket, HiringApplication, HolidayAdjustment, HolidayElection, IssuedLetter,
                               KioskCredential, Kudos, KudosRecipient, KyeResponse, LatePenalty, LetterRequest,
                               LifecycleCase, LifecycleTask, Loan, LocationAssignment, LrnEnrollment, OtSlip,
                               PasswordResetToken, PayrollHold, PayrollInput, PayrollOpeningBalance, Payslip,
@@ -117,6 +117,9 @@ SECTIONS: tuple[Section, ...] = (
     # Time and attendance
     S('shiftAssignments', ShiftAssignment, 'employee'),
     S('roster', Roster, 'employee'),
+    # The optional holidays the employee takes (or took: withdrawn ones are kept), with the holiday's name and date.
+    S('optionalHolidays', HolidayElection, 'employee',
+      fields=('id', 'holiday_id', 'holiday__name_en', 'holiday__local_date', 'observance', 'created_at', 'withdrawn_at')),
     S('locations', LocationAssignment, 'employee'),
     # Terminal user numbers (per terminal, and branch-wide): the number the terminal shows for the person, not a
     # secret (models/workforce.py BranchDeviceUser); no hash is stored for them.
@@ -151,6 +154,8 @@ SECTIONS: tuple[Section, ...] = (
     S('payrollInputs', PayrollInput, 'employee'),
     S('payrollHolds', PayrollHold, 'employee'),
     S('payrollOpeningBalances', PayrollOpeningBalance, 'employee'),
+    # Holiday changes that reached a day or overtime payroll had locked, and how they were settled.
+    S('holidayAdjustments', HolidayAdjustment, 'employee'),
     S('salaryAssignments', SalaryAssignment, 'employee'),
     S('salaryHistory', SalaryAssignmentHistory, 'employee'),
     S('loans', Loan, 'employee'),

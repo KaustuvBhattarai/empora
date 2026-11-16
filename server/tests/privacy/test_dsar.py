@@ -68,6 +68,7 @@ def test_no_section_exports_a_secret_column():
     assert {'password_expires_at', 'must_change_password'} <= set(cols['account'])
     assert cols['passwordResets'] == ['purpose', 'created_at', 'expires_at', 'used_at', 'revoked_at']
     assert 'token_hash' not in cols['signInSessions']
+    assert 'holiday__name_en' in cols['optionalHolidays'] and {'reason', 'effect', 'status'} <= set(cols['holidayAdjustments'])
     assert 'image_enc' not in cols['punchPhotos'] and 'payload_enc' not in cols['profileChangeRequests']
     assert 'manager_private_notes' not in cols['oneOnOnes'] and 'giver_employee_id' not in cols['feedbackReceived']
     assert not any(c.endswith('_enc') for c in cols['grievances'] + cols['disciplinaryCases'])
