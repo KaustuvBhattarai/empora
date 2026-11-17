@@ -79,6 +79,17 @@ describe('guardFor (the route guards of App.jsx)', () => {
     expect(allows({ roles: ['payroll_admin'] }, ROLE.admin)).toBe(true);
     expect(allows({ roles: ['payroll_admin'] }, ROLE.hr)).toBe(false);
   });
+  it('lets the owner (support) role pass every company role check, above admin', () => {
+    const owner = ctxFor(['owner']);
+    expect(allows({ roles: ['payroll_admin'] }, owner)).toBe(true);
+    expect(allows({ roles: ['hr'] }, owner)).toBe(true);
+    expect(allows({ roles: ['manager'] }, owner)).toBe(true);
+    // Not an employee, so the self-service pages stay closed (there is no employee record behind them).
+    expect(allows({ employee: true }, owner)).toBe(false);
+  });
+  it('lands the owner on a management page, not the self-service home', () => {
+    expect(landingPath(ctxFor(['owner']))).toBe('/overview');
+  });
 });
 
 describe('visibleNav per role', () => {

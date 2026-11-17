@@ -26,6 +26,15 @@ def test_owner_sees_and_can_act_in_every_company(world, owner):
     assert auth.has_role(user, 'hr') and auth.has_role(user, 'payroll_admin') and user.has_group_role('group_admin')
 
 
+def test_owner_has_the_group_hub_in_a_grouped_company(world, owner):
+    from hajiri.group.services import can_view
+    from hajiri.group_admin.common import can_administer, can_transfer
+
+    token = auth.login(owner.email, PW).token
+    user = auth.switch_company(auth.resolve_session(token), token, str(world.alpha.id))  # alpha is grouped with beta
+    assert can_administer(user) and can_transfer(user) and can_view(user)
+
+
 def test_owner_can_switch_into_a_standalone_company(world, owner):
     token = auth.login(owner.email, PW).token
     user = auth.resolve_session(token)

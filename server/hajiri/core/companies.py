@@ -53,7 +53,8 @@ class CompanyAccess:
     group_name: str | None = None
 
     def has_role(self, *roles: str) -> bool:
-        return 'admin' in self.roles or any(r in self.roles for r in roles)
+        # The owner (support) role is above admin, which is above the specialist roles (hajiri.core.auth).
+        return 'owner' in self.roles or 'admin' in self.roles or any(r in self.roles for r in roles)
 
 
 def my_companies(user: AuthUser) -> list[CompanyAccess]:

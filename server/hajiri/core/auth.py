@@ -232,7 +232,11 @@ def company_access(u, today=None, *, has_memberships: bool | None = None,
                             group_name=c.group.name_en if c.group_id else None)
                  for c in m.Company.objects.select_related('group')]
         owned.sort(key=lambda r: collate_key(r.name))
-        return owned, {}
+        # The owner is group admin in every group of the install too, so the Group hub (companies, cross-company
+        # users, transfers) is open in whichever company is active. This is held in memory for the owner, not as
+        # group_member rows.
+        groups = {gid: ('group_admin',) for gid in {r.group_id for r in owned if r.group_id}}
+        return owned, groups
     home_left = _home_left(u, today)
     refs: dict[str, dict] = {}
 

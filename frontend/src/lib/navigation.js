@@ -1166,7 +1166,9 @@ export function accessContext(user, featureOn, group) {
 }
 
 function hasAnyRole(roles, wanted) {
-  return roles.includes('admin') || wanted.some((r) => roles.includes(r));
+  // owner (the cross-company support account) and admin both pass every company role check, as the server's
+  // auth.has_role does; owner is above admin.
+  return roles.includes('owner') || roles.includes('admin') || wanted.some((r) => roles.includes(r));
 }
 
 function groupAllows(group, need) {
