@@ -82,7 +82,8 @@ export function AuthProvider({ children }) {
           setUser(null);
         }
       },
-      hasRole: (...roles) => !!user && (user.roles.includes('admin') || roles.some((r) => user.roles.includes(r))),
+      hasRole: (...roles) =>
+        !!user && (user.roles.includes('owner') || user.roles.includes('admin') || roles.some((r) => user.roles.includes(r))),
     }),
     [user, loading, refresh],
   );
