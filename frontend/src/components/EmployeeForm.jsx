@@ -70,7 +70,15 @@ function Section({ title, hint, children }) {
  * read-only: they change through career events and Exits (`onRecordJobChange`, `onRecordExit`), which keep them
  * effective-dated and, with maker-checker on, approved by a second HR user. An edit sends only what changed.
  */
-export function EmployeeForm({ initial, onSubmit, busy, submitLabel = 'Save changes', onRecordJobChange, onRecordExit }) {
+export function EmployeeForm({
+  initial,
+  onSubmit,
+  busy,
+  submitLabel = 'Save changes',
+  onRecordJobChange,
+  onRecordExit,
+  centerSubmit = false,
+}) {
   const base = useMemo(() => (initial ? toForm(initial) : null), [initial]);
   const [d, setD] = useState(() => base ?? NEW_EMPLOYEE);
   const [branches, setBranches] = useState([]);
@@ -319,17 +327,31 @@ export function EmployeeForm({ initial, onSubmit, busy, submitLabel = 'Save chan
           placeholder="••••••••••"
         />
       </Section>
-      <Group justify="space-between" wrap="wrap" gap="sm">
-        <Group gap={6} wrap="nowrap">
-          <IconLock size={14} stroke={1.6} color="var(--hj-muted)" />
-          <Text size="xs" c="dimmed">
-            PAN and bank account are encrypted. Every reveal is logged.
-          </Text>
+      {centerSubmit ? (
+        <Stack gap="md" align="center" mt="xs">
+          <Group gap={6} wrap="nowrap" justify="center">
+            <IconLock size={14} stroke={1.6} color="var(--hj-muted)" />
+            <Text size="xs" c="dimmed" ta="center">
+              PAN and bank account are encrypted. Every reveal is logged.
+            </Text>
+          </Group>
+          <Button size="md" miw={260} loading={busy ?? false} onClick={submit} disabled={!str('empCode') || !str('nameEn')}>
+            {submitLabel}
+          </Button>
+        </Stack>
+      ) : (
+        <Group justify="space-between" wrap="wrap" gap="sm">
+          <Group gap={6} wrap="nowrap">
+            <IconLock size={14} stroke={1.6} color="var(--hj-muted)" />
+            <Text size="xs" c="dimmed">
+              PAN and bank account are encrypted. Every reveal is logged.
+            </Text>
+          </Group>
+          <Button loading={busy ?? false} onClick={submit} disabled={!str('empCode') || !str('nameEn')}>
+            {submitLabel}
+          </Button>
         </Group>
-        <Button loading={busy ?? false} onClick={submit} disabled={!str('empCode') || !str('nameEn')}>
-          {submitLabel}
-        </Button>
-      </Group>
+      )}
     </Stack>
   );
 }

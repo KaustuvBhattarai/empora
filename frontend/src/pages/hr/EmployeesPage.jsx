@@ -1,19 +1,4 @@
-import {
-  Alert,
-  Button,
-  Code,
-  Drawer,
-  Group,
-  List,
-  Modal,
-  Pill,
-  SegmentedControl,
-  Select,
-  Stack,
-  Text,
-  Textarea,
-  TextInput,
-} from '@mantine/core';
+import { Alert, Button, Code, Group, List, Modal, Pill, SegmentedControl, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconCheck, IconFilterOff, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
@@ -285,10 +270,18 @@ export default function EmployeesPage() {
           { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
         ]}
       />
-      <Drawer opened={create} onClose={() => setCreate(false)} title="Add employee" position="right" size="lg">
+      <Modal
+        opened={create}
+        onClose={() => setCreate(false)}
+        title="Add employee"
+        centered
+        size="min(1040px, 94vw)"
+        classNames={{ header: 'hj-modal-head-centred' }}
+      >
         <EmployeeForm
           busy={busy}
           submitLabel="Add employee"
+          centerSubmit
           onSubmit={async (draft) => {
             setBusy(true);
             try {
@@ -303,7 +296,7 @@ export default function EmployeesPage() {
             }
           }}
         />
-      </Drawer>
+      </Modal>
       <Modal opened={imp} onClose={closeImport} title="Import employees from CSV" size="lg" centered>
         <Stack gap="sm">
           <Text size="sm">
