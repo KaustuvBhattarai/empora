@@ -1150,6 +1150,28 @@ html:root[data-mantine-color-scheme='dark'][data-hj-wallpaper='custom'] {
   right: 18px;
 }
 
+/*
+ * A form laid out in a grid (the Add-employee and Job modals): helper text sits BELOW the input, not between the label
+ * and the input. Every field then has the same label→input block height, so the input boxes of a row line up whether or
+ * not a field carries a description. Scoped to the form so toolbar rows elsewhere (which align by the input bottom) are
+ * untouched. The control is `.mantine-Input-wrapper`, shared by TextInput, Select, NumberInput, Textarea and InputBase.
+ */
+.hj-fields-aligned .mantine-InputWrapper-root {
+  display: flex;
+  flex-direction: column;
+}
+.hj-fields-aligned .mantine-Input-wrapper {
+  order: 2;
+}
+.hj-fields-aligned .mantine-InputWrapper-description {
+  order: 3;
+  margin-top: 5px;
+  margin-bottom: 0;
+}
+.hj-fields-aligned .mantine-InputWrapper-error {
+  order: 4;
+}
+
 .mantine-Tooltip-tooltip {
   padding: 6px 10px;
   border-radius: 9px;
@@ -1869,8 +1891,20 @@ button.hj-chart-hit {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(180deg, rgba(var(--hj-auth-veil), 0.66) 0, rgba(var(--hj-auth-veil), 0.5) 44px, rgba(var(--hj-auth-veil), 0.2) 104px, rgba(var(--hj-auth-veil), 0) 168px),
-    linear-gradient(0deg, rgba(var(--hj-auth-veil), 0.66) 0, rgba(var(--hj-auth-veil), 0.5) 40px, rgba(var(--hj-auth-veil), 0.2) 96px, rgba(var(--hj-auth-veil), 0) 150px);
+    linear-gradient(
+      180deg,
+      rgba(var(--hj-auth-veil), 0.66) 0,
+      rgba(var(--hj-auth-veil), 0.5) 44px,
+      rgba(var(--hj-auth-veil), 0.2) 104px,
+      rgba(var(--hj-auth-veil), 0) 168px
+    ),
+    linear-gradient(
+      0deg,
+      rgba(var(--hj-auth-veil), 0.66) 0,
+      rgba(var(--hj-auth-veil), 0.5) 40px,
+      rgba(var(--hj-auth-veil), 0.2) 96px,
+      rgba(var(--hj-auth-veil), 0) 150px
+    );
 }
 .hj-auth-top {
   display: flex;

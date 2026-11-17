@@ -118,7 +118,7 @@ export function EmployeeForm({
   };
   const employment = EMPLOYMENT_TYPES.find((t) => t.value === initial?.employment_type)?.label ?? initial?.employment_type ?? '—';
   return (
-    <Stack gap="lg">
+    <Stack gap="lg" className="hj-fields-aligned">
       <Section title="Personal details">
         <TextInput label="Full name" required value={str('nameEn')} onChange={(e) => s('nameEn')(e.currentTarget.value)} />
         <TextInput

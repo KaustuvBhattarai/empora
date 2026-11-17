@@ -157,7 +157,7 @@ export function JobForm({ opened, job, requisition, onClose, onSaved }) {
       classNames={{ header: 'hj-modal-head-centred' }}
       title={job ? `Edit ${job.title}` : 'New job'}
     >
-      <Stack gap="lg">
+      <Stack gap="lg" className="hj-fields-aligned">
         <div>
           <SectionTitle>The role</SectionTitle>
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
