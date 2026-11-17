@@ -1,8 +1,8 @@
 import {
   ActionIcon,
   Button,
-  Drawer,
   Group,
+  Modal,
   NumberInput,
   Paper,
   Select,
@@ -149,12 +149,13 @@ export function JobForm({ opened, job, requisition, onClose, onSaved }) {
   const stagesValid = f.stages.length >= 2 && f.stages[0] === 'Applied' && f.stages[f.stages.length - 1] === 'Hired';
 
   return (
-    <Drawer
+    <Modal
       opened={opened}
       onClose={onClose}
-      position="right"
-      size="xl"
-      title={<Text fw={600}>{job ? `Edit ${job.title}` : 'New job'}</Text>}
+      centered
+      size="min(1040px, 94vw)"
+      classNames={{ header: 'hj-modal-head-centred' }}
+      title={job ? `Edit ${job.title}` : 'New job'}
     >
       <Stack gap="lg">
         <div>
@@ -413,11 +414,13 @@ export function JobForm({ opened, job, requisition, onClose, onSaved }) {
             })}
           </Stack>
         </div>
-        <Group justify="flex-end">
+        <Group justify="center" gap="sm" mt="xs">
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
           <Button
+            size="md"
+            miw={200}
             onClick={save}
             loading={busy}
             disabled={f.title.trim().length < 2 || !stagesValid || f.questions.some((q) => q.label.trim().length < 3)}
@@ -426,6 +429,6 @@ export function JobForm({ opened, job, requisition, onClose, onSaved }) {
           </Button>
         </Group>
       </Stack>
-    </Drawer>
+    </Modal>
   );
 }

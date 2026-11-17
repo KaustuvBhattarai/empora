@@ -1,5 +1,8 @@
 import { Badge, Checkbox, createTheme, Indicator, Pagination, Radio, rem, SegmentedControl, Stepper, Tabs, Timeline } from '@mantine/core';
 
+/** Field layout: label, then the input, then helper text and errors below it. See the input defaults in the theme. */
+const INPUT_ORDER = ['label', 'input', 'description', 'error'];
+
 /**
  * Hajiri's design tokens (docs/design-system.md). The visual language follows Apple's Human Interface Guidelines:
  * system colours, the system type scale, capsule controls, and glass for the navigation layer only.
@@ -235,6 +238,17 @@ export function createHajiriTheme(accent = DEFAULT_ACCENT) {
       Chip: { defaultProps: { radius: 'xl' } },
       ThemeIcon: { defaultProps: { radius: 'md' } },
       Avatar: { defaultProps: { radius: 'xl' } },
+      // Helper text sits BELOW the input, not between the label and the input. This keeps the input boxes of a row
+      // aligned whether or not a field has a description (Apple HIG puts helper text under the control).
+      TextInput: { defaultProps: { inputWrapperOrder: INPUT_ORDER } },
+      Textarea: { defaultProps: { inputWrapperOrder: INPUT_ORDER } },
+      NumberInput: { defaultProps: { inputWrapperOrder: INPUT_ORDER } },
+      Select: { defaultProps: { inputWrapperOrder: INPUT_ORDER } },
+      MultiSelect: { defaultProps: { inputWrapperOrder: INPUT_ORDER } },
+      TagsInput: { defaultProps: { inputWrapperOrder: INPUT_ORDER } },
+      PasswordInput: { defaultProps: { inputWrapperOrder: INPUT_ORDER } },
+      NativeSelect: { defaultProps: { inputWrapperOrder: INPUT_ORDER } },
+      InputBase: { defaultProps: { inputWrapperOrder: INPUT_ORDER } },
       Tooltip: { defaultProps: { radius: 'sm', withArrow: false, openDelay: 250, multiline: true } },
       Table: { defaultProps: { fz: 'sm', highlightOnHover: true, verticalSpacing: rem(11), horizontalSpacing: 'sm' } },
       SegmentedControl: SegmentedControl.extend({
