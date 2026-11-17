@@ -659,7 +659,6 @@ function TableReportModal({ title, spec, onClose }) {
                       <Select
                         label="Department"
                         placeholder="All departments"
-                        description="Includes the teams under it"
                         data={lookups.units}
                         value={vals.orgUnitId ?? null}
                         onChange={(v) => set('orgUnitId', v)}
