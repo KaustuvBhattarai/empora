@@ -79,11 +79,14 @@ export function Brand({ height = 22, product = true, wordmark = true, decorative
       {product ? (
         <span
           style={{
-            fontSize: Math.max(13, Math.round(height * 0.64)),
-            fontWeight: 600,
-            letterSpacing: '-0.01em',
+            fontFamily: '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace',
+            fontSize: Math.max(13, Math.round(height * 0.62)),
+            fontWeight: 100,
+            textTransform: 'uppercase',
+            letterSpacing: '0.16em',
             color: 'inherit',
             paddingLeft: wordmark ? Math.round(height * 0.36) : 0,
+            paddingRight: '0.16em',
             borderLeft: wordmark ? '1px solid color-mix(in srgb, currentColor 28%, transparent)' : 0,
             lineHeight: 1.2,
           }}
