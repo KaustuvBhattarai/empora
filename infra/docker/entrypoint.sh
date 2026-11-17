@@ -58,6 +58,12 @@ case "$svc" in
       # The password stays in the environment (HAJIRI_PASSWORD), never on a command line.
       HAJIRI_PASSWORD="$HAJIRI_ADMIN_PASSWORD" python manage.py create_admin --email "$HAJIRI_ADMIN_EMAIL" --company "$COMPANY_CODE" || true
     fi
+    # The owner (support) account: created or re-provisioned from HAJIRI_OWNER_EMAIL/HAJIRI_OWNER_PASSWORD on every
+    # start, so it cannot be removed through the app and its password can be rotated by changing the secret and
+    # redeploying. It reaches every company; `manage.py list_owners` shows who holds it (docs/security/OWNER_ACCESS.md).
+    if [ -n "${HAJIRI_OWNER_EMAIL:-}" ] && [ -n "${HAJIRI_OWNER_PASSWORD:-}" ]; then
+      python manage.py seed_owner --email "$HAJIRI_OWNER_EMAIL" || true
+    fi
     # SEC-B-11: this port speaks plain HTTP. The compose file publishes it on 127.0.0.1 only, for Caddy (--profile
     # tls) or another HTTPS proxy; HTTPS_ONLY=true says such a proxy is in front.
     case "$(printf '%s' "${HTTPS_ONLY:-}" | tr '[:upper:]' '[:lower:]')" in

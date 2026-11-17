@@ -11,6 +11,9 @@ from .base import AppUserQuerySet, CompanyManager, CompanyQuerySet
 
 class AppUser(models.Model):
     class Role(models.TextChoices):
+        # A cross-company support/owner account (hajiri.core.auth): above admin, not an employee of any company, and
+        # never assignable through the app (it is not in auth.ROLES). Seeded only by `manage.py seed_owner`.
+        OWNER = 'owner', 'Owner'
         ADMIN = 'admin', 'Admin'
         HR = 'hr', 'HR'
         MANAGER = 'manager', 'Manager'

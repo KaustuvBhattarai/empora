@@ -350,6 +350,8 @@ def admin_reset_password(actor: AuthUser, target_id, *, method: str, reason: str
     if method not in METHODS:
         raise BadRequestError(f'method must be one of {", ".join(METHODS)}')
     uid = as_uuid(target_id)
+    from .auth import assert_not_owner_target
+    assert_not_owner_target(uid)        # an owner (support) account is never reset through the app
     if str(uid) == str(actor.id):
         raise BadRequestError(SELF_RESET)
     seen, enabled = _visible(actor, uid)

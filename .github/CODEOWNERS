@@ -1,0 +1,29 @@
+# Review owners for the sensitive paths. GitHub requests a review from these owners on any pull request that touches a
+# matching path; with branch protection ("Require review from Code Owners") a change to these paths cannot be merged
+# without their review. This is how changes to sign-in, the owner (support) account, payroll and the data layer stay
+# reviewed, including by a new engineer working on the project.
+
+# Default owner for everything not matched below.
+*                                   @KaustuvBhattarai
+
+# Authentication, the owner (support) account, sessions, crypto and recovery.
+/server/hajiri/core/auth.py         @KaustuvBhattarai
+/server/hajiri/core/crypto.py       @KaustuvBhattarai
+/server/hajiri/core/recovery.py     @KaustuvBhattarai
+/server/hajiri/core/totp.py         @KaustuvBhattarai
+/server/hajiri/company_settings/management/commands/seed_owner.py   @KaustuvBhattarai
+/server/hajiri/company_settings/management/commands/list_owners.py  @KaustuvBhattarai
+
+# Payroll and tax.
+/server/hajiri/payroll/             @KaustuvBhattarai
+/server/engines/payroll/            @KaustuvBhattarai
+
+# The data layer: models, migrations, database roles and privileges.
+/server/hajiri/db/                  @KaustuvBhattarai
+
+# Security posture, the AI harness and MCP configuration.
+/security/                          @KaustuvBhattarai
+/docs/security/                     @KaustuvBhattarai
+
+# Deployment and the entrypoint that seeds accounts.
+/infra/                             @KaustuvBhattarai

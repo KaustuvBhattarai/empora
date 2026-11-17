@@ -38,6 +38,34 @@ Role = Literal['admin', 'hr', 'manager', 'employee', 'payroll_admin', 'attendanc
 # admin and hr see everything; the specialist roles split HR work by module (payroll, attendance and leave, hiring,
 # read-only executive dashboards); manager covers the people a user manages (line reports, department, branch).
 ROLES: tuple[str, ...] = ('admin', 'hr', 'manager', 'employee', 'payroll_admin', 'attendance_admin', 'recruiter', 'executive')
+# The owner (support) role is above every role here and deliberately NOT in ROLES: the forms and serializers that
+# assign roles only accept ROLES, so no admin or group admin can grant, change or remove `owner` through the app. An
+# owner account is not an employee of any company (employee_id and company_id are null), so it never appears on a
+# company's Users page, in the employee directory, in headcount or in payroll. It can see and act in every company of
+# the install (company_access), its two-step sign-in is always required, and its sign-ins are audited. Owner accounts
+# are created only by `manage.py seed_owner`, from the deploy's HAJIRI_OWNER_* environment, and listed by
+# `manage.py list_owners` so whoever operates the install can always see who holds this access (docs/security/OWNER_ACCESS.md).
+OWNER_ROLE = 'owner'
+
+
+def is_owner(roles) -> bool:
+    return OWNER_ROLE in (roles or ())
+
+
+def is_owner_account(user_id) -> bool:
+    """Whether this account holds the owner (support) role, by id. Used to keep company admin tools off it."""
+    if not user_id:
+        return False
+    return _models().AppUser.objects.filter(pk=user_id, roles__contains=[OWNER_ROLE]).exists()
+
+
+def assert_not_owner_target(target_id) -> None:
+    """Refuse an admin action aimed at an owner (support) account, as 'not found' so the account is not revealed. An
+    owner has no company, so company-scoped tools already cannot see it; this is a second line for any path that takes
+    a raw user id. An owner account is changed only by re-running `manage.py seed_owner` (its password) or by removing
+    the row directly in the database (infra access) — never through the app."""
+    if is_owner_account(target_id):
+        raise NotFoundError('user not found')
 
 SESSION_COOKIE = 'hajiri_session'
 TWO_FACTOR_SETUP_MESSAGE = 'two-step sign-in setup required'
@@ -117,8 +145,8 @@ class AuthUser:
         return next((c for c in self.companies if c.id == cid), None)
 
     def has_group_role(self, *roles: str) -> bool:
-        """group_admin always counts, like admin for company roles."""
-        return 'group_admin' in self.group_roles or any(r in self.group_roles for r in roles)
+        """group_admin always counts, like admin for company roles; the owner (support) role is above both."""
+        return 'owner' in self.roles or 'group_admin' in self.group_roles or any(r in self.group_roles for r in roles)
 
 
 @dataclass(frozen=True)
@@ -136,7 +164,7 @@ class CompanyRef:
     is_default: bool = False                # a fresh sign-in starts here
 
     def has_role(self, *roles: str) -> bool:
-        return 'admin' in self.roles or any(r in self.roles for r in roles)
+        return 'owner' in self.roles or 'admin' in self.roles or any(r in self.roles for r in roles)
 
 
 @dataclass(frozen=True)
@@ -195,6 +223,16 @@ def company_access(u, today=None, *, has_memberships: bool | None = None,
     from .collation import collate_key
     m = _models()
     today = today or npt_today()
+    # An owner (support) account is not an employee of any company: it can act in every company of the install, as
+    # `owner`, with no home company and no employee record. This is the only way it reaches company data, so it never
+    # shows up on a company's Users page (which lists that company's own accounts and memberships).
+    if is_owner(u.roles):
+        owned = [CompanyRef(id=str(c.id), code=c.code, name=c.name_en, roles=(OWNER_ROLE,), employee_id=None,
+                            home=False, group_id=c.group_id and str(c.group_id),
+                            group_name=c.group.name_en if c.group_id else None)
+                 for c in m.Company.objects.select_related('group')]
+        owned.sort(key=lambda r: collate_key(r.name))
+        return owned, {}
     home_left = _home_left(u, today)
     refs: dict[str, dict] = {}
 
@@ -247,7 +285,9 @@ def _auth_user(u, *, is_head: bool, required: list[str], company_id=None, roles=
         id=str(u.id), company_id=active, employee_id=emp and str(emp), email=u.email, name=u.name,
         roles=effective, must_change_password=u.must_change_password,
         two_factor_enabled=u.totp_enabled_at is not None,
-        must_set_up_two_factor=u.totp_enabled_at is None and (is_two_factor_required(effective, required) or also_required),
+        # Two-step sign-in is always required for an owner (support) account, whatever any company policy says.
+        must_set_up_two_factor=u.totp_enabled_at is None
+        and (is_owner(raw_roles) or is_two_factor_required(effective, required) or also_required),
         home_company_id=home, company_ids=company_ids or ((home,) if home else ()), companies=tuple(companies),
         group_id=group_id, group_roles=tuple(group_roles))
 
@@ -291,7 +331,8 @@ def _user_in(u, requested_company, today=None, hints: dict | None = None) -> Aut
 
 
 def has_role(user: AuthUser, *roles: str) -> bool:
-    return 'admin' in user.roles or any(r in user.roles for r in roles)
+    # The owner (support) role is above every company role; admin is above the specialist roles.
+    return 'owner' in user.roles or 'admin' in user.roles or any(r in user.roles for r in roles)
 
 
 def has_module(user: AuthUser, module: str) -> bool:
@@ -349,7 +390,9 @@ def _start_session(u, meta: SessionMeta, two_factor: bool, *, temporary: bool = 
     m.Session.objects.create(token_hash=sha256_hex(token), user_id=u.pk, expires_at=now() + SESSION_TTL, ip=meta.ip,
                              user_agent=(meta.user_agent or '')[:200] or None, two_factor=two_factor,
                              active_company_id=active)
-    audit('login', 'app_user', actor_id=str(u.pk), row_id=str(u.pk), **({'after': {'twoFactor': True}} if two_factor else {}))
+    # An owner (support) sign-in is its own audit action, so an install can see every time this cross-company access is used.
+    action = 'owner_login' if is_owner(u.roles) else 'login'
+    audit(action, 'app_user', actor_id=str(u.pk), row_id=str(u.pk), **({'after': {'twoFactor': True}} if two_factor else {}))
     return LoginResult(user=_user_in(u, active, today), token=token)
 
 
@@ -836,6 +879,7 @@ def admin_reset_two_factor(actor: AuthUser, target_id: str, reason: str) -> None
     admins (core.users.refuse_unless_group_admin)."""
     from .users import refuse_unless_group_admin
     m = _models()
+    assert_not_owner_target(target_id)
     refuse_unless_group_admin(actor, target_id, 'reset their two-step sign-in')
     t = resettable_users(actor).filter(pk=target_id).only('id', 'totp_enabled_at').first()
     if not t:
