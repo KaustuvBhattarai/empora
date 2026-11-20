@@ -54,3 +54,16 @@ regexes = ['''_API\s*=\s*['"]api/v[0-9]+/''']
 description = "Fixed test values (the test suite's own fixtures start with test-, dummy-, fake- and similar)"
 regexTarget = "secret"
 regexes = ['''^(test|dummy|fake|example|sample|insecure|changeme|correct-horse)[-_]''']
+
+[[allowlists]]
+# Two account-recovery test fixtures the built-in generic-api-key rule flags: a sample reset
+# token in recovery.test.js and the deliberately-wrong password the recovery/2FA tests retry.
+# Neither is a real credential; matched by exact value so a genuine secret in a test file is
+# still caught. (The history scan sees them in past commits, so an allowlist is the only fix
+# short of rewriting history.)
+description = "Account-recovery test fixtures (sample reset token, 'wrong guess' password)"
+regexTarget = "secret"
+regexes = [
+  '''^k3J9_xQ-2mN8pL4vR7tY1wZ5aB6cD0eF8gH2iJ4kL6m$''',
+  '''^a-wrong-guess-123$''',
+]
