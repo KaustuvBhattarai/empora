@@ -91,6 +91,19 @@ else
   echo "$ENV_FILE already exists — keeping existing secrets."
 fi
 
+# The gateway service isn't started here, but `docker compose` validates the WHOLE file and
+# requires GATEWAY_SIGNING_KEY (a base64 DER PKCS#8 Ed25519 key) to exist. Generate one with
+# openssl if it's missing, so interpolation succeeds (it's ready if you add terminals later).
+if ! grep -q '^GATEWAY_SIGNING_KEY=' "$ENV_FILE"; then
+  if command -v openssl >/dev/null; then
+    printf 'GATEWAY_SIGNING_KEY=%s\n' "$(openssl genpkey -algorithm ed25519 -outform DER | base64 -w0)" >> "$ENV_FILE"
+    echo "Generated GATEWAY_SIGNING_KEY (gateway stays off; key is ready for later)."
+  else
+    echo "ERROR: openssl not found — install it or set GATEWAY_SIGNING_KEY in $ENV_FILE manually." >&2
+    exit 1
+  fi
+fi
+
 # ---------------------------------------------------------------- build + start
 echo "Building and starting containers (first build downloads base images; give it a few minutes)..."
 "${COMPOSE[@]}" up -d --build postgres web caddy worker
