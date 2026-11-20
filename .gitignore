@@ -34,3 +34,7 @@ Thumbs.db
 # local infra data
 infra/pgdata/
 backups/
+
+# local learning-mode notes (VibeWise)
+.vibe-wise/
+.sensible-vibes/
