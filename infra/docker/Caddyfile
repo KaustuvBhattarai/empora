@@ -8,6 +8,10 @@
 # the web app believes those headers only from Caddy's fixed address (TRUSTED_PROXIES in the compose file).
 {
 	admin off
+	# Clients that connect by a bare IP address send no SNI, so Caddy can't match a site
+	# by name and aborts the TLS handshake ("internal error"). Presenting the configured
+	# site's certificate by default fixes internal-IP previews; harmless for a real domain.
+	default_sni {$HAJIRI_SITE_ADDRESS}
 }
 
 {$HAJIRI_SITE_ADDRESS} {
