@@ -54,7 +54,11 @@ function AccessForm({ opened, onClose, onSaved, companies, initial, invite }) {
         employeeId: initial?.employeeId ?? null,
       });
   }, [opened, initial]);
-  const set = (k) => (x) => setV((s) => ({ ...s, [k]: x?.currentTarget ? x.currentTarget.value : x }));
+  // Read the value now: React clears an event's currentTarget once the handler returns, before the updater runs.
+  const set = (k) => (x) => {
+    const val = x?.currentTarget ? x.currentTarget.value : x;
+    setV((s) => ({ ...s, [k]: val }));
+  };
   const editing = !!initial;
   const save = async () => {
     setBusy(true);
@@ -154,7 +158,10 @@ function GroupRolesForm({ opened, onClose, onSaved, initial }) {
             label={GROUP_ROLE_LABEL[r]}
             description={GROUP_ROLE_HELP[r]}
             checked={roles.includes(r)}
-            onChange={(e) => setRoles((x) => (e.currentTarget.checked ? [...x, r] : x.filter((y) => y !== r)))}
+            onChange={(e) => {
+              const on = e.currentTarget.checked;
+              setRoles((x) => (on ? [...x, r] : x.filter((y) => y !== r)));
+            }}
           />
         ))}
         <Group justify="flex-end" mt="sm">

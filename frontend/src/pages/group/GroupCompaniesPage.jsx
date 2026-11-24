@@ -39,7 +39,11 @@ function CompanyForm({ company, opened, onClose, onSaved, startsGroup }) {
     setV(company ? { ...BLANK, ...company, nameNe: company.nameNe ?? '', pan: company.pan ?? '', address: company.address ?? '' } : BLANK);
     setErr({});
   }, [opened, company]);
-  const set = (k) => (e) => setV((x) => ({ ...x, [k]: e?.currentTarget ? e.currentTarget.value : e }));
+  // Read the value now: React clears an event's currentTarget once the handler returns, before the updater runs.
+  const set = (k) => (e) => {
+    const val = e?.currentTarget ? e.currentTarget.value : e;
+    setV((x) => ({ ...x, [k]: val }));
+  };
 
   const save = async () => {
     const e = {};

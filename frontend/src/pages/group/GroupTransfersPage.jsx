@@ -85,7 +85,11 @@ export default function GroupTransfersPage() {
   useEffect(() => {
     setF((x) => ({ ...x, branchId: null, orgUnitId: null, managerId: null, shiftId: null, carryLeave: false }));
   }, [f.toCompanyId]);
-  const set = (k) => (v) => setF((x) => ({ ...x, [k]: v?.currentTarget ? v.currentTarget.value : v }));
+  // Read the value now: React clears an event's currentTarget once the handler returns, before the updater runs.
+  const set = (k) => (v) => {
+    const val = v?.currentTarget ? v.currentTarget.value : v;
+    setF((x) => ({ ...x, [k]: val }));
+  };
   const target = (targets.data?.items ?? []).find((t) => t.id === f.toCompanyId);
   const o = options.data;
   const ready = f.employeeId && f.toCompanyId && f.effectiveDate;

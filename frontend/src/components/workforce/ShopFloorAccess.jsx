@@ -72,7 +72,10 @@ function DevicePinDrawer({ opened, onClose, onSave, ending }) {
               required
               maxLength={24}
               value={f.pin}
-              onChange={(e) => setF((x) => ({ ...x, pin: e.currentTarget.value.trim() }))}
+              onChange={(e) => {
+                const pin = e.currentTarget.value.trim();
+                setF((x) => ({ ...x, pin }));
+              }}
             />
           </>
         )}

@@ -441,7 +441,10 @@ function ApplyTab() {
       <Switch
         label="Replace cells set by hand"
         checked={f.overwriteManual}
-        onChange={(e) => setF((x) => ({ ...x, overwriteManual: e.currentTarget.checked }))}
+        onChange={(e) => {
+          const overwriteManual = e.currentTarget.checked;
+          setF((x) => ({ ...x, overwriteManual }));
+        }}
       />
       <Group>
         <Button variant="default" onClick={() => run(true)} loading={busy} disabled={!f.from || !f.to}>
