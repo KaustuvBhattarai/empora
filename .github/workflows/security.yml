@@ -1,7 +1,6 @@
-# Secret scanning and AI-harness checks.
+# Secret scanning.
 # Hardening: every action is pinned to a full commit SHA and every downloaded tool to its published checksum; the
-# token is read-only, no job receives secrets, and checkout does not keep credentials
-# (docs/security/AI_ENGINEERING_HARNESS.md, section "CI").
+# token is read-only, no job receives secrets, and checkout does not keep credentials.
 name: security
 
 on:
@@ -18,7 +17,7 @@ concurrency:
 
 jobs:
   secrets:
-    name: Secret scan (Gitleaks and the harness scanner)
+    name: Secret scan (Gitleaks and the built-in scanner)
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -35,20 +34,5 @@ jobs:
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
       - name: Gitleaks over the full history
         run: '"$RUNNER_TEMP/gitleaks" git --redact --no-banner --config .gitleaks.toml .'
-      - name: Harness scanner over the working tree
+      - name: Built-in scanner over the working tree
         run: /usr/bin/python3 -I security/scripts/secret_scan.py --all
-
-  harness:
-    name: AI-harness unit tests, settings drift and MCP pins
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Guard unit tests
-        run: /usr/bin/python3 -I -m unittest discover -s security/ai-harness/tests -v
-      - name: Committed settings match their generator
-        run: /usr/bin/python3 -I security/ai-harness/profiles/render_settings.py --check
-      - name: MCP tool definitions match the reviewed lock file
-        run: /usr/bin/python3 -I security/scripts/mcp_pins.py --check

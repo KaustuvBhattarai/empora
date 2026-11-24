@@ -21,7 +21,7 @@
 # The data layer: models, migrations, database roles and privileges.
 /server/hajiri/db/                  @KaustuvBhattarai
 
-# Security posture, the AI harness and MCP configuration.
+# Security posture and scanning.
 /security/                          @KaustuvBhattarai
 /docs/security/                     @KaustuvBhattarai
 

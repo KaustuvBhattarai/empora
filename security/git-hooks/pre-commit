@@ -1,9 +1,9 @@
 #!/bin/sh
 # Hajiri pre-commit hook: refuse commits that add secrets.
 #   Enable once per clone:  git config core.hooksPath security/git-hooks
-# Two independent scanners: the harness's own (always available) and Gitleaks (when installed: pacman -S gitleaks).
+# Two independent scanners: the built-in one (always available) and Gitleaks (when installed: pacman -S gitleaks).
 # A commit that is blocked by mistake can be fixed by marking a documented test fixture with "secret-scan:allow";
-# never bypass the hook with --no-verify (AI sessions cannot: the harness denies it).
+# never bypass the hook with --no-verify.
 repo=$(git rev-parse --show-toplevel) || exit 1
 /usr/bin/python3 -I "$repo/security/scripts/secret_scan.py" --staged || exit 1
 if command -v gitleaks >/dev/null 2>&1; then

@@ -5,7 +5,7 @@ background worker and a device gateway in `server/`, and a React web app (plain 
 `frontend/` that Django serves from its committed build, so an install needs only Python and PostgreSQL. One install can
 run several companies of a group from one sign-in ([Groups of companies](#groups-of-companies)).
 
-**plan.md** is the master plan and specification; `docs/DEVELOPMENT.md` is the developer guide; `docs/api.md` and
+The master plan and specification (plan.md) is kept outside this repository; `docs/DEVELOPMENT.md` is the developer guide; `docs/api.md` and
 `/api/docs` describe the JSON endpoints; `docs/gateway.md` explains terminal onboarding; `docs/adr/` records decisions;
 `docs/django-migration.md` records the move from the original TypeScript stack.
 

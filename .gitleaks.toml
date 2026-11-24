@@ -1,6 +1,6 @@
 # Gitleaks configuration for Hajiri (used by security/git-hooks/pre-commit, CI and security/scripts/security-checks.sh).
 # The default rule set stays on; the rules below add Hajiri's own secret shapes. The built-in scanner
-# (security/scripts/secret_scan.py) uses the harness patterns independently, so either scanner alone still gates commits.
+# (security/scripts/secret_scan.py) uses security/secret-patterns.json independently, so either scanner alone still gates commits.
 title = "Hajiri secret scanning"
 
 [extend]
@@ -8,7 +8,7 @@ useDefault = true
 
 [[rules]]
 id = "hajiri-canary"
-description = "Canary value planted by the AI-harness tests; it must never be committed"
+description = "Canary value planted by security tests; it must never be committed"
 regex = '''\bhjr-canary-[0-9a-f]{24}\b'''
 keywords = ["hjr-canary-"]
 

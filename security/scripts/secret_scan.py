@@ -6,9 +6,8 @@
   secret_scan.py --all        every tracked file in the working tree (CI and security/scripts/security-checks.sh)
   secret_scan.py FILE...      the named files
 
-The patterns are the harness's own (security/ai-harness/hooks/guard_policy.json, secret_patterns), so the commit gate,
-the tool-output redaction and the audit log agree on what a secret looks like. Gitleaks runs as a second, independent
-scanner where it is installed (.gitleaks.toml).
+The patterns are in security/secret-patterns.json, plus the Hajiri-specific shapes below. Gitleaks runs as a second,
+independent scanner where it is installed (.gitleaks.toml).
 
 Findings name the file, line and rule; the value itself is never printed. To accept a documented test fixture, put
 "secret-scan:allow" (or "gitleaks:allow") on the same line. Exit code 1 means findings.
@@ -24,7 +23,7 @@ import sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 REPO = os.path.realpath(os.path.join(HERE, "..", ".."))
-POLICY = os.path.join(REPO, "security", "ai-harness", "hooks", "guard_policy.json")
+POLICY = os.path.join(REPO, "security", "secret-patterns.json")
 ALLOW_MARKERS = ("secret-scan:allow", "gitleaks:allow")
 SECRET_FILE_NAMES = (".env", ".env.*", "*.env", ".envrc", ".admin-credentials", "*.pem", "*.key", "*.p12", "*.pfx",
                      "*.jks", "id_rsa*", "id_ed25519*", "id_ecdsa*", "*.sql.gz", "*.dump", "credentials.json",
