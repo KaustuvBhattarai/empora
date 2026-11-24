@@ -407,7 +407,7 @@ def preflight(company_id: str, run: dict) -> dict:
     if left_out:
         warnings.append({'code': 'not_paid_through_payroll', 'count': len(left_out),
                          'employees': [f'{code}: {why}' for code, why in sorted(left_out.items())],
-                         'message': 'Contract labour and worker categories not paid through payroll are not in this run'})
+                         'message': 'Contract labour, contract workers and worker categories not paid through payroll are not in this run'})
 
     unlocked = days.filter(locked_at__isnull=True).count()
     if unlocked > 0 and run['run_type'] == RunType.REGULAR:

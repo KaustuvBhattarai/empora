@@ -56,11 +56,13 @@ class LineIn(_Strict):
     otHours = _quantity(required=False, allow_null=True)
     otRate = MoneyField(required=False, allow_null=True)
     amount = MoneyField(required=False, allow_null=True)
+    adjustReason = nullish_text(300)
 
 
 class PaymentIn(_Strict):
-    """A draft bill. Lines replace the draft's lines; their amount is quantity x rate plus overtime unless given."""
-    contractorId = serializers.UUIDField()
+    """A draft bill. Lines replace the draft's lines; their amount is quantity x rate plus overtime unless given. The
+    contractor may be left out only on a correction of a wage sheet (whose payee is the company's own contract workers)."""
+    contractorId = nullish(serializers.UUIDField)
     invoiceNo = nullish_text(60)
     invoiceDate = nullish(IsoDateField)
     invoiceFileId = nullish(serializers.UUIDField)
@@ -99,3 +101,25 @@ class PaymentsQueryIn(serializers.Serializer):
     status = serializers.ChoiceField(ContractorPayment.Status.values, required=False)
     contractorId = serializers.UUIDField(required=False)
     q = serializers.CharField(required=False, max_length=100, allow_blank=True)
+
+
+class AttendanceBillIn(_Strict):
+    """A draft priced from attendance: a labour supplier's workers (contractorId), or with no contractor the contract
+    workers the company pays itself (a wage sheet)."""
+    contractorId = nullish(serializers.UUIDField)
+    description = nullish_text(500)
+    tdsCategory = nullish_text(40)
+    invoiceNo = nullish_text(60)
+    keyword_fields = {'from': IsoDateField, 'to': IsoDateField}
+
+
+class ReportQueryIn(_Strict):
+    contractorId = nullish(serializers.UUIDField)
+    format = serializers.ChoiceField(('json', 'csv'), required=False)
+    keyword_fields = {'from': IsoDateField, 'to': IsoDateField}
+
+
+class TdsQueryIn(_Strict):
+    bsYear = serializers.IntegerField(min_value=2070, max_value=2200)
+    bsMonth = serializers.IntegerField(min_value=1, max_value=12)
+    format = serializers.ChoiceField(('json', 'csv'), required=False)

@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Drawer, Group, Paper, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
-import { CONTRACTOR_KIND, contractors as api, PAYMENT_STATUS } from '../../api/contractors';
+import { CONTRACTOR_KIND, contractors as api, PAYMENT_STATUS, WAGE_SHEET } from '../../api/contractors';
 import { workforce } from '../../api/workforce';
 import { DateField } from '../../components/BsDatePicker';
 import { FileUpload } from '../../components/FileUpload';
@@ -23,8 +23,9 @@ export function PaymentStatus({ status, size }) {
   );
 }
 
+/** A payment's payee: the contractor, or the wage sheet of the company's own contract workers. */
 export function contractorLabel(c) {
-  if (!c) return 'Contract workers';
+  if (!c) return WAGE_SHEET;
   return `${c.name} (${c.code})`;
 }
 
@@ -33,6 +34,9 @@ export const kindLabel = (k) => CONTRACTOR_KIND[k] ?? k;
 let seq = 1;
 const newLine = (l = {}) => ({
   key: seq++,
+  employeeId: l.employeeId ?? null,
+  origin: l.origin ?? 'manual',
+  adjustReason: l.adjustReason ?? '',
   description: l.description ?? '',
   quantity: l.quantity ?? '',
   unit: l.unit ?? 'day',
@@ -55,6 +59,8 @@ function linesBody(lines) {
     .map((l) => {
       const byAmount = l.amount !== '' && l.amount != null;
       return {
+        employeeId: l.employeeId ?? null,
+        adjustReason: blank(l.adjustReason ?? ''),
         description: l.description.trim(),
         unit: byAmount ? null : blank(l.unit),
         quantity: byAmount ? null : blank(String(l.quantity)),
@@ -72,6 +78,8 @@ function linesBody(lines) {
  */
 export function PaymentDrawer({ opened, onClose, payment, correcting, onSaved }) {
   const editing = !!payment;
+  const fromAttendance = payment?.source === 'attendance';
+  const wageSheet = (payment ?? correcting)?.payeeKind === 'direct_workers';
   const people = useQuery(() => (opened ? workforce.contractors() : Promise.resolve(null)), [opened]);
   const cats = useQuery(() => (opened ? api.tdsCategories() : Promise.resolve(null)), [opened]);
   const [d, setD] = useState(null);
@@ -150,19 +158,29 @@ export function PaymentDrawer({ opened, onClose, payment, correcting, onSaved })
             like any other payment.
           </Text>
         ) : null}
-        <Select
-          label="Contractor"
-          required
-          searchable
-          data={grouped}
-          value={d.contractorId}
-          onChange={(v) => set('contractorId', v)}
-          disabled={editing || !!correcting}
-          nothingFoundMessage={people.loading ? 'Loading…' : 'No active contractor. Add one in Contractor setup.'}
-        />
+        {wageSheet ? (
+          <TextInput label="Payee" value={WAGE_SHEET} disabled />
+        ) : (
+          <Select
+            label="Contractor"
+            required
+            searchable
+            data={grouped}
+            value={d.contractorId}
+            onChange={(v) => set('contractorId', v)}
+            disabled={editing || !!correcting}
+            nothingFoundMessage={people.loading ? 'Loading…' : 'No active contractor. Add one in Contractor setup.'}
+          />
+        )}
+        {fromAttendance ? (
+          <Text size="sm" c="dimmed">
+            These lines come from attendance at the agreed rates. A line you change needs the reason for the change; it is shown to the
+            approver.
+          </Text>
+        ) : null}
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
-          <DateField label="Work from" required value={d.from} onChange={(v) => set('from', v)} />
-          <DateField label="Work to" required value={d.to} onChange={(v) => set('to', v)} />
+          <DateField label="Work from" required value={d.from} onChange={(v) => set('from', v)} disabled={fromAttendance} />
+          <DateField label="Work to" required value={d.to} onChange={(v) => set('to', v)} disabled={fromAttendance} />
           <TextInput label="Bill number" value={d.invoiceNo} onChange={(e) => set('invoiceNo', e.currentTarget.value)} />
           <DateField label="Bill date" value={d.invoiceDate} onChange={(v) => set('invoiceDate', v)} />
         </SimpleGrid>
@@ -250,6 +268,15 @@ export function PaymentDrawer({ opened, onClose, payment, correcting, onSaved })
                     description={lineAmount(l) != null ? npr(lineAmount(l)) : ' '}
                   />
                 </SimpleGrid>
+                {fromAttendance ? (
+                  <TextInput
+                    size="xs"
+                    label="Reason for a change"
+                    placeholder={l.origin === 'attendance' ? 'Only if you change this line' : undefined}
+                    value={l.adjustReason}
+                    onChange={(e) => setLine(l.key, 'adjustReason', e.currentTarget.value)}
+                  />
+                ) : null}
               </Stack>
             </Paper>
           ))}
@@ -290,10 +317,88 @@ export function PaymentDrawer({ opened, onClose, payment, correcting, onSaved })
             <Button variant="default" onClick={onClose}>
               Cancel
             </Button>
-            <Button onClick={save} loading={busy} disabled={!d.contractorId}>
+            <Button onClick={save} loading={busy} disabled={!d.contractorId && !wageSheet}>
               Save draft
             </Button>
           </Group>
+        </Group>
+      </Stack>
+    </Drawer>
+  );
+}
+
+/**
+ * A bill priced from attendance: a labour supplier's workers, or the company's own contract workers (a wage sheet).
+ * The server reads the period's attendance and the agreed rates; the draft opens for checking.
+ */
+export function AttendanceBillDrawer({ opened, onClose, onSaved }) {
+  const people = useQuery(() => (opened ? workforce.contractors() : Promise.resolve(null)), [opened]);
+  const cats = useQuery(() => (opened ? api.tdsCategories() : Promise.resolve(null)), [opened]);
+  const end = addDays(todayNpt(), -1);
+  const [d, setD] = useState({ payee: null, from: addDays(end, -29), to: end, tdsCategory: null, invoiceNo: '', description: '' });
+  const [busy, setBusy] = useState(false);
+  const set = (k, v) => setD((x) => ({ ...x, [k]: v }));
+  const suppliers = (people.data?.contractors ?? []).filter((c) => c.status === 'active' && c.kind === 'labour_supplier');
+  const save = async () => {
+    setBusy(true);
+    try {
+      const r = await api.fromAttendance({
+        contractorId: d.payee === 'direct' ? null : d.payee,
+        from: d.from,
+        to: d.to,
+        tdsCategory: d.tdsCategory || null,
+        invoiceNo: blank(d.invoiceNo),
+        description: blank(d.description),
+      });
+      toast.ok('Priced from attendance. Check the lines, then submit for approval.');
+      onSaved?.(r.payment);
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Drawer opened={opened} onClose={onClose} position="right" size="md" title={<Text fw={600}>Bill from attendance</Text>}>
+      <Stack gap="md">
+        <Text size="sm" c="dimmed">
+          Days and hours come from the period&apos;s attendance, priced at the agreed rate in force on each day. Leave and absence are not
+          billed.
+        </Text>
+        <Select
+          label="For"
+          required
+          data={[
+            { group: 'Labour suppliers', items: suppliers.map((c) => ({ value: c.id, label: `${c.name} (${c.code})` })) },
+            { group: 'Paid by us', items: [{ value: 'direct', label: 'Contract workers (wage sheet)' }] },
+          ]}
+          value={d.payee}
+          onChange={(v) => set('payee', v)}
+        />
+        <SimpleGrid cols={2}>
+          <DateField label="From" required value={d.from} onChange={(v) => set('from', v)} />
+          <DateField label="To" required value={d.to} maxDate={todayNpt()} onChange={(v) => set('to', v)} />
+        </SimpleGrid>
+        {d.payee !== 'direct' ? (
+          <TextInput label="Supplier's bill number" value={d.invoiceNo} onChange={(e) => set('invoiceNo', e.currentTarget.value)} />
+        ) : null}
+        <Select
+          label="TDS category"
+          description={d.payee === 'direct' ? 'TDS withheld from the workers’ wages, if any.' : 'Leave empty to use the supplier’s own.'}
+          clearable
+          data={(cats.data?.categories ?? []).map((c) => ({ value: c.code, label: `${c.label} (${c.rate}%)` }))}
+          value={d.tdsCategory}
+          onChange={(v) => set('tdsCategory', v)}
+          nothingFoundMessage="No approved TDS rule yet"
+        />
+        <Textarea label="Note" autosize minRows={2} value={d.description} onChange={(e) => set('description', e.currentTarget.value)} />
+        <Group justify="flex-end">
+          <Button variant="default" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={save} loading={busy} disabled={!d.payee || !d.from || !d.to}>
+            Price from attendance
+          </Button>
         </Group>
       </Stack>
     </Drawer>

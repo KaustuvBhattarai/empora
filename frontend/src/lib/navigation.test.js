@@ -177,7 +177,7 @@ describe('visibleNav per role', () => {
   });
 
   it('gives contractor payments to HR and payroll administrators only, while the module is on', () => {
-    const pages = ['/contractors', '/contractors/payments'];
+    const pages = ['/contractors', '/contractors/payments', '/contractors/reports'];
     const setup = ['/contractors/directory', '/contractors/rates'];
     for (const who of [ROLE.hr, ROLE.payroll, ROLE.admin]) {
       expect(menu(who)['contractor-payments']).toEqual(pages);

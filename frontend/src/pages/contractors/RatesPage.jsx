@@ -62,31 +62,34 @@ export default function ContractRatesPage() {
     }
   };
   const save = () => {
-    const forWorker = d.target === 'worker';
+    const t = d.target;
     const body = {
-      contractorId: forWorker ? null : d.contractorId,
-      workerCategoryId: forWorker ? null : d.workerCategoryId,
-      employeeId: forWorker ? d.employeeId : null,
+      contractorId: t === 'contractor' ? d.contractorId : null,
+      workerCategoryId: t === 'worker' ? null : d.workerCategoryId,
+      employeeId: t === 'worker' ? d.employeeId : null,
       basis: d.basis,
       rate: String(d.rate),
       otRate: d.basis === 'job' ? null : blank(String(d.otRate)),
-      serviceChargePct: blank(String(d.serviceChargePct)),
+      serviceChargePct: t === 'contractor' ? blank(String(d.serviceChargePct)) : null,
       from: d.from,
       to: d.to || null,
       note: blank(d.note),
     };
     return run(() => api.createRate(body), 'Rate added.');
   };
-  const target = (r) =>
-    r.employee
-      ? `${r.employee.name} (${r.employee.code})`
-      : `${r.contractor?.name ?? ''}${r.workerCategory ? ` · ${r.workerCategory.name}` : ''}`;
+  const target = (r) => {
+    if (r.employee) return `${r.employee.name} (${r.employee.code})`;
+    if (!r.contractor) return `Contract workers · ${r.workerCategory?.name ?? ''}`;
+    return `${r.contractor.name}${r.workerCategory ? ` · ${r.workerCategory.name}` : ''}`;
+  };
+  const ready =
+    d && d.rate && d.from && (d.target === 'contractor' ? d.contractorId : d.target === 'worker' ? d.employeeId : d.workerCategoryId);
 
   return (
     <Stack gap="lg">
       <PageHeader
         title="Agreed rates"
-        subtitle="The rate in force on a day applies: a worker's own rate first, then the contractor's rate for the worker's category, then the contractor's rate for everyone. Rates are ended, not changed, so past bills keep what was agreed."
+        subtitle="The rate in force on a day applies: a worker's own rate first, then the contractor's rate for the worker's category, then the contractor's rate for everyone; for your own contract workers, a worker's own rate, then their category's. Rates are ended, not changed, so past bills keep what was agreed."
         actions={
           <Button leftSection={<IconPlus {...ICON} />} onClick={() => setD(empty())}>
             New rate
@@ -111,7 +114,7 @@ export default function ContractRatesPage() {
         error={q.error}
         onRetry={q.reload}
         emptyTitle="No rates yet"
-        emptyHint="Add the day or hour rate agreed with a labour supplier, or with a contract worker."
+        emptyHint="Add the day or hour rate agreed with a labour supplier, for a category of your own contract workers, or for one worker."
         columns={[
           { key: 'for', header: 'For', render: target },
           { key: 'basis', header: 'Basis', render: (r) => RATE_BASIS[r.basis] },
@@ -164,31 +167,37 @@ export default function ContractRatesPage() {
               value={d.target}
               onChange={(v) => set('target', v)}
               data={[
-                { value: 'contractor', label: 'For a contractor' },
-                { value: 'worker', label: 'For one worker' },
+                { value: 'contractor', label: 'A contractor' },
+                { value: 'category', label: 'Our contract workers' },
+                { value: 'worker', label: 'One worker' },
               ]}
             />
             {d.target === 'contractor' ? (
-              <>
-                <Select
-                  label="Contractor"
-                  required
-                  searchable
-                  data={(people.data?.contractors ?? [])
-                    .filter((c) => c.status === 'active')
-                    .map((c) => ({ value: c.id, label: `${c.name} (${c.code})` }))}
-                  value={d.contractorId}
-                  onChange={(v) => set('contractorId', v)}
-                />
-                <Select
-                  label="Worker category"
-                  description="Leave empty for all of the contractor's workers."
-                  clearable
-                  data={(categories.data?.categories ?? []).map((c) => ({ value: c.id, label: c.name_en ?? c.name ?? c.code }))}
-                  value={d.workerCategoryId}
-                  onChange={(v) => set('workerCategoryId', v)}
-                />
-              </>
+              <Select
+                label="Contractor"
+                required
+                searchable
+                data={(people.data?.contractors ?? [])
+                  .filter((c) => c.status === 'active')
+                  .map((c) => ({ value: c.id, label: `${c.name} (${c.code})` }))}
+                value={d.contractorId}
+                onChange={(v) => set('contractorId', v)}
+              />
+            ) : null}
+            {d.target !== 'worker' ? (
+              <Select
+                label="Worker category"
+                required={d.target === 'category'}
+                description={
+                  d.target === 'category'
+                    ? 'For the contract workers the company pays itself, in this category.'
+                    : "Leave empty for all of the contractor's workers."
+                }
+                clearable
+                data={(categories.data?.categories ?? []).map((c) => ({ value: c.id, label: c.name_en ?? c.code }))}
+                value={d.workerCategoryId}
+                onChange={(v) => set('workerCategoryId', v)}
+              />
             ) : (
               <EmployeePicker label="Worker" required value={d.employeeId} onChange={(v) => set('employeeId', v)} />
             )}
@@ -215,12 +224,14 @@ export default function ContractRatesPage() {
                   onChange={(e) => set('otRate', e.currentTarget.value)}
                 />
               ) : null}
-              <TextInput
-                label="Service charge %"
-                inputMode="decimal"
-                value={d.serviceChargePct}
-                onChange={(e) => set('serviceChargePct', e.currentTarget.value)}
-              />
+              {d.target === 'contractor' ? (
+                <TextInput
+                  label="Service charge %"
+                  inputMode="decimal"
+                  value={d.serviceChargePct}
+                  onChange={(e) => set('serviceChargePct', e.currentTarget.value)}
+                />
+              ) : null}
               <DateField label="From" required value={d.from} onChange={(v) => set('from', v)} />
               <DateField label="To (optional)" value={d.to} onChange={(v) => set('to', v)} />
             </SimpleGrid>
@@ -229,11 +240,7 @@ export default function ContractRatesPage() {
               <Button variant="default" onClick={() => setD(null)}>
                 Cancel
               </Button>
-              <Button
-                onClick={save}
-                loading={busy}
-                disabled={!d.rate || !d.from || (d.target === 'contractor' ? !d.contractorId : !d.employeeId)}
-              >
+              <Button onClick={save} loading={busy} disabled={!ready}>
                 Add rate
               </Button>
             </Group>

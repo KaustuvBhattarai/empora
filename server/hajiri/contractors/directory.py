@@ -26,3 +26,16 @@ def bank_accounts(company_id: str, ids) -> dict[str, str | None]:
     for cid, blob in Contractor.objects.for_company(company_id).filter(pk__in=list(ids)).values_list('id', 'bank_account_enc'):
         out[str(cid)] = c.decrypt(bytes(blob), bank_aad(str(cid))) if blob else None
     return out
+
+
+def worker_bank_accounts(company_id: str, employee_ids) -> dict[str, dict]:
+    """{employee id: {'bank', 'branch', 'account'}} of the company's own contract workers, for a wage sheet's bank list
+    (decrypted; the caller audits the export)."""
+    from hajiri.db.models import Employee
+    c = field_cipher()
+    out: dict[str, dict] = {}
+    for eid, bank, branch, blob in (Employee.objects.for_company(company_id).filter(pk__in=list(employee_ids))
+                                    .values_list('id', 'bank_code', 'bank_branch', 'bank_account_enc')):
+        out[str(eid)] = {'bank': bank, 'branch': branch,
+                         'account': c.decrypt(bytes(blob), f'employee:{eid}:bank') if blob else None}
+    return out

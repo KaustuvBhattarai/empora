@@ -12,7 +12,8 @@ from .base import CompanyQuerySet
 
 class ContractRate(models.Model):
     """What the company agreed to pay, from a date: for a contractor (optionally only for one worker category of its
-    workers) or for one worker. The most specific rate in force on a day applies (hajiri/contractors/rates.py)."""
+    workers), for one worker, or for a worker category of the contract workers the company pays itself. The most
+    specific rate in force on a day applies (hajiri/contractors/rates.py)."""
 
     class Basis(models.TextChoices):
         DAY = 'day', 'Per day'

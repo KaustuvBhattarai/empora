@@ -46,7 +46,7 @@ export const workforce = {
   endDevicePin: (employeeId, b) => post(`/workforce/employees/${employeeId}/device-pin/end`, b),
 };
 
-export const ENGAGEMENT_LABEL = { direct: 'Direct', contract_labour: 'Contract labour' };
+export const ENGAGEMENT_LABEL = { direct: 'Direct', contract_labour: 'Contract labour', direct_contract: 'Contract worker, paid by us' };
 
 export const LICENCE_STATE = {
   valid: { label: 'Valid', tone: 'success' },

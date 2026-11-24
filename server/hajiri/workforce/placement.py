@@ -9,7 +9,8 @@ assignment with none of them works exactly as before.
                          with one) applies
     worker_category_id   the company-defined worker category (worker_category). A stable field: the leave, calendar
                          and payroll code read a person's category on a date from here (`placements`).
-    engagement_type      'direct' (default) or 'contract_labour' (supplied by a labour supplier)
+    engagement_type      'direct' (default), 'contract_labour' (supplied by a labour supplier) or 'direct_contract' (a
+                         contract worker the company pays itself through contractor payments, not pay runs)
     contractor_id        the labour supplier; set exactly when engagement_type is 'contract_labour'
 
 Every writer that opens a new assignment period from an old one copies `CARRIED` (`carried(row)`), so moving someone
@@ -38,6 +39,7 @@ from hajiri.db.models import Contractor, CostCentre, Employee, EmployeeAssignmen
 
 DIRECT = EmployeeAssignment.EngagementType.DIRECT
 CONTRACT = EmployeeAssignment.EngagementType.CONTRACT_LABOUR
+DIRECT_CONTRACT = EmployeeAssignment.EngagementType.DIRECT_CONTRACT
 
 # The workforce columns of employee_assignment, copied into every period opened from an earlier one.
 CARRIED: tuple[str, ...] = ('cost_centre_id', 'worker_category_id', 'engagement_type', 'contractor_id')
@@ -152,7 +154,7 @@ def _normalise(sets: dict) -> dict:
     """A supplier means contract labour and no supplier means direct, unless the body said which."""
     if 'contractor_id' in sets and 'engagement_type' not in sets:
         sets['engagement_type'] = CONTRACT if sets['contractor_id'] else DIRECT
-    if sets.get('engagement_type') == DIRECT:
+    if sets.get('engagement_type') in (DIRECT, DIRECT_CONTRACT):
         sets['contractor_id'] = None
     if sets.get('engagement_type') == CONTRACT and not sets.get('contractor_id'):
         raise BadRequestError('contract labour needs its labour supplier (contractorId)')

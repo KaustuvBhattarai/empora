@@ -220,6 +220,8 @@ class EmployeeAssignment(models.Model):
     class EngagementType(models.TextChoices):
         DIRECT = 'direct', 'Direct'
         CONTRACT_LABOUR = 'contract_labour', 'Contract labour'
+        # A contract worker the company pays itself, outside salary payroll (hajiri/contractors: wage sheets).
+        DIRECT_CONTRACT = 'direct_contract', 'Contract worker, paid by us'
 
     pk = models.CompositePrimaryKey('employee_id', 'valid')
     employee = models.ForeignKey(Employee, models.DO_NOTHING, related_name='employee_assignments')

@@ -17,8 +17,8 @@ from hajiri.core.api import FeatureEnabled, HasModule, IsSignedIn, SameOriginAut
 from hajiri.files.store import stored_file_response
 from hajiri.web.csv import csv_response
 
-from . import rates, services
-from .serializers import CancelIn, DecideIn, PayIn, PaymentIn, PaymentUpdateIn, RateEndIn, RateIn
+from . import rates, reports, services
+from .serializers import AttendanceBillIn, CancelIn, DecideIn, PayIn, PaymentIn, PaymentUpdateIn, RateEndIn, RateIn
 
 OK = {'ok': True}
 
@@ -126,3 +126,47 @@ class PaymentInvoiceView(ApiView):
     @extend_schema(operation_id='contractors_payment_invoice', responses={(200, 'application/octet-stream'): OpenApiTypes.BINARY})
     def get(self, request, id):
         return stored_file_response(services.invoice_file(request.user, id), download=request.query_params.get('download') == '1')
+
+
+class FromAttendanceView(ApiView):
+    @extend_schema(operation_id='contractors_payment_from_attendance', request=AttendanceBillIn, responses={201: dict})
+    def post(self, request):
+        return _created({'payment': services.create_from_attendance(request.user, request.data)})
+
+
+class PaymentRefreshView(ApiView):
+    @extend_schema(operation_id='contractors_payment_refresh', request=None, responses=dict)
+    def post(self, request, id):
+        return Response({'payment': services.refresh_from_attendance(request.user, id)})
+
+
+class WageSheetView(ApiView):
+    @extend_schema(operation_id='contractors_wage_sheet', responses={(200, 'text/csv'): OpenApiTypes.STR})
+    def get(self, request, id):
+        r = services.wage_sheet(request.user, id)
+        return csv_response(r['filename'], r['columns'], r['rows'])
+
+
+def _report(request, fn, name):
+    r = fn(request.user, request.query_params.dict())
+    if request.query_params.get('format') == 'csv':
+        return csv_response(f"contractor-{name}-{r.get('from', '')}", r['columns'], r['rows'])
+    return Response(r)
+
+
+class LedgerView(ApiView):
+    @extend_schema(operation_id='contractors_report_ledger', responses=dict)
+    def get(self, request):
+        return _report(request, reports.ledger, 'ledger')
+
+
+class TdsRegisterView(ApiView):
+    @extend_schema(operation_id='contractors_report_tds', responses=dict)
+    def get(self, request):
+        return _report(request, reports.tds_register, 'tds-register')
+
+
+class CostCentresView(ApiView):
+    @extend_schema(operation_id='contractors_report_cost_centres', responses=dict)
+    def get(self, request):
+        return _report(request, reports.cost_centres, 'cost-centres')

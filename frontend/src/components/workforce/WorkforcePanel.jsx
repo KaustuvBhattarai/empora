@@ -109,6 +109,10 @@ export function WorkforcePanel({ employeeId, children }) {
           <Text size="xs" c="dimmed" mt="sm">
             Contract labour is left out of pay runs unless the supplier is marked as paid through payroll.
           </Text>
+        ) : cur?.engagementType === 'direct_contract' ? (
+          <Text size="xs" c="dimmed" mt="sm">
+            A contract worker is left out of pay runs and paid by wage sheet in Contractor payments, at the agreed rate.
+          </Text>
         ) : null}
       </Paper>
       <DataTable
@@ -168,6 +172,7 @@ export function WorkforcePanel({ employeeId, children }) {
               data={[
                 { value: 'direct', label: 'Direct' },
                 { value: 'contract_labour', label: 'Contract labour' },
+                { value: 'direct_contract', label: 'Contract worker' },
               ]}
               aria-label="Engagement"
             />

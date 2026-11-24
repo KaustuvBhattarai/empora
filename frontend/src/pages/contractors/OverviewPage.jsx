@@ -1,5 +1,5 @@
 import { Button, Stack } from '@mantine/core';
-import { IconDownload, IconPlus } from '@tabler/icons-react';
+import { IconClockHour4, IconDownload, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { contractors as api } from '../../api/contractors';
@@ -9,10 +9,11 @@ import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { bsMonthLabel, fmtAd } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
-import { ICON, contractorLabel, npr, PaymentDrawer } from './shared';
+import { AttendanceBillDrawer, ICON, contractorLabel, npr, PaymentDrawer } from './shared';
 
 export const PAYMENT_COLUMNS = [
-  { key: 'contractor', header: 'Contractor', render: (r) => contractorLabel(r.contractor) },
+  { key: 'contractor', header: 'Payee', render: (r) => contractorLabel(r.contractor) },
+  { key: 'source', header: 'From', render: (r) => (r.source === 'attendance' ? 'Attendance' : 'Bill') },
   { key: 'period', header: 'Work period', render: (r) => `${fmtAd(r.from)} – ${fmtAd(r.to)}` },
   { key: 'bill', header: 'Bill', render: (r) => r.invoiceNo ?? '—' },
   { key: 'net', header: 'To pay', align: 'right', render: (r) => npr(r.net) },
@@ -26,7 +27,7 @@ export default function ContractorsOverviewPage() {
   const s = useQuery(() => api.summary(), []);
   const pending = useQuery(() => api.payments({ status: 'pending' }), []);
   const toPay = useQuery(() => api.payments({ status: 'approved' }), []);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(null); // 'bill' | 'attendance'
   const d = s.data;
   const month = d ? bsMonthLabel(d.month.bsYear, d.month.bsMonth) : '';
   const bankList = () => api.downloadBankList().catch((e) => toast.err(e, 'Download failed'));
@@ -36,11 +37,16 @@ export default function ContractorsOverviewPage() {
     <Stack gap="lg">
       <PageHeader
         title="Contractor payments"
-        subtitle="Labour suppliers and individual contractors are paid here, outside payroll. One person prepares a payment; someone else approves it and records it as paid."
+        subtitle="Labour suppliers, individual contractors and the company's own contract workers are paid here, outside payroll. One person prepares a payment; someone else approves it and records it as paid."
         actions={
-          <Button leftSection={<IconPlus {...ICON} />} onClick={() => setAdding(true)}>
-            New bill
-          </Button>
+          <>
+            <Button variant="default" leftSection={<IconClockHour4 {...ICON} />} onClick={() => setAdding('attendance')}>
+              From attendance
+            </Button>
+            <Button leftSection={<IconPlus {...ICON} />} onClick={() => setAdding('bill')}>
+              New bill
+            </Button>
+          </>
         }
       />
       <StatStrip
@@ -117,7 +123,12 @@ export default function ContractorsOverviewPage() {
         emptyTitle="Nothing approved is waiting to be paid"
         columns={PAYMENT_COLUMNS}
       />
-      <PaymentDrawer opened={adding} onClose={() => setAdding(false)} onSaved={(p) => nav(`/contractors/payments/${p.id}`)} />
+      <PaymentDrawer opened={adding === 'bill'} onClose={() => setAdding(null)} onSaved={(p) => nav(`/contractors/payments/${p.id}`)} />
+      <AttendanceBillDrawer
+        opened={adding === 'attendance'}
+        onClose={() => setAdding(null)}
+        onSaved={(p) => nav(`/contractors/payments/${p.id}`)}
+      />
     </Stack>
   );
 }

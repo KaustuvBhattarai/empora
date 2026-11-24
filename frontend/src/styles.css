@@ -2446,3 +2446,56 @@ button.hj-chart-hit {
     overflow: visible;
   }
 }
+
+/* Wage slips (pages/contractors/WageSlips.jsx): only while printing, and then nothing else on the page. */
+.hj-print-area {
+  display: none;
+}
+@media print {
+  body:has(.hj-print-area) > *:not(.hj-print-area) {
+    display: none !important;
+  }
+  .hj-print-area {
+    display: block;
+    color: #000;
+    background: #fff;
+    font-size: 11pt;
+  }
+  .hj-slip {
+    break-inside: avoid;
+    border: 1px solid #999;
+    border-radius: 6px;
+    padding: 12pt 14pt;
+    margin: 0 0 14pt;
+  }
+  .hj-slip header {
+    display: flex;
+    justify-content: space-between;
+    gap: 12pt;
+    border-bottom: 1px solid #ccc;
+    padding-bottom: 6pt;
+    margin-bottom: 8pt;
+  }
+  .hj-slip dl {
+    display: grid;
+    grid-template-columns: 9em 1fr;
+    gap: 3pt 10pt;
+    margin: 0;
+  }
+  .hj-slip dt {
+    color: #555;
+  }
+  .hj-slip dd {
+    margin: 0;
+  }
+  .hj-slip footer {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 26pt;
+  }
+  .hj-slip footer span {
+    border-top: 1px solid #666;
+    padding-top: 3pt;
+    min-width: 12em;
+  }
+}

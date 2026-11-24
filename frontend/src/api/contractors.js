@@ -12,6 +12,13 @@ export const contractors = {
   payments: (q) => get('/contractors/payments', q),
   payment: (id) => get(`/contractors/payments/${id}`),
   createPayment: (b) => post('/contractors/payments', b),
+  fromAttendance: (b) => post('/contractors/payments/from-attendance', b),
+  refresh: (id) => post(`/contractors/payments/${id}/refresh`, {}),
+  downloadWageSheet: (id) => download(`/contractors/payments/${id}/wage-sheet.csv`, 'wage-sheet.csv'),
+  ledger: (q) => get('/contractors/reports/ledger', q),
+  tdsRegister: (q) => get('/contractors/reports/tds', q),
+  costCentres: (q) => get('/contractors/reports/cost-centres', q),
+  downloadReport: (name, q, filename) => download(`/contractors/reports/${name}?${new URLSearchParams({ ...q, format: 'csv' })}`, filename),
   updatePayment: (id, b) => patch(`/contractors/payments/${id}`, b),
   submit: (id) => post(`/contractors/payments/${id}/submit`, {}),
   decide: (id, decision, reason) => post(`/contractors/payments/${id}/decide`, { decision, reason: reason || null }),
@@ -30,6 +37,11 @@ export const PAYMENT_STATUS = {
   cancelled: { label: 'Cancelled', tone: 'neutral' },
 };
 
-export const CONTRACTOR_KIND = { labour_supplier: 'Labour supplier', individual: 'Individual contractor' };
+export const CONTRACTOR_KIND = {
+  labour_supplier: 'Labour supplier',
+  individual: 'Individual contractor',
+  direct_workers: 'Contract workers paid by us',
+};
+export const WAGE_SHEET = 'Contract workers (wage sheet)';
 export const PAY_METHOD = { bank: 'Bank transfer', cheque: 'Cheque', cash: 'Cash' };
 export const RATE_BASIS = { day: 'Per day', hour: 'Per hour', job: 'Per job' };

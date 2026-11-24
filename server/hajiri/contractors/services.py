@@ -13,6 +13,10 @@ Contractor payments: a bill (or a wage sheet) paid outside payroll, from draft t
 - Approved and paid payments are frozen. A mistake is corrected with a new payment that names the one it corrects; its
   lines may be negative (an amount to recover).
 - VAT and TDS come from the approved statutory rules in force on the payment's last day (tax.py).
+- A payment's amount is a contractor's bill (source 'invoice', with a cross-check against the attendance of a labour
+  supplier's workers) or the attendance of the payee's workers priced at the agreed rates (source 'attendance';
+  attendance.py). Its payee is a contractor, or the company's own contract workers ('direct_workers': a wage sheet,
+  paid worker by worker). A changed attendance line keeps the reason it was changed.
 
 Only HR and payroll administrators (MODULE_ROLES['contractors']) see or touch payments; another company's payment is
 not found.
@@ -42,7 +46,9 @@ from hajiri.files.store import attach_file, read_file
 from . import tax
 from .directory import bank_accounts
 from .rates import worker
-from .serializers import CancelIn, DecideIn, PaymentIn, PaymentsQueryIn, PaymentUpdateIn, PayIn
+from . import attendance
+from .directory import worker_bank_accounts
+from .serializers import AttendanceBillIn, CancelIn, DecideIn, PaymentIn, PaymentsQueryIn, PaymentUpdateIn, PayIn
 
 OBJECT_TYPE = 'contractor_payment'
 Status = ContractorPayment.Status
@@ -55,10 +61,19 @@ CONTRACTOR_COLS = ('id', 'code', 'name', 'kind', 'pan', 'vat_registered', 'vat_n
                    'bank_account_last4')
 D = tax.D
 q2 = tax.q2
+WAGE_SHEET = 'Contract workers (wage sheet)'
 
 
 def _s(v) -> str | None:
     return None if v is None else str(v)
+
+
+def _date(v) -> date:
+    return v if isinstance(v, date) else date.fromisoformat(str(v))
+
+
+def payee_name(p: ContractorPayment, contractor: dict | None) -> str:
+    return contractor['name'] if contractor else WAGE_SHEET
 
 
 # ---------------------------------------------------------------- reading
@@ -124,15 +139,39 @@ def _line_amount(it: dict, *, may_be_negative: bool) -> Decimal:
     return q2(amount)
 
 
-def _write_lines(company_id: str, payment_id: str, lines: list[dict], *, may_be_negative: bool) -> None:
-    emp_ids = {it['employeeId'] for it in lines if it.get('employeeId')}
+def _line_key(it: dict) -> tuple:
+    """A line's figures, normalised (no overtime is 0; a missing amount is quantity x rate plus overtime), to tell an
+    attendance line kept as computed from one that was changed."""
+    def num(v):
+        return None if v in (None, '') else str(q2(v))
+    amount = it.get('amount')
+    if amount in (None, '') and it.get('quantity') not in (None, '') and it.get('rate') not in (None, ''):
+        amount = D(it['quantity']) * D(it['rate']) + D(it.get('otHours') or 0) * D(it.get('otRate') or 0)
+    return (_s(it.get('employeeId')), (it.get('description') or '').strip(), num(it.get('quantity')), it.get('unit') or None,
+            num(it.get('rate')), num(it.get('otHours') or 0), num(it.get('otRate')), num(amount))
+
+
+def _write_lines(company_id: str, payment_id: str, lines: list[dict], *, may_be_negative: bool,
+                 computed: list[dict] | None = None) -> None:
+    """Replace the payment's lines. `computed`: on a payment priced from attendance, the lines attendance gives; a line
+    identical to one of them keeps origin 'attendance', any other is 'manual' and needs its adjustReason."""
+    emp_ids = {str(it['employeeId']) for it in lines if it.get('employeeId')}
     if emp_ids and Employee.objects.for_company(company_id).filter(pk__in=emp_ids).count() != len(emp_ids):
         raise BadRequestError('a worker on a line does not exist in your company')
+    keys = {_line_key(c) for c in computed} if computed is not None else set()
+    rows = []
+    for i, it in enumerate(lines):
+        origin = it.get('origin') or ('attendance' if computed is not None and _line_key(it) in keys else 'manual')
+        reason = (it.get('adjustReason') or '').strip() or None
+        if computed is not None and origin == 'manual' and not reason:
+            raise BadRequestError(f'"{it["description"]}" differs from attendance: give the reason for the change')
+        rows.append(ContractorPaymentLine(
+            payment_id=payment_id, sort_order=i, employee_id=it.get('employeeId'), description=it['description'],
+            quantity=it.get('quantity'), unit=it.get('unit'), rate=it.get('rate'), ot_hours=it.get('otHours') or 0,
+            ot_rate=it.get('otRate'), amount=_line_amount(it, may_be_negative=may_be_negative), origin=origin,
+            adjust_reason=reason if origin == 'manual' else None))
     ContractorPaymentLine.objects.for_company(company_id).filter(payment_id=payment_id).delete()
-    ContractorPaymentLine.objects.bulk_create([ContractorPaymentLine(
-        payment_id=payment_id, sort_order=i, employee_id=it.get('employeeId'), description=it['description'],
-        quantity=it.get('quantity'), unit=it.get('unit'), rate=it.get('rate'), ot_hours=it.get('otHours') or 0,
-        ot_rate=it.get('otRate'), amount=_line_amount(it, may_be_negative=may_be_negative)) for i, it in enumerate(lines)])
+    ContractorPaymentLine.objects.bulk_create(rows)
 
 
 def _figures(p: ContractorPayment, contractor: dict | None) -> dict:
@@ -182,22 +221,66 @@ def issues(company_id: str, p: ContractorPayment, contractor: dict | None) -> li
             out.append({'level': 'warn', 'code': 'licence', 'message': "The supplier's labour licence validity is not recorded."})
     if contractor and not contractor['bank_account_last4']:
         out.append({'level': 'warn', 'code': 'no_bank', 'message': 'No bank account is on file for this contractor.'})
+    if p.payee_kind == ContractorPayment.PayeeKind.DIRECT_WORKERS:
+        emp_ids = set(_lines_of(p).exclude(employee_id=None).values_list('employee_id', flat=True))
+        missing = sorted(Employee.objects.for_company(company_id).filter(pk__in=emp_ids, bank_account_enc__isnull=True)
+                         .values_list('emp_code', flat=True))
+        if missing:
+            out.append({'level': 'warn', 'code': 'no_worker_bank',
+                        'message': f"No bank account on file for {', '.join(missing)}: pay them by cash or cheque."})
+    if p.source == ContractorPayment.Source.ATTENDANCE and not p.corrects_id:
+        overlap = (ContractorPayment.objects.for_company(company_id)
+                   .filter(source=ContractorPayment.Source.ATTENDANCE, payee_kind=p.payee_kind, contractor_id=p.contractor_id,
+                           corrects__isnull=True, period_from__lte=p.period_to, period_to__gte=p.period_from,
+                           status__in=(Status.PENDING, Status.APPROVED, Status.PAID))
+                   .exclude(pk=p.pk).values_list('period_from', 'period_to').first())
+        if overlap:
+            out.append({'level': 'block', 'code': 'period_overlap',
+                        'message': f'Attendance from {overlap[0]} to {overlap[1]} is already in another payment; the same '
+                                   'days would be paid twice. Correct that payment instead.'})
+        out.extend(attendance.price(company_id, contractor_id=_s(p.contractor_id), frm=p.period_from, to=p.period_to)['issues'])
     out.extend(_figures(p, contractor)['issues'])
+    return out
+
+
+def attendance_check(company_id: str, p: ContractorPayment, contractor: dict | None) -> dict | None:
+    """For a labour supplier's bill: what attendance says its workers worked in the period, priced at the agreed rates,
+    beside what the bill asks ('difference' is the bill less attendance)."""
+    if p.source != ContractorPayment.Source.INVOICE or not contractor or contractor['kind'] != Contractor.Kind.LABOUR_SUPPLIER:
+        return None
+    got = attendance.price(company_id, contractor_id=str(p.contractor_id), frm=p.period_from, to=p.period_to)
+    s = got['summary']
+    priced = D(s['amount']) + got['serviceCharge']
+    return {**s, 'serviceCharge': str(got['serviceCharge']), 'priced': str(q2(priced)),
+            'billed': str(q2(D(p.gross) + D(p.service_charge))), 'difference': str(q2(D(p.gross) + D(p.service_charge) - priced))}
+
+
+def worker_shares(p: ContractorPayment, lines: list[dict]) -> dict[str, dict]:
+    """A wage sheet's TDS and net per line, in proportion to the line's amount; the rounding rest goes on the last line,
+    so the shares add up to the payment. {line id: {'tds', 'net'}}."""
+    before_vat = D(p.gross) + D(p.service_charge)
+    out, left = {}, q2(p.tds)
+    for i, r in enumerate(lines):
+        share = left if i == len(lines) - 1 else (q2(D(r['amount']) * D(p.tds) / before_vat) if before_vat else D(0))
+        left -= share
+        out[str(r['id'])] = {'tds': str(share), 'net': str(q2(D(r['amount']) - share))}
     return out
 
 
 # ---------------------------------------------------------------- drafting
 
-def _check_correction(company_id: str, corrects_id: str | None, contractor_id: str) -> None:
+def _check_correction(company_id: str, corrects_id: str | None, contractor_id: str | None) -> dict | None:
     if not corrects_id:
-        return
-    orig = ContractorPayment.objects.for_company(company_id).filter(pk=corrects_id).values('contractor_id', 'status').first()
+        return None
+    orig = (ContractorPayment.objects.for_company(company_id).filter(pk=corrects_id)
+            .values('contractor_id', 'status', 'payee_kind', 'tds_category').first())
     if not orig:
         raise BadRequestError('the payment to correct does not exist in your company')
-    if str(orig['contractor_id']) != str(contractor_id):
-        raise BadRequestError('a correction is for the same contractor as the payment it corrects')
+    if _s(orig['contractor_id']) != _s(contractor_id):
+        raise BadRequestError('a correction is for the same payee as the payment it corrects')
     if orig['status'] not in (Status.APPROVED, Status.PAID):
         raise BadRequestError('only an approved or paid payment is corrected; change a draft directly')
+    return orig
 
 
 def _attach_invoice(company_id: str, user: AuthUser, payment_id: str, file_id: str | None) -> None:
@@ -212,15 +295,20 @@ def create_payment(user: AuthUser, body: dict) -> dict:
     b = plain(validate(PaymentIn, body))
     if b['to'] < b['from']:
         raise BadRequestError('the period cannot end before it starts')
-    contractor = _contractor(company_id, b['contractorId'])
-    if not contractor:
+    contractor = _contractor(company_id, b['contractorId']) if b.get('contractorId') else None
+    if b.get('contractorId') and not contractor:
         raise BadRequestError('that contractor does not exist in your company')
-    _check_correction(company_id, b.get('correctsId'), b['contractorId'])
+    orig = _check_correction(company_id, b.get('correctsId'), b.get('contractorId'))
+    if not contractor and not orig:
+        raise BadRequestError('choose the contractor (contractorId)')
     with transaction.atomic():
         p = ContractorPayment.objects.create(
-            company_id=company_id, contractor_id=b['contractorId'], period_from=b['from'], period_to=b['to'],
+            company_id=company_id, contractor_id=b.get('contractorId'), period_from=b['from'], period_to=b['to'],
+            payee_kind=orig['payee_kind'] if orig else ContractorPayment.PayeeKind.CONTRACTOR,
             invoice_no=b.get('invoiceNo'), invoice_date=b.get('invoiceDate'), description=b.get('description'),
-            service_charge=b.get('serviceCharge') or 0, tds_category=b.get('tdsCategory'), corrects_id=b.get('correctsId'),
+            service_charge=b.get('serviceCharge') or 0, corrects_id=b.get('correctsId'),
+            # A correction withholds (or gives back) TDS as the payment it corrects did, unless it names a category.
+            tds_category=b.get('tdsCategory') or (orig['tds_category'] if orig else None),
             created_by_id=user.id)
         _write_lines(company_id, str(p.pk), b['lines'], may_be_negative=bool(b.get('correctsId')))
         _attach_invoice(company_id, user, str(p.pk), b.get('invoiceFileId'))
@@ -246,19 +334,79 @@ def update_payment(user: AuthUser, id_: str, body: dict) -> dict:
                                           ('tdsCategory', 'tds_category')) if k in b}
         if 'serviceCharge' in b:
             sets['service_charge'] = b['serviceCharge'] or 0
-        if (sets.get('period_to', p.period_to)) < (sets.get('period_from', p.period_from)):
+        if _date(sets.get('period_to', p.period_to)) < _date(sets.get('period_from', p.period_from)):
             raise BadRequestError('the period cannot end before it starts')
+        if p.source == ContractorPayment.Source.ATTENDANCE and (
+                _date(sets.get('period_from', p.period_from)) != p.period_from or _date(sets.get('period_to', p.period_to)) != p.period_to):
+            raise BadRequestError("a bill from attendance keeps its period; cancel it and make a new one for other dates")
         if 'invoiceFileId' in b:
             _attach_invoice(company_id, user, str(p.pk), b['invoiceFileId'])
             sets['invoice_file_id'] = b['invoiceFileId']
         if sets:
             _this(p).update(**sets, updated_at=Now())
         if 'lines' in b:
-            _write_lines(company_id, str(p.pk), b['lines'], may_be_negative=bool(p.corrects_id))
+            computed = (attendance.price(company_id, contractor_id=_s(p.contractor_id), frm=p.period_from,
+                                         to=p.period_to)['lines'] if p.source == ContractorPayment.Source.ATTENDANCE else None)
+            _write_lines(company_id, str(p.pk), b['lines'], may_be_negative=bool(p.corrects_id), computed=computed)
         p.refresh_from_db()
         _recompute(p, _contractor(company_id, p.contractor_id))
         audit('update', OBJECT_TYPE, actor_id=user.id, row_id=str(p.pk),
               after={k: v for k, v in b.items() if k != 'lines'} | ({'lines': len(b['lines'])} if 'lines' in b else {}))
+    return payment_detail(user, str(p.pk))
+
+
+def create_from_attendance(user: AuthUser, body: dict) -> dict:
+    """POST /contractors/payments/from-attendance {contractorId?, from, to}: a draft priced from the attendance of a
+    labour supplier's workers, or (no contractorId) a wage sheet for the company's own contract workers."""
+    company_id = worker(user)
+    b = plain(validate(AttendanceBillIn, body))
+    frm, to = _date(b['from']), _date(b['to'])
+    if to < frm:
+        raise BadRequestError('the period cannot end before it starts')
+    if (to - frm).days > 62:
+        raise BadRequestError('a bill from attendance covers at most two months')
+    if to > npt_today():
+        raise BadRequestError('the period cannot end after today')
+    contractor = None
+    if b.get('contractorId'):
+        contractor = _contractor(company_id, b['contractorId'])
+        if not contractor:
+            raise BadRequestError('that contractor does not exist in your company')
+        if contractor['kind'] != Contractor.Kind.LABOUR_SUPPLIER:
+            raise BadRequestError("an individual contractor has no workers' attendance; enter their bill instead")
+    got = attendance.price(company_id, contractor_id=b.get('contractorId'), frm=frm, to=to)
+    if not got['lines']:
+        who = f"{contractor['name']}'s workers" if contractor else 'contract workers paid by the company'
+        why = ' '.join(i['message'] for i in got['issues'] if i['code'] in ('no_rate', 'job_rate'))
+        raise BadRequestError(f'nothing to bill: no attendance of {who} in the period could be priced. {why}'.strip())
+    with transaction.atomic():
+        p = ContractorPayment.objects.create(
+            company_id=company_id, contractor_id=b.get('contractorId'), period_from=frm, period_to=to,
+            payee_kind=ContractorPayment.PayeeKind.CONTRACTOR if contractor else ContractorPayment.PayeeKind.DIRECT_WORKERS,
+            source=ContractorPayment.Source.ATTENDANCE, invoice_no=b.get('invoiceNo'), description=b.get('description'),
+            service_charge=got['serviceCharge'], tds_category=b.get('tdsCategory'), created_by_id=user.id)
+        _write_lines(company_id, str(p.pk), got['lines'], may_be_negative=False)
+        p.refresh_from_db()
+        _recompute(p, contractor)
+        audit('create', OBJECT_TYPE, actor_id=user.id, row_id=str(p.pk),
+              after={**b, 'source': 'attendance', 'lines': len(got['lines']), 'summary': got['summary']})
+    return payment_detail(user, str(p.pk))
+
+
+def refresh_from_attendance(user: AuthUser, id_: str) -> dict:
+    """POST /contractors/payments/:id/refresh: price a draft from attendance again (attendance or rates changed). Lines
+    changed by hand are replaced, so their adjustments are made again if still needed."""
+    company_id = worker(user)
+    with transaction.atomic():
+        p = _payment(company_id, id_, lock=True)
+        if p.status != Status.DRAFT or p.source != ContractorPayment.Source.ATTENDANCE:
+            raise ConflictError('only a draft priced from attendance is refreshed')
+        got = attendance.price(company_id, contractor_id=_s(p.contractor_id), frm=p.period_from, to=p.period_to)
+        _write_lines(company_id, str(p.pk), got['lines'], may_be_negative=False)
+        _this(p).update(service_charge=got['serviceCharge'], updated_at=Now())
+        p.refresh_from_db()
+        _recompute(p, _contractor(company_id, p.contractor_id))
+        audit('update', OBJECT_TYPE, actor_id=user.id, row_id=str(p.pk), after={'refreshed': True, 'summary': got['summary']})
     return payment_detail(user, str(p.pk))
 
 
@@ -281,7 +429,7 @@ def submit_payment(user: AuthUser, id_: str) -> dict:
         _this(p).update(status=Status.PENDING, submitted_by_id=user.id, submitted_at=Now(),
                                                          updated_at=Now())
         audit('submit', OBJECT_TYPE, actor_id=user.id, row_id=str(p.pk), after={'net': str(p.net)})
-        name = contractor['name'] if contractor else 'Contract workers'
+        name = payee_name(p, contractor)
         # No subject: the payment is about a contractor, so no line manager ever sees it; its preparers are its makers.
         inst = start_workflow(company_id=company_id, object_type=OBJECT_TYPE, object_id=str(p.pk), employee_id=None,
                               title='Contractor payment to approve',
@@ -295,8 +443,10 @@ def submit_payment(user: AuthUser, id_: str) -> dict:
 def approval_payload(p: ContractorPayment, approver_id: str) -> str:
     """What the approval signs: the payment, its payee, every figure and a digest of its lines."""
     lines = [{k: _s(v) for k, v in r.items()} for r in _lines_of(p)
-             .order_by('sort_order', 'id').values('employee_id', 'description', 'quantity', 'rate', 'ot_hours', 'ot_rate', 'amount')]
+             .order_by('sort_order', 'id').values('employee_id', 'description', 'quantity', 'rate', 'ot_hours', 'ot_rate', 'amount',
+                                                 'origin', 'adjust_reason')]
     body = {'paymentId': str(p.pk), 'companyId': str(p.company_id), 'contractorId': _s(p.contractor_id),
+            'payeeKind': p.payee_kind, 'source': p.source,
             'periodFrom': str(p.period_from), 'periodTo': str(p.period_to), 'invoiceNo': p.invoice_no,
             'gross': str(q2(p.gross)), 'serviceCharge': str(q2(p.service_charge)), 'vat': str(q2(p.vat)), 'tds': str(q2(p.tds)),
             'net': str(q2(p.net)), 'lines': hashlib.sha256(canonical(lines).encode()).hexdigest(), 'approverId': str(approver_id)}
@@ -458,6 +608,12 @@ def payment_detail(user: AuthUser, id_: str) -> dict:
     inst = instance_in(company_id, p.workflow_instance_id) if p.workflow_instance_id else None
     corrections = list(ContractorPayment.objects.for_company(company_id).filter(corrects_id=p.pk)
                        .values('id', 'status', 'net'))
+    raw = _lines(p)
+    lines = [_line_out(r) for r in raw]
+    if p.payee_kind == ContractorPayment.PayeeKind.DIRECT_WORKERS:
+        shares = worker_shares(p, raw)
+        for line in lines:
+            line.update(shares[line['id']])
     out = {
         'id': str(p.pk), 'status': p.status, 'source': p.source, 'payeeKind': p.payee_kind,
         'contractor': _contractor_card(contractor), 'from': str(p.period_from), 'to': str(p.period_to),
@@ -470,8 +626,11 @@ def payment_detail(user: AuthUser, id_: str) -> dict:
         'submittedAt': p.submitted_at, 'decidedBy': names.get(_s(p.decided_by_id)), 'decidedAt': p.decided_at,
         'decisionNote': p.decision_note, 'paymentMethod': p.payment_method, 'paymentRef': p.payment_ref,
         'paidOn': _s(p.paid_on), 'paidBy': names.get(_s(p.paid_by_id)), 'paidAt': p.paid_at,
-        'lines': [_line_out(r) for r in _lines(p)],
+        'payee': payee_name(p, contractor),
+        'lines': lines,
         'issues': issues(company_id, p, contractor) if p.status == Status.DRAFT else [],
+        'attendanceCheck': (attendance_check(company_id, p, contractor)
+                            if p.status in (Status.DRAFT, Status.PENDING) else None),
         'approval': ([{'step': a['step'], 'decision': a['decision'], 'reason': a['reason'], 'actedAt': a['acted_at'],
                        'actor': a['actor_name'], 'override': a['override']} for a in timeline(inst)] if inst else []),
         'approvalCheck': approval_check(p) if p.status in (Status.APPROVED, Status.PAID) else None,
@@ -484,6 +643,7 @@ def payment_detail(user: AuthUser, id_: str) -> dict:
         'cancel': p.status in (Status.DRAFT, Status.APPROVED),
         'pay': p.status == Status.APPROVED and user.id not in makers,
         'correct': p.status in (Status.APPROVED, Status.PAID) and not p.corrects_id,
+        'refresh': p.status == Status.DRAFT and p.source == ContractorPayment.Source.ATTENDANCE,
     }
     return out
 
@@ -503,7 +663,8 @@ def list_payments(user: AuthUser, query: dict) -> list[dict]:
         qs = qs.filter(contractor_id=f['contractorId'])
     if (f.get('q') or '').strip():
         t = f['q'].strip()
-        qs = qs.filter(Q(invoice_no__icontains=t) | Q(contractor__name__icontains=t) | Q(contractor__code__icontains=t))
+        qs = qs.filter(Q(invoice_no__icontains=t) | Q(contractor__name__icontains=t) | Q(contractor__code__icontains=t)
+                       | Q(description__icontains=t))
     rows = qs.order_by('-created_at', '-id').values(*LIST_FIELDS, c_code=F('contractor__code'), c_name=F('contractor__name'),
                                                     c_kind=F('contractor__kind'))[:500]
     return [{'id': str(r['id']), 'status': r['status'], 'source': r['source'], 'payeeKind': r['payee_kind'],
@@ -511,7 +672,8 @@ def list_payments(user: AuthUser, query: dict) -> list[dict]:
                             if r['contractor_id'] else None),
              'from': str(r['period_from']), 'to': str(r['period_to']), 'invoiceNo': r['invoice_no'], 'gross': _s(r['gross']),
              'vat': _s(r['vat']), 'tds': _s(r['tds']), 'net': _s(r['net']), 'submittedAt': r['submitted_at'],
-             'paidOn': _s(r['paid_on']), 'createdAt': r['created_at'], 'correctsId': _s(r['corrects_id'])} for r in rows]
+             'paidOn': _s(r['paid_on']), 'createdAt': r['created_at'], 'correctsId': _s(r['corrects_id']),
+             'payee': r['c_name'] or WAGE_SHEET} for r in rows]
 
 
 def summary(user: AuthUser) -> dict:
@@ -537,27 +699,63 @@ def summary(user: AuthUser) -> dict:
 
 
 BANK_COLUMNS = [{'key': k, 'header': h} for k, h in (
-    ('code', 'Contractor code'), ('name', 'Contractor'), ('pan', 'PAN'), ('bank', 'Bank'), ('branch', 'Branch'),
+    ('code', 'Code'), ('name', 'Payee'), ('pan', 'PAN'), ('bank', 'Bank'), ('branch', 'Branch'),
     ('accountName', 'Account name'), ('account', 'Account number'), ('amount', 'Amount (NPR)'), ('invoiceNo', 'Bill number'),
     ('period', 'Period'), ('paymentId', 'Payment id'))]
 
 
 def bank_list(user: AuthUser) -> dict:
-    """GET /contractors/payments/bank-list.csv: approved payments not paid yet, with the contractor's bank details, for
-    the bank transfer. The account numbers are decrypted, so the export is audited."""
+    """GET /contractors/payments/bank-list.csv: approved payments not paid yet, with the bank details, for the bank
+    transfer: one row per contractor payment, and one per worker of a wage sheet (their own account and their share
+    after TDS). The account numbers are decrypted, so the export is audited."""
     company_id = worker(user)
-    rows = list(ContractorPayment.objects.for_company(company_id).filter(status=Status.APPROVED, net__gt=0)
-                .order_by('contractor__code', 'period_from')
-                .values('id', 'contractor_id', 'net', 'invoice_no', 'period_from', 'period_to', code=F('contractor__code'),
-                        name=F('contractor__name'), pan=F('contractor__pan'), bank=F('contractor__bank_name'),
-                        branch=F('contractor__bank_branch'), account_name=F('contractor__bank_account_name')))
-    accounts = bank_accounts(company_id, {r['contractor_id'] for r in rows if r['contractor_id']})
-    audit('export_bank_list', OBJECT_TYPE, actor_id=user.id, after={'payments': len(rows)})
-    return {'filename': f'contractor-payments-{npt_today()}', 'columns': BANK_COLUMNS, 'rows': [
-        {'code': r['code'], 'name': r['name'], 'pan': r['pan'], 'bank': r['bank'], 'branch': r['branch'],
-         'accountName': r['account_name'], 'account': accounts.get(str(r['contractor_id'])), 'amount': str(q2(r['net'])),
-         'invoiceNo': r['invoice_no'], 'period': f"{r['period_from']} to {r['period_to']}", 'paymentId': str(r['id'])}
-        for r in rows]}
+    pays = list(ContractorPayment.objects.for_company(company_id).filter(status=Status.APPROVED, net__gt=0)
+                .order_by('contractor__code', 'period_from', 'id'))
+    contractors = {str(c['id']): c for c in Contractor.objects.for_company(company_id)
+                   .filter(pk__in={p.contractor_id for p in pays if p.contractor_id})
+                   .values('id', 'code', 'name', 'pan', 'bank_name', 'bank_branch', 'bank_account_name')}
+    accounts = bank_accounts(company_id, contractors)
+    sheet_lines = {p.pk: _lines(p) for p in pays if p.payee_kind == ContractorPayment.PayeeKind.DIRECT_WORKERS}
+    workers = worker_bank_accounts(company_id, {r['employee_id'] for ls in sheet_lines.values() for r in ls if r['employee_id']})
+    rows = []
+    for p in pays:
+        period = f'{p.period_from} to {p.period_to}'
+        if p.pk in sheet_lines:
+            shares = worker_shares(p, sheet_lines[p.pk])
+            for r in sheet_lines[p.pk]:
+                w = workers.get(_s(r['employee_id'])) or {}
+                rows.append({'code': r['employee_code'], 'name': r['employee_name'] or r['description'], 'pan': None,
+                             'bank': w.get('bank'), 'branch': w.get('branch'), 'accountName': r['employee_name'],
+                             'account': w.get('account'), 'amount': shares[str(r['id'])]['net'], 'invoiceNo': p.invoice_no,
+                             'period': period, 'paymentId': str(p.pk)})
+            continue
+        c = contractors[str(p.contractor_id)]
+        rows.append({'code': c['code'], 'name': c['name'], 'pan': c['pan'], 'bank': c['bank_name'], 'branch': c['bank_branch'],
+                     'accountName': c['bank_account_name'], 'account': accounts.get(str(p.contractor_id)),
+                     'amount': str(q2(p.net)), 'invoiceNo': p.invoice_no, 'period': period, 'paymentId': str(p.pk)})
+    audit('export_bank_list', OBJECT_TYPE, actor_id=user.id, after={'payments': len(pays), 'rows': len(rows)})
+    return {'filename': f'contractor-payments-{npt_today()}', 'columns': BANK_COLUMNS, 'rows': rows}
+
+
+SHEET_COLUMNS = [{'key': k, 'header': h} for k, h in (
+    ('code', 'Code'), ('name', 'Worker'), ('quantity', 'Days / hours'), ('unit', 'Unit'), ('rate', 'Rate'),
+    ('otHours', 'OT hours'), ('otRate', 'OT rate'), ('amount', 'Earned'), ('tds', 'TDS'), ('net', 'To pay'),
+    ('adjustReason', 'Changed because'), ('signature', 'Signature'))]
+
+
+def wage_sheet(user: AuthUser, id_: str) -> dict:
+    """GET /contractors/payments/:id/wage-sheet.csv: the payment's lines worker by worker, with each one's TDS and pay
+    and a column to sign for cash."""
+    company_id = worker(user)
+    p = _payment(company_id, id_)
+    raw = _lines(p)
+    shares = worker_shares(p, raw)
+    audit('export_wage_sheet', OBJECT_TYPE, actor_id=user.id, row_id=str(p.pk))
+    return {'filename': f'wage-sheet-{p.period_from}-{p.period_to}', 'columns': SHEET_COLUMNS, 'rows': [
+        {'code': r['employee_code'], 'name': r['employee_name'] or r['description'], 'quantity': _s(r['quantity']),
+         'unit': r['unit'], 'rate': _s(r['rate']), 'otHours': _s(r['ot_hours']), 'otRate': _s(r['ot_rate']),
+         'amount': _s(r['amount']), 'tds': shares[str(r['id'])]['tds'], 'net': shares[str(r['id'])]['net'],
+         'adjustReason': r['adjust_reason'], 'signature': ''} for r in raw]}
 
 
 def invoice_file(user: AuthUser, id_: str) -> dict:
@@ -585,7 +783,7 @@ def summarise(inst: dict) -> dict:
                  c_name=F('contractor__name'), c_kind=F('contractor__kind'), maker=F('submitted_by__name')).first())
     if not p:
         return {}
-    return {'paymentId': str(p['id']), 'contractor': p['c_name'], 'kind': p['c_kind'], 'from': str(p['period_from']),
+    return {'paymentId': str(p['id']), 'contractor': p['c_name'] or WAGE_SHEET, 'kind': p['c_kind'], 'from': str(p['period_from']),
             'to': str(p['period_to']), 'invoiceNo': p['invoice_no'], 'gross': _s(p['gross']),
             'serviceCharge': _s(p['service_charge']), 'vat': _s(p['vat']), 'tds': _s(p['tds']), 'amount': _s(p['net']),
             'lines': p['n_lines'], 'preparedBy': p['maker']}

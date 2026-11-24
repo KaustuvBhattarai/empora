@@ -1,6 +1,21 @@
-import { Alert, Anchor, Button, Group, Modal, Select, SimpleGrid, Stack, Table, Text, Textarea, TextInput } from '@mantine/core';
-import { IconAlertTriangle, IconInfoCircle, IconPaperclip } from '@tabler/icons-react';
-import { useState } from 'react';
+import {
+  Alert,
+  Anchor,
+  Badge,
+  Button,
+  Group,
+  Menu,
+  Modal,
+  Select,
+  SimpleGrid,
+  Stack,
+  Table,
+  Text,
+  Textarea,
+  TextInput,
+} from '@mantine/core';
+import { IconAlertTriangle, IconChevronDown, IconInfoCircle, IconPaperclip } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { contractors as api, PAY_METHOD } from '../../api/contractors';
 import { DateField } from '../../components/BsDatePicker';
@@ -11,6 +26,7 @@ import { fmtAd, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { contractorLabel, kindLabel, npr, PaymentDrawer, PaymentStatus } from './shared';
+import { WageSlips } from './WageSlips';
 
 const DECISION = {
   approve: 'Approved',
@@ -29,7 +45,18 @@ export default function ContractorPaymentDetailPage() {
   const q = useQuery(() => api.payment(id), [id]);
   const [dialog, setDialog] = useState(null); // 'edit' | 'correct' | 'approve' | 'reject' | 'cancel' | 'pay'
   const [busy, setBusy] = useState(false);
+  const [printing, setPrinting] = useState(false);
   const p = q.data?.payment;
+  useEffect(() => {
+    if (!printing) return undefined;
+    const done = () => setPrinting(false);
+    window.addEventListener('afterprint', done);
+    const t = setTimeout(() => window.print(), 50);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('afterprint', done);
+    };
+  }, [printing]);
 
   const act = async (fn, ok) => {
     setBusy(true);
@@ -52,16 +79,39 @@ export default function ContractorPaymentDetailPage() {
   const blocking = p.issues.filter((i) => i.level === 'block');
   const warnings = p.issues.filter((i) => i.level !== 'block');
   const c = p.contractor;
+  const sheet = p.payeeKind === 'direct_workers';
+  const fromAttendance = p.source === 'attendance';
+  const chk = p.attendanceCheck;
 
   return (
     <Stack gap="lg">
       <PageHeader
         back={{ to: '/contractors/payments', label: 'Payments' }}
-        title={contractorLabel(c)}
+        title={c ? contractorLabel(c) : p.payee}
         documentTitle="Contractor payment"
         subtitle={`${p.invoiceNo ? `Bill ${p.invoiceNo} · ` : ''}${fmtAd(p.from)} – ${fmtAd(p.to)}${p.correctsId ? ' · correction' : ''}`}
         actions={
           <Group gap="xs">
+            {sheet ? (
+              <Menu position="bottom-end">
+                <Menu.Target>
+                  <Button variant="default" rightSection={<IconChevronDown size={14} stroke={1.6} />}>
+                    Wage sheet
+                  </Button>
+                </Menu.Target>
+                <Menu.Dropdown>
+                  <Menu.Item onClick={() => setPrinting(true)}>Print wage slips</Menu.Item>
+                  <Menu.Item onClick={() => api.downloadWageSheet(p.id).catch((e) => toast.err(e, 'Download failed'))}>
+                    Download wage sheet (CSV)
+                  </Menu.Item>
+                </Menu.Dropdown>
+              </Menu>
+            ) : null}
+            {can.refresh ? (
+              <Button variant="default" loading={busy} onClick={() => act(() => api.refresh(p.id), 'Priced from attendance again.')}>
+                Refresh from attendance
+              </Button>
+            ) : null}
             {can.edit ? (
               <Button variant="default" onClick={() => setDialog('edit')}>
                 Edit
@@ -110,11 +160,9 @@ export default function ContractorPaymentDetailPage() {
 
       <Group gap="xs">
         <PaymentStatus status={p.status} />
-        {c ? (
-          <Text size="sm" c="dimmed">
-            {kindLabel(c.kind)}
-          </Text>
-        ) : null}
+        <Text size="sm" c="dimmed">
+          {c ? kindLabel(c.kind) : 'Wage sheet'} · {fromAttendance ? 'priced from attendance' : 'from the bill'}
+        </Text>
       </Group>
       {blocking.length ? (
         <Alert color="red" variant="light" icon={<IconAlertTriangle size={18} stroke={1.6} />} title="Fix before submitting">
@@ -165,6 +213,30 @@ export default function ContractorPaymentDetailPage() {
         </Text>
       ) : null}
 
+      {chk ? (
+        <Alert
+          color={Number(chk.difference) > 0 ? 'yellow' : 'gray'}
+          variant="light"
+          icon={<IconInfoCircle size={18} stroke={1.6} />}
+          title="Against attendance"
+        >
+          <Text size="sm">
+            Attendance prices {chk.workers === 1 ? 'the 1 worker' : `the ${chk.workers} workers`} at {npr(chk.priced)} ({Number(chk.days)}{' '}
+            days, {Number(chk.otHours)} overtime hours, at the agreed rates with the service charge). The bill asks {npr(chk.billed)}
+            {Number(chk.difference) === 0
+              ? ', the same.'
+              : Number(chk.difference) > 0
+                ? `: ${npr(chk.difference)} more.`
+                : `: ${npr(-Number(chk.difference))} less.`}
+          </Text>
+          {chk.unpriced.length ? (
+            <Text size="xs" c="dimmed" mt={4}>
+              No agreed rate for: {chk.unpriced.join(', ')}.
+            </Text>
+          ) : null}
+        </Alert>
+      ) : null}
+
       <SectionTitle>Lines</SectionTitle>
       <Table.ScrollContainer minWidth={560}>
         <Table verticalSpacing="xs">
@@ -175,6 +247,12 @@ export default function ContractorPaymentDetailPage() {
               <Table.Th ta="right">Rate</Table.Th>
               <Table.Th ta="right">Overtime</Table.Th>
               <Table.Th ta="right">Amount</Table.Th>
+              {sheet ? (
+                <>
+                  <Table.Th ta="right">TDS</Table.Th>
+                  <Table.Th ta="right">To pay</Table.Th>
+                </>
+              ) : null}
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -182,16 +260,32 @@ export default function ContractorPaymentDetailPage() {
               <Table.Tr key={l.id}>
                 <Table.Td>
                   {l.description}
-                  {l.employee ? (
+                  {l.employee && !l.description.startsWith(l.employee) ? (
                     <Text size="xs" c="dimmed">
                       {l.employee} ({l.employeeCode})
                     </Text>
+                  ) : null}
+                  {fromAttendance && l.origin === 'manual' ? (
+                    <Group gap={6} mt={2} wrap="nowrap">
+                      <Badge size="xs" color="gray" variant="light">
+                        Changed
+                      </Badge>
+                      <Text size="xs" c="dimmed">
+                        {l.adjustReason}
+                      </Text>
+                    </Group>
                   ) : null}
                 </Table.Td>
                 <Table.Td ta="right">{l.quantity != null ? `${Number(l.quantity)} ${UNIT[l.unit] ?? l.unit ?? ''}` : '—'}</Table.Td>
                 <Table.Td ta="right">{l.rate != null ? npr(l.rate) : '—'}</Table.Td>
                 <Table.Td ta="right">{Number(l.otHours) ? `${Number(l.otHours)} h × ${npr(l.otRate)}` : '—'}</Table.Td>
                 <Table.Td ta="right">{npr(l.amount)}</Table.Td>
+                {sheet ? (
+                  <>
+                    <Table.Td ta="right">{npr(l.tds)}</Table.Td>
+                    <Table.Td ta="right">{npr(l.net)}</Table.Td>
+                  </>
+                ) : null}
               </Table.Tr>
             ))}
           </Table.Tbody>
@@ -200,7 +294,13 @@ export default function ContractorPaymentDetailPage() {
 
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl">
         <Stack gap="sm">
-          <SectionTitle>Contractor</SectionTitle>
+          <SectionTitle>{c ? 'Contractor' : 'Payee'}</SectionTitle>
+          {!c ? (
+            <Text size="sm" c="dimmed">
+              The company&apos;s own contract workers, each paid their line after TDS to their own bank account (or in cash against a
+              signature on the wage sheet).
+            </Text>
+          ) : null}
           {c ? (
             <SimpleGrid cols={2}>
               <Field label="Type">{kindLabel(c.kind)}</Field>
@@ -234,6 +334,7 @@ export default function ContractorPaymentDetailPage() {
         </Stack>
       </SimpleGrid>
 
+      {printing ? <WageSlips p={p} /> : null}
       <PaymentDrawer
         opened={dialog === 'edit' || dialog === 'correct'}
         onClose={() => setDialog(null)}

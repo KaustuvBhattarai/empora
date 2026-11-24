@@ -7,7 +7,8 @@ was before this module existed.
 - leave_allowed(employee_id, on, leave_code): False only when the category on that day lists leave codes without it.
 - leave_codes(company_id, on, employee_ids): {employee_id: codes or None} for batch jobs (accrual).
 - payroll_exclusions(company_id, rows, end): {employee_id: reason} for people payroll leaves out: contract labour of
-  a supplier not paid through payroll, and categories marked not paid through payroll. Decided by the assignment on
+  a supplier not paid through payroll, contract workers the company pays through contractor payments, and categories
+  marked not paid through payroll. Decided by the assignment on
   the last day the person is employed in the period.
 - ot_overrides(company_id, rows, end): {employee_id: bool} where the category overrides overtime eligibility, so pay
   runs pay the overtime attendance computed under the same rule.
@@ -67,6 +68,8 @@ def payroll_exclusions(company_id, rows: list[dict], end) -> dict[str, str]:
     for eid, a in _last_day_rows(company_id, rows, end).items():
         if a['engagement_type'] == EmployeeAssignment.EngagementType.CONTRACT_LABOUR and not a['contractor__payroll_included']:
             out[eid] = f"contract labour of {a['contractor__name']}, paid by the supplier"
+        elif a['engagement_type'] == EmployeeAssignment.EngagementType.DIRECT_CONTRACT:
+            out[eid] = 'contract worker, paid through contractor payments'
         elif a['worker_category__name_en'] is not None and a['worker_category__payroll_eligible'] is False:
             out[eid] = f"{a['worker_category__name_en']}: not paid through payroll"
     return out

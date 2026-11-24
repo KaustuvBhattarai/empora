@@ -1,10 +1,12 @@
 """
 Agreed rates (contract_rate): what the company pays, from a date, for a contractor's workers (optionally only those of
-one worker category) or for one worker. Per day, per hour or per job, with an optional overtime rate per hour and a
-service charge (percent of the work, for labour suppliers).
+one worker category), for one worker, or for a worker category of the contract workers the company pays itself
+(engagement 'direct_contract'). Per day, per hour or per job, with an optional overtime rate per hour and a service
+charge (percent of the work, for labour suppliers).
 
 The most specific rate in force on a day applies: the worker's own, then the contractor's for the worker's category,
-then the contractor's for everyone (`rate_for`). Two rates for the same target never overlap. A rate is ended (it gets
+then the contractor's for everyone; for the company's own contract workers, the worker's own, then their category's
+(`rate_for`, `RateBook`). Two rates for the same target never overlap. A rate is ended (it gets
 a last day) rather than changed, so what was agreed for a past period stays on record; one that has not started yet
 may be deleted.
 """
@@ -74,9 +76,11 @@ def list_rates(user: AuthUser, query: dict) -> list[dict]:
 def _target(company_id: str, b: dict) -> dict:
     """The rate's target, checked against the company: a contractor (optionally one worker category) or one worker."""
     contractor_id, employee_id, category_id = b.get('contractorId'), b.get('employeeId'), b.get('workerCategoryId')
-    if bool(contractor_id) == bool(employee_id):
-        raise BadRequestError('a rate is for a contractor or for one worker (contractorId or employeeId)')
-    if category_id and not contractor_id:
+    if contractor_id and employee_id:
+        raise BadRequestError('a rate is for a contractor, for one worker, or for a worker category, not two of them')
+    if not (contractor_id or employee_id or category_id):
+        raise BadRequestError('a rate is for a contractor, for one worker (employeeId) or for a worker category')
+    if category_id and employee_id:
         raise BadRequestError("a worker's own rate has no worker category")
     if contractor_id and not Contractor.objects.for_company(company_id).filter(pk=contractor_id).exists():
         raise BadRequestError('that contractor does not exist in your company')
@@ -150,19 +154,49 @@ def delete_rate(user: AuthUser, id_: str) -> None:
         audit('delete', 'contract_rate', actor_id=user.id, row_id=rid)
 
 
+class RateBook:
+    """The company's rates overlapping [frm, to], loaded once and resolved per worker and day in memory (a bill prices
+    every worker-day of a period)."""
+    FIELDS = ('id', 'basis', 'rate', 'ot_rate', 'service_charge_pct', 'valid', 'contractor_id', 'worker_category_id',
+              'employee_id')
+
+    def __init__(self, company_id: str, frm: date, to: date):
+        rows = (ContractRate.objects.for_company(company_id).filter(valid__overlap=DateRange(frm, to + timedelta(days=1)))
+                .values(*self.FIELDS))
+        self.rows = [{**r, **{k: (str(r[k]) if r[k] else None) for k in ('id', 'contractor_id', 'worker_category_id',
+                                                                          'employee_id')}} for r in rows]
+
+    @staticmethod
+    def _covers(r: dict, day: date) -> bool:
+        v = r['valid']
+        return v.lower <= day and (v.upper is None or day < v.upper)
+
+    def _first(self, day: date, **want) -> dict | None:
+        for r in self.rows:
+            if self._covers(r, day) and all(r[k] == v for k, v in want.items()):
+                return r
+        return None
+
+    def rate(self, *, contractor_id: str | None, category_id: str | None, employee_id: str | None, day: date) -> dict | None:
+        if employee_id:
+            own = self._first(day, employee_id=employee_id)
+            if own:
+                return own
+        if contractor_id:
+            if category_id:
+                cat = self._first(day, contractor_id=contractor_id, worker_category_id=category_id, employee_id=None)
+                if cat:
+                    return cat
+            return self._first(day, contractor_id=contractor_id, worker_category_id=None, employee_id=None)
+        if category_id:
+            return self._first(day, contractor_id=None, worker_category_id=category_id, employee_id=None)
+        return None
+
+
 def rate_for(company_id: str, *, contractor_id: str | None, category_id: str | None, employee_id: str | None, day) -> dict | None:
     """The rate in force on `day` for a worker: their own, else their contractor's for their category, else their
-    contractor's for everyone. {'id', 'basis', 'rate', 'ot_rate', 'service_charge_pct'} or None."""
-    base = ContractRate.objects.for_company(company_id).filter(valid__contains=day)
-    fields = ('id', 'basis', 'rate', 'ot_rate', 'service_charge_pct')
-    if employee_id:
-        own = base.filter(employee_id=employee_id).values(*fields).first()
-        if own:
-            return own
-    if contractor_id:
-        if category_id:
-            cat = base.filter(contractor_id=contractor_id, worker_category_id=category_id).values(*fields).first()
-            if cat:
-                return cat
-        return base.filter(contractor_id=contractor_id, worker_category_id__isnull=True).values(*fields).first()
-    return None
+    contractor's for everyone; with no contractor (the company's own contract workers), their category's.
+    {'id', 'basis', 'rate', 'ot_rate', 'service_charge_pct', ...} or None."""
+    day = date.fromisoformat(str(day))
+    return RateBook(company_id, day, day).rate(contractor_id=contractor_id, category_id=category_id, employee_id=employee_id,
+                                              day=day)
