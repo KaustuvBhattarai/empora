@@ -134,12 +134,12 @@ td,
 /* Over a person's own picture the glass is more opaque: the picture may be anything. (`html:root` outranks the
    theme's own per-scheme variables, which Mantine writes on `:root[data-mantine-color-scheme]`.) */
 html:root[data-hj-wallpaper='custom'] {
-  --hj-glass: rgba(255, 255, 255, 0.8);
-  --hj-glass-thin: rgba(255, 255, 255, 0.7);
+  --hj-glass: rgba(255, 255, 255, 0.9);
+  --hj-glass-thin: rgba(255, 255, 255, 0.82);
 }
 html:root[data-mantine-color-scheme='dark'][data-hj-wallpaper='custom'] {
-  --hj-glass: rgba(36, 36, 38, 0.8);
-  --hj-glass-thin: rgba(44, 44, 46, 0.72);
+  --hj-glass: rgba(36, 36, 38, 0.9);
+  --hj-glass-thin: rgba(44, 44, 46, 0.82);
 }
 
 /* ------------------------------------------------------------ app frame */
@@ -168,6 +168,10 @@ html:root[data-mantine-color-scheme='dark'][data-hj-wallpaper='custom'] {
   inset: calc(var(--hj-wallpaper-blur, 0px) * -2);
   background: var(--hj-wallpaper, transparent);
   filter: blur(var(--hj-wallpaper-blur, 0px));
+}
+/* Only a person's own picture is blurred; a filter on the built-in wallpapers would cost a layer for nothing. */
+html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
+  filter: none;
 }
 .hj-wallpaper::after {
   content: '';
@@ -244,8 +248,8 @@ html:root[data-mantine-color-scheme='dark'][data-hj-wallpaper='custom'] {
   position: absolute;
   inset: 0 0 -14px 0;
   z-index: -1;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: blur(10px);
+  /* A tint that fades out, not a live blur (a blur here is recomputed on every scroll frame). */
+  background: var(--hj-glass-thin);
   -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
   mask-image: linear-gradient(to bottom, #000 45%, transparent);
   pointer-events: none;
@@ -1098,8 +1102,6 @@ html:root[data-mantine-color-scheme='dark'][data-hj-wallpaper='custom'] {
 .mantine-Modal-content,
 .mantine-Drawer-content {
   background: var(--hj-glass-thick);
-  -webkit-backdrop-filter: blur(40px) saturate(180%);
-  backdrop-filter: blur(40px) saturate(180%);
   box-shadow:
     inset 0 0 0 1px var(--hj-glass-edge),
     var(--hj-shadow-float);
@@ -1644,9 +1646,9 @@ button.hj-chart-hit {
   --hj-hover: #2c2c2e;
   --hj-line: rgba(235, 235, 245, 0.18);
   --hj-line-soft: rgba(235, 235, 245, 0.1);
-  --hj-glass: rgba(18, 18, 20, 0.7);
-  --hj-glass-thick: rgba(22, 22, 24, 0.9);
-  --hj-glass-thin: rgba(28, 28, 30, 0.6);
+  --hj-glass: rgba(18, 18, 20, 0.86);
+  --hj-glass-thick: rgba(22, 22, 24, 0.96);
+  --hj-glass-thin: rgba(28, 28, 30, 0.76);
   --hj-glass-edge: rgba(255, 255, 255, 0.12);
   --hj-shadow-pane: 0 0 0 1px rgba(255, 255, 255, 0.09);
   --hj-shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.08);
