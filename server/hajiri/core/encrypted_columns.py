@@ -75,6 +75,11 @@ def _grievance_note(r: dict) -> str:
     return grievance_note_aad(str(r['grievance_id']), str(r['id']))
 
 
+def _contractor_bank(r: dict) -> str:
+    from hajiri.contractors.directory import bank_aad
+    return bank_aad(str(r['id']))
+
+
 def _template(r: dict) -> str:
     from hajiri.gateway.punch import template_aad
     return template_aad(str(r['employee_id']), r['modality'])
@@ -86,6 +91,7 @@ COLUMNS: tuple[EncryptedColumn, ...] = (
     EncryptedColumn('employee', 'citizenship_no_enc', 'id', ('id',), _employee('citizenshipNo')),
     EncryptedColumn('employee', 'passport_no_enc', 'id', ('id',), _employee('passportNo')),
     EncryptedColumn('employee', 'licence_no_enc', 'id', ('id',), _employee('licenceNo')),
+    EncryptedColumn('contractor', 'bank_account_enc', 'id', ('id',), _contractor_bank),
     EncryptedColumn('app_user', 'totp_secret_enc', 'id', ('id',), _totp),
     EncryptedColumn('app_user', 'totp_pending_enc', 'id', ('id',), _totp),
     EncryptedColumn('stored_file', 'data_enc', 'id', ('id', 'company_id'), _stored_file),

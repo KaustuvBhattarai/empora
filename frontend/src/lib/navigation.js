@@ -28,6 +28,7 @@ const HIRING_TEAM = { roles: ['manager', ...AREA.hiring] };
 const INSIGHTS = { roles: AREA.insights };
 const HR = { roles: ['hr'] };
 const PAYROLL = { roles: AREA.payroll };
+const CONTRACTORS = { roles: AREA.contractors, features: ['contractors'] };
 
 /**
  * The guard App.jsx puts on each address. `exact` entries match only that path; the others match the path and
@@ -62,6 +63,7 @@ export const ROUTE_GUARDS = [
   { path: '/reports', rule: HR },
   { path: '/settings', rule: HR },
   { path: '/payroll', rule: PAYROLL },
+  { path: '/contractors', rule: CONTRACTORS },
 ];
 
 /** The rule of App.jsx's guard for an address (query string ignored); `{}` when the address is open to everyone. */
@@ -900,6 +902,52 @@ export const SECTIONS = [
     ],
   },
   {
+    id: 'contractors',
+    label: 'Contractors',
+    modules: [
+      {
+        id: 'contractor-payments',
+        label: 'Contractor payments',
+        icon: 'contractorPayments',
+        pages: [
+          {
+            path: '/contractors',
+            label: 'Overview',
+            title: 'Contractor payments',
+            description: 'What contractors are owed, what waits for approval and what was paid this month.',
+            keywords: ['contractor', 'supplier', 'manpower', 'vendor', 'outstanding'],
+          },
+          {
+            path: '/contractors/payments',
+            label: 'Payments',
+            description: 'Bills from labour suppliers and individual contractors, from draft to paid.',
+            keywords: ['bill', 'invoice', 'contractor bill', 'supplier bill', 'vat', 'tds', 'bank list'],
+          },
+        ],
+      },
+      {
+        id: 'contractor-setup',
+        label: 'Contractor setup',
+        icon: 'contractorSetup',
+        pages: [
+          {
+            path: '/contractors/directory',
+            label: 'Contractors',
+            title: 'Contractor directory',
+            description: 'Labour suppliers and individual contractors, with their tax and bank details.',
+            keywords: ['labour supplier', 'manpower company', 'freelancer', 'consultant', 'pan', 'vat'],
+          },
+          {
+            path: '/contractors/rates',
+            label: 'Agreed rates',
+            description: 'Day, hour and job rates agreed with each contractor or contract worker.',
+            keywords: ['rate', 'day rate', 'hourly rate', 'service charge', 'wage rate'],
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: 'talent',
     label: 'Talent',
     modules: [
@@ -1146,6 +1194,12 @@ export const RECORD_PAGES = [
   { pattern: /^\/payroll\/runs\/[^/]+$/, path: '/payroll/runs/:id', label: 'Pay run', parent: '/payroll' },
   { pattern: /^\/me\/payslips\/(?!tax$)[^/]+$/, path: '/me/payslips/:id', label: 'Payslip', parent: '/me/payslips' },
   { pattern: /^\/tasks\/[^/]+$/, path: '/tasks/:boardId', label: 'Task board', parent: '/tasks' },
+  {
+    pattern: /^\/contractors\/payments\/[^/]+$/,
+    path: '/contractors/payments/:id',
+    label: 'Contractor payment',
+    parent: '/contractors/payments',
+  },
 ];
 
 export const ALL_SECTIONS = [...SECTIONS, ACCOUNT];

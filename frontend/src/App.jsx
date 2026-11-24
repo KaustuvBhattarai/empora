@@ -23,6 +23,7 @@ import {
   MyClaimsHub,
   MyPayHub,
   PayrollHub,
+  ContractorsHub,
   PeopleHub,
   HelpHub,
   RelationsHub,
@@ -48,6 +49,7 @@ const DashboardPage = lazy(() => import('./pages/hr/DashboardPage'));
 const EmployeeDetailPage = lazy(() => import('./pages/hr/EmployeeDetailPage'));
 
 const RunWizardPage = lazy(() => import('./pages/payroll/RunWizardPage'));
+const ContractorPaymentDetailPage = lazy(() => import('./pages/contractors/PaymentDetailPage'));
 const HelpdeskPage = lazy(() => import('./pages/helpdesk/HelpdeskPage'));
 const InsightsPage = lazy(() => import('./pages/insights/InsightsPage'));
 const CareersPage = lazy(() => import('./pages/hiring/CareersPage'));
@@ -161,6 +163,8 @@ export function App() {
           <Route path="/settings/*" element={guard('/settings', <SettingsHub />)} />
           <Route path="/payroll/runs/:id" element={guard('/payroll', <RunWizardPage />)} />
           <Route path="/payroll/*" element={guard('/payroll', <PayrollHub />)} />
+          <Route path="/contractors/payments/:id" element={guard('/contractors', <ContractorPaymentDetailPage />)} />
+          <Route path="/contractors/*" element={guard('/contractors', <ContractorsHub />)} />
           <Route path="/hr/employees/:id" element={<EmployeeRedirect />} />
           {LEGACY.map(([from, to]) => (
             <Route key={from} path={from} element={<Navigate to={to} replace />} />

@@ -244,6 +244,32 @@ def _working_time(c: _Check, v: Any) -> None:
     c.number(o, 'weeklyRestDays', '', integer=True, hi='7')
 
 
+def _contractor_tds(c: _Check, v: Any) -> None:
+    """contractor.tds (hajiri/contractors/tax.py): TDS by payment category, as fractions. `rate` applies to every payee,
+    `vatRegisteredRate` (optional) instead when the payee is VAT-registered, `noPanRate` (optional) instead when the
+    payee has no PAN on file. The categories and their rates are the company's statutory reading, confirmed by counsel."""
+    o = c.obj(v, '')
+    if o is None:
+        return
+    cats = o.get('categories')
+    if not isinstance(cats, dict) or not cats:
+        c.add('categories', 'must be an object of categories, e.g. {"service": {"label": "Service fee", "rate": 0.15}}')
+        return
+    for code, cat in cats.items():
+        path = f'categories.{code}'
+        if not isinstance(code, str) or not code or len(code) > 40:
+            c.add(path, 'a category code is 1 to 40 characters')
+            continue
+        if not isinstance(cat, dict):
+            c.add(path, 'must be an object')
+            continue
+        if not isinstance(cat.get('label'), str) or not cat['label'].strip():
+            c.add(f'{path}.label', 'is required')
+        c.rate(cat, 'rate', path)
+        c.rate(cat, 'vatRegisteredRate', path, required=False)
+        c.rate(cat, 'noPanRate', path, required=False)
+
+
 CHECKS = {
     'tax.schedule': _tax_schedule,
     'tax.deductions': _tax_deductions,
@@ -260,6 +286,8 @@ CHECKS = {
     'labour.final_settlement_days': lambda c, v: _deposit_days(c, v),
     'labour.deduction_caps': _deduction_caps,
     'labour.working_time': _working_time,
+    'contractor.tds': _contractor_tds,
+    'vat.rate': lambda c, v: _keys(c, v, rates=('rate',)),
     # The Labour Act rules the HR modules read (notice, probation, show-cause, discipline, resignation, retirement).
     **LABOUR_HR_CHECKS,
 }

@@ -82,7 +82,7 @@ def test_contractor_master_and_licence_state(co, hr):
     # Payroll and attendance administrators see who the supplier is, not its licence, PAN or contacts (SEC-A-18).
     for role in ('payroll_admin', 'attendance_admin'):
         [row] = signed_in_client(co, roles=(role,))[0].get('/api/v1/workforce/contractors').json()['contractors']
-        assert row == {'id': sup['id'], 'code': 'S1', 'name': 'Everest Manpower', 'payroll_included': False,
+        assert row == {'id': sup['id'], 'code': 'S1', 'name': 'Everest Manpower', 'kind': 'labour_supplier', 'payroll_included': False,
                        'status': 'active', 'workers': 0}, role
 
 

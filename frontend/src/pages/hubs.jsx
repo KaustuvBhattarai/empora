@@ -2,6 +2,10 @@ import { lazy } from 'react';
 import { Hub } from '../components/Hub';
 
 const TeamTodayPage = lazy(() => import('./manager/TeamTodayPage'));
+const ContractorsOverviewPage = lazy(() => import('./contractors/OverviewPage'));
+const ContractorPaymentsPage = lazy(() => import('./contractors/PaymentsPage'));
+const ContractorDirectoryPage = lazy(() => import('./contractors/DirectoryPage'));
+const ContractRatesPage = lazy(() => import('./contractors/RatesPage'));
 const ExceptionsPage = lazy(() => import('./hr/ExceptionsPage'));
 const OtSlipsPage = lazy(() => import('./hr/OtSlipsPage'));
 const FixPunchPage = lazy(() => import('./manager/FixPunchPage'));
@@ -335,6 +339,19 @@ export function EmployeesHub() {
         { path: '/employees/exits', element: <ExitsPage /> },
         { path: '/employees/documents', element: <DocumentsAdminPage /> },
         { path: '/employees/requests', element: <ChangeRequestsPage /> },
+      ]}
+    />
+  );
+}
+
+export function ContractorsHub() {
+  return (
+    <Hub
+      pages={[
+        { path: '/contractors', element: <ContractorsOverviewPage /> },
+        { path: '/contractors/payments', element: <ContractorPaymentsPage /> },
+        { path: '/contractors/directory', element: <ContractorDirectoryPage /> },
+        { path: '/contractors/rates', element: <ContractRatesPage /> },
       ]}
     />
   );

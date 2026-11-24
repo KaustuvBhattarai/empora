@@ -93,6 +93,8 @@ MODULE_ROLES: dict[str, tuple[str, ...]] = {
     'attendance': ('hr', 'attendance_admin'),
     'hiring': ('hr', 'recruiter'),
     'insights': ('hr', 'executive'),
+    # Contractor payments (hajiri/contractors): prepared and approved by two different people of these roles.
+    'contractors': ('hr', 'payroll_admin'),
 }
 
 

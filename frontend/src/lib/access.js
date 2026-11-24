@@ -7,6 +7,7 @@ export const AREA = {
   attendance: ['hr', 'attendance_admin'],
   hiring: ['hr', 'recruiter'],
   insights: ['hr', 'executive'],
+  contractors: ['hr', 'payroll_admin'],
 };
 
 /** Everyone with some management view: line managers and heads, HR and the specialist roles. */

@@ -1,6 +1,21 @@
-import { Button, Drawer, Group, MultiSelect, Select, SimpleGrid, Stack, Switch, Tabs, Text, Textarea, TextInput } from '@mantine/core';
+import {
+  Anchor,
+  Button,
+  Drawer,
+  Group,
+  MultiSelect,
+  Select,
+  SimpleGrid,
+  Stack,
+  Switch,
+  Tabs,
+  Text,
+  Textarea,
+  TextInput,
+} from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { ENGAGEMENT_LABEL, LICENCE_STATE, workforce } from '../../api/workforce';
 import { leave as leaveApi } from '../../api';
 import { DateField } from '../../components/BsDatePicker';
@@ -11,6 +26,7 @@ import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
 import { toast } from '../../lib/toast';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 
@@ -372,6 +388,8 @@ const CONTRACTOR_TEXT = [
 
 function ContractorsTab() {
   const c = useCrud(() => workforce.contractors(), 'contractors');
+  const canOpen = useCanOpen();
+  const suppliers = c.rows.filter((r) => r.kind !== 'individual');
   const open = (r) =>
     c.setDraft(
       r
@@ -419,13 +437,23 @@ function ContractorsTab() {
         <Text size="sm" c="dimmed" maw={640}>
           Labour suppliers whose workers work here. Their workers are placed as contract labour on the employee record and stay out of pay
           runs unless the supplier is marked as paid through payroll.
+          {canOpen('/contractors/directory') ? (
+            <>
+              {' '}
+              Their bank, VAT and TDS details, and individual contractors, are in{' '}
+              <Anchor component={Link} to="/contractors/directory">
+                the contractor directory
+              </Anchor>
+              .
+            </>
+          ) : null}
         </Text>
         <Button size="xs" leftSection={<IconPlus {...ICON} />} onClick={() => open(null)}>
           New labour supplier
         </Button>
       </Group>
       <DataTable
-        rows={c.rows}
+        rows={suppliers}
         rowKey={(r) => r.id}
         loading={c.q.loading}
         error={c.q.error}

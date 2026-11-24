@@ -66,12 +66,18 @@ class WorkerCategory(models.Model):
 
 
 class Contractor(models.Model):
-    """A labour supplier whose workers work at the company (engagement_type 'contract_labour' on the assignment). Their
-    workers are not paid through the company's payroll unless `payroll_included` is set."""
+    """Someone the company pays outside payroll (hajiri/contractors): a labour supplier whose workers work at the
+    company (engagement_type 'contract_labour' on the assignment; they are not paid through the company's payroll
+    unless `payroll_included` is set), or an individual contractor (a consultant, a tradesperson) who has no workers
+    here. The bank account is encrypted (AAD contractor:<id>:bank) with its last four digits in clear."""
 
     class Status(models.TextChoices):
         ACTIVE = 'active', 'Active'
         INACTIVE = 'inactive', 'Inactive'
+
+    class Kind(models.TextChoices):
+        LABOUR_SUPPLIER = 'labour_supplier', 'Labour supplier'
+        INDIVIDUAL = 'individual', 'Individual contractor'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('hajiri.Company', models.DO_NOTHING, related_name='contractors')
@@ -89,6 +95,15 @@ class Contractor(models.Model):
     status = models.TextField(choices=Status, db_default='active')
     note = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    kind = models.TextField(choices=Kind, db_default='labour_supplier')
+    vat_registered = models.BooleanField(db_default=False)
+    vat_no = models.TextField(blank=True, null=True)
+    tds_category = models.TextField(blank=True, null=True)
+    bank_name = models.TextField(blank=True, null=True)
+    bank_branch = models.TextField(blank=True, null=True)
+    bank_account_name = models.TextField(blank=True, null=True)
+    bank_account_enc = models.BinaryField(blank=True, null=True)
+    bank_account_last4 = models.TextField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

@@ -7,7 +7,9 @@ casual, trainee, apprentice, substitute) with neutral settings (paid through pay
 every leave type) for HR to adjust; which of them a plant uses, and with what settings, needs the company's
 confirmation.
 
-A labour supplier (contractor) supplies workers whose assignment says engagement_type 'contract_labour'. Their
+A contractor is a labour supplier or an individual contractor (kind; hajiri/contractors pays both outside payroll,
+with their VAT registration, TDS category and bank details kept here). A labour supplier supplies workers whose
+assignment says engagement_type 'contract_labour'. Their
 workers are not paid through the company's payroll unless `payrollIncluded` is set. The licence number and validity
 are recorded and shown (expired, expiring within LICENCE_WARN_DAYS); nothing is refused because of them.
 
@@ -29,7 +31,8 @@ from hajiri.core.auth import AuthUser, company_id_of, has_module, has_role
 from hajiri.core.clock import npt_today
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from hajiri.core.validation import parse_uuid, plain, validate
-from hajiri.db.models import Contractor, EmployeeAssignment, LeaveType, WorkerCategory
+from hajiri.contractors.directory import set_bank_account
+from hajiri.db.models import Contractor, ContractorPayment, ContractRate, EmployeeAssignment, LeaveType, WorkerCategory
 
 from .serializers import CategoryIn, ContractorIn
 
@@ -170,11 +173,14 @@ def add_starter_categories(user: AuthUser) -> list[dict]:
 # ---------------------------------------------------------------- labour suppliers
 
 CONTRACTOR_COLS = ('id', 'code', 'name', 'pan', 'licence_no', 'licence_valid_from', 'licence_valid_to', 'contact_name', 'phone',
-                   'email', 'address', 'payroll_included', 'status', 'note')
+                   'email', 'address', 'payroll_included', 'status', 'note', 'kind', 'vat_registered', 'vat_no',
+                   'tds_category', 'bank_name', 'bank_branch', 'bank_account_name', 'bank_account_last4')
 _CONTRACTOR_MAP = {'code': 'code', 'name': 'name', 'pan': 'pan', 'licenceNo': 'licence_no',
                    'licenceValidFrom': 'licence_valid_from', 'licenceValidTo': 'licence_valid_to', 'contactName': 'contact_name',
                    'phone': 'phone', 'email': 'email', 'address': 'address', 'payrollIncluded': 'payroll_included',
-                   'status': 'status', 'note': 'note'}
+                   'status': 'status', 'note': 'note', 'kind': 'kind', 'vatRegistered': 'vat_registered', 'vatNo': 'vat_no',
+                   'tdsCategory': 'tds_category', 'bankName': 'bank_name', 'bankBranch': 'bank_branch',
+                   'bankAccountName': 'bank_account_name'}
 
 
 def licence_state(row: dict, on: date | None = None) -> str:
@@ -202,7 +208,7 @@ def _contractor_out(r: dict, workers: dict) -> dict:
 
 # What payroll and attendance administrators see of a supplier: who it is and whether payroll pays its workers. The
 # licence, PAN and contact details stay with HR (SEC-A-18).
-CONTRACTOR_SUMMARY = ('id', 'code', 'name', 'payroll_included', 'status', 'workers')
+CONTRACTOR_SUMMARY = ('id', 'code', 'name', 'kind', 'payroll_included', 'status', 'workers')
 
 
 def list_contractors(user: AuthUser) -> list[dict]:
@@ -219,6 +225,18 @@ def _contractor_sets(b: dict) -> dict:
     return {col: b[k] for k, col in _CONTRACTOR_MAP.items() if k in b}
 
 
+def _audited(b: dict) -> dict:
+    """The body as the audit log keeps it: the bank account number never appears, only that it changed."""
+    return {k: ('(changed)' if k == 'bankAccount' else v) for k, v in b.items()}
+
+
+def _check_kind(b: dict, before: dict | None) -> None:
+    """An individual contractor has no workers placed here, so payroll never pays them either."""
+    kind = b.get('kind', (before or {}).get('kind') or Contractor.Kind.LABOUR_SUPPLIER)
+    if kind == Contractor.Kind.INDIVIDUAL and b.get('payrollIncluded', (before or {}).get('payroll_included')):
+        raise BadRequestError('an individual contractor is not paid through payroll')
+
+
 def _check_dates(lo, hi) -> None:
     if lo and hi and str(hi) < str(lo):
         raise BadRequestError('the licence cannot end before it starts')
@@ -228,10 +246,13 @@ def create_contractor(user: AuthUser, body: dict) -> dict:
     company_id = _hr(user)
     b = plain(validate(ContractorIn, body))
     _check_dates(b.get('licenceValidFrom'), b.get('licenceValidTo'))
+    _check_kind(b, None)
     try:
         with transaction.atomic():
             row = Contractor.objects.create(company_id=company_id, **_contractor_sets(b))
-            audit('create', 'contractor', actor_id=user.id, row_id=str(row.pk), after=b)
+            if 'bankAccount' in b:
+                set_bank_account(company_id, str(row.pk), b['bankAccount'])
+            audit('create', 'contractor', actor_id=user.id, row_id=str(row.pk), after=_audited(b))
     except IntegrityError as e:
         _dup(e, 'contractor_company_id_code_key', 'labour supplier', b.get('code'))
     return _contractor_out(Contractor.objects.for_company(company_id).filter(pk=row.pk).values(*CONTRACTOR_COLS).get(), {})
@@ -246,11 +267,17 @@ def update_contractor(user: AuthUser, id_: str, body: dict) -> dict:
     if not before:
         raise NotFoundError('labour supplier not found')
     _check_dates(b.get('licenceValidFrom', before['licence_valid_from']), b.get('licenceValidTo', before['licence_valid_to']))
+    _check_kind(b, before)
+    if b.get('kind') == Contractor.Kind.INDIVIDUAL and before['kind'] != Contractor.Kind.INDIVIDUAL and \
+            EmployeeAssignment.objects.for_company(company_id).filter(contractor_id=cid).exists():
+        raise ConflictError('workers of this supplier are (or were) placed here, so it stays a labour supplier')
     try:
         with transaction.atomic():
             if _contractor_sets(b):
                 qs.update(**_contractor_sets(b))
-            audit('update', 'contractor', actor_id=user.id, row_id=cid, before=plain(before), after=b)
+            if 'bankAccount' in b:
+                set_bank_account(company_id, cid, b['bankAccount'])
+            audit('update', 'contractor', actor_id=user.id, row_id=cid, before=plain(before), after=_audited(b))
     except IntegrityError as e:
         _dup(e, 'contractor_company_id_code_key', 'labour supplier', b.get('code'))
     return _contractor_out(qs.values(*CONTRACTOR_COLS).get(), _current_counts(company_id, 'contractor_id'))
@@ -264,6 +291,9 @@ def delete_contractor(user: AuthUser, id_: str) -> None:
         raise NotFoundError('labour supplier not found')
     if EmployeeAssignment.objects.for_company(company_id).filter(contractor_id=cid).exists():
         raise ConflictError('workers of this supplier are (or were) placed here; make it inactive instead of deleting it')
+    if ContractorPayment.objects.for_company(company_id).filter(contractor_id=cid).exists() or \
+            ContractRate.objects.for_company(company_id).filter(contractor_id=cid).exists():
+        raise ConflictError('this contractor has payments or rates; make it inactive instead of deleting it')
     with transaction.atomic():
         qs.delete()
         audit('delete', 'contractor', actor_id=user.id, row_id=cid)

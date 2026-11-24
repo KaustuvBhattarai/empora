@@ -97,6 +97,10 @@ FULL: frozenset[str] = frozenset({
     # reveal a religious belief, so the retention schedule (hajiri/privacy/retention.py) deletes those that no longer
     # bear on a kept attendance day, after HR's sign-off and audited. A holiday's own elections still go with it.
     'holiday_election',
+}) | frozenset({
+    # Contractor payments (hajiri/contractors): agreed rates, bills and wage sheets and their lines. A payment is
+    # cancelled or rejected by a status change and kept; only a draft's lines are replaced.
+    'contract_rate', 'contractor_payment', 'contractor_payment_line',
 })
 
 

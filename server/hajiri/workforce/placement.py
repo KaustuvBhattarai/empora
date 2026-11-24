@@ -163,7 +163,8 @@ def validate_sets(company_id: str, sets: dict) -> None:
     """Refuse references outside the company (and inactive ones) before anything is written."""
     for col, model, label, active in (('cost_centre_id', CostCentre, 'cost centre', {'active': True}),
                                       ('worker_category_id', WorkerCategory, 'worker category', {'active': True}),
-                                      ('contractor_id', Contractor, 'labour supplier', {'status': Contractor.Status.ACTIVE})):
+                                      ('contractor_id', Contractor, 'labour supplier',
+                                       {'status': Contractor.Status.ACTIVE, 'kind': Contractor.Kind.LABOUR_SUPPLIER})):
         ref = sets.get(col)
         if ref and not model.objects.for_company(company_id).filter(pk=ref, **active).exists():
             raise BadRequestError(f'that {label} does not exist in your company or is inactive')

@@ -176,6 +176,24 @@ describe('visibleNav per role', () => {
     expect(menu(ROLE.recruiter).employees).toBeUndefined();
   });
 
+  it('gives contractor payments to HR and payroll administrators only, while the module is on', () => {
+    const pages = ['/contractors', '/contractors/payments'];
+    const setup = ['/contractors/directory', '/contractors/rates'];
+    for (const who of [ROLE.hr, ROLE.payroll, ROLE.admin]) {
+      expect(menu(who)['contractor-payments']).toEqual(pages);
+      expect(menu(who)['contractor-setup']).toEqual(setup);
+      expect(canOpen('/contractors/payments/01934a2b', who)).toBe(true);
+    }
+    for (const who of [ROLE.employee, ROLE.manager, ROLE.attendance, ROLE.executive, ROLE.recruiter]) {
+      expect(menu(who)['contractor-payments']).toBeUndefined();
+      expect(canOpen('/contractors/payments/01934a2b', who)).toBe(false);
+    }
+    const off = ctxFor(['hr'], { featureOn: (k) => k !== 'contractors' });
+    expect(menu(off)['contractor-payments']).toBeUndefined();
+    expect(canOpen('/contractors', off)).toBe(false);
+    expect(breadcrumbsFor('/contractors/payments/01934a2b', ROLE.hr).map((c) => c.to)).toContain('/contractors/payments');
+  });
+
   it('adds the Group pages a group admin may open', () => {
     expect(menu(ROLE.groupAdmin).group).toEqual([
       '/group',

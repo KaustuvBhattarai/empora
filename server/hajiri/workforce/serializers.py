@@ -56,6 +56,17 @@ class ContractorIn(_Strict):
     payrollIncluded = serializers.BooleanField(required=False)
     status = serializers.ChoiceField(Contractor.Status.values, required=False)
     note = nullish_text(500)
+    # Contractor payments (hajiri/contractors): who this is, VAT, TDS and where to pay. The account number is written
+    # only (stored encrypted); reads give its last four digits.
+    kind = serializers.ChoiceField(Contractor.Kind.values, required=False)
+    vatRegistered = serializers.BooleanField(required=False)
+    vatNo = regex(r'^\d{9}$', 'VAT number is 9 digits', required=False, allow_null=True)
+    tdsCategory = nullish_text(40)
+    bankName = nullish_text(120)
+    bankBranch = nullish_text(120)
+    bankAccountName = nullish_text(200)
+    bankAccount = regex(r'^[0-9A-Za-z-]{4,34}$', 'account number: 4 to 34 letters, digits or dashes', required=False,
+                        allow_null=True)
 
 
 class PlacementIn(_Strict):

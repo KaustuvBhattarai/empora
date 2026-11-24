@@ -139,6 +139,9 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
     RequestType('termination', 'Termination'),
     RequestType('disciplinary_decision', 'Disciplinary decision'),
     RequestType('calibration_override', 'Calibration override'),
+    # A bill or wage sheet paid outside payroll (hajiri/contractors). Whoever prepared it never decides it; HR decides
+    # by default (DEFAULT_STEPS), and a company may make it the payroll administrators' instead.
+    RequestType('contractor_payment', 'Contractor payment', subject='requester', money=True),
 )
 REQUEST_TYPE_SET = frozenset(t.type for t in REQUEST_TYPES)
 REQUEST_TYPE_BY_KEY = {t.type: t for t in REQUEST_TYPES}

@@ -53,6 +53,7 @@ ROUTES = [
     '/settings/users', '/settings/approvals', '/settings/features', '/settings/setup', '/settings/privacy',
     '/payroll', '/payroll/structures', '/payroll/assignments', '/payroll/declarations', '/payroll/loans',
     '/payroll/reports', '/payroll/optimum-cit', '/payroll/held-pay', '/payroll/opening-balances', '/payroll/rules',
+    '/contractors', '/contractors/payments', '/contractors/directory', '/contractors/rates',
     '/payroll/allowances', '/payroll/cost-centres', '/payroll/no-shift',
     # Addresses of the earlier layout (redirects).
     '/hr/dashboard', '/hr/employees', '/manager/approvals', '/manager/team', '/hr/exceptions', '/hr/ot-slips',

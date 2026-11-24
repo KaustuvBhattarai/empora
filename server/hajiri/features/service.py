@@ -23,6 +23,7 @@ FEATURES = (
     {'key': 'time', 'label': 'Time tracking & timesheets', 'description': 'Project timer, weekly timesheets, projects and clients.', 'group': 'Time & attendance'},
     {'key': 'field', 'label': 'Field visits, breaks & kiosks', 'description': 'Field visits with GPS, break tracking and shared clock-in tablets.', 'group': 'Time & attendance'},
     {'key': 'expenses', 'label': 'Expense claims & travel', 'description': 'Expense claims, travel requests, allowances and settlements.', 'group': 'Pay & money'},
+    {'key': 'contractors', 'label': 'Contractor payments', 'description': 'Paying labour suppliers, individual contractors and contract workers outside payroll, with VAT and TDS.', 'group': 'Pay & money'},
     {'key': 'performance', 'label': 'Goals & reviews', 'description': 'Goals and KPIs, review cycles, feedback, 1-on-1s and the manager journal.', 'group': 'Talent'},
     {'key': 'learning', 'label': 'Learning & training', 'description': 'Course catalogue, sessions, training requests, quizzes and certificates.', 'group': 'Talent'},
     {'key': 'hiring', 'label': 'Hiring & careers page', 'description': 'Requisitions, jobs, the public careers page, candidates, interviews and offers.', 'group': 'Talent'},

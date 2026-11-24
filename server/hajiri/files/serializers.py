@@ -3,7 +3,7 @@ from rest_framework import serializers
 
 UPLOAD_PURPOSES = ('employee_document', 'company_document', 'expense_receipt', 'travel_bill', 'helpdesk_attachment',
                    'training_certificate', 'profile_change', 'hiring_cv', 'avatar', 'tax_proof', 'grievance_attachment',
-                   'task_attachment', 'leave_certificate', 'consent_form')
+                   'task_attachment', 'leave_certificate', 'consent_form', 'contractor_invoice')
 
 
 class UploadIn(serializers.Serializer):

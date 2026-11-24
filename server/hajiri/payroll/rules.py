@@ -10,7 +10,9 @@ from hajiri.people.labour import KEYS as LABOUR_HR_KEYS
 REQUIRED = ['tax.schedule', 'tax.deductions', 'ssf.rates', 'pf.rates', 'ot.multiplier', 'festival.allowance', 'min_wage']
 STATUTORY_KEYS = frozenset({'tax.schedule', 'tax.deductions', 'ssf.rates', 'pf.rates', 'ot.multiplier', 'festival.allowance',
                             'min_wage', 'bonus.caps', 'ssf.deposit_days', 'tds.deposit_days', 'tax.sst_exemptions',
-                            'labour.final_settlement_days', 'labour.deduction_caps', 'labour.working_time'}) | LABOUR_HR_KEYS
+                            'labour.final_settlement_days', 'labour.deduction_caps', 'labour.working_time',
+                            # Contractor payments (hajiri/contractors/tax.py): TDS on payments to contractors, and VAT.
+                            'contractor.tds', 'vat.rate'}) | LABOUR_HR_KEYS
 
 
 def rules_in_force(as_of_ad):

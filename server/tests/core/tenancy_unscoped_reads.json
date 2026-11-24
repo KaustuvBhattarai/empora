@@ -8,6 +8,7 @@
  "careers/services.py": 1,
  "company_settings/seed.py": 2,
  "company_settings/service.py": 2,
+ "contractors/services.py": 1,
  "core/audit_chain.py": 1,
  "core/bs_corrections.py": 17,
  "core/signing.py": 3,
