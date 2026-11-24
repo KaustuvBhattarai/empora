@@ -123,6 +123,10 @@ export function CommandPalette() {
         shortcut={null}
         scrollable
         maxHeight={440}
+        // Drawing all ~100 entries made opening take ~120 ms; the list shows what fits and narrows as you type.
+        limit={24}
+        // A plain dim, not a live blur (recomputed on every frame while the palette animates and while typing).
+        overlayProps={{ color: '#000000', backgroundOpacity: 0.4, blur: 0 }}
         searchProps={{
           leftSection: <IconSearch size={18} stroke={1.6} />,
           rightSection: searching ? <Loader size="xs" /> : null,

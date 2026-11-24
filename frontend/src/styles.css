@@ -131,17 +131,6 @@ td,
 :root[data-mantine-color-scheme='dark'] {
   --hj-glass-muted: #c7c7cc;
 }
-/* Over a person's own picture the glass is more opaque: the picture may be anything. (`html:root` outranks the
-   theme's own per-scheme variables, which Mantine writes on `:root[data-mantine-color-scheme]`.) */
-html:root[data-hj-wallpaper='custom'] {
-  --hj-glass: rgba(255, 255, 255, 0.9);
-  --hj-glass-thin: rgba(255, 255, 255, 0.82);
-}
-html:root[data-mantine-color-scheme='dark'][data-hj-wallpaper='custom'] {
-  --hj-glass: rgba(36, 36, 38, 0.9);
-  --hj-glass-thin: rgba(44, 44, 46, 0.82);
-}
-
 /* ------------------------------------------------------------ app frame */
 
 .hj-frame {
@@ -234,25 +223,14 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
   height: var(--hj-header-h);
   padding: var(--hj-gap) var(--hj-gap) 0 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 34rem) minmax(0, 1fr);
+  /* The end column never shrinks below its controls: the search field narrows instead of being overlapped. */
+  grid-template-columns: minmax(0, 1fr) minmax(12rem, 34rem) minmax(max-content, 1fr);
   align-items: center;
   gap: 12px;
   pointer-events: none;
 }
 .hj-toolbar > * {
   pointer-events: auto;
-}
-/* Scroll edge: what scrolls under the toolbar blurs and fades instead of colliding with the controls. */
-.hj-toolbar::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 -14px 0;
-  z-index: -1;
-  /* A tint that fades out, not a live blur (a blur here is recomputed on every scroll frame). */
-  background: var(--hj-glass-thin);
-  -webkit-mask-image: linear-gradient(to bottom, #000 45%, transparent);
-  mask-image: linear-gradient(to bottom, #000 45%, transparent);
-  pointer-events: none;
 }
 .hj-toolbar-start {
   display: flex;
@@ -345,19 +323,29 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
 }
 
 /* The page: a solid sheet beside the sidebar. */
+/*
+ * The frame does not scroll; the sheet does, inside its own rounded edge. Nothing passes under the toolbar, the
+ * wallpaper reads as one colour behind the sidebar and the sheet, and menus anchored to the fixed sidebar stay put.
+ */
 .hj-main {
   position: relative;
   z-index: 1;
   display: flex;
   flex-direction: column;
-  min-height: 100dvh;
+  height: 100dvh;
   margin-left: calc(var(--hj-nav-w) + var(--hj-gap) * 2);
   padding: var(--hj-header-h) var(--hj-gap) var(--hj-gap) 0;
   outline: none;
 }
 .hj-sheet {
+  /* Positioned, so absolutely placed children (hidden labels, chart tooltips) stay inside the scroller. */
+  position: relative;
   flex: 1;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
   background: var(--hj-canvas);
   border-radius: var(--hj-radius-pane);
   box-shadow: var(--hj-shadow-pane);
@@ -1646,9 +1634,9 @@ button.hj-chart-hit {
   --hj-hover: #2c2c2e;
   --hj-line: rgba(235, 235, 245, 0.18);
   --hj-line-soft: rgba(235, 235, 245, 0.1);
-  --hj-glass: rgba(18, 18, 20, 0.86);
-  --hj-glass-thick: rgba(22, 22, 24, 0.96);
-  --hj-glass-thin: rgba(28, 28, 30, 0.76);
+  --hj-glass: #1c1c1e;
+  --hj-glass-thick: #1c1c1e;
+  --hj-glass-thin: #1c1c1e;
   --hj-glass-edge: rgba(255, 255, 255, 0.12);
   --hj-shadow-pane: 0 0 0 1px rgba(255, 255, 255, 0.09);
   --hj-shadow-card: 0 0 0 0.5px rgba(255, 255, 255, 0.08);
@@ -2447,4 +2435,14 @@ button.hj-chart-hit {
   gap: 20px 32px;
   margin-top: 8px;
   padding-bottom: 12px;
+}
+
+/* Printing: the whole page, not the visible part of the scrolling sheet. */
+@media print {
+  .hj-main {
+    height: auto;
+  }
+  .hj-sheet {
+    overflow: visible;
+  }
 }

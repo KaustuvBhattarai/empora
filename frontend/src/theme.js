@@ -430,11 +430,11 @@ export function cssVariablesResolver(t) {
       '--hj-count-bg': '#6C6C70',
       '--hj-count-fg': '#FFFFFF',
       // Glass (HIG, Materials): the regular material for the sidebar and overlays, a thinner one for small controls.
-      // Tinted, not live-blurred: a backdrop blur is recomputed on every keystroke and scroll (typing in a dialog went
-      // from ~100 ms to one frame without it), so the tint is denser to read the same over the soft wallpaper.
-      '--hj-glass': 'rgba(255, 255, 255, 0.82)',
-      '--hj-glass-thick': 'rgba(250, 250, 252, 0.95)',
-      '--hj-glass-thin': 'rgba(255, 255, 255, 0.72)',
+      // Solid, not see-through and not live-blurred: a backdrop blur is recomputed on every keystroke and scroll
+      // (typing in a dialog went from ~100 ms to one frame without it), and text behind a tint reads as clutter.
+      '--hj-glass': '#FFFFFF',
+      '--hj-glass-thick': '#FFFFFF',
+      '--hj-glass-thin': '#FFFFFF',
       '--hj-glass-edge': 'rgba(255, 255, 255, 0.75)',
       '--hj-glass-line': 'rgba(60, 60, 67, 0.1)',
       '--hj-glass-filter': 'none',
@@ -493,9 +493,9 @@ export function cssVariablesResolver(t) {
       '--hj-neutral-text': '#AEAEB2',
       '--hj-count-bg': '#AEAEB2',
       '--hj-count-fg': '#1C1C1E',
-      '--hj-glass': 'rgba(44, 44, 46, 0.85)',
-      '--hj-glass-thick': 'rgba(40, 40, 42, 0.96)',
-      '--hj-glass-thin': 'rgba(58, 58, 60, 0.75)',
+      '--hj-glass': '#2C2C2E',
+      '--hj-glass-thick': '#2C2C2E',
+      '--hj-glass-thin': '#2C2C2E',
       '--hj-glass-edge': 'rgba(255, 255, 255, 0.14)',
       '--hj-glass-line': 'rgba(0, 0, 0, 0.4)',
       '--hj-glass-filter': 'none',

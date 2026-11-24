@@ -1,7 +1,7 @@
 import { Box, Burger, Drawer, ScrollArea, Tooltip, UnstyledButton } from '@mantine/core';
 import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { IconBell, IconSearch } from '@tabler/icons-react';
-import { Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { notifications as notifApi, workflow as workflowApi } from '../api';
 import { PHONE } from '../lib/media';
@@ -36,12 +36,18 @@ export function Layout() {
   const [opened, { toggle, close }] = useDisclosure(false);
   const phone = useMediaQuery(PHONE, false, { getInitialValueInEffect: false });
   const loc = useLocation();
+  const sheet = useRef(null);
   const [unread, setUnread] = useState(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
 
   useEffect(() => {
     close();
   }, [loc.pathname, close]);
+
+  // The sheet is the scroller (styles.css, .hj-main): a new page starts at its top.
+  useLayoutEffect(() => {
+    if (sheet.current) sheet.current.scrollTop = 0;
+  }, [loc.pathname]);
 
   // The tab title follows the menu's name for the page; a page with its own title (PageHeader) refines it.
   useLayoutEffect(() => {
@@ -174,7 +180,7 @@ export function Layout() {
       ) : null}
 
       <main className="hj-main" id="main" tabIndex={-1}>
-        <div className="hj-sheet">
+        <div className="hj-sheet" ref={sheet}>
           <OfflineBanner />
           <Suspense fallback={<PageLoader />}>
             <div className="hj-page">
