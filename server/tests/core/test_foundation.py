@@ -147,7 +147,13 @@ def test_api_docs_are_for_admins(co):
     r = admin.get('/api/schema', HTTP_ACCEPT='application/json')
     assert r.status_code == 200 and '/api/v1/helpdesk/tickets' in r.json()['paths']
     assert staff.get('/api/schema').status_code == 403
-    assert admin.get('/api/docs').status_code == 200
+    page = admin.get('/api/docs')
+    assert page.status_code == 200
+    # No inline script: the page's policy would block it and leave the page blank.
+    assert '<script>' not in page.content.decode() and "script-src 'self'" in page['Content-Security-Policy']
+    init = admin.get('/api/docs?script=')
+    assert init.status_code == 200 and init['Content-Type'].startswith('application/javascript')
+    assert 'SwaggerUIBundle' in init.content.decode()
 
 
 # ---------------------------------------------------------------- ORM expressions and scoping

@@ -1,5 +1,5 @@
 """OpenAPI schema (/api/schema) and Swagger UI (/api/docs) for the JSON API, for admins only."""
-from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerSplitView
 
 from hajiri.core.api import HasRole
 
@@ -13,7 +13,9 @@ class SchemaView(SpectacularAPIView):
     permission_classes = [HasRole('admin')]
 
 
-class DocsView(SpectacularSwaggerView):
+# The split view serves Swagger's start-up script as its own file (?script): this page's policy allows no inline script,
+# so the single-page view rendered blank.
+class DocsView(SpectacularSwaggerSplitView):
     permission_classes = [HasRole('admin')]
 
     def finalize_response(self, request, response, *args, **kwargs):
