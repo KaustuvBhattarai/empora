@@ -3,6 +3,7 @@ import { IconChevronRight } from '@tabler/icons-react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
 import { breadcrumbsFor, canOpen, findPage } from '../lib/navigation';
+import { rigoBreadcrumbs } from '../lib/rigoNav';
 import { useAccess, useDocumentTitle } from '../lib/useAccess';
 import { useHubSlots } from './embedded';
 import { SkyStrip, useSky } from './sky/SkyStrip';
@@ -59,7 +60,8 @@ export function PageHeader({ title, subtitle, actions, back, documentTitle, gree
     );
   }
 
-  const crumbs = breadcrumbsFor(loc.pathname, ctx);
+  // Pages of the HR menu are placed as Rigo places them (module, then group); the others by lib/navigation.
+  const crumbs = rigoBreadcrumbs(loc.pathname, `${loc.search}${loc.hash}`, ctx) ?? breadcrumbsFor(loc.pathname, ctx);
   if (back && canOpen(back.to, ctx) && !crumbs.some((c) => c.to === back.to)) crumbs.push({ label: back.label, to: back.to });
   const description = subtitle ?? findPage(loc.pathname)?.page.description;
   if (greeting) return <Greeting title={title} subtitle={description} actions={actions} />;

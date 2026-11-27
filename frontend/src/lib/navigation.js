@@ -64,6 +64,8 @@ export const ROUTE_GUARDS = [
   { path: '/settings', rule: HR },
   { path: '/payroll', rule: PAYROLL },
   { path: '/contractors', rule: CONTRACTORS },
+  // Screens of the HR menu that Hajiri does not have yet (lib/rigoNav): each also follows its module's rule.
+  { path: '/planned', rule: { roles: STAFF_ROLES } },
 ];
 
 /** The rule of App.jsx's guard for an address (query string ignored); `{}` when the address is open to everyone. */

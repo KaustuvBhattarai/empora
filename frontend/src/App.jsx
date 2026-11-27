@@ -35,6 +35,7 @@ import {
 } from './pages/hubs';
 
 const LoginPage = lazy(() => import('./pages/LoginPage'));
+const PlannedPage = lazy(() => import('./pages/planned/PlannedPage'));
 const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
 const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'));
@@ -152,6 +153,8 @@ export function App() {
           <Route path="/performance/*" element={guard('/performance', <PerformanceHub />)} />
           <Route path="/hiring/*" element={guard('/hiring', <HiringHub />)} />
           <Route path="/overview" element={guard('/overview', <DashboardPage />)} />
+          {/* HR menu screens Hajiri does not have yet (lib/rigoNav): what each will do and which plan item builds it. */}
+          <Route path="/planned/:id" element={guard('/planned', <PlannedPage />)} />
           <Route path="/insights" element={guard('/insights', <InsightsPage />)} />
           {EMPLOYEES_HUB_PATHS.map((p) => (
             <Route key={p} path={p} element={guard('/employees', <EmployeesHub />)} />

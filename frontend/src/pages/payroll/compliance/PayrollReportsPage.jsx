@@ -14,6 +14,7 @@ import {
 } from '@mantine/core';
 import { IconDownload, IconFileCertificate, IconInfoCircle } from '@tabler/icons-react';
 import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { payroll as payApi } from '../../../api';
 import { compliance } from '../../../api/compliance';
 import { BsMonthPicker, DateField } from '../../../components/BsDatePicker';
@@ -301,9 +302,23 @@ function Certificates({ fy, setFy, fyOptions }) {
   );
 }
 
+// Each tab has an address (/payroll/reports#annual-tax), so the menu can open one report directly.
+const TAB_HASH = {
+  tax: 'tax-deposit',
+  funds: 'retirement-funds',
+  variance: 'pay-variance',
+  liability: 'leave-liability',
+  annual: 'annual-tax',
+  certs: 'certificates',
+};
+const HASH_TAB = Object.fromEntries(Object.entries(TAB_HASH).map(([k, v]) => [v, k]));
+
 /** HR: statutory and payroll reports (no bank sheet or accounting journal; HR runs payroll alone). */
 export default function PayrollReportsPage() {
-  const [kind, setKind] = useState('tax');
+  const loc = useLocation();
+  const navigate = useNavigate();
+  const kind = HASH_TAB[loc.hash.slice(1)] ?? 'tax';
+  const setKind = (v) => navigate({ pathname: loc.pathname, search: loc.search, hash: TAB_HASH[v] }, { replace: true });
   const bs = safeAdToBs(todayNpt());
   const curFy = bs ? (bs.month >= 4 ? bs.year : bs.year - 1) : 2083;
   const [fy, setFy] = useState(curFy);

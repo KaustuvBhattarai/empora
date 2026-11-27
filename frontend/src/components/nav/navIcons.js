@@ -4,6 +4,8 @@ import {
   IconBell,
   IconBuildingFactory2,
   IconBuildingSkyscraper,
+  IconCalendar,
+  IconCalendarClock,
   IconCalendarEvent,
   IconCalendarStats,
   IconCalendarTime,
@@ -19,7 +21,9 @@ import {
   IconLayoutDashboard,
   IconLayoutKanban,
   IconListCheck,
+  IconLuggage,
   IconMessageQuestion,
+  IconPresentation,
   IconReceipt2,
   IconReceiptRefund,
   IconReportAnalytics,
@@ -31,6 +35,7 @@ import {
   IconUserCircle,
   IconUserPlus,
   IconUsers,
+  IconUsersGroup,
 } from '@tabler/icons-react';
 
 /** The Tabler icon of each menu module (lib/navigation `icon` keys). One icon per module, used in the sidebar and
@@ -69,6 +74,12 @@ export const NAV_ICONS = {
   settings: IconSettings,
   profile: IconUserCircle,
   notifications: IconBell,
+  // The HR menu laid out as RigoHR lays it out (lib/rigoNav), in Rigo's rail order.
+  coreHr: IconUsersGroup,
+  leaveTime: IconCalendarClock,
+  travel: IconLuggage,
+  shiftSchedule: IconCalendar,
+  training: IconPresentation,
 };
 
 export function navIcon(key) {

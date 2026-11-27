@@ -6,6 +6,7 @@ import { Link, Outlet, useLocation } from 'react-router-dom';
 import { notifications as notifApi, workflow as workflowApi } from '../api';
 import { PHONE } from '../lib/media';
 import { findPage, pageTitle } from '../lib/navigation';
+import { rigoTitle } from '../lib/rigoNav';
 import { Brand } from './Brand';
 import { CompanySwitcher } from './CompanySwitcher';
 import { PageLoader } from './feedback';
@@ -52,9 +53,9 @@ export function Layout() {
   // The tab title follows the menu's name for the page; a page with its own title (PageHeader) refines it.
   useLayoutEffect(() => {
     const hit = findPage(loc.pathname);
-    const t = hit ? (hit.record ? hit.page.label : pageTitle(hit.page)) : '';
+    const t = hit ? (hit.record ? hit.page.label : (rigoTitle(loc.pathname, `${loc.search}${loc.hash}`) ?? pageTitle(hit.page))) : '';
     document.title = t ? `${t} · Hajiri` : 'Hajiri';
-  }, [loc.pathname]);
+  }, [loc.pathname, loc.search, loc.hash]);
 
   useEffect(() => {
     let alive = true;

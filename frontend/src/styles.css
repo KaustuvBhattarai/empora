@@ -515,6 +515,60 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
   font-weight: 600;
 }
 
+/* The HR menu laid out as RigoHR lays it out (lib/rigoNav): a module opens to its areas (Overview, Operation,
+   Options); an area opens to Rigo's groups, each a quiet heading over its items. */
+.hj-nav-area {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--hj-glass-muted);
+  font: inherit;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--hj-ease);
+}
+.hj-nav-area:hover {
+  background: var(--hj-fill-soft);
+  color: var(--mantine-color-text);
+}
+.hj-nav-area[data-within] {
+  color: var(--mantine-color-text);
+  font-weight: 600;
+}
+.hj-nav-area .hj-nav-chevron {
+  flex: none;
+  color: var(--hj-text-3);
+  transition: transform 180ms var(--hj-ease);
+}
+.hj-nav-area[aria-expanded='true'] .hj-nav-chevron {
+  transform: rotate(90deg);
+}
+.hj-nav-rigo-group {
+  margin: 2px 0 6px 10px;
+}
+.hj-nav-group-label {
+  padding: 8px 10px 2px;
+  color: var(--hj-text-3);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+}
+.hj-nav-planned {
+  color: var(--hj-text-3);
+  font-size: 11px;
+  font-weight: 400;
+}
+
 /* A count (requests waiting): a small filled circle; wider only when the number needs it. */
 .hj-count,
 .hj-nav-count {

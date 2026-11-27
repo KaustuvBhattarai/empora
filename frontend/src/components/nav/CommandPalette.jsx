@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { people as peopleApi } from '../../api/people';
 import { useCompanies } from '../../auth/CompaniesProvider';
 import { paletteFilter, searchEntries } from '../../lib/navigation';
+import { rigoSearchEntries } from '../../lib/rigoNav';
 import { quickActionsFor } from '../../lib/quickActions';
 import { useAccess, useCanOpen } from '../../lib/useAccess';
 import { PersonCardModal } from '../people/PersonCardModal';
@@ -64,7 +65,8 @@ export function CommandPalette() {
       onClick: () => nav(a.path),
       leftSection: <IconBolt size={18} stroke={1.6} aria-hidden />,
     }));
-    const pages = searchEntries(ctx).map((e) => {
+    // The HR menu's items under Rigo's names first (Salary Processing, Daily Attendance), then every page by Hajiri's.
+    const pages = [...rigoSearchEntries(ctx), ...searchEntries(ctx)].map((e) => {
       const Icon = navIcon(e.icon);
       return {
         id: e.id,

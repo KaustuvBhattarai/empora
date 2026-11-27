@@ -1,7 +1,8 @@
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
-import { useEffect, useId, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { findPage, showsApprovals, visibleNav } from '../../lib/navigation';
+import { findPage, showsApprovals } from '../../lib/navigation';
+import { rigoEntryAt, sidebarParts } from '../../lib/rigoNav';
 import { useAccess } from '../../lib/useAccess';
 import { navIcon } from './navIcons';
 
@@ -33,17 +34,23 @@ function countLabel(n) {
  * them one row per part of the app with its icon. A part with several pages opens to list them; the part holding the
  * current page is open and marked. Only pages this person can open are listed (lib/navigation), so a link always
  * leads somewhere. Used in the desktop sidebar and in the phone drawer.
+ *
+ * Top to bottom: the person's own work and the company pages, then the HR menu laid out as RigoHR lays it out
+ * (lib/rigoNav: Core HR, Leave & Time, Payroll, … each opening to Overview, Operation and Options with Rigo's groups),
+ * then contractor payments and the group of companies, which Rigo does not have.
  */
 export function SidebarNav({ pendingApprovals = 0 }) {
   const ctx = useAccess();
-  const { pathname } = useLocation();
-  const sections = useMemo(() => visibleNav(ctx), [ctx]);
-  const current = findPage(pathname);
+  const { pathname, search, hash } = useLocation();
+  const { top, rigo, bottom } = useMemo(() => sidebarParts(ctx), [ctx]);
+  const atRigo = rigoEntryAt(pathname, `${search}${hash}`);
+  const current = atRigo ? null : findPage(pathname);
   const activePath = current ? (current.record ? current.parent.path : current.page.path) : null;
   // On a record (one employee, one pay run) its list is marked as the place you are in, not as the page itself.
   const mark = (path) => (path === activePath ? (current?.record ? 'true' : 'page') : undefined);
-  const activeModule = current?.module.id ?? null;
-  const activeSection = current?.section.id ?? null;
+  const onRecord = !!findPage(pathname)?.record;
+  const activeModule = atRigo ? `rigo:${atRigo.module.id}` : (current?.module.id ?? null);
+  const activeSection = atRigo ? 'hr' : (current?.section.id ?? null);
   const [closed, setClosed] = useState(readClosed);
   // Parts opened or closed by hand since the last move to another part; otherwise only the current part is open.
   const [toggled, setToggled] = useState({});
@@ -77,44 +84,153 @@ export function SidebarNav({ pendingApprovals = 0 }) {
     });
   }, [activeSection]);
   const toggleModule = (id) => setToggled((t) => ({ ...t, [id]: !(t[id] ?? id === activeModule) }));
+  // The HR menu is long: after a move, bring the current item into view (Payroll › Annual Tax Calculation sits far down).
+  const navRef = useRef(null);
+  useEffect(() => {
+    const el = navRef.current?.querySelector('[aria-current]');
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
+  }, [pathname, search, hash]);
+
+  const heading = (id, label, listId, expanded) => (
+    <button type="button" className="hj-nav-heading" aria-expanded={expanded} aria-controls={listId} onClick={() => toggleSection(id)}>
+      <span>{label}</span>
+      <IconChevronDown size={14} stroke={1.8} aria-hidden />
+    </button>
+  );
+  const sectionBlock = (s) => {
+    const listId = `${baseId}-s-${s.id}`;
+    const expanded = !s.label || !closed[s.id];
+    return (
+      <div className="hj-nav-group" key={s.id}>
+        {s.label ? heading(s.id, s.label, listId, expanded) : null}
+        <ul id={listId} hidden={!expanded}>
+          {s.modules.map((m) => (
+            <ModuleItem
+              key={m.id}
+              module={m}
+              baseId={baseId}
+              mark={mark}
+              within={m.id === activeModule}
+              open={isOpen(m.id)}
+              onToggle={() => toggleModule(m.id)}
+              count={showsApprovals(m) ? pendingApprovals : 0}
+            />
+          ))}
+        </ul>
+      </div>
+    );
+  };
+  const hrListId = `${baseId}-s-hr`;
+  const hrExpanded = !closed.hr;
 
   return (
-    <nav aria-label="Main" className="hj-nav">
-      {sections.map((s) => {
-        const listId = `${baseId}-s-${s.id}`;
-        const expanded = !s.label || !closed[s.id];
-        return (
-          <div className="hj-nav-group" key={s.id}>
-            {s.label ? (
+    <nav aria-label="Main" className="hj-nav" ref={navRef}>
+      {top.map(sectionBlock)}
+      {rigo.length ? (
+        <div className="hj-nav-group">
+          {heading('hr', 'HR', hrListId, hrExpanded)}
+          <ul id={hrListId} hidden={!hrExpanded}>
+            {rigo.map((m) => (
+              <RigoModule
+                key={m.id}
+                module={m}
+                baseId={baseId}
+                active={atRigo}
+                onRecord={onRecord}
+                open={isOpen(`rigo:${m.id}`)}
+                onToggle={() => toggleModule(`rigo:${m.id}`)}
+              />
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {bottom.map(sectionBlock)}
+    </nav>
+  );
+}
+
+/**
+ * One module of the HR menu. An area with a single page (Overview) is a link; the others (Operation, Options) open to
+ * Rigo's groups: a quiet heading, then the items. An item Hajiri does not have yet says so in grey ("planned") and
+ * opens a page naming the plan item that builds it.
+ */
+function RigoModule({ module: m, baseId, active, onRecord, open, onToggle }) {
+  const Icon = navIcon(m.icon);
+  const within = active?.module.id === m.id;
+  const [areaToggled, setAreaToggled] = useState({});
+  const activeArea = within ? active.area.id : null;
+  useEffect(() => {
+    setAreaToggled({});
+  }, [activeArea]);
+  const areaOpen = (id) => areaToggled[id] ?? id === activeArea;
+  const subId = `${baseId}-rigo-${m.id}`;
+  const mark = (item) => (active?.item.id === item.id ? (onRecord ? 'true' : 'page') : undefined);
+  return (
+    <li>
+      <button
+        type="button"
+        className="hj-nav-item"
+        aria-expanded={open}
+        aria-controls={subId}
+        data-within={within || undefined}
+        onClick={onToggle}
+      >
+        <Icon size={18} stroke={1.6} aria-hidden />
+        <span className="hj-nav-item-label">{m.label}</span>
+        <IconChevronRight className="hj-nav-chevron" size={14} stroke={1.8} aria-hidden />
+      </button>
+      <ul id={subId} className="hj-nav-sub" hidden={!open}>
+        {m.areas.map((a) => {
+          const only = a.groups.length === 1 && a.groups[0].items.length === 1 ? a.groups[0].items[0] : null;
+          if (only)
+            return (
+              <li key={a.id}>
+                <RigoLink item={only} label={a.label} mark={mark} />
+              </li>
+            );
+          const areaId = `${baseId}-rigo-${a.id}`;
+          const isAreaOpen = areaOpen(a.id);
+          return (
+            <li key={a.id}>
               <button
                 type="button"
-                className="hj-nav-heading"
-                aria-expanded={expanded}
-                aria-controls={listId}
-                onClick={() => toggleSection(s.id)}
+                className="hj-nav-area"
+                aria-expanded={isAreaOpen}
+                aria-controls={areaId}
+                data-within={a.id === activeArea || undefined}
+                onClick={() => setAreaToggled((t) => ({ ...t, [a.id]: !(t[a.id] ?? a.id === activeArea) }))}
               >
-                <span>{s.label}</span>
-                <IconChevronDown size={14} stroke={1.8} aria-hidden />
+                <span>{a.label}</span>
+                <IconChevronRight className="hj-nav-chevron" size={13} stroke={1.8} aria-hidden />
               </button>
-            ) : null}
-            <ul id={listId} hidden={!expanded}>
-              {s.modules.map((m) => (
-                <ModuleItem
-                  key={m.id}
-                  module={m}
-                  baseId={baseId}
-                  mark={mark}
-                  within={m.id === activeModule}
-                  open={isOpen(m.id)}
-                  onToggle={() => toggleModule(m.id)}
-                  count={showsApprovals(m) ? pendingApprovals : 0}
-                />
-              ))}
-            </ul>
-          </div>
-        );
-      })}
-    </nav>
+              <div id={areaId} hidden={!isAreaOpen}>
+                {a.groups.map((g) => (
+                  <div key={g.id} className="hj-nav-rigo-group">
+                    {g.label ? <div className="hj-nav-group-label">{g.label}</div> : null}
+                    <ul>
+                      {g.items.map((it) => (
+                        <li key={it.id}>
+                          <RigoLink item={it} label={it.label} mark={mark} />
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </li>
+  );
+}
+
+function RigoLink({ item, label, mark }) {
+  return (
+    <Link to={item.href} className="hj-nav-subitem" aria-current={mark(item)} title={item.desc || undefined}>
+      {label}
+      {item.planned ? <span className="hj-nav-planned"> planned</span> : null}
+    </Link>
   );
 }
 

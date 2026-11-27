@@ -5,6 +5,7 @@ import { useMemo, useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { PHONE } from '../lib/media';
 import { breadcrumbsFor, canOpen, findPage, pageTitle, siblingsOf } from '../lib/navigation';
+import { rigoBreadcrumbs, rigoTitle } from '../lib/rigoNav';
 import { useAccess } from '../lib/useAccess';
 import { HubSlotsContext } from './embedded';
 import { Breadcrumbs } from './PageHeader';
@@ -35,11 +36,11 @@ export function Hub({ pages }) {
   return (
     <>
       <Stack component="header" gap={0} mb={24}>
-        <Breadcrumbs items={breadcrumbsFor(path, ctx)} />
+        <Breadcrumbs items={rigoBreadcrumbs(path, `${loc.search}${loc.hash}`, ctx) ?? breadcrumbsFor(path, ctx)} />
         <Group justify="space-between" align="flex-end" wrap="wrap" gap="md">
           <Stack gap={4} style={{ minWidth: 0, flex: '1 1 320px' }}>
             <Title order={1} fz={{ base: 22, sm: 24 }}>
-              {pageTitle(hit?.page)}
+              {rigoTitle(path, `${loc.search}${loc.hash}`) ?? pageTitle(hit?.page)}
             </Title>
             <div className="hj-page-desc" ref={setDesc} />
             {hit?.page.description ? (
