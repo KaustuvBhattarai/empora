@@ -197,6 +197,16 @@ class Employee(models.Model):
     avatar_file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='employees', blank=True, null=True)
     field_work = models.BooleanField(db_default=False)
     contract_end = models.DateField(blank=True, null=True)
+    # A second employee number (an old HR system's or the group's), and where the person sits in a group's structure.
+    alt_code = models.TextField(blank=True, null=True)
+    business_unit = models.TextField(blank=True, null=True)
+    cluster = models.TextField(blank=True, null=True)
+    work_location = models.TextField(blank=True, null=True)
+    job_level = models.TextField(blank=True, null=True)
+    job_level_since = models.DateField(blank=True, null=True)
+    functional_title = models.TextField(blank=True, null=True)
+    national_id_enc = models.BinaryField(blank=True, null=True)
+    licence_category = models.TextField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

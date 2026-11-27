@@ -242,6 +242,21 @@ def test_hr_edits_sections_ids_encrypted_and_masked(world):
                     [w.sita_id])) == 1
 
 
+def test_national_id_is_encrypted_and_masked_licence_category_is_kept(world):
+    a = apis(world)
+    w = world
+    put = a['hr'].put(f'/people/{w.sita_id}/profile/ids', {'nationalId': '123-456-789-0', 'licenceCategory': 'A, B'})
+    assert put.status_code == 200
+    labels = {c['label']: c['to'] for c in put.json()['changes']}
+    assert labels == {'National ID number': '•••• 89-0', 'Driving licence category': 'A, B'}
+    raw = bytes(one('SELECT national_id_enc FROM employee WHERE id = %s', [w.sita_id])['national_id_enc'])
+    assert '456' not in raw.decode('latin1')
+    ids = a['sita'].get(f'/people/{w.sita_id}/profile').json()['profile']['ids']
+    assert (ids['nationalId'], ids['licenceCategory']) == ('•••• 89-0', 'A, B')
+    assert a['hr'].get(f'/people/{w.sita_id}/profile', reveal='1').json()['profile']['ids']['nationalId'] == '123-456-789-0'
+    assert a['hr'].put(f'/people/{w.sita_id}/profile/ids', {'nationalId': 'x'}).status_code == 400
+
+
 def test_section_validation(world):
     a = apis(world)
     w = world

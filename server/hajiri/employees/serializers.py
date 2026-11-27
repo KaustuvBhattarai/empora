@@ -53,6 +53,14 @@ class EmployeeIn(serializers.Serializer):
     disability = serializers.BooleanField(required=False)
     festivalMonth = serializers.IntegerField(min_value=1, max_value=12, required=False, allow_null=True)
     probationEnd = IsoDateField(required=False, allow_null=True)
+    # Group structure and the second employee number (plain fields with field history, not career events).
+    altCode = _opt(32)
+    businessUnit = _opt(80)
+    cluster = _opt(80)
+    workLocation = _opt(120)
+    jobLevel = _opt(60)
+    jobLevelSince = IsoDateField(required=False, allow_null=True)
+    functionalTitle = _opt(120)
     # Placement is set when the employee is added; afterwards it changes through career events (service.update_employee).
     branchId = serializers.UUIDField(required=False, allow_null=True)
     orgUnitId = serializers.UUIDField(required=False, allow_null=True)

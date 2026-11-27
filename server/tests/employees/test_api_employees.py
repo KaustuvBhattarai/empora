@@ -178,3 +178,25 @@ def test_assignment_history(w):
     a = r.json()['assignments']
     assert a[-1]['manager_id'] == w.ram_id and a[-1]['valid'].endswith(',)')
     assert Api(w.sita).get(f'/employees/{w.peer_id}/assignments').status_code == 403
+
+
+def test_level_group_structure_and_second_number_are_kept_imported_and_in_history(w):
+    hr = Api(w.hr)
+    body = {'empCode': '185', 'nameEn': 'Ankit T', 'altCode': 'EHKU005', 'businessUnit': 'HKU', 'workLocation': 'Head Office',
+            'jobLevel': 'Mid Level', 'jobLevelSince': '2021-12-16', 'functionalTitle': 'Finance lead', 'cluster': 'Food'}
+    c = hr.post('/employees', body)
+    assert c.status_code == 201
+    new_id = c.json()['id']
+    e = hr.get(f'/employees/{new_id}').json()['employee']
+    assert (e['alt_code'], e['business_unit'], e['work_location'], e['job_level'], e['job_level_since'], e['functional_title'],
+            e['cluster']) == ('EHKU005', 'HKU', 'Head Office', 'Mid Level', '2021-12-16', 'Finance lead', 'Food')
+    # Edited directly (not a career event), recorded in field history, and cleared with an empty string.
+    r = hr.patch(f'/employees/{new_id}', {'jobLevel': 'Manager', 'businessUnit': ''})
+    assert r.status_code == 200 and (r.json()['employee']['job_level'], r.json()['employee']['business_unit']) == ('Manager', None)
+    hist = rows('SELECT field, old_value, new_value FROM employee_field_history WHERE employee_id = %s ORDER BY id', [new_id])
+    assert {'field': 'Level', 'old_value': 'Mid Level', 'new_value': 'Manager'} in hist
+    assert {'field': 'Business unit', 'old_value': 'HKU', 'new_value': None} in hist
+    csv = 'emp_code,name_en,alt_code,business_unit,work_location,job_level,functional_title\nE400,Gita,G-7,HII,Head Office,Officer,Cook\n'
+    assert hr.client.post('/api/v1/employees/import', csv, content_type='text/csv', **hr.headers).status_code == 201
+    assert one("SELECT alt_code, business_unit, work_location, job_level, functional_title FROM employee WHERE emp_code = 'E400'") == {
+        'alt_code': 'G-7', 'business_unit': 'HII', 'work_location': 'Head Office', 'job_level': 'Officer', 'functional_title': 'Cook'}

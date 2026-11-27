@@ -38,6 +38,16 @@ describe('employee form bodies', () => {
     });
   });
 
+  it('edits level and group structure like any other field', () => {
+    const base = toForm({ ...row, job_level: 'Officer', business_unit: 'HKU', alt_code: 'EHKU005' });
+    expect(base).toMatchObject({ jobLevel: 'Officer', businessUnit: 'HKU', altCode: 'EHKU005', workLocation: '', jobLevelSince: null });
+    expect(editBody(base, { ...base, jobLevel: 'Manager', jobLevelSince: '2026-07-17', businessUnit: '' })).toEqual({
+      jobLevel: 'Manager',
+      jobLevelSince: '2026-07-17',
+      businessUnit: null,
+    });
+  });
+
   it('never sends placement or the exit date on an edit, and secrets only when typed', () => {
     const base = toForm(row);
     const draft = {

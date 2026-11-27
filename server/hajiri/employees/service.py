@@ -37,7 +37,8 @@ PUBLIC_FIELDS = ('id', 'company_id', 'emp_code', 'name_en', 'name_ne', 'gender',
                  'designation', 'grade', 'phone', 'email', 'ot_eligible', 'work_from_home', 'weekly_off_days', 'status', 'regime',
                  'ssf_id', 'pf_id', 'cit_id', 'bank_code', 'bank_branch', 'bank_account_last4', 'is_resident', 'remote_area_class',
                  'disability', 'festival_month', 'probation_end', 'created_at', 'has_pan', 'branch_id', 'org_unit_id',
-                 'manager_id', 'employment_type', 'shift_id', 'worker_category_id', 'engagement_type', 'contractor_id')
+                 'manager_id', 'employment_type', 'shift_id', 'worker_category_id', 'engagement_type', 'contractor_id',
+                 'alt_code', 'business_unit', 'cluster', 'work_location', 'job_level', 'job_level_since', 'functional_title')
 _IDS = ('id', 'company_id', 'branch_id', 'org_unit_id', 'manager_id', 'shift_id', 'worker_category_id', 'contractor_id')
 
 # Specialist admins need the employee list and cards (not PAN, bank or edits) to do payroll and attendance work.
@@ -283,7 +284,8 @@ def create_employee(user: AuthUser, body: dict) -> str:
             weekly_off_days=b.get('weeklyOffDays', [6]), regime=b.get('regime', Employee.Regime.SSF), ssf_id=b.get('ssfId'),
             pf_id=b.get('pfId'), cit_id=b.get('citId'), bank_code=b.get('bankCode'), bank_branch=b.get('bankBranch'),
             is_resident=b.get('isResident', True), remote_area_class=b.get('remoteAreaClass'), disability=b.get('disability', False),
-            festival_month=b.get('festivalMonth'), probation_end=b.get('probationEnd'), work_from_home=b.get('workFromHome', False))
+            festival_month=b.get('festivalMonth'), probation_end=b.get('probationEnd'), work_from_home=b.get('workFromHome', False),
+            **{col: b.get(k) for k, col in _MASTER_EXTRA})
         id_ = str(emp.pk)
         secrets = _secrets(id_, b)
         if secrets:
@@ -311,6 +313,12 @@ _PATCH_MAP = [
     ('isResident', 'is_resident'), ('remoteAreaClass', 'remote_area_class'), ('disability', 'disability'), ('festivalMonth', 'festival_month'),
     ('probationEnd', 'probation_end'),
 ]
+# Group structure and the second employee number: set on the form and in the CSV import, edited like any other field.
+_MASTER_EXTRA = [
+    ('altCode', 'alt_code'), ('businessUnit', 'business_unit'), ('cluster', 'cluster'), ('workLocation', 'work_location'),
+    ('jobLevel', 'job_level'), ('jobLevelSince', 'job_level_since'), ('functionalTitle', 'functional_title'),
+]
+_PATCH_MAP += _MASTER_EXTRA
 
 
 def _move_shift(id_: str, shift_id: str | None, today: date) -> None:
@@ -330,7 +338,7 @@ def _norm(v) -> str | None:
 
 # Optional text and choice fields: an empty string clears them, as null does (audit 04 §13 A2).
 _CLEARABLE = ('nameNe', 'designation', 'grade', 'phone', 'email', 'ssfId', 'pfId', 'citId', 'bankCode', 'bankBranch', 'gender',
-              'maritalStatus')
+              'maritalStatus', 'altCode', 'businessUnit', 'cluster', 'workLocation', 'jobLevel', 'functionalTitle')
 
 
 def clean_body(b: dict) -> dict:
@@ -465,7 +473,8 @@ def import_csv(user: AuthUser, text: str | None, *, dry_run: bool = False) -> tu
     valid: list[dict] = []
     columns = {'nameNe': 'name_ne', 'gender': 'gender', 'dob': 'dob', 'maritalStatus': 'marital_status', 'joinDate': 'join_date',
                'designation': 'designation', 'grade': 'grade', 'phone': 'phone', 'email': 'email', 'regime': 'regime',
-               'ssfId': 'ssf_id', 'pan': 'pan', 'bankCode': 'bank_code', 'bankBranch': 'bank_branch', 'bankAccount': 'bank_account'}
+               'ssfId': 'ssf_id', 'pan': 'pan', 'bankCode': 'bank_code', 'bankBranch': 'bank_branch', 'bankAccount': 'bank_account',
+               **{k: col for k, col in _MASTER_EXTRA}}
     for i in range(1, len(data)):
         rec = {h: (data[i][j].strip() if j < len(data[i]) else '') for j, h in enumerate(header)}
         cand = {'empCode': rec.get('emp_code', ''), 'nameEn': rec.get('name_en', ''),
@@ -506,7 +515,8 @@ def import_csv(user: AuthUser, text: str | None, *, dry_run: bool = False) -> tu
                         dob=b.get('dob'), marital_status=b.get('maritalStatus'), join_date=b.get('joinDate'),
                         designation=b.get('designation'), grade=b.get('grade'), phone=b.get('phone'), email=b.get('email'),
                         ot_eligible=b.get('otEligible', True), regime=b.get('regime', Employee.Regime.SSF), ssf_id=b.get('ssfId'),
-                        bank_code=b.get('bankCode'), bank_branch=b.get('bankBranch'), work_from_home=b.get('workFromHome', False))
+                        bank_code=b.get('bankCode'), bank_branch=b.get('bankBranch'), work_from_home=b.get('workFromHome', False),
+                        **{col: b.get(k) for k, col in _MASTER_EXTRA})
             except IntegrityError as e:
                 if getattr(getattr(e, '__cause__', None), 'sqlstate', None) != '23505':
                     raise

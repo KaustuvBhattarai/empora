@@ -33,6 +33,15 @@ import { PersonAvatar } from '../../components/people/PersonAvatar';
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const EMPLOYMENT = { regular: 'Regular', work_based: 'Work-based', time_based: 'Time-based', casual: 'Casual', part_time: 'Part-time' };
 const REGIME = { ssf: 'SSF', pf: 'PF and gratuity', none: 'None' };
+// Shown when set: where the person sits in a group's structure, and a second employee number.
+const GROUP_FIELDS = [
+  ['job_level', 'Level'],
+  ['functional_title', 'Functional title'],
+  ['business_unit', 'Business unit'],
+  ['cluster', 'Cluster'],
+  ['work_location', 'Work location'],
+  ['alt_code', 'Second employee number'],
+];
 
 /** Calendar date in Nepal time for an ISO instant. */
 function nptDate(iso) {
@@ -159,6 +168,11 @@ export default function EmployeeDetailPage() {
                   {e.employment_type ? (EMPLOYMENT[e.employment_type] ?? humanize(e.employment_type)) : '—'}
                 </Field>
                 <Field label="Grade">{e.grade ?? '—'}</Field>
+                {GROUP_FIELDS.filter(([k]) => e[k]).map(([k, label]) => (
+                  <Field key={k} label={label}>
+                    {k === 'job_level' && e.job_level_since ? `${e.job_level}, since ${fmtAd(e.job_level_since)}` : e[k]}
+                  </Field>
+                ))}
                 <Field label="Weekly off">
                   {e.weekly_off_days.length ? e.weekly_off_days.map((d) => DAY_NAMES[d] ?? d).join(', ') : 'None'}
                 </Field>

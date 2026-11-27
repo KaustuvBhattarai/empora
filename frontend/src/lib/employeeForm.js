@@ -51,6 +51,13 @@ export function toForm(e) {
     managerId: e.manager_id ?? null,
     employmentType: e.employment_type ?? 'regular',
     shiftId: e.shift_id ?? null,
+    altCode: e.alt_code ?? '',
+    businessUnit: e.business_unit ?? '',
+    cluster: e.cluster ?? '',
+    workLocation: e.work_location ?? '',
+    jobLevel: e.job_level ?? '',
+    jobLevelSince: e.job_level_since ?? null,
+    functionalTitle: e.functional_title ?? '',
   };
 }
 

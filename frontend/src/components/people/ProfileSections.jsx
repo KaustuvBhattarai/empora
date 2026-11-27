@@ -31,7 +31,7 @@ import { Field } from '../Kpi';
 
 const ICON = { size: 16, stroke: 1.6 };
 const ORDER = ['personal', 'contact', 'emergency', 'family', 'ids', 'bank', 'education', 'experience', 'skills'];
-const SECRET = new Set(['pan', 'bankAccount', 'citizenshipNo', 'passportNo', 'licenceNo']);
+const SECRET = new Set(['pan', 'bankAccount', 'citizenshipNo', 'passportNo', 'licenceNo', 'nationalId']);
 
 const GENDER = [
   { value: 'male', label: 'Male' },
@@ -115,6 +115,7 @@ function SectionView({ section, p }) {
         <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} spacing="md">
           <Field label="PAN">{p.ids.pan ?? '—'}</Field>
           <Field label="Citizenship number">{p.ids.citizenshipNo ?? '—'}</Field>
+          <Field label="National ID number">{p.ids.nationalId ?? '—'}</Field>
           <Field label="Issued in">
             {[p.ids.citizenshipDistrict, p.ids.citizenshipIssuedOn ? fmtAd(p.ids.citizenshipIssuedOn) : null].filter(Boolean).join(', ') ||
               '—'}
@@ -123,7 +124,15 @@ function SectionView({ section, p }) {
             {p.ids.passportNo ? `${p.ids.passportNo}${p.ids.passportExpiry ? `, expires ${fmtAd(p.ids.passportExpiry)}` : ''}` : '—'}
           </Field>
           <Field label="Driving licence">
-            {p.ids.licenceNo ? `${p.ids.licenceNo}${p.ids.licenceExpiry ? `, expires ${fmtAd(p.ids.licenceExpiry)}` : ''}` : '—'}
+            {p.ids.licenceNo || p.ids.licenceCategory
+              ? [
+                  p.ids.licenceNo,
+                  p.ids.licenceCategory ? `category ${p.ids.licenceCategory}` : null,
+                  p.ids.licenceExpiry ? `expires ${fmtAd(p.ids.licenceExpiry)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(', ')
+              : '—'}
           </Field>
           <Field label="SSF ID">{p.ids.ssfId ?? '—'}</Field>
           <Field label="CIT ID">{p.ids.citId ?? '—'}</Field>
@@ -409,6 +418,14 @@ function SectionForm({ section, value, onChange, masked }) {
             {...(masked.ids.citizenshipNo ? { description: keep('citizenshipNo', masked.ids.citizenshipNo) } : {})}
             autoComplete="off"
           />
+          <TextInput
+            label="National ID number"
+            description="The national identity card number (NIN)."
+            value={s('nationalId')}
+            onChange={(e) => set('nationalId', e.currentTarget.value)}
+            {...(masked.ids.nationalId ? { description: keep('nationalId', masked.ids.nationalId) } : {})}
+            autoComplete="off"
+          />
           <SimpleGrid cols={2} spacing="xs">
             <TextInput
               label="Issue district"
@@ -437,6 +454,13 @@ function SectionForm({ section, value, onChange, masked }) {
             />
             <DateField label="Licence expiry" value={s('licenceExpiry') || null} onChange={(x) => set('licenceExpiry', x)} />
           </SimpleGrid>
+          <TextInput
+            label="Licence category"
+            description="The vehicle classes on the licence, e.g. A, B or C1."
+            value={s('licenceCategory')}
+            onChange={(e) => set('licenceCategory', e.currentTarget.value.toUpperCase())}
+            maxLength={40}
+          />
           <SimpleGrid cols={3} spacing="xs">
             <TextInput label="SSF ID" value={s('ssfId')} onChange={(e) => set('ssfId', e.currentTarget.value)} />
             <TextInput label="CIT ID" value={s('citId')} onChange={(e) => set('citId', e.currentTarget.value)} />

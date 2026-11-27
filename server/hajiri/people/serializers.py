@@ -273,6 +273,8 @@ class IdsIn(StrictSerializer):
     passportExpiry = nullish(IsoDateField)
     licenceNo = regex(r'^[0-9A-Za-z/ -]{4,30}$', 'licence number', required=False, allow_null=True)
     licenceExpiry = nullish(IsoDateField)
+    licenceCategory = nullish_text(40)
+    nationalId = regex(r'^[0-9A-Za-z/ -]{6,30}$', 'national ID number', required=False, allow_null=True)
     ssfId = nullish_text(20)
     citId = nullish_text(40)
     pfId = nullish_text(40)

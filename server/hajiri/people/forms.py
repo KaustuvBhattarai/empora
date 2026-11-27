@@ -192,9 +192,9 @@ class SectionForm(PostForm):
                 out['bankAccount'] = acct
             return out
         if section == 'ids':
-            out = {k: g(k) for k in ('citizenshipDistrict', 'citizenshipIssuedOn', 'passportExpiry', 'licenceExpiry', 'ssfId',
-                                     'citId', 'pfId')}
-            for k in ('pan', 'citizenshipNo', 'passportNo', 'licenceNo'):
+            out = {k: g(k) for k in ('citizenshipDistrict', 'citizenshipIssuedOn', 'passportExpiry', 'licenceExpiry',
+                                     'licenceCategory', 'ssfId', 'citId', 'pfId')}
+            for k in ('pan', 'citizenshipNo', 'passportNo', 'licenceNo', 'nationalId'):
                 v = (post.get(k) or '').strip()
                 if v:
                     out[k] = v.upper() if k == 'passportNo' else v

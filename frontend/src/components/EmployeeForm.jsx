@@ -136,6 +136,13 @@ export function EmployeeForm({
           value={str('empCode')}
           onChange={(e) => s('empCode')(e.currentTarget.value)}
         />
+        <TextInput
+          label="Second employee number"
+          description="Another number the person is known by, e.g. from a group or earlier HR system."
+          value={str('altCode')}
+          onChange={(e) => s('altCode')(e.currentTarget.value)}
+          maxLength={32}
+        />
         <TextInput label="Email" type="email" value={str('email')} onChange={(e) => s('email')(e.currentTarget.value)} />
         <TextInput label="Phone" value={str('phone')} onChange={(e) => s('phone')(e.currentTarget.value)} />
         <Select
@@ -230,6 +237,32 @@ export function EmployeeForm({
           <EmployeePicker label="Reports to" value={d.managerId ?? null} onChange={(v) => s('managerId')(v)} />
         </Section>
       )}
+      <Divider />
+      <Section title="Level and group structure" hint="Optional. For groups that track people by business unit, cluster or location.">
+        <TextInput label="Level" value={str('jobLevel')} onChange={(e) => s('jobLevel')(e.currentTarget.value)} maxLength={60} />
+        <DateField label="Level since" value={d.jobLevelSince ?? null} onChange={s('jobLevelSince')} />
+        <TextInput
+          label="Functional title"
+          description="The role as people know it, when it differs from the designation."
+          value={str('functionalTitle')}
+          onChange={(e) => s('functionalTitle')(e.currentTarget.value)}
+          maxLength={120}
+        />
+        <TextInput
+          label="Business unit"
+          value={str('businessUnit')}
+          onChange={(e) => s('businessUnit')(e.currentTarget.value)}
+          maxLength={80}
+        />
+        <TextInput label="Cluster" value={str('cluster')} onChange={(e) => s('cluster')(e.currentTarget.value)} maxLength={80} />
+        <TextInput
+          label="Work location"
+          description="Where they work day to day, e.g. Head Office."
+          value={str('workLocation')}
+          onChange={(e) => s('workLocation')(e.currentTarget.value)}
+          maxLength={120}
+        />
+      </Section>
       <Divider />
       <Section title="Schedule">
         <Select label="Shift" value={d.shiftId ?? null} onChange={s('shiftId')} data={shifts} clearable />

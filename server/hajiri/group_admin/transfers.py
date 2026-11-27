@@ -63,11 +63,13 @@ COPY_FIELDS = (
     'remote_area_class', 'disability', 'festival_month', 'work_from_home', 'blood_group', 'nationality', 'personal_email',
     'personal_phone', 'work_phone', 'permanent_address', 'temporary_address', 'skills', 'languages',
     'citizenship_district', 'citizenship_issued_on', 'passport_expiry', 'licence_expiry', 'confirmed_on', 'field_work',
-    'contract_end',
+    'contract_end', 'job_level', 'job_level_since', 'licence_category',
 )
+# Not copied: the second employee number, business unit, cluster, work location and functional title belong to the old
+# company's records and structure, as the designation does.
 # Encrypted columns: the AAD names the row (employee:<id>:<purpose>), so they are decrypted and encrypted again.
 SECRET_FIELDS = (('pan_enc', 'pan'), ('bank_account_enc', 'bank'), ('citizenship_no_enc', 'citizenship'),
-                 ('passport_no_enc', 'passport'), ('licence_no_enc', 'licence'))
+                 ('passport_no_enc', 'passport'), ('licence_no_enc', 'licence'), ('national_id_enc', 'national_id'))
 # Career event details that make sense in another company (ids of branches, units and people do not).
 PORTABLE_DETAILS = ('designation', 'grade', 'employmentType', 'separationType', 'revisionPercent', 'reason', 'endDate')
 

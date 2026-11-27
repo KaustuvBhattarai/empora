@@ -91,6 +91,7 @@ COLUMNS: tuple[EncryptedColumn, ...] = (
     EncryptedColumn('employee', 'citizenship_no_enc', 'id', ('id',), _employee('citizenshipNo')),
     EncryptedColumn('employee', 'passport_no_enc', 'id', ('id',), _employee('passportNo')),
     EncryptedColumn('employee', 'licence_no_enc', 'id', ('id',), _employee('licenceNo')),
+    EncryptedColumn('employee', 'national_id_enc', 'id', ('id',), _employee('nationalId')),
     EncryptedColumn('contractor', 'bank_account_enc', 'id', ('id',), _contractor_bank),
     EncryptedColumn('app_user', 'totp_secret_enc', 'id', ('id',), _totp),
     EncryptedColumn('app_user', 'totp_pending_enc', 'id', ('id',), _totp),

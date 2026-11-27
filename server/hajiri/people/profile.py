@@ -64,7 +64,8 @@ FIELD_LABEL = {
     'temporaryAddress': 'Temporary address', 'bankCode': 'Bank', 'bankBranch': 'Bank branch', 'bankAccount': 'Bank account', 'pan': 'PAN',
     'citizenshipNo': 'Citizenship number', 'citizenshipDistrict': 'Citizenship issue district', 'citizenshipIssuedOn': 'Citizenship issue date',
     'passportNo': 'Passport number', 'passportExpiry': 'Passport expiry', 'licenceNo': 'Driving licence number',
-    'licenceExpiry': 'Driving licence expiry', 'ssfId': 'SSF ID', 'citId': 'CIT ID', 'pfId': 'PF number',
+    'licenceExpiry': 'Driving licence expiry', 'licenceCategory': 'Driving licence category', 'nationalId': 'National ID number',
+    'ssfId': 'SSF ID', 'citId': 'CIT ID', 'pfId': 'PF number',
     'contacts': 'Emergency contacts', 'members': 'Family members', 'skills': 'Skills', 'languages': 'Languages',
 }
 LIST_LABEL = {'education': 'Education', 'experience': 'Previous employment'}
@@ -80,7 +81,7 @@ def field_label(f: str, section: str | None = None) -> str:
 SECRET_COLS = {
     'pan': ('pan_enc', 'pan'), 'bankAccount': ('bank_account_enc', 'bank'),
     'citizenshipNo': ('citizenship_no_enc', 'citizenship'), 'passportNo': ('passport_no_enc', 'passport'),
-    'licenceNo': ('licence_no_enc', 'licence'),
+    'licenceNo': ('licence_no_enc', 'licence'), 'nationalId': ('national_id_enc', 'national_id'),
 }
 SECRET_FIELDS = tuple(SECRET_COLS)
 
@@ -118,8 +119,8 @@ def js_num(v):
 _PROFILE_COLS = ('id', 'gender', 'dob', 'marital_status', 'blood_group', 'nationality', 'personal_email', 'personal_phone',
                  'work_phone', 'permanent_address', 'temporary_address', 'bank_code', 'bank_branch', 'bank_account_last4',
                  'ssf_id', 'cit_id', 'pf_id', 'citizenship_district', 'citizenship_issued_on', 'passport_expiry',
-                 'licence_expiry', 'skills', 'languages', 'pan_enc', 'bank_account_enc', 'citizenship_no_enc',
-                 'passport_no_enc', 'licence_no_enc')
+                 'licence_expiry', 'licence_category', 'skills', 'languages', 'pan_enc', 'bank_account_enc', 'citizenship_no_enc',
+                 'passport_no_enc', 'licence_no_enc', 'national_id_enc')
 
 
 def _load_emp(employee_id: str) -> dict:
@@ -160,7 +161,7 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
             'pan': secret('pan'), 'citizenshipNo': secret('citizenshipNo'), 'citizenshipDistrict': e['citizenship_district'],
             'citizenshipIssuedOn': _iso(e['citizenship_issued_on']), 'passportNo': secret('passportNo'),
             'passportExpiry': _iso(e['passport_expiry']), 'licenceNo': secret('licenceNo'), 'licenceExpiry': _iso(e['licence_expiry']),
-            'ssfId': e['ssf_id'], 'citId': e['cit_id'], 'pfId': e['pf_id'],
+            'licenceCategory': e['licence_category'], 'nationalId': secret('nationalId'), 'ssfId': e['ssf_id'], 'citId': e['cit_id'], 'pfId': e['pf_id'],
         },
         'emergency': {'contacts': [{'name': c['name'], 'relation': c['relation'], 'phone': c['phone'], 'altPhone': c['alt_phone'],
                                     'address': c['address']} for c in contacts]},
@@ -307,7 +308,7 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
             'citizenship_no_enc': enc('citizenshipNo', g('citizenshipNo')), 'citizenship_district': g('citizenshipDistrict'),
             'citizenship_issued_on': g('citizenshipIssuedOn'), 'passport_no_enc': enc('passportNo', g('passportNo')),
             'passport_expiry': g('passportExpiry'), 'licence_no_enc': enc('licenceNo', g('licenceNo')), 'licence_expiry': g('licenceExpiry'),
-            'ssf_id': g('ssfId'), 'cit_id': g('citId'), 'pf_id': g('pfId'),
+            'licence_category': g('licenceCategory'), 'national_id_enc': enc('nationalId', g('nationalId')), 'ssf_id': g('ssfId'), 'cit_id': g('citId'), 'pf_id': g('pfId'),
         })
     elif section == 'emergency':
         replace(EmployeeEmergencyContact, v['contacts'], lambda c: {
