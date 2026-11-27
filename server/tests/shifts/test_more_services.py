@@ -76,14 +76,18 @@ def test_duplicate_shift_code_is_a_database_conflict(demo, hr):
         svc.create_shift(hr, {'code': 'GEN', 'nameEn': 'Again', 'start': '09:00', 'end': '17:00'})
 
 
-def test_assign_checks_company_and_recomputes_today_when_backdated(demo, hr):
+def test_assign_checks_company_and_recomputes_from_the_start_when_backdated(demo, hr):
     with pytest.raises(NotFoundError) as e:
         svc.assign_shift(hr, {'employeeId': demo['sita'], 'shiftId': '00000000-0000-7000-8000-0000000000ff', 'from': '2026-10-01'})
     assert e.value.message == 'employee or shift not found'
     execute('DELETE FROM recompute_queue')
     svc.assign_shift(hr, {'employeeId': demo['sita'], 'shiftId': demo['shift_id'], 'from': '2026-02-01'})
+    from hajiri.attendance.service import date_range
     from hajiri.core.clock import npt_today
-    assert [x['d'] for x in _queue(demo['sita'])] == [npt_today().isoformat()]
+    # B6: every day from the start (or the join date, if later) to today, not today only.
+    joined = rows('SELECT join_date FROM employee WHERE id = %s', [demo['sita']])[0]['join_date']
+    start = max('2026-02-01', joined.isoformat()) if joined else '2026-02-01'
+    assert [x['d'] for x in _queue(demo['sita'])] == date_range(start, npt_today().isoformat())
     assert 'assign' in audit_actions(demo['sita'])
     got = rows('SELECT valid::text AS v FROM shift_assignment WHERE employee_id = %s ORDER BY lower(valid)', [demo['sita']])
     assert [g['v'] for g in got] == ['[2026-01-01,2026-02-01)', '[2026-02-01,)']

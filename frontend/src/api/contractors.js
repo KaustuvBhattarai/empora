@@ -2,6 +2,8 @@ import { del, download, get, patch, post } from './client';
 
 /** Contractor payments (server/hajiri/contractors): bills, agreed rates and the overview. The directory itself is the
  * shared one in api/workforce (`workforce.contractors`). */
+const csv = (q) => new URLSearchParams({ ...q, format: 'csv' });
+
 export const contractors = {
   summary: () => get('/contractors/summary'),
   tdsCategories: (on) => get('/contractors/tds-categories', on ? { on } : {}),
@@ -18,7 +20,10 @@ export const contractors = {
   ledger: (q) => get('/contractors/reports/ledger', q),
   tdsRegister: (q) => get('/contractors/reports/tds', q),
   costCentres: (q) => get('/contractors/reports/cost-centres', q),
-  downloadReport: (name, q, filename) => download(`/contractors/reports/${name}?${new URLSearchParams({ ...q, format: 'csv' })}`, filename),
+  // One literal path per report, so the route check (server/tests/web/test_frontend_api_paths.py) sees each one.
+  downloadLedger: (q, filename) => download(`/contractors/reports/ledger?${csv(q)}`, filename),
+  downloadTdsRegister: (q, filename) => download(`/contractors/reports/tds?${csv(q)}`, filename),
+  downloadCostCentres: (q, filename) => download(`/contractors/reports/cost-centres?${csv(q)}`, filename),
   updatePayment: (id, b) => patch(`/contractors/payments/${id}`, b),
   submit: (id) => post(`/contractors/payments/${id}/submit`, {}),
   decide: (id, decision, reason) => post(`/contractors/payments/${id}/decide`, { decision, reason: reason || null }),

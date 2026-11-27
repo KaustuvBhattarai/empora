@@ -49,3 +49,21 @@ def bs_iso(iso: str | date | None) -> str | None:
         return format_bs(ad_to_bs(_iso(iso)))
     except (BsRangeError, ValueError):
         return None
+
+
+def bs_month_day(ad: str | date | datetime | None):
+    """(BsDate, 'M-D') of an AD date, the key that birthdays and work anniversaries repeat on each BS year; (None, None)
+    outside the calendar table. Shared by the celebrations feed and the HR birthdays report, so the two agree (B14)."""
+    if not ad:
+        return None, None
+    try:
+        b = ad_to_bs(_iso(ad))
+        return b, f'{b.month}-{b.day}'
+    except (BsRangeError, ValueError):
+        return None, None
+
+
+def bs_day_label(ad: str | date | datetime) -> str:
+    """'11 Mangsir' (no year) for an AD date; the ISO date itself outside the calendar table."""
+    b, _ = bs_month_day(ad)
+    return f'{b.day} {BS_MONTH_NAMES_EN[b.month - 1]}' if b else _iso(ad)

@@ -14,6 +14,7 @@ def describe_flag(f: dict) -> str:
         'OTCapExceeded': f"Overtime cap exceeded by {f.get('minutes')} min",
         'HolidayWork': f"Worked on a holiday ({f.get('workedMin')} min)",
         'UnpaidLeave': 'Unpaid leave',
+        'UnpaidDayOff': 'Counted as leave without pay',
         'HalfDayLeave': 'Half-day leave',
         'AutoClockOut': 'Clocked out automatically; request a correction if this is wrong',
         'ClockSkew': 'Your device clock was off, so server time was used',

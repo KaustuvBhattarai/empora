@@ -103,7 +103,17 @@ def test_a_holiday_on_a_locked_day_is_an_item_and_the_locked_records_stay(api, d
     assert _payslip_row(run) == slip_before
 
 
-def test_overtime_approved_as_holiday_overtime_keeps_its_day_type_and_payroll_settles_the_difference(api, demo):
+def _salary(demo, login_as) -> None:
+    """Sita on the standard structure from 1 Jan 2026, as the payroll tests set her up."""
+    from tests.payroll.helpers import get, master_data, post
+    master_data(demo)
+    token = login_as(['hr']).token
+    std = get(token, '/structures').body['structures'][0]['versions'][0]['id']
+    assert post(token, '/assignments', {'employeeId': demo['sita'], 'structureVersionId': std, 'from': '2026-01-01',
+                                        'baseAmounts': {'BASIC': '40000.00', 'ALLOWANCE': '20000.00'}}).status == 201
+
+
+def test_overtime_approved_as_holiday_overtime_keeps_its_day_type_and_payroll_settles_the_difference(api, demo, login_as):
     hr, sita = api(['hr']), demo['sita']
     holiday = _add(hr, OT_DAY, 'Plant anniversary')
     drain_recompute_queue()
@@ -129,6 +139,8 @@ def test_overtime_approved_as_holiday_overtime_keeps_its_day_type_and_payroll_se
                                           end_ad=date(2026, 11, 16), days=30)
     open_run = PayrollRun.objects.create(company_id=demo['company_id'], period=kartik, run_type='regular', status='draft')
     payroll = api(['payroll_admin'])
+    # The run pays Sita only with a salary; an input for someone without one is refused (B20).
+    _salary(demo, login_as)
     r = payroll('post', f'/holiday-adjustments/{item.id}/settle', {'runId': str(open_run.id), 'amount': '-450.00'})
     assert r.status_code == 200, r.content
     inp = PayrollInput.objects.get(run=open_run, employee_id=sita)
@@ -171,7 +183,10 @@ def test_the_loss_of_pay_shown_is_the_one_payroll_counts(demo):
     cases = [('Absent', []), ('Absent', [{'kind': 'HalfDayLeave'}]), ('Absent', [{'kind': 'HalfDayLeave'}, {'kind': 'UnpaidLeave'}]),
              ('HalfDay', []), ('OnLeave', []), ('OnLeave', [{'kind': 'UnpaidLeave'}]), ('HalfDayLeave', []),
              ('HalfDayLeave', [{'kind': 'UnpaidLeave'}]), ('Present', []), ('Holiday', []), ('WeeklyOff', []), ('WFH', []),
-             ('Incomplete', []), ('OffShift', [])]
+             ('Incomplete', []), ('OffShift', []),
+             # B8: a day off charged to unpaid leave is a day of loss of pay; a plain UnpaidLeave flag on a day off is not.
+             ('WeeklyOff', [{'kind': 'UnpaidDayOff'}]), ('Holiday', [{'kind': 'UnpaidDayOff'}]),
+             ('WeeklyOff', [{'kind': 'UnpaidLeave'}])]
     for i, (status, flags) in enumerate(cases):
         d = date(2025, 1, 1) + timedelta(days=i)
         AttendanceDay.objects.create(employee_id=demo['sita'], local_date=d, version=1, status=status, flags=flags, inputs_hash='t')

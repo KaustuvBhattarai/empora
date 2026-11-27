@@ -21,6 +21,7 @@ const FLAG_LABEL = {
   OTCapExceeded: 'Over overtime cap',
   OTPreapprovalMissing: 'Overtime not pre-approved',
   UnpaidLeave: 'Unpaid leave',
+  UnpaidDayOff: 'Counted as leave without pay',
   UnpairedPunch: 'Unpaired punch',
 };
 const flagText = (f) => `${FLAG_LABEL[f.kind] ?? f.kind}${f.minutes ? `, ${minutesToHm(f.minutes)}` : ''}`;

@@ -101,7 +101,7 @@ def test_splits_voluntary_and_involuntary_exits_when_exit_reasons_exist(w):
     try:
         execute("UPDATE employee SET separation_type = 'resignation' WHERE id = %s", [w['extra'][1]])
         r = client_for(w['hr']).get('/api/v1/insights')
-        assert r.json()['attrition']['split'] == {'voluntary': 1, 'involuntary': 0, 'other': 0}
+        assert r.json()['attrition']['split'] == {'voluntary': 1, 'involuntary': 0, 'other': 0, 'notRecorded': 0}
         assert r.json()['headcount'][-1]['voluntary'] == 1
     finally:
         execute('ALTER TABLE employee DROP COLUMN separation_type')

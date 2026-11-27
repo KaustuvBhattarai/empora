@@ -44,6 +44,8 @@ export function describeFlag(f) {
       return `Worked on a holiday (${f.workedMin} min)`;
     case 'UnpaidLeave':
       return 'Unpaid leave';
+    case 'UnpaidDayOff':
+      return 'Counted as leave without pay';
     case 'HalfDayLeave':
       return 'Half-day leave';
     case 'AutoClockOut':

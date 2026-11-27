@@ -67,7 +67,7 @@ def test_splits_voluntary_and_involuntary_exits_when_exit_reasons_exist(w):
     try:
         execute("UPDATE employee SET separation_type = 'resignation' WHERE id = %s", [w['extra'][1]])
         r = services.insights(w['hr'].user, {})
-        assert r['attrition']['split'] == {'voluntary': 1, 'involuntary': 0, 'other': 0}
+        assert r['attrition']['split'] == {'voluntary': 1, 'involuntary': 0, 'other': 0, 'notRecorded': 0}
         assert r['headcount'][-1]['voluntary'] == 1
         assert r['exitReasonsAvailable'] is True
     finally:
@@ -191,7 +191,38 @@ def test_exit_records_give_the_voluntary_split(w, demo):
     from hajiri.db.models import EmployeeExit
     execute("UPDATE employee SET status = 'exited', exit_date = %s WHERE id = %s", [w['today'], w['extra'][1]])
     EmployeeExit.objects.create(company_id=demo['company_id'], employee_id=w['extra'][1], kind=EmployeeExit.Kind.TERMINATION,
-                                voluntary=False, submitted_on=w['today'], proposed_lwd=w['today'])
+                                voluntary=False, submitted_on=w['today'], proposed_lwd=w['today'], status='completed')
     r = services.insights(w['hr'].user, {})
-    assert r['attrition']['split'] == {'voluntary': 0, 'involuntary': 1, 'other': 0}
+    assert r['attrition']['split'] == {'voluntary': 0, 'involuntary': 1, 'other': 0, 'notRecorded': 0}
     assert r['headcount'][-1]['involuntary'] == 1
+
+
+def _exit(demo, emp, kind, voluntary, status, created):
+    from hajiri.db.models import EmployeeExit
+    x = EmployeeExit.objects.create(company_id=demo['company_id'], employee_id=emp, kind=kind, voluntary=voluntary,
+                                    submitted_on='2026-01-01', proposed_lwd='2026-01-31', status=status)
+    execute('UPDATE employee_exit SET created_at = %s WHERE id = %s', [created, x.pk])
+
+
+def test_the_attrition_split_reads_hrs_flag_on_decided_exits_and_career_separations(w, demo):
+    """B15 (RP-8): a withdrawn resignation decides nothing; HR's voluntary flag wins over the kind; a separation recorded
+    only as a career event counts by its type; a leaver with nothing recorded is "not recorded"."""
+    from hajiri.db.models import CareerEvent
+    today = w['today']
+    a, b, c, d, e = w['extra'][:5]
+    execute("UPDATE employee SET status = 'exited', exit_date = %s WHERE id = ANY(%s::uuid[])", [today, [a, b, c, d, e]])
+    # a: resigned, withdrew, then was terminated.
+    _exit(demo, a, 'resignation', True, 'withdrawn', '2026-01-02T00:00:00Z')
+    _exit(demo, a, 'termination', False, 'completed', '2026-01-01T00:00:00Z')
+    # b: a retirement HR marked not voluntary; c: a resignation marked voluntary.
+    _exit(demo, b, 'retirement', False, 'accepted', '2026-01-01T00:00:00Z')
+    _exit(demo, c, 'resignation', True, 'completed', '2026-01-01T00:00:00Z')
+    # d: only a career event, a resignation. e: nothing recorded.
+    CareerEvent.objects.create(company_id=demo['company_id'], employee_id=d, kind='separation', effective_date=today,
+                               details={'separationType': 'resignation'}, status='applied')
+    r = services.insights(w['hr'].user, {})
+    assert r['attrition']['split'] == {'voluntary': 2, 'involuntary': 2, 'other': 0, 'notRecorded': 1}
+    month = r['headcount'][-1]
+    assert (month['voluntary'], month['involuntary'], month['notRecorded']) == (2, 2, 1)
+    for m in r['headcount']:
+        assert m['voluntary'] + m['involuntary'] + m['other'] + m['notRecorded'] == m['exits']

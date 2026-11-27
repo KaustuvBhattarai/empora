@@ -5,17 +5,19 @@ app signs in with, and company isolation for every id-taking endpoint."""
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from django.db import connection
 from django.test import Client
 
 from hajiri.core import auth
+from hajiri.core.clock import npt_today
 from hajiri.db.models import (
     Branch, Company, Employee, EmployeeAssignment, Holiday, Location, NotificationOutbox, RecomputeQueue, Roster, Shift,
     ShiftAssignment,
 )
+from tests.support.sql import execute
 from tests.web.factories import bearer, make_employee
 
 UNKNOWN = '00000000-0000-7000-8000-0000000000ff'
@@ -67,13 +69,35 @@ def test_assign_is_effective_dated_and_a_shift_in_use_is_not_deleted(api, demo):
     hr = api(['hr'])
     night = hr('post', '', {'code': 'NIGHT', 'nameEn': 'Night', 'start': '22:00', 'end': '06:00'}).json()['id']
     a = hr('post', '/assign', {'employeeId': demo['ram'], 'shiftId': night, 'from': '2026-10-01'})
-    assert a.status_code == 201 and a.json() == {'ok': True}
+    assert a.status_code == 201 and a.json()['ok'] is True and a.json()['locked'] == 0
     rows = sorted(ShiftAssignment.objects.filter(employee_id=demo['ram']), key=lambda x: x.valid.lower)
     assert len(rows) == 2
     assert str(rows[0].shift_id) == demo['shift_id'] and (rows[0].valid.lower, rows[0].valid.upper) == (date(2026, 1, 1), date(2026, 10, 1))
     d = hr('delete', f'/{night}')
     assert d.status_code == 409 and 'assigned to 1 employee' in d.json()['error']
     assert hr('post', '/assign', {'employeeId': UNKNOWN, 'shiftId': night, 'from': '2026-10-01'}).json() == {'error': 'employee or shift not found'}
+
+
+def test_a_backdated_assignment_recalculates_every_unlocked_day_since_its_start(api, demo):
+    """B6: a shift from 10 days ago recalculates those days (not today only); locked days stay and are counted."""
+    hr = api(['hr'])
+    night = hr('post', '', {'code': 'NIGHT', 'nameEn': 'Night', 'start': '22:00', 'end': '06:00'}).json()['id']
+    today = npt_today()
+    frm = today - timedelta(days=10)
+    execute('UPDATE employee SET join_date = %s WHERE id = %s', [today - timedelta(days=400), demo['sita']])
+    _lock(demo['sita'], (frm + timedelta(days=1)).isoformat())
+    _lock(demo['sita'], (frm + timedelta(days=2)).isoformat())
+    RecomputeQueue.objects.filter(employee_id=demo['sita']).delete()
+    r = hr('post', '/assign', {'employeeId': demo['sita'], 'shiftId': night, 'from': frm.isoformat()})
+    assert r.status_code == 201 and r.json() == {'ok': True, 'recalculated': 9, 'locked': 2}
+    queued = set(RecomputeQueue.objects.filter(employee_id=demo['sita']).values_list('local_date', flat=True))
+    assert queued == {frm + timedelta(days=i) for i in range(11)} - {frm + timedelta(days=1), frm + timedelta(days=2)}
+    # Nothing before the join date is recalculated; a future start recalculates nothing.
+    execute('UPDATE employee SET join_date = %s WHERE id = %s', [today - timedelta(days=3), demo['sita']])
+    assert hr('post', '/assign', {'employeeId': demo['sita'], 'shiftId': night, 'from': frm.isoformat()}).json()['recalculated'] == 4
+    later = (today + timedelta(days=5)).isoformat()
+    assert hr('post', '/assign', {'employeeId': demo['sita'], 'shiftId': night, 'from': later}).json() == {
+        'ok': True, 'recalculated': 0, 'locked': 0}
 
 
 def test_roster_upsert_queues_recompute_refuses_locked_days_and_copies_a_week(api, demo):

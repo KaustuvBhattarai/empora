@@ -112,8 +112,9 @@ function AttendanceRules({ value, onSaved }) {
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => setP(value), [value]);
-  const n = (k, extra = {}) => (
-    <NumberInput w={CONTROL_W} value={p[k] ?? 0} onChange={(v) => setP({ ...p, [k]: Number(v) })} {...extra} aria-label={k} />
+  // `fallback` is what the server uses for a key a policy saved before the field existed does not have.
+  const n = (k, extra = {}, fallback = 0) => (
+    <NumberInput w={CONTROL_W} value={p[k] ?? fallback} onChange={(v) => setP({ ...p, [k]: Number(v) })} {...extra} aria-label={k} />
   );
   // The late penalty is the rule the Late penalties page edits and applies (attendance-tools policy), so this block
   // reads and writes that rule; attendance.policy.latePenalty was never used and is left as stored.
@@ -142,8 +143,23 @@ function AttendanceRules({ value, onSaved }) {
             aria-label="Require manager pre-approval"
           />
         </SettingRow>
-        <SettingRow label="Maximum overtime">
-          <Locked cite="Labour Act Sec 30(1)">4 h a day, 24 h a week</Locked>
+        <SettingRow
+          label="Most overtime in a day"
+          description="At most 240 minutes (4 hours), Labour Act Sec 30(1). A lower figure is the company's own limit."
+        >
+          {n('otCapDayMin', { min: 0, max: 240, suffix: ' min' }, 240)}
+        </SettingRow>
+        <SettingRow
+          label="Most overtime in a week"
+          description="At most 1,440 minutes (24 hours), Labour Act Sec 30(1). Requests that would go above it are refused."
+        >
+          {n('otCapWeekMin', { min: 0, max: 1440, suffix: ' min' }, 1440)}
+        </SettingRow>
+        <SettingRow
+          label="Overtime can be requested for the last"
+          description="How far back employees may ask for overtime themselves. Attendance admins can enter older days."
+        >
+          {n('otPastDatedDays', { min: 0, max: 90, suffix: ' days' }, 7)}
         </SettingRow>
         <SettingRow label="Overtime pay">
           <Locked cite="Labour Act Sec 31(1)">1.5 times basic</Locked>

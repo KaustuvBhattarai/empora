@@ -21,7 +21,8 @@ from django.db.models import (Case, Count, Exists, F, IntegerField, Min, OuterRe
                               Value, When)
 from django.db.models.functions import Coalesce, Now
 
-from engines.bs_calendar import BS_MONTH_NAMES_EN, BsRangeError, ad_to_bs, bs_month_bounds
+from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds
+from hajiri.core.bsdate import bs_day_label, bs_month_day
 from hajiri.core.audit import audit
 from hajiri.core.auth import AuthUser, company_id_of, has_role
 from hajiri.core.clock import NPT
@@ -110,17 +111,9 @@ def ensure_default_values(company_id: str) -> None:
 
 # ---------------------------------------------------------------- celebrations
 
-def _bs_of(ad):
-    try:
-        b = ad_to_bs(ad)
-        return b, f'{b.month}-{b.day}'
-    except (BsRangeError, ValueError):
-        return None, None
-
-
-def _label_of(ad: str) -> str:
-    b, _ = _bs_of(ad)
-    return f'{b.day} {BS_MONTH_NAMES_EN[b.month - 1]}' if b else ad
+# The BS month-day helpers live in hajiri/core/bsdate.py, shared with the HR birthdays report.
+_bs_of = bs_month_day
+_label_of = bs_day_label
 
 
 def celebrations(company_id: str, today: str, days: int) -> list[dict]:

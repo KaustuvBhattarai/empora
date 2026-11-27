@@ -126,6 +126,8 @@ export default function InsightsPage() {
   const labels = d?.months.map((m) => m.short) ?? [];
   const money = (n) => fmtMoney(n, { decimals: 0 });
   const noCost = d ? d.cost.every((x) => !x.locked) : true;
+  // Voluntary and involuntary leavers, plus other and not recorded (B15); null when no leaver has a reason.
+  const split = d?.attrition.split;
   // Pay for executives (SEC-A-20): none where the company hides it from them, else nothing about fewer than five people.
   const payHidden = d?.pay === 'hidden';
   const payNote = d?.pay === 'grouped' ? '. Months and departments with fewer than five people paid are not shown' : '';
@@ -305,14 +307,23 @@ export default function InsightsPage() {
                 {...card('attrition')}
                 title="Attrition"
                 onDownload={dl('headcount')}
-                subtitle={`${d.attrition.monthlyAvgPct}% a month on average, ${d.attrition.annualisedPct}% a year${d.attrition.split ? ` · ${d.attrition.split.voluntary} resigned, ${d.attrition.split.involuntary} let go` : ''}`}
+                subtitle={`${d.attrition.monthlyAvgPct}% a month on average, ${d.attrition.annualisedPct}% a year${split ? ` · ${split.voluntary} voluntary, ${split.involuntary} involuntary${split.other ? `, ${split.other} other` : ''}${split.notRecorded ? `, ${split.notRecorded} not recorded` : ''}` : ''}`}
                 table={{
-                  columns: ['Month', 'Attrition %', 'Left', ...(d.attrition.split ? ['Voluntary', 'Involuntary'] : [])],
+                  columns: [
+                    'Month',
+                    'Attrition %',
+                    'Left',
+                    ...(split ? ['Voluntary', 'Involuntary'] : []),
+                    ...(split?.other ? ['Other'] : []),
+                    ...(split?.notRecorded ? ['Not recorded'] : []),
+                  ],
                   rows: d.headcount.map((h) => [
                     h.label,
                     h.attritionPct,
                     h.exits,
-                    ...(d.attrition.split ? [h.voluntary, h.involuntary] : []),
+                    ...(split ? [h.voluntary, h.involuntary] : []),
+                    ...(split?.other ? [h.other] : []),
+                    ...(split?.notRecorded ? [h.notRecorded] : []),
                   ]),
                 }}
               >

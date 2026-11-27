@@ -56,6 +56,8 @@ def test_policy_version_matches_the_ts_algorithm():
     assert policy_version(defaults) == policy_version({**defaults, 'version': 'anything'})
     assert policy_version(defaults) == policy_version({**defaults, 'latePenalty': {'enabled': True}})
     assert policy_version(defaults) != policy_version({**defaults, 'otMinThresholdMin': 31})
+    # The overtime back-date window (B12) changes no day's result, so it does not change the version.
+    assert policy_version(defaults) == policy_version({**defaults, 'otPastDatedDays': 30})
 
 
 def test_rejects_unknown_keys_and_invalid_values(hr):
@@ -149,3 +151,16 @@ def test_registered_module_seeders_run(db, monkeypatch):
     monkeypatch.setitem(registry._SEEDERS, 'demo', registry.Seeder('demo', lambda cid: {'demoThings': 2}))
     c = create_company('SEEDCO', 'Seed Co')
     assert c['seeded']['demoThings'] == 2
+
+
+def test_the_overtime_back_date_window_and_a_lower_weekly_cap_are_saved(hr):
+    """B12 (AD-2): otPastDatedDays was not in the schema, so saving the Attendance tab dropped it and the window stayed
+    at 7 days. It is kept now (0 to 90), and a weekly cap below the statutory 1440 minutes stays as set."""
+    from hajiri.ot.services import ot_policy, past_window_days
+    r = service.put_setting(hr, 'attendance.policy', {'otPastDatedDays': 14, 'otCapWeekMin': 300})
+    assert (r['value']['otPastDatedDays'], r['value']['otCapWeekMin']) == (14, 300)
+    assert past_window_days(hr.company_id) == 14 and ot_policy(hr.company_id)['capWeekMin'] == 300
+    again = service.put_setting(hr, 'attendance.policy', {'otMinThresholdMin': 25})
+    assert again['value']['otPastDatedDays'] == 7          # a PUT replaces the policy; the form sends every field
+    with pytest.raises(ValidationError):
+        service.put_setting(hr, 'attendance.policy', {'otPastDatedDays': 91})

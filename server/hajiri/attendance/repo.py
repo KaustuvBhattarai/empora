@@ -198,6 +198,17 @@ def approved_leave(employee_id: str, local_date: str) -> LeaveOnDay:
     return LeaveOnDay('none', True, None)
 
 
+def unpaid_day_off(employee_id: str, local_date: str) -> bool:
+    """An approved unpaid leave charged this weekly off or holiday (B8): the request charged every calendar day of its
+    range (the sandwich rule, or a type counted in calendar days). A request that charged only its working days left
+    its days off unpaid-free. Bridges between two requests never charge an unpaid type (leave/service.py bridge_across)."""
+    d = date.fromisoformat(local_date)
+    found = (LeaveRequest.objects.filter(employee_id=employee_id, status=LeaveRequest.Status.APPROVED, from_time__isnull=True,
+                                         leave_type__paid=False, from_date__lte=d, to_date__gte=d)
+             .values_list('from_date', 'to_date', 'days_requested'))
+    return any(days is not None and days >= (to - frm).days + 1 for frm, to, days in found)
+
+
 def approved_short_leave(employee_id: str, local_date: str) -> list[ShortLeaveWindow]:
     """Approved hourly leave windows on the date ('HH:MM'); empty when there is none."""
     found = (LeaveRequest.objects.filter(employee_id=employee_id, status=LeaveRequest.Status.APPROVED, from_date=local_date,
@@ -232,7 +243,7 @@ def ot_minutes_this_week(employee_id: str, local_date: str) -> int:
 
 def latest_version(employee_id: str, local_date: str) -> dict | None:
     return (AttendanceDay.objects.filter(employee_id=employee_id, local_date=local_date).order_by('-version')
-            .values('id', 'version', 'inputs_hash', 'locked_at').first())
+            .values('id', 'version', 'inputs_hash', 'locked_at', 'flags').first())
 
 
 def bs_date_for(local_date: str) -> str | None:

@@ -120,6 +120,9 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
     day = compute_day(ComputeDayInput(employee_id=employee_id, local_date=local_date, shift=shift,
                                       punches=tuple(punches), ctx=ctx, policy=policy))
     flags = day.flags + (Flag(kind='UnpaidLeave'),) if leave.cover != 'none' and not leave.paid else day.flags
+    if day.status in ('WeeklyOff', 'Holiday') and repo.unpaid_day_off(employee_id, local_date):
+        # A day off that an approved unpaid leave charged is a day of loss of pay (B8; payroll/runs.py LOSS_OF_PAY).
+        flags += (Flag(kind='UnpaidDayOff'),)
 
     latest = repo.latest_version(employee_id, local_date)
     if latest and latest['locked_at']:
@@ -129,7 +132,9 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
     # A payroll period whose attendance is locked is frozen even for days that had no row yet.
     if not latest and _period_locked(employee['company_id'], local_date):
         return RecomputeResult(day, 0, False, True)
-    if latest and latest['inputs_hash'] == day.inputs_hash:
+    # Leave flags come from outside the engine (UnpaidLeave, UnpaidDayOff), so they are not in the inputs hash: a change
+    # in them alone still writes a new version.
+    if latest and latest['inputs_hash'] == day.inputs_hash and (latest['flags'] or []) == [f.to_dict() for f in flags]:
         return RecomputeResult(day, latest['version'], False, False)
 
     version = (latest['version'] if latest else 0) + 1

@@ -64,6 +64,8 @@ def _lop(v: dict) -> Decimal | None:
         return Decimal('1')
     if s == AttendanceDay.Status.HALF_DAY_LEAVE and 'UnpaidLeave' in kinds:
         return Decimal('0.5')
+    if s in (AttendanceDay.Status.WEEKLY_OFF, AttendanceDay.Status.HOLIDAY) and 'UnpaidDayOff' in kinds:
+        return Decimal('1')
     return Decimal('0')
 
 
@@ -76,7 +78,7 @@ def _ot(ot: dict | None) -> tuple[int, str | None, str | None]:
 def day_view(status: str, worked_min, ot: dict | None, flags) -> dict:
     minutes, day_type, mult = _ot(ot)
     v = {'status': status, 'workedMin': int(worked_min or 0), 'otMin': minutes, 'otDayType': day_type, 'multiplier': mult,
-         'flags': [f for f in (flags or []) if isinstance(f, dict) and f.get('kind') in ('HalfDayLeave', 'UnpaidLeave', 'HolidayWork')]}
+         'flags': [f for f in (flags or []) if isinstance(f, dict) and f.get('kind') in ('HalfDayLeave', 'UnpaidLeave', 'UnpaidDayOff', 'HolidayWork')]}
     lop = _lop(v)
     v['lopDays'] = None if lop is None else str(lop)
     return v

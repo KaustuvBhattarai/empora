@@ -35,6 +35,9 @@ class AttendancePolicyIn(serializers.Serializer):
     requirePreapproval = JsonBool(default=True)
     otCapDayMin = _int(min_value=0, clamp_max=OT_CAP_DAY_MIN, default=OT_CAP_DAY_MIN)
     otCapWeekMin = _int(min_value=0, clamp_max=OT_CAP_WEEK_MIN, default=OT_CAP_WEEK_MIN)
+    # How many days back an employee may ask for overtime (ot/services.py past_window_days); attendance admins are not
+    # limited. Without this field validate() dropped the key, so the window could never move from 7 days (B12).
+    otPastDatedDays = _int(min_value=0, max_value=90, default=7)
     holidayWork = serializers.ChoiceField(('substitute_leave', 'pay', 'employee_choice'), default='substitute_leave')
     nightWindowEnabled = JsonBool(default=False)
     nightPremiumRate = JsonNumber(min_value=0, max_value=1, default=0)
@@ -176,5 +179,7 @@ def _js_stringify_top_sorted(value: dict) -> str:
 
 def policy_version(value: dict) -> str:
     """Deterministic version tag so a recompute notices a policy edit (inputs_hash includes the policy version)."""
-    rest = {k: v for k, v in value.items() if k != 'version'}
+    # otPastDatedDays only limits how far back a request may be filed and never changes a day's result, so it stays out:
+    # adding it (B12) must not change the version of a stored policy and recompute every unlocked day.
+    rest = {k: v for k, v in value.items() if k not in ('version', 'otPastDatedDays')}
     return 'v-' + hashlib.sha256(_js_stringify_top_sorted(rest).encode('utf-8')).hexdigest()[:12]

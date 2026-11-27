@@ -319,3 +319,24 @@ def test_numbers_round_like_to_fixed():
     assert hours(7.5) == '0.13' and hours(Decimal('7.5')) == '0.13'
     assert hours(None) == '0.00' and hours(0) == '0.00' and hours(90) == '1.50'
     assert to_fixed(6.25, 1) == '6.3' and to_fixed(1.005, 2) == '1.00' and to_fixed(-0.125, 2) == '-0.13'
+
+
+def test_birthdays_and_anniversaries_follow_the_bs_calendar_like_the_celebrations_feed(p):
+    """B14 (RP-7): someone born on 11 Mangsir is listed on the AD day that is 11 Mangsir this BS year, the day the
+    celebrations feed names; a work anniversary counts BS years, and nobody has one in their first BS year."""
+    from engines.bs_calendar import BsDate, bs_to_ad
+    from hajiri.engage.services import celebrations
+    born = bs_to_ad(BsDate(2051, 8, 11))          # 11 Mangsir 2051
+    joined = bs_to_ad(BsDate(2080, 8, 12))        # 12 Mangsir 2080
+    this_year = bs_to_ad(BsDate(2083, 8, 11))     # 11 Mangsir 2083 = 27 Nov 2026
+    execute('UPDATE employee SET dob = %s, join_date = %s WHERE id = %s', [born, joined, p['sita']])
+    execute('UPDATE employee SET dob = NULL, join_date = %s WHERE id = %s', [this_year, p['ram']])
+    execute("INSERT INTO engage_pref (employee_id, show_birthday) VALUES (%s, true) "
+            "ON CONFLICT (employee_id) DO UPDATE SET show_birthday = true", [p['sita']])
+    rows = people_report(p['hr'], 'birthdays-anniversaries', {'from': str(this_year), 'days': '3'}).rows
+    mine = [(r['occasion'], str(r['date']), r['years']) for r in rows if r['emp_code'] == 'E001']
+    nxt = str(bs_to_ad(BsDate(2083, 8, 12)))
+    assert mine == [('Birthday', str(this_year), 32), ('Work anniversary', nxt, 3)]
+    assert not [r for r in rows if r['emp_code'] == 'E002']
+    feed = {(c['kind'], c['date']) for c in celebrations(p['company_id'], str(this_year), 3) if c['employeeId'] == p['sita']}
+    assert feed == {('birthday', str(this_year)), ('anniversary', nxt)}

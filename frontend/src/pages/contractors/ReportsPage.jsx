@@ -43,7 +43,9 @@ export default function ContractorReportsPage() {
   const r = q.data;
   const name = report === 'ledger' ? 'ledger' : report === 'tds' ? 'tds' : 'cost-centres';
   const download = () =>
-    api.downloadReport(name, report === 'tds' ? month : range, `contractor-${name}.csv`).catch((e) => toast.err(e, 'Download failed'));
+    (report === 'ledger' ? api.downloadLedger(range, `contractor-${name}.csv`)
+      : report === 'tds' ? api.downloadTdsRegister(month, `contractor-${name}.csv`)
+        : api.downloadCostCentres(range, `contractor-${name}.csv`)).catch((e) => toast.err(e, 'Download failed'));
 
   return (
     <Stack gap="lg">

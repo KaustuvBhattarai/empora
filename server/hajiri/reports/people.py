@@ -16,6 +16,7 @@ from django.db.models.lookups import LessThan
 from rest_framework import serializers
 
 from hajiri.core.auth import AuthUser, company_id_of, has_role
+from hajiri.core.bsdate import bs_month_day
 from hajiri.core.clock import npt_today
 from hajiri.core.collation import collate_key
 from hajiri.core.errors import BadRequestError, ForbiddenError, NotFoundError
@@ -150,14 +151,6 @@ _GENDER_SORT = {'female': 1, 'male': 2, 'other': 3}
 _MARITAL = {'single': ('Single', 1), 'couple': ('Married', 2)}
 
 
-def _same_day(d: date, born: date) -> bool:
-    """Day d is the anniversary of `born` (29 February counts on 28 February when d's year is not a multiple of 4)."""
-    md = born.strftime('%m-%d')
-    if md == '02-29' and d.year % 4 != 0:
-        md = '02-28'
-    return d.strftime('%m-%d') == md
-
-
 def _jsonb_key(k: str):
     """The order jsonb keeps object keys in (shorter first, then by bytes), which the completeness list follows."""
     b = k.encode()
@@ -253,17 +246,30 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
                                             'days': serializers.IntegerField(min_value=1, max_value=92, default=30)}),
                      _pick(query, 'from', 'days'))
         start = date.fromisoformat(q['from'])
-        window = [start + timedelta(days=i) for i in range(q['days'])]
+        # Birthdays and work anniversaries repeat on the same BS month and day each BS year, as in the celebrations
+        # feed (engage/services.py), so the report and the feed name the same day (B14). A BS day that this year's
+        # month does not have is not in the window, as in the feed.
+        window: dict[str, tuple[date, int]] = {}
+        for i in range(q['days']):
+            d = start + timedelta(days=i)
+            b, md = bs_month_day(d)
+            if b and md not in window:
+                window[md] = (d, b.year)
         people = (people_in_scope(user, {**f, 'status': 'active'}, today).annotate(**placement(today))
                   .values('emp_code', 'name_en', 'dob', 'join_date', 'p_department', 'p_branch'))
         found = []
         for e in people:
             row = {'emp_code': e['emp_code'], 'name': e['name_en'], 'department': e['p_department'], 'branch': e['p_branch']}
-            for d in window:
-                if e['dob'] and _same_day(d, e['dob']):
-                    found.append({'occasion': 'Birthday', 'date': d, **row, 'years': d.year - e['dob'].year})
-                if e['join_date'] and e['join_date'] < d and _same_day(d, e['join_date']):
-                    found.append({'occasion': 'Work anniversary', 'date': d, **row, 'years': d.year - e['join_date'].year})
+            if e['dob']:
+                b, md = bs_month_day(e['dob'])
+                if b and md in window:
+                    d, year = window[md]
+                    found.append({'occasion': 'Birthday', 'date': d, **row, 'years': year - b.year})
+            if e['join_date']:
+                b, md = bs_month_day(e['join_date'])
+                if b and md in window and window[md][1] > b.year:
+                    d, year = window[md]
+                    found.append({'occasion': 'Work anniversary', 'date': d, **row, 'years': year - b.year})
         found.sort(key=lambda r: (r['date'], r['occasion'], collate_key(r['name'])))
         return Table(cols(('date', 'Date', 'date'), ('occasion', 'Occasion'), ('emp_code', 'Emp code'), ('name', 'Name'),
                           ('department', 'Department'), ('branch', 'Branch'), ('years', 'Years', 'number')),

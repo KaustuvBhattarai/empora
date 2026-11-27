@@ -167,3 +167,56 @@ def test_apply_rules(co, hr, shifts):
     staff = signed_in_client(co, roles=('manager',))[0]
     assert staff.post('/api/v1/workforce/rotations/apply', {'from': '2030-03-03', 'to': '2030-03-04'},
                       content_type=J).status_code == 403
+
+
+def _approve_swap(co, requester, colleague, day):
+    """An approved shift swap, applied as the workflow applies it (field/services.apply_swap_decision)."""
+    from types import SimpleNamespace
+
+    from hajiri.db.models import ShiftSwap
+    from hajiri.field.services import apply_swap_decision
+    s = ShiftSwap.objects.create(company=co, requester=requester, colleague=colleague, local_date=day, status='pending')
+    apply_swap_decision(str(s.pk), 'approved', SimpleNamespace(actor_id=None))
+
+
+def test_an_approved_swap_survives_a_rotation_reapply(co, hr, shifts):
+    """B9 (SS-1): the swapped cells are set by hand, so re-applying the rotation keeps them unless HR asks to replace
+    cells set by hand, and the preview shows that first."""
+    from hajiri.db.models import AuditLog
+    _, _, people = _four_crews(hr, shifts, co)
+    end = START + timedelta(days=7)
+    body = {'from': START.isoformat(), 'to': end.isoformat()}
+    _post(hr, '/api/v1/workforce/rotations/apply', {**body, 'dryRun': False}, 200)
+    a, b = people['A'][0], people['B'][0]
+    before = {e: Roster.objects.get(employee=e, local_date=START).shift_id for e in (a, b)}
+    assert before[a] != before[b]
+    _approve_swap(co, a, b, START)
+    swapped = {e: Roster.objects.get(employee=e, local_date=START) for e in (a, b)}
+    assert (swapped[a].shift_id, swapped[b].shift_id) == (before[b], before[a])
+    assert {swapped[a].source, swapped[b].source} == {'manual'}
+    assert AuditLog.objects.filter(action='shift_swap', table_name='roster').count() == 1
+
+    again = _post(hr, '/api/v1/workforce/rotations/apply', {**body, 'dryRun': False}, 200)
+    assert again['skipped']['manual'] == 2
+    assert {e: Roster.objects.get(employee=e, local_date=START).shift_id for e in (a, b)} == {a: before[b], b: before[a]}
+
+    preview = _post(hr, '/api/v1/workforce/rotations/apply', {**body, 'overwriteManual': True}, 200)
+    assert preview['written'] == 2 and {(c['employeeId'], c['date']) for c in preview['cells']} == {
+        (str(a.id), START.isoformat()), (str(b.id), START.isoformat())}
+    _post(hr, '/api/v1/workforce/rotations/apply', {**body, 'dryRun': False, 'overwriteManual': True}, 200)
+    assert {e: Roster.objects.get(employee=e, local_date=START).shift_id for e in (a, b)} == before
+
+
+def test_a_swapped_cell_is_not_removed_as_stale_when_its_person_leaves_the_crew(co, hr, shifts):
+    """B9 (SS-1): taking someone out of their crew removes their rotation cells, not the swap they agreed."""
+    _, crews, people = _four_crews(hr, shifts, co)
+    end = START + timedelta(days=7)
+    body = {'from': START.isoformat(), 'to': end.isoformat(), 'dryRun': False}
+    _post(hr, '/api/v1/workforce/rotations/apply', body, 200)
+    a, b = people['A'][0], people['B'][0]
+    _approve_swap(co, a, b, START)
+    CrewMember.objects.filter(employee=a).delete()
+    done = _post(hr, '/api/v1/workforce/rotations/apply', body, 200)
+    assert done['removed'] > 0
+    assert Roster.objects.get(employee=a, local_date=START).source == 'manual'
+    assert not Roster.objects.filter(employee=a, local_date=START + timedelta(days=1)).exists()

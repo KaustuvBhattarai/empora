@@ -25,6 +25,7 @@ from django.db.models.functions import Cast
 
 from engines.bs_calendar import weekday_of
 
+from hajiri.attendance.repo import latest_days
 from hajiri.attendance.service import date_range, enqueue_recompute
 from hajiri.attendance.weekly_off import weekly_offs
 from hajiri.core.audit import audit
@@ -409,13 +410,15 @@ def publish_roster(user: AuthUser, body: dict) -> dict:
 # ---------------------------------------------------------------- assignments
 
 def assign_shift(user: AuthUser, body: dict) -> dict:
-    """Effective-dated: the person's shift from `from` onwards; later assignments are replaced."""
+    """Effective-dated: the person's shift from `from` onwards; later assignments are replaced. A start in the past
+    recalculates every day from `from` (or the join date, if later) to today (B6); days payroll has locked are left as
+    they are and counted in the answer."""
     _require_module(user, 'attendance')
     b = plain(validate(AssignIn, body))
     assert_not_self(user, b['employeeId'], 'someone else must change your own shift')
     cid = user.company_id
-    if not (Employee.objects.for_company(cid).filter(pk=b['employeeId']).exists()
-            and Shift.objects.for_company(cid).filter(pk=b['shiftId']).exists()):
+    emp = Employee.objects.for_company(cid).filter(pk=b['employeeId']).values('join_date').first()
+    if not (emp and Shift.objects.for_company(cid).filter(pk=b['shiftId']).exists()):
         raise NotFoundError('employee or shift not found')
     frm = date.fromisoformat(b['from'])
     with transaction.atomic():
@@ -427,10 +430,16 @@ def assign_shift(user: AuthUser, body: dict) -> dict:
         ShiftAssignment.objects.create(employee_id=b['employeeId'], shift_id=b['shiftId'], valid=DateRange(frm, None))
         audit('assign', 'shift_assignment', actor_id=user.id, row_id=b['employeeId'], after=b)
     today = _today()
-    if b['from'] <= today:
-        start = today if b['from'] < today else b['from']
-        enqueue_recompute([(b['employeeId'], d) for d in date_range(start, today)], 'shift_assigned')
-    return {'ok': True}
+    if b['from'] > today:
+        return {'ok': True, 'recalculated': 0, 'locked': 0}
+    start = max(b['from'], emp['join_date'].isoformat()) if emp['join_date'] else b['from']
+    if start > today:
+        return {'ok': True, 'recalculated': 0, 'locked': 0}
+    locked = set(latest_days().filter(employee_id=b['employeeId'], local_date__range=(start, today), locked_at__isnull=False)
+                 .values_list('local_date', flat=True))
+    days = [d for d in date_range(start, today) if date.fromisoformat(d) not in locked]
+    enqueue_recompute([(b['employeeId'], d) for d in days], 'shift_assigned')
+    return {'ok': True, 'recalculated': len(days), 'locked': len(locked)}
 
 
 # ---------------------------------------------------------------- shift CRUD

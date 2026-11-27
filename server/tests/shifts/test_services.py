@@ -35,7 +35,7 @@ def test_creates_a_night_shift_and_reports_crosses_midnight(demo, hr):
 
 def test_assigns_effective_dated_and_refuses_to_delete_a_shift_in_use(demo, hr):
     night = _night(hr)
-    assert svc.assign_shift(hr, {'employeeId': demo['ram'], 'shiftId': night, 'from': '2026-10-01'}) == {'ok': True}
+    assert svc.assign_shift(hr, {'employeeId': demo['ram'], 'shiftId': night, 'from': '2026-10-01'})['ok'] is True
     got = rows('SELECT shift_id, valid::text AS valid FROM shift_assignment WHERE employee_id = %s ORDER BY lower(valid)', [demo['ram']])
     assert len(got) == 2
     assert str(got[0]['shift_id']) == demo['shift_id'] and got[0]['valid'] == '[2026-01-01,2026-10-01)'

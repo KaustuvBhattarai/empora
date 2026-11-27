@@ -370,6 +370,11 @@ def _settlement_checks(company_id: str, run: dict, run_period: dict, pp: dict, b
                                     '(the leaver is paid by this settlement, not by the regular run)'})
 
 
+def _hours(minutes) -> str:
+    h, m = divmod(int(minutes), 60)
+    return f'{h} h {m:02d} min' if m else f'{h} h'
+
+
 def preflight(company_id: str, run: dict) -> dict:
     run_period = get_period(company_id, run['period_id'])
     # The days paid: the settled period for a final settlement, the run's own period otherwise.
@@ -484,6 +489,22 @@ def preflight(company_id: str, run: dict) -> dict:
                                         'recorded for each day. Hajiri did not pay this premium before; to leave it unpaid, set the '
                                         'night premium rate to 0 (or switch the night window off) in Settings > Attendance before '
                                         'calculating'})
+    if run['run_type'] in OT_RUNS:
+        # Overtime paid twice (B20): approved overtime from attendance and an OT one-time input are added together.
+        typed = {str(k): v for k, v in PayrollInput.objects.filter(run_id=run['id'], component_code='OT')
+                 .values('employee_id').annotate(total=Sum('amount')).values_list('employee_id', 'total')}
+        night_on = night_premium_on(company_id) if typed else False
+        both = []
+        for e in emps:
+            if e['id'] in typed and e['assignment']:
+                slips = payable_ot_slips(e['id'], p['start_ad'], p['end_ad'], bool(e['ot_eligible']), night=night_on)
+                minutes = sum(x['min'] for x in slips)
+                if minutes:
+                    both.append(f"{e['emp_code']}: {_hours(minutes)} of approved overtime and an OT input of NPR {typed[e['id']]}")
+        if both:
+            warnings.append({'code': 'ot_two_sources', 'count': len(both), 'employees': both,
+                             'message': 'These employees have approved overtime from attendance and an OT one-time input. '
+                                        'The run pays both; remove the input if it pays the same hours'})
     from hajiri.expenses.payroll import payout_preview, preview_message
     assigned = [e['id'] for e in emps if e['assignment']]
     payouts = payout_preview(company_id, run['id'], run['run_type'], assigned)
@@ -597,14 +618,17 @@ def compute_run(company_id: str, run_id: str, actor_id: str, override: dict | No
 
 _HALF_LEAVE = [{'kind': 'HalfDayLeave'}]
 _UNPAID = [{'kind': 'UnpaidLeave'}]
+_UNPAID_DAY_OFF = [{'kind': 'UnpaidDayOff'}]
 _ONE, _HALF = Value(Decimal('1')), Value(Decimal('0.5'))
-# Days of loss of pay in the attendance of the period: absences, half days and unpaid leave.
+# Days of loss of pay in the attendance of the period: absences, half days and unpaid leave, with the weekly offs and
+# holidays an unpaid leave charged (B8).
 LOSS_OF_PAY = Coalesce(Sum(Case(
     When(status=Day.ABSENT, flags__contains=_HALF_LEAVE, then=Case(When(flags__contains=_UNPAID, then=_ONE), default=_HALF)),
     When(status=Day.ABSENT, then=_ONE),
     When(status=Day.HALF_DAY, then=_HALF),
     When(status=Day.ON_LEAVE, flags__contains=_UNPAID, then=_ONE),
     When(status=Day.HALF_DAY_LEAVE, flags__contains=_UNPAID, then=_HALF),
+    When(status__in=(Day.WEEKLY_OFF, Day.HOLIDAY), flags__contains=_UNPAID_DAY_OFF, then=_ONE),
     default=Value(Decimal('0')), output_field=DecimalField())), Value(Decimal('0')), output_field=DecimalField())
 
 

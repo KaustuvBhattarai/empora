@@ -56,6 +56,11 @@ import { useQuery } from '../../lib/useQuery';
 import { SalarySheet } from './SalarySheet';
 import { RunHolds } from './compliance/RunHolds';
 
+// Heads the calculation works out itself and never adds a one-time amount to (server: payroll/services.py
+// IGNORES_INPUTS), and heads with a formula: an input on them would be ignored, so the server refuses it (B20).
+const IGNORES_INPUTS = new Set(['SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT', 'GROSS', 'TAXABLE', 'TDS', 'LOAN']);
+const takesInput = (c) => !IGNORES_INPUTS.has(c.code) && !c.formula;
+
 const ORDER = ['draft', 'preflight_failed', 'computed', 'reviewed', 'approved', 'locked', 'disbursed', 'filed'];
 const stepOf = (s) => ({ draft: 0, preflight_failed: 0, computed: 2, reviewed: 3, approved: 3, locked: 4, disbursed: 4, filed: 4 })[s] ?? 0;
 const RUN_TYPE_LABEL = {
@@ -1010,7 +1015,7 @@ export default function RunWizardPage() {
             value={inCode}
             onChange={(v) => v && setInCode(v)}
             data={(comps.data?.components ?? [])
-              .filter((c) => c.active && c.type !== 'statistical')
+              .filter((c) => c.active && c.type !== 'statistical' && takesInput(c))
               .map((c) => ({ value: c.code, label: `${c.code}, ${c.name_en} (${c.type})` }))}
             searchable
           />

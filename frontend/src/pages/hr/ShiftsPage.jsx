@@ -285,8 +285,10 @@ export default function ShiftsPage() {
               onClick={async () => {
                 if (!assign || !assignEmp || !assignFrom) return;
                 try {
-                  await shiftApi.assign(assignEmp, assign.id, assignFrom);
-                  toast.ok('Shift assigned.');
+                  const r = await shiftApi.assign(assignEmp, assign.id, assignFrom);
+                  const past = r?.recalculated ? ` ${r.recalculated} day(s) are being recalculated.` : '';
+                  const kept = r?.locked ? ` ${r.locked} day(s) locked by payroll were left as they are.` : '';
+                  toast.ok(`Shift assigned.${past}${kept}`);
                   setAssign(null);
                   await q.reload();
                 } catch (e) {

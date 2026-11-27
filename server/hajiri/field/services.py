@@ -225,10 +225,16 @@ def apply_swap_decision(object_id: str, state: str, ctx=None) -> None:
                 raise ConflictError('attendance for that day is locked by payroll')
         a = effective_shift(req, day)
         b = effective_shift(col, day)
-        Roster.objects.bulk_create([Roster(employee_id=req, local_date=day, shift_id=b['shiftId']),
-                                    Roster(employee_id=col, local_date=day, shift_id=a['shiftId'])],
-                                   update_conflicts=True, unique_fields=['employee', 'local_date'], update_fields=['shift'])
+        # Both cells are set by hand ('manual'), so re-applying a rotation over the day keeps the swap (B9): a cell
+        # that came from a pattern would otherwise keep source 'pattern' and be rewritten or removed as stale.
+        Roster.objects.bulk_create([Roster(employee_id=req, local_date=day, shift_id=b['shiftId'], source=Roster.Source.MANUAL),
+                                    Roster(employee_id=col, local_date=day, shift_id=a['shiftId'], source=Roster.Source.MANUAL)],
+                                   update_conflicts=True, unique_fields=['employee', 'local_date'],
+                                   update_fields=['shift', 'source'])
         enqueue_recompute([(req, day), (col, day)], 'shift_swap')
+        audit('shift_swap', 'roster', actor_id=getattr(ctx, 'actor_id', None), row_id=str(s.pk),
+              after={'localDate': day, 'cells': [{'employeeId': req, 'shiftId': b['shiftId']},
+                                                 {'employeeId': col, 'shiftId': a['shiftId']}]})
     Swap.objects.filter(pk=s.pk).update(status=state, decided_at=Now())
     for emp in (req, col):
         user_id = user_id_for_employee(emp)

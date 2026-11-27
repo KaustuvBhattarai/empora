@@ -15,6 +15,7 @@ from django.db.models.functions import Coalesce, Now
 from engines.bs_calendar import BsRangeError, ad_to_bs
 from engines.payroll import formula_references, validate_formula
 from engines.payroll.numeric import ENGINE_CONTEXT, D, ceil
+from engines.payroll.compute import BUILTIN, ONE_TIME_BUILTIN
 
 from hajiri.core.audit import audit
 from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_manages, assert_not_self, company_id_of, has_module
@@ -902,6 +903,9 @@ def add_inputs(user: AuthUser, id_: str, body: dict) -> dict:
             .values_list('id', flat=True)}
     for i in b['inputs']:
         assert_not_self(user, i['employeeId'], 'another HR or payroll user must add pay inputs for you')
+    if len(mine) == len({i['employeeId'] for i in b['inputs']}):
+        # After the scope and company checks, so those keep their own answers (B20).
+        _check_input_heads(cid, run, b['inputs'])
     with transaction.atomic():
         rows = [PayrollInput(run_id=run['id'], employee_id=i['employeeId'], component_code=i['componentCode'], amount=i['amount'],
                              note=i.get('note'), created_by_id=user.id) for i in b['inputs'] if i['employeeId'] in mine]
@@ -934,6 +938,49 @@ def _check_input_amounts(cid: str, lines: list[dict]) -> set[str]:
                 raise BadRequestError(f"input amounts must be positive ({i['componentCode']} does not allow negative amounts; "
                                       'only earnings marked for reversals do, such as ARREARS)')
     return reversible
+
+
+# Built-in heads the engine works out itself and never adds a one-time amount to (engines/payroll/compute.py): SSF,
+# PF, gratuity, CIT, TDS, loan recovery and the totals. OT, FESTIVAL and LEAVE_ENCASH do take one-time amounts.
+IGNORES_INPUTS = BUILTIN - ONE_TIME_BUILTIN
+
+
+def _check_input_heads(cid: str, run: dict, lines: list[dict]) -> None:
+    """Refuse, all or nothing, every line the calculation would ignore (B20): an employee the run does not pay or who
+    has no salary for its period, a head outside the employee's salary structure for the period, a head worked out by
+    a formula, and the built-ins above. Each refused line is listed with its reason in `details`."""
+    p = svc.pay_period(cid, run, svc.get_period(cid, run['period_id']))
+    wanted = {i['employeeId'] for i in lines}
+    emps = {e['id']: e for e in svc.active_employees(cid, p, run) if e['id'] in wanted}
+    codes = {str(i): c for i, c in Employee.objects.for_company(cid).filter(pk__in=wanted).values_list('id', 'emp_code')}
+    heads: dict[str, dict[str, dict]] = {}
+    refused = []
+    for n, i in enumerate(lines, start=1):
+        emp, code = emps.get(i['employeeId']), i['componentCode']
+        reason = None
+        if emp is None:
+            reason = 'this run does not pay this employee (not employed in its period, or paid by a final settlement)'
+        elif not emp['assignment']:
+            reason = 'this employee has no salary assignment for the period'
+        else:
+            sv = str(emp['assignment']['structure_version_id'])
+            if sv not in heads:
+                heads[sv] = {c['code']: c for c in svc.components_for(cid, sv)}
+            head = heads[sv].get(code)
+            if head is None:
+                reason = "not in this employee's salary structure"
+            elif head['formula']:
+                reason = 'worked out by a formula, so a one-time amount would be ignored'
+            elif code in IGNORES_INPUTS:
+                reason = 'worked out by Hajiri, so a one-time amount would be ignored'
+        if reason:
+            refused.append({'line': n, 'employeeId': i['employeeId'], 'employeeCode': codes.get(i['employeeId']),
+                            'code': code, 'reason': reason})
+    if refused:
+        first = '; '.join(f"line {r['line']}, {r['employeeCode'] or r['employeeId']} {r['code']}: {r['reason']}" for r in refused[:3])
+        more = f' (and {len(refused) - 3} more)' if len(refused) > 3 else ''
+        raise BadRequestError(f'{len(refused)} input{"s" if len(refused) != 1 else ""} would be ignored by the calculation, '
+                              f'so nothing was saved: {first}{more}', details=refused)
 
 
 INPUT_FIELDS = ('id', 'employee_id', 'component_code', 'amount', 'note')

@@ -32,7 +32,7 @@ from hajiri.core.errors import BadRequestError, ForbiddenError
 from hajiri.core.scoping import exists_in_company
 from hajiri.core.validation import plain, validate
 from hajiri.db.models import (
-    AttendanceDay, Branch, Employee, EmployeeAssignment, EmployeeExit, LeaveLedger, OrgUnit, OtSlip, PayrollRun, Payslip,
+    AttendanceDay, Branch, CareerEvent, Employee, EmployeeAssignment, EmployeeExit, LeaveLedger, OrgUnit, OtSlip, PayrollRun, Payslip,
 )
 
 from .serializers import InsightsFilterIn
@@ -121,17 +121,35 @@ def _employee_exit_column() -> str | None:
     return next((c for c in EXIT_COLUMNS if c in cols), None)
 
 
-def exit_reason_source():
-    """
-    The exit kind of each employee as an expression on Employee: an exit-reason column on employee when the install
-    added one, otherwise the kind of the employee's exit record (resignation, termination, ...).
-    """
+def leaver_classes(ids: list[str]) -> dict[str, str]:
+    """Voluntary or involuntary (or 'other', from an install's own reason column) for each leaver, in this order (B15):
+    1. an exit-reason column the install added to employee;
+    2. the `voluntary` flag HR records on the latest accepted or completed exit (a rejected, withdrawn or cancelled
+       exit decides nothing);
+    3. the type of the latest applied separation career event (a resignation or a transfer to a sister company is the
+       person's own move; any other type is involuntary).
+    A leaver with none of these is left out, and counts as "not recorded"."""
+    out: dict[str, str] = {}
+    if not ids:
+        return out
     col = _employee_exit_column()
     if col:
         qn = connection.ops.quote_name
-        # Raw SQL: the column is optional and added outside the models, so the ORM has no field for it.
-        return RawSQL(f'{qn(Employee._meta.db_table)}.{qn(col)}::text', (), output_field=TextField())
-    return Subquery(EmployeeExit.objects.filter(employee=OuterRef('pk')).values('kind')[:1], output_field=TextField())
+        for pk, kind in Employee.objects.filter(pk__in=ids).annotate(
+                k=RawSQL(f'{qn(Employee._meta.db_table)}.{qn(col)}::text', (), output_field=TextField())).values_list('pk', 'k'):
+            if cls := classify_exit(kind):
+                out[str(pk)] = cls
+    for pk, voluntary in (EmployeeExit.objects.filter(employee_id__in=ids, status__in=(EmployeeExit.Status.ACCEPTED,
+                                                                                       EmployeeExit.Status.COMPLETED))
+                          .order_by('employee_id', '-created_at').values_list('employee_id', 'voluntary')):
+        out.setdefault(str(pk), 'voluntary' if voluntary else 'involuntary')
+    for pk, details in (CareerEvent.objects.filter(employee_id__in=ids, kind=CareerEvent.Kind.SEPARATION,
+                                                   status=CareerEvent.Status.APPLIED)
+                        .order_by('employee_id', '-effective_date', '-created_at').values_list('employee_id', 'details')):
+        kind = (details or {}).get('separationType')
+        if kind:
+            out.setdefault(str(pk), 'voluntary' if classify_exit(kind) == 'voluntary' else 'involuntary')
+    return out
 
 
 def classify_exit(kind: str | None) -> str | None:
@@ -293,12 +311,15 @@ def compute_insights(f: dict) -> dict:
     people_qs = _employees(f)
     people = people_qs.values('pk')
     emps = []
-    for e in people_qs.annotate(exit_kind=exit_reason_source()).values('id', 'gender', 'dob', 'joined', 'exited', 'status', 'unit_name', 'branch_name', 'placed_unit', 'placed_branch', 'exit_kind'):
+    for e in people_qs.values('id', 'gender', 'dob', 'joined', 'exited', 'status', 'unit_name', 'branch_name', 'placed_unit', 'placed_branch'):
         emps.append({'id': str(e['id']), 'gender': e['gender'], 'dob': _iso(e['dob']), 'joined': _iso(e['joined']),
                      'exited': _iso(e['exited']), 'status': e['status'], 'unit': e['unit_name'],
-                     'branch': e['branch_name'], 'exit_kind': e['exit_kind'],
+                     'branch': e['branch_name'],
                      'unit_id': str(e['placed_unit']) if e['placed_unit'] else None,
                      'branch_id': str(e['placed_branch']) if e['placed_branch'] else None})
+    leaver_class = leaver_classes([e['id'] for e in emps if e['exited']])
+    for e in emps:
+        e['exit_class'] = leaver_class.get(e['id'])
 
     def active_at(ad: str) -> list[dict]:
         return [e for e in emps if e['joined'] <= ad and (not e['exited'] or e['exited'] > ad)]
@@ -317,18 +338,22 @@ def compute_insights(f: dict) -> dict:
             'month': m['key'], 'label': m['label'], 'short': m['short'], 'headcount': end, 'joins': joins,
             'exits': len(exit_rows), 'net': joins - len(exit_rows),
             'attritionPct': round_half_up(len(exit_rows) / avg_hc * 100, 2) if avg_hc > 0 else 0,
-            'voluntary': sum(1 for e in exit_rows if classify_exit(e['exit_kind']) == 'voluntary'),
-            'involuntary': sum(1 for e in exit_rows if classify_exit(e['exit_kind']) == 'involuntary'),
+            'voluntary': sum(1 for e in exit_rows if e['exit_class'] == 'voluntary'),
+            'involuntary': sum(1 for e in exit_rows if e['exit_class'] == 'involuntary'),
+            'other': sum(1 for e in exit_rows if e['exit_class'] == 'other'),
+            'notRecorded': sum(1 for e in exit_rows if e['exit_class'] is None),
         })
     total_exits = sum(h['exits'] for h in headcount)
     avg_monthly = sum(h['attritionPct'] for h in headcount) / len(headcount)
-    with_reason = [e for e in emps if e['exited'] and first['startAd'] <= e['exited'] <= last['endAd'] and classify_exit(e['exit_kind'])]
+    leavers = [e for e in emps if e['exited'] and first['startAd'] <= e['exited'] <= last['endAd']]
+    with_reason = [e for e in leavers if e['exit_class']]
     attrition = {
         'exits': total_exits, 'monthlyAvgPct': round_half_up(avg_monthly, 2), 'annualisedPct': round_half_up(avg_monthly * 12, 1),
         'split': {
-            'voluntary': sum(1 for e in with_reason if classify_exit(e['exit_kind']) == 'voluntary'),
-            'involuntary': sum(1 for e in with_reason if classify_exit(e['exit_kind']) == 'involuntary'),
-            'other': sum(1 for e in with_reason if classify_exit(e['exit_kind']) == 'other'),
+            'voluntary': sum(1 for e in with_reason if e['exit_class'] == 'voluntary'),
+            'involuntary': sum(1 for e in with_reason if e['exit_class'] == 'involuntary'),
+            'other': sum(1 for e in with_reason if e['exit_class'] == 'other'),
+            'notRecorded': len(leavers) - len(with_reason),
         } if with_reason else None,
     }
 
@@ -540,7 +565,8 @@ def _c(*pairs) -> list[dict]:
 DATASETS: dict[str, dict] = {
     'headcount': {'file': 'headcount', 'rows': lambda i: i['headcount'], 'columns': _c(
         ('label', 'Month'), ('headcount', 'Headcount at month end'), ('joins', 'Joined'), ('exits', 'Left'), ('net', 'Net change'),
-        ('attritionPct', 'Attrition %'), ('voluntary', 'Voluntary exits'), ('involuntary', 'Involuntary exits'))},
+        ('attritionPct', 'Attrition %'), ('voluntary', 'Voluntary exits'), ('involuntary', 'Involuntary exits'),
+        ('other', 'Other exits'), ('notRecorded', 'Exits with no reason recorded'))},
     'tenure': {'file': 'tenure', 'rows': lambda i: i['tenure'], 'columns': _c(('label', 'Tenure'), ('count', 'Employees'))},
     'age': {'file': 'age', 'rows': lambda i: i['age'], 'columns': _c(('label', 'Age'), ('count', 'Employees'))},
     'gender': {'file': 'gender', 'rows': lambda i: i['gender'], 'columns': _c(('label', 'Gender'), ('count', 'Employees'))},
