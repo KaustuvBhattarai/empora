@@ -156,11 +156,13 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
         stored = {(r['employee_id'], r['local_date']): r for r in days.filter(employee_id__in=ids, local_date__range=(start, end))
                   .values('employee_id', 'local_date', 'status', 'first_in', 'last_out', 'worked_min', 'break_min', 'ot_min',
                           'late_min')}
-        leave = list(LeaveRequest.objects.filter(employee_id__in=ids, status=LeaveRequest.Status.APPROVED, from_date__lte=end,
-                                                 to_date__gte=start).values('employee_id', 'from_date', 'to_date', 'leave_type__code'))
+        leave_of: dict = {}            # per employee, so each row looks only at that person's leave (PERF-004)
+        for lv in LeaveRequest.objects.filter(employee_id__in=ids, status=LeaveRequest.Status.APPROVED, from_date__lte=end,
+                                              to_date__gte=start).values('employee_id', 'from_date', 'to_date', 'leave_type__code'):
+            leave_of.setdefault(lv['employee_id'], []).append(lv)
         out = []
         for e in people:
-            mine = [lv for lv in leave if lv['employee_id'] == e['id']]
+            mine = leave_of.get(e['id'], [])
             d = start
             while d <= end:
                 v = stored.get((e['id'], d)) or {}

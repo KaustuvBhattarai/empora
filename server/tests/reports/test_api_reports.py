@@ -65,6 +65,19 @@ def test_monthly_register_covers_every_bs_day_and_exports_csv_with_a_bom(t):
                                      'Late (min),Leave,Status')
 
 
+def test_register_shows_each_persons_approved_leave_on_their_own_days(t, demo):
+    from hajiri.leave.services import leave_type_by_code
+    code = {c: str(leave_type_by_code(demo['company_id'], c)['id']) for c in ('SICK', 'CASUAL')}
+    for emp, kind, lo, hi, status in ((demo['ram'], 'SICK', '2026-08-19', '2026-08-20', 'approved'),
+                                      (demo['sita'], 'CASUAL', '2026-08-20', '2026-08-20', 'approved'),
+                                      (demo['sita'], 'SICK', '2026-08-21', '2026-08-21', 'pending')):
+        execute("""INSERT INTO leave_request (employee_id, leave_type_id, from_date, to_date, days_requested, status)
+                   VALUES (%s, %s, %s, %s, 1, %s)""", [emp, code[kind], lo, hi, status])
+    rows = get(f'{R}/register', t['hr'], bsYear=2083, bsMonth=5).json()['rows']
+    assert {(r['emp_code'], r['ad_date']): r['leave'] for r in rows if r['leave']} == {
+        ('E002', '2026-08-19'): 'SICK', ('E002', '2026-08-20'): 'SICK', ('E001', '2026-08-20'): 'CASUAL'}
+
+
 def test_every_attendance_report_answers_for_hr_and_employees_are_denied(t):
     for path, q in (('daily', {'date': '2026-08-17'}), ('late-early', {'from': '2026-08-17', 'to': '2026-08-18'}),
                     ('headcount', {}), ('exceptions-summary', {'from': '2026-08-17', 'to': '2026-08-18'}), ('devices', {}),
