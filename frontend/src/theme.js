@@ -1,6 +1,23 @@
 import { Badge, Checkbox, createTheme, Indicator, Pagination, Radio, rem, SegmentedControl, Stepper, Tabs, Timeline } from '@mantine/core';
 
 /**
+ * How a dialog comes and goes: it rises a little as it fades in on a wide screen, and slides up from the foot of a
+ * phone as a sheet (styles.css sets --hj-sheet-from to 100% there and docks the dialog to the bottom edge).
+ */
+/**
+ * A dialog's title bar is a <header> inside the dialog's <section role="dialog">. A role on the section takes away
+ * what would otherwise make the header part of it, so assistive technology (and axe) read it as a second banner
+ * beside the app's toolbar. It is only the dialog's title and close button: no landmark.
+ */
+const DIALOG_HEADER = { role: 'none' };
+
+const SHEET = {
+  in: { opacity: 1, transform: 'translateY(0)' },
+  out: { opacity: 0, transform: 'translateY(var(--hj-sheet-from, 14px))' },
+  transitionProperty: 'opacity, transform',
+};
+
+/**
  * Hajiri's design tokens (docs/design-system.md). The visual language follows Apple's Human Interface Guidelines:
  * system colours, the system type scale, capsule controls, and glass for the navigation layer only.
  *
@@ -225,10 +242,16 @@ export function createHajiriTheme(accent = DEFAULT_ACCENT) {
           centered: true,
           overlayProps: { color: '#000000', backgroundOpacity: 0.4 },
           closeButtonProps: { 'aria-label': 'Close' },
+          transitionProps: { transition: SHEET, duration: 260, timingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+          attributes: { header: DIALOG_HEADER },
         },
       },
       Drawer: {
-        defaultProps: { overlayProps: { color: '#000000', backgroundOpacity: 0.4 }, closeButtonProps: { 'aria-label': 'Close' } },
+        defaultProps: {
+          overlayProps: { color: '#000000', backgroundOpacity: 0.4 },
+          closeButtonProps: { 'aria-label': 'Close' },
+          attributes: { header: DIALOG_HEADER },
+        },
       },
       Popover: { defaultProps: { radius: 'lg', shadow: 'md' } },
       Menu: { defaultProps: { radius: 'lg', shadow: 'md' } },

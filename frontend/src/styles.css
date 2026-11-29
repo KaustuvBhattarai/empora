@@ -3104,3 +3104,130 @@ button.hj-chart-hit {
   outline: 2px solid var(--mantine-primary-color-filled);
   outline-offset: -2px;
 }
+
+/* ---------------------------------------------------------------------------------------------------------------------
+   Calm and premium: shared motion, depth and figures (docs/design-system.md, "Motion and depth"). Pages build on these
+   instead of inventing their own timings and shadows.
+   ------------------------------------------------------------------------------------------------------------------ */
+
+/* A headline figure: large, tight and in proportional digits (a column of figures keeps tabular ones). */
+.hj-figure {
+  font-weight: 600;
+  letter-spacing: -0.035em;
+  line-height: 1;
+  font-variant-numeric: proportional-nums;
+}
+
+/* A card that opens something rises a little under the pointer and settles when pressed. */
+.hj-lift {
+  transition:
+    transform 220ms var(--hj-ease-out),
+    box-shadow 220ms var(--hj-ease-out);
+}
+.hj-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--hj-shadow-float);
+}
+.hj-lift:active {
+  transform: translateY(0) scale(0.995);
+}
+
+/* Rings (components/visual/Ring): arcs grow in and glide to new values. */
+.hj-ring {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+}
+.hj-ring svg {
+  display: block;
+}
+.hj-ring-arc {
+  transition:
+    stroke-dasharray 900ms var(--hj-ease-out),
+    stroke-dashoffset 900ms var(--hj-ease-out),
+    opacity 160ms linear;
+}
+.hj-ring-centre {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+
+/* Placeholders while loading: a soft band of light passes over them instead of a blink. */
+.mantine-Skeleton-root[data-animate]::after {
+  background: linear-gradient(100deg, var(--hj-fill) 30%, var(--hj-fill-strong) 50%, var(--hj-fill) 70%);
+  background-size: 220% 100%;
+  animation: hj-shimmer 1700ms var(--hj-ease) infinite;
+}
+@keyframes hj-shimmer {
+  from {
+    background-position: 110% 0;
+  }
+  to {
+    background-position: -110% 0;
+  }
+}
+
+/* A success mark that draws itself (a punch saved, a request sent): an SVG path with pathLength="1". */
+.hj-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: hj-draw 520ms var(--hj-ease-out) 80ms forwards;
+}
+@keyframes hj-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* Dialogs slide up from the foot of a phone as a sheet with a grabber; elsewhere they rise a little as they fade in
+   (the transition is the Modal default in theme.js and moves by --hj-sheet-from). */
+:root {
+  --hj-sheet-from: 14px;
+}
+@media (max-width: 36em) {
+  :root {
+    --hj-sheet-from: 100%;
+  }
+  .mantine-Modal-inner:has(> .mantine-Modal-content:not([data-full-screen])) {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+  .mantine-Modal-content:not([data-full-screen]) {
+    flex: 0 0 100% !important;
+    max-width: 100% !important;
+    max-height: calc(100dvh - 24px) !important;
+    border-radius: 22px 22px 0 0 !important;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .mantine-Modal-content:not([data-full-screen])::before {
+    content: '';
+    display: block;
+    width: 36px;
+    height: 5px;
+    margin: 8px auto 0;
+    border-radius: 3px;
+    background: var(--hj-fill-strong);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hj-lift,
+  .hj-lift:hover,
+  .hj-lift:active {
+    transform: none;
+  }
+  .hj-ring-arc {
+    transition: none;
+  }
+  .mantine-Skeleton-root[data-animate]::after {
+    animation: none;
+  }
+  .hj-draw {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}

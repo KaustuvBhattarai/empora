@@ -107,6 +107,29 @@ export function Layout() {
     if (Date.now() - lastCounts.current > REFRESH_MS / 2) void loadCounts.current();
   }, [loc.pathname]);
 
+  // A new page fades up into place (it is not re-mounted, so a hub keeps its state between tabs). Not on the first
+  // load, and not when the device asks for reduced motion.
+  const page = useRef(null);
+  const firstShow = useRef(true);
+  useEffect(() => {
+    if (firstShow.current) {
+      firstShow.current = false;
+      return;
+    }
+    const el = page.current;
+    if (!el || typeof el.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    el.animate(
+      [
+        { opacity: 0, transform: 'translateY(6px)' },
+        { opacity: 1, transform: 'none' },
+      ],
+      {
+        duration: 280,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      },
+    );
+  }, [loc.pathname]);
+
   // After a move inside the app, focus goes to the new page's heading, so a screen reader announces it and Tab starts
   // from the page, not the menu (UX-011). Not on the first page load (the first Tab reaches "Skip to content"), and not
   // when focus is still on something inside the page (a tab, a filter), which a move between tabs keeps.
@@ -240,7 +263,7 @@ export function Layout() {
           {/* A page that fails to render shows a panel here; the menu and toolbar keep working (UX-001). */}
           <ErrorBoundary resetKey={loc.pathname}>
             <Suspense fallback={<PageLoader />}>
-              <div className="hj-page">
+              <div className="hj-page" ref={page}>
                 <Outlet />
               </div>
               <PopupNotices />
