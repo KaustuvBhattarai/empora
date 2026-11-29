@@ -91,6 +91,20 @@ def test_branches_and_org_units(tok, demo):
     assert send('post', f'{S}/org-units', tok['emp'], {'kind': 'team', 'code': 'X', 'nameEn': 'X'}).status_code == 403
 
 
+
+def test_attendance_admins_read_branches_and_org_units_but_change_neither(tok, login_as):
+    """Leave -> Leave requests belongs to attendance admins and filters by branch and department, and the kiosk set-up
+    ties each kiosk to a branch: both lists are theirs to read. Creating and changing them stays with HR."""
+    aa = login_as(['attendance_admin']).token
+    assert send('post', f'{S}/org-units', tok['hr'], {'kind': 'department', 'code': 'OPS', 'nameEn': 'Operations'}).status_code == 201
+    assert get(f'{S}/branches', aa).status_code == 200
+    units = get(f'{S}/org-units', aa)
+    assert units.status_code == 200 and 'OPS' in [u['code'] for u in units.json()['orgUnits']]
+    assert send('post', f'{S}/org-units', aa, {'kind': 'team', 'code': 'X', 'nameEn': 'X'}).status_code == 403
+    assert send('post', f'{S}/branches', aa, {'code': 'X', 'nameEn': 'X'}).status_code == 403
+    refused = get(f'{S}/org-units', tok['emp'])
+    assert refused.status_code == 403 and refused.json() == {'error': 'requires role hr or admin'}
+
 def test_preview_reports_proposed_vs_current_without_writing(tok):
     before = one('SELECT count(*)::int AS n FROM attendance_day')['n']
     r = send('post', f'{S}/preview/attendance', tok['hr'], {'policy': {'otMinThresholdMin': 0}, 'from': '2026-09-21', 'to': '2026-09-22'})

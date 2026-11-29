@@ -278,7 +278,11 @@ ORG_FIELDS = ('id', 'branch_id', 'parent_id', 'kind', 'code', 'name_en', 'name_n
 
 
 def list_org_units(user: AuthUser) -> list[dict]:
-    cid = _hr(user)
+    # Attendance admins read the list too, as they do branches: Leave -> Leave requests is theirs, and it filters by
+    # department. Creating and changing units stays with HR.
+    if not has_role(user, 'hr', 'attendance_admin'):
+        raise ForbiddenError('requires role hr or admin')
+    cid = company_id_of(user)
     return list(OrgUnit.objects.for_company(cid).order_by('code').values(*ORG_FIELDS))
 
 
