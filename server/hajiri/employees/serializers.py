@@ -86,6 +86,14 @@ class EmployeeListQuery(serializers.Serializer):
     exitedTo = IsoDateField(required=False)
     # On the books on that day: joined by then and not yet left (Insights' headcount at a month end).
     activeOn = IsoDateField(required=False)
+    # The employees page (UX-008, PERF-004): one page, sorted by a column, with the total. Without `page` the whole list
+    # comes back as before, which the pickers that load everyone once rely on.
+    page = serializers.IntegerField(required=False, min_value=1, max_value=1_000_000)
+    pageSize = serializers.IntegerField(required=False, min_value=1, max_value=200)
+    sort = serializers.ChoiceField(('code', 'name', 'joined', 'left', 'status'), required=False)
+    order = serializers.ChoiceField(('asc', 'desc'), required=False)
+    # The filtered list as a CSV download, streamed and audited.
+    format = serializers.ChoiceField(('csv',), required=False)
 
     def validate(self, attrs):
         for a, b in (('joinedFrom', 'joinedTo'), ('exitedFrom', 'exitedTo')):

@@ -3069,3 +3069,28 @@ button.hj-chart-hit {
   outline: 2px solid var(--hj-accent-fill);
   outline-offset: 2px;
 }
+
+/* Sortable column headers (UX-008): the header text is the button; the chevron shows the order, a faint one that the
+   column can be sorted. */
+.hj-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font: inherit;
+  color: inherit;
+  border-radius: 6px;
+  text-align: inherit;
+}
+.hj-sort[data-end] {
+  flex-direction: row-reverse;
+}
+.hj-sort:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+.hj-sort .hj-sort-idle {
+  color: var(--hj-text-3);
+}
+.hj-sort:hover .hj-sort-idle {
+  color: inherit;
+}

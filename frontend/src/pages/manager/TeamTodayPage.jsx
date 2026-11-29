@@ -114,6 +114,8 @@ export default function TeamTodayPage() {
       <DataTable
         rows={rows}
         rowKey={(r) => r.employee_id}
+        caption="Team today"
+        pageSize={50}
         loading={q.loading}
         error={q.error}
         emptyTitle={filter === 'all' ? 'No one on your team yet' : 'No one matches this filter'}
@@ -122,6 +124,7 @@ export default function TeamTodayPage() {
           {
             key: 'emp',
             header: 'Name',
+            sortValue: (r) => r.name_en,
             render: (r) => (
               <Group gap="sm" wrap="nowrap">
                 {r.photo_id ? (
@@ -148,6 +151,7 @@ export default function TeamTodayPage() {
           {
             key: 'status',
             header: 'Status',
+            sortValue: (r) => r.status ?? (r.first_in ? 'Present' : null),
             render: (r) => (
               <StatusBadge
                 status={
@@ -159,11 +163,24 @@ export default function TeamTodayPage() {
               />
             ),
           },
-          { key: 'in', header: 'First in', align: 'right', render: (r) => <span className="num">{fmtTime(r.first_in)}</span> },
-          { key: 'out', header: 'Last out', align: 'right', render: (r) => <span className="num">{fmtTime(r.last_out)}</span> },
+          {
+            key: 'in',
+            header: 'First in',
+            align: 'right',
+            sortValue: (r) => r.first_in,
+            render: (r) => <span className="num">{fmtTime(r.first_in)}</span>,
+          },
+          {
+            key: 'out',
+            header: 'Last out',
+            align: 'right',
+            sortValue: (r) => r.last_out,
+            render: (r) => <span className="num">{fmtTime(r.last_out)}</span>,
+          },
           {
             key: 'breaks',
             header: 'Breaks',
+            sortValue: (r) => r.break_min || null,
             align: 'right',
             render: (r) => <span className="num">{r.break_min ? minutesToHm(r.break_min) : '—'}</span>,
           },
@@ -171,6 +188,8 @@ export default function TeamTodayPage() {
             key: 'worked',
             header: 'Worked',
             align: 'right',
+            sortValue: (r) => r.worked_min ?? null,
+            sortFirst: 'desc',
             render: (r) => (
               <span className="num">
                 {r.first_in && !r.last_out && isToday ? (

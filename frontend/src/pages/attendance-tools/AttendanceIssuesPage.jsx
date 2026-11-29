@@ -141,6 +141,8 @@ export default function AttendanceIssuesPage() {
       <DataTable
         rows={rows}
         rowKey={(r) => r.employeeId}
+        caption="Attendance issues"
+        pageSize={50}
         loading={q.loading}
         error={q.error}
         emptyTitle={show ? 'Nobody to show' : 'No attendance issues'}
@@ -153,6 +155,7 @@ export default function AttendanceIssuesPage() {
           {
             key: 'emp',
             header: 'Name',
+            sortValue: (r) => r.name,
             sticky: true,
             render: (r) => (
               <div>
@@ -168,6 +171,8 @@ export default function AttendanceIssuesPage() {
           {
             key: 'missing',
             header: 'Missing punch',
+            sortValue: (r) => r.missing.length || null,
+            sortFirst: 'desc',
             render: (r) =>
               r.missing.length ? (
                 <Tooltip multiline w={260} label={list(r.missing)}>
@@ -184,6 +189,8 @@ export default function AttendanceIssuesPage() {
           {
             key: 'absent',
             header: 'Absent, no request',
+            sortValue: (r) => r.absent.length || null,
+            sortFirst: 'desc',
             render: (r) =>
               r.absent.length ? (
                 <Tooltip multiline w={260} label={list(r.absent)}>
@@ -200,6 +207,8 @@ export default function AttendanceIssuesPage() {
           {
             key: 'pending',
             header: 'Waiting for approval',
+            sortValue: (r) => r.pending.length || null,
+            sortFirst: 'desc',
             render: (r) =>
               r.pending.length ? (
                 <Stack gap={4}>{r.pending.map(pending)}</Stack>

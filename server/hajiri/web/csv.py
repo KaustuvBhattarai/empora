@@ -7,9 +7,9 @@ import io
 import re
 import unicodedata
 from datetime import date, datetime, timezone
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Iterable, Iterator, Mapping, Sequence
 
-from django.http import HttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 
 _NUMBER = re.compile(r'^-?\d+(\.\d+)?$')
 _TRIGGERS = frozenset('=+-@')
@@ -80,5 +80,23 @@ def to_csv(columns: Sequence[Mapping[str, str]], rows: Iterable[Mapping[str, Any
 def csv_response(filename: str, columns: Sequence[Mapping[str, str]], rows: Iterable[Mapping[str, Any]]) -> HttpResponse:
     name = filename if filename.endswith('.csv') else f'{filename}.csv'
     resp = HttpResponse(to_csv(columns, rows), content_type='text/csv; charset=utf-8')
+    resp['Content-Disposition'] = f'attachment; filename="{name}"'
+    return resp
+
+
+def csv_lines(columns: Sequence[Mapping[str, str]], rows: Iterable[Mapping[str, Any]]) -> Iterator[str]:
+    """The lines of to_csv one at a time (the BOM with the header line), so a large export is never held whole."""
+    yield '\ufeff' + _line([cell_text(c['header']) for c in columns])
+    for r in rows:
+        cells = [cell_text(r.get(c['key'])) for c in columns]
+        yield '\r\n' if len(cells) == 1 and cells[0] == '' else _line(cells)
+
+
+def stream_csv_response(filename: str, columns: Sequence[Mapping[str, str]],
+                        rows: Iterable[Mapping[str, Any]]) -> StreamingHttpResponse:
+    """A CSV download written while it is sent (PERF-004): rows come from a database cursor in chunks, so memory stays
+    flat however many there are. The bytes are the same as csv_response's."""
+    name = filename if filename.endswith('.csv') else f'{filename}.csv'
+    resp = StreamingHttpResponse(csv_lines(columns, rows), content_type='text/csv; charset=utf-8')
     resp['Content-Disposition'] = f'attachment; filename="{name}"'
     return resp

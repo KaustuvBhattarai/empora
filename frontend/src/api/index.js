@@ -19,6 +19,8 @@ export const auth = {
 
 export const employees = {
   list: (q) => get('/employees', q),
+  // The filtered, sorted list as a CSV (streamed by the server and audited there).
+  exportCsv: (q) => download(`/employees${qs({ ...q, page: undefined, pageSize: undefined, format: 'csv' })}`, 'employees.csv'),
   get: (id) => get(`/employees/${id}`),
   sensitive: (id) => get(`/employees/${id}/sensitive`),
   create: (b) => post('/employees', b),

@@ -13,11 +13,12 @@ from django.db import IntegrityError, transaction
 from django.db.backends.postgresql.psycopg_any import DateRange
 from django.db.models import (BooleanField, Case, DateField, ExpressionWrapper, F, FilteredRelation, Func, OuterRef, Q,
                               Subquery, When)
-from django.db.models.functions import Coalesce, Now, TruncDate
+from django.db.models.functions import Coalesce, Lower, Now, TruncDate
 
 from hajiri.core.audit import audit
 from hajiri.core.auth import AuthUser, assert_manages, assert_not_self, company_id_of, has_role, manages
 from hajiri.core.blind_index import pan_index, pan_index_candidates
+from hajiri.core.bsdate import bs_label
 from hajiri.core.clock import NPT, npt_today
 from hajiri.core.crypto import field_cipher
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
@@ -193,7 +194,24 @@ def employees_queryset(user: AuthUser, query: dict | None = None):
         # A department of another company has no units here: the list is empty, never another company's people.
         qs = (qs.filter(placed_unit=q['orgUnitId']) if q.get('orgUnitOnly')
               else qs.filter(placed_unit__in=units_under(company_id, q['orgUnitId'])))
-    return EmployeeFilter(q, queryset=public_rows(qs)).qs.order_by('emp_code')
+    return EmployeeFilter(q, queryset=public_rows(qs)).qs.order_by(*_ordering(q.get('sort'), q.get('order')))
+
+
+# The employees page's sort columns (UX-008). Names sort without regard to case; empty dates go last either way.
+_SORTS = {'code': F('emp_code'), 'name': Lower('name_en'), 'joined': F('join_date'), 'left': F('exit_date'),
+          'status': F('status')}
+
+
+def _ordering(sort: str | None, order: str | None) -> list:
+    """The column asked for, then the code and the id, so the order is total and pages never overlap or skip anyone."""
+    expr = _SORTS.get(sort or 'code', _SORTS['code'])
+    first = expr.desc(nulls_last=True) if order == 'desc' else expr.asc(nulls_last=True)
+    return [first, F('emp_code').asc(), F('id').asc()]
+
+
+def _audit_pan_lookup(user: AuthUser, query: dict | None, matches: int) -> None:
+    if (query or {}).get('pan'):
+        audit('pan_lookup', 'employee', actor_id=user.id, after={'matches': matches})
 
 
 def list_employees(user: AuthUser, query: dict | None = None) -> list[dict]:
@@ -201,9 +219,54 @@ def list_employees(user: AuthUser, query: dict | None = None) -> list[dict]:
     manage and themselves."""
     qs = employees_queryset(user, query)
     out = [shaped(user, _row(r)) for r in qs]
-    if (query or {}).get('pan'):
-        audit('pan_lookup', 'employee', actor_id=user.id, after={'matches': len(out)})
+    _audit_pan_lookup(user, query, len(out))
     return out
+
+
+DEFAULT_PAGE_SIZE = 50
+
+
+def page_of_employees(user: AuthUser, query: dict | None = None) -> dict:
+    """One page of the same list with the total (the employees page; PERF-004: 6,029 people were 2.7 MB in one
+    answer). A page past the end, after a filter narrowed the list, gives the last page."""
+    q = _list_query(query)
+    qs = employees_queryset(user, query)
+    size = q.get('pageSize') or DEFAULT_PAGE_SIZE
+    total = qs.count()
+    page = min(q.get('page') or 1, max(1, -(-total // size)))
+    rows = [shaped(user, _row(r)) for r in qs[(page - 1) * size:page * size]]
+    _audit_pan_lookup(user, query, total)
+    return {'employees': rows, 'total': total, 'page': page, 'pageSize': size}
+
+
+# The CSV of the list: what the page shows and the placement, by name. Personal fields (PERSONAL_FIELDS) stay out
+# whoever exports, so a manager's export and HR's hold the same kind of data.
+EXPORT_COLUMNS = [{'key': k, 'header': h} for k, h in (
+    ('emp_code', 'Employee code'), ('name_en', 'Name'), ('name_ne', 'Name in Nepali'), ('designation', 'Designation'),
+    ('branch', 'Branch'), ('department', 'Department'), ('employment_type', 'Employment type'), ('email', 'Email'),
+    ('phone', 'Phone'), ('joined_bs', 'Joined (BS)'), ('join_date', 'Joined (AD)'), ('left_bs', 'Left (BS)'),
+    ('exit_date', 'Left (AD)'), ('status', 'Status'))]
+
+
+def export_employees(user: AuthUser, query: dict | None = None):
+    """The filtered, sorted list for a CSV download (PERF-004): rows are read from a cursor in chunks while the answer
+    is sent, never held whole. Audited with the filters and the number of rows (a PAN lookup is noted, its value not
+    kept)."""
+    q = _list_query(query)
+    qs = employees_queryset(user, query)
+    company_id = company_id_of(user)
+    branches = {str(k): v for k, v in Branch.objects.for_company(company_id).values_list('id', 'name_en')}
+    units = {str(k): v for k, v in OrgUnit.objects.for_company(company_id).values_list('id', 'name_en')}
+    filters = {k: v for k, v in q.items() if k not in ('page', 'pageSize', 'format', 'pan')}
+    audit('export', 'employee', actor_id=user.id,
+          after={'rows': qs.count(), 'filters': filters, **({'panLookup': True} if q.get('pan') else {})})
+
+    def rows():
+        for r in qs.iterator(chunk_size=500):
+            r = _row(r)
+            yield {**r, 'branch': branches.get(r['branch_id'] or ''), 'department': units.get(r['org_unit_id'] or ''),
+                   'joined_bs': bs_label(r['join_date']), 'left_bs': bs_label(r['exit_date'])}
+    return rows()
 
 
 def _public(id_: str, company_id: str | None = None) -> dict | None:

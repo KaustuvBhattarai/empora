@@ -12,6 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from hajiri.core.api import SameOriginAuthentication
+from hajiri.web.csv import stream_csv_response
 
 from . import service as svc
 from .serializers import EmployeeIn, EmployeeListQuery
@@ -28,8 +29,14 @@ class EmployeesView(ApiView):
     @extend_schema(operation_id='employees_list', parameters=[EmployeeListQuery], responses=dict)
     def get(self, request):
         """HR and the payroll and attendance admins: the whole company; a manager: their people and themselves.
-        ?status=&search=&branchId=&pan= (PAN lookup: HR, audited)."""
-        return Response({'employees': svc.list_employees(request.user, request.query_params.dict())})
+        ?status=&search=&branchId=&pan= (PAN lookup: HR, audited). With ?page= (and pageSize, sort, order) one page and
+        the total; with ?format=csv the filtered list as a streamed, audited CSV."""
+        query = request.query_params.dict()
+        if query.get('format') == 'csv':
+            return stream_csv_response('employees', svc.EXPORT_COLUMNS, svc.export_employees(request.user, query))
+        if query.get('page'):
+            return Response(svc.page_of_employees(request.user, query))
+        return Response({'employees': svc.list_employees(request.user, query)})
 
     @extend_schema(operation_id='employees_create', request=EmployeeIn, responses={201: dict})
     def post(self, request):

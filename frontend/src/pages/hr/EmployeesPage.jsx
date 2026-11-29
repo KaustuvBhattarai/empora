@@ -1,5 +1,5 @@
 import { Alert, Button, Code, Group, Input, List, Modal, Pill, SegmentedControl, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
-import { useDebouncedValue } from '@mantine/hooks';
+import { useDebouncedValue, useLocalStorage } from '@mantine/hooks';
 import { IconCheck, IconFilterOff, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -33,14 +33,20 @@ const DEFAULTS = {
   exitedFrom: '',
   exitedTo: '',
   activeOn: '',
+  // One page at a time, sorted on the server (UX-008, PERF-004). The column keys are the table's.
+  sort: 'code',
+  order: 'asc',
+  page: 1,
 };
 const STATUSES = ['active', 'exited', 'all'];
+const SORTS = { name: 'name', code: 'code', join: 'joined', left: 'left', status: 'status' };
+const PAGE_SIZES = [25, 50, 100];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const DATE_KEYS = ['joinedFrom', 'joinedTo', 'exitedFrom', 'exitedTo', 'activeOn'];
 
 /** The list request for these filters: only well-formed values are sent, and status "all" sends no status. */
-function listParams(f, search) {
-  const p = {};
+function listParams(f, search, pageSize) {
+  const p = { page: Math.max(1, Math.floor(f.page) || 1), pageSize, sort: SORTS[f.sort] ?? 'code', order: f.order === 'desc' ? 'desc' : 'asc' };
   if (search) p.search = search;
   if (f.status !== 'all') p.status = f.status;
   if (f.branchId) p.branchId = f.branchId;
@@ -54,10 +60,14 @@ function listParams(f, search) {
 
 export default function EmployeesPage() {
   const nav = useNavigate();
-  const [raw, setF] = useUrlFilters(DEFAULTS);
+  const [raw, setUrl] = useUrlFilters(DEFAULTS);
   const f = STATUSES.includes(raw.status) ? raw : { ...raw, status: 'active' };
+  // A new filter starts again at the first page.
+  const setF = (patch) => setUrl({ page: 1, ...patch });
+  const [pageSize, setPageSize] = useLocalStorage({ key: 'hj-employees-page-size', defaultValue: 50 });
+  const size = PAGE_SIZES.includes(Number(pageSize)) ? Number(pageSize) : 50;
   const [search] = useDebouncedValue(f.search.trim(), 250);
-  const params = listParams(f, search);
+  const params = listParams(f, search, size);
   const key = JSON.stringify(params);
   const q = useQuery(() => empApi.list(params), [key]); // eslint-disable-line react-hooks/exhaustive-deps
   const structure = useQuery(() => people.structure(), []);
@@ -122,6 +132,7 @@ export default function EmployeesPage() {
   const showLeft = f.status !== 'active' || chips.some((c) => c.key === 'left');
 
   const rows = q.data?.employees ?? [];
+  const total = q.data?.total ?? rows.length;
   const errCount = impResult?.errors.length ?? 0;
   return (
     <Stack gap="md">
@@ -184,7 +195,7 @@ export default function EmployeesPage() {
         />
         {q.data ? (
           <Text size="sm" c="dimmed" ml="auto" className="num" aria-live="polite">
-            {plural(rows.length, 'person', 'people')}
+            {plural(total, 'person', 'people')}
           </Text>
         ) : null}
       </Group>
@@ -211,6 +222,23 @@ export default function EmployeesPage() {
       <DataTable
         rows={rows}
         rowKey={(r) => r.id}
+        caption="Employees"
+        sort={{ key: SORTS[f.sort] ? f.sort : 'code', dir: f.order === 'desc' ? 'desc' : 'asc' }}
+        onSortChange={({ key, dir }) => setF({ sort: key, order: dir })}
+        pagination={{
+          page: q.data?.page ?? f.page,
+          pageSize: size,
+          total,
+          onChange: ({ page, pageSize: n }) => {
+            if (n !== size) {
+              setPageSize(n);
+              setUrl({ page: 1 });
+            } else setUrl({ page });
+          },
+        }}
+        pageSizes={PAGE_SIZES}
+        columnsId="employees"
+        exportCsv={{ filename: 'employees', onExport: () => empApi.exportCsv(params) }}
         loading={q.loading}
         error={q.error}
         onRetry={() => void q.reload()}
@@ -229,6 +257,7 @@ export default function EmployeesPage() {
           {
             key: 'name',
             header: 'Name',
+            sortable: true,
             render: (r) => (
               <Group gap="sm" wrap="nowrap">
                 <PersonAvatar name={r.name_en} size={32} />
@@ -262,17 +291,25 @@ export default function EmployeesPage() {
           {
             key: 'code',
             header: 'Code',
+            sortable: true,
             render: (r) => (
               <Text size="sm" c="dimmed" className="num">
                 {r.emp_code}
               </Text>
             ),
           },
-          { key: 'join', header: 'Joined', render: (r) => <span className="num">{fmtAd(r.join_date)}</span> },
+          { key: 'join', header: 'Joined', sortable: true, render: (r) => <span className="num">{fmtAd(r.join_date)}</span> },
           ...(showLeft
-            ? [{ key: 'left', header: 'Left', render: (r) => <span className="num">{r.exit_date ? fmtAd(r.exit_date) : '—'}</span> }]
+            ? [
+                {
+                  key: 'left',
+                  header: 'Left',
+                  sortable: true,
+                  render: (r) => <span className="num">{r.exit_date ? fmtAd(r.exit_date) : '—'}</span>,
+                },
+              ]
             : []),
-          { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+          { key: 'status', header: 'Status', sortable: true, render: (r) => <StatusBadge status={r.status} /> },
         ]}
       />
       <Modal

@@ -150,6 +150,10 @@ export default function UsersPage() {
       <DataTable
         rows={q.data?.users ?? []}
         rowKey={(u) => u.id}
+        caption="Users"
+        defaultSort={{ key: 'name', dir: 'asc' }}
+        pageSize={50}
+        columnsId="users"
         loading={q.loading}
         error={q.error}
         emptyTitle="No users yet"
@@ -158,6 +162,7 @@ export default function UsersPage() {
           {
             key: 'name',
             header: 'Name',
+            sortValue: (u) => u.name,
             render: (u) => (
               <Group gap="sm" wrap="nowrap">
                 <PersonAvatar name={u.name} size={32} />
@@ -176,6 +181,7 @@ export default function UsersPage() {
             key: 'roles',
             header: 'Roles',
             width: 280,
+            sortValue: (u) => u.roles.map((r) => ROLE_LABEL[r] ?? r).join(', '),
             render: (u) =>
               isAdmin ? (
                 <MultiSelect
@@ -204,6 +210,7 @@ export default function UsersPage() {
             key: 'emp',
             header: 'Employee record',
             width: 240,
+            sortValue: (u) => (u.employee_id ? (empName.get(u.employee_id) ?? 'Linked') : null),
             render: (u) =>
               isAdmin && !u.membership ? (
                 // Linking is what lets someone clock in, see their attendance, apply for leave and read payslips.
@@ -237,6 +244,8 @@ export default function UsersPage() {
           {
             key: 'last',
             header: 'Last sign-in',
+            sortValue: (u) => u.last_login_at,
+            sortFirst: 'desc',
             render: (u) => (
               <Text size="sm" c={u.last_login_at ? 'inherit' : 'dimmed'}>
                 {u.last_login_at ? relativeTime(u.last_login_at) : 'Never'}
@@ -246,6 +255,7 @@ export default function UsersPage() {
           {
             key: 'two',
             header: 'Two-step',
+            sortValue: (u) => (u.two_factor ? 1 : 0),
             render: (u) => (
               <Group gap={6} wrap="nowrap">
                 {u.two_factor ? (
@@ -272,7 +282,7 @@ export default function UsersPage() {
               </Group>
             ),
           },
-          { key: 'status', header: 'Status', render: (u) => <StatusBadge status={u.status} /> },
+          { key: 'status', header: 'Status', sortValue: (u) => u.status, render: (u) => <StatusBadge status={u.status} /> },
           {
             key: 'a',
             header: '',

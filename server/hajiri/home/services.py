@@ -169,7 +169,7 @@ def setup_counts(user: AuthUser) -> dict:
     """The numbers SetupPage.tsx loaded from eight endpoints (pay components may fail: then none)."""
     from hajiri.company_settings.services import company_header, list_branches
     from hajiri.devices.services import list_devices
-    from hajiri.employees.services import list_employees
+    from hajiri.employees.services import employees_queryset
     from hajiri.leave.services import list_types
     from hajiri.db.models import Holiday
     from hajiri.shifts.holiday_rules import in_force
@@ -186,7 +186,7 @@ def setup_counts(user: AuthUser) -> dict:
         # Holidays that apply: a draft calendar's holidays do not count until it is published.
         'holidays': in_force(Holiday.objects.for_company(user.company_id)).count(),
         'shifts': len(shifts(user)), 'types': len(list_types(user)), 'comps': comps,
-        'emps': len(list_employees(user, {'status': 'active'})),
+        'emps': employees_queryset(user, {'status': 'active'}).count(),  # a count, not the whole list (PERF-004)
         'devs': len([d for d in devs if d['vendor'] not in ('mobile', 'kiosk', 'manual')]),
         'pending': len([d for d in devs if d['status'] == 'pending']),
     }

@@ -1,4 +1,4 @@
-import { Badge } from '@mantine/core';
+import { useMemo } from 'react';
 import { humanize } from '../lib/approvals';
 import { fmtDate, fmtDateShort, fmtTime } from '../lib/format';
 import { DataTable } from './DataTable';
@@ -30,13 +30,22 @@ export function reportCell(type, v) {
   if (type === 'date') return fmtDate(String(v));
   if (type === 'time') return fmtTime(String(v));
   if (type === 'datetime') return `${fmtDateShort(String(v))}, ${fmtTime(String(v))}`;
-  if (type === 'bool')
-    return (
-      <Badge size="sm" variant="light" color={v ? 'teal' : 'gray'}>
-        {v ? 'Yes' : 'No'}
-      </Badge>
-    );
+  // Plain words, not a coloured pill (the design language keeps colour for status).
+  if (type === 'bool') return v ? 'Yes' : 'No';
   return String(v);
+}
+
+/** What a report column sorts by: numbers by value, codes and lists by their words, dates and times as sent (ISO). */
+export function sortValueOf(type, v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (type === 'number') {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
+  if (type === 'list') return listText(v);
+  if (type === 'code' || type === 'status') return humanize(String(v));
+  if (type === 'bool') return v ? 1 : 0;
+  return typeof v === 'object' ? JSON.stringify(v) : v;
 }
 
 /**
@@ -53,8 +62,12 @@ export function columnType(c) {
   return undefined;
 }
 
-/** A `{ columns, rows }` report rendered on screen. */
-export function ReportTable({ columns, rows, loading, emptyTitle, maxHeight = 520 }) {
+/**
+ * A `{ columns, rows }` report rendered on screen: every column sorts with a click on its header, and a long report
+ * shows 50 rows a page (UX-008: a register of 6,000 people was one 6,000-row table). The CSV comes from the server.
+ */
+export function ReportTable({ columns, rows, loading, emptyTitle, maxHeight = 520, caption }) {
+  const numbered = useMemo(() => rows.map((r, i) => ({ ...r, __i: i })), [rows]);
   return (
     <DataTable
       columns={columns.map((c) => ({
@@ -62,9 +75,12 @@ export function ReportTable({ columns, rows, loading, emptyTitle, maxHeight = 52
         header: c.header,
         align: c.type === 'number' ? 'right' : 'left',
         render: (r) => reportCell(columnType(c), r[c.key]),
+        sortValue: (r) => sortValueOf(columnType(c), r[c.key]),
       }))}
-      rows={rows.map((r, i) => ({ ...r, __i: i }))}
+      rows={numbered}
       rowKey={(r) => String(r.__i)}
+      pageSize={50}
+      caption={caption}
       loading={!!loading}
       emptyTitle={emptyTitle ?? 'Nothing matches these filters.'}
       maxHeight={maxHeight}
