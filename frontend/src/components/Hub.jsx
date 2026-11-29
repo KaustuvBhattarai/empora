@@ -39,7 +39,8 @@ export function Hub({ pages }) {
         <Breadcrumbs items={rigoBreadcrumbs(path, `${loc.search}${loc.hash}`, ctx) ?? breadcrumbsFor(path, ctx)} />
         <Group justify="space-between" align="flex-end" wrap="wrap" gap="md">
           <Stack gap={4} style={{ minWidth: 0, flex: '1 1 320px' }}>
-            <Title order={1} fz={{ base: 22, sm: 24 }}>
+            {/* The same large title as PageHeader. */}
+            <Title order={1} fz={{ base: 26, sm: 28 }}>
               {rigoTitle(path, `${loc.search}${loc.hash}`) ?? pageTitle(hit?.page)}
             </Title>
             <div className="hj-page-desc" ref={setDesc} />

@@ -70,7 +70,8 @@ export function PageHeader({ title, subtitle, actions, back, documentTitle, gree
       <Breadcrumbs items={crumbs} />
       <Group justify="space-between" align="flex-end" wrap="wrap" gap="md">
         <Stack gap={4} style={{ minWidth: 0, flex: '1 1 320px' }}>
-          <Title order={1} fz={{ base: 22, sm: 24 }}>
+          {/* A large title, as in Apple's apps: 28 px, tightening as it grows (styles.css). */}
+          <Title order={1} fz={{ base: 26, sm: 28 }}>
             {title}
           </Title>
           {description ? (

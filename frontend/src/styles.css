@@ -37,7 +37,7 @@ body {
 /* Titles tighten as they grow, as San Francisco's display sizes do. */
 h1,
 .mantine-Title-root[data-order='1'] {
-  letter-spacing: -0.022em;
+  letter-spacing: -0.026em;
 }
 h2,
 .mantine-Title-root[data-order='2'] {
