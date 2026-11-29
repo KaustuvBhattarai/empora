@@ -21,7 +21,8 @@ from .common import group_scope
 from .serializers import AttachIn, CompanyIn, CompanyPatchIn
 
 PROFILE_KEY = 'company.profile'
-_PROFILE_FIELDS = ('nameNe', 'pan', 'address', 'logoDataUrl')
+_PROFILE_FIELDS = ('nameNe', 'pan', 'address', 'logoDataUrl', 'logoCircleDataUrl')
+_IMAGES = ('logoDataUrl', 'logoCircleDataUrl')
 
 
 def _blank_to_none(b: dict) -> dict:
@@ -40,6 +41,7 @@ def list_companies(actor: AuthUser) -> list[dict]:
         p = r['profile'] or {}
         out.append({'id': str(r['id']), 'code': r['code'], 'nameEn': r['name_en'], 'nameNe': r['name_ne'],
                     'pan': p.get('pan'), 'address': p.get('address'), 'logoDataUrl': p.get('logoDataUrl'),
+                    'logoCircleDataUrl': p.get('logoCircleDataUrl'),
                     'headcount': r['headcount'], 'createdAt': r['created_at'], 'active': str(r['id']) == actor.company_id})
     out.sort(key=lambda r: collate_key(r['nameEn']))
     return out
@@ -58,6 +60,10 @@ def _save_profile(actor: AuthUser, company: Company, changes: dict) -> None:
     for k in _PROFILE_FIELDS:
         if k in changes:
             profile[k] = changes[k]
+    # The circle is cropped from one logo: a new logo without a crop of its own, or no logo, drops the old crop.
+    new_logo = profile.get('logoDataUrl') != (before or {}).get('logoDataUrl')
+    if not profile.get('logoDataUrl') or (new_logo and 'logoCircleDataUrl' not in changes):
+        profile['logoCircleDataUrl'] = None
     profile = {k: v for k, v in profile.items() if v is not None}
     if profile == before:
         return
@@ -67,10 +73,10 @@ def _save_profile(actor: AuthUser, company: Company, changes: dict) -> None:
 
 
 def _masked_logo(p: dict | None) -> dict | None:
-    """The audit keeps whether a logo was set, not the image itself."""
+    """The audit keeps whether a logo and its circle were set, not the images themselves."""
     if not p:
         return p
-    return {**p, 'logoDataUrl': '(image)'} if p.get('logoDataUrl') else p
+    return {**p, **{k: '(image)' for k in _IMAGES if p.get(k)}}
 
 
 @transaction.atomic

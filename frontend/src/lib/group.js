@@ -159,7 +159,7 @@ export function validCompanyCode(code) {
 /** The body of a company PATCH: only changed fields, blanks as null (the server clears them). */
 export function companyChanges(before, after) {
   const out = {};
-  for (const k of ['nameEn', 'nameNe', 'pan', 'address', 'logoDataUrl']) {
+  for (const k of ['nameEn', 'nameNe', 'pan', 'address', 'logoDataUrl', 'logoCircleDataUrl']) {
     const a = after[k] === '' || after[k] === undefined ? null : after[k];
     const b = before?.[k] === '' || before?.[k] === undefined ? null : before?.[k];
     if (a !== b) out[k] = a;

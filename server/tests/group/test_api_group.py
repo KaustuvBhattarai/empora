@@ -42,18 +42,19 @@ def test_my_companies_lists_access_roles_and_hub_flags(world):
     assert alone['canViewGroup'] is False
 
 
-def test_my_company_logos_are_those_of_my_companies_only(world):
+def test_my_company_logos_are_the_circles_of_my_companies_only(world):
     from hajiri.core.settings_store import put_setting
-    png = 'data:image/png;base64,iVBORw0KGgo='
-    put_setting(world.alpha.id, 'company.profile', {'nameEn': 'Alpha', 'logoDataUrl': png})
-    # Stored without its schema's check: never passed on.
-    put_setting(world.beta.id, 'company.profile', {'nameEn': 'Beta', 'logoDataUrl': 'javascript:alert(1)'})
-    put_setting(world.gamma.id, 'company.profile', {'nameEn': 'Gamma', 'logoDataUrl': png})
+    logo, circle = 'data:image/png;base64,iVBORw0KGgo=', 'data:image/png;base64,Q0lSQ0xF'
+    put_setting(world.alpha.id, 'company.profile', {'nameEn': 'Alpha', 'logoDataUrl': logo, 'logoCircleDataUrl': circle})
+    # A logo without its circle shows initials; a value stored without its schema's check is never passed on.
+    put_setting(world.beta.id, 'company.profile', {'nameEn': 'Beta', 'logoDataUrl': logo,
+                                                   'logoCircleDataUrl': 'javascript:alert(1)'})
+    put_setting(world.gamma.id, 'company.profile', {'nameEn': 'Gamma', 'logoDataUrl': logo, 'logoCircleDataUrl': circle})
     d = world.signed_in(world.dual).get('/api/v1/me/companies/logos').json()
-    assert d == {'logos': {str(world.alpha.id): png}}
-    # Gamma is outside the group: its admin sees Gamma's logo, and Alpha's never.
+    assert d == {'logos': {str(world.alpha.id): circle}}
+    # Gamma is outside the group: its admin sees Gamma's circle, and Alpha's never.
     alone = world.signed_in(world.admin_c).get('/api/v1/me/companies/logos').json()
-    assert alone == {'logos': {str(world.gamma.id): png}}
+    assert alone == {'logos': {str(world.gamma.id): circle}}
 
 
 def test_switch_company_changes_the_session_and_refuses_other_tenants(world):

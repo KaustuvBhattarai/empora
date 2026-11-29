@@ -121,6 +121,9 @@ class CompanyProfileIn(serializers.Serializer):
     pan = JsonString(pattern=r'^\d{9}$', required=False, allow_null=True)
     ssfEmployerId = _nullish(20)
     logoDataUrl = _nullish(200_000, pattern=r'^data:image/(png|jpeg|svg\+xml);base64,')
+    # The circle the company switcher shows, cropped from the logo when it was added (Group > Companies). Declared here
+    # so that saving this setting from the Settings page keeps it.
+    logoCircleDataUrl = _nullish(200_000, pattern=r'^data:image/(png|jpeg);base64,')
 
 
 class SecurityPolicyIn(serializers.Serializer):

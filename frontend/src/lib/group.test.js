@@ -134,6 +134,12 @@ describe('companies', () => {
     });
     expect(companyChanges(before, { ...before, nameEn: '' })).toEqual({});
     expect(companyChanges(before, before)).toEqual({});
+    // A new logo goes with the circle cropped from it.
+    const logo = { logoDataUrl: 'data:image/png;base64,AA==', logoCircleDataUrl: 'data:image/png;base64,BB==' };
+    expect(companyChanges(before, { ...before, ...logo })).toEqual(logo);
+    expect(companyChanges({ ...before, ...logo }, { ...before, ...logo, logoCircleDataUrl: 'data:image/png;base64,CC==' })).toEqual({
+      logoCircleDataUrl: 'data:image/png;base64,CC==',
+    });
   });
 });
 

@@ -72,6 +72,16 @@ def test_every_setting_saves_back_the_value_the_settings_page_loaded(browser):
         assert r.json()['key'] == s['key']
 
 
+def test_saving_the_company_profile_keeps_the_switchers_logo_circle(browser):
+    png = 'data:image/png;base64,iVBORw0KGgo='
+    body = {'nameEn': 'Acme', 'logoDataUrl': png, 'logoCircleDataUrl': png}
+    assert send(browser, 'put', '/settings/company.profile', body).status_code == 200
+    stored = next(s for s in browser.get('/api/v1/settings').json()['settings'] if s['key'] == 'company.profile')
+    assert stored['value']['logoCircleDataUrl'] == png
+    r = send(browser, 'put', '/settings/company.profile', {**body, 'logoCircleDataUrl': 'data:image/svg+xml;base64,AA=='})
+    assert r.status_code == 400
+
+
 def test_a_regex_mismatch_is_reported_as_an_invalid_string_not_a_type_error(browser):
     r = send(browser, 'put', '/settings/company.profile', {'nameEn': 'Acme', 'pan': '12'})
     assert r.status_code == 400

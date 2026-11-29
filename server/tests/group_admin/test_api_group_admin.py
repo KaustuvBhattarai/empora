@@ -190,3 +190,30 @@ def test_company_logo_as_a_data_url(world):
     bad = c.post('/api/v1/group/companies', json.dumps({'code': 'LOGO2', 'nameEn': 'X', 'logoDataUrl': 'data:text/html,hi'}),
                  content_type=J)
     assert bad.status_code == 400
+
+
+def test_company_logo_circle_follows_its_logo(world):
+    import base64
+
+    from .conftest import png_bytes
+    c = world.signed_in(world.admin_a)
+    logo = 'data:image/png;base64,' + base64.b64encode(png_bytes((40, 20))).decode()
+    circle = 'data:image/png;base64,' + base64.b64encode(png_bytes((16, 16))).decode()
+    r = c.post('/api/v1/group/companies', json.dumps({'code': 'RING', 'nameEn': 'Ring Ltd', 'logoDataUrl': logo,
+                                                      'logoCircleDataUrl': circle}), content_type=J)
+    assert r.status_code == 201
+    url = f"/api/v1/group/companies/{r.json()['id']}"
+    got = c.get(url).json()
+    assert got['logoDataUrl'] == logo and got['logoCircleDataUrl'] == circle
+    # A new crop of the same logo replaces the circle; a new logo without a crop drops the old circle.
+    other = 'data:image/png;base64,' + base64.b64encode(png_bytes((12, 12))).decode()
+    assert c.patch(url, json.dumps({'logoCircleDataUrl': other}), content_type=J).json()['logoCircleDataUrl'] == other
+    swapped = c.patch(url, json.dumps({'logoDataUrl': circle}), content_type=J).json()
+    assert swapped['logoDataUrl'] == circle and swapped['logoCircleDataUrl'] is None
+    both = c.patch(url, json.dumps({'logoDataUrl': logo, 'logoCircleDataUrl': circle}), content_type=J).json()
+    assert both['logoCircleDataUrl'] == circle
+    # No logo, no circle.
+    gone = c.patch(url, json.dumps({'logoDataUrl': None}), content_type=J).json()
+    assert gone['logoDataUrl'] is None and gone['logoCircleDataUrl'] is None
+    svg = 'data:image/svg+xml;base64,PHN2Zy8+'
+    assert c.patch(url, json.dumps({'logoCircleDataUrl': svg}), content_type=J).status_code == 400

@@ -43,8 +43,8 @@ export function CompaniesProvider({ children }) {
     void reload();
   }, [user?.id, user?.companyId, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The logos the switcher shows, by company id: read after the list and on their own (they can be large), and only
-  // for people who can switch. A company without a logo is not in the map.
+  // The logos the switcher shows (the circles cropped from them), by company id: read after the list and on their
+  // own, and only for people who can switch. A company without one is not in the map.
   const several = (me?.companies?.length ?? 0) > 1;
   useEffect(() => {
     if (!several) return undefined;

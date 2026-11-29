@@ -761,15 +761,16 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
 .hj-company-switch:hover {
   background: var(--hj-fill);
 }
-/* A company's mark in the switcher (CompanySwitcher.jsx): its logo on a white tile in every look, or its initials on
-   a grey one. --size is the tile's side. */
+/* A company's mark in the switcher (CompanySwitcher.jsx): the circle cropped from its logo, edge to edge, or its
+   initials on a grey circle. A hairline keeps a white circle's edge on light glass. --size is the diameter. */
 .hj-company-mark {
+  position: relative;
   flex: none;
   display: grid;
   place-items: center;
   width: var(--size);
   height: var(--size);
-  border-radius: calc(var(--size) * 0.28);
+  border-radius: 50%;
   overflow: hidden;
   background: var(--hj-fill-strong);
   color: var(--mantine-color-text);
@@ -777,19 +778,100 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
   font-weight: 600;
   line-height: 1;
 }
-.hj-company-mark[data-logo] {
-  background: #fff;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+.hj-company-mark[data-initials]::before {
+  content: attr(data-initials);
 }
+.hj-company-mark[data-logo],
 .hj-company-mark[data-busy] {
   background: none;
+}
+.hj-company-mark[data-logo]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+:root[data-mantine-color-scheme='dark'] .hj-company-mark[data-logo]::after {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
 }
 .hj-company-mark img {
   display: block;
   width: 100%;
   height: 100%;
+  object-fit: cover;
+}
+
+/* The logo in the company form (Group > Companies): the whole logo, as documents show it, and its circle, as the
+   company switcher shows it. */
+.hj-logo-shot {
+  display: block;
+  width: 48px;
+  height: 48px;
   object-fit: contain;
-  padding: calc(var(--size) * 0.12);
+  border-radius: 10px;
+  background: #fff;
+  outline: 1px solid var(--hj-fill-strong);
+  outline-offset: -1px;
+}
+.hj-logo-shot[data-circle] {
+  border-radius: 50%;
+  object-fit: cover;
+}
+.hj-logo-shot[data-empty] {
+  background: none;
+  outline: 1.5px dashed var(--hj-fill-strong);
+}
+
+/* The logo cropper (LogoCropper.jsx): the picture under a round window, dimmed around it, as on a phone's crop. */
+.hj-crop-stage {
+  position: relative;
+  width: min(100%, 300px);
+  aspect-ratio: 1;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 18px;
+  background: #1c1c1e;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.hj-crop-stage[data-dragging] {
+  cursor: grabbing;
+}
+.hj-crop-stage:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 3px;
+}
+.hj-crop-stage img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  max-width: none;
+  pointer-events: none;
+}
+.hj-crop-ground,
+.hj-crop-window {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+.hj-crop-window {
+  box-sizing: border-box;
+  border: 1.5px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.56);
+}
+.hj-crop-wait {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.hj-crop-preview {
+  display: block;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--hj-fill-strong);
 }
 
 /* ------------------------------------------------------------ page header */

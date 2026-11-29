@@ -9,6 +9,7 @@ from hajiri.core.validation import IsoDateField
 CODE_RE = r'^[A-Za-z0-9][A-Za-z0-9_-]{1,19}$'
 PAN_RE = r'^\d{9}$'
 LOGO_RE = r'^data:image/(png|jpeg|svg\+xml);base64,[A-Za-z0-9+/=]+$'
+LOGO_CIRCLE_RE = r'^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$'
 
 
 def _opt_text(max_length: int) -> serializers.CharField:
@@ -26,6 +27,9 @@ class _Profile(serializers.Serializer):
     address = _opt_text(300)
     logoDataUrl = serializers.RegexField(LOGO_RE, max_length=200_000, required=False, allow_null=True,
                                          error_messages={'invalid': 'a PNG, JPEG or SVG data URL'})
+    # The circle cropped from the logo for the company switcher (the cropper draws it as a PNG, or a JPEG if large).
+    logoCircleDataUrl = serializers.RegexField(LOGO_CIRCLE_RE, max_length=200_000, required=False, allow_null=True,
+                                               error_messages={'invalid': 'a PNG or JPEG data URL'})
 
 
 class CompanyIn(_Profile):

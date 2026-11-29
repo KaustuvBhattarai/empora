@@ -21,14 +21,20 @@ function initials(name) {
 }
 
 /**
- * A company's logo on a small white tile, as logos are drawn for white paper (a logo of any shape fits inside, and a
- * dark one stays visible in the dark looks); a company without one shows its initials on a grey tile. Decorative:
- * the company's name is always beside it.
+ * A company's logo as the circle cropped from it when it was added (Group > Companies, LogoCropper), edge to edge; a
+ * company without one shows its initials on a grey circle. Decorative: the company's name is always beside it. The
+ * initials are drawn by CSS (data-initials), so they are not text of the button, whose name is the company's.
  */
 function CompanyMark({ name, logo, size }) {
   return (
-    <span className="hj-company-mark" data-logo={logo ? true : undefined} style={{ '--size': `${size}px` }} aria-hidden>
-      {logo ? <img src={logo} alt="" decoding="async" /> : initials(name)}
+    <span
+      className="hj-company-mark"
+      data-logo={logo ? true : undefined}
+      data-initials={logo ? undefined : initials(name)}
+      style={{ '--size': `${size}px` }}
+      aria-hidden
+    >
+      {logo ? <img src={logo} alt="" decoding="async" /> : null}
     </span>
   );
 }

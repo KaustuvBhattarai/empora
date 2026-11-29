@@ -5,7 +5,7 @@ company outside the scope 404.
 
     GET  /api/v1/me/companies              the companies I can work in, my roles there, my group roles and what the
                                            Group hub offers me (takes over hajiri.web.group's: same fields plus flags)
-    GET  /api/v1/me/companies/logos        the logos of those companies, by id (the company switcher shows them)
+    GET  /api/v1/me/companies/logos        the switcher's logos of those companies (the circles cropped from them), by id
     POST /api/v1/me/companies/switch       {companyId}: this session works in that company from now on
     GET  /api/v1/group/dashboard[?refresh=1]
     GET  /api/v1/group/people              the directory across companies, with breakdowns (?format=csv,
