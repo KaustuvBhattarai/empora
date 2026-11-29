@@ -69,11 +69,7 @@ export default function TeamTodayPage() {
     <Stack gap="lg">
       <PageHeader
         title="Who's in"
-        subtitle={`${fmtDateLong(date)}${
-          isToday
-            ? `. Refreshes every minute${updatedAt ? `; updated ${fmtTime(updatedAt)}` : ''}.`
-            : ''
-        }`}
+        subtitle={`${fmtDateLong(date)}${isToday ? `. Refreshes every minute${updatedAt ? `; updated ${fmtTime(updatedAt)}` : ''}.` : ''}`}
         actions={<DateField value={date} onChange={(v) => setF({ date: v || today })} w={200} />}
       />
       <StatStrip

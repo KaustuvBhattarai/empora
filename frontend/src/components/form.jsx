@@ -195,7 +195,9 @@ export function UnsavedChangesPrompt() {
       zIndex={FRONT_DIALOG_Z}
     >
       <Stack gap="md">
-        <Text size="sm">{unsavedMessage() || 'The changes you made on this page have not been saved.'} If you leave now, they will be lost.</Text>
+        <Text size="sm">
+          {unsavedMessage() || 'The changes you made on this page have not been saved.'} If you leave now, they will be lost.
+        </Text>
         <Group justify="flex-end" gap="sm">
           <Button variant="default" onClick={() => blocker.proceed?.()}>
             Leave without saving

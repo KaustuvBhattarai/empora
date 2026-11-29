@@ -95,8 +95,8 @@ export function SessionTimeout() {
     >
       <Stack gap="md">
         <Text size="sm">
-          For your security, Hajiri signs you out after an hour without activity. Unless you continue, you will be signed out
-          in <span className="mono">{countdown(leftMs ?? 0)}</span>.
+          For your security, Hajiri signs you out after an hour without activity. Unless you continue, you will be signed out in{' '}
+          <span className="mono">{countdown(leftMs ?? 0)}</span>.
         </Text>
         <Group justify="flex-end" gap="sm">
           <Button variant="default" onClick={() => void logout()}>

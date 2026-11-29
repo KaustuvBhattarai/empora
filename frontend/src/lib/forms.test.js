@@ -9,7 +9,13 @@ describe('form feedback (UX-005)', () => {
   });
 
   it('takes field errors from a validation answer, and leaves other answers to the form', () => {
-    const validation = { status: 400, issues: [{ path: 'reason', message: 'required' }, { path: ['items', 0, 'amount'], message: 'too big' }] };
+    const validation = {
+      status: 400,
+      issues: [
+        { path: 'reason', message: 'required' },
+        { path: ['items', 0, 'amount'], message: 'too big' },
+      ],
+    };
     expect(serverProblems(validation)).toEqual({ reason: 'Required.', 'items.0.amount': 'Too big.' });
     expect(serverProblems({ status: 409, message: 'These dates overlap another request' })).toBeNull();
   });

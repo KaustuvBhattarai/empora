@@ -202,11 +202,7 @@ export function Layout() {
         ) : (
           <>
             <div className="hj-toolbar-start" />
-            <UnstyledButton
-              className="hj-search-trigger hj-glass-control"
-              onClick={openPalette}
-              aria-keyshortcuts="Control+K Meta+K"
-            >
+            <UnstyledButton className="hj-search-trigger hj-glass-control" onClick={openPalette} aria-keyshortcuts="Control+K Meta+K">
               <IconSearch size={17} stroke={1.9} aria-hidden />
               <span>Search pages and people</span>
               <span className="hj-kbd" aria-hidden>

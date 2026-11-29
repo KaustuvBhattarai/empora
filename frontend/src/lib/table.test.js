@@ -21,7 +21,11 @@ describe('table sorting (UX-008)', () => {
   });
 
   it('keeps the order of equal rows and leaves the input alone', () => {
-    const same = [{ k: 1, v: 'a' }, { k: 2, v: 'a' }, { k: 3, v: 'a' }];
+    const same = [
+      { k: 1, v: 'a' },
+      { k: 2, v: 'a' },
+      { k: 3, v: 'a' },
+    ];
     expect(sortRows(same, (r) => r.v, 'desc').map((r) => r.k)).toEqual([1, 2, 3]);
     const before = rows.map((r) => r.code);
     sortRows(rows, (r) => r.code, 'desc');

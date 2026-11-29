@@ -654,8 +654,8 @@ export default function ApprovalsPage() {
 
       {shown.length ? (
         <Text size="xs" c="dimmed" id="approvals-keys">
-          Keyboard: on a request, <kbd>J</kbd> and <kbd>K</kbd> move, <kbd>A</kbd> approves, <kbd>R</kbd> rejects and{' '}
-          <kbd>Enter</kbd> opens the details.
+          Keyboard: on a request, <kbd>J</kbd> and <kbd>K</kbd> move, <kbd>A</kbd> approves, <kbd>R</kbd> rejects and <kbd>Enter</kbd> opens
+          the details.
         </Text>
       ) : null}
       {shown.length ? (
@@ -755,7 +755,13 @@ export default function ApprovalsPage() {
       ) : null}
 
       <Modal opened={!!reject} onClose={() => setReject(null)} title="Reject request" centered>
-        <FormShell feedback={rejectFb} validate={() => ({ reason: atLeast3(reason) })} onSubmit={doReject} gap="sm" aria-label="Reject request">
+        <FormShell
+          feedback={rejectFb}
+          validate={() => ({ reason: atLeast3(reason) })}
+          onSubmit={doReject}
+          gap="sm"
+          aria-label="Reject request"
+        >
           {reject ? (
             <Text size="sm" c="dimmed">
               {reject.employee?.nameEn ?? 'This employee'} will see your reason.
@@ -780,7 +786,12 @@ export default function ApprovalsPage() {
             <Button variant="default" onClick={() => setReject(null)}>
               Cancel
             </Button>
-            <Button type="submit" color="red" leftSection={<IconX size={16} stroke={1.6} />} loading={!!reject && busy === reject.instanceId}>
+            <Button
+              type="submit"
+              color="red"
+              leftSection={<IconX size={16} stroke={1.6} />}
+              loading={!!reject && busy === reject.instanceId}
+            >
               Reject request
             </Button>
           </Group>

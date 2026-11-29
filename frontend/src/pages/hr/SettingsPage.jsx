@@ -428,7 +428,10 @@ function GenericSettings({ settingKey, title, description, value, fields, onSave
       })}
       onSubmit={save}
     >
-      <UnsavedChangesGuard when={dirty && !fb.submitting} message={`Your changes to ${title.toLowerCase()} settings have not been saved.`} />
+      <UnsavedChangesGuard
+        when={dirty && !fb.submitting}
+        message={`Your changes to ${title.toLowerCase()} settings have not been saved.`}
+      />
       {offNow.map((f) => (
         <Alert key={f.key} color="orange" variant="light" title={`${f.label}: off`}>
           {f.offWarning ?? 'This four-eyes safeguard is switched off.'}{' '}

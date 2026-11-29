@@ -288,7 +288,13 @@ export function DataTable({
       return;
     }
     const cols = columns.filter((c) => nameOf(c) !== null && c.csv !== false);
-    saveText(`${exportCsv.filename ?? 'table'}.csv`, csvText(cols.map(nameOf), ordered.map((r) => cols.map((c) => csvValue(c, r)))));
+    saveText(
+      `${exportCsv.filename ?? 'table'}.csv`,
+      csvText(
+        cols.map(nameOf),
+        ordered.map((r) => cols.map((c) => csvValue(c, r))),
+      ),
+    );
   };
 
   const clickable = !!(onRowClick || rowHref);

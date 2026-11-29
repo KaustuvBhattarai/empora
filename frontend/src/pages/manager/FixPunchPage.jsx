@@ -79,7 +79,14 @@ export default function FixPunchPage() {
         <FormShell feedback={fb} validate={validate} onSubmit={submit} aria-label="Fix a punch">
           <UnsavedChangesGuard when={!!reason.trim() && !fb.submitting} message="This punch has not been saved." />
           <EmployeePicker value={employeeId} onChange={field(setEmployeeId, 'employeeId')} required error={fb.errors.employeeId} />
-          <DateField label="Date" value={date} onChange={field(setDate, 'localDate')} maxDate={todayNpt()} required error={fb.errors.localDate} />
+          <DateField
+            label="Date"
+            value={date}
+            onChange={field(setDate, 'localDate')}
+            maxDate={todayNpt()}
+            required
+            error={fb.errors.localDate}
+          />
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <TextInput
               label="Time"

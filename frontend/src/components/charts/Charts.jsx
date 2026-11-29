@@ -113,7 +113,13 @@ function ColumnHits({ n, active, setActive, selected, onPick, hrefOf, labelOf, l
           Use the arrow keys to move between columns, and Enter to open one.
         </span>
         {Array.from({ length: n }, (_, i) => (
-          <span key={i} className="hj-chart-hit" data-active={active === i || undefined} data-selected={selected === i || undefined} aria-hidden />
+          <span
+            key={i}
+            className="hj-chart-hit"
+            data-active={active === i || undefined}
+            data-selected={selected === i || undefined}
+            aria-hidden
+          />
         ))}
       </div>
     );

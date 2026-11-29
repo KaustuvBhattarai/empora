@@ -272,45 +272,45 @@ export default function LeaveRequestsPage() {
       <Group gap="xs" wrap="wrap" align="flex-end" className="hj-filter-bar" style={{ rowGap: 8 }}>
         <fieldset className="hj-fieldset">
           <legend>Dates</legend>
-        <Group gap={0} wrap="nowrap" className="hj-date-range">
-          <DateField
-            value={draft.from}
-            onChange={(v) => setDraft((d) => ({ ...d, from: v }))}
-            calendar={calendar}
-            display="iso"
-            placeholder="yyyy-mm-dd"
-            aria-label="Start date"
-            maxDate={draft.to ?? undefined}
-            w={146}
-          />
-          <DateField
-            value={draft.to}
-            onChange={(v) => setDraft((d) => ({ ...d, to: v }))}
-            calendar={calendar}
-            display="iso"
-            placeholder="yyyy-mm-dd"
-            aria-label="End date"
-            minDate={draft.from ?? undefined}
-            w={146}
-          />
-          <Tooltip
-            label={calendar === 'bs' ? 'Nepali calendar (BS). Switch to English (AD)' : 'English calendar (AD). Switch to Nepali (BS)'}
-          >
-            <Button
-              variant="default"
-              px={10}
-              onClick={() => setCal(calendar === 'bs' ? 'ad' : 'bs')}
-              aria-label={
-                calendar === 'bs'
-                  ? 'BS: dates are in the Nepali calendar; switch to English (AD)'
-                  : 'AD: dates are in the English calendar; switch to Nepali (BS)'
-              }
-              className="mono"
+          <Group gap={0} wrap="nowrap" className="hj-date-range">
+            <DateField
+              value={draft.from}
+              onChange={(v) => setDraft((d) => ({ ...d, from: v }))}
+              calendar={calendar}
+              display="iso"
+              placeholder="yyyy-mm-dd"
+              aria-label="Start date"
+              maxDate={draft.to ?? undefined}
+              w={146}
+            />
+            <DateField
+              value={draft.to}
+              onChange={(v) => setDraft((d) => ({ ...d, to: v }))}
+              calendar={calendar}
+              display="iso"
+              placeholder="yyyy-mm-dd"
+              aria-label="End date"
+              minDate={draft.from ?? undefined}
+              w={146}
+            />
+            <Tooltip
+              label={calendar === 'bs' ? 'Nepali calendar (BS). Switch to English (AD)' : 'English calendar (AD). Switch to Nepali (BS)'}
             >
-              {calendar === 'bs' ? 'BS' : 'AD'}
-            </Button>
-          </Tooltip>
-        </Group>
+              <Button
+                variant="default"
+                px={10}
+                onClick={() => setCal(calendar === 'bs' ? 'ad' : 'bs')}
+                aria-label={
+                  calendar === 'bs'
+                    ? 'BS: dates are in the Nepali calendar; switch to English (AD)'
+                    : 'AD: dates are in the English calendar; switch to Nepali (BS)'
+                }
+                className="mono"
+              >
+                {calendar === 'bs' ? 'BS' : 'AD'}
+              </Button>
+            </Tooltip>
+          </Group>
         </fieldset>
         <EmployeePicker
           value={draft.employeeId}

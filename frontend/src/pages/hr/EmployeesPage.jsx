@@ -1,4 +1,19 @@
-import { Alert, Button, Code, Group, Input, List, Modal, Pill, SegmentedControl, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import {
+  Alert,
+  Button,
+  Code,
+  Group,
+  Input,
+  List,
+  Modal,
+  Pill,
+  SegmentedControl,
+  Select,
+  Stack,
+  Text,
+  Textarea,
+  TextInput,
+} from '@mantine/core';
 import { useDebouncedValue, useLocalStorage } from '@mantine/hooks';
 import { IconCheck, IconFilterOff, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
@@ -46,7 +61,12 @@ const DATE_KEYS = ['joinedFrom', 'joinedTo', 'exitedFrom', 'exitedTo', 'activeOn
 
 /** The list request for these filters: only well-formed values are sent, and status "all" sends no status. */
 function listParams(f, search, pageSize) {
-  const p = { page: Math.max(1, Math.floor(f.page) || 1), pageSize, sort: SORTS[f.sort] ?? 'code', order: f.order === 'desc' ? 'desc' : 'asc' };
+  const p = {
+    page: Math.max(1, Math.floor(f.page) || 1),
+    pageSize,
+    sort: SORTS[f.sort] ?? 'code',
+    order: f.order === 'desc' ? 'desc' : 'asc',
+  };
   if (search) p.search = search;
   if (f.status !== 'all') p.status = f.status;
   if (f.branchId) p.branchId = f.branchId;

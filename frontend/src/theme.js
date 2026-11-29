@@ -325,7 +325,8 @@ function legibleOnAll(text, toward, grounds) {
   const to = toRgb(toward);
   for (let i = 0; i <= 20; i += 1) {
     const c = from.map((v, k) => Math.round(v + ((to[k] - v) * i) / 20));
-    if (grounds.every((g) => contrastOf(c, g) >= READABLE)) return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+    if (grounds.every((g) => contrastOf(c, g) >= READABLE))
+      return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
   }
   return toward;
 }

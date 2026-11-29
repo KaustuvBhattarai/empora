@@ -346,7 +346,13 @@ export function DateField({
               </SimpleGrid>
             </Box>
           ) : (
-            <div ref={gridRef} role="grid" aria-label={title} onKeyDown={onGridKey} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <div
+              ref={gridRef}
+              role="grid"
+              aria-label={title}
+              onKeyDown={onGridKey}
+              style={{ display: 'flex', flexDirection: 'column', gap: 2 }}
+            >
               {/* Rows of a real grid (UX-004: the cells had no rows, which screen readers need to move by week). */}
               <div role="row" className="hj-cal-row">
                 {WEEKDAYS.map((d, i) => (
@@ -388,7 +394,13 @@ export function DateField({
                     const focusable = c.ad === (focus ?? today);
                     // Days of the next or last month are drawn in the secondary colour, not faded with opacity, so
                     // they stay readable (4.5:1); only days outside the allowed range fade, as disabled controls.
-                    const tone = selected ? 'var(--hj-on-hydro)' : c.saturday ? 'var(--hj-bad)' : c.inMonth ? undefined : 'var(--mantine-color-dimmed)';
+                    const tone = selected
+                      ? 'var(--hj-on-hydro)'
+                      : c.saturday
+                        ? 'var(--hj-bad)'
+                        : c.inMonth
+                          ? undefined
+                          : 'var(--mantine-color-dimmed)';
                     const cell = (
                       <UnstyledButton
                         key={c.ad}

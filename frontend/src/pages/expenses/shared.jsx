@@ -192,7 +192,8 @@ export function ClaimForm({ policy, claim, onDone }) {
       if (c?.kind === 'mileage') found[`items.${n}.km`] = Number(l.km) > 0 ? null : 'Enter the distance';
       else found[`items.${n}.amount`] = isAmount(l.amount) && Number(l.amount) > 0 ? null : 'Enter the amount';
     });
-    if (submit && blocked) found.policy = 'This claim breaks a rule of the expense policy (marked in the lines above). Change it, or save a draft.';
+    if (submit && blocked)
+      found.policy = 'This claim breaks a rule of the expense policy (marked in the lines above). Change it, or save a draft.';
     return found;
   };
   const save = async (submit) => {
@@ -350,7 +351,17 @@ export function ClaimForm({ policy, claim, onDone }) {
           </Text>
         </Text>
         <Group gap="xs">
-          <Button variant="default" onClick={() => void fb.run(() => validate(false), () => save(false))} loading={busy === 'draft'} disabled={!!busy}>
+          <Button
+            variant="default"
+            onClick={() =>
+              void fb.run(
+                () => validate(false),
+                () => save(false),
+              )
+            }
+            loading={busy === 'draft'}
+            disabled={!!busy}
+          >
             Save draft
           </Button>
           <Button type="submit" loading={busy === 'submit'} disabled={!!busy}>
@@ -703,7 +714,10 @@ export function TravelForm({ policy, onDone }) {
 
   return (
     <FormShell feedback={fb} validate={validate} onSubmit={submit} aria-label="Travel request">
-      <UnsavedChangesGuard when={!sent && !fb.submitting && (!!destination.trim() || !!purpose.trim())} message="Your travel request has not been sent." />
+      <UnsavedChangesGuard
+        when={!sent && !fb.submitting && (!!destination.trim() || !!purpose.trim())}
+        message="Your travel request has not been sent."
+      />
       <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
         <TextInput
           label="Destination"
@@ -715,7 +729,14 @@ export function TravelForm({ policy, onDone }) {
           required
         />
         <Select label="Destination type" data={policy.destinations} value={cat} onChange={(v) => v && setCat(v)} allowDeselect={false} />
-        <DateField label="From" value={from} onChange={field(setFrom, 'fromDate')} minDate={todayNpt()} required error={fb.errors.fromDate} />
+        <DateField
+          label="From"
+          value={from}
+          onChange={field(setFrom, 'fromDate')}
+          minDate={todayNpt()}
+          required
+          error={fb.errors.fromDate}
+        />
         <DateField label="To" value={to} onChange={field(setTo, 'toDate')} minDate={from ?? todayNpt()} required error={fb.errors.toDate} />
         <Select
           label="Travel by"
