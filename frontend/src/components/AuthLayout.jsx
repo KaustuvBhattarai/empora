@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import pictures from '../assets/signin/index.json';
 import { fmtDateLong, todayNpt } from '../lib/format';
 import { useLook, useShownLook } from './AppearanceProvider';
-import { Brand, Brandmark } from './Brand';
+import { Brand, CoreValleyLogo, EmporaIcon } from './Brand';
 import { LOOKS } from './looks';
 
 /** The prepared files of the sign-in pictures, by path (scripts/signin-backgrounds.py writes them). */
@@ -70,13 +70,13 @@ function AuthBackdrop({ look }) {
 
 /**
  * The frame of the screens before the app (sign in, two-step, a forced password change): a picture for the look in
- * use, the product lockup, and one card of glass. It names the product (Hajiri, by CoreValley) and nothing about the
+ * use, the product lockup, and one card of glass. It names the product (Empora, by CoreValley) and nothing about the
  * company or the server (BRIEF §4.6). `title` sets the browser tab title; `below` sits under the card (a way back).
  */
 export function AuthLayout({ title, children, width = 420, below }) {
   const look = useShownLook();
   useEffect(() => {
-    document.title = title ? `${title} · Hajiri` : 'Hajiri';
+    document.title = title ? `${title} · Empora` : 'Empora';
   }, [title]);
   return (
     <main className="hj-auth">
@@ -92,23 +92,35 @@ export function AuthLayout({ title, children, width = 420, below }) {
         {below ? <div className="hj-auth-below">{below}</div> : null}
       </div>
       <footer className="hj-auth-foot">
-        <span>Hajiri, by CoreValley</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          Empora, by <CoreValleyLogo height={16} />
+        </span>
         <span>{fmtDateLong(todayNpt())}</span>
       </footer>
     </main>
   );
 }
 
+/** The app icon over the sign-in title: it rests on the card with a soft shadow, as an installed icon does. */
+const ICON_STYLE = {
+  marginBottom: 18,
+  filter: 'drop-shadow(0 10px 12px rgba(23, 50, 92, 0.26)) drop-shadow(0 2px 3px rgba(23, 50, 92, 0.14))',
+};
+
 /**
- * The top of an auth card: the CoreValley mark on a small tile of glass, the screen's title and one line under it.
- * `icon` replaces the mark (a lock for a password change, for example).
+ * The top of an auth card: the Empora app icon, the screen's title and one line under it. `icon` puts a symbol on a
+ * small tile of glass in the icon's place (a lock for a password change, for example).
  */
 export function AuthHeading({ title, children, icon }) {
   return (
     <div className="hj-auth-heading">
-      <div className="hj-auth-tile" aria-hidden>
-        {icon ?? <Brandmark size={26} />}
-      </div>
+      {icon ? (
+        <div className="hj-auth-tile" aria-hidden>
+          {icon}
+        </div>
+      ) : (
+        <EmporaIcon size={60} style={ICON_STYLE} />
+      )}
       <Title order={1}>{title}</Title>
       {children ? (
         <Text className="hj-auth-lead" size="sm">

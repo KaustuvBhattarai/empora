@@ -1,7 +1,7 @@
 {
-  "name": "Hajiri",
-  "short_name": "Hajiri",
-  "description": "Attendance, time off, payslips and HR, by CoreValley.",
+  "name": "Empora",
+  "short_name": "Empora",
+  "description": "Empora: attendance, time off, payslips and HR, by CoreValley.",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -13,7 +13,7 @@
   "icons": [
     { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
     { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
     { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
   "shortcuts": [
