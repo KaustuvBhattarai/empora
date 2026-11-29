@@ -1,6 +1,41 @@
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+
+/**
+ * Brotli and gzip copies of the build's text files (UX-010): WhiteNoise sends `x.js.br` or `x.js.gz` instead of `x.js`
+ * to a browser that accepts it, a third of the bytes or less on every first load. Node's own zlib, no extra package.
+ * The copies are not committed (.gitignore); where the build is not run (an install on the committed build), the
+ * server compresses the files as it sends them (hajiri.web.middleware.CompressionMiddleware).
+ */
+function precompress() {
+  const TEXT = /\.(js|mjs|css|html|svg|json|webmanifest|txt)$/;
+  let outDir = '';
+  const walk = (dir) =>
+    readdirSync(dir).flatMap((name) => {
+      const p = join(dir, name);
+      return statSync(p).isDirectory() ? walk(p) : [p];
+    });
+  return {
+    name: 'hajiri-precompress',
+    apply: 'build',
+    configResolved(config) {
+      outDir = config.build.outDir;
+    },
+    closeBundle() {
+      for (const file of walk(outDir)) {
+        if (!TEXT.test(file) || file.endsWith('index.html')) continue;
+        const raw = readFileSync(file);
+        if (raw.length < 1024) continue;
+        writeFileSync(`${file}.br`, brotliCompressSync(raw, { params: { [constants.BROTLI_PARAM_QUALITY]: 11 } }));
+        writeFileSync(`${file}.gz`, gzipSync(raw, { level: 9 }));
+      }
+    },
+  };
+}
 
 const api = process.env.API_URL ?? 'http://localhost:3000';
 
@@ -8,7 +43,7 @@ const api = process.env.API_URL ?? 'http://localhost:3000';
 // install needs only Python). Django answers index.html for every page address and WhiteNoise serves the rest of the
 // folder at the site root: /assets/* (content-hashed, cached for a year), sw.js, the manifest and the icons.
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), precompress()],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   server: {
     port: 5173,

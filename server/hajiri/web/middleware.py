@@ -211,6 +211,37 @@ class SecurityHeadersMiddleware:
 _NO_CACHE = {'index.html', 'sw.js', 'manifest.webmanifest'}
 
 
+# Text that shrinks several times when compressed. Images, PDFs, spreadsheets and archives are compressed already.
+_COMPRESSIBLE = ('text/', 'application/json', 'application/javascript', 'application/manifest+json',
+                 'application/xml', 'image/svg+xml')
+
+
+def _compression_middleware():
+    from django.middleware.gzip import GZipMiddleware
+
+    class CompressionMiddleware(GZipMiddleware):
+        """gzip for text answers (JSON lists, the app's scripts and styles) when the browser accepts it (UX-010, PERF).
+        The build's .br and .gz files, where `vite build` wrote them, are served as they are by WhiteNoise (they carry
+        Content-Encoding, which this leaves alone); everything else that is text is compressed here, so an install
+        without a web server in front, or one serving the committed build, still sends a third of the bytes.
+
+        Against guessing a secret from the compressed length (BREACH): Django adds up to 100 random bytes to every
+        compressed answer, and no answer carries a secret token (there is no CSRF token, and the session token lives
+        only in its HttpOnly cookie). A part of a file (206, a resumed download) is left as it is: its Content-Range
+        counts the bytes of the file, not of a compressed copy."""
+
+        def process_response(self, request, response):
+            kind = (response.get('Content-Type') or '').split(';', 1)[0].strip().lower()
+            if not kind.startswith(_COMPRESSIBLE) or response.status_code == 206 or response.has_header('Content-Range'):
+                return response
+            return super().process_response(request, response)
+
+    return CompressionMiddleware
+
+
+CompressionMiddleware = _compression_middleware()
+
+
 def static_headers(headers, path, url):
     """WHITENOISE_ADD_HEADERS_FUNCTION: the app shell files are revalidated on every load; the service worker may
     control the whole site."""

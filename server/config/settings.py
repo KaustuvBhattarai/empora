@@ -222,6 +222,8 @@ MIDDLEWARE = [
     'hajiri.web.middleware.TrustedProxyMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'hajiri.web.middleware.SecurityHeadersMiddleware',
+    # gzip for text answers (outside WhiteNoise, so it can compress the app's files too; it leaves the build's .br/.gz).
+    'hajiri.web.middleware.CompressionMiddleware',
     # Serves /static/ and the React build itself (inside the security headers), so a single-machine install needs no
     # web server in front.
     'hajiri.web.middleware.StaticFilesMiddleware',

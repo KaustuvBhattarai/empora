@@ -16,5 +16,7 @@
 
 {$HAJIRI_SITE_ADDRESS} {
 	tls {$HAJIRI_TLS}
+	# Compressed answers for browsers that accept them; Hajiri's own compressed files pass through as they are.
+	encode zstd gzip
 	reverse_proxy web:3000
 }
