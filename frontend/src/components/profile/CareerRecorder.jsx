@@ -1,0 +1,221 @@
+import { Button, Group, NumberInput, Select, Stack, Textarea, TextInput } from '@mantine/core';
+import { useEffect, useState } from 'react';
+import { people } from '../../api/people';
+import { useFeatures } from '../../lib/features';
+import { fmtAd, todayNpt } from '../../lib/format';
+import { toast } from '../../lib/toast';
+import { useQuery } from '../../lib/useQuery';
+import { DateField } from '../BsDatePicker';
+import { EmployeePicker } from '../EmployeePicker';
+import { Drawer } from '../Panel';
+
+// The choices, hints and requests of the career history's recorder, which this replaced.
+const KINDS = [
+  { value: 'promotion', label: 'Promotion', hint: 'New designation and/or grade.' },
+  { value: 'confirmation', label: 'Confirmation', hint: 'Probation completed; employment confirmed.' },
+  { value: 'transfer', label: 'Transfer', hint: 'Move to another branch or department.' },
+  { value: 'designation_change', label: 'Designation change', hint: 'Change of title without a promotion.' },
+  { value: 'grade_change', label: 'Grade change', hint: 'Change of grade only.' },
+  { value: 'manager_change', label: 'Manager change', hint: 'Report to someone else.' },
+  { value: 'employment_type_change', label: 'Employment type change', hint: 'E.g. from contract to regular.' },
+  {
+    value: 'salary_revision',
+    label: 'Salary revision note',
+    hint: 'A record for the timeline. Update the amounts under Payroll, Employee salaries.',
+  },
+  { value: 'separation', label: 'Separation', hint: 'The person leaves on the last working day. Sign-in stops the day after.' },
+  { value: 'rehire', label: 'Rejoined', hint: 'Bring back someone who had left.' },
+  { value: 'note', label: 'Note', hint: 'Anything else worth keeping on the timeline.' },
+];
+const EMPLOYMENT = [
+  { value: 'regular', label: 'Regular' },
+  { value: 'work_based', label: 'Work-based' },
+  { value: 'time_based', label: 'Time-based' },
+  { value: 'casual', label: 'Casual' },
+  { value: 'part_time', label: 'Part-time' },
+];
+const SEPARATION = [
+  { value: 'resignation', label: 'Resignation' },
+  { value: 'termination', label: 'Termination' },
+  { value: 'retirement', label: 'Retirement' },
+  { value: 'contract_end', label: 'End of contract' },
+  { value: 'death', label: 'Death' },
+  { value: 'other', label: 'Other' },
+];
+
+/**
+ * HR's form for a career change (promotion, transfer, confirmation, separation...), effective from a date: a date
+ * ahead is scheduled and applied on that day. Open while `kind` is set (the kind to start on); `onSaved` runs after the
+ * server accepts it, `onClose` when the form should close.
+ */
+export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const structure = useQuery(() => people.structure(), [], { enabled: !!kind });
+  const exitsOn = useFeatures().on('lifecycle');
+  const today = todayNpt();
+  useEffect(() => {
+    setForm(kind ? { kind, effectiveDate: todayNpt(), details: {}, note: '' } : null);
+  }, [kind]);
+  const setD = (k, v) => setForm((f) => f && { ...f, details: { ...f.details, [k]: v === null || v === '' ? undefined : v } });
+
+  const save = async () => {
+    if (!form?.effectiveDate) return;
+    setBusy(true);
+    try {
+      const details = Object.fromEntries(Object.entries(form.details).filter(([, v]) => v !== undefined));
+      const r = await people.recordCareer(employeeId, {
+        kind: form.kind,
+        effectiveDate: form.effectiveDate,
+        details,
+        ...(form.note.trim() ? { note: form.note.trim() } : {}),
+      });
+      // A separation with the lifecycle module on is an exit with clearance ({exitId}); the rest are career events.
+      toast.ok(
+        r.pending
+          ? 'Sent for a second HR approval. It is recorded once another HR user approves it.'
+          : r.exitId
+            ? 'Exit recorded and clearance started under Employees, Exits.'
+            : r.event?.status === 'scheduled'
+              ? `Scheduled for ${fmtAd(form.effectiveDate)}. It applies automatically on that day.`
+              : 'Recorded and applied.',
+      );
+      onSaved?.(r);
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const k = form?.kind;
+  const designations = (structure.data?.designations ?? [])
+    .filter((d) => d.active)
+    .map((d) => ({ value: d.id, label: `${d.name_en}${d.grade ? ` (${d.grade})` : ''}` }));
+  return (
+    <Drawer opened={!!form} onClose={onClose} position="right" size="md" title="Record a career change">
+      {form ? (
+        <Stack gap="md">
+          <Select
+            label="What happened"
+            data={KINDS}
+            value={form.kind}
+            allowDeselect={false}
+            onChange={(v) => setForm({ ...form, kind: v ?? 'note', details: {} })}
+            description={
+              form.kind === 'separation' && exitsOn
+                ? 'Starts the exit and its clearance checklist under Employees, Exits. Sign-in stops the day after the last working day.'
+                : KINDS.find((x) => x.value === form.kind)?.hint
+            }
+          />
+          <DateField
+            label={k === 'separation' ? 'Last working day' : 'Effective from'}
+            required
+            value={form.effectiveDate}
+            onChange={(v) => setForm({ ...form, effectiveDate: v })}
+            {...(form.effectiveDate && form.effectiveDate > today
+              ? { description: 'A future date is scheduled and applied automatically on that day.' }
+              : {})}
+          />
+          {k === 'promotion' || k === 'designation_change' ? (
+            <Select
+              label="New designation"
+              searchable
+              clearable
+              data={designations}
+              value={form.details.designationId ?? null}
+              onChange={(v) => setD('designationId', v)}
+              nothingFoundMessage="Add designations under Employees, Org structure"
+            />
+          ) : null}
+          {k === 'promotion' || k === 'grade_change' ? (
+            <TextInput
+              label="New grade"
+              description={k === 'promotion' ? 'Leave blank to use the designation’s grade.' : undefined}
+              value={form.details.grade ?? ''}
+              onChange={(e) => setD('grade', e.currentTarget.value)}
+            />
+          ) : null}
+          {k === 'transfer' ? (
+            <>
+              <Select
+                label="New branch"
+                clearable
+                data={(structure.data?.branches ?? []).map((b) => ({ value: b.id, label: b.name_en }))}
+                value={form.details.branchId ?? null}
+                onChange={(v) => setD('branchId', v)}
+              />
+              <Select
+                label="New department or team"
+                clearable
+                searchable
+                data={(structure.data?.units ?? []).map((u) => ({ value: u.id, label: u.name_en }))}
+                value={form.details.orgUnitId ?? null}
+                onChange={(v) => setD('orgUnitId', v)}
+              />
+            </>
+          ) : null}
+          {k === 'manager_change' || k === 'transfer' ? (
+            <EmployeePicker
+              label={k === 'transfer' ? 'New manager (optional)' : 'New manager'}
+              value={form.details.managerId ?? null}
+              onChange={(v) =>
+                setForm({ ...form, details: { ...form.details, managerId: v ?? (k === 'manager_change' ? null : undefined) } })
+              }
+            />
+          ) : null}
+          {k === 'employment_type_change' ? (
+            <Select
+              label="New employment type"
+              data={EMPLOYMENT}
+              value={form.details.employmentType ?? null}
+              onChange={(v) => setD('employmentType', v)}
+            />
+          ) : null}
+          {k === 'salary_revision' ? (
+            <NumberInput
+              label="Change (%)"
+              description="Optional, for the record."
+              value={form.details.revisionPercent ?? ''}
+              onChange={(v) => setD('revisionPercent', v === '' ? undefined : Number(v))}
+              decimalScale={2}
+            />
+          ) : null}
+          {k === 'separation' ? (
+            <Select
+              label="Type of separation"
+              required
+              data={SEPARATION}
+              value={form.details.separationType ?? null}
+              onChange={(v) => setD('separationType', v)}
+            />
+          ) : null}
+          {k !== 'note' ? (
+            <TextInput
+              label="Reason"
+              value={form.details.reason ?? ''}
+              onChange={(e) => setD('reason', e.currentTarget.value)}
+              maxLength={500}
+            />
+          ) : null}
+          <Textarea
+            label="Note"
+            autosize
+            minRows={2}
+            maxLength={1000}
+            value={form.note}
+            onChange={(e) => setForm({ ...form, note: e.currentTarget.value })}
+          />
+          <Group justify="flex-end" mt="sm">
+            <Button variant="default" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button onClick={save} loading={busy} disabled={!form.effectiveDate}>
+              Save
+            </Button>
+          </Group>
+        </Stack>
+      ) : null}
+    </Drawer>
+  );
+}

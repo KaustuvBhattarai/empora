@@ -1,35 +1,38 @@
-import { Anchor, Button, Group, Paper, SimpleGrid, Stack, Table, Tabs, Text } from '@mantine/core';
+import { Anchor, Button, Group, Paper, Stack, Table, Tabs, Text } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
-import { IconEye, IconFingerprint, IconLock, IconPencil, IconReceipt, IconTrash } from '@tabler/icons-react';
-import { useState } from 'react';
+import { IconChevronRight, IconEye, IconFingerprint, IconLock, IconPencil, IconReceipt, IconTrash } from '@tabler/icons-react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { biometrics as bioApi, employees as empApi, leave as leaveApi, payroll as payApi } from '../../api';
+import { people } from '../../api/people';
 import { useAuth } from '../../auth/AuthProvider';
 import { BiometricConsentModal, CONSENT_METHOD } from '../../components/BiometricConsent';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
 import { EmployeeForm } from '../../components/EmployeeForm';
 import { EmptyState } from '../../components/EmptyState';
-import { Field } from '../../components/Kpi';
-import { NepaliName } from '../../components/NepaliName';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
-import { bsMonthLabel, fmtAd, fmtMoney, fmtTime, NPT_OFFSET_MIN } from '../../lib/format';
+import { bsMonthLabel, fmtAd, fmtMoney, fmtTime, NPT_OFFSET_MIN, todayNpt } from '../../lib/format';
 import { useFeatures } from '../../lib/features';
 import { toast } from '../../lib/toast';
-import { useCanOpen } from '../../lib/useAccess';
+import { useCanOpen, useDocumentTitle } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { LeaveApplyForm } from '../employee/LeavePage';
 import { EmployeeDocumentsTab } from '../documents/EmployeeDocumentsTab';
 import { LifecycleSection } from '../lifecycle/LifecycleSection';
 import { EmployeeRelationsSection } from '../../components/relations/EmployeeRelationsSection';
-import { CareerTimeline } from '../../components/people/CareerTimeline';
 import { EmployeeProfilePanel } from '../../components/people/EmployeeProfilePanel';
 import { FieldHistory } from '../../components/people/FieldHistory';
 import { ShopFloorAccess } from '../../components/workforce/ShopFloorAccess';
 import { WorkforcePanel } from '../../components/workforce/WorkforcePanel';
-import { PersonAvatar } from '../../components/people/PersonAvatar';
+import { CareerStory } from '../../components/profile/CareerStory';
+import { FactsCard } from '../../components/profile/Facts';
+import { GlanceTiles } from '../../components/profile/GlanceTiles';
+import { LeaveRings } from '../../components/profile/LeaveRings';
+import { ProfileHero, ProfileHeroSkeleton, useRecordCrumbs } from '../../components/profile/ProfileHero';
+import { ProfilePhoto } from '../../components/profile/ProfilePhoto';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const EMPLOYMENT = { regular: 'Regular', work_based: 'Work-based', time_based: 'Time-based', casual: 'Casual', part_time: 'Part-time' };
@@ -43,6 +46,8 @@ const GROUP_FIELDS = [
   ['work_location', 'Work location'],
   ['alt_code', 'Second employee number'],
 ];
+// How many steps of the career the overview shows; the Career tab has them all.
+const OVERVIEW_STEPS = 4;
 
 /** Calendar date in Nepal time for an ISO instant. */
 function nptDate(iso) {
@@ -63,11 +68,22 @@ function humanize(v) {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
 
+/** A quiet link-like button at the head of a card that opens another tab of the page. */
+function TabLink({ children, onClick }) {
+  return (
+    <Button variant="subtle" size="compact-sm" rightSection={<IconChevronRight size={15} stroke={1.8} />} onClick={onClick}>
+      {children}
+    </Button>
+  );
+}
+
 export default function EmployeeDetailPage() {
   const { id = '' } = useParams();
   const { hasRole } = useAuth();
   const canOpen = useCanOpen();
   const emp = useQuery(() => empApi.get(id), [id]);
+  const card = useQuery(() => people.card(id), [id]);
+  const career = useQuery(() => people.career(id), [id]);
   const balances = useQuery(() => leaveApi.balances(id), [id]);
   const assignments = useQuery(() => empApi.assignments(id), [id]);
   const audit = useQuery(() => empApi.audit(id), [id]);
@@ -85,8 +101,24 @@ export default function EmployeeDetailPage() {
   const [careerStart, setCareerStart] = useState(null);
   const nav = useNavigate();
   const exitsOn = useFeatures().on('lifecycle');
-  const e = emp.data?.employee;
   const back = { to: '/employees', label: 'Employees' };
+  const crumbs = useRecordCrumbs(back);
+  const e = emp.data?.employee;
+  useDocumentTitle(e?.name_en, [id]);
+  // The photo is changed under the Profile tab; coming back from it, the hero picks up the new one.
+  const lastTab = useRef(tab);
+  useEffect(() => {
+    if (lastTab.current === 'profile' && tab !== 'profile') void card.reload();
+    lastTab.current = tab;
+  }, [tab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const today = todayNpt();
+  const openTab = (t) => setFilters({ tab: t });
+  const careerChanged = () => {
+    void emp.reload();
+    void assignments.reload();
+    void career.reload();
+  };
+
   if (emp.error)
     return (
       <>
@@ -94,27 +126,74 @@ export default function EmployeeDetailPage() {
         <EmptyState title="We could not load this employee" hint={emp.error} />
       </>
     );
-  if (!e) return null;
-  const subtitle = [e.designation, `Code ${e.emp_code}`, e.join_date ? `Joined ${fmtAd(e.join_date)}` : null].filter(Boolean).join(', ');
+  if (!e) return <ProfileHeroSkeleton crumbs={crumbs} />;
+
+  const person = card.data?.person;
+  const manager =
+    e.manager_id && e.manager_name ? (
+      canOpen(`/employees/${e.manager_id}`) ? (
+        <Anchor component={Link} to={`/employees/${e.manager_id}`} inherit>
+          {e.manager_name}
+        </Anchor>
+      ) : (
+        e.manager_name
+      )
+    ) : null;
+  const details = [
+    {
+      key: 'job',
+      title: 'Job',
+      facts: [
+        { label: 'Branch', value: e.branch_name },
+        { label: 'Department', value: e.org_unit_name },
+        { label: 'Reports to', value: manager },
+        { label: 'Employment type', value: e.employment_type ? (EMPLOYMENT[e.employment_type] ?? humanize(e.employment_type)) : null },
+        { label: 'Grade', value: e.grade },
+        ...GROUP_FIELDS.filter(([k]) => e[k]).map(([k, label]) => ({
+          key: k,
+          label,
+          value: k === 'job_level' && e.job_level_since ? `${e.job_level}, since ${fmtAd(e.job_level_since)}` : e[k],
+        })),
+        { label: 'Join date', value: <span className="num">{fmtAd(e.join_date)}</span> },
+        { label: 'Probation ends', value: <span className="num">{fmtAd(e.probation_end)}</span> },
+        { label: 'Exit date', value: <span className="num">{fmtAd(e.exit_date)}</span> },
+      ],
+    },
+    {
+      key: 'contact',
+      title: 'Contact and personal',
+      facts: [
+        { label: 'Email', value: e.email, wide: true },
+        { label: 'Phone', value: e.phone ? <span className="num">{e.phone}</span> : null },
+        { label: 'Gender', value: humanize(e.gender) },
+        // Personal and statutory fields come only to HR, payroll and the employee (SEC-A-18).
+        ...('dob' in e ? [{ label: 'Date of birth', value: <span className="num">{fmtAd(e.dob)}</span> }] : []),
+      ],
+    },
+    {
+      key: 'time',
+      title: 'Time and pay',
+      facts: [
+        { label: 'Weekly off', value: e.weekly_off_days.length ? e.weekly_off_days.map((d) => DAY_NAMES[d] ?? d).join(', ') : 'None' },
+        { label: 'Overtime', value: e.ot_eligible ? 'Eligible' : 'Not eligible' },
+        { label: 'Work from home', value: e.work_from_home ? 'Allowed' : 'Office only' },
+        ...('regime' in e ? [{ label: 'Retirement scheme', value: REGIME[e.regime] ?? e.regime }] : []),
+      ],
+    },
+  ];
+
   return (
-    <Stack gap="md">
-      <PageHeader
-        back={back}
-        documentTitle={e.name_en}
-        title={
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
-            <PersonAvatar component="span" name={e.name_en} size={40} />
-            {e.name_en}
-            <NepaliName size="md">{e.name_ne}</NepaliName>
-          </span>
-        }
-        subtitle={subtitle}
+    <div className="hj-pf">
+      <ProfileHero
+        employee={e}
+        today={today}
+        crumbs={crumbs}
+        photo={<ProfilePhoto id={e.id} name={e.name_en} hasAvatar={!!person?.has_avatar} />}
         actions={
           <>
-            <StatusBadge status={e.status} />
             {/* HR's payslip list for this person is the Pay tab: /me/payslips is the employee's own page (audit 04 §13 B7). */}
             {hasRole('hr') ? (
-              <Button variant="default" leftSection={<IconReceipt size={16} stroke={1.6} />} onClick={() => setFilters({ tab: 'pay' })}>
+              <Button variant="default" leftSection={<IconReceipt size={16} stroke={1.6} />} onClick={() => openTab('pay')}>
                 Payslips
               </Button>
             ) : null}
@@ -142,51 +221,32 @@ export default function EmployeeDetailPage() {
         </Tabs.List>
 
         <Tabs.Panel value="overview" pt="lg">
-          <Stack gap="lg">
-            <Paper withBorder p="lg">
-              <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="lg" verticalSpacing="md">
-                <Field label="Branch">{e.branch_name ?? '—'}</Field>
-                <Field label="Department">{e.org_unit_name ?? '—'}</Field>
-                <Field label="Reports to">
-                  {e.manager_id && e.manager_name ? (
-                    canOpen(`/employees/${e.manager_id}`) ? (
-                      <Link to={`/employees/${e.manager_id}`}>{e.manager_name}</Link>
-                    ) : (
-                      e.manager_name
-                    )
-                  ) : (
-                    '—'
-                  )}
-                </Field>
-                <Field label="Email">{e.email ?? '—'}</Field>
-                <Field label="Phone">{e.phone ?? '—'}</Field>
-                <Field label="Gender">{humanize(e.gender)}</Field>
-                {/* Personal and statutory fields come only to HR, payroll and the employee (SEC-A-18). */}
-                {'dob' in e ? <Field label="Date of birth">{fmtAd(e.dob)}</Field> : null}
-                <Field label="Join date">{fmtAd(e.join_date)}</Field>
-                <Field label="Probation ends">{fmtAd(e.probation_end)}</Field>
-                <Field label="Employment type">
-                  {e.employment_type ? (EMPLOYMENT[e.employment_type] ?? humanize(e.employment_type)) : '—'}
-                </Field>
-                <Field label="Grade">{e.grade ?? '—'}</Field>
-                {GROUP_FIELDS.filter(([k]) => e[k]).map(([k, label]) => (
-                  <Field key={k} label={label}>
-                    {k === 'job_level' && e.job_level_since ? `${e.job_level}, since ${fmtAd(e.job_level_since)}` : e[k]}
-                  </Field>
-                ))}
-                <Field label="Weekly off">
-                  {e.weekly_off_days.length ? e.weekly_off_days.map((d) => DAY_NAMES[d] ?? d).join(', ') : 'None'}
-                </Field>
-                <Field label="Overtime">{e.ot_eligible ? 'Eligible' : 'Not eligible'}</Field>
-                <Field label="Work from home">{e.work_from_home ? 'Allowed' : 'Office only'}</Field>
-                {'regime' in e ? <Field label="Retirement scheme">{REGIME[e.regime] ?? e.regime}</Field> : null}
-                <Field label="Exit date">{fmtAd(e.exit_date)}</Field>
-              </SimpleGrid>
-            </Paper>
-            <Paper withBorder p="lg">
-              <Group justify="space-between" wrap="wrap" gap="sm">
-                <Group gap="sm" wrap="nowrap">
-                  <IconLock size={18} stroke={1.6} color="var(--hj-muted)" />
+          <div className="hj-pf">
+            <GlanceTiles employeeId={id} employee={e} balances={balances} today={today} onLeave={() => openTab('leave')} />
+            <LeaveRings
+              className="hj-pf-rise"
+              style={{ '--hj-pf-i': 5 }}
+              balances={balances}
+              action={<TabLink onClick={() => openTab('leave')}>Leave details</TabLink>}
+            />
+            <CareerStory
+              className="hj-pf-rise"
+              style={{ '--hj-pf-i': 6 }}
+              employeeId={id}
+              employee={e}
+              events={career.data?.events}
+              assignments={assignments.data?.assignments}
+              loading={career.loading}
+              error={career.error}
+              today={today}
+              limit={OVERVIEW_STEPS}
+              action={<TabLink onClick={() => openTab('career')}>Full career</TabLink>}
+            />
+            <FactsCard className="hj-pf-rise" style={{ '--hj-pf-i': 7 }} title="Details" groups={details} />
+            <section className="hj-pf-card hj-pf-rise" style={{ '--hj-pf-i': 8 }} aria-label="Sensitive fields">
+              <Group justify="space-between" wrap="wrap" gap="md">
+                <Group gap="md" wrap="nowrap" align="flex-start">
+                  <IconLock size={20} stroke={1.6} color="var(--hj-muted)" style={{ flex: 'none', marginTop: 1 }} />
                   <div>
                     <Text fw={600} size="sm">
                       Sensitive fields
@@ -197,10 +257,16 @@ export default function EmployeeDetailPage() {
                   </div>
                 </Group>
                 {sensitive ? (
-                  <Group gap="xl">
-                    <Field label="PAN">{sensitive.pan ?? '—'}</Field>
-                    <Field label="Bank account">{sensitive.bankAccount ?? '—'}</Field>
-                  </Group>
+                  <dl className="hj-pf-dl" style={{ flex: '1 1 320px', maxWidth: 480 }}>
+                    <div>
+                      <dt>PAN</dt>
+                      <dd className="num">{sensitive.pan ?? '—'}</dd>
+                    </div>
+                    <div>
+                      <dt>Bank account</dt>
+                      <dd className="num">{sensitive.bankAccount ?? '—'}</dd>
+                    </div>
+                  </dl>
                 ) : (
                   <Button
                     variant="default"
@@ -217,23 +283,26 @@ export default function EmployeeDetailPage() {
                   </Button>
                 )}
               </Group>
-            </Paper>
-          </Stack>
+            </section>
+          </div>
         </Tabs.Panel>
 
         <Tabs.Panel value="profile" pt="lg">
           <EmployeeProfilePanel employeeId={id} />
         </Tabs.Panel>
         <Tabs.Panel value="career" pt="lg">
-          <CareerTimeline
+          <CareerStory
             employeeId={id}
+            employee={e}
+            events={career.data?.events}
+            assignments={assignments.data?.assignments}
+            loading={career.loading}
+            error={career.error}
+            today={today}
             canEdit={hasRole('hr')}
             startWith={careerStart}
             onStarted={() => setCareerStart(null)}
-            onChanged={() => {
-              void emp.reload();
-              void assignments.reload();
-            }}
+            onChanged={careerChanged}
           />
         </Tabs.Panel>
         <Tabs.Panel value="changes" pt="lg">
@@ -241,9 +310,12 @@ export default function EmployeeDetailPage() {
         </Tabs.Panel>
 
         <Tabs.Panel value="leave" pt="lg">
-          <Stack gap="lg">
+          <div className="hj-pf">
+            <LeaveRings balances={balances} all />
             <div>
-              <SectionTitle>Balances</SectionTitle>
+              <SectionTitle hint="Opening balance, accruals, carry-forward and adjustments, less what was taken, lapsed or encashed.">
+                How each balance adds up
+              </SectionTitle>
               <DataTable
                 rows={balances.data?.balances ?? []}
                 rowKey={(b) => b.leaveTypeId}
@@ -265,7 +337,11 @@ export default function EmployeeDetailPage() {
                     key: 'available',
                     header: 'Available',
                     align: 'right',
-                    render: (b) => <span className="num">{b.available.toFixed(1)} days</span>,
+                    render: (b) => (
+                      <span className="num" style={{ whiteSpace: 'nowrap' }}>
+                        {b.available.toFixed(1)} days
+                      </span>
+                    ),
                   },
                   {
                     key: 'explanation',
@@ -279,16 +355,23 @@ export default function EmployeeDetailPage() {
                 ]}
               />
             </div>
-            <Paper withBorder p="lg">
-              <SectionTitle hint="Files a leave request for this employee.">Apply on their behalf</SectionTitle>
+            <section className="hj-pf-card" aria-labelledby="pf-apply-leave">
+              <div className="hj-pf-card-head">
+                <div>
+                  <h2 className="hj-pf-card-title" id="pf-apply-leave">
+                    Apply on their behalf
+                  </h2>
+                  <p className="hj-pf-card-sub">Files a leave request for this employee.</p>
+                </div>
+              </div>
               <LeaveApplyForm
                 employeeId={id}
                 onDone={() => {
                   void balances.reload();
                 }}
               />
-            </Paper>
-          </Stack>
+            </section>
+          </div>
         </Tabs.Panel>
 
         <Tabs.Panel value="history" pt="lg">
@@ -571,6 +654,6 @@ export default function EmployeeDetailPage() {
           }
         }}
       />
-    </Stack>
+    </div>
   );
 }

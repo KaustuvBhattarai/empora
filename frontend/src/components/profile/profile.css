@@ -1,0 +1,586 @@
+/* ---------------------------------------------------------------------------------------------------------------------
+   Person pages (HR's employee record and My profile): the hero, the stat tiles, the leave rings, the career story and
+   the facts. Solid cards on the sheet, theme variables only, an 8 px rhythm; motion is short, eases out and stops
+   under reduced motion (docs/design-system.md).
+   ------------------------------------------------------------------------------------------------------------------ */
+
+.hj-pf {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* A solid card: the page's cards, with the soft edge the overhaul gives content. */
+.hj-pf-card {
+  min-width: 0;
+  padding: 24px;
+  background: var(--hj-surface);
+  border: 1px solid var(--hj-line-soft);
+  border-radius: var(--hj-radius-container);
+  box-shadow: var(--hj-shadow-card);
+}
+.hj-pf-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 20px;
+}
+.hj-pf-card-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+}
+.hj-pf-card-sub {
+  margin: 2px 0 0;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--hj-muted);
+}
+.hj-pf-card-head > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+/* Cards settle in once, a few pixels and a fade, one after another. */
+@keyframes hj-pf-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.hj-pf-rise {
+  animation: hj-pf-rise 420ms var(--hj-ease-out) both;
+  animation-delay: calc(var(--hj-pf-i, 0) * 45ms);
+}
+
+/* ------------------------------------------------------------ hero */
+
+.hj-pf-head {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.hj-pf-hero-frame {
+  container: pf-hero / inline-size;
+}
+.hj-pf-hero {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: 'photo body actions';
+  align-items: center;
+  gap: 16px 32px;
+  padding: 32px;
+  background: var(--hj-surface);
+  border: 1px solid var(--hj-line-soft);
+  border-radius: var(--hj-radius-container);
+  box-shadow: var(--hj-shadow-card);
+}
+.hj-pf-hero-photo {
+  grid-area: photo;
+  position: relative;
+  align-self: center;
+}
+.hj-pf-hero-body {
+  grid-area: body;
+  min-width: 0;
+}
+.hj-pf-hero-actions {
+  grid-area: actions;
+  align-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+/* The two names sit on one baseline: the English name as the title, the Devanagari one beside it in the secondary
+   ink. Devanagari's headline sits at about the Latin x-height when the sizes are close, so it is set a little smaller
+   and lighter, and gets a taller line for the vowel signs above and below. */
+.hj-pf-names {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 14px;
+}
+.hj-pf-name {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.024em;
+  overflow-wrap: anywhere;
+}
+.hj-pf-name-ne {
+  font-size: 23px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0;
+  color: var(--hj-text-2);
+}
+.hj-pf-role {
+  margin: 8px 0 0;
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.hj-pf-place {
+  margin: 2px 0 0;
+  font-size: var(--mantine-font-size-md);
+  color: var(--hj-muted);
+  overflow-wrap: anywhere;
+}
+/* Facts separated by hairlines. Every fact has its hairline in front, and the list is pulled left by one hairline's
+   width and clipped there, so a fact that wraps to a new line starts clean instead of with a stray rule. */
+.hj-pf-facts-clip {
+  margin-top: 16px;
+  overflow: hidden;
+}
+.hj-pf-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 0;
+  margin: 0 0 0 -25px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--hj-muted);
+}
+.hj-pf-facts li {
+  display: inline-flex;
+  align-items: center;
+}
+.hj-pf-facts li::before {
+  content: '';
+  flex: none;
+  width: 1px;
+  height: 14px;
+  margin: 0 12px;
+  background: var(--hj-line);
+}
+.hj-pf-facts .num {
+  color: var(--mantine-color-text);
+  font-weight: 500;
+}
+
+/* The large photo or initials, with a camera button on its edge when the person may change it. */
+.hj-pf-photo {
+  position: relative;
+  display: inline-block;
+  border-radius: 50%;
+}
+.hj-pf-photo .mantine-Avatar-root {
+  box-shadow: 0 0 0 1px var(--hj-line-soft);
+}
+.hj-pf-photo-edit {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+}
+.hj-pf-photo-edit .mantine-ActionIcon-root {
+  background: var(--hj-raised);
+  color: var(--mantine-color-text);
+  border: 1px solid var(--hj-line);
+  box-shadow: var(--hj-shadow-float);
+}
+.hj-pf-photo-edit .mantine-ActionIcon-root:hover {
+  background: var(--hj-hover);
+}
+
+/* Medium width: the actions move under the words. */
+@container pf-hero (max-width: 760px) {
+  .hj-pf-hero {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas:
+      'photo body'
+      '. actions';
+    gap: 20px 24px;
+    padding: 28px;
+  }
+  .hj-pf-hero-actions {
+    justify-content: flex-start;
+  }
+}
+/* Phone width: one centred column, as a contact card. */
+@container pf-hero (max-width: 520px) {
+  .hj-pf-hero {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'photo' 'body' 'actions';
+    justify-items: center;
+    text-align: center;
+    gap: 16px;
+    padding: 28px 20px 24px;
+  }
+  .hj-pf-names,
+  .hj-pf-facts,
+  .hj-pf-hero-actions {
+    justify-content: center;
+  }
+  /* Centred lines have no common left edge to hide a hairline behind: facts are spaced instead. */
+  .hj-pf-facts {
+    margin: 0;
+    gap: 6px 16px;
+  }
+  .hj-pf-facts li::before {
+    display: none;
+  }
+  .hj-pf-hero-actions {
+    align-self: auto;
+    width: 100%;
+  }
+  .hj-pf-name {
+    font-size: 26px;
+  }
+  .hj-pf-name-ne {
+    font-size: 20px;
+  }
+  .hj-pf-role {
+    font-size: 16px;
+  }
+}
+
+/* ------------------------------------------------------------ stat tiles */
+
+.hj-pf-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hj-pf-tiles > li {
+  display: flex;
+  min-width: 0;
+}
+.hj-pf-tile {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 18px 20px 20px;
+  background: var(--hj-surface);
+  border: 1px solid var(--hj-line-soft);
+  border-radius: var(--hj-radius-container);
+  box-shadow: var(--hj-shadow-card);
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  font: inherit;
+}
+a.hj-pf-tile,
+button.hj-pf-tile {
+  cursor: pointer;
+}
+a.hj-pf-tile:focus-visible,
+button.hj-pf-tile:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+.hj-pf-tile-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--hj-muted);
+}
+.hj-pf-tile-go {
+  flex: none;
+  color: var(--hj-muted);
+  transition: transform 220ms var(--hj-ease-out);
+}
+a.hj-pf-tile:hover .hj-pf-tile-go,
+button.hj-pf-tile:hover .hj-pf-tile-go {
+  transform: translateX(2px);
+  color: var(--mantine-color-text);
+}
+.hj-pf-tile-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+}
+.hj-pf-value {
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: proportional-nums;
+  overflow-wrap: anywhere;
+}
+.hj-pf-unit {
+  margin: 0 8px 0 3px;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--hj-muted);
+}
+.hj-pf-unit:last-child {
+  margin-right: 0;
+}
+.hj-pf-unit[data-tight] {
+  margin-left: 1px;
+}
+.hj-pf-tile-context {
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.4;
+  color: var(--hj-muted);
+}
+
+/* ------------------------------------------------------------ leave rings */
+
+.hj-pf-rings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+  gap: 24px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hj-pf-ring {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  text-align: center;
+}
+/* The ring comes first to the eye; the name comes first to a screen reader. */
+.hj-pf-ring > .hj-ring {
+  order: -1;
+  margin-bottom: 10px;
+}
+.hj-pf-ring-value {
+  display: block;
+  font-size: 19px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: proportional-nums;
+}
+.hj-pf-ring-unit {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--hj-muted);
+}
+.hj-pf-ring-name {
+  max-width: 100%;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.hj-pf-ring-of {
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.35;
+  color: var(--hj-muted);
+}
+
+/* ------------------------------------------------------------ career story */
+
+/* Wide enough for a step and its date to read as one line, not so wide that the eye loses the row. */
+.hj-pf-story {
+  position: relative;
+  max-width: 760px;
+}
+.hj-pf-story ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hj-pf-year {
+  position: relative;
+  margin: 0;
+  padding: 4px 0 12px 48px;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--hj-muted);
+  font-variant-numeric: tabular-nums;
+}
+/* The rail runs behind every mark and every year label, from the first mark to the last. */
+.hj-pf-year::before,
+.hj-pf-step::before {
+  content: '';
+  position: absolute;
+  left: 15px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--hj-line);
+}
+.hj-pf-story > .hj-pf-year:first-child::before {
+  display: none;
+}
+.hj-pf-story > ol:first-of-type > .hj-pf-step:first-child::before {
+  top: 16px;
+}
+.hj-pf-story > ol:last-of-type > .hj-pf-step:last-child::before {
+  bottom: auto;
+  height: 16px;
+}
+.hj-pf-story > ol:only-of-type > .hj-pf-step:only-child::before {
+  display: none;
+}
+.hj-pf-step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  column-gap: 16px;
+  padding-bottom: 20px;
+}
+.hj-pf-story > ol:last-of-type > .hj-pf-step:last-child {
+  padding-bottom: 0;
+}
+.hj-pf-mark {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  /* The fill is translucent; a solid layer under it keeps the rail from showing through. */
+  background: linear-gradient(var(--hj-fill), var(--hj-fill)), var(--hj-surface);
+  color: var(--hj-text-2);
+}
+.hj-pf-step[data-current] .hj-pf-mark {
+  background: var(--hj-accent-fill);
+  color: var(--hj-on-filled);
+}
+.hj-pf-step[data-ahead] .hj-pf-mark {
+  background: var(--hj-surface);
+  border: 1.5px dashed var(--hj-line-strong);
+}
+.hj-pf-step-body {
+  min-width: 0;
+  padding-top: 5px;
+}
+.hj-pf-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+}
+.hj-pf-step-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: var(--mantine-font-size-md);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.hj-pf-step-date {
+  font-size: var(--mantine-font-size-sm);
+  color: var(--hj-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hj-pf-step-text {
+  margin: 4px 0 0;
+  font-size: var(--mantine-font-size-md);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.hj-pf-step-quiet {
+  margin: 2px 0 0;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.45;
+  color: var(--hj-muted);
+  overflow-wrap: anywhere;
+}
+.hj-pf-story-foot {
+  margin: 20px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--hj-line-soft);
+  font-size: var(--mantine-font-size-sm);
+  color: var(--hj-muted);
+}
+
+/* ------------------------------------------------------------ facts */
+
+.hj-pf-group + .hj-pf-group {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--hj-line-soft);
+}
+.hj-pf-group-title {
+  margin: 0 0 16px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  color: var(--hj-text-2);
+}
+.hj-pf-dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 196px), 1fr));
+  gap: 20px 24px;
+  margin: 0;
+}
+.hj-pf-dl > div {
+  min-width: 0;
+}
+.hj-pf-dl dt {
+  margin: 0 0 4px;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.35;
+  color: var(--hj-muted);
+}
+.hj-pf-dl dd {
+  margin: 0;
+  font-size: var(--mantine-font-size-md);
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 36em) {
+  .hj-pf-card {
+    padding: 20px;
+  }
+  .hj-pf-value {
+    font-size: 24px;
+  }
+  /* Two tiles and two facts a row on a phone, rather than one long column. */
+  .hj-pf-tiles {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr));
+    gap: 10px;
+  }
+  .hj-pf-tile {
+    padding: 16px;
+  }
+  .hj-pf-dl {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 128px), 1fr));
+    gap: 16px;
+  }
+  .hj-pf-dl > [data-wide] {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hj-pf-rise {
+    animation: none;
+  }
+  .hj-pf-tile-go {
+    transition: none;
+  }
+}
