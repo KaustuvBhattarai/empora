@@ -78,7 +78,8 @@ export function BsCalendarPanel({ year }) {
             ) : null}
           </Group>
         </Group>
-        <Collapse in={open}>
+        {/* Mantine 9 opens a Collapse with `expanded` (it ignores `in`, so the months never showed). */}
+        <Collapse expanded={open}>
           <Table.ScrollContainer minWidth={560}>
             <Table verticalSpacing={4} fz="sm">
               <Table.Thead>

@@ -3289,7 +3289,19 @@ button.hj-chart-hit {
 }
 .hj-tab-label {
   max-width: 100%;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+}
+/* Narrow phones: labels step down to 10px, as on iOS, so "Attendance" stays on one line at 360px. Below that the tabs
+   share the room by the length of their names instead of equally, so it still fits at 320px. */
+@media (max-width: 24em) {
+  .hj-tab {
+    font-size: 10px;
+  }
+}
+@media (max-width: 21.5em) {
+  .hj-tab {
+    flex: 1 1 auto;
+  }
 }
 .hj-tab-icon {
   position: relative;
