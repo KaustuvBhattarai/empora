@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
 <title>Empora</title>
-<!-- The Empora mark in one colour (currentColor), for single-colour use: print, an embossed seal, a watermark. Without its tile. -->
-<g fill="none" stroke="currentColor" stroke-width="96" stroke-linecap="round" stroke-linejoin="round"><path d="M690 304H540A224 224 0 0 0 540 752H690M316 528H656"/></g><circle cx="700" cy="304" r="64" fill="currentColor"/>
+<!-- The Empora mark in one colour (currentColor), without its tile: print, an embossed seal, a watermark. -->
+<path d="M0 0H512V128H128L0 256ZM128 192H448V320H128V384H512V512H0V320Z" fill="currentColor"/>
 </svg>

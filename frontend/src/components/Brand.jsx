@@ -7,15 +7,14 @@ function useDrawingId(prefix) {
 }
 
 /**
- * The Empora app icon: a capital E drawn as the day (the left half of a ring, the horizon across it, the sun at the
- * head of the top arm) on a tile of Apple's system blue deepening to indigo. It keeps its own colours in every look,
- * as an app icon does. From 48 px up it has the finish of the installed icon: a lit rim and the E lifted off the tile
- * by a soft shadow. Decorative unless given a `title`.
+ * The Empora app icon: a solid capital E, cut once at 45° between its top arm and the rest, white on a black tile. It
+ * keeps its own colours in every look, as an app icon does. Below 48 px the E is drawn larger, on a grid that puts its
+ * edges on whole pixels at 16 and 32 px, so it stays sharp in the toolbar and the sidebar; there it is exactly as tall
+ * as the capitals of the word beside it in the lockup. Decorative unless given a `title`.
  */
 export function EmporaIcon({ size = 24, title, style }) {
   const id = useDrawingId('empora');
-  const { viewBox, tile, e, stroke, sun, colors: c } = EMPORA_ICON;
-  const fine = size >= 48;
+  const { viewBox, tile, e, eSmall, colors: c } = EMPORA_ICON;
   return (
     <svg
       viewBox={viewBox}
@@ -32,49 +31,9 @@ export function EmporaIcon({ size = 24, title, style }) {
           <stop offset="0" stopColor={c.top} />
           <stop offset="1" stopColor={c.foot} />
         </linearGradient>
-        <radialGradient id={`${id}-sheen`} cx="0.5" cy="0" r="0.9">
-          <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.2" />
-          <stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id={`${id}-ink`} gradientUnits="userSpaceOnUse" x1="0" y1="256" x2="0" y2="800">
-          <stop offset="0" stopColor={c.ink} />
-          <stop offset="1" stopColor={c.inkFoot} />
-        </linearGradient>
-        <radialGradient id={`${id}-sun`}>
-          <stop offset="0" stopColor={c.sunCore} />
-          <stop offset="0.7" stopColor={c.sun} />
-          <stop offset="1" stopColor={c.sunEdge} />
-        </radialGradient>
-        {fine ? (
-          <>
-            <linearGradient id={`${id}-rim`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.42" />
-              <stop offset="0.5" stopColor="#FFFFFF" stopOpacity="0.08" />
-              <stop offset="1" stopColor="#FFFFFF" stopOpacity="0.16" />
-            </linearGradient>
-            <clipPath id={`${id}-clip`}>
-              <path d={tile} />
-            </clipPath>
-            <filter id={`${id}-lift`} x="-20%" y="-20%" width="140%" height="150%" colorInterpolationFilters="sRGB">
-              <feGaussianBlur in="SourceAlpha" stdDeviation="16" />
-              <feOffset dy="14" result="shade" />
-              <feFlood floodColor="#0A2470" floodOpacity="0.3" />
-              <feComposite in2="shade" operator="in" />
-              <feMerge>
-                <feMergeNode />
-                <feMergeNode in="SourceGraphic" />
-              </feMerge>
-            </filter>
-          </>
-        ) : null}
       </defs>
       <path d={tile} fill={`url(#${id}-bg)`} />
-      <path d={tile} fill={`url(#${id}-sheen)`} />
-      {fine ? <path d={tile} fill="none" stroke={`url(#${id}-rim)`} strokeWidth="6" clipPath={`url(#${id}-clip)`} /> : null}
-      <g filter={fine ? `url(#${id}-lift)` : undefined}>
-        <path d={e} fill="none" stroke={`url(#${id}-ink)`} strokeWidth={stroke} strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx={sun.cx} cy={sun.cy} r={sun.r} fill={`url(#${id}-sun)`} />
-      </g>
+      <path d={size >= 48 ? e : eSmall} fill={c.ink} />
     </svg>
   );
 }

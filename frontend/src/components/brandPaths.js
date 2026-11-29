@@ -38,17 +38,16 @@ export const WORDMARK = {
 
 /**
  * The Empora app icon on 1024 units, from src/assets/empora/empora-icon.svg (the source; the PNG icons in public/ are
- * rendered from it). A capital E drawn as the day: the left half of a ring, the horizon across it and the sun at the
- * head of the top arm, white on a tile of Apple's system blue deepening to indigo. The tile is a square with continuous
- * corners. The arms of the E have their edges on multiples of 32, so they are sharp at 32 px.
+ * rendered from it). A solid capital E, cut once at 45° between its top arm and the rest, white on a black tile with
+ * continuous corners. `e` is the E of the installed icon, 416 units tall and nudged right of centre to balance its open
+ * side; `eSmall` is the E at half the tile on cells of 64 units, so its edges fall on whole pixels at 16 and 32 px.
  */
 export const EMPORA_ICON = {
   viewBox: '0 0 1024 1024',
   tile: 'M657.6 0c128.25 0 192.38 0 241.36 24.96a229 229 0 0 1 100.08 100.08c24.96 48.99 24.96 113.11 24.96 241.36V657.6c0 128.25 0 192.38 -24.96 241.36a229 229 0 0 1 -100.08 100.08c-48.99 24.96 -113.11 24.96 -241.36 24.96H366.4c-128.25 0 -192.38 0 -241.36 -24.96a229 229 0 0 1 -100.08 -100.08c-24.96 -48.99 -24.96 -113.11 -24.96 -241.36V366.4c0 -128.25 0 -192.38 24.96 -241.36a229 229 0 0 1 100.08 -100.08c48.99 -24.96 113.11 -24.96 241.36 -24.96Z',
-  e: 'M690 304H540A224 224 0 0 0 540 752H690M316 528H656',
-  stroke: 96,
-  sun: { cx: 700, cy: 304, r: 64 },
-  colors: { top: '#2E86FF', foot: '#3A44D8', ink: '#FFFFFF', inkFoot: '#E4EEFF', sunCore: '#FFFBEA', sun: '#FFF1C4', sunEdge: '#FFE29A' },
+  e: 'M316 304H732V408H420L316 512ZM420 460H680V564H420V616H732V720H316V564Z',
+  eSmall: 'M256 256H768V384H384L256 512ZM384 448H704V576H384V640H768V768H256V576Z',
+  colors: { top: '#1A1A1D', foot: '#0B0B0D', ink: '#FFFFFF' },
 };
 
 /**

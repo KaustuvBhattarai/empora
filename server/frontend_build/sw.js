@@ -9,7 +9,7 @@
  * - The icons and the manifest are in SHELL, so a new version of this file fetches them again: they keep their names
  *   when they change, and are otherwise served from the cache.
  */
-const VERSION = 'hajiri-shell-v1';
+const VERSION = 'hajiri-shell-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/favicon.svg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
