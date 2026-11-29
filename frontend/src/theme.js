@@ -214,13 +214,22 @@ export function createHajiriTheme(accent = DEFAULT_ACCENT) {
     components: {
       Button: { defaultProps: { radius: 'xl' } },
       ActionIcon: { defaultProps: { radius: 'xl' } },
-      CloseButton: { defaultProps: { radius: 'xl' } },
+      // Every close button is named (UX-003): a dialog's "×" was announced as just "button".
+      CloseButton: { defaultProps: { radius: 'xl', 'aria-label': 'Close' } },
       Paper: { defaultProps: { radius: 'lg', shadow: 'none' } },
       Card: { defaultProps: { radius: 'lg', shadow: 'none' } },
       Modal: {
-        defaultProps: { radius: 'xl', shadow: 'lg', centered: true, overlayProps: { color: '#000000', backgroundOpacity: 0.4 } },
+        defaultProps: {
+          radius: 'xl',
+          shadow: 'lg',
+          centered: true,
+          overlayProps: { color: '#000000', backgroundOpacity: 0.4 },
+          closeButtonProps: { 'aria-label': 'Close' },
+        },
       },
-      Drawer: { defaultProps: { overlayProps: { color: '#000000', backgroundOpacity: 0.4 } } },
+      Drawer: {
+        defaultProps: { overlayProps: { color: '#000000', backgroundOpacity: 0.4 }, closeButtonProps: { 'aria-label': 'Close' } },
+      },
       Popover: { defaultProps: { radius: 'lg', shadow: 'md' } },
       Menu: { defaultProps: { radius: 'lg', shadow: 'md' } },
       Combobox: { defaultProps: { radius: 'lg', shadow: 'md' } },
@@ -307,12 +316,47 @@ const TINT = { light: [0.13, 0.2, 0.08], dark: [0.16, 0.24, 0.1] };
 const DIMMED = { light: '#6C6C70', dark: '#AEAEB2' };
 const CARD = { light: '#FFFFFF', dark: '#2C2C2E' };
 
+/**
+ * `text` moved toward `toward` until it is readable on every one of `grounds` (opaque [r, g, b] each): the tertiary
+ * text step, which sits on cards, the page, bands, gray fills and selected rows.
+ */
+function legibleOnAll(text, toward, grounds) {
+  const from = toRgb(text);
+  const to = toRgb(toward);
+  for (let i = 0; i <= 20; i += 1) {
+    const c = from.map((v, k) => Math.round(v + ((to[k] - v) * i) / 20));
+    if (grounds.every((g) => contrastOf(c, g) >= READABLE)) return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`.toUpperCase();
+  }
+  return toward;
+}
+
 /** The tint of a selected card or row: as strong as it can be while secondary text on it stays readable. */
 function selectionTint(mark, scheme) {
   for (let pct = scheme === 'light' ? 12 : 22; pct > 6; pct -= 1) {
     if (contrastOf(toRgb(DIMMED[scheme]), over(mark, pct / 100, CARD[scheme])) >= READABLE) return rgba(mark, pct / 100);
   }
   return rgba(mark, 0.06);
+}
+
+/** Every opaque surface of a scheme that text sits on (theme.test.js SURFACES). */
+const TEXT_GROUNDS = {
+  light: ['#FFFFFF', '#F2F2F7', '#F7F7FA'],
+  dark: ['#2C2C2E', '#1C1C1E', '#323234', '#3A3A3C', '#000000'],
+};
+
+/**
+ * Tertiary text (captions, menu group headings, the "planned" tag, placeholders): Apple's gray where it reads, darker
+ * in light and lighter in dark until it holds 4.5:1 on every surface of the scheme and on a selected row for this
+ * accent (UX-009: it was #8E8E93 everywhere, 3.0:1 on the page and 2.7:1 on a selected row in dark). It never becomes
+ * more prominent than secondary text: where it would, it is the secondary colour.
+ */
+export function tertiaryText(scheme, selectedMark) {
+  const light = scheme === 'light';
+  const grounds = TEXT_GROUNDS[scheme].map(toRgb);
+  if (selectedMark) grounds.push(over(selectedMark, (light ? 12 : 22) / 100, CARD[scheme]));
+  const c = legibleOnAll('#8E8E93', light ? '#1D1D1F' : '#FFFFFF', grounds);
+  const prominence = (hex) => contrastOf(toRgb(hex), toRgb(CARD[scheme]));
+  return prominence(c) > prominence(DIMMED[scheme]) ? DIMMED[scheme] : c;
 }
 
 /**
@@ -414,7 +458,7 @@ export function cssVariablesResolver(t) {
       '--hj-line-strong': '#86868B',
       '--hj-muted': DIMMED.light,
       '--hj-text-2': '#3A3A3C',
-      '--hj-text-3': '#8E8E93',
+      '--hj-text-3': tertiaryText('light', brand[5]),
       '--hj-selected': selectionTint(brand[5], 'light'),
       '--hj-accent': brand[5],
       '--hj-accent-fill': brand[6],
@@ -446,7 +490,7 @@ export function cssVariablesResolver(t) {
       // Mantine paints cards, menus and dialogs in the body colour; the page behind them is --hj-canvas (styles.css).
       '--mantine-color-body': '#FFFFFF',
       '--mantine-color-dimmed': DIMMED.light,
-      '--mantine-color-placeholder': '#8E8E93',
+      '--mantine-color-placeholder': tertiaryText('light', brand[5]),
       '--mantine-color-anchor': text('brand', 'light'),
       '--mantine-color-error': text('red', 'light'),
       '--mantine-color-success': text('green', 'light'),
@@ -478,7 +522,7 @@ export function cssVariablesResolver(t) {
       '--hj-line-strong': '#7C7C80',
       '--hj-muted': DIMMED.dark,
       '--hj-text-2': '#D1D1D6',
-      '--hj-text-3': '#8E8E93',
+      '--hj-text-3': tertiaryText('dark', vividDark),
       '--hj-selected': selectionTint(vividDark, 'dark'),
       '--hj-accent': vividDark,
       '--hj-accent-fill': brand[6],
@@ -506,7 +550,7 @@ export function cssVariablesResolver(t) {
       '--mantine-color-text': '#F5F5F7',
       '--mantine-color-body': '#2C2C2E',
       '--mantine-color-dimmed': DIMMED.dark,
-      '--mantine-color-placeholder': '#8E8E93',
+      '--mantine-color-placeholder': tertiaryText('dark', vividDark),
       '--mantine-color-anchor': text('brand', 'dark'),
       '--mantine-color-error': text('red', 'dark'),
       '--mantine-color-success': text('green', 'dark'),

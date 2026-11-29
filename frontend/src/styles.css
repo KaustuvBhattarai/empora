@@ -1532,6 +1532,23 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
 .hj-table-row[data-selected] > .hj-sticky {
   background: color-mix(in srgb, var(--hj-accent) 12%, var(--hj-surface));
 }
+/*
+ * A link inside a sentence is underlined: its colour alone differs too little from the words around it (WCAG 1.4.1,
+ * UX-009: 1.09:1 against secondary text on Settings). Links that stand alone (menu rows, buttons, "Forgot password?")
+ * keep their look.
+ */
+.mantine-Text-root:not(a) a:not(.mantine-Button-root):not(.mantine-ActionIcon-root):not(.hj-row-link),
+.mantine-Alert-message a:not(.mantine-Button-root),
+p a:not(.mantine-Button-root):not(.mantine-ActionIcon-root):not(.hj-row-link) {
+  text-decoration: underline;
+  text-decoration-thickness: from-font;
+  text-underline-offset: 0.15em;
+}
+/* A heading the app moves focus to after a page change (Layout) is not a control: no focus ring around it. */
+.hj-page h1[tabindex='-1']:focus,
+.mantine-Modal-title[tabindex='-1']:focus {
+  outline: none;
+}
 .hj-row-link {
   color: inherit;
   text-decoration: none;

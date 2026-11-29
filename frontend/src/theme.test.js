@@ -92,6 +92,21 @@ describe('colour contrast of the theme', () => {
       }
     });
 
+    it(`${value}: tertiary text and placeholders reach 4.5:1 on every surface and on a selected row (UX-009)`, () => {
+      for (const scheme of ['light', 'dark']) {
+        const selected = over(vars[scheme]['--hj-selected'], CARD[scheme]);
+        for (const name of ['--hj-text-3', '--mantine-color-placeholder']) {
+          for (const surface of [...SURFACES[scheme], selected]) {
+            expect(contrast(vars[scheme][name], surface), `${scheme} ${name} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+          }
+        }
+        // Tertiary never stands out more than secondary text.
+        expect(contrast(vars[scheme]['--hj-text-3'], CARD[scheme])).toBeLessThanOrEqual(
+          contrast(vars[scheme]['--mantine-color-dimmed'], CARD[scheme]) + 1e-9,
+        );
+      }
+    });
+
     it(`${value}: secondary text stays readable on a selected card and the count in a chosen chip on its circle`, () => {
       for (const scheme of ['light', 'dark']) {
         const selected = over(vars[scheme]['--hj-selected'], CARD[scheme]);
