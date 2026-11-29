@@ -476,3 +476,36 @@ def overview(user: AuthUser) -> dict:
         'recent': recent,
         'clocked_count': len(clocked),
     }
+
+
+# ---------------------------------------------------------------- the Overview's bento grid
+
+def daily_figures(user: AuthUser, today: str | None = None, days: int = 14) -> list[dict]:
+    """
+    Each of the last `days` days up to and including today, oldest first: how many people were in (as the "In today"
+    tile counts), late, absent and on leave for the whole day, and how many were scheduled to work at all. The Overview
+    draws its trend lines from these and today's leave in its ring of the day. A day nobody was scheduled (a weekly
+    off, a holiday, a day before anyone was recorded) has `scheduled` 0, and the lines leave it out rather than
+    drawing it as a day of zeros. Counted from each person's latest computed day, as the tiles count today; a
+    half-day leave counts as in, so the four parts never overlap.
+    """
+    if not has_role(user, *EXECUTIVE_ROLES):
+        raise ForbiddenError(f'requires role {" or ".join(EXECUTIVE_ROLES)}')
+    day = date.fromisoformat(today or npt_today().isoformat())
+    first = day - timedelta(days=days - 1)
+    found = {r['local_date']: r for r in latest_days().for_company(company_id_of(user))
+             .filter(local_date__range=(first, day))
+             .values('local_date')
+             .annotate(present=Count('id', filter=Q(status__in=ATTENDED)),
+                       late=Count('id', filter=Q(late_min__gt=0)),
+                       absent=Count('id', filter=Q(status=S.ABSENT)),
+                       on_leave=Count('id', filter=Q(status=S.ON_LEAVE)),
+                       scheduled=Count('id', filter=~Q(status__in=NOT_SCHEDULED)))
+             .order_by('local_date')}
+    out = []
+    for i in range(days):
+        d = first + timedelta(days=i)
+        r = found.get(d) or {}
+        out.append({'date': d.isoformat(), 'present': r.get('present', 0), 'late': r.get('late', 0),
+                    'absent': r.get('absent', 0), 'onLeave': r.get('on_leave', 0), 'scheduled': r.get('scheduled', 0)})
+    return out

@@ -27,7 +27,7 @@ def test_executive_dashboard_has_at_most_6_tiles_a_trend_and_a_needs_attention_l
     assert r.status_code == 200
     body = r.json()
     assert set(body) == {'date', 'tiles', 'trend', 'needsAttention', 'otMinutesThisMonth', 'lastPayrollRun', 'approvalsForYou',
-                         'arrivals', 'workforce'}
+                         'arrivals', 'workforce', 'daily'}
     assert len(body['tiles']) <= 6
     assert next(t for t in body['tiles'] if t['key'] == 'headcount')['value'] == 2
     assert isinstance(body['trend'], list)
@@ -79,6 +79,7 @@ def test_another_companys_hr_sees_only_their_own_company(demo, login_as):
     body = other.get('/api/v1/dashboard/executive').json()
     assert next(t for t in body['tiles'] if t['key'] == 'headcount')['value'] == 0
     assert body['needsAttention'] == [] and body['trend'] == []
+    assert len(body['daily']) == 14 and all(p['present'] == p['scheduled'] == 0 for p in body['daily'])
 
 
 def test_sign_in_and_methods(demo, emp):

@@ -1,0 +1,1123 @@
+/* ---------------------------------------------------------------------------------------------------------------------
+   The Overview (pages/hr/DashboardPage) as a bento grid: one hero tile of the day surrounded by smaller solid tiles.
+   Twelve columns on a wide sheet, two on a tablet, one on a phone, chosen by the width of the page itself (a container
+   query), so the sidebar being open or closed does not matter. Spacing keeps to an 8 px rhythm; colour only marks
+   status, and the accent marks the current point of a trend line.
+   ------------------------------------------------------------------------------------------------------------------ */
+
+.hj-ov-page {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+.hj-ov-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.hj-ov {
+  container: hj-ov / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+}
+.hj-ov-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+}
+
+/* The grid. A tile says how many columns it takes on twelve (--ov-lg) and on two (--ov-md), and how many rows. */
+.hj-ov-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: stretch;
+}
+/* Small figures that read well two to a row even on a phone (the organisation's four numbers). */
+@container hj-ov (max-width: 33.99rem) {
+  .hj-ov-grid[data-pairs] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hj-ov-grid[data-pairs] > .hj-ov-tile {
+    padding: 16px;
+  }
+  .hj-ov-grid[data-pairs] .hj-ov-stat-label {
+    gap: 6px;
+    padding-right: 20px;
+  }
+  .hj-ov-grid[data-pairs] .hj-ov-go {
+    top: 18px;
+    right: 14px;
+  }
+}
+@container hj-ov (min-width: 34rem) {
+  .hj-ov-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hj-ov-grid > * {
+    grid-column: span var(--ov-md, 2);
+  }
+}
+@container hj-ov (min-width: 56rem) {
+  .hj-ov-grid {
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+  }
+  .hj-ov-grid > * {
+    grid-column: span var(--ov-lg, 12);
+    grid-row: span var(--ov-rows, 1);
+  }
+}
+
+/* A tile: a solid card resting on the sheet. One that opens something rises under the pointer (.hj-lift). */
+.hj-ov-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 24px;
+  background: var(--hj-surface);
+  border: 1px solid var(--hj-line-soft);
+  border-radius: var(--hj-radius-container);
+  box-shadow: var(--hj-shadow-card);
+  color: inherit;
+  text-decoration: none;
+}
+@container hj-ov (max-width: 33.99rem) {
+  .hj-ov-tile {
+    padding: 20px;
+  }
+}
+a.hj-ov-tile:focus-visible {
+  outline: 2px solid var(--hj-accent);
+  outline-offset: 2px;
+}
+/* Charts sit in their own cards (components/charts ChartCard); the same rest and depth as the tiles around them. */
+.hj-ov-chart {
+  display: flex;
+  min-width: 0;
+}
+.hj-ov-chart > .mantine-Paper-root {
+  flex: 1;
+  min-width: 0;
+  box-shadow: var(--hj-shadow-card);
+}
+
+/* Tiles settle into place one after another when the page opens; still when the device asks for less motion. */
+.hj-ov-grid > * {
+  animation: hj-ov-rise 520ms var(--hj-ease-out) both;
+}
+.hj-ov-grid > :nth-child(2) {
+  animation-delay: 40ms;
+}
+.hj-ov-grid > :nth-child(3) {
+  animation-delay: 80ms;
+}
+.hj-ov-grid > :nth-child(4) {
+  animation-delay: 120ms;
+}
+.hj-ov-grid > :nth-child(5) {
+  animation-delay: 160ms;
+}
+.hj-ov-grid > :nth-child(n + 6) {
+  animation-delay: 200ms;
+}
+@keyframes hj-ov-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* A tile's heading: a quiet title, a line of context, and a link in the corner. */
+.hj-ov-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.hj-ov-head > div {
+  min-width: 0;
+}
+.hj-ov-title {
+  margin: 0;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--mantine-color-text);
+}
+.hj-ov-sub {
+  margin: 2px 0 0;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.4;
+  color: var(--hj-muted);
+}
+.hj-ov-corner {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 24px;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  color: var(--mantine-color-anchor);
+  text-decoration: none;
+  white-space: nowrap;
+  border-radius: 6px;
+}
+.hj-ov-corner:hover {
+  text-decoration: underline;
+}
+.hj-ov-corner:focus-visible {
+  outline: 2px solid var(--hj-accent);
+  outline-offset: 2px;
+}
+.hj-ov-empty {
+  margin: 0;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.45;
+  color: var(--hj-muted);
+}
+
+/* ----------------------------------------------------------------------------------------- the hero: today's ring */
+
+.hj-ov-today {
+  container: hj-ov-today / inline-size;
+  gap: 24px;
+}
+.hj-ov-today-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  flex: 1;
+}
+@container hj-ov-today (min-width: 27rem) {
+  .hj-ov-today-body {
+    flex-direction: row;
+    justify-content: center;
+    gap: 32px;
+  }
+}
+.hj-ov-ring {
+  padding: 4px 0;
+}
+.hj-ov-hero {
+  display: block;
+  font-size: 52px;
+}
+.hj-ov-hero[data-large] {
+  font-size: 56px;
+}
+.hj-ov-hero-label {
+  display: block;
+  max-width: 7.5em;
+  margin: 6px auto 0;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.3;
+  color: var(--hj-muted);
+}
+
+/* The legend: a dot, a word and the number for each part, in ink; a part with people behind it opens them. */
+.hj-ov-legend {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 24rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hj-ov-legend-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  margin: 0 -12px;
+  padding: 0 12px;
+  border-radius: 12px;
+  color: inherit;
+  text-decoration: none;
+  transition: background-color 160ms var(--hj-ease);
+}
+/* Hairlines between the rows start at the words, as in a grouped list; a row under another is set in by its dot. */
+.hj-ov-legend > li + li > .hj-ov-legend-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 12px;
+  left: 34px;
+  height: 1px;
+  background: var(--hj-line-soft);
+}
+.hj-ov-legend-row[data-nested] {
+  padding-left: 34px;
+}
+@container hj-ov-today (min-width: 27rem) {
+  .hj-ov-legend {
+    flex: 1;
+    width: auto;
+  }
+  .hj-ov-legend-row {
+    min-height: 52px;
+  }
+}
+.hj-ov-legend-row[data-link]:hover {
+  background: var(--hj-fill-soft);
+}
+.hj-ov-legend-row[data-link]:hover::before,
+.hj-ov-legend > li:has(> .hj-ov-legend-row[data-link]:hover) + li > .hj-ov-legend-row::before {
+  visibility: hidden;
+}
+.hj-ov-legend-row:focus-visible {
+  outline: 2px solid var(--hj-accent);
+  outline-offset: -2px;
+}
+.hj-ov-key {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.hj-ov-key[data-blank] {
+  background: none;
+}
+.hj-ov-legend-label {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--mantine-font-size-md);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.hj-ov-legend-label small {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--hj-muted);
+}
+.hj-ov-legend-value {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.hj-ov-legend-row[data-quiet] .hj-ov-legend-label,
+.hj-ov-legend-row[data-quiet] .hj-ov-legend-value {
+  color: var(--hj-muted);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+}
+.hj-ov-legend-go {
+  flex: none;
+  margin-right: -4px;
+  color: var(--hj-text-3);
+  transition:
+    transform 160ms var(--hj-ease-out),
+    color 160ms var(--hj-ease);
+}
+.hj-ov-legend-row[data-link]:hover .hj-ov-legend-go {
+  color: var(--hj-accent-text);
+  transform: translateX(2px);
+}
+.hj-ov-legend-row:not([data-link]) .hj-ov-legend-go {
+  visibility: hidden;
+}
+
+/* The attendance rate of the past week, under the ring; on a phone the line takes a row of its own. */
+.hj-ov-week {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'label figure'
+    'spark spark';
+  align-items: center;
+  gap: 12px 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hj-line-soft);
+}
+.hj-ov-week-label {
+  grid-area: label;
+  min-width: 0;
+}
+.hj-ov-week-spark {
+  grid-area: spark;
+  min-width: 0;
+}
+@container hj-ov-today (min-width: 27rem) {
+  .hj-ov-week {
+    grid-template-columns: minmax(0, 1fr) minmax(96px, 168px) auto;
+    grid-template-areas: 'label spark figure';
+  }
+}
+.hj-ov-week-figure {
+  grid-area: figure;
+  text-align: right;
+}
+.hj-ov-week-figure b {
+  display: block;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  font-variant-numeric: proportional-nums;
+}
+.hj-ov-week-figure span {
+  display: block;
+  font-size: 11px;
+  color: var(--hj-muted);
+}
+
+/* ---------------------------------------------------------------------------------------------- stat tiles */
+
+.hj-ov-stat {
+  gap: 0;
+}
+.hj-ov-stat-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-right: 24px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--hj-muted);
+  overflow-wrap: break-word;
+}
+.hj-ov-stat-label svg {
+  flex: none;
+  color: var(--hj-text-3);
+}
+.hj-ov-value {
+  margin-top: 8px;
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: proportional-nums;
+  overflow-wrap: anywhere;
+}
+.hj-ov-value small {
+  margin-left: 4px;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--hj-muted);
+}
+.hj-ov-hint {
+  margin-top: 4px;
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.4;
+  color: var(--hj-muted);
+}
+.hj-ov-trend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 16px;
+}
+.hj-ov-trend-caption {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--hj-text-3);
+}
+.hj-ov-go {
+  position: absolute;
+  top: 24px;
+  right: 20px;
+  color: var(--hj-text-3);
+  transition:
+    transform 160ms var(--hj-ease-out),
+    color 160ms var(--hj-ease);
+}
+a.hj-ov-tile:hover .hj-ov-go {
+  color: var(--hj-accent-text);
+  transform: translateX(2px);
+}
+
+/* A sparkline: a quiet line with only today's point in the accent. */
+.hj-ov-spark {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+/* ------------------------------------------------------------------------------------------------- all clear */
+
+.hj-ov-clear {
+  gap: 12px;
+}
+.hj-ov-clear-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--hj-fill-soft);
+  color: var(--hj-success);
+}
+.hj-ov-clear[data-all] {
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+}
+.hj-ov-clear[data-all] .hj-ov-clear-mark {
+  width: 48px;
+  height: 48px;
+}
+.hj-ov-clear-title {
+  margin: 0;
+  font-size: var(--mantine-font-size-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.hj-ov-clear-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hj-ov-clear-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.4;
+}
+.hj-ov-clear-list svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--hj-success);
+}
+.hj-ov-clear-list small {
+  display: block;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--hj-muted);
+}
+
+/* ------------------------------------------------------------------------------------------- needs attention */
+
+.hj-ov-alerts {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hj-ov-alerts li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 0;
+}
+.hj-ov-alerts li:first-child {
+  padding-top: 0;
+}
+.hj-ov-alerts li:last-child {
+  padding-bottom: 0;
+}
+.hj-ov-alerts li + li {
+  border-top: 1px solid var(--hj-line-soft);
+}
+.hj-ov-alert-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--hj-fill-soft);
+  color: var(--hj-warning-text);
+}
+.hj-ov-alerts p {
+  margin: 0 0 2px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* --------------------------------------------------------------------------------------------------- who's in */
+
+.hj-ov-faces {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.hj-ov-faces .mantine-AvatarGroup-root {
+  --ag-spacing: 10px;
+}
+.hj-ov-more {
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  color: var(--hj-muted);
+}
+.hj-ov-in-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.hj-ov-in-figure b {
+  font-size: 32px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  font-variant-numeric: proportional-nums;
+}
+.hj-ov-in-figure span {
+  font-size: var(--mantine-font-size-sm);
+  color: var(--hj-muted);
+}
+.hj-ov-placeholder-faces {
+  display: flex;
+}
+.hj-ov-placeholder-faces span {
+  width: 36px;
+  height: 36px;
+  margin-right: -10px;
+  border-radius: 50%;
+  border: 1.5px dashed var(--hj-line);
+  background: var(--hj-surface);
+}
+
+/* -------------------------------------------------------------------------------------------------- who's off */
+
+.hj-ov-off {
+  --ov-name: 128px;
+  display: grid;
+  grid-template-columns: var(--ov-name) repeat(var(--ov-days, 14), minmax(0, 1fr));
+  align-items: center;
+  row-gap: 0;
+}
+/* On a phone each name sits on its own line above its bars, and the days take the whole width. */
+.hj-ov-off[data-stacked] {
+  grid-template-columns: repeat(var(--ov-days, 14), minmax(0, 1fr));
+}
+.hj-ov-off[data-stacked] .hj-ov-off-name {
+  padding: 12px 0 6px;
+  line-height: 1.3;
+}
+.hj-ov-off-month {
+  grid-row: 1;
+  align-self: end;
+  padding-bottom: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hj-text-3);
+  white-space: nowrap;
+}
+.hj-ov-off-day {
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0 8px;
+  border-radius: 8px 8px 0 0;
+  font-size: 11px;
+  line-height: 1.1;
+  color: var(--hj-text-3);
+  font-variant-numeric: tabular-nums;
+}
+.hj-ov-off-day b {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mantine-color-text);
+}
+.hj-ov-off-day[data-today] b {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 10px;
+  background: var(--hj-accent-fill);
+  color: var(--hj-on-filled);
+}
+/* Today's column: a soft band down the strip. */
+.hj-ov-off-band {
+  align-self: stretch;
+  border-radius: 8px;
+  background: var(--hj-fill-soft);
+}
+/* A name keeps to one line beside its bars; the whole name is in the tooltip, the list for screen readers and the
+   card's table view. */
+.hj-ov-off-name {
+  min-width: 0;
+  padding-right: 12px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 32px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A leave is a mark with rounded ends; neighbours keep a 2 px gap of the surface between them. */
+.hj-ov-off-bar {
+  position: relative;
+  height: 12px;
+  margin: 0 1px;
+  border-radius: 6px;
+  background: var(--hj-info);
+}
+.hj-ov-off-bar[data-pending] {
+  background: var(--hj-surface);
+  box-shadow: inset 0 0 0 1.5px var(--hj-info);
+}
+.hj-ov-off-bar[data-half] {
+  width: calc(50% - 2px);
+}
+.hj-ov-off-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 16px;
+}
+.hj-ov-off-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.hj-ov-off-links .hj-ov-sub {
+  margin: 0;
+}
+.hj-ov-off-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--hj-muted);
+}
+.hj-ov-off-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.hj-ov-off-key i {
+  width: 18px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--hj-info);
+}
+.hj-ov-off-key i[data-pending] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--hj-info);
+}
+
+/* ------------------------------------------------------------------------------------------ latest clock-ins */
+
+.hj-ov-rows {
+  display: flex;
+  flex-direction: column;
+  margin: -8px 0;
+  padding: 0;
+  list-style: none;
+}
+.hj-ov-rows li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 0;
+}
+.hj-ov-rows li + li {
+  border-top: 1px solid var(--hj-line-soft);
+}
+.hj-ov-rows-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hj-ov-rows-name {
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.hj-ov-rows-time {
+  flex: none;
+  min-width: 44px;
+  text-align: right;
+  font-size: var(--mantine-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The attendance rate's average above its columns. */
+.hj-ov-rate-avg {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0 0 8px;
+}
+.hj-ov-rate-avg b {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  font-variant-numeric: proportional-nums;
+}
+.hj-ov-rate-avg span {
+  font-size: var(--mantine-font-size-xs);
+  color: var(--hj-muted);
+}
+.hj-ov-chart > [id] {
+  scroll-margin-top: 16px;
+}
+
+/* ---------------------------------------------------------------------------------------------------- payroll */
+
+.hj-ov-pay {
+  container-type: inline-size;
+}
+/* The net pay is written out in full, so it is sized by its length and the tile's width to stay on one line. */
+.hj-ov-money {
+  font-size: clamp(18px, calc(160cqi / var(--ov-chars, 16)), 28px);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  font-variant-numeric: proportional-nums;
+  overflow-wrap: anywhere;
+}
+.hj-ov-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--hj-muted);
+}
+.hj-ov-foot {
+  margin-top: auto;
+}
+
+/* ------------------------------------------------------------------------------- the organisation (Workforce) */
+
+/* Three columns of cards whose last cards stretch, so the columns end on one line. */
+.hj-ov-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.hj-ov-col {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.hj-ov-col > :last-child {
+  flex: 1;
+}
+@container hj-ov (min-width: 34rem) {
+  .hj-ov-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hj-ov-col:last-child {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+  }
+}
+@container hj-ov (min-width: 56rem) {
+  .hj-ov-cols {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .hj-ov-col:last-child {
+    grid-column: auto;
+    display: flex;
+  }
+}
+
+/* Parts of a whole as one rounded bar, each part named above it with its count and share. */
+.hj-ov-split {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.hj-ov-split-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hj-text-3);
+}
+.hj-ov-split-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+.hj-ov-split-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hj-ov-split-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--hj-muted);
+}
+.hj-ov-split-value {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.hj-ov-split-value > b {
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+  font-variant-numeric: proportional-nums;
+}
+.hj-ov-split-value > span {
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  color: var(--hj-muted);
+}
+.hj-ov-split-figure[data-quiet] .hj-ov-split-value > b {
+  color: var(--hj-muted);
+}
+.hj-ov-swatch {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.hj-ov-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--hj-fill-soft);
+}
+.hj-ov-bar > span {
+  flex-basis: 0;
+  min-width: 4px;
+  border-radius: 4px;
+  transition: flex-grow 600ms var(--hj-ease-out);
+}
+
+/* Two figures side by side under a quiet period label (joiners and leavers). */
+.hj-ov-period {
+  margin: 0 -24px;
+  padding: 8px 24px;
+  border-top: 1px solid var(--hj-line-soft);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hj-text-3);
+  background: var(--hj-fill-soft);
+}
+.hj-ov-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0 -24px;
+  border-top: 1px solid var(--hj-line-soft);
+}
+.hj-ov-flush {
+  gap: 0;
+  padding-bottom: 8px;
+  overflow: hidden;
+}
+.hj-ov-flush > .hj-ov-pair:last-child {
+  margin-bottom: -8px;
+}
+.hj-ov-flush > .hj-ov-head {
+  padding-bottom: 16px;
+}
+.hj-ov-figure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 16px 24px;
+  color: inherit;
+  text-decoration: none;
+}
+.hj-ov-figure + .hj-ov-figure {
+  border-left: 1px solid var(--hj-line-soft);
+}
+a.hj-ov-figure {
+  transition: background-color 160ms var(--hj-ease);
+}
+a.hj-ov-figure:hover {
+  background: var(--hj-fill-soft);
+}
+a.hj-ov-figure:focus-visible {
+  outline: 2px solid var(--hj-accent);
+  outline-offset: -2px;
+}
+.hj-ov-figure-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  color: var(--hj-muted);
+}
+.hj-ov-figure-label svg {
+  flex: none;
+  color: var(--hj-text-3);
+}
+.hj-ov-figure-value {
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: -0.028em;
+  line-height: 1.15;
+  font-variant-numeric: proportional-nums;
+}
+.hj-ov-figure-value[data-tone='warn'] {
+  color: var(--hj-warning-text);
+}
+.hj-ov-figure-hint {
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.4;
+  color: var(--hj-muted);
+}
+
+/* Lists of kinds with a count (requests, events): a filled circle when there are some, a quiet 0 when not. */
+.hj-ov-list {
+  margin: 0 -12px;
+  padding: 0;
+  list-style: none;
+}
+.hj-ov-list-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: inherit;
+  text-decoration: none;
+  font-size: var(--mantine-font-size-sm);
+}
+.hj-ov-list li + li .hj-ov-list-row {
+  box-shadow: inset 0 1px 0 var(--hj-line-soft);
+}
+.hj-ov-list-row svg {
+  flex: none;
+  color: var(--hj-text-3);
+}
+.hj-ov-list-label {
+  flex: 1;
+  min-width: 0;
+}
+a.hj-ov-list-row {
+  transition: background-color 160ms var(--hj-ease);
+}
+a.hj-ov-list-row:hover {
+  background: var(--hj-fill-soft);
+  box-shadow: none;
+}
+.hj-ov-list li:has(> a.hj-ov-list-row:hover) + li .hj-ov-list-row {
+  box-shadow: none;
+}
+a.hj-ov-list-row:focus-visible {
+  outline: 2px solid var(--hj-accent);
+  outline-offset: -2px;
+}
+.hj-ov-zero {
+  min-width: 18px;
+  text-align: center;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--hj-text-3);
+}
+
+/* Celebrations: today, tomorrow and the week, then the people. */
+.hj-ov-when {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-radius: 14px;
+  background: var(--hj-fill-soft);
+}
+.hj-ov-when > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px 8px;
+}
+.hj-ov-when > div + div {
+  box-shadow: inset 1px 0 0 var(--hj-line-soft);
+}
+.hj-ov-when b {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  font-variant-numeric: proportional-nums;
+}
+.hj-ov-when span {
+  font-size: 11px;
+  color: var(--hj-muted);
+}
+.hj-ov-people {
+  margin: -8px 0;
+  padding: 0;
+  list-style: none;
+}
+.hj-ov-people li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+.hj-ov-people li + li {
+  border-top: 1px solid var(--hj-line-soft);
+}
+.hj-ov-people-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.hj-ov-people-who span {
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.hj-ov-people-who small {
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.35;
+  color: var(--hj-muted);
+}
+.hj-ov-people-when {
+  flex: none;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--hj-muted);
+}
+.hj-ov-people-when[data-today] {
+  font-weight: 600;
+  color: var(--mantine-color-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hj-ov-grid > * {
+    animation: none;
+  }
+  .hj-ov-bar > span,
+  .hj-ov-legend-go,
+  .hj-ov-go {
+    transition: none;
+  }
+}

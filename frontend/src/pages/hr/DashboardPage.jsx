@@ -1,40 +1,25 @@
-import { Anchor, Button, Grid, Group, Paper, Skeleton, Stack, Text, ThemeIcon } from '@mantine/core';
-import {
-  IconAlertTriangle,
-  IconArrowUpRight,
-  IconCash,
-  IconCircleCheck,
-  IconClockHour4,
-  IconFingerprint,
-  IconInbox,
-  IconUsersGroup,
-} from '@tabler/icons-react';
-import { useEffect } from 'react';
+import { Button, Skeleton } from '@mantine/core';
+import { IconCalendarExclamation, IconClockPlus, IconInbox, IconUsersGroup } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { dashboard as dashApi } from '../../api';
-import { ArrivalsRibbon } from '../../components/ArrivalsRibbon';
+import { dashboard as dashApi, leave as leaveApi } from '../../api';
 import { ErrorState } from '../../components/feedback';
-import { TrendBars } from '../../components/charts/TrendBars';
-import { StatStrip } from '../../components/Kpi';
 import { Workforce } from '../../components/dashboard/Workforce';
+import { AttentionTile, ClearTile } from '../../components/overview/Attention';
+import { ArrivalsTile, LatestTile, PayrollTile, RateTile } from '../../components/overview/AttendanceTiles';
+import { dayParts, pairSpans, rateWeek, rowSpans, workingWeek } from '../../components/overview/figures';
+import { StatTile } from '../../components/overview/StatTile';
+import { place } from '../../components/overview/Tile';
+import { TodayTile } from '../../components/overview/TodayTile';
+import { WhosIn } from '../../components/overview/WhosIn';
+import { OFF_DAYS, WhosOff } from '../../components/overview/WhosOff';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
-import { liveStatus, StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../auth/AuthProvider';
-import { attentionTarget } from '../../lib/attention';
 import { adToBs, bsMonthBounds } from '../../lib/bs-calendar';
-import { bsMonthLabel, fmtDateLong, fmtMoney, fmtTime, greeting, minutesToHm, plural, todayNpt } from '../../lib/format';
+import { addDays, fmtDateLong, fmtTime, greeting, minutesToHm, plural, todayNpt } from '../../lib/format';
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { withFilters } from '../../lib/useUrlFilters';
-import { PersonAvatar } from '../../components/people/PersonAvatar';
-
-// Icons for the "Needs attention" kinds; where each one is dealt with is lib/attention.js.
-const ATTENTION_ICON = {
-  device_offline: IconFingerprint,
-  unmapped_punches: IconFingerprint,
-  ot_unapproved: IconClockHour4,
-  leave_overdue: IconInbox,
-};
 
 /** The first day of the BS month `today` falls in (the payroll month the exceptions count covers). */
 function bsMonthStart(today) {
@@ -46,10 +31,39 @@ function bsMonthStart(today) {
   }
 }
 
+const HELP = {
+  late: 'People who clocked in today after their own shift start plus its grace minutes.',
+  absent: 'People whose day today is marked absent. Someone not in yet is counted only once their day is worked out.',
+  approvals: 'Requests you can approve or reject now. The note counts every pending request, including those waiting on others.',
+  exceptions: 'Days this BS month, not yet locked, that are incomplete, absent, or have overtime without approval or over the cap.',
+};
+const WEEK = 'Last 7 working days';
+const TODAY_HINT = 'Who is in, who is off and what needs you.';
+
+/** The page while it loads: the same grid, in placeholders, so nothing jumps when the figures arrive. */
+function OverviewSkeleton() {
+  const block = (span, h) => <Skeleton radius="lg" h={h} style={place(span)} />;
+  return (
+    <div className="hj-ov" aria-busy="true">
+      <section className="hj-ov-section">
+        <SectionTitle hint={TODAY_HINT}>Today</SectionTitle>
+        <div className="hj-ov-grid">
+          {block({ lg: 6, md: 2, rows: 2 }, 420)}
+          {block({ lg: 6, md: 2 }, 200)}
+          {block({ lg: 6, md: 2 }, 204)}
+          {block({ lg: 4, md: 1 }, 168)}
+          {block({ lg: 4, md: 1 }, 168)}
+          {block({ lg: 4, md: 2 }, 168)}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 /**
- * Overview for HR and executives: the greeting and today's figures, then the company at a glance as Rigo's HR
- * dashboard shows it (components/dashboard/Workforce), then today's attendance, what needs attention, the month's
- * trend and the last pay run.
+ * Overview for HR and executives, as a calm bento grid: today's attendance as a ring with who is in and who is off
+ * beside it, then a tile for each thing that needs attention (or one "All clear"), then the day's arrivals, the
+ * month's rate, the latest clock-ins and pay, and the company at a glance (components/dashboard/Workforce).
  */
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -57,299 +71,230 @@ export default function DashboardPage() {
   const canOpen = useCanOpen();
   const today = todayNpt();
   const q = useQuery(() => dashApi.executive(), []);
+  const off = useQuery(() => leaveApi.teamCalendar(today, addDays(today, OFF_DAYS - 1)), [today]);
   const d = q.data;
+  const [asOf, setAsOf] = useState(null);
+  useEffect(() => {
+    if (d) setAsOf(fmtTime(new Date()));
+  }, [d]);
   // Shift Schedule › Dashboard opens this page at its per-shift arrivals (/overview#arrivals), once they are drawn.
   const { hash } = useLocation();
   useEffect(() => {
     if (!d || !hash) return;
     document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
   }, [d, hash]);
-  const tile = (k) => d?.tiles.find((t) => t.key === k)?.value ?? 0;
-  const arrivals = d?.arrivals ?? { shifts: [], marks: [], notIn: 0 };
-  const recent = [...arrivals.marks].reverse().slice(0, 6);
+
   const firstName = (user?.name ?? '').split(/\s+/)[0];
   const team = canOpen('/attendance');
-  const link = (path) => (canOpen(path) ? path : undefined);
+  const link = (path) => (canOpen(path.split(/[?#]/)[0]) ? path : undefined);
   // A count opens its records only when there are some; a zero has nothing behind it and stays static.
   const opens = (n, path) => (Number(n) > 0 && path ? path : undefined);
+  const who = (filter) => (team ? withFilters('/attendance', { filter }) : undefined);
+
+  const header = (
+    <PageHeader
+      greeting
+      title={`${greeting()}${firstName ? `, ${firstName}` : ''}`}
+      subtitle={fmtDateLong(today)}
+      actions={
+        <>
+          {canOpen('/reports') ? (
+            <Button variant="default" component={Link} to="/reports">
+              Reports
+            </Button>
+          ) : null}
+          {team ? (
+            <Button component={Link} to="/attendance" leftSection={<IconUsersGroup size={16} stroke={1.8} />}>
+              See who's in
+            </Button>
+          ) : null}
+        </>
+      }
+    />
+  );
+
+  if (!d)
+    return (
+      <div className="hj-ov-page">
+        {header}
+        {q.error ? (
+          <ErrorState error={q.error} title="The overview could not be loaded" onRetry={() => void q.reload()} />
+        ) : (
+          <OverviewSkeleton />
+        )}
+      </div>
+    );
+
+  const tile = (key) => Number(d.tiles.find((t) => t.key === key)?.value ?? 0);
+  const arrivals = d.arrivals ?? { shifts: [], marks: [], notIn: 0 };
+  // The earliest shift start of the day ('HH:MM' sorts as text), for "No one has clocked in yet" before it.
+  const firstStart = arrivals.shifts
+    .map((s) => s.start)
+    .filter(Boolean)
+    .sort()[0];
+  const parts = dayParts({ tiles: d.tiles, daily: d.daily, today, notIn: arrivals.notIn });
+  const late = tile('late');
+  const absent = tile('absent');
+  const exceptions = tile('exceptions');
+  const pending = tile('pendingApprovals');
+  const waiting = Number(d.approvalsForYou ?? 0);
+  const alerts = d.needsAttention ?? [];
+  const othersWait =
+    pending > waiting
+      ? `${plural(pending - waiting, 'request')} in the company ${pending - waiting === 1 ? 'waits' : 'wait'} on others.`
+      : null;
+
+  // What needs attention: a tile for each number above zero; the zeros fold into one calm tile.
+  const needs = [];
+  const clear = [];
+  if (late > 0)
+    needs.push((span) => (
+      <StatTile
+        key="late"
+        label="Late"
+        value={late}
+        dot="var(--hj-warning)"
+        hint="after their shift start and grace"
+        help={HELP.late}
+        to={opens(late, who('late'))}
+        trend={workingWeek(d.daily, today, 'late')}
+        trendLabel={WEEK}
+        span={span}
+      />
+    ));
+  else clear.push({ key: 'late', text: 'No one is late' });
+  if (absent > 0)
+    needs.push((span) => (
+      <StatTile
+        key="absent"
+        label="Absent"
+        value={absent}
+        dot="var(--hj-danger)"
+        hint={`${plural(arrivals.notIn, 'person', 'people')} not clocked in yet`}
+        help={HELP.absent}
+        to={opens(absent, who('absent'))}
+        trend={workingWeek(d.daily, today, 'absent')}
+        trendLabel={WEEK}
+        span={span}
+      />
+    ));
+  else clear.push({ key: 'absent', text: 'No one is absent' });
+  if (waiting > 0)
+    needs.push((span) => (
+      <StatTile
+        key="approvals"
+        label="Waiting for you"
+        icon={IconInbox}
+        value={waiting}
+        hint={`${plural(pending, 'request')} pending in the company`}
+        help={HELP.approvals}
+        to={opens(waiting, '/approvals')}
+        span={span}
+      />
+    ));
+  else clear.push({ key: 'approvals', text: 'Nothing is waiting for you', note: othersWait });
+  if (exceptions > 0)
+    needs.push((span) => (
+      <StatTile
+        key="exceptions"
+        label="Open exceptions"
+        icon={IconCalendarExclamation}
+        value={exceptions}
+        hint="this payroll month"
+        help={HELP.exceptions}
+        to={opens(
+          exceptions,
+          link('/attendance/exceptions') && withFilters('/attendance/exceptions', { from: bsMonthStart(today), to: today }),
+        )}
+        span={span}
+      />
+    ));
+  else clear.push({ key: 'exceptions', text: 'No open exceptions this payroll month' });
+  if (alerts.length) needs.push((span) => <AttentionTile key="alerts" items={alerts} canOpen={canOpen} span={span} />);
+  else clear.push({ key: 'alerts', text: 'No alerts from terminals, overtime or leave' });
+
+  // Nothing needs anyone: one calm tile says so. Otherwise what is clear is listed beside what is not, if anything is.
+  const row = [...needs];
+  if (!needs.length)
+    row.push((span) => (
+      <ClearTile
+        key="clear"
+        all
+        sentence="No one is late or absent, nothing is waiting for you, no exceptions are open and there are no alerts."
+        note={othersWait}
+        span={span}
+      />
+    ));
+  else if (clear.length) row.push((span) => <ClearTile key="clear" items={clear} span={span} />);
+  const lg = rowSpans(row.length);
+  const md = pairSpans(row.length);
 
   return (
-    <Stack gap="lg">
-      <PageHeader
-        greeting
-        title={`${greeting()}${firstName ? `, ${firstName}` : ''}`}
-        subtitle={fmtDateLong(today)}
-        actions={
-          <>
-            {canOpen('/reports') ? (
-              <Button variant="default" component={Link} to="/reports">
-                Reports
-              </Button>
-            ) : null}
-            {team ? (
-              <Button component={Link} to="/attendance" leftSection={<IconUsersGroup size={16} stroke={1.8} />}>
-                See who's in
-              </Button>
-            ) : null}
-          </>
-        }
-      />
-
-      {q.error && !d ? (
-        <ErrorState error={q.error} title="The overview could not be loaded" onRetry={() => void q.reload()} />
-      ) : d ? (
-        <StatStrip
-          label="Today"
-          stats={[
-            {
-              key: 'present',
-              label: 'In today',
-              value: tile('present'),
-              hint: `of ${tile('headcount')} active employees`,
-              help: 'People whose day counts as present: at work, working from home, on a half day, or in and not yet out.',
-              to: opens(tile('present'), team && withFilters('/attendance', { filter: 'in' })),
-            },
-            {
-              key: 'late',
-              label: 'Late',
-              value: tile('late'),
-              hint: 'after their shift start and grace',
-              help: 'People who clocked in today after their own shift start plus its grace minutes.',
-              ...(Number(tile('late')) > 0 ? { tone: 'warn' } : {}),
-              to: opens(tile('late'), team && withFilters('/attendance', { filter: 'late' })),
-            },
-            {
-              key: 'absent',
-              label: 'Absent',
-              value: tile('absent'),
-              hint: `${arrivals.notIn} not clocked in yet`,
-              help: 'People whose day today is marked absent. Someone not in yet is counted only once their day is worked out.',
-              to: opens(tile('absent'), team && withFilters('/attendance', { filter: 'absent' })),
-            },
-            {
-              key: 'approvals',
-              label: 'Waiting for you',
-              value: d.approvalsForYou ?? 0,
-              hint: `${tile('pendingApprovals')} pending in the company`,
-              help: 'Requests you can approve or reject now. The note counts every pending request, including those waiting on others.',
-              to: opens(d.approvalsForYou, '/approvals'),
-            },
-            {
-              key: 'exceptions',
-              label: 'Open exceptions',
-              value: tile('exceptions'),
-              hint: 'this payroll month',
-              help: 'Days this BS month, not yet locked, that are incomplete, absent, or have overtime without approval or over the cap.',
-              to: opens(
-                tile('exceptions'),
-                link('/attendance/exceptions') && withFilters('/attendance/exceptions', { from: bsMonthStart(today), to: today }),
-              ),
-            },
-          ]}
-        />
-      ) : (
-        <Skeleton h={98} radius="lg" />
-      )}
-
-      {d?.workforce ? <Workforce w={d.workforce} canOpen={canOpen} /> : !d ? <Skeleton h={420} radius="lg" /> : null}
-
-      <SectionTitle hint="Who is in, how the month is going, and what needs attention.">Attendance today</SectionTitle>
-
-      <Paper withBorder p="lg" id="arrivals" style={{ scrollMarginTop: 16 }}>
-        <Group justify="space-between" mb="md" align="flex-start" wrap="wrap">
-          <div>
-            <Text fw={600} size="sm">
-              Arrivals today
-            </Text>
-            <Text size="xs" c="dimmed">
-              Each mark is one person's first clock-in, on the shift they work today.
-            </Text>
+    <div className="hj-ov-page">
+      {header}
+      <div className="hj-ov">
+        <section className="hj-ov-section" aria-labelledby="hj-ov-today">
+          <SectionTitle id="hj-ov-today" hint={TODAY_HINT}>
+            Today
+          </SectionTitle>
+          <div className="hj-ov-grid">
+            <TodayTile
+              parts={parts}
+              week={rateWeek(d.trend, today)}
+              asOf={asOf}
+              links={{ in: who('in'), late: who('late'), absent: who('absent'), leave: who('leave'), notIn: who('notyet') }}
+              span={{ lg: 6, md: 2, rows: 2 }}
+            />
+            <WhosIn marks={arrivals.marks} to={who('in')} firstStart={firstStart} span={{ lg: 6, md: 2 }} />
+            <WhosOff
+              from={today}
+              data={off.data}
+              loading={off.loading && !off.data}
+              error={off.error}
+              to={link('/leave')}
+              own={!team}
+              span={{ lg: 6, md: 2 }}
+            />
+            {row.map((make, i) => make({ lg: lg[i], md: md[i] }))}
           </div>
-          {team ? (
-            <Anchor component={Link} to="/attendance" size="sm">
-              Open the list
-            </Anchor>
-          ) : null}
-        </Group>
-        {!d ? <Skeleton h={90} /> : <ArrivalsRibbon shifts={arrivals.shifts} marks={arrivals.marks} />}
-      </Paper>
+        </section>
 
-      <Grid gap="lg">
-        <Grid.Col span={{ base: 12, md: 8 }}>
-          {d ? (
-            <TrendBars
-              label="Attendance rate"
+        <section className="hj-ov-section" aria-labelledby="hj-ov-attendance">
+          <SectionTitle id="hj-ov-attendance" hint="The day's arrivals, the month's rate, the latest clock-ins and pay.">
+            Attendance and pay
+          </SectionTitle>
+          <div className="hj-ov-grid">
+            <ArrivalsTile arrivals={arrivals} team={team} span={{ lg: 7, md: 2 }} />
+            <LatestTile marks={arrivals.marks} today={today} canOpen={canOpen} span={{ lg: 5, md: 2 }} />
+            <RateTile
               points={d.trend.filter((p) => p.date !== today).map((p) => ({ date: p.date, value: p.presentPct }))}
               hrefFor={team ? (p) => withFilters('/attendance', { date: p.date }) : undefined}
-              linkHint="Open that day's attendance"
+              span={{ lg: 7, md: 2, rows: 2 }}
             />
-          ) : (
-            <Skeleton h={232} radius="lg" />
-          )}
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 4 }}>
-          <Paper withBorder p="lg" h="100%">
-            <Text fw={600} size="sm" mb="md">
-              Needs attention
-            </Text>
-            {d && d.needsAttention.length === 0 ? (
-              <Group gap="sm" wrap="nowrap">
-                <ThemeIcon variant="light" color="brand" radius="xl">
-                  <IconCircleCheck size={16} />
-                </ThemeIcon>
-                <Text size="sm" c="dimmed">
-                  All clear. Nothing needs attention.
-                </Text>
-              </Group>
-            ) : null}
-            <Stack gap="sm">
-              {(d?.needsAttention ?? []).map((n, i) => {
-                const a = attentionTarget(n.kind);
-                const Ico = ATTENTION_ICON[n.kind] ?? IconAlertTriangle;
-                return (
-                  <Group key={`${n.kind}-${i}`} gap="sm" wrap="nowrap" align="flex-start">
-                    <ThemeIcon variant="light" color="orange" radius="md" size={30}>
-                      <Ico size={16} stroke={1.7} />
-                    </ThemeIcon>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <Text size="sm" lh={1.35} style={{ overflowWrap: 'anywhere' }}>
-                        {n.label}
-                      </Text>
-                      {a && canOpen(a.to) ? (
-                        <Anchor component={Link} to={a.to} size="xs">
-                          {a.action}
-                        </Anchor>
-                      ) : null}
-                    </div>
-                  </Group>
-                );
-              })}
-            </Stack>
-          </Paper>
-        </Grid.Col>
-      </Grid>
+            <PayrollTile run={d.lastPayrollRun} canOpenPayroll={canOpen('/payroll')} span={{ lg: 5, md: 1 }} />
+            <StatTile
+              label="Overtime detected"
+              icon={IconClockPlus}
+              value={d.otMinutesThisMonth ?? 0}
+              format={(n) => minutesToHm(Math.round(n))}
+              hint="this month"
+              to={link('/attendance/overtime')}
+              span={{ lg: 5, md: 1 }}
+            />
+          </div>
+        </section>
 
-      <Grid gap="lg">
-        <Grid.Col span={{ base: 12, md: 8 }}>
-          <Paper withBorder p="lg" h="100%">
-            <Group justify="space-between" mb="sm">
-              <Text fw={600} size="sm">
-                Latest clock-ins
-              </Text>
-              <Text size="xs" c="dimmed">
-                {plural(arrivals.marks.length, 'clock-in')} so far today
-              </Text>
-            </Group>
-            {!d ? (
-              <Skeleton h={120} />
-            ) : recent.length === 0 ? (
-              <Text size="sm" c="dimmed">
-                No one has clocked in yet today.
-              </Text>
-            ) : (
-              <Stack gap={0}>
-                {recent.map((r) => (
-                  <Group
-                    key={r.employeeId}
-                    justify="space-between"
-                    py={8}
-                    wrap="nowrap"
-                    style={{ borderTop: '1px solid var(--hj-line-soft)' }}
-                  >
-                    <Group gap="sm" wrap="nowrap" style={{ minWidth: 0 }}>
-                      <PersonAvatar name={r.name} size={28} />
-                      {canOpen(`/employees/${r.employeeId}`) ? (
-                        <Anchor
-                          component={Link}
-                          to={`/employees/${r.employeeId}`}
-                          c="inherit"
-                          size="sm"
-                          fw={500}
-                          style={{ overflowWrap: 'anywhere' }}
-                        >
-                          {r.name}
-                        </Anchor>
-                      ) : (
-                        <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
-                          {r.name}
-                        </Text>
-                      )}
-                    </Group>
-                    <Group gap="md" wrap="nowrap">
-                      <StatusBadge
-                        status={liveStatus(r.status, { date: today, today, lastOut: r.lastOut, firstIn: r.at }) ?? 'NotComputed'}
-                        late={r.lateMin}
-                        remote={r.remote}
-                      />
-                      <Text size="sm" className="num" w={44} ta="right">
-                        {fmtTime(r.at)}
-                      </Text>
-                    </Group>
-                  </Group>
-                ))}
-              </Stack>
-            )}
-          </Paper>
-        </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 4 }}>
-          <Paper withBorder p="lg" h="100%">
-            <Group justify="space-between" mb="md">
-              <Text fw={600} size="sm">
-                Payroll
-              </Text>
-              <ThemeIcon variant="light" color="gray" radius="md" size={28}>
-                <IconCash size={16} stroke={1.7} />
-              </ThemeIcon>
-            </Group>
-            {d?.lastPayrollRun ? (
-              <Stack gap={4}>
-                <Text size="sm" c="dimmed">
-                  {bsMonthLabel(d.lastPayrollRun.bs_year, d.lastPayrollRun.bs_month)} run, net pay
-                </Text>
-                <Text fz={24} fw={600} className="num" style={{ letterSpacing: '-0.02em' }}>
-                  {fmtMoney(d.lastPayrollRun.net)}
-                </Text>
-                <Group gap="xs">
-                  <StatusBadge status={d.lastPayrollRun.status} />
-                  <Text size="xs" c="dimmed">
-                    {plural(d.lastPayrollRun.headcount, 'payslip')}
-                  </Text>
-                </Group>
-                {canOpen('/payroll') ? (
-                  <Anchor component={Link} to="/payroll" size="sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                    Open pay runs <IconArrowUpRight size={14} />
-                  </Anchor>
-                ) : null}
-              </Stack>
-            ) : d && !d.lastPayrollRun && canOpen('/payroll') ? (
-              <Stack gap="xs">
-                <Text size="sm" c="dimmed">
-                  No pay run yet. Start one when the month's attendance is final.
-                </Text>
-                <Anchor component={Link} to="/payroll" size="sm" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                  Go to pay runs <IconArrowUpRight size={14} />
-                </Anchor>
-              </Stack>
-            ) : (
-              <Text size="sm" c="dimmed">
-                No pay run to show.
-              </Text>
-            )}
-            <Text size="xs" c="dimmed" mt="lg">
-              Overtime detected this month
-            </Text>
-            {d && canOpen('/attendance/overtime') ? (
-              <Anchor component={Link} to="/attendance/overtime" fw={600} className="num" c="inherit">
-                {minutesToHm(d.otMinutesThisMonth)}
-              </Anchor>
-            ) : (
-              <Text fw={600} className="num">
-                {d ? minutesToHm(d.otMinutesThisMonth) : '—'}
-              </Text>
-            )}
-          </Paper>
-        </Grid.Col>
-      </Grid>
-    </Stack>
+        {d.workforce ? (
+          <section className="hj-ov-section" aria-labelledby="hj-ov-org">
+            <SectionTitle id="hj-ov-org" hint="Who works here, how they are employed and what waits for a decision.">
+              Organisation
+            </SectionTitle>
+            <div className="hj-ov-stack">
+              <Workforce w={d.workforce} canOpen={canOpen} />
+            </div>
+          </section>
+        ) : null}
+      </div>
+    </div>
   );
 }

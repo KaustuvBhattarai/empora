@@ -1,12 +1,14 @@
 import { SegmentedControl } from '@mantine/core';
 import {
   IconBeach,
+  IconBuilding,
+  IconBuildingCommunity,
   IconCalendarDue,
   IconCash,
-  IconChevronRight,
   IconClockPlus,
   IconDoorExit,
   IconFileTime,
+  IconHierarchy2,
   IconLuggage,
   IconMail,
   IconMessageReport,
@@ -16,42 +18,21 @@ import {
   IconUserEdit,
   IconUserMinus,
   IconUserPlus,
+  IconUsers,
 } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Donut } from '../charts/Charts';
+import { ChartCard } from '../charts/ChartCard';
 import { useVizColors } from '../charts/palette';
+import { StatTile } from '../overview/StatTile';
+import { CornerLink, Tile, TileHead } from '../overview/Tile';
 import { PersonAvatar } from '../people/PersonAvatar';
-import { StatStrip } from '../Kpi';
+import { CountUp } from '../visual/CountUp';
 
-const ICON = { size: 17, stroke: 1.6, 'aria-hidden': true };
+const ICON = { size: 16, stroke: 1.7, 'aria-hidden': true };
 const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
-const fmt = (n) => Number(n ?? 0).toLocaleString('en-US');
-
-/** A solid card with a title, a one-line context and an optional link in its corner. */
-function Card({ title, subtitle, action, children, flush = false }) {
-  return (
-    <section className="hj-wf-card" data-flush={flush || undefined}>
-      <header className="hj-wf-card-head">
-        <div>
-          <h2>{title}</h2>
-          {subtitle ? <p>{subtitle}</p> : null}
-        </div>
-        {action}
-      </header>
-      {children}
-    </section>
-  );
-}
-
-function CornerLink({ to, children }) {
-  return to ? (
-    <Link to={to} className="hj-wf-corner">
-      {children}
-      <IconChevronRight size={14} stroke={1.8} aria-hidden />
-    </Link>
-  ) : null;
-}
+const fmt = (n) => Number(n ?? 0).toLocaleString('en-IN');
 
 /**
  * Parts of a whole as one rounded bar split into segments, with each part named above it: its count, its share and a
@@ -61,26 +42,28 @@ function SplitBar({ label, parts }) {
   const c = useVizColors();
   const total = parts.reduce((s, p) => s + p.count, 0);
   const shown = parts.filter((p) => p.count > 0 || !p.quiet);
-  const colour = (p, i) => (p.quiet ? 'var(--hj-fill)' : c.series[i]);
+  const colour = (p, i) => (p.quiet ? 'var(--hj-fill-strong)' : c.series[i]);
   return (
-    <div className="hj-wf-split">
-      <div className="hj-wf-split-label">{label}</div>
-      <div className="hj-wf-split-figures">
+    <div className="hj-ov-split">
+      <div className="hj-ov-split-label">{label}</div>
+      <div className="hj-ov-split-figures">
         {shown.map((p) => (
-          <div key={p.label} className="hj-wf-split-figure" data-quiet={p.quiet || undefined}>
-            <span className="hj-wf-split-name">
-              <span className="hj-wf-key" style={{ background: colour(p, parts.indexOf(p)) }} aria-hidden />
+          <div key={p.label} className="hj-ov-split-figure" data-quiet={p.quiet || undefined}>
+            <span className="hj-ov-split-name">
+              <span className="hj-ov-swatch" style={{ background: colour(p, parts.indexOf(p)) }} aria-hidden />
               {p.label}
             </span>
-            <span className="hj-wf-split-value">
-              <b className="num">{fmt(p.count)}</b>
+            <span className="hj-ov-split-value">
+              <b>
+                <CountUp value={p.count} />
+              </b>
               <span className="num">{pct(p.count, total)}%</span>
             </span>
           </div>
         ))}
       </div>
       <div
-        className="hj-wf-bar"
+        className="hj-ov-bar"
         role="img"
         aria-label={`${label}: ${parts.map((p) => `${p.label} ${p.count} (${pct(p.count, total)}%)`).join(', ')}`}
       >
@@ -104,22 +87,22 @@ function SplitBar({ label, parts }) {
 function Figure({ icon: Icon, label, value, hint, to, tone }) {
   const body = (
     <>
-      <span className="hj-wf-figure-label">
+      <span className="hj-ov-figure-label">
         <Icon {...ICON} />
         {label}
       </span>
-      <b className="hj-wf-figure-value num" data-tone={value > 0 ? tone : undefined}>
-        {fmt(value)}
+      <b className="hj-ov-figure-value" data-tone={value > 0 ? tone : undefined}>
+        <CountUp value={value} />
       </b>
-      <span className="hj-wf-figure-hint">{hint}</span>
+      <span className="hj-ov-figure-hint">{hint}</span>
     </>
   );
   return to && value > 0 ? (
-    <Link to={to} className="hj-wf-figure" data-link>
+    <Link to={to} className="hj-ov-figure">
       {body}
     </Link>
   ) : (
-    <div className="hj-wf-figure">{body}</div>
+    <div className="hj-ov-figure">{body}</div>
   );
 }
 
@@ -151,24 +134,24 @@ const REQUEST_KIND = {
 /** A list of kinds with how many of each wait; the count is a filled circle when there are some, a quiet 0 when not. */
 function CountList({ rows }) {
   return (
-    <ul className="hj-wf-list">
+    <ul className="hj-ov-list">
       {rows.map((r) => {
         const Icon = r.icon;
         const inner = (
           <>
             <Icon {...ICON} />
-            <span className="hj-wf-list-label">{r.label}</span>
-            {r.count > 0 ? <span className="hj-count">{fmt(r.count)}</span> : <span className="hj-wf-zero num">0</span>}
+            <span className="hj-ov-list-label">{r.label}</span>
+            {r.count > 0 ? <span className="hj-count">{fmt(r.count)}</span> : <span className="hj-ov-zero num">0</span>}
           </>
         );
         return (
           <li key={r.key}>
             {r.to && r.count > 0 ? (
-              <Link to={r.to} className="hj-wf-list-row" data-link>
+              <Link to={r.to} className="hj-ov-list-row">
                 {inner}
               </Link>
             ) : (
-              <div className="hj-wf-list-row">{inner}</div>
+              <div className="hj-ov-list-row">{inner}</div>
             )}
           </li>
         );
@@ -188,7 +171,12 @@ function Celebrations({ birthdays, anniversaries, to }) {
   const [tab, setTab] = useState(birthdays.week || !anniversaries.week ? 'birthdays' : 'anniversaries');
   const d = tab === 'birthdays' ? birthdays : anniversaries;
   return (
-    <Card title="Celebrations" subtitle="Birthdays and work anniversaries this week" action={<CornerLink to={to}>All events</CornerLink>}>
+    <Tile>
+      <TileHead
+        title="Celebrations"
+        subtitle="Birthdays and work anniversaries this week"
+        action={<CornerLink to={to}>All events</CornerLink>}
+      />
       <SegmentedControl
         fullWidth
         size="xs"
@@ -201,46 +189,47 @@ function Celebrations({ birthdays, anniversaries, to }) {
         ]}
         aria-label="Show birthdays or work anniversaries"
       />
-      <div className="hj-wf-when">
+      <div className="hj-ov-when">
         {[
           ['Today', d.today],
           ['Tomorrow', d.tomorrow],
           ['Next 7 days', d.week],
         ].map(([label, n]) => (
           <div key={label}>
-            <b className="num">{fmt(n)}</b>
+            <b>{fmt(n)}</b>
             <span>{label}</span>
           </div>
         ))}
       </div>
       {d.people.length ? (
-        <ul className="hj-wf-people">
+        <ul className="hj-ov-people">
           {d.people.slice(0, 5).map((p) => (
             <li key={`${p.employeeId}-${p.date}`}>
               <PersonAvatar id={p.employeeId} name={p.name} size={32} />
-              <div className="hj-wf-people-who">
+              <div className="hj-ov-people-who">
                 <span>{p.name}</span>
                 <small>
                   {tab === 'anniversaries' && p.years ? `${p.years} ${p.years === 1 ? 'year' : 'years'}` : (p.designation ?? '')}
                 </small>
               </div>
-              <span className="hj-wf-people-when" data-today={p.daysAway === 0 || undefined}>
+              <span className="hj-ov-people-when" data-today={p.daysAway === 0 || undefined}>
                 {whenLabel(p)}
               </span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="hj-wf-empty">{tab === 'birthdays' ? 'No birthdays this week.' : 'No work anniversaries this week.'}</p>
+        <p className="hj-ov-empty">{tab === 'birthdays' ? 'No birthdays this week.' : 'No work anniversaries this week.'}</p>
       )}
-    </Card>
+    </Tile>
   );
 }
 
 /**
- * The company at a glance, laid out as Rigo's HR dashboard (Overview): the organisation in four numbers, then three
- * columns of cards: who works here (gender, marital status, joiners and leavers), how they are employed and what
- * they celebrate, and what waits for a decision. Every number with records behind it opens them.
+ * The company at a glance, as Rigo's HR dashboard shows it (Overview), laid out as tiles of the Overview's grid: the
+ * organisation in four numbers, then three columns of cards: who works here (gender, marital status, joiners and
+ * leavers), how they are employed and what they celebrate, and what waits for a decision. Every number with records
+ * behind it opens them.
  */
 export function Workforce({ w, canOpen }) {
   const link = (path) => (canOpen(path.split(/[?#]/)[0]) ? path : undefined);
@@ -252,34 +241,42 @@ export function Workforce({ w, canOpen }) {
   }));
   const waiting = w.requests.reduce((s, r) => s + r.count, 0);
   const net = last30.hires - last30.separated;
+  const quarter = { lg: 3, md: 1 };
 
   return (
-    <div className="hj-wf">
-      <StatStrip
-        label="Organisation"
-        stats={[
-          { key: 'employees', label: 'Employees', value: fmt(org.employees), hint: 'active employees on record', to: link('/employees') },
-          {
-            key: 'branches',
-            label: 'Branches',
-            value: fmt(org.branches),
-            hint: 'branches of the company',
-            to: link('/employees/structure'),
-          },
-          {
-            key: 'departments',
-            label: 'Departments',
-            value: fmt(org.departments),
-            hint: 'departments in the structure',
-            to: link('/employees/structure'),
-          },
-          { key: 'units', label: 'Units', value: fmt(org.units), hint: 'business units people work in' },
-        ]}
-      />
+    <>
+      <div className="hj-ov-grid" data-pairs>
+        <StatTile
+          icon={IconUsers}
+          label="Employees"
+          value={org.employees}
+          hint="active employees on record"
+          to={link('/employees')}
+          span={quarter}
+        />
+        <StatTile
+          icon={IconBuilding}
+          label="Branches"
+          value={org.branches}
+          hint="branches of the company"
+          to={link('/employees/structure')}
+          span={quarter}
+        />
+        <StatTile
+          icon={IconHierarchy2}
+          label="Departments"
+          value={org.departments}
+          hint="departments in the structure"
+          to={link('/employees/structure')}
+          span={quarter}
+        />
+        <StatTile icon={IconBuildingCommunity} label="Units" value={org.units} hint="business units people work in" span={quarter} />
+      </div>
 
-      <div className="hj-wf-grid">
-        <div className="hj-wf-col">
-          <Card title="People" subtitle="Active employees by gender and marital status">
+      <div className="hj-ov-cols">
+        <div className="hj-ov-col">
+          <Tile>
+            <TileHead title="People" subtitle="Active employees by gender and marital status" />
             <SplitBar
               label="Gender"
               parts={[
@@ -297,19 +294,19 @@ export function Workforce({ w, canOpen }) {
                 { label: 'Not recorded', count: marital.unknown, quiet: true },
               ]}
             />
-          </Card>
+          </Tile>
 
-          <Card
-            title="Joiners and leavers"
-            subtitle={
-              last30.hires || last30.separated
-                ? `Net ${net > 0 ? '+' : net < 0 ? '−' : ''}${fmt(Math.abs(net))} in the last 30 days`
-                : 'No one joined or left in the last 30 days'
-            }
-            flush
-          >
-            <div className="hj-wf-period">Last 30 days</div>
-            <div className="hj-wf-figures">
+          <Tile className="hj-ov-flush">
+            <TileHead
+              title="Joiners and leavers"
+              subtitle={
+                last30.hires || last30.separated
+                  ? `Net ${net > 0 ? '+' : net < 0 ? '−' : ''}${fmt(Math.abs(net))} in the last 30 days`
+                  : 'No one joined or left in the last 30 days'
+              }
+            />
+            <div className="hj-ov-period">Last 30 days</div>
+            <div className="hj-ov-pair">
               <Figure
                 icon={IconUserPlus}
                 label="New hires"
@@ -325,8 +322,8 @@ export function Workforce({ w, canOpen }) {
                 to={link('/employees/exits')}
               />
             </div>
-            <div className="hj-wf-period">Next 30 days</div>
-            <div className="hj-wf-figures">
+            <div className="hj-ov-period">Next 30 days</div>
+            <div className="hj-ov-pair">
               <Figure
                 icon={IconCalendarDue}
                 label="Contracts expiring"
@@ -343,37 +340,49 @@ export function Workforce({ w, canOpen }) {
                 to={link('/employees/exits')}
               />
             </div>
-          </Card>
+          </Tile>
         </div>
 
-        <div className="hj-wf-col">
-          <Card title="Job status" subtitle="How active employees are employed">
-            {w.jobStatus.length ? (
-              <div className="hj-wf-donut">
+        <div className="hj-ov-col">
+          <div className="hj-ov-chart">
+            <ChartCard
+              title="Job status"
+              subtitle="How active employees are employed"
+              table={
+                w.jobStatus.length
+                  ? {
+                      columns: ['Job status', 'Employees', 'Share'],
+                      rows: w.jobStatus.map((j) => [j.label, j.count, `${pct(j.count, org.employees)}%`]),
+                    }
+                  : undefined
+              }
+            >
+              {w.jobStatus.length ? (
                 <Donut
                   data={w.jobStatus.map((j) => ({ label: j.label, count: j.count }))}
-                  size={176}
+                  size={168}
                   centerLabel="employees"
                   ariaLabel={`Job status: ${w.jobStatus.map((j) => `${j.label} ${j.count}`).join(', ')}`}
                 />
-              </div>
-            ) : (
-              <p className="hj-wf-empty">No active employees yet.</p>
-            )}
-          </Card>
+              ) : (
+                <p className="hj-ov-empty">No active employees yet.</p>
+              )}
+            </ChartCard>
+          </div>
           <Celebrations birthdays={w.birthdays} anniversaries={w.anniversaries} to={link('/engage')} />
         </div>
 
-        <div className="hj-wf-col">
-          <Card
-            title="Employee requests"
-            subtitle={waiting ? `${fmt(waiting)} waiting for a decision in the company` : 'Nothing is waiting for a decision'}
-            action={<CornerLink to={link('/approvals')}>Approvals</CornerLink>}
-            flush
-          >
+        <div className="hj-ov-col">
+          <Tile className="hj-ov-flush">
+            <TileHead
+              title="Employee requests"
+              subtitle={waiting ? `${fmt(waiting)} waiting for a decision in the company` : 'Nothing is waiting for a decision'}
+              action={<CornerLink to={link('/approvals')}>Approvals</CornerLink>}
+            />
             <CountList rows={requests} />
-          </Card>
-          <Card title="Employee events" subtitle="Changes HR has set in motion" flush>
+          </Tile>
+          <Tile className="hj-ov-flush">
+            <TileHead title="Employee events" subtitle="Changes HR has set in motion" />
             <CountList
               rows={[
                 { key: 'scheduled', label: 'Scheduled changes', count: w.events.scheduled, icon: IconTimelineEvent },
@@ -386,9 +395,9 @@ export function Workforce({ w, canOpen }) {
                 },
               ]}
             />
-          </Card>
+          </Tile>
         </div>
       </div>
-    </div>
+    </>
   );
 }

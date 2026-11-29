@@ -54,7 +54,7 @@ def test_overview_page_reads_every_field_of_the_executive_dashboard(demo, compan
     assert r.status_code == 200
     b = r.json()
     assert set(b) == {'date', 'tiles', 'trend', 'needsAttention', 'otMinutesThisMonth', 'lastPayrollRun', 'approvalsForYou',
-                      'arrivals', 'workforce'}
+                      'arrivals', 'workforce', 'daily'}
     assert b['date'] == npt_today().isoformat()
     assert isinstance(b['approvalsForYou'], int) and set(b['arrivals']) == {'shifts', 'marks', 'notIn'}
     assert [t['key'] for t in b['tiles']] == ['headcount', 'present', 'late', 'absent', 'pendingApprovals', 'exceptions']
@@ -69,6 +69,11 @@ def test_overview_page_reads_every_field_of_the_executive_dashboard(demo, compan
     assert set(w['org']) == {'employees', 'branches', 'departments', 'units'}
     assert all(set(r) == {'key', 'label', 'count'} for r in w['requests'] + w['jobStatus'])
     assert all(set(p) == {'employeeId', 'name', 'designation', 'date', 'bsLabel', 'daysAway', 'years'} for p in w['anniversaries']['people'])
+    # The Overview's trend lines and ring of the day: two weeks up to today, oldest first, whole numbers only.
+    assert [p['date'] for p in b['daily']][-1] == b['date'] and len(b['daily']) == 14
+    assert all(set(p) == {'date', 'present', 'late', 'absent', 'onLeave', 'scheduled'} for p in b['daily'])
+    assert all(isinstance(p[k], int) for p in b['daily'] for k in ('present', 'late', 'absent', 'onLeave', 'scheduled'))
+    assert next(p for p in b['daily'] if p['date'] == worked)['present'] == 1
 
 
 def test_home_page_reads_every_field_of_the_employee_home(demo, company):

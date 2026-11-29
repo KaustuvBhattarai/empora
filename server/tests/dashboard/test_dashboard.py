@@ -202,3 +202,38 @@ def test_workforce_job_status_puts_people_on_probation_first(demo, hr):
     execute("UPDATE employee SET probation_end = %s, confirmed_on = NULL WHERE id = %s", [today + timedelta(days=20), demo['sita']])
     w = dash.executive(hr.user, today.isoformat())['workforce']
     assert w['jobStatus'][0] == {'key': 'probation', 'label': 'On probation', 'count': 1}
+
+
+def test_daily_figures_count_each_days_in_late_absent_and_leave_for_the_overview(demo, hr, emp):
+    """The Overview's trend lines and the leave in its ring of the day (dash.daily_figures): two weeks up to today,
+    oldest first, counted as the tiles count today; a day without a computed day is all zeros, scheduled included."""
+    from datetime import timedelta
+
+    from hajiri.attendance.service import recompute_day
+    today = dash.npt_today()
+    one_ago, two_ago = (today - timedelta(days=1)).isoformat(), (today - timedelta(days=2)).isoformat()
+    # Every day of the window is a working day: no weekly off and no holiday in it.
+    execute("UPDATE employee SET weekly_off_days = '{}' WHERE company_id = %s", [demo['company_id']])
+    execute('DELETE FROM holiday WHERE company_id = %s AND local_date BETWEEN %s AND %s',
+            [demo['company_id'], today - timedelta(days=14), today])
+    insert_punch(demo['sita'], one_ago, '10:40')                     # GEN starts 10:00 with 15 minutes' grace: late
+    insert_punch(demo['sita'], one_ago, '18:00')
+    recompute_day(demo['sita'], one_ago)
+    recompute_day(demo['ram'], one_ago)                              # no punch on a working day: absent
+    lt = one("SELECT id FROM leave_type WHERE company_id = %s AND code = 'HOME'", [demo['company_id']])
+    execute("""INSERT INTO leave_request (employee_id, leave_type_id, from_date, to_date, days_requested, status, decided_at)
+               VALUES (%s, %s, %s, %s, 1, 'approved', now())""", [demo['ram'], lt['id'], two_ago, two_ago])
+    recompute_day(demo['ram'], two_ago)
+
+    days = dash.daily_figures(hr.user, today.isoformat())
+    assert [d['date'] for d in days] == [(today - timedelta(days=13 - i)).isoformat() for i in range(14)]
+    by_date = {d['date']: d for d in days}
+    assert by_date[one_ago] == {'date': one_ago, 'present': 1, 'late': 1, 'absent': 1, 'onLeave': 0, 'scheduled': 2}
+    assert by_date[two_ago] == {'date': two_ago, 'present': 0, 'late': 0, 'absent': 0, 'onLeave': 1, 'scheduled': 1}
+    assert by_date[today.isoformat()] == {'date': today.isoformat(), 'present': 0, 'late': 0, 'absent': 0, 'onLeave': 0,
+                                          'scheduled': 0}
+    # The same day's figures as the tiles (dash.executive counts them only for today).
+    tiles = {t['key']: t['value'] for t in dash.executive(hr.user, one_ago)['tiles']}
+    assert (tiles['present'], tiles['late'], tiles['absent']) == (1, 1, 1)
+    with pytest.raises(ForbiddenError):                  # company-wide figures, as the rest of the Overview
+        dash.daily_figures(emp.user)

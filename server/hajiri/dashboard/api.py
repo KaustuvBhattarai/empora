@@ -19,7 +19,10 @@ AUTH = [SameOriginAuthentication]
 @api_view(['GET'])
 @authentication_classes(AUTH)
 def executive(request):
-    return Response(services.executive(request.user))
+    body = services.executive(request.user)
+    # The Overview's trend lines and today's leave (services.daily_figures), for the same day as the rest.
+    body['daily'] = services.daily_figures(request.user, body['date'])
+    return Response(body)
 
 
 @extend_schema(responses=dict)
