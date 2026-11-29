@@ -526,6 +526,7 @@ export function BsMonthPicker({ value, onChange, label }) {
     <Group gap="xs" align="flex-end">
       <Select
         label={label}
+        aria-label={label ? undefined : 'Month'}
         data={months}
         value={String(value.month)}
         onChange={(v) => v && onChange({ ...value, month: Number(v) })}

@@ -508,7 +508,7 @@ export default function InsightsPage() {
                     value: x.count,
                     ...(list && x.id ? { to: list({ activeOn: d.asOf, orgUnitId: x.id, orgUnitOnly: true }) } : {}),
                   }))}
-                  linkLabel={(x) => `${x.label}: ${plural(x.value, 'person', 'people')}. Open the list`}
+                  linkHint={(x) => `${x.value === 1 ? 'person' : 'people'}. Open the list`}
                 />
               </ChartCard>
             </Grid.Col>
@@ -524,7 +524,7 @@ export default function InsightsPage() {
                     value: x.count,
                     ...(list && x.id ? { to: list({ activeOn: d.asOf, branchId: x.id }) } : {}),
                   }))}
-                  linkLabel={(x) => `${x.label}: ${plural(x.value, 'person', 'people')}. Open the list`}
+                  linkHint={(x) => `${x.value === 1 ? 'person' : 'people'}. Open the list`}
                 />
               </ChartCard>
             </Grid.Col>

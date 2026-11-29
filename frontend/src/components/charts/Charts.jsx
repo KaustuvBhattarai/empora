@@ -442,9 +442,10 @@ export function Donut({ data, size = 160, centerLabel, ariaLabel }) {
 
 /**
  * Ranked categories as thin horizontal bars, the value written at the end of each row. A row with `to` (a path with
- * its filters) is a link to the records it counts (audit 03 §4); `linkLabel(row)` is its accessible name.
+ * its filters) is a link to the records it counts (audit 03 §4). The link is named by what it shows, the label and the
+ * value (WCAG 2.5.3), then `linkHint(row)` for screen readers ("people. Open the list").
  */
-export function HBars({ data, format, color, max: maxRows = 10, linkLabel }) {
+export function HBars({ data, format, color, max: maxRows = 10, linkHint }) {
   const c = useVizColors();
   const rows = data.slice(0, maxRows);
   const max = Math.max(1, ...rows.map((d) => d.value));
@@ -465,6 +466,7 @@ export function HBars({ data, format, color, max: maxRows = 10, linkLabel }) {
             <div className="hj-hbar">
               {d.value > 0 ? <div style={{ width: `${Math.max(1.5, (d.value / max) * 100)}%`, background: color ?? c.series[0] }} /> : null}
             </div>
+            {d.to && linkHint ? <span className="hj-visually-hidden">, {linkHint(d)}</span> : null}
           </>
         );
         return d.to ? (
@@ -477,7 +479,6 @@ export function HBars({ data, format, color, max: maxRows = 10, linkLabel }) {
             display="block"
             className="hj-hbar-link"
             title={`${d.label}: ${fmt(d.value)}`}
-            aria-label={linkLabel ? linkLabel(d) : `${d.label}: ${fmt(d.value)}`}
           >
             {body}
           </Anchor>

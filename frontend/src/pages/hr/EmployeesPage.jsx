@@ -181,7 +181,7 @@ export default function EmployeesPage() {
           clearable
           value={f.branchId || null}
           onChange={(v) => setF({ branchId: v ?? '' })}
-          w={{ base: '100%', xs: 180 }}
+          w={{ base: 'calc(50% - 6px)', xs: 180 }}
           data={branches.map((b) => ({ value: b.id, label: b.name_en }))}
         />
         <Select
@@ -191,7 +191,7 @@ export default function EmployeesPage() {
           searchable
           value={f.orgUnitId || null}
           onChange={(v) => setF({ orgUnitId: v ?? '', orgUnitOnly: false })}
-          w={{ base: '100%', xs: 220 }}
+          w={{ base: 'calc(50% - 6px)', xs: 220 }}
           data={units.map((u) => ({ value: u.id, label: u.name_en }))}
         />
         {q.data ? (

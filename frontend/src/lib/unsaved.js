@@ -39,6 +39,13 @@ export function subscribe(fn) {
 
 export const snapshot = () => version;
 
+/**
+ * The layer of the app-wide questions ("Leave without saving?", "Are you still there?"). They are mounted once in the
+ * frame, before any page opens a drawer or dialog, so on Mantine's shared dialog layer (200) an open drawer would
+ * cover them. Above dialogs and their menus (300), below notifications (400).
+ */
+export const FRONT_DIALOG_Z = 350;
+
 /** Leaving `from` for `to` loses work: a different page (not just other filters), and not the sign-in page. */
 export function leaving(from, to) {
   return anyDirty() && from.pathname !== to.pathname && to.pathname !== '/login';

@@ -3,7 +3,7 @@
  * close button in its header, so a screen reader announced only "Close" and the person had to Tab past it to start.
  * This moves that first focus to the first field of the dialog's body, or, in a dialog without fields, to its title, as
  * the Reject dialog already did by hand. A dialog that names its own first focus (`data-autofocus`) is left alone, and
- * so is the close button when someone reaches it with Tab from inside the dialog.
+ * so is the close button when someone reaches it with Tab or a click.
  *
  * Installed once in main.jsx; every Mantine Modal and Drawer of the app goes through it, without changes to the 200
  * places that open one.
@@ -30,22 +30,50 @@ export function initialFocusOf(dialog) {
   return title;
 }
 
+/** How long after a dialog opens a focus jump to its close button is taken as the library's, not the person's. */
+export const SETTLE_MS = 1500;
+/** A Tab press or a pointer press this recent means the person moved focus themselves. */
+export const USER_MOVE_MS = 150;
+
+/**
+ * Whether focus that just landed on a dialog's close button should move to the dialog's first field (pure; tested).
+ * Mantine can focus the close button more than once while a dialog opens (its focus trap runs again when the content
+ * renders), so the first jump is not the only one; but once the person presses Tab or clicks, their choice stands.
+ */
+export function shouldRedirect({ now, openedAt, lastUserMove, hasAutofocus }) {
+  if (hasAutofocus) return false;
+  // A Tab or click inside the open dialog (the click that opened it came before, so it does not count).
+  if (lastUserMove >= openedAt && now - lastUserMove < USER_MOVE_MS) return false;
+  return now - openedAt <= SETTLE_MS;
+}
+
 let installed = false;
+let lastUserMove = -Infinity;
 
 export function installDialogFocus() {
   if (installed || typeof document === 'undefined') return;
   installed = true;
+  const userMoved = () => {
+    lastUserMove = performance.now();
+  };
+  document.addEventListener('keydown', (e) => e.key === 'Tab' && userMoved(), true);
+  document.addEventListener('pointerdown', userMoved, true);
   document.addEventListener(
     'focusin',
     (e) => {
       const target = e.target;
       if (!(target instanceof HTMLElement) || !target.matches(CLOSE)) return;
       const dialog = target.closest('[role="dialog"]');
-      if (!dialog || dialog.dataset.hjFirstFocus) return;
-      dialog.dataset.hjFirstFocus = '1';
-      // Focus came from inside the dialog: the person chose the close button.
-      if (e.relatedTarget instanceof Node && dialog.contains(e.relatedTarget)) return;
-      if (dialog.querySelector('[data-autofocus]')) return;
+      if (!dialog) return;
+      const now = performance.now();
+      if (!dialog.dataset.hjOpenedAt) dialog.dataset.hjOpenedAt = String(now);
+      const go = shouldRedirect({
+        now,
+        openedAt: Number(dialog.dataset.hjOpenedAt),
+        lastUserMove,
+        hasAutofocus: !!dialog.querySelector('[data-autofocus]'),
+      });
+      if (!go) return;
       const to = initialFocusOf(dialog);
       if (to && to !== target) to.focus({ preventScroll: true });
     },

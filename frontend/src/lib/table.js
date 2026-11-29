@@ -45,6 +45,16 @@ export function pageOf(rows, page, size) {
 
 const count = (n) => n.toLocaleString('en-US');
 
+const CONTROL_LABELS = { first: 'First page', previous: 'Previous page', next: 'Next page', last: 'Last page' };
+
+/** Names for Mantine Pagination's page and arrow buttons (its arrows have none): spread onto <Pagination>. */
+export function pagerLabels(current) {
+  return {
+    getItemProps: (p) => ({ 'aria-label': `Page ${p}`, 'aria-current': p === current ? 'page' : undefined }),
+    getControlProps: (control) => ({ 'aria-label': CONTROL_LABELS[control] }),
+  };
+}
+
 /** "1–50 of 6,029" for the rows on a page; "No rows" for none. */
 export function rangeLabel(page, size, total) {
   if (!total) return 'No rows';

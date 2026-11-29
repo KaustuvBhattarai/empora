@@ -50,17 +50,20 @@ export function AccountMenu({ row = false }) {
     { to: '/me/profile/appearance', label: 'Appearance', icon: IconPalette },
   ].filter((i) => canOpen(i.to));
   // Names begin with what the button shows (WCAG 2.5.3, UX-013), so "click Sita Sharma" or "click SS" works by voice.
-  const label = user?.name ? `${user.name}, account menu` : 'Account menu';
   const avatarLabel = user?.name ? `${avatarInitials(user.name)}, account menu for ${user.name}` : 'Account menu';
   return (
     <Menu position={row ? 'top-start' : 'bottom-end'} width={288} offset={8}>
       <Menu.Target>
         {row ? (
-          <button type="button" className="hj-account" aria-label={label}>
-            <PersonAvatar name={user?.name} size={34} />
+          // Named by what it shows (WCAG 2.5.3): the name and role line, then "account menu" for screen readers.
+          <button type="button" className="hj-account">
+            <span aria-hidden style={{ display: 'inline-flex' }}>
+              <PersonAvatar name={user?.name} size={34} />
+            </span>
             <span style={{ minWidth: 0, flex: 1 }}>
-              <span className="hj-account-name">{user?.name}</span>
+              <span className="hj-account-name">{user?.name ?? 'Account'}</span>
               {roleLine ? <span className="hj-account-role">{roleLine}</span> : null}
+              <span className="hj-visually-hidden">, account menu</span>
             </span>
             <IconSelector size={15} stroke={1.8} color="var(--hj-text-3)" aria-hidden />
           </button>

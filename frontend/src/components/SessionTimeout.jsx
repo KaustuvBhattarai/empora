@@ -5,6 +5,7 @@ import { auth as authApi } from '../api';
 import { useAuth } from '../auth/AuthProvider';
 import { fmtTime } from '../lib/format';
 import { countdown, DEFAULT_IDLE_MS, idleStep, inputAt, noteInput, touchedAt } from '../lib/session';
+import { FRONT_DIALOG_Z } from '../lib/unsaved';
 
 const INPUT_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart'];
 /** How long before the session's fixed end (12 hours after signing in) the person is told to save their work. */
@@ -90,6 +91,7 @@ export function SessionTimeout() {
       size="sm"
       withCloseButton={false}
       closeOnClickOutside={false}
+      zIndex={FRONT_DIALOG_Z}
     >
       <Stack gap="md">
         <Text size="sm">

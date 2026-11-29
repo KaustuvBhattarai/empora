@@ -475,7 +475,7 @@ export default function ReportsPage() {
                       variant="default"
                       leftSection={<IconEye size={16} stroke={1.6} />}
                       onClick={() => setOpen(r)}
-                      aria-label={`Open ${r.title}`}
+                      aria-label={`View or export ${r.title}`}
                     >
                       View or export
                     </Button>

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import { useBlocker } from 'react-router-dom';
 import { errorMessage } from '../api/client';
 import { plainLabel, problemsOf, serverProblems, summaryText } from '../lib/formFeedback';
-import { anyDirty, leaving, markClean, markDirty, snapshot, subscribe, unsavedMessage } from '../lib/unsaved';
+import { anyDirty, FRONT_DIALOG_Z, leaving, markClean, markDirty, snapshot, subscribe, unsavedMessage } from '../lib/unsaved';
 
 /**
  * Form building blocks (audit 03 FRM-1 to FRM-3): sections that say what a group of fields is for, a responsive grid
@@ -254,7 +254,13 @@ export function UnsavedChangesPrompt() {
   }, [blocker, isDirty]);
 
   return (
-    <Modal opened={blocker.state === 'blocked'} onClose={() => blocker.reset?.()} title="Leave without saving?" size="sm">
+    <Modal
+      opened={blocker.state === 'blocked'}
+      onClose={() => blocker.reset?.()}
+      title="Leave without saving?"
+      size="sm"
+      zIndex={FRONT_DIALOG_Z}
+    >
       <Stack gap="md">
         <Text size="sm">{unsavedMessage() || 'The changes you made on this page have not been saved.'} If you leave now, they will be lost.</Text>
         <Group justify="flex-end" gap="sm">

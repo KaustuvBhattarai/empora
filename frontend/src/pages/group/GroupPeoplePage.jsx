@@ -10,10 +10,11 @@ import { ErrorState } from '../../components/feedback';
 import { SwitchLink } from '../../components/group/SwitchLink';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
-import { fmtDate, plural } from '../../lib/format';
+import { fmtDate } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters, withFilters } from '../../lib/useUrlFilters';
+import { pagerLabels } from '../../lib/table';
 
 const PAGE_SIZE = 50;
 const STATUS = [
@@ -214,7 +215,7 @@ export default function GroupPeoplePage() {
                     return patch ? { ...r, to: linkWith(patch) } : r;
                   })}
                   max={8}
-                  linkLabel={(r) => `${r.label}: ${plural(r.value, 'person', 'people')}. Show them`}
+                  linkHint={(r) => `${r.value === 1 ? 'person' : 'people'}. Show them`}
                 />
               ) : (
                 <Text size="sm" c="dimmed">
@@ -262,7 +263,7 @@ export default function GroupPeoplePage() {
         )}
         {pages > 1 ? (
           <Group justify="center" mt="md">
-            <Pagination total={pages} value={page} onChange={setPage} size="sm" />
+            <Pagination total={pages} value={page} onChange={setPage} size="sm" {...pagerLabels(page)} />
           </Group>
         ) : null}
       </div>

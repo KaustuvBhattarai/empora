@@ -73,6 +73,7 @@ export default function AttendanceIssuesPage() {
         <Button
           size="compact-xs"
           variant="subtle"
+          aria-label={`Remind ${p.waitingOn.map((w) => w.name).join(', ') || 'the approver'}`}
           loading={busy === p.instanceId}
           onClick={() => void nudge(p.instanceId, () => attendanceTools.nudgeApprover(p.instanceId))}
         >

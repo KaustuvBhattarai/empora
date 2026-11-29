@@ -45,6 +45,7 @@ import { fmtDateShort, nptDateOf, splitNpt, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { LeaveApplyForm } from '../employee/LeavePage';
+import { pagerLabels } from '../../lib/table';
 
 /**
  * Leave & Time › Leave Requests (RigoHR's /hr/leavetime/requests/leave, kept field for field): tabs Request (nobody
@@ -301,8 +302,8 @@ export default function LeaveRequestsPage() {
               onClick={() => setCal(calendar === 'bs' ? 'ad' : 'bs')}
               aria-label={
                 calendar === 'bs'
-                  ? 'Dates are in the Nepali calendar; switch to English'
-                  : 'Dates are in the English calendar; switch to Nepali'
+                  ? 'BS: dates are in the Nepali calendar; switch to English (AD)'
+                  : 'AD: dates are in the English calendar; switch to Nepali (BS)'
               }
               className="mono"
             >
@@ -460,7 +461,7 @@ export default function LeaveRequestsPage() {
             {(page - 1) * Number(size) + 1}–{Math.min(page * Number(size), total)} of {total}
           </Text>
           <Group gap="sm" wrap="wrap">
-            <Pagination value={page} onChange={setPage} total={pages} size="sm" siblings={1} boundaries={1} />
+            <Pagination value={page} onChange={setPage} total={pages} size="sm" siblings={1} boundaries={1} {...pagerLabels(page)} />
             <Select
               value={size}
               onChange={(v) => v && setSize(v)}

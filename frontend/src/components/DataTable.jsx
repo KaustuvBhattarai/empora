@@ -4,7 +4,7 @@ import { IconChevronDown, IconChevronUp, IconColumns3, IconDownload, IconSelecto
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { LIST_SEARCH } from '../lib/listKeys';
-import { csvText, pageCount, pageOf, rangeLabel, saveText, sortRows } from '../lib/table';
+import { csvText, pageCount, pageOf, pagerLabels, rangeLabel, saveText, sortRows } from '../lib/table';
 import { toast } from '../lib/toast';
 import { EmptyState } from './EmptyState';
 import { ErrorState } from './feedback';
@@ -34,7 +34,6 @@ function useOverflows(ref, watch) {
 }
 
 const SIZES = [25, 50, 100];
-const CONTROL_LABELS = { first: 'First page', previous: 'Previous page', next: 'Next page', last: 'Last page' };
 
 /** A column's name in words, for the column chooser, the sort menu and the CSV header (null for an actions column). */
 function nameOf(c) {
@@ -150,8 +149,7 @@ function Pager({ page, size, total, sizes, onChange, label }) {
               value={current}
               withEdges={pages > 5}
               onChange={(p) => onChange({ page: p, pageSize: size })}
-              getItemProps={(p) => ({ 'aria-label': `Page ${p}`, 'aria-current': p === current ? 'page' : undefined })}
-              getControlProps={(control) => ({ 'aria-label': CONTROL_LABELS[control] })}
+              {...pagerLabels(current)}
             />
           </nav>
         ) : null}

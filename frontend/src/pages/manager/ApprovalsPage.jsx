@@ -423,7 +423,7 @@ function Summary({ item }) {
     <>
       <Text size="sm">{main}</Text>
       {extra.length ? (
-        <Group gap="md" wrap="wrap">
+        <Group gap="md" wrap="wrap" style={{ rowGap: 2 }}>
           {extra}
         </Group>
       ) : null}
