@@ -5,7 +5,6 @@
  * and one page load sends ten reports at most. Only what the browser knows of the failure is sent, never form contents.
  */
 
-const URL = '/api/v1/client-errors';
 const ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const MAX_PER_LOAD = 10;
 const recent = new Map();
@@ -45,7 +44,7 @@ export function reportClientError(error, componentStack, kind = 'render') {
       path,
       build: document.querySelector('script[type="module"][src*="/assets/index-"]')?.getAttribute('src') ?? '',
     });
-    void fetch(URL, {
+    void fetch('/api/v1/client-errors', {
       method: 'POST',
       credentials: 'include',
       keepalive: true,
