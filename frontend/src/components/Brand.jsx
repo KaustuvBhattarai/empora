@@ -38,7 +38,7 @@ export function EmporaIcon({ size = 24, title, style }) {
   );
 }
 
-/** The word "Empora" in the text colour (Outfit Medium, drawn as outlines). `cap` is the height of its capital in px. */
+/** The word EMPORA in the text colour (Michroma capitals, drawn as outlines). `cap` is their height in px. */
 export function EmporaWordmark({ cap = 12 }) {
   const { viewBox, width, height, cap: capUnits, paths } = EMPORA_WORDMARK;
   const scale = cap / capUnits;
