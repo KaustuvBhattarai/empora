@@ -3038,3 +3038,24 @@ button.hj-chart-hit {
   grid-template-columns: repeat(7, 1fr);
   gap: 2px;
 }
+
+/* ------------------------------------------------------------ forms (components/form.jsx) */
+
+/* A group of fields that answer one question (the dates of a leave request), named like a field. */
+.hj-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.hj-fieldset > legend {
+  padding: 0;
+  margin-bottom: 4px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  color: var(--mantine-color-text);
+}
+/* The required mark next to a name that is not a Mantine label (Mantine draws its own). */
+.hj-required {
+  color: var(--mantine-color-error);
+}

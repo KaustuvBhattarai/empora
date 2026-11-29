@@ -6,6 +6,7 @@ import { Link, Outlet, useLocation } from 'react-router-dom';
 import { notifications as notifApi, workflow as workflowApi } from '../api';
 import { PHONE } from '../lib/media';
 import { pollAllowed } from '../lib/session';
+import { APPROVALS_CHANGED } from '../lib/events';
 import { findPage, pageTitle } from '../lib/navigation';
 import { rigoTitle } from '../lib/rigoNav';
 import { Brand } from './Brand';
@@ -18,9 +19,9 @@ import { SidebarNav } from './nav/Sidebar';
 import { OfflineBanner } from './OfflineBanner';
 import { PopupNotices } from './relations/PopupNotices';
 import { SessionTimeout } from './SessionTimeout';
+import { UnsavedChangesPrompt } from './form';
 
 /** Dispatch this after deciding approvals, so the menu's count follows at once instead of on its next refresh. */
-export const APPROVALS_CHANGED = 'hj:approvals-changed';
 const REFRESH_MS = 60_000;
 
 const SHORTCUT =
@@ -254,6 +255,7 @@ export function Layout() {
 
       <CommandPalette />
       <SessionTimeout />
+      <UnsavedChangesPrompt />
     </div>
   );
 }

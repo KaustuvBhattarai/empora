@@ -29,6 +29,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { TimeTrackingSettings } from '../time/TimeSettings';
+import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from '../../components/form';
 
 const ICON = { size: 16, stroke: 1.6 };
 
@@ -352,14 +353,34 @@ function GenericSettings({ settingKey, title, description, value, fields, onSave
   }, [value]);
   const offNow = fields.filter((f) => f.safeguard && value?.[f.key] === false);
   const turningOff = fields.filter((f) => f.safeguard && value?.[f.key] !== false && p[f.key] === false);
+  const fb = useFormFeedback();
+  const dirty = JSON.stringify(p ?? {}) !== JSON.stringify(value ?? {});
+  const change = (key, v) => {
+    setP({ ...p, [key]: v });
+    fb.clear(key);
+  };
+  const save = async () => {
+    setBusy(true);
+    try {
+      const body = {};
+      for (const [k, v] of Object.entries(p)) if (v !== '' && v !== undefined) body[k] = v;
+      if (turningOff.length) body.reason = reason.trim();
+      await settingsApi.put(settingKey, body);
+      toast.ok('Settings saved.');
+      onSaved();
+    } finally {
+      setBusy(false);
+    }
+  };
   const control = (f) => {
     if (f.type === 'boolean')
       return (
         <Switch
           checked={!!(p[f.key] ?? f.default)}
           disabled={!!f.safeguard && !isAdmin}
-          onChange={(e) => setP({ ...p, [f.key]: e.currentTarget.checked })}
+          onChange={(e) => change(f.key, e.currentTarget.checked)}
           aria-label={f.label}
+          error={fb.errors[f.key]}
         />
       );
     if (f.type === 'number')
@@ -367,10 +388,11 @@ function GenericSettings({ settingKey, title, description, value, fields, onSave
         <NumberInput
           w={CONTROL_W}
           value={p[f.key] ?? f.default ?? 0}
-          onChange={(v) => setP({ ...p, [f.key]: Number(v) })}
+          onChange={(v) => change(f.key, Number(v))}
           {...(f.min !== undefined ? { min: f.min } : {})}
           {...(f.decimals ? { decimalScale: f.decimals } : {})}
           aria-label={f.label}
+          error={fb.errors[f.key]}
           {...(f.suffix ? { suffix: f.suffix } : {})}
         />
       );
@@ -379,23 +401,34 @@ function GenericSettings({ settingKey, title, description, value, fields, onSave
         <Select
           w={CONTROL_W}
           value={String(p[f.key] ?? f.default ?? '')}
-          onChange={(v) => v && setP({ ...p, [f.key]: v })}
+          onChange={(v) => v && change(f.key, v)}
           data={f.options ?? []}
           allowDeselect={false}
           aria-label={f.label}
+          error={fb.errors[f.key]}
         />
       );
     return (
       <TextInput
         w={{ base: '100%', sm: 280 }}
         value={String(p[f.key] ?? '')}
-        onChange={(e) => setP({ ...p, [f.key]: e.currentTarget.value })}
+        onChange={(e) => change(f.key, e.currentTarget.value)}
         aria-label={f.label}
+        error={fb.errors[f.key]}
       />
     );
   };
   return (
-    <Stack gap="lg">
+    <FormShell
+      feedback={fb}
+      gap="lg"
+      aria-label={title}
+      validate={() => ({
+        reason: turningOff.length > 0 && reason.trim().length < 10 ? 'Give a reason of at least 10 characters' : null,
+      })}
+      onSubmit={save}
+    >
+      <UnsavedChangesGuard when={dirty && !fb.submitting} message={`Your changes to ${title.toLowerCase()} settings have not been saved.`} />
       {offNow.map((f) => (
         <Alert key={f.key} color="orange" variant="light" title={`${f.label}: off`}>
           {f.offWarning ?? 'This four-eyes safeguard is switched off.'}{' '}
@@ -423,35 +456,23 @@ function GenericSettings({ settingKey, title, description, value, fields, onSave
             mt="md"
             label={`Why switch off ${turningOff.map((f) => f.label.toLowerCase()).join(' and ')}?`}
             description="Required. The reason is recorded in the audit log and sent to the other administrators."
+            required
             value={reason}
-            onChange={(e) => setReason(e.currentTarget.value)}
+            onChange={(e) => {
+              setReason(e.currentTarget.value);
+              fb.clear('reason');
+            }}
+            error={fb.errors.reason}
           />
         ) : null}
       </SettingsSection>
+      <FormError feedback={fb} title="Settings not saved" />
       <Group justify="flex-end">
-        <Button
-          loading={busy}
-          disabled={turningOff.length > 0 && reason.trim().length < 10}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              const body = {};
-              for (const [k, v] of Object.entries(p)) if (v !== '' && v !== undefined) body[k] = v;
-              if (turningOff.length) body.reason = reason.trim();
-              await settingsApi.put(settingKey, body);
-              toast.ok('Settings saved.');
-              onSaved();
-            } catch (e) {
-              toast.err(e);
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
+        <Button type="submit" loading={busy}>
           Save changes
         </Button>
       </Group>
-    </Stack>
+    </FormShell>
   );
 }
 

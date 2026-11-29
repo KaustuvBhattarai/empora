@@ -38,6 +38,7 @@ import { useUrlFilters } from '../../lib/useUrlFilters';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { SandwichPolicyModal } from '../../components/leave/SandwichPolicy';
+import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from '../../components/form';
 
 /** A certificate uploaded as a file (older requests carry a reference text instead). */
 const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -110,6 +111,8 @@ export function LeaveApplyForm({ employeeId, onDone, onCancel, initialTypeId = n
   const [busy, setBusy] = useState(false);
   const [sandwichOpen, setSandwichOpen] = useState(false);
   const [approvalOpen, setApprovalOpen] = useState(false);
+  const fb = useFormFeedback();
+  const [sent, setSent] = useState(false);
   // Mantine closes every open modal on Escape (a window listener), so a window holding this form ignores Escape while
   // the Sandwich Policy popup is open: Escape then closes only the popup.
   useEffect(() => {
@@ -167,8 +170,15 @@ export function LeaveApplyForm({ employeeId, onDone, onCancel, initialTypeId = n
 
   const bal = (id) => balances.data?.balances.find((b) => b.leaveTypeId === id);
   const left = preview?.available ?? bal(typeId)?.available;
+  // The form's own checks (UX-005): each problem is shown at its field, and the button always answers.
+  const validate = () => ({
+    from: from ? null : 'Choose the first day',
+    to: !to ? 'Choose the last day' : from && to < from ? 'The last day is before the first' : null,
+    leaveTypeId: typeId ? null : 'Choose a leave type',
+    fromTime: mode === 'hours' && !toTime ? 'Give a start time and how long, ending before midnight' : null,
+    reason: reason.trim() ? null : 'Say why you are taking leave',
+  });
   const submit = async () => {
-    if (!typeId || !from || !to || !reason.trim()) return;
     setBusy(true);
     setSuggestion(null);
     try {
@@ -186,57 +196,69 @@ export function LeaveApplyForm({ employeeId, onDone, onCancel, initialTypeId = n
         `${r.explanation}${r.teamOverlap.length ? ` ${r.teamOverlap.join(', ')} are also off; the manager will see this.` : ''}`,
         'Leave requested',
       );
+      setSent(true);
       onDone();
     } catch (e) {
       if (e instanceof ApiError && e.suggestion && typeof e.suggestion === 'object') {
         const s = e.suggestion;
         setSuggestion({ msg: e.message, paidDays: s.paidDays, lwpDays: s.lwpDays });
-      } else toast.err(e, 'Request not sent');
+      } else throw e; // shown at the field it names, or above the buttons
     } finally {
       setBusy(false);
     }
   };
 
   const durationOptions = [
-    { value: 'full', label: 'Whole Day', show: true },
-    { value: 'first_half', label: 'First Half', show: canHalf },
-    { value: 'second_half', label: 'Second Half', show: canHalf },
+    { value: 'full', label: 'Whole day', show: true },
+    { value: 'first_half', label: 'First half', show: canHalf },
+    { value: 'second_half', label: 'Second half', show: canHalf },
     { value: 'hours', label: 'Hours', show: canHours },
   ].filter((o) => o.show);
 
   return (
-    <Stack gap="md">
-      <Stack gap={4}>
-        <Text size="sm" fw={500}>
+    <FormShell feedback={fb} validate={validate} onSubmit={submit} aria-label="Leave request">
+      <UnsavedChangesGuard when={!sent && (!!reason.trim() || !!attachment)} message="Your leave request has not been sent." />
+      {/* The two dates are one question, so they are grouped under their name (UX-005: "Dates *" was plain text). */}
+      <fieldset className="hj-fieldset">
+        <legend>
           Dates{' '}
-          <Text span c="red">
+          <span className="hj-required" aria-hidden>
             *
-          </Text>
-        </Text>
-        <Group gap="sm" wrap="wrap" align="center">
+          </span>
+        </legend>
+        <Group gap="sm" wrap="wrap" align="flex-start">
           <Group gap={0} wrap="nowrap" className="hj-date-range">
             <DateField
               value={from}
               onChange={(d) => {
                 setFrom(d);
                 if (d && (!to || to < d)) setTo(d);
+                fb.clear('from');
+                fb.clear('to');
               }}
               calendar={calendar}
               display="iso"
               placeholder="yyyy-mm-dd"
               aria-label="From date"
               holidays={holidays}
+              required
+              error={fb.errors.from}
               w={150}
             />
             <DateField
               value={to}
-              onChange={setTo}
+              onChange={(d) => {
+                setTo(d);
+                fb.clear('to');
+              }}
               calendar={calendar}
               display="iso"
               placeholder="yyyy-mm-dd"
               aria-label="To date"
               holidays={holidays}
               {...(from ? { minDate: from } : {})}
+              required
+              error={fb.errors.to}
               w={150}
             />
             <Tooltip
@@ -263,18 +285,22 @@ export function LeaveApplyForm({ employeeId, onDone, onCancel, initialTypeId = n
             </Badge>
           ) : null}
           <Button variant="light" color="gray" onClick={() => setSandwichOpen(true)} disabled={!preview}>
-            Sandwich Policy
+            Sandwich policy
           </Button>
         </Group>
-      </Stack>
+      </fieldset>
       <Group gap="sm" align="flex-end" wrap="wrap">
         <Select
           label="Leave type"
           required
           clearable
           value={typeId}
-          onChange={setTypeId}
-          placeholder="Select an option..."
+          onChange={(v) => {
+            setTypeId(v);
+            fb.clear('leaveTypeId');
+          }}
+          placeholder="Choose a leave type"
+          error={fb.errors.leaveTypeId}
           data={(types.data?.types ?? []).map((lt) => ({ value: lt.id, label: lt.name_en }))}
           w={260}
         />
@@ -300,10 +326,14 @@ export function LeaveApplyForm({ employeeId, onDone, onCancel, initialTypeId = n
             <TextInput
               type="time"
               value={fromTime}
-              onChange={(e) => setFromTime(e.currentTarget.value)}
+              onChange={(e) => {
+                setFromTime(e.currentTarget.value);
+                fb.clear('fromTime');
+              }}
               step={300}
               w={130}
               aria-label="From time"
+              error={fb.errors.fromTime || fb.errors.toTime}
             />
             <Text size="sm">for</Text>
             <NumberInput value={durH} onChange={setDurH} min={0} max={23} allowDecimal={false} w={80} aria-label="Hours of leave" />
@@ -364,14 +394,18 @@ export function LeaveApplyForm({ employeeId, onDone, onCancel, initialTypeId = n
         label="Reason"
         required
         value={reason}
-        onChange={(e) => setReason(e.currentTarget.value)}
+        onChange={(e) => {
+          setReason(e.currentTarget.value);
+          fb.clear('reason');
+        }}
+        error={fb.errors.reason}
         autosize
         minRows={3}
         maxLength={1000}
       />
       <EmployeePicker
         label="Substitute in my absence"
-        placeholder="search and select"
+        placeholder="Search by name"
         value={substituteId}
         onChange={(v) => setSubstituteId(v)}
         filter={({ options, search }) =>
@@ -381,7 +415,7 @@ export function LeaveApplyForm({ employeeId, onDone, onCancel, initialTypeId = n
       />
       <Stack gap={4}>
         <Text size="sm" fw={500}>
-          Upload Documents
+          Supporting document
         </Text>
         <Paper withBorder p="sm" radius="md">
           <Group gap="sm" wrap="nowrap" align="center">
@@ -411,13 +445,14 @@ export function LeaveApplyForm({ employeeId, onDone, onCancel, initialTypeId = n
         </UnstyledButton>
         {approvalOpen ? <ApprovalChainPreview objectType="leave_request" employeeId={employeeId} /> : null}
       </Stack>
+      <FormError feedback={fb} title="Request not sent" />
       <Group justify="flex-end">
         {onCancel ? (
           <Button variant="default" onClick={onCancel}>
             Cancel
           </Button>
         ) : null}
-        <Button loading={busy} disabled={!typeId || !from || !to || !reason.trim() || (mode === 'hours' && !toTime)} onClick={submit}>
+        <Button type="submit" loading={busy || fb.submitting}>
           {submitLabel}
         </Button>
       </Group>
@@ -427,7 +462,7 @@ export function LeaveApplyForm({ employeeId, onDone, onCancel, initialTypeId = n
         preview={preview}
         typeName={selectedType?.name_en}
       />
-    </Stack>
+    </FormShell>
   );
 }
 

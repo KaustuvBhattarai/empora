@@ -651,12 +651,12 @@ function Enrollments({ hr, f, setFilters }) {
       <SectionTitle
         hint="Record attendance after a classroom session; online courses complete themselves when the learner passes."
         actions={
-          <Group gap="xs">
+          <Group gap="xs" align="flex-end">
             <Select
               size="xs"
               w={200}
+              label="Course"
               placeholder="All courses"
-              aria-label="Course"
               clearable
               value={course}
               onChange={(v) => setFilters({ course: v ?? '' })}
@@ -665,8 +665,8 @@ function Enrollments({ hr, f, setFilters }) {
             <Select
               size="xs"
               w={170}
+              label="Status"
               placeholder="Any status"
-              aria-label="Status"
               clearable
               value={status}
               onChange={(v) => setFilters({ status: v ?? '' })}

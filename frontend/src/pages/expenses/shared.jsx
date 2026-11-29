@@ -30,6 +30,7 @@ import { addDays, bsMonthLabel, fmtAd, fmtDateShort, fmtMoney, todayNpt } from '
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
+import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from '../../components/form';
 
 // ---------------------------------------------------------------- labels
 export const CLAIM_STATUS = {
@@ -170,10 +171,31 @@ export function ClaimForm({ policy, claim, onDone }) {
     return () => clearTimeout(t);
   }, [JSON.stringify(items), claim?.claim.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const set = (key, patch) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const fb = useFormFeedback();
+  const [saved, setSaved] = useState(false);
+  /** Changes one line; its fields' errors go with the old values. */
+  const set = (key, patch) => {
+    const n = lines.findIndex((l) => l.key === key);
+    for (const f of Object.keys(patch)) fb.clear(`items.${n}.${f}`);
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  };
   const blocked = (check?.issues ?? []).some((i) => i.level === 'block');
+  const dirty = !saved && (!!title.trim() || lines.some((l) => l.description.trim() || l.amount || l.km || l.receipt));
+  // The form's own checks (UX-005), keyed like the server's (`items.0.amount`), so its answer lands at the same field.
+  const validate = (submit) => {
+    const found = { title: title.trim() ? null : 'Say what the claim is for' };
+    lines.forEach((l, n) => {
+      const c = l.categoryId ? catById.get(l.categoryId) : null;
+      found[`items.${n}.expenseDate`] = l.expenseDate ? null : 'Choose the date';
+      found[`items.${n}.categoryId`] = c ? null : 'Choose a category';
+      found[`items.${n}.description`] = l.description.trim() ? null : 'Say what it was for';
+      if (c?.kind === 'mileage') found[`items.${n}.km`] = Number(l.km) > 0 ? null : 'Enter the distance';
+      else found[`items.${n}.amount`] = isAmount(l.amount) && Number(l.amount) > 0 ? null : 'Enter the amount';
+    });
+    if (submit && blocked) found.policy = 'This claim breaks a rule of the expense policy (marked in the lines above). Change it, or save a draft.';
+    return found;
+  };
   const save = async (submit) => {
-    if (!items || !title.trim()) return;
     setBusy(submit ? 'submit' : 'draft');
     try {
       const body = { title: title.trim(), items, submit };
@@ -182,21 +204,25 @@ export function ClaimForm({ policy, claim, onDone }) {
         submit ? 'Your manager has been asked to approve it.' : 'Saved as a draft. Submit it when it is complete.',
         submit ? 'Claim submitted' : 'Draft saved',
       );
+      setSaved(true);
       onDone(r.id);
-    } catch (e) {
-      toast.err(e, submit ? 'Not submitted' : 'Not saved');
     } finally {
       setBusy(null);
     }
   };
 
   return (
-    <Stack gap="md">
+    <FormShell feedback={fb} validate={() => validate(true)} onSubmit={() => save(true)} aria-label="Expense claim">
+      <UnsavedChangesGuard when={dirty && !fb.submitting} message="This claim has not been saved." />
       <TextInput
         label="What is this claim for?"
         placeholder="e.g. Client visit to Lalitpur"
         value={title}
-        onChange={(e) => setTitle(e.currentTarget.value)}
+        onChange={(e) => {
+          setTitle(e.currentTarget.value);
+          fb.clear('title');
+        }}
+        error={fb.errors.title}
         maxLength={120}
         required
       />
@@ -215,8 +241,11 @@ export function ClaimForm({ policy, claim, onDone }) {
                   <ActionIcon
                     variant="subtle"
                     color="gray"
-                    aria-label="Remove line"
-                    onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                    aria-label={`Remove expense ${n + 1}`}
+                    onClick={() => {
+                      fb.reset(); // the remaining lines move up, so their errors would point at the wrong ones
+                      setLines((ls) => ls.filter((x) => x.key !== l.key));
+                    }}
                   >
                     <IconTrash size={16} stroke={1.6} />
                   </ActionIcon>
@@ -230,6 +259,7 @@ export function ClaimForm({ policy, claim, onDone }) {
                   maxDate={todayNpt()}
                   minDate={addDays(todayNpt(), -policy.settings.claimWindowDays)}
                   required
+                  error={fb.errors[`items.${n}.expenseDate`]}
                 />
                 <Select
                   label="Category"
@@ -238,6 +268,7 @@ export function ClaimForm({ policy, claim, onDone }) {
                   onChange={(v) => set(l.key, { categoryId: v })}
                   required
                   allowDeselect={false}
+                  error={fb.errors[`items.${n}.categoryId`]}
                 />
               </SimpleGrid>
               <TextInput
@@ -247,6 +278,7 @@ export function ClaimForm({ policy, claim, onDone }) {
                 onChange={(e) => set(l.key, { description: e.currentTarget.value })}
                 maxLength={300}
                 required
+                error={fb.errors[`items.${n}.description`]}
               />
               <Group align="flex-end" gap="sm" wrap="wrap">
                 {c?.kind === 'mileage' ? (
@@ -258,6 +290,8 @@ export function ClaimForm({ policy, claim, onDone }) {
                     value={l.km}
                     onChange={(v) => set(l.key, { km: v })}
                     w={160}
+                    required
+                    error={fb.errors[`items.${n}.km`]}
                     description={`${fmtMoney(policy.settings.mileageRatePerKm, { decimals: 2 })} per km${Number(l.km) > 0 ? ` = ${money(Number(l.km) * Number(policy.settings.mileageRatePerKm))}` : ''}`}
                   />
                 ) : (
@@ -268,7 +302,8 @@ export function ClaimForm({ policy, claim, onDone }) {
                     value={l.amount}
                     onChange={(e) => set(l.key, { amount: e.currentTarget.value.replace(/[^\d.]/g, '') })}
                     w={160}
-                    error={l.amount && !isAmount(l.amount) ? 'Up to 2 decimals' : undefined}
+                    required
+                    error={(l.amount && !isAmount(l.amount) ? 'Up to 2 decimals' : undefined) ?? fb.errors[`items.${n}.amount`]}
                   />
                 )}
                 <Stack gap={4}>
@@ -315,15 +350,16 @@ export function ClaimForm({ policy, claim, onDone }) {
           </Text>
         </Text>
         <Group gap="xs">
-          <Button variant="default" onClick={() => save(false)} loading={busy === 'draft'} disabled={!items || !title.trim() || !!busy}>
+          <Button variant="default" onClick={() => void fb.run(() => validate(false), () => save(false))} loading={busy === 'draft'} disabled={!!busy}>
             Save draft
           </Button>
-          <Button onClick={() => save(true)} loading={busy === 'submit'} disabled={!items || !title.trim() || blocked || !!busy}>
+          <Button type="submit" loading={busy === 'submit'} disabled={!!busy}>
             Submit for approval
           </Button>
         </Group>
       </Group>
-    </Stack>
+      <FormError feedback={fb} title="Claim not saved" />
+    </FormShell>
   );
 }
 
@@ -626,17 +662,24 @@ export function TravelForm({ policy, onDone }) {
     return () => clearTimeout(t);
   }, [cat, from, to, fx, intl]);
 
-  const ok =
-    destination.trim() &&
-    purpose.trim().length >= 3 &&
-    from &&
-    to &&
-    to >= from &&
-    (!estimated || isAmount(estimated)) &&
-    (!advance || isAmount(advance)) &&
-    (!intl || quote);
+  const fb = useFormFeedback();
+  const [sent, setSent] = useState(false);
+  const field = (setter, name) => (v) => {
+    setter(v);
+    fb.clear(name);
+  };
+  // The form's own checks (UX-005), keyed like the server's fields.
+  const validate = () => ({
+    destination: destination.trim() ? null : 'Enter where you are going',
+    fromDate: from ? null : 'Choose the first day',
+    toDate: !to ? 'Choose the last day' : from && to < from ? 'The last day is before the first' : null,
+    fxRate: !intl || /^\d+(\.\d{1,4})?$/.test(fx) ? null : 'Enter the rate, for example 136.50',
+    purpose: purpose.trim().length >= 3 ? null : 'Say why the trip is needed (at least 3 characters)',
+    estimatedCost: !estimated || isAmount(estimated) ? null : 'Use a number with up to 2 decimals',
+    advanceRequested: !advance || isAmount(advance) ? null : 'Use a number with up to 2 decimals',
+    quote: intl && !quote ? quoteErr || 'The allowance could not be worked out for these dates and this rate.' : null,
+  });
   const submit = async () => {
-    if (!ok || !from || !to) return;
     setBusy(true);
     try {
       const r = await api.requestTravel({
@@ -651,28 +694,29 @@ export function TravelForm({ policy, onDone }) {
         ...(intl ? { fxRate: fx } : {}),
       });
       toast.ok('Your manager has been asked to approve the trip.', 'Travel requested');
+      setSent(true);
       onDone(r.id);
-    } catch (e) {
-      toast.err(e, 'Not requested');
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Stack gap="md">
+    <FormShell feedback={fb} validate={validate} onSubmit={submit} aria-label="Travel request">
+      <UnsavedChangesGuard when={!sent && !fb.submitting && (!!destination.trim() || !!purpose.trim())} message="Your travel request has not been sent." />
       <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm">
         <TextInput
           label="Destination"
           placeholder="e.g. Pokhara"
           value={destination}
-          onChange={(e) => setDestination(e.currentTarget.value)}
+          onChange={(e) => field(setDestination, 'destination')(e.currentTarget.value)}
+          error={fb.errors.destination}
           maxLength={120}
           required
         />
         <Select label="Destination type" data={policy.destinations} value={cat} onChange={(v) => v && setCat(v)} allowDeselect={false} />
-        <DateField label="From" value={from} onChange={setFrom} minDate={todayNpt()} required />
-        <DateField label="To" value={to} onChange={setTo} minDate={from ?? todayNpt()} required />
+        <DateField label="From" value={from} onChange={field(setFrom, 'fromDate')} minDate={todayNpt()} required error={fb.errors.fromDate} />
+        <DateField label="To" value={to} onChange={field(setTo, 'toDate')} minDate={from ?? todayNpt()} required error={fb.errors.toDate} />
         <Select
           label="Travel by"
           data={Object.entries(MODE_LABEL).map(([value, label]) => ({ value, label }))}
@@ -686,7 +730,8 @@ export function TravelForm({ policy, onDone }) {
             inputMode="decimal"
             placeholder="e.g. 136.50"
             value={fx}
-            onChange={(e) => setFx(e.currentTarget.value.replace(/[^\d.]/g, ''))}
+            onChange={(e) => field(setFx, 'fxRate')(e.currentTarget.value.replace(/[^\d.]/g, ''))}
+            error={fb.errors.fxRate}
             required
           />
         ) : (
@@ -697,7 +742,8 @@ export function TravelForm({ policy, onDone }) {
         label="Purpose"
         placeholder="Why the trip is needed"
         value={purpose}
-        onChange={(e) => setPurpose(e.currentTarget.value)}
+        onChange={(e) => field(setPurpose, 'purpose')(e.currentTarget.value)}
+        error={fb.errors.purpose}
         autosize
         minRows={2}
         maxLength={1000}
@@ -733,7 +779,8 @@ export function TravelForm({ policy, onDone }) {
           inputMode="decimal"
           placeholder="0"
           value={estimated}
-          onChange={(e) => setEstimated(e.currentTarget.value.replace(/[^\d.]/g, ''))}
+          onChange={(e) => field(setEstimated, 'estimatedCost')(e.currentTarget.value.replace(/[^\d.]/g, ''))}
+          error={fb.errors.estimatedCost}
         />
         <TextInput
           label="Advance needed (NPR)"
@@ -741,19 +788,21 @@ export function TravelForm({ policy, onDone }) {
           inputMode="decimal"
           placeholder="0"
           value={advance}
-          onChange={(e) => setAdvance(e.currentTarget.value.replace(/[^\d.]/g, ''))}
+          onChange={(e) => field(setAdvance, 'advanceRequested')(e.currentTarget.value.replace(/[^\d.]/g, ''))}
+          error={fb.errors.advanceRequested}
         />
       </SimpleGrid>
       <ApprovalChainPreview
         objectType="travel_request"
         amount={(Number(estimated) || 0) + (quote ? Number(quote.daAmount) + Number(quote.lodgingLimit) : 0)}
       />
+      <FormError feedback={fb} title="Trip not requested" />
       <Group justify="flex-end">
-        <Button onClick={submit} loading={busy} disabled={!ok}>
+        <Button type="submit" loading={busy}>
           Request approval
         </Button>
       </Group>
-    </Stack>
+    </FormShell>
   );
 }
 

@@ -1,5 +1,6 @@
 import { api, del, download, get, patch, post, put, qs } from './client';
 import { deviceHeaders } from '../lib/deviceToken';
+import { approvalsChanged } from '../lib/events';
 export const auth = {
   login: (email, password) => post('/auth/login', { email, password }),
   logout: () => post('/auth/logout'),
@@ -68,14 +69,21 @@ export const leave = {
   applyYearEnd: (asOf) => post('/leave/year-end', { asOf }),
 };
 
+/** Passes an answer through after telling the menu that an approval was decided (lib/events). */
+const decided = (r) => {
+  approvalsChanged();
+  return r;
+};
+
 export const workflow = {
   inbox: () => get('/workflow/inbox'),
   // How many approvals the person can decide now (the menu badge), without the cards.
   inboxCount: (opts) => get('/workflow/inbox/count', undefined, opts),
   detail: (id) => get(`/workflow/${id}`),
-  approve: (id, b) => post(`/workflow/${id}/approve`, b ?? {}),
-  reject: (id, reason) => post(`/workflow/${id}/reject`, { reason }),
-  bulkApprove: (ids) => post('/workflow/bulk-approve', { ids }),
+  // A decision anywhere (Approvals, a profile's pending change, OT slips, timesheets) refreshes the menu's count.
+  approve: (id, b) => post(`/workflow/${id}/approve`, b ?? {}).then(decided),
+  reject: (id, reason) => post(`/workflow/${id}/reject`, { reason }).then(decided),
+  bulkApprove: (ids) => post('/workflow/bulk-approve', { ids }).then(decided),
 };
 
 export const regularisation = {

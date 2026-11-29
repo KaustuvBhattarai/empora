@@ -10,6 +10,9 @@ import { toast } from '../lib/toast';
 import { DateField } from './BsDatePicker';
 import { EmployeePicker } from './EmployeePicker';
 import { Field } from './Kpi';
+import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from './form';
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const DOW = [
   ['0', 'Sunday'],
@@ -102,8 +105,19 @@ export function EmployeeForm({
   useEffect(() => {
     setD(base ?? NEW_EMPLOYEE);
   }, [base]);
-  const s = (k) => (v) => setD((p) => ({ ...p, [k]: v }));
+  const fb = useFormFeedback();
+  const s = (k) => (v) => {
+    setD((p) => ({ ...p, [k]: v }));
+    fb.clear(k);
+  };
   const str = (k) => d[k] ?? '';
+  const dirty = JSON.stringify(d) !== JSON.stringify(base ?? NEW_EMPLOYEE);
+  // The form's own checks (UX-005); the server's (a code already in use, a bad PAN) come back to the same fields.
+  const validate = () => ({
+    nameEn: str('nameEn').trim() ? null : 'Enter the full name',
+    empCode: str('empCode').trim() ? null : 'Enter the employee code',
+    email: !str('email').trim() || EMAIL.test(str('email').trim()) ? null : 'Enter an email address such as name@example.com',
+  });
   const submit = async () => {
     if (!initial) {
       await onSubmit(createBody(d));
@@ -118,14 +132,15 @@ export function EmployeeForm({
   };
   const employment = EMPLOYMENT_TYPES.find((t) => t.value === initial?.employment_type)?.label ?? initial?.employment_type ?? '—';
   return (
-    <Stack gap="lg" className="hj-fields-aligned">
+    <FormShell feedback={fb} validate={validate} onSubmit={submit} gap="lg" className="hj-fields-aligned" aria-label={submitLabel}>
+      <UnsavedChangesGuard when={dirty && !fb.submitting} message="The employee details you entered have not been saved." />
       <Section title="Personal details">
-        <TextInput label="Full name" required value={str('nameEn')} onChange={(e) => s('nameEn')(e.currentTarget.value)} />
+        <TextInput label="Full name" required value={str('nameEn')} error={fb.errors.nameEn} onChange={(e) => s('nameEn')(e.currentTarget.value)} />
         <TextInput
           label="Name in Nepali"
           description="As on the citizenship certificate. Used on Nepali letters."
           lang="ne"
-          value={str('nameNe')}
+          value={str('nameNe')} error={fb.errors.nameNe}
           onChange={(e) => s('nameNe')(e.currentTarget.value)}
           maxLength={120}
         />
@@ -133,21 +148,21 @@ export function EmployeeForm({
           label="Employee code"
           required
           description="Must match the code on the attendance terminal."
-          value={str('empCode')}
+          value={str('empCode')} error={fb.errors.empCode}
           onChange={(e) => s('empCode')(e.currentTarget.value)}
         />
         <TextInput
           label="Second employee number"
           description="Another number the person is known by, e.g. from a group or earlier HR system."
-          value={str('altCode')}
+          value={str('altCode')} error={fb.errors.altCode}
           onChange={(e) => s('altCode')(e.currentTarget.value)}
           maxLength={32}
         />
-        <TextInput label="Email" type="email" value={str('email')} onChange={(e) => s('email')(e.currentTarget.value)} />
-        <TextInput label="Phone" value={str('phone')} onChange={(e) => s('phone')(e.currentTarget.value)} />
+        <TextInput label="Email" type="email" value={str('email')} error={fb.errors.email} onChange={(e) => s('email')(e.currentTarget.value)} />
+        <TextInput label="Phone" value={str('phone')} error={fb.errors.phone} onChange={(e) => s('phone')(e.currentTarget.value)} />
         <Select
           label="Gender"
-          value={d.gender ?? null}
+          value={d.gender ?? null} error={fb.errors.gender}
           onChange={s('gender')}
           data={[
             { value: 'male', label: 'Male' },
@@ -156,11 +171,11 @@ export function EmployeeForm({
           ]}
           clearable
         />
-        <DateField label="Date of birth" value={d.dob ?? null} onChange={s('dob')} />
+        <DateField label="Date of birth" value={d.dob ?? null} error={fb.errors.dob} onChange={s('dob')} />
         <Select
           label="Marital status"
           description="Sets the income tax slab."
-          value={d.maritalStatus ?? null}
+          value={d.maritalStatus ?? null} error={fb.errors.maritalStatus}
           onChange={s('maritalStatus')}
           data={[
             { value: 'single', label: 'Single' },
@@ -173,8 +188,8 @@ export function EmployeeForm({
       {initial ? (
         <Stack gap="sm">
           <Section title="Job">
-            <DateField label="Join date" value={d.joinDate ?? null} onChange={s('joinDate')} />
-            <DateField label="Probation ends" description={PROBATION_HINT} value={d.probationEnd ?? null} onChange={s('probationEnd')} />
+            <DateField label="Join date" value={d.joinDate ?? null} error={fb.errors.joinDate} onChange={s('joinDate')} />
+            <DateField label="Probation ends" description={PROBATION_HINT} value={d.probationEnd ?? null} error={fb.errors.probationEnd} onChange={s('probationEnd')} />
           </Section>
           <Paper withBorder p="sm">
             <Stack gap="sm">
@@ -213,10 +228,10 @@ export function EmployeeForm({
         </Stack>
       ) : (
         <Section title="Job">
-          <TextInput label="Designation" value={str('designation')} onChange={(e) => s('designation')(e.currentTarget.value)} />
-          <TextInput label="Grade" value={str('grade')} onChange={(e) => s('grade')(e.currentTarget.value)} />
-          <DateField label="Join date" value={d.joinDate ?? null} onChange={s('joinDate')} />
-          <DateField label="Probation ends" description={PROBATION_HINT} value={d.probationEnd ?? null} onChange={s('probationEnd')} />
+          <TextInput label="Designation" value={str('designation')} error={fb.errors.designation} onChange={(e) => s('designation')(e.currentTarget.value)} />
+          <TextInput label="Grade" value={str('grade')} error={fb.errors.grade} onChange={(e) => s('grade')(e.currentTarget.value)} />
+          <DateField label="Join date" value={d.joinDate ?? null} error={fb.errors.joinDate} onChange={s('joinDate')} />
+          <DateField label="Probation ends" description={PROBATION_HINT} value={d.probationEnd ?? null} error={fb.errors.probationEnd} onChange={s('probationEnd')} />
           <Select
             label="Employment type"
             value={d.employmentType ?? 'regular'}
@@ -224,48 +239,48 @@ export function EmployeeForm({
             allowDeselect={false}
             data={EMPLOYMENT_TYPES}
           />
-          <Select label="Branch" value={d.branchId ?? null} onChange={s('branchId')} data={branches} clearable />
+          <Select label="Branch" value={d.branchId ?? null} error={fb.errors.branchId} onChange={s('branchId')} data={branches} clearable />
           <Select
             label="Department"
-            value={d.orgUnitId ?? null}
+            value={d.orgUnitId ?? null} error={fb.errors.orgUnitId}
             onChange={s('orgUnitId')}
             data={units}
             clearable
             searchable
             nothingFoundMessage="No department or team by that name"
           />
-          <EmployeePicker label="Reports to" value={d.managerId ?? null} onChange={(v) => s('managerId')(v)} />
+          <EmployeePicker label="Reports to" value={d.managerId ?? null} error={fb.errors.managerId} onChange={(v) => s('managerId')(v)} />
         </Section>
       )}
       <Divider />
       <Section title="Level and group structure" hint="Optional. For groups that track people by business unit, cluster or location.">
-        <TextInput label="Level" value={str('jobLevel')} onChange={(e) => s('jobLevel')(e.currentTarget.value)} maxLength={60} />
-        <DateField label="Level since" value={d.jobLevelSince ?? null} onChange={s('jobLevelSince')} />
+        <TextInput label="Level" value={str('jobLevel')} error={fb.errors.jobLevel} onChange={(e) => s('jobLevel')(e.currentTarget.value)} maxLength={60} />
+        <DateField label="Level since" value={d.jobLevelSince ?? null} error={fb.errors.jobLevelSince} onChange={s('jobLevelSince')} />
         <TextInput
           label="Functional title"
           description="The role as people know it, when it differs from the designation."
-          value={str('functionalTitle')}
+          value={str('functionalTitle')} error={fb.errors.functionalTitle}
           onChange={(e) => s('functionalTitle')(e.currentTarget.value)}
           maxLength={120}
         />
         <TextInput
           label="Business unit"
-          value={str('businessUnit')}
+          value={str('businessUnit')} error={fb.errors.businessUnit}
           onChange={(e) => s('businessUnit')(e.currentTarget.value)}
           maxLength={80}
         />
-        <TextInput label="Cluster" value={str('cluster')} onChange={(e) => s('cluster')(e.currentTarget.value)} maxLength={80} />
+        <TextInput label="Cluster" value={str('cluster')} error={fb.errors.cluster} onChange={(e) => s('cluster')(e.currentTarget.value)} maxLength={80} />
         <TextInput
           label="Work location"
           description="Where they work day to day, e.g. Head Office."
-          value={str('workLocation')}
+          value={str('workLocation')} error={fb.errors.workLocation}
           onChange={(e) => s('workLocation')(e.currentTarget.value)}
           maxLength={120}
         />
       </Section>
       <Divider />
       <Section title="Schedule">
-        <Select label="Shift" value={d.shiftId ?? null} onChange={s('shiftId')} data={shifts} clearable />
+        <Select label="Shift" value={d.shiftId ?? null} error={fb.errors.shiftId} onChange={s('shiftId')} data={shifts} clearable />
         <MultiSelect
           label="Weekly off days"
           value={(d.weeklyOffDays ?? [6]).map(String)}
@@ -299,20 +314,20 @@ export function EmployeeForm({
             { value: 'none', label: 'None' },
           ]}
         />
-        <TextInput label="SSF ID" value={str('ssfId')} onChange={(e) => s('ssfId')(e.currentTarget.value)} />
-        <TextInput label="PF ID" value={str('pfId')} onChange={(e) => s('pfId')(e.currentTarget.value)} />
-        <TextInput label="CIT ID" value={str('citId')} onChange={(e) => s('citId')(e.currentTarget.value)} />
+        <TextInput label="SSF ID" value={str('ssfId')} error={fb.errors.ssfId} onChange={(e) => s('ssfId')(e.currentTarget.value)} />
+        <TextInput label="PF ID" value={str('pfId')} error={fb.errors.pfId} onChange={(e) => s('pfId')(e.currentTarget.value)} />
+        <TextInput label="CIT ID" value={str('citId')} error={fb.errors.citId} onChange={(e) => s('citId')(e.currentTarget.value)} />
         <TextInput
           label="PAN"
           description={initial?.has_pan ? 'A PAN is on file. Enter a new one to replace it.' : '9 digits.'}
-          value={str('pan')}
+          value={str('pan')} error={fb.errors.pan}
           onChange={(e) => s('pan')(e.currentTarget.value)}
           placeholder="•••••••••"
           inputMode="numeric"
         />
         <Select
           label="Remote area class"
-          value={d.remoteAreaClass ?? null}
+          value={d.remoteAreaClass ?? null} error={fb.errors.remoteAreaClass}
           onChange={s('remoteAreaClass')}
           data={['A', 'B', 'C', 'D'].map((c) => ({ value: c, label: `Class ${c}` }))}
           clearable
@@ -339,7 +354,7 @@ export function EmployeeForm({
       <Section title="Bank">
         <Select
           label="Bank"
-          value={d.bankCode ?? null}
+          value={d.bankCode ?? null} error={fb.errors.bankCode}
           onChange={s('bankCode')}
           data={['NMB', 'NABIL', 'NIC_ASIA', 'EVEREST', 'PRABHU', 'GLOBAL_IME', 'OTHER'].map((b) => ({
             value: b,
@@ -347,7 +362,7 @@ export function EmployeeForm({
           }))}
           clearable
         />
-        <TextInput label="Bank branch" value={str('bankBranch')} onChange={(e) => s('bankBranch')(e.currentTarget.value)} />
+        <TextInput label="Bank branch" value={str('bankBranch')} error={fb.errors.bankBranch} onChange={(e) => s('bankBranch')(e.currentTarget.value)} />
         <TextInput
           label="Account number"
           description={
@@ -355,7 +370,7 @@ export function EmployeeForm({
               ? `Account ending ${initial.bank_account_last4} is on file. Enter a new one to replace it.`
               : undefined
           }
-          value={str('bankAccount')}
+          value={str('bankAccount')} error={fb.errors.bankAccount}
           onChange={(e) => s('bankAccount')(e.currentTarget.value)}
           placeholder="••••••••••"
         />
@@ -368,7 +383,8 @@ export function EmployeeForm({
               PAN and bank account are encrypted. Every reveal is logged.
             </Text>
           </Group>
-          <Button size="md" miw={260} loading={busy ?? false} onClick={submit} disabled={!str('empCode') || !str('nameEn')}>
+          <FormError feedback={fb} />
+          <Button type="submit" size="md" miw={260} loading={(busy ?? false) || fb.submitting}>
             {submitLabel}
           </Button>
         </Stack>
@@ -380,11 +396,12 @@ export function EmployeeForm({
               PAN and bank account are encrypted. Every reveal is logged.
             </Text>
           </Group>
-          <Button loading={busy ?? false} onClick={submit} disabled={!str('empCode') || !str('nameEn')}>
+          <Button type="submit" loading={(busy ?? false) || fb.submitting}>
             {submitLabel}
           </Button>
         </Group>
       )}
-    </Stack>
+      {centerSubmit ? null : <FormError feedback={fb} />}
+    </FormShell>
   );
 }

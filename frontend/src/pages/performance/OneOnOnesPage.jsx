@@ -360,11 +360,12 @@ function MeetingDrawer({ id, onClose, onChanged, onOpen }) {
           <TextInput
             style={{ flex: 1, minWidth: 180 }}
             placeholder={kind === 'agenda' ? 'Add a topic' : 'Add an action item'}
+            aria-label={kind === 'agenda' ? 'New topic' : 'New action item'}
             value={item}
             onChange={(e) => setItem(e.currentTarget.value)}
           />
           {kind === 'action' ? (
-            <Select w={170} placeholder="Owner" clearable value={owner} onChange={setOwner} data={ownerOptions} />
+            <Select w={170} placeholder="Owner" aria-label="Owner" clearable value={owner} onChange={setOwner} data={ownerOptions} />
           ) : null}
           <Button
             variant="default"

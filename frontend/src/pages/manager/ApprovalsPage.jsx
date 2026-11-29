@@ -7,6 +7,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { DelegateApprovals } from '../../components/DelegateApprovals';
 import { ErrorState, LoadingState } from '../../components/feedback';
+import { FormError, FormShell, useFormFeedback } from '../../components/form';
 import { NepaliName } from '../../components/NepaliName';
 import { PageHeader } from '../../components/PageHeader';
 import { approveInBatches, HR_ACTION_LABEL, humanize, inBulk, isHrAction, NOT_IN_BULK, summaryFields } from '../../lib/approvals';
@@ -468,23 +469,36 @@ export default function ApprovalsPage() {
   const byId = new Map(items.map((i) => [i.instanceId, i]));
   const what = kind === 'all' ? 'requests' : `${typeLabel(kind).toLowerCase()} requests`;
 
-  const approve = async (it, why) => {
-    if (it.override && !why) {
-      setOverrideReason('');
-      setOverride(it);
-      return;
-    }
+  const rejectFb = useFormFeedback();
+  const overrideFb = useFormFeedback();
+  /** Approves; a failure is thrown to the caller (the override dialog shows it in the form). */
+  const approveNow = async (it, why) => {
     setBusy(it.instanceId);
     try {
       await wfApi.approve(it.instanceId, why ? { reason: why } : undefined);
       toast.ok('Approved.');
       setOverride(null);
       await q.reload();
-    } catch (e) {
-      toast.err(e);
     } finally {
       setBusy(null);
     }
+  };
+  const approve = async (it) => {
+    if (it.override) {
+      setOverrideReason('');
+      overrideFb.reset();
+      setOverride(it);
+      return;
+    }
+    try {
+      await approveNow(it);
+    } catch (e) {
+      toast.err(e);
+    }
+  };
+  const openReject = (it) => {
+    rejectFb.reset();
+    setReject(it);
   };
   const doReject = async () => {
     if (!reject) return;
@@ -495,12 +509,11 @@ export default function ApprovalsPage() {
       setReject(null);
       setReason('');
       await q.reload();
-    } catch (e) {
-      toast.err(e);
     } finally {
       setBusy(null);
     }
   };
+  const atLeast3 = (text) => (text.trim().length >= 3 ? null : 'Give a reason of at least 3 characters');
   const bulk = async () => {
     const ids = bulkable.map((i) => i.instanceId);
     setBusy('bulk');
@@ -660,7 +673,7 @@ export default function ApprovalsPage() {
                         size="xs"
                         leftSection={<IconX size={14} stroke={1.8} />}
                         disabled={busy === it.instanceId || busy === 'bulk'}
-                        onClick={() => setReject(it)}
+                        onClick={() => openReject(it)}
                       >
                         Reject
                       </Button>
@@ -683,7 +696,7 @@ export default function ApprovalsPage() {
       ) : null}
 
       <Modal opened={!!reject} onClose={() => setReject(null)} title="Reject request" centered>
-        <Stack>
+        <FormShell feedback={rejectFb} validate={() => ({ reason: atLeast3(reason) })} onSubmit={doReject} gap="sm" aria-label="Reject request">
           {reject ? (
             <Text size="sm" c="dimmed">
               {reject.employee?.nameEn ?? 'This employee'} will see your reason.
@@ -693,31 +706,36 @@ export default function ApprovalsPage() {
             label="Reason"
             description="At least 3 characters."
             value={reason}
-            onChange={(e) => setReason(e.currentTarget.value)}
+            onChange={(e) => {
+              setReason(e.currentTarget.value);
+              rejectFb.clear('reason');
+            }}
+            error={rejectFb.errors.reason}
             autosize
             minRows={2}
             required
             data-autofocus
           />
+          <FormError feedback={rejectFb} title="Not rejected" />
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setReject(null)}>
               Cancel
             </Button>
-            <Button
-              color="red"
-              leftSection={<IconX size={16} stroke={1.6} />}
-              loading={!!reject && busy === reject.instanceId}
-              disabled={reason.trim().length < 3}
-              onClick={doReject}
-            >
+            <Button type="submit" color="red" leftSection={<IconX size={16} stroke={1.6} />} loading={!!reject && busy === reject.instanceId}>
               Reject request
             </Button>
           </Group>
-        </Stack>
+        </FormShell>
       </Modal>
 
       <Modal opened={!!override} onClose={() => setOverride(null)} title="Approve instead of the approver" centered>
-        <Stack>
+        <FormShell
+          feedback={overrideFb}
+          validate={() => ({ reason: atLeast3(overrideReason) })}
+          onSubmit={() => approveNow(override, overrideReason.trim())}
+          gap="sm"
+          aria-label="Approve instead of the approver"
+        >
           <Text size="sm" c="dimmed">
             This step belongs to {override?.stepLabel ?? 'someone else'}. Approving it for them is recorded as an override with your reason.
           </Text>
@@ -725,26 +743,26 @@ export default function ApprovalsPage() {
             label="Reason"
             description="At least 3 characters."
             value={overrideReason}
-            onChange={(e) => setOverrideReason(e.currentTarget.value)}
+            onChange={(e) => {
+              setOverrideReason(e.currentTarget.value);
+              overrideFb.clear('reason');
+            }}
+            error={overrideFb.errors.reason}
             autosize
             minRows={2}
             required
             data-autofocus
           />
+          <FormError feedback={overrideFb} title="Not approved" />
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setOverride(null)}>
               Cancel
             </Button>
-            <Button
-              leftSection={<IconCheck size={16} stroke={1.6} />}
-              loading={!!override && busy === override.instanceId}
-              disabled={overrideReason.trim().length < 3}
-              onClick={() => approve(override, overrideReason.trim())}
-            >
+            <Button type="submit" leftSection={<IconCheck size={16} stroke={1.6} />} loading={!!override && busy === override.instanceId}>
               Approve
             </Button>
           </Group>
-        </Stack>
+        </FormShell>
       </Modal>
 
       <ConfirmDialog

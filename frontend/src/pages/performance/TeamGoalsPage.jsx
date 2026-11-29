@@ -74,10 +74,11 @@ function TeamGoals({ team, hr }) {
       <SectionTitle
         hint={hr ? 'Every individual goal in the company.' : 'Goals of the people who report to you, directly or through their managers.'}
         actions={
-          <Group gap="xs">
+          <Group gap="xs" align="flex-end">
             <Select
               size="xs"
               w={220}
+              label="Person"
               placeholder="Everyone"
               clearable
               searchable

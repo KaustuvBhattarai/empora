@@ -539,9 +539,8 @@ export default function EmployeeDetailPage() {
               toast.ok('Changes saved.');
               setEditing(false);
               await emp.reload();
-            } catch (err) {
-              toast.err(err);
             } finally {
+              // An error goes back to the form, which shows it at the field it names (UX-005).
               setBusy(false);
             }
           }}

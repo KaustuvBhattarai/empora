@@ -138,32 +138,33 @@ export default function PeopleDirectoryPage() {
       ) : (
         <Skeleton h={88} />
       )}
-      <Group gap="sm" wrap="wrap">
+      <Group gap="sm" wrap="wrap" align="flex-end">
         <TextInput
-          placeholder="Search by name, role, team or skill"
+          label="Search"
+          placeholder="Name, role, team or skill"
           leftSection={<IconSearch size={16} stroke={1.6} />}
           value={f.search}
           onChange={(e) => setF({ search: e.currentTarget.value })}
           style={{ flex: '1 1 260px' }}
-          aria-label="Search people"
+          data-list-search
         />
         <Select
+          label="Department"
           placeholder="All departments"
           clearable
           searchable
           value={f.orgUnitId || null}
           onChange={(v) => setF({ orgUnitId: v ?? '' })}
           w={{ base: '100%', xs: 220 }}
-          aria-label="Department"
           data={(structure.data?.units ?? []).map((u) => ({ value: u.id, label: u.name_en }))}
         />
         <Select
+          label="Branch"
           placeholder="All branches"
           clearable
           value={f.branchId || null}
           onChange={(v) => setF({ branchId: v ?? '' })}
           w={{ base: '100%', xs: 180 }}
-          aria-label="Branch"
           data={(structure.data?.branches ?? []).map((b) => ({ value: b.id, label: b.name_en }))}
         />
       </Group>

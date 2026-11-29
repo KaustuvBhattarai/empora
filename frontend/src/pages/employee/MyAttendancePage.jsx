@@ -18,6 +18,7 @@ import { useUrlFilters } from '../../lib/useUrlFilters';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { describeFlag, sourceLabel } from './HomePage';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
+import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from '../../components/form';
 import { LatePenaltyNote } from '../attendance-tools/HomeAttendanceExtras';
 
 export function CorrectionForm({ employeeId, date, onDone }) {
@@ -29,6 +30,14 @@ export function CorrectionForm({ employeeId, date, onDone }) {
   const [shiftId, setShiftId] = useState(null);
   const shifts = useQuery(() => shiftApi.list(), []);
   const [busy, setBusy] = useState(false);
+  const fb = useFormFeedback();
+  const timeOk = /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  // The form's own checks (UX-005), keyed like the server's fields.
+  const validate = () => ({
+    punchTime: kind === 'missed_punch' && !timeOk ? 'Use HH:MM, for example 09:30' : null,
+    shiftId: kind === 'shift_change' && !shiftId ? 'Choose the shift you worked' : null,
+    reason: reason.trim().length >= 3 ? null : 'Give a reason of at least 3 characters',
+  });
   const submit = async () => {
     setBusy(true);
     try {
@@ -43,14 +52,13 @@ export function CorrectionForm({ employeeId, date, onDone }) {
       });
       toast.ok('Correction request sent. Your manager will see it in their inbox.');
       onDone();
-    } catch (e) {
-      toast.err(e);
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Stack>
+    <FormShell feedback={fb} validate={validate} onSubmit={submit} gap="md" aria-label="Attendance correction">
+      <UnsavedChangesGuard when={!!reason.trim() && !fb.submitting} message="Your correction request has not been sent." />
       <Select
         label="What needs correcting?"
         value={kind}
@@ -79,9 +87,13 @@ export function CorrectionForm({ employeeId, date, onDone }) {
           <TextInput
             label="Time"
             value={time}
-            onChange={(e) => setTime(e.currentTarget.value)}
+            onChange={(e) => {
+              setTime(e.currentTarget.value);
+              fb.clear('punchTime');
+            }}
             placeholder="HH:MM"
-            error={/^([01]\d|2[0-3]):[0-5]\d$/.test(time) ? undefined : 'Use HH:MM, e.g. 09:30'}
+            required
+            error={(time && !timeOk ? 'Use HH:MM, for example 09:30' : undefined) ?? fb.errors.punchTime}
           />
         </SimpleGrid>
       ) : null}
@@ -89,7 +101,12 @@ export function CorrectionForm({ employeeId, date, onDone }) {
         <Select
           label="Shift worked"
           value={shiftId}
-          onChange={setShiftId}
+          onChange={(v) => {
+            setShiftId(v);
+            fb.clear('shiftId');
+          }}
+          required
+          error={fb.errors.shiftId}
           placeholder="Choose a shift"
           data={(shifts.data?.shifts ?? []).map((s) => ({ value: s.id, label: `${s.name_en || s.code}, ${s.start} to ${s.end}` }))}
         />
@@ -98,18 +115,23 @@ export function CorrectionForm({ employeeId, date, onDone }) {
         label={t('reason')}
         required
         value={reason}
-        onChange={(e) => setReason(e.currentTarget.value)}
+        onChange={(e) => {
+          setReason(e.currentTarget.value);
+          fb.clear('reason');
+        }}
+        error={fb.errors.reason}
         autosize
         minRows={2}
         description="Your manager sees this when reviewing the request."
       />
       <ApprovalChainPreview objectType="regularisation_request" employeeId={employeeId} />
+      <FormError feedback={fb} title="Request not sent" />
       <Group justify="flex-end">
-        <Button loading={busy} disabled={reason.trim().length < 3 || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)} onClick={submit}>
+        <Button type="submit" loading={busy}>
           Send request
         </Button>
       </Group>
-    </Stack>
+    </FormShell>
   );
 }
 

@@ -269,7 +269,10 @@ export default function LeaveRequestsPage() {
         </Tabs.List>
       </Tabs>
 
-      <Group gap="xs" wrap="wrap" align="center" className="hj-filter-bar" style={{ rowGap: 8 }}>
+      {/* Filters carry visible labels (UX-005: a placeholder disappears once a value is chosen). */}
+      <Group gap="xs" wrap="wrap" align="flex-end" className="hj-filter-bar" style={{ rowGap: 8 }}>
+        <fieldset className="hj-fieldset">
+          <legend>Dates</legend>
         <Group gap={0} wrap="nowrap" className="hj-date-range">
           <DateField
             value={draft.from}
@@ -309,12 +312,12 @@ export default function LeaveRequestsPage() {
             </Button>
           </Tooltip>
         </Group>
+        </fieldset>
         <EmployeePicker
           value={draft.employeeId}
           onChange={(v) => setDraft((d) => ({ ...d, employeeId: v }))}
-          label={null}
-          aria-label="Search employee"
-          placeholder="Search employee..."
+          label="Employee"
+          placeholder="Anyone"
           status="all"
           clearable
           style={{ flex: '1.3 1 190px', minWidth: 170 }}
@@ -323,8 +326,8 @@ export default function LeaveRequestsPage() {
           value={draft.typeId}
           onChange={(v) => setDraft((d) => ({ ...d, typeId: v }))}
           data={typeOpts}
-          placeholder="leave type"
-          aria-label="Leave type"
+          label="Leave type"
+          placeholder="All leave types"
           leftSection={<IconTransfer size={15} stroke={1.6} />}
           clearable
           searchable
@@ -334,8 +337,8 @@ export default function LeaveRequestsPage() {
           value={draft.branchId}
           onChange={(v) => setDraft((d) => ({ ...d, branchId: v }))}
           data={branchOpts}
-          placeholder="branch"
-          aria-label="Branch"
+          label="Branch"
+          placeholder="All branches"
           leftSection={<IconBuilding size={15} stroke={1.6} />}
           clearable
           searchable
@@ -345,8 +348,8 @@ export default function LeaveRequestsPage() {
           value={draft.orgUnitId}
           onChange={(v) => setDraft((d) => ({ ...d, orgUnitId: v }))}
           data={unitOpts}
-          placeholder="department"
-          aria-label="Department"
+          label="Department"
+          placeholder="All departments"
           leftSection={<IconLayoutGrid size={15} stroke={1.6} />}
           clearable
           searchable

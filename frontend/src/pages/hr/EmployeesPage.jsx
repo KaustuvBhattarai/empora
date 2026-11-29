@@ -1,4 +1,4 @@
-import { Alert, Button, Code, Group, List, Modal, Pill, SegmentedControl, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Alert, Button, Code, Group, Input, List, Modal, Pill, SegmentedControl, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconCheck, IconFilterOff, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
@@ -139,42 +139,47 @@ export default function EmployeesPage() {
           </>
         }
       />
-      <Group gap="sm" wrap="wrap">
+      {/* Filters carry visible labels (UX-005: a placeholder disappears once a value is chosen). */}
+      <Group gap="sm" wrap="wrap" align="flex-end">
         <TextInput
-          placeholder="Search by name or code"
+          label="Search"
+          placeholder="Name or code"
           leftSection={<IconSearch size={16} stroke={1.6} />}
           value={f.search}
           onChange={(e) => setF({ search: e.currentTarget.value })}
           w={{ base: '100%', sm: 260 }}
-          aria-label="Search employees"
+          data-list-search
         />
-        <SegmentedControl
-          value={f.status}
-          onChange={(v) => setF({ status: v })}
-          aria-label="Status"
-          data={[
-            { value: 'active', label: 'Active' },
-            { value: 'exited', label: 'Exited' },
-            { value: 'all', label: 'Everyone' },
-          ]}
-        />
+        <Input.Wrapper label="Status" labelElement="div" id="employees-status">
+          <SegmentedControl
+            value={f.status}
+            onChange={(v) => setF({ status: v })}
+            aria-labelledby="employees-status-label"
+            display="flex"
+            data={[
+              { value: 'active', label: 'Active' },
+              { value: 'exited', label: 'Exited' },
+              { value: 'all', label: 'Everyone' },
+            ]}
+          />
+        </Input.Wrapper>
         <Select
+          label="Branch"
           placeholder="All branches"
           clearable
           value={f.branchId || null}
           onChange={(v) => setF({ branchId: v ?? '' })}
           w={{ base: '100%', xs: 180 }}
-          aria-label="Branch"
           data={branches.map((b) => ({ value: b.id, label: b.name_en }))}
         />
         <Select
+          label="Department"
           placeholder="All departments"
           clearable
           searchable
           value={f.orgUnitId || null}
           onChange={(v) => setF({ orgUnitId: v ?? '', orgUnitOnly: false })}
           w={{ base: '100%', xs: 220 }}
-          aria-label="Department"
           data={units.map((u) => ({ value: u.id, label: u.name_en }))}
         />
         {q.data ? (
@@ -289,9 +294,8 @@ export default function EmployeesPage() {
               toast.ok('Employee added.');
               setCreate(false);
               nav(`/employees/${r.id}`);
-            } catch (e) {
-              toast.err(e);
             } finally {
+              // An error goes back to the form, which shows it at the field it names (UX-005).
               setBusy(false);
             }
           }}

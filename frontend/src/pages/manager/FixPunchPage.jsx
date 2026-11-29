@@ -5,6 +5,7 @@ import { punch as punchApi, regularisation as regApi } from '../../api';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
 import { EmployeePicker } from '../../components/EmployeePicker';
+import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { statusLabel } from '../../components/StatusBadge';
 import { todayNpt } from '../../lib/format';
@@ -23,8 +24,19 @@ export default function FixPunchPage() {
   const [busy, setBusy] = useState(false);
   const isHr = hasRole('hr');
   const timeOk = TIME_RE.test(time);
+  const fb = useFormFeedback();
+  const field = (setter, name) => (v) => {
+    setter(v);
+    fb.clear(name);
+  };
+  // The form's own checks (UX-005), keyed like the server's fields.
+  const validate = () => ({
+    employeeId: employeeId ? null : 'Choose the employee',
+    localDate: date ? null : 'Choose the date',
+    time: timeOk ? null : 'Use HH:MM, for example 18:05',
+    reason: reason.trim().length >= 3 ? null : 'Give a reason of at least 3 characters',
+  });
   const submit = async () => {
-    if (!employeeId || !date) return;
     setBusy(true);
     try {
       if (isHr) {
@@ -49,8 +61,6 @@ export default function FixPunchPage() {
         toast.ok('Correction request sent for approval.');
       }
       setReason('');
-    } catch (e) {
-      toast.err(e);
     } finally {
       setBusy(false);
     }
@@ -66,18 +76,20 @@ export default function FixPunchPage() {
         }
       />
       <Paper withBorder p="lg">
-        <Stack gap="md">
-          <EmployeePicker value={employeeId} onChange={setEmployeeId} required />
-          <DateField label="Date" value={date} onChange={setDate} maxDate={todayNpt()} required />
+        <FormShell feedback={fb} validate={validate} onSubmit={submit} aria-label="Fix a punch">
+          <UnsavedChangesGuard when={!!reason.trim() && !fb.submitting} message="This punch has not been saved." />
+          <EmployeePicker value={employeeId} onChange={field(setEmployeeId, 'employeeId')} required error={fb.errors.employeeId} />
+          <DateField label="Date" value={date} onChange={field(setDate, 'localDate')} maxDate={todayNpt()} required error={fb.errors.localDate} />
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <TextInput
               label="Time"
               description="24-hour clock, Nepal time"
               value={time}
-              onChange={(e) => setTime(e.currentTarget.value)}
+              onChange={(e) => field(setTime, 'time')(e.currentTarget.value)}
               placeholder="HH:MM"
+              required
               leftSection={<IconClock size={16} stroke={1.6} />}
-              {...(time && !timeOk ? { error: 'Use HH:MM, for example 18:05' } : {})}
+              error={(time && !timeOk ? 'Use HH:MM, for example 18:05' : undefined) ?? fb.errors.time ?? fb.errors.punchTime}
             />
             <Input.Wrapper label="Punch type" description="Which punch was missed">
               <SegmentedControl
@@ -97,7 +109,8 @@ export default function FixPunchPage() {
             description="The employee sees this next to the entry."
             required
             value={reason}
-            onChange={(e) => setReason(e.currentTarget.value)}
+            onChange={(e) => field(setReason, 'reason')(e.currentTarget.value)}
+            error={fb.errors.reason}
             autosize
             minRows={2}
             placeholder="For example: forgot to clock out after the evening shift"
@@ -105,12 +118,13 @@ export default function FixPunchPage() {
           <Alert variant="light" color="gray" icon={<IconInfoCircle size={18} stroke={1.6} />}>
             The employee can see this entry and your reason in their own punch log.
           </Alert>
+          <FormError feedback={fb} title="Punch not saved" />
           <Group justify="flex-end">
-            <Button loading={busy} disabled={!employeeId || !date || reason.trim().length < 3 || !timeOk} onClick={submit}>
+            <Button type="submit" loading={busy}>
               {isHr ? 'Save punch' : 'Send for approval'}
             </Button>
           </Group>
-        </Stack>
+        </FormShell>
       </Paper>
     </Stack>
   );
