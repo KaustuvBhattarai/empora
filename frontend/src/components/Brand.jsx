@@ -62,11 +62,12 @@ export function EmporaWordmark({ cap = 12 }) {
 
 /**
  * The product lockup: the Empora icon, and the word beside it with its capitals half as tall as the icon and centred
- * on it. `height` is the icon's height; `wordmark={false}` leaves the word out. The lockup is an image named "Empora";
- * inside a link, give the link its own name ("Empora home") and pass `decorative`. CoreValley, which makes Empora, is
- * credited where the product introduces itself (the sign-in screens), with `CoreValleyLogo`.
+ * on it. `height` is the icon's height; `wordmark={false}` leaves the word out, and `icon={false}` the icon (the word
+ * alone, as in the sidebar and at the top of the sign-in screens). The lockup is an image named "Empora"; inside a
+ * link, give the link its own name ("Empora home") and pass `decorative`. CoreValley, which makes Empora, is credited
+ * where the product introduces itself (the sign-in screens), with its mark and its name.
  */
-export function Brand({ height = 22, wordmark = true, decorative = false }) {
+export function Brand({ height = 22, icon = true, wordmark = true, decorative = false }) {
   return (
     <span
       role={decorative ? undefined : 'img'}
@@ -74,7 +75,7 @@ export function Brand({ height = 22, wordmark = true, decorative = false }) {
       aria-hidden={decorative ? true : undefined}
       style={{ display: 'inline-flex', alignItems: 'center', gap: Math.round(height * 0.36), color: 'inherit' }}
     >
-      <EmporaIcon size={height} />
+      {icon ? <EmporaIcon size={height} /> : null}
       {wordmark ? <EmporaWordmark cap={height / 2} /> : null}
     </span>
   );

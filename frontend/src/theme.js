@@ -160,8 +160,11 @@ export const TONES = {
  */
 const sans = '"Inter Variable", "Noto Sans Devanagari Variable", Inter, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
 const mono = '"JetBrains Mono Variable", "JetBrains Mono", "Noto Sans Devanagari Variable", ui-monospace, SFMono-Regular, Menlo, monospace';
-/** The display face: the titles of the sign-in screens. Everything else is set in `sans`. */
-const display = `"Outfit Variable", ${sans}`;
+/**
+ * The display face: Michroma, the face of the Empora name, set in spaced capitals for the titles and the footer of the
+ * sign-in screens. Everything else is set in `sans`.
+ */
+const display = `Michroma, ${sans}`;
 
 /** Components that compute a contrast colour in JS get the role variable instead (white on every accent fill). */
 const onFilled = 'var(--hj-on-filled)';

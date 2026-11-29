@@ -28,10 +28,11 @@ const REFRESH_MS = 60_000;
 const SHORTCUT =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '') ? '⌘K' : 'Ctrl K';
 
-function Lockup({ height = 24 }) {
+/** The name in the sidebar, the phone toolbar and the menu: the word alone, without the icon. */
+function Lockup({ height = 26 }) {
   return (
     <Link to="/" className="hj-lockup-link" aria-label="Empora home">
-      <Brand height={height} decorative />
+      <Brand height={height} icon={false} decorative />
     </Link>
   );
 }
@@ -218,7 +219,7 @@ export function Layout() {
                   />
                 </span>
               )}
-              <Lockup height={20} />
+              <Lockup height={22} />
             </div>
             <div className="hj-toolbar-group hj-glass-control">
               <button type="button" className="hj-toolbar-button" onClick={openPalette} aria-label="Search pages and people">
@@ -252,7 +253,7 @@ export function Layout() {
           onClose={close}
           size={312}
           padding={0}
-          title={<Lockup height={20} />}
+          title={<Lockup height={22} />}
           styles={{ header: { paddingInline: 18, minHeight: 60 }, body: { padding: 0 } }}
           closeButtonProps={{ 'aria-label': 'Close menu' }}
         >

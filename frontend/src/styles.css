@@ -2149,9 +2149,19 @@ button.hj-chart-hit {
   gap: 16px;
   flex-wrap: wrap;
   padding: 0 28px 20px;
-  font-size: var(--mantine-font-size-xs);
-  font-weight: 500;
+  /* The credit and the date in the name's face: small, spaced capitals. */
+  font-family: var(--hj-display);
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
   color: var(--hj-auth-over);
+}
+/* "Empora, by" and CoreValley's mark before its name. */
+.hj-auth-credit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .hj-auth-form {
@@ -2180,14 +2190,16 @@ button.hj-chart-hit {
     0 12px 24px -10px rgba(23, 50, 92, 0.4),
     0 2px 6px rgba(23, 50, 92, 0.12);
 }
-/* The title: the display face, larger and lighter than a page title. */
+/* The title: the display face of the Empora name, in spaced capitals. Wide capitals read large, so it is smaller than a
+   page title. The page keeps the words in sentence case, so a screen reader reads words, not letters. */
 .hj-auth-heading .mantine-Title-root,
 .hj-auth-card .mantine-Title-root[data-order='1'] {
   font-family: var(--hj-display);
-  font-size: 31px;
-  font-weight: 500;
-  line-height: 1.12;
-  letter-spacing: -0.018em;
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   text-wrap: balance;
 }
 .hj-auth-lead {
@@ -2363,7 +2375,7 @@ button.hj-chart-hit {
   }
   .hj-auth-heading .mantine-Title-root,
   .hj-auth-card .mantine-Title-root[data-order='1'] {
-    font-size: 27px;
+    font-size: 17px;
   }
   .hj-auth-foot {
     padding: 0 16px 16px;
