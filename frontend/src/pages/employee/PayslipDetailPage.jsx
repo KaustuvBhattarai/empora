@@ -1,91 +1,69 @@
-import { Accordion, Button, Grid, Group, List, Paper, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Accordion, Button, List, Stack, Text } from '@mantine/core';
 import { IconPrinter } from '@tabler/icons-react';
 import { useParams } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
+import { useAuth } from '../../auth/AuthProvider';
 import { EmptyState } from '../../components/EmptyState';
-import { Field } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
-import { bsMonthLabel, fmtMoney } from '../../lib/format';
+import { amount } from '../../components/pay/PayParts';
+import { fiscalYearOf, groupLines, sumOf, taxSpread } from '../../components/pay/payslip';
+import { PayslipSkeleton } from '../../components/pay/PaySkeleton';
+import { FactCard, LineCard, NetPayCard } from '../../components/pay/Statement';
+import { bsMonthLabel, fmtMoney, safeAdToBs, todayNpt } from '../../lib/format';
+import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 
+const BACK = { to: '/me/payslips', label: 'Payslips' };
+
+/**
+ * One payslip as a calm statement: the net pay first, then earnings and deductions as two lists with their totals,
+ * what the employer pays on top set apart, the tax in plain words and the year so far. Print opens the printable
+ * payslip (the server's page, which can also be saved as a PDF).
+ */
 export default function PayslipDetailPage() {
   const { id = '' } = useParams();
+  const { user } = useAuth();
+  const canOpen = useCanOpen();
   const q = useQuery(() => payApi.payslip(id), [id]);
   if (q.error)
     return (
-      <EmptyState
-        title="Payslip not available"
-        hint={`${q.error} Go back to Payslips and pick another month, or ask HR if this one should be visible.`}
-      />
+      <Stack gap="lg" className="hj-pay-page">
+        <PageHeader title="Payslip" back={BACK} />
+        <EmptyState
+          title="Payslip not available"
+          hint={`${q.error} Go back to Payslips and pick another month, or ask HR if this one should be visible.`}
+        />
+      </Stack>
     );
-  if (!q.data) return null;
-  const { payslip: p, lines } = q.data;
-  const group = (type) => lines.filter((l) => l.type === type && Number(l.amount) !== 0);
-  const explain = (code) => (p.explain ?? []).find((e) => e.code === code);
-  const earnings = group('earning');
-  const deductions = group('deduction');
-  const employer = group('employer_contribution');
-  const employerTotal = employer.reduce((a, l) => a + Number(l.amount), 0);
+  if (!q.data)
+    return (
+      <Stack gap="lg" className="hj-pay-page">
+        <PageHeader title="Payslip" back={BACK} />
+        <PayslipSkeleton />
+      </Stack>
+    );
 
-  const lineRows = (rows) =>
-    rows.map((l, i) => {
-      const note = explain(l.code)?.text;
-      return (
-        <Group
-          key={l.code}
-          justify="space-between"
-          align="flex-start"
-          wrap="nowrap"
-          px="lg"
-          py={10}
-          style={i > 0 ? { borderTop: '1px solid var(--hj-line-soft)' } : undefined}
-        >
-          <div style={{ minWidth: 0 }}>
-            <Text size="sm">{l.name_en}</Text>
-            {note ? (
-              <Text size="xs" c="dimmed">
-                {String(note)}
-              </Text>
-            ) : null}
-          </div>
-          <Text size="sm" className="num" style={{ flex: 'none' }}>
-            {fmtMoney(l.amount, { currency: false })}
-          </Text>
-        </Group>
-      );
-    });
-
-  const column = (title, rows, totalLabel, total, empty) => (
-    <Paper withBorder h="100%" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-      <Text fw={600} px="lg" pt="md" pb="xs">
-        {title}
-      </Text>
-      <div style={{ flex: 1 }}>
-        {rows.length ? (
-          lineRows(rows)
-        ) : (
-          <Text size="sm" c="dimmed" px="lg" py={10}>
-            {empty}
-          </Text>
-        )}
-      </div>
-      <Group justify="space-between" px="lg" py="sm" style={{ borderTop: '1px solid var(--hj-line)', background: 'var(--hj-canvas)' }}>
-        <Text size="sm" fw={600}>
-          {totalLabel}
-        </Text>
-        <Text size="sm" fw={600} className="num">
-          {fmtMoney(total)}
-        </Text>
-      </Group>
-    </Paper>
-  );
+  const { payslip: p, lines, tax } = q.data;
+  const { earnings, deductions, employer } = groupLines(lines);
+  const noteOf = (code) => (p.explain ?? []).find((e) => e.code === code)?.text;
+  // The tax page works out this fiscal year's tax for the person signed in, so it explains their payslips of this year.
+  const now = safeAdToBs(todayNpt());
+  const own = !!user?.employeeId && p.employee_id === user.employeeId;
+  const thisYear = !!now && fiscalYearOf(p.bs_year, p.bs_month) === fiscalYearOf(now.year, now.month);
+  const taxLink = own && thisYear && canOpen('/me/payslips/tax') ? '/me/payslips/tax' : null;
+  const spread = taxSpread(tax, p.tds);
+  const spreadNote = !spread
+    ? null
+    : spread.months > 1
+      ? `${amount(spread.due)} of the year’s tax was still due, spread evenly over the ${spread.months} months left in the fiscal year, this one included.`
+      : `${amount(spread.due)} of the year’s tax was still due, all of it deducted this month, the last of the fiscal year.`;
 
   return (
-    <Stack gap="lg">
+    <Stack gap="lg" className="hj-pay-page">
       <PageHeader
         title={bsMonthLabel(p.bs_year, p.bs_month)}
         subtitle={`${p.name_en} (${p.emp_code})`}
-        back={{ to: '/me/payslips', label: 'Payslips' }}
+        back={BACK}
         actions={
           <Button
             variant="default"
@@ -97,80 +75,72 @@ export default function PayslipDetailPage() {
         }
       />
 
-      <Paper withBorder p="lg">
-        <Grid gap="lg" align="center">
-          <Grid.Col span={{ base: 12, sm: 5 }}>
-            <Text size="sm" c="dimmed">
-              Net pay
-            </Text>
-            <Text className="num" fz={36} fw={600} lh={1.1} style={{ letterSpacing: '-0.03em' }}>
-              {fmtMoney(p.net)}
-            </Text>
-            <Text size="sm" c="dimmed" mt={4}>
-              Gross {fmtMoney(p.gross)} minus deductions {fmtMoney(p.total_deductions)}
-            </Text>
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, sm: 7 }}>
-            <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="md">
-              <Field label="Paid days">
-                <span className="num">{Number(p.paid_days)}</span>
-              </Field>
-              <Field label="Unpaid days">
-                <span className="num">{Number(p.lop_days)}</span>
-              </Field>
-              <Field label="Overtime hours">
-                <span className="num">{Number(p.ot_hours)}</span>
-              </Field>
-              <Field label="Tax deducted">
-                <span className="num">{fmtMoney(p.tds)}</span>
-              </Field>
-            </SimpleGrid>
-          </Grid.Col>
-        </Grid>
-      </Paper>
+      <NetPayCard payslip={p} />
 
-      <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
-        {column('Earnings', earnings, 'Gross pay', p.gross, 'No earnings this month.')}
-        {column('Deductions', deductions, 'Total deductions', p.total_deductions, 'No deductions this month.')}
-      </SimpleGrid>
+      <div className="hj-pay-pair">
+        <LineCard
+          id="hj-pay-earnings"
+          title="Earnings"
+          lines={earnings}
+          noteOf={noteOf}
+          totalLabel="Gross pay"
+          total={p.gross}
+          empty="No earnings this month."
+        />
+        <LineCard
+          id="hj-pay-deductions"
+          title="Deductions"
+          lines={deductions}
+          noteOf={noteOf}
+          totalLabel="Total deductions"
+          total={p.total_deductions}
+          empty="No deductions this month."
+        />
+      </div>
 
       {employer.length ? (
-        <Paper withBorder style={{ overflow: 'hidden' }}>
-          <Group justify="space-between" px="lg" pt="md" pb="xs" wrap="wrap">
-            <div>
-              <Text fw={600}>Paid by your employer</Text>
-              <Text size="xs" c="dimmed">
-                Contributions on top of your salary. Not deducted from your pay.
-              </Text>
-            </div>
-            <Text size="sm" fw={600} className="num">
-              {fmtMoney(employerTotal)}
-            </Text>
-          </Group>
-          {lineRows(employer)}
-        </Paper>
+        <LineCard
+          id="hj-pay-employer"
+          quiet
+          title="Paid by your employer"
+          caption="Contributions on top of your salary. Not deducted from your pay."
+          lines={employer}
+          noteOf={noteOf}
+          totalLabel="Total paid on top"
+          total={sumOf(employer)}
+        />
       ) : null}
 
-      <Paper withBorder p="lg">
-        <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="md">
-          <Field label="Taxable income">
-            <span className="num">{fmtMoney(p.taxable)}</span>
-          </Field>
-          <Field label="Gross pay, year to date">
-            <span className="num">{fmtMoney(p.ytd?.gross ?? '0')}</span>
-          </Field>
-          {p.ytd?.tds !== undefined ? (
-            <Field label="Tax, year to date">
-              <span className="num">{fmtMoney(p.ytd.tds)}</span>
-            </Field>
-          ) : null}
-          {p.ytd?.net !== undefined ? (
-            <Field label="Net pay, year to date">
-              <span className="num">{fmtMoney(p.ytd.net)}</span>
-            </Field>
-          ) : null}
-        </SimpleGrid>
-      </Paper>
+      <div className="hj-pay-pair">
+        <FactCard
+          id="hj-pay-tax"
+          title="Tax"
+          rows={[
+            { label: 'Income tax this month', value: fmtMoney(p.tds), strong: true },
+            { label: 'Taxable income this month', value: fmtMoney(p.taxable) },
+            ...(spread
+              ? [
+                  { label: 'Tax for the year, as estimated this month', value: fmtMoney(spread.annual) },
+                  { label: 'Deducted earlier this year', value: fmtMoney(spread.before) },
+                ]
+              : []),
+          ]}
+          note={spreadNote}
+          more={taxLink ? { to: taxLink, label: 'How this year’s tax is worked out' } : null}
+        />
+        <FactCard
+          id="hj-pay-ytd"
+          title="Year to date"
+          rows={[
+            { label: 'Gross pay', value: fmtMoney(p.ytd?.gross ?? '0') },
+            ...(p.ytd?.taxable !== undefined ? [{ label: 'Taxable income', value: fmtMoney(p.ytd.taxable) }] : []),
+            ...(p.ytd?.tds !== undefined ? [{ label: 'Tax deducted', value: fmtMoney(p.ytd.tds) }] : []),
+            ...(Number(p.ytd?.statutory) > 0 ? [{ label: 'Your SSF and PF contributions', value: fmtMoney(p.ytd.statutory) }] : []),
+            ...(p.ytd?.net !== undefined ? [{ label: 'Net pay', value: fmtMoney(p.ytd.net) }] : []),
+          ]}
+          note={`This fiscal year up to and including ${bsMonthLabel(p.bs_year, p.bs_month)}.`}
+        />
+      </div>
 
       {(p.explain ?? []).length ? (
         <Accordion variant="contained" radius="lg">
