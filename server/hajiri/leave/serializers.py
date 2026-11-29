@@ -1,7 +1,6 @@
 """
 Request contracts of the leave API (the TS zod schemas of modules/leave/routes.ts) as DRF serializers, validated with
-hajiri.core.validation.validate so problems come back in the zod wording. Pages build the same bodies in forms.py, so
-a page post and a JSON call are refused with the same messages.
+hajiri.core.validation.validate so problems come back in the zod wording.
 """
 from __future__ import annotations
 

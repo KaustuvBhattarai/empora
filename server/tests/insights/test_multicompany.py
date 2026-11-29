@@ -106,19 +106,6 @@ def test_insights_page_and_api_do_not_query_per_employee(world, places):
     assert all(n < 40 for n in before[:3]), before
 
 
-def test_save_form_reads_the_dialog_like_the_page_did():
-    from django.http import QueryDict
-    from hajiri.core.errors import BadRequestError
-    from hajiri.insights.forms import SaveReportForm
-    f = SaveReportForm(QueryDict('name=+A+&shared=0&as_new=on'))
-    assert f.body() == {'name': 'A', 'description': None, 'shared': False, 'definition': {}}
-    assert f.cleaned_data['as_new'] is False
-    f = SaveReportForm(QueryDict('name=A&shared=on&as_new=1&definition=%5B%5D'))
-    assert f.body()['shared'] is True and f.body()['definition'] == [] and f.cleaned_data['as_new'] is True
-    with pytest.raises(BadRequestError, match='definition is not valid'):
-        SaveReportForm(QueryDict('name=A&definition=%7Bnope')).body()
-
-
 def test_page_refuses_a_foreign_branch_and_shows_only_this_companys_filters(world, places):
     alpha_admin = world.signed_in(world.admin_a)
     r = alpha_admin.get('/api/v1/insights', {'branchId': str(places['bb'].id)})

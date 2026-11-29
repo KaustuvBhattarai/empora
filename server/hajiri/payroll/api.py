@@ -21,7 +21,6 @@ from hajiri.core.errors import BadRequestError
 from . import compliance, services, tax_savings
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
-from .services import list_components  # noqa: F401 - hajiri.home.services imports it from here
 
 NUL = 'text contains a character that is not allowed'
 PAYROLL = [IsSignedIn, HasModule('payroll')]

@@ -1,7 +1,7 @@
 """
 The request contract of time tracking (the zod schemas of apps/api/src/modules/timesheets/routes.ts) as DRF
 serializers. Services validate every TS-shaped body or query with these through hajiri.core.validation.validate, so
-page posts (read by forms.py) and JSON clients (api.py) are refused with the same rules and messages.
+every JSON client (api.py) is refused with the same rules and messages.
 """
 from __future__ import annotations
 

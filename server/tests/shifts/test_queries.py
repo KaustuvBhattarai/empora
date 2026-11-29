@@ -10,7 +10,6 @@ from django.test.utils import CaptureQueriesContext
 from hajiri.core.errors import ForbiddenError, NotFoundError
 from hajiri.db.models import Branch, Company, Holiday, Roster, Shift
 from hajiri.shifts import services as svc
-from hajiri.shifts.forms import HolidayImportForm
 from tests.web.factories import make_company, make_employee, make_user, sign_in
 
 WEEK = '2026-11-01'
@@ -121,8 +120,3 @@ def test_branch_of_another_company_is_not_found(setup):
         svc.update_holiday(hr, hid, {'branchId': str(foreign.id)})
     assert Holiday.objects.get(pk=hid).branch_id is None
     assert not Holiday.objects.filter(name_en='Foreign').exists()
-
-
-def test_import_button_year_zero_is_refused_not_read_as_2083():
-    assert HolidayImportForm({}).body() == {'bsYear': 2083}
-    assert HolidayImportForm({'bs_year': '0'}).body() == {'bsYear': 0}

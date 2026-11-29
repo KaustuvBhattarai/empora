@@ -58,18 +58,6 @@ def test_org_tab_queries_do_not_grow_with_branches(world):
     assert _count(c, '/api/v1/settings/branches') == few
 
 
-def test_late_penalty_number_issue_uses_the_body_path():
-    from django.http import QueryDict
-
-    from hajiri.core.errors import ValidationError
-    from hajiri.home.forms import attendance_body
-    post = QueryDict(mutable=True)
-    post.update({'latePenalty.enabled': 'on', 'latePenalty.lateCount': 'three'})
-    with pytest.raises(ValidationError) as e:
-        attendance_body({}, post)
-    assert e.value.issues == [{'path': 'latePenalty.lateCount', 'message': 'Expected number, received NaN'}]
-
-
 def test_setup_checklist_queries_do_not_grow_with_employees(world):
     c = world.signed_in(world.admin_b)
 

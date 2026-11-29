@@ -15,7 +15,8 @@ companies) it signs in through the login page and opens every route of the React
 the hub tabs in pages/hubs.jsx), with real ids of the active company for the routes that take one. Every console
 error, uncaught exception, failed same-origin request (HTTP >= 400) and visible error (red alert or toast,
 "Something went wrong", a blank page) is a failure. Routes a role may not open are expected to send it elsewhere
-(RequireRole / FeatureRoute) without any of those. test_actions.py drives the main flows end to end.
+(RequireRole and the route rules of lib/navigation.js, which include the feature switches) without any of those.
+test_actions.py drives the main flows end to end.
 """
 from __future__ import annotations
 

@@ -9,5 +9,4 @@ whitenoise==6.9.0
 waitress==3.0.2
 pillow==13.0.0
 pyuca==1.2
-segno==1.6.6
 cryptography==50.0.2

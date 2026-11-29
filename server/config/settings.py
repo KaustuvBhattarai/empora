@@ -208,7 +208,6 @@ INSTALLED_APPS = [
     'hajiri.field',
     'hajiri.kiosk',
     'hajiri.payroll',
-    'hajiri.home',
     'hajiri.group',
     'hajiri.group_admin',
     'hajiri.workforce',

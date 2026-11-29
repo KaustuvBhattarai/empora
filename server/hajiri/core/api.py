@@ -233,9 +233,9 @@ class _FeatureEnabled(permissions.BasePermission):
     key = ''
 
     def has_permission(self, request, view):
-        from hajiri.web.nav import feature_on
+        from hajiri.features.service import feature_on
         user = _user(request)
-        if user is not None and user.company_id and not feature_on(request._request, self.key):
+        if user is not None and user.company_id and not feature_on(user.company_id, self.key):
             raise FeatureOffError(self.key)
         return True
 

@@ -24,10 +24,7 @@ def w(demo, login_as):
             'sita': login_as(['employee'], demo['sita'])}
 
 
-def test_approvals_badge_and_nav(w):
+def test_approvals_badge_counts_what_waits_for_the_approver(w):
     file_leave(w['c'], w['demo']['sita'], '2026-11-26')
     assert service.inbox_count(w['ram'].user) == 1
-    from hajiri.workflow.nav import BADGES
-    assert BADGES['approvals'](w['ram'].user) == 1
-    # an employee with something to decide sees the hub thanks to the badge
-    assert BADGES['approvals'](w['sita'].user) == 0
+    assert service.inbox_count(w['sita'].user) == 0

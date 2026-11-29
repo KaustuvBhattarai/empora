@@ -46,7 +46,6 @@ urlpatterns = [
     path('', include(('hajiri.field.urls', 'field'))),
     path('', include(('hajiri.kiosk.urls', 'kiosk'))),
     path('', include(('hajiri.payroll.urls', 'payroll'))),
-    path('', include(('hajiri.home.urls', 'home'))),
     path('', include(('hajiri.workforce.urls', 'workforce'))),
     path('', include(('hajiri.contractors.urls', 'contractors'))),
     path('', include(('hajiri.privacy.urls', 'privacy'))),
