@@ -3094,3 +3094,9 @@ button.hj-chart-hit {
 .hj-sort:hover .hj-sort-idle {
   color: inherit;
 }
+
+/* An approval request that has keyboard focus (UX-016): the whole request is outlined, like a table row. */
+.hj-approval:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}

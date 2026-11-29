@@ -343,6 +343,8 @@ function LettersSection() {
       <Group justify="space-between" wrap="wrap">
         <TextInput
           leftSection={<IconSearch {...ICON} />}
+          data-list-search
+          aria-keyshortcuts="/"
           placeholder="Search by reference, employee or letter"
           aria-label="Search letters"
           value={search}

@@ -147,6 +147,7 @@ export default function PeopleDirectoryPage() {
           onChange={(e) => setF({ search: e.currentTarget.value })}
           style={{ flex: '1 1 260px' }}
           data-list-search
+          aria-keyshortcuts="/"
         />
         <Select
           label="Department"

@@ -264,6 +264,8 @@ export function AssetsPanel() {
           placeholder="Search tag, name or serial"
           aria-label="Search assets"
           leftSection={<IconSearch {...ICON} />}
+          data-list-search
+          aria-keyshortcuts="/"
           value={searchInput}
           onChange={(e) => setSearchInput(e.currentTarget.value)}
           w={260}

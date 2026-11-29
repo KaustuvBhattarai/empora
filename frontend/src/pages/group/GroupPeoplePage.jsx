@@ -144,6 +144,8 @@ export default function GroupPeoplePage() {
             label="Search"
             placeholder="Name, code or email"
             leftSection={<IconSearch size={15} stroke={1.6} />}
+            data-list-search
+            aria-keyshortcuts="/"
             value={f.q}
             onChange={(e) => setF({ q: e.currentTarget.value })}
           />

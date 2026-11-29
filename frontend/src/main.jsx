@@ -18,6 +18,7 @@ import { CrashPanel, ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './auth/AuthProvider';
 import { reportClientError } from './lib/clientErrors';
 import { installDialogFocus } from './lib/dialogFocus';
+import { installListKeys } from './lib/listKeys';
 import { App } from './App';
 
 document.documentElement.lang = 'en';
@@ -50,6 +51,7 @@ window.addEventListener('vite:preloadError', (event) => {
 
 // A newly opened dialog focuses its first field, not its close button (UX-003).
 installDialogFocus();
+installListKeys();
 
 /** The router's own error screen: a crash in the frame itself (each page has its own boundary in Layout). */
 function RouteCrash() {

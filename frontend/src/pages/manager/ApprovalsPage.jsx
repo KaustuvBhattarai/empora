@@ -1,6 +1,6 @@
 import { Anchor, Badge, Button, Chip, Divider, Group, List, Modal, Paper, Stack, Text, Textarea, Timeline } from '@mantine/core';
 import { IconCheck, IconChecks, IconCircleCheck, IconUserShield, IconX } from '@tabler/icons-react';
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { leave as leaveApi, workflow as wfApi } from '../../api';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -534,6 +534,55 @@ export default function ApprovalsPage() {
     const it = byId.get(id);
     return it ? `${it.employee?.nameEn ?? 'Unknown employee'}, ${typeLabel(it.objectType).toLowerCase()}` : 'A request';
   };
+  const openDetail = async (it) => {
+    try {
+      setDetail(await wfApi.detail(it.instanceId));
+    } catch (e) {
+      toast.err(e);
+    }
+  };
+
+  /*
+   * The queue by keyboard (UX-016: reaching Approve on the first request took 33 key presses). The list is one Tab
+   * stop; on a request, J or ArrowDown and K or ArrowUp move, A approves (asking for a reason where one is needed), R
+   * opens the Reject dialog, which asks for a reason before anything is sent, and Enter opens the details. Keys only act
+   * while a request itself has focus, never while typing. After a decision, focus moves to the next request.
+   */
+  const listRef = useRef(null);
+  const [active, setActive] = useState(0);
+  const refocus = useRef(false);
+  const current = Math.min(active, Math.max(0, shown.length - 1));
+  const focusCard = (i) => listRef.current?.querySelectorAll('[data-approval]')[i]?.focus();
+  useEffect(() => {
+    if (!refocus.current || !shown.length) return;
+    refocus.current = false;
+    focusCard(current);
+  }, [shown.length, current]);
+  const onCardKey = (e, it, idx) => {
+    if (e.target !== e.currentTarget || e.altKey || e.ctrlKey || e.metaKey) return;
+    const move = (i) => {
+      e.preventDefault();
+      setActive(i);
+      focusCard(i);
+    };
+    const k = e.key;
+    if (k === 'j' || k === 'ArrowDown') move(Math.min(idx + 1, shown.length - 1));
+    else if (k === 'k' || k === 'ArrowUp') move(Math.max(idx - 1, 0));
+    else if (k === 'Home') move(0);
+    else if (k === 'End') move(shown.length - 1);
+    else if (k === 'a' || k === 'r' || k === 'Enter') {
+      e.preventDefault();
+      if (busy) return;
+      if (k === 'Enter') void openDetail(it);
+      else if (k === 'r') {
+        refocus.current = true;
+        openReject(it);
+      } else {
+        refocus.current = true;
+        void approve(it);
+      }
+    }
+  };
 
   return (
     <Stack gap="md">
@@ -604,14 +653,35 @@ export default function ApprovalsPage() {
       ) : null}
 
       {shown.length ? (
-        <Paper withBorder style={{ overflow: 'hidden' }}>
+        <Text size="xs" c="dimmed" id="approvals-keys">
+          Keyboard: on a request, <kbd>J</kbd> and <kbd>K</kbd> move, <kbd>A</kbd> approves, <kbd>R</kbd> rejects and{' '}
+          <kbd>Enter</kbd> opens the details.
+        </Text>
+      ) : null}
+      {shown.length ? (
+        <Paper withBorder style={{ overflow: 'hidden' }} ref={listRef} role="list" aria-label={`Requests waiting for you, ${shown.length}`}>
           {shown.map((it, idx) => {
             const name = it.employee?.nameEn ?? 'Unknown employee';
             const profile = it.employee ? `/employees/${it.employee.id}` : null;
             return (
               <Fragment key={it.instanceId}>
-                {idx > 0 ? <Divider color="var(--hj-line-soft)" /> : null}
-                <Group px="md" py="sm" gap="md" wrap="wrap" align="flex-start">
+                {idx > 0 ? <Divider color="var(--hj-line-soft)" aria-hidden /> : null}
+                <Group
+                  px="md"
+                  py="sm"
+                  gap="md"
+                  wrap="wrap"
+                  align="flex-start"
+                  role="listitem"
+                  className="hj-approval"
+                  data-approval
+                  tabIndex={idx === current ? 0 : -1}
+                  aria-label={`${name}, ${typeLabel(it.objectType).toLowerCase()}, sent ${relativeTime(it.createdAt)}`}
+                  aria-describedby="approvals-keys"
+                  aria-keyshortcuts="J K A R Enter"
+                  onFocus={() => setActive(idx)}
+                  onKeyDown={(e) => onCardKey(e, it, idx)}
+                >
                   <PersonAvatar name={name} size={36} />
                   <Stack gap={3} style={{ flex: 1, minWidth: 220 }}>
                     <Group gap={8} wrap="wrap">
@@ -654,18 +724,7 @@ export default function ApprovalsPage() {
                       </span>
                     ) : null}
                     <Group gap={6} wrap="nowrap">
-                      <Button
-                        variant="subtle"
-                        color="gray"
-                        size="xs"
-                        onClick={async () => {
-                          try {
-                            setDetail(await wfApi.detail(it.instanceId));
-                          } catch (e) {
-                            toast.err(e);
-                          }
-                        }}
-                      >
+                      <Button variant="subtle" color="gray" size="xs" onClick={() => void openDetail(it)}>
                         Details
                       </Button>
                       <Button

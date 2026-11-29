@@ -3,6 +3,7 @@ import { useMediaQuery } from '@mantine/hooks';
 import { IconChevronDown, IconChevronUp, IconColumns3, IconDownload, IconSelector } from '@tabler/icons-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { LIST_SEARCH } from '../lib/listKeys';
 import { csvText, pageCount, pageOf, rangeLabel, saveText, sortRows } from '../lib/table';
 import { toast } from '../lib/toast';
 import { EmptyState } from './EmptyState';
@@ -314,6 +315,15 @@ export function DataTable({
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               open(r, e);
+            } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.altKey && !e.ctrlKey && !e.metaKey) {
+              // Row to row with the arrows (UX-016); up from the first row goes back to the list's search.
+              const all = Array.from(e.currentTarget.parentElement?.querySelectorAll(':scope > [data-clickable]') ?? []);
+              const i = all.indexOf(e.currentTarget);
+              const next = e.key === 'ArrowDown' ? all[i + 1] : i === 0 ? document.querySelector(LIST_SEARCH) : all[i - 1];
+              if (next instanceof HTMLElement) {
+                e.preventDefault();
+                next.focus();
+              }
             }
           },
         }

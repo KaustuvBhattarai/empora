@@ -475,8 +475,14 @@ export default function LeavePage() {
   const employeeId = user?.employeeId ?? '';
   const balances = useQuery(() => leaveApi.balances(employeeId), [employeeId], { enabled: !!employeeId });
   const requests = useQuery(() => leaveApi.requests({ scope: 'own' }), [employeeId], { enabled: !!employeeId });
-  const [f, setF] = useUrlFilters({ type: '' });
+  // ?request=true (Home's "Request time off") opens the request form straight away (UX-016).
+  const [f, setF] = useUrlFilters({ type: '', request: false });
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!f.request || !employeeId) return;
+    setOpen(true);
+    setF({ request: false });
+  }, [f.request, employeeId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [popup, setPopup] = useState(false); // the Sandwich Policy popup is open over the drawer
   const [detail, setDetail] = useState(null);
 

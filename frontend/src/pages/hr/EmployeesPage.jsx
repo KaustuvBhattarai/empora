@@ -160,6 +160,7 @@ export default function EmployeesPage() {
           onChange={(e) => setF({ search: e.currentTarget.value })}
           w={{ base: '100%', sm: 260 }}
           data-list-search
+          aria-keyshortcuts="/"
         />
         <Input.Wrapper label="Status" labelElement="div" id="employees-status">
           <SegmentedControl

@@ -526,7 +526,7 @@ export default function HomePage() {
           <Grid.Col span={{ base: 12, md: 6 }}>
             <SectionTitle
               actions={
-                <Anchor component={Link} to="/me/leave" size="sm">
+                <Anchor component={Link} to="/me/leave?request=true" size="sm">
                   Request time off
                 </Anchor>
               }

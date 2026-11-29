@@ -160,6 +160,8 @@ function Queue() {
           placeholder="Search subject, name or #"
           aria-label="Search tickets"
           leftSection={<IconSearch {...ICON} />}
+          data-list-search
+          aria-keyshortcuts="/"
           value={searchInput}
           onChange={(e) => setSearchInput(e.currentTarget.value)}
           w={230}

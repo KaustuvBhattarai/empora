@@ -415,6 +415,8 @@ export default function ReportsPage() {
       <Group gap="sm" wrap="wrap" align="center">
         <TextInput
           leftSection={<IconSearch size={16} stroke={1.6} />}
+          data-list-search
+          aria-keyshortcuts="/"
           placeholder="Search reports"
           value={q}
           onChange={(e) => setQ(e.currentTarget.value)}

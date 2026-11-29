@@ -61,6 +61,8 @@ export default function ContractorPaymentsPage() {
           size="xs"
           w={260}
           leftSection={<IconSearch size={14} stroke={1.6} />}
+          data-list-search
+          aria-keyshortcuts="/"
           placeholder="Contractor or bill number"
           aria-label="Search payments"
           value={q}
