@@ -141,9 +141,54 @@ export function starField(count, seed = 7) {
 }
 
 /**
- * Banks of mist for the strip, as fractions of its box: low ones lying along the ridges and thin ones higher up, all on
- * the far side from the words. Seeded, so the scene is the same on every visit. They are drawn as soft shapes, not as
- * a texture, so they stay smooth at any size.
+ * How bright the stars are, 0 to 1: all of them in the night sky of a dark look, a fainter few in the blue hour of a
+ * light look once it is properly dark (19:00 to dawn), none by day.
+ */
+export function starStrength(phase, minutes) {
+  if (phase === 'night') return 1;
+  if (phase === 'dusk' && (minutes >= 19 * 60 || minutes < DAWN)) return 0.55;
+  return 0;
+}
+
+/** A new moon to count from (6 January 2000, 18:14 UTC) and the mean length of the moon's month in days. */
+const NEW_MOON_MS = Date.UTC(2000, 0, 6, 18, 14);
+const SYNODIC_DAYS = 29.530588853;
+
+/**
+ * Where the moon is in its month at an instant, 0 to 1: 0 new, 0.25 first quarter, 0.5 full, 0.75 last quarter. The
+ * mean month is within a few hours of the real phases, plenty for a picture.
+ */
+export function moonPhase(now = Date.now()) {
+  const p = ((now - NEW_MOON_MS) / 86_400_000 / SYNODIC_DAYS) % 1;
+  return p < 0 ? p + 1 : p;
+}
+
+/** The share of the moon's face that is lit at a phase, 0 (new) to 1 (full). */
+export function moonLit(phase) {
+  return (1 - Math.cos(2 * Math.PI * phase)) / 2;
+}
+
+/**
+ * The lit part of the moon at a phase as an SVG path, for a disc of radius `r` at (cx, cy): as seen from Nepal, lit
+ * on the right while it waxes and on the left while it wanes. The edge of the light is half an ellipse whose width
+ * follows the phase: a thin crescent, a half at the quarters, a full disc at full moon.
+ */
+export function moonPath(cx, cy, r, phase) {
+  const k = Math.cos(2 * Math.PI * phase);
+  const waxing = phase < 0.5;
+  const f = (n) => Number(n.toFixed(2));
+  const top = `${f(cx)},${f(cy - r)}`;
+  const bottom = `${f(cx)},${f(cy + r)}`;
+  // The lit edge of the disc, top to bottom, then the line between light and dark back up to the top.
+  const limb = `A${f(r)},${f(r)} 0 0 ${waxing ? 1 : 0} ${bottom}`;
+  const edge = `A${f(Math.abs(k) * r)},${f(r)} 0 0 ${waxing === k > 0 ? 0 : 1} ${top}`;
+  return `M${top} ${limb} ${edge} Z`;
+}
+
+/**
+ * Banks of mist for the strip, as fractions of its box: low ones lying along the ridges and thin ones higher up
+ * (`high`), all on the far side from the words. Seeded, so the scene is the same on every visit. They are drawn as soft
+ * shapes, not as a texture, so they stay smooth at any size.
  */
 export function mistBanks(seed = 5) {
   const rnd = seeded(seed);
@@ -153,6 +198,7 @@ export function mistBanks(seed = 5) {
     rx: 0.11 + rnd() * 0.07,
     ry: 0.09 + rnd() * 0.05,
     o: 0.42 + rnd() * 0.22,
+    high: false,
   }));
   const high = Array.from({ length: 3 }, (_, i) => ({
     x: 0.5 + i * 0.19 + (rnd() - 0.5) * 0.08,
@@ -160,6 +206,7 @@ export function mistBanks(seed = 5) {
     rx: 0.07 + rnd() * 0.06,
     ry: 0.028 + rnd() * 0.02,
     o: 0.22 + rnd() * 0.16,
+    high: true,
   }));
   return [...low, ...high];
 }

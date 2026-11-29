@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { arcPosition, mistBanks, nepalMinutes, ridgePath, seeded, SKIES, skyPhase, starField } from './sky';
+import {
+  arcPosition,
+  mistBanks,
+  moonLit,
+  moonPath,
+  moonPhase,
+  nepalMinutes,
+  ridgePath,
+  seeded,
+  SKIES,
+  skyPhase,
+  starField,
+  starStrength,
+} from './sky';
 
 const at = (h, m = 0) => h * 60 + m;
 
@@ -84,5 +97,42 @@ describe('the sky over Nepal', () => {
       expect(s.x).toBeLessThanOrEqual(1);
       expect(s.y).toBeLessThanOrEqual(0.72);
     }
+  });
+
+  it('shows the stars at night, a few once the blue hour is dark, and none by day', () => {
+    expect(starStrength('night', at(13))).toBe(1);
+    expect(starStrength('dusk', at(18, 30))).toBe(0);
+    expect(starStrength('dusk', at(21))).toBeGreaterThan(0);
+    expect(starStrength('dusk', at(21))).toBeLessThan(1);
+    expect(starStrength('dusk', at(3))).toBeGreaterThan(0);
+    for (const phase of ['dawn', 'day', 'golden']) expect(starStrength(phase, at(12))).toBe(0);
+  });
+
+  it('follows the real phase of the moon', () => {
+    // Full moon on 24 November 2026, new moon on 9 November 2026 (both near 15:00 UTC).
+    expect(moonPhase(Date.UTC(2026, 10, 24, 15))).toBeCloseTo(0.5, 1);
+    const fresh = moonPhase(Date.UTC(2026, 10, 9, 15));
+    expect(Math.min(fresh, 1 - fresh)).toBeLessThan(0.03);
+    expect(moonPhase(Date.UTC(1990, 0, 1))).toBeGreaterThanOrEqual(0);
+    expect(moonLit(0)).toBeCloseTo(0);
+    expect(moonLit(0.25)).toBeCloseTo(0.5);
+    expect(moonLit(0.5)).toBeCloseTo(1);
+  });
+
+  it('draws the lit part of the moon on the side the sun is on', () => {
+    for (const p of [0, 0.1, 0.25, 0.4, 0.5, 0.6, 0.75, 0.9]) expect(moonPath(50, 40, 10, p)).not.toMatch(/NaN/);
+    // Waxing: the lit edge runs down the right (clockwise); waning: down the left.
+    expect(moonPath(50, 40, 10, 0.2)).toMatch(/^M50,30 A10,10 0 0 1 50,50 /);
+    expect(moonPath(50, 40, 10, 0.8)).toMatch(/^M50,30 A10,10 0 0 0 50,50 /);
+    // A crescent's inner edge bows the same way as the lit edge; a gibbous moon's bows the other way.
+    expect(moonPath(50, 40, 10, 0.1)).toMatch(/0 0 0 50,30 Z$/);
+    expect(moonPath(50, 40, 10, 0.4)).toMatch(/0 0 1 50,30 Z$/);
+  });
+
+  it('lets the high clouds drift apart from the low banks', () => {
+    const banks = mistBanks();
+    expect(banks.some((b) => b.high)).toBe(true);
+    expect(banks.some((b) => !b.high)).toBe(true);
+    for (const b of banks.filter((x) => x.high)) expect(b.y).toBeLessThan(0.45);
   });
 });

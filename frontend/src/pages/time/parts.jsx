@@ -86,7 +86,7 @@ function elapsed(fromIso, now) {
 }
 
 /** Start/stop timer on the server clock, with the project, activity and a note; resume picks up the last entry. */
-export function TimerCard({ compact, onChange }) {
+export function TimerCard({ onChange }) {
   const t = useQuery(() => timeApi.timer(), []);
   const settings = useQuery(() => timeApi.settings(), []);
   const { projects, activities } = useWorkOptions();
@@ -132,13 +132,13 @@ export function TimerCard({ compact, onChange }) {
   const resume = () => act(() => timeApi.resume(), 'Timer resumed');
 
   return (
-    <Paper withBorder p={compact ? 'md' : 'lg'}>
+    <Paper withBorder p="lg">
       <Group justify="space-between" align="center" wrap="wrap" gap="md">
         <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
           <Text size="sm" c="dimmed">
             {running ? `Tracking since ${fmtTime(running.started_at)}` : `Today: ${minutesToHm(t.data?.todayMin ?? 0)} logged`}
           </Text>
-          <Text ff="monospace" fz={compact ? 26 : 32} fw={600} style={{ letterSpacing: '-0.02em', lineHeight: 1.1 }}>
+          <Text ff="monospace" fz={32} fw={600} style={{ letterSpacing: '-0.02em', lineHeight: 1.1 }}>
             {running?.started_at ? elapsed(running.started_at, now + skew) : '0:00:00'}
           </Text>
           {running ? (
@@ -182,7 +182,7 @@ export function TimerCard({ compact, onChange }) {
           )}
         </Group>
       </Group>
-      {!running && !compact ? (
+      {!running ? (
         <Group mt="md" gap="sm" grow wrap="wrap" align="flex-end">
           <Select
             label="Project"
@@ -217,7 +217,7 @@ export function TimerCard({ compact, onChange }) {
           />
         </Group>
       ) : null}
-      {running && !compact ? (
+      {running ? (
         <TextInput
           mt="md"
           label="Note"

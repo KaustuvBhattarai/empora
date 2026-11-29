@@ -1,0 +1,679 @@
+/*
+ * The employee home (pages/employee/HomePage.jsx): the clock ring, today's timeline, the month as a calendar and time
+ * off as rings. Calm and premium: solid cards with soft depth, one accent, large figures with quiet labels, an 8 px
+ * rhythm, and short ease-out motion that stops under reduced motion (styles.css turns transitions off there).
+ */
+
+/* ------------------------------------------------------------ cards */
+
+.hj-home-card {
+  padding: 24px;
+  box-shadow: var(--hj-shadow-card);
+}
+.hj-home-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+  margin-bottom: 16px;
+}
+.hj-home-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+}
+.hj-home-sub {
+  margin: 2px 0 0;
+  font-size: var(--mantine-font-size-sm);
+  color: var(--hj-muted);
+}
+@media (max-width: 36em) {
+  .hj-home-card {
+    padding: 20px;
+  }
+}
+
+/* ------------------------------------------------------------ the clock ring */
+
+.hj-home-clock {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  height: 100%;
+}
+.hj-home-clock-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 24px;
+}
+/* On a phone the ring comes up a little, so the button stays well above the tab bar even on a short screen. */
+@media (max-width: 36em) {
+  .hj-home-clock {
+    gap: 16px;
+  }
+  .hj-home-clock-state {
+    row-gap: 4px;
+  }
+}
+.hj-home-clock-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+}
+.hj-home-clock-main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(24px, 6cqi, 40px);
+}
+.hj-home-clock-figures {
+  min-width: 0;
+}
+.hj-home-eyebrow {
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 500;
+  color: var(--hj-muted);
+}
+.hj-home-worked {
+  margin-top: 8px;
+  font-size: 48px;
+  white-space: nowrap;
+}
+.hj-home-goal {
+  margin-top: 8px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--hj-muted);
+}
+.hj-home-shift {
+  margin-top: 16px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.45;
+  color: var(--hj-muted);
+  text-wrap: pretty;
+}
+.hj-home-secondary {
+  margin-top: 16px;
+  margin-left: -12px;
+}
+/* The office clock-in under the figures wraps rather than being cut off in a narrow column. */
+.hj-home-secondary .hj-home-wrap {
+  height: auto;
+  min-height: var(--button-height);
+  padding-block: 6px;
+}
+.hj-home-secondary .hj-home-wrap-label {
+  white-space: normal;
+  text-align: start;
+  line-height: 1.35;
+}
+/* A narrow card (a phone, or the column of a mid-sized window): the ring above, the figures centred under it. */
+.hj-home-clock-wait {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+}
+@container (max-width: 480px) {
+  .hj-home-clock-main {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 24px;
+    text-align: center;
+  }
+  .hj-home-clock-wait {
+    justify-items: center;
+  }
+  .hj-home-secondary {
+    margin-left: 0;
+  }
+}
+@container (max-width: 300px) {
+  .hj-home-worked {
+    font-size: 40px;
+  }
+}
+
+/* The button in the middle of the ring: one round, filled accent control, the main action of the page. */
+.hj-home-punch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 156px;
+  height: 156px;
+  padding: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--hj-accent-fill);
+  color: var(--hj-on-filled);
+  font: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.012em;
+  text-align: center;
+  cursor: pointer;
+  box-shadow: 0 12px 28px -14px color-mix(in srgb, var(--hj-accent-fill) 80%, transparent);
+  transition:
+    transform 220ms var(--hj-ease-out),
+    background-color 260ms var(--hj-ease-out),
+    box-shadow 220ms var(--hj-ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+.hj-home-punch:hover:not([aria-disabled='true']) {
+  background: var(--mantine-color-brand-filled-hover);
+  transform: scale(1.025);
+  box-shadow: 0 16px 32px -14px color-mix(in srgb, var(--hj-accent-fill) 85%, transparent);
+}
+.hj-home-punch:active:not([aria-disabled='true']) {
+  transform: scale(0.97);
+}
+.hj-home-punch:focus-visible {
+  outline: 3px solid var(--hj-accent);
+  outline-offset: 5px;
+}
+.hj-home-punch[aria-disabled='true'] {
+  cursor: default;
+}
+/* A punch that was just saved: the button turns to the success colour while its check draws itself. */
+.hj-home-punch[data-done] {
+  background: var(--mantine-color-green-filled);
+  box-shadow: 0 12px 28px -14px color-mix(in srgb, var(--mantine-color-green-filled) 80%, transparent);
+}
+.hj-home-punch svg {
+  flex: none;
+}
+.hj-home-check {
+  width: 44px;
+  height: 44px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* What the day noted (late, outside the work location): a quiet band at the foot of the card. */
+.hj-home-flags {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--hj-line-soft);
+}
+.hj-home-flags li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.4;
+  color: var(--hj-muted);
+}
+.hj-home-flags svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--hj-warn);
+}
+
+/* ------------------------------------------------------------ today's timeline */
+
+.hj-home-today {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.hj-home-timeline {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hj-home-event {
+  position: relative;
+  display: grid;
+  grid-template-columns: 44px 12px minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 12px;
+  padding-bottom: 20px;
+}
+.hj-home-event:last-child {
+  padding-bottom: 0;
+}
+.hj-home-event-time {
+  font-size: var(--mantine-font-size-md);
+  font-weight: 600;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+/* The rail: a dot for each punch and a hairline down to the next one. */
+.hj-home-event-mark {
+  position: relative;
+  align-self: stretch;
+}
+.hj-home-event-mark::before {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--hj-success);
+}
+.hj-home-event[data-direction='out'] .hj-home-event-mark::before {
+  background: var(--hj-surface);
+  box-shadow: inset 0 0 0 2px var(--hj-dot-gray);
+}
+.hj-home-event-mark::after {
+  content: '';
+  position: absolute;
+  top: 21px;
+  bottom: -16px;
+  left: 5.5px;
+  width: 1px;
+  background: var(--hj-line);
+}
+.hj-home-event:last-child .hj-home-event-mark::after {
+  display: none;
+}
+.hj-home-event-what {
+  min-width: 0;
+}
+.hj-home-event-title {
+  display: block;
+  font-size: var(--mantine-font-size-md);
+  font-weight: 500;
+  line-height: 20px;
+}
+.hj-home-event-title[data-superseded] {
+  color: var(--hj-muted);
+  text-decoration: line-through;
+}
+.hj-home-event-meta {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--hj-muted);
+}
+.hj-home-photo {
+  border-radius: 50%;
+  line-height: 0;
+}
+.hj-home-photo:focus-visible {
+  outline: 2px solid var(--hj-accent);
+  outline-offset: 2px;
+}
+.hj-home-today-wait {
+  display: grid;
+  gap: 14px;
+  padding-top: 6px;
+}
+.hj-home-empty {
+  margin: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.45;
+  color: var(--hj-muted);
+}
+.hj-home-empty svg {
+  flex: none;
+  color: var(--hj-text-3);
+}
+
+/* The project timer at the foot of the Today card. */
+.hj-home-timer {
+  margin-top: auto;
+  padding-top: 24px;
+}
+.hj-home-timer-inner {
+  padding-top: 16px;
+  border-top: 1px solid var(--hj-line-soft);
+}
+.hj-home-timer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-top: 8px;
+}
+.hj-home-timer-clock {
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.hj-home-timer-what {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 4px;
+  font-size: var(--mantine-font-size-sm);
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------ the month as a calendar */
+
+.hj-home-month {
+  container-type: inline-size;
+}
+.hj-home-cal {
+  --hj-home-tint: 24%;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  table-layout: fixed;
+}
+:root[data-mantine-color-scheme='dark'] .hj-home-cal {
+  --hj-home-tint: 32%;
+}
+.hj-home-cal th {
+  padding: 0 0 8px;
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 600;
+  color: var(--hj-muted);
+  text-align: center;
+}
+.hj-home-cal td {
+  padding: 3px 0;
+  text-align: center;
+}
+/* The key's dots are small, so they carry their colour more strongly than the days do. */
+.hj-home-legend {
+  --hj-home-tint: 55%;
+}
+:root[data-mantine-color-scheme='dark'] .hj-home-legend {
+  --hj-home-tint: 65%;
+}
+
+/* A day: its number in a circle, the circle tinted with the day's status. */
+.hj-home-day {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--hj-muted);
+  font: inherit;
+  font-size: var(--mantine-font-size-md);
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 320ms var(--hj-ease-out),
+    box-shadow 200ms var(--hj-ease-out);
+}
+@container (max-width: 380px) {
+  .hj-home-day {
+    width: 36px;
+    height: 36px;
+  }
+}
+.hj-home-day[data-tone] {
+  color: var(--mantine-color-text);
+}
+.hj-home-day[data-tone='present'],
+.hj-home-swatch[data-tone='present'] {
+  --hj-home-mark: var(--hj-success);
+}
+.hj-home-day[data-tone='late'],
+.hj-home-swatch[data-tone='late'],
+.hj-home-day[data-tone='missing'],
+.hj-home-swatch[data-tone='missing'] {
+  --hj-home-mark: var(--hj-warning);
+}
+.hj-home-day[data-tone='absent'],
+.hj-home-swatch[data-tone='absent'] {
+  --hj-home-mark: var(--hj-danger);
+}
+.hj-home-day[data-tone='leave'],
+.hj-home-swatch[data-tone='leave'] {
+  --hj-home-mark: var(--hj-info);
+}
+.hj-home-day[data-tone]:not([data-tone='off']):not([data-tone='missing']),
+.hj-home-swatch[data-tone]:not([data-tone='off']):not([data-tone='missing']) {
+  background-color: color-mix(in srgb, var(--hj-home-mark) var(--hj-home-tint), transparent);
+}
+/* A day off is neutral; a missing punch is ringed rather than filled, so it reads apart from a late day. */
+.hj-home-day[data-tone='off'],
+.hj-home-swatch[data-tone='off'] {
+  background-color: var(--hj-fill-soft);
+}
+.hj-home-day[data-tone='off'] {
+  color: var(--hj-muted);
+}
+.hj-home-day[data-tone='missing'],
+.hj-home-swatch[data-tone='missing'] {
+  box-shadow: inset 0 0 0 2px var(--hj-home-mark);
+}
+.hj-home-day[data-today] {
+  color: var(--mantine-color-text);
+  font-weight: 700;
+}
+.hj-home-day[data-today]::after,
+.hj-home-swatch[data-today]::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 2px solid var(--hj-accent);
+  border-radius: 50%;
+  pointer-events: none;
+}
+button.hj-home-day {
+  cursor: pointer;
+}
+button.hj-home-day:hover,
+button.hj-home-day[aria-expanded='true'] {
+  background-image: linear-gradient(var(--hj-fill), var(--hj-fill));
+}
+button.hj-home-day:focus-visible {
+  outline: 2px solid var(--hj-accent);
+  outline-offset: 2px;
+}
+button.hj-home-day[data-today]:focus-visible {
+  outline-offset: 6px;
+}
+
+/* The key under the calendar, in words. */
+.hj-home-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--hj-muted);
+}
+.hj-home-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.hj-home-swatch {
+  position: relative;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+.hj-home-swatch[data-tone='off'] {
+  background-color: var(--hj-fill-strong);
+}
+.hj-home-swatch[data-today]::after {
+  inset: 0;
+}
+
+/* What a day held, in the popover of its button. */
+.hj-home-daycard {
+  display: grid;
+  gap: 12px;
+}
+.hj-home-daycard:focus {
+  outline: none;
+}
+.hj-home-facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: var(--mantine-font-size-sm);
+}
+.hj-home-facts dt {
+  color: var(--hj-muted);
+}
+.hj-home-facts dd {
+  margin: 0;
+  font-weight: 500;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The month's totals: a quiet row of figures under the calendar. The figures line up with the card's content, and the
+   ground of a link under the pointer reaches into the margin. */
+.hj-home-totals {
+  margin-top: 20px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hj-line-soft);
+}
+.hj-home-totals-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 -12px -12px;
+}
+@container (max-width: 520px) {
+  .hj-home-totals-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.hj-home-total {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 14px;
+  color: inherit;
+  text-decoration: none;
+}
+a.hj-home-total {
+  transition: background-color 160ms var(--hj-ease-out);
+}
+a.hj-home-total:hover {
+  background: var(--hj-hover);
+}
+a.hj-home-total:focus-visible {
+  outline: 2px solid var(--hj-accent);
+  outline-offset: -2px;
+}
+.hj-home-total-figure {
+  font-size: 24px;
+  white-space: nowrap;
+}
+.hj-home-total-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.35;
+  color: var(--hj-muted);
+  overflow-wrap: anywhere;
+}
+.hj-home-total-label svg {
+  flex: none;
+  color: var(--hj-text-3);
+  transition: transform 160ms var(--hj-ease-out);
+}
+a.hj-home-total:hover .hj-home-total-label svg {
+  transform: translateX(2px);
+}
+
+/* ------------------------------------------------------------ time off as rings */
+
+.hj-home-leave {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 20px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (max-width: 36em) {
+  .hj-home-leave {
+    grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
+    column-gap: 6px;
+  }
+  .hj-home-leave .hj-home-leave-name {
+    font-size: 12px;
+  }
+}
+.hj-home-leave li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: center;
+}
+.hj-home-leave-centre {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.hj-home-leave-figure {
+  font-size: 18px;
+}
+.hj-home-leave-unit {
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--hj-muted);
+}
+.hj-home-leave-name {
+  font-size: var(--mantine-font-size-sm);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------ pending requests */
+
+.hj-home-list {
+  margin: 0 -24px -24px;
+  padding: 0;
+  list-style: none;
+}
+.hj-home-list li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 24px;
+  border-top: 1px solid var(--hj-line-soft);
+}
+@media (max-width: 36em) {
+  .hj-home-list {
+    margin: 0 -20px -20px;
+  }
+  .hj-home-list li {
+    padding: 14px 20px;
+  }
+}

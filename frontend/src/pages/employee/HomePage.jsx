@@ -1,18 +1,22 @@
-import { Anchor, Avatar, Button, Grid, Group, Modal, Paper, Stack, Text, Textarea, UnstyledButton } from '@mantine/core';
-import { IconAlertTriangle, IconCamera, IconClockEdit, IconHome, IconLogin2, IconLogout2 } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { Anchor, Button, Grid, Group, Modal, Paper, Skeleton, Stack, Text, Textarea } from '@mantine/core';
+import { IconCamera, IconClockEdit, IconHome, IconLogin2, IconLogout2 } from '@tabler/icons-react';
+import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { dashboard as dashApi, punch as punchApi, regularisation as regApi, shifts as shiftApi } from '../../api';
+import { attendance as attApi, dashboard as dashApi, punch as punchApi, regularisation as regApi, shifts as shiftApi } from '../../api';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
-import { StatStrip } from '../../components/Kpi';
-import { PageHeader, SectionTitle } from '../../components/PageHeader';
+import { PageHeader } from '../../components/PageHeader';
 import { liveStatus, StatusBadge } from '../../components/StatusBadge';
 import { EmptyState } from '../../components/EmptyState';
 import { DateField } from '../../components/BsDatePicker';
 import { CameraCapture } from '../../components/CameraCapture';
+import { ClockHero } from '../../components/home/ClockHero';
+import { dayGoal, directionLabel, workedFromPunches } from '../../components/home/home';
+import { LeaveRings } from '../../components/home/LeaveRings';
+import { MonthCalendar } from '../../components/home/MonthCalendar';
+import { TodayCard } from '../../components/home/TodayCard';
 import { useI18n } from '../../i18n';
-import { addDays, fmtDateLong, fmtDateShort, fmtTime, greeting, minutesToHm, relativeTime, todayNpt } from '../../lib/format';
+import { addDays, fmtDateLong, fmtTime, greeting, minutesToHm, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
@@ -76,34 +80,17 @@ async function getPosition() {
   });
 }
 
-/** Minutes between paired clock-ins and clock-outs, counting an open clock-in up to `now`. */
-function workedFromPunches(punches, now) {
-  let total = 0;
-  let openAt = null;
-  const live = punches.filter((p) => !p.superseded).sort((a, b) => Date.parse(a.punched_at) - Date.parse(b.punched_at));
-  for (const p of live) {
-    const ms = Date.parse(p.punched_at);
-    if (p.direction === 'in' && openAt === null) openAt = ms;
-    else if (p.direction === 'out' && openAt !== null) {
-      total += ms - openAt;
-      openAt = null;
-    }
-  }
-  if (openAt !== null) total += Math.max(0, now - openAt);
-  return Math.floor(total / 60_000);
-}
+// The words for a punch now live with the home's parts; the pages that read them from here still can.
+export { directionLabel, sourceLabel } from '../../components/home/home';
 
-export const directionLabel = (d) => (d === 'in' ? 'Clocked in' : d === 'out' ? 'Clocked out' : 'Recorded');
-export const sourceLabel = (s) =>
-  ({
-    web: 'Web',
-    mobile: 'Mobile',
-    device: 'Terminal',
-    manual: 'Added by HR',
-    regularisation: 'Correction',
-    kiosk: 'Kiosk',
-    field: 'Field visit',
-  })[s] ?? s;
+// The page's two columns. The hero needs about 530 px to sit beside its figures, so on a laptop (lg) the main column
+// takes two thirds and on a wide screen (xl) seven twelfths; below lg the day's cards stack. The month row splits from
+// md already, since the calendar fits a narrower column.
+const MAIN = { base: 12, lg: 8, xl: 7 };
+const SIDE = { base: 12, lg: 4, xl: 5 };
+const MONTH = { base: 12, md: 7, lg: 8, xl: 7 };
+const MONTH_SIDE = { base: 12, md: 5, lg: 4, xl: 5 };
+
 const requestKind = (k) =>
   ({
     leave: 'Time off',
@@ -147,7 +134,21 @@ export default function HomePage() {
   const today = useQuery(() => punchApi.today(), [], { enabled: !!user?.employeeId });
   const me = useQuery(() => dashApi.me(), [], { enabled: !!user?.employeeId });
   const shifts = useQuery(() => shiftApi.list(), [], { enabled: !!user?.employeeId });
+  const m = me.data?.month;
+  // The days of this month for the calendar, once the dashboard has said which month that is.
+  const monthDays = useQuery(() => attApi.days(user.employeeId, m.from, m.to), [user?.employeeId, m?.from, m?.to], {
+    enabled: !!user?.employeeId && !!m?.from && !!m?.to,
+  });
+  const leaveTitle = useId();
+  const pendingTitle = useId();
   const [busy, setBusy] = useState(false);
+  // The direction of the punch just saved, while its check draws itself in the ring (about 1.2 s).
+  const [justDone, setJustDone] = useState(null);
+  useEffect(() => {
+    if (!justDone) return undefined;
+    const id = window.setTimeout(() => setJustDone(null), 1200);
+    return () => window.clearTimeout(id);
+  }, [justDone]);
   const [reasonOpen, setReasonOpen] = useState(null);
   const [lateBlocked, setLateBlocked] = useState(null);
   const [reason, setReason] = useState('');
@@ -239,7 +240,8 @@ export default function HomePage() {
       setReasonOpen(null);
       setReason('');
       setCamera(null);
-      await Promise.all([today.reload(), me.reload()]);
+      setJustDone(res.punch?.direction ?? direction);
+      await Promise.all([today.reload(), me.reload(), monthDays.reload()]);
     } catch (e) {
       if (isOfflineError(e)) {
         sessionStorage.removeItem('hajiri.punchKey');
@@ -267,15 +269,60 @@ export default function HomePage() {
       ? `Clocked out at ${fmtTime(last.punched_at)}`
       : 'Not clocked in yet';
   const stateTone = clockedIn ? 'var(--hj-ok)' : last ? 'var(--hj-idle)' : 'var(--hj-warn)';
+  const shiftLine = `${
+    shift ? `${shift.name_en || shift.code} shift, ${shift.start.slice(0, 5)} to ${shift.end.slice(0, 5)}` : 'No shift assigned for today'
+  }${firstIn && punches.length > 1 ? `. First clock-in ${fmtTime(firstIn.punched_at)}` : ''}`;
+  // Working from home, the main button takes the photo first; the office clock-in without one stays beside it.
+  const fromHome = nextDirection === 'in' && (wfhAllowed || wfhToday);
+  const action = fromHome
+    ? { label: 'Clock in from home', icon: IconCamera, onClick: () => setCamera({ direction: 'in' }) }
+    : nextDirection === 'in'
+      ? { label: 'Clock in', icon: IconLogin2, onClick: () => doPunch('in') }
+      : { label: 'Clock out', icon: IconLogout2, onClick: () => doPunch('out') };
 
-  const m = me.data?.month;
   const by = m?.byStatus ?? {};
   // My attendance opens on this month's calendar with the days behind the number highlighted (its `show` filter).
   const monthLink = canOpen('/me/attendance') ? '/me/attendance' : null;
   // A zero has no days behind it, so it stays static.
   const monthOpens = (n, show) => (monthLink && Number(n) > 0 ? { to: `${monthLink}?show=${show}` } : {});
   const presentDays = (by.Present ?? 0) + (by.WFH ?? 0) + (by.HalfDay ?? 0);
-  const rowBorder = (i) => (i > 0 ? { borderTop: '1px solid var(--hj-line-soft)' } : undefined);
+  const hm = (n) => minutesToHm(Math.max(0, Math.round(n)));
+  const monthStats = m
+    ? [
+        {
+          key: 'present',
+          label: 'Present days',
+          value: presentDays,
+          help: 'Days this month you were present, worked from home or worked a half day.',
+          ...monthOpens(presentDays, 'present'),
+        },
+        {
+          key: 'late',
+          label: 'Late',
+          value: m.lateMin,
+          format: hm,
+          help: 'Time you clocked in after your shift start and grace time, added up over this month.',
+          ...monthOpens(m.lateMin, 'late'),
+          ...(m.lateMin > 0 ? { tone: 'warn' } : {}),
+        },
+        {
+          key: 'ot',
+          label: 'Overtime',
+          value: m.otMin,
+          format: hm,
+          help: 'Overtime worked beyond your shift this month, as recorded by attendance (before approval).',
+          ...monthOpens(m.otMin, 'ot'),
+        },
+        {
+          key: 'absent',
+          label: 'Absent days',
+          value: by.Absent ?? 0,
+          help: 'Working days this month with no attendance and no approved leave.',
+          ...monthOpens(by.Absent, 'absent'),
+          ...((by.Absent ?? 0) > 0 ? { tone: 'bad' } : {}),
+        },
+      ]
+    : [];
 
   return (
     <Stack gap="xl">
@@ -315,203 +362,136 @@ export default function HomePage() {
         </Group>
       ) : null}
 
-      <RelationsHomeCard />
-      <IfFeature feature="lifecycle">
-        <MyChecklistCard />
-      </IfFeature>
-
-      <Grid gap="md">
-        <Grid.Col span={{ base: 12, md: 7 }}>
-          <Paper withBorder p="lg" h="100%">
-            <Stack gap="lg" h="100%" justify="space-between">
-              <Group justify="space-between" align="flex-start" wrap="wrap" gap="sm">
-                <Group gap={8} wrap="nowrap">
-                  <span className="hj-dot" style={{ background: stateTone }} aria-hidden />
-                  <Text size="sm" fw={500}>
-                    {stateLine}
-                  </Text>
-                </Group>
-                {day ? (
-                  <StatusBadge
-                    status={liveStatus(day.status, { date: dateIso, today: todayNpt(), lastOut: day.last_out, firstIn: day.first_in })}
-                    late={day.late_min}
-                  />
-                ) : null}
-              </Group>
-
-              <div>
-                <Text size="sm" c="dimmed">
-                  {clockedIn ? 'Worked so far' : 'Worked today'}
-                </Text>
-                <Text className="num" fz={40} fw={600} lh={1.1} style={{ letterSpacing: '-0.03em' }}>
-                  {minutesToHm(worked)}
-                </Text>
-                <Text size="sm" c="dimmed" mt={6}>
-                  {shift
-                    ? `${shift.name_en || shift.code} shift, ${shift.start.slice(0, 5)} to ${shift.end.slice(0, 5)}`
-                    : 'No shift assigned for today'}
-                  {firstIn && punches.length > 1 ? `. First clock-in ${fmtTime(firstIn.punched_at)}` : ''}
-                </Text>
-              </div>
-
-              {visibleFlags.length ? (
-                <Stack gap={4}>
-                  {visibleFlags.map((f, i) => (
-                    <Group key={i} gap={6} wrap="nowrap" align="flex-start">
-                      <IconAlertTriangle size={16} stroke={1.6} color="var(--hj-warn)" style={{ flex: 'none', marginTop: 1 }} />
-                      <Text size="sm" c="dimmed">
-                        {describeFlag(f)}
-                      </Text>
-                    </Group>
-                  ))}
-                </Stack>
-              ) : null}
-
-              {nextDirection === 'in' && (wfhAllowed || wfhToday) ? (
-                <Stack gap={8}>
-                  <Button
-                    size="lg"
-                    fullWidth
-                    loading={busy}
-                    onClick={() => setCamera({ direction: 'in' })}
-                    leftSection={<IconCamera size={18} stroke={1.6} />}
-                  >
-                    Clock in from home
-                  </Button>
-                  <Button
-                    variant="subtle"
-                    color="gray"
-                    size="sm"
-                    fullWidth
-                    disabled={busy}
-                    onClick={() => doPunch('in')}
-                    leftSection={<IconLogin2 size={16} stroke={1.6} />}
-                  >
-                    At the office? Clock in without a photo
-                  </Button>
-                </Stack>
-              ) : (
+      {/* The day first, so the clock-in button is near the top on a phone, well above the tab bar. */}
+      <Grid gap="lg">
+        <Grid.Col span={MAIN}>
+          <ClockHero
+            ready={!!today.data || !!today.error}
+            state={{ line: stateLine, tone: stateTone }}
+            badge={
+              // While someone is at work the state line already says "Clocked in" and lateness is listed below it, so
+              // the day's status would only repeat them.
+              day && !(working && (!day.late_min || visibleFlags.some((f) => f.kind === 'Late'))) ? (
+                <StatusBadge
+                  status={liveStatus(day.status, { date: dateIso, today: todayNpt(), lastOut: day.last_out, firstIn: day.first_in })}
+                  late={day.late_min}
+                />
+              ) : null
+            }
+            worked={worked}
+            goal={dayGoal(shift)}
+            clockedIn={clockedIn}
+            shiftLine={shiftLine}
+            flags={visibleFlags.map(describeFlag)}
+            action={action}
+            secondary={
+              fromHome ? (
                 <Button
-                  size="lg"
-                  fullWidth
-                  loading={busy}
-                  onClick={() => doPunch(nextDirection)}
-                  leftSection={nextDirection === 'in' ? <IconLogin2 size={18} stroke={1.6} /> : <IconLogout2 size={18} stroke={1.6} />}
+                  variant="subtle"
+                  color="gray"
+                  size="sm"
+                  classNames={{ root: 'hj-home-wrap', label: 'hj-home-wrap-label' }}
+                  disabled={busy}
+                  onClick={() => doPunch('in')}
+                  leftSection={<IconLogin2 size={16} stroke={1.6} />}
                 >
-                  {nextDirection === 'in' ? 'Clock in' : 'Clock out'}
+                  At the office? Clock in without a photo
                 </Button>
-              )}
-            </Stack>
-          </Paper>
+              ) : null
+            }
+            busy={busy}
+            done={justDone}
+          />
         </Grid.Col>
-
-        <Grid.Col span={{ base: 12, md: 5 }}>
-          <Paper withBorder p="lg" h="100%">
-            <Text fw={600} mb="md">
-              Today's activity
-            </Text>
-            {punches.length === 0 ? (
-              <Text size="sm" c="dimmed">
-                Nothing yet. Your clock-ins and clock-outs for today will show here.
-              </Text>
-            ) : (
-              <Stack gap={0}>
-                {punches.map((p, i) => (
-                  <Group key={p.id} gap="sm" wrap="nowrap" align="stretch">
-                    <Stack gap={0} align="center" w={10} style={{ flex: 'none' }}>
-                      <span
-                        className="hj-dot"
-                        style={{ marginTop: 7, background: p.direction === 'in' ? 'var(--hj-ok)' : 'var(--hj-idle)' }}
-                        aria-hidden
-                      />
-                      {i < punches.length - 1 ? <div style={{ width: 1, flex: 1, background: 'var(--hj-line)', marginTop: 4 }} /> : null}
-                    </Stack>
-                    <Group justify="space-between" wrap="nowrap" style={{ flex: 1 }} pb="sm">
-                      <div>
-                        <Text size="sm" fw={500} {...(p.superseded ? { td: 'line-through', c: 'dimmed' } : {})}>
-                          {directionLabel(p.direction)}
-                        </Text>
-                        <Text size="xs" c="dimmed">
-                          {p.remote ? 'From home' : sourceLabel(p.source)}
-                        </Text>
-                      </div>
-                      <Group gap="sm" wrap="nowrap">
-                        {p.photo_id ? (
-                          <UnstyledButton
-                            aria-label="View clock-in photo"
-                            onClick={() => setViewPhoto({ id: p.photo_id, at: p.punched_at })}
-                          >
-                            <Avatar src={punchApi.photoUrl(p.photo_id)} size={30} radius="xl" />
-                          </UnstyledButton>
-                        ) : null}
-                        <Text size="sm" className="num" fw={500}>
-                          {fmtTime(p.punched_at)}
-                        </Text>
-                      </Group>
-                    </Group>
-                  </Group>
-                ))}
-              </Stack>
-            )}
-          </Paper>
+        <Grid.Col span={SIDE}>
+          <TodayCard punches={punches} loading={!today.data && !today.error} onViewPhoto={setViewPhoto}>
+            <IfFeature feature="time">
+              <HomeTimer />
+            </IfFeature>
+          </TodayCard>
         </Grid.Col>
       </Grid>
 
-      <IfFeature feature="time">
-        <HomeTimer />
+      <RelationsHomeCard />
+      <IfFeature feature="lifecycle">
+        <MyChecklistCard />
       </IfFeature>
       <IfFeature feature="field">
         <HomeFieldCard key={punches.length} onChange={() => void today.reload()} />
       </IfFeature>
 
-      {m ? (
-        <div>
-          <SectionTitle
-            hint={`${fmtDateShort(m.from)} to ${fmtDateShort(m.to)}`}
-            actions={
-              <Anchor component={Link} to="/me/attendance" size="sm">
-                View attendance
-              </Anchor>
-            }
-          >
-            This month
-          </SectionTitle>
-          <StatStrip
-            label="Your attendance this month"
-            stats={[
-              {
-                key: 'present',
-                label: 'Present days',
-                value: presentDays,
-                help: 'Days this month you were present, worked from home or worked a half day.',
-                ...monthOpens(presentDays, 'present'),
-              },
-              {
-                key: 'late',
-                label: 'Late',
-                value: minutesToHm(m.lateMin),
-                help: 'Time you clocked in after your shift start and grace time, added up over this month.',
-                ...monthOpens(m.lateMin, 'late'),
-                ...(m.lateMin > 0 ? { tone: 'warn' } : {}),
-              },
-              {
-                key: 'ot',
-                label: 'Overtime',
-                value: minutesToHm(m.otMin),
-                help: 'Overtime worked beyond your shift this month, as recorded by attendance (before approval).',
-                ...monthOpens(m.otMin, 'ot'),
-              },
-              {
-                key: 'absent',
-                label: 'Absent days',
-                value: by.Absent ?? 0,
-                help: 'Working days this month with no attendance and no approved leave.',
-                ...monthOpens(by.Absent, 'absent'),
-                ...((by.Absent ?? 0) > 0 ? { tone: 'bad' } : {}),
-              },
-            ]}
-          />
-        </div>
+      {me.data ? (
+        <Grid gap="lg">
+          {m ? (
+            <Grid.Col span={MONTH}>
+              <MonthCalendar
+                month={m}
+                days={monthDays.data?.days ?? null}
+                today={todayNpt()}
+                stats={monthStats}
+                attendanceLink={monthLink}
+              />
+            </Grid.Col>
+          ) : null}
+          <Grid.Col span={m ? MONTH_SIDE : 12}>
+            <Stack gap="lg">
+              <Paper withBorder component="section" aria-labelledby={leaveTitle} className="hj-home-card">
+                <div className="hj-home-head">
+                  <h2 id={leaveTitle} className="hj-home-title">
+                    Time off balance
+                  </h2>
+                  <Anchor component={Link} to="/me/leave?request=true" size="sm">
+                    Request time off
+                  </Anchor>
+                </div>
+                {me.data.leaveBalances.length === 0 ? (
+                  <EmptyState compact title="No balances yet" hint="Balances appear once HR sets up your leave policy." />
+                ) : (
+                  <LeaveRings balances={me.data.leaveBalances} />
+                )}
+              </Paper>
+              <Paper withBorder component="section" aria-labelledby={pendingTitle} className="hj-home-card">
+                <div className="hj-home-head">
+                  <h2 id={pendingTitle} className="hj-home-title">
+                    Pending requests
+                  </h2>
+                </div>
+                {me.data.pendingRequests.length === 0 ? (
+                  <EmptyState compact title="Nothing waiting" hint="Requests you send for approval show here until they are decided." />
+                ) : (
+                  <ul className="hj-home-list">
+                    {me.data.pendingRequests.map((r) => (
+                      <li key={`${r.kind}-${r.id}`}>
+                        <div style={{ minWidth: 0 }}>
+                          <Text size="sm" fw={500}>
+                            {describeRequest(r).title}
+                          </Text>
+                          {r.detail ? (
+                            <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                              {describeRequest(r).detail}
+                            </Text>
+                          ) : null}
+                        </div>
+                        <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
+                          {relativeTime(r.created_at)}
+                        </Text>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Paper>
+            </Stack>
+          </Grid.Col>
+        </Grid>
+      ) : me.loading ? (
+        <Grid gap="lg" aria-hidden>
+          <Grid.Col span={MONTH}>
+            <Skeleton height={440} radius="lg" />
+          </Grid.Col>
+          <Grid.Col span={MONTH_SIDE}>
+            <Skeleton height={440} radius="lg" />
+          </Grid.Col>
+        </Grid>
       ) : null}
 
       <IfFeature feature="tasks">
@@ -520,67 +500,6 @@ export default function HomePage() {
       <WhosOutCard />
       <HomeCompanyCard />
       <LateClockInModal message={lateBlocked} onClose={() => setLateBlocked(null)} />
-
-      {me.data ? (
-        <Grid gap="md">
-          <Grid.Col span={{ base: 12, md: 6 }}>
-            <SectionTitle
-              actions={
-                <Anchor component={Link} to="/me/leave?request=true" size="sm">
-                  Request time off
-                </Anchor>
-              }
-            >
-              Time off balance
-            </SectionTitle>
-            {me.data.leaveBalances.length === 0 ? (
-              <EmptyState compact title="No balances yet" hint="Balances appear once HR sets up your leave policy." />
-            ) : (
-              <Paper withBorder>
-                {me.data.leaveBalances.map((b, i) => (
-                  <Group key={b.code} justify="space-between" px="md" py={12} style={rowBorder(i)}>
-                    <Text size="sm">{b.name_en}</Text>
-                    <Text size="sm">
-                      <Text span fw={600} className="num">
-                        {Number(b.balance).toFixed(1)}
-                      </Text>{' '}
-                      <Text span c="dimmed" size="sm">
-                        days
-                      </Text>
-                    </Text>
-                  </Group>
-                ))}
-              </Paper>
-            )}
-          </Grid.Col>
-          <Grid.Col span={{ base: 12, md: 6 }}>
-            <SectionTitle>Pending requests</SectionTitle>
-            {me.data.pendingRequests.length === 0 ? (
-              <EmptyState compact title="Nothing waiting" hint="Requests you send for approval show here until they are decided." />
-            ) : (
-              <Paper withBorder>
-                {me.data.pendingRequests.map((r, i) => (
-                  <Group key={`${r.kind}-${r.id}`} justify="space-between" wrap="nowrap" px="md" py={12} style={rowBorder(i)}>
-                    <div style={{ minWidth: 0 }}>
-                      <Text size="sm" fw={500}>
-                        {describeRequest(r).title}
-                      </Text>
-                      {r.detail ? (
-                        <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-                          {describeRequest(r).detail}
-                        </Text>
-                      ) : null}
-                    </div>
-                    <Text size="xs" c="dimmed" style={{ flex: 'none' }}>
-                      {relativeTime(r.created_at)}
-                    </Text>
-                  </Group>
-                ))}
-              </Paper>
-            )}
-          </Grid.Col>
-        </Grid>
-      ) : null}
 
       <Modal opened={!!reasonOpen} onClose={() => setReasonOpen(null)} title="You're outside your work location" centered>
         <Stack>
