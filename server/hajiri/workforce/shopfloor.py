@@ -248,7 +248,7 @@ def _account_of(company_id: str, employee_id: str):
     e = _employee(company_id, employee_id)
     account = account_for_employee(e['id'])
     if account is None:
-        raise BadRequestError('this person has no Hajiri account yet; create one under Users first')
+        raise BadRequestError('this person has no Empora account yet; create one under Users first')
     return e, account
 
 
@@ -274,7 +274,7 @@ def issue_sign_in_pin(user: AuthUser, employee_id: str) -> dict:
             defaults={'pin_hash': hashed, 'failed_count': 0, 'retired_at': None, 'issued_at': Now(), 'issued_by_id': user.id})
         audit('sign_in_pin_issued', 'sign_in_pin', actor_id=user.id, row_id=str(account.pk), after={'employeeId': str(e['id'])})
         _tell(company_id, e['id'], 'auth.sign_in_pin_issued', 'New sign-in PIN',
-              'HR issued you a PIN to sign in to Hajiri with your employee code. If you did not ask for it, tell HR.')
+              'HR issued you a PIN to sign in to Empora with your employee code. If you did not ask for it, tell HR.')
     return {'pin': pin, 'employee': {'empCode': e['emp_code'], 'name': e['name_en']}}
 
 

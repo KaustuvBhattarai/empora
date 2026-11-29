@@ -142,7 +142,7 @@ def add_days_iso(iso: str | date, n: int) -> str:
 
 
 def week_start(iso: str | date) -> str:
-    """The Sunday on or before a date (Hajiri weeks run Sunday to Saturday)."""
+    """The Sunday on or before a date (Empora weeks run Sunday to Saturday)."""
     d = _d(iso)
     return add_days_iso(d, -((d.weekday() + 1) % 7))
 

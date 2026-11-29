@@ -3,7 +3,7 @@ import { createContext, useContext } from 'react';
 /** The app is English-only. These types stay so callers keep one shape. */
 /** Every UI string. Keys are short English slugs. */
 const dict = {
-  appName: 'Hajiri',
+  appName: 'Empora',
   login: 'Sign in',
   email: 'Email',
   password: 'Password',

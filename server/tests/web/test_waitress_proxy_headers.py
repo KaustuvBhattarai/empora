@@ -1,5 +1,5 @@
 """SEC-B-23 (Phase 7 live gateway retest): the web app and the gateway are served by waitress, which strips every proxy
-header (Forwarded, X-Forwarded-For, -Proto, -Host, -Port, -By) unless it trusts the peer itself. Hajiri decides which
+header (Forwarded, X-Forwarded-For, -Proto, -Host, -Port, -By) unless it trusts the peer itself. Empora decides which
 peers' headers count (TRUSTED_PROXIES, TrustedProxyMiddleware), so waitress must pass them through; otherwise, behind
 the bundled Caddy, every client shares the proxy's address and an HTTPS-only install redirects forever."""
 import threading

@@ -735,7 +735,7 @@ export default function DevicesPage() {
           </Text>
           <Code block>{issued?.key}</Code>
           <Alert variant="light" color="yellow">
-            Copy it now. Hajiri stores only a fingerprint of the key.
+            Copy it now. Empora stores only a fingerprint of the key.
           </Alert>
           <Group justify="flex-end">
             <Button
@@ -906,7 +906,7 @@ export default function DevicesPage() {
       >
         <Stack>
           <Alert variant="light" color="red" icon={<IconAlertTriangle {...ICON} />}>
-            This deletes every punch stored on the terminal. Ask for it only once all of them have reached Hajiri; another HR person or an
+            This deletes every punch stored on the terminal. Ask for it only once all of them have reached Empora; another HR person or an
             administrator must approve it in Approvals before it is sent.
           </Alert>
           <Textarea
@@ -918,7 +918,7 @@ export default function DevicesPage() {
             value={reason}
             onChange={(e) => setReason(e.currentTarget.value)}
             description={`At least ${REASON_MIN} characters, for the approver and the audit log.`}
-            placeholder="Memory almost full; every punch up to today is in Hajiri"
+            placeholder="Memory almost full; every punch up to today is in Empora"
           />
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setClearLog(null)}>

@@ -23,7 +23,7 @@ SST_EXEMPTIONS = {'regimes': ['ssf'], 'retirementContributors': False}
 SST_EXEMPTIONS_SOURCE = 'https://ird.gov.np/content/13405/income-tax-act--2058--as-amended-by/'
 SST_EXEMPTIONS_NOTE = ('Income Tax Act 2058, Schedule 1 s.1(1)(a) proviso (unchanged by Finance Act 2083): the 1% is not charged '
                        'on contributors to the contribution-based SSF or the Pension Fund, pension income and registered sole '
-                       'proprietors; only the SSF has a regime in Hajiri. EPF (pf regime) and CIT contributors pay the 1%. A '
+                       'proprietors; only the SSF has a regime in Empora. EPF (pf regime) and CIT contributors pay the 1%. A '
                        'chartered accountant should confirm IRD practice. The reading before this version waived it for the '
                        'pf regime and any retirement contributor: {"regimes": ["ssf", "pf"], "retirementContributors": true}.')
 
@@ -38,7 +38,7 @@ DEDUCTION_CAPS_NOTE = ('Labour Rules 2075 Rule 19: recovery for employer-provide
                        'court- or authority-ordered amounts at most 50%, worked out after trade-union, collective-agreement and '
                        'CIT amounts. Payroll flags a payslip over a cap; it does not cut the deduction. Which components count '
                        'as recoveries (here loan and advance recovery) and as ordered amounts (none by default) is a reading '
-                       'for a labour lawyer to confirm. The start date is the first fiscal year Hajiri covers, not the date '
+                       'for a labour lawyer to confirm. The start date is the first fiscal year Empora covers, not the date '
                        'of the Rules.')
 
 WORKING_TIME = {'dailyHours': 8, 'weeklyHours': 48, 'otDayMin': 240, 'otWeekMin': 1440, 'weeklyRestDays': 1}
@@ -60,7 +60,7 @@ RULES = [
     {'key': 'tax.deductions', 'fromAd': '2026-07-17', 'toAd': None, 'fromBs': '2083-04-01', 'toBs': None,
      'value': FA_2083_DEDUCTIONS, 'source': FA_2083_DEDUCTIONS_SOURCE, 'note': FA_2083_DEDUCTIONS_NOTE},
     # The 1% social security tax is waived only for contributors to the contribution-based SSF (and to the Pension Fund,
-    # for pension income and registered sole proprietors, none of which Hajiri models): audit 07 §3.3, T3.
+    # for pension income and registered sole proprietors, none of which Empora models): audit 07 §3.3, T3.
     {'key': 'tax.sst_exemptions', 'fromAd': '2025-07-17', 'toAd': None, 'fromBs': '2082-04-01', 'toBs': None,
      'value': SST_EXEMPTIONS, 'source': SST_EXEMPTIONS_SOURCE, 'note': SST_EXEMPTIONS_NOTE},
     {'key': 'labour.final_settlement_days', 'fromAd': '2017-09-04', 'toAd': None, 'fromBs': '2074-05-19', 'toBs': None,

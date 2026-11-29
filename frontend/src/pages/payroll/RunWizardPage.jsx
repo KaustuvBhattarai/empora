@@ -227,7 +227,7 @@ const ACTIONS = {
   },
   disbursed: {
     title: 'Mark as paid',
-    message: 'Records that the net pay of this run has been transferred to employees. Hajiri does not move any money.',
+    message: 'Records that the net pay of this run has been transferred to employees. Empora does not move any money.',
     label: 'Reference',
     hint: 'Optional: the bank batch or transfer reference.',
     max: 200,
@@ -945,7 +945,7 @@ export default function RunWizardPage() {
                       ? `Marked as paid ${stamp(run.disbursed_at)} and filed ${stamp(run.filed_at)}.`
                       : run.status === 'disbursed'
                         ? `Marked as paid ${stamp(run.disbursed_at)}. Mark it filed once TDS and SSF or PF are deposited and filed.`
-                        : 'Mark the run as paid once salaries are transferred, then as filed once TDS and SSF or PF are deposited. Hajiri records the date and your reference; it does not move money.'}
+                        : 'Mark the run as paid once salaries are transferred, then as filed once TDS and SSF or PF are deposited. Empora records the date and your reference; it does not move money.'}
                   </Text>
                 </div>
                 <Group gap="xs">

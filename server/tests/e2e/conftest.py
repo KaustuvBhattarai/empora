@@ -1,4 +1,4 @@
-"""Browser tests against a running Hajiri (see test_browser.py). Skipped unless HAJIRI_E2E_URL is set."""
+"""Browser tests against a running Empora (see test_browser.py). Skipped unless HAJIRI_E2E_URL is set."""
 import json
 import os
 

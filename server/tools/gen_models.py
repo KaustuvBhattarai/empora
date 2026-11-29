@@ -151,7 +151,7 @@ def main() -> None:
                   'Foreign keys use DO_NOTHING: the database enforces ON DELETE (cascade, set null or restrict) itself.\n"""\n')
         (OUT / f'{fname}.py').write_text(header + '\n'.join(imports) + '\n\n\n' + body.rstrip() + '\n')
     (OUT / '__init__.py').write_text(
-        '"""All Hajiri models, one module per domain. Import from here: `from hajiri.db.models import Employee`."""\n'
+        '"""All Empora models, one module per domain. Import from here: `from hajiri.db.models import Employee`."""\n'
         + ''.join(f'from .{f} import *  # noqa: F401,F403\n' for f in sorted(files)))
     print(f'{len(parsed)} models in {len(files)} files')
 

@@ -1,7 +1,7 @@
 /**
  * Sentence case for labels (UX-017, the design system's rule): only the first word and proper nouns start with a
  * capital. Used for the RigoHR menu, whose wording is kept but whose Title Case ("Employee List", "Leave Requests")
- * sat beside Hajiri's own sentence case ("Request time off"). Acronyms (HR, CIT, KSAs) and the names below keep
+ * sat beside Empora's own sentence case ("Request time off"). Acronyms (HR, CIT, KSAs) and the names below keep
  * their capitals.
  */
 
@@ -13,7 +13,7 @@ const PROPER = new Set([
   'Gregorian',
   'Bikram',
   'Sambat',
-  'Hajiri',
+  'Empora',
   'Rigo',
   'RigoHR',
   'Hulas',

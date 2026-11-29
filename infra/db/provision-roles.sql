@@ -1,6 +1,6 @@
--- Least-privileged database roles for Hajiri (SEC-B-13, SEC-C-08, SEC-B-08). docs/security/DATABASE_ROLES.md.
+-- Least-privileged database roles for Empora (SEC-B-13, SEC-C-08, SEC-B-08). docs/security/DATABASE_ROLES.md.
 --
--- Plain SQL, run connected to the Hajiri database after `manage.py migrate`, with three settings naming the roles:
+-- Plain SQL, run connected to the Empora database after `manage.py migrate`, with three settings naming the roles:
 --   hajiri.owner_role, hajiri.runtime_role, hajiri.gateway_role (empty: no gateway role)
 -- Runners: scripts/provision-db-roles.sh (psql as a PostgreSQL superuser, settings through PGOPTIONS) and
 -- `manage.py provision_db_roles` (the Docker entrypoint, whose owner role is the container's superuser). Idempotent: run

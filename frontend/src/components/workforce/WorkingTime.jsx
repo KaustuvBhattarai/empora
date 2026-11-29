@@ -41,7 +41,7 @@ function Limits({ limits, onEdit }) {
           {limits.statutoryStatus === 'pending'
             ? 'The statutory working-time limits wait for a platform administrator to approve them (Payroll setup > Tax & SSF rules), so only the company-policy checks ran.'
             : limits.statutoryStatus === 'invalid'
-              ? 'The approved working-time rule has a value Hajiri cannot use (Payroll setup > Tax & SSF rules), so only the company-policy checks ran.'
+              ? 'The approved working-time rule has a value Empora cannot use (Payroll setup > Tax & SSF rules), so only the company-policy checks ran.'
               : 'There is no approved statutory working-time rule, so only the company-policy checks ran.'}
         </Alert>
       )}

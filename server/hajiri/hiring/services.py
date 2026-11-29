@@ -1444,7 +1444,7 @@ def policy(user: AuthUser) -> dict:
 
 def careers_url(request_base: str, job_id: str | None = None, code: str | None = None) -> str:
     """The public careers page of a company (/careers/<code>) or of one of its jobs (/careers/<code>/<job id>): the
-    company code in the path keeps the link right when several companies share one Hajiri."""
+    company code in the path keeps the link right when several companies share one Empora."""
     from django.urls import reverse
     if code:
         path = reverse('careers:company_job', args=[code, job_id]) if job_id else reverse('careers:detail', args=[code])

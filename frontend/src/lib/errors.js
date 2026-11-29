@@ -12,7 +12,7 @@ export function sentence(text) {
   return /[.!?]$/.test(s) ? s : `${s}.`;
 }
 
-const CONNECTION = 'Hajiri cannot be reached right now. Check your internet connection and try again.';
+const CONNECTION = 'Empora cannot be reached right now. Check your internet connection and try again.';
 
 /**
  * The message for a failed sign-in step (`password` or `code`). `restart: true` means the two-step challenge is no
@@ -40,7 +40,7 @@ export function signInError(e, step = 'password') {
     };
   if (step === 'code' && /expired|start again|sign in again|no longer valid|challenge/i.test(msg))
     return { message: 'This sign-in took too long. Enter your email and password again.', restart: true };
-  if (status >= 500) return { message: 'Hajiri could not sign you in because of a problem on the server. Try again in a moment.' };
+  if (status >= 500) return { message: 'Empora could not sign you in because of a problem on the server. Try again in a moment.' };
   return { message: sentence(msg) || 'You could not be signed in. Try again.' };
 }
 
@@ -53,7 +53,7 @@ export function loadError(e) {
   if (status === 401) return 'Your session has ended. Sign in again to continue.';
   if (status === 403) return 'You do not have access to this. If you need it for your work, ask HR or your administrator.';
   if (status === 404) return 'This could not be found. It may have been removed or moved.';
-  if (status >= 500) return 'Hajiri had a problem loading this. Try again in a moment.';
+  if (status >= 500) return 'Empora had a problem loading this. Try again in a moment.';
   return sentence(e?.message) || 'This could not be loaded. Try again.';
 }
 

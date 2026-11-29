@@ -98,7 +98,7 @@ function QrScanner({ opened, onClose, onCode }) {
           </Box>
         )}
         <Text size="sm" c="dimmed">
-          Open Hajiri on your phone, go to My attendance, Kiosk badge, and hold the code up to the camera.
+          Open Empora on your phone, go to My attendance, Kiosk badge, and hold the code up to the camera.
         </Text>
       </Stack>
     </Modal>
@@ -390,7 +390,7 @@ export default function KioskPage() {
         </Stack>
       </Center>
       <Text size="xs" c="dimmed" ta="center">
-        Your photo is encrypted and seen only by you, your manager and HR. Set or change your kiosk PIN in the Hajiri app under My
+        Your photo is encrypted and seen only by you, your manager and HR. Set or change your kiosk PIN in the Empora app under My
         attendance.
       </Text>
       <CameraCapture

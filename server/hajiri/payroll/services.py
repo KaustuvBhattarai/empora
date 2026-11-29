@@ -972,7 +972,7 @@ def _check_input_heads(cid: str, run: dict, lines: list[dict]) -> None:
             elif head['formula']:
                 reason = 'worked out by a formula, so a one-time amount would be ignored'
             elif code in IGNORES_INPUTS:
-                reason = 'worked out by Hajiri, so a one-time amount would be ignored'
+                reason = 'worked out by Empora, so a one-time amount would be ignored'
         if reason:
             refused.append({'line': n, 'employeeId': i['employeeId'], 'employeeCode': codes.get(i['employeeId']),
                             'code': code, 'reason': reason})

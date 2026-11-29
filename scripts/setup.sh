@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-command setup of Hajiri on a fresh macOS or Ubuntu/Debian machine:
+# One-command setup of Empora on a fresh macOS or Ubuntu/Debian machine:
 #   git clone <repo> hajiri && cd hajiri && ./scripts/setup.sh
 # Installs Python 3.13 and PostgreSQL 18 (no Node.js: the web app's build is committed in server/frontend_build/),
 # creates the database, writes server/.env and server/gateway.env (new secrets,
@@ -290,7 +290,7 @@ if [ "$WITH_TESTS" = 1 ]; then
 fi
 
 WEB_PORT="$(web_port)"; GW_PORT="$(gateway_port)"
-printf '\n%sHajiri is installed.%s\n\n' "$BOLD" "$RESET"
+printf '\n%sEmpora is installed.%s\n\n' "$BOLD" "$RESET"
 echo "  Start everything:         ./scripts/start.sh"
 echo "  Run in the background:    ./scripts/start.sh --daemon   (stop with ./scripts/stop.sh)"
 echo "  Auto-start on boot:       ./scripts/install-service.sh"

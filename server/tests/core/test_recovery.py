@@ -59,7 +59,7 @@ def test_a_failed_send_is_logged_without_the_address_or_the_body(settings, caplo
         raise ConnectionRefusedError('smtp down')
     monkeypatch.setattr('django.core.mail.EmailMessage.send', broken)
     with caplog.at_level(logging.WARNING, logger='hajiri.mail'):
-        mail.send_in_background('Reset your Hajiri password', 'secret link https://x/#token=abc', 'someone@test.local')
+        mail.send_in_background('Reset your Empora password', 'secret link https://x/#token=abc', 'someone@test.local')
         mail.wait_for_background_mail()
     text = caplog.text
     assert 'ConnectionRefusedError' in text and 'someone@test.local' not in text and 'token=abc' not in text

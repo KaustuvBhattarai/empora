@@ -171,10 +171,10 @@ def test_dismissing_needs_a_reason_and_a_payroll_role_and_settling_an_open_run_o
     Employee.objects.filter(pk=sita).update(join_date=date(2026, 1, 1))
     assert hr('post', f'/holiday-adjustments/{item.id}/settle', {'runId': str(run.id), 'amount': '100.00'}).status_code == 409
     assert not PayrollInput.objects.filter(run=run).exists()
-    r = hr('post', f'/holiday-adjustments/{item.id}/dismiss', {'reason': 'paid outside Hajiri'})
+    r = hr('post', f'/holiday-adjustments/{item.id}/dismiss', {'reason': 'paid outside Empora'})
     assert r.status_code == 200
     item.refresh_from_db()
-    assert (item.status, item.resolution['reason'], item.resolved_by_id is not None) == ('dismissed', 'paid outside Hajiri', True)
+    assert (item.status, item.resolution['reason'], item.resolved_by_id is not None) == ('dismissed', 'paid outside Empora', True)
     assert 'dismiss' in audit_actions(item.id)
 
 

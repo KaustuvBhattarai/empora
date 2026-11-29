@@ -119,7 +119,7 @@ function stampNpt(iso) {
   return at ? `${bsIso(at.date)} (${at.date}) ${at.time}` : '';
 }
 
-/** Deduct on compensatory leave being used; Add would be a credit request, which Hajiri files from overtime instead. */
+/** Deduct on compensatory leave being used; Add would be a credit request, which Empora files from overtime instead. */
 function compTag(r) {
   return r.type_code === 'SUBSTITUTE' ? 'Deduct' : null;
 }

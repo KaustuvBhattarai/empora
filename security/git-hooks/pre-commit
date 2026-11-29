@@ -1,5 +1,5 @@
 #!/bin/sh
-# Hajiri pre-commit hook: refuse commits that add secrets.
+# Empora pre-commit hook: refuse commits that add secrets.
 #   Enable once per clone:  git config core.hooksPath security/git-hooks
 # Two independent scanners: the built-in one (always available) and Gitleaks (when installed: pacman -S gitleaks).
 # A commit that is blocked by mistake can be fixed by marking a documented test fixture with "secret-scan:allow";

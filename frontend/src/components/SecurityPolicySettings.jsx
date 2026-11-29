@@ -34,7 +34,7 @@ export function SecurityPolicySettings({ value, onSaved }) {
         <Text fw={600}>Two-step sign-in</Text>
         <Text size="sm" c="dimmed" mt={4} mb="md">
           People in the roles you tick must use a code from an authenticator app after their password. Anyone not set up yet is asked to do
-          it at their next sign-in before they can use Hajiri.
+          it at their next sign-in before they can use Empora.
         </Text>
         <Checkbox.Group value={roles} onChange={setRoles}>
           <Stack gap="sm">

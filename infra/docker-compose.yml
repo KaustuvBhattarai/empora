@@ -1,4 +1,4 @@
-# Hajiri with Docker (alternative to scripts/setup.sh on a machine that has Docker).
+# Empora with Docker (alternative to scripts/setup.sh on a machine that has Docker).
 #   cp infra/docker/env.example infra/docker/.env        # fill the secrets and HAJIRI_GATEWAY_BIND
 #   docker compose -f infra/docker-compose.yml --env-file infra/docker/.env --profile tls up -d --build
 # On every start the web container applies migrations and idempotent seeds, and creates the admin user named in

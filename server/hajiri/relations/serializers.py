@@ -167,7 +167,7 @@ class CaseDecisionIn(serializers.Serializer):
     lastWorkingDay = IsoDateField(required=False)
     # HR confirms the employee had the Labour Act's chance to explain (Sec 135) where the case does not show it: deciding
     # before the reply deadline because they already explained (e.g. admitted the incident in a hearing), or deciding an
-    # action with no show-cause notice in Hajiri because one was served outside it and its time to explain has passed.
+    # action with no show-cause notice in Empora because one was served outside it and its time to explain has passed.
     force = serializers.BooleanField(default=False)
 
 

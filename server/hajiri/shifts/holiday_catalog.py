@@ -1,5 +1,5 @@
 """
-The official public-holiday lists Hajiri ships, one per BS year, with the source of every date.
+The official public-holiday lists Empora ships, one per BS year, with the source of every date.
 
 Only years whose list was read from a Government of Nepal publication are here. BS 2083 comes from the Ministry of
 Home Affairs list published in the Nepal Rajpatra (Part 5, Vol 75 No 67, 2082-11-18) and the four later MoHA notices,
@@ -68,7 +68,7 @@ class CatalogEntry:
     disability_only: bool = False         # employees with disabilities (s.6.2)
     districts: tuple[str, ...] = ()       # branch districts the day is limited to
     note: str = ''
-    replaces_names: tuple[str, ...] = field(default=())  # names earlier Hajiri lists used for the same day
+    replaces_names: tuple[str, ...] = field(default=())  # names earlier Empora lists used for the same day
 
     @property
     def tentative(self) -> bool:
@@ -102,11 +102,11 @@ HOLIDAYS_2083: tuple[CatalogEntry, ...] = (
     _e('buddha_jayanti_may_day', 'Buddha Jayanti and Labour Day', (1, 18), '2026-05-01', ND, 's.2.1b, 6.1a, 7.1a', 'All',
        observances=('buddha_jayanti', 'may_day')),
     _e('bakar_eid', 'Bakar Eid', (2, 14), '2026-05-28', NF, 's.2.1th', 'All (s.2.1th says "on the day")',
-       notice=NOTICE_BAKAR_EID, note='National holiday; earlier Hajiri lists imported it as optional (07 section 5 row 3).'),
+       notice=NOTICE_BAKAR_EID, note='National holiday; earlier Empora lists imported it as optional (07 section 5 row 3).'),
     _e('republic_day', 'Republic Day', (2, 15), '2026-05-29', ND, 's.6.1b', 'All'),
     _e('mohammad_jayanti', "Prophet Muhammad's Birthday", (5, 10), '2026-08-26', REL, 's.7.2b', 'Nepali Muslims only',
        optional=True, notice=NOTICE_MOHAMMAD_JAYANTI, observances=('mohammad_jayanti',),
-       note='Applies to employees who elect it; Hajiri never records religion.'),
+       note='Applies to employees who elect it; Empora never records religion.'),
     _e('janai_purnima', 'Janai Purnima', (5, 12), '2026-08-28', NF, 's.2.1c', 'All', note='Rakshabandhan'),
     _e('gai_jatra_community', 'Gai Jatra (Newar community)', (5, 13), '2026-08-29', COM, 's.2.2a', 'Newar community nationwide',
        optional=True, observances=('gai_jatra',), note='Applies to employees who elect it.'),
@@ -124,7 +124,7 @@ HOLIDAYS_2083: tuple[CatalogEntry, ...] = (
     _e('jitiya', 'Jitiya', (6, 18), '2026-10-04', WOM, 's.3b', 'Women employees who observe it', gender='female', optional=True,
        observances=('jitiya',), note='Applies to women employees who elect it.'),
     _e('ghatasthapana', 'Ghatasthapana', (6, 25), '2026-10-11', NF, 's.2.1e', 'All'),
-    # Dashain, Phulpati to Dwadashi (s.2.1ch): the per-day names are Hajiri's own (07 section 5 row 18).
+    # Dashain, Phulpati to Dwadashi (s.2.1ch): the per-day names are Empora's own (07 section 5 row 18).
     _e('dashain_1', 'Dashain (Phulpati)', (6, 31), '2026-10-17', NF, 's.2.1ch', 'All'),
     _e('dashain_2', 'Dashain (Maha Ashtami)', (7, 1), '2026-10-18', NF, 's.2.1ch', 'All'),
     _e('dashain_3', 'Dashain holiday', (7, 2), '2026-10-19', NF, 's.2.1ch', 'All'),
@@ -132,7 +132,7 @@ HOLIDAYS_2083: tuple[CatalogEntry, ...] = (
     _e('dashain_5', 'Dashain (Vijaya Dashami)', (7, 4), '2026-10-21', NF, 's.2.1ch', 'All'),
     _e('dashain_6', 'Dashain (Ekadashi)', (7, 5), '2026-10-22', NF, 's.2.1ch', 'All'),
     _e('dashain_7', 'Dashain holiday', (7, 6), '2026-10-23', NF, 's.2.1ch', 'All'),
-    # Tihar (s.2.1chh): per-day names are Hajiri's own.
+    # Tihar (s.2.1chh): per-day names are Empora's own.
     _e('tihar_1', 'Tihar (Laxmi Puja)', (7, 22), '2026-11-08', NF, 's.2.1chh', 'All'),
     _e('tihar_2', 'Tihar (Gai Puja)', (7, 23), '2026-11-09', NF, 's.2.1chh', 'All'),
     _e('tihar_3', 'Tihar (Govardhan Puja and Mha Puja)', (7, 24), '2026-11-10', NF, 's.2.1chh', 'All'),
@@ -145,15 +145,15 @@ HOLIDAYS_2083: tuple[CatalogEntry, ...] = (
        notice=NOTICE_KARTIK_30),
     _e('guru_nanak_jayanti', 'Guru Nanak Jayanti', None, None, REL, 's.7.2c', 'Nepali Sikhs only', optional=True,
        observances=('guru_nanak_jayanti',), replaces_names=('Guru Nanak Jayanti',),
-       note='"On the day": the date waits for a MoHA notice. Earlier Hajiri lists used 24 Nov 2026 from a commercial '
+       note='"On the day": the date waits for a MoHA notice. Earlier Empora lists used 24 Nov 2026 from a commercial '
             'calendar, which is not an official source.'),
     _e('disability_day', 'International Day of Persons with Disabilities', (8, 17), '2026-12-03', DIS, 's.6.2',
        'Employees with disabilities', disability_only=True),
     _e('udhauli', 'Udhauli Parva', (9, 9), '2026-12-24', NF, 's.2.1jh', 'All',
-       note='Dhanya Purnima / Udhauli / Yomari / Jyapu Diwas. National holiday; earlier Hajiri lists imported it as optional.'),
+       note='Dhanya Purnima / Udhauli / Yomari / Jyapu Diwas. National holiday; earlier Empora lists imported it as optional.'),
     _e('christmas', 'Christmas', (9, 10), '2026-12-25', NF, 's.2.1ñ', 'All'),
     _e('tamu_lhosar', 'Tamu Lhosar', (9, 15), '2026-12-30', NF, 's.2.1t', 'All',
-       note='National holiday; earlier Hajiri lists imported it as optional.'),
+       note='National holiday; earlier Empora lists imported it as optional.'),
     _e('dura_mhaipru_nakuma', 'Dura Mhaipru Nakuma', (9, 15), '2026-12-30', COM, 's.2.2c', 'Dura community',
        optional=True, observances=('dura_mhaipru_nakuma',), note='Applies to employees who elect it.'),
     _e('prithvi_jayanti', 'Prithvi Jayanti', (9, 27), '2027-01-11', ND, 's.7.1b', 'All', note='National Unity Day'),
@@ -161,7 +161,7 @@ HOLIDAYS_2083: tuple[CatalogEntry, ...] = (
     _e('martyrs_day', "Martyrs' Day", (10, 16), '2027-01-30', ND, 's.6.1d', 'All',
        note='Falls on a Saturday in 2083; it matters for rosters whose weekly off is another day.'),
     _e('sonam_lhosar', 'Sonam Lhosar', (10, 24), '2027-02-07', NF, 's.2.1d', 'All',
-       note='National holiday; earlier Hajiri lists imported it as optional.'),
+       note='National holiday; earlier Empora lists imported it as optional.'),
     _e('basanta_panchami', 'Basanta Panchami', (10, 28), '2027-02-11', EDU, 's.4', 'Educational institutions only',
        optional=True, observances=('basanta_panchami',), note='For educational institutions; elected only where it applies.'),
     _e('democracy_day', 'Democracy Day', (11, 7), '2027-02-19', ND, 's.6.1e', 'All'),
@@ -170,7 +170,7 @@ HOLIDAYS_2083: tuple[CatalogEntry, ...] = (
        gender='female', observances=('womens_day',),
        note="Women employees, as Labour Act Sec 41(1) gives it; MoHA gives it to all government staff."),
     _e('gyalpo_lhosar', 'Gyalpo Lhosar', (11, 25), '2027-03-09', NF, 's.2.1n', 'All',
-       note='National holiday; earlier Hajiri lists imported it as optional.'),
+       note='National holiday; earlier Empora lists imported it as optional.'),
     _e('eid_ul_fitr', 'Eid ul-Fitr', None, None, NF, 's.2.1t', 'All ("on the day")',
        note='"On the day": the date waits for a MoHA notice.'),
     _e('holi_hill', 'Holi (hill districts)', (12, 7), '2027-03-21', REG, 's.2.1d', '56 Himalayan and hill districts',

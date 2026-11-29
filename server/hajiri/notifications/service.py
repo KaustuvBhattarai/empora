@@ -115,7 +115,7 @@ def strip_amounts(text: str) -> str:
 def payslip_published_notification(period_label: str) -> dict:
     """Template, title, body and channels for a published payslip: the period only, never an amount."""
     return {'template': 'payslip.published', 'title': f'Payslip for {period_label} is ready',
-            'body': f'Your payslip for {period_label} is ready to view in Hajiri.', 'channels': ('push', 'sms')}
+            'body': f'Your payslip for {period_label} is ready to view in Empora.', 'channels': ('push', 'sms')}
 
 
 # ---------------------------------------------------------------- in-app inbox

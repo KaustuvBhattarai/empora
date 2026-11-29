@@ -159,7 +159,7 @@ export default function AllowanceRulesPage() {
     <Stack gap="lg">
       <PageHeader
         title="Shift and night allowances"
-        subtitle="Your company’s own allowance rules. Pay runs pay them as payslip lines, with each day or night hour explained. Hajiri ships no amounts: confirm each rule with your policy or agreement."
+        subtitle="Your company’s own allowance rules. Pay runs pay them as payslip lines, with each day or night hour explained. Empora ships no amounts: confirm each rule with your policy or agreement."
         actions={
           <Button leftSection={<IconPlus size={16} stroke={1.6} />} onClick={() => setAdding(true)}>
             Add a rule

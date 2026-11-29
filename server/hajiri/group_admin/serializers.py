@@ -1,4 +1,4 @@
-"""Request contracts of group administration (camelCase keys, as every JSON body in Hajiri)."""
+"""Request contracts of group administration (camelCase keys, as every JSON body in Empora)."""
 from __future__ import annotations
 
 from rest_framework import serializers

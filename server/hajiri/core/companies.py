@@ -1,5 +1,5 @@
 """
-Groups of companies: one Hajiri install, one sign-in, several companies (a business group that owns several firms).
+Groups of companies: one Empora install, one sign-in, several companies (a business group that owns several firms).
 
 - An account's home company is app_user.company_id; access to the group's other companies is a company_membership
   row with its own roles and employee record. The session's active company decides which applies

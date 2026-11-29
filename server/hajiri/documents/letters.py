@@ -216,7 +216,7 @@ def render_letter_html(*, company: dict, ref_no: str, date_bs: str, subject_html
             f'{body_html}\n'
             f"<div class=\"sign\"><div class=\"line\"></div><b>{esc(signatory.get('name') or '')}</b>"
             f"{esc(signatory.get('title') or '')}<br>{name}</div>\n"
-            f'<div class="foot">Reference {esc(ref_no)}. Issued from Hajiri; the reference can be verified with {name} HR.'
+            f'<div class="foot">Reference {esc(ref_no)}. Issued from Empora; the reference can be verified with {name} HR.'
             f'{void_note}</div>\n'
             f'</body></html>')
 

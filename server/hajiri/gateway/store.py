@@ -124,7 +124,7 @@ class TemplateRecord:
 # Characters a terminal might ignore but a regex would not see: controls, zero-width and BOM.
 _INVISIBLE = re.compile('[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u200B-\u200F\u2060\uFEFF]')
 
-#: Every command Hajiri may queue for a terminal (SEC-B-20): the web API's COMMANDS, the PIN sync the devices page
+#: Every command Empora may queue for a terminal (SEC-B-20): the web API's COMMANDS, the PIN sync the devices page
 #: queues, the reconcile query, and CLEAR DATA for disposal. The device_command_allowed CHECK in migration 0007 is the
 #: same expression (a test keeps the two identical), so a future code path that skips this function is refused by the
 #: database as well. Anything else (SHELL, firmware and file transfer, option changes, multi-line text) is refused.

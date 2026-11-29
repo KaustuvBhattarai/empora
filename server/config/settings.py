@@ -1,5 +1,5 @@
 """
-Django settings for Hajiri.
+Django settings for Empora.
 
 Settings come from the environment and server/.env (scripts/setup.sh writes it; a value already in the environment
 wins). DATA_ENCRYPTION_KEY and PASSWORD_PEPPER must never change on an existing install: they decrypt stored PAN, bank
@@ -64,7 +64,7 @@ _DEDICATED_SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', '').strip()
 _PEPPER_SECRET_KEY = os.environ.get('PASSWORD_PEPPER', '')
 SECRET_KEY_SOURCE = 'dedicated' if _DEDICATED_SECRET_KEY else 'pepper' if _PEPPER_SECRET_KEY else 'none'
 SECRET_KEY = {'dedicated': _DEDICATED_SECRET_KEY, 'pepper': _PEPPER_SECRET_KEY}.get(SECRET_KEY_SOURCE, 'dev-only-insecure-key')
-# The pepper-derived key is short, so check --deploy shows security.W025 while it is kept; nothing in Hajiri signs with
+# The pepper-derived key is short, so check --deploy shows security.W025 while it is kept; nothing in Empora signs with
 # Django's key today, so SECRET_KEY_PEPPER_FALLBACK=false may drop it once the dedicated key has run for a day.
 SECRET_KEY_FALLBACKS = ([_PEPPER_SECRET_KEY] if _DEDICATED_SECRET_KEY and _PEPPER_SECRET_KEY
                         and _PEPPER_SECRET_KEY != _DEDICATED_SECRET_KEY
@@ -119,7 +119,7 @@ PASSWORD_PEPPER_HISTORY = os.environ.get('PASSWORD_PEPPER_HISTORY', '')
 PASSWORD_SCRYPT_P = env_int('PASSWORD_SCRYPT_P', 3)
 RUN_WORKER = env_bool('RUN_WORKER', True)
 SMTP_URL = os.environ.get('SMTP_URL', '')
-# The address people open Hajiri at (https://hr.example.com), for links in e-mails (password reset links,
+# The address people open Empora at (https://hr.example.com), for links in e-mails (password reset links,
 # hajiri.core.recovery). Unset: the address the request came to, but only while ALLOWED_HOSTS names every host exactly
 # (a wildcard would let a forged Host header point the link elsewhere).
 PUBLIC_URL = os.environ.get('PUBLIC_URL', '').strip().rstrip('/')
@@ -345,7 +345,7 @@ REST_FRAMEWORK = {
     'UNICODE_JSON': True,
 }
 SPECTACULAR_SETTINGS = {
-    'TITLE': 'Hajiri API',
+    'TITLE': 'Empora API',
     'DESCRIPTION': 'Attendance, HR and payroll. JSON endpoints for terminals, kiosk tablets and integrations.',
     'VERSION': '1',
     'SERVE_INCLUDE_SCHEMA': False,

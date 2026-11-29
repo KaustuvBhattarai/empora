@@ -88,7 +88,7 @@ class Api:
 
 
 def working_days(m: group_services.Month, weekly_off=(5,)) -> list[date]:
-    """The days of a BS month that are not the weekly off (Python weekday 5 = Saturday, Hajiri's default)."""
+    """The days of a BS month that are not the weekly off (Python weekday 5 = Saturday, Empora's default)."""
     d, out = m.start, []
     while d <= m.end:
         if d.weekday() not in weekly_off:

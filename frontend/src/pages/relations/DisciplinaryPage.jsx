@@ -121,14 +121,14 @@ export function CaseDetail({ id, onChanged }) {
   const open = ['open', 'show_cause', 'responded'].includes(k.status);
   const waiting = k.pendingDecision ?? null;
   // HR confirms the employee had the Act's chance to explain where the case does not show it (Sec 135): an action with
-  // no show-cause notice in Hajiri, or any decision before the reply deadline.
+  // no show-cause notice in Empora, or any decision before the reply deadline.
   const early = k.status === 'show_cause' && k.responseDue && k.responseDue >= todayNpt();
   const unnoticed = k.status === 'open' && !!decide?.stageId && act.responseDays != null;
   const confirmLabel = early
     ? act.responseDays != null && decide?.stageId
       ? `Decide before the reply deadline (${fmtAd(k.responseDue)}): the employee has already explained, for example in a hearing (Labour Act 2074 Sec 135)`
       : `Decide before the reply deadline (${fmtAd(k.responseDue)})`
-    : `A show-cause notice was served outside Hajiri, stating the facts and the possible punishment, and its ${act.responseDays} days to explain have passed (Labour Act 2074 Sec 135)`;
+    : `A show-cause notice was served outside Empora, stating the facts and the possible punishment, and its ${act.responseDays} days to explain have passed (Labour Act 2074 Sec 135)`;
   return (
     <Stack gap="md">
       <Group justify="space-between" align="flex-start" wrap="nowrap">

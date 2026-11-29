@@ -122,7 +122,7 @@ def test_sign_in_pin_is_for_employee_only_accounts_and_retires_after_wrong_attem
         f'/api/v1/workforce/employees/{worker.id}/sign-in-pin').status_code == 403
     loner = make_employee(co, code='W0099')
     r = hr.post(f'/api/v1/workforce/employees/{loner.id}/sign-in-pin')
-    assert r.status_code == 400 and 'no Hajiri account' in r.json()['error']
+    assert r.status_code == 400 and 'no Empora account' in r.json()['error']
 
 
 def test_a_pin_stops_working_when_the_account_gains_a_role(co, hr, worker):

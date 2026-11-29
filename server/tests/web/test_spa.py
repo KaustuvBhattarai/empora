@@ -29,7 +29,7 @@ def build(tmp_path):
     (tmp_path / 'assets' / 'index-AbCd1234.js').write_text('console.log("hajiri")')
     (tmp_path / 'assets' / 'index-Xy_-9876.css').write_text('body{}')
     (tmp_path / 'sw.js').write_text('self.addEventListener("fetch", () => {})')
-    (tmp_path / 'manifest.webmanifest').write_text('{"name": "Hajiri"}')
+    (tmp_path / 'manifest.webmanifest').write_text('{"name": "Empora"}')
     (tmp_path / 'favicon.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
     with override_settings(FRONTEND_BUILD_DIR=tmp_path, WHITENOISE_ROOT=tmp_path):
         yield tmp_path

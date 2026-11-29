@@ -18,7 +18,7 @@ const SHEET = {
 };
 
 /**
- * Hajiri's design tokens (docs/design-system.md). The visual language follows Apple's Human Interface Guidelines:
+ * Empora's design tokens (docs/design-system.md). The visual language follows Apple's Human Interface Guidelines:
  * system colours, the system type scale, capsule controls, and glass for the navigation layer only.
  *
  * - Colour means something. One accent marks the primary action, focus and selection. Green, orange and red are

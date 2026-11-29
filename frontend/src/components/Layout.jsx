@@ -30,7 +30,7 @@ const SHORTCUT =
 
 function Lockup({ height = 24 }) {
   return (
-    <Link to="/" className="hj-lockup-link" aria-label="Hajiri home">
+    <Link to="/" className="hj-lockup-link" aria-label="Empora home">
       <Brand height={height} decorative />
     </Link>
   );
@@ -66,7 +66,7 @@ export function Layout() {
   useLayoutEffect(() => {
     const hit = findPage(loc.pathname);
     const t = hit ? (hit.record ? hit.page.label : (rigoTitle(loc.pathname, `${loc.search}${loc.hash}`) ?? pageTitle(hit.page))) : '';
-    document.title = t ? `${t} · Hajiri` : 'Hajiri';
+    document.title = t ? `${t} · Empora` : 'Empora';
   }, [loc.pathname, loc.search, loc.hash]);
 
   // The unread and approvals counts. They are background reads (UX-002): they do not keep an unattended session open,

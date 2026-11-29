@@ -2,7 +2,7 @@
 Public careers site (port of apps/api/src/modules/careers/routes.ts): open jobs and job applications, no session.
 
 Each company has its own careers page, named by its code in the address (/careers/<code>, or ?company=CODE as the
-TS app linked it); an install with a single company needs no code. Several companies of a group on one Hajiri each
+TS app linked it); an install with a single company needs no code. Several companies of a group on one Empora each
 show only their own jobs, and under a company's address only that company's jobs are found. Nothing but open jobs'
 public fields ever leaves this module.
 """

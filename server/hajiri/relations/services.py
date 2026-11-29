@@ -1007,7 +1007,7 @@ def _decision_lines(k: dict, stage: dict | None, b: dict) -> list[dict]:
 
 # What the HR user confirmed when the case's own record does not show the employee had seven days to explain (Sec 135).
 CONFIRMED_LABEL = {
-    'notice_outside': 'No notice in Hajiri: the proposer confirmed one was served outside it and the time to explain has passed '
+    'notice_outside': 'No notice in Empora: the proposer confirmed one was served outside it and the time to explain has passed '
                       '(Labour Act 2074 Sec 135)',
     'explained_early': 'Decided before the reply deadline: the proposer confirmed the employee has already explained '
                        '(Labour Act 2074 Sec 135)',
@@ -1049,12 +1049,12 @@ def decide_case(user: AuthUser, id_: str, body: dict) -> dict:
                                    else 'you want to decide now'))
         stage = _decision_stage(k, b)
         # Labour Act 2074 Sec 135: before any punishment the employee gets a notice giving seven days to explain. With no
-        # show-cause notice in Hajiri, HR confirms one was served outside it (force); a decision with no action needs none.
+        # show-cause notice in Empora, HR confirms one was served outside it (force); a decision with no action needs none.
         unnoticed = window is not None and stage is not None and k['status'] == CStatus.OPEN
         if unnoticed and not b['force']:
             raise ConflictError(f"no show-cause notice was sent: the Labour Act requires one giving the employee "
                                 f"{window['value']['days']} days to explain before any punishment ({labour.cite(window)}). Send "
-                                'one first, or confirm a notice was served outside Hajiri and its time to explain has passed')
+                                'one first, or confirm a notice was served outside Empora and its time to explain has passed')
         b['confirmed'] = 'notice_outside' if unnoticed else 'explained_early' if early and stage and window else None
         if people_policy(k['company_id'])['makerChecker']:
             if stage and stage['effect'] == Effect.TERMINATION:

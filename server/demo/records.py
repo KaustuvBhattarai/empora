@@ -71,7 +71,7 @@ def seed_documents(ctx: DemoContext) -> None:
 
     # Company policies.
     handbook = kit.upload_pdf(hr, 'company_document', 'employee-handbook-2083.pdf', f'{ctx.company_name} Employee Handbook 2083',
-                              ['1. Working hours: Sunday to Friday, 9:30 to 18:00.', '2. Leave: apply in Hajiri at least two days ahead.',
+                              ['1. Working hours: Sunday to Friday, 9:30 to 18:00.', '2. Leave: apply in Empora at least two days ahead.',
                                '3. Work from home: agree with your manager first.', '4. Code of conduct applies to everyone.'])
     hb = kit.call('POST /documents/policies', documents.publish_policy, hr.user,
                   {'title': 'Employee Handbook 2083', 'description': 'Working hours, leave, work from home and conduct. Please read and acknowledge.',

@@ -108,7 +108,7 @@ export function AppearanceProvider({ children }) {
         return URL.createObjectURL(blob);
       });
       update({ wallpaper: 'custom' });
-      return saved ? null : 'Your browser did not let Hajiri keep the picture, so it will be gone when you close this tab.';
+      return saved ? null : 'Your browser did not let Empora keep the picture, so it will be gone when you close this tab.';
     },
     [update],
   );

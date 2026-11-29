@@ -209,7 +209,7 @@ export function describe(item) {
       d.title = `${str(s.command)} on ${str(s.deviceName ?? s.serialNo)}${s.deviceName ? ` (${str(s.serialNo)})` : ''}`;
       d.facts.push(`Asked by ${str(s.requestedBy)}`);
       if (s.reason) d.quote = str(s.reason);
-      d.notes.push('Deletes every punch stored on the terminal. Approve only if they have all reached Hajiri.');
+      d.notes.push('Deletes every punch stored on the terminal. Approve only if they have all reached Empora.');
       break;
     case 'attendance_change_request': {
       // Hand-entered attendance past the day's limits waits for a second person (hajiri/attendance_tools/second_approval.py).

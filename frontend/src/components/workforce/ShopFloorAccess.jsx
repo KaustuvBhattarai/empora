@@ -27,7 +27,7 @@ function Secret({ secret, onClose }) {
             {secret.value}
           </Text>
           <Text size="sm" c="dimmed" ta="center">
-            For {secret.who}. {secret.hint} It is not shown again: Hajiri keeps only{' '}
+            For {secret.who}. {secret.hint} It is not shown again: Empora keeps only{' '}
             {secret.qr ? 'the badge number and a hash of the rest' : 'a hash of it'}.
           </Text>
           <Button onClick={onClose}>Done</Button>
@@ -209,7 +209,7 @@ export function ShopFloorAccess({ employeeId }) {
             <Text fw={600}>Sign-in PIN</Text>
             {!s ? null : !s.account.exists ? (
               <Text size="sm" c="dimmed">
-                No Hajiri account yet. Create one under Users first.
+                No Empora account yet. Create one under Users first.
               </Text>
             ) : !s.account.employeeOnly ? (
               <Text size="sm" c="dimmed">

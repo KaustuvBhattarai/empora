@@ -1,7 +1,7 @@
-# Gitleaks configuration for Hajiri (used by security/git-hooks/pre-commit, CI and security/scripts/security-checks.sh).
-# The default rule set stays on; the rules below add Hajiri's own secret shapes. The built-in scanner
+# Gitleaks configuration for Empora (used by security/git-hooks/pre-commit, CI and security/scripts/security-checks.sh).
+# The default rule set stays on; the rules below add Empora's own secret shapes. The built-in scanner
 # (security/scripts/secret_scan.py) uses security/secret-patterns.json independently, so either scanner alone still gates commits.
-title = "Hajiri secret scanning"
+title = "Empora secret scanning"
 
 [extend]
 useDefault = true
@@ -14,7 +14,7 @@ keywords = ["hjr-canary-"]
 
 [[rules]]
 id = "hajiri-env-secret"
-description = "A Hajiri secret setting assigned a literal value"
+description = "An Empora secret setting assigned a literal value"
 # [ \t]* rather than \s*: Gitleaks matches across lines, and \s would take the next line's name as the value.
 regex = '''\b(DATA_ENCRYPTION_KEY|PASSWORD_PEPPER|DJANGO_SECRET_KEY|SECRET_KEY|[A-Z_]*COMM_KEY|[A-Z_]*PAIRING_(?:CODE|SECRET))[ \t]*[=:][ \t]*["']?([A-Za-z0-9+/=_.~-]{16,})(?:["'\s,;)]|$)'''
 secretGroup = 2

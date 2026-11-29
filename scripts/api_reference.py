@@ -21,7 +21,7 @@ METHODS = ('get', 'post', 'put', 'patch', 'delete')
 
 HEADER = """# API reference
 
-Hajiri's backend is a Django REST API under `/api/v1/`; the web app is the React app in `frontend/` (plain
+Empora's backend is a Django REST API under `/api/v1/`; the web app is the React app in `frontend/` (plain
 JavaScript), which Django serves as its committed build. The endpoints keep the paths, methods, query parameters,
 request bodies, JSON field names, status codes and error JSON of the TypeScript API the React app was written against
 (git history, commit `65a9079`: `apps/api/src/modules/<module>/routes.ts`). They are Django REST framework views with

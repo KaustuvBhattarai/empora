@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start Hajiri: PostgreSQL, pending migrations, the web app (waitress), the background worker and the
+# Start Empora: PostgreSQL, pending migrations, the web app (waitress), the background worker and the
 # device gateway. With WORKER_MODE=split in server/.env the worker is a scheduler plus TASK_WORKERS task workers.
 #   ./scripts/start.sh            foreground, Ctrl+C stops everything
 #   ./scripts/start.sh --daemon   background; logs in logs/*.log, stop with ./scripts/stop.sh
@@ -35,7 +35,7 @@ check_frontend_build
 
 for port in "$WEB_PORT" "$GW_PORT"; do
   if curl -fs "http://localhost:$port/health" >/dev/null 2>&1; then
-    fail "port $port is already serving Hajiri (an earlier start). Stop it first, or set PORT in server/.env / server/gateway.env."
+    fail "port $port is already serving Empora (an earlier start). Stop it first, or set PORT in server/.env / server/gateway.env."
   fi
 done
 

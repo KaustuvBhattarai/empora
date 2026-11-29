@@ -125,7 +125,7 @@ class Company(models.Model):
     name_en = models.TextField()
     name_ne = models.TextField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
-    # The group of companies this one belongs to (several companies run from one Hajiri install); None: standalone.
+    # The group of companies this one belongs to (several companies run from one Empora install); None: standalone.
     group = models.ForeignKey('CompanyGroup', models.DO_NOTHING, related_name='companies', blank=True, null=True)
 
     objects = CompanyManager()
@@ -256,7 +256,7 @@ class CompanySetting(models.Model):
 
 class ConsentRecord(models.Model):
     class Method(models.TextChoices):
-        #: The employee confirmed in Hajiri, with the current notice shown (My data and privacy).
+        #: The employee confirmed in Empora, with the current notice shown (My data and privacy).
         SELF = 'self', 'Confirmed by the employee'
         #: HR recorded a paper form the employee signed; the scan is form_file.
         PAPER = 'paper', 'Signed paper form'

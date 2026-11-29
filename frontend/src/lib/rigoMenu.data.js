@@ -1,7 +1,7 @@
 /**
- * RigoHR's HR menu as Hajiri lays it out (lib/rigoNav): modules, areas, Rigo's groups and items in Rigo's order and
- * wording. `to` is the Hajiri page an item opens; `plan` the plan item that builds a screen Hajiri does not have yet;
- * `extra` marks a Hajiri page Rigo has no item for, placed in the closest group. Generated from the menu map
+ * RigoHR's HR menu as Empora lays it out (lib/rigoNav): modules, areas, Rigo's groups and items in Rigo's order and
+ * wording. `to` is the Empora page an item opens; `plan` the plan item that builds a screen Empora does not have yet;
+ * `extra` marks an Empora page Rigo has no item for, placed in the closest group. Generated from the menu map
  * (docs/rigo-parity/menu-map.md, local); edit the map and regenerate rather than editing by hand.
  */
 export const RIGO_MENU = [
@@ -477,7 +477,7 @@ export const RIGO_MENU = [
               {
                 "label": "Religion and Ethnicity",
                 "plan": "RP-24",
-                "desc": "Employees by religion and ethnicity; Hajiri does not record these by design.",
+                "desc": "Employees by religion and ethnicity; Empora does not record these by design.",
                 "keywords": [
                   "religion",
                   "ethnicity"
@@ -735,7 +735,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "ATS Email Template",
-                "notPlanned": "Hajiri sends fixed candidate e-mails; the chapter gives no plan item.",
+                "notPlanned": "Empora sends fixed candidate e-mails; the chapter gives no plan item.",
                 "desc": "Edit the e-mails sent to candidates at each stage.",
                 "keywords": [
                   "candidate email"
@@ -1165,7 +1165,7 @@ export const RIGO_MENU = [
               {
                 "label": "Attendance agents",
                 "to": "/settings/devices",
-                "desc": "Connect attendance terminals that send punches to Hajiri.",
+                "desc": "Connect attendance terminals that send punches to Empora.",
                 "keywords": [
                   "agent",
                   "terminal"
@@ -2087,7 +2087,7 @@ export const RIGO_MENU = [
               {
                 "label": "Employee Opening Incomes and Taxes Paid",
                 "to": "/payroll/opening-balances",
-                "desc": "Income and tax paid before Hajiri, for the year's tax.",
+                "desc": "Income and tax paid before Empora, for the year's tax.",
                 "keywords": [
                   "opening balance"
                 ]
@@ -2658,7 +2658,7 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Third Party System Integration",
-                "notPlanned": "Hajiri has an API and webhooks set in the server environment, with no screen and no plan item.",
+                "notPlanned": "Empora has an API and webhooks set in the server environment, with no screen and no plan item.",
                 "desc": "Connect other systems to the HR data.",
                 "keywords": [
                   "api",
@@ -2737,7 +2737,7 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Subscription",
-                "notPlanned": "Not needed: Hajiri is self-hosted.",
+                "notPlanned": "Not needed: Empora is self-hosted.",
                 "desc": "The vendor plan, licence and storage.",
                 "keywords": [
                   "licence"
@@ -2745,7 +2745,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Billing Information",
-                "notPlanned": "Not needed: Hajiri is self-hosted.",
+                "notPlanned": "Not needed: Empora is self-hosted.",
                 "desc": "Peak active employees billed each month.",
                 "keywords": [
                   "billing"

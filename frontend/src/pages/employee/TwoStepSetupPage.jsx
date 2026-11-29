@@ -6,7 +6,7 @@ import { AuthHeading, AuthLayout } from '../../components/AuthLayout';
 import { TwoFactorSetup } from '../../components/TwoFactorSetup';
 import { toast } from '../../lib/toast';
 
-/** The company requires two-step sign-in for this role: set it up before using Hajiri. */
+/** The company requires two-step sign-in for this role: set it up before using Empora. */
 export default function TwoStepSetupPage() {
   const { user, refresh, logout } = useAuth();
   const nav = useNavigate();

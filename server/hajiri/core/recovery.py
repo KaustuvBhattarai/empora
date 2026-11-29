@@ -173,13 +173,13 @@ def request_reset_by_email(email: str, base: str) -> None:
     url = reset_url(base, token)
     mins = int(SELF_LINK_TTL.total_seconds() // 60)
     body = (f'Hello {u.name},\n\n'
-            f'Someone asked to reset the password of your Hajiri account ({u.email}). If it was you, open this link '
+            f'Someone asked to reset the password of your Empora account ({u.email}). If it was you, open this link '
             f'within {mins} minutes to choose a new password:\n\n{url}\n\n'
             'The link works once. If you use two-step sign-in, you will still need your code to sign in afterwards.\n\n'
             'If you did not ask for this, ignore this e-mail: your password stays as it is.\n')
     # After the commit, from a background thread: nothing of the link is stored, and the SMTP round trip does not
     # change how long the request takes.
-    transaction.on_commit(lambda: send_in_background('Reset your Hajiri password', body, u.email))
+    transaction.on_commit(lambda: send_in_background('Reset your Empora password', body, u.email))
 
 
 @transaction.atomic
@@ -254,7 +254,7 @@ def _use_link(row, u, new_hash: str) -> None:
     audit('password_reset', 'app_user', actor_id=str(u.pk), row_id=str(u.pk),
           after={'method': 'email' if by_email else 'link', **({} if by_email else {'issuedBy': str(row.created_by_id)})})
     _tell_owner(u, 'Your password was changed',
-                f'The password of your Hajiri account ({u.email}) was changed with a reset link, and every device was '
+                f'The password of your Empora account ({u.email}) was changed with a reset link, and every device was '
                 'signed out. If this was not you, tell your HR team or administrator straight away.')
 
 
@@ -397,7 +397,7 @@ def _apply_admin_reset(actor: AuthUser, uid, method: str, reason: str, base: str
     audit('password_reset', 'app_user', actor_id=actor.id, row_id=str(uid),
           after={'method': method, 'reason': reason, 'companyId': actor.company_id})
     _tell_owner(u, 'Your password was reset',
-                f'{actor.name or actor.email} reset the password of your Hajiri account ({u.email}) and every device was '
+                f'{actor.name or actor.email} reset the password of your Empora account ({u.email}) and every device was '
                 'signed out. Use the temporary password or the link they give you. If you did not ask for this, tell '
                 'your HR team or administrator straight away.')
     return {**out, 'user': {'id': str(u.pk), 'name': u.name, 'email': u.email}}

@@ -402,7 +402,7 @@ def _start_session(u, meta: SessionMeta, two_factor: bool, *, temporary: bool = 
     return LoginResult(user=_user_in(u, active, today), token=token)
 
 
-_LOCK_NOTICE = ('There were {n} failed attempts to sign in to your Hajiri account in a row. Signing in from places you '
+_LOCK_NOTICE = ('There were {n} failed attempts to sign in to your Empora account in a row. Signing in from places you '
                 'have not used before is paused for {mins} minutes; where you signed in before, it still works. If this '
                 'was not you, change your password and tell your administrator.')
 

@@ -1,6 +1,6 @@
 """
 Shift and night allowances (docs/industrial-baseline.md §6): the company's own rules, paid by pay runs as payslip
-lines. Nothing here is a legal value: no rule ships with Hajiri, and every amount or rate is the company's entry.
+lines. Nothing here is a legal value: no rule ships with Empora, and every amount or rate is the company's entry.
 
 - A shift rule pays, for each day worked (an attendance day with worked minutes) on one of its shifts, its amount, or
   its rate times the day's wage.
@@ -75,7 +75,7 @@ def create_rule(user: AuthUser, body: dict) -> dict:
     cid = _payroll(user)
     b = plain(validate(AllowanceRuleIn, body))
     if b['code'] in RESERVED:
-        raise BadRequestError(f"{b['code']} is a payslip line Hajiri works out itself; pay the allowance as a line of its own, "
+        raise BadRequestError(f"{b['code']} is a payslip line Empora works out itself; pay the allowance as a line of its own, "
                               'such as SHIFT_ALW or NIGHT_ALW')
     amount = Decimal(b['amount']) if b.get('amount') else None
     rate = Decimal(b['rate']) if b.get('rate') else None

@@ -39,7 +39,7 @@ export default function ChangePasswordPage() {
       await refresh();
       nav('/login', { replace: true });
     } catch (err) {
-      setError(err?.status === 0 ? 'Hajiri cannot be reached right now. Check your connection and try again.' : sentence(err?.message));
+      setError(err?.status === 0 ? 'Empora cannot be reached right now. Check your connection and try again.' : sentence(err?.message));
     } finally {
       setBusy(false);
     }

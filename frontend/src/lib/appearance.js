@@ -18,7 +18,7 @@ export const PICTURE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/av
 
 /**
  * The built-in wallpapers: soft washes of light, drawn by the browser (no image files). Each has a light and a dark
- * form. They are named for skies and places of Nepal, where Hajiri is used.
+ * form. They are named for skies and places of Nepal, where Empora is used.
  */
 export const WALLPAPERS = [
   {

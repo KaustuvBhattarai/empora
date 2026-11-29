@@ -38,10 +38,10 @@ def test_inputs_the_calculation_would_ignore_are_refused_line_by_line(w):
     assert [(d['line'], d['employeeCode'], d['code'], d['reason']) for d in r.body['details']] == [
         (2, 'E001', 'MESS', "not in this employee's salary structure"),
         (3, 'E002', 'HRA', 'worked out by a formula, so a one-time amount would be ignored'),
-        (4, 'E002', 'TDS', 'worked out by Hajiri, so a one-time amount would be ignored'),
-        (5, 'E002', 'SSF_EE', 'worked out by Hajiri, so a one-time amount would be ignored'),
-        (6, 'E002', 'CIT', 'worked out by Hajiri, so a one-time amount would be ignored'),
-        (7, 'E002', 'LOAN', 'worked out by Hajiri, so a one-time amount would be ignored'),
+        (4, 'E002', 'TDS', 'worked out by Empora, so a one-time amount would be ignored'),
+        (5, 'E002', 'SSF_EE', 'worked out by Empora, so a one-time amount would be ignored'),
+        (6, 'E002', 'CIT', 'worked out by Empora, so a one-time amount would be ignored'),
+        (7, 'E002', 'LOAN', 'worked out by Empora, so a one-time amount would be ignored'),
     ]
     assert not PayrollInput.objects.filter(run_id=run).exists()
     ok = post(w['hr'], f'/runs/{run}/inputs', {'inputs': [lines[0], lines[-1]]})

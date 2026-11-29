@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared helpers for the Hajiri scripts (setup, start, stop, run, install-service, update). Source this; do not run it.
+# Shared helpers for the Empora scripts (setup, start, stop, run, install-service, update). Source this; do not run it.
 # Every path is quoted: the checkout may live in a folder whose name has spaces.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -3,7 +3,7 @@ Optional virus scan of uploads with a ClamAV daemon (clamd), off unless CLAMAV_U
 
     CLAMAV_URL=tcp://127.0.0.1:3310          # or unix:///run/clamav/clamd.ctl
 
-Hajiri does not install or run ClamAV; point CLAMAV_URL at a clamd you run. When it is set, every upload is streamed
+Empora does not install or run ClamAV; point CLAMAV_URL at a clamd you run. When it is set, every upload is streamed
 to it (the INSTREAM command) before it is stored. A file it reports as infected is refused, and so is every upload
 while it cannot be reached or answers with an error (fail closed: a scanner that was asked for must not be skipped
 silently). Without CLAMAV_URL nothing is scanned, and the other upload checks (types from the bytes, PDF active

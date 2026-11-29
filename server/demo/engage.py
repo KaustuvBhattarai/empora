@@ -30,7 +30,7 @@ def seed_engage(ctx: DemoContext) -> None:
     def ann(b: dict) -> str:
         return str(kit.call('POST /engage/announcements', engage.post_announcement, hr.user, b)['id'])
     a1 = ann({'title': 'Office closed for Dashain and Tihar', 'pinned': True, 'requiresAck': False, 'expiresOn': add_days_iso(today, 25),
-              'body': 'The office is closed from Ghatasthapana to Bhai Tika as per the holiday calendar in Hajiri. On-call engineers have their roster under My attendance.'
+              'body': 'The office is closed from Ghatasthapana to Bhai Tika as per the holiday calendar in Empora. On-call engineers have their roster under My attendance.'
                       '\n\nHappy Dashain to you and your families!'})
     ann({'title': 'New GPU racks are live in Bhaisepati',
          'body': 'Thanks to the platform and datacenter teams, 64 more GPUs went live this week. Customer quotas were raised today.'})

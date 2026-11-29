@@ -78,7 +78,7 @@ export default function SecurityPage() {
 
       <Paper withBorder p="lg">
         <SectionTitle
-          hint="After your password, Hajiri asks for a code from an authenticator app on your phone."
+          hint="After your password, Empora asks for a code from an authenticator app on your phone."
           actions={
             s ? (
               s.enabled ? (

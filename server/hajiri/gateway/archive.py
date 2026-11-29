@@ -9,7 +9,7 @@ The archive is for diagnosing punches and protocol problems, so it keeps each bo
 `[removed <what> <n>B]`, and so do binary data and long base64 runs in any other field. A removed template, picture or
 blob keeps a short SHA-256 (`[removed template 1234B sha256:<16 hex>]`) so the line stays traceable; a password, card
 or ID number keeps none, being short enough to guess from its hash. The only copy of a template
-Hajiri keeps is the sealed one in the database, stored with the employee's consent. Files are created 0600 and folders
+Empora keeps is the sealed one in the database, stored with the employee's consent. Files are created 0600 and folders
 0700 whatever the umask. `manage.py raw_archive` cleans files written before this release (scrub) and deletes old day
 files (purge); with GATEWAY_RAW_RETENTION_DAYS set, the gateway deletes day files older than that itself, once a day,
 after queueing an audit entry (docs/gateway.md, "Raw archive").

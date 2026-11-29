@@ -486,7 +486,7 @@ def preflight(company_id: str, run: dict) -> dict:
         if night:
             warnings.append({'code': 'night_premium', 'count': len(night), 'employees': night,
                              'message': 'Overtime worked in the night window is paid with the night premium, at the rate attendance '
-                                        'recorded for each day. Hajiri did not pay this premium before; to leave it unpaid, set the '
+                                        'recorded for each day. Empora did not pay this premium before; to leave it unpaid, set the '
                                         'night premium rate to 0 (or switch the night window off) in Settings > Attendance before '
                                         'calculating'})
     if run['run_type'] in OT_RUNS:
@@ -696,7 +696,7 @@ def changes_waiting(company_id: str, ids, p: dict) -> int:
 
 def late_ot_slips(qs, before: str):
     """Approved slips dated before `before` that a locked regular run of their month did not pay (approved too late
-    for it). Slips of a month for which Hajiri ran no regular payroll (payroll outside Hajiri, or before it started)
+    for it). Slips of a month for which Empora ran no regular payroll (payroll outside Empora, or before it started)
     are not picked up, so the rule never pays out old history in one go."""
     ran = PayrollRun.objects.filter(company_id=OuterRef('employee__company_id'), run_type=RunType.REGULAR, locked_at__isnull=False,
                                     period__start_ad__lte=OuterRef('local_date'), period__end_ad__gte=OuterRef('local_date'))
@@ -878,7 +878,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
 
             # Year-to-date from every LOCKED payslip of this fiscal year, including other runs of the same period.
             y = year_to_date(emp['id'], fy.start_ad, p['start_ad'], exclude_run=run_id)
-            # Income and tax from before Hajiri ran this employee's payroll this fiscal year.
+            # Income and tax from before Empora ran this employee's payroll this fiscal year.
             ob = opening_balance(emp['id'], fy.start_year)
             if ob:
                 y['taxable'] = fx(D(y['taxable']) + D(ob['taxable']))

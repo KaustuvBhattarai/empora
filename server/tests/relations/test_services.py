@@ -356,7 +356,7 @@ def test_a_termination_stage_records_the_exit_through_the_lifecycle_module(world
     k = S.open_case(w.hr, {'employeeId': str(emp.id), 'category': 'misconduct', 'incidentDate': '2026-09-01', 'incident': 'Theft'})['id']
     term = stage_by(w, 'termination')
     assert status_of(S.decide_case, w.hr, k, {'stageId': term['id'], 'note': 'Gross misconduct'}) == 400
-    # No show-cause notice in Hajiri: HR confirms one was served outside it (Labour Act 2074 Sec 135).
+    # No show-cause notice in Empora: HR confirms one was served outside it (Labour Act 2074 Sec 135).
     with pytest.raises(ConflictError, match=r'no show-cause notice was sent: the Labour Act requires one giving the employee 7 days'):
         S.decide_case(w.hr, k, {'stageId': term['id'], 'note': 'Gross misconduct', 'lastWorkingDay': '2026-10-30'})
     assert S.decide_case(w.hr, k, {'stageId': term['id'], 'note': 'Gross misconduct', 'lastWorkingDay': '2026-10-30',

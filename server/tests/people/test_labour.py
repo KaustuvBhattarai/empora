@@ -148,7 +148,7 @@ def test_a_new_approved_version_applies_from_its_start(rules):
 def test_a_stored_value_hajiri_cannot_use_is_ignored(rules, caplog):
     bad = _version('labour.resignation_accept_days', {'days': 'fifteen'}, start=date(2026, 1, 1))
     assert labour.accept_by(date(2026, 11, 1)) is None
-    assert f'approved version {bad.pk} has a value Hajiri cannot use' in caplog.text
+    assert f'approved version {bad.pk} has a value Empora cannot use' in caplog.text
 
 
 def as_before_the_upgrade():

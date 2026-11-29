@@ -54,7 +54,7 @@ export default function FeaturesPage() {
     <Stack gap="md">
       <PageHeader
         title="Features"
-        subtitle="Switch off the parts of Hajiri your company does not use. They disappear from everyone's menu; nothing is deleted, and switching one back on brings its data back."
+        subtitle="Switch off the parts of Empora your company does not use. They disappear from everyone's menu; nothing is deleted, and switching one back on brings its data back."
         actions={
           <>
             {changed.length ? (
@@ -114,7 +114,7 @@ export default function FeaturesPage() {
         </Paper>
       ))}
       <Text size="xs" c="dimmed">
-        Attendance, leave, payroll, people, approvals and reports are the core of Hajiri and are always on.
+        Attendance, leave, payroll, people, approvals and reports are the core of Empora and are always on.
       </Text>
     </Stack>
   );

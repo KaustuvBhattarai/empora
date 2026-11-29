@@ -132,7 +132,7 @@ def test_known_and_unknown_addresses_get_the_same_answer_and_only_the_owner_gets
     assert a.status_code == 200 and a.json() == recovery_api.FORGOT_ANSWER
     assert [m.to for m in outbox.outbox] == [['sunita.rai@test.local']]
     message = outbox.outbox[0]
-    assert message.subject == 'Reset your Hajiri password' and 'within 30 minutes' in message.body
+    assert message.subject == 'Reset your Empora password' and 'within 30 minutes' in message.body
     assert message.body.count('http://testserver/reset-password#token=') == 1
     token = link_token(message)
     assert len(token) >= 40

@@ -267,7 +267,7 @@ def tax_certificate_html(co: dict, s: dict, issued_on: str) -> str:
         opening_row = ''
         if op:
             src = 'previous employer' if op['source'] == 'previous_employer' else 'earlier payroll'
-            opening_row = (f"<tr><td>Before Hajiri ({esc(src)})</td><td class=\"n\">{npr(op['gross'])}</td><td class=\"n\">{npr(op['taxable'])}</td>"
+            opening_row = (f"<tr><td>Before Empora ({esc(src)})</td><td class=\"n\">{npr(op['gross'])}</td><td class=\"n\">{npr(op['taxable'])}</td>"
                            f"<td class=\"n\" colspan=\"2\">{npr(op['retirementEmployee'])}</td><td class=\"n\" colspan=\"2\"></td><td class=\"n\">{npr(op['tds'])}</td></tr>")
         tt = s['totals']
         heads = ''.join(f"<tr><td>{esc(h['name'])}</td><td>{'Yes' if h['taxable'] else 'No'}</td><td class=\"n\">{npr(h['amount'])}</td></tr>"
@@ -305,7 +305,7 @@ def tax_certificate_html(co: dict, s: dict, issued_on: str) -> str:
                 '</tbody></table>\n'
                 '<h2>Income by head</h2><table><thead><tr><th>Head</th><th>Taxable</th><th class="n">Amount</th></tr></thead><tbody>\n'
                 + heads + '</tbody></table>\n' + comp + '\n'
-                f"<p class=\"note\">Issued on {esc(issued_on)}. Amounts in NPR. Computer-generated from the locked payroll records of {esc(co['name'])}. Figures depend on the tax rules configured in Hajiri; confirm them with your accountant.</p>\n"
+                f"<p class=\"note\">Issued on {esc(issued_on)}. Amounts in NPR. Computer-generated from the locked payroll records of {esc(co['name'])}. Figures depend on the tax rules configured in Empora; confirm them with your accountant.</p>\n"
                 '<div class="sign"><div>Prepared by</div><div>Authorised signatory</div></div></body></html>')
 
 

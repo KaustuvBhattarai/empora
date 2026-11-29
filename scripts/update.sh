@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update Hajiri to the latest version from GitHub: new Python dependencies, migrations and the BS calendar. The web
+# Update Empora to the latest version from GitHub: new Python dependencies, migrations and the BS calendar. The web
 # app's build comes with the code (server/frontend_build/); it is rebuilt here only when Node.js is installed and the
 # pulled commits changed frontend/ without a matching build.
 # Services installed with install-service.sh (or started with start.sh --daemon) are

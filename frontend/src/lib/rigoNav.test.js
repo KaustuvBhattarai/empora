@@ -68,7 +68,7 @@ describe('the HR menu laid out as RigoHR lays it out', () => {
   it("leaves Rigo's brand out of the labels", () => {
     for (const { item } of RIGO_ENTRIES) expect(item.label, item.id).not.toMatch(/rigo/i);
   });
-  it('opens a Hajiri page from every working item', () => {
+  it('opens an Empora page from every working item', () => {
     for (const { item } of RIGO_ENTRIES.filter((e) => !e.item.planned)) expect(findPage(strip(item.href)), item.href).toBeTruthy();
   });
   it('names the plan item behind every planned screen (or why there is none), with what it will do', () => {

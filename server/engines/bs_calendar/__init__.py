@@ -155,11 +155,11 @@ def shipped_month_days() -> dict[int, tuple[int, ...]]:
 
 
 def check_month_days(table: dict[int, tuple[int, ...] | list[int]]) -> dict[int, tuple[int, ...]]:
-    """A month-length table in the engine's form, or BsRangeError: the years Hajiri ships, 12 months of 29 to 32 days
+    """A month-length table in the engine's form, or BsRangeError: the years Empora ships, 12 months of 29 to 32 days
     each, 365 or 366 days a year."""
     new = {int(y): tuple(int(d) for d in months) for y, months in table.items()}
     if sorted(new) != _YEARS:
-        raise BsRangeError(f'a calendar table must cover BS {MIN_YEAR}-{MAX_YEAR}, the years Hajiri ships')
+        raise BsRangeError(f'a calendar table must cover BS {MIN_YEAR}-{MAX_YEAR}, the years Empora ships')
     for y, months in new.items():
         if len(months) != 12 or not all(29 <= d <= 32 for d in months) or sum(months) not in (365, 366):
             raise BsRangeError(f'BS {y}: 12 months of 29 to 32 days, 365 or 366 days in all (got {list(months)})')

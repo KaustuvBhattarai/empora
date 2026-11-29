@@ -6,9 +6,9 @@ import { useAccess } from '../../lib/useAccess';
 import { canOpenEntry, plannedEntry } from '../../lib/rigoNav';
 
 /**
- * A screen of the HR menu that Hajiri does not have yet (lib/rigoNav): it keeps its place in the menu, under Rigo's
+ * A screen of the HR menu that Empora does not have yet (lib/rigoNav): it keeps its place in the menu, under Rigo's
  * name, and says what it will do. The real page replaces it when it is built. Internal plan item numbers and roadmap
- * phases are not shown to the people using Hajiri (UX-007); they stay in the menu data for the team.
+ * phases are not shown to the people using Empora (UX-007); they stay in the menu data for the team.
  */
 export default function PlannedPage() {
   const { id } = useParams();
@@ -20,7 +20,7 @@ export default function PlannedPage() {
       <PageHeader title={e.item.label} subtitle={e.item.desc} />
       <EmptyState
         icon={<IconTool size={22} stroke={1.6} aria-hidden />}
-        title={e.item.notPlanned ? 'Not in Hajiri' : 'Not in Hajiri yet'}
+        title={e.item.notPlanned ? 'Not in Empora' : 'Not in Empora yet'}
         hint={e.item.notPlanned ? e.item.notPlanned : 'This screen is planned. It will open here once it is built.'}
       />
     </>

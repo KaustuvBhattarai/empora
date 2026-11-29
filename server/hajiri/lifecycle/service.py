@@ -56,7 +56,7 @@ def lifecycle_policy(company_id: str) -> dict:
 ONBOARDING = [
     ('Prepare the appointment letter and contract', 'hr', -3, 'HR', None, None),
     ('Set up the workstation, laptop and email', 'manager', -1, 'IT', None, 'Ask IT for a laptop, an email address and access to the tools the role needs.'),
-    ('Create the Hajiri sign-in and assign a shift', 'hr', 0, 'HR', '/settings/users', None),
+    ('Create the Empora sign-in and assign a shift', 'hr', 0, 'HR', '/settings/users', None),
     ('Enrol fingerprint or face on the attendance terminal', 'hr', 0, 'HR', None, None),
     ('Complete your profile and bank details', 'employee', 0, None, '/me/profile', 'Check your contact details, emergency contact and bank account.'),
     ('Upload your citizenship, PAN and academic certificates', 'employee', 1, None, '/me/profile/documents', None),

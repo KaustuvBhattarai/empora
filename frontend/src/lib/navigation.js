@@ -64,7 +64,7 @@ export const ROUTE_GUARDS = [
   { path: '/settings', rule: HR },
   { path: '/payroll', rule: PAYROLL },
   { path: '/contractors', rule: CONTRACTORS },
-  // Screens of the HR menu that Hajiri does not have yet (lib/rigoNav): each also follows its module's rule.
+  // Screens of the HR menu that Empora does not have yet (lib/rigoNav): each also follows its module's rule.
   { path: '/planned', rule: { roles: STAFF_ROLES } },
 ];
 
@@ -1169,7 +1169,7 @@ export const ACCOUNT = {
         {
           path: '/me/profile/appearance',
           label: 'Appearance',
-          description: 'How Hajiri looks for you on this device: light, dark or pitch black, the accent colour and the background.',
+          description: 'How Empora looks for you on this device: light, dark or pitch black, the accent colour and the background.',
           keywords: ['appearance', 'theme', 'dark mode', 'pitch black', 'black', 'background', 'wallpaper', 'accent', 'colour', 'color'],
         },
         {
@@ -1182,7 +1182,7 @@ export const ACCOUNT = {
         {
           path: '/me/profile/privacy',
           label: 'Privacy & my data',
-          description: 'The data Hajiri holds about you, and how to get a copy.',
+          description: 'The data Empora holds about you, and how to get a copy.',
           rule: { employee: true },
           keywords: ['privacy', 'my data', 'download my data'],
         },
@@ -1196,7 +1196,7 @@ export const ACCOUNT = {
         {
           path: '/me/notifications',
           label: 'Notifications',
-          description: 'Everything Hajiri told you about.',
+          description: 'Everything Empora told you about.',
           keywords: ['alerts', 'inbox', 'messages'],
         },
       ],

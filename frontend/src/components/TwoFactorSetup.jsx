@@ -10,11 +10,11 @@ export function RecoveryCodes({ codes, onDone, doneLabel = 'I have saved these c
   const text = codes.join('\n');
   const download = () => {
     const url = URL.createObjectURL(
-      new Blob([`Hajiri recovery codes\nEach code works once. Keep them somewhere safe.\n\n${text}\n`], { type: 'text/plain' }),
+      new Blob([`Empora recovery codes\nEach code works once. Keep them somewhere safe.\n\n${text}\n`], { type: 'text/plain' }),
     );
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'hajiri-recovery-codes.txt';
+    a.download = 'empora-recovery-codes.txt';
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
@@ -88,7 +88,7 @@ export function TwoFactorSetup({ onEnabled }) {
       <Stack gap="sm">
         <Text size="sm" c="dimmed">
           You need an authenticator app on your phone, such as Google Authenticator, Microsoft Authenticator or 2FAS. After your password,
-          Hajiri will ask for the 6-digit code the app shows.
+          Empora will ask for the 6-digit code the app shows.
         </Text>
         {error ? (
           <Alert color="red" variant="light" role="alert">

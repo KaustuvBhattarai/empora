@@ -25,7 +25,7 @@ export function newPasswordProblem(next, again) {
 export function resetError(e) {
   const status = e?.status;
   const msg = String(e?.message ?? '');
-  if (status === 0) return { message: 'Hajiri cannot be reached right now. Check your internet connection and try again.' };
+  if (status === 0) return { message: 'Empora cannot be reached right now. Check your internet connection and try again.' };
   if (status === 429) return { message: 'Too many attempts from this network. Wait 15 minutes, then try again.' };
   if (/no longer works/i.test(msg))
     return {
@@ -34,7 +34,7 @@ export function resetError(e) {
       restart: true,
     };
   if (status === 404) return { message: 'Resetting your password by email is not available here. Ask your HR team to reset it for you.' };
-  if (status >= 500) return { message: 'Hajiri had a problem on the server. Try again in a moment.' };
+  if (status >= 500) return { message: 'Empora had a problem on the server. Try again in a moment.' };
   return { message: sentence(msg) || 'That did not work. Try again.' };
 }
 

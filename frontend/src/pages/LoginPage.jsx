@@ -144,7 +144,7 @@ export default function LoginPage() {
           <AuthHeading title="Two-step sign-in" icon={<IconShieldLock size={26} stroke={1.6} />}>
             {useRecovery
               ? 'Type one of the recovery codes you saved when you turned on two-step sign-in. Each code works once.'
-              : 'Open your authenticator app and type the 6-digit code it shows for Hajiri.'}
+              : 'Open your authenticator app and type the 6-digit code it shows for Empora.'}
           </AuthHeading>
           <ErrorNote>{error}</ErrorNote>
           {useRecovery ? (
@@ -204,10 +204,10 @@ export default function LoginPage() {
   return (
     <AuthLayout title="Sign in">
       <form className="hj-auth-form" onSubmit={submit}>
-        <AuthHeading title="Sign in to Hajiri">
+        <AuthHeading title="Sign in to Empora">
           {byCode
-            ? 'Use your employee code and the PIN HR gave you, or your Hajiri password.'
-            : 'Use your work email and your Hajiri password.'}
+            ? 'Use your employee code and the PIN HR gave you, or your Empora password.'
+            : 'Use your work email and your Empora password.'}
         </AuthHeading>
         {ENDED[loc.state?.reason] && !error ? (
           <Alert role="status" color="blue" variant="light" icon={<IconClockHour4 size={18} stroke={1.8} />}>

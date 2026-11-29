@@ -35,14 +35,14 @@ import { PersonAvatar } from '../../components/people/PersonAvatar';
 const ROLES = ['admin', 'hr', 'manager', 'employee', 'payroll_admin', 'attendance_admin', 'recruiter', 'executive'];
 const ROLE_OPTIONS = ROLES.map((r) => ({ value: r, label: ROLE_LABEL[r] }));
 
-/** What HR hands over after a password reset: shown once, never kept by Hajiri or e-mailed. */
+/** What HR hands over after a password reset: shown once, never kept by Empora or e-mailed. */
 function ResetSecret({ result }) {
   const temporary = result.method === 'temporary';
   const secret = temporary ? result.temporaryPassword : result.resetUrl;
   return (
     <Stack gap="sm">
       <Alert color="yellow" variant="light" radius="md">
-        Shown only now. Hajiri does not keep it and does not send it anywhere, so give it to {result.user.name} in person or by a message
+        Shown only now. Empora does not keep it and does not send it anywhere, so give it to {result.user.name} in person or by a message
         only they can read.
       </Alert>
       <Text size="sm" fw={500}>

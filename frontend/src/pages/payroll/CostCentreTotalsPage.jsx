@@ -48,7 +48,7 @@ export default function CostCentreTotalsPage() {
       />
       {unrecorded ? (
         <Alert color="gray" variant="light">
-          Some payslips were calculated before Hajiri kept the cost centre on each payslip. Calculate the run again (while it is not locked)
+          Some payslips were calculated before Empora kept the cost centre on each payslip. Calculate the run again (while it is not locked)
           to place them.
         </Alert>
       ) : null}

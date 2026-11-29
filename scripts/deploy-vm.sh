@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# deploy-vm.sh — one-command Docker deploy of Hajiri for an internal preview on a single VM.
+# deploy-vm.sh — one-command Docker deploy of Empora for an internal preview on a single VM.
 #
 #   git clone <your-private-repo> hajiri && cd hajiri && ./scripts/deploy-vm.sh
 #
@@ -30,7 +30,7 @@ CREDS_FILE="$ROOT/.admin-credentials"
 COMPOSE=(docker compose -f infra/docker-compose.yml --env-file "$ENV_FILE" --profile tls)
 
 # ---------------------------------------------------------------- preflight
-[ -f infra/docker-compose.yml ] || { echo "ERROR: run this from inside the Hajiri repo." >&2; exit 1; }
+[ -f infra/docker-compose.yml ] || { echo "ERROR: run this from inside the Empora repo." >&2; exit 1; }
 command -v docker >/dev/null || { echo "ERROR: docker is not installed." >&2; exit 1; }
 docker compose version >/dev/null 2>&1 || { echo "ERROR: 'docker compose' plugin is missing." >&2; exit 1; }
 
@@ -125,7 +125,7 @@ fi
 # ---------------------------------------------------------------- done
 cat <<EOF
 
-Hajiri is up.
+Empora is up.
 
   Open (inside this network):  https://$SITE_ADDRESS
   (First visit shows a certificate warning because the cert is from Caddy's local CA —

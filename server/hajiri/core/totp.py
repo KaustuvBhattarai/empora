@@ -62,7 +62,7 @@ def match_totp(secret_b32: str, code: str, seconds: float | None = None) -> int 
     return None
 
 
-def otpauth_uri(secret_b32: str, account: str, issuer: str = 'Hajiri') -> str:
+def otpauth_uri(secret_b32: str, account: str, issuer: str = 'Empora') -> str:
     """otpauth:// address for the QR code an authenticator app scans."""
     q = lambda s: quote(s, safe="-_.!~*'()")  # encodeURIComponent
     return (f'otpauth://totp/{q(issuer)}:{q(account)}?secret={secret_b32}&issuer={q(issuer)}'

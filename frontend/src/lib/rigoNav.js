@@ -3,7 +3,7 @@
  *
  * Shape (lib/rigoMenu.data.js, kept in step with docs/rigo-parity/menu-map.md): modules (Core HR, Leave & Time,
  * Payroll, …) → areas (Overview, Operation, Options; Shift Schedule has its own tabs) → groups (Rigo's headings) →
- * items. An item either opens a Hajiri page (`to`) or, when Hajiri does not have that screen yet, a "planned" page
+ * items. An item either opens an Empora page (`to`) or, when Empora does not have that screen yet, a "planned" page
  * that names the plan item building it (`plan`). Several items may open the same page.
  *
  * This is a layer over lib/navigation: the pages, their addresses and access rules stay there, so an item is shown
@@ -248,7 +248,7 @@ export function rigoSearchEntries(ctx) {
     label: item.label,
     group: module.label,
     where: [area.label, group.label].filter(Boolean).join(' · '),
-    description: item.planned ? `${item.desc ?? ''} Not in Hajiri yet.`.trim() : (item.desc ?? ''),
+    description: item.planned ? `${item.desc ?? ''} Not in Empora yet.`.trim() : (item.desc ?? ''),
     icon: module.icon,
     // Rigo's own wording stays searchable ("Employee List" finds "Employee list"; the palette ignores case anyway).
     keywords: [item.rigoLabel, module.label, area.label, group.label, ...(item.keywords ?? [])].filter(Boolean),

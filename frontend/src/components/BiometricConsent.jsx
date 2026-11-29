@@ -12,7 +12,7 @@ const MODALITIES = [
 
 /** How a consent was given (consent_record.method). */
 export const CONSENT_METHOD = {
-  self: 'Given by the employee in Hajiri',
+  self: 'Given by the employee in Empora',
   paper: 'Signed paper form',
   legacy: 'Recorded by HR before signed forms were required',
 };
@@ -54,7 +54,7 @@ const TITLES = {
 function printNotice(notice) {
   const w = window.open('', '_blank');
   if (!w) {
-    toast.err(new Error('Allow pop-ups for Hajiri to print the notice.'));
+    toast.err(new Error('Allow pop-ups for Empora to print the notice.'));
     return;
   }
   const d = w.document;
@@ -81,7 +81,7 @@ function printNotice(notice) {
   }
   add('p', `Notice version ${notice.version}`);
   add('p', 'Employee name: ______________________________   Employee code: ____________');
-  add('p', 'I have read this notice and agree that Hajiri stores my   [ ] face   [ ] fingerprint   template for attendance.');
+  add('p', 'I have read this notice and agree that Empora stores my   [ ] face   [ ] fingerprint   template for attendance.');
   add('p', 'Signature: ______________________________   Date: ____________');
   w.print();
 }
@@ -181,7 +181,7 @@ export function BiometricConsentModal({ opened, onClose, employeeId, notice, pap
             <Checkbox
               checked={agreed}
               onChange={(e) => setAgreed(e.currentTarget.checked)}
-              label={`I have read this notice and agree that Hajiri stores my ${modality} template for attendance. I can withdraw at any time.`}
+              label={`I have read this notice and agree that Empora stores my ${modality} template for attendance. I can withdraw at any time.`}
             />
           )}
           <Button onClick={submit} loading={busy} disabled={paper ? !form : !agreed} style={{ alignSelf: 'flex-end' }}>

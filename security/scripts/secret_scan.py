@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Secret scan for the Hajiri repository. Standard library only, so it runs before Gitleaks is installed.
+"""Secret scan for the Empora repository. Standard library only, so it runs before Gitleaks is installed.
 
   secret_scan.py --staged     lines added in the staged changes, plus staged files whose names mark them as secrets
                               (the pre-commit hook, security/git-hooks/pre-commit)
   secret_scan.py --all        every tracked file in the working tree (CI and security/scripts/security-checks.sh)
   secret_scan.py FILE...      the named files
 
-The patterns are in security/secret-patterns.json, plus the Hajiri-specific shapes below. Gitleaks runs as a second,
+The patterns are in security/secret-patterns.json, plus the Empora-specific shapes below. Gitleaks runs as a second,
 independent scanner where it is installed (.gitleaks.toml).
 
 Findings name the file, line and rule; the value itself is never printed. To accept a documented test fixture, put
@@ -31,11 +31,11 @@ SECRET_FILE_NAMES = (".env", ".env.*", "*.env", ".envrc", ".admin-credentials", 
 SKIP_PATHS = ("server/frontend_build/", "frontend/package-lock.json", "node_modules/")
 # Values that only ever appear as placeholders in documentation and local defaults.
 PLACEHOLDERS = re.compile(r"^(<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|x+|\*+|\.+|change-?me|changeit|password|passw0rd|"
-                          r"secret|s3cr3t|s3cret|example|hajiri|postgres|admin|test|dummy|placeholder|redacted)$", re.I)
+                          r"secret|s3cr3t|s3cret|example|hajiri|empora|postgres|admin|test|dummy|placeholder|redacted)$", re.I)
 FIXTURE_PREFIX = re.compile(r"^(test|dummy|fake|example|sample|dev|insecure|not-?a-?real|changeme|correct-horse)[-_]", re.I)
 IDENTIFIER = re.compile(r"^[A-Z][A-Z0-9_]+$")  # the name of another setting, not a value
 ASSIGNMENT_RULES = ("url_password", "secret_assignment", "hajiri_env_secret", "bearer")
-EXTRA = [  # Hajiri-specific shapes the generic patterns would miss
+EXTRA = [  # Empora-specific shapes the generic patterns would miss
     {"id": "hajiri_env_secret", "group": 2, "min_entropy": 3.0,
      "regex": r"\b(DATA_ENCRYPTION_KEY|PASSWORD_PEPPER|DJANGO_SECRET_KEY|SECRET_KEY|[A-Z_]*COMM_KEY|[A-Z_]*PAIRING_"
               r"(?:CODE|SECRET))\s*[=:]\s*[\"']?([A-Za-z0-9+/=_.~-]{16,})"},

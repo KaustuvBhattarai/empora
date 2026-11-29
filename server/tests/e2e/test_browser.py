@@ -1,4 +1,4 @@
-"""The React app in a real browser against a running Hajiri (pytest + Playwright).
+"""The React app in a real browser against a running Empora (pytest + Playwright).
 
 Skipped unless HAJIRI_E2E_URL is set. Set up a throwaway database first (never the live one):
 

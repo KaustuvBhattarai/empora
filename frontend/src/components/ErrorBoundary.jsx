@@ -55,11 +55,11 @@ export function CrashPanel({ error, reference, onRetry, full }) {
         {stale ? <IconRefresh size={22} stroke={1.8} /> : <IconAlertTriangle size={22} stroke={1.8} />}
       </ThemeIcon>
       <Title order={1} fz={22} mt={4}>
-        {stale ? 'A new version of Hajiri is ready' : 'This page could not be shown'}
+        {stale ? 'A new version of Empora is ready' : 'This page could not be shown'}
       </Title>
       <Text c="dimmed" size="sm" maw={480}>
         {stale
-          ? 'Hajiri was updated while this page was open. Reload to continue with the new version.'
+          ? 'Empora was updated while this page was open. Reload to continue with the new version.'
           : 'Something went wrong while showing this page. It has been reported. You can try again, or go to your home page and carry on from there.'}
       </Text>
       {reference && !stale ? (

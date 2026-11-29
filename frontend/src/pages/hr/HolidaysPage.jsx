@@ -237,10 +237,10 @@ function OfficialList({ year, q, onImport, importing, onApply, applying }) {
     return (
       <Paper withBorder p="md">
         <Text size="sm" fw={600}>
-          No official list for {year} in Hajiri
+          No official list for {year} in Empora
         </Text>
         <Text size="sm" c="dimmed">
-          Hajiri ships a year's list only once it has been read from the Nepal Rajpatra (Ministry of Home Affairs). Lists available:{' '}
+          Empora ships a year's list only once it has been read from the Nepal Rajpatra (Ministry of Home Affairs). Lists available:{' '}
           {d.years.join(', ') || 'none'}. Add the days your company observes with Add holiday.
         </Text>
       </Paper>

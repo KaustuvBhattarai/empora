@@ -4,4 +4,4 @@ from django.apps import AppConfig
 class DemoConfig(AppConfig):
     name = 'demo'
     label = 'demo'
-    verbose_name = 'Hajiri demo data'
+    verbose_name = 'Empora demo data'

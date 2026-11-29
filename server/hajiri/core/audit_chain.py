@@ -314,7 +314,7 @@ def write_anchor(now: datetime, *, using: str = 'default', path: str | None = No
             f.flush()
             os.fsync(f.fileno())
     if emails:
-        body = (f"Hajiri audit log head on {a['at']}:\n\n  row id  {a['headId']}\n  rows    {a['rows']}\n"
+        body = (f"Empora audit log head on {a['at']}:\n\n  row id  {a['headId']}\n  rows    {a['rows']}\n"
                 f"  hash    {a['rowHash']}\n  MAC     {a['rowMac']}\n\nKeep this e-mail. If a later check finds this row "
                 'missing or changed, the audit log was cut short or rewritten (docs/security/AUDIT_CHAIN.md).')
         _email(emails, 'audit.anchor', f"Audit log anchor {a['at'][:10]}", body, a)

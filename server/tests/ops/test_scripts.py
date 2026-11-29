@@ -154,7 +154,7 @@ def test_compose_runs_web_worker_and_gateway_from_one_image():
         assert f'command: ["{svc}"]' in block and 'profiles: ["split"]' in block and f'HAJIRI_SERVICE: {svc}' in block
     assert '--profile split' in text and '--scale worker=0' in text
     docker = (REPO / 'infra' / 'docker' / 'Dockerfile').read_text()
-    assert docker.startswith('# Hajiri in one image') and 'FROM python:3.13-' in docker
+    assert docker.startswith('# Empora in one image') and 'FROM python:3.13-' in docker
     ignore = (REPO / 'infra' / 'docker' / 'Dockerfile.dockerignore').read_text().split()
     for pattern in ('**/.env', '**/gateway.env', '**/.venv', '.git'):
         assert pattern in ignore

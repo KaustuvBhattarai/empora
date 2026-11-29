@@ -203,7 +203,7 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
     emps = active_employees(company_id, p, {'params': {'employeeIds': [employee_id]}})
     emp = emps[0] if emps else None
     if not emp or not emp['assignment']:
-        return {'reason': 'The salary is not set up in Hajiri yet, so tax cannot be estimated.'}
+        return {'reason': 'The salary is not set up in Empora yet, so tax cannot be estimated.'}
     components = components_for(company_id, str(emp['assignment']['structure_version_id']))
     policy = payroll_policy(company_id)
     rules, _ = resolve_rules(p['end_ad'])

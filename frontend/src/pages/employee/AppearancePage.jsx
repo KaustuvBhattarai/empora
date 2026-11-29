@@ -47,7 +47,7 @@ function Choice({ name, value, checked, onChoose, label, hint, children, classNa
 }
 
 /**
- * Appearance (My profile): how Hajiri looks for this person on this device. The look (light, dark, pitch black or the
+ * Appearance (My profile): how Empora looks for this person on this device. The look (light, dark, pitch black or the
  * device's), the accent colour, and the background behind the glass: a built-in one or a picture of their own. All of
  * it is kept in this browser (lib/appearance): nothing is sent to the server, and nobody else's view changes.
  */
@@ -81,7 +81,7 @@ export default function AppearancePage() {
 
   return (
     <Stack gap="lg">
-      <PageHeader title="Appearance" subtitle="How Hajiri looks for you on this device. Nobody else's view changes." />
+      <PageHeader title="Appearance" subtitle="How Empora looks for you on this device. Nobody else's view changes." />
 
       <Paper withBorder p="lg">
         <SectionTitle hint="Pitch black is the dark look with a true black page.">Look</SectionTitle>
@@ -149,7 +149,7 @@ export default function AppearancePage() {
               Your own picture
             </Text>
             <Text size="sm" c="dimmed">
-              A JPEG, PNG, WebP or AVIF up to 20 MB. It stays in this browser and is never uploaded; Hajiri makes a smaller copy and drops
+              A JPEG, PNG, WebP or AVIF up to 20 MB. It stays in this browser and is never uploaded; Empora makes a smaller copy and drops
               any location stored in the file.
             </Text>
           </div>

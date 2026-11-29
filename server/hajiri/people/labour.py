@@ -117,7 +117,7 @@ SHIPPED = [
     {**_FROM, 'key': 'labour.show_cause_days', 'value': {'days': 7},
      'note': ('Labour Act 2074 Sec 135: before any punishment for misconduct, a notice giving seven days to submit a '
               'clarification, stating the facts and the possible punishment. A shorter show-cause deadline is refused; an '
-              'action decided with no notice in Hajiri, or before the deadline, needs HR to confirm the employee had the '
+              'action decided with no notice in Empora, or before the deadline, needs HR to confirm the employee had the '
               'chance to explain.')},
     {**_FROM, 'key': 'labour.discipline_months', 'value': {'startWithin': 2, 'decideWithin': 3},
      'note': ('Labour Act 2074 Sec 137: action within two months of learning of the misconduct, decided within three months '
@@ -239,7 +239,7 @@ def rule(key: str, on: date | None = None) -> dict | None:
     if not row:
         return None
     if rule_value_issues(key, row['value']):
-        log.warning('labour rule %s: approved version %s has a value Hajiri cannot use; the rule is not applied', key, row['id'])
+        log.warning('labour rule %s: approved version %s has a value Empora cannot use; the rule is not applied', key, row['id'])
         return None
     m = META[key]
     return {'key': key, 'value': _ints(row['value']), 'act': ACT, 'section': m['section'], 'summary': m['summary'],

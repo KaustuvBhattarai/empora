@@ -74,7 +74,7 @@ export default function PrivacyRetentionPage() {
       />
 
       <Alert color="yellow" variant="light" title="Horizons to confirm">
-        The periods below are the recommendations in the implementation plan, not statutes Hajiri has verified. Confirm them with your legal
+        The periods below are the recommendations in the implementation plan, not statutes Empora has verified. Confirm them with your legal
         adviser before signing off.
       </Alert>
 

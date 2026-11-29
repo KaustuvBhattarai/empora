@@ -1,4 +1,4 @@
-# Hajiri · हाजिरी
+# Empora
 
 Self-hosted multi-biometric attendance, HR and payroll platform for companies in Nepal: a Django 6 JSON API, a
 background worker and a device gateway in `server/`, and a React web app (plain JavaScript, Mantine, Vite) in
@@ -66,7 +66,7 @@ secrets are kept.
 
 ### Moving from the TypeScript stack
 
-Hajiri was first built as a TypeScript monorepo (`apps/api`, `apps/web`, `apps/gateway`, `packages/*`); that stack has
+Empora was first built as a TypeScript monorepo (`apps/api`, `apps/web`, `apps/gateway`, `packages/*`); that stack has
 been removed and the app reads only `server/.env` and `server/gateway.env`. An install that ran it keeps its database and
 must keep its secrets:
 
@@ -144,7 +144,7 @@ readable by the owner only. Never commit them.
 | `TASK_WORKERS` | with `WORKER_MODE=split`, how many task-worker processes to run (default 1) |
 | `LOG_LEVEL` | `info` (also `debug`, `warn`, `error`) |
 | `SMTP_URL` | outgoing email through Django's SMTP backend (`smtp://user:password@host:587`); without it nothing is sent and the log names only the masked recipients (whole messages only with `DEBUG`). Also turns on "Forgot password?" on the sign-in page ([Sign-in protection](#sign-in-protection)) |
-| `PUBLIC_URL` | optional: the address people open Hajiri at (`https://hr.example.com`), used in e-mailed password reset links. Unset: the address the request came to, which needs every `ALLOWED_HOSTS` entry to be an exact host name |
+| `PUBLIC_URL` | optional: the address people open Empora at (`https://hr.example.com`), used in e-mailed password reset links. Unset: the address the request came to, which needs every `ALLOWED_HOSTS` entry to be an exact host name |
 | `CLAMAV_URL` | optional virus scan of every upload by a ClamAV daemon you run (`tcp://127.0.0.1:3310` or `unix:///run/clamav/clamd.ctl`); when set, uploads are refused while it finds something or cannot be reached. Off when empty |
 | `SMS_WEBHOOK_URL`, `EMAIL_WEBHOOK_URL`, `PUSH_WEBHOOK_URL`, `WEBHOOK_URL` | outgoing SMS, e-mail (without `SMTP_URL`), push and generic notifications through a webhook bridge: `https://` only, see [Notification webhooks](#notification-webhooks) |
 | `SMS_WEBHOOK_SECRET`, `EMAIL_WEBHOOK_SECRET`, `PUSH_WEBHOOK_SECRET`, `WEBHOOK_SECRET` | the signing secret of each webhook (a long random value, different for each) |
@@ -197,7 +197,7 @@ HTTPS before real use:
 
 `HTTPS_ONLY=true` turns on Secure cookies, the redirect from HTTP, HSTS for one hour (raise `SECURE_HSTS_SECONDS` once
 everything works) and trust in the proxy's `X-Forwarded-Proto`. With it (and `DJANGO_DEBUG=false`, a long
-`DJANGO_SECRET_KEY`), `manage.py check --deploy` reports only `security.W003` (by design: Hajiri checks each cookie
+`DJANGO_SECRET_KEY`), `manage.py check --deploy` reports only `security.W003` (by design: Empora checks each cookie
 write's `Origin` or `Sec-Fetch-Site` instead of Django's CSRF token), the HSTS subdomain and preload notes
 (`security.W005`, `W021`: set `SECURE_HSTS_INCLUDE_SUBDOMAINS` and `SECURE_HSTS_PRELOAD` deliberately, for a public
 domain only) and drf-spectacular schema notes. `manage.py check` warns (`hajiri.W001`) when `X-Forwarded-Proto` is
@@ -257,7 +257,7 @@ not followed. A refused address fails each delivery with the reason, and `manage
 
 ## Groups of companies
 
-Hajiri can run several companies of one group (a holding company and its sister companies) from one install, one
+Empora can run several companies of one group (a holding company and its sister companies) from one install, one
 database and one sign-in. Each company keeps its own people, attendance, leave, payroll, documents and settings;
 nothing of one company is visible from another, except in the group views below and only to the people allowed there.
 

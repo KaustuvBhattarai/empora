@@ -1,4 +1,4 @@
-# Hajiri in one image; the compose file runs it as web, worker and gateway (or, with the split profile,
+# Empora in one image; the compose file runs it as web, worker and gateway (or, with the split profile,
 # a scheduler and task workers in place of the worker).
 # Build context: repository root.
 #   docker build -f infra/docker/Dockerfile -t hajiri .

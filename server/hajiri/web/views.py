@@ -17,7 +17,7 @@ from django.http import HttpResponse, JsonResponse
 _index_lock = threading.Lock()
 _index_cache: dict[str, tuple[float, bytes]] = {}
 
-NOT_BUILT = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Hajiri</title>
+NOT_BUILT = """<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Empora</title>
 <meta name="viewport" content="width=device-width, initial-scale=1"></head>
 <body style="font-family:system-ui,sans-serif;max-width:640px;margin:64px auto;padding:0 16px;line-height:1.5">
 <h1 style="font-size:20px">The web app has not been built</h1>

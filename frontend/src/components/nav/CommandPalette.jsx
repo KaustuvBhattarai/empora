@@ -65,7 +65,7 @@ export function CommandPalette() {
       onClick: () => nav(a.path),
       leftSection: <IconBolt size={18} stroke={1.6} aria-hidden />,
     }));
-    // The HR menu's items under Rigo's names first (Salary Processing, Daily Attendance), then every page by Hajiri's.
+    // The HR menu's items under Rigo's names first (Salary Processing, Daily Attendance), then every page by Empora's.
     const pages = [...rigoSearchEntries(ctx), ...searchEntries(ctx)].map((e) => {
       const Icon = navIcon(e.icon);
       return {

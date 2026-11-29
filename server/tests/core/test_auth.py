@@ -100,7 +100,7 @@ def _code(secret: str, offset_steps: int = 0) -> str:
 
 def test_two_step_enrolment_login_and_replay(user):
     setup = auth.begin_setup(user)
-    assert setup['otpauth_uri'].startswith('otpauth://totp/Hajiri:sita%40example.com?secret=')
+    assert setup['otpauth_uri'].startswith('otpauth://totp/Empora:sita%40example.com?secret=')
     codes = auth.confirm_setup(user, _code(setup['secret']))
     assert len(codes) == 10
 

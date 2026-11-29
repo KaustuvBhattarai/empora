@@ -25,7 +25,7 @@ import { fmtMoney, safeAdToBs, todayNpt } from '../../../lib/format';
 import { toast } from '../../../lib/toast';
 import { useQuery } from '../../../lib/useQuery';
 
-const SOURCE = { previous_employer: 'Previous employer', go_live: 'Before Hajiri', other: 'Other' };
+const SOURCE = { previous_employer: 'Previous employer', go_live: 'Before Empora', other: 'Other' };
 const empty = (fy) => ({
   employeeId: '',
   fiscalYearStart: fy,
@@ -42,7 +42,7 @@ const empty = (fy) => ({
 const TEMPLATE =
   'emp_code,fiscal_year_start,gross,taxable,tds_paid,retirement_employee,retirement_employer,festival_paid,months,source,note\n';
 
-/** HR: income and tax a person had this fiscal year before Hajiri paid them, so the yearly tax is projected correctly. */
+/** HR: income and tax a person had this fiscal year before Empora paid them, so the yearly tax is projected correctly. */
 export default function OpeningBalancesPage() {
   const bs = safeAdToBs(todayNpt());
   const curFy = bs ? (bs.month >= 4 ? bs.year : bs.year - 1) : 2083;
@@ -109,7 +109,7 @@ export default function OpeningBalancesPage() {
     <Stack gap="lg">
       <PageHeader
         title="Opening balances"
-        subtitle="Pay and tax from earlier in the fiscal year that Hajiri did not pay: a previous employer for someone who joined mid-year, or months paid by the old system before go-live. They are added to year-to-date so each person's yearly tax is right."
+        subtitle="Pay and tax from earlier in the fiscal year that Empora did not pay: a previous employer for someone who joined mid-year, or months paid by the old system before go-live. They are added to year-to-date so each person's yearly tax is right."
         actions={
           <>
             <Select
@@ -231,7 +231,7 @@ export default function OpeningBalancesPage() {
                 allowDeselect={false}
                 data={Object.entries(SOURCE).map(([value, label]) => ({ value, label }))}
               />
-              {num('gross', 'Gross pay', 'Everything paid in the year before Hajiri')}
+              {num('gross', 'Gross pay', 'Everything paid in the year before Empora')}
               {num('taxable', 'Taxable pay', "Including the employer's SSF/PF share if it was taxed")}
               {num('tdsPaid', 'Tax deducted (TDS and SST)')}
               <NumberInput

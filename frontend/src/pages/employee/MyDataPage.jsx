@@ -34,7 +34,7 @@ export default function MyDataPage() {
     <Stack gap="lg">
       <PageHeader
         title="My data and privacy"
-        subtitle="What Hajiri stores about you, who can see it, and how to take it with you."
+        subtitle="What Empora stores about you, who can see it, and how to take it with you."
         actions={
           employeeId ? (
             <Button

@@ -1,5 +1,5 @@
 """
-One careers site per company. Companies of a group share one Hajiri, so the address names the company:
+One careers site per company. Companies of a group share one Empora, so the address names the company:
 /careers/<code> and /careers/<code>/<job id> for people, /api/v1/public/careers/companies/<code>/jobs... for other
 sites. Under a company's address only that company's open jobs exist; the TS addresses (?company=CODE, a bare job
 id) keep working.

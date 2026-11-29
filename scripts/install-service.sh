@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install Hajiri as always-on services: start at boot, restart on crash.
+# Install Empora as always-on services: start at boot, restart on crash.
 #   macOS: launchd user agents  (~/Library/LaunchAgents/com.hajiri.{web,worker,gateway}.plist)
 #   Linux: systemd units        (/etc/systemd/system/hajiri-{web,worker,gateway}.service)
 # With WORKER_MODE=split in server/.env the worker unit is replaced by a scheduler unit and TASK_WORKERS task-worker
@@ -67,7 +67,7 @@ else
     after="network-online.target postgresql.service"; [ "$s" = web ] || after="$after hajiri-web.service"
     sudo tee "$file" >/dev/null <<UNIT
 [Unit]
-Description=Hajiri $s
+Description=Empora $s
 After=$after
 Wants=postgresql.service
 
@@ -85,7 +85,7 @@ TimeoutStopSec=30
 StandardOutput=append:$LOG_DIR/$s.log
 StandardError=append:$LOG_DIR/$s.log
 # Sandboxing (SEC-B-19): no privilege gain, a private /tmp and /dev, new files readable by this user only, system
-# directories read-only, and no kernel, clock or namespace changes. Hajiri writes only under $ROOT.
+# directories read-only, and no kernel, clock or namespace changes. Empora writes only under $ROOT.
 NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes

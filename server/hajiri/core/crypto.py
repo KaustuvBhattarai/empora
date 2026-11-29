@@ -349,7 +349,7 @@ def recovery_hash_candidates(user_id: str, normalised_code: str) -> list[str]:
             sha256_hex(f'recovery:{user_id}:{normalised_code}')]
 
 
-_COMMON = {'password1234', 'hajiri123456', '123456789012', 'qwertyuiop12'}
+_COMMON = {'password1234', 'hajiri123456', 'empora123456', '123456789012', 'qwertyuiop12'}
 # Django ships the 20,000 most common passwords of large breaches (django/contrib/auth/common-passwords.txt.gz).
 _BUILT_IN_BLOCKLIST = Path(__import__('django.contrib.auth', fromlist=['auth']).__file__).parent / 'common-passwords.txt.gz'
 # Keyboard and number runs, read forwards or backwards and repeated: '123456789012', 'qwertyuiopas', 'zyxwvutsrqpo'.

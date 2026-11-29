@@ -22,12 +22,12 @@ export function useCanOpen() {
 }
 
 /**
- * Sets the browser tab title: "Approvals · Hajiri" (audit 03 NAV-10). Without a title it leaves the one the layout set
+ * Sets the browser tab title: "Approvals · Empora" (audit 03 NAV-10). Without a title it leaves the one the layout set
  * from the menu.
  */
 export function useDocumentTitle(title, deps = []) {
   useEffect(() => {
     if (typeof document === 'undefined' || !title) return;
-    document.title = `${title} · Hajiri`;
+    document.title = `${title} · Empora`;
   }, [title, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps
 }

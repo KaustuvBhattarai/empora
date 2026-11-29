@@ -155,7 +155,7 @@ def executive(user: AuthUser, today: str | None = None) -> dict:
 # ---------------------------------------------------------------- the workforce (Rigo's HR dashboard)
 
 # Rigo's "Employee requests" card, in its order: each row counts pending approvals of these kinds (Rigo's Allowance
-# and Critical Data Change have no Hajiri counterpart and are left out).
+# and Critical Data Change have no Empora counterpart and are left out).
 REQUEST_ROWS = (
     ('leave', 'Leave', ('leave_request',)),
     ('overtime', 'Overtime', ('ot_request',)),
