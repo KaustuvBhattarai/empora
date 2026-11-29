@@ -3392,3 +3392,22 @@ body:has(.hj-tabbar) .mantine-Notifications-root[data-position^='bottom'] {
     animation: none;
   }
 }
+
+/* A day of the My attendance calendar: room for the date on a desk, tighter on a phone so seven columns fit. */
+.hj-cal-cell {
+  padding: 6px 8px;
+  min-width: 0;
+}
+@media (max-width: 36em) {
+  .hj-cal-cell {
+    padding: 5px 2px;
+  }
+  .hj-cal-cell .hj-day[data-today] {
+    padding: 0 3px;
+  }
+  /* The English date always under the Nepali day, so every cell keeps one rhythm. */
+  .hj-cal-cell > .mantine-Group-root:first-child {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

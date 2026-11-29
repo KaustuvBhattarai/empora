@@ -313,7 +313,8 @@ export default function MyAttendancePage() {
       <LatePenaltyNote bsYear={ym.year} bsMonth={ym.month} />
 
       <Paper withBorder p="sm" style={{ overflowX: 'auto' }}>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(44px, 1fr))', gap: 4, minWidth: 320 }}>
+        {/* Seven columns fit a 320 px phone without scrolling sideways; a day stays a tall target (72 px). */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(32px, 1fr))', gap: 'clamp(3px, 1vw, 4px)' }}>
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => (
             <Text
               key={d}
@@ -343,11 +344,11 @@ export default function MyAttendancePage() {
                   setCorrect(false);
                 }}
                 disabled={!c.inMonth}
+                className="hj-cal-cell"
                 // Named by what it shows (WCAG 2.5.3, UX-013): the day, then hidden words that complete the date.
                 style={{
                   minHeight: 72,
                   borderRadius: 8,
-                  padding: '6px 8px',
                   textAlign: 'left',
                   font: 'inherit',
                   // Days of other months and, while a filter is on, the days it does not pick are drawn in the
@@ -362,7 +363,8 @@ export default function MyAttendancePage() {
                   gap: 2,
                 }}
               >
-                <Group justify="space-between" wrap="nowrap" gap={4}>
+                {/* Side by side where there is room; on a phone the English date wraps under the Nepali day. */}
+                <Group justify="space-between" wrap="wrap" gap={0} rowGap={0}>
                   <span
                     className="hj-day num"
                     data-size="sm"
