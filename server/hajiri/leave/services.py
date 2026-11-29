@@ -610,6 +610,7 @@ def _stage_filter(qs, stage: str | None, company_id: str | None = None):
     if stage in ('request', 'pending'):
         # Through the open approvals (indexed by company and state), not a per-row lookup of the level reached.
         from hajiri.db.models import WorkflowInstance
+        # Tenancy: filtered on company_id (the caller's company); it narrows a for_company() list.
         moved = (WorkflowInstance.objects.filter(company_id=company_id, state='pending', object_type='leave_request',
                                                  current_step__gt=0)
                  .values('id'))
@@ -623,6 +624,7 @@ def _placement(path: str):
     """The employee's branch or department name on the first day of the leave, else their latest placement."""
     from django.db.models.functions import Coalesce
     from hajiri.db.models import EmployeeAssignment
+    # Tenancy: both correlated (OuterRef) to the company-scoped leave list they annotate.
     on_day = EmployeeAssignment.objects.filter(employee=OuterRef('employee_id'), valid__contains=OuterRef('from_date'))
     latest = EmployeeAssignment.objects.filter(employee=OuterRef('employee_id')).order_by('-valid')
     return Coalesce(Subquery(on_day.values(path)[:1]), Subquery(latest.values(path)[:1]))
@@ -630,6 +632,7 @@ def _placement(path: str):
 
 def _wf_step():
     from hajiri.db.models import WorkflowInstance
+    # Tenancy: correlated to the company-scoped leave list (each request's own approval).
     return Subquery(WorkflowInstance.objects.filter(pk=OuterRef('workflow_instance_id')).values('current_step')[:1])
 
 

@@ -203,6 +203,7 @@ def unpaid_day_off(employee_id: str, local_date: str) -> bool:
     charged_off_days, inside its dates or next to them), the day lies between two leaves and the unpaid type took the
     bridge, or (requests filed before LV-1) the request charged every calendar day of its range."""
     d = date.fromisoformat(local_date)
+    # Tenancy: one employee's requests; the per-employee recompute resolved that employee in its company.
     approved = LeaveRequest.objects.filter(employee_id=employee_id, status=LeaveRequest.Status.APPROVED, from_time__isnull=True)
     if (approved.filter(leave_type__paid=False, charged_off_days__contains=[d]).exists()
             or approved.filter(bridge_type__paid=False, bridge_days__gt=0, bridge_from__lte=d, bridge_to__gte=d).exists()):

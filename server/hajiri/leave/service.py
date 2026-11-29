@@ -183,6 +183,7 @@ def group_head(t: dict) -> dict:
 
 
 def _held(employee_id: str, exclude_id: str | None = None):
+    # Tenancy: one employee, resolved in the caller's company (get_employee_lite with the company, assert_manages).
     return _not(LeaveRequest.objects.filter(employee_id=employee_id, status__in=HELD), exclude_id)
 
 
@@ -329,6 +330,7 @@ def compute_hourly_leave(emp: dict, t: dict, day_: str, from_time: str, to_time:
     working, _ = working_days_between(emp, day_, day_)
     if not working:
         raise BadRequestError('hourly leave must be on a working day')
+    # Tenancy: the same employee, resolved in the caller's company.
     if not cfg['shiftWorkers'] and Roster.objects.filter(employee_id=emp['id'], local_date=day(day_)).exists():
         raise BadRequestError('hourly leave is not available on rostered shifts; apply for a half or full day')
     shift = resolve_shift(emp['id'], day_)

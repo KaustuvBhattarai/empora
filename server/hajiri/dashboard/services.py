@@ -201,6 +201,7 @@ def workforce(cid: str, today: str) -> dict:
                    .filter(lwd__range=(day, ahead)).values('employee_id').distinct().count())
 
     # Job status: on probation first (not yet confirmed), then the employment type of today's assignment.
+    # Tenancy: correlated to `active`, this company's employees (Employee.objects.for_company).
     on_day = (EmployeeAssignment.objects.filter(employee_id=OuterRef('pk'), valid__contains=day))
     rows = (active.annotate(kind=Subquery(on_day.values('employment_type')[:1]),
                             prob=Subquery(on_day.values('probation_end')[:1]))

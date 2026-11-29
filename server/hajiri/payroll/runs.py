@@ -491,6 +491,7 @@ def preflight(company_id: str, run: dict) -> dict:
                                         'calculating'})
     if run['run_type'] in OT_RUNS:
         # Overtime paid twice (B20): approved overtime from attendance and an OT one-time input are added together.
+        # Tenancy: the run was read with PayrollRun.objects.for_company (get_run), so these are this company's inputs.
         typed = {str(k): v for k, v in PayrollInput.objects.filter(run_id=run['id'], component_code='OT')
                  .values('employee_id').annotate(total=Sum('amount')).values_list('employee_id', 'total')}
         night_on = night_premium_on(company_id) if typed else False
@@ -672,6 +673,7 @@ def _attendance(employee_id: str, from_: str, to: str) -> dict:
         lop=LOSS_OF_PAY, unscheduled=Count('id', filter=Q(status=Day.UNSCHEDULED)), rows=Count('id', filter=Q(local_date__lte=now)))
     past = _days_between(from_, min(to, now)) + 1 if from_ <= now else 0
     # Unpaid leave taken by the hour (LV-5): its fraction of a day (hours / hours in a leave day) is loss of pay too.
+    # Tenancy: one employee of active_employees(company_id).
     hourly = (LeaveRequest.objects.filter(employee_id=employee_id, status=LeaveRequest.Status.APPROVED, from_time__isnull=False,
                                           leave_type__paid=False, from_date__range=(from_, to))
               .aggregate(s=Coalesce(Sum('days_requested'), Value(Decimal('0')), output_field=DecimalField())))['s']

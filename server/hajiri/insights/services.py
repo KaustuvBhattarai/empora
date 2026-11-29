@@ -135,6 +135,7 @@ def leaver_classes(ids: list[str]) -> dict[str, str]:
     col = _employee_exit_column()
     if col:
         qn = connection.ops.quote_name
+        # Tenancy: `ids` come from the callers' company-scoped employee queries; the three reads below use only those.
         for pk, kind in Employee.objects.filter(pk__in=ids).annotate(
                 k=RawSQL(f'{qn(Employee._meta.db_table)}.{qn(col)}::text', (), output_field=TextField())).values_list('pk', 'k'):
             if cls := classify_exit(kind):

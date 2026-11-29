@@ -47,6 +47,7 @@ class Command(BaseCommand):
             raise CommandError(err)
 
         with transaction.atomic():
+            # Tenancy: across companies on purpose. The operator-only owner command finds the one sign-in by address.
             existing = AppUser.objects.select_for_update().filter(email=Lower(Value(email))).first()
             if existing is None:
                 # No home company and no employee record: the account belongs to no company (hajiri.core.auth).
@@ -59,6 +60,7 @@ class Command(BaseCommand):
                 raise CommandError(
                     f'{email} already exists and is not an owner account; refusing to turn an existing sign-in into an '
                     'owner. Use a dedicated support address.')
+            # Tenancy: the owner sign-in found above, and only it, is written.
             AppUser.objects.filter(pk=existing.pk).update(
                 password_hash=hash_password(password), roles=[OWNER_ROLE], status=AppUser.Status.ACTIVE,
                 company_id=None, employee_id=None, must_change_password=False, failed_logins=0, locked_until=None,

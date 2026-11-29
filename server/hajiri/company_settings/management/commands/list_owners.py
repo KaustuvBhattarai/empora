@@ -17,6 +17,7 @@ class Command(BaseCommand):
     def handle(self, *args, **o):
         from hajiri.db.models import AppUser
 
+        # Tenancy: across companies on purpose. An operator-only command (no HTTP route) listing the owner sign-ins.
         rows = (AppUser.objects.filter(roles__contains=[OWNER_ROLE])
                 .order_by('created_at')
                 .values_list('email', 'id', 'status', 'totp_enabled_at', 'last_login_at', 'created_at'))
