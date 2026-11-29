@@ -158,6 +158,7 @@ class PolicyForm(PageForm):
             'latePenalty': {'enabled': d['lp_enabled'], 'lateCount': self._n(d['lp_lateCount'], 1),
                             'penaltyDays': self._n(d['lp_penaltyDays'], 0.25),
                             'minLateMinutes': self._n(d['lp_minLateMinutes'], 1), 'leaveTypeIds': d['lp_leaveTypeIds'][:5]},
+            # Not on this page: the caller keeps the saved exemptions (put_policy).
         }
 
 

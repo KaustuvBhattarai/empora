@@ -18,7 +18,7 @@ import {
 import { IconAlertTriangle, IconArrowBackUp, IconCheck, IconLock } from '@tabler/icons-react';
 import { adToBs } from '@/lib/bs-calendar';
 import { useEffect, useState } from 'react';
-import { leave as leaveApi } from '../../api';
+import { employees as empApi, leave as leaveApi } from '../../api';
 import { attendanceTools } from '../../api/attendanceTools';
 import { useAuth } from '../../auth/AuthProvider';
 import { BsMonthPicker } from '../../components/BsDatePicker';
@@ -100,6 +100,7 @@ export default function LatePenaltiesPage() {
   };
   const lp = draft?.latePenalty;
   const setLp = (k, v) => setDraft((d) => d && { ...d, latePenalty: { ...d.latePenalty, [k]: v } });
+  const staff = useQuery(() => empApi.list({ status: 'active' }), []);
   const paidTypes = (types.data?.types ?? []).filter((t) => t.paid && !['MATERNITY', 'PATERNITY', 'MOURNING'].includes(t.code));
 
   const rows = lines.data?.lines ?? [];
@@ -185,6 +186,18 @@ export default function LatePenaltiesPage() {
                 data={paidTypes.map((t) => ({ value: t.id, label: t.name_en }))}
                 value={lp.leaveTypeIds}
                 onChange={(v) => setLp('leaveTypeIds', v)}
+                disabled={!lp.enabled}
+              />
+              <MultiSelect
+                label="Never penalise"
+                description="Their late days still show below, with no penalty"
+                placeholder={(lp.exemptEmployeeIds ?? []).length ? undefined : 'Nobody is exempt'}
+                searchable
+                clearable
+                nothingFoundMessage="No employee matches that search"
+                data={(staff.data?.employees ?? []).map((e) => ({ value: e.id, label: `${e.name_en} (${e.emp_code})` }))}
+                value={lp.exemptEmployeeIds ?? []}
+                onChange={(v) => setLp('exemptEmployeeIds', v)}
                 disabled={!lp.enabled}
               />
             </Stack>
@@ -405,7 +418,11 @@ export default function LatePenaltiesPage() {
               header: 'Penalty',
               align: 'right',
               render: (l) =>
-                l.penaltyDays ? (
+                l.exempt && !l.applied ? (
+                  <Text size="sm" c="dimmed">
+                    Exempt
+                  </Text>
+                ) : l.penaltyDays ? (
                   <Text size="sm" fw={500} className="num">
                     {days(l.penaltyDays)}
                   </Text>

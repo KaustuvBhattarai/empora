@@ -1,4 +1,5 @@
-import { Button, Drawer, Group, Stack, Text } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPlus, IconReceiptRefund } from '@tabler/icons-react';
 import { useState } from 'react';
 import { expenses as api } from '../../api/expenses';
@@ -164,7 +165,6 @@ export default function MyClaimsPage() {
       <Drawer
         opened={!!form}
         onClose={() => setForm(null)}
-        position="right"
         size="lg"
         title={<Text fw={600}>{form?.claim ? 'Edit claim' : 'New expense claim'}</Text>}
       >

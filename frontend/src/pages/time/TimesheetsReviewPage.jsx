@@ -1,4 +1,5 @@
-import { ActionIcon, Alert, Badge, Button, Drawer, Group, SegmentedControl, Select, Stack, Text, Textarea } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Button, Group, SegmentedControl, Select, Stack, Text, Textarea } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconChevronLeft, IconChevronRight, IconDownload } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { workflow as wfApi } from '../../api';
@@ -62,13 +63,7 @@ function ReviewDrawer({ id, onClose, onDecided }) {
     }
   };
   return (
-    <Drawer
-      opened={!!id}
-      onClose={onClose}
-      position="right"
-      size="lg"
-      title={d ? `${d.employee.name} · ${weekLabel(d.weekStart)}` : 'Timesheet'}
-    >
+    <Drawer opened={!!id} onClose={onClose} size="lg" title={d ? `${d.employee.name} · ${weekLabel(d.weekStart)}` : 'Timesheet'}>
       {d && sub ? (
         <Stack gap="md">
           <Group gap="xs">

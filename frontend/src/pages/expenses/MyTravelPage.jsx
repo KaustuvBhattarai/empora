@@ -1,4 +1,5 @@
-import { Button, Drawer, Group, Stack, Text } from '@mantine/core';
+import { Button, Group, Stack, Text } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPlane, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { expenses as api } from '../../api/expenses';

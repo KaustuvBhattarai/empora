@@ -2,8 +2,9 @@ import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { findPage, showsApprovals } from '../../lib/navigation';
-import { rigoEntryAt, sidebarParts } from '../../lib/rigoNav';
+import { pickRigoItem, rigoEntryAt, sidebarParts } from '../../lib/rigoNav';
 import { useAccess } from '../../lib/useAccess';
+import { MenuPanel } from './MenuPanel';
 import { navIcon } from './navIcons';
 
 const STORE = 'hj-nav-closed-sections';
@@ -52,15 +53,15 @@ export function SidebarNav({ pendingApprovals = 0 }) {
   const activeModule = atRigo ? `rigo:${atRigo.module.id}` : (current?.module.id ?? null);
   const activeSection = atRigo ? 'hr' : (current?.section.id ?? null);
   const [closed, setClosed] = useState(readClosed);
-  // Parts opened or closed by hand since the last move to another part; otherwise only the current part is open.
-  const [toggled, setToggled] = useState({});
+  // One part open at a time: the part opened by hand since the last move (null: closed by hand), otherwise the part
+  // holding the current page. Opening another part closes the one that was open.
+  const [chosen, setChosen] = useState(undefined);
   const baseId = useId();
-  const isOpen = (id) => toggled[id] ?? id === activeModule;
+  const isOpen = (id) => (chosen === undefined ? id === activeModule : chosen === id);
 
-  // Moving to another part (from the menu, a link or the command palette) tidies the menu: the new part opens and
-  // the ones opened by hand to look around close again.
+  // Moving to another part (from the menu, a link or the command palette) opens that part and closes the others.
   useEffect(() => {
-    setToggled({});
+    setChosen(undefined);
   }, [activeModule]);
 
   const saveClosed = (next) => {
@@ -83,7 +84,7 @@ export function SidebarNav({ pendingApprovals = 0 }) {
       return next;
     });
   }, [activeSection]);
-  const toggleModule = (id) => setToggled((t) => ({ ...t, [id]: !(t[id] ?? id === activeModule) }));
+  const toggleModule = (id) => setChosen(isOpen(id) ? null : id);
   // The HR menu is long: after a move, bring the current item into view (Payroll › Annual Tax Calculation sits far down).
   const navRef = useRef(null);
   useEffect(() => {
@@ -150,19 +151,19 @@ export function SidebarNav({ pendingApprovals = 0 }) {
 }
 
 /**
- * One module of the HR menu. An area with a single page (Overview) is a link; the others (Operation, Options) open to
- * Rigo's groups: a quiet heading, then the items. An item Hajiri does not have yet says so in grey ("planned") and
- * opens a page naming the plan item that builds it.
+ * One module of the HR menu: Overview is a link; Operation and Options open a panel beside the sidebar with Rigo's
+ * groups in columns (MenuPanel), so the sidebar stays three short rows per module. The item you are on is shown under
+ * its row, so the sidebar still says where you are.
  */
 function RigoModule({ module: m, baseId, active, onRecord, open, onToggle }) {
   const Icon = navIcon(m.icon);
   const within = active?.module.id === m.id;
-  const [areaToggled, setAreaToggled] = useState({});
-  const activeArea = within ? active.area.id : null;
+  const [panel, setPanel] = useState(null);
+  const anchors = useRef({});
+  const { pathname, search, hash } = useLocation();
   useEffect(() => {
-    setAreaToggled({});
-  }, [activeArea]);
-  const areaOpen = (id) => areaToggled[id] ?? id === activeArea;
+    setPanel(null);
+  }, [pathname, search, hash]);
   const subId = `${baseId}-rigo-${m.id}`;
   const mark = (item) => (active?.item.id === item.id ? (onRecord ? 'true' : 'page') : undefined);
   return (
@@ -188,35 +189,36 @@ function RigoModule({ module: m, baseId, active, onRecord, open, onToggle }) {
                 <RigoLink item={only} label={a.label} mark={mark} />
               </li>
             );
-          const areaId = `${baseId}-rigo-${a.id}`;
-          const isAreaOpen = areaOpen(a.id);
+          const here = within && active.area.id === a.id ? active.item : null;
           return (
             <li key={a.id}>
               <button
+                ref={(el) => {
+                  anchors.current[a.id] = el;
+                }}
                 type="button"
                 className="hj-nav-area"
-                aria-expanded={isAreaOpen}
-                aria-controls={areaId}
-                data-within={a.id === activeArea || undefined}
-                onClick={() => setAreaToggled((t) => ({ ...t, [a.id]: !(t[a.id] ?? a.id === activeArea) }))}
+                aria-haspopup="dialog"
+                aria-expanded={panel === a.id}
+                data-within={here ? true : undefined}
+                onClick={() => setPanel((p) => (p === a.id ? null : a.id))}
               >
                 <span>{a.label}</span>
                 <IconChevronRight className="hj-nav-chevron" size={13} stroke={1.8} aria-hidden />
               </button>
-              <div id={areaId} hidden={!isAreaOpen}>
-                {a.groups.map((g) => (
-                  <div key={g.id} className="hj-nav-rigo-group">
-                    {g.label ? <div className="hj-nav-group-label">{g.label}</div> : null}
-                    <ul>
-                      {g.items.map((it) => (
-                        <li key={it.id}>
-                          <RigoLink item={it} label={it.label} mark={mark} />
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
+              <MenuPanel
+                module={m}
+                area={a}
+                mark={mark}
+                opened={panel === a.id}
+                onClose={() => setPanel(null)}
+                anchor={anchors.current[a.id] ?? null}
+              />
+              {here ? (
+                <div className="hj-nav-here">
+                  <RigoLink item={here} label={here.label} mark={mark} />
+                </div>
+              ) : null}
             </li>
           );
         })}
@@ -227,7 +229,13 @@ function RigoModule({ module: m, baseId, active, onRecord, open, onToggle }) {
 
 function RigoLink({ item, label, mark }) {
   return (
-    <Link to={item.href} className="hj-nav-subitem" aria-current={mark(item)} title={item.desc || undefined}>
+    <Link
+      to={item.href}
+      className="hj-nav-subitem"
+      aria-current={mark(item)}
+      title={item.desc || undefined}
+      onClick={() => pickRigoItem(item.id)}
+    >
       {label}
       {item.planned ? <span className="hj-nav-planned"> planned</span> : null}
     </Link>

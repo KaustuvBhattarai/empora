@@ -3,7 +3,6 @@ import {
   Alert,
   Badge,
   Button,
-  Drawer,
   Group,
   NumberInput,
   Select,
@@ -14,12 +13,14 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconArrowDown, IconArrowUp, IconLink, IconLock, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { leave as leaveApi } from '../../api';
 import { leaveOrder } from '../../api/attendanceTools';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
+import { SandwichPolicyEditor } from '../../components/leave/SandwichPolicy';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
@@ -51,11 +52,21 @@ export default function LeaveTypesPage() {
     if (!edit) return;
     setBusy(true);
     try {
-      const { id, statutory: _s, ...b } = edit;
+      const { id, statutory: _s, _effective: _e, _recommended: _r, sandwichPolicy, ...b } = edit;
       const body = {};
       for (const [k, v] of Object.entries(b)) if (v !== undefined && v !== '') body[k] = v;
+      if (id || sandwichPolicy) body.sandwichPolicy = sandwichPolicy ?? null;
       if (locked)
-        for (const k of ['accrualBasis', 'accrualDays', 'accrualPerWorkedDays', 'maxBalance', 'paid', 'genderScope', 'expiryDays'])
+        for (const k of [
+          'accrualBasis',
+          'accrualDays',
+          'accrualPerWorkedDays',
+          'maxBalance',
+          'paid',
+          'genderScope',
+          'expiryDays',
+          'eventDays',
+        ])
           delete body[k];
       if (id) await leaveApi.updateType(id, body);
       else await leaveApi.createType(body);
@@ -92,8 +103,12 @@ export default function LeaveTypesPage() {
             negativeBalanceLimit: Number(lt.negative_balance_limit),
             genderScope: lt.gender_scope,
             sandwichRule: lt.sandwich_rule,
+            sandwichPolicy: lt.sandwich_policy ?? null,
+            _effective: lt.sandwich_effective,
+            _recommended: lt.sandwich_recommended,
             expiryDays: lt.expiry_days ?? undefined,
             clubWithId: lt.club_with_id ?? null,
+            eventDays: lt.event_days === null ? undefined : Number(lt.event_days),
           }
         : {
             code: '',
@@ -213,7 +228,7 @@ export default function LeaveTypesPage() {
                     </Badge>
                   </Tooltip>
                 ) : null}
-                {l.sandwich_rule ? (
+                {l.sandwich_rule || l.sandwich_policy ? (
                   <Badge size="sm" variant="light" color="blue">
                     Sandwich
                   </Badge>
@@ -246,7 +261,6 @@ export default function LeaveTypesPage() {
       <Drawer
         opened={!!edit}
         onClose={() => setEdit(null)}
-        position="right"
         size="md"
         title={<Text fw={600}>{edit?.id ? `Edit ${String(edit.nameEn || edit.code)}` : 'New leave type'}</Text>}
       >
@@ -321,14 +335,20 @@ export default function LeaveTypesPage() {
               </SimpleGrid>
               <Stack gap="sm" mt="md">
                 {sw('allowHalfDay', 'Allow half days')}
-                {edit?.paid !== false
-                  ? sw('allowHourly', 'Allow by the hour', 'Short leave for part of a day, deducted as hours of the working day')
+                {edit?.eventDays === undefined
+                  ? sw(
+                      'allowHourly',
+                      'Allow by the hour',
+                      'Short leave for part of a day. An hour is a fraction of a leave day (Settings › Leave: 8 hours by default, so 1 hour = 0.125 day); unpaid hours are deducted from pay.',
+                    )
                   : null}
-                {sw(
-                  'sandwichRule',
-                  'Sandwich rule',
-                  'Count weekly offs and holidays that fall between leave days, including between this and another leave just before or after it',
-                )}
+                {!edit.sandwichPolicy
+                  ? sw(
+                      'sandwichRule',
+                      'Sandwich rule',
+                      'Count weekly offs and holidays that fall between leave days, including between this and another leave just before or after it',
+                    )
+                  : null}
                 <Select
                   label="Club with"
                   clearable
@@ -343,6 +363,28 @@ export default function LeaveTypesPage() {
                 {sw('carryForward', 'Carry forward', 'Unused balance moves to the next leave year')}
                 {sw('encashable', 'Encash at separation', 'Unused balance is paid out when the employee leaves')}
               </Stack>
+            </div>
+            <div>
+              <SectionTitle>Days off in and around leave (sandwich policy)</SectionTitle>
+              {edit.clubWithId ? (
+                <Text size="sm" c="dimmed">
+                  Clubbed with {nameOf(edit.clubWithId)}, so it follows that type's sandwich policy.
+                </Text>
+              ) : (
+                <SandwichPolicyEditor
+                  value={edit.sandwichPolicy}
+                  effective={
+                    edit._effective ?? {
+                      weeklyOff: { between: { leave: !!edit.sandwichRule, upTo: null } },
+                      publicHoliday: { between: { leave: !!edit.sandwichRule, upTo: null } },
+                      festivalRules: false,
+                    }
+                  }
+                  recommended={edit._recommended}
+                  onChange={(v) => set('sandwichPolicy', v)}
+                  others={types.filter((x) => x.id !== edit.id)}
+                />
+              )}
             </div>
             <Group justify="flex-end">
               <Button variant="default" onClick={() => setEdit(null)}>

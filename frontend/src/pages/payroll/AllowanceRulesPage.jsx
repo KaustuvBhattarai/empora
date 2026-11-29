@@ -1,17 +1,5 @@
-import {
-  Alert,
-  Badge,
-  Button,
-  Drawer,
-  Group,
-  MultiSelect,
-  NumberInput,
-  SegmentedControl,
-  Stack,
-  Switch,
-  Text,
-  TextInput,
-} from '@mantine/core';
+import { Alert, Badge, Button, Group, MultiSelect, NumberInput, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { shifts as shiftApi } from '../../api';

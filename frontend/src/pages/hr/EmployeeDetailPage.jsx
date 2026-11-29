@@ -1,4 +1,5 @@
-import { Anchor, Button, Drawer, Group, Paper, SimpleGrid, Stack, Table, Tabs, Text } from '@mantine/core';
+import { Anchor, Button, Group, Paper, SimpleGrid, Stack, Table, Tabs, Text } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconEye, IconFingerprint, IconLock, IconPencil, IconReceipt, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';

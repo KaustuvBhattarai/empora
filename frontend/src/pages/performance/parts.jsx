@@ -3,7 +3,6 @@ import {
   Badge,
   Button,
   Divider,
-  Drawer,
   Group,
   MultiSelect,
   NumberInput,
@@ -19,6 +18,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';

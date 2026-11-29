@@ -2,7 +2,6 @@ import {
   ActionIcon,
   Badge,
   Button,
-  Drawer,
   Group,
   MultiSelect,
   NumberInput,
@@ -17,6 +16,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconArrowLeft, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider';
@@ -809,13 +809,7 @@ function Competencies() {
           },
         ]}
       />
-      <Drawer
-        opened={!!edit}
-        onClose={() => setEdit(null)}
-        position="right"
-        size="lg"
-        title={edit?.id ? 'Edit competency' : 'New competency'}
-      >
+      <Drawer opened={!!edit} onClose={() => setEdit(null)} size="lg" title={edit?.id ? 'Edit competency' : 'New competency'}>
         {edit ? (
           <Stack gap="sm">
             <SimpleGrid cols={2}>

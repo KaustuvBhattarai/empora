@@ -199,12 +199,15 @@ def approved_leave(employee_id: str, local_date: str) -> LeaveOnDay:
 
 
 def unpaid_day_off(employee_id: str, local_date: str) -> bool:
-    """An approved unpaid leave charged this weekly off or holiday (B8): the request charged every calendar day of its
-    range (the sandwich rule, or a type counted in calendar days). A request that charged only its working days left
-    its days off unpaid-free. Bridges between two requests never charge an unpaid type (leave/service.py bridge_across)."""
+    """An approved unpaid leave charged this weekly off or holiday (B8): its sandwich policy charged the day (listed in
+    charged_off_days, inside its dates or next to them), the day lies between two leaves and the unpaid type took the
+    bridge, or (requests filed before LV-1) the request charged every calendar day of its range."""
     d = date.fromisoformat(local_date)
-    found = (LeaveRequest.objects.filter(employee_id=employee_id, status=LeaveRequest.Status.APPROVED, from_time__isnull=True,
-                                         leave_type__paid=False, from_date__lte=d, to_date__gte=d)
+    approved = LeaveRequest.objects.filter(employee_id=employee_id, status=LeaveRequest.Status.APPROVED, from_time__isnull=True)
+    if (approved.filter(leave_type__paid=False, charged_off_days__contains=[d]).exists()
+            or approved.filter(bridge_type__paid=False, bridge_days__gt=0, bridge_from__lte=d, bridge_to__gte=d).exists()):
+        return True
+    found = (approved.filter(leave_type__paid=False, from_date__lte=d, to_date__gte=d)
              .values_list('from_date', 'to_date', 'days_requested'))
     return any(days is not None and days >= (to - frm).days + 1 for frm, to, days in found)
 

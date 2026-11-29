@@ -1,4 +1,5 @@
-import { Badge, Button, Drawer, Group, Paper, Progress, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Badge, Button, Group, Paper, Progress, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPlus } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { CASE_CATEGORY_LABEL, KYE_SECTION_LABEL, relations } from '../../api/relations';

@@ -1,7 +1,6 @@
 import {
   Badge,
   Button,
-  Drawer,
   Group,
   MultiSelect,
   NumberInput,
@@ -14,6 +13,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { employees as empApi, shifts as shiftApi } from '../../api';

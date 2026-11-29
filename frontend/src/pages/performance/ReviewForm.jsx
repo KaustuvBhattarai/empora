@@ -4,7 +4,6 @@ import {
   Button,
   Checkbox,
   Divider,
-  Drawer,
   Group,
   MultiSelect,
   NumberInput,
@@ -14,6 +13,7 @@ import {
   Text,
   Textarea,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconCheck, IconPrinter, IconX } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { learning as lrnApi, performance as perfApi } from '../../api/performance';

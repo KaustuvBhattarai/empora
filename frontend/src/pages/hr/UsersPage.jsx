@@ -4,7 +4,6 @@ import {
   Button,
   Code,
   CopyButton,
-  Drawer,
   Group,
   Modal,
   MultiSelect,
@@ -16,6 +15,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconCheck, IconCopy, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { auth as authApi, employees as empApi } from '../../api';

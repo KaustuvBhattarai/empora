@@ -2,7 +2,6 @@ import {
   Alert,
   Badge,
   Button,
-  Drawer,
   Group,
   Modal,
   MultiSelect,
@@ -14,6 +13,7 @@ import {
   TextInput,
   UnstyledButton,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconLock, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { GRIEVANCE_CATEGORY_LABEL, relations } from '../../api/relations';

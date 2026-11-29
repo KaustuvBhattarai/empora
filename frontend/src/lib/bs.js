@@ -34,6 +34,33 @@ export function bsMonthGrid(year, month, weeklyOffDays = [6]) {
   return cells;
 }
 
+/**
+ * Cells for a Gregorian (AD) month, padded to full weeks starting Sunday, in the same shape as bsMonthGrid so one date
+ * picker draws either calendar. `bs` is null for a day outside the BS calendar table.
+ */
+export function adMonthGrid(year, month, weeklyOffDays = [6]) {
+  const iso = (y, m, d) => `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const cell = (ad, inMonth) => {
+    const weekday = weekdayOf(ad);
+    return { ad, bs: safe(ad), weekday, saturday: weekday === 6, weeklyOff: weeklyOffDays.includes(weekday), inMonth };
+  };
+  const firstAd = iso(year, month, 1);
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const cells = [];
+  for (let i = weekdayOf(firstAd); i > 0; i--) cells.push(cell(shiftAd(firstAd, -i), false));
+  for (let day = 1; day <= days; day++) cells.push(cell(iso(year, month, day), true));
+  while (cells.length % 7 !== 0) cells.push(cell(shiftAd(cells[cells.length - 1].ad, 1), false));
+  return cells;
+}
+
+/** The previous or next Gregorian month (no clamping: any AD year can be drawn). */
+export function adPrevMonth(y, m) {
+  return m === 1 ? { year: y - 1, month: 12 } : { year: y, month: m - 1 };
+}
+export function adNextMonth(y, m) {
+  return m === 12 ? { year: y + 1, month: 1 } : { year: y, month: m + 1 };
+}
+
 export function shiftAd(ad, days) {
   return new Date(new Date(`${ad}T00:00:00Z`).getTime() + days * 86_400_000).toISOString().slice(0, 10);
 }

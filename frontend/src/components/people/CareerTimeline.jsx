@@ -1,4 +1,5 @@
-import { Badge, Button, Drawer, Group, NumberInput, Select, Stack, Text, Textarea, TextInput, Timeline } from '@mantine/core';
+import { Badge, Button, Group, NumberInput, Select, Stack, Text, Textarea, TextInput, Timeline } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import {
   IconArrowsExchange,
   IconBriefcase,

@@ -15,12 +15,46 @@ import {
 import { useDisclosure } from '@mantine/hooks';
 import { IconCalendar, IconChevronLeft, IconChevronRight, IconX } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BS_MONTH_NAMES_EN, bsToAd, formatBs, isProjectedBsMonth, supportedBsYears } from '@/lib/bs-calendar';
-import { bsMonthGrid, nextMonth, prevMonth, safe, shiftAd } from '../lib/bs';
+import { BS_MONTH_NAMES_EN, formatBs, isProjectedBsMonth, supportedBsYears } from '@/lib/bs-calendar';
+import { adMonthGrid, adNextMonth, adPrevMonth, bsMonthGrid, nextMonth, parseTyped, prevMonth, safe, shiftAd } from '../lib/bs';
 import { fmtAd, fmtDateLong, fmtGregorian, todayNpt } from '../lib/format';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const AD_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const AD_MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+const BS_SHORT = (m) => BS_MONTH_NAMES_EN[m - 1].slice(0, 3);
+
+/** "Kartik–Mangsir 2083" for the Nepali span of a Gregorian month. */
+function bsSpanLabel(first, last) {
+  if (!first || !last) return '';
+  const a = BS_MONTH_NAMES_EN[first.month - 1];
+  const b = BS_MONTH_NAMES_EN[last.month - 1];
+  if (first.year === last.year) return first.month === last.month ? `${a} ${first.year}` : `${a}–${b} ${first.year}`;
+  return `${a} ${first.year}–${b} ${last.year}`;
+}
+
+/** The date as the field shows it: yyyy-mm-dd in the chosen calendar ('iso'), or the long form. */
+function shown(value, calendar, display) {
+  if (display === 'iso') {
+    if (calendar === 'ad') return value;
+    const b = safe(value);
+    return b ? formatBs(b) : value;
+  }
+  return calendar === 'ad' ? fmtGregorian(value) : fmtAd(value);
+}
 
 /** "Sep–Oct 2026" for the Gregorian span of a BS month. */
 export function adSpanLabel(firstAd, lastAd) {
@@ -32,15 +66,36 @@ export function adSpanLabel(firstAd, lastAd) {
 }
 
 /**
- * Bikram Sambat date picker. The grid is a Nepali month: big BS day numbers, the Gregorian day in the corner,
- * Saturdays (the weekly off) tinted, public holidays dotted. Typing "2083-06-28" (BS) also works.
- * Values stay ISO (AD) dates because that is what the API stores.
+ * Date picker in either calendar. Bikram Sambat (the default): the grid is a Nepali month, big BS day numbers with the
+ * Gregorian day in the corner. Gregorian (`calendar="ad"`): a Gregorian month with the BS day in the corner. Saturdays
+ * (the weekly off) are tinted and public holidays dotted in both. A date can also be typed as yyyy-mm-dd in the
+ * calendar shown. `display="iso"` shows the chosen date as yyyy-mm-dd in that calendar (the filter bars), otherwise the
+ * long form ("28 Ashwin 2083"). Values stay ISO (AD) dates because that is what the API stores.
  */
-export function DateField({ value, onChange, label, description, holidays, minDate, maxDate, required, disabled, error, w, placeholder }) {
+export function DateField({
+  value,
+  onChange,
+  label,
+  description,
+  holidays,
+  minDate,
+  maxDate,
+  required,
+  disabled,
+  error,
+  w,
+  placeholder,
+  calendar = 'bs',
+  display = 'long',
+  size,
+  'aria-label': ariaLabel,
+}) {
   const [opened, { open, close, toggle }] = useDisclosure(false);
   const today = todayNpt();
+  const ad = calendar === 'ad';
   const selBs = value ? safe(value) : null;
-  const start = selBs ?? safe(today) ?? { year: supportedBsYears().min, month: 1, day: 1 };
+  const viewOf = (iso) => (ad ? { year: Number(iso.slice(0, 4)), month: Number(iso.slice(5, 7)) } : safe(iso));
+  const start = (value ? viewOf(value) : null) ?? viewOf(today) ?? { year: supportedBsYears().min, month: 1, day: 1 };
   const [view, setView] = useState({ year: start.year, month: start.month });
   const [mode, setMode] = useState('days');
   const [focus, setFocus] = useState(null);
@@ -50,25 +105,27 @@ export function DateField({ value, onChange, label, description, holidays, minDa
 
   useEffect(() => {
     if (!opened) return;
-    const b = (value ? safe(value) : null) ?? safe(today);
+    const b = (value ? viewOf(value) : null) ?? viewOf(today);
     if (b) setView({ year: b.year, month: b.month });
     setMode('days');
     setFocus(value ?? today);
-    setTyped(value && selBs ? formatBs(selBs) : '');
+    setTyped(value ? (ad ? value : selBs ? formatBs(selBs) : '') : '');
     setTypedErr(null);
-  }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [opened, calendar]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cells = useMemo(() => {
     try {
-      return bsMonthGrid(view.year, view.month);
+      return ad ? adMonthGrid(view.year, view.month) : bsMonthGrid(view.year, view.month);
     } catch {
       return [];
     }
-  }, [view]);
-  const inBounds = (ad) => (!minDate || ad >= minDate) && (!maxDate || ad <= maxDate);
-  const pick = (ad) => {
-    if (!inBounds(ad)) return;
-    onChange(ad);
+  }, [view, ad]);
+  const prev = () => setView(ad ? adPrevMonth(view.year, view.month) : prevMonth(view.year, view.month));
+  const next = () => setView(ad ? adNextMonth(view.year, view.month) : nextMonth(view.year, view.month));
+  const inBounds = (iso) => (!minDate || iso >= minDate) && (!maxDate || iso <= maxDate);
+  const pick = (iso) => {
+    if (!inBounds(iso)) return;
+    onChange(iso);
     close();
   };
 
@@ -76,11 +133,11 @@ export function DateField({ value, onChange, label, description, holidays, minDa
     if (opened && mode === 'days') gridRef.current?.querySelector('[data-focus="true"]')?.focus();
   }, [focus]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const move = (ad, days) => {
-    const next = shiftAd(ad, days);
-    const b = safe(next);
+  const move = (from, days) => {
+    const to = shiftAd(from, days);
+    const b = viewOf(to);
     if (!b) return;
-    setFocus(next);
+    setFocus(to);
     if (b.year !== view.year || b.month !== view.month) setView({ year: b.year, month: b.month });
   };
   const onGridKey = (e) => {
@@ -94,10 +151,10 @@ export function DateField({ value, onChange, label, description, holidays, minDa
       pick(f);
     } else if (e.key === 'PageUp') {
       e.preventDefault();
-      setView(prevMonth(view.year, view.month));
+      prev();
     } else if (e.key === 'PageDown') {
       e.preventDefault();
-      setView(nextMonth(view.year, view.month));
+      next();
     }
   };
 
@@ -108,30 +165,38 @@ export function DateField({ value, onChange, label, description, holidays, minDa
       if (fromEnter) close();
       return;
     }
-    const m = /^\s*(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})\s*$/.exec(typed);
-    try {
-      if (!m) throw new Error('format');
-      const ad = bsToAd({ year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) });
-      if (!inBounds(ad)) {
-        setTypedErr('That date is outside the allowed range');
-        return;
-      }
-      setTypedErr(null);
-      if (ad !== value) pick(ad);
-      else if (fromEnter) close();
-    } catch {
-      setTypedErr('Use the Nepali date as YYYY-MM-DD, for example 2083-06-28');
+    const iso = parseTyped(typed, calendar);
+    if (!iso) {
+      setTypedErr(
+        ad ? 'Use the English date as YYYY-MM-DD, for example 2026-10-14' : 'Use the Nepali date as YYYY-MM-DD, for example 2083-06-28',
+      );
+      return;
     }
+    if (!inBounds(iso)) {
+      setTypedErr('That date is outside the allowed range');
+      return;
+    }
+    setTypedErr(null);
+    if (iso !== value) pick(iso);
+    else if (fromEnter) close();
   };
 
   const years = useMemo(() => {
     const r = supportedBsYears();
+    // The Gregorian years the BS table covers (a BS year starts in mid-April of AD year − 57).
+    const [lo, hi] = ad ? [r.min - 57, r.max - 56] : [r.min, r.max];
     const out = [];
-    for (let y = r.max; y >= r.min; y--) out.push(String(y));
+    for (let y = hi; y >= lo; y--) out.push(String(y));
     return out;
-  }, []);
+  }, [ad]);
   const inMonth = cells.filter((c) => c.inMonth);
-  const adLabel = inMonth.length ? adSpanLabel(inMonth[0].ad, inMonth[inMonth.length - 1].ad) : '';
+  const subLabel = !inMonth.length
+    ? ''
+    : ad
+      ? bsSpanLabel(inMonth[0].bs, inMonth[inMonth.length - 1].bs)
+      : adSpanLabel(inMonth[0].ad, inMonth[inMonth.length - 1].ad);
+  const monthNames = ad ? AD_MONTH_NAMES : BS_MONTH_NAMES_EN;
+  const title = `${monthNames[view.month - 1]} ${view.year}`;
 
   return (
     <Box w={w}>
@@ -156,6 +221,8 @@ export function DateField({ value, onChange, label, description, holidays, minDa
             disabled={!!disabled}
             aria-haspopup="dialog"
             aria-expanded={opened}
+            {...(ariaLabel ? { 'aria-label': ariaLabel } : {})}
+            {...(size ? { size } : {})}
             required={!!required}
             {...(label !== undefined ? { label } : {})}
             {...(description !== undefined ? { description } : {})}
@@ -181,7 +248,7 @@ export function DateField({ value, onChange, label, description, holidays, minDa
             styles={{ input: { textAlign: 'left', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }}
           >
             {value ? (
-              fmtAd(value)
+              shown(value, calendar, display)
             ) : (
               <Text span c="dimmed" size="sm">
                 {placeholder ?? 'Pick a date'}
@@ -191,7 +258,7 @@ export function DateField({ value, onChange, label, description, holidays, minDa
         </Popover.Target>
         <Popover.Dropdown p={12} w={316} style={{ background: 'var(--hj-surface)' }}>
           <Group justify="space-between" mb={8} wrap="nowrap">
-            <ActionIcon variant="subtle" color="gray" aria-label="Previous month" onClick={() => setView(prevMonth(view.year, view.month))}>
+            <ActionIcon variant="subtle" color="gray" aria-label="Previous month" onClick={prev}>
               <IconChevronLeft size={18} />
             </ActionIcon>
             <UnstyledButton
@@ -200,13 +267,13 @@ export function DateField({ value, onChange, label, description, holidays, minDa
               aria-label="Choose month and year"
             >
               <Text fw={700} size="sm" lh={1.25}>
-                {BS_MONTH_NAMES_EN[view.month - 1]} {view.year}
+                {title}
               </Text>
               <Text className="mono" fz={10.5} c="dimmed" lh={1.3} style={{ letterSpacing: '0.04em' }}>
-                {adLabel}
+                {subLabel}
               </Text>
             </UnstyledButton>
-            <ActionIcon variant="subtle" color="gray" aria-label="Next month" onClick={() => setView(nextMonth(view.year, view.month))}>
+            <ActionIcon variant="subtle" color="gray" aria-label="Next month" onClick={next}>
               <IconChevronRight size={18} />
             </ActionIcon>
           </Group>
@@ -221,11 +288,11 @@ export function DateField({ value, onChange, label, description, holidays, minDa
                 onChange={(v) => v && setView({ ...view, year: Number(v) })}
                 searchable
                 allowDeselect={false}
-                aria-label="Year (BS)"
+                aria-label={ad ? 'Year (AD)' : 'Year (BS)'}
                 comboboxProps={{ withinPortal: false }}
               />
               <SimpleGrid cols={3} spacing={6}>
-                {BS_MONTH_NAMES_EN.map((m, i) => (
+                {monthNames.map((m, i) => (
                   <Button
                     key={m}
                     size="xs"
@@ -235,7 +302,7 @@ export function DateField({ value, onChange, label, description, holidays, minDa
                       setMode('days');
                     }}
                   >
-                    {m}
+                    {ad ? m.slice(0, 3) : m}
                   </Button>
                 ))}
               </SimpleGrid>
@@ -244,7 +311,7 @@ export function DateField({ value, onChange, label, description, holidays, minDa
             <div
               ref={gridRef}
               role="grid"
-              aria-label={`${BS_MONTH_NAMES_EN[view.month - 1]} ${view.year}`}
+              aria-label={title}
               onKeyDown={onGridKey}
               style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2 }}
             >
@@ -268,6 +335,17 @@ export function DateField({ value, onChange, label, description, holidays, minDa
                 const hol = holidays?.get(c.ad);
                 const off = !inBounds(c.ad);
                 const adDay = Number(c.ad.slice(8));
+                // Big number: the day in the calendar shown; corner: the same day in the other calendar.
+                const big = ad ? adDay : c.bs.day;
+                const corner = ad
+                  ? c.bs
+                    ? c.bs.day === 1
+                      ? BS_SHORT(c.bs.month)
+                      : c.bs.day
+                    : ''
+                  : adDay === 1
+                    ? AD_MONTHS[Number(c.ad.slice(5, 7)) - 1]
+                    : adDay;
                 const cell = (
                   <UnstyledButton
                     key={c.ad}
@@ -276,7 +354,7 @@ export function DateField({ value, onChange, label, description, holidays, minDa
                     tabIndex={c.ad === (focus ?? today) ? 0 : -1}
                     data-focus={c.ad === focus}
                     aria-selected={selected}
-                    aria-label={`${fmtDateLong(c.ad)} (${fmtGregorian(c.ad)})${hol ? `, ${hol}` : ''}`}
+                    aria-label={`${ad ? fmtGregorian(c.ad) : fmtDateLong(c.ad)} (${ad ? (c.bs ? fmtDateLong(c.ad) : '') : fmtGregorian(c.ad)})${hol ? `, ${hol}` : ''}`}
                     onClick={() => pick(c.ad)}
                     onFocus={() => setFocus(c.ad)}
                     style={{
@@ -303,7 +381,7 @@ export function DateField({ value, onChange, label, description, holidays, minDa
                     }}
                   >
                     <Text component="span" fw={selected || isToday ? 800 : 600} fz={15} lh={1} className="num" mt={-6}>
-                      {c.bs.day}
+                      {big}
                     </Text>
                     <Text
                       component="span"
@@ -312,7 +390,7 @@ export function DateField({ value, onChange, label, description, holidays, minDa
                       lh={1}
                       style={{ position: 'absolute', right: 4, bottom: 4, opacity: selected ? 0.85 : 0.55 }}
                     >
-                      {adDay === 1 ? AD_MONTHS[Number(c.ad.slice(5, 7)) - 1] : adDay}
+                      {corner}
                     </Text>
                     {hol ? (
                       <span
@@ -344,7 +422,7 @@ export function DateField({ value, onChange, label, description, holidays, minDa
           <TextInput
             mt={10}
             size="xs"
-            placeholder="Type a Nepali date, e.g. 2083-06-28"
+            placeholder={ad ? 'Type an English date, e.g. 2026-10-14' : 'Type a Nepali date, e.g. 2083-06-28'}
             value={typed}
             error={typedErr}
             onChange={(e) => {
@@ -360,15 +438,17 @@ export function DateField({ value, onChange, label, description, holidays, minDa
             onBlur={() => {
               if (opened) commitTyped();
             }}
-            aria-label="Type a Nepali date"
+            aria-label={ad ? 'Type an English date' : 'Type a Nepali date'}
             classNames={{ input: 'mono' }}
           />
           <Group justify="space-between" mt={10} wrap="nowrap" gap="xs">
             <Text size="xs" c="dimmed" lh={1.3}>
-              {isProjectedBsMonth(view.year, view.month)
+              {!ad && isProjectedBsMonth(view.year, view.month)
                 ? 'Projected month: may shift when the official calendar is published'
                 : value
-                  ? `${fmtGregorian(value)} in the Gregorian calendar`
+                  ? ad
+                    ? `${fmtAd(value)} in the Nepali calendar`
+                    : `${fmtGregorian(value)} in the Gregorian calendar`
                   : 'Saturdays in red, holidays dotted'}
             </Text>
             <Button size="compact-xs" variant="light" disabled={!inBounds(today)} onClick={() => pick(today)}>

@@ -2,7 +2,6 @@ import {
   Alert,
   Button,
   Code,
-  Drawer,
   Group,
   MultiSelect,
   Paper,
@@ -19,6 +18,7 @@ import {
   Tooltip,
   UnstyledButton,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconArchive, IconBell, IconCheck, IconEye, IconFilePlus, IconPlus, IconPrinter, IconSearch, IconX } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -297,13 +297,7 @@ function ReviewSection() {
           void reqs.reload();
         }}
       />
-      <Drawer
-        opened={!!rejecting}
-        onClose={() => setRejecting(null)}
-        position="right"
-        size="sm"
-        title={<Text fw={600}>Send back {rejecting?.title}</Text>}
-      >
+      <Drawer opened={!!rejecting} onClose={() => setRejecting(null)} size="sm" title={<Text fw={600}>Send back {rejecting?.title}</Text>}>
         <Stack gap="md">
           <Text size="sm">{rejecting?.name_en} will be asked to upload it again with your reason.</Text>
           <Textarea
@@ -711,8 +705,7 @@ function TemplatesSection() {
       <Drawer
         opened={!!form}
         onClose={() => setForm(null)}
-        position="right"
-        size="100%"
+        size="min(1040px, 94vw)"
         title={<Text fw={600}>{form?.id ? `Edit ${form.name}` : 'New letter template'}</Text>}
       >
         {form ? (

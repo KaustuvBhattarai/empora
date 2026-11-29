@@ -4,7 +4,6 @@ import {
   Badge,
   Button,
   Divider,
-  Drawer,
   Group,
   Menu,
   Modal,
@@ -25,6 +24,7 @@ import {
   TextInput,
   Timeline,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import {
   IconCalendarPlus,
   IconChevronDown,

@@ -3,7 +3,6 @@ import {
   Anchor,
   Badge,
   Button,
-  Drawer,
   Group,
   Modal,
   Paper,
@@ -15,6 +14,7 @@ import {
   TextInput,
   UnstyledButton,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconDoorExit, IconLock, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';

@@ -110,7 +110,7 @@ def test_every_usage_has_matching_reversal_on_cancel(qa):
     assert ledger_balance(sita, t('HOME')) == 18
     assert qa.sita.post(f"{L}/requests/{r.json()['id']}/cancel", {}).status_code == 200
     got = rows('SELECT reason, delta_days::text FROM leave_ledger WHERE ref_id = %s ORDER BY posted_at', [r.json()['id']])
-    assert got == [{'reason': 'usage', 'delta_days': '-2.00'}, {'reason': 'cancellation', 'delta_days': '2.00'}]
+    assert got == [{'reason': 'usage', 'delta_days': '-2.000'}, {'reason': 'cancellation', 'delta_days': '2.000'}]
     assert ledger_balance(sita, t('HOME')) == 20
     again = qa.sita.post(f"{L}/requests/{r.json()['id']}/cancel", {})
     assert again.status_code == 409 and again.json()['error'] == 'request is already cancelled'

@@ -139,14 +139,42 @@ export function visibleRigo(ctx) {
   })).filter((m) => m.areas.length > 0);
 }
 
+// The item last chosen from the menu, the panel or the command palette. Several items can open the same page (Core HR
+// › Overview and Shift Schedule › Dashboard both open /overview); the one you chose stays marked, not the first one.
+const PICKED_KEY = 'hj-rigo-picked';
+let picked = null;
+try {
+  picked = globalThis.sessionStorage?.getItem(PICKED_KEY) ?? null;
+} catch {
+  picked = null;
+}
+
+/** Remember the item chosen (its id), so the sidebar and breadcrumbs follow it on a page it shares with others. */
+export function pickRigoItem(id) {
+  picked = id ?? null;
+  try {
+    if (picked) globalThis.sessionStorage?.setItem(PICKED_KEY, picked);
+    else globalThis.sessionStorage?.removeItem(PICKED_KEY);
+  } catch {
+    // Private windows may refuse storage; the choice then lasts until the page is reloaded.
+  }
+}
+
 /**
- * The item an address belongs to: the one whose link is exactly this address (query included), else the first item
- * opening this page, else (for a record such as one employee) the item of the list above it. Null when the page is
- * not in the HR menu (self-service pages, for example).
+ * The item an address belongs to: the item last chosen, when it opens this address; else the one whose link is
+ * exactly this address (query included); else the first item opening this page; else (for a record such as one
+ * employee) the item of the list above it. Null when the page is not in the HR menu (self-service pages, for example).
  */
 export function rigoEntryAt(pathname, search = '') {
   const p = stripPath(pathname);
   const full = `${p}${search ?? ''}`;
+  const chosen = picked ? BY_ID.get(picked) : null;
+  if (
+    chosen &&
+    !chosen.item.planned &&
+    (chosen.item.href === full || (stripPath(chosen.item.href) === p && !/[?#]/.test(chosen.item.href)))
+  )
+    return chosen;
   const exact = RIGO_ENTRIES.find((e) => e.item.href === full);
   if (exact) return exact;
   if (p.startsWith(`${PLANNED_BASE}/`)) return plannedEntry(p.slice(PLANNED_BASE.length + 1));

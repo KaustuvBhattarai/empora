@@ -12,6 +12,7 @@ import {
   rigoEntryAt,
   rigoSearchEntries,
   rigoTitle,
+  pickRigoItem,
   sidebarParts,
   visibleRigo,
 } from './rigoNav';
@@ -155,5 +156,19 @@ describe('sidebar, titles, breadcrumbs and search', () => {
     const entries = rigoSearchEntries(ROLE.hr);
     expect(entries.some((e) => e.label === 'Employee List')).toBe(true);
     expect(new Set(entries.map((e) => e.id)).size).toBe(entries.length);
+  });
+  it('keeps the chosen item marked on a page it shares with another', () => {
+    const shared = RIGO_ENTRIES.filter((e) => !e.item.planned && strip(e.item.href) === '/attendance' && !/[?#]/.test(e.item.href));
+    expect(shared.length).toBeGreaterThan(1);
+    const later = shared[shared.length - 1];
+    expect(rigoEntryAt('/attendance')).toBe(shared[0]);
+    pickRigoItem(later.item.id);
+    expect(rigoEntryAt('/attendance')).toBe(later);
+    pickRigoItem(null);
+    expect(rigoEntryAt('/attendance')).toBe(shared[0]);
+  });
+  it('places Shift Schedule › Dashboard at the per-shift arrivals of the Overview', () => {
+    expect(rigoEntryAt('/overview', '#arrivals')?.module.id).toBe('shift-schedule');
+    expect(rigoEntryAt('/overview')?.module.id).toBe('core-hr');
   });
 });

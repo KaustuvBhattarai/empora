@@ -1,18 +1,5 @@
-import {
-  ActionIcon,
-  Button,
-  Drawer,
-  Group,
-  NumberInput,
-  Paper,
-  Select,
-  SimpleGrid,
-  Stack,
-  Switch,
-  Text,
-  TextInput,
-  Textarea,
-} from '@mantine/core';
+import { ActionIcon, Button, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Switch, Text, TextInput, Textarea } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { auth as authApi } from '../../api';
@@ -154,7 +141,6 @@ export function TemplatesPanel({ kind }) {
       <Drawer
         opened={!!edit}
         onClose={() => setEdit(null)}
-        position="right"
         size="xl"
         title={<Text fw={600}>{edit?.id ? 'Edit checklist' : 'New checklist'}</Text>}
       >

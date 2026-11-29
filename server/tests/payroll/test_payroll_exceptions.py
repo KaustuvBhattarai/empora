@@ -198,7 +198,7 @@ def test_a_locked_settlement_debits_the_encashed_leave_once(w):
     assert line(slip(w, fs, demo['ram'])['lines'], 'LEAVE_ENCASH') == '10645.16'   # 11 days now
     locked(w, fs)
     enc = rows("SELECT delta_days, ref_type FROM leave_ledger WHERE employee_id = %s AND reason = 'encashment'", [demo['ram']])
-    assert [(str(r['delta_days']), r['ref_type']) for r in enc] == [('-11.00', 'payslip')]
+    assert [(str(r['delta_days']), r['ref_type']) for r in enc] == [('-11.000', 'payslip')]
     assert one('SELECT sum(delta_days) AS s FROM leave_ledger WHERE employee_id = %s AND leave_type_id = %s', [demo['ram'], home])['s'] == 0
     assert debit_encashment(fs, None) == 0   # idempotent
 

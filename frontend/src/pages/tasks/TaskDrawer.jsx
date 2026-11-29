@@ -4,7 +4,6 @@ import {
   Button,
   Checkbox,
   Divider,
-  Drawer,
   Group,
   MultiSelect,
   Select,
@@ -14,6 +13,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPaperclip, IconTrash, IconX } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { PRIORITY_LABEL, tasks as tasksApi } from '../../api/tasks';

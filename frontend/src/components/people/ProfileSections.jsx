@@ -5,7 +5,6 @@ import {
   Button,
   Checkbox,
   Divider,
-  Drawer,
   Group,
   NumberInput,
   Paper,
@@ -18,6 +17,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconEye, IconLock, IconPencil, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { people, SECTION_LABEL } from '../../api/people';
@@ -781,7 +781,6 @@ export function ProfileSections({ employeeId, mode, onRequested }) {
       <Drawer
         opened={!!editing}
         onClose={() => setEditing(null)}
-        position="right"
         size="lg"
         title={editing ? `${mode === 'hr' ? 'Edit' : 'Request a change:'} ${SECTION_LABEL[editing.section].toLowerCase()}` : ''}
       >

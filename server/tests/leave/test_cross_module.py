@@ -111,13 +111,13 @@ def test_hourly_leave(world):
     home, casual = w.t('HOME'), w.t('CASUAL')
     hr.post(f'{L}/adjust', {'employeeId': w.demo['sita'], 'leaveTypeId': home, 'deltaDays': 5, 'reason': 'opening balance', 'kind': 'allocation'})
 
-    # home and sick leave allow hours by default; unpaid or event leave cannot
+    # home and sick leave allow hours by default; event leave cannot (unpaid leave can, as in RigoHR: LV-5)
     types = hr.get(f'{L}/types').json()['types']
     by_code = {x['code']: x['allow_hourly'] for x in types}
     assert (by_code['HOME'], by_code['SICK'], by_code['CASUAL'], by_code['LWP']) == (True, True, False, False)
-    lwp = next(x['id'] for x in types if x['code'] == 'LWP')
-    r = hr.patch(f'{L}/types/{lwp}', {'allowHourly': True})
-    assert r.status_code == 400 and r.json()['error'] == 'only paid leave with a balance can be taken by the hour'
+    mourning = next(x['id'] for x in types if x['code'] == 'MOURNING')
+    r = hr.patch(f'{L}/types/{mourning}', {'allowHourly': True})
+    assert r.status_code == 400 and r.json()['error'] == 'leave counted per event cannot be taken by the hour'
     assert sita.patch(f'{L}/types/{casual}', {'allowHourly': True}).status_code == 403
 
     # previews hours as a fraction of the working day

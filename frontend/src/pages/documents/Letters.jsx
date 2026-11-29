@@ -1,19 +1,5 @@
-import {
-  Alert,
-  Box,
-  Button,
-  Checkbox,
-  Drawer,
-  Group,
-  Loader,
-  Paper,
-  Select,
-  Stack,
-  Switch,
-  Text,
-  Textarea,
-  TextInput,
-} from '@mantine/core';
+import { Alert, Box, Button, Checkbox, Group, Loader, Paper, Select, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconAlertTriangle, IconBan, IconEye, IconMail, IconPrinter } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError } from '../../api/client';
@@ -155,7 +141,6 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
     <Drawer
       opened={opened}
       onClose={onClose}
-      position="right"
       size="xl"
       title={<Text fw={600}>{request ? `Issue ${request.template_name.toLowerCase()} for ${request.name_en}` : 'Issue a letter'}</Text>}
     >
@@ -340,13 +325,7 @@ export function LetterTable({ letters, loading, error, hr, showEmployee, onChang
           },
         ]}
       />
-      <Drawer
-        opened={!!voiding}
-        onClose={() => setVoiding(null)}
-        position="right"
-        size="sm"
-        title={<Text fw={600}>Void {voiding?.ref_no}</Text>}
-      >
+      <Drawer opened={!!voiding} onClose={() => setVoiding(null)} size="sm" title={<Text fw={600}>Void {voiding?.ref_no}</Text>}>
         <Stack gap="md">
           <Text size="sm">
             A voided letter keeps its reference number but is marked VOID and hidden from the employee. Issue a corrected letter afterwards

@@ -183,7 +183,7 @@ export default function LeaveAdjustPage() {
                   return (
                     <Text size="sm" fw={500} className="num" c={v < 0 ? 'red' : v > 0 ? 'green' : 'inherit'}>
                       {v > 0 ? '+' : ''}
-                      {String(r.delta_days)}
+                      {String(v)}
                     </Text>
                   );
                 },

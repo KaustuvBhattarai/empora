@@ -2,7 +2,6 @@ import {
   ActionIcon,
   Badge,
   Button,
-  Drawer,
   Group,
   NumberInput,
   Paper,
@@ -15,6 +14,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconNotebook, IconPlus, IconTargetArrow, IconTrash } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider';

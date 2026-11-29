@@ -1,17 +1,5 @@
-import {
-  Button,
-  Checkbox,
-  Drawer,
-  Group,
-  Modal,
-  Progress,
-  SegmentedControl,
-  Select,
-  Stack,
-  Text,
-  Textarea,
-  TextInput,
-} from '@mantine/core';
+import { Button, Checkbox, Group, Modal, Progress, SegmentedControl, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';

@@ -2,6 +2,7 @@
 
 Foreign keys use DO_NOTHING: the database enforces ON DELETE (cascade, set null or restrict) itself.
 """
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models.functions import Now
 
@@ -25,7 +26,7 @@ class LeaveLedger(models.Model):
     leave_type = models.ForeignKey('LeaveType', models.DO_NOTHING, related_name='leave_ledgers')
     posted_at = models.DateTimeField(db_default=Now())
     effective_date = models.DateField()
-    delta_days = models.DecimalField(max_digits=6, decimal_places=2)
+    delta_days = models.DecimalField(max_digits=9, decimal_places=3)
     reason = models.TextField(choices=Reason)
     ref_type = models.TextField(blank=True, null=True)
     ref_id = models.UUIDField(blank=True, null=True)
@@ -60,7 +61,7 @@ class LeaveRequest(models.Model):
     from_date = models.DateField()
     to_date = models.DateField()
     half_day = models.TextField(choices=HalfDay, blank=True, null=True)
-    days_requested = models.DecimalField(max_digits=6, decimal_places=2)
+    days_requested = models.DecimalField(max_digits=9, decimal_places=3)
     reason = models.TextField(blank=True, null=True)
     attachment_key = models.TextField(blank=True, null=True)
     status = models.TextField(choices=Status, db_default='pending')
@@ -71,7 +72,12 @@ class LeaveRequest(models.Model):
     from_time = models.TimeField(blank=True, null=True)
     to_time = models.TimeField(blank=True, null=True)
     hours = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
-    bridge_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    bridge_days = models.DecimalField(max_digits=8, decimal_places=3, db_default=0)
+    # Weekly offs and holidays this request charged as leave (its sandwich policy), inside its dates or next to them.
+    charged_off_days = ArrayField(models.DateField(), db_default=models.Value([]), default=list, blank=True)
+    # Who covers the employee's work while away (RigoHR "Substitute in my absence").
+    substitute = models.ForeignKey('hajiri.Employee', models.DO_NOTHING, related_name='leave_substitutions', blank=True,
+                                   null=True)
     bridge_type = models.ForeignKey('LeaveType', models.DO_NOTHING, related_name='leave_requests_as_bridge_type', blank=True, null=True)
     bridge_from = models.DateField(blank=True, null=True)
     bridge_to = models.DateField(blank=True, null=True)
@@ -118,6 +124,8 @@ class LeaveType(models.Model):
     negative_balance_limit = models.DecimalField(max_digits=6, decimal_places=2, db_default=0)
     gender_scope = models.TextField(choices=GenderScope, db_default='all')
     sandwich_rule = models.BooleanField(db_default=False)
+    # Per-type sandwich policy (leave/sandwich.py); None keeps sandwich_rule.
+    sandwich_policy = models.JSONField(blank=True, null=True)
     expiry_days = models.IntegerField(blank=True, null=True)
     sort_order = models.IntegerField(db_default=0)
     event_days = models.DecimalField(max_digits=6, decimal_places=2, blank=True, null=True)

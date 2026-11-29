@@ -607,6 +607,13 @@ export const SECTIONS = [
             keywords: ['missing punch', 'exception', 'recalculate'],
           },
           {
+            path: '/attendance/time-requests',
+            label: 'Time requests',
+            description: 'Every attendance correction and overtime request, with its status.',
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['correction requests', 'missed punch', 'regularisation', 'time request'],
+          },
+          {
             path: '/attendance/issues',
             label: 'Issues & reminders',
             title: 'Attendance issues',
@@ -652,9 +659,9 @@ export const SECTIONS = [
           },
           {
             path: '/leave/history',
-            label: 'Requests',
+            label: 'Leave requests',
             title: 'Leave requests',
-            description: 'Every leave request, with its status.',
+            description: 'Every leave request, with its status, by tab, dates, employee, type, branch and department.',
             rule: ATTENDANCE_ADMIN,
             keywords: ['request history', 'leave requests'],
           },

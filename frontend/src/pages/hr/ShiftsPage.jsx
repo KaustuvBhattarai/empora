@@ -1,4 +1,5 @@
-import { ActionIcon, Button, Drawer, Group, Menu, Modal, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Button, Group, Menu, Modal, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconDots, IconPencil, IconPlus, IconTrash, IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { shifts as shiftApi } from '../../api';
@@ -174,7 +175,6 @@ export default function ShiftsPage() {
       <Drawer
         opened={!!edit}
         onClose={() => setEdit(null)}
-        position="right"
         size="md"
         title={<Text fw={600}>{edit?.id ? `Edit ${edit.nameEn || edit.code}` : 'New shift'}</Text>}
       >

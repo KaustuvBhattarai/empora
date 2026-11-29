@@ -671,7 +671,11 @@ def _attendance(employee_id: str, from_: str, to: str) -> dict:
     a = latest_days().filter(employee_id=employee_id, local_date__range=(from_, to)).aggregate(
         lop=LOSS_OF_PAY, unscheduled=Count('id', filter=Q(status=Day.UNSCHEDULED)), rows=Count('id', filter=Q(local_date__lte=now)))
     past = _days_between(from_, min(to, now)) + 1 if from_ <= now else 0
-    return {'lop': a['lop'], 'unscheduled': a['unscheduled'], 'missing': max(0, past - a['rows'])}
+    # Unpaid leave taken by the hour (LV-5): its fraction of a day (hours / hours in a leave day) is loss of pay too.
+    hourly = (LeaveRequest.objects.filter(employee_id=employee_id, status=LeaveRequest.Status.APPROVED, from_time__isnull=False,
+                                          leave_type__paid=False, from_date__range=(from_, to))
+              .aggregate(s=Coalesce(Sum('days_requested'), Value(Decimal('0')), output_field=DecimalField())))['s']
+    return {'lop': a['lop'] + hourly, 'unscheduled': a['unscheduled'], 'missing': max(0, past - a['rows'])}
 
 
 def changes_waiting(company_id: str, ids, p: dict) -> int:

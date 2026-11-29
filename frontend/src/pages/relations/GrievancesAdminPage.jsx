@@ -1,4 +1,5 @@
-import { Button, Drawer, Group, MultiSelect, Paper, SegmentedControl, Stack, Text } from '@mantine/core';
+import { Button, Group, MultiSelect, Paper, SegmentedControl, Stack, Text } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { useEffect, useState } from 'react';
 import { auth as authApi } from '../../api';
 import { relations } from '../../api/relations';

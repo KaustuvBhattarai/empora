@@ -1,4 +1,5 @@
-import { Alert, Button, Drawer, Group, Modal, Paper, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Group, Modal, Paper, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { useState } from 'react';
 import { settings as settingsApi } from '../../api';
 import { workforce } from '../../api/workforce';

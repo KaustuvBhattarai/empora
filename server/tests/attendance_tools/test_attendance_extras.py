@@ -108,6 +108,9 @@ def test_ordered_and_clubbed_leave_types(demo, x):
     patch(hr, f"/leave/types/{t['CASUAL']}", {'clubWithId': None})
 
 
+NIL = '00000000-0000-7000-8000-00000000ffff'
+
+
 def test_late_arrival_penalty(demo, x):
     hr, sita, ram, t, adjust = x['hr'], x['sita'], x['ram'], x['t'], x['adjust']
     Y, M = 2083, 5
@@ -153,6 +156,18 @@ def test_late_arrival_penalty(demo, x):
     mgr = get(ram, '/attendance-tools/penalties', {'bsYear': Y, 'bsMonth': M})
     assert not any(ln['employeeId'] == demo['ram'] for ln in mgr.body['lines'])
     assert get(sita, '/attendance-tools/penalties', {'bsYear': Y, 'bsMonth': M}).status == 403
+
+    # an exempt employee keeps their late days on the list but has no penalty, and nothing is applied for them; a page
+    # that saves the rule without the list keeps it
+    rule = {'enabled': True, 'lateCount': 3, 'penaltyDays': 0.5, 'minLateMinutes': 5, 'leaveTypeIds': [t['HOME']]}
+    assert put(hr, '/attendance-tools/policy', {'latePenalty': {**rule, 'exemptEmployeeIds': [NIL]}}).status == 400
+    assert put(hr, '/attendance-tools/policy', {'latePenalty': {**rule, 'exemptEmployeeIds': [demo['ram']]}}).status == 200
+    assert put(hr, '/attendance-tools/policy', {'latePenalty': rule}).body['policy']['latePenalty']['exemptEmployeeIds'] == [demo['ram']]
+    ex = next(ln for ln in get(hr, '/attendance-tools/penalties', {'bsYear': Y, 'bsMonth': M}).body['lines'] if ln['employeeId'] == demo['ram'])
+    assert (ex['lateDays'], ex['penaltyDays'], ex['exempt']) == (4, 0, True)
+    assert get(ram, '/attendance-tools/penalties/me', {'bsYear': Y, 'bsMonth': M}).body['projectedDays'] == 0
+    assert post(hr, '/attendance-tools/penalties/apply', {'bsYear': Y, 'bsMonth': M}).body['applied'] == 0
+    assert put(hr, '/attendance-tools/policy', {'latePenalty': {**rule, 'exemptEmployeeIds': []}}).status == 200
 
     # applying posts the leave deduction and unpaid days for payroll, once; reversing restores the balance
     before = ledger_balance(demo['ram'], t['HOME'])

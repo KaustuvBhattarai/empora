@@ -1,4 +1,5 @@
-import { Button, Drawer, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Button, Group, NumberInput, SegmentedControl, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider';

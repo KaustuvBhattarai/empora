@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { people as peopleApi } from '../../api/people';
 import { useCompanies } from '../../auth/CompaniesProvider';
 import { paletteFilter, searchEntries } from '../../lib/navigation';
-import { rigoSearchEntries } from '../../lib/rigoNav';
+import { pickRigoItem, rigoSearchEntries } from '../../lib/rigoNav';
 import { quickActionsFor } from '../../lib/quickActions';
 import { useAccess, useCanOpen } from '../../lib/useAccess';
 import { PersonCardModal } from '../people/PersonCardModal';
@@ -74,7 +74,11 @@ export function CommandPalette() {
         description: e.description,
         keywords: e.keywords,
         group: e.group,
-        onClick: () => nav(e.path),
+        onClick: () => {
+          // A Rigo item keeps its own place in the menu on a page it shares with others.
+          pickRigoItem(e.id.startsWith('rigo:') ? e.id.slice(5) : null);
+          nav(e.path);
+        },
         leftSection: <Icon size={18} stroke={1.6} aria-hidden />,
         rightSection:
           e.where && e.where !== e.label ? (

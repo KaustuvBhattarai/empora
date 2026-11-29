@@ -1,17 +1,5 @@
-import {
-  Button,
-  Divider,
-  Drawer,
-  Group,
-  SegmentedControl,
-  Select,
-  SimpleGrid,
-  Stack,
-  Switch,
-  Text,
-  Textarea,
-  TextInput,
-} from '@mantine/core';
+import { Button, Divider, Group, SegmentedControl, Select, SimpleGrid, Stack, Switch, Text, Textarea, TextInput } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { contractors as cApi } from '../../api/contractors';
@@ -203,7 +191,6 @@ export default function ContractorDirectoryPage() {
       <Drawer
         opened={!!d}
         onClose={() => setD(null)}
-        position="right"
         size="md"
         title={d ? <Text fw={600}>{`${d.id ? 'Edit' : 'New'} ${kindLabel(d.kind).toLowerCase()}`}</Text> : null}
       >

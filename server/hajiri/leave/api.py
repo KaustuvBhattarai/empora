@@ -93,7 +93,12 @@ class PreviewView(LeaveApiView):
 class RequestsView(LeaveApiView):
     @extend_schema(responses=dict)
     def get(self, request):
-        return Response({'requests': services.list_requests(request.user, _query(request))})
+        q = _query(request)
+        if q.get('format') == 'csv':
+            return services.requests_csv(request.user, q)
+        if q.get('page') or q.get('stage') or q.get('sort'):
+            return Response(services.request_page(request.user, q))
+        return Response({'requests': services.list_requests(request.user, q)})
 
     @extend_schema(request=RequestIn, responses={201: dict})
     def post(self, request):

@@ -114,6 +114,8 @@ class TypeIn(serializers.Serializer):
     expiryDays = _nullish(NumberField, integer=True, min_value=1)
     eventDays = _nullish(NumberField, min_value=0.5, max_value=365)
     allowHourly = BoolField(default=False)
+    # The per-type sandwich policy (leave/sandwich.py checks its shape); null goes back to the on/off sandwichRule.
+    sandwichPolicy = serializers.JSONField(required=False, allow_null=True)
     clubWithId = _nullish(serializers.UUIDField)
     sortOrder = NumberField(integer=True, min_value=0, max_value=9999, required=False)
 
@@ -145,8 +147,16 @@ class PreviewQueryIn(serializers.Serializer):
 
 class RequestIn(PreviewQueryIn):
     reason = _text(1000, required=False)
+    substituteId = serializers.UUIDField(required=False, allow_null=True)
     attachmentKey = _text(200, required=False)
     override = BoolField(required=False)
+
+
+# The tabs of HR's Leave Requests list, as RigoHR names them: Request (nobody has acted yet), Pending (a first approver
+# has approved, a later level has not), Approved, Rejected, Cancelled and All.
+STAGES = ('request', 'pending', 'approved', 'rejected', 'cancelled', 'all')
+# Columns the list can be sorted by (the table's header buttons).
+SORTS = ('employee', 'requested', 'branch', 'leave', 'start', 'end', 'duration', 'hours', 'status')
 
 
 class ListQueryIn(serializers.Serializer):
@@ -154,6 +164,15 @@ class ListQueryIn(serializers.Serializer):
     status = serializers.ChoiceField(STATUSES, required=False)
     to = IsoDateField(required=False)
     scope = serializers.ChoiceField(SCOPES, required=False)
+    stage = serializers.ChoiceField(STAGES, required=False)
+    typeId = serializers.UUIDField(required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    sort = serializers.ChoiceField(SORTS, required=False)
+    dir = serializers.ChoiceField(('asc', 'desc'), required=False)
+    page = serializers.IntegerField(required=False, min_value=1)
+    pageSize = serializers.IntegerField(required=False, min_value=1, max_value=200)
+    format = serializers.ChoiceField(('json', 'csv'), required=False)
 
     def get_fields(self):
         fields = super().get_fields()

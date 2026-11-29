@@ -3,7 +3,6 @@ import {
   Badge,
   Button,
   Checkbox,
-  Drawer,
   Group,
   Modal,
   Paper,
@@ -15,6 +14,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconMessages, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { performance as perfApi } from '../../api/performance';

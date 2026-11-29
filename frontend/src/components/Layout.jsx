@@ -43,7 +43,7 @@ export function Layout() {
 
   useEffect(() => {
     close();
-  }, [loc.pathname, close]);
+  }, [loc.pathname, loc.search, loc.hash, close]);
 
   // The sheet is the scroller (styles.css, .hj-main): a new page starts at its top.
   useLayoutEffect(() => {

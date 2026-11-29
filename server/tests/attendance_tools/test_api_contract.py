@@ -15,7 +15,7 @@ from tests.support.sql import execute, one
 
 Y, M = 2083, 5
 INSTANT = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$')
-LINE = {'employeeId', 'empCode', 'name', 'lateDays', 'lateMinutes', 'lateDates', 'penaltyDays', 'allocations', 'unpaidDays',
+LINE = {'employeeId', 'empCode', 'name', 'lateDays', 'lateMinutes', 'lateDates', 'penaltyDays', 'allocations', 'unpaidDays', 'exempt',
         'applied'}
 
 
@@ -28,7 +28,7 @@ def test_rules_and_penalty_shapes(demo, login_as):
     p = hr.get('/attendance-tools/policy').body
     assert p == {'policy': {'blockLateClockIn': False, 'blockAfterMin': 0, 'whosOutScope': 'team',
                             'latePenalty': {'enabled': False, 'lateCount': 3, 'minLateMinutes': 1, 'penaltyDays': 0.5,
-                                            'leaveTypeIds': []},
+                                            'leaveTypeIds': [], 'exemptEmployeeIds': []},
                             # SEC-C-03: on, with the defaults, for a company that never saved them
                             'secondApproval': {'enabled': True, 'rows': 20, 'employees': 10, 'days': 5}}}
     # the page sends the whole draft back
@@ -59,7 +59,7 @@ def test_rules_and_penalty_shapes(demo, login_as):
 
     me = ram.get('/attendance-tools/penalties/me', {'bsYear': Y, 'bsMonth': M}).body
     assert me == {'bsYear': Y, 'bsMonth': M, 'enabled': True, 'rule': {'lateCount': 3, 'penaltyDays': 1, 'minLateMinutes': 5},
-                  'lateDays': 3, 'lateDates': [d.isoformat() for d in days], 'projectedDays': 1, 'applied': None}
+                  'lateDays': 3, 'lateDates': [d.isoformat() for d in days], 'projectedDays': 1, 'applied': None, 'exempt': False}
     assert set(ram.get('/attendance-tools/penalties/me').body) == set(me)     # this month by default
 
     a = hr.post('/attendance-tools/penalties/apply', {'bsYear': Y, 'bsMonth': M})

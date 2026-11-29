@@ -27,6 +27,12 @@ class LatePenaltyIn(serializers.Serializer):
     minLateMinutes = serializers.IntegerField(min_value=1, max_value=240, default=1)
     penaltyDays = NumberField(min_value=0.25, max_value=5, default=0.5)
     leaveTypeIds = serializers.ListField(child=serializers.UUIDField(), max_length=5, default=list)
+    # People the penalty never applies to (for example drivers or field staff whose hours are set by their work): their
+    # late days are still shown, with no penalty.
+    exemptEmployeeIds = serializers.ListField(child=serializers.UUIDField(), max_length=2000, default=list)
+
+    def validate_exemptEmployeeIds(self, v):
+        return list(dict.fromkeys(str(x) for x in v))
 
     def validate_penaltyDays(self, v):
         if abs(v * 4 - round(v * 4)) >= 1e-9:

@@ -220,10 +220,11 @@ def penalty_preview(company_id: str, bs_year: int, bs_month: int, rule: dict, *,
     ordered = [types[i] for i in rule['leaveTypeIds'] if i in types]
     found = list(found)
     available = _available_days([str(r['employee_id']) for r in found], [str(t['id']) for t in ordered])
+    exempt = {str(x) for x in rule.get('exemptEmployeeIds') or []}
     out = []
     for r in found:
         emp = str(r['employee_id'])
-        penalty_days = penalty_for(r['late_days'], rule)
+        penalty_days = 0 if emp in exempt else penalty_for(r['late_days'], rule)
         avail = [{'leaveTypeId': str(t['id']), 'code': t['code'], 'available': available[(emp, str(t['id']))]} for t in ordered]
         a = allocate_penalty(penalty_days, avail)
         ap = applied.get(emp)
@@ -231,6 +232,7 @@ def penalty_preview(company_id: str, bs_year: int, bs_month: int, rule: dict, *,
             'employeeId': emp, 'empCode': r['emp_code'], 'name': r['name_en'], 'lateDays': r['late_days'],
             'lateMinutes': r['late_minutes'], 'lateDates': [d.isoformat() for d in r['late_dates'] or []],
             'penaltyDays': _num(penalty_days), 'allocations': a['allocations'], 'unpaidDays': _num(a['unpaid']),
+            'exempt': emp in exempt,
             'applied': {'id': str(ap['id']), 'penaltyDays': _num(ap['penalty_days']), 'leaveDays': _num(ap['leave_days']),
                         'unpaidDays': _num(ap['unpaid_days']), 'appliedAt': _iso_ms(ap['applied_at'])} if ap else None,
         })
@@ -713,6 +715,13 @@ def put_policy(user: AuthUser, body: dict) -> dict:
     if not isinstance(body, dict) or 'secondApproval' not in body:
         b['secondApproval'] = before['secondApproval']
     change = second.check_limits_change(user, before['secondApproval'], b['secondApproval'], reason)
+    sent_rule = body.get('latePenalty') if isinstance(body, dict) else None
+    if not isinstance(sent_rule, dict) or 'exemptEmployeeIds' not in sent_rule:
+        # A page that does not show the exemptions keeps the saved ones.
+        b['latePenalty']['exemptEmployeeIds'] = before['latePenalty'].get('exemptEmployeeIds') or []
+    exempt = b['latePenalty']['exemptEmployeeIds']
+    if exempt and Employee.objects.for_company(company_id).filter(pk__in=exempt).count() != len(exempt):
+        raise BadRequestError('an exempted employee does not exist')
     ids = b['latePenalty']['leaveTypeIds']
     if ids:
         t = list(LeaveType.objects.for_company(company_id).filter(pk__in=ids).values('paid', 'event_days'))
@@ -750,7 +759,8 @@ def my_penalties(user: AuthUser, query: dict) -> dict:
     return {'bsYear': y, 'bsMonth': m, 'enabled': lp['enabled'],
             'rule': {'lateCount': lp['lateCount'], 'penaltyDays': lp['penaltyDays'], 'minLateMinutes': lp['minLateMinutes']},
             'lateDays': line['lateDays'] if line else 0, 'lateDates': line['lateDates'] if line else [],
-            'projectedDays': (line['penaltyDays'] if line else 0) if lp['enabled'] else 0, 'applied': line['applied'] if line else None}
+            'projectedDays': (line['penaltyDays'] if line else 0) if lp['enabled'] else 0, 'applied': line['applied'] if line else None,
+            'exempt': str(user.employee_id) in {str(x) for x in lp.get('exemptEmployeeIds') or []}}
 
 
 def apply(user: AuthUser, body: dict) -> dict:

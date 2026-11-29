@@ -54,7 +54,7 @@ def test_overview_page_reads_every_field_of_the_executive_dashboard(demo, compan
     assert r.status_code == 200
     b = r.json()
     assert set(b) == {'date', 'tiles', 'trend', 'needsAttention', 'otMinutesThisMonth', 'lastPayrollRun', 'approvalsForYou',
-                      'arrivals'}
+                      'arrivals', 'workforce'}
     assert b['date'] == npt_today().isoformat()
     assert isinstance(b['approvalsForYou'], int) and set(b['arrivals']) == {'shifts', 'marks', 'notIn'}
     assert [t['key'] for t in b['tiles']] == ['headcount', 'present', 'late', 'absent', 'pendingApprovals', 'exceptions']
@@ -64,6 +64,11 @@ def test_overview_page_reads_every_field_of_the_executive_dashboard(demo, compan
     off = next(n for n in b['needsAttention'] if n['kind'] == 'device_offline')
     assert set(off) == {'kind', 'label', 'since'} and off['since'] is None   # never seen: null, as the TS row
     assert isinstance(b['otMinutesThisMonth'], int)
+    w = b['workforce']
+    assert set(w) == {'org', 'gender', 'marital', 'last30', 'next30', 'jobStatus', 'requests', 'birthdays', 'anniversaries', 'events'}
+    assert set(w['org']) == {'employees', 'branches', 'departments', 'units'}
+    assert all(set(r) == {'key', 'label', 'count'} for r in w['requests'] + w['jobStatus'])
+    assert all(set(p) == {'employeeId', 'name', 'designation', 'date', 'bsLabel', 'daysAway', 'years'} for p in w['anniversaries']['people'])
 
 
 def test_home_page_reads_every_field_of_the_employee_home(demo, company):

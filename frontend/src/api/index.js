@@ -1,4 +1,4 @@
-import { api, del, download, get, patch, post, put } from './client';
+import { api, del, download, get, patch, post, put, qs } from './client';
 import { deviceHeaders } from '../lib/deviceToken';
 export const auth = {
   login: (email, password) => post('/auth/login', { email, password }),
@@ -54,6 +54,10 @@ export const leave = {
   preview: (q) => get('/leave/preview', q),
   request: (b) => post('/leave/requests', b),
   requests: (q) => get('/leave/requests', q),
+  // HR's Leave Requests list: one tab (stage), the filter bar, a sort column and one page ({requests, total, page, pageSize}).
+  requestsPage: (q) => get('/leave/requests', { page: 1, ...q }),
+  // The same tab and filters as CSV (every row, not only the page shown).
+  requestsCsv: (q, filename) => download(`/leave/requests${qs({ ...q, page: undefined, format: 'csv' })}`, filename),
   cancel: (id, reason) => post(`/leave/requests/${id}/cancel`, { reason }),
   adjust: (b) => post('/leave/adjust', b),
   ledger: (employeeId) => get('/leave/ledger', { employeeId }),

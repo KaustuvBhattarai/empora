@@ -9,13 +9,15 @@ import {
   IconInbox,
   IconUsersGroup,
 } from '@tabler/icons-react';
-import { Link } from 'react-router-dom';
+import { useEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { dashboard as dashApi } from '../../api';
 import { ArrivalsRibbon } from '../../components/ArrivalsRibbon';
 import { ErrorState } from '../../components/feedback';
 import { TrendBars } from '../../components/charts/TrendBars';
 import { StatStrip } from '../../components/Kpi';
-import { PageHeader } from '../../components/PageHeader';
+import { Workforce } from '../../components/dashboard/Workforce';
+import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { liveStatus, StatusBadge } from '../../components/StatusBadge';
 import { useAuth } from '../../auth/AuthProvider';
 import { attentionTarget } from '../../lib/attention';
@@ -44,7 +46,11 @@ function bsMonthStart(today) {
   }
 }
 
-/** Overview for HR and executives: today's attendance, what needs attention, the month's trend and the last pay run. */
+/**
+ * Overview for HR and executives: the greeting and today's figures, then the company at a glance as Rigo's HR
+ * dashboard shows it (components/dashboard/Workforce), then today's attendance, what needs attention, the month's
+ * trend and the last pay run.
+ */
 export default function DashboardPage() {
   const { user } = useAuth();
   // Executives see this page too: only link to pages the person can open (audit 03 NAV-5).
@@ -52,6 +58,12 @@ export default function DashboardPage() {
   const today = todayNpt();
   const q = useQuery(() => dashApi.executive(), []);
   const d = q.data;
+  // Shift Schedule › Dashboard opens this page at its per-shift arrivals (/overview#arrivals), once they are drawn.
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (!d || !hash) return;
+    document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' });
+  }, [d, hash]);
   const tile = (k) => d?.tiles.find((t) => t.key === k)?.value ?? 0;
   const arrivals = d?.arrivals ?? { shifts: [], marks: [], notIn: 0 };
   const recent = [...arrivals.marks].reverse().slice(0, 6);
@@ -139,7 +151,11 @@ export default function DashboardPage() {
         <Skeleton h={98} radius="lg" />
       )}
 
-      <Paper withBorder p="lg">
+      {d?.workforce ? <Workforce w={d.workforce} canOpen={canOpen} /> : !d ? <Skeleton h={420} radius="lg" /> : null}
+
+      <SectionTitle hint="Who is in, how the month is going, and what needs attention.">Attendance today</SectionTitle>
+
+      <Paper withBorder p="lg" id="arrivals" style={{ scrollMarginTop: 16 }}>
         <Group justify="space-between" mb="md" align="flex-start" wrap="wrap">
           <div>
             <Text fw={600} size="sm">

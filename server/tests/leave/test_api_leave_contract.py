@@ -33,8 +33,8 @@ def test_hourly_preview_request_and_rows(world):
     assert made.json()['days'] == 0.25 and made.json()['teamOverlap'] == []
 
     row = world.sita.get(f'{L}/requests', {'scope': 'own'}).json()['requests'][0]
-    assert (row['from_time'], row['to_time'], row['hours'], row['days_requested']) == ('10:00', '12:00', '2.00', '0.25')
-    assert row['attachment_key'] == ref and row['bridge_days'] == '0.00' and row['bridge_type_id'] is None
+    assert (row['from_time'], row['to_time'], row['hours'], row['days_requested']) == ('10:00', '12:00', '2.00', '0.250')
+    assert row['attachment_key'] == ref and row['bridge_days'] == '0.000' and row['bridge_type_id'] is None
     assert row['created_at'].endswith('Z') and row['paid'] is True and row['name_en'] and row['emp_code']
 
     off = world.hr.get(f'{L}/team-calendar', {'from': '2026-09-01', 'to': '2026-09-30'}).json()['days']
@@ -52,7 +52,7 @@ def test_half_day_preview_and_request(world):
     made = world.sita.post(f'{L}/requests', q)
     assert made.status_code == 201, made.json()
     row = world.sita.get(f'{L}/requests', {'scope': 'own'}).json()['requests'][0]
-    assert row['half_day'] == 'second_half' and row['days_requested'] == '0.50' and row['from_time'] is None
+    assert row['half_day'] == 'second_half' and row['days_requested'] == '0.500' and row['from_time'] is None
     cal = world.hr.get(f'{L}/team-calendar', {'from': '2026-09-21', 'to': '2026-09-21'}).json()['days']
     assert cal[0]['off'][0]['halfDay'] == 'second_half' and 'fromTime' not in cal[0]['off'][0]
     assert world.sita.get(f'{L}/preview', {**q, 'halfDay': 'morning'}).json()['error'] == 'validation'
@@ -91,7 +91,7 @@ def test_adjust_body_as_the_page_builds_it(world):
     assert isinstance(r.json()['balance'], float) and r.json()['replacedAutomatic'] is None
     line = next(x for x in world.hr.get(f'{L}/ledger', {'employeeId': world.demo['sita']}).json()['ledger']
                 if x['id'] == r.json()['id'])
-    assert line['effective_date'] == '2026-09-01' and line['delta_days'] == '1.25' and line['note'] == 'goodwill'
+    assert line['effective_date'] == '2026-09-01' and line['delta_days'] == '1.250' and line['note'] == 'goodwill'
     assert line['posted_at'].endswith('Z') and line['expires_on'] is None and line['reason'] == 'adjustment'
     assert world.hr.post(f'{L}/adjust', {**body, 'reason': 'ab'}).json()['error'] == 'validation'
     assert world.hr.post(f'{L}/adjust', {**body, 'kind': 'gift'}).json()['error'] == 'validation'

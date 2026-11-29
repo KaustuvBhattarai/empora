@@ -1,20 +1,25 @@
 import {
   Alert,
   Anchor,
+  Badge,
   Button,
-  Drawer,
   Group,
   Modal,
+  NumberInput,
+  Paper,
+  Radio,
   Select,
   SimpleGrid,
   Stack,
-  Switch,
   Text,
   Textarea,
   TextInput,
   Timeline,
+  Tooltip,
+  UnstyledButton,
 } from '@mantine/core';
-import { IconPlus } from '@tabler/icons-react';
+import { Drawer } from '@/components/Panel';
+import { IconChevronDown, IconChevronRight, IconFileUpload, IconPlus } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { leave as leaveApi, shifts as shiftApi } from '../../api';
 import { ApiError } from '../../api/client';
@@ -31,11 +36,13 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
+import { EmployeePicker } from '../../components/EmployeePicker';
+import { SandwichPolicyModal } from '../../components/leave/SandwichPolicy';
 
 /** A certificate uploaded as a file (older requests carry a reference text instead). */
 const FILE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const fmtDays = (n) => `${Number.isInteger(n) ? n : n.toFixed(1)} ${n === 1 ? 'day' : 'days'}`;
+const fmtDays = (n) => `${Number.isInteger(n) ? n : Math.round(n * 1000) / 1000} ${n === 1 ? 'day' : 'days'}`;
 
 /** "13 Oct 2026, 10:17" in Nepal time. */
 function fmtStamp(iso) {
@@ -49,48 +56,119 @@ function dateRange(from, to) {
   return from === to ? fmtAd(from) : `${fmtDateShort(from)} to ${fmtAd(to)}`;
 }
 
-/** Reusable request form (employee self-service and HR/manager on behalf). */
-export function LeaveApplyForm({ employeeId, onDone, initialTypeId = null }) {
+const CAL_KEY = 'hj-filter-calendar';
+const readCalendar = () => {
+  try {
+    return window.localStorage.getItem(CAL_KEY) === 'ad' ? 'ad' : 'bs';
+  } catch {
+    return 'bs';
+  }
+};
+
+/** Days as RigoHR writes them next to the dates and the type: "1 day", "0.125 day", "3 days". */
+const dayChip = (n) => {
+  const v = Math.round(Number(n ?? 0) * 1000) / 1000;
+  return `${v} ${v > 1 ? 'days' : 'day'}`;
+};
+
+/** 'HH:MM' plus minutes, or null past midnight. */
+function addMinutes(hhmm, minutes) {
+  if (!/^\d{2}:\d{2}$/.test(hhmm ?? '')) return null;
+  const t = Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5)) + minutes;
+  if (minutes <= 0 || t >= 24 * 60) return null;
+  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+}
+
+function spanDays(from, to) {
+  if (!from || !to || to < from) return 0;
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
+}
+
+/**
+ * The leave request form, laid out as RigoHR's Assign Leave (employee self-service and HR or a manager on someone's
+ * behalf): Dates (from and to, in the Nepali or English calendar, with the days counted and the Sandwich Policy
+ * window), Leave type (with the days left), Whole Day / First Half / Second Half / Hours for a single day (Hours as
+ * "from … for … hour … minutes"), Reason, Substitute in my absence, Upload Documents and the approval chain.
+ */
+export function LeaveApplyForm({ employeeId, onDone, onCancel, initialTypeId = null, submitLabel = 'Send request', onPopup }) {
   const types = useQuery(() => leaveApi.types(), []);
   const balances = useQuery(() => leaveApi.balances(employeeId), [employeeId]);
   const [typeId, setTypeId] = useState(initialTypeId);
   const [from, setFrom] = useState(todayNpt());
   const [to, setTo] = useState(todayNpt());
-  const [half, setHalf] = useState(false);
-  const [halfWhich, setHalfWhich] = useState('first_half');
-  const [hourly, setHourly] = useState(false);
+  const [calendar, setCalendarState] = useState(readCalendar);
+  const [duration, setDuration] = useState('full');
   const [fromTime, setFromTime] = useState('10:00');
-  const [toTime, setToTime] = useState('12:00');
-  const selectedType = (types.data?.types ?? []).find((lt) => lt.id === typeId);
-  const canHourly = !!selectedType?.allow_hourly && !!from && from === to;
-  const byHours = hourly && canHourly;
-  const hourWindow = byHours ? { fromTime, toTime } : {};
+  const [durH, setDurH] = useState(1);
+  const [durM, setDurM] = useState(0);
   const [reason, setReason] = useState('');
-  const [attachment, setAttachment] = useState(null); // the uploaded certificate {id, filename, ...}
+  const [substituteId, setSubstituteId] = useState(null);
+  const [attachment, setAttachment] = useState(null); // the uploaded document {id, filename, ...}
   const [preview, setPreview] = useState(null);
+  const [previewError, setPreviewError] = useState(null);
   const [suggestion, setSuggestion] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [sandwichOpen, setSandwichOpen] = useState(false);
+  const [approvalOpen, setApprovalOpen] = useState(false);
+  // Mantine closes every open modal on Escape (a window listener), so a window holding this form ignores Escape while
+  // the Sandwich Policy popup is open: Escape then closes only the popup.
+  useEffect(() => {
+    onPopup?.(sandwichOpen);
+  }, [sandwichOpen]); // eslint-disable-line react-hooks/exhaustive-deps
   const cal = useQuery(() => shiftApi.calendar(addDays(todayNpt(), -60), addDays(todayNpt(), 120), employeeId), [employeeId]);
   const holidays = useMemo(() => new Map([...holidayMap(cal.data?.days)].map(([d, h]) => [d, h.label])), [cal.data]);
 
+  const selectedType = (types.data?.types ?? []).find((lt) => lt.id === typeId);
+  const single = !!from && from === to;
+  const canHalf = single && !!selectedType?.allow_half_day;
+  const canHours = single && !!selectedType?.allow_hourly && preview?.hourlyRules?.enabled !== false;
+  const mode =
+    (duration === 'hours' && canHours) || ((duration === 'first_half' || duration === 'second_half') && canHalf) ? duration : 'full';
+  const minutes = (Number(durH) || 0) * 60 + (Number(durM) || 0);
+  const toTime = mode === 'hours' ? addMinutes(fromTime, minutes) : null;
+  const rules = preview?.hourlyRules ?? { hoursPerDay: 8, maxHours: 2 };
+  const shape = () => ({
+    ...(mode === 'first_half' || mode === 'second_half' ? { halfDay: mode } : {}),
+    ...(mode === 'hours' && toTime ? { fromTime, toTime } : {}),
+  });
+
+  const setCalendar = (c) => {
+    setCalendarState(c);
+    try {
+      window.localStorage.setItem(CAL_KEY, c);
+    } catch {
+      /* storage blocked: the choice lasts for this visit */
+    }
+  };
+
   useEffect(() => {
-    if (!typeId || !from || !to || to < from) {
-      setPreview(null);
+    if (!typeId || !from || !to || to < from || (mode === 'hours' && !toTime)) {
+      setPreview((p) => (p && mode === 'hours' ? p : null));
+      setPreviewError(mode === 'hours' && typeId && !toTime ? 'Give a start time and how long, ending before midnight.' : null);
       return;
     }
-    if (byHours && !(fromTime < toTime)) {
-      setPreview(null);
-      return;
-    }
+    let alive = true;
     leaveApi
-      .preview({ employeeId, leaveTypeId: typeId, from, to, ...(half && !byHours ? { halfDay: halfWhich } : {}), ...hourWindow })
-      .then(setPreview)
-      .catch(() => setPreview(null));
-  }, [typeId, from, to, half, halfWhich, employeeId, byHours, fromTime, toTime]); // eslint-disable-line react-hooks/exhaustive-deps
+      .preview({ employeeId, leaveTypeId: typeId, from, to, ...shape() })
+      .then((p) => {
+        if (!alive) return;
+        setPreview(p);
+        setPreviewError(null);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setPreview(null);
+        setPreviewError(e?.message ?? 'These dates cannot be requested.');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [typeId, from, to, mode, employeeId, fromTime, toTime]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const bal = (id) => balances.data?.balances.find((b) => b.leaveTypeId === id);
+  const left = preview?.available ?? bal(typeId)?.available;
   const submit = async () => {
-    if (!typeId || !from || !to) return;
+    if (!typeId || !from || !to || !reason.trim()) return;
     setBusy(true);
     setSuggestion(null);
     try {
@@ -99,14 +177,14 @@ export function LeaveApplyForm({ employeeId, onDone, initialTypeId = null }) {
         leaveTypeId: typeId,
         from,
         to,
-        ...(half && !byHours ? { halfDay: halfWhich } : {}),
-        ...hourWindow,
-        ...(reason ? { reason } : {}),
+        ...shape(),
+        reason: reason.trim(),
+        ...(substituteId ? { substituteId } : {}),
         ...(attachment ? { attachmentKey: attachment.id } : {}),
       });
       toast.ok(
-        `${r.explanation}${r.teamOverlap.length ? ` ${r.teamOverlap.join(', ')} are also off; your manager will see this.` : ''}`,
-        'Time off requested',
+        `${r.explanation}${r.teamOverlap.length ? ` ${r.teamOverlap.join(', ')} are also off; the manager will see this.` : ''}`,
+        'Leave requested',
       );
       onDone();
     } catch (e) {
@@ -119,86 +197,137 @@ export function LeaveApplyForm({ employeeId, onDone, initialTypeId = null }) {
     }
   };
 
+  const durationOptions = [
+    { value: 'full', label: 'Whole Day', show: true },
+    { value: 'first_half', label: 'First Half', show: canHalf },
+    { value: 'second_half', label: 'Second Half', show: canHalf },
+    { value: 'hours', label: 'Hours', show: canHours },
+  ].filter((o) => o.show);
+
   return (
-    <Stack>
-      <Select
-        label="Type"
-        required
-        value={typeId}
-        onChange={setTypeId}
-        placeholder="Choose a type of leave"
-        data={(types.data?.types ?? []).map((lt) => {
-          const b = bal(lt.id);
-          return { value: lt.id, label: `${lt.name_en}${b ? ` (${b.available.toFixed(1)} days left)` : ''}` };
-        })}
-      />
-      <SimpleGrid cols={{ base: 1, sm: 2 }}>
-        <DateField
-          label="From"
-          value={from}
-          onChange={(d) => {
-            setFrom(d);
-            if (d && (!to || to < d)) setTo(d);
-          }}
-          holidays={holidays}
+    <Stack gap="md">
+      <Stack gap={4}>
+        <Text size="sm" fw={500}>
+          Dates{' '}
+          <Text span c="red">
+            *
+          </Text>
+        </Text>
+        <Group gap="sm" wrap="wrap" align="center">
+          <Group gap={0} wrap="nowrap" className="hj-date-range">
+            <DateField
+              value={from}
+              onChange={(d) => {
+                setFrom(d);
+                if (d && (!to || to < d)) setTo(d);
+              }}
+              calendar={calendar}
+              display="iso"
+              placeholder="yyyy-mm-dd"
+              aria-label="From date"
+              holidays={holidays}
+              w={150}
+            />
+            <DateField
+              value={to}
+              onChange={setTo}
+              calendar={calendar}
+              display="iso"
+              placeholder="yyyy-mm-dd"
+              aria-label="To date"
+              holidays={holidays}
+              {...(from ? { minDate: from } : {})}
+              w={150}
+            />
+            <Tooltip
+              label={calendar === 'bs' ? 'Nepali calendar (BS). Switch to English (AD)' : 'English calendar (AD). Switch to Nepali (BS)'}
+            >
+              <Button
+                variant="default"
+                px={10}
+                className="mono"
+                onClick={() => setCalendar(calendar === 'bs' ? 'ad' : 'bs')}
+                aria-label={
+                  calendar === 'bs'
+                    ? 'Dates are in the Nepali calendar; switch to English'
+                    : 'Dates are in the English calendar; switch to Nepali'
+                }
+              >
+                {calendar === 'bs' ? 'BS' : 'AD'}
+              </Button>
+            </Tooltip>
+          </Group>
+          {from && to && to >= from ? (
+            <Badge variant="light" color="gray" size="lg" radius="sm" className="num" tt="none" fw={500}>
+              {dayChip(preview && mode !== 'hours' ? preview.days : spanDays(from, to))}
+            </Badge>
+          ) : null}
+          <Button variant="light" color="gray" onClick={() => setSandwichOpen(true)} disabled={!preview}>
+            Sandwich Policy
+          </Button>
+        </Group>
+      </Stack>
+      <Group gap="sm" align="flex-end" wrap="wrap">
+        <Select
+          label="Leave type"
           required
+          clearable
+          value={typeId}
+          onChange={setTypeId}
+          placeholder="Select an option..."
+          data={(types.data?.types ?? []).map((lt) => ({ value: lt.id, label: lt.name_en }))}
+          w={260}
         />
-        <DateField label="To" value={to} onChange={setTo} holidays={holidays} {...(from ? { minDate: from } : {})} required />
-      </SimpleGrid>
-      <Group gap="md" wrap="wrap">
-        <Switch
-          label="Half day"
-          {...(!!from && !!to && from !== to ? { description: 'Only for a single day' } : {})}
-          checked={half && !byHours}
-          onChange={(e) => {
-            setHalf(e.currentTarget.checked);
-            if (e.currentTarget.checked) setHourly(false);
-          }}
-          disabled={!!from && !!to && from !== to}
-        />
-        {half && !byHours ? (
-          <Select
-            aria-label="Which half"
-            value={halfWhich}
-            onChange={(v) => v && setHalfWhich(v)}
-            allowDeselect={false}
-            data={[
-              { value: 'first_half', label: 'First half' },
-              { value: 'second_half', label: 'Second half' },
-            ]}
-            w={160}
-          />
-        ) : null}
-        {selectedType?.allow_hourly ? (
-          <Switch
-            label="By the hour"
-            {...(!canHourly ? { description: 'Only for a single day' } : { description: 'Leave for part of the day, e.g. 10:00 to 12:00' })}
-            checked={byHours}
-            disabled={!canHourly}
-            onChange={(e) => {
-              setHourly(e.currentTarget.checked);
-              if (e.currentTarget.checked) setHalf(false);
-            }}
-          />
+        {typeId && left !== undefined && left !== null ? (
+          <Badge variant="light" color="gray" size="lg" radius="sm" className="num" tt="none" fw={500} mb={4}>
+            {dayChip(left)} leave
+          </Badge>
         ) : null}
       </Group>
-      {byHours ? (
-        <SimpleGrid cols={2}>
-          <TextInput type="time" label="From" value={fromTime} onChange={(e) => setFromTime(e.currentTarget.value)} required step={900} />
-          <TextInput
-            type="time"
-            label="To"
-            value={toTime}
-            onChange={(e) => setToTime(e.currentTarget.value)}
-            required
-            step={900}
-            {...(fromTime && toTime && toTime <= fromTime ? { error: 'Must be after the start time' } : {})}
-          />
-        </SimpleGrid>
+      {durationOptions.length > 1 ? (
+        <Radio.Group value={mode} onChange={setDuration} aria-label="Duration">
+          <Group gap="lg">
+            {durationOptions.map((o) => (
+              <Radio key={o.value} value={o.value} label={o.label} />
+            ))}
+          </Group>
+        </Radio.Group>
       ) : null}
-      <ApprovalChainPreview objectType="leave_request" employeeId={employeeId} />
+      {mode === 'hours' ? (
+        <Stack gap={4}>
+          <Group gap="xs" align="center" wrap="wrap">
+            <Text size="sm">from</Text>
+            <TextInput
+              type="time"
+              value={fromTime}
+              onChange={(e) => setFromTime(e.currentTarget.value)}
+              step={300}
+              w={130}
+              aria-label="From time"
+            />
+            <Text size="sm">for</Text>
+            <NumberInput value={durH} onChange={setDurH} min={0} max={23} allowDecimal={false} w={80} aria-label="Hours of leave" />
+            <Text size="sm">hour</Text>
+            <NumberInput
+              value={durM}
+              onChange={setDurM}
+              min={0}
+              max={59}
+              step={5}
+              allowDecimal={false}
+              w={80}
+              aria-label="Minutes of leave"
+            />
+            <Text size="sm">minutes</Text>
+          </Group>
+          <Text size="xs" c="dimmed">
+            {toTime ? `Until ${toTime}. ` : ''}1 hour = {Math.round((1 / (rules.hoursPerDay || 8)) * 1000) / 1000} day
+            {rules.maxHours ? `; at most ${rules.maxHours} hours a request` : ''}.
+          </Text>
+        </Stack>
+      ) : null}
       {preview ? (
-        <Alert variant="light" color={preview.balanceAfter < 0 ? 'orange' : 'gray'}>
+        <Alert variant="light" color={preview.balanceAfter < 0 ? 'orange' : 'gray'} p="sm">
           <Text size="sm" fw={600}>
             {preview.hours
               ? `${preview.hours} ${preview.hours === 1 ? 'hour' : 'hours'} (${preview.days} of a day)`
@@ -206,57 +335,98 @@ export function LeaveApplyForm({ employeeId, onDone, initialTypeId = null }) {
             will be deducted
           </Text>
           <Text size="sm" c="dimmed">
-            {preview.explanation}
-            {preview.sandwichApplied ? ' Weekends or holidays between leave days are counted (sandwich rule).' : ''}
+            {preview.explanation}.
+            {preview.bridge ? ` Also, ${preview.bridge.explanation.charAt(0).toLowerCase()}${preview.bridge.explanation.slice(1)}.` : ''}
           </Text>
-          {preview.bridge ? (
-            <Text size="sm" c="dimmed" mt={4}>
-              Also, {preview.bridge.explanation.charAt(0).toLowerCase()}
-              {preview.bridge.explanation.slice(1)}.
-            </Text>
-          ) : null}
           <Text size="sm" mt={4}>
             Balance after this request:{' '}
             <Text span fw={600} className="num">
-              {preview.balanceAfter.toFixed(1)}
+              {Math.round(preview.balanceAfter * 1000) / 1000}
             </Text>{' '}
-            of {preview.available.toFixed(1)} days
+            of {Math.round(preview.available * 1000) / 1000} days
           </Text>
         </Alert>
+      ) : previewError ? (
+        <Text size="sm" c="orange.8">
+          {previewError}
+        </Text>
       ) : null}
       {suggestion ? (
         <Alert variant="light" color="orange" title="Not enough balance">
           <Text size="sm">{suggestion.msg}</Text>
           <Text size="sm" c="dimmed" mt={4}>
-            You can take {suggestion.paidDays} paid and {suggestion.lwpDays} unpaid. Change the dates, or request the unpaid part as leave
+            {suggestion.paidDays} paid and {suggestion.lwpDays} unpaid can be taken. Change the dates, or request the unpaid part as leave
             without pay.
           </Text>
         </Alert>
       ) : null}
       <Textarea
         label="Reason"
-        description="Optional. Your manager sees this."
+        required
         value={reason}
         onChange={(e) => setReason(e.currentTarget.value)}
         autosize
-        minRows={2}
+        minRows={3}
+        maxLength={1000}
+      />
+      <EmployeePicker
+        label="Substitute in my absence"
+        placeholder="search and select"
+        value={substituteId}
+        onChange={(v) => setSubstituteId(v)}
+        filter={({ options, search }) =>
+          options.filter((o) => o.value !== employeeId && o.label.toLowerCase().includes(search.trim().toLowerCase()))
+        }
+        clearable
       />
       <Stack gap={4}>
         <Text size="sm" fw={500}>
-          Medical certificate
+          Upload Documents
         </Text>
-        <Text size="xs" c="dimmed">
-          {selectedType?.certificate_after_days != null
-            ? `Required for more than ${selectedType.certificate_after_days} consecutive days of ${selectedType.name_en}. A PDF or photo, up to 4 MB; only you, your manager, the approvers and HR can open it.`
-            : 'Optional. A PDF or photo, up to 4 MB; only you, your manager, the approvers and HR can open it.'}
-        </Text>
-        <FileUpload purpose="leave_certificate" value={attachment} onChange={setAttachment} label="Upload certificate" />
+        <Paper withBorder p="sm" radius="md">
+          <Group gap="sm" wrap="nowrap" align="center">
+            <IconFileUpload size={22} stroke={1.5} aria-hidden />
+            <div style={{ flex: 1 }}>
+              <Text size="sm">Upload image or document</Text>
+              <Text size="xs" c="dimmed">
+                PNG, JPG, WebP, PDF (max 4 MB).{' '}
+                {selectedType?.certificate_after_days != null
+                  ? `Required for more than ${selectedType.certificate_after_days} consecutive days of ${selectedType.name_en}.`
+                  : ''}{' '}
+                Only the employee, the manager, the approvers and HR can open it.
+              </Text>
+            </div>
+            <FileUpload purpose="leave_certificate" value={attachment} onChange={setAttachment} label="Upload" />
+          </Group>
+        </Paper>
+      </Stack>
+      <Stack gap={6}>
+        <UnstyledButton onClick={() => setApprovalOpen((o) => !o)} aria-expanded={approvalOpen}>
+          <Group gap={4}>
+            <Text size="sm" fw={500}>
+              Approval
+            </Text>
+            {approvalOpen ? <IconChevronDown size={16} stroke={1.6} /> : <IconChevronRight size={16} stroke={1.6} />}
+          </Group>
+        </UnstyledButton>
+        {approvalOpen ? <ApprovalChainPreview objectType="leave_request" employeeId={employeeId} /> : null}
       </Stack>
       <Group justify="flex-end">
-        <Button loading={busy} disabled={!typeId || !from || !to} onClick={submit}>
-          Send request
+        {onCancel ? (
+          <Button variant="default" onClick={onCancel}>
+            Cancel
+          </Button>
+        ) : null}
+        <Button loading={busy} disabled={!typeId || !from || !to || !reason.trim() || (mode === 'hours' && !toTime)} onClick={submit}>
+          {submitLabel}
         </Button>
       </Group>
+      <SandwichPolicyModal
+        opened={sandwichOpen}
+        onClose={() => setSandwichOpen(false)}
+        preview={preview}
+        typeName={selectedType?.name_en}
+      />
     </Stack>
   );
 }
@@ -272,6 +442,7 @@ export default function LeavePage() {
   const requests = useQuery(() => leaveApi.requests({ scope: 'own' }), [employeeId], { enabled: !!employeeId });
   const [f, setF] = useUrlFilters({ type: '' });
   const [open, setOpen] = useState(false);
+  const [popup, setPopup] = useState(false); // the Sandwich Policy popup is open over the drawer
   const [detail, setDetail] = useState(null);
 
   const cancel = async (r) => {
@@ -414,9 +585,10 @@ export default function LeavePage() {
         />
       </div>
 
-      <Drawer opened={open} onClose={() => setOpen(false)} position="right" size="md" title={<Text fw={600}>Request time off</Text>}>
+      <Drawer opened={open} onClose={() => setOpen(false)} closeOnEscape={!popup} size="md" title={<Text fw={600}>Request time off</Text>}>
         {employeeId ? (
           <LeaveApplyForm
+            onPopup={setPopup}
             key={picked?.leaveTypeId ?? 'any'}
             employeeId={employeeId}
             initialTypeId={picked?.leaveTypeId ?? null}

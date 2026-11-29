@@ -2,7 +2,6 @@ import {
   ActionIcon,
   Badge,
   Button,
-  Drawer,
   Group,
   Menu,
   Paper,
@@ -15,6 +14,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import {
   IconAlertTriangle,
   IconCheck,
@@ -355,7 +355,6 @@ export function EmployeeDocuments({ employeeId, mode }) {
       <Drawer
         opened={!!form}
         onClose={() => setForm(null)}
-        position="right"
         size="md"
         title={<Text fw={600}>{form?.replaces ? `New version of ${form.replaces.title}` : 'Upload document'}</Text>}
       >

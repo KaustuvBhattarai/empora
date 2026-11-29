@@ -1,4 +1,5 @@
-import { ActionIcon, Button, Drawer, Group, Paper, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { ActionIcon, Button, Group, Paper, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { CONTRACTOR_KIND, contractors as api, PAYMENT_STATUS, WAGE_SHEET } from '../../api/contractors';

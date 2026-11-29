@@ -5,7 +5,6 @@ import {
   Badge,
   Box,
   Button,
-  Drawer,
   Group,
   NumberInput,
   Paper,
@@ -18,6 +17,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconBuilding, IconPencil, IconPlus, IconSitemap, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -476,7 +476,6 @@ export default function OrgStructurePage() {
       <Drawer
         opened={!!edit}
         onClose={() => setEdit(null)}
-        position="right"
         size="md"
         title={
           edit ? `${edit.draft.id ? 'Edit' : 'New'} ${edit.kind === 'unit' ? (UNIT_KIND_LABEL[d.kind] ?? 'department') : edit.kind}` : ''

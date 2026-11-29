@@ -1,7 +1,6 @@
 import {
   Badge,
   Button,
-  Drawer,
   Group,
   Modal,
   NumberInput,
@@ -14,6 +13,7 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconLock, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';

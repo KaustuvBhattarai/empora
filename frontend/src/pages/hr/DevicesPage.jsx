@@ -4,7 +4,6 @@ import {
   Anchor,
   Button,
   Code,
-  Drawer,
   Group,
   Menu,
   Modal,
@@ -18,6 +17,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import {
   IconAlertTriangle,
   IconBan,
@@ -529,13 +529,7 @@ export default function DevicesPage() {
         </Tabs.Panel>
       </Tabs>
 
-      <Drawer
-        opened={!!sel}
-        onClose={() => setSel(null)}
-        position="right"
-        size="lg"
-        title={<Text fw={600}>{sel?.name ?? sel?.serial_no ?? ''}</Text>}
-      >
+      <Drawer opened={!!sel} onClose={() => setSel(null)} size="lg" title={<Text fw={600}>{sel?.name ?? sel?.serial_no ?? ''}</Text>}>
         {sel ? (
           <Stack gap="lg">
             <SimpleGrid cols={2} spacing="md">

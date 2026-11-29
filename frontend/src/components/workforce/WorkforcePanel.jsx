@@ -1,4 +1,5 @@
-import { Alert, Button, Drawer, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Alert, Button, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPencil } from '@tabler/icons-react';
 import { useState } from 'react';
 import { ENGAGEMENT_LABEL, workforce } from '../../api/workforce';

@@ -5,7 +5,6 @@ import {
   Button,
   Checkbox,
   Collapse,
-  Drawer,
   Group,
   Paper,
   Progress,
@@ -16,6 +15,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconMessageCircle, IconPlayerSkipForward, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -211,7 +211,6 @@ export function CaseDrawer({ caseId, onClose, onChanged }) {
     <Drawer
       opened={!!caseId}
       onClose={onClose}
-      position="right"
       size="lg"
       title={
         d ? (

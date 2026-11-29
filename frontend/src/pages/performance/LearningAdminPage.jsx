@@ -4,7 +4,6 @@ import {
   Badge,
   Button,
   Divider,
-  Drawer,
   Group,
   Modal,
   MultiSelect,
@@ -20,6 +19,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { useAuth } from '../../auth/AuthProvider';

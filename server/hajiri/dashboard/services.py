@@ -148,6 +148,108 @@ def executive(user: AuthUser, today: str | None = None) -> dict:
         # counts every pending request in the company, most of them waiting on someone else).
         'approvalsForYou': inbox_count(user),
         'arrivals': arrivals_today(user, today),
+        'workforce': workforce(cid, today),
+    }
+
+
+# ---------------------------------------------------------------- the workforce (Rigo's HR dashboard)
+
+# Rigo's "Employee requests" card, in its order: each row counts pending approvals of these kinds (Rigo's Allowance
+# and Critical Data Change have no Hajiri counterpart and are left out).
+REQUEST_ROWS = (
+    ('leave', 'Leave', ('leave_request',)),
+    ('overtime', 'Overtime', ('ot_request',)),
+    ('time', 'Time', ('regularisation_request', 'attendance_change_request')),
+    ('advance', 'Advance', ('advance',)),
+    ('dataChange', 'Data change', ('profile_change',)),
+    ('travelRequest', 'Travel request', ('travel_request',)),
+    ('travelSettlement', 'Travel settlement', ('travel_settlement',)),
+    ('expense', 'Expense claim', ('expense_claim',)),
+    ('letter', 'Letter request', ('letter_request',)),
+)
+GRIEVANCE_OPEN = ('submitted', 'under_review', 'hearing_scheduled', 'appealed')
+
+
+def workforce(cid: str, today: str) -> dict:
+    """
+    The company at a glance, as Rigo's HR dashboard shows it: the organisation (people, branches, departments, units),
+    gender and marital status, job status, joiners and leavers of the last 30 days and what the next 30 bring,
+    requests waiting by kind, birthdays and work anniversaries, and events HR has set in motion.
+    """
+    from hajiri.db.models import Branch, CareerEvent, EmployeeAssignment, EmployeeExit, Grievance, OrgUnit
+    from hajiri.engage.services import celebrations
+
+    day = date.fromisoformat(today)
+    ago, ahead = day - timedelta(days=30), day + timedelta(days=30)
+    emps = Employee.objects.for_company(cid)
+    active = emps.filter(status=Employee.Status.ACTIVE)
+    people = active.aggregate(
+        total=Count('id'),
+        female=Count('id', filter=Q(gender=Employee.Gender.FEMALE)),
+        male=Count('id', filter=Q(gender=Employee.Gender.MALE)),
+        other=Count('id', filter=Q(gender=Employee.Gender.OTHER)),
+        single=Count('id', filter=Q(marital_status=Employee.MaritalStatus.SINGLE)),
+        married=Count('id', filter=Q(marital_status=Employee.MaritalStatus.COUPLE)),
+        contracts=Count('id', filter=Q(contract_end__range=(day, ahead))),
+        units=Count('business_unit', filter=~Q(business_unit=''), distinct=True))
+    moves = emps.aggregate(
+        hires=Count('id', filter=Q(join_date__gt=ago, join_date__lte=day)),
+        separated=Count('id', filter=Q(exit_date__gt=ago, exit_date__lte=day)))
+    exits = EmployeeExit.objects.for_company(cid)
+    to_separate = (exits.filter(status=EmployeeExit.Status.ACCEPTED)
+                   .annotate(lwd=Coalesce('accepted_lwd', 'proposed_lwd'))
+                   .filter(lwd__range=(day, ahead)).values('employee_id').distinct().count())
+
+    # Job status: on probation first (not yet confirmed), then the employment type of today's assignment.
+    on_day = (EmployeeAssignment.objects.filter(employee_id=OuterRef('pk'), valid__contains=day))
+    rows = (active.annotate(kind=Subquery(on_day.values('employment_type')[:1]),
+                            prob=Subquery(on_day.values('probation_end')[:1]))
+            .values('kind', 'prob', 'probation_end', 'confirmed_on'))
+    labels = dict(EmployeeAssignment.EmploymentType.choices)
+    counts: dict[str, int] = {}
+    for r in rows:
+        end = r['prob'] or r['probation_end']
+        key = 'probation' if end and end >= day and not r['confirmed_on'] else (r['kind'] or 'unset')
+        counts[key] = counts.get(key, 0) + 1
+    order = ['probation', *labels.keys(), 'unset']
+    names = {'probation': 'On probation', 'unset': 'Not set', **labels}
+    job = [{'key': k, 'label': names[k], 'count': counts[k]} for k in order if counts.get(k)]
+
+    pending = dict(WorkflowInstance.objects.for_company(cid).filter(state=WorkflowInstance.State.PENDING)
+                   .values('object_type').annotate(n=Count('id')).values_list('object_type', 'n'))
+    requests = [{'key': k, 'label': label, 'count': sum(pending.get(t, 0) for t in types)} for k, label, types in REQUEST_ROWS]
+    requests.append({'key': 'grievance', 'label': 'Grievance',
+                     'count': Grievance.objects.for_company(cid).filter(status__in=GRIEVANCE_OPEN).count()})
+
+    def when(items: list[dict]) -> dict:
+        return {'today': sum(1 for c in items if c['daysAway'] == 0),
+                'tomorrow': sum(1 for c in items if c['daysAway'] == 1),
+                'week': sum(1 for c in items if 0 <= c['daysAway'] <= 7),
+                'people': [{k: c[k] for k in ('employeeId', 'name', 'designation', 'date', 'bsLabel', 'daysAway', 'years')}
+                           for c in items][:8]}
+
+    upcoming = celebrations(cid, today, 8)
+    return {
+        'org': {
+            'employees': people['total'],
+            'branches': Branch.objects.for_company(cid).count(),
+            'departments': OrgUnit.objects.for_company(cid).filter(kind=OrgUnit.Kind.DEPARTMENT).count(),
+            'units': people['units'],
+        },
+        'gender': {'female': people['female'], 'male': people['male'], 'other': people['other'],
+                   'unknown': people['total'] - people['female'] - people['male'] - people['other']},
+        'marital': {'single': people['single'], 'married': people['married'],
+                    'unknown': people['total'] - people['single'] - people['married']},
+        'last30': {'hires': moves['hires'], 'separated': moves['separated']},
+        'next30': {'contractsExpiring': people['contracts'], 'toSeparate': to_separate},
+        'jobStatus': job,
+        'requests': requests,
+        'birthdays': when([c for c in upcoming if c['kind'] == 'birthday']),
+        'anniversaries': when([c for c in upcoming if c['kind'] == 'anniversary']),
+        'events': {
+            'scheduled': CareerEvent.objects.for_company(cid).filter(status=CareerEvent.Status.SCHEDULED).count(),
+            'separationRequests': exits.filter(status=EmployeeExit.Status.PENDING).count(),
+        },
     }
 
 

@@ -1,18 +1,5 @@
-import {
-  Anchor,
-  Button,
-  Checkbox,
-  Drawer,
-  Group,
-  Modal,
-  NumberInput,
-  Paper,
-  Select,
-  Stack,
-  Text,
-  Textarea,
-  TextInput,
-} from '@mantine/core';
+import { Anchor, Button, Checkbox, Group, Modal, NumberInput, Paper, Select, Stack, Text, Textarea, TextInput } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconPlus, IconSettings } from '@tabler/icons-react';
 import { useState } from 'react';
 import { documents } from '../../api/documents';

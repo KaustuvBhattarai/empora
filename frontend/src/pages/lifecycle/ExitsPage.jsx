@@ -4,7 +4,6 @@ import {
   Anchor,
   Badge,
   Button,
-  Drawer,
   Group,
   List,
   Modal,
@@ -19,6 +18,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconAlertTriangle, IconCash, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -94,7 +94,6 @@ function ExitDrawer({ exitId, onClose, onChanged }) {
     <Drawer
       opened={!!exitId}
       onClose={onClose}
-      position="right"
       size="xl"
       title={
         x ? (

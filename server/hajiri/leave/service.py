@@ -24,9 +24,11 @@ from hajiri.attendance.repo import resolve_shift
 from hajiri.attendance.service import date_range
 from hajiri.attendance.weekly_off import weekly_offs
 from hajiri.core.errors import BadRequestError, ConflictError, NotFoundError
-from hajiri.db.models import AttendanceDay, Employee, LeaveLedger, LeaveRequest, LeaveType
+from hajiri.db.models import AttendanceDay, Employee, LeaveLedger, LeaveRequest, LeaveType, Roster
 from hajiri.shifts.holiday_rules import holiday_dates
 from hajiri.web.format import to_fixed
+
+from . import sandwich
 
 Status = LeaveRequest.Status
 Reason = LeaveLedger.Reason
@@ -76,8 +78,9 @@ def fixed(x: float, digits: int) -> str:
 
 
 def dec(x) -> Decimal:
-    """A number for a numeric(…, 2) column, rounded like PostgreSQL rounds a float it stores (half away from zero)."""
-    return Decimal(str(x)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    """A number for a leave-days column (numeric(…, 3) since LV-5; the 2-decimal columns round it when stored), rounded
+    like PostgreSQL rounds a float it stores (half away from zero)."""
+    return Decimal(str(x)).quantize(Decimal('0.001'), rounding=ROUND_HALF_UP)
 
 
 def iso(v) -> str | None:
@@ -179,61 +182,155 @@ def group_head(t: dict) -> dict:
     return get_leave_type(t['club_with_id']) or t
 
 
-def compute_leave_days(emp: dict, t: dict, from_: str, to: str, half_day: str | None, sandwich_policy: bool) -> dict:
+def _held(employee_id: str, exclude_id: str | None = None):
+    return _not(LeaveRequest.objects.filter(employee_id=employee_id, status__in=HELD), exclude_id)
+
+
+def _days_taken(employee_id: str, dates: list[str], exclude_id: str | None = None) -> set[str]:
+    """Of `dates`, those another held request already covers: inside its dates, charged by it, or bridged by it."""
+    if not dates:
+        return set()
+    lo, hi = day(min(dates)), day(max(dates))
+    want = [day(d) for d in dates]
+    rows = (_held(employee_id, exclude_id)
+            .filter(Q(from_date__lte=hi, to_date__gte=lo) | Q(charged_off_days__overlap=want)
+                    | Q(bridge_days__gt=0, bridge_from__lte=hi, bridge_to__gte=lo))
+            .values('from_date', 'to_date', 'charged_off_days', 'bridge_from', 'bridge_to', 'bridge_days'))
+    taken = set()
+    for r in rows:
+        for d in dates:
+            x = day(d)
+            if (r['from_date'] <= x <= r['to_date'] or x in (r['charged_off_days'] or [])
+                    or (r['bridge_days'] and r['bridge_from'] and r['bridge_from'] <= x <= r['bridge_to'])):
+                taken.add(d)
+    return taken
+
+
+def _full_day_leave_on(employee_id: str, d: str, exclude_id: str | None = None) -> bool:
+    x = day(d)
+    return _held(employee_id, exclude_id).filter(half_day__isnull=True, from_time__isnull=True, from_date__lte=x,
+                                                 to_date__gte=x).exists()
+
+
+def _clubbing(cal: dict, dates: list[str], charged: set[str], record_working: str) -> list[dict]:
+    """The Leave Clubbing tab of the Sandwich Policy popup: Date | Day | Day type | Record."""
+    rows = []
+    for d in dates:
+        c = cal.get(d) or {'kind': None, 'label': 'Working day'}
+        kind = c['kind']
+        day_type = 'Working day' if kind is None else (
+            'Weekly off' if kind == 'weeklyOff' else f"{sandwich.KIND_LABEL[kind]}: {c['label']}")
+        record = record_working if kind is None else ('Leave (sandwich)' if d in charged else 'Day off')
+        rows.append({'date': d, 'day': sandwich.weekday(d), 'kind': kind or 'working', 'dayType': day_type,
+                     'record': record, 'charged': kind is None or d in charged})
+    return rows
+
+
+def compute_leave_days(emp: dict, t: dict, from_: str, to: str, half_day: str | None, sandwich_policy: bool,
+                       exclude_id: str | None = None) -> dict:
     """
-    Days deducted for a request (plan §10.6): working days only, unless the sandwich rule bridges the range with leave on
-    both ends and only holidays/weekly-offs between. Half-day requests are a single date worth 0.5.
+    Days deducted for a request (plan §10.6, LV-1): the working days, plus the days off in and around the range that the
+    type's sandwich policy charges (leave/sandwich.py). Half-day requests are a single date worth 0.5; event-based
+    statutory leave (maternity, mourning) runs in calendar days, plus any days off around it its policy charges.
+    The result lists each charged day off (chargedOffDays) and the calendar around the request (clubbing).
     """
+    policy = sandwich.policy_of(group_head(t), sandwich_policy)
+    rules = sandwich.rule_tables(policy)
     if half_day:
         if from_ != to:
             raise BadRequestError('half-day leave must be a single date')
         if not t['allow_half_day']:
             raise BadRequestError(f"{t['name_en']} cannot be taken as a half day")
-        working, _ = working_days_between(emp, from_, to)
-        if not working:
+        cal = sandwich.classify(emp, from_, to)
+        if cal[from_]['kind'] is not None:
             raise BadRequestError(f'{from_} is not a working day')
-        return {'days': 0.5, 'workingDays': working, 'excludedDays': [], 'sandwichApplied': False,
-                'explanation': 'Half day will be deducted'}
-    if t['event_days'] is not None:
-        # Event-based statutory leave (maternity, maternity-care, mourning) runs in calendar days.
-        all_ = date_range(from_, to)
-        return {'days': len(all_), 'workingDays': all_, 'excludedDays': [], 'sandwichApplied': False,
-                'explanation': f"{len(all_)} calendar day(s) of {t['name_en']}"}
-    working, non_working = working_days_between(emp, from_, to)
-    sandwich = ((group_head(t)['sandwich_rule'] or sandwich_policy) and len(working) >= 2 and len(non_working) > 0
-                and working[0] == from_ and working[-1] == to)
-    if sandwich:
-        all_ = date_range(from_, to)
-        return {'days': len(all_), 'workingDays': all_, 'excludedDays': [], 'sandwichApplied': True,
-                'explanation': f'{len(all_)} calendar days will be deducted (sandwich rule: {len(non_working)} non-working '
-                               'day(s) between leave days count)'}
-    if not working:
+        label = 'First half' if half_day == 'first_half' else 'Second half'
+        return {'days': 0.5, 'workingDays': [from_], 'excludedDays': [], 'chargedOffDays': [], 'sandwichApplied': False,
+                'explanation': 'Half day will be deducted', 'clubbing': _clubbing(cal, [from_], set(), label),
+                'rules': rules}
+    rng = date_range(from_, to)                     # refuses a range too long to be a leave
+    lo, hi = sandwich.shift(from_, -sandwich.SPAN), sandwich.shift(to, sandwich.SPAN)
+    cal = sandwich.classify(emp, lo, hi)
+    event = t['event_days'] is not None
+    working = [d for d in rng if cal[d]['kind'] is None]
+    non_working = [d for d in rng if cal[d]['kind'] is not None]
+    if not event and not working:
         raise BadRequestError('the selected range contains no working days')
-    explanation = (f'{len(working)} working day(s) will be deducted; {len(non_working)} weekly-off/holiday day(s) excluded'
-                   if non_working else f'{len(working)} working day(s) will be deducted')
-    return {'days': len(working), 'workingDays': working, 'excludedDays': non_working, 'sandwichApplied': False,
-            'explanation': explanation}
+    block = len(rng) if event else len(working)
+    inside: list[str] = []
+    if event:
+        inside = list(non_working)
+    else:
+        first, last = working[0], working[-1]
+        for d in non_working:
+            pos = 'between' if first < d < last else ('before' if d < first else 'after')
+            if sandwich.charges(policy, cal[d]['kind'], pos, block):
+                inside.append(d)
+    # Days off just before and just after the request. A run that reaches another full-day leave is the gap between two
+    # leaves, which bridge_across charges (once); a day another request already holds is never charged twice.
+    before = sandwich.run_beside(cal, from_, -1)
+    after = sandwich.run_beside(cal, to, 1)
+    taken = _days_taken(emp['id'], before + after, exclude_id)
+    outside: list[str] = []
+    for run, pos, step in ((before, 'before', -1), (after, 'after', 1)):
+        if not run or _full_day_leave_on(emp['id'], sandwich.shift(run[-1], step), exclude_id):
+            continue
+        outside += [d for d in run if d not in taken and sandwich.charges(policy, cal[d]['kind'], pos, block)]
+    charged = sorted(inside + outside)
+    shown = sorted(before) + rng + after
+    clubbing = _clubbing(cal, shown, set(charged), 'Leave')
+    excluded = [d for d in non_working if d not in inside]
+    if event:
+        days = len(rng) + len(outside)
+        extra = f' and {len(outside)} day(s) off next to it (sandwich policy)' if outside else ''
+        return {'days': days, 'workingDays': rng, 'excludedDays': [], 'chargedOffDays': charged,
+                'sandwichApplied': bool(outside), 'clubbing': clubbing, 'rules': rules,
+                'explanation': f"{len(rng)} calendar day(s) of {t['name_en']}{extra}"}
+    days = len(working) + len(inside) + len(outside)
+    if charged:
+        explanation = (f'{days} day(s) will be deducted: {len(working)} working day(s) and {len(charged)} weekly-off/holiday '
+                       'day(s) counted as leave (sandwich policy)')
+        if excluded:
+            explanation += f'; {len(excluded)} weekly-off/holiday day(s) excluded'
+    elif excluded:
+        explanation = f'{len(working)} working day(s) will be deducted; {len(excluded)} weekly-off/holiday day(s) excluded'
+    else:
+        explanation = f'{len(working)} working day(s) will be deducted'
+    return {'days': days, 'workingDays': working, 'excludedDays': excluded, 'chargedOffDays': charged,
+            'sandwichApplied': bool(charged), 'clubbing': clubbing, 'rules': rules, 'explanation': explanation}
 
 
 HOURLY_MIN_MINUTES = 30
+HOURLY_DEFAULTS = {'enabled': True, 'hoursPerDay': 8, 'maxHours': 2, 'minMinutes': HOURLY_MIN_MINUTES, 'stepMinutes': 0,
+                   'shiftWorkers': False}
+
+
+def round3(x: float) -> float:
+    return js_round(x * 1000) / 1000
 
 
 def _to_min(s: str) -> int:
     return int(s[0:2]) * 60 + int(s[3:5])
 
 
-def compute_hourly_leave(emp: dict, t: dict, day_: str, from_time: str, to_time: str) -> dict:
+def compute_hourly_leave(emp: dict, t: dict, day_: str, from_time: str, to_time: str, cfg: dict | None = None) -> dict:
     """
-    Hourly (short) leave on one working day: the window must sit inside the day's (daytime) shift, and is deducted as
-    minutes / scheduled working minutes of that shift (span minus the fixed break), to 2 decimals.
+    Hourly (short) leave on one working day (LV-5, RigoHR's Hourly Leave settings): the window must sit inside the day's
+    (daytime) shift and within the company's limits, and is deducted as hours / hours in a leave day (8: one hour is
+    0.125 day), to 3 decimals. Unpaid types can be taken by the hour too; their hours reach loss of pay.
     """
+    cfg = {**HOURLY_DEFAULTS, **(cfg or {})}
+    if not cfg['enabled']:
+        raise BadRequestError('hourly leave is turned off for this company')
     if not t['allow_hourly']:
         raise BadRequestError(f"{t['name_en']} cannot be taken by the hour")
-    if not t['paid'] or t['event_days'] is not None:
-        raise BadRequestError('only paid leave with a balance can be taken by the hour')
+    if t['event_days'] is not None:
+        raise BadRequestError('leave counted per event cannot be taken by the hour')
     working, _ = working_days_between(emp, day_, day_)
     if not working:
         raise BadRequestError('hourly leave must be on a working day')
+    if not cfg['shiftWorkers'] and Roster.objects.filter(employee_id=emp['id'], local_date=day(day_)).exists():
+        raise BadRequestError('hourly leave is not available on rostered shifts; apply for a half or full day')
     shift = resolve_shift(emp['id'], day_)
     if not shift:
         raise BadRequestError('there is no shift on this day to take hourly leave from')
@@ -246,16 +343,26 @@ def compute_hourly_leave(emp: dict, t: dict, day_: str, from_time: str, to_time:
     if f < start or tt > end:
         raise BadRequestError(f'hourly leave must be within your shift ({shift.start}–{shift.end})')
     minutes = tt - f
-    if minutes < HOURLY_MIN_MINUTES:
-        raise BadRequestError(f'hourly leave must be at least {HOURLY_MIN_MINUTES} minutes')
+    least = max(1, int(cfg['minMinutes'] or 0))
+    if minutes < least:
+        raise BadRequestError(f'hourly leave must be at least {least} minutes')
+    step = int(cfg['stepMinutes'] or 0)
+    if step and minutes % step:
+        raise BadRequestError(f'hourly leave is taken in steps of {step} minutes')
     scheduled = end - start - shift.break_minutes
     if scheduled <= 0 or minutes >= scheduled:
         raise BadRequestError('this covers the whole working day; apply for a full day instead')
-    days = max(0.01, round2(minutes / scheduled))
+    most = num(cfg['maxHours'])
+    if most and minutes > most * 60:
+        raise BadRequestError(f'hourly leave can be at most {js(most)} hour(s) a request; apply for a half or full day')
+    per_day = num(cfg['hoursPerDay']) or 8
+    days = max(0.001, round3(minutes / (per_day * 60)))
     hours = round2(minutes / 60)
     return {'days': out(days), 'hours': out(hours), 'minutes': minutes, 'workingDays': [day_], 'excludedDays': [],
-            'sandwichApplied': False,
-            'explanation': f'{js(hours)} hour(s) of a {js(round2(scheduled / 60))}-hour working day = {js(days)} day(s) will be deducted'}
+            'chargedOffDays': [], 'sandwichApplied': False,
+            'clubbing': [{'date': day_, 'day': sandwich.weekday(day_), 'kind': 'working', 'dayType': 'Working day',
+                          'record': f'{from_time}–{to_time}', 'charged': True}],
+            'explanation': f'{js(hours)} hour(s) of a {js(per_day)}-hour working day = {js(days)} day(s) will be deducted'}
 
 
 EVENT_GAP_DAYS = 30
@@ -301,21 +408,24 @@ def pending_by_type(employee_id: str) -> dict[str, float]:
     return {k: num(v) for k, v in held.items()}
 
 
-def bridge_across(emp: dict, t: dict, from_: str, to: str, sandwich_policy: bool, exclude_id: str | None = None) -> dict | None:
+def bridge_across(emp: dict, t: dict, from_: str, to: str, sandwich_policy: bool, exclude_id: str | None = None,
+                  leave_days: float | None = None) -> dict | None:
     """
     Sandwich across requests: when this request and another pending or approved full-day leave are separated only by
     weekly offs or holidays, those days are charged to whichever of the two types comes first in the leave order (a
-    clubbed type takes the order of the type it is clubbed with; on a tie, this request's type), if that type or the
-    company applies the sandwich rule. Unpaid and event-based types never absorb bridge days, and a gap is charged once.
+    clubbed type takes the order of the type it is clubbed with; on a tie, this request's type), when that type's
+    sandwich policy charges every one of them as "between" days (leave/sandwich.py; the length is both leaves together).
+    Event-based types never absorb bridge days; an unpaid type does only when it has a policy of its own (without one,
+    the old rule kept unpaid leave off weekends). A gap is charged once.
     """
     if t['event_days'] is not None:
         return None
     f, tt = day(from_), day(to)
-    held = _not(LeaveRequest.objects.filter(employee_id=emp['id'], status__in=HELD), exclude_id)
+    held = _held(emp['id'], exclude_id)
     adjacent = (held.filter(half_day__isnull=True, from_time__isnull=True)
                 .filter(Q(to_date__range=(f - timedelta(days=15), f - timedelta(days=2)))
                         | Q(from_date__range=(tt + timedelta(days=2), tt + timedelta(days=15))))
-                .values('id', 'leave_type_id', 'from_date', 'to_date'))
+                .values('id', 'leave_type_id', 'from_date', 'to_date', 'days_requested'))
     # Leave before this request first, then the nearest.
     adj = sorted(adjacent, key=lambda a: (not a['to_date'] < f, abs((a['from_date'] - f).days)))
     my_head = group_head(t)
@@ -326,12 +436,14 @@ def bridge_across(emp: dict, t: dict, from_: str, to: str, sandwich_policy: bool
         gap_to = add_iso(from_, -1) if before else add_iso(a_from, -1)
         if gap_from > gap_to:
             continue
-        working, non_working = working_days_between(emp, gap_from, gap_to)
-        if working or not non_working:
+        cal = sandwich.classify(emp, gap_from, gap_to)
+        gap = sorted(cal)
+        if any(cal[d]['kind'] is None for d in gap):
             continue
         gf, gt = day(gap_from), day(gap_to)
         taken = held.filter(Q(bridge_days__gt=0, bridge_from__lte=gt, bridge_to__gte=gf)
-                            | Q(from_date__lte=gt, to_date__gte=gf)).exists()
+                            | Q(from_date__lte=gt, to_date__gte=gf)
+                            | Q(charged_off_days__overlap=[day(d) for d in gap])).exists()
         if taken:
             continue
         other = get_leave_type(str(a['leave_type_id']))
@@ -341,17 +453,22 @@ def bridge_across(emp: dict, t: dict, from_: str, to: str, sandwich_policy: bool
         mine_first = my_head['id'] == other_head['id'] or my_head['sort_order'] <= other_head['sort_order']
         owner = t if mine_first else other
         owner_head = my_head if mine_first else other_head
-        if not (sandwich_policy or owner_head['sandwich_rule']):
+        if owner['event_days'] is not None:
             continue
-        if not owner['paid'] or owner['event_days'] is not None:
+        if not owner['paid'] and not isinstance(owner_head.get('sandwich_policy'), dict):
             continue
-        days = len(non_working)
+        policy = sandwich.policy_of(owner_head, sandwich_policy)
+        mine = leave_days if leave_days is not None else len(working_days_between(emp, from_, to)[0])
+        length = mine + num(a['days_requested'])
+        if not all(sandwich.charges(policy, cal[d]['kind'], 'between', length) for d in gap):
+            continue
+        days = len(gap)
         return {
             'days': days, 'typeId': owner['id'], 'typeName': owner['name_en'], 'from': gap_from, 'to': gap_to,
             'adjacentRequestId': str(a['id']),
             'explanation': f"{days} weekly-off/holiday day(s) between this and your "
                            f"{'other' if other['id'] == t['id'] else other['name_en']} leave will be charged to "
-                           f"{owner['name_en']} (sandwich rule)",
+                           f"{owner['name_en']} (sandwich policy)",
         }
     return None
 

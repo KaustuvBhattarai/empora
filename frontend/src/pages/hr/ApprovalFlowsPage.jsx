@@ -4,7 +4,6 @@ import {
   Alert,
   Badge,
   Button,
-  Drawer,
   Group,
   MultiSelect,
   NumberInput,
@@ -18,6 +17,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconArrowDown, IconArrowUp, IconCheck, IconPlus, IconRoute, IconTrash, IconUsersGroup } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { auth as authApi, employees as empApi } from '../../api';

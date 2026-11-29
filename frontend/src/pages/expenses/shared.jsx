@@ -5,7 +5,6 @@ import {
   Badge,
   Button,
   Divider,
-  Drawer,
   Group,
   Loader,
   NumberInput,
@@ -18,6 +17,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { IconAlertTriangle, IconPaperclip, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { expenses as api } from '../../api/expenses';
@@ -1209,13 +1209,7 @@ export function TripDrawer({ id, onClose, onChanged }) {
     );
   }
   return (
-    <Drawer
-      opened={!!id}
-      onClose={onClose}
-      position="right"
-      size="lg"
-      title={<Text fw={600}>{t ? `Trip to ${t.destination}` : 'Trip'}</Text>}
-    >
+    <Drawer opened={!!id} onClose={onClose} size="lg" title={<Text fw={600}>{t ? `Trip to ${t.destination}` : 'Trip'}</Text>}>
       {body}
     </Drawer>
   );

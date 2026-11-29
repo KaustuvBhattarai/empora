@@ -356,7 +356,7 @@ function GenericSettings({ settingKey, title, description, value, fields, onSave
     if (f.type === 'boolean')
       return (
         <Switch
-          checked={!!p[f.key]}
+          checked={!!(p[f.key] ?? f.default)}
           disabled={!!f.safeguard && !isAdmin}
           onChange={(e) => setP({ ...p, [f.key]: e.currentTarget.checked })}
           aria-label={f.label}
@@ -366,8 +366,10 @@ function GenericSettings({ settingKey, title, description, value, fields, onSave
       return (
         <NumberInput
           w={CONTROL_W}
-          value={p[f.key] ?? 0}
+          value={p[f.key] ?? f.default ?? 0}
           onChange={(v) => setP({ ...p, [f.key]: Number(v) })}
+          {...(f.min !== undefined ? { min: f.min } : {})}
+          {...(f.decimals ? { decimalScale: f.decimals } : {})}
           aria-label={f.label}
           {...(f.suffix ? { suffix: f.suffix } : {})}
         />
@@ -523,6 +525,57 @@ export default function SettingsPage() {
                   type: 'number',
                   hint: 'Longest single leave request.',
                   suffix: ' days',
+                },
+                {
+                  key: 'hourlyEnabled',
+                  label: 'Hourly leave',
+                  type: 'boolean',
+                  default: true,
+                  hint: 'Leave for part of a day. Each leave type must also allow it (Leave types › Allow by the hour). Balances may then show decimals.',
+                },
+                {
+                  key: 'hoursPerDay',
+                  label: 'Hours in a leave day',
+                  type: 'number',
+                  default: 8,
+                  min: 1,
+                  decimals: 2,
+                  hint: 'One hour of leave is 1/8 of a day (0.125) with 8.',
+                  suffix: ' hours',
+                },
+                {
+                  key: 'hourlyMaxHours',
+                  label: 'Longest hourly leave',
+                  type: 'number',
+                  default: 2,
+                  min: 0,
+                  decimals: 2,
+                  hint: 'Per request; longer needs a half or full day. 0 for no limit.',
+                  suffix: ' hours',
+                },
+                {
+                  key: 'hourlyMinMinutes',
+                  label: 'Shortest hourly leave',
+                  type: 'number',
+                  default: 30,
+                  min: 0,
+                  suffix: ' minutes',
+                },
+                {
+                  key: 'hourlyStepMinutes',
+                  label: 'Minute steps',
+                  type: 'number',
+                  default: 0,
+                  min: 0,
+                  hint: 'Hourly leave in steps of this many minutes, for example 15 or 30. 0 for any minute.',
+                  suffix: ' minutes',
+                },
+                {
+                  key: 'hourlyShiftWorkers',
+                  label: 'Hourly leave on rostered shifts',
+                  type: 'boolean',
+                  default: false,
+                  hint: 'Whether people on a roster (shift schedule) can take leave by the hour.',
                 },
               ]}
             />

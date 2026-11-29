@@ -118,7 +118,7 @@ def test_balances_preview_request_list_cancel_shapes(world):
                          'workflow_instance_id', 'created_at', 'decided_at', 'from_time', 'to_time', 'hours',
                          'bridge_days', 'bridge_type_id']
     assert row['id'] == made.json()['id'] and row['type_code'] == 'HOME' and row['status'] == 'pending'
-    assert row['days_requested'] == '2.00' and ISO.match(row['from_date']) and ISO.match(row['to_date'])
+    assert row['days_requested'] == '2.000' and ISO.match(row['from_date']) and ISO.match(row['to_date'])
     assert row['created_at'].endswith('Z') and row['decided_at'] is None
     assert world.sita.get(f'{L}/requests', {'scope': 'all'}).status_code == 403
     assert world.sita.get(f'{L}/requests', {'status': 'bogus'}).json()['error'] == 'validation'
@@ -157,7 +157,7 @@ def test_adjust_and_ledger_shapes(world):
     line = next(x for x in led.json()['ledger'] if x['id'] == adj.json()['id'])
     assert set(line) == {'id', 'leave_type_id', 'code', 'posted_at', 'effective_date', 'delta_days', 'reason', 'ref_type',
                          'ref_id', 'expires_on', 'note'}
-    assert line['delta_days'] == '2.50' and line['code'] == 'HOME' and line['reason'] == 'allocation'
+    assert line['delta_days'] == '2.500' and line['code'] == 'HOME' and line['reason'] == 'allocation'
     assert line['ref_type'] == 'hr_adjustment' and line['note'] == 'opening balance' and ISO.match(line['effective_date'])
     assert world.sita.get(f'{L}/ledger').json()['ledger'][0]['id'] == adj.json()['id']
     assert world.hr.get(f'{L}/ledger').status_code == 400        # HR without an employee record names one

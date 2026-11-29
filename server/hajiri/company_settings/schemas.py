@@ -54,6 +54,13 @@ class LeavePolicyIn(serializers.Serializer):
     sandwichRule = JsonBool(default=False)
     probationRestriction = JsonBool(default=True)
     maxContinuousDays = _int(min_value=1, max_value=365, default=30)
+    # Hourly leave (RigoHR's Hourly Leave settings, LV-5): an hour is 1/hoursPerDay of a leave day; 0 = no limit.
+    hourlyEnabled = JsonBool(default=True)
+    hoursPerDay = JsonNumber(min_value=1, max_value=24, default=8)
+    hourlyMaxHours = JsonNumber(min_value=0, max_value=24, default=2)
+    hourlyMinMinutes = _int(min_value=0, max_value=480, default=30)
+    hourlyStepMinutes = _int(min_value=0, max_value=120, default=0)
+    hourlyShiftWorkers = JsonBool(default=False)
 
 
 class PayrollPolicyIn(serializers.Serializer):
@@ -140,7 +147,7 @@ SETTING_KEYS: tuple[str, ...] = tuple(SETTING_SCHEMAS)
 
 SETTING_DESCRIPTIONS = {
     'attendance.policy': 'Overtime threshold/rounding/approval, holiday work, night premium, auto clock-out, regularisation limits. Statutory OT caps (4 h/day, 24 h/week) cannot be raised.',
-    'leave.policy': 'Leave year, sandwich rule, probation restriction, maximum continuous days.',
+    'leave.policy': 'Leave year, sandwich rule, probation restriction, maximum continuous days, hourly leave (hours in a leave day, longest and shortest hourly leave, minute steps, rostered shifts).',
     'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid.',
     'payslip.policy': 'Payslip numerals (Latin or Devanagari).',
     'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time.',

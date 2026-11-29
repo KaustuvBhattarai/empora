@@ -1,17 +1,5 @@
-import {
-  Anchor,
-  Button,
-  Drawer,
-  Group,
-  Modal,
-  SegmentedControl,
-  Select,
-  SimpleGrid,
-  Stack,
-  Text,
-  TextInput,
-  Textarea,
-} from '@mantine/core';
+import { Anchor, Button, Group, Modal, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { Drawer } from '@/components/Panel';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconPlus, IconSearch } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
@@ -445,7 +433,6 @@ export function AssetsPanel() {
       <Drawer
         opened={!!detail}
         onClose={() => setDetail(null)}
-        position="right"
         size="lg"
         title={
           detail ? (

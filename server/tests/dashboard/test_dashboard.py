@@ -173,3 +173,32 @@ def test_home_pending_requests_are_newest_first_capped_at_20_and_balances_sum_ow
     assert reqs[-4]['from_date'] == '2026-09-10' and reqs[-4]['to_date'] == '2026-09-11'
     assert reqs[-3]['from_date'] == reqs[-3]['to_date'] == '2026-09-03'
     assert [q['created_at'] for q in reqs] == sorted(q['created_at'] for q in reqs)
+
+
+def test_workforce_counts_people_movements_requests_and_job_status_as_rigos_hr_dashboard(demo, hr):
+    from datetime import date, timedelta
+    today = dash.npt_today()
+    t = today.isoformat()
+    execute("UPDATE employee SET gender = 'female', marital_status = 'single', join_date = %s, contract_end = %s, "
+            "business_unit = 'Foods' WHERE id = %s",
+            [today - timedelta(days=3), today + timedelta(days=10), demo['sita']])
+    execute("UPDATE employee SET gender = 'male', marital_status = 'couple', business_unit = 'Foods' WHERE id = %s", [demo['ram']])
+    w = dash.executive(hr.user, t)['workforce']
+    assert w['org']['employees'] == 2 and w['org']['units'] == 1 and w['org']['branches'] >= 1
+    assert w['gender'] == {'female': 1, 'male': 1, 'other': 0, 'unknown': 0}
+    assert w['marital'] == {'single': 1, 'married': 1, 'unknown': 0}
+    assert w['last30']['hires'] == 1 and w['next30']['contractsExpiring'] == 1
+    assert sum(j['count'] for j in w['jobStatus']) == 2
+    assert [r['key'] for r in w['requests']][:3] == ['leave', 'overtime', 'time'] and w['requests'][-1]['key'] == 'grievance'
+    for k in ('birthdays', 'anniversaries'):
+        assert set(w[k]) == {'today', 'tomorrow', 'week', 'people'}
+    assert set(w['events']) == {'scheduled', 'separationRequests'}
+    assert isinstance(date.fromisoformat(t), date)
+
+
+def test_workforce_job_status_puts_people_on_probation_first(demo, hr):
+    from datetime import timedelta
+    today = dash.npt_today()
+    execute("UPDATE employee SET probation_end = %s, confirmed_on = NULL WHERE id = %s", [today + timedelta(days=20), demo['sita']])
+    w = dash.executive(hr.user, today.isoformat())['workforce']
+    assert w['jobStatus'][0] == {'key': 'probation', 'label': 'On probation', 'count': 1}

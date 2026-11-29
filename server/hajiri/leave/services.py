@@ -27,6 +27,7 @@ from hajiri.attendance.service import date_range, enqueue_recompute
 from hajiri.core.audit import audit
 from hajiri.core.auth import MODULE_ROLES, AuthUser, assert_not_self, has_module, has_role, is_self, manages
 from hajiri.core.bsdate import bs_range
+from hajiri.core.clock import NPT as _NPT
 from hajiri.core.clock import npt_today as _npt_today
 from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from hajiri.core.scoping import as_uuid, get_or_404, is_uuid
@@ -42,12 +43,13 @@ from hajiri.workflow.service import (DecisionContext, assert_manages, can_view, 
 
 from .accrual import allocate_annual_leave, expire_substitute_leave, run_leave_catch_up, run_monthly_accrual  # noqa: F401
 from .filters import LeaveRequestFilter
+from . import sandwich
 from .serializers import (
     AdjustIn, CancelIn, ListQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn, YearEndApplyIn,
     YearEndQueryIn,
 )
 from .service import (  # noqa: F401
-    EVENT_GAP_DAYS, HELD, HOURLY_MIN_MINUTES, Reason, Status, assert_no_overlap, balances, bridge_across,
+    EVENT_GAP_DAYS, HELD, HOURLY_DEFAULTS, HOURLY_MIN_MINUTES, Reason, Status, assert_no_overlap, balances, bridge_across,
     compute_hourly_leave, compute_leave_days, credit_comp_off, day, dec, encashable_balances, event_days_used, fixed,
     get_employee_lite, get_leave_type, group_head, has_locked_day, hhmm, iso, js, latest_days, leave_type_by_code,
     ledger_balance, num, out, pending_days, post_encashment, type_rows, working_days_between,
@@ -79,11 +81,24 @@ def _company_of(user: AuthUser) -> str:
     return user.company_id
 
 
+def _number(v, default):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else default
+
+
 def leave_policy(company_id: str) -> dict:
     v = get_setting(company_id, 'leave.policy') or {}
-    mcd = v.get('maxContinuousDays')
     return {'sandwichRule': v.get('sandwichRule') is True, 'probationRestriction': v.get('probationRestriction') is not False,
-            'maxContinuousDays': mcd if isinstance(mcd, (int, float)) and not isinstance(mcd, bool) else 30}
+            'maxContinuousDays': _number(v.get('maxContinuousDays'), 30), 'hourly': hourly_settings(v)}
+
+
+def hourly_settings(v: dict) -> dict:
+    """The hourly leave part of leave.policy, in the shape compute_hourly_leave takes."""
+    d = HOURLY_DEFAULTS
+    return {'enabled': v.get('hourlyEnabled') is not False, 'hoursPerDay': _number(v.get('hoursPerDay'), d['hoursPerDay']),
+            'maxHours': _number(v.get('hourlyMaxHours'), d['maxHours']),
+            'minMinutes': _number(v.get('hourlyMinMinutes'), d['minMinutes']),
+            'stepMinutes': _number(v.get('hourlyStepMinutes'), d['stepMinutes']),
+            'shiftWorkers': v.get('hourlyShiftWorkers') is True}
 
 
 def _ledger_row(**kw) -> LeaveLedger:
@@ -115,11 +130,21 @@ def apply_leave_decision(request_id: str, state: str, ctx: DecisionContext) -> N
                     delta_days=-num(lr.days_requested), reason=Reason.USAGE, ref_type='leave_request', ref_id=lr.pk,
                     posted_by_id=ctx.actor_id).save()
         _post_bridge(lr, ctx.actor_id)
-        enqueue_recompute([(emp_id, d) for d in date_range(frm, to)], 'leave_approved')
+        enqueue_recompute([(emp_id, d) for d in _days_touched(lr)], 'leave_approved')
     notify(company_id=str(lr.leave_type.company_id), user_id=user_id_for_employee(emp_id), employee_id=emp_id,
            template=f'leave.{state}', title='Leave approved' if state == Status.APPROVED else 'Leave rejected',
            body=f"{lr.leave_type.name_en} {bs_range(frm, to)} was {state}{f': {ctx.reason}' if ctx.reason else ''}.",
            payload={'requestId': str(request_id)}, channels=('push', 'sms'))
+
+
+def _days_touched(lr: LeaveRequest) -> list[str]:
+    """The attendance days a request's approval or cancellation changes: its dates, the days off it charged next to
+    them and the days it bridges."""
+    days = set(date_range(iso(lr.from_date), iso(lr.to_date)))
+    days |= {iso(d) for d in (lr.charged_off_days or [])}
+    if lr.bridge_from and lr.bridge_to and num(lr.bridge_days) > 0:
+        days |= set(date_range(iso(lr.bridge_from), iso(lr.bridge_to)))
+    return sorted(days)
 
 
 def _recheck_balance(lr: LeaveRequest) -> None:
@@ -149,7 +174,7 @@ def _post_bridge(lr: LeaveRequest, actor_id: str) -> None:
         return
     _ledger_row(employee_id=lr.employee_id, leave_type_id=lr.bridge_type_id, effective_date=lr.bridge_from,
                 delta_days=-num(lr.bridge_days), reason=Reason.USAGE, ref_type='leave_bridge', ref_id=lr.pk,
-                posted_by_id=actor_id, note='Weekly-off/holiday days between two leaves (sandwich rule)').save()
+                posted_by_id=actor_id, note='Weekly-off/holiday days between two leaves (sandwich policy)').save()
 
 
 register_handler('leave_request', apply_leave_decision)
@@ -181,8 +206,16 @@ def _types(company_id):
 
 
 def list_types(user: AuthUser) -> list[dict]:
-    """GET /leave/types: the company's leave types in leave order."""
-    return type_rows(_types(user.company_id).order_by('sort_order', 'code'))
+    """GET /leave/types: the company's leave types in leave order, each with the sandwich policy it follows (its own,
+    its main type's when clubbed, or the old on/off rule) and RigoHR's recommended one."""
+    rows = type_rows(_types(user.company_id).order_by('sort_order', 'code'))
+    company_rule = leave_policy(user.company_id)['sandwichRule'] if user.company_id else False
+    by_id = {r['id']: r for r in rows}
+    for r in rows:
+        head = by_id.get(r['club_with_id']) or r
+        r['sandwich_effective'] = sandwich.policy_of(head, company_rule)
+        r['sandwich_recommended'] = sandwich.recommended(r)
+    return rows
 
 
 def own_type(user: AuthUser, type_id) -> dict:
@@ -221,7 +254,8 @@ def create_type(user: AuthUser, body: dict) -> str:
             min_service_days=b['minServiceDays'], negative_balance_limit=dec(b['negativeBalanceLimit']),
             gender_scope=b['genderScope'], sandwich_rule=b['sandwichRule'], expiry_days=b.get('expiryDays'),
             event_days=_column('event_days', b.get('eventDays')), sort_order=100,
-            allow_hourly=bool(b['allowHourly'] and b['paid'] and b.get('eventDays') is None))
+            allow_hourly=bool(b['allowHourly'] and b.get('eventDays') is None),
+            sandwich_policy=sandwich.clean(b['sandwichPolicy']) if b.get('sandwichPolicy') is not None else None)
         new_id = str(t.pk)
         later = {}
         if b.get('clubWithId'):
@@ -249,11 +283,12 @@ def update_type(user: AuthUser, type_id: str, body: dict) -> None:
     if b.get('clubWithId'):
         _assert_club_target(str(cur['company_id']), str(type_id), b['clubWithId'])
     if b.get('allowHourly'):
-        paid = b['paid'] if 'paid' in b else cur['paid']
         event = b['eventDays'] if 'eventDays' in b else cur['event_days']
-        if not paid or event is not None:
-            raise BadRequestError('only paid leave with a balance can be taken by the hour')
+        if event is not None:
+            raise BadRequestError('leave counted per event cannot be taken by the hour')
     changes = {col: _column(col, b[k]) for k, col in _TYPE_COLUMNS if k in b}
+    if 'sandwichPolicy' in b:
+        changes['sandwich_policy'] = sandwich.clean(b['sandwichPolicy']) if b['sandwichPolicy'] is not None else None
     with transaction.atomic():
         if changes:
             LeaveType.objects.filter(pk=cur['id']).update(**changes)
@@ -337,10 +372,11 @@ def preview(user: AuthUser, query: dict) -> dict:
     assert_manages(user, emp['id'], 'attendance')
     policy = leave_policy(emp['company_id'])
     hourly = _hourly_window(q)
-    calc = (compute_hourly_leave(emp, t, q['from'], hourly['fromTime'], hourly['toTime']) if hourly
+    calc = (compute_hourly_leave(emp, t, q['from'], hourly['fromTime'], hourly['toTime'], policy['hourly']) if hourly
             else compute_leave_days(emp, t, q['from'], q['to'], q.get('halfDay'), policy['sandwichRule']))
-    bridge = (bridge_across(emp, t, q['from'], q['to'], policy['sandwichRule'])
+    bridge = (bridge_across(emp, t, q['from'], q['to'], policy['sandwichRule'], leave_days=len(calc['workingDays']))
               if not hourly and not q.get('halfDay') else None)
+    calc['hourlyRules'] = policy['hourly']
     if t['event_days'] is not None:
         left = num(t['event_days']) - event_days_used(emp['id'], t['id'], q['from'], q['to'])
         return {**calc, 'balance': out(num(t['event_days'])), 'available': out(left), 'balanceAfter': out(left - calc['days'])}
@@ -392,10 +428,12 @@ def create_request(user: AuthUser, body: dict) -> dict:
             and not t['statutory'] and t['paid']):
         raise BadRequestError(f"{t['name_en']} cannot be taken during probation (ends {emp['probation_end']})")
     hourly = _hourly_window(b)
-    calc = (compute_hourly_leave(emp, t, b['from'], hourly['fromTime'], hourly['toTime']) if hourly
+    calc = (compute_hourly_leave(emp, t, b['from'], hourly['fromTime'], hourly['toTime'], policy['hourly']) if hourly
             else compute_leave_days(emp, t, b['from'], b['to'], b.get('halfDay'), policy['sandwichRule']))
     days = calc['days']
-    bridge = bridge_across(emp, t, b['from'], b['to'], policy['sandwichRule']) if not hourly and not b.get('halfDay') else None
+    bridge = (bridge_across(emp, t, b['from'], b['to'], policy['sandwichRule'], leave_days=len(calc['workingDays']))
+              if not hourly and not b.get('halfDay') else None)
+    substitute = _substitute(emp, b.get('substituteId'))
     own_bridge = bridge['days'] if bridge and bridge['typeId'] == t['id'] else 0
     # The company's maxContinuousDays limits discretionary leave only; a statutory entitlement cannot be capped by policy.
     max_run = t['max_consecutive_days'] if t['max_consecutive_days'] is not None else (None if t['statutory'] else policy['maxContinuousDays'])
@@ -453,7 +491,8 @@ def create_request(user: AuthUser, body: dict) -> dict:
             created_by_id=user.id, from_time=hourly['fromTime'] if hourly else None, to_time=hourly['toTime'] if hourly else None,
             hours=dec(hours) if hours is not None else None, bridge_days=dec(bridge['days'] if bridge else 0),
             bridge_type_id=bridge['typeId'] if bridge else None, bridge_from=day(bridge['from']) if bridge else None,
-            bridge_to=day(bridge['to']) if bridge else None)
+            bridge_to=day(bridge['to']) if bridge else None, charged_off_days=[day(d) for d in calc.get('chargedOffDays', [])],
+            substitute_id=substitute)
         request_id = str(lr.pk)
         if b.get('attachmentKey'):
             attach_file(company_id=emp['company_id'], file_id=b['attachmentKey'], user_id=user.id, purpose=CERTIFICATE,
@@ -468,6 +507,18 @@ def create_request(user: AuthUser, body: dict) -> dict:
         audit('create', 'leave_request', actor_id=user.id, row_id=request_id, after={**b, 'days': days})
     return {'id': request_id, 'days': days, 'explanation': calc['explanation'], 'sandwichApplied': calc['sandwichApplied'],
             'bridge': bridge, 'teamOverlap': overlap}
+
+
+def _substitute(emp: dict, substitute_id: str | None) -> str | None:
+    """The colleague covering the work: an active employee of the same company, not the employee."""
+    if not substitute_id:
+        return None
+    sid = str(as_uuid(substitute_id))
+    if sid == str(emp['id']):
+        raise BadRequestError('the substitute must be someone else')
+    if not Employee.objects.for_company(emp['company_id']).filter(pk=sid, status=Employee.Status.ACTIVE).exists():
+        raise BadRequestError('the substitute must be an active employee of the company')
+    return sid
 
 
 def _check_balance(employee_id: str, t: dict, days: float, own_bridge: float, bridge: dict | None) -> None:
@@ -542,7 +593,118 @@ def requests_queryset(user: AuthUser, query: dict | None = None):
     elif scope == 'team':
         qs = qs.filter(Q(manages(user.employee_id, F('employee_id'))) | Q(employee_id=user.employee_id))
     filters = {'employee': q.get('employeeId'), 'status': q.get('status'), 'ends_from': q.get('from'), 'starts_to': q.get('to')}
-    return LeaveRequestFilter({k: v for k, v in filters.items() if v is not None}, queryset=qs).qs.order_by('-created_at', '-id')
+    qs = LeaveRequestFilter({k: v for k, v in filters.items() if v is not None}, queryset=qs).qs
+    if q.get('typeId'):
+        qs = qs.filter(leave_type_id=q['typeId'])
+    if q.get('branchId') or q.get('orgUnitId'):
+        # Where the employee worked on the first day of the leave (a transfer moves later requests, not earlier ones).
+        from hajiri.reports.service import placed_in
+        qs = qs.filter(placed_in(user.company_id, q, on_ref='from_date'))
+    return qs.annotate(wf_step=_WF_STEP).order_by('-created_at', '-id')
+
+
+def _stage_filter(qs, stage: str | None, company_id: str | None = None):
+    """One tab of the list. Request: nobody has acted yet; Pending: approved at a level, waiting for the next."""
+    if not stage or stage == 'all':
+        return qs
+    if stage in ('request', 'pending'):
+        # Through the open approvals (indexed by company and state), not a per-row lookup of the level reached.
+        from hajiri.db.models import WorkflowInstance
+        moved = (WorkflowInstance.objects.filter(company_id=company_id, state='pending', object_type='leave_request',
+                                                 current_step__gt=0)
+                 .values('id'))
+        qs = qs.filter(status=LeaveRequest.Status.PENDING)
+        return qs.filter(workflow_instance_id__in=moved) if stage == 'pending' else qs.exclude(
+            workflow_instance_id__in=moved)
+    return qs.filter(status=stage)
+
+
+def _placement(path: str):
+    """The employee's branch or department name on the first day of the leave, else their latest placement."""
+    from django.db.models.functions import Coalesce
+    from hajiri.db.models import EmployeeAssignment
+    on_day = EmployeeAssignment.objects.filter(employee=OuterRef('employee_id'), valid__contains=OuterRef('from_date'))
+    latest = EmployeeAssignment.objects.filter(employee=OuterRef('employee_id')).order_by('-valid')
+    return Coalesce(Subquery(on_day.values(path)[:1]), Subquery(latest.values(path)[:1]))
+
+
+def _wf_step():
+    from hajiri.db.models import WorkflowInstance
+    return Subquery(WorkflowInstance.objects.filter(pk=OuterRef('workflow_instance_id')).values('current_step')[:1])
+
+
+_WF_STEP = _wf_step()
+_SORT_FIELDS = {'employee': ('name_en',), 'requested': ('created_at',), 'branch': ('branch_name', 'department_name'),
+                'leave': ('type_name',), 'start': ('from_date',), 'end': ('to_date',), 'duration': ('days_requested',),
+                'hours': ('hours',), 'status': ('status', 'wf_step')}
+
+
+def _stage_of(r: dict) -> str:
+    if r['status'] != LeaveRequest.Status.PENDING:
+        return r['status']
+    return 'pending' if (r.get('wf_step') or 0) > 0 else 'request'
+
+
+def _list_row(r: dict) -> dict:
+    row = _request_row(r)
+    row.update({'branch_name': r.get('branch_name'), 'department_name': r.get('department_name'),
+                'designation': r.get('designation'), 'step': r.get('wf_step'), 'stage': _stage_of(r),
+                'substitute_name': r.get('substitute_name'),
+                'charged_off_days': [iso(d) for d in r.get('charged_off_days') or []]})
+    return row
+
+
+def _sorted(qs, sort: str | None, direction: str | None):
+    if not sort:
+        return qs.order_by('-created_at', '-id')
+    desc = direction == 'desc'
+    keys = [F(k).desc(nulls_last=True) if desc else F(k).asc(nulls_last=True) for k in _SORT_FIELDS[sort]]
+    return qs.order_by(*keys, '-created_at', '-id')
+
+
+_CSV_COLUMNS = (('name_en', 'Employee name'), ('emp_code', 'EID'), ('requested_on', 'Request on'),
+                ('branch_name', 'Branch'), ('department_name', 'Department'), ('type_name', 'Leave name'),
+                ('add_deduct', 'Add or Deduct'), ('start_bs', 'Start date (BS)'), ('from_date', 'Start date (AD)'),
+                ('end_bs', 'End date (BS)'), ('to_date', 'End date (AD)'), ('duration', 'Leave duration'),
+                ('hours_label', 'Hours'), ('status_label', 'Status'), ('reason', 'Reason'))
+_STAGE_LABELS = {'request': 'Request', 'pending': 'Pending', 'approved': 'Approved', 'rejected': 'Rejected',
+                 'cancelled': 'Cancelled'}
+
+
+def duration_label(days, half_day) -> str:
+    """Leave duration as RigoHR writes it: 1 day, 1/2 day, 0.125 day, 3 days."""
+    n = float(days or 0)
+    if half_day:
+        return '1/2 day'
+    text = f'{n:g}'
+    return f'{text} day' if n <= 1 else f'{text} days'
+
+
+def hours_label(hours) -> str:
+    """Hourly leave as hh:mm hrs ("01:00 hrs"); "-" for day leave."""
+    if hours is None:
+        return '-'
+    minutes = round(float(hours) * 60)
+    return f'{minutes // 60:02d}:{minutes % 60:02d} hrs'
+
+
+def _bs_iso(d) -> str:
+    """A date as a BS yyyy-mm-dd, or empty outside the calendar table."""
+    try:
+        b = ad_to_bs(d)
+    except Exception:  # noqa: BLE001 (a date outside the supported BS years)
+        return ''
+    return f'{b.year:04d}-{b.month:02d}-{b.day:02d}'
+
+
+def _csv_row(r: dict) -> dict:
+    created = r['created_at']
+    return {**r, 'requested_on': created.astimezone(_NPT).date().isoformat(),
+            'add_deduct': 'Deduct' if r.get('type_code') == 'SUBSTITUTE' else '',
+            'start_bs': _bs_iso(r['from_date']), 'end_bs': _bs_iso(r['to_date']),
+            'duration': duration_label(r['days_requested'], r['half_day']),
+            # Empty, not '-', for day leave: the formula guard would write '- as text.
+            'hours_label': hours_label(r['hours']) if r['hours'] is not None else None, 'status_label': _STAGE_LABELS.get(r['stage'], r['stage'])}
 
 
 def request_values(qs):
@@ -553,6 +715,40 @@ def request_values(qs):
 def list_requests(user: AuthUser, query: dict | None = None) -> list[dict]:
     """GET /leave/requests: own, team (the people the user manages, and themselves) or all (attendance area)."""
     return [_request_row(r) for r in request_values(requests_queryset(user, query))[:500]]
+
+
+def _list_values(qs):
+    return qs.values(*_LIST_FIELDS, 'wf_step', 'charged_off_days', **_LIST_JOINED, branch_name=_placement('branch__name_en'),
+                     department_name=_placement('org_unit__name_en'), designation=F('employee__designation'),
+                     substitute_name=F('substitute__name_en'))
+
+
+def request_page(user: AuthUser, query: dict | None = None) -> dict:
+    """
+    GET /leave/requests?page=… : HR's Leave Requests list. One tab (`stage`), the filter bar (dates, employee, leave
+    type, branch, department), a sort column and one page of rows, each with the branch and department, the approval
+    level reached and the tab it belongs to. {requests, total, page, pageSize}.
+    """
+    q = plain(validate(ListQueryIn, query or {}))
+    qs = _stage_filter(requests_queryset(user, query), q.get('stage'), user.company_id)
+    rows = _sorted(_list_values(qs), q.get('sort'), q.get('dir'))
+    size = q.get('pageSize') or 20
+    total = qs.count()
+    last = max(1, math.ceil(total / size))
+    page = min(q.get('page') or 1, last)
+    start = (page - 1) * size
+    return {'requests': [_list_row(r) for r in rows[start:start + size]], 'total': total, 'page': page, 'pageSize': size}
+
+
+def requests_csv(user: AuthUser, query: dict | None = None):
+    """GET /leave/requests?format=csv: every row of the tab and filters (not only the page shown), as the table."""
+    from hajiri.reports.csv import csv_response
+    q = plain(validate(ListQueryIn, query or {}))
+    qs = _stage_filter(requests_queryset(user, query), q.get('stage'), user.company_id)
+    rows = _sorted(_list_values(qs), q.get('sort'), q.get('dir'))
+    out = [_csv_row(_list_row(r) | {'created_at': r['created_at'], 'from_date': r['from_date'], 'to_date': r['to_date']})
+           for r in rows[:20000]]
+    return csv_response(f"leave-requests-{q.get('stage') or 'all'}", [{'key': k, 'header': h} for k, h in _CSV_COLUMNS], out)
 
 
 def get_request(user: AuthUser, request_id: str) -> dict:
@@ -596,7 +792,7 @@ def cancel_request(user: AuthUser, request_id: str, body: dict | None = None) ->
                                       ref_id=x.ref_id, posted_by_id=user.id, note=reason)
                           for x in LeaveLedger.objects.filter(ref_type='leave_bridge', ref_id=lr.pk, reason=Reason.USAGE)]
             LeaveLedger.objects.bulk_create(give_back)
-            enqueue_recompute([(emp_id, d) for d in date_range(frm, to)], 'leave_cancelled')
+            enqueue_recompute([(emp_id, d) for d in _days_touched(lr)], 'leave_cancelled')
         LeaveRequest.objects.filter(pk=lr.pk).update(status=Status.CANCELLED, decided_at=Now())
         cancel_workflow('leave_request', str(lr.pk))
         before = {'employee_id': emp_id, 'leave_type_id': str(lr.leave_type_id), 'from_date': frm, 'to_date': to,
