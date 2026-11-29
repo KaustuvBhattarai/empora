@@ -9,6 +9,17 @@ import { useLook } from '../AppearanceProvider';
 import { LOOKS } from '../looks';
 import { PersonAvatar } from '../people/PersonAvatar';
 
+/** The initials the avatar shows, as Mantine draws them: "Sita Ram Sharma" -> "SR", "Sita" -> "SI". */
+function avatarInitials(name) {
+  const words = String(name).trim().split(' ').filter(Boolean);
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return words
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+}
+
 export function initialsOf(name) {
   return (name ?? '?')
     .split(/\s+/)
@@ -38,7 +49,9 @@ export function AccountMenu({ row = false }) {
     { to: '/me/profile/security', label: 'Sign-in security', icon: IconShieldLock },
     { to: '/me/profile/appearance', label: 'Appearance', icon: IconPalette },
   ].filter((i) => canOpen(i.to));
-  const label = `Account menu for ${user?.name ?? 'you'}`;
+  // Names begin with what the button shows (WCAG 2.5.3, UX-013), so "click Sita Sharma" or "click SS" works by voice.
+  const label = user?.name ? `${user.name}, account menu` : 'Account menu';
+  const avatarLabel = user?.name ? `${avatarInitials(user.name)}, account menu for ${user.name}` : 'Account menu';
   return (
     <Menu position={row ? 'top-start' : 'bottom-end'} width={288} offset={8}>
       <Menu.Target>
@@ -52,7 +65,7 @@ export function AccountMenu({ row = false }) {
             <IconSelector size={15} stroke={1.8} color="var(--hj-text-3)" aria-hidden />
           </button>
         ) : (
-          <UnstyledButton aria-label={label} style={{ borderRadius: 999, display: 'inline-flex', margin: '0 2px' }}>
+          <UnstyledButton aria-label={avatarLabel} style={{ borderRadius: 999, display: 'inline-flex', margin: '0 2px' }}>
             <PersonAvatar name={user?.name} size={32} />
           </UnstyledButton>
         )}

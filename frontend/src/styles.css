@@ -3059,3 +3059,13 @@ button.hj-chart-hit {
 .hj-required {
   color: var(--mantine-color-error);
 }
+/* A column chart too narrow for one target per column (components/charts ColumnHits): the plot is one slider. */
+.hj-chart-hits[data-single] {
+  cursor: pointer;
+  touch-action: pan-y;
+  border-radius: 6px;
+}
+.hj-chart-hits[data-single]:focus-visible {
+  outline: 2px solid var(--hj-accent-fill);
+  outline-offset: 2px;
+}

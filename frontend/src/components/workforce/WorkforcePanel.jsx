@@ -3,7 +3,7 @@ import { Drawer } from '@/components/Panel';
 import { IconPencil } from '@tabler/icons-react';
 import { useState } from 'react';
 import { ENGAGEMENT_LABEL, workforce } from '../../api/workforce';
-import { fmtAd } from '../../lib/format';
+import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { DateField } from '../BsDatePicker';
@@ -11,7 +11,7 @@ import { DataTable } from '../DataTable';
 import { Field } from '../Kpi';
 import { SectionTitle } from '../PageHeader';
 
-const today = () => new Date(Date.now() + 345 * 60_000).toISOString().slice(0, 10);
+const today = todayNpt;
 const nextDay = (iso) => new Date(Date.parse(`${iso}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 const label = (x) => (x ? `${x.code} · ${x.name}` : '—');
 

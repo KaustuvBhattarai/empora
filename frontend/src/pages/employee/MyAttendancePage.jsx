@@ -11,7 +11,7 @@ import { liveStatus, StatusBadge, statusLabel, toneColor } from '../../component
 import { useI18n } from '../../i18n';
 import { bsMonthGrid, holidayMap, nextMonth, prevMonth, safe } from '../../lib/bs';
 import { adSpanLabel } from '../../components/BsDatePicker';
-import { bsMonthLabel, fmtDateLong, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
+import { bsMonthLabel, fmtDateLong, fmtTime, minutesToHm, nptInstant, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -41,7 +41,7 @@ export function CorrectionForm({ employeeId, date, onDone }) {
   const submit = async () => {
     setBusy(true);
     try {
-      const punchTime = `${date}T${time}:00+05:45`;
+      const punchTime = nptInstant(date, time);
       await regApi.create({
         employeeId,
         localDate: date,
@@ -343,18 +343,19 @@ export default function MyAttendancePage() {
                   setCorrect(false);
                 }}
                 disabled={!c.inMonth}
-                aria-label={`${fmtDateLong(c.ad)}${st ? `, ${statusLabel(st)}` : hol ? `, ${hol.label}` : ''}`}
+                // Named by what it shows (WCAG 2.5.3, UX-013): the day, then hidden words that complete the date.
                 style={{
                   minHeight: 72,
                   borderRadius: 8,
                   padding: '6px 8px',
                   textAlign: 'left',
                   font: 'inherit',
-                  color: 'inherit',
+                  // Days of other months and, while a filter is on, the days it does not pick are drawn in the
+                  // secondary text colour instead of being faded (UX-017: never mute by opacity).
+                  color: !c.inMonth || (show && !highlighted(c.ad)) ? 'var(--mantine-color-dimmed)' : 'inherit',
                   border: isSel || highlighted(c.ad) ? '1px solid var(--hj-hydro)' : '1px solid var(--hj-line-soft)',
                   boxShadow: isSel || highlighted(c.ad) ? '0 0 0 1px var(--hj-hydro)' : undefined,
                   background: isOff(c) || hol?.off ? 'var(--hj-canvas)' : 'var(--hj-surface)',
-                  opacity: !c.inMonth ? 0.35 : show && !highlighted(c.ad) ? 0.55 : 1,
                   cursor: c.inMonth ? 'pointer' : 'default',
                   display: 'flex',
                   flexDirection: 'column',
@@ -369,8 +370,9 @@ export default function MyAttendancePage() {
                     style={isToday ? undefined : { color: isOff(c) || hol?.off ? 'var(--hj-bad)' : undefined }}
                   >
                     {c.bs.day}
+                    <span className="hj-visually-hidden"> {fmtDateLong(c.ad).replace(/^\d+\s*/, '')}, AD</span>
                   </span>
-                  <Text className="mono" fz={9.5} c="dimmed">
+                  <Text className="mono" fz={10} c="dimmed">
                     {adDay === 1 || c === grid[0]
                       ? `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(c.ad.slice(5, 7)) - 1]} ${adDay}`
                       : adDay}
@@ -395,9 +397,10 @@ export default function MyAttendancePage() {
                     {hol.label}
                   </Text>
                 ) : null}
-                {st ? (
+                {st || hol ? (
                   <Group hiddenFrom="md">
-                    <span className="hj-dot" style={{ background: toneColor(st) }} aria-hidden title={statusLabel(st)} />
+                    {st ? <span className="hj-dot" style={{ background: toneColor(st) }} aria-hidden title={statusLabel(st)} /> : null}
+                    <span className="hj-visually-hidden">{st ? statusLabel(st) : hol.label}</span>
                   </Group>
                 ) : null}
                 {d?.first_in ? (

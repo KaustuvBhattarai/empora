@@ -27,7 +27,7 @@ import { DateField } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { StatusPill } from '../../components/StatusBadge';
-import { fmtDateShort, fmtMoney, fmtTime } from '../../lib/format';
+import { fmtDateShort, fmtMoney, fmtTime, nptDateOf } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
@@ -69,20 +69,14 @@ export function PhaseBadge({ phase }) {
 /** "28 Ashwin, 10:30" in Nepal time. */
 export function fmtDateTime(iso) {
   if (!iso) return '—';
-  const npt = new Date(Date.parse(iso) + 345 * 60_000).toISOString().slice(0, 10);
-  return `${fmtDateShort(npt)}, ${fmtTime(iso)}`;
+  return `${fmtDateShort(nptDateOf(iso))}, ${fmtTime(iso)}`;
 }
 
-/** A Nepal-time date and HH:MM as an ISO instant with the +05:45 offset. */
-export function nptInstant(date, time) {
-  return `${date}T${time.length === 5 ? `${time}:00` : time}+05:45`;
-}
+/** A Nepal-time date and HH:MM as an ISO instant with the +05:45 offset (lib/format). */
+export { nptInstant } from '../../lib/format';
 
-/** The Nepal-time date and HH:MM of an instant, for editing. */
-export function splitNpt(iso) {
-  const s = new Date(Date.parse(iso) + 345 * 60_000).toISOString();
-  return { date: s.slice(0, 10), time: s.slice(11, 16) };
-}
+/** The Nepal-time date and HH:MM of an instant, for editing (lib/format). */
+export { splitNpt } from '../../lib/format';
 
 export function ratingLabel(n, labels) {
   if (n === null || n === undefined || n === '') return 'Not rated';

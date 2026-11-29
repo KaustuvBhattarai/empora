@@ -41,12 +41,38 @@ export function fmtTime(iso, numerals = 'latin') {
   if (!iso) return '—';
   const ms = typeof iso === 'string' ? Date.parse(iso) : iso.getTime();
   if (Number.isNaN(ms)) return '—';
-  const d = new Date(ms + NPT_OFFSET_MIN * 60_000);
-  return fmtNum(d.toISOString().slice(11, 16), numerals);
+  return fmtNum(new Date(ms + NPT_OFFSET_MIN * 60_000).toISOString().slice(11, 16), numerals);
 }
 
 export function todayNpt() {
   return new Date(Date.now() + NPT_OFFSET_MIN * 60_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Nepal's wall clock at an instant (an ISO string, Date or epoch ms) as "yyyy-mm-ddThh:mm:ss.sssZ" read as Nepal time,
+ * or null for no date. Every Nepal date and time shown is cut from this, never from the device's time zone (UX-018):
+ * Nepal has no daylight saving, so the offset is fixed.
+ */
+export function nptIso(instant) {
+  if (instant === null || instant === undefined || instant === '') return null;
+  const ms = typeof instant === 'number' ? instant : typeof instant === 'string' ? Date.parse(instant) : instant.getTime();
+  return Number.isNaN(ms) ? null : new Date(ms + NPT_OFFSET_MIN * 60_000).toISOString();
+}
+
+/** The Nepal calendar date (yyyy-mm-dd, AD) of an instant, or null. */
+export function nptDateOf(instant) {
+  return nptIso(instant)?.slice(0, 10) ?? null;
+}
+
+/** A Nepal date and HH:MM (or HH:MM:SS) as an ISO instant with Nepal's +05:45 offset, for sending to the server. */
+export function nptInstant(date, time) {
+  return `${date}T${time.length === 5 ? `${time}:00` : time}+05:45`;
+}
+
+/** The Nepal date and HH:MM of an instant, for editing: `{ date, time }`, or null. */
+export function splitNpt(instant) {
+  const s = nptIso(instant);
+  return s ? { date: s.slice(0, 10), time: s.slice(11, 16) } : null;
 }
 
 export function addDays(ad, days) {

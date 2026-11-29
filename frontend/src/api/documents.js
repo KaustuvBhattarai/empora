@@ -40,12 +40,8 @@ export const documents = {
   remindPolicy: (id) => post(`/documents/policies/${id}/remind`),
 };
 
-/** Date part of a timestamp in Nepal time, for showing as a BS date. */
-export function nptDateOf(ts) {
-  if (!ts) return null;
-  const ms = Date.parse(ts);
-  return Number.isNaN(ms) ? null : new Date(ms + 345 * 60_000).toISOString().slice(0, 10);
-}
+/** Date part of a timestamp in Nepal time, for showing as a BS date (lib/format). */
+export { nptDateOf } from '../lib/format';
 
 export function fileSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;

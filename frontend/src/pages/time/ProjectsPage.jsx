@@ -24,10 +24,14 @@ import { fmtMoney } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { ProjectDot } from './parts';
+import { accentSwatch } from '../../theme';
 
-/** A project's colour: Apple's system colours, blue unless another is picked. */
-const BRAND = '#0088FF';
-const SWATCHES = [BRAND, '#6155F5', '#CB30E0', '#FF2D55', '#FF8D28', '#00C8B3', '#34C759', '#8E8E93'];
+/**
+ * A project's colour: Apple's system colours from the theme (UX-017: no colour values written into pages), blue unless
+ * another is picked. Stored as hex with the project.
+ */
+const SWATCHES = ['blue', 'indigo', 'purple', 'pink', 'orange', 'mint', 'green', 'graphite'].map(accentSwatch);
+const BRAND = SWATCHES[0];
 
 function ProjectModal({ project, opened, onClose, clients, onSaved }) {
   const [f, setF] = useState({ code: '', name: '' });

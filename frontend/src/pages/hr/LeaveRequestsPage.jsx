@@ -41,7 +41,7 @@ import { PersonAvatar } from '../../components/people/PersonAvatar';
 import { CategoryBadge, StatusBadge } from '../../components/StatusBadge';
 import { safe } from '../../lib/bs';
 import { formatBs } from '@/lib/bs-calendar';
-import { fmtDateShort, todayNpt } from '../../lib/format';
+import { fmtDateShort, nptDateOf, splitNpt, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { LeaveApplyForm } from '../employee/LeavePage';
@@ -110,14 +110,12 @@ export function hoursLabel(hours) {
 
 /** The day a request was made, in Nepal time, as yyyy-mm-dd (AD, as RigoHR's "Request on" column). */
 function requestedOn(iso) {
-  if (!iso) return '';
-  return new Date(new Date(iso).getTime() + 345 * 60_000).toISOString().slice(0, 10);
+  return nptDateOf(iso) ?? '';
 }
 
 function stampNpt(iso) {
-  if (!iso) return '';
-  const d = new Date(new Date(iso).getTime() + 345 * 60_000).toISOString();
-  return `${bsIso(d.slice(0, 10))} (${d.slice(0, 10)}) ${d.slice(11, 16)}`;
+  const at = splitNpt(iso);
+  return at ? `${bsIso(at.date)} (${at.date}) ${at.time}` : '';
 }
 
 /** Deduct on compensatory leave being used; Add would be a credit request, which Hajiri files from overtime instead. */

@@ -3,6 +3,7 @@ import { IconCheck, IconExternalLink, IconLock, IconPlus } from '@tabler/icons-r
 import { useState } from 'react';
 import { payroll as payApi } from '../../api';
 import { adToBs } from '../../lib/bs-calendar';
+import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { Field } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
@@ -88,20 +89,20 @@ function NewVersionModal({ draft, rules, onClose, onSaved }) {
             clearable
             placeholder="Nothing"
           />
-          <TextInput
-            label="Starts (AD)"
-            type="date"
+          {/* Picked in the Nepali calendar like every other date (UX-017: these were AD-only browser fields). */}
+          <DateField
+            label="Starts"
             required
-            value={f.validFromAd}
-            onChange={(e) => set('validFromAd', e.currentTarget.value)}
-            description={fromBs ? `BS ${fromBs}` : 'A date in the supported calendar'}
+            value={f.validFromAd || null}
+            onChange={(v) => set('validFromAd', v ?? '')}
+            description={f.validFromAd ? `AD ${f.validFromAd}` : 'The first day the rule applies'}
           />
-          <TextInput
-            label="Ends (AD)"
-            type="date"
-            value={f.validToAd}
-            onChange={(e) => set('validToAd', e.currentTarget.value)}
-            description={f.validToAd ? (toBs ? `BS ${toBs}` : 'Outside the calendar') : 'Leave empty while in force'}
+          <DateField
+            label="Ends"
+            value={f.validToAd || null}
+            onChange={(v) => set('validToAd', v ?? '')}
+            {...(f.validFromAd ? { minDate: f.validFromAd } : {})}
+            description={f.validToAd ? `AD ${f.validToAd}` : 'Leave empty while in force'}
           />
         </SimpleGrid>
         <Textarea

@@ -1,7 +1,7 @@
 import { Anchor, Group, Stack, Text } from '@mantine/core';
-import { useReducedMotion } from '@mantine/hooks';
+import { useElementSize, useReducedMotion } from '@mantine/hooks';
 import { useId, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { compact, niceScale, useVizColors } from './palette';
 
@@ -46,18 +46,80 @@ function tipStyle(i, n) {
   };
 }
 
+/** A touch target is at least this wide (WCAG 2.5.8). */
+const MIN_TARGET = 24;
+
 /**
  * The hit areas of a column chart: one cell per category over the whole height of the plot, so a short bar is as easy
  * to point at as a tall one. A cell shows the readout on hover and on keyboard focus. With `onPick` it is a button;
  * with `hrefOf` a link; otherwise it only answers the pointer.
+ *
+ * When the columns are narrower than a touch target (30 days on a phone: 16.5 px each, UX-013), the plot becomes one
+ * target instead: a finger or the pointer picks the column under it, and the keyboard moves with the arrow keys and
+ * opens a column with Enter. It is a slider to assistive technology, its value the column's label. One tab stop
+ * instead of thirty, too.
  */
-function ColumnHits({ n, active, setActive, selected, onPick, hrefOf, labelOf }) {
+function ColumnHits({ n, active, setActive, selected, onPick, hrefOf, labelOf, label }) {
+  const { ref, width } = useElementSize();
+  const navigate = useNavigate();
+  const hintId = useId();
+  const box = {
+    left: AXIS_W,
+    right: MARGIN.right,
+    top: MARGIN.top,
+    bottom: AXIS_H,
+    gridTemplateColumns: `repeat(${Math.max(n, 1)}, 1fr)`,
+  };
+  const interactive = Boolean(onPick || hrefOf);
+  if (interactive && n > 0 && width > 0 && width / n < MIN_TARGET) {
+    const current = Math.min(n - 1, active ?? selected ?? 0);
+    const at = (e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      return Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * n)));
+    };
+    const open = (i) => (hrefOf ? navigate(hrefOf(i)) : onPick(i));
+    const move = (i) => setActive(Math.min(n - 1, Math.max(0, i)));
+    const keys = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
+    return (
+      <div
+        ref={ref}
+        className="hj-chart-hits"
+        data-single
+        style={box}
+        role="slider"
+        tabIndex={0}
+        aria-label={label || 'Chart columns'}
+        aria-valuemin={1}
+        aria-valuemax={n}
+        aria-valuenow={current + 1}
+        aria-valuetext={labelOf(current)}
+        aria-describedby={hintId}
+        onPointerDown={(e) => move(at(e))}
+        onPointerMove={(e) => move(at(e))}
+        onPointerLeave={(e) => e.pointerType === 'mouse' && setActive(null)}
+        onClick={(e) => open(at(e))}
+        onFocus={() => move(current)}
+        onBlur={() => setActive(null)}
+        onKeyDown={(e) => {
+          if (e.key in keys) move(current + keys[e.key]);
+          else if (e.key === 'Home') move(0);
+          else if (e.key === 'End') move(n - 1);
+          else if (e.key === 'Enter' || e.key === ' ') open(current);
+          else return;
+          e.preventDefault();
+        }}
+      >
+        <span id={hintId} className="hj-visually-hidden">
+          Use the arrow keys to move between columns, and Enter to open one.
+        </span>
+        {Array.from({ length: n }, (_, i) => (
+          <span key={i} className="hj-chart-hit" data-active={active === i || undefined} data-selected={selected === i || undefined} aria-hidden />
+        ))}
+      </div>
+    );
+  }
   return (
-    <div
-      className="hj-chart-hits"
-      style={{ left: AXIS_W, right: MARGIN.right, top: MARGIN.top, bottom: AXIS_H, gridTemplateColumns: `repeat(${Math.max(n, 1)}, 1fr)` }}
-      onPointerLeave={() => setActive(null)}
-    >
+    <div ref={ref} className="hj-chart-hits" style={box} onPointerLeave={() => setActive(null)}>
       {Array.from({ length: n }, (_, i) => {
         const common = {
           className: 'hj-chart-hit',
@@ -192,6 +254,7 @@ export function ColumnChart({
         onPick={onColumnClick}
         hrefOf={hrefFor}
         labelOf={labelOf}
+        label={ariaLabel}
       />
       {active !== null && active < n ? (
         <div className="hj-chart-tip-at" style={tipStyle(active, n)}>

@@ -222,7 +222,7 @@ export default function RostersPage() {
         <EmptyState title="No one to roster" hint="People who report to you appear here. HR sees everyone." />
       ) : (
         <Paper withBorder>
-          <ScrollArea>
+          <ScrollArea viewportProps={{ tabIndex: 0, role: 'region', 'aria-label': 'Roster' }}>
             <Table miw={900} verticalSpacing={6} horizontalSpacing="sm" striped={false}>
               <Table.Thead>
                 <Table.Tr>

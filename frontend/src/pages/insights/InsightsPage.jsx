@@ -151,7 +151,8 @@ export default function InsightsPage() {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setFocused(null), 2400);
   };
-  const card = (id) => ({ id: `insights-${id}`, highlight: focused === id });
+  // The cards sit right under the page title, so their titles are second-level headings (UX-013).
+  const card = (id) => ({ id: `insights-${id}`, highlight: focused === id, order: 2 });
   const sel = movesMonth !== null && d?.months[movesMonth] ? { m: d.months[movesMonth], h: d.headcount[movesMonth] } : null;
 
   return (

@@ -7,10 +7,8 @@ import { useQuery } from '../../lib/useQuery';
 
 export const ICON = { size: 16, stroke: 1.6 };
 
-/** Nepal calendar date (YYYY-MM-DD) of an instant. */
-export function nptDateOf(iso) {
-  return new Date(Date.parse(iso) + 345 * 60_000).toISOString().slice(0, 10);
-}
+/** Nepal calendar date (YYYY-MM-DD) of an instant (lib/format). */
+export { nptDateOf } from '../../lib/format';
 
 /** "27 Ashwin, 11:00" for an instant, in Nepal time and the BS calendar. */
 export function fmtWhen(iso) {

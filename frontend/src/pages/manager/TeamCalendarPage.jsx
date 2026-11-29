@@ -124,7 +124,7 @@ export default function TeamCalendarPage() {
         <EmptyState title="Could not load the team calendar" hint={`${q.error}. Refresh the page to try again.`} />
       ) : view === 'grid' ? (
         <Paper withBorder style={{ overflow: 'hidden' }}>
-          <ScrollArea type="auto">
+          <ScrollArea type="auto" viewportProps={{ tabIndex: 0, role: 'region', 'aria-label': 'Team calendar' }}>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(96px, 1fr))', minWidth: 700 }}>
               {WEEKDAYS.map((d, i) => (
                 <Text

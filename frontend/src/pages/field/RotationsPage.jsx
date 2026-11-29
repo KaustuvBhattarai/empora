@@ -25,14 +25,14 @@ import { StatStrip } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
 import { WorkingTimeReport, WorkingTimeWarnings } from '../../components/workforce/WorkingTime';
-import { fmtAd } from '../../lib/format';
+import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const ICON = { size: 16, stroke: 1.6 };
 const OFF = '__off';
-const todayIso = () => new Date(Date.now() + 345 * 60_000).toISOString().slice(0, 10);
+const todayIso = todayNpt;
 
 function useShiftCodes() {
   const q = useQuery(() => shiftApi.list(), []);

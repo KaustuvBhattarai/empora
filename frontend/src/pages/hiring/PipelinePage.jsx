@@ -314,7 +314,7 @@ export default function PipelinePage() {
           {board.error ? (
             <ErrorState error={board.error} title="The candidates could not be loaded" onRetry={() => void board.reload()} />
           ) : null}
-          <ScrollArea type="auto" offsetScrollbars>
+          <ScrollArea type="auto" offsetScrollbars viewportProps={{ tabIndex: 0, role: 'region', 'aria-label': 'Hiring pipeline' }}>
             <Group align="flex-start" wrap="nowrap" gap="md" pb="sm">
               {columns.map((col) => (
                 <Box key={col.stage} style={{ flex: '0 0 268px', width: 268 }}>

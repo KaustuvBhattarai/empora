@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { settings as settingsApi } from '../../api';
 import { workforce } from '../../api/workforce';
 import { useAuth } from '../../auth/AuthProvider';
-import { fmtAd } from '../../lib/format';
+import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { DateField } from '../BsDatePicker';
@@ -21,7 +21,7 @@ export const WORKING_TIME_KIND = {
 };
 const SETTING = 'workforce.working_time';
 const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
-const todayIso = () => new Date(Date.now() + 345 * 60_000).toISOString().slice(0, 10);
+const todayIso = todayNpt;
 const plusDays = (iso, n) => new Date(Date.parse(`${iso}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 /** Which limits the checks used: the statutory rule version (when approved) and the company's own policy. */

@@ -8,8 +8,9 @@ import { useState } from 'react';
  *
  * `id` names the card so a headline number can bring it into view (its title, `${id}-title`, takes focus);
  * `highlight` outlines it while it is the one a number pointed to. `footer` sits under the chart (a drill-down line).
+ * `order` is the title's heading level (3 by default, under a section heading).
  */
-export function ChartCard({ title, subtitle, legend, onDownload, table, children, empty, id, highlight, footer }) {
+export function ChartCard({ title, subtitle, legend, onDownload, table, children, empty, id, highlight, footer, order = 3 }) {
   const [view, setView] = useState('chart');
   return (
     <Paper
@@ -21,7 +22,8 @@ export function ChartCard({ title, subtitle, legend, onDownload, table, children
     >
       <Group justify="space-between" align="flex-start" wrap="nowrap" mb="sm" gap="xs">
         <div style={{ minWidth: 0 }}>
-          <Text component="h3" fw={600} size="sm" m={0} id={id ? `${id}-title` : undefined} tabIndex={id ? -1 : undefined}>
+          {/* `order`: the heading level, 2 where the cards sit right under the page title (UX-013, Insights). */}
+          <Text component={`h${order}`} fw={600} size="sm" m={0} id={id ? `${id}-title` : undefined} tabIndex={id ? -1 : undefined}>
             {title}
           </Text>
           {subtitle ? (

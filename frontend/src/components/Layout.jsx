@@ -162,7 +162,8 @@ export function Layout() {
       </a>
 
       {phone ? null : (
-        <div className="hj-sidebar hj-glass">
+        // A landmark around the whole sidebar, so the logo and the account menu are inside one too (UX-013).
+        <aside className="hj-sidebar hj-glass" aria-label="Sidebar">
           <div className="hj-sidebar-top">
             <Lockup />
           </div>
@@ -172,7 +173,7 @@ export function Layout() {
           <div className="hj-sidebar-foot">
             <AccountMenu row />
           </div>
-        </div>
+        </aside>
       )}
 
       <header className="hj-toolbar">
@@ -204,7 +205,6 @@ export function Layout() {
             <UnstyledButton
               className="hj-search-trigger hj-glass-control"
               onClick={openPalette}
-              aria-label="Search pages and people"
               aria-keyshortcuts="Control+K Meta+K"
             >
               <IconSearch size={17} stroke={1.9} aria-hidden />

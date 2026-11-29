@@ -135,7 +135,7 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
         />
       ) : (
         <Paper withBorder style={{ overflow: 'hidden' }}>
-          <ScrollArea type="auto">
+          <ScrollArea type="auto" viewportProps={{ tabIndex: 0, role: 'region', 'aria-label': 'Salary sheet' }}>
             <Table stickyHeader withColumnBorders={false} miw={900} style={{ whiteSpace: 'nowrap' }}>
               <Table.Thead>
                 <Table.Tr>

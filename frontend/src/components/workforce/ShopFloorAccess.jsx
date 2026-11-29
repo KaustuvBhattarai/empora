@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { settings as settingsApi } from '../../api';
 import { workforce } from '../../api/workforce';
 import { useAuth } from '../../auth/AuthProvider';
-import { fmtAd } from '../../lib/format';
+import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { DateField } from '../BsDatePicker';
@@ -13,7 +13,7 @@ import { DataTable } from '../DataTable';
 import { SectionTitle } from '../PageHeader';
 import { QrCode } from '../QrCode';
 
-const today = () => new Date(Date.now() + 345 * 60_000).toISOString().slice(0, 10);
+const today = todayNpt;
 const day = (iso) => (iso ? fmtAd(String(iso).slice(0, 10)) : '');
 
 /** A PIN or badge code, shown once to the person who issued it. */

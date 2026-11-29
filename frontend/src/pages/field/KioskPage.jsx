@@ -5,9 +5,9 @@ import { ApiError, errorMessage } from '../../api/client';
 import { kiosk as kioskApi, kioskKey } from '../../api/field';
 import { Brand } from '../../components/Brand';
 import { CameraCapture } from '../../components/CameraCapture';
-import { fmtDateLong, todayNpt } from '../../lib/format';
+import { fmtDateLong, NPT_OFFSET_MIN, todayNpt } from '../../lib/format';
 
-const NPT = 345 * 60_000;
+const NPT = NPT_OFFSET_MIN * 60_000;
 const IDLE_MS = 60_000;
 
 function Clock({ skewMs }) {

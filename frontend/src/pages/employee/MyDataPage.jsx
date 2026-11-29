@@ -169,7 +169,7 @@ export default function MyDataPage() {
             <EmptyState title="Nothing recorded in the last 14 days" />
           ) : (
             <Paper withBorder style={{ overflow: 'hidden' }}>
-              <ScrollArea type="auto">
+              <ScrollArea type="auto" viewportProps={{ tabIndex: 0, role: 'region', 'aria-label': 'Your data' }}>
                 <Table miw={560}>
                   <Table.Thead>
                     <Table.Tr>

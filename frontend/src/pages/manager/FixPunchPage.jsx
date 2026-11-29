@@ -8,7 +8,7 @@ import { EmployeePicker } from '../../components/EmployeePicker';
 import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { statusLabel } from '../../components/StatusBadge';
-import { todayNpt } from '../../lib/format';
+import { nptInstant, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -54,7 +54,7 @@ export default function FixPunchPage() {
           employeeId,
           localDate: date,
           kind: 'missed_punch',
-          punchTime: `${date}T${time}:00+05:45`,
+          punchTime: nptInstant(date, time),
           punchDirection: direction,
           reason,
         });

@@ -21,7 +21,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { CategoryBadge, StatusPill } from '../../components/StatusBadge';
-import { fmtAd, fmtDateLong, fmtTime, relativeTime, todayNpt } from '../../lib/format';
+import { fmtAd, fmtDateLong, fmtTime, nptInstant, relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
@@ -283,7 +283,7 @@ export function GrievanceThread({ id, onChanged }) {
                         await done(
                           () =>
                             relations.updateGrievance(g.id, {
-                              hearingAt: `${hearing.date}T${hearing.time}:00+05:45`,
+                              hearingAt: nptInstant(hearing.date, hearing.time),
                               hearingPlace: hearing.place.trim() || null,
                             }),
                           'Hearing set. The employee was told.',
