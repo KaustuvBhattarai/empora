@@ -20,16 +20,6 @@ function avatarInitials(name) {
     .toUpperCase();
 }
 
-export function initialsOf(name) {
-  return (name ?? '?')
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-}
-
 /**
  * The account menu: who is signed in (name, email, roles by their display names, and the company), their own pages,
  * the look of the app, and signing out. `row` is the form at the foot of the sidebar (avatar, name and role); without

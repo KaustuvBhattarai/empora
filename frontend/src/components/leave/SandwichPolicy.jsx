@@ -27,13 +27,6 @@ const bs = (ad) => {
 
 const cellOf = (policy, kind, pos) => policy?.[kind]?.[pos] ?? { leave: false, upTo: null };
 
-/** What a cell means, in words. */
-export function cellText(c) {
-  if (c.leave) return 'Leave';
-  if (c.upTo === null || c.upTo === undefined) return 'Day off';
-  return `Day off up to ${c.upTo} day${c.upTo === 1 ? '' : 's'} of leave; longer: Leave`;
-}
-
 /**
  * The "Sandwich Policy" window of a leave request: Leave Clubbing (every day of the request and the days off next to
  * it, with how each is counted) and Leave Rule (the type's rules).

@@ -72,11 +72,6 @@ function StatCell({ stat: s }) {
   );
 }
 
-/** Older call sites pass {key,label,value,hint}. */
-export function KpiTiles({ tiles }) {
-  return <StatStrip stats={tiles} />;
-}
-
 /**
  * Daily bars with a 0–100 scale. Days with no working data (weekends, holidays) render as a short grey tick,
  * so gaps read as "no work day" instead of "zero attendance". Drawn in CSS pixels at the card's real width, so the

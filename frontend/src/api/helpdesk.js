@@ -23,4 +23,3 @@ export const helpdesk = {
 export const PRIORITY_LABEL = { low: 'Low', normal: 'Normal', high: 'High', urgent: 'Urgent' };
 export const PRIORITY_COLOR = { low: 'gray', normal: 'blue', high: 'orange', urgent: 'red' };
 export const STATUS_LABEL = { open: 'Open', in_progress: 'In progress', waiting: 'Waiting on you', resolved: 'Resolved', closed: 'Closed' };
-export const STATUS_COLOR = { open: 'blue', in_progress: 'grape', waiting: 'yellow', resolved: 'teal', closed: 'gray' };

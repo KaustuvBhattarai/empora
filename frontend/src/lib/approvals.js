@@ -22,12 +22,6 @@ export const HR_ACTION_LABEL = {
   disciplinary_decision: 'Disciplinary decision',
   calibration_override: 'Calibration override',
 };
-export const HR_ACTION_COLOR = Object.fromEntries(
-  Object.keys(HR_ACTION_LABEL).map((k) => [
-    k,
-    ['separation', 'termination', 'disciplinary_decision'].includes(k) ? 'red' : k === 'calibration_override' ? 'grape' : 'indigo',
-  ]),
-);
 export const isHrAction = (objectType) => Object.prototype.hasOwnProperty.call(HR_ACTION_LABEL, objectType);
 
 /** The most requests one bulk-approve call accepts (hajiri/workflow/serializers.py BulkApproveIn.ids). */

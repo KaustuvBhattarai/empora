@@ -1,5 +1,5 @@
 import { Alert, Button, Center, Group, Loader, Skeleton, Stack, Text, ThemeIcon, Title } from '@mantine/core';
-import { IconAlertTriangle, IconCircleCheck, IconHome, IconLock, IconRefresh } from '@tabler/icons-react';
+import { IconAlertTriangle, IconHome, IconLock, IconRefresh } from '@tabler/icons-react';
 import { Link } from 'react-router-dom';
 import { roleList } from '../lib/access';
 import { loadError } from '../lib/errors';
@@ -54,36 +54,6 @@ export function ErrorState({ error, title = 'This could not be loaded', onRetry,
         ) : null}
       </Stack>
     </Alert>
-  );
-}
-
-/** A finished step: what happened, and what comes next. `action`: `{ label, to }` or `{ label, onClick }`. */
-export function SuccessState({ title, hint, action }) {
-  return (
-    <Stack align="center" gap={6} ta="center" py={40} px="md" role="status">
-      <ThemeIcon variant="light" color="green" size={44} radius="xl" aria-hidden>
-        <IconCircleCheck size={24} stroke={1.8} />
-      </ThemeIcon>
-      <Title order={2} fz="lg" mt={4}>
-        {title}
-      </Title>
-      {hint ? (
-        <Text c="dimmed" size="sm" maw={460}>
-          {hint}
-        </Text>
-      ) : null}
-      {action ? (
-        action.to ? (
-          <Button component={Link} to={action.to} mt="xs">
-            {action.label}
-          </Button>
-        ) : (
-          <Button mt="xs" onClick={action.onClick}>
-            {action.label}
-          </Button>
-        )
-      ) : null}
-    </Stack>
   );
 }
 

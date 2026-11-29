@@ -6,6 +6,3 @@ import { createContext, useContext } from 'react';
  */
 export const HubSlotsContext = createContext(null);
 export const useHubSlots = () => useContext(HubSlotsContext);
-
-/** True when a page is rendered inside a hub. */
-export const useEmbedded = () => useContext(HubSlotsContext) !== null;

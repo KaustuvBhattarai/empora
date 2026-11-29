@@ -44,20 +44,3 @@ export function useQuery(fetcher, deps, opts = {}) {
   }, [run, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps -- the caller's deps decide when to load
   return { data, loading, error, errorDetail, reload: run, setData };
 }
-
-/** Wrap an async action with busy state and a toast on failure. */
-export function useAction(fn) {
-  const [busy, setBusy] = useState(false);
-  const wrapped = useCallback(
-    async (...args) => {
-      setBusy(true);
-      try {
-        await fn(...args);
-      } finally {
-        setBusy(false);
-      }
-    },
-    [fn],
-  );
-  return [wrapped, busy];
-}

@@ -3,8 +3,6 @@ import { Link } from 'react-router-dom';
 import { fmtDateShort, fmtMoney } from '../../lib/format';
 
 export const EXPENSE_TYPE_LABEL = { expense_claim: 'Expense claim', travel_request: 'Travel', travel_settlement: 'Travel settlement' };
-export const EXPENSE_TYPE_COLOR = { expense_claim: 'teal', travel_request: 'cyan', travel_settlement: 'indigo' };
-
 const m = (v) => fmtMoney(String(v ?? 0), { decimals: Number(v ?? 0) % 1 === 0 ? 0 : 2 });
 const range = (f, t) => (String(f) === String(t) ? fmtDateShort(String(f)) : `${fmtDateShort(String(f))} to ${fmtDateShort(String(t))}`);
 

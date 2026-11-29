@@ -42,16 +42,6 @@ export const PHASE_LABEL = {
   released: 'Released',
   closed: 'Closed',
 };
-export const PHASE_COLOR = {
-  draft: 'gray',
-  self_review: 'blue',
-  manager_review: 'grape',
-  peer_review: 'cyan',
-  calibration: 'orange',
-  released: 'green',
-  closed: 'gray',
-};
-
 const PHASE_TONE = {
   draft: 'neutral',
   self_review: 'info',

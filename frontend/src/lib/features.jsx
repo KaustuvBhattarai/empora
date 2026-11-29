@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Navigate } from 'react-router-dom';
 import { features as featuresApi } from '../api/catalog';
 import { useAuth } from '../auth/AuthProvider';
 
@@ -30,13 +29,6 @@ export function FeaturesProvider({ children }) {
 }
 
 export const useFeatures = () => useContext(FeaturesContext);
-
-/** A page that belongs to a module: when the module is switched off, go home instead. */
-export function FeatureRoute({ feature, children }) {
-  const { on, loaded } = useFeatures();
-  if (loaded && !on(feature)) return <Navigate to="/" replace />;
-  return <>{children}</>;
-}
 
 /** Render children only while the module is on (Home cards, buttons). */
 export function IfFeature({ feature, children }) {
