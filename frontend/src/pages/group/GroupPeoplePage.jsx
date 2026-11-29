@@ -81,7 +81,7 @@ export default function GroupPeoplePage() {
   const [paging, setPaging] = useState({ key, page: 1 });
   const page = paging.key === key ? paging.page : 1;
   const setPage = (n) => setPaging({ key, page: n });
-  const q = useQuery(() => groupApi.people({ ...params, page, pageSize: PAGE_SIZE }), [key, page]); // eslint-disable-line react-hooks/exhaustive-deps
+  const q = useQuery(() => groupApi.people({ ...params, page, pageSize: PAGE_SIZE }), [key, page]);
   const set = (k) => (v) => setF({ [k]: v ?? DEFAULTS[k] });
   const isHrIn = (companyId) => {
     const c = me?.companies?.find((x) => x.id === companyId);

@@ -104,7 +104,7 @@ export function PaymentDrawer({ opened, onClose, payment, correcting, onSaved })
     });
   }, [opened, payment, correcting]);
 
-  const list = people.data?.contractors ?? [];
+  const list = useMemo(() => people.data?.contractors ?? [], [people.data]);
   const options = useMemo(
     () =>
       list

@@ -288,7 +288,7 @@ export default function RunWizardPage() {
       if (run.preflight) setPf(run.preflight);
       setNotes(run.notes ?? '');
     }
-  }, [run?.status]);
+  }, [run?.status]); // eslint-disable-line react-hooks/exhaustive-deps -- follow the run's status, not every refresh of it
   if (q.error) return <EmptyState title="Pay run not found" hint={`${q.error} Go back to Pay runs and open it from the list.`} />;
   if (!run || !period) return null;
   const locked = !!run.locked_at;

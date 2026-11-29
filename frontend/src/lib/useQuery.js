@@ -39,10 +39,9 @@ export function useQuery(fetcher, deps, opts = {}) {
     }
   }, [enabled]);
 
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     void run();
-  }, [run, ...deps]);
+  }, [run, ...deps]); // eslint-disable-line react-hooks/exhaustive-deps -- the caller's deps decide when to load
   return { data, loading, error, errorDetail, reload: run, setData };
 }
 

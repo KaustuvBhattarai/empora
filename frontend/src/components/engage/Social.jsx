@@ -27,10 +27,9 @@ function Comments({ targetType, targetId, onCount }) {
       setList([]);
     }
   };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     void load();
-  }, [targetType, targetId]);
+  }, [targetType, targetId]); // eslint-disable-line react-hooks/exhaustive-deps -- reload when the target changes
   if (list === null)
     return (
       <Group py="xs">

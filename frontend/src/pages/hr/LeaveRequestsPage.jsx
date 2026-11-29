@@ -162,7 +162,7 @@ function SortHeader({ label, col, sort, onSort }) {
       style={{ display: 'inline-flex', alignItems: 'center', gap: 4, font: 'inherit', fontWeight: 600 }}
     >
       {label}
-      <Icon size={13} stroke={1.8} style={{ opacity: active ? 0.9 : 0.35 }} aria-hidden />
+      <Icon size={13} stroke={1.8} style={{ color: active ? 'inherit' : 'var(--hj-text-3)' }} aria-hidden />
     </UnstyledButton>
   );
 }

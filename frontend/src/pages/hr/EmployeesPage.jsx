@@ -69,7 +69,7 @@ export default function EmployeesPage() {
   const [search] = useDebouncedValue(f.search.trim(), 250);
   const params = listParams(f, search, size);
   const key = JSON.stringify(params);
-  const q = useQuery(() => empApi.list(params), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const q = useQuery(() => empApi.list(params), [key]);
   const structure = useQuery(() => people.structure(), []);
   const units = useMemo(() => structure.data?.units ?? [], [structure.data]);
   const branches = structure.data?.branches ?? [];

@@ -32,12 +32,13 @@ export function RequestStatus({ status }) {
 /** The printed letter as it will look, rendered from the server's HTML in a sandboxed frame (no scripts). */
 export function LetterFrame({ html, height = 640 }) {
   return (
-    <Box style={{ border: '1px solid var(--hj-line)', borderRadius: 12, overflow: 'hidden', background: '#fff' }}>
+    // White like the printed page, in both appearances.
+    <Box style={{ border: '1px solid var(--hj-line)', borderRadius: 12, overflow: 'hidden', background: 'var(--mantine-color-white)' }}>
       <iframe
         title="Letter preview"
         sandbox=""
         srcDoc={html}
-        style={{ width: '100%', height, border: 0, display: 'block', background: '#fff' }}
+        style={{ width: '100%', height, border: 0, display: 'block', background: 'var(--mantine-color-white)' }}
       />
     </Box>
   );

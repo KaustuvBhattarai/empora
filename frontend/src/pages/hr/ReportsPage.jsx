@@ -403,8 +403,8 @@ export default function ReportsPage() {
   );
   const counts = useMemo(
     () => Object.fromEntries(CATEGORIES.map((c) => [c, visible.filter((e) => e.category === c).length])),
-    [visible.length],
-  ); // eslint-disable-line react-hooks/exhaustive-deps
+    [visible.length], // eslint-disable-line react-hooks/exhaustive-deps -- the counts change only when the number does
+  );
 
   return (
     <Stack gap="md">

@@ -45,6 +45,7 @@ export function pathAfterSwitch(pathname, search = '') {
  * backslashes are refused anywhere: browsers drop tabs and line breaks and read `\` as `/`, so `/<tab>/host` or
  * `/\host` would become the other site `//host`.
  */
+// eslint-disable-next-line no-control-regex -- control characters are exactly what this refuses
 const UNSAFE_IN_PATH = /[\u0000-\u001f\u007f\\]/;
 export function safeNext(next) {
   if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//') || UNSAFE_IN_PATH.test(next)) return '/';

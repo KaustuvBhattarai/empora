@@ -84,7 +84,7 @@ export function CameraCapture({ opened, onClose, onConfirm, title, confirmLabel,
       setPhoto(null);
     }
     return stop;
-  }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [opened]);
 
   const snap = () => {
     const v = video.current;

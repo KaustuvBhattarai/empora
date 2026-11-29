@@ -209,7 +209,7 @@ export default function InsightsPage() {
           />
         )
       ) : (
-        <Stack gap="lg" style={{ opacity: data.loading ? 0.6 : 1, transition: 'opacity .15s' }}>
+        <Stack gap="lg" aria-busy={data.loading || undefined}>
           <Text size="xs" c="dimmed" mt={-12}>
             {d.months[0].label} to {d.months[d.months.length - 1].label} · people counts as of {fmtDate(d.asOf)} · changes compare the last
             month with the one before

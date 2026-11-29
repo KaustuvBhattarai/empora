@@ -73,7 +73,7 @@ export function csvCell(value) {
 /** CSV text for Excel: a byte order mark (so Devanagari opens correctly), a header line and CRLF line ends. */
 export function csvText(headers, rows) {
   const lines = [headers.map(csvCell).join(','), ...rows.map((r) => r.map(csvCell).join(','))];
-  return `﻿${lines.join('\r\n')}\r\n`;
+  return `\ufeff${lines.join('\r\n')}\r\n`;
 }
 
 /** Save text as a file through the browser's download. */

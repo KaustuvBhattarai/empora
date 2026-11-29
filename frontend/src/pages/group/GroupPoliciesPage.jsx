@@ -1,6 +1,6 @@
 import { Accordion, Badge, Button, Checkbox, Group, MultiSelect, Paper, Radio, Select, SimpleGrid, Stack, Text } from '@mantine/core';
 import { IconCopy, IconEye } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { group as groupApi } from '../../api/group';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
@@ -107,7 +107,7 @@ export default function GroupPoliciesPage() {
   const [applied, setApplied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
-  const companies = companiesQ.data?.items ?? [];
+  const companies = useMemo(() => companiesQ.data?.items ?? [], [companiesQ.data]);
   const body = { sourceCompanyId, targetCompanyIds, sections, onConflict };
   const key = JSON.stringify(body);
   // Any change to the choices makes the preview stale.

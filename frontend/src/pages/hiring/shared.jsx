@@ -2,13 +2,13 @@ import { Badge, Tooltip } from '@mantine/core';
 import { IconAlertTriangle } from '@tabler/icons-react';
 import { hiring } from '../../api/hiring';
 import { StatusPill } from '../../components/StatusBadge';
-import { fmtDateShort, fmtTime } from '../../lib/format';
+import { fmtDateShort, fmtTime, nptDateOf } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
 
 export const ICON = { size: 16, stroke: 1.6 };
 
-/** Nepal calendar date (YYYY-MM-DD) of an instant (lib/format). */
-export { nptDateOf } from '../../lib/format';
+/** Nepal calendar date (YYYY-MM-DD) of an instant (lib/format); used here too, so imported, not only passed on. */
+export { nptDateOf };
 
 /** "27 Ashwin, 11:00" for an instant, in Nepal time and the BS calendar. */
 export function fmtWhen(iso) {

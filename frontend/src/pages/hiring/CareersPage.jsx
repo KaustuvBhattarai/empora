@@ -443,7 +443,7 @@ function JobDetail({ jobId, company }) {
                     aria-hidden="true"
                     value={f.website}
                     onChange={(e) => setF({ ...f, website: e.currentTarget.value })}
-                    style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, opacity: 0 }}
+                    style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}
                   />
                   <Group gap="sm">
                     <FileButton accept="application/pdf" onChange={setCv}>
