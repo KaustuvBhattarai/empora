@@ -16,7 +16,7 @@ from hajiri.core.errors import BadRequestError, ForbiddenError
 from hajiri.core.validation import IsoDateField, plain, validate
 from hajiri.db.models import AttendanceDay, Employee, EmployeeAssignment, FieldVisit, PunchEvent, PunchPhoto, WorkBreak
 
-from .repo import latest_days
+from .repo import from_ms, latest_days, local_dates_window
 from .service import INLINE_RECOMPUTE_MAX, date_range, enqueue_recompute, list_days, recompute_day
 
 
@@ -183,12 +183,16 @@ def today(user: AuthUser, query: dict) -> dict:
     company_wide = has_module(user, 'attendance') or has_role(user, 'executive')
     day = {r['employee_id']: r for r in latest_days().for_company(cid).filter(local_date=d).values('employee_id', *DAY_KEYS)}
     here = {'employee': OuterRef('pk'), 'local_date': d}
+    # punch_event is partitioned by month on punched_at: bounding the time lets PostgreSQL read the one or two
+    # partitions that can hold the day's punches instead of probing all of them for every employee (PERF-003).
+    lo_ms, hi_ms = local_dates_window(d, d)
+    day_punches = PunchEvent.objects.filter(**here, punched_at__gte=from_ms(lo_ms), punched_at__lt=from_ms(hi_ms))
     breaks = WorkBreak.objects.filter(**here)
     open_minutes = Cast(Floor(Extract(Now() - F('started_at'), 'epoch') / Value(60)), IntegerField())
     people = (Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE)
               .filter(_team(user, company_wide, d, employee='pk'))
               .annotate(
-                  remote_punch=Exists(PunchEvent.objects.filter(**here).annotate(remote=KT('raw__remote')).filter(remote='true')),
+                  remote_punch=Exists(day_punches.annotate(remote=KT('raw__remote')).filter(remote='true')),
                   photo_id=Subquery(PunchPhoto.objects.filter(**here, image_enc__isnull=False).order_by('punched_at')
                                     .values('id')[:1]),
                   on_break=Subquery(breaks.filter(ended_at__isnull=True).values('kind')[:1]),
