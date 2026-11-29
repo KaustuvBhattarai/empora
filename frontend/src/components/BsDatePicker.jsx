@@ -20,6 +20,7 @@ import { adMonthGrid, adNextMonth, adPrevMonth, bsMonthGrid, nextMonth, parseTyp
 import { fmtAd, fmtDateLong, fmtGregorian, todayNpt } from '../lib/format';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const AD_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const AD_MONTH_NAMES = [
   'January',
@@ -36,6 +37,18 @@ const AD_MONTH_NAMES = [
   'December',
 ];
 const BS_SHORT = (m) => BS_MONTH_NAMES_EN[m - 1].slice(0, 3);
+/**
+ * On every control inside the open picker: Escape closes the picker only. Without it a dialog around the field (Request
+ * time off, a record window) took the Escape as its own and closed with the half-filled form (Mantine's convention).
+ */
+const OWN_ESCAPE = { 'data-mantine-stop-propagation': true };
+
+/** The days of a month grid as weeks (rows of seven). */
+function weeksOf(cells) {
+  const out = [];
+  for (let i = 0; i < cells.length; i += 7) out.push(cells.slice(i, i + 7));
+  return out;
+}
 
 /** "Kartik–Mangsir 2083" for the Nepali span of a Gregorian month. */
 function bsSpanLabel(first, last) {
@@ -102,6 +115,7 @@ export function DateField({
   const [typed, setTyped] = useState('');
   const [typedErr, setTypedErr] = useState(null);
   const gridRef = useRef(null);
+  const triggerRef = useRef(null);
 
   useEffect(() => {
     if (!opened) return;
@@ -123,10 +137,17 @@ export function DateField({
   const prev = () => setView(ad ? adPrevMonth(view.year, view.month) : prevMonth(view.year, view.month));
   const next = () => setView(ad ? adNextMonth(view.year, view.month) : nextMonth(view.year, view.month));
   const inBounds = (iso) => (!minDate || iso >= minDate) && (!maxDate || iso <= maxDate);
+  // After a pick focus goes back to the field (UX-004): before, it fell to the page, and inside a dialog it left the
+  // dialog altogether. Escape returns it there too (Mantine); a click elsewhere leaves focus where the click put it.
   const pick = (iso) => {
     if (!inBounds(iso)) return;
     onChange(iso);
     close();
+    window.requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
+  };
+  const clear = () => {
+    onChange(null);
+    window.requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
   };
 
   useEffect(() => {
@@ -178,7 +199,10 @@ export function DateField({
     }
     setTypedErr(null);
     if (iso !== value) pick(iso);
-    else if (fromEnter) close();
+    else if (fromEnter) {
+      close();
+      window.requestAnimationFrame(() => triggerRef.current?.focus({ preventScroll: true }));
+    }
   };
 
   const years = useMemo(() => {
@@ -197,6 +221,12 @@ export function DateField({
       : adSpanLabel(inMonth[0].ad, inMonth[inMonth.length - 1].ad);
   const monthNames = ad ? AD_MONTH_NAMES : BS_MONTH_NAMES_EN;
   const title = `${monthNames[view.month - 1]} ${view.year}`;
+  // The field's name says what it is and what it holds, beginning with the visible label (WCAG 2.5.3): a button named
+  // only "From" hid the chosen date from screen readers.
+  const valueText = value ? shown(value, calendar, display) : (placeholder ?? 'Pick a date');
+  const fieldName = typeof label === 'string' && label ? label : ariaLabel;
+  const name = fieldName ? `${fieldName}, ${valueText}` : undefined;
+  const canClear = !!value && !required && !disabled;
 
   return (
     <Box w={w}>
@@ -206,6 +236,8 @@ export function DateField({
         onClose={close}
         closeOnClickOutside
         closeOnEscape
+        // Tab stays inside the open picker, so Escape always reaches it (UX-004).
+        trapFocus
         position="bottom-start"
         shadow="md"
         withinPortal
@@ -214,6 +246,7 @@ export function DateField({
       >
         <Popover.Target>
           <InputBase
+            ref={triggerRef}
             component="button"
             type="button"
             pointer
@@ -221,24 +254,26 @@ export function DateField({
             disabled={!!disabled}
             aria-haspopup="dialog"
             aria-expanded={opened}
-            {...(ariaLabel ? { 'aria-label': ariaLabel } : {})}
+            {...(name ? { 'aria-label': name } : {})}
+            {...(opened ? OWN_ESCAPE : {})}
             {...(size ? { size } : {})}
             required={!!required}
             {...(label !== undefined ? { label } : {})}
             {...(description !== undefined ? { description } : {})}
             {...(error ? { error } : {})}
             leftSection={<IconCalendar size={16} stroke={1.6} />}
+            rightSectionPointerEvents={canClear ? 'all' : 'none'}
             rightSection={
-              value && !required && !disabled ? (
+              canClear ? (
+                // A real button beside the field (it was a span inside it, out of reach of the keyboard).
                 <ActionIcon
-                  component="span"
                   size="sm"
                   variant="subtle"
                   color="gray"
-                  aria-label="Clear date"
+                  aria-label={fieldName ? `Clear ${fieldName}` : 'Clear date'}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onChange(null);
+                    clear();
                   }}
                 >
                   <IconX size={14} />
@@ -258,22 +293,23 @@ export function DateField({
         </Popover.Target>
         <Popover.Dropdown p={12} w={316} style={{ background: 'var(--hj-surface)' }}>
           <Group justify="space-between" mb={8} wrap="nowrap">
-            <ActionIcon variant="subtle" color="gray" aria-label="Previous month" onClick={prev}>
+            <ActionIcon variant="subtle" color="gray" aria-label="Previous month" onClick={prev} {...OWN_ESCAPE}>
               <IconChevronLeft size={18} />
             </ActionIcon>
             <UnstyledButton
               onClick={() => setMode(mode === 'days' ? 'months' : 'days')}
               style={{ textAlign: 'center', borderRadius: 6, padding: '2px 10px' }}
-              aria-label="Choose month and year"
+              aria-label={`${title}, choose month and year`}
+              {...OWN_ESCAPE}
             >
               <Text fw={700} size="sm" lh={1.25}>
                 {title}
               </Text>
-              <Text className="mono" fz={10.5} c="dimmed" lh={1.3} style={{ letterSpacing: '0.04em' }}>
+              <Text className="mono" fz={11} c="dimmed" lh={1.3} style={{ letterSpacing: '0.04em' }}>
                 {subLabel}
               </Text>
             </UnstyledButton>
-            <ActionIcon variant="subtle" color="gray" aria-label="Next month" onClick={next}>
+            <ActionIcon variant="subtle" color="gray" aria-label="Next month" onClick={next} {...OWN_ESCAPE}>
               <IconChevronRight size={18} />
             </ActionIcon>
           </Group>
@@ -290,6 +326,7 @@ export function DateField({
                 allowDeselect={false}
                 aria-label={ad ? 'Year (AD)' : 'Year (BS)'}
                 comboboxProps={{ withinPortal: false }}
+                {...OWN_ESCAPE}
               />
               <SimpleGrid cols={3} spacing={6}>
                 {monthNames.map((m, i) => (
@@ -297,6 +334,7 @@ export function DateField({
                     key={m}
                     size="xs"
                     variant={i + 1 === view.month ? 'filled' : 'default'}
+                    {...OWN_ESCAPE}
                     onClick={() => {
                       setView({ ...view, month: i + 1 });
                       setMode('days');
@@ -308,114 +346,124 @@ export function DateField({
               </SimpleGrid>
             </Box>
           ) : (
-            <div
-              ref={gridRef}
-              role="grid"
-              aria-label={title}
-              onKeyDown={onGridKey}
-              style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2 }}
-            >
-              {WEEKDAYS.map((d, i) => (
-                <Text
-                  key={d}
-                  ta="center"
-                  className="mono"
-                  fz={10}
-                  fw={500}
-                  pb={4}
-                  c={i === 6 ? 'var(--hj-bad)' : 'dimmed'}
-                  style={{ letterSpacing: '0.08em', textTransform: 'uppercase' }}
-                >
-                  {d}
-                </Text>
-              ))}
-              {cells.map((c) => {
-                const selected = value === c.ad;
-                const isToday = c.ad === today;
-                const hol = holidays?.get(c.ad);
-                const off = !inBounds(c.ad);
-                const adDay = Number(c.ad.slice(8));
-                // Big number: the day in the calendar shown; corner: the same day in the other calendar.
-                const big = ad ? adDay : c.bs.day;
-                const corner = ad
-                  ? c.bs
-                    ? c.bs.day === 1
-                      ? BS_SHORT(c.bs.month)
-                      : c.bs.day
-                    : ''
-                  : adDay === 1
-                    ? AD_MONTHS[Number(c.ad.slice(5, 7)) - 1]
-                    : adDay;
-                const cell = (
-                  <UnstyledButton
-                    key={c.ad}
-                    role="gridcell"
-                    disabled={off}
-                    tabIndex={c.ad === (focus ?? today) ? 0 : -1}
-                    data-focus={c.ad === focus}
-                    aria-selected={selected}
-                    aria-label={`${ad ? fmtGregorian(c.ad) : fmtDateLong(c.ad)} (${ad ? (c.bs ? fmtDateLong(c.ad) : '') : fmtGregorian(c.ad)})${hol ? `, ${hol}` : ''}`}
-                    onClick={() => pick(c.ad)}
-                    onFocus={() => setFocus(c.ad)}
-                    style={{
-                      position: 'relative',
-                      height: 42,
-                      borderRadius: 6,
-                      opacity: off ? 0.3 : c.inMonth ? 1 : 0.35,
-                      cursor: off ? 'not-allowed' : 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      background: selected
-                        ? 'var(--hj-accent-fill)'
-                        : c.saturday && c.inMonth
-                          ? 'color-mix(in srgb, var(--hj-danger) 7%, transparent)'
-                          : undefined,
-                      color: selected ? 'var(--hj-on-hydro)' : c.saturday ? 'var(--hj-bad)' : undefined,
-                      boxShadow:
-                        isToday && !selected
-                          ? 'inset 0 0 0 1.5px var(--hj-hydro)'
-                          : c.ad === focus && !selected
-                            ? 'inset 0 0 0 1px var(--hj-line-strong)'
-                            : undefined,
-                    }}
+            <div ref={gridRef} role="grid" aria-label={title} onKeyDown={onGridKey} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {/* Rows of a real grid (UX-004: the cells had no rows, which screen readers need to move by week). */}
+              <div role="row" className="hj-cal-row">
+                {WEEKDAYS.map((d, i) => (
+                  <Text
+                    key={d}
+                    role="columnheader"
+                    aria-label={WEEKDAY_NAMES[i]}
+                    ta="center"
+                    className="mono"
+                    fz={11}
+                    fw={500}
+                    pb={4}
+                    c={i === 6 ? 'var(--hj-bad)' : 'dimmed'}
+                    style={{ letterSpacing: '0.06em', textTransform: 'uppercase' }}
                   >
-                    <Text component="span" fw={selected || isToday ? 800 : 600} fz={15} lh={1} className="num" mt={-6}>
-                      {big}
-                    </Text>
-                    <Text
-                      component="span"
-                      className="mono"
-                      fz={9}
-                      lh={1}
-                      style={{ position: 'absolute', right: 4, bottom: 4, opacity: selected ? 0.85 : 0.55 }}
-                    >
-                      {corner}
-                    </Text>
-                    {hol ? (
-                      <span
-                        aria-hidden
+                    {d}
+                  </Text>
+                ))}
+              </div>
+              {weeksOf(cells).map((week) => (
+                <div role="row" className="hj-cal-row" key={week[0].ad}>
+                  {week.map((c) => {
+                    const selected = value === c.ad;
+                    const isToday = c.ad === today;
+                    const hol = holidays?.get(c.ad);
+                    const off = !inBounds(c.ad);
+                    const adDay = Number(c.ad.slice(8));
+                    // Big number: the day in the calendar shown; corner: the same day in the other calendar.
+                    const big = ad ? adDay : c.bs.day;
+                    const corner = ad
+                      ? c.bs
+                        ? c.bs.day === 1
+                          ? BS_SHORT(c.bs.month)
+                          : c.bs.day
+                        : ''
+                      : adDay === 1
+                        ? AD_MONTHS[Number(c.ad.slice(5, 7)) - 1]
+                        : adDay;
+                    const focusable = c.ad === (focus ?? today);
+                    // Days of the next or last month are drawn in the secondary colour, not faded with opacity, so
+                    // they stay readable (4.5:1); only days outside the allowed range fade, as disabled controls.
+                    const tone = selected ? 'var(--hj-on-hydro)' : c.saturday ? 'var(--hj-bad)' : c.inMonth ? undefined : 'var(--mantine-color-dimmed)';
+                    const cell = (
+                      <UnstyledButton
+                        key={c.ad}
+                        role="gridcell"
+                        disabled={off}
+                        tabIndex={focusable ? 0 : -1}
+                        data-focus={c.ad === focus}
+                        {...(focusable && opened ? { 'data-autofocus': true } : {})}
+                        {...OWN_ESCAPE}
+                        aria-selected={selected}
+                        aria-label={`${ad ? fmtGregorian(c.ad) : fmtDateLong(c.ad)} (${ad ? (c.bs ? fmtDateLong(c.ad) : '') : fmtGregorian(c.ad)})${hol ? `, ${hol}` : ''}`}
+                        onClick={() => pick(c.ad)}
+                        onFocus={() => setFocus(c.ad)}
                         style={{
-                          position: 'absolute',
-                          left: 5,
-                          bottom: 5,
-                          width: 5,
-                          height: 5,
-                          borderRadius: 999,
-                          background: selected ? 'var(--hj-on-hydro)' : 'var(--hj-warn)',
+                          position: 'relative',
+                          height: 42,
+                          borderRadius: 6,
+                          opacity: off ? 0.3 : 1,
+                          cursor: off ? 'not-allowed' : 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          background: selected
+                            ? 'var(--hj-accent-fill)'
+                            : c.saturday && c.inMonth
+                              ? 'color-mix(in srgb, var(--hj-danger) 7%, transparent)'
+                              : undefined,
+                          color: tone,
+                          boxShadow:
+                            isToday && !selected
+                              ? 'inset 0 0 0 1.5px var(--hj-hydro)'
+                              : c.ad === focus && !selected
+                                ? 'inset 0 0 0 1px var(--hj-line-strong)'
+                                : undefined,
                         }}
-                      />
-                    ) : null}
-                  </UnstyledButton>
-                );
-                return hol ? (
-                  <Tooltip key={c.ad} label={hol} withinPortal={false}>
-                    {cell}
-                  </Tooltip>
-                ) : (
-                  cell
-                );
-              })}
+                      >
+                        <Text component="span" fw={selected || isToday ? 800 : 600} fz={15} lh={1} className="num" mt={-8} c="inherit">
+                          {big}
+                        </Text>
+                        <Text
+                          component="span"
+                          className="mono"
+                          fz={10}
+                          lh={1}
+                          c={selected ? 'inherit' : 'dimmed'}
+                          style={{ position: 'absolute', right: 4, bottom: 3 }}
+                        >
+                          {corner}
+                        </Text>
+                        {hol ? (
+                          <span
+                            aria-hidden
+                            style={{
+                              position: 'absolute',
+                              left: 5,
+                              bottom: 5,
+                              width: 5,
+                              height: 5,
+                              borderRadius: 999,
+                              background: selected ? 'var(--hj-on-hydro)' : 'var(--hj-warn)',
+                            }}
+                          />
+                        ) : null}
+                      </UnstyledButton>
+                    );
+                    return hol ? (
+                      <Tooltip key={c.ad} label={hol} withinPortal={false}>
+                        {cell}
+                      </Tooltip>
+                    ) : (
+                      cell
+                    );
+                  })}
+                </div>
+              ))}
             </div>
           )}
 
@@ -440,6 +488,7 @@ export function DateField({
             }}
             aria-label={ad ? 'Type an English date' : 'Type a Nepali date'}
             classNames={{ input: 'mono' }}
+            {...OWN_ESCAPE}
           />
           <Group justify="space-between" mt={10} wrap="nowrap" gap="xs">
             <Text size="xs" c="dimmed" lh={1.3}>
@@ -451,7 +500,7 @@ export function DateField({
                     : `${fmtGregorian(value)} in the Gregorian calendar`
                   : 'Saturdays in red, holidays dotted'}
             </Text>
-            <Button size="compact-xs" variant="light" disabled={!inBounds(today)} onClick={() => pick(today)}>
+            <Button size="compact-xs" variant="light" disabled={!inBounds(today)} onClick={() => pick(today)} {...OWN_ESCAPE}>
               Today
             </Button>
           </Group>

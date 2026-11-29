@@ -3012,3 +3012,12 @@ button.hj-chart-hit {
   color: var(--mantine-color-text);
   font-weight: 600;
 }
+
+/* ------------------------------------------------------------ the date picker (components/BsDatePicker) */
+
+/* One week of the calendar: a row of the grid for screen readers, seven columns on screen. */
+.hj-cal-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
