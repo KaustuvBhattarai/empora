@@ -92,7 +92,7 @@ def test_locations(api, demo):
     assert hr('delete', f'/locations/{lid}').status_code == 404
 
 
-def test_calendar_roster_and_assign(api, demo):
+def test_calendar_roster_and_assign(api, demo, monkeypatch):
     hr = api(['hr'])
     days = hr('get', '/calendar', **{'from': '2026-10-17', 'to': '2026-10-18'}).json()['days']
     assert [d['date'] for d in days] == ['2026-10-17', '2026-10-18'] and days[0]['weeklyOff'] is True   # Saturday
@@ -106,8 +106,10 @@ def test_calendar_roster_and_assign(api, demo):
     assert hr('post', '/roster/publish', {'from': '2026-11-01', 'to': '2026-11-14'}).json() == {'notified': 1}
     assert hr('delete', '/roster', {'employeeId': demo['sita'], 'localDate': '2026-11-02'}).json() == {'deleted': 1}
     assert Roster.objects.filter(employee_id=demo['sita']).count() == 1
+    # A start after today has no past days to recalculate (today is pinned: the real clock will pass 2027).
+    monkeypatch.setattr('hajiri.shifts.services._today', lambda: '2026-11-29')
     r = hr('post', '/assign', {'employeeId': demo['sita'], 'shiftId': demo['shift_id'], 'from': '2027-01-01'})
-    assert r.status_code == 201 and r.json() == {'ok': True}
+    assert r.status_code == 201 and r.json() == {'ok': True, 'recalculated': 0, 'locked': 0}
     spans = sorted((a.valid.lower, a.valid.upper) for a in ShiftAssignment.objects.filter(employee_id=demo['sita']))
     assert spans[-1][0].isoformat() == '2027-01-01' and spans[-1][1] is None and spans[-2][1].isoformat() == '2027-01-01'
     assert api(['employee'])('get', '/roster', **{'from': '2026-11-01', 'to': '2026-11-07'}).status_code == 403
