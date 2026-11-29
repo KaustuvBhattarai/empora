@@ -562,6 +562,10 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
   font-size: 11px;
   font-weight: 400;
 }
+/* On the lit pane of the current page, the dark look's tertiary grey falls to 4:1; the secondary grey keeps 4.5:1. */
+:root[data-mantine-color-scheme='dark'] [aria-current] > .hj-nav-planned {
+  color: var(--hj-text-2);
+}
 
 /* Operation and Options of an HR module, opened beside the sidebar (components/nav/MenuPanel): Rigo's groups side by
    side in columns, a filter on top. */

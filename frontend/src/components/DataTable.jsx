@@ -434,7 +434,8 @@ export function DataTable({
             onChange={toggleAll}
           />
         ) : null}
-        <div className="hj-cards" aria-busy={loading || undefined} aria-label={caption}>
+        {/* List and listitem: roles that may carry the names given here; a plain div's names are ignored. */}
+        <div className="hj-cards" role="list" aria-busy={loading || undefined} aria-label={caption}>
           {loading && rows.length === 0
             ? [0, 1, 2].map((i) => <Skeleton key={i} height={84} radius="lg" />)
             : shown.map((r) => {
@@ -444,6 +445,7 @@ export function DataTable({
                   <div
                     key={k}
                     className="hj-card-row"
+                    role="listitem"
                     data-selected={sel.has(k) || undefined}
                     style={highlight?.(r) ? { background: 'var(--mantine-color-orange-light)' } : undefined}
                     {...rowProps(r)}

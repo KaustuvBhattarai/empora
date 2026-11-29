@@ -17,10 +17,10 @@ import { useUrlFilters } from '../../lib/useUrlFilters';
 
 function PersonTile({ p, onOpen }) {
   return (
-    <UnstyledButton onClick={onOpen} aria-label={`Open ${p.name_en}`}>
+    <UnstyledButton onClick={onOpen}>
       <Paper withBorder p="md" h="100%">
         <Group gap="md" wrap="nowrap" align="flex-start">
-          <PersonAvatar id={p.id} name={p.name_en} hasAvatar={p.has_avatar} size={44} />
+          <PersonAvatar id={p.id} name={p.name_en} hasAvatar={p.has_avatar} size={44} aria-hidden />
           <div style={{ minWidth: 0 }}>
             <Text fw={600} size="sm" style={{ overflowWrap: 'anywhere' }}>
               {p.name_en}

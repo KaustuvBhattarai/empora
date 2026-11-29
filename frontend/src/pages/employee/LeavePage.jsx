@@ -271,8 +271,8 @@ export function LeaveApplyForm({ employeeId, onDone, onCancel, initialTypeId = n
                 onClick={() => setCalendar(calendar === 'bs' ? 'ad' : 'bs')}
                 aria-label={
                   calendar === 'bs'
-                    ? 'Dates are in the Nepali calendar; switch to English'
-                    : 'Dates are in the English calendar; switch to Nepali'
+                    ? 'BS: dates are in the Nepali calendar; switch to English (AD)'
+                    : 'AD: dates are in the English calendar; switch to Nepali (BS)'
                 }
               >
                 {calendar === 'bs' ? 'BS' : 'AD'}

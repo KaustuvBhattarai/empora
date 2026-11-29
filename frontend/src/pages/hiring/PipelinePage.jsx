@@ -38,7 +38,7 @@ function Card({ c, stages, onOpen, onMove }) {
   return (
     <Paper withBorder radius="md" p="sm">
       <Group justify="space-between" wrap="nowrap" gap={4} align="flex-start">
-        <UnstyledButton onClick={onOpen} style={{ minWidth: 0, flex: 1 }} aria-label={`Open ${c.name}`}>
+        <UnstyledButton onClick={onOpen} style={{ minWidth: 0, flex: 1 }}>
           <Text size="sm" fw={600} style={{ overflowWrap: 'anywhere' }}>
             {c.name}
           </Text>
