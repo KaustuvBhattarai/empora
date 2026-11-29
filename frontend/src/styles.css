@@ -3106,12 +3106,6 @@ button.hj-chart-hit {
   color: inherit;
 }
 
-/* An approval request that has keyboard focus (UX-016): the whole request is outlined, like a table row. */
-.hj-approval:focus-visible {
-  outline: 2px solid var(--mantine-primary-color-filled);
-  outline-offset: -2px;
-}
-
 /* ---------------------------------------------------------------------------------------------------------------------
    Calm and premium: shared motion, depth and figures (docs/design-system.md, "Motion and depth"). Pages build on these
    instead of inventing their own timings and shadows.

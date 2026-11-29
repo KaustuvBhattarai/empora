@@ -1,0 +1,682 @@
+/*
+ * The approvals inbox (pages/manager/ApprovalsPage.jsx, components/approvals/): one soft card per request, a mini
+ * calendar of its days, the team's clashes, and a calm "All done" when nothing waits. Colours are the theme's roles
+ * (docs/design-system.md); motion is short, eases out, and stops under reduced motion (styles.css turns every
+ * transition and animation off there).
+ */
+
+/* ------------------------------------------------------------------ the list */
+
+/* Cards with air between them. The list clips sideways so a swiped card never scrolls the page; the padding keeps a
+   focused card's ring inside the clip. */
+.hj-ap-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-x: clip;
+  padding: 6px;
+  margin: -6px;
+}
+
+/* A request leaving after a decision: it fades while its row closes up, so the next one glides into its place. */
+.hj-ap-item {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 300ms var(--hj-ease-out),
+    margin-bottom 300ms var(--hj-ease-out),
+    opacity 180ms var(--hj-ease-out);
+}
+.hj-ap-item > * {
+  min-height: 0;
+}
+.hj-ap-item[data-leaving] {
+  grid-template-rows: 0fr;
+  margin-bottom: -12px;
+  opacity: 0;
+}
+.hj-ap-item[data-leaving] > * {
+  overflow: hidden;
+}
+
+/* ------------------------------------------------------------------ the card */
+
+.hj-ap-swipe {
+  position: relative;
+  border-radius: var(--hj-radius-container);
+}
+
+.hj-ap-card {
+  position: relative;
+  padding: 20px 24px 14px;
+  border-radius: var(--hj-radius-container);
+  background: var(--hj-surface);
+  box-shadow: var(--hj-shadow-card);
+  container-type: inline-size;
+  /* Up and down scrolls the page; sideways is the card's own swipe. */
+  touch-action: pan-y;
+  /* When the keyboard queue moves on, the card scrolls in with room for its focus ring. */
+  scroll-margin-block: 24px;
+  transition:
+    transform 260ms var(--hj-ease-out),
+    box-shadow 220ms var(--hj-ease-out);
+}
+/* The card's parts are rows: the root is a wrapping Group. */
+.hj-ap-card > * {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.hj-ap-card:focus {
+  outline: none;
+}
+/* The request the keyboard queue is on: an accent ring and the floating shadow. */
+.hj-ap-card:focus-visible {
+  outline: 2px solid var(--hj-accent);
+  outline-offset: 3px;
+  box-shadow: var(--hj-shadow-float);
+}
+.hj-ap-card[data-swiping] {
+  transition: none;
+  box-shadow: var(--hj-shadow-float);
+}
+
+/* Who asks */
+.hj-ap-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hj-ap-who {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.hj-ap-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+.hj-ap-name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.006em;
+  overflow-wrap: anywhere;
+}
+.hj-ap-role {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--hj-muted);
+}
+
+/*
+ * Items in a row with a dot between them (designation · code, dates · days, quiet facts). Each item carries its dot in
+ * its left padding and the row is pulled left by as much inside a frame that clips sideways, so a dot that would
+ * start a line falls outside and none is left hanging at the end of one. The frame's few pixels of padding keep a
+ * link's focus ring inside it.
+ */
+.hj-ap-dots {
+  overflow: hidden;
+  overflow: clip;
+  margin: -4px 0 -4px -4px;
+  padding: 4px 0 4px 4px;
+}
+.hj-ap-dots-in {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -19px;
+}
+.hj-ap-dot-item {
+  position: relative;
+  min-width: 0;
+  padding-left: 19px;
+  overflow-wrap: anywhere;
+}
+.hj-ap-dot-item::before {
+  content: '·';
+  content: '·' / '';
+  position: absolute;
+  left: 7px;
+  color: var(--hj-text-3);
+}
+.hj-ap-sent {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--hj-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* What they ask, and its days */
+.hj-ap-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px 40px;
+  align-items: start;
+  margin-top: 14px;
+}
+.hj-ap-body[data-calendar] {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.hj-ap-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+.hj-ap-ask > * {
+  max-width: 100%;
+}
+.hj-ap-kicker {
+  margin-bottom: 6px;
+}
+.hj-ap-title {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+  overflow-wrap: anywhere;
+}
+.hj-ap-line {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.hj-ap-facts {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--hj-muted);
+}
+.hj-ap-changes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.hj-ap-change-label,
+.hj-ap-change-from {
+  color: var(--hj-muted);
+}
+.hj-ap-change-label::after {
+  content: ':';
+}
+
+/* Before and after: a thin arrow between the values, centred on the digits. */
+.hj-ap-arrow {
+  display: inline-block;
+  margin: 0 5px;
+  vertical-align: -2px;
+  color: var(--hj-text-3);
+}
+
+/* The person's own words: a quote with a hairline, as a mail client shows a quoted message. */
+.hj-ap-quote {
+  margin: 8px 0 2px;
+  padding: 1px 0 1px 12px;
+  border-left: 2px solid var(--hj-line);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--hj-text-2);
+  overflow-wrap: anywhere;
+}
+.hj-ap-quote-by {
+  font-weight: 600;
+}
+
+/* Something to look at before deciding: a dot of the warning colour and plain words. */
+.hj-ap-note {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.hj-ap-note::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--hj-warning);
+  transform: translateY(-1px);
+}
+.hj-ap-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 6px;
+  font-size: 13px;
+}
+.hj-ap-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+}
+
+/* Who else is off */
+.hj-ap-clash {
+  margin-top: 8px;
+}
+.hj-ap-clash-toggle {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 0 -10px;
+  padding: 5px 12px 5px 10px;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 140ms var(--hj-ease);
+}
+@media (hover: hover) {
+  .hj-ap-clash-toggle:hover {
+    background: var(--hj-fill-soft);
+  }
+}
+.hj-ap-clash-toggle:focus-visible {
+  outline: 2px solid var(--hj-accent);
+  outline-offset: 1px;
+}
+.hj-ap-clash-dot {
+  width: 7px;
+  height: 7px;
+  margin-top: 6px;
+  background: var(--hj-warning);
+}
+.hj-ap-clash-text {
+  min-width: 0;
+}
+.hj-ap-clash-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 4px;
+  color: var(--hj-accent-text);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.hj-ap-chev {
+  transition: transform 220ms var(--hj-ease-out);
+}
+.hj-ap-clash-toggle[aria-expanded='true'] .hj-ap-chev {
+  transform: rotate(180deg);
+}
+.hj-ap-clash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 6px 0 4px;
+  padding: 0 0 0 4px;
+  list-style: none;
+}
+.hj-ap-clash-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 10px;
+  font-size: 13px;
+}
+.hj-ap-clash-name {
+  font-weight: 500;
+}
+.hj-ap-clash-when {
+  color: var(--hj-muted);
+}
+
+/* The decision */
+.hj-ap-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hj-line-soft);
+}
+.hj-ap-foot-notes {
+  display: flex;
+  flex: 1 1 240px;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  min-width: 0;
+}
+/* A routing note can be a sentence: it wraps rather than clips. */
+.hj-ap-route {
+  white-space: normal;
+  align-items: flex-start;
+}
+.hj-ap-route svg {
+  flex: none;
+  margin-top: 2px;
+}
+.hj-ap-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* ------------------------------------------------------------------ the mini calendar */
+
+.hj-ap-cal {
+  --hj-ap-cell: 32px;
+  padding: 12px 12px 6px;
+  border: 1px solid var(--hj-line-soft);
+  border-radius: 16px;
+}
+.hj-ap-cal-label {
+  margin: 0 0 6px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--hj-text-2);
+}
+.hj-ap-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, var(--hj-ap-cell));
+}
+.hj-ap-cal-wd {
+  display: grid;
+  place-items: center;
+  height: 20px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hj-text-3);
+}
+.hj-ap-cal-day {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  height: 34px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.hj-ap-cal-day > span {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+/* The requested days: a soft band of the accent, rounded where it starts and ends in each week. */
+.hj-ap-cal-day[data-in]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  background: var(--hj-selected);
+}
+.hj-ap-cal-day[data-band-start]::before {
+  left: calc(50% - 14px);
+  border-top-left-radius: 14px;
+  border-bottom-left-radius: 14px;
+}
+.hj-ap-cal-day[data-band-end]::before {
+  right: calc(50% - 14px);
+  border-top-right-radius: 14px;
+  border-bottom-right-radius: 14px;
+}
+.hj-ap-cal-day[data-in] > span {
+  font-weight: 600;
+}
+/* Its first and last day, filled. */
+.hj-ap-cal-day[data-edge] > span {
+  background: var(--hj-accent-fill);
+  color: var(--hj-on-filled);
+  font-weight: 650;
+}
+/* Weekly offs and holidays are quiet. */
+.hj-ap-cal-day[data-off]:not([data-edge]) > span {
+  color: var(--hj-text-3);
+  font-weight: 500;
+}
+.hj-ap-cal-day[data-today]:not([data-edge]) > span {
+  color: var(--hj-accent-text);
+  font-weight: 700;
+}
+/* Someone else in the team is off that day. */
+.hj-ap-cal-day[data-clash]::after {
+  content: '';
+  position: absolute;
+  top: 29px;
+  left: calc(50% - 2px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--hj-warning);
+}
+.hj-ap-cal-gap {
+  grid-column: 1 / -1;
+  display: grid;
+  place-items: center;
+  height: 22px;
+  font-size: 11px;
+  color: var(--hj-muted);
+}
+
+/* ------------------------------------------------------------------ swiping (touch screens) */
+
+/* What a swipe asks for, under the card: gray while the finger travels; once letting go would ask, the accent for
+   approve (the primary action) and ink for reject, as the buttons are (red is kept for status). Only there while a
+   card is moved. */
+.hj-ap-reveal {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  border-radius: inherit;
+  background: var(--hj-fill);
+  color: var(--hj-text-2);
+  font-size: var(--mantine-font-size-sm);
+  font-weight: 600;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 160ms linear,
+    visibility 0s linear 160ms,
+    background-color 180ms var(--hj-ease-out),
+    color 180ms var(--hj-ease-out);
+}
+.hj-ap-swipe[data-swipe] .hj-ap-reveal {
+  visibility: visible;
+  opacity: 1;
+  transition:
+    opacity 120ms linear,
+    background-color 180ms var(--hj-ease-out),
+    color 180ms var(--hj-ease-out);
+}
+.hj-ap-reveal-approve,
+.hj-ap-reveal-reject {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  transition: transform 180ms var(--hj-ease-out);
+}
+.hj-ap-swipe[data-swipe='approve'] .hj-ap-reveal-reject,
+.hj-ap-swipe[data-swipe='reject'] .hj-ap-reveal-approve {
+  visibility: hidden;
+}
+.hj-ap-swipe[data-armed] .hj-ap-reveal-approve,
+.hj-ap-swipe[data-armed] .hj-ap-reveal-reject {
+  transform: scale(1.06);
+}
+.hj-ap-swipe[data-swipe='approve'][data-armed] .hj-ap-reveal {
+  background: var(--hj-accent-fill);
+  color: var(--hj-on-filled);
+}
+.hj-ap-swipe[data-swipe='reject'][data-armed] .hj-ap-reveal {
+  background: var(--hj-text-2);
+  color: var(--hj-surface);
+}
+
+/* ------------------------------------------------------------------ hints, waiting, done */
+
+.hj-ap-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--hj-muted);
+}
+.hj-ap-hint kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  margin: 0 1px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--hj-fill);
+  box-shadow: inset 0 -1px 0 var(--hj-line);
+  color: var(--hj-text-2);
+  font-family: var(--mantine-font-family);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: 1px;
+}
+.hj-ap-hint[data-for='touch'] {
+  display: none;
+}
+@media (hover: none) and (pointer: coarse) {
+  .hj-ap-hint[data-for='keys'] {
+    display: none;
+  }
+  .hj-ap-hint[data-for='touch'] {
+    display: block;
+  }
+}
+
+.hj-ap-skeleton {
+  padding: 20px 24px;
+  border-radius: var(--hj-radius-container);
+  background: var(--hj-surface);
+  box-shadow: var(--hj-shadow-card);
+}
+.hj-ap-skeleton-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hj-ap-skeleton-body {
+  display: flex;
+  gap: 40px;
+  margin-top: 20px;
+}
+.hj-ap-skeleton-cal {
+  flex: none;
+  width: 248px !important;
+}
+
+/* All done: a ring and a check drawing themselves, one line, the way home. */
+.hj-ap-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  padding: 72px 24px 64px;
+  border-radius: var(--hj-radius-container);
+  background: var(--hj-surface);
+  box-shadow: var(--hj-shadow-card);
+  text-align: center;
+}
+/* Focus lands here after the last decision so it is not lost; the section is not a control, so it draws no ring. */
+.hj-ap-done:focus {
+  outline: none;
+}
+.hj-ap-done-mark {
+  color: var(--hj-accent);
+}
+.hj-ap-done-ring,
+.hj-ap-done-check {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Scoped to the mark so the timing holds whichever order the stylesheets load in (.hj-draw sets the animation). */
+.hj-ap-done-mark .hj-ap-done-ring {
+  stroke-width: 2.5;
+  animation-duration: 640ms;
+}
+.hj-ap-done-mark .hj-ap-done-check {
+  stroke-width: 4;
+  animation-delay: 420ms;
+}
+.hj-ap-done-line {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.4;
+  color: var(--hj-text-2);
+  animation: hj-ap-rise 420ms var(--hj-ease-out) 180ms both;
+}
+.hj-ap-done-line strong {
+  color: var(--mantine-color-text);
+  font-weight: 600;
+}
+@keyframes hj-ap-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* ------------------------------------------------------------------ narrow cards (phones, a split screen) */
+
+@container (max-width: 620px) {
+  .hj-ap-body[data-calendar] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hj-ap-cal {
+    --hj-ap-cell: minmax(0, 1fr);
+    max-width: 420px;
+  }
+}
+@media (max-width: 36em) {
+  /* A swiped card slides out to the screen's edge (the page's 16 px gutter), not to a line just inside it. */
+  .hj-ap-list {
+    margin-inline: -16px;
+    padding-inline: 16px;
+  }
+  .hj-ap-card {
+    padding: 16px 16px 12px;
+  }
+  .hj-ap-skeleton {
+    padding: 16px;
+  }
+  .hj-ap-skeleton-cal {
+    display: none;
+  }
+  .hj-ap-actions {
+    flex: 1 1 100%;
+  }
+  .hj-ap-actions .mantine-Button-root {
+    --button-height-sm: 40px;
+  }
+  .hj-ap-actions .mantine-Button-root:not(.hj-ap-details) {
+    flex: 1 1 0;
+  }
+  .hj-ap-done {
+    padding: 56px 20px 48px;
+  }
+}
