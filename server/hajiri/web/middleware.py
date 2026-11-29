@@ -96,6 +96,9 @@ def _bearer(request) -> str | None:
     return header[7:] if header.startswith('Bearer ') else None
 
 
+BACKGROUND_HEADER = 'X-Hajiri-Background'
+
+
 class AuthMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
@@ -107,7 +110,8 @@ class AuthMiddleware:
         request.session_token = None
         request.auth_method = None
         if token:
-            user = resolve_session(token)
+            # A background refresh does not count as activity (UX-002); see resolve_session.
+            user = resolve_session(token, touch=request.headers.get(BACKGROUND_HEADER) != '1')
             if user:
                 request.hajiri_user, request.session_token = user, token
                 request.auth_method = 'bearer' if bearer else 'cookie'

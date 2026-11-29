@@ -1,4 +1,6 @@
 /** Typed fetch wrapper: JSON in/out, cookie session, normalised errors, 401 → login, 403 password-change → change page. */
+import { noteServerTouch } from '../lib/session';
+
 export class ApiError extends Error {
   constructor(status, message, details, issues, suggestion) {
     super(message);
@@ -8,6 +10,13 @@ export class ApiError extends Error {
     this.suggestion = suggestion;
   }
 }
+
+/** Sent with background refreshes (badges, live boards): the server does not count them as activity (UX-002). */
+export const BACKGROUND_HEADER = 'X-Hajiri-Background';
+/** How long a read may take before the page offers to try again (UX-015). Writes have no limit: a slow pay run or
+ * import must not be abandoned half way by the browser while the server carries on. */
+export const READ_TIMEOUT_MS = 30_000;
+export const TIMEOUT_MESSAGE = 'This is taking longer than usual. Check your connection and try again.';
 
 const unauthorizedListeners = new Set();
 const passwordListeners = new Set();
@@ -62,21 +71,40 @@ export function normalizeError(status, data) {
   return new ApiError(status, msg, details, d.issues, d.suggestion);
 }
 
+/**
+ * One API call. `opts`:
+ * - `headers`: extra request headers;
+ * - `raw`: answer the body as text;
+ * - `background`: a refresh the person did not ask for (it does not keep the session open);
+ * - `timeout`: milliseconds before giving up (reads default to READ_TIMEOUT_MS, writes to none; 0 for none);
+ * - `signal`: an AbortSignal of the caller's own.
+ */
 export async function api(method, path, body, opts = {}) {
-  const init = { method, credentials: 'include', headers: { ...(opts.headers ?? {}) } };
+  const headers = { ...(opts.background ? { [BACKGROUND_HEADER]: '1' } : {}), ...(opts.headers ?? {}) };
+  const init = { method, credentials: 'include', headers };
   if (body !== undefined) {
     if (typeof body === 'string' || body instanceof FormData) init.body = body;
     else {
       init.body = JSON.stringify(body);
-      init.headers = { 'Content-Type': 'application/json', ...(opts.headers ?? {}) };
+      init.headers = { 'Content-Type': 'application/json', ...headers };
     }
   }
+  const limit = opts.timeout ?? (method === 'GET' ? READ_TIMEOUT_MS : 0);
+  const timer = limit > 0 && typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const handle = timer ? setTimeout(() => timer.abort(), limit) : null;
+  if (timer || opts.signal) init.signal = joinSignals(timer?.signal, opts.signal);
   let res;
   try {
     res = await fetch(`/api/v1${path}`, init);
-  } catch {
+  } catch (e) {
+    if (timer?.signal.aborted) throw timeoutError();
+    if (opts.signal?.aborted) throw e;
     throw new ApiError(0, 'No connection. Please check your network and try again.');
+  } finally {
+    if (handle) clearTimeout(handle);
   }
+  // The server counted this request as activity (any answer but "no session"): the idle clock restarted.
+  if (!opts.background && res.status !== 401) noteServerTouch();
   if (res.status === 401 && !path.startsWith('/auth/login')) {
     const body = await readJson(res);
     if (!sessionEnded(401, path, body)) throw normalizeError(401, body);
@@ -103,6 +131,23 @@ export async function api(method, path, body, opts = {}) {
   return data;
 }
 
+function timeoutError() {
+  const e = new ApiError(0, TIMEOUT_MESSAGE);
+  e.timeout = true;
+  return e;
+}
+
+/** One signal that aborts when either does (AbortSignal.any where the browser has it). */
+function joinSignals(a, b) {
+  if (!a || !b) return a ?? b;
+  if (typeof AbortSignal !== 'undefined' && AbortSignal.any) return AbortSignal.any([a, b]);
+  const c = new AbortController();
+  const stop = () => c.abort();
+  a.addEventListener('abort', stop, { once: true });
+  b.addEventListener('abort', stop, { once: true });
+  return c.signal;
+}
+
 /** The body as JSON (text when it is not JSON, null when empty or unreadable); reading it also frees the connection. */
 async function readJson(res) {
   try {
@@ -126,7 +171,8 @@ async function drain(res) {
   }
 }
 
-export const get = (path, params) => api('GET', `${path}${qs(params)}`);
+/** `opts` as for api(): `{ background: true }` for a read the person did not ask for (a badge, a live board). */
+export const get = (path, params, opts) => api('GET', `${path}${qs(params)}`, undefined, opts);
 export const post = (path, body) => api('POST', path, body ?? {});
 export const put = (path, body) => api('PUT', path, body ?? {});
 export const patch = (path, body) => api('PATCH', path, body ?? {});

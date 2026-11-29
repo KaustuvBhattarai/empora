@@ -9,12 +9,15 @@ import '@mantine/core/styles.css';
 import '@mantine/notifications/styles.css';
 import '@mantine/spotlight/styles.css';
 import './styles.css';
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Notifications } from '@mantine/notifications';
-import { BrowserRouter } from 'react-router-dom';
+import { createBrowserRouter, RouterProvider, useRouteError } from 'react-router-dom';
 import { AppearanceProvider } from './components/AppearanceProvider';
+import { CrashPanel, ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './auth/AuthProvider';
+import { reportClientError } from './lib/clientErrors';
+import { installDialogFocus } from './lib/dialogFocus';
 import { App } from './App';
 
 document.documentElement.lang = 'en';
@@ -45,15 +48,29 @@ window.addEventListener('vite:preloadError', (event) => {
   window.location.reload();
 });
 
+// A newly opened dialog focuses its first field, not its close button (UX-003).
+installDialogFocus();
+
+/** The router's own error screen: a crash in the frame itself (each page has its own boundary in Layout). */
+function RouteCrash() {
+  const error = useRouteError();
+  const [reference] = useState(() => reportClientError(error, null, 'route'));
+  return <CrashPanel full error={error} reference={reference} />;
+}
+
+// A data router around the app's routes (App.jsx keeps its <Routes>): it is what lets a form ask before the person
+// leaves it with unsaved changes (lib/useUnsavedChanges), and it gives the frame an error screen.
+const router = createBrowserRouter([{ path: '*', element: <App />, errorElement: <RouteCrash /> }]);
+
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <AppearanceProvider>
       <Notifications position="bottom-right" />
-      <AuthProvider>
-        <BrowserRouter>
-          <App />
-        </BrowserRouter>
-      </AuthProvider>
+      <ErrorBoundary full>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </ErrorBoundary>
     </AppearanceProvider>
   </StrictMode>,
 );

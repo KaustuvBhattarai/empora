@@ -1,5 +1,15 @@
 import { Alert, Anchor, Button, Text } from '@mantine/core';
-import { IconAlertCircle, IconArrowLeft, IconBuilding, IconId, IconKey, IconLock, IconMail, IconShieldLock } from '@tabler/icons-react';
+import {
+  IconAlertCircle,
+  IconArrowLeft,
+  IconBuilding,
+  IconClockHour4,
+  IconId,
+  IconKey,
+  IconLock,
+  IconMail,
+  IconShieldLock,
+} from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { auth as authApi } from '../api';
@@ -9,6 +19,12 @@ import { signInError } from '../lib/errors';
 import { toast } from '../lib/toast';
 
 const FIELD_ICON = { size: 18, stroke: 1.7, 'aria-hidden': true };
+
+/** Why the person is back here, when they did not sign out themselves (UX-014): RequireRole passes the reason. */
+const ENDED = {
+  idle: 'You were signed out after an hour without activity, to keep your information safe. Sign in again to continue where you were.',
+  expired: 'Your session has ended. Sign in again to continue where you were.',
+};
 
 function ErrorNote({ children }) {
   if (!children) return null;
@@ -193,6 +209,11 @@ export default function LoginPage() {
             ? 'Use your employee code and the PIN HR gave you, or your Hajiri password.'
             : 'Use your work email and your Hajiri password.'}
         </AuthHeading>
+        {ENDED[loc.state?.reason] && !error ? (
+          <Alert role="status" color="blue" variant="light" icon={<IconClockHour4 size={18} stroke={1.8} />}>
+            {ENDED[loc.state.reason]}
+          </Alert>
+        ) : null}
         <ErrorNote>{error}</ErrorNote>
         {byCode ? (
           <>

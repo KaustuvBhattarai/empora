@@ -35,7 +35,7 @@ export const attendance = {
   exceptions: (from, to, status, filter) => get('/attendance/exceptions', { from, to, status, filter }),
   // Recalculate chosen (employee, day) pairs in one request: [{ employeeId, localDate }].
   recomputeDays: (days) => post('/attendance/recompute-days', { days }),
-  today: (date) => get('/attendance/today', { date }),
+  today: (date, opts) => get('/attendance/today', { date }, opts),
 };
 
 export const punch = {
@@ -70,6 +70,8 @@ export const leave = {
 
 export const workflow = {
   inbox: () => get('/workflow/inbox'),
+  // How many approvals the person can decide now (the menu badge), without the cards.
+  inboxCount: (opts) => get('/workflow/inbox/count', undefined, opts),
   detail: (id) => get(`/workflow/${id}`),
   approve: (id, b) => post(`/workflow/${id}/approve`, b ?? {}),
   reject: (id, reason) => post(`/workflow/${id}/reject`, { reason }),
@@ -194,7 +196,7 @@ export const devices = {
 };
 
 export const notifications = {
-  list: (q) => get('/notifications', q),
+  list: (q, opts) => get('/notifications', q, opts),
   read: (id) => post(`/notifications/${id}/read`),
   readAll: () => post('/notifications/read-all'),
 };

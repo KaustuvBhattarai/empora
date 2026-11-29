@@ -30,6 +30,15 @@ class InboxView(APIView):
         return Response({'items': service.inbox_for(request.user)})
 
 
+class InboxCountView(APIView):
+    """GET /api/v1/workflow/inbox/count: how many approvals the caller can decide now (the menu badge): {count}.
+    Cheaper than the inbox, which builds every card's summary."""
+
+    @extend_schema(responses=dict)
+    def get(self, request):
+        return Response({'count': service.inbox_count(request.user)})
+
+
 class PreviewView(APIView):
     """GET /api/v1/workflow/preview?objectType=&employeeId=&amount=: who will approve, step by step."""
 

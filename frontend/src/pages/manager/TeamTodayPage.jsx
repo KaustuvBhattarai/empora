@@ -7,6 +7,7 @@ import { StatStrip } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
 import { liveStatus, StatusBadge } from '../../components/StatusBadge';
 import { fmtDateLong, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
+import { pollAllowed } from '../../lib/session';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 
@@ -42,10 +43,12 @@ export default function TeamTodayPage() {
   useEffect(() => {
     if (!isToday) return undefined;
     // A quiet refresh: the rows stay on screen while the new ones load, and a failed refresh keeps the last ones.
+    // It is a background read: it does not keep an unattended session open (UX-002), and it pauses while the tab is
+    // hidden or nobody has used the page for a while.
     const id = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
+      if (!pollAllowed()) return;
       attApi
-        .today(date)
+        .today(date, { background: true })
         .then((d) => q.setData(d))
         .catch(() => {});
     }, REFRESH_MS);
@@ -68,7 +71,7 @@ export default function TeamTodayPage() {
         title="Who's in"
         subtitle={`${fmtDateLong(date)}${
           isToday
-            ? `. Refreshes every minute${updatedAt ? `; updated ${updatedAt.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : ''}.`
+            ? `. Refreshes every minute${updatedAt ? `; updated ${fmtTime(updatedAt)}` : ''}.`
             : ''
         }`}
         actions={<DateField value={date} onChange={(v) => setF({ date: v || today })} w={200} />}

@@ -7,10 +7,11 @@ import { useAuth } from './AuthProvider';
  * one of the roles. Admin passes every role check. Pages inside the app use RouteGuard (lib/navigation) for roles.
  */
 export function RequireRole({ roles }) {
-  const { user, loading, hasRole } = useAuth();
+  const { user, loading, hasRole, endReason } = useAuth();
   const loc = useLocation();
   if (loading) return <PageLoader />;
-  if (!user) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  // Back to the same page after signing in, with its filters (the query string) and anchor (UX-014).
+  if (!user) return <Navigate to="/login" replace state={{ from: `${loc.pathname}${loc.search}${loc.hash}`, reason: endReason }} />;
   if (user.mustChangePassword && loc.pathname !== '/change-password') return <Navigate to="/change-password" replace />;
   if (!user.mustChangePassword && user.mustSetUpTwoFactor && loc.pathname !== '/setup-two-step')
     return <Navigate to="/setup-two-step" replace />;

@@ -26,6 +26,32 @@ function writeClosed(v) {
   }
 }
 
+/**
+ * A folded list is `hidden` and also `display: none` inline: the focus trap of the phone menu drawer (Mantine) only
+ * recognises the inline style, and without it counted the links of folded lists as reachable, so Tab left the drawer
+ * after its last visible item (UX-012).
+ */
+const FOLDED = { display: 'none' };
+const folded = (isFolded) => (isFolded ? FOLDED : undefined);
+
+/**
+ * Scroll the nearest scrolling box (the sidebar, the menu drawer) so `el` is in view. Unlike scrollIntoView it does not
+ * move the browser's starting point for Tab, so the first Tab on a page still reaches "Skip to content" (UX-011).
+ */
+function bringIntoView(el) {
+  let box = el.parentElement;
+  while (box && box !== document.body) {
+    const { overflowY } = window.getComputedStyle(box);
+    if (/(auto|scroll)/.test(overflowY) && box.scrollHeight > box.clientHeight) break;
+    box = box.parentElement;
+  }
+  if (!box || box === document.body) return;
+  const e = el.getBoundingClientRect();
+  const b = box.getBoundingClientRect();
+  if (e.top < b.top) box.scrollTop -= b.top - e.top + 8;
+  else if (e.bottom > b.bottom) box.scrollTop += e.bottom - b.bottom + 8;
+}
+
 function countLabel(n) {
   return n > 99 ? '99+' : String(n);
 }
@@ -89,7 +115,7 @@ export function SidebarNav({ pendingApprovals = 0 }) {
   const navRef = useRef(null);
   useEffect(() => {
     const el = navRef.current?.querySelector('[aria-current]');
-    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
+    if (el) bringIntoView(el);
   }, [pathname, search, hash]);
 
   const heading = (id, label, listId, expanded) => (
@@ -104,7 +130,7 @@ export function SidebarNav({ pendingApprovals = 0 }) {
     return (
       <div className="hj-nav-group" key={s.id}>
         {s.label ? heading(s.id, s.label, listId, expanded) : null}
-        <ul id={listId} hidden={!expanded}>
+        <ul id={listId} hidden={!expanded} style={folded(!expanded)}>
           {s.modules.map((m) => (
             <ModuleItem
               key={m.id}
@@ -130,7 +156,7 @@ export function SidebarNav({ pendingApprovals = 0 }) {
       {rigo.length ? (
         <div className="hj-nav-group">
           {heading('hr', 'HR', hrListId, hrExpanded)}
-          <ul id={hrListId} hidden={!hrExpanded}>
+          <ul id={hrListId} hidden={!hrExpanded} style={folded(!hrExpanded)}>
             {rigo.map((m) => (
               <RigoModule
                 key={m.id}
@@ -180,7 +206,7 @@ function RigoModule({ module: m, baseId, active, onRecord, open, onToggle }) {
         <span className="hj-nav-item-label">{m.label}</span>
         <IconChevronRight className="hj-nav-chevron" size={14} stroke={1.8} aria-hidden />
       </button>
-      <ul id={subId} className="hj-nav-sub" hidden={!open}>
+      <ul id={subId} className="hj-nav-sub" hidden={!open} style={folded(!open)}>
         {m.areas.map((a) => {
           const only = a.groups.length === 1 && a.groups[0].items.length === 1 ? a.groups[0].items[0] : null;
           if (only)
@@ -279,7 +305,7 @@ function ModuleItem({ module: m, baseId, mark, within, open, onToggle, count }) 
         {badge}
         <IconChevronRight className="hj-nav-chevron" size={14} stroke={1.8} aria-hidden />
       </button>
-      <ul id={subId} className="hj-nav-sub" hidden={!open}>
+      <ul id={subId} className="hj-nav-sub" hidden={!open} style={folded(!open)}>
         {m.pages.map((p) => (
           <li key={p.path}>
             <Link to={p.path} className="hj-nav-subitem" aria-current={mark(p.path)}>

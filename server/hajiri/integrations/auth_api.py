@@ -279,7 +279,11 @@ def logout(request):
 @authentication_classes(AUTH)
 @permission_classes([SignedInAnyState])
 def me(request):
-    return Response({'user': user_json(request.user)})
+    """The signed-in person, and the session's limits (idle seconds, latest end) so the app can warn before a
+    sign-out (UX-002, UX-014)."""
+    token = getattr(request._request, 'session_token', None) or request.auth
+    limits = auth.session_limits(token) if isinstance(token, str) else None
+    return Response({'user': user_json(request.user), **({'session': limits} if limits else {})})
 
 
 @extend_schema(request=ChangePasswordIn, responses=OpenApiTypes.OBJECT, summary='Change the password (signs out everywhere)')

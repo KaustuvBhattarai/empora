@@ -570,9 +570,13 @@ def complete_two_factor_login(challenge: str, code: str, meta: SessionMeta = Ses
     return LoginResult(user=s.user, token=s.token, method=method)
 
 
-def resolve_session(token: str) -> AuthUser | None:
+def resolve_session(token: str, touch: bool = True) -> AuthUser | None:
     """The signed-in user of a session token, in the session's active company; None when the session is missing,
-    expired, idle for more than an hour, revoked, or the person is disabled or has left every company they had."""
+    expired, idle for more than an hour, revoked, or the person is disabled or has left every company they had.
+
+    `touch=False` resolves without counting the request as activity: the React app's background refreshes (the
+    notification badge, Team today) say so with the X-Hajiri-Background header, so an open tab nobody uses still
+    reaches the idle limit (UX-002). The idle check itself applies either way."""
     m = _models()
     h = sha256_hex(token)
     today = npt_today()
@@ -595,8 +599,18 @@ def resolve_session(token: str) -> AuthUser | None:
         'home_head': s.home_head})
     if user is None:
         return None
-    m.Session.objects.filter(token_hash=h).update(last_seen_at=Now())
+    if touch:
+        m.Session.objects.filter(token_hash=h).update(last_seen_at=Now())
     return user
+
+
+def session_limits(token: str) -> dict | None:
+    """What the app needs to warn before a sign-out: the idle limit in seconds and when the session ends at the latest
+    (an ISO time), or None for an unknown token."""
+    row = _models().Session.objects.filter(token_hash=sha256_hex(token)).values('expires_at').first()
+    if row is None:
+        return None
+    return {'idleSeconds': int(SESSION_IDLE.total_seconds()), 'expiresAt': row['expires_at'].isoformat()}
 
 
 def logout(token: str) -> None:

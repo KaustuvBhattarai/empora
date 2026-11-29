@@ -47,8 +47,10 @@ export function signInError(e, step = 'password') {
 /** The message for a page or list that could not load (ErrorState). Accepts an ApiError, an Error or a string. */
 export function loadError(e) {
   if (typeof e === 'string') return sentence(e);
+  if (e?.timeout) return 'This is taking longer than usual. Check your connection, then try again.';
   const status = e?.status;
   if (status === 0) return CONNECTION;
+  if (status === 401) return 'Your session has ended. Sign in again to continue.';
   if (status === 403) return 'You do not have access to this. If you need it for your work, ask HR or your administrator.';
   if (status === 404) return 'This could not be found. It may have been removed or moved.';
   if (status >= 500) return 'Hajiri had a problem loading this. Try again in a moment.';

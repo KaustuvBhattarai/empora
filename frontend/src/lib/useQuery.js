@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { errorMessage } from '../api/client';
+import { loadError } from './errors';
 
-/** Tiny data hook: runs the fetcher when deps change; ignores stale responses. */
+/**
+ * Tiny data hook: runs the fetcher when deps change; ignores stale responses. `error` is the message to show, already
+ * in plain words for its status (lib/errors loadError: "You do not have access to this…" for a 403, "This is taking
+ * longer than usual…" after the read timeout), so a page that prints it says the same as ErrorState (UX-015).
+ * `errorDetail` is the error itself, for a page that needs its status.
+ */
 export function useQuery(fetcher, deps, opts = {}) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [errorDetail, setErrorDetail] = useState(null);
   const seq = useRef(0);
   const fetcherRef = useRef(fetcher);
   fetcherRef.current = fetcher;
@@ -19,11 +25,15 @@ export function useQuery(fetcher, deps, opts = {}) {
     const id = ++seq.current;
     setLoading(true);
     setError(null);
+    setErrorDetail(null);
     try {
       const d = await fetcherRef.current();
       if (id === seq.current) setData(d);
     } catch (e) {
-      if (id === seq.current) setError(errorMessage(e));
+      if (id === seq.current) {
+        setError(loadError(e));
+        setErrorDetail(e);
+      }
     } finally {
       if (id === seq.current) setLoading(false);
     }
@@ -33,7 +43,7 @@ export function useQuery(fetcher, deps, opts = {}) {
   useEffect(() => {
     void run();
   }, [run, ...deps]);
-  return { data, loading, error, reload: run, setData };
+  return { data, loading, error, errorDetail, reload: run, setData };
 }
 
 /** Wrap an async action with busy state and a toast on failure. */

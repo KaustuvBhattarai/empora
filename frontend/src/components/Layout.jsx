@@ -5,16 +5,23 @@ import { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { notifications as notifApi, workflow as workflowApi } from '../api';
 import { PHONE } from '../lib/media';
+import { pollAllowed } from '../lib/session';
 import { findPage, pageTitle } from '../lib/navigation';
 import { rigoTitle } from '../lib/rigoNav';
 import { Brand } from './Brand';
 import { CompanySwitcher } from './CompanySwitcher';
+import { ErrorBoundary } from './ErrorBoundary';
 import { PageLoader } from './feedback';
 import { AccountMenu } from './nav/AccountMenu';
 import { CommandPalette, openPalette } from './nav/CommandPalette';
 import { SidebarNav } from './nav/Sidebar';
 import { OfflineBanner } from './OfflineBanner';
 import { PopupNotices } from './relations/PopupNotices';
+import { SessionTimeout } from './SessionTimeout';
+
+/** Dispatch this after deciding approvals, so the menu's count follows at once instead of on its next refresh. */
+export const APPROVALS_CHANGED = 'hj:approvals-changed';
+const REFRESH_MS = 60_000;
 
 const SHORTCUT =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '') ? '⌘K' : 'Ctrl K';
@@ -57,29 +64,79 @@ export function Layout() {
     document.title = t ? `${t} · Hajiri` : 'Hajiri';
   }, [loc.pathname, loc.search, loc.hash]);
 
+  // The unread and approvals counts. They are background reads (UX-002): they do not keep an unattended session open,
+  // they pause while the tab is hidden or nobody has used it for a while, and they catch up when the tab is shown.
+  // Anyone can be an approver through a flow (a named person or a group member), so the approvals count is always
+  // loaded, as a count (not the whole inbox), at most once a minute, and at once after a decision.
+  const lastCounts = useRef(0);
+  const loadCounts = useRef(() => undefined);
   useEffect(() => {
     let alive = true;
     const load = async () => {
-      try {
-        const r = await notifApi.list({ limit: 1 });
-        if (alive) setUnread(r.unread);
-      } catch {
-        /* ignore */
-      }
+      lastCounts.current = Date.now();
+      const [n, a] = await Promise.allSettled([
+        notifApi.list({ limit: 1 }, { background: true }),
+        workflowApi.inboxCount({ background: true }),
+      ]);
+      if (!alive) return;
+      if (n.status === 'fulfilled') setUnread(n.value.unread);
+      if (a.status === 'fulfilled') setPendingApprovals(a.value.count);
     };
+    loadCounts.current = load;
     void load();
-    const id = setInterval(load, 60_000);
-    // Anyone can be an approver through a flow (a named person or a group member), so the count is always loaded.
-    workflowApi
-      .inbox()
-      .then((r) => {
-        if (alive) setPendingApprovals(r.items.length);
-      })
-      .catch(() => undefined);
+    const id = setInterval(() => {
+      if (pollAllowed()) void load();
+    }, REFRESH_MS);
+    const onShown = () => {
+      if (!document.hidden && Date.now() - lastCounts.current > REFRESH_MS / 2) void load();
+    };
+    const onDecided = () => void load();
+    document.addEventListener('visibilitychange', onShown);
+    window.addEventListener(APPROVALS_CHANGED, onDecided);
     return () => {
       alive = false;
       clearInterval(id);
+      document.removeEventListener('visibilitychange', onShown);
+      window.removeEventListener(APPROVALS_CHANGED, onDecided);
     };
+  }, []);
+  // A move to another page refreshes the counts when they are older than half a minute (a decision made there, a
+  // notification read).
+  useEffect(() => {
+    if (Date.now() - lastCounts.current > REFRESH_MS / 2) void loadCounts.current();
+  }, [loc.pathname]);
+
+  // After a move inside the app, focus goes to the new page's heading, so a screen reader announces it and Tab starts
+  // from the page, not the menu (UX-011). Not on the first page load (the first Tab reaches "Skip to content"), and not
+  // when focus is still on something inside the page (a tab, a filter), which a move between tabs keeps.
+  const firstPage = useRef(true);
+  useEffect(() => {
+    if (firstPage.current) {
+      firstPage.current = false;
+      return undefined;
+    }
+    let frame = 0;
+    let tries = 0;
+    const kept = () => {
+      const a = document.activeElement;
+      return a && a !== document.body && sheet.current?.contains(a) && a.isConnected;
+    };
+    const focusHeading = () => {
+      tries += 1;
+      // The search palette or a menu is still closing (it hands focus back as it goes): wait for it.
+      const overlay = document.activeElement?.closest?.('[role="dialog"], [role="menu"], [role="listbox"]');
+      if (!overlay && kept()) return;
+      const h = overlay ? null : sheet.current?.querySelector('h1');
+      if (h) {
+        if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1');
+        h.focus({ preventScroll: true });
+        return;
+      }
+      if (tries < 90) frame = window.requestAnimationFrame(focusHeading);
+      else if (!overlay) document.getElementById('main')?.focus({ preventScroll: true });
+    };
+    frame = window.requestAnimationFrame(focusHeading);
+    return () => window.cancelAnimationFrame(frame);
   }, [loc.pathname]);
 
   const bell = (
@@ -183,16 +240,20 @@ export function Layout() {
       <main className="hj-main" id="main" tabIndex={-1}>
         <div className="hj-sheet" ref={sheet}>
           <OfflineBanner />
-          <Suspense fallback={<PageLoader />}>
-            <div className="hj-page">
-              <Outlet />
-            </div>
-            <PopupNotices />
-          </Suspense>
+          {/* A page that fails to render shows a panel here; the menu and toolbar keep working (UX-001). */}
+          <ErrorBoundary resetKey={loc.pathname}>
+            <Suspense fallback={<PageLoader />}>
+              <div className="hj-page">
+                <Outlet />
+              </div>
+              <PopupNotices />
+            </Suspense>
+          </ErrorBoundary>
         </div>
       </main>
 
       <CommandPalette />
+      <SessionTimeout />
     </div>
   );
 }
