@@ -42,11 +42,11 @@ export function SandwichPolicyModal({ opened, onClose, preview, typeName }) {
   const clubbing = preview?.clubbing ?? [];
   const rules = preview?.rules ?? [];
   return (
-    <Modal opened={opened} onClose={onClose} title="Sandwich Policy" size="lg">
+    <Modal opened={opened} onClose={onClose} title="Sandwich policy" size="lg">
       <Tabs defaultValue="clubbing" keepMounted={false}>
         <Tabs.List>
-          <Tabs.Tab value="clubbing">Leave Clubbing</Tabs.Tab>
-          <Tabs.Tab value="rule">Leave Rule</Tabs.Tab>
+          <Tabs.Tab value="clubbing">Leave clubbing</Tabs.Tab>
+          <Tabs.Tab value="rule">Leave rule</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="clubbing" pt="md">
           {clubbing.length ? (

@@ -244,11 +244,11 @@ export default function LeaveRequestsPage() {
   return (
     <Stack gap="md">
       <PageHeader
-        title="Leave Requests"
+        title="Leave requests"
         actions={
           <>
             <Button variant="default" leftSection={<IconPlus size={16} stroke={1.7} />} onClick={() => setAssign(true)}>
-              Assign Leave
+              Assign leave
             </Button>
             <Tooltip label="Download these requests (CSV)">
               <ActionIcon variant="default" size={36} onClick={download} loading={downloading} aria-label="Download these requests as CSV">
@@ -499,7 +499,7 @@ export default function LeaveRequestsPage() {
 
       <RequestDetails row={openRow} onClose={() => setOpenRow(null)} onChanged={list.reload} />
 
-      <Modal opened={assign} onClose={() => setAssign(false)} closeOnEscape={!popup} title="Assign Leave" size="lg">
+      <Modal opened={assign} onClose={() => setAssign(false)} closeOnEscape={!popup} title="Assign leave" size="lg">
         <AssignLeave
           onPopup={setPopup}
           onCancel={() => setAssign(false)}
@@ -557,7 +557,7 @@ function AssignLeave({ onDone, onCancel, branchName, unitName, onPopup }) {
           onDone={onDone}
           onCancel={onCancel}
           onPopup={onPopup}
-          submitLabel="Assign Request"
+          submitLabel="Assign leave"
         />
       ) : (
         <Text size="sm" c="dimmed">
@@ -586,7 +586,7 @@ function RequestDetails({ row, onClose, onChanged }) {
   const sameDay = row.from_date === row.to_date;
   const hourly = row.hours !== null && row.hours !== undefined;
   return (
-    <Modal opened={!!row} onClose={onClose} title="Leave Request" size="lg">
+    <Modal opened={!!row} onClose={onClose} title="Leave request" size="lg">
       <Stack gap="md">
         <Paper withBorder p="md" radius="md">
           <Group justify="space-between" align="flex-start" wrap="nowrap">
@@ -728,7 +728,7 @@ function RequestDetails({ row, onClose, onChanged }) {
             style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}
           >
             <Text fw={600} size="sm">
-              Approval Flow
+              Approval flow
             </Text>
             <IconChevronRight
               size={14}

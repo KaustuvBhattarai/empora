@@ -36,11 +36,11 @@ describe('the HR menu laid out as RigoHR lays it out', () => {
   it("keeps Rigo's rail order", () => {
     expect(RIGO.map((m) => m.label)).toEqual([
       'Core HR',
-      'Leave & Time',
+      'Leave & time',
       'Payroll',
       'Tasks',
       'Travel',
-      'Shift Schedule',
+      'Shift schedule',
       'Performance',
       'Training',
       'Admin',
@@ -152,9 +152,11 @@ describe('sidebar, titles, breadcrumbs and search', () => {
     const crumbs = rigoBreadcrumbs(strip(e.item.href), '', ROLE.hr);
     expect(crumbs[0].label).toBe('Payroll');
   });
-  it('finds items by their Rigo names', () => {
+  it('finds items by their Rigo names, shown in sentence case', () => {
     const entries = rigoSearchEntries(ROLE.hr);
-    expect(entries.some((e) => e.label === 'Employee List')).toBe(true);
+    const list = entries.find((e) => e.label === 'Employee list');
+    expect(list).toBeTruthy();
+    expect(list.keywords).toContain('Employee List');
     expect(new Set(entries.map((e) => e.id)).size).toBe(entries.length);
   });
   it('keeps the chosen item marked on a page it shares with another', () => {

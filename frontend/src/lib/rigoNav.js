@@ -12,6 +12,7 @@
 import { AREA } from './access';
 import { allows, canOpen, findPage, guardFor, isStaff, SECTIONS, visibleNav } from './navigation';
 import { PLAN_ITEMS, RIGO_MENU } from './rigoMenu.data';
+import { sentenceCase } from './sentenceCase';
 
 export const PLANNED_BASE = '/planned';
 
@@ -53,24 +54,38 @@ function stripPath(path) {
   return p.length > 1 ? p.replace(/\/+$/, '') : p;
 }
 
-/** The menu with ids, the address each item opens and its module's rule filled in. */
+/**
+ * The menu with ids, the address each item opens and its module's rule filled in. Labels are shown in sentence case
+ * (UX-017: "Employee list", not Rigo's "Employee List"); `rigoLabel` keeps Rigo's own wording for search. Ids come
+ * from the wording, lower-cased, so they are the same either way.
+ */
 export const RIGO = RIGO_MENU.map((m) => {
   const used = new Set();
   return {
     ...m,
+    label: sentenceCase(m.label),
     icon: MODULE_ICONS[m.id] ?? 'overview',
     rule: MODULE_RULES[m.id] ?? { roles: ['hr'] },
     areas: m.areas.map((a) => ({
       ...a,
+      label: sentenceCase(a.label),
       id: `${m.id}/${a.id}`,
       groups: a.groups.map((g, gi) => ({
         ...g,
+        label: sentenceCase(g.label),
         id: `${m.id}/${a.id}/${gi}`,
         items: g.items.map((it) => {
           let s = `${m.id}--${a.id}--${slugify(it.label)}`;
           for (let n = 2; used.has(s); n += 1) s = `${m.id}--${a.id}--${slugify(it.label)}-${n}`;
           used.add(s);
-          return { ...it, id: s, planned: !it.to, href: it.to ?? `${PLANNED_BASE}/${s}` };
+          return {
+            ...it,
+            label: sentenceCase(it.label),
+            rigoLabel: it.label,
+            id: s,
+            planned: !it.to,
+            href: it.to ?? `${PLANNED_BASE}/${s}`,
+          };
         }),
       })),
     })),
@@ -235,7 +250,8 @@ export function rigoSearchEntries(ctx) {
     where: [area.label, group.label].filter(Boolean).join(' · '),
     description: item.planned ? `${item.desc ?? ''} Not in Hajiri yet.`.trim() : (item.desc ?? ''),
     icon: module.icon,
-    keywords: [module.label, area.label, group.label, ...(item.keywords ?? [])].filter(Boolean),
+    // Rigo's own wording stays searchable ("Employee List" finds "Employee list"; the palette ignores case anyway).
+    keywords: [item.rigoLabel, module.label, area.label, group.label, ...(item.keywords ?? [])].filter(Boolean),
   }));
 }
 
