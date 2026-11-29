@@ -761,6 +761,36 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
 .hj-company-switch:hover {
   background: var(--hj-fill);
 }
+/* A company's mark in the switcher (CompanySwitcher.jsx): its logo on a white tile in every look, or its initials on
+   a grey one. --size is the tile's side. */
+.hj-company-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  border-radius: calc(var(--size) * 0.28);
+  overflow: hidden;
+  background: var(--hj-fill-strong);
+  color: var(--mantine-color-text);
+  font-size: calc(var(--size) * 0.38);
+  font-weight: 600;
+  line-height: 1;
+}
+.hj-company-mark[data-logo] {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+}
+.hj-company-mark[data-busy] {
+  background: none;
+}
+.hj-company-mark img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  padding: calc(var(--size) * 0.12);
+}
 
 /* ------------------------------------------------------------ page header */
 
@@ -2157,7 +2187,7 @@ button.hj-chart-hit {
   text-transform: uppercase;
   color: var(--hj-auth-over);
 }
-/* "Empora, by" and CoreValley's mark before its name. */
+/* "Empora, by" and CoreValley's own logo (its artwork, never set in the footer's face). */
 .hj-auth-credit {
   display: inline-flex;
   align-items: center;
@@ -2190,16 +2220,15 @@ button.hj-chart-hit {
     0 12px 24px -10px rgba(23, 50, 92, 0.4),
     0 2px 6px rgba(23, 50, 92, 0.12);
 }
-/* The title: the display face of the Empora name, in spaced capitals. Wide capitals read large, so it is smaller than a
-   page title. The page keeps the words in sentence case, so a screen reader reads words, not letters. */
+/* The title: the interface face at display size (Inter's optical-size axis gives its display cut), larger and lighter
+   than a page title. Michroma stays on the name and the footer: a whole sentence in its wide capitals reads as a
+   label, not a title. */
 .hj-auth-heading .mantine-Title-root,
 .hj-auth-card .mantine-Title-root[data-order='1'] {
-  font-family: var(--hj-display);
-  font-size: 20px;
-  font-weight: 400;
-  line-height: 1.4;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 32px;
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.024em;
   text-wrap: balance;
 }
 .hj-auth-lead {
@@ -2375,7 +2404,7 @@ button.hj-chart-hit {
   }
   .hj-auth-heading .mantine-Title-root,
   .hj-auth-card .mantine-Title-root[data-order='1'] {
-    font-size: 17px;
+    font-size: 28px;
   }
   .hj-auth-foot {
     padding: 0 16px 16px;

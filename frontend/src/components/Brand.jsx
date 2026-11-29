@@ -65,7 +65,7 @@ export function EmporaWordmark({ cap = 12 }) {
  * on it. `height` is the icon's height; `wordmark={false}` leaves the word out, and `icon={false}` the icon (the word
  * alone, as in the sidebar and at the top of the sign-in screens). The lockup is an image named "Empora"; inside a
  * link, give the link its own name ("Empora home") and pass `decorative`. CoreValley, which makes Empora, is credited
- * where the product introduces itself (the sign-in screens), with its mark and its name.
+ * where the product introduces itself (the sign-in screens), with its own logo (`CoreValleyLogo`).
  */
 export function Brand({ height = 22, icon = true, wordmark = true, decorative = false }) {
   return (

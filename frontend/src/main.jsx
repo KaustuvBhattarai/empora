@@ -1,8 +1,7 @@
 // Inter with its optical-size axis: large titles get the tighter display cut, as San Francisco does on Apple devices.
 import '@fontsource-variable/inter/opsz.css';
 import '@fontsource-variable/jetbrains-mono';
-// Michroma: the face of the Empora name, for the titles and the footer of the sign-in screens. Its file is fetched only
-// where they show.
+// Michroma: the face of the Empora name, for the footer of the sign-in screens. Its file is fetched only where it shows.
 import '@fontsource/michroma';
 // Devanagari for Nepali names: font-display swap and unicode-range subsets, so it never delays the first paint.
 import '@fontsource-variable/noto-sans-devanagari/wght.css';

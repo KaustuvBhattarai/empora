@@ -42,6 +42,20 @@ def test_my_companies_lists_access_roles_and_hub_flags(world):
     assert alone['canViewGroup'] is False
 
 
+def test_my_company_logos_are_those_of_my_companies_only(world):
+    from hajiri.core.settings_store import put_setting
+    png = 'data:image/png;base64,iVBORw0KGgo='
+    put_setting(world.alpha.id, 'company.profile', {'nameEn': 'Alpha', 'logoDataUrl': png})
+    # Stored without its schema's check: never passed on.
+    put_setting(world.beta.id, 'company.profile', {'nameEn': 'Beta', 'logoDataUrl': 'javascript:alert(1)'})
+    put_setting(world.gamma.id, 'company.profile', {'nameEn': 'Gamma', 'logoDataUrl': png})
+    d = world.signed_in(world.dual).get('/api/v1/me/companies/logos').json()
+    assert d == {'logos': {str(world.alpha.id): png}}
+    # Gamma is outside the group: its admin sees Gamma's logo, and Alpha's never.
+    alone = world.signed_in(world.admin_c).get('/api/v1/me/companies/logos').json()
+    assert alone == {'logos': {str(world.gamma.id): png}}
+
+
 def test_switch_company_changes_the_session_and_refuses_other_tenants(world):
     c = world.signed_in(world.dual)
     r = c.post('/api/v1/me/companies/switch', {'companyId': str(world.beta.id)}, content_type=J)

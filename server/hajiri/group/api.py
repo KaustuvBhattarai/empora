@@ -5,6 +5,7 @@ company outside the scope 404.
 
     GET  /api/v1/me/companies              the companies I can work in, my roles there, my group roles and what the
                                            Group hub offers me (takes over hajiri.web.group's: same fields plus flags)
+    GET  /api/v1/me/companies/logos        the logos of those companies, by id (the company switcher shows them)
     POST /api/v1/me/companies/switch       {companyId}: this session works in that company from now on
     GET  /api/v1/group/dashboard[?refresh=1]
     GET  /api/v1/group/people              the directory across companies, with breakdowns (?format=csv,
@@ -67,6 +68,12 @@ class MyCompaniesView(_View):
     @extend_schema(operation_id='me_companies', responses=dict)
     def get(self, request):
         return Response(my_companies_json(request.user))
+
+
+class MyCompanyLogosView(_View):
+    @extend_schema(operation_id='me_companies_logos', responses=dict)
+    def get(self, request):
+        return Response({'logos': services.my_company_logos(request.user)})
 
 
 class SwitchCompanyView(_View):

@@ -14,6 +14,7 @@ Nothing here writes, except `set_pay_policy`, which changes the ACTIVE company's
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -134,6 +135,23 @@ def narrow(scope: GroupScope, company_id: str | None) -> list[str]:
         from hajiri.core.errors import NotFoundError
         raise NotFoundError('company not found')
     return [str(company_id)]
+
+
+# ---------------------------------------------------------------- the switcher's logos
+
+# A logo as company.profile stores it (its schema checks this on save; checked again before it reaches a page).
+_LOGO = re.compile(r'^data:image/(png|jpeg|svg\+xml);base64,[A-Za-z0-9+/=]+$')
+
+
+def my_company_logos(user: AuthUser) -> dict[str, str]:
+    """The logos of the companies this person can work in, by company id (those that have one), for the company
+    switcher. Only the logo is read from each profile. A read of its own, so the logos (up to 200 kB each) never
+    delay /me/companies, which the menu waits for."""
+    ids = [c.id for c in my_companies(user)]
+    rows = (Company.objects.filter(pk__in=ids)
+            .annotate(logo=setting_subquery('company.profile', 'logoDataUrl', company_ref=OuterRef('pk')))
+            .values_list('id', 'logo'))
+    return {str(pk): logo for pk, logo in rows if logo and _LOGO.match(logo)}
 
 
 # ---------------------------------------------------------------- pay policy (the active company's own setting)

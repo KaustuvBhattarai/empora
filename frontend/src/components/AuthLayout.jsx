@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import pictures from '../assets/signin/index.json';
 import { fmtDateLong, todayNpt } from '../lib/format';
 import { useLook, useShownLook } from './AppearanceProvider';
-import { Brand, Brandmark, EmporaIcon } from './Brand';
+import { Brand, CoreValleyLogo, EmporaIcon } from './Brand';
 import { LOOKS } from './looks';
 
 /** The prepared files of the sign-in pictures, by path (scripts/signin-backgrounds.py writes them). */
@@ -93,7 +93,7 @@ export function AuthLayout({ title, children, width = 420, below }) {
       </div>
       <footer className="hj-auth-foot">
         <span className="hj-auth-credit">
-          Empora, by <Brandmark size={11} /> CoreValley
+          Empora, by <CoreValleyLogo height={17} />
         </span>
         <span>{fmtDateLong(todayNpt())}</span>
       </footer>

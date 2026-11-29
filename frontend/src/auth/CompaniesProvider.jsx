@@ -7,6 +7,7 @@ const Ctx = createContext({
   me: null,
   loading: true,
   active: null,
+  logos: {},
   access: groupAccess(null),
   reload: async () => undefined,
   switchTo: async () => undefined,
@@ -21,6 +22,7 @@ export function CompaniesProvider({ children }) {
   const { user } = useAuth();
   const [me, setMe] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [logos, setLogos] = useState({});
 
   const reload = useCallback(async () => {
     try {
@@ -41,6 +43,23 @@ export function CompaniesProvider({ children }) {
     void reload();
   }, [user?.id, user?.companyId, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // The logos the switcher shows, by company id: read after the list and on their own (they can be large), and only
+  // for people who can switch. A company without a logo is not in the map.
+  const several = (me?.companies?.length ?? 0) > 1;
+  useEffect(() => {
+    if (!several) return undefined;
+    let alive = true;
+    myCompanies
+      .logos()
+      .then((r) => {
+        if (alive) setLogos(r?.logos ?? {});
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [several, user?.id]);
+
   /** Work in another company. `next`: where to land there (a same-site path); default the current page, or its
    * hub root when the current address names a record of the old company, or home when the person's roles there do
    * not open it. */
@@ -51,8 +70,8 @@ export function CompaniesProvider({ children }) {
   }, []);
 
   const value = useMemo(
-    () => ({ me, loading, active: activeCompany(me), access: groupAccess(me), reload, switchTo }),
-    [me, loading, reload, switchTo],
+    () => ({ me, loading, active: activeCompany(me), access: groupAccess(me), logos, reload, switchTo }),
+    [me, loading, logos, reload, switchTo],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

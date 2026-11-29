@@ -10,6 +10,7 @@ urlpatterns = [
     # JSON for the React app. /api/v1/me/companies(/switch) and /api/v1/group/roles take over hajiri.web.group's
     # (same fields) with the Origin check the React app's cookie requests need instead of a CSRF token.
     path('api/v1/me/companies', api.MyCompaniesView.as_view(), name='api_my_companies'),
+    path('api/v1/me/companies/logos', api.MyCompanyLogosView.as_view(), name='api_my_company_logos'),
     path('api/v1/me/companies/switch', api.SwitchCompanyView.as_view(), name='api_switch_company'),
     path('api/v1/group/roles', api.GroupRolesView.as_view(), name='api_group_roles'),
     path('api/v1/group/roles/<uuid:user_id>', api.GroupRoleRevokeView.as_view(), name='api_group_role_revoke'),

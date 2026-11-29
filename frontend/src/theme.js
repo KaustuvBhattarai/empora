@@ -161,8 +161,8 @@ export const TONES = {
 const sans = '"Inter Variable", "Noto Sans Devanagari Variable", Inter, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
 const mono = '"JetBrains Mono Variable", "JetBrains Mono", "Noto Sans Devanagari Variable", ui-monospace, SFMono-Regular, Menlo, monospace';
 /**
- * The display face: Michroma, the face of the Empora name, set in spaced capitals for the titles and the footer of the
- * sign-in screens. Everything else is set in `sans`.
+ * The display face: Michroma, the face of the Empora name, set in small spaced capitals for the footer of the sign-in
+ * screens. Everything else, the sign-in titles included, is set in `sans`.
  */
 const display = `Michroma, ${sans}`;
 

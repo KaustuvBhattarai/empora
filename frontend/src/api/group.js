@@ -3,6 +3,8 @@ import { del, download, get, patch, post, put, qs } from './client';
 /** My companies and the company switcher (every signed-in person). */
 export const myCompanies = {
   list: () => get('/me/companies'),
+  /** {logos: {companyId: data URL}}: the logos of those companies (the switcher's), in the background. */
+  logos: () => get('/me/companies/logos', undefined, { background: true }),
   switchTo: (companyId) => post('/me/companies/switch', { companyId }),
 };
 
