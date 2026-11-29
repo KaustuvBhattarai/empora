@@ -16,6 +16,7 @@ import { PageLoader } from './feedback';
 import { AccountMenu } from './nav/AccountMenu';
 import { CommandPalette, openPalette } from './nav/CommandPalette';
 import { SidebarNav } from './nav/Sidebar';
+import { TabBar, useTabs } from './nav/TabBar';
 import { OfflineBanner } from './OfflineBanner';
 import { PopupNotices } from './relations/PopupNotices';
 import { SessionTimeout } from './SessionTimeout';
@@ -48,6 +49,9 @@ export function Layout() {
   const sheet = useRef(null);
   const [unread, setUnread] = useState(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  // Phones with pages of their own get a tab bar at the foot, whose last button opens the menu.
+  const tabs = useTabs();
+  const tabbar = phone && tabs.length > 0;
 
   useEffect(() => {
     close();
@@ -202,16 +206,18 @@ export function Layout() {
       <header className="hj-toolbar">
         {phone ? (
           <>
-            <div className="hj-toolbar-group hj-glass-control" style={{ paddingRight: 12, gap: 4 }}>
-              <span className="hj-toolbar-button">
-                <Burger
-                  opened={opened}
-                  onClick={toggle}
-                  size="sm"
-                  aria-label={opened ? 'Close menu' : 'Open menu'}
-                  aria-expanded={opened}
-                />
-              </span>
+            <div className="hj-toolbar-group hj-glass-control" style={{ paddingRight: 12, paddingLeft: tabbar ? 14 : undefined, gap: 4 }}>
+              {tabbar ? null : (
+                <span className="hj-toolbar-button">
+                  <Burger
+                    opened={opened}
+                    onClick={toggle}
+                    size="sm"
+                    aria-label={opened ? 'Close menu' : 'Open menu'}
+                    aria-expanded={opened}
+                  />
+                </span>
+              )}
               <Lockup height={20} />
             </div>
             <div className="hj-toolbar-group hj-glass-control">
@@ -271,6 +277,8 @@ export function Layout() {
           </ErrorBoundary>
         </div>
       </main>
+
+      {tabbar ? <TabBar tabs={tabs} menuOpen={opened} onMenu={toggle} waiting={pendingApprovals} /> : null}
 
       <CommandPalette />
       <SessionTimeout />

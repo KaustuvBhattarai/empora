@@ -2,7 +2,21 @@ import { Anchor, Group, Stack, Text } from '@mantine/core';
 import { useElementSize, useReducedMotion } from '@mantine/hooks';
 import { useId, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  LabelList,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { compact, niceScale, useVizColors } from './palette';
 
 /*
@@ -34,6 +48,27 @@ export function ChartTip({ title, rows, format }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/**
+ * The one value a chart writes on its data (labels are selective, never a number on every point): the latest column's
+ * on its cap, or a line's at its end. In ink, with a halo of the card's colour so a gridline never runs through it.
+ */
+function DataLabel({ x, y, text, surface, below = false }) {
+  return (
+    <text
+      x={x}
+      y={below ? y + 19 : y - 9}
+      textAnchor="middle"
+      className="hj-chart-datalabel"
+      stroke={surface}
+      strokeWidth={4}
+      strokeLinejoin="round"
+      paintOrder="stroke"
+    >
+      {text}
+    </text>
   );
 }
 
@@ -213,6 +248,9 @@ export function ColumnChart({
     ? { top: max, ticks: [0, max / 2, max] }
     : niceScale(Math.max(0, ...sums), { integer: series.every((s) => s.values.every((v) => Number.isInteger(v ?? 0))) });
   const interactive = Boolean(onColumnClick || hrefFor);
+  // The latest column's value (a stack's total) rides on its cap; columns side by side keep the readout and legend.
+  const capLabel = n > 1 && (stacked || series.length === 1) && sums[n - 1] > 0;
+  const capText = money ? `Rs ${compact(sums[n - 1], true)}` : fmt(sums[n - 1]);
   const labelOf = (i) =>
     columnLabel ? columnLabel(i) : `${labels[i]}: ${series.map((s) => `${s.label} ${fmt(s.values[i] ?? 0)}`).join(', ')}`;
   return (
@@ -248,7 +286,18 @@ export function ColumnChart({
               isAnimationActive={!still}
               animationDuration={520}
               shape={(p) => <ColumnShape {...p} keys={keys} k={k} stacked={stacked} opacity={s.fade ? s.fade(p.index) : undefined} />}
-            />
+            >
+              {capLabel && k === series.length - 1 ? (
+                <LabelList
+                  dataKey={s.key}
+                  content={(p) =>
+                    p.index === n - 1 && Number.isFinite(p.y) ? (
+                      <DataLabel x={p.x + p.width / 2} y={p.y} text={capText} surface={c.surface} />
+                    ) : null
+                  }
+                />
+              ) : null}
+            </Bar>
           ))}
         </BarChart>
       </ResponsiveContainer>
@@ -307,6 +356,10 @@ export function LineChart({ labels, series, height = 220, suffix = '', format, a
   const scale = niceScale(Math.max(0, ...all), { integer: all.every((v) => Number.isInteger(v)) });
   const wash = series.length === 1;
   const few = labels.length <= 14;
+  // A single line writes its latest value at its end, above the point, or below it when the line comes down into it
+  // (so the label clears the line) unless the point sits near the baseline.
+  const end = wash ? series[0].values.findLastIndex((v) => v !== null && v !== undefined) : -1;
+  const endBelow = end > 0 && (series[0].values[end - 1] ?? -Infinity) > series[0].values[end] && series[0].values[end] / scale.top > 0.25;
   return (
     <div className="hj-chart" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
@@ -365,10 +418,22 @@ export function LineChart({ labels, series, height = 220, suffix = '', format, a
               dot={({ cx, cy, index }) => {
                 const v = s.values[index];
                 const lone = (s.values[index - 1] ?? null) === null && (s.values[index + 1] ?? null) === null;
-                if (v === null || v === undefined || cy === null || cy === undefined || !(few || lone)) return <g key={index} />;
+                if (v === null || v === undefined || cy === null || cy === undefined || !(few || lone || index === end))
+                  return <g key={index} />;
                 return <circle key={index} cx={cx} cy={cy} r={4} fill={colors[k]} stroke={c.surface} strokeWidth={2} />;
               }}
-            />
+            >
+              {end >= 0 ? (
+                <LabelList
+                  dataKey={s.key}
+                  content={(p) =>
+                    p.index === end && Number.isFinite(p.y) ? (
+                      <DataLabel x={p.x} y={p.y} text={fmt(series[0].values[end])} surface={c.surface} below={endBelow} />
+                    ) : null
+                  }
+                />
+              ) : null}
+            </Area>
           ))}
         </AreaChart>
       </ResponsiveContainer>

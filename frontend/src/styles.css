@@ -806,11 +806,13 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
 
 /* ------------------------------------------------------------ cards, tables, tags */
 
-/* Cards rest on the grouped background: a solid surface with a hairline, no shadow. */
+/* Cards rest on the grouped background: a solid surface with a hairline, lifted by one long, faint shadow (none to
+   speak of in the dark looks, where the surface step does that work). */
 .mantine-Paper-root[data-with-border],
 .mantine-Card-root[data-with-border] {
   border-color: var(--hj-line-soft);
   background: var(--hj-surface);
+  box-shadow: var(--hj-shadow-card);
 }
 .mantine-Divider-root {
   --divider-color: var(--hj-line-soft);
@@ -1470,10 +1472,10 @@ html:not([data-hj-wallpaper='custom']) .hj-wallpaper::before {
 /* The figure scales with its cell, so "NPR 38,226" stays on one line in a narrow cell. Proportional digits: a large
    standalone number with equal-width digits looks loose. */
 .hj-stat-value {
-  font-size: 26px;
-  font-size: clamp(21px, 13.5cqi, 30px);
-  font-weight: 700;
-  letter-spacing: -0.028em;
+  font-size: 27px;
+  font-size: clamp(22px, 14.5cqi, 32px);
+  font-weight: 600;
+  letter-spacing: -0.032em;
   line-height: 1.15;
   font-variant-numeric: proportional-nums;
   overflow-wrap: anywhere;
@@ -1635,6 +1637,11 @@ p a:not(.mantine-Button-root):not(.mantine-ActionIcon-root):not(.hj-row-link) {
 .hj-chart .recharts-sector:focus,
 .hj-chart .recharts-rectangle:focus {
   outline: none;
+}
+.hj-chart-datalabel {
+  font-size: 12px;
+  font-weight: 600;
+  fill: var(--mantine-color-text);
 }
 .hj-chart text {
   font-family: var(--mantine-font-family);
@@ -3229,5 +3236,159 @@ button.hj-chart-hit {
   .hj-draw {
     animation: none;
     stroke-dashoffset: 0;
+  }
+}
+
+/* Phones: the everyday pages in a floating glass tab bar within reach of a thumb (components/nav/TabBar). The current
+   tab is lit like the current page in the sidebar: a pane on the glass, the icon in the accent, the label in full ink. */
+.hj-tabbar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  z-index: 99;
+  display: flex;
+  gap: 2px;
+  width: min(calc(100% - 20px), 440px);
+  padding: 5px;
+  border-radius: 32px;
+  transform: translateX(-50%);
+}
+.hj-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 2px 6px;
+  border: 0;
+  border-radius: 26px;
+  background: none;
+  color: var(--hj-glass-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 220ms var(--hj-ease-out),
+    color 220ms var(--hj-ease-out),
+    transform 160ms var(--hj-ease-out);
+}
+.hj-tab:active {
+  transform: scale(0.96);
+}
+.hj-tab[aria-current] {
+  background: var(--hj-nav-current);
+  box-shadow: var(--hj-nav-current-shadow);
+  color: var(--mantine-color-text);
+}
+.hj-tab[aria-current] > svg {
+  color: var(--hj-accent);
+}
+.hj-tab:focus-visible {
+  outline: 2px solid var(--hj-focus);
+  outline-offset: -2px;
+}
+.hj-tab-label {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.hj-tab-icon {
+  position: relative;
+  display: inline-grid;
+}
+.hj-tab-count {
+  position: absolute;
+  top: -5px;
+  left: 15px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--hj-count-bg);
+  color: var(--hj-count-fg);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+/* The page's foot and the toasts clear the bar. */
+.hj-frame:has(> .hj-tabbar) .hj-page {
+  padding-bottom: calc(108px + env(safe-area-inset-bottom));
+}
+body:has(.hj-tabbar) .mantine-Notifications-root[data-position^='bottom'] {
+  bottom: calc(88px + env(safe-area-inset-bottom)) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hj-tab,
+  .hj-tab:active {
+    transition: none;
+    transform: none;
+  }
+}
+
+/* Empty states (components/EmptyState): a deliberate, quiet composition instead of a dashed box: the symbol of what is
+   missing in soft rings of fill, a title, one line of help and the next step. */
+.hj-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 56px 24px;
+  text-align: center;
+  animation: hj-empty-in 420ms var(--hj-ease-out) both;
+}
+.hj-empty[data-size='card'] {
+  padding: 28px 16px;
+}
+.hj-empty-art {
+  display: grid;
+  place-items: center;
+  width: 72px;
+  height: 72px;
+  margin: 10px 0 14px;
+  border-radius: 50%;
+  color: var(--hj-text-2);
+  background: var(--hj-fill);
+  box-shadow: 0 0 0 10px var(--hj-fill-soft);
+}
+.hj-empty-art svg {
+  width: 30px;
+  height: 30px;
+  stroke-width: 1.5;
+}
+.hj-empty[data-size='card'] .hj-empty-art {
+  width: 52px;
+  height: 52px;
+  margin: 6px 0 10px;
+  box-shadow: 0 0 0 7px var(--hj-fill-soft);
+}
+.hj-empty[data-size='card'] .hj-empty-art svg {
+  width: 24px;
+  height: 24px;
+}
+.hj-empty-title {
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.hj-empty-hint {
+  text-wrap: pretty;
+}
+.hj-empty-action {
+  margin-top: 10px;
+}
+@keyframes hj-empty-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hj-empty {
+    animation: none;
   }
 }
