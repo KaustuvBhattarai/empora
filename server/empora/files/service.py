@@ -44,11 +44,19 @@ def allowed_mimes(purpose: str) -> tuple[str, ...]:
     return IMAGE_MIMES if purpose == 'avatar' else POPUP_IMAGE_MIMES if purpose == 'notice_image' else DOCUMENT_MIMES
 
 
+#: Purposes whose files may be larger than the usual 4 MB: Rigo takes 5 MB on a leave request (LV-9).
+LARGER_PURPOSES = {'leave_certificate': 5 * 1024 * 1024}
+
+
+def max_bytes_for(purpose: str) -> int | None:
+    return LARGER_PURPOSES.get(purpose)
+
+
 def upload(user: AuthUser, body: dict) -> dict:
     """JSON upload ({purpose, filename, dataUrl}); returns {id, filename, mime, bytes, purpose}."""
     b = validate(UploadIn, body)
     _check_quota(user)
-    f = parse_upload(b['dataUrl'], allowed=allowed_mimes(b['purpose']))
+    f = parse_upload(b['dataUrl'], allowed=allowed_mimes(b['purpose']), max_bytes=max_bytes_for(b['purpose']))
     row = save_file(company_id=company_id_of(user), purpose=b['purpose'], filename=b['filename'], file=f, uploaded_by=user.id)
     return _public(row)
 
@@ -61,7 +69,7 @@ def upload_file(user: AuthUser, purpose: str, uploaded, filename: str | None = N
         raise BadRequestError('Choose a file to upload.')
     name = (filename or getattr(uploaded, 'name', '') or 'file')[:200]
     _check_quota(user)
-    f = parse_uploaded_file(uploaded, allowed=allowed_mimes(purpose))
+    f = parse_uploaded_file(uploaded, allowed=allowed_mimes(purpose), max_bytes=max_bytes_for(purpose))
     row = save_file(company_id=company_id_of(user), purpose=purpose, filename=name, file=f, uploaded_by=user.id)
     return _public(row)
 

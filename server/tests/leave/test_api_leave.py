@@ -116,7 +116,7 @@ def test_balances_preview_request_list_cancel_shapes(world):
     assert list(row) == ['id', 'employee_id', 'emp_code', 'name_en', 'name_ne', 'leave_type_id', 'type_code', 'type_name',
                          'paid', 'from_date', 'to_date', 'half_day', 'days_requested', 'reason', 'attachment_key', 'status',
                          'workflow_instance_id', 'created_at', 'decided_at', 'from_time', 'to_time', 'hours',
-                         'bridge_days', 'bridge_type_id']
+                         'bridge_days', 'bridge_type_id', 'kind', 'assigned']
     assert row['id'] == made.json()['id'] and row['type_code'] == 'HOME' and row['status'] == 'pending'
     assert row['days_requested'] == '2.000' and ISO.match(row['from_date']) and ISO.match(row['to_date'])
     assert row['created_at'].endswith('Z') and row['decided_at'] is None

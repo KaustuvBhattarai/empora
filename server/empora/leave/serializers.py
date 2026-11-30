@@ -122,6 +122,12 @@ class TypeIn(serializers.Serializer):
     yearEndEncashCap = _nullish(NumberField, min_value=0, max_value=9999)
     separationEncashCap = _nullish(NumberField, min_value=0, max_value=9999)
     yearEndOrder = serializers.ChoiceField(('carry_first', 'encash_first'), required=False)
+    # Compensatory leave (LV-11): credit for a full and a half day worked, the most in a month and in one claim.
+    compFullCredit = NumberField(min_value=0, max_value=10, required=False)
+    compHalfCredit = NumberField(min_value=0, max_value=10, required=False)
+    compMonthlyCap = _nullish(NumberField, min_value=0, max_value=9999)
+    compMaxPerRequest = _nullish(NumberField, min_value=0, max_value=9999)
+    compWithoutAttendance = BoolField(required=False)
 
 
 class OrderIn(serializers.Serializer):
@@ -142,6 +148,8 @@ class PreviewQueryIn(serializers.Serializer):
     halfDay = serializers.ChoiceField(HALF_DAYS, required=False)
     fromTime = HhmmField(required=False)
     toTime = HhmmField(required=False)
+    # 'add' claims compensatory leave for the days worked (LV-11); 'take' (the default) is leave taken.
+    kind = serializers.ChoiceField(LeaveRequest.Kind.values, required=False)
 
     def get_fields(self):
         fields = super().get_fields()
@@ -154,6 +162,25 @@ class RequestIn(PreviewQueryIn):
     substituteId = serializers.UUIDField(required=False, allow_null=True)
     attachmentKey = _text(200, required=False)
     override = BoolField(required=False)
+
+
+class AssignIn(RequestIn):
+    """POST /leave/requests/assign (HR): leave filed for an employee and, with approveNow (the default), approved at
+    once with HR's name on the decision. RigoHR asks for a reason."""
+    reason = _text(1000, min_length=1)
+    approveNow = BoolField(default=True)
+
+
+class EditIn(PreviewQueryIn):
+    """POST /leave/requests/<id>/edit (HR): the approved request as it should now read."""
+    reason = _text(1000, min_length=1)
+    attachmentKey = _text(200, required=False)
+    substituteId = serializers.UUIDField(required=False, allow_null=True)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['leaveTypeId'].required = False
+        return fields
 
 
 # The tabs of HR's Leave Requests list, as RigoHR names them: Request (nobody has acted yet), Pending (a first approver
@@ -215,6 +242,22 @@ class AdjustIn(serializers.Serializer):
 class LedgerQueryIn(serializers.Serializer):
     employeeId = serializers.UUIDField(required=False)
     leaveTypeId = serializers.UUIDField(required=False)
+    # A leave year (the BS year it starts in), paging and the running balance (LV-12).
+    leaveYear = serializers.IntegerField(required=False, min_value=2000, max_value=2200)
+    page = serializers.IntegerField(required=False, min_value=1)
+    pageSize = serializers.IntegerField(required=False, min_value=1, max_value=500)
+
+
+class BalanceGridQueryIn(serializers.Serializer):
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    asOf = IsoDateField(required=False)
+    format = serializers.ChoiceField(('json', 'csv'), required=False)
+
+
+class BalanceYearQueryIn(serializers.Serializer):
+    employeeId = serializers.UUIDField(required=False)
+    leaveYear = serializers.IntegerField(required=False, min_value=2000, max_value=2200)
 
 
 class TeamCalendarQueryIn(serializers.Serializer):
