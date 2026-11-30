@@ -23,7 +23,7 @@ from rest_framework import serializers
 
 from empora.company_settings.fields import JsonBool, JsonString, StrictSerializer, plain_dict  # noqa: F401 - re-exported
 from empora.core.errors import BadRequestError
-from empora.core.validation import validate
+from empora.core.validation import IsoDateField, validate
 from empora.db.models import (
     CareerEvent, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience, EmployeeFamily, LeaveLedger,
 )
@@ -288,12 +288,36 @@ class SortIn(StrictSerializer):
     dir = serializers.ChoiceField(('asc', 'desc'), default='asc')
 
 
+#: RigoHR's HR Master Scope (Active / Retired / All), decided by dates on the report date.
+SCOPES = ('current', 'left', 'everyone')
+
+
 class AdhocDefinitionIn(StrictSerializer):
     dataset = _key()
     columns = serializers.ListField(child=_key(), min_length=1, max_length=30)
     filters = serializers.ListField(child=FilterIn(), max_length=15, default=list)
     sort = SortIn(required=False, allow_null=True)
     includeExited = JsonBool(default=False)
+    # RigoHR's Report Date and Scope. A definition with neither runs as before: today, the active people (everyone
+    # with includeExited).
+    asOf = IsoDateField(required=False, allow_null=True)
+    scope = serializers.ChoiceField(SCOPES, required=False, allow_null=True)
+
+
+def _in_scope(d: dict, path: str, on: date) -> Q:
+    """Who a definition lists. With a scope or a report date, by dates as headcount-on-date counts: current on D =
+    joined on or before D and not left before it; left = left before D (or marked as left with no date); everyone.
+    Without either, the active people today (or everyone with includeExited), as before."""
+    scope = d.get('scope') or ('everyone' if d.get('includeExited') else None if not d.get('asOf') else 'current')
+    if scope is None:
+        return Q(**{path + 'status': Employee.Status.ACTIVE})
+    if scope == 'everyone':
+        return Q()
+    left = Q(**{path + 'exit_date__lt': on}) | Q(**{path + 'exit_date__isnull': True, path + 'status': Employee.Status.EXITED})
+    if scope == 'left':
+        return left
+    joined = Q(**{path + 'join_date__isnull': True}) | Q(**{path + 'join_date__lte': on})
+    return joined & ~left
 
 
 def parse_definition(data: Any) -> dict:
@@ -353,7 +377,8 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
     ds = ADHOC_DATASETS.get(d['dataset'])
     if not ds:
         raise BadRequestError('unknown dataset')
-    ctx = Ctx(ds.employee, date.fromisoformat(today))
+    # Placement, age, years of service and balances on the report date (today without one).
+    ctx = Ctx(ds.employee, date.fromisoformat(d.get('asOf') or today))
 
     def col(k: str) -> C:
         c = ds.columns.get(k)
@@ -365,8 +390,7 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
     used = list(dict.fromkeys(keys + [f['column'] for f in d.get('filters', [])]
                               + ([d['sort']['column']] if d.get('sort') else [])))
     qs = ds.rows(company_id).annotate(**{f'c_{k}': col(k).expr(ctx) for k in used})
-    if not d.get('includeExited'):
-        qs = qs.filter(**{ds.employee + 'status': Employee.Status.ACTIVE})
+    qs = qs.filter(_in_scope(d, ds.employee, ctx.today))
     for f in d.get('filters', []):
         c = col(f['column'])
         alias, op = f'c_{f["column"]}', f['op']

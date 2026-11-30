@@ -2,7 +2,6 @@ import {
   ActionIcon,
   Badge,
   Button,
-  Checkbox,
   Grid,
   Group,
   Loader,
@@ -10,6 +9,7 @@ import {
   Modal,
   MultiSelect,
   Paper,
+  SegmentedControl,
   Select,
   Stack,
   Switch,
@@ -34,7 +34,9 @@ import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
 import { PageHeader } from '../../components/PageHeader';
 import { ReportTable } from '../../components/ReportTable';
+import { todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { SCOPES, everyoneText, scopeHeader, scopeOf } from './reportScope';
 
 const OP_LABEL = {
   eq: 'is',
@@ -56,7 +58,8 @@ const OPS_FOR = {
 };
 const DATE_OP_LABEL = { eq: 'is on', gt: 'is after', gte: 'is on or after', lt: 'is before', lte: 'is on or before' };
 
-const blank = (ds) => ({ dataset: ds.key, columns: ds.defaultColumns, filters: [], sort: null, includeExited: false });
+// Current people on today, as RigoHR's HR Master opens (Scope Active, Report Date today).
+const blank = (ds) => ({ dataset: ds.key, columns: ds.defaultColumns, filters: [], sort: null, scope: 'current', asOf: null });
 
 /** Reports → Build a report: pick a dataset, columns, filters and a sort; preview 100 rows; export or save it. */
 export default function ReportBuilderPage() {
@@ -92,7 +95,7 @@ export default function ReportBuilderPage() {
     if (!d) return;
     setRunning(true);
     try {
-      setResult(await catalog.run(d));
+      setResult({ ...(await catalog.run(d)), def: d });
     } catch (e) {
       toast.err(e, 'Could not run the report');
     } finally {
@@ -193,10 +196,23 @@ export default function ReportBuilderPage() {
                     onChange={(v) => def.sort && update({ sort: { column: def.sort.column, dir: v ?? 'asc' } })}
                   />
                 </Group>
-                <Checkbox
-                  label="Include people who have left"
-                  checked={def.includeExited}
-                  onChange={(e) => update({ includeExited: e.currentTarget.checked })}
+                <Stack gap={4}>
+                  <Text size="sm" fw={500} id="report-scope">
+                    People
+                  </Text>
+                  <SegmentedControl
+                    fullWidth
+                    aria-labelledby="report-scope"
+                    data={SCOPES}
+                    value={scopeOf(def)}
+                    onChange={(v) => update({ scope: v, includeExited: undefined })}
+                  />
+                </Stack>
+                <DateField
+                  label="On"
+                  description="Who is current or has left, and their placement, age and years of service, on this day."
+                  value={def.asOf || todayNpt()}
+                  onChange={(v) => update({ asOf: v && v !== todayNpt() ? v : null })}
                 />
               </Stack>
             </Paper>
@@ -221,7 +237,7 @@ export default function ReportBuilderPage() {
                 </Group>
                 {def.filters.length === 0 ? (
                   <Text size="sm" c="dimmed">
-                    No filters: every {def.includeExited ? '' : 'current '}employee is included.
+                    No filters: {everyoneText(def)} is included.
                   </Text>
                 ) : null}
                 {def.filters.map((f, i) => {
@@ -366,6 +382,9 @@ export default function ReportBuilderPage() {
           {result ? (
             <Stack gap="xs">
               <Group gap="xs">
+                <Text size="sm" fw={500}>
+                  {scopeHeader(result.def, todayNpt())}
+                </Text>
                 <Badge variant="light" color="gray">
                   {result.total} {result.total === 1 ? 'row' : 'rows'}
                 </Badge>
