@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 
 from empora.core.api import SameOriginAuthentication
 
-from . import api, check
+from . import api, check, overnight
 
 
 class _Api(APIView):
@@ -62,3 +62,18 @@ class TodayView(_Api):
     @extend_schema(operation_id='attendance_today', parameters=[api.TodayIn], responses=OpenApiTypes.OBJECT, summary='Team Today')
     def get(self, request):
         return Response(api.today(request.user, request.query_params.dict()))
+
+
+class OvernightView(_Api):
+    """RigoHR's Overnight Attendance Check: the punches of the day before, the day and the day after."""
+    @extend_schema(operation_id='attendance_overnight', parameters=[overnight.OvernightIn], responses=OpenApiTypes.OBJECT,
+                   summary='Overnight attendance check')
+    def get(self, request):
+        return Response(overnight.check(request.user, request.query_params.dict()))
+
+
+class MovePunchView(_Api):
+    @extend_schema(operation_id='attendance_punch_move', request=overnight.MoveIn, responses=OpenApiTypes.OBJECT,
+                   summary='Assign a punch to its day or the day before, as a check-in or a check-out')
+    def post(self, request, punch_id):
+        return Response(overnight.move(request.user, punch_id, request.data))

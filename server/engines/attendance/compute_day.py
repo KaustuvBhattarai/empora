@@ -13,6 +13,14 @@ from .pairing import pair_punches, sort_punches
 from .timeutil import DAY_MIN, MIN_MS, local_midnight_ms, minutes_between, parse_hhmm, round_minutes
 
 
+def _belongs(p: Punch, local_date: str, lo_ms: int, hi_ms: int, *, open_end: bool = False) -> bool:
+    """A punch HR assigned to a day (Overnight attendance check) belongs to that day only; the others belong to the
+    days whose window holds them."""
+    if p.day:
+        return p.day == local_date
+    return lo_ms <= p.at < hi_ms if open_end else lo_ms <= p.at <= hi_ms
+
+
 def compute_day(inp: ComputeDayInput) -> AttendanceDay:
     """Pure function: (employee, date, shift, punches, context, policy) -> AttendanceDay.
     No I/O, no clock. Same inputs always give the same output and the same inputs_hash (plan §10.1-10.3)."""
@@ -23,7 +31,8 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
         # A roster "Off" cell for someone without a regular shift is their weekly off, not a day with no schedule.
         # With no shift there is no window to measure work in, so punches that day are flagged for a roster fix.
         midnight = local_midnight_ms(local_date)
-        that_day = sort_punches(p for p in inp.punches if midnight <= p.at < midnight + DAY_MIN * MIN_MS)
+        that_day = sort_punches(p for p in inp.punches
+                                if _belongs(p, local_date, midnight, midnight + DAY_MIN * MIN_MS, open_end=True))
         return _finalize(dict(
             employee_id=employee_id, local_date=local_date, shift_code=None, status='WeeklyOff', window=None,
             scheduled_min=0, first_in_ms=None, last_out_ms=None, worked_min=0, break_min=0, late_min=0, early_min=0,
@@ -59,8 +68,8 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
     late_out_min = max(shift.late_out_window_min, ot_reach)
     window = Window(start_ms - shift.early_in_window_min * MIN_MS, end_ms + late_out_min * MIN_MS)
 
-    # Only punches inside the window belong to this day; everything else is off-shift for this date.
-    punches = sort_punches(p for p in inp.punches if window.start_ms <= p.at <= window.end_ms)
+    # Only punches inside the window belong to this day (or HR assigned to it); the rest is off-shift for this date.
+    punches = sort_punches(p for p in inp.punches if _belongs(p, local_date, window.start_ms, window.end_ms))
 
     result = pair_punches(punches, shift.pairing_mode)
     pairs, unpaired = result.pairs, result.unpaired
@@ -210,7 +219,8 @@ def _finalize(day: dict, punches: list[Punch], inp: ComputeDayInput) -> Attendan
         'shift': None if inp.shift is None else inp.shift.to_dict(),
         'ctx': inp.ctx.to_dict(),
         'policy': inp.policy.to_dict(),
-        'punches': [{'id': p.id, 'at': p.at, 'direction': p.direction, 'verifyMode': p.verify_mode, 'source': p.source}
-                    for p in punches],
+        # A punch's assigned day is hashed only when it has one, so every other day keeps its stored hash.
+        'punches': [{'id': p.id, 'at': p.at, 'direction': p.direction, 'verifyMode': p.verify_mode, 'source': p.source,
+                     **({'day': p.day} if p.day else {})} for p in punches],
     }))
     return AttendanceDay(**day, inputs_hash=inputs_hash)

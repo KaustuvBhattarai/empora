@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, timezone
 
 from django.db.backends.postgresql.psycopg_any import DateRange
-from django.db.models import Exists, F, OuterRef, Sum
+from django.db.models import Case, Exists, F, OuterRef, Sum, TextField, When
+from django.db.models.fields.json import KT
 from django.db.models.functions import Coalesce
 
 from engines.attendance import DAY_MIN, MIN_MS, Punch, Shift, ShortLeaveWindow, local_midnight_ms
@@ -155,17 +156,20 @@ def regular_shift(employee_id: str, local_date: str) -> Shift | None:
 
 def _punch(p: dict) -> Punch:
     return Punch(id=str(p['id']), at=to_ms(p['punched_at']), direction=p['direction'], verify_mode=p['verify_mode'],
-                 source=p['source'])
+                 source=p['source'], day=p.get('day') or None)
 
 
 PUNCH_FIELDS = ('id', 'punched_at', 'direction', 'verify_mode', 'source')
+# A punch HR moved to a day (Overnight attendance check: source 'moved') carries that day in raw.movedTo.
+MOVED = 'moved'
+PUNCH_DAY = {'day': Case(When(source=MOVED, then=KT('raw__movedTo')), default=None, output_field=TextField())}
 
 
 def get_punches_around(employee_id: str, local_date: str) -> list[Punch]:
     """Punches that could fall in any window of this date's shift: from the previous local day to two days after."""
     midnight = local_midnight_ms(local_date)
     found = (live_punches(midnight - DAY_MIN * MIN_MS, midnight + 3 * DAY_MIN * MIN_MS).filter(employee_id=employee_id)
-             .order_by('punched_at', 'id').values(*PUNCH_FIELDS))
+             .order_by('punched_at', 'id').values(*PUNCH_FIELDS, **PUNCH_DAY))
     return [_punch(p) for p in found]
 
 
@@ -306,7 +310,7 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
     roster = list(Roster.objects.filter(**mine, local_date__range=(lo, hi)).values('employee_id', 'local_date', 'shift_id'))
     sa = list(ShiftAssignment.objects.filter(**mine, valid__overlap=span).values('employee_id', 'shift_id', 'valid'))
     punches = (live_punches(local_midnight_ms(lo) - DAY_MIN * MIN_MS, local_midnight_ms(hi) + 3 * DAY_MIN * MIN_MS)
-               .filter(**mine).order_by('punched_at', 'id').values('employee_id', *PUNCH_FIELDS))
+               .filter(**mine).order_by('punched_at', 'id').values('employee_id', *PUNCH_FIELDS, **PUNCH_DAY))
     leave = list(LeaveRequest.objects.filter(**mine, status=LeaveRequest.Status.APPROVED, to_date__gte=lo, from_date__lte=hi)
                  .order_by(F('decided_at').desc(nulls_last=True))
                  .values('employee_id', 'from_date', 'to_date', 'half_day', 'from_time', 'to_time'))

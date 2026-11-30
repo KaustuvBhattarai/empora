@@ -922,7 +922,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Overnight Attendance Check",
-                "plan": "AT-15",
+                "to": "/attendance/overnight",
                 "desc": "Review night-shift punches across midnight and move them between days.",
                 "keywords": [
                   "night shift",

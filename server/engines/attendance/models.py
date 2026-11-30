@@ -106,6 +106,9 @@ class Punch(_Json):
     direction: PunchDirection
     verify_mode: str
     source: str
+    # The day HR assigned the punch to (Overnight attendance check, 'YYYY-MM-DD'). It then belongs to that day only,
+    # whatever the shift windows say; None (every other punch): the windows decide.
+    day: Optional[str] = _optional()
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> 'Punch':

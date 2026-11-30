@@ -607,6 +607,14 @@ export const SECTIONS = [
             keywords: ['missing punch', 'exception', 'recalculate'],
           },
           {
+            path: '/attendance/overnight',
+            label: 'Night shifts',
+            title: 'Overnight attendance check',
+            description: 'Punches of the day before, the day and the day after; move a punch to the right day.',
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['overnight', 'night shift', 'overnight attendance check', 'move punch', 'previous day check-out'],
+          },
+          {
             path: '/attendance/time-requests',
             label: 'Time requests',
             description: 'Time requests and other attendance corrections by approval stage, with the device record; assign time.',

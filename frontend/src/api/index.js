@@ -35,6 +35,9 @@ export const attendance = {
   // Employee Attendance Check: {days, summary} with an optional type (absent, time_issue, leave, present, late, early_out).
   check: (q) => get('/attendance/days', q),
   checkCsv: (q, filename) => download(`/attendance/days${qs({ ...q, format: 'csv' })}`, filename),
+  // Overnight attendance check (Night shifts): the three-day view, and moving a punch to its day or the day before.
+  overnight: (q) => get('/attendance/overnight', q),
+  movePunch: (id, body) => post(`/attendance/punches/${id}/move`, body),
   punches: (employeeId, from, to) => get('/attendance/punches', { employeeId, from, to }),
   recompute: (employeeId, localDate) => post('/attendance/recompute', { employeeId, localDate }),
   recomputeRange: (employeeIds, from, to) => post('/attendance/recompute-range', { employeeIds, from, to }),
