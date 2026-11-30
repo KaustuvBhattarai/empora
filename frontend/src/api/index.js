@@ -292,6 +292,9 @@ export const payroll = {
   },
   inputsTemplate: (id, codes) => download(`/payroll/runs/${id}/inputs/template${qs({ codes })}`, 'pay-run-inputs.csv'),
   clearInputHead: (id, code) => del(`/payroll/runs/${id}/inputs${qs({ code })}`),
+  runAbsence: (id, state) => get(`/payroll/runs/${id}/absence`, { state }),
+  runAbsenceDays: (id, employeeId) => get(`/payroll/runs/${id}/absence/${employeeId}`),
+  runOvertime: (id, state) => get(`/payroll/runs/${id}/overtime`, { state }),
   importSsfAdditional: (csv) => post('/payroll/ssf-additional/import', { csv }),
   /** The signed-in employee's additional SSF and requests; a request starts, changes or stops it (amount 0). */
   mySsfRequests: () => get('/me/ssf-requests'),

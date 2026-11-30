@@ -1,7 +1,7 @@
 """
 Pay run endpoints for the wizard's steps as Rigo shows them (docs/rigo-parity/07-payroll-processing.md): the review
-views and each payslip's calculation (PP-7), and the inputs grid with its upload and template (PP-8). Rules live in the
-domain modules.
+views and each payslip's calculation (PP-7), the inputs grid with its upload and template (PP-8), and the unpaid days and
+overtime lists (PP-9). Rules live in the domain modules.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from empora.core.errors import BadRequestError
 from empora.core.validation import parse_uuid, plain, validate
 from empora.reports.csv import csv_response
 
-from . import input_grid, review
+from . import input_grid, review, run_lists
 from . import runs as svc
 from .api import AUTH, JSON, PAYROLL, _body, _query
 from .services import require_payroll
@@ -125,3 +125,42 @@ def run_inputs_template(request, id):
     # GET /payroll/runs/:id/inputs/template?codes=: the upload template (CSV) for the chosen heads.
     cols, rows = input_grid.template_rows(request.user, id, _codes(request))
     return csv_response('pay-run-inputs', cols, rows)
+
+
+# ---------------------------------------------------------------- leave, absence and overtime lists (PP-9)
+
+def _state(request, allowed: tuple[str, ...]) -> str:
+    v = str(_query(request).get('state') or allowed[0])
+    if v not in allowed:
+        raise BadRequestError(f"state must be one of {', '.join(allowed)}")
+    return v
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_absence(request, id):
+    # GET /payroll/runs/:id/absence?state=settled|pending: unpaid days per employee, or requests still waiting.
+    cid, run = _run(request, id)
+    return Response(run_lists.absence(cid, run, _state(request, ('settled', 'pending'))))
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_absence_days(request, id, employee_id):
+    # GET /payroll/runs/:id/absence/:employeeId: one employee's unpaid days, day by day.
+    cid, run = _run(request, id)
+    return Response(run_lists.absence_days(cid, run, str(parse_uuid(employee_id))))
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_overtime(request, id):
+    # GET /payroll/runs/:id/overtime?state=to_pay|posted|waiting.
+    cid, run = _run(request, id)
+    return Response(run_lists.overtime(cid, run, _state(request, ('to_pay', 'posted', 'waiting'))))

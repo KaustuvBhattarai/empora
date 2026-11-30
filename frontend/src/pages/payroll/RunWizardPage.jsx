@@ -53,6 +53,7 @@ import { payslipsText, runStateText, runStateTone } from '../../lib/payRuns';
 import { PayChangesCard } from '../../components/pay/PayChangesCard';
 import { RunReview } from '../../components/pay/RunReview';
 import { RunInputsGrid } from '../../components/pay/RunInputsGrid';
+import { RunAttendanceLists } from '../../components/pay/RunAttendanceLists';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { SalarySheet } from './SalarySheet';
@@ -534,6 +535,7 @@ export default function RunWizardPage() {
             />
           )}
           {['regular', 'final_settlement'].includes(run.run_type) ? <PayChangesCard runId={id} refreshKey={pf} /> : null}
+          {['regular', 'final_settlement'].includes(run.run_type) ? <RunAttendanceLists runId={id} refreshKey={pf} /> : null}
           {run.run_type === 'regular' ? <PayrollAttendanceCheck bsYear={period.bs_year} bsMonth={period.bs_month} /> : null}
           <StepNav>
             {pf && !pf.ok && hasRole('hr') && canCompute ? (
