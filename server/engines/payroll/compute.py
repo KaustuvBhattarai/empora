@@ -247,7 +247,12 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
     env = EvalEnv(vars=vars_, rule=_rule_lookup(rules))
 
     def eval_num(src: str, code: str) -> Decimal:
-        v = evaluate_formula(src, env)
+        try:
+            v = evaluate_formula(src, env)
+        except FormulaError as e:
+            # The message stays the engine's (parity); the component rides along for the run's error list.
+            e.component = code  # type: ignore[attr-defined]
+            raise
         if not isinstance(v, Decimal):
             raise PayrollError(f'{code}: formula must produce a number')
         if not v.is_finite():
@@ -476,7 +481,11 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         for c in _order(phases.get(p, [])):
             code = c['code']
             if js_truthy(c.get('condition')):
-                ok = evaluate_formula(c['condition'], env)  # type: ignore[arg-type]
+                try:
+                    ok = evaluate_formula(c['condition'], env)  # type: ignore[arg-type]
+                except FormulaError as e:
+                    e.component = code  # type: ignore[attr-defined]
+                    raise
                 if not isinstance(ok, bool):
                     raise PayrollError(f'{code}: condition must be true/false')
                 if not ok:

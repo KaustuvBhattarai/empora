@@ -34,7 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, pay_heads, pay_stops, settlement
+from . import calc_errors, completeness, pay_heads, pay_stops, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -624,6 +624,9 @@ def compute_run(company_id: str, run_id: str, actor_id: str, override: dict | No
     try:
         with transaction.atomic():
             return _compute(company_id, run, actor_id, pf)
+    except calc_errors.CalculationErrors as e:
+        # Every employee whose pay cannot be worked out, in one answer; nothing was written (PP-11).
+        raise calc_errors.refuse(e.errors) from None
     except (PayrollError, FormulaError) as e:
         raise UnprocessableError(str(e))
 
@@ -854,6 +857,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     prev = previous_nets(company_id, run)
 
     results: list[dict] = []
+    errors: list[dict] = []
     cache: dict[str, list[dict]] = {}
     is_final = run['run_type'] == RunType.FINAL_SETTLEMENT
     # Heads given to one person alone for the month (PS-8).
@@ -992,9 +996,9 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             # A daily or hourly wage: the days or hours paid (docs/industrial-baseline.md §6). A settlement carrying no
             # salary days still pays late overtime at the wage's hourly rate.
             if carries_salary and mixed_wage(segs):
-                raise ConflictError(f"{emp['emp_code']}: the salary changes to, from or within a daily or hourly wage inside "
-                                    f'{pp_label}. Start the new salary on the first day of a period, or pay the difference '
-                                    'as a one-time input')
+                errors.append(calc_errors.wage_change(emp, ConflictError(
+                    f'the salary changes to, from or within a daily or hourly wage inside {pp_label}')))
+                continue
             wage_basis = emp['assignment'].get('wage_basis') or 'monthly'
             wage_in = None
             if wage_basis != 'monthly' and (carries_salary or is_final):
@@ -1050,7 +1054,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 continue  # nothing to pay in a one-off run
             arrears = None
             if run['run_type'] == RunType.ARREARS:
-                arrears = arrears_for(company_id, run, emp)
+                try:
+                    arrears = arrears_for(company_id, run, emp)
+                except (PayrollError, FormulaError) as e:
+                    errors.append(calc_errors.entry(emp, e))
+                    continue
                 if not arrears:
                     continue
                 input_['inputs'] = arrears['inputs']
@@ -1063,7 +1071,13 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 if not bonus or not D(bonus) > 0:
                     continue
                 input_['inputs'] = [{'code': 'BONUS', 'amount': fx(bonus), 'note': 'Bonus Act 2030'}]
-            result = compute_payslip(input_)
+            try:
+                result = compute_payslip(input_)
+            except (PayrollError, FormulaError) as e:
+                errors.append(calc_errors.entry(emp, e))
+                continue
+            if errors:
+                continue  # the run is not written; only the errors are wanted now
             if alw:
                 paid_as = {i['code'] for i in alw['inputs']}
                 result['explain'] = [e for e in result['explain'] if e['code'] not in paid_as] + alw['explain']
@@ -1152,6 +1166,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 PayslipLine(payslip=ps, component_code=ln['code'], type=ln['type'], name_en=ln['nameEn'], name_ne=ln['nameNe'],
                             amount=ln['amount'], basis=ln['basis'], sort_order=ln['sortOrder']) for ln in result['lines']])
             results.append({'emp': emp, 'result': result, 'payslip_id': str(ps.pk)})
+        if errors:
+            raise calc_errors.CalculationErrors(errors)
 
         def total(k: str) -> str:
             t = D(0)

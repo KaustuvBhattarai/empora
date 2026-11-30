@@ -54,6 +54,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { CalculationErrors } from './CalculationErrors';
 import { SalarySheet } from './SalarySheet';
 import { RunHolds } from './compliance/RunHolds';
 
@@ -280,6 +281,7 @@ export default function RunWizardPage() {
   const [editAmt, setEditAmt] = useState('');
   const [editNote, setEditNote] = useState('');
   const [removing, setRemoving] = useState(null);
+  const [calcErrors, setCalcErrors] = useState(null);
   const comps = useQuery(() => payApi.components(), []);
   const run = q.data?.run;
   const period = q.data?.period;
@@ -300,7 +302,9 @@ export default function RunWizardPage() {
       toast.ok(okMsg);
       await q.reload();
     } catch (e) {
-      toast.err(e);
+      // A calculation that stopped lists every employee to fix (PP-11).
+      if (e?.details?.constraint === 'calculation_errors' && e.details.errors?.length) setCalcErrors(e.details.errors);
+      else toast.err(e);
     } finally {
       setBusy(null);
     }
@@ -1021,6 +1025,7 @@ export default function RunWizardPage() {
           </Group>
         </Stack>
       </Modal>
+      <CalculationErrors errors={calcErrors} onClose={() => setCalcErrors(null)} />
       <Modal opened={addInput} onClose={() => setAddInput(false)} title="Add one-time input" centered>
         <Stack>
           <EmployeePicker value={inEmp} onChange={setInEmp} required />
