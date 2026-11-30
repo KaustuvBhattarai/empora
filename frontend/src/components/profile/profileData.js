@@ -264,7 +264,7 @@ export function monthOf(ad) {
 
 // The same rule as the HR overview's attendance rate (dashboard PRESENT_FOR_RATE and NOT_SCHEDULED): a day counts when
 // it was a working day, and as attended when the person worked it, from home or for half of it.
-const PRESENT = new Set(['Present', 'HalfDay', 'HalfDayLeave', 'WFH']);
+const PRESENT = new Set(['Present', 'HalfDay', 'HalfDayLeave', 'WFH', 'Travel']);
 const OFF = new Set(['Holiday', 'WeeklyOff', 'OffShift', 'Unscheduled']);
 
 /**

@@ -9,7 +9,7 @@ import math
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
-from django.db.models import (BooleanField, Count, DecimalField, Exists, ExpressionWrapper, F, OuterRef,
+from django.db.models import (BooleanField, Count, DecimalField, Exists, ExpressionWrapper, F, Max, OuterRef,
                               Q, Subquery, Sum, TextField, Value)
 from django.db.models.functions import Cast, Coalesce, Concat, Now
 
@@ -362,6 +362,10 @@ def me(user: AuthUser, today: str | None = None) -> dict:
     wfh = (Employee.objects.filter(pk=employee_id)
            .values('work_from_home', approved_today=ExpressionWrapper(Exists(wfh_today), output_field=BooleanField()))
            .first())
+    # A remote default day of the person's remote category is a day at home without a request (AT-22).
+    from empora.attendance.remote import category_on, is_default_day
+    if wfh and not wfh['approved_today'] and is_default_day(category_on(company_id_of(user), str(employee_id), today), today):
+        wfh['approved_today'] = True
     summary: dict[str, int] = {}
     late_min = ot_min = 0
     for m in month:
@@ -509,3 +513,150 @@ def daily_figures(user: AuthUser, today: str | None = None, days: int = 14) -> l
         out.append({'date': d.isoformat(), 'present': r.get('present', 0), 'late': r.get('late', 0),
                     'absent': r.get('absent', 0), 'onLeave': r.get('on_leave', 0), 'scheduled': r.get('scheduled', 0)})
     return out
+
+
+# ---------------------------------------------------------------- RigoHR's Leave & Time dashboard (AT-16)
+
+LEAVE_TIME_ROLES = ('hr', 'attendance_admin', 'executive')
+# RigoHR's day switcher: today, yesterday and the day before.
+LEAVE_TIME_DAYS = 3
+# RigoHR's tiles, in its order; each person's day falls in exactly one, so the tiles and "not calculated" add up to the
+# head count and the donut's slices are the tiles. `view` is the Today page's filter a tile opens.
+LEAVE_TIME_TILES = (
+    ('atWork', 'At Work', 'in'),
+    ('onLeave', 'On Leave', 'leave'),
+    ('absent', 'Absent', 'absent'),
+    ('onTravel', 'On Travel', 'travel'),
+    ('onHoliday', 'On Holiday', None),
+)
+# RigoHR's Pending Requests card: Leave, Time and Overtime (the rows of REQUEST_ROWS with these keys).
+LEAVE_TIME_PENDING = ('leave', 'time', 'overtime')
+AT_WORK = (S.PRESENT, S.HALF_DAY, S.WFH, S.INCOMPLETE)
+DAY_OFF = (S.HOLIDAY, S.WEEKLY_OFF, S.OFF_SHIFT)
+
+
+def _require_leave_time(user: AuthUser) -> str:
+    if not has_role(user, *LEAVE_TIME_ROLES):
+        raise ForbiddenError(f'requires role {" or ".join(LEAVE_TIME_ROLES)}')
+    return company_id_of(user)
+
+
+def _bs_label(iso: str) -> str | None:
+    try:
+        bs = ad_to_bs(iso)
+    except (BsRangeError, ValueError):
+        return None
+    return f'{bs.year}-{bs.month:02d}-{bs.day:02d}'
+
+
+def leave_time_state(status: str | None, flags, first_in) -> str | None:
+    """Which tile a stored day counts in: travel first (a trip with a punch is still a trip, AT-1), then leave (a
+    half-day leave included), absent, at work (any punch, a holiday worked included) and days off; None for a day
+    nothing scheduled, counted as not calculated."""
+    if status == S.TRAVEL or any((f or {}).get('kind') == 'Travel' for f in flags or []):
+        return 'onTravel'
+    if status in (S.ON_LEAVE, S.HALF_DAY_LEAVE):
+        return 'onLeave'
+    if status == S.ABSENT:
+        return 'absent'
+    if first_in or status in AT_WORK:
+        return 'atWork'
+    if status in DAY_OFF:
+        return 'onHoliday'
+    return None
+
+
+def leave_time(user: AuthUser, on: str | None = None) -> dict:
+    """
+    RigoHR's Leave & Time dashboard for today, yesterday or the day before: the head count on record that day, the
+    tiles At Work, On Leave, Absent, On Travel and On Holiday with "not calculated" for the rest, the requests waiting
+    by type (Leave, Time, Overtime), the attendance issues open this BS month and the last contact from a terminal.
+    """
+    from empora.attendance_tools.services import attendance_issues, summarise
+    cid = _require_leave_time(user)
+    today = npt_today()
+    try:
+        day = date.fromisoformat(on) if on else today
+    except ValueError:
+        raise BadRequestError('date must be YYYY-MM-DD') from None
+    if not 0 <= (today - day).days < LEAVE_TIME_DAYS:
+        raise BadRequestError('date must be today, yesterday or the day before')
+    people = (Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE)
+              .filter(Q(join_date__isnull=True) | Q(join_date__lte=day)))
+    headcount = people.count()
+    counts = dict.fromkeys((k for k, _l, _v in LEAVE_TIME_TILES), 0)
+    for r in (latest_days().for_company(cid).filter(local_date=day, employee_id__in=people.values('id'))
+              .values('status', 'flags', 'first_in')):
+        key = leave_time_state(r['status'], r['flags'], r['first_in'])
+        if key:
+            counts[key] += 1
+    pending = dict(WorkflowInstance.objects.for_company(cid).filter(state=WorkflowInstance.State.PENDING)
+                   .values('object_type').annotate(n=Count('id')).values_list('object_type', 'n'))
+    rows = {k: (label, types) for k, label, types in REQUEST_ROWS}
+    last = (Device.objects.for_company(cid).filter(status=Device.Status.ACTIVE).exclude(vendor__in=PSEUDO_VENDORS)
+            .aggregate(at=Max('last_seen_at'))['at'])
+    start = _month(day.isoformat())[0]
+    issues = summarise(attendance_issues(cid, start, day.isoformat(), None))
+    return {
+        'date': day.isoformat(),
+        'bs': _bs_label(day.isoformat()),
+        'days': [(today - timedelta(days=i)).isoformat() for i in range(LEAVE_TIME_DAYS)],
+        'headcount': headcount,
+        'tiles': [{'key': k, 'label': label, 'value': counts[k], 'view': view} for k, label, view in LEAVE_TIME_TILES],
+        'notCalculated': max(0, headcount - sum(counts.values())),
+        'pending': [{'key': k, 'label': rows[k][0], 'kinds': list(rows[k][1]),
+                     'count': sum(pending.get(t, 0) for t in rows[k][1])} for k in LEAVE_TIME_PENDING],
+        'issues': issues,
+        'lastTerminalContact': last.isoformat() if last else None,
+    }
+
+
+# RigoHR's Whereabout: one person today and the next 7 days.
+WHEREABOUT_DAYS = 8
+WHEREABOUT_LABEL = {'leave': 'On leave', 'travel': 'On travel', 'holiday': 'Holiday', 'weekly_off': 'Weekly off',
+                    'wfh': 'From home', 'field': 'Field visit', 'work': 'Working day'}
+
+
+def whereabout(user: AuthUser, employee_id: str) -> dict:
+    """Where one person is today and on each of the next 7 days: on leave or travel, a holiday or weekly off, from
+    home or on a field visit, else a working day; today also carries the day's attendance once it is worked out."""
+    from empora.attendance.weekly_off import weekly_offs
+    from empora.attendance_tools.services import whos_out
+    from empora.core.errors import NotFoundError
+    from empora.core.validation import parse_uuid
+    from empora.shifts.holiday_rules import holiday_map
+    cid = _require_leave_time(user)
+    person = (Employee.objects.for_company(cid).filter(pk=parse_uuid(employee_id))
+              .values('id', 'emp_code', 'name_en', 'designation', 'gender').first())
+    if not person:
+        raise NotFoundError('employee not found')
+    eid = str(person['id'])
+    today = npt_today()
+    days = [(today + timedelta(days=i)).isoformat() for i in range(WHEREABOUT_DAYS)]
+    away = {d['date']: d['people'] for d in whos_out(cid, [eid], days[0], days[-1])}
+    hols = holiday_map(cid, [{'id': eid, 'gender': person['gender']}], days[0], days[-1])
+    offs = weekly_offs([eid], days)
+    stored = (latest_days().for_company(cid).filter(employee_id=eid, local_date=today)
+              .values('status', 'first_in', 'last_out', 'late_min').first())
+    out = []
+    for iso in days:
+        trip = next(iter(away.get(iso) or []), None)
+        holiday = [h['name_en'] for h in hols.get((eid, iso), []) if h['applies']]
+        if trip and trip['kind'] in ('leave', 'travel'):
+            kind, detail = trip['kind'], trip.get('detail')
+        elif holiday:
+            kind, detail = 'holiday', ', '.join(holiday)
+        elif offs.get((eid, iso)):
+            kind, detail = 'weekly_off', None
+        elif trip:
+            kind, detail = trip['kind'], trip.get('detail')
+        else:
+            kind, detail = 'work', None
+        row = {'date': iso, 'bs': _bs_label(iso), 'kind': kind, 'label': WHEREABOUT_LABEL[kind], 'detail': detail}
+        if iso == today.isoformat() and stored:
+            row['attendance'] = {'status': stored['status'], 'lateMin': stored['late_min'],
+                                 'firstIn': stored['first_in'].isoformat() if stored['first_in'] else None,
+                                 'lastOut': stored['last_out'].isoformat() if stored['last_out'] else None}
+        out.append(row)
+    return {'employee': {'id': eid, 'code': person['emp_code'], 'name': person['name_en'],
+                         'designation': person['designation']}, 'days': out}

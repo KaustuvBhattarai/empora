@@ -25,6 +25,7 @@ import { BREAK_LABEL, currentPosition, field as fieldApi, osmLink } from '../../
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
 import { SectionTitle } from '../../components/PageHeader';
+import { REMOTE_AREA_CLASSES, remoteAreaName } from '../../lib/remoteArea';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
@@ -35,7 +36,7 @@ const MODE_HINT = {
   block: 'Clocking in away from a location is refused. Field staff and people working from home are not affected.',
 };
 
-const emptyLoc = { name: '', address: '', branchId: null, lat: '', lng: '', radiusM: 150, active: true };
+const emptyLoc = { name: '', address: '', branchId: null, lat: '', lng: '', radiusM: 150, active: true, remoteAreaClass: null };
 
 function RulesCard() {
   const q = useQuery(() => fieldApi.policy(), []);
@@ -167,6 +168,7 @@ export default function LocationsPage() {
         lng: Number(form.lng),
         radiusM: Number(form.radiusM) || 150,
         active: form.active,
+        remoteAreaClass: form.remoteAreaClass ?? null,
       };
       if (form.id) await fieldApi.updateLocation(form.id, body);
       else await fieldApi.createLocation(body);
@@ -276,6 +278,18 @@ export default function LocationsPage() {
             },
             { key: 'radius', header: 'Radius', align: 'right', render: (l) => <span className="num">{l.radius_m} m</span> },
             {
+              key: 'remote',
+              header: 'Remote area',
+              render: (l) =>
+                l.remote_area_class ? (
+                  remoteAreaName(l.remote_area_class)
+                ) : (
+                  <Text size="sm" c="dimmed">
+                    None
+                  </Text>
+                ),
+            },
+            {
               key: 'people',
               header: 'Tied to',
               align: 'right',
@@ -310,6 +324,7 @@ export default function LocationsPage() {
                           lng: l.lng,
                           radiusM: l.radius_m,
                           active: l.active,
+                          remoteAreaClass: l.remote_area_class ?? null,
                         })
                       }
                       aria-label="Edit"
@@ -516,6 +531,15 @@ export default function LocationsPage() {
                 </Anchor>
               ) : null}
             </Group>
+            <Select
+              label="Remote area"
+              description="The Income Tax Rules class of this site. People placed at its branch get the remote area deduction for their days there."
+              data={REMOTE_AREA_CLASSES}
+              value={form.remoteAreaClass ?? null}
+              onChange={(v) => setForm({ ...form, remoteAreaClass: v })}
+              clearable
+              placeholder="None"
+            />
             <Switch label="Active" checked={form.active} onChange={(e) => setForm({ ...form, active: e.currentTarget.checked })} />
             <Group justify="flex-end">
               <Button variant="default" onClick={() => setForm(null)}>

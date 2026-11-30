@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { Hub } from '../components/Hub';
 
 const TeamTodayPage = lazy(() => import('./manager/TeamTodayPage'));
+const AttendanceSummaryPage = lazy(() => import('./manager/AttendanceSummaryPage'));
 const ContractorsOverviewPage = lazy(() => import('./contractors/OverviewPage'));
 const ContractorPaymentsPage = lazy(() => import('./contractors/PaymentsPage'));
 const ContractorDirectoryPage = lazy(() => import('./contractors/DirectoryPage'));
@@ -30,6 +31,8 @@ const OptimumCitPage = lazy(() => import('./payroll/compliance/OptimumCitPage'))
 const OpeningBalancesPage = lazy(() => import('./payroll/compliance/OpeningBalancesPage'));
 const HeldPayPage = lazy(() => import('./payroll/compliance/HeldPayPage'));
 const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
+const SalaryAttendancePage = lazy(() => import('./payroll/SalaryAttendancePage'));
+const LeaveTimeDashboardPage = lazy(() => import('./attendance/LeaveTimeDashboardPage'));
 const SettingsPage = lazy(() => import('./hr/SettingsPage'));
 const ShiftsPage = lazy(() => import('./hr/ShiftsPage'));
 const HolidaysPage = lazy(() => import('./hr/HolidaysPage'));
@@ -73,6 +76,7 @@ const LocationsPage = lazy(() => import('./field/LocationsPage'));
 const PeopleDirectoryPage = lazy(() => import('./people/PeopleDirectoryPage'));
 const OrgChartPage = lazy(() => import('./people/OrgChartPage'));
 const OrgStructurePage = lazy(() => import('./people/OrgStructurePage'));
+const ReportingPage = lazy(() => import('./people/ReportingPage'));
 const WorkforceSetupPage = lazy(() => import('./people/WorkforceSetupPage'));
 const ChangeRequestsPage = lazy(() => import('./people/ChangeRequestsPage'));
 const MyDocumentsPage = lazy(() => import('./documents/MyDocumentsPage'));
@@ -100,6 +104,7 @@ const EngageFeedPage = lazy(() => import('./engage/EngageFeedPage'));
 const SurveysPage = lazy(() => import('./engage/SurveysPage'));
 const AttendanceIssuesPage = lazy(() => import('./attendance-tools/AttendanceIssuesPage'));
 const LatePenaltiesPage = lazy(() => import('./attendance-tools/LatePenaltiesPage'));
+const RemoteFlexiPage = lazy(() => import('./attendance/RemoteFlexiPage'));
 const AttendanceUploadPage = lazy(() => import('./attendance-tools/AttendanceUploadPage'));
 const PunchQuarantinePage = lazy(() => import('./attendance-tools/PunchQuarantinePage'));
 const SuggestionsPage = lazy(() => import('./engage/SuggestionsPage'));
@@ -151,6 +156,8 @@ export function AttendanceHub() {
     <Hub
       pages={[
         { path: '/attendance', element: <TeamTodayPage /> },
+        { path: '/attendance/summary', element: <AttendanceSummaryPage /> },
+        { path: '/attendance/dashboard', element: <LeaveTimeDashboardPage /> },
         { path: '/attendance/from-home', element: <RemoteCheckinsPage /> },
         { path: '/attendance/exceptions', element: <ExceptionsPage /> },
         { path: '/attendance/time-requests', element: <TimeRequestsPage /> },
@@ -163,6 +170,7 @@ export function AttendanceHub() {
         { path: '/attendance/kiosks', element: <KiosksPage /> },
         { path: '/attendance/issues', element: <AttendanceIssuesPage /> },
         { path: '/attendance/penalties', element: <LatePenaltiesPage /> },
+        { path: '/attendance/remote', element: <RemoteFlexiPage /> },
         { path: '/attendance/upload', element: <AttendanceUploadPage /> },
         { path: '/attendance/fix', element: <FixPunchPage /> },
         { path: '/attendance/quarantine', element: <PunchQuarantinePage /> },
@@ -200,6 +208,7 @@ export function PayrollHub() {
         { path: '/payroll/optimum-cit', element: <OptimumCitPage /> },
         { path: '/payroll/held-pay', element: <HeldPayPage /> },
         { path: '/payroll/no-shift', element: <NoShiftReportPage /> },
+        { path: '/payroll/salary-attendance', element: <SalaryAttendancePage /> },
         { path: '/payroll/opening-balances', element: <OpeningBalancesPage /> },
         { path: '/payroll/rules', element: <RulesPage /> },
       ]}
@@ -324,6 +333,7 @@ export function EngageHub() {
 export const EMPLOYEES_HUB_PATHS = [
   '/employees',
   '/employees/structure',
+  '/employees/reporting',
   '/employees/workforce',
   '/employees/onboarding',
   '/employees/exits',
@@ -337,6 +347,7 @@ export function EmployeesHub() {
       pages={[
         { path: '/employees', element: <EmployeesPage /> },
         { path: '/employees/structure', element: <OrgStructurePage /> },
+        { path: '/employees/reporting', element: <ReportingPage /> },
         { path: '/employees/workforce', element: <WorkforceSetupPage /> },
         { path: '/employees/onboarding', element: <OnboardingPage /> },
         { path: '/employees/exits', element: <ExitsPage /> },

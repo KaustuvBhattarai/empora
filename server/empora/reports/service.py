@@ -21,6 +21,7 @@ from rest_framework import serializers
 
 from engines.bs_calendar import bs_month_bounds
 
+from empora.attendance.daily import day_details
 from empora.attendance.repo import latest_days
 from empora.company_settings.fields import JsonBool, JsonString, StrictSerializer
 from empora.core.audit import audit
@@ -33,7 +34,10 @@ from empora.db.models import (
     PunchEvent, SalaryAssignment, SavedReport,
 )
 
+from . import attendance_deduction, attendance_summary
 from .adhoc import AdhocDefinitionIn, build_adhoc_query, datasets as adhoc_datasets, parse_definition, plain_dict
+from .attendance_deduction import deduction_fields
+from .attendance_summary import summary_fields
 from .csv import Table, to_fixed, cols, hours, npt_hhmm, table_response
 
 
@@ -56,6 +60,8 @@ RegisterQuery = query_serializer('RegisterQuery', {'bsYear': serializers.Integer
                                                    'bsMonth': serializers.IntegerField(min_value=1, max_value=12),
                                                    'employeeId': serializers.UUIDField(required=False),
                                                    **_placement_fields()})
+SummaryQuery = query_serializer('SummaryQuery', summary_fields(_placement_fields()))
+DeductionQuery = query_serializer('DeductionQuery', deduction_fields(_placement_fields()))
 PunchAuditQuery = query_serializer('PunchAuditQuery', {'from': IsoDateField(), 'to': IsoDateField(),
                                                        'employeeId': serializers.UUIDField()})
 
@@ -105,6 +111,10 @@ def placed_in(cid: str, q: dict, *, ref: str = 'employee_id', on=None, on_ref: s
 
 
 DAY_FIELDS = ('status', 'first_in', 'last_out', 'worked_min', 'late_min', 'early_min', 'ot_min', 'flags')
+# RigoHR's names for the day type and the attendance source (Daily Attendance, AT-7).
+DAY_TYPE_LABEL = {'working': 'Working Day', 'weekly_off': 'Weekly Off', 'holiday': 'Holiday'}
+SOURCE_LABEL = {'device': 'Device', 'web': 'Web', 'mobile': 'Mobile', 'kiosk': 'Kiosk', 'field': 'Out Attendance',
+                'time_request': 'Time Request'}
 
 
 def _flag(kind: str) -> Q:
@@ -120,22 +130,42 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'daily':
         q = _q(DateQuery, query)
         d = q['date']
-        people = (Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE).filter(team(user, 'id'))
-                  .filter(placed_in(cid, q, ref='pk', on=d))
-                  .annotate(branch_name=placement(d, 'branch__name_en')).order_by('emp_code')
-                  .values('id', 'emp_code', 'name_en', 'name_ne', 'branch_name'))
-        on_day = {r.pop('employee_id'): r for r in days.filter(local_date=d).values('employee_id', *DAY_FIELDS)}
+        people = list(Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE).filter(team(user, 'id'))
+                      .filter(placed_in(cid, q, ref='pk', on=d))
+                      .annotate(branch_name=placement(d, 'branch__name_en'), department=placement(d, 'org_unit__name_en'))
+                      .order_by('emp_code').values('id', 'emp_code', 'name_en', 'name_ne', 'branch_name', 'department',
+                                                   'designation'))
+        on_day = {r.pop('employee_id'): r for r in days.filter(local_date=d).values('employee_id', *DAY_FIELDS, 'shift_id')}
+        # RigoHR Daily Attendance columns (AT-7): shift and office time, day type, leave, early in / late out, breaks and
+        # where each check-in and check-out came from.
+        details = day_details(cid, d, {e['id']: on_day.get(e['id']) or {} for e in people})
         out = []
         for e in people:
-            v = on_day.get(e['id']) or dict.fromkeys(DAY_FIELDS)
+            v = on_day.get(e['id']) or dict.fromkeys((*DAY_FIELDS, 'shift_id'))
+            v.pop('shift_id', None)
+            x = details.get(e['id'], {})
             out.append({'emp_code': e['emp_code'], 'name_en': e['name_en'], 'name_ne': e['name_ne'], 'branch': e['branch_name'],
+                        'department': e['department'], 'designation': e['designation'],
                         **v, 'status': v['status'] or 'NotComputed', 'arrival': npt_hhmm(v['first_in']),
                         'departure': npt_hhmm(v['last_out']), 'worked_hours': hours(v['worked_min']),
                         'ot_hours': hours(v['ot_min']),
-                        'flags': json.dumps(v['flags'] if v['flags'] is not None else [], separators=(',', ':'), ensure_ascii=False)})
+                        'flags': json.dumps(v['flags'] if v['flags'] is not None else [], separators=(',', ':'), ensure_ascii=False),
+                        'shift': x.get('shift_name') or x.get('shift_code'), 'office_time': x.get('office_time'),
+                        'day_type': DAY_TYPE_LABEL.get(x.get('day_type')), 'event': x.get('leave_type'),
+                        'early_in_min': x.get('early_in_min') or 0, 'late_out_min': x.get('late_out_min') or 0,
+                        'break_out': npt_hhmm(x.get('break_out')), 'break_in': npt_hhmm(x.get('break_in')),
+                        'in_source': SOURCE_LABEL.get(x.get('in_source')), 'out_source': SOURCE_LABEL.get(x.get('out_source')),
+                        'in_place': x.get('in_place'), 'out_place': x.get('out_place'),
+                        'in_note': x.get('in_note'), 'out_note': x.get('out_note')})
         return Table(cols(('emp_code', 'Emp code'), ('name_en', 'Name'), ('branch', 'Branch'), ('status', 'Status'),
                           ('arrival', 'Arrival'), ('departure', 'Departure'), ('worked_hours', 'Worked (h)'),
-                          ('late_min', 'Late (min)'), ('early_min', 'Early out (min)'), ('ot_hours', 'OT (h)'), ('flags', 'Flags')),
+                          ('late_min', 'Late (min)'), ('early_min', 'Early out (min)'), ('ot_hours', 'OT (h)'), ('flags', 'Flags'),
+                          ('department', 'Department'), ('designation', 'Job title'), ('shift', 'Shift'),
+                          ('office_time', 'Office time'), ('day_type', 'Day type'), ('event', 'Event'),
+                          ('early_in_min', 'Early in (min)'), ('late_out_min', 'Late out (min)'), ('break_out', 'Break out'),
+                          ('break_in', 'Break in'), ('in_source', 'Check-in source'), ('out_source', 'Check-out source'),
+                          ('in_place', 'In location/IP'), ('out_place', 'Out location/IP'), ('in_note', 'Check-in note'),
+                          ('out_note', 'Check-out note')),
                      out, f"daily-{q['date']}")
 
     if name == 'register':
@@ -307,11 +337,22 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
                           ('signature', 'Signature')),
                      out, f"punches-{q['employeeId']}")
 
+    if name in ('attendance-matrix', 'attendance-periodic'):
+        # RigoHR's Attendance Summary and Periodic Attendance Summary (AT-9).
+        q = _q(SummaryQuery, query)
+        build = attendance_summary.matrix if name == 'attendance-matrix' else attendance_summary.periodic
+        return build(cid, user, q, days, team=team, placed_in=placed_in)
+
+    if name == 'attendance-deduction':
+        # RigoHR's Attendance Deduction (AT-5): ABS and LWP of this month (CM) and carried from the last (PM).
+        _require(user, 'hr')
+        return attendance_deduction.report(cid, user, _q(DeductionQuery, query), days, team=team, placed_in=placed_in)
+
     raise NotFoundError('not found')
 
 
 ATTENDANCE_REPORTS = ('daily', 'register', 'ot', 'late-early', 'leave-balances', 'headcount', 'exceptions-summary',
-                      'devices', 'punch-audit')
+                      'devices', 'punch-audit', 'attendance-matrix', 'attendance-periodic', 'attendance-deduction')
 
 
 # ---------------------------------------------------------------- ad-hoc report builder (HR)

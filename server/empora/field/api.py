@@ -127,12 +127,12 @@ def locations(request):
 
 
 @extend_schema(request=s.FieldLocationIn, responses=dict)
-@api_view(['PUT', 'DELETE'])
+@api_view(['PUT', 'PATCH', 'DELETE'])
 @authentication_classes(AUTH)
 def location(request, id):
     if request.method == 'DELETE':
         return Response(services.delete_location(request.user, id))
-    return Response(services.update_location(request.user, id, request.data))
+    return Response(services.update_location(request.user, id, request.data, partial=request.method == 'PATCH'))
 
 
 @extend_schema(responses=dict)

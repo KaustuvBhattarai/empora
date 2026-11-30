@@ -25,7 +25,8 @@ def test_field_hr_shapes(demo, login_as):
     assert hr.put(f"/field/staff/{demo['sita']}", {'fieldWork': True, 'locationIds': [loc.body['id']]}).body == {'ok': True}
 
     locs = hr.get('/field/locations').body['locations']
-    assert set(locs[0]) == {'id', 'name', 'address', 'branch_id', 'branch_name', 'lat', 'lng', 'radius_m', 'active', 'employee_ids'}
+    assert set(locs[0]) == {'id', 'name', 'address', 'branch_id', 'branch_name', 'lat', 'lng', 'radius_m', 'active', 'employee_ids',
+                            'remote_area_class'}
     assert locs[0]['lat'] == 27.7172 and isinstance(locs[0]['lng'], float) and locs[0]['radius_m'] == 150
     assert locs[0]['employee_ids'] == [demo['sita']] and locs[0]['active'] is True and locs[0]['address'] is None
 

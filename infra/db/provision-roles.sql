@@ -117,7 +117,8 @@ BEGIN
   -- reset links are marked used or revoked, never removed (docs/security/remediation/account-recovery.md).
   FOR r IN SELECT to_regclass(v.t) AS rel
              FROM (VALUES ('public.holiday_calendar'), ('public.holiday_adjustment'),
-                          ('public.bs_calendar_correction'), ('public.password_reset_token')) AS v(t)
+                          ('public.bs_calendar_correction'), ('public.password_reset_token'),
+                          ('public.flexi_settlement')) AS v(t)
            WHERE to_regclass(v.t) IS NOT NULL
   LOOP
     EXECUTE format('REVOKE DELETE ON %s FROM %I', r.rel, app);

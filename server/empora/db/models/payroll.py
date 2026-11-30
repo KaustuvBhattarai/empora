@@ -179,6 +179,8 @@ class PayrollPeriod(models.Model):
     end_ad = models.DateField()
     days = models.SmallIntegerField()
     attendance_locked_at = models.DateTimeField(blank=True, null=True)
+    # RigoHR's "Check for ABS / UPL till" (AT-4): attendance is locked up to this day; later days are carried.
+    attendance_cutoff = models.DateField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -517,3 +519,47 @@ class TaxDeclarationRequest(models.Model):
 
     def __str__(self):
         return f'TaxDeclarationRequest {self.id}'
+
+
+class AttendanceCarry(models.Model):
+    """A day after a period's attendance cut-off (AT-4): paid as worked in that period; the next regular run counts its
+    loss of pay as the previous period's (settled_run) and locks it."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='attendance_carries')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='attendance_carries')
+    local_date = models.DateField()
+    from_period = models.ForeignKey(PayrollPeriod, models.DO_NOTHING, related_name='attendance_carries')
+    settled_run = models.ForeignKey(PayrollRun, models.DO_NOTHING, related_name='attendance_carries', blank=True, null=True)
+    settled_at = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'attendance_carry'
+
+    def __str__(self):
+        return f'AttendanceCarry {self.employee_id} {self.local_date}'
+
+
+class AttendanceReopen(models.Model):
+    """One employee's attendance re-opened in a run that is not locked (AT-4), until attendance is locked again."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='attendance_reopens')
+    run = models.ForeignKey(PayrollRun, models.DO_NOTHING, related_name='attendance_reopens')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='attendance_reopens')
+    reason = models.TextField()
+    reopened_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='attendance_reopens',
+                                    db_column='reopened_by', blank=True, null=True)
+    reopened_at = models.DateTimeField(db_default=Now())
+    relocked_at = models.DateTimeField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'attendance_reopen'
+
+    def __str__(self):
+        return f'AttendanceReopen {self.run_id} {self.employee_id}'

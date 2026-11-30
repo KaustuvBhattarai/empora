@@ -128,6 +128,7 @@ export function describe(item) {
         s.punch_time ? `, ${str(s.punch_direction).toLowerCase() === 'in' ? 'clock-in' : 'clock-out'} at ${fmtTime(str(s.punch_time))}` : ''
       }`;
       if (s.reason) d.quote = str(s.reason);
+      if (s.over_limit) d.notes.push('Over the remote work limit');
       break;
     }
     case 'ot_request':
@@ -217,6 +218,10 @@ export function describe(item) {
       if (s.kind === 'manual_punch') {
         d.title = `Manual ${str(s.direction).toLowerCase() === 'in' ? 'clock-in' : 'clock-out'} for ${str(s.employeeName ?? 'an employee')}`;
         d.when = `${fmtDateShort(s.localDate)} at ${str(s.time ?? '')}`;
+      } else if (s.kind === 'void_punch') {
+        // Removing a wrong punch (AT-24, RigoHR's Delete attendance).
+        d.title = `Remove a ${str(s.direction).toLowerCase() === 'in' ? 'clock-in' : 'clock-out'} for ${str(s.employeeName ?? 'an employee')}`;
+        d.when = `${fmtDateShort(s.localDate)} at ${str(s.time ?? '')}`;
       } else d.title = `Attendance upload${s.filename ? ` ${str(s.filename)}` : ''}`;
       d.facts.push(
         `${Number(s.rows ?? 0)} rows, ${Number(s.employees ?? 0)} people, ${Number(s.days ?? 0)} dates, entered by ${str(s.requestedBy ?? 'HR')}`,
@@ -256,6 +261,9 @@ export function describe(item) {
       else d.facts.push('Open Details to see the request.');
     }
   }
+  // Filed for the person by someone else: their manager, HR or a named proxy (CH-15, CH-16).
+  if (s.filedBy && ['leave_request', 'regularisation_request', 'ot_request'].includes(item.objectType))
+    d.facts.push(`Filed by ${str(s.filedBy)}`);
   return d;
 }
 

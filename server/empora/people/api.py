@@ -17,7 +17,7 @@ from empora.core.api import SameOriginAuthentication
 from empora.files.store import stored_file_response
 
 from . import service as svc
-from .serializers import AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, PolicyIn, UnitIn
+from .serializers import AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, MyTeamQuery, PolicyIn, UnitIn
 
 OK = {'ok': True}
 _REVEAL = OpenApiParameter('reveal', str, required=False, description="'1' shows encrypted numbers in full (HR, audited)")
@@ -40,6 +40,53 @@ class DirectoryView(ApiView):
         """Active people: ?search=&orgUnitId=&branchId=&joinedWithin=&limit=&offset=, with `total` (all that match)
         and `more` (another page follows)."""
         return Response(svc.directory_page(request.user, request.query_params.dict()))
+
+
+class MyTeamView(ApiView):
+    @extend_schema(operation_id='people_my_team', parameters=[MyTeamQuery], responses=dict)
+    def get(self, request):
+        """The people the signed-in manager manages: ?view=direct|branch|department&q=, with the count of each view
+        and their own manager's card (CH-16)."""
+        from .team import my_team
+        return Response(my_team(request.user, request.query_params.dict()))
+
+
+class ReportingView(ApiView):
+    @extend_schema(operation_id='people_reporting', responses=dict)
+    def get(self, request):
+        """Managers and reporting (CH-7): ?tab=with|without|managers&q=&branchId=&orgUnitId=&managerId=, with the count
+        of each tab. HR."""
+        from .reporting import listing
+        return Response(listing(request.user, request.query_params.dict()))
+
+
+class ReportingBulkView(ApiView):
+    @extend_schema(operation_id='people_reporting_bulk', request=dict, responses=dict)
+    def post(self, request):
+        """{employeeIds, managerId or null, effectiveDate, note}: 202 {pending, requestId} while it waits for a second
+        HR user (maker-checker on), else 200 {applied}."""
+        from .reporting import bulk
+        code, body = bulk(request.user, request.data)
+        return Response(body, status=code)
+
+
+class ReportingReplaceView(ApiView):
+    @extend_schema(operation_id='people_reporting_replace', request=dict, responses=dict)
+    def post(self, request):
+        """{fromManagerId, toManagerId, effectiveDate, note}: everyone reporting to one manager moves to another."""
+        from .reporting import replace
+        code, body = replace(request.user, request.data)
+        return Response(body, status=code)
+
+
+class ReportingUploadView(ApiView):
+    @extend_schema(operation_id='people_reporting_upload', request=dict, responses=dict)
+    def post(self, request):
+        """{csv, check}: employee_code, manager_code, effective_from. A file with any problem writes nothing (400 with
+        the rows); check=true only checks."""
+        from .reporting import upload
+        code, body = upload(request.user, request.data)
+        return Response(body, status=code)
 
 
 class SummaryView(ApiView):
@@ -174,6 +221,39 @@ class ChangeRequestProofView(ApiView):
                    responses={(200, 'application/octet-stream'): bytes})
     def get(self, request, id):
         return stored_file_response(svc.request_proof(request.user, id), download=request.query_params.get('download') == '1')
+
+
+# ---------------------------------------------------------------- access authority (CH-15)
+
+class ProxiesView(ApiView):
+    @extend_schema(operation_id='people_proxies', responses=dict)
+    def get(self, request, id):
+        """Who can file requests for this person (HR)."""
+        from .proxies import list_proxies
+        return Response(list_proxies(request.user, id))
+
+    @extend_schema(operation_id='people_proxy_add', request=dict, responses=dict)
+    def post(self, request, id):
+        """{proxyEmployeeId, scopes, fromDate, toDate}."""
+        from .proxies import add_proxy
+        return _created(add_proxy(request.user, id, request.data))
+
+
+class ProxyView(ApiView):
+    @extend_schema(operation_id='people_proxy_remove', responses=dict)
+    def delete(self, request, id, proxy_id):
+        """Access stops at once."""
+        from .proxies import remove_proxy
+        remove_proxy(request.user, id, proxy_id)
+        return Response(OK)
+
+
+class MyProxiedView(ApiView):
+    @extend_schema(operation_id='me_proxied', responses=dict)
+    def get(self, request):
+        """The people the signed-in person may file requests for today, with what they may file."""
+        from .proxies import proxied
+        return Response(proxied(request.user))
 
 
 # ---------------------------------------------------------------- one person

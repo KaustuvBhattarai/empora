@@ -33,12 +33,37 @@ export const employees = {
 export const attendance = {
   days: (employeeId, from, to) => get('/attendance/days', { employeeId, from, to }),
   punches: (employeeId, from, to) => get('/attendance/punches', { employeeId, from, to }),
+  // RigoHR's Delete attendance (AT-24): 201 removed, or 202 {pending, message} when a second HR user must approve.
+  voidPunch: (punchId, reason) => post(`/attendance/punches/${punchId}/void`, { reason }),
   recompute: (employeeId, localDate) => post('/attendance/recompute', { employeeId, localDate }),
   recomputeRange: (employeeIds, from, to) => post('/attendance/recompute-range', { employeeIds, from, to }),
   exceptions: (from, to, status, filter) => get('/attendance/exceptions', { from, to, status, filter }),
   // Recalculate chosen (employee, day) pairs in one request: [{ employeeId, localDate }].
   recomputeDays: (days) => post('/attendance/recompute-days', { days }),
-  today: (date, opts) => get('/attendance/today', { date }, opts),
+  // filters: { branchId, orgUnitId, employeeId, source } (RigoHR Daily Attendance, AT-7).
+  today: (date, opts, filters) => get('/attendance/today', { date, ...filters }, opts),
+};
+
+// Remote and hybrid work, and flexi settlement (AT-22; RigoHR Remote work settings, Remote employees, Remote requests
+// and Flexi settlement).
+export const remote = {
+  categories: () => get('/attendance/remote/categories'),
+  createCategory: (b) => post('/attendance/remote/categories', b),
+  updateCategory: (id, b) => patch(`/attendance/remote/categories/${id}`, b),
+  deleteCategory: (id) => del(`/attendance/remote/categories/${id}`),
+  assignments: (q) => get('/attendance/remote/assignments', q),
+  assign: (b) => post('/attendance/remote/assignments', b),
+  unassign: (id) => del(`/attendance/remote/assignments/${id}`),
+  requests: (q) => get('/attendance/remote/requests', q),
+  // The work-from-home form: the person's category on the day and the requests used against its limits.
+  me: (date, employeeId) => get('/attendance/remote/me', { date, employeeId }),
+};
+
+export const flexi = {
+  calculate: (bsYear, bsMonth) => get('/attendance/flexi/settlement', { bsYear, bsMonth }),
+  post: (b) => post('/attendance/flexi/settlement', b),
+  history: (bsYear, bsMonth) => get('/attendance/flexi/settlement/history', { bsYear, bsMonth }),
+  reverse: (id, reason) => post(`/attendance/flexi/settlement/${id}/reverse`, { reason }),
 };
 
 export const punch = {
@@ -120,9 +145,10 @@ export const ot = {
 };
 
 export const shifts = {
-  list: () => get('/shifts'),
+  list: (q) => get('/shifts', q),
   create: (b) => post('/shifts', b),
   update: (id, b) => patch(`/shifts/${id}`, b),
+  versions: (id) => get(`/shifts/${id}/versions`),
   remove: (id) => del(`/shifts/${id}`),
   assign: (employeeId, shiftId, from) => post('/shifts/assign', { employeeId, shiftId, from }),
   workCategory: (q) => get('/shifts/assignments', q),
@@ -215,6 +241,9 @@ export const notifications = {
 
 export const dashboard = {
   executive: () => get('/dashboard/executive'),
+  // RigoHR's Leave & Time dashboard (AT-16): date is today, yesterday or the day before.
+  leaveTime: (date) => get('/dashboard/leave-time', date ? { date } : undefined),
+  whereabout: (employeeId) => get('/dashboard/whereabout', { employeeId }),
   me: () => get('/dashboard/me'),
 };
 
@@ -271,7 +300,11 @@ export const payroll = {
   bonusRun: (b) => post('/payroll/runs/bonus', b),
   run: (id) => get(`/payroll/runs/${id}`),
   preflight: (id) => post(`/payroll/runs/${id}/preflight`),
-  lockAttendance: (id) => post(`/payroll/runs/${id}/lock-attendance`),
+  // cutoff: RigoHR's "Check for ABS / UPL till" (AT-4); without it the whole period locks.
+  lockAttendance: (id, cutoff) => post(`/payroll/runs/${id}/lock-attendance`, cutoff ? { cutoff } : undefined),
+  attendanceGrid: (id, q) => get(`/payroll/runs/${id}/attendance-grid`, q),
+  attendanceGridCsv: (id) => download(`/payroll/runs/${id}/attendance-grid?format=csv`, `salary-attendance-${id}.csv`),
+  reopenAttendance: (id, employeeId, reason) => post(`/payroll/runs/${id}/attendance/${employeeId}/reopen`, { reason }),
   missingDays: (id) => post(`/payroll/runs/${id}/missing-days`),
   inputs: (id) => get(`/payroll/runs/${id}/inputs`),
   addInputs: (id, inputs) => post(`/payroll/runs/${id}/inputs`, { inputs }),

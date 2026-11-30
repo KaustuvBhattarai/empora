@@ -6,6 +6,7 @@ import { people } from '../api/people';
 import { createBody, editBody, offDays, toForm } from '../lib/employeeForm';
 import { fmtAd } from '../lib/format';
 import { PROBATION_HINT } from '../lib/labour';
+import { REMOTE_AREA_CLASSES, remoteAreaName } from '../lib/remoteArea';
 import { toast } from '../lib/toast';
 import { DateField } from './BsDatePicker';
 import { EmployeePicker } from './EmployeePicker';
@@ -378,10 +379,15 @@ export function EmployeeForm({
         />
         <Select
           label="Remote area class"
+          description={
+            initial?.site_remote_area_class
+              ? `${remoteAreaName(initial.site_remote_area_class)} from the work site. Payroll uses the site's class for the days there.`
+              : undefined
+          }
           value={d.remoteAreaClass ?? null}
           error={fb.errors.remoteAreaClass}
           onChange={s('remoteAreaClass')}
-          data={['A', 'B', 'C', 'D'].map((c) => ({ value: c, label: `Class ${c}` }))}
+          data={REMOTE_AREA_CLASSES.map((c) => ({ value: c.value, label: `Class ${c.label}` }))}
           clearable
         />
         <Select

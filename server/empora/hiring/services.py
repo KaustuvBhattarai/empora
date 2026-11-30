@@ -41,6 +41,7 @@ from empora.files.store import attach_file, delete_file, read_file
 from empora.integrations.hooks import HireEvent, on_candidate_hired, run_hire_hooks  # noqa: F401  (re-exported)
 from empora.notifications.service import notify, user_id_for_employee
 from empora.people import labour
+from empora.shifts.services import default_shift_id
 from empora.workflow.service import DecisionContext, cancel_workflow, register_handler, register_summariser, start_workflow
 
 from . import serializers as S
@@ -1363,8 +1364,10 @@ def hire(user: AuthUser, app_id: str, body: dict) -> str:
             employee_id=emp_id, valid=DateRange(date.fromisoformat(join_date), None), branch_id=b.get('branchId') or job['branch_id'],
             org_unit_id=b['orgUnitId'] if 'orgUnitId' in b else job['org_unit_id'],
             manager_id=b['managerId'] if 'managerId' in b else job['hiring_manager_id'], employment_type=b['employmentType'])
-        if b.get('shiftId'):
-            ShiftAssignment.objects.create(employee_id=emp_id, shift_id=b['shiftId'], valid=DateRange(date.fromisoformat(join_date), None))
+        # Without a shift, the company's default shift (RigoHR "Default Shift", AT-12) from the join date.
+        shift_id = b.get('shiftId') or default_shift_id(company_id)
+        if shift_id:
+            ShiftAssignment.objects.create(employee_id=emp_id, shift_id=shift_id, valid=DateRange(date.fromisoformat(join_date), None))
         stages = job['stages']
         App.objects.filter(pk=app['id']).update(status=App.Status.HIRED, stage=stages[-1], furthest_stage=len(stages) - 1,
                                                 hired_employee_id=emp_id, closed_at=Now(), stage_changed_at=Now())

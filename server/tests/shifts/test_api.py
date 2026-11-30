@@ -37,7 +37,9 @@ def test_shift_crud_answers_like_the_ts_routes(api, demo):
     sid = r.json()['id']
     s = hr('get', f'/{sid}').json()['shift']
     assert s['crosses_midnight'] is True and s['late_out_window_min'] == 360 and s['pairing_mode'] == 'alternating'
-    assert hr('patch', f'/{sid}', {'graceInMin': 7}).json() == {'ok': True, 'recomputeQueued': 0}
+    patched = hr('patch', f'/{sid}', {'graceInMin': 7}).json()
+    # AT-12: new rules are an office time version from today; the reply says what is recalculated.
+    assert (patched['ok'], patched['recomputeQueued'], patched['recalculated'], patched['locked']) == (True, 0, 0, 0)
     assert Shift.objects.get(pk=sid).grace_in_min == 7
     assert hr('delete', f'/{sid}').json() == {'ok': True}
     assert hr('get', f'/{sid}').status_code == 404 and hr('get', f'/{sid}').json() == {'error': 'shift not found'}

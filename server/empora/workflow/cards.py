@@ -103,11 +103,18 @@ def card(item: dict) -> dict:
         main = f"{_cap(kind)} on {fmt_date_short(s.get('local_date'))}{punch}"
         if s.get('reason'):
             extra.append(_q(s['reason']))
+        if s.get('over_limit'):
+            # Past the remote category's weekly or monthly limit (AT-22): shown, not refused.
+            extra.append(('Over the remote work limit', 'warn'))
     elif t == 'attendance_change_request':
         # Hand-entered attendance past the day's limits, waiting for a second person (attendance_tools.second_approval).
         if s.get('kind') == 'manual_punch':
             d = 'clock-in' if str(s.get('direction') or '').lower() == 'in' else 'clock-out'
             main = f"Manual {d} for {s.get('employeeName') or 'an employee'} on {fmt_date_short(s.get('localDate'))} at {s.get('time') or ''}"
+        elif s.get('kind') == 'void_punch':
+            d = 'clock-in' if str(s.get('direction') or '').lower() == 'in' else 'clock-out'
+            main = (f"Remove a {d} for {s.get('employeeName') or 'an employee'} on {fmt_date_short(s.get('localDate'))} "
+                    f"at {s.get('time') or ''}")
         else:
             main = f"Attendance upload {s.get('filename') or ''}".strip()
         extra.append(f"{s.get('rows') or 0} rows, {s.get('employees') or 0} people, {s.get('days') or 0} dates")
@@ -213,6 +220,9 @@ def card(item: dict) -> dict:
     else:
         import json
         main = format_html('<span class="hj-muted">{}</span>', json.dumps(s, default=str))
+    if s.get('filedBy') and t in ('leave_request', 'regularisation_request', 'ot_request'):
+        # Filed for the person by someone else: their manager, HR or a named proxy (CH-15, CH-16).
+        extra.append(f"Filed by {s['filedBy']}")
     if item.get('routing'):
         extra.append(('. '.join(item['routing']), 'warn'))
     out_extra = [x if isinstance(x, tuple) else (x, None) for x in extra]

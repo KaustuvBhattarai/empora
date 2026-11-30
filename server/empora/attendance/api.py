@@ -14,8 +14,10 @@ from empora.core.auth import MODULE_ROLES, AuthUser, assert_manages, company_id_
 from empora.core.clock import npt_today
 from empora.core.errors import BadRequestError, ForbiddenError
 from empora.core.validation import IsoDateField, plain, validate
-from empora.db.models import AttendanceDay, Employee, EmployeeAssignment, FieldVisit, PunchEvent, PunchPhoto, WorkBreak
+from empora.db.models import (AttendanceDay, Employee, EmployeeAssignment, FieldVisit, Location, PunchEvent, PunchPhoto,
+                              WorkBreak)
 
+from .daily import SOURCES, day_details, source_group
 from .repo import from_ms, latest_days, local_dates_window
 from .service import INLINE_RECOMPUTE_MAX, date_range, enqueue_recompute, list_days, recompute_day
 
@@ -42,7 +44,13 @@ ExceptionsIn = _serializer('ExceptionsIn', {'from': IsoDateField(), 'to': IsoDat
                                             'filter': serializers.ChoiceField(EXCEPTION_FILTERS, required=False)})
 RecomputeDaysIn = _serializer('RecomputeDaysIn', {
     'days': serializers.ListField(child=RecomputeIn(), min_length=1, max_length=500)})
-TodayIn = _serializer('TodayIn', {'date': IsoDateField()})
+TodayIn = _serializer('TodayIn', {
+    'date': IsoDateField(),
+    # RigoHR Daily Attendance filters (AT-7): branch, department (with the units below it), employee and source.
+    'branchId': serializers.UUIDField(required=False), 'orgUnitId': serializers.UUIDField(required=False),
+    'employeeId': serializers.UUIDField(required=False),
+    'source': serializers.ChoiceField(SOURCES, required=False),
+    'status': serializers.CharField(required=False, trim_whitespace=False)})
 
 # Flags that make a day an exception besides being Incomplete or Absent.
 EXCEPTION_FLAGS = ('OTCapExceeded', 'OTPreapprovalMissing', 'UnpairedPunch', 'AutoClockOut')
@@ -106,13 +114,28 @@ def superseded():
 
 
 def punches(user: AuthUser, query: dict) -> list[dict]:
-    """Raw punches someone may see (their own, their team's, or anyone's for the attendance team)."""
+    """Raw punches someone may see (their own, their team's, or anyone's for the attendance team). Each says where it
+    came from (`source_group`, RigoHR's source), its place or address, its note and site flags (AT-7); a punch a
+    correction replaced is `superseded`, and a removal (source 'void', AT-24) names the punch it removed."""
     q = plain(validate(EmployeeRangeIn, query))
     assert_manages(user, q['employeeId'], 'attendance')
-    return list(PunchEvent.objects.filter(employee_id=q['employeeId'], local_date__range=(q['from'], q['to']))
+    rows = list(PunchEvent.objects.filter(employee_id=q['employeeId'], local_date__range=(q['from'], q['to']))
                 .annotate(superseded=superseded()).order_by('punched_at')
                 .values('id', 'punched_at', 'local_date', 'direction', 'verify_mode', 'source', 'device_sn', 'supersedes_id',
-                        'superseded'))
+                        'superseded', 'raw'))
+    loc_ids = {str(r['raw']['locationId']) for r in rows if isinstance(r['raw'], dict) and r['raw'].get('locationId')}
+    names = {str(i): n for i, n in Location.objects.for_company(company_id_of(user)).filter(pk__in=loc_ids)
+             .values_list('id', 'name')}
+    for r in rows:
+        raw = r.pop('raw')
+        raw = raw if isinstance(raw, dict) else {}
+        r['source_group'] = source_group(r['source'])
+        r['place'] = names.get(str(raw.get('locationId'))) if raw.get('locationId') else (raw.get('ip') or None)
+        r['note'] = raw.get('reason') or raw.get('note') or None
+        r['on_site'] = raw.get('inside') is True
+        r['off_site'] = 'OutsideLocation' in (raw.get('flags') or [])
+        r['removed'] = r['source'] == 'void'
+    return rows
 
 
 def _team(user: AuthUser, company_wide: bool, on_date, employee='employee_id') -> Q:
@@ -170,14 +193,15 @@ def exceptions(user: AuthUser, query: dict) -> dict:
             'truncated': len(rows) > EXCEPTIONS_MAX}
 
 
-DAY_KEYS = ('status', 'first_in', 'last_out', 'late_min', 'worked_min', 'flags')
+DAY_KEYS = ('status', 'first_in', 'last_out', 'late_min', 'worked_min', 'flags', 'early_min', 'shift_id')
 
 
 def today(user: AuthUser, query: dict) -> dict:
     """Team Today: everyone's latest status for one date. The attendance team and executives see the company; a
     manager sees the people they manage and themselves."""
     _require(user, *MODULE_ROLES['attendance'], 'manager', 'executive')
-    q = validate(TodayIn, query)
+    from empora.reports.service import placed_in, placement
+    q = plain(validate(TodayIn, query))
     d = q['date']
     cid = company_id_of(user)
     company_wide = has_module(user, 'attendance') or has_role(user, 'executive')
@@ -191,7 +215,9 @@ def today(user: AuthUser, query: dict) -> dict:
     open_minutes = Cast(Floor(Extract(Now() - F('started_at'), 'epoch') / Value(60)), IntegerField())
     people = (Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE)
               .filter(_team(user, company_wide, d, employee='pk'))
-              .annotate(
+              .filter(placed_in(cid, q, ref='pk', on=d))
+              .filter(**({'pk': q['employeeId']} if q.get('employeeId') else {}))
+              .annotate(branch_name=placement(d, 'branch__name_en'), department=placement(d, 'org_unit__name_en'),
                   remote_punch=Exists(day_punches.annotate(remote=KT('raw__remote')).filter(remote='true')),
                   photo_id=Subquery(PunchPhoto.objects.filter(**here, image_enc__isnull=False).order_by('punched_at')
                                     .values('id')[:1]),
@@ -202,15 +228,24 @@ def today(user: AuthUser, query: dict) -> dict:
                                        .order_by(ExpressionWrapper(Q(ended_at__isnull=True), output_field=BooleanField()).desc(),
                                                  '-started_at').values('place')[:1]))
               .order_by('emp_code')
-              .values('id', 'emp_code', 'name_en', 'name_ne', 'remote_punch', 'photo_id', 'on_break', 'break_min', 'field_place'))
+              .values('id', 'emp_code', 'name_en', 'name_ne', 'remote_punch', 'photo_id', 'on_break', 'break_min', 'field_place',
+                      'branch_name', 'department', 'designation'))
+    people = list(people)
+    details = day_details(cid, d, {p['id']: day.get(p['id']) or {} for p in people})
     rows = []
     for p in people:
         v = day.get(p['id']) or {}
+        more = details.get(p['id'], {})
+        if q.get('source') and q['source'] not in more.get('sources', ()):
+            continue
+        if q.get('status') and v.get('status') != q['status']:
+            continue
         rows.append({'employee_id': p['id'], 'emp_code': p['emp_code'], 'name_en': p['name_en'], 'name_ne': p['name_ne'],
-                     **{k: v.get(k) for k in DAY_KEYS},
+                     **{k: v.get(k) for k in DAY_KEYS if k != 'shift_id'},
                      'remote': v.get('status') == AttendanceDay.Status.WFH or p['remote_punch'],
                      'photo_id': p['photo_id'], 'on_break': p['on_break'], 'break_min': p['break_min'],
-                     'field_place': p['field_place']})
+                     'field_place': p['field_place'], 'branch': p['branch_name'], 'department': p['department'],
+                     'designation': p['designation'], **more})
     return {'date': d, 'rows': rows}
 
 

@@ -23,7 +23,7 @@ from engines.attendance import NPT_OFFSET_MIN
 
 from empora.core import clock
 from empora.core.audit import audit
-from empora.core.auth import MODULE_ROLES, AuthUser, company_id_of, has_module, has_role, manages
+from empora.core.auth import MODULE_ROLES, AuthUser, company_id_of, has_module, has_role, manages, via_proxy
 from empora.core.bsdate import bs_label
 from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from empora.core.scoping import is_uuid
@@ -186,7 +186,7 @@ def create_request(user: AuthUser, body: dict) -> dict:
     company_id = company_id_of(user)
     assert_employee(user, employee_id)
     if on_behalf:
-        assert_manages(user, employee_id, 'attendance')
+        assert_manages(user, employee_id, 'attendance', scope='attendance')
     kind = b['kind']
     if kind == Kind.MISSED_PUNCH and (not b.get('punchTime') or not b.get('punchDirection')):
         raise BadRequestError('punchTime and punchDirection are required for a missed punch')
@@ -228,20 +228,29 @@ def create_request(user: AuthUser, body: dict) -> dict:
                             'ask HR to correct it in a later pay run')
     if requests.filter(employee_id=employee_id, local_date=b['localDate'], kind=kind, status=Status.PENDING).exists():
         raise ConflictError('a pending request of this kind already exists for that day')
+    # Work from home under a remote category (AT-22): none is needed on a remote default day, and one past the weekly
+    # or monthly limit is flagged for the approver.
+    category_id, over_limit = None, False
+    if kind == Kind.WFH:
+        from empora.attendance.remote import check_request
+        category_id, over_limit = check_request(company_id, employee_id, b['localDate'])
 
     state = Status.PENDING
     with transaction.atomic():
         rr = RegularisationRequest.objects.create(
             employee_id=employee_id, local_date=b['localDate'], kind=kind, punch_time=punch_at,
             punch_direction=b.get('punchDirection'), shift_id=b.get('shiftId'), reason=b['reason'],
-            attachment_key=b.get('attachmentKey'), created_by_id=user.id)
+            attachment_key=b.get('attachmentKey'), created_by_id=user.id, remote_category_id=category_id,
+            over_limit=over_limit)
         rid = str(rr.pk)
         inst = start_workflow(company_id=company_id, object_type=OBJECT_TYPE, object_id=rid, employee_id=employee_id,
                               title='Attendance correction to approve',
-                              body=f"{kind_label(kind)} on {bs_label(b['localDate'])}: {b['reason']}")
+                              body=f"{kind_label(kind)} on {bs_label(b['localDate'])}: {b['reason']}"
+                                   + (' (over the remote work limit)' if over_limit else ''))
         RegularisationRequest.objects.filter(pk=rr.pk).update(workflow_instance_id=inst['id'])
         audit('create', 'regularisation_request', actor_id=user.id, row_id=rid,
-              after={**b, 'employeeId': employee_id, 'onBehalf': on_behalf})
+              after={**b, 'employeeId': employee_id, 'onBehalf': on_behalf,
+                     **({'asProxy': True} if on_behalf and via_proxy(user, employee_id, 'attendance') else {})})
         # HR fixing a punch on behalf of a worker is approved immediately but still leaves a signed action (plan §3 "Fix punch (audited)").
         if is_hr and on_behalf and kind == Kind.MISSED_PUNCH:
             state = act(instance_id=inst['id'], user=user, decision='approve', reason='fixed by HR on behalf of the employee')
@@ -369,7 +378,8 @@ def flush_offline_punch(user: AuthUser, body: dict) -> dict:
 # ---------------------------------------------------------------- helpers for the pages
 
 def shift_options(company_id: str) -> list[dict]:
-    """Shifts of the company for the 'Shift worked' select: '<name or code>, HH:MM to HH:MM'."""
+    """Shifts of the company for the 'Shift worked' select: '<name or code>, HH:MM to HH:MM'. Archived shifts are left
+    out (AT-12)."""
     return [{'id': str(s['id']), 'label': f"{s['name_en'] or s['code']}, {s['start_time']:%H:%M} to {s['end_time']:%H:%M}"}
-            for s in Shift.objects.for_company(company_id).order_by('code').values('id', 'code', 'name_en', 'start_time',
-                                                                                  'end_time')]
+            for s in Shift.objects.for_company(company_id).filter(archived_at__isnull=True).order_by('code')
+            .values('id', 'code', 'name_en', 'start_time', 'end_time')]

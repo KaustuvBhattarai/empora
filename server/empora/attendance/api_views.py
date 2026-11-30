@@ -48,6 +48,15 @@ class PunchesView(_Api):
         return Response({'punches': api.punches(request.user, request.query_params.dict())})
 
 
+class PunchVoidView(_Api):
+    @extend_schema(operation_id='attendance_punch_void', request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+                   summary='Remove a wrong punch (RigoHR Delete attendance), with a reason')
+    def post(self, request, punch_id):
+        from .void import void_punch
+        status, body = void_punch(request.user, punch_id, request.data)
+        return Response(body, status=status)
+
+
 class ExceptionsView(_Api):
     @extend_schema(operation_id='attendance_exceptions', parameters=[api.ExceptionsIn], responses=OpenApiTypes.OBJECT)
     def get(self, request):
@@ -58,3 +67,92 @@ class TodayView(_Api):
     @extend_schema(operation_id='attendance_today', parameters=[api.TodayIn], responses=OpenApiTypes.OBJECT, summary='Team Today')
     def get(self, request):
         return Response(api.today(request.user, request.query_params.dict()))
+
+
+# ---------------------------------------------------------------- remote work and flexi settlement (AT-22)
+
+def _obj(operation_id, summary):
+    return extend_schema(operation_id=operation_id, request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT, summary=summary)
+
+
+class RemoteCategoriesView(_Api):
+    @_obj('attendance_remote_categories', 'Remote and hybrid categories (RigoHR Remote work settings)')
+    def get(self, request):
+        from .remote import categories
+        return Response(categories(request.user))
+
+    @_obj('attendance_remote_category_create', 'Add a remote category')
+    def post(self, request):
+        from .remote import create_category
+        return Response(create_category(request.user, request.data), status=201)
+
+
+class RemoteCategoryView(_Api):
+    @_obj('attendance_remote_category_update', 'Change a remote category')
+    def patch(self, request, category_id):
+        from .remote import update_category
+        return Response(update_category(request.user, category_id, request.data))
+
+    @_obj('attendance_remote_category_delete', 'Remove an unused remote category')
+    def delete(self, request, category_id):
+        from .remote import delete_category
+        return Response(delete_category(request.user, category_id))
+
+
+class RemoteAssignmentsView(_Api):
+    @_obj('attendance_remote_assignments', 'Who is in which remote category, with history (RigoHR Remote employees)')
+    def get(self, request):
+        from .remote import assignments
+        return Response(assignments(request.user, request.query_params.dict()))
+
+    @_obj('attendance_remote_assign', 'Put people in a remote category from a date')
+    def post(self, request):
+        from .remote import assign
+        return Response(assign(request.user, request.data), status=201)
+
+
+class RemoteAssignmentView(_Api):
+    @_obj('attendance_remote_unassign', 'End a remote category assignment (or remove one that has not started)')
+    def delete(self, request, assignment_id):
+        from .remote import remove_assignment
+        return Response(remove_assignment(request.user, assignment_id))
+
+
+class RemoteRequestsView(_Api):
+    @_obj('attendance_remote_requests', 'Work-from-home requests with category and the over-the-limit flag')
+    def get(self, request):
+        from .remote import requests
+        return Response(requests(request.user, request.query_params.dict()))
+
+
+class RemoteMeView(_Api):
+    @_obj('attendance_remote_me', "A person's remote category on a day and the requests used against its limits")
+    def get(self, request):
+        from .remote import me
+        return Response(me(request.user, request.query_params.dict()))
+
+
+class FlexiSettlementView(_Api):
+    @_obj('attendance_flexi_settlement', 'Calculate the flexi settlement of a BS month')
+    def get(self, request):
+        from .flexi import calculate
+        return Response(calculate(request.user, request.query_params.dict()))
+
+    @_obj('attendance_flexi_settlement_post', 'Post the flexi settlement of a BS month (once per person)')
+    def post(self, request):
+        from .flexi import post
+        return Response(post(request.user, request.data), status=201)
+
+
+class FlexiSettlementHistoryView(_Api):
+    @_obj('attendance_flexi_settlement_history', 'Posted and reversed flexi settlements of a BS month')
+    def get(self, request):
+        from .flexi import history
+        return Response(history(request.user, request.query_params.dict()))
+
+
+class FlexiSettlementReverseView(_Api):
+    @_obj('attendance_flexi_settlement_reverse', 'Reverse a posted flexi settlement, with a reason')
+    def post(self, request, settlement_id):
+        from .flexi import reverse
+        return Response(reverse(request.user, settlement_id, request.data))

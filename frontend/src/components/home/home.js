@@ -74,6 +74,7 @@ export function dayTone(day, todayIso) {
   switch (working ? 'Working' : day.status) {
     case 'Present':
     case 'WFH':
+    case 'Travel':
     case 'HalfDay':
     case 'Working':
       return Number(day.late_min) > 0 ? 'late' : 'present';

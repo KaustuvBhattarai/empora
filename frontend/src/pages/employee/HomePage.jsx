@@ -2,7 +2,14 @@ import { Anchor, Button, Grid, Group, Modal, Paper, Skeleton, Stack, Text, Texta
 import { IconCamera, IconClockEdit, IconHome, IconLogin2, IconLogout2 } from '@tabler/icons-react';
 import { useEffect, useId, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { attendance as attApi, dashboard as dashApi, punch as punchApi, regularisation as regApi, shifts as shiftApi } from '../../api';
+import {
+  attendance as attApi,
+  dashboard as dashApi,
+  punch as punchApi,
+  regularisation as regApi,
+  remote as remoteApi,
+  shifts as shiftApi,
+} from '../../api';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { PageHeader } from '../../components/PageHeader';
@@ -17,6 +24,7 @@ import { MonthCalendar } from '../../components/home/MonthCalendar';
 import { TodayCard } from '../../components/home/TodayCard';
 import { useI18n } from '../../i18n';
 import { addDays, fmtDateLong, fmtTime, greeting, minutesToHm, relativeTime, todayNpt } from '../../lib/format';
+import { usageNote } from '../../lib/remoteFlexi';
 import { toast } from '../../lib/toast';
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
@@ -156,6 +164,9 @@ export default function HomePage() {
   const [wfhDate, setWfhDate] = useState(todayNpt());
   const [wfhReason, setWfhReason] = useState('');
   const [wfhBusy, setWfhBusy] = useState(false);
+  // The person's remote category on the day (AT-22): a default day needs no request; the limits show what is used.
+  const wfhRule = useQuery(() => remoteApi.me(wfhDate), [wfhDate, wfhOpen], { enabled: wfhOpen && !!wfhDate });
+  const wfhNote = usageNote(wfhRule.data);
   const [camera, setCamera] = useState(null);
   const [viewPhoto, setViewPhoto] = useState(null);
   const [now, setNow] = useState(() => Date.now());
@@ -550,6 +561,11 @@ export default function HomePage() {
             Ask your manager to approve a day at home. Once approved you can clock in from home that day, and the day counts as worked.
           </Text>
           <DateField label="Day" value={wfhDate} onChange={setWfhDate} minDate={todayNpt()} maxDate={addDays(todayNpt(), 60)} required />
+          {wfhNote ? (
+            <Text size="sm" c={wfhRule.data?.defaultDay ? undefined : 'dimmed'}>
+              {wfhNote}
+            </Text>
+          ) : null}
           <Textarea
             label="Reason"
             placeholder="For example: waiting for a delivery, feeling unwell but able to work"
@@ -565,7 +581,7 @@ export default function HomePage() {
             </Button>
             <Button
               loading={wfhBusy}
-              disabled={!wfhDate || wfhReason.trim().length < 3}
+              disabled={!wfhDate || wfhReason.trim().length < 3 || !!wfhRule.data?.defaultDay}
               onClick={async () => {
                 setWfhBusy(true);
                 try {

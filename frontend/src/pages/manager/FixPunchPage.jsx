@@ -1,6 +1,7 @@
 import { Alert, Button, Group, Input, Paper, SegmentedControl, SimpleGrid, Stack, Textarea, TextInput } from '@mantine/core';
 import { IconClock, IconInfoCircle } from '@tabler/icons-react';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { punch as punchApi, regularisation as regApi } from '../../api';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
@@ -16,8 +17,10 @@ const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** Fix a punch on behalf of a worker. HR entries are applied immediately (audited); managers raise a request. */
 export default function FixPunchPage() {
   const { hasRole } = useAuth();
-  const [employeeId, setEmployeeId] = useState(null);
-  const [date, setDate] = useState(todayNpt());
+  // "Fix time" on a day (Who's in) opens this page with the person and the date filled in.
+  const [params] = useSearchParams();
+  const [employeeId, setEmployeeId] = useState(params.get('employeeId') || null);
+  const [date, setDate] = useState(/^\d{4}-\d{2}-\d{2}$/.test(params.get('date') ?? '') ? params.get('date') : todayNpt());
   const [time, setTime] = useState('18:00');
   const [direction, setDirection] = useState('out');
   const [reason, setReason] = useState('');

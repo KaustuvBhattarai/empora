@@ -56,7 +56,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Managers and Reporting",
-                "plan": "CH-7",
+                "to": "/employees/reporting",
                 "desc": "Lists who reports to whom and changes managers for many employees at once.",
                 "keywords": [
                   "reporting line",
@@ -830,8 +830,8 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Dashboard",
-                "to": "/attendance",
-                "desc": "Who is in today, late, absent or on leave.",
+                "to": "/attendance/dashboard",
+                "desc": "At work, on leave, absent, on travel and on holiday for today, yesterday or the day before.",
                 "keywords": [
                   "leave and time dashboard",
                   "today"
@@ -869,8 +869,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Attendance Summary",
-                "to": "/reports?report=register",
-                "desc": "Each employee's day codes across a month.",
+                "to": "/attendance/summary",
+                "desc": "Each employee's day codes or in and out times across a period, with head-count by day.",
                 "keywords": [
                   "calendar",
                   "register"
@@ -878,8 +878,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Periodic Attendance Summary",
-                "to": "/reports?report=late",
-                "desc": "Late, early, absent and half days per employee over a period.",
+                "to": "/attendance/summary?tab=periodic",
+                "desc": "Present, leave, absent, travel, late and early days, averages and short or excess hours per employee.",
                 "keywords": [
                   "period summary"
                 ]
@@ -903,7 +903,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Attendance Deduction",
-                "plan": "AT-5",
+                "to": "/reports?report=attendance-deduction",
                 "desc": "Absent and unpaid leave days deducted from pay, per month.",
                 "keywords": [
                   "upl",
@@ -948,7 +948,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Remote requests",
-                "plan": "AT-22",
+                "to": "/attendance/remote?tab=requests",
                 "desc": "Requests to work remotely, with days covered and days over the limit.",
                 "keywords": [
                   "wfh request"
@@ -956,7 +956,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Flexi settlement",
-                "plan": "AT-22",
+                "to": "/attendance/remote?tab=flexi",
                 "desc": "Settle flexi-shift hours by carrying, deducting leave or requesting overtime.",
                 "keywords": [
                   "flexi"
@@ -1033,8 +1033,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Salary Attendance",
-                "to": "/attendance/exceptions",
-                "desc": "Finalise each employee's attendance before it goes to payroll.",
+                "to": "/payroll/salary-attendance",
+                "desc": "Each employee's day codes, loss of pay and cut-off for a pay run; re-open one employee.",
                 "keywords": [
                   "salary attendance",
                   "lock attendance"
@@ -1300,7 +1300,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Remote work",
-                "plan": "AT-22",
+                "to": "/attendance/remote",
                 "desc": "Remote and hybrid categories, limits and check-in channels.",
                 "keywords": [
                   "remote work settings"

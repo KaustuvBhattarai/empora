@@ -113,9 +113,18 @@ describe('visibleNav per role', () => {
 
   it('adds the team pages for a manager, without the attendance-admin ones', () => {
     const m = menu(ROLE.manager);
+    // My team (CH-16): managers and heads with an employee record; HR without one and plain employees do not see it.
+    expect(m['my-team']).toEqual(['/me/team']);
+    expect(menu(ROLE.hr)['my-team']).toBeUndefined();
+    expect(guardFor('/me/team')).toEqual({ team: true });
+    // A named proxy (CH-15) without the manager role files requests for their people there too.
+    const proxy = accessContext({ id: 'u', roles: ['employee'], employeeId: 'e1', actsFor: true }, allOn, {});
+    expect(menu(proxy)['my-team']).toEqual(['/me/team']);
+    expect(allows({ team: true }, ROLE.employee)).toBe(false);
     // Overtime: a line manager decides their team's pre-approvals and overtime slips.
     expect(m.attendance).toEqual([
       '/attendance',
+      '/attendance/summary',
       '/attendance/from-home',
       '/attendance/visits',
       '/attendance/issues',
@@ -145,6 +154,7 @@ describe('visibleNav per role', () => {
       '/relations/devices',
       '/attendance/kiosks',
       '/settings/locations',
+      '/attendance/remote',
       '/attendance/penalties',
       '/attendance/upload',
     ]);
@@ -159,17 +169,17 @@ describe('visibleNav per role', () => {
 
   it('shows each specialist only their own area', () => {
     const p = menu(ROLE.payroll);
-    expect(p.payroll).toHaveLength(9); // includes Employees without a shift (SEC-C-05) and labour cost by cost centre
+    expect(p.payroll).toHaveLength(10); // includes Employees without a shift (SEC-C-05), labour cost by cost centre and Salary attendance
     expect(p['payroll-setup']).toEqual(['/payroll/structures', '/payroll/allowances', '/payroll/opening-balances', '/payroll/rules']);
     expect(p.employees).toBeUndefined();
     expect(p.attendance).toBeUndefined();
 
     const a = menu(ROLE.attendance);
-    expect(a.attendance).toHaveLength(9); // includes Punch review (SEC-B-05) and Time requests
+    expect(a.attendance).toHaveLength(10); // includes Punch review (SEC-B-05), Time requests and the Leave & time dashboard
     expect(a.leave).toEqual(['/leave', '/leave/history', '/leave/balances', '/leave/policies', '/leave/year-end']);
     expect(a.schedules).toEqual(['/attendance/rosters', '/attendance/rotations', '/attendance/timesheets', '/attendance/projects']);
     // Shifts, terminals, phones and locations are HR-only routes (/settings, /relations): not offered.
-    expect(a['attendance-setup']).toEqual(['/attendance/kiosks', '/attendance/penalties', '/attendance/upload']);
+    expect(a['attendance-setup']).toEqual(['/attendance/kiosks', '/attendance/remote', '/attendance/penalties', '/attendance/upload']);
     expect(a.payroll).toBeUndefined();
 
     expect(Object.keys(menu(ROLE.recruiter))).toContain('hiring');

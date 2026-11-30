@@ -20,7 +20,7 @@ LIST_KEYS = {'id', 'employee_id', 'email', 'name', 'roles', 'status', 'last_logi
              'can_reset_password'}
 # toUser(): the AuthUser shape
 AUTH_USER_KEYS = {'id', 'companyId', 'employeeId', 'email', 'name', 'roles', 'mustChangePassword', 'twoFactorEnabled',
-                  'mustSetUpTwoFactor'}
+                  'mustSetUpTwoFactor', 'actsFor'}
 # UPDATE ... RETURNING id, email, name, roles, status, employee_id
 PATCH_KEYS = {'id', 'email', 'name', 'roles', 'status', 'employee_id'}
 

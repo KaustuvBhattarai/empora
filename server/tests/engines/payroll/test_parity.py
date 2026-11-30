@@ -20,6 +20,17 @@ from engines.payroll.numeric import Decimal, js_str, to_fixed
 
 FIXTURES = Path(__file__).parent.parent.parent / 'parity' / 'fixtures'
 
+# The fixtures were recorded with remote area D at Rs 10,000 and no class E. The shipped amounts now follow the Income
+# Tax Rules 2059 (D Rs 20,000, E Rs 10,000; AT-19), so the recorded cases are replayed with the amounts they were
+# recorded with, and the engine still has to match them exactly.
+RECORDED_REMOTE_AREA = {'A': '50000', 'B': '40000', 'C': '30000', 'D': '10000'}
+SHIPPED_REMOTE_AREA = {'A': '50000', 'B': '40000', 'C': '30000', 'D': '20000', 'E': '10000'}
+RECORDED_DEDUCTIONS = {**DEFAULT_RULES['tax.deductions'], 'remoteArea': RECORDED_REMOTE_AREA}
+
+
+def recorded_rules(fy):
+    return {**rules_for_fy(fy), 'tax.deductions': RECORDED_DEDUCTIONS}
+
 
 def load(name):
     path = FIXTURES / f'payroll_{name}.json'
@@ -52,7 +63,7 @@ def unpack(inp):
     if out['components'] == 'DEFAULT':
         out['components'] = DEFAULT_COMPONENTS
     if isinstance(out['rules'], dict) and '$rulesForFy' in out['rules']:
-        out['rules'] = rules_for_fy(out['rules']['$rulesForFy'])
+        out['rules'] = recorded_rules(out['rules']['$rulesForFy'])
     return out
 
 
@@ -69,7 +80,10 @@ def check(cases, expected_of, actual_of):
 
 def test_defaults():
     ts = load('defaults')
-    assert plain({'DEFAULT_COMPONENTS': DEFAULT_COMPONENTS, 'DEFAULT_RULES': DEFAULT_RULES,
+    assert DEFAULT_RULES['tax.deductions']['remoteArea'] == SHIPPED_REMOTE_AREA
+    assert ts['DEFAULT_RULES']['tax.deductions']['remoteArea'] == RECORDED_REMOTE_AREA
+    shipped = {**DEFAULT_RULES, 'tax.deductions': RECORDED_DEDUCTIONS}
+    assert plain({'DEFAULT_COMPONENTS': DEFAULT_COMPONENTS, 'DEFAULT_RULES': shipped,
                   'TAX_SCHEDULE_2082': TAX_SCHEDULE_2082, 'TAX_SCHEDULE_2083': TAX_SCHEDULE_2083}) == ts
 
 
@@ -129,7 +143,7 @@ _DECIMAL_FIELDS = ('monthTaxable', 'recurringTaxable', 'futureOneOffs', 'ytdTaxa
 
 def _tax_input(inp):
     t = {**inp, 'schedule': TAX_SCHEDULE_2082 if inp['schedule'] == 2082 else TAX_SCHEDULE_2083,
-         'deductions': DEFAULT_RULES['tax.deductions']}
+         'deductions': RECORDED_DEDUCTIONS}
     for k in _DECIMAL_FIELDS:
         if k in t:
             t[k] = D(t[k])

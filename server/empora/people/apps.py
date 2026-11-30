@@ -8,4 +8,7 @@ class PeopleConfig(AppConfig):
     def ready(self):
         # Profile change requests are decided in the approval inbox: wire the handler and the inbox summary.
         from .change_requests import register
+        from .proxies import register as register_proxies
         register()
+        # Requests filed by a named proxy (Access authority, CH-15) are never put to that proxy to decide.
+        register_proxies()

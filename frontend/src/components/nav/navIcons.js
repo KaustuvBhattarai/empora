@@ -47,6 +47,7 @@ export const NAV_ICONS = {
   approvals: IconListCheck,
   group: IconBuildingSkyscraper,
   myAttendance: IconCalendarStats,
+  myTeam: IconUsersGroup,
   timeOff: IconBeach,
   timesheet: IconHourglass,
   payslips: IconReceipt2,

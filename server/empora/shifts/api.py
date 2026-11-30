@@ -18,7 +18,7 @@ from .serializers import (
     AdjustmentDismissIn, AdjustmentQueryIn, AdjustmentSettleIn, ApplyDefaultsIn, AssignIn, BsMonthsQueryIn, CalendarQueryIn,
     CopyWeekIn, CorrectionIn, CorrectionPreviewIn, ElectionIn, ElectionQueryIn, HolidayCalendarIn,
     HolidayCancelIn, HolidayIn, HolidayQueryIn, ImportDefaultIn, LocationIn, PublishCalendarIn, PublishIn,
-    RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn, WorkCategoryQueryIn,
+    RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn, ShiftPatchIn, ShiftVersionIn, WorkCategoryQueryIn,
 )
 
 # Any one path segment: the services parse it (z.uuid() answered 400 'Invalid UUID', not 404).
@@ -41,7 +41,9 @@ class ShiftViewSet(viewsets.ViewSet):
 
     @extend_schema(operation_id='api_v1_shifts_list', responses=dict)
     def list(self, request):
-        return Response({'shifts': [_shift_json(r) for r in services.shifts(request.user)]})
+        """?archived=true adds archived shifts (pickers never ask for them)."""
+        archived = request.query_params.get('archived') in ('1', 'true')
+        return Response({'shifts': [_shift_json(r) for r in services.shifts(request.user, include_archived=archived)]})
 
     @extend_schema(request=ShiftIn, responses={201: dict})
     def create(self, request):
@@ -51,9 +53,18 @@ class ShiftViewSet(viewsets.ViewSet):
     def retrieve(self, request, pk=None):
         return Response({'shift': _shift_json(services.get_shift(request.user, pk))})
 
-    @extend_schema(request=ShiftIn(partial=True), responses=dict)
+    @extend_schema(request=ShiftPatchIn(partial=True), responses=dict)
     def partial_update(self, request, pk=None):
         return Response(services.update_shift(request.user, pk, request.data))
+
+    @extend_schema(methods=['GET'], responses=dict)
+    @extend_schema(methods=['POST'], request=ShiftVersionIn, responses={201: dict})
+    @action(detail=True, methods=['get', 'post'])
+    def versions(self, request, pk=None):
+        """The office time history of a shift (GET), or new hours from a date (POST {from, ...})."""
+        if request.method == 'POST':
+            return Response(services.add_shift_version(request.user, pk, request.data), status=status.HTTP_201_CREATED)
+        return Response(services.shift_versions(request.user, pk))
 
     @extend_schema(request=None, responses=dict)
     def destroy(self, request, pk=None):

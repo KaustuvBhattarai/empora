@@ -19,7 +19,10 @@ class TaxInput(TypedDict):
     maritalStatus: Literal['single', 'couple'] | None
     # Remuneration is the only income (female rebate condition, plan §6.6).
     remunerationOnlyIncome: bool
-    remoteAreaClass: Literal['A', 'B', 'C', 'D'] | None
+    remoteAreaClass: Literal['A', 'B', 'C', 'D', 'E'] | None
+    # Days of the fiscal year at each class from the work-site postings, pro-rated (AT-19): {'days': {'A': 123},
+    # 'fyDays': 365}. Absent in the recorded cases, which use remoteAreaClass for the whole year.
+    remoteAreaDays: NotRequired[dict | None]
     disability: bool
     # Taxable pay in this month (earnings + employer retirement contribution if policy includes it).
     monthTaxable: Decimal
@@ -55,6 +58,18 @@ def _fx(v: Decimal) -> str:
     return to_fixed(v, 2)
 
 
+def _remote_area(amounts: dict, cls, by_days: dict | None) -> Decimal:
+    """The remote area deduction: the class's amount for the year, or each class's amount pro-rated by the days of the
+    fiscal year spent at a site of that class. A class the rule version has no amount for deducts nothing."""
+    def amount(c):
+        v = js_get(amounts, c)
+        return D(v) if js_truthy(v) else ZERO
+    if by_days and js_truthy(by_days.get('fyDays')):
+        total = sum((amount(c) * D(n) / D(by_days['fyDays']) for c, n in (by_days.get('days') or {}).items()), ZERO)
+        return paisa(total)
+    return amount(cls) if js_truthy(cls) else ZERO
+
+
 @engine_context
 def compute_tds(t: TaxInput) -> TaxDetail:
     remaining_months = 1 if t['isFinalSettlement'] else max(1, 12 - t['monthIndexInFy'] + 1)
@@ -67,7 +82,7 @@ def compute_tds(t: TaxInput) -> TaxDetail:
     retirement_deduction = (ZERO if t['regime'] == 'none' and annual_retirement.is_zero()
                             else dmin(annual_retirement, D(d['retirementCap']), projected / D(d['retirementDivisor'])))
     insurance = dmin(t['lifePremium'], D(d['lifePremiumCap'])) + dmin(t['healthPremium'], D(d['healthPremiumCap']))
-    remote = D(js_get(d['remoteArea'], t['remoteAreaClass'])) if js_truthy(t['remoteAreaClass']) else ZERO
+    remote = _remote_area(d['remoteArea'], t['remoteAreaClass'], t.get('remoteAreaDays'))
 
     schedule_bands = t['schedule']['bands']
     if not t['isResident']:

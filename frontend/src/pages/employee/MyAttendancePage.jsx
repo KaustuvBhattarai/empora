@@ -227,7 +227,7 @@ export default function MyAttendancePage() {
   const rows = days.data?.days ?? [];
   // One rule per number on the strip; the same rule highlights its days in the calendar.
   const SHOW = {
-    present: (d) => ['Present', 'WFH', 'HalfDay', 'Working'].includes(statusOf(d)),
+    present: (d) => ['Present', 'WFH', 'Travel', 'HalfDay', 'Working'].includes(statusOf(d)),
     late: (d) => d.late_min > 0,
     leave: (d) => ['OnLeave', 'HalfDayLeave'].includes(statusOf(d)),
     absent: (d) => statusOf(d) === 'Absent',

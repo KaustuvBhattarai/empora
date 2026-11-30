@@ -34,7 +34,9 @@ OBJECT_TYPE = 'attendance_change_request'
 LABEL = 'Second person for bulk and manual attendance changes'
 LIMIT_FIELDS = ('rows', 'employees', 'days')
 FIELD_LABEL = {'enabled': 'on', 'rows': 'rows a day', 'employees': 'people a day', 'days': 'attendance dates a day'}
-KIND_LABEL = {'manual_punch': 'Manual punch', 'upload': 'Attendance upload'}
+KIND_LABEL = {'manual_punch': 'Manual punch', 'upload': 'Attendance upload', 'void_punch': 'Punch removal'}
+# The kinds about one punch on one day: the inbox card and the list show the punch.
+ONE_PUNCH = ('manual_punch', 'void_punch')
 Kind = AttendanceChangeRequest.Kind
 Status = AttendanceChangeRequest.Status
 
@@ -127,7 +129,7 @@ def request(*, user: AuthUser, company_id: str, kind: str, payload: dict, reason
     audit('request', OBJECT_TYPE, actor_id=user.id, row_id=str(r.id),
           after={'kind': kind, 'rows': rows, 'employees': len(summary['employeeIds']), 'days': len(summary['dates']),
                  'over': over, 'reason': reason})
-    what = 'This punch' if kind == Kind.MANUAL_PUNCH else 'This upload'
+    what = {Kind.MANUAL_PUNCH: 'This punch', Kind.VOID_PUNCH: 'This removal'}.get(kind, 'This upload')
     return {'pending': True, 'requestId': str(r.id),
             'message': (f'{what} would bring the attendance you entered by hand today to {describe(over, lim)}, so it '
                         'waits for a second HR user to approve it in Approvals. Nothing changes until then.')}
@@ -173,6 +175,9 @@ def _apply(r: AttendanceChangeRequest, approver: str) -> dict:
     if r.kind == Kind.MANUAL_PUNCH:
         from empora.punch.services import apply_manual_punch
         return apply_manual_punch(body=r.payload, **common)
+    if r.kind == Kind.VOID_PUNCH:
+        from empora.attendance.void import apply_void
+        return apply_void(body=r.payload, **common)
     from .services import apply_upload
     return apply_upload(payload=r.payload, **common)
 
@@ -188,7 +193,7 @@ def summarise(inst: dict) -> dict:
            'employees': len(s.get('employeeIds') or []), 'days': len(s.get('dates') or []), 'over': s.get('over') or [],
            'limits': s.get('limits') or {}, 'reason': r['reason'], 'requestedBy': r['requested_by_name']}
     p = r['payload'] or {}
-    if r['kind'] == Kind.MANUAL_PUNCH:
+    if r['kind'] in ONE_PUNCH:
         out.update({'employeeId': p.get('employeeId'), 'localDate': p.get('localDate'), 'time': p.get('time'),
                     'direction': p.get('direction'),
                     'employeeName': Employee.objects.filter(pk=p.get('employeeId')).values_list('name_en', flat=True).first()})
@@ -244,7 +249,7 @@ def change_requests(user: AuthUser, query: dict) -> dict:
                     'employees': len(s.get('employeeIds') or []), 'days': len(s.get('dates') or []),
                     'over': s.get('over') or [], 'filename': p.get('filename'),
                     'punch': ({k: p.get(k) for k in ('employeeId', 'localDate', 'time', 'direction')}
-                              if r['kind'] == Kind.MANUAL_PUNCH else None),
+                              if r['kind'] in ONE_PUNCH else None),
                     'mine': str(r['requested_by_id']) == str(user.id)})
     return {'requests': out, 'limits': limits(company_id_of(user))}
 

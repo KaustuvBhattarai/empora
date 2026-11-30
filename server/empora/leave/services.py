@@ -25,7 +25,7 @@ from engines.bs_calendar import ad_to_bs, fiscal_year, fiscal_year_of
 
 from empora.attendance.service import date_range, enqueue_recompute
 from empora.core.audit import audit
-from empora.core.auth import MODULE_ROLES, AuthUser, assert_not_self, has_module, has_role, is_self, manages
+from empora.core.auth import MODULE_ROLES, AuthUser, assert_not_self, has_module, has_role, is_self, manages, via_proxy
 from empora.core.bsdate import bs_range
 from empora.core.clock import NPT as _NPT
 from empora.core.clock import npt_today as _npt_today
@@ -336,7 +336,7 @@ def _employee_in_company(user: AuthUser, employee_id: str | None) -> dict:
 def get_balances(user: AuthUser, employee_id: str | None = None, as_of: str | None = None) -> dict:
     """GET /leave/balances: {'employeeId', 'balances'}; the employee, their managers and the attendance area."""
     emp = _employee_in_company(user, employee_id)
-    assert_manages(user, emp['id'], 'attendance')
+    assert_manages(user, emp['id'], 'attendance', scope='leave')
     allocate_annual_leave(emp['company_id'], npt_today(), emp['id'])
     return {'employeeId': emp['id'], 'balances': balances(emp, as_of or npt_today())}
 
@@ -369,7 +369,7 @@ def preview(user: AuthUser, query: dict) -> dict:
     """GET /leave/preview: the deduction and the balance after it, before submitting (plan §13.5 computed line)."""
     q = plain(validate(PreviewQueryIn, query))
     emp, t = _emp_and_type(user, q.get('employeeId'), q['leaveTypeId'])
-    assert_manages(user, emp['id'], 'attendance')
+    assert_manages(user, emp['id'], 'attendance', scope='leave')
     policy = leave_policy(emp['company_id'])
     hourly = _hourly_window(q)
     calc = (compute_hourly_leave(emp, t, q['from'], hourly['fromTime'], hourly['toTime'], policy['hourly']) if hourly
@@ -402,7 +402,7 @@ def create_request(user: AuthUser, body: dict) -> dict:
         raise BadRequestError('to must be on or after from')
     emp, t = _emp_and_type(user, b.get('employeeId'), b['leaveTypeId'])
     employee_id = emp['id']
-    assert_manages(user, employee_id, 'attendance')
+    assert_manages(user, employee_id, 'attendance', scope='leave')
     if b.get('override') and is_self(user, employee_id):
         raise ForbiddenError('another HR user must override the worked-day check on your own leave')
     if emp['status'] != Employee.Status.ACTIVE:
@@ -456,7 +456,8 @@ def create_request(user: AuthUser, body: dict) -> dict:
     if not b.get('halfDay') and not hourly and not b.get('override'):
         worked = list(latest_days().filter(employee_id=employee_id, local_date__in=[day(d) for d in calc['workingDays']],
                                            local_date__lt=_npt_today(),
-                                           status__in=(AttendanceDay.Status.PRESENT, AttendanceDay.Status.WFH))
+                                           status__in=(AttendanceDay.Status.PRESENT, AttendanceDay.Status.WFH,
+                                                       AttendanceDay.Status.TRAVEL))
                       .order_by('local_date').values_list('local_date', flat=True))
         if worked:
             who = 'You were' if employee_id == user.employee_id else 'The employee was'
@@ -504,7 +505,8 @@ def create_request(user: AuthUser, body: dict) -> dict:
                               title='Leave request to approve',
                               body=f"{t['name_en']} {when} ({hours_part}{js(days)} day(s)){reason_part}")
         LeaveRequest.objects.filter(pk=lr.pk).update(workflow_instance_id=inst['id'])
-        audit('create', 'leave_request', actor_id=user.id, row_id=request_id, after={**b, 'days': days})
+        audit('create', 'leave_request', actor_id=user.id, row_id=request_id,
+              after={**b, 'days': days, **({'employeeId': employee_id, 'asProxy': True} if via_proxy(user, employee_id, 'leave') else {})})
     return {'id': request_id, 'days': days, 'explanation': calc['explanation'], 'sandwichApplied': calc['sandwichApplied'],
             'bridge': bridge, 'teamOverlap': overlap}
 

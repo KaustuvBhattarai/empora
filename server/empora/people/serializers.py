@@ -174,6 +174,13 @@ class DirectoryQuery(serializers.Serializer):
     offset = serializers.IntegerField(required=False, min_value=0, default=0)
 
 
+class MyTeamQuery(serializers.Serializer):
+    """GET /people/my-team (CH-16): Rigo's Direct subordinates, My branch and My department; the people a named proxy
+    files for (CH-15). Without a view, the first with anyone in it."""
+    view = serializers.ChoiceField(choices=('direct', 'branch', 'department', 'proxied'), required=False)
+    q = opt_text(100)
+
+
 class AnyValueField(serializers.Field):
     """z.any(): anything, including null."""
 

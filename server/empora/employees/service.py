@@ -28,6 +28,8 @@ from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (AppUser, AuditLog, Branch, Designation, Employee, EmployeeAssignment, OrgUnit, Shift,
                               ShiftAssignment)
 
+from empora.shifts.services import default_shift_id
+
 from .filters import EmployeeFilter
 from .serializers import EMPLOYMENT_TYPES, EmployeeIn, EmployeeListQuery  # noqa: F401
 
@@ -283,7 +285,11 @@ def get_employee(user: AuthUser, id_: str) -> dict:
     emp = _public(id_, user.company_id)
     if not emp:
         raise NotFoundError('employee not found')
-    return {**shaped(user, emp), **placement_names(user.company_id, emp)}
+    from empora.core.clock import npt_today
+    from empora.field.remote_area import class_on
+    # The remote area class the person's work-site posting gives them today (AT-19), beside the class on their record.
+    return {**shaped(user, emp), **placement_names(user.company_id, emp),
+            'site_remote_area_class': class_on(user.company_id, str(emp['id']), npt_today())}
 
 
 def placement_names(company_id: str, emp: dict) -> dict:
@@ -357,8 +363,10 @@ def create_employee(user: AuthUser, body: dict) -> str:
         EmployeeAssignment.objects.create(employee_id=id_, valid=DateRange(frm, None), branch_id=b.get('branchId'),
                                           org_unit_id=b.get('orgUnitId'), manager_id=b.get('managerId'),
                                           employment_type=b.get('employmentType', EmployeeAssignment.EmploymentType.REGULAR))
-        if b.get('shiftId'):
-            ShiftAssignment.objects.create(employee_id=id_, shift_id=b['shiftId'], valid=DateRange(frm, None))
+        # Without a shift, the company's default shift (RigoHR "Default Shift", AT-12) from the join date.
+        shift_id = b.get('shiftId') or default_shift_id(company_id)
+        if shift_id:
+            ShiftAssignment.objects.create(employee_id=id_, shift_id=shift_id, valid=DateRange(frm, None))
         if b.get('designation'):
             link_designation(id_)
         details = {**({'designation': b['designation']} if b.get('designation') else {}), **({'grade': b['grade']} if b.get('grade') else {})}
@@ -569,6 +577,8 @@ def import_csv(user: AuthUser, text: str | None, *, dry_run: bool = False) -> tu
     if errors or dry_run:
         return (400 if errors else 200), {'imported': 0, 'valid': len(valid), 'errors': errors}
     imported = 0
+    # Imported people get the company's default shift from their join date (RigoHR "Default Shift", AT-12).
+    default_shift = default_shift_id(company_id)
     with transaction.atomic():
         for b in valid:
             try:
@@ -592,6 +602,8 @@ def import_csv(user: AuthUser, text: str | None, *, dry_run: bool = False) -> tu
             frm = _d(b.get('joinDate')) or npt_today()
             EmployeeAssignment.objects.create(employee_id=id_, valid=DateRange(frm, None),
                                               employment_type=EmployeeAssignment.EmploymentType.REGULAR)
+            if default_shift:
+                ShiftAssignment.objects.create(employee_id=id_, shift_id=default_shift, valid=DateRange(frm, None))
             if b.get('designation'):
                 link_designation(id_)
             details = {**({'designation': b['designation']} if b.get('designation') else {}), **({'grade': b['grade']} if b.get('grade') else {})}

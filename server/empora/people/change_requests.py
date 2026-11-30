@@ -44,7 +44,7 @@ REQUEST_LABEL = {
 
 PROFILE_CHANGE = 'profile_change'
 # HR-raised requests about pay, employment and conduct: hidden from the employee until they take effect.
-HR_ONLY_SECTIONS = ('salary', 'career', 'exit', 'disciplinary', 'calibration')
+HR_ONLY_SECTIONS = ('salary', 'career', 'exit', 'disciplinary', 'calibration', 'reporting')
 # The approval request types of HR actions (workflow.flows.REQUEST_TYPES): one per career kind with an effect, the two
 # kinds of exit, disciplinary decisions and calibration overrides.
 CAREER_REQUEST_KINDS = ('promotion', 'transfer', 'designation_change', 'grade_change', 'manager_change', 'employment_type_change',
@@ -97,6 +97,9 @@ def request_type(section: str, value: dict | None) -> str:
         return 'disciplinary_decision'
     if section == 'calibration':
         return 'calibration_override'
+    if section == 'reporting':
+        # A manager change for many people at once (people.reporting, CH-7).
+        return 'manager_change'
     return PROFILE_CHANGE
 
 
@@ -258,6 +261,9 @@ def _apply(row: ProfileChangeRequest, actor_id: str) -> None:
     elif row.section == 'calibration':
         from empora.performance.reviews import apply_calibration_request
         apply_calibration_request(**common, requested_by=str(row.requested_by_id), request_id=str(row.id))
+    elif row.section == 'reporting':
+        from .reporting import apply_reporting_request
+        apply_reporting_request(**common, requested_by=str(row.requested_by_id), request_id=str(row.id))
     else:
         apply_section(**common, section=row.section, source='change_request', ref_id=str(row.id))
 

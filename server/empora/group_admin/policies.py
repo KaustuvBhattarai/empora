@@ -281,7 +281,7 @@ class Shifts(Section):
     key, label, table = 'shifts', 'Shifts', 'shift'
     FIELDS = ('code', 'name_en', 'name_ne', 'start_time', 'end_time', 'grace_in_min', 'grace_out_min', 'early_in_window_min',
               'late_out_window_min', 'break_minutes', 'half_day_threshold_min', 'absent_threshold_min', 'pairing_mode',
-              'rounding_min', 'rounding_direction', 'half_day_cutoff')
+              'rounding_min', 'rounding_direction', 'half_day_cutoff', 'break_start', 'break_end', 'kind')
 
     def items(self, cid):
         rows = Shift.objects.for_company(cid).order_by('code').values(*self.FIELDS)
@@ -291,9 +291,13 @@ class Shifts(Section):
         return str(Shift.objects.create(company_id=target.company_id, code=item.key, **item.values).pk)
 
     def overwrite(self, target, item):
+        from empora.shifts.versions import push_hours
         qs = Shift.objects.for_company(target.company_id).filter(code=item.key)
+        sid = qs.values_list('pk', flat=True).get()
+        # Pushed hours apply from today as a new office time version; earlier days keep theirs (AT-12).
+        push_hours(sid, item.values)
         qs.update(**item.values)
-        return str(qs.values_list('pk', flat=True).get())
+        return str(sid)
 
 
 # ---------------------------------------------------------------- company settings

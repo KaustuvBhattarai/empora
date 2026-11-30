@@ -33,7 +33,7 @@ from .rates import RateBook
 from .tax import D, q2
 
 Day = AttendanceDay.Status
-FULL_DAY = (Day.PRESENT, Day.WFH, Day.INCOMPLETE)
+FULL_DAY = (Day.PRESENT, Day.WFH, Day.INCOMPLETE, Day.TRAVEL)
 HALF_DAY = (Day.HALF_DAY, Day.HALF_DAY_LEAVE)
 OFF_DAY = (Day.WEEKLY_OFF, Day.HOLIDAY, Day.OFF_SHIFT)
 UNIT = {'day': 'day', 'hour': 'hour'}

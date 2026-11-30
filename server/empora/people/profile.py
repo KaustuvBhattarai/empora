@@ -33,7 +33,7 @@ SECTION_LABEL = {
     'experience': 'Previous employment', 'skills': 'Skills and languages', 'tax': 'Income tax',
     # HR-raised maker-checker requests about pay and employment (change_requests.HR_ONLY_SECTIONS), not profile sections.
     'salary': 'Salary', 'career': 'Job and status', 'exit': 'Exit', 'disciplinary': 'Disciplinary decision',
-    'calibration': 'Calibration override',
+    'calibration': 'Calibration override', 'reporting': 'Reporting lines',
 }
 # Rigo's names for the employee's income tax (Accounts & Tax).
 TAX_MODE_LABEL = {'slab': 'Tax slabs', 'flat': 'Fixed flat tax rate', 'none': 'Do not calculate tax'}

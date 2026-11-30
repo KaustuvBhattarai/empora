@@ -25,6 +25,8 @@ class AttendanceDay(models.Model):
         # Employed, and nothing schedules the working day (no shift assignment, roster row or approved shift change).
         # Payroll pays it only as the company decided (payroll.policy.unscheduledDays; SEC-C-05).
         UNSCHEDULED = 'Unscheduled', 'Unscheduled'
+        # A working day on an approved trip (AT-1; RigoHR "Travel"). Paid.
+        TRAVEL = 'Travel', 'Travel'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='attendance_days')
@@ -94,6 +96,8 @@ class AttendanceChangeRequest(models.Model):
     class Kind(models.TextChoices):
         MANUAL_PUNCH = 'manual_punch', 'Manual punch'
         UPLOAD = 'upload', 'Attendance upload'
+        # Removing a wrong punch (AT-24; RigoHR's Delete attendance).
+        VOID_PUNCH = 'void_punch', 'Remove punch'
 
     class Status(models.TextChoices):
         APPLIED = 'applied', 'Applied'
@@ -309,6 +313,10 @@ class Location(models.Model):
     address = models.TextField(blank=True, null=True)
     active = models.BooleanField(db_default=True)
     created_at = models.DateTimeField(db_default=Now())
+    # RigoHR's work site "Remote Area" (AT-19): the Income Tax Rules class of the site, A (Ka) to E (Nga), or none. The
+    # people placed at its branch get the remote area deduction pro-rated by their days there (field/remote_area.py).
+    remote_area_class = models.TextField(choices=[('A', 'A (Ka)'), ('B', 'B (Kha)'), ('C', 'C (Ga)'), ('D', 'D (Gha)'),
+                                                  ('E', 'E (Nga)')], blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -620,6 +628,10 @@ class RegularisationRequest(models.Model):
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='regularisation_requests_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     decided_at = models.DateTimeField(blank=True, null=True)
+    # A work-from-home request (AT-22): the remote category it was filed under, and whether it went over the category's
+    # weekly or monthly limit (flagged for the approver, not refused).
+    remote_category = models.ForeignKey('RemoteCategory', models.DO_NOTHING, related_name='requests', blank=True, null=True)
+    over_limit = models.BooleanField(db_default=False)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -629,6 +641,113 @@ class RegularisationRequest(models.Model):
 
     def __str__(self):
         return f'RegularisationRequest {self.id}'
+
+
+class RemoteCategory(models.Model):
+    """RigoHR's remote work category (AT-22; attendance/remote.py): remote (every working day) or hybrid (the default
+    days of the week), the limits of requested remote days, and how a remote clock-in works."""
+    class Arrangement(models.TextChoices):
+        REMOTE = 'remote', 'Remote'
+        HYBRID = 'hybrid', 'Hybrid'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('Company', models.DO_NOTHING, related_name='remote_categories')
+    name = models.TextField()
+    arrangement = models.TextField(choices=Arrangement)
+    # Days of the week worked remotely without a request, 0 = Sunday ... 6 = Saturday (hybrid).
+    default_days = ArrayField(models.SmallIntegerField(), db_default=[])
+    weekly_limit = models.SmallIntegerField(blank=True, null=True)
+    monthly_limit = models.SmallIntegerField(blank=True, null=True)
+    # Off: a remote day counts as worked without a clock-in.
+    attendance_required = models.BooleanField(db_default=True)
+    channels = ArrayField(models.TextField(), db_default=['mobile', 'web'])
+    record_location = models.BooleanField(db_default=True)
+    active = models.BooleanField(db_default=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='remote_categories_as_created_by',
+                                   db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'remote_category'
+
+    def __str__(self):
+        return str(self.name)
+
+
+class RemoteAssignment(models.Model):
+    """Who is in which remote category, dated (RigoHR's Remote employees, with history). No overlaps per person."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='remote_assignments')
+    category = models.ForeignKey(RemoteCategory, models.DO_NOTHING, related_name='assignments')
+    valid = DateRangeField()
+    note = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='remote_assignments_as_created_by',
+                                   db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'remote_assignment'
+
+    def __str__(self):
+        return f'RemoteAssignment {self.employee_id} {self.valid}'
+
+
+class FlexiSettlement(models.Model):
+    """One person's flexi hours for a BS month against the target, settled (RigoHR's Flexi settlement; AT-22,
+    attendance/flexi.py): the balance carried, a shortfall deducted as half days of leave, or a surplus raised as
+    overtime. Posted once per person and month; a reversal keeps the row with its reason."""
+    class Action(models.TextChoices):
+        CARRY = 'carry', 'Carry'
+        LEAVE = 'leave', 'Leave'
+        OT = 'ot', 'Overtime'
+        NONE = 'none', 'None'
+
+    class Status(models.TextChoices):
+        POSTED = 'posted', 'Posted'
+        REVERSED = 'reversed', 'Reversed'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('Company', models.DO_NOTHING, related_name='flexi_settlements')
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='flexi_settlements')
+    bs_year = models.SmallIntegerField()
+    bs_month = models.SmallIntegerField()
+    period_start = models.DateField()
+    period_end = models.DateField()
+    target_min = models.IntegerField()
+    worked_min = models.IntegerField()
+    carried_in_min = models.IntegerField(db_default=0)
+    balance_min = models.IntegerField()
+    action = models.TextField(choices=Action)
+    leave_type = models.ForeignKey('empora.LeaveType', models.DO_NOTHING, related_name='flexi_settlements', blank=True, null=True)
+    leave_days = models.DecimalField(max_digits=5, decimal_places=1, db_default=0)
+    leave_ledger = models.ForeignKey('empora.LeaveLedger', models.DO_NOTHING, related_name='flexi_settlements', blank=True,
+                                     null=True)
+    ot_min = models.IntegerField(db_default=0)
+    ot_slip = models.ForeignKey('OtSlip', models.DO_NOTHING, related_name='flexi_settlements', blank=True, null=True)
+    carried_out_min = models.IntegerField(db_default=0)
+    status = models.TextField(choices=Status, db_default='posted')
+    posted_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='flexi_settlements_as_posted_by',
+                                  db_column='posted_by', blank=True, null=True)
+    posted_at = models.DateTimeField(db_default=Now())
+    reversed_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='flexi_settlements_as_reversed_by',
+                                    db_column='reversed_by', blank=True, null=True)
+    reversed_at = models.DateTimeField(blank=True, null=True)
+    reverse_reason = models.TextField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'flexi_settlement'
+
+    def __str__(self):
+        return f'FlexiSettlement {self.employee_id} {self.bs_year}-{self.bs_month}'
 
 
 class WorkBreak(models.Model):

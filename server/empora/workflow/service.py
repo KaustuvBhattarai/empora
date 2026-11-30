@@ -153,7 +153,9 @@ def maker_users(inst: dict, cache: dict | None = None) -> set[str]:
     key = ('makers', inst['id'])
     if cache is not None and key in cache:
         return cache[key]
-    users = {str(u) for u in (fn(inst) or ()) if u}
+    # A rule marked `takes_cache` shares the inbox's cache, so it can load what it needs once for every card.
+    made = fn(inst, cache) if getattr(fn, 'takes_cache', False) else fn(inst)
+    users = {str(u) for u in (made or ()) if u}
     if cache is not None:
         cache[key] = users
     return users
@@ -232,7 +234,7 @@ def npt_today() -> str:
     return _npt_today().isoformat()
 
 
-def assert_manages(user: AuthUser, employee_id: str, area: str | None = None) -> None:
+def assert_manages(user: AuthUser, employee_id: str, area: str | None = None, scope: str | tuple[str, ...] | None = None) -> None:
     """
     Team-scoped access as the TS workflow helper: HR and admin for anyone; `area`'s specialist role; everyone for
     themselves; a manager for the people they manage. ForbiddenError('not allowed to act for this employee')
@@ -250,6 +252,11 @@ def assert_manages(user: AuthUser, employee_id: str, area: str | None = None) ->
         return
     if has_role(user, 'manager') and user.employee_id and is_manager_of(user.employee_id, str(employee_id)):
         return
+    # A named proxy of the employee for this kind of request (Access authority, CH-15).
+    if scope and is_uuid(employee_id):
+        from empora.core.auth import acts_for
+        if acts_for(user, str(employee_id), scope):
+            return
     raise ForbiddenError('not allowed to act for this employee')
 
 
@@ -712,7 +719,7 @@ def _leave_summary(company_id: str, oid: str) -> dict:
     return _leave_summaries(company_id, [oid]).get(str(oid), {})
 
 
-_REG_FIELDS = ('local_date', 'kind', 'punch_time', 'punch_direction', 'shift_id', 'reason')
+_REG_FIELDS = ('local_date', 'kind', 'punch_time', 'punch_direction', 'shift_id', 'reason', 'over_limit')
 _OT_FIELDS = ('local_date', 'requested_min', 'reason')
 
 
@@ -721,6 +728,20 @@ def _rows_by_id(model, company_id: str, ids, fields) -> dict[str, dict]:
         return {}
     return {str(r.pop('pk')): r for r in model.objects.for_company(company_id).filter(pk__in=[as_uuid(i) for i in ids])
             .values('pk', *fields)}
+
+
+_FILED_MODELS = {'leave_request': LeaveRequest, 'regularisation_request': RegularisationRequest, 'ot_request': OtRequest}
+
+
+def _filers(object_type: str, company_id: str, ids) -> dict[str, str]:
+    """Requests filed by someone other than the person they are for (a manager, HR or a named proxy, CH-15/CH-16):
+    {request id: the filer's name}, in one query. The inbox card says who filed it."""
+    model = _FILED_MODELS.get(object_type)
+    if model is None or not ids:
+        return {}
+    return {str(pk): name for pk, name in model.objects.for_company(company_id)
+            .filter(pk__in=[as_uuid(i) for i in ids], created_by__isnull=False)
+            .exclude(created_by__employee_id=F('employee_id')).values_list('pk', 'created_by__name')}
 
 
 def summaries(insts: list[dict]) -> dict[str, dict]:
@@ -733,6 +754,10 @@ def summaries(insts: list[dict]) -> dict[str, dict]:
     batched = {'leave_request': _leave_summaries(cid, of('leave_request')),
                'regularisation_request': _rows_by_id(RegularisationRequest, cid, of('regularisation_request'), _REG_FIELDS),
                'ot_request': _rows_by_id(OtRequest, cid, of('ot_request'), _OT_FIELDS)}
+    for t, found in batched.items():
+        for oid, name in _filers(t, cid, of(t)).items():
+            if oid in found:
+                found[oid]['filedBy'] = name
     out = {}
     for i in insts:
         found = batched.get(i['object_type'])
@@ -766,6 +791,14 @@ def _training_summary(company_id: str, oid: str) -> dict:
 def summarise(inst: dict) -> dict:
     """Object-specific context for the inbox card (plan §13.5 manager inbox card)."""
     t, oid, cid = inst['object_type'], inst['object_id'], inst['company_id']
+    if t in _FILED_MODELS:
+        s = _summarise_one(t, oid, cid, inst)
+        filer = _filers(t, cid, [oid]).get(str(oid))
+        return {**s, 'filedBy': filer} if s and filer else s
+    return _summarise_one(t, oid, cid, inst)
+
+
+def _summarise_one(t: str, oid, cid, inst: dict) -> dict:
     if t == 'leave_request':
         return _leave_summary(cid, oid)
     if t == 'regularisation_request':

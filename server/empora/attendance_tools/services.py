@@ -367,6 +367,8 @@ def attendance_issues(company_id: str, from_: str, to: str, manager_employee_id:
             .filter(_team(manager_employee_id), employee__status=Employee.Status.ACTIVE, local_date__range=(from_, to),
                     local_date__lt=_npt_today())
             .filter(missing | (Q(status=Day.Status.ABSENT) & ~_flagged('HalfDayLeave')))
+            # A day on an approved trip is attendance, not an issue, even with a lone punch (AT-1).
+            .exclude(status=Day.Status.TRAVEL)
             .exclude(Exists(pending_leave)).exclude(Exists(pending_time))
             .annotate(issue=Case(When(missing, then=Value('missing')), default=Value('absent')))
             .order_by('employee__emp_code', 'local_date')

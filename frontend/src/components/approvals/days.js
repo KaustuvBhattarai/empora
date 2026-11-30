@@ -39,7 +39,7 @@ export function requestDays(item) {
     case 'timesheet':
       return range(s.weekStart, s.weekEnd);
     case 'attendance_change_request':
-      return s.kind === 'manual_punch' ? range(s.localDate, s.localDate) : null;
+      return s.kind === 'manual_punch' || s.kind === 'void_punch' ? range(s.localDate, s.localDate) : null;
     default:
       return null;
   }

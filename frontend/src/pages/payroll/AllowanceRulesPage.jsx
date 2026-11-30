@@ -143,15 +143,17 @@ function RuleDrawer({ opened, onClose, onSaved, shifts, categories }) {
  */
 export default function AllowanceRulesPage() {
   const q = useQuery(() => workforce.allowanceRules(), []);
-  const shifts = useQuery(() => shiftApi.list(), []);
+  // Archived shifts still name the rules that use them; only the others are offered for new rules.
+  const shifts = useQuery(() => shiftApi.list({ archived: 'true' }), []);
   const cats = useQuery(() => workforce.categories(), []);
   const [adding, setAdding] = useState(false);
   const [ending, setEnding] = useState(null);
   const [endOn, setEndOn] = useState(todayNpt());
   const [removing, setRemoving] = useState(null);
-  const shiftList = shifts.data?.shifts ?? [];
+  const allShifts = shifts.data?.shifts ?? [];
+  const shiftList = allShifts.filter((s) => !s.archived_at);
   const catList = cats.data?.categories ?? [];
-  const shiftCode = Object.fromEntries(shiftList.map((s) => [s.id, s.code]));
+  const shiftCode = Object.fromEntries(allShifts.map((s) => [s.id, s.code]));
   const catName = Object.fromEntries(catList.map((c) => [c.id, c.name_en]));
   const nightWindow = q.data?.nightWindow;
   const hasNight = (q.data?.rules ?? []).some((r) => r.kind === 'night');

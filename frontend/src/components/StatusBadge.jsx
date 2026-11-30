@@ -19,6 +19,8 @@ const MAP = {
   WeeklyOff: { tone: 'neutral', label: 'Weekly off' },
   Incomplete: { tone: 'warning', label: 'Missing punch' },
   WFH: { tone: 'info', label: 'Work from home' },
+  // A working day on an approved trip (RigoHR's Daily Attendance status "Travel"); paid.
+  Travel: { tone: 'info', label: 'Travel' },
   OffShift: { tone: 'neutral', label: 'Off shift' },
   Unscheduled: { tone: 'warning', label: 'No shift' },
   Pending: { tone: 'warning', label: 'Pending' },

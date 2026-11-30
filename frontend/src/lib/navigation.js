@@ -24,6 +24,8 @@ const EMPLOYEE = { employee: true };
 const ATTENDANCE_TEAM = { roles: ['manager', ...AREA.attendance] };
 const ATTENDANCE_ADMIN = { roles: AREA.attendance };
 const MANAGER_OR_HR = { roles: ['manager', 'hr'] };
+// My team (CH-16): managers and heads (a head holds the manager role) with an employee record, and named proxies (CH-15).
+const TEAM = { team: true };
 const HIRING_TEAM = { roles: ['manager', ...AREA.hiring] };
 const INSIGHTS = { roles: AREA.insights };
 const HR = { roles: ['hr'] };
@@ -42,6 +44,7 @@ export const ROUTE_GUARDS = [
   { path: '/me/leave', rule: EMPLOYEE, exact: true },
   { path: '/me/payslips', rule: EMPLOYEE, exact: true },
   { path: '/me/payslips/tax', rule: EMPLOYEE, exact: true },
+  { path: '/me/team', rule: TEAM, exact: true },
   { path: '/me/help', rule: { features: ['helpdesk'] } },
   // Grievances are a statutory channel, not a help desk add-on (SEC-C-06): open to every employee whatever the Help desk
   // switch says.
@@ -197,6 +200,20 @@ export const SECTIONS = [
     id: 'me',
     label: 'My work',
     modules: [
+      {
+        id: 'my-team',
+        label: 'My team',
+        icon: 'myTeam',
+        pages: [
+          {
+            path: '/me/team',
+            label: 'My team',
+            description: 'The people you manage, how they are today, and leave, time and overtime requests you file for them.',
+            rule: TEAM,
+            keywords: ['team', 'my team', 'subordinates', 'direct reports', 'my branch', 'my department', 'assign request', 'request for'],
+          },
+        ],
+      },
       {
         id: 'my-attendance',
         label: 'My attendance',
@@ -509,6 +526,12 @@ export const SECTIONS = [
             keywords: ['departments', 'designations', 'branches', 'units', 'production line', 'section', 'cell'],
           },
           {
+            path: '/employees/reporting',
+            label: 'Managers and reporting',
+            description: 'Who reports to whom, and manager changes for many people at once.',
+            keywords: ['reporting line', 'supervisor', 'line manager', 'change manager', 'subordinates', 'direct reports'],
+          },
+          {
             path: '/employees/workforce',
             label: 'Workforce setup',
             description: 'Cost centres, worker categories and labour suppliers for plants and lines.',
@@ -584,6 +607,22 @@ export const SECTIONS = [
             title: "Who's in today",
             description: 'Who has clocked in, who is late and who is away.',
             keywords: ["who's in", 'today', 'present', 'absent', 'late', 'team'],
+          },
+          {
+            path: '/attendance/dashboard',
+            label: 'Dashboard',
+            title: 'Leave & time dashboard',
+            description: 'At work, on leave, absent, on travel and on holiday for today, yesterday or the day before.',
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['leave and time dashboard', 'on travel', 'on holiday', 'whereabout', 'where is', 'last synced'],
+          },
+          {
+            path: '/attendance/summary',
+            label: 'Summary',
+            title: 'Attendance summary',
+            description: "Each person's days as codes or in and out times, head-count by day, and the period's totals.",
+            rule: MANAGER_OR_HR,
+            keywords: ['attendance summary', 'periodic summary', 'day codes', 'time record', 'short', 'excess', 'head-count'],
           },
           {
             path: '/attendance/from-home',
@@ -763,6 +802,13 @@ export const SECTIONS = [
             keywords: ['geofence', 'location', 'site', 'office'],
           },
           {
+            path: '/attendance/remote',
+            label: 'Remote and flexi',
+            description: 'Remote and hybrid categories, who is in them, work-from-home requests and the flexi settlement.',
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['remote work', 'hybrid', 'wfh limit', 'remote requests', 'flexi', 'flexi settlement'],
+          },
+          {
             path: '/attendance/penalties',
             label: 'Late penalties',
             title: 'Late penalties and attendance rules',
@@ -796,6 +842,12 @@ export const SECTIONS = [
             title: 'Payroll',
             description: 'Calculate, check, approve and lock each month’s pay.',
             keywords: ['pay run', 'salary', 'run payroll', 'payslips', 'lock'],
+          },
+          {
+            path: '/payroll/salary-attendance',
+            label: 'Salary attendance',
+            description: "Each person's days as a pay run pays them: day codes, loss of pay, the cut-off and re-opening.",
+            keywords: ['salary attendance', 'lock attendance', 'cut-off', 'carried days', 're-open', 'loss of pay', 'lop'],
           },
           {
             path: '/payroll/assignments',
@@ -1230,6 +1282,8 @@ export function accessContext(user, featureOn, group) {
   return {
     roles: user?.roles ?? [],
     employee: !!user?.employeeId,
+    // A named proxy today (CH-15): files requests for someone through My team.
+    actsFor: !!user?.actsFor,
     featureOn: featureOn ?? (() => true),
     group: group ?? {},
   };
@@ -1253,6 +1307,8 @@ export function allows(rule, ctx) {
   if (rule.employee && !ctx.employee) return false;
   if (rule.features && rule.features.length && !rule.features.some((f) => ctx.featureOn(f))) return false;
   if (rule.group && !groupAllows(ctx.group, rule.group)) return false;
+  // My team: a manager or head, or a named proxy, with an employee record.
+  if (rule.team && !(ctx.employee && (hasAnyRole(ctx.roles, ['manager']) || ctx.actsFor))) return false;
   return true;
 }
 

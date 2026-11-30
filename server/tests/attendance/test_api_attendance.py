@@ -86,7 +86,7 @@ def test_punches_for_self_manager_and_hr(demo, tok):
     p = r.json()['punches']
     assert len(p) == 1 and p[0]['local_date'] == '2026-09-01' and p[0]['superseded'] is False
     assert set(p[0]) == {'id', 'punched_at', 'local_date', 'direction', 'verify_mode', 'source', 'device_sn', 'supersedes_id',
-                         'superseded'}
+                         'superseded', 'source_group', 'place', 'note', 'on_site', 'off_site', 'removed'}  # + AT-7 details
     assert p[0]['punched_at'].endswith('Z')
     other = get(f'{A}/punches', tok['sita'], employeeId=demo['ram'], **{'from': '2026-09-01', 'to': '2026-09-02'})
     assert other.status_code == 403 and other.json() == {'error': 'not allowed to access this employee'}

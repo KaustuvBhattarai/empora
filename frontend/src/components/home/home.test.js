@@ -70,6 +70,7 @@ describe('the days of the month', () => {
   it('draws each status in its tone', () => {
     expect(dayTone(day('Present'), today)).toBe('present');
     expect(dayTone(day('WFH'), today)).toBe('present');
+    expect(dayTone(day('Travel'), today)).toBe('present');
     expect(dayTone(day('HalfDay'), today)).toBe('present');
     expect(dayTone(day('Present', { late_min: 12 }), today)).toBe('late');
     expect(dayTone(day('Incomplete', { first_in: 'x' }), today)).toBe('missing');

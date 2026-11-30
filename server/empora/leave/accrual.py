@@ -27,7 +27,8 @@ from .service import ZERO, Reason, day, dec, fixed, iso, latest_days, num, round
 from .year_end import expire_carried_leave
 
 Basis = LeaveType.AccrualBasis
-WORKED = (AttendanceDay.Status.PRESENT, AttendanceDay.Status.WFH)
+# A day on an approved trip is a day worked (AT-1).
+WORKED = (AttendanceDay.Status.PRESENT, AttendanceDay.Status.WFH, AttendanceDay.Status.TRAVEL)
 HALF_WORKED = (AttendanceDay.Status.HALF_DAY, AttendanceDay.Status.HALF_DAY_LEAVE)
 
 FY_START_MONTH = 4  # Shrawan

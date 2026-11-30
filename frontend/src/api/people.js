@@ -20,6 +20,18 @@ export const proofUrl = (requestId) => `/api/v1/people/change-requests/${request
 
 export const people = {
   directory: (q = {}) => get('/people/directory', q),
+  // CH-16: ?view=direct|branch|department|proxied&q= (proxied: CH-15)
+  myTeam: (q = {}) => get('/people/my-team', q),
+  // CH-7 Managers and reporting (HR): ?tab=with|without|managers&q=&branchId=&orgUnitId=&managerId=
+  reporting: (q = {}) => get('/people/reporting', q),
+  reportingBulk: (b) => post('/people/reporting/bulk', b),
+  reportingReplace: (b) => post('/people/reporting/replace', b),
+  reportingUpload: (b) => post('/people/reporting/upload', b),
+  // CH-15 Access authority (HR): who can file requests for a person; GET /me/proxied: whom I file for.
+  proxies: (employeeId) => get(`/people/${employeeId}/proxies`),
+  addProxy: (employeeId, b) => post(`/people/${employeeId}/proxies`, b),
+  removeProxy: (employeeId, proxyId) => del(`/people/${employeeId}/proxies/${proxyId}`),
+  proxied: () => get('/me/proxied'),
   summary: () => get('/people/summary'),
   orgChart: () => get('/people/org-chart'),
   card: (id) => get(`/people/${id}/card`),

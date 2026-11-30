@@ -29,6 +29,7 @@ from datetime import date
 
 from django.db import transaction
 from django.db.models import Max
+from django.db.models.functions import Coalesce
 
 from empora.core.audit import audit
 from empora.core.auth import AuthUser, assert_not_self, company_id_of, has_role
@@ -98,7 +99,7 @@ def placements(company_id, on: date, employee_ids=None) -> dict[str, dict]:
 def last_locked_day(company_id) -> date | None:
     """The last day of the latest payroll period whose attendance is locked (None when none is)."""
     return (PayrollPeriod.objects.for_company(company_id).filter(attendance_locked_at__isnull=False)
-            .aggregate(d=Max('end_ad'))['d'])
+            .aggregate(d=Max(Coalesce('attendance_cutoff', 'end_ad')))['d'])
 
 
 # ---------------------------------------------------------------- the placement of one person (HR)

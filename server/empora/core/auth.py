@@ -962,17 +962,42 @@ def assert_not_self(user: AuthUser, employee_id, message: str = SELF_ACTION) -> 
         raise ForbiddenError(message)
 
 
-def assert_manages(user: AuthUser, employee_id: str, area: str | None = None) -> None:
+def acts_for(user: AuthUser, employee_id: str, scope: str | tuple[str, ...], on_date=None) -> bool:
+    """The user is a named proxy of the employee today (Access authority, CH-15) for `scope` (leave, attendance,
+    overtime; a tuple: any of them)."""
+    if not user.employee_id or not user.company_id:
+        return False
+    scopes = [scope] if isinstance(scope, str) else list(scope)
+    return _models().EmployeeProxy.objects.for_company(user.company_id).filter(
+        employee_id=as_uuid(employee_id), proxy_employee_id=user.employee_id, valid__contains=on_date or npt_today(),
+        removed_at__isnull=True,
+        scopes__overlap=scopes).exists()
+
+
+def via_proxy(user: AuthUser, employee_id: str, scope: str | tuple[str, ...]) -> bool:
+    """The user files for the employee only as their named proxy (not as themselves, HR, the area's role or a manager):
+    such filings are marked in the audit log (CH-15)."""
+    if not user.employee_id or user.employee_id == str(employee_id) or has_role(user, 'hr') or has_module(user, 'attendance'):
+        return False
+    if has_role(user, 'manager') and is_manager_of(user.employee_id, employee_id):
+        return False
+    return acts_for(user, employee_id, scope)
+
+
+def assert_manages(user: AuthUser, employee_id: str, area: str | None = None, scope: str | tuple[str, ...] | None = None) -> None:
     """
     Who may see or act for an employee: HR and admin company-wide; a manager for the people they manage; everyone for
-    themselves; with `area`, that area's specialist role as well. An employee of another company is reported as not
-    found so ids cannot be enumerated across tenants.
+    themselves; with `area`, that area's specialist role as well; with `scope` (leave, attendance, overtime), a named
+    proxy of the employee for that scope (CH-15). An employee of another company is reported as not found so ids
+    cannot be enumerated across tenants.
     """
     if not _models().Employee.objects.for_company(user.company_id).filter(pk=as_uuid(employee_id)).exists():
         raise NotFoundError('employee not found')
     if has_role(user, 'hr') or (area and has_module(user, area)) or user.employee_id == str(employee_id):
         return
     if has_role(user, 'manager') and user.employee_id and is_manager_of(user.employee_id, employee_id):
+        return
+    if scope and acts_for(user, employee_id, scope):
         return
     raise ForbiddenError('not allowed to access this employee')
 

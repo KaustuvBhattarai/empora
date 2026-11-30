@@ -267,9 +267,16 @@ def punch(user: AuthUser, body: dict, *, device_token: str | None = None, ip: st
 
     remote = False
     if geo['inside'] is not True:
-        remote = bool(e['work_from_home']) or RegularisationRequest.objects.filter(
+        # A remote default day of the person's remote category needs no request; the category names the channels a
+        # remote clock-in may use and whether its location is kept (AT-22).
+        from empora.attendance.remote import remote_clock_in
+        category = remote_clock_in(company_id, employee_id, local_date_of(at), b['source'])
+        remote = category is not None or bool(e['work_from_home']) or RegularisationRequest.objects.filter(
             employee_id=employee_id, kind=RegularisationRequest.Kind.WFH, status=RegularisationRequest.Status.APPROVED,
             local_date=local_date_of(at)).exists()
+        if category is not None and not category['record_location']:
+            b = {**b, 'lat': None, 'lng': None, 'accuracyM': None}
+            geo = dict(NO_GEO)
     direction = b['direction']
     if remote:
         flags.append('Remote')

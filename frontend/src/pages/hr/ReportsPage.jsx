@@ -125,6 +125,16 @@ export default function ReportsPage() {
       table: { path: '/reports/register', params: [{ kind: 'month' }, { kind: 'placement' }], file: 'register', manual: true },
     },
     {
+      // RigoHR's Attendance Deduction (AT-5): this month's (CM) and the previous month's carried (PM) absences and
+      // leave without pay, with their dates; the total is the pay run's loss of pay.
+      key: 'attendance-deduction',
+      category: 'Attendance',
+      icon: ico(IconCalendarStats),
+      title: 'Attendance deductions',
+      desc: 'Absent and unpaid leave days deducted from pay in a month: this month and carried from the last, with dates.',
+      table: { path: '/reports/attendance-deduction', params: [{ kind: 'month' }, { kind: 'placement' }], file: 'attendance-deduction' },
+    },
+    {
       key: 'daily',
       category: 'Attendance',
       icon: ico(IconCalendarEvent),

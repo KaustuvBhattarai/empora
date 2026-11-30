@@ -149,6 +149,10 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
             status = 'HalfDayLeave'
         if ctx.wfh and status in ('Absent', 'Incomplete'):
             status = 'WFH'
+        # An approved trip counts as attendance, not absence (AT-1): punches that make the day Present, late or a half
+        # day keep that status; otherwise the day is Travel.
+        if ctx.on_travel and status in ('Absent', 'Incomplete'):
+            status = 'Travel'
 
         if late_min > 0:
             flags.append(Flag('Late', minutes=late_min))
@@ -158,6 +162,8 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
 
     if day_type == 'working' and ctx.leave in ('first_half', 'second_half'):
         flags.append(Flag('HalfDayLeave', half=ctx.leave))
+    if day_type == 'working' and ctx.on_travel:
+        flags.append(Flag('Travel', trip_id=ctx.on_travel))
     if any(p.source == 'auto_clock_out' for p in punches):
         flags.append(Flag('AutoClockOut'))
     for p in unpaired:

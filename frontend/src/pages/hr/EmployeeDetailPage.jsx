@@ -25,6 +25,7 @@ import { LifecycleSection } from '../lifecycle/LifecycleSection';
 import { EmployeeRelationsSection } from '../../components/relations/EmployeeRelationsSection';
 import { EmployeeProfilePanel } from '../../components/people/EmployeeProfilePanel';
 import { FieldHistory } from '../../components/people/FieldHistory';
+import { ProxyAccess } from '../../components/workforce/ProxyAccess';
 import { ShopFloorAccess } from '../../components/workforce/ShopFloorAccess';
 import { WorkforcePanel } from '../../components/workforce/WorkforcePanel';
 import { CareerStory } from '../../components/profile/CareerStory';
@@ -399,6 +400,7 @@ export default function EmployeeDetailPage() {
         <Tabs.Panel value="workforce" pt="lg">
           <WorkforcePanel employeeId={id}>
             <ShopFloorAccess employeeId={id} />
+            <ProxyAccess employeeId={id} />
           </WorkforcePanel>
         </Tabs.Panel>
         <Tabs.Panel value="lifecycle" pt="lg">

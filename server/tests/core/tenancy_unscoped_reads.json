@@ -1,6 +1,6 @@
 {
  "attendance/api.py": 7,
- "attendance/repo.py": 21,
+ "attendance/repo.py": 25,
  "attendance/service.py": 4,
  "attendance/weekly_off.py": 3,
  "attendance_tools/second_approval.py": 8,
@@ -80,7 +80,8 @@
  "reports/people.py": 3,
  "reports/service.py": 8,
  "shifts/holiday_adjustments.py": 2,
- "shifts/services.py": 8,
+ "shifts/services.py": 7,
+ "shifts/versions.py": 10,
  "tasks/services.py": 32,
  "timesheets/services.py": 28,
  "worker/runner.py": 1,

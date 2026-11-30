@@ -314,8 +314,33 @@ def run_preflight(request, id):
 @api_view(['POST'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
+@parser_classes(JSON)
 def run_lock_attendance(request, id):
-    return Response(services.run_lock_attendance(request.user, id))
+    # {cutoff}: RigoHR's "Check for ABS / UPL till" (AT-4); an empty body locks the whole period, as before.
+    return Response(services.run_lock_attendance(request.user, id, _body(request) if request.data else None))
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def run_attendance_grid(request, id):
+    """Salary attendance (AT-4): day codes, totals and status per employee; ?format=csv to download."""
+    q = _query(request)
+    if q.get('format') == 'csv':
+        return csv_download(*services.run_attendance_grid_csv(request.user, id, q))
+    return Response(services.run_attendance_grid(request.user, id, q))
+
+
+@extend_schema(request=dict, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_reopen_attendance(request, id, employee_id):
+    """Re-open one employee's attendance in a run that is not locked (AT-4): {reason}."""
+    return Response(services.run_reopen_attendance(request.user, id, employee_id, _body(request)))
 
 
 @extend_schema(request=None, responses=dict)

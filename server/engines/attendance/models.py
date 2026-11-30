@@ -18,6 +18,9 @@ AttendanceStatus = Literal[
     'OffShift', 'Holiday', 'WeeklyOff', 'OnLeave', 'Present', 'HalfDay', 'HalfDayLeave', 'Absent', 'Incomplete', 'WFH',
     # Not in the TS engine: a working day that nothing schedules (DayContext.unscheduled; SEC-C-05).
     'Unscheduled',
+    # Not in the TS engine: a working day on an approved trip without the punches to be Present (DayContext.on_travel;
+    # AT-1, RigoHR's Daily Attendance status "Travel"). Paid: payroll never counts it as loss of pay.
+    'Travel',
 ]
 DayType = Literal['working', 'weekly_off', 'holiday']
 Number = Union[int, float]
@@ -150,6 +153,10 @@ class DayContext(_Json):
     # against the half: every recorded TS case, which measured a half day against the whole shift. Only set on
     # half-day leave days, so every other day keeps its inputs hash.
     half_day_cutoff: Optional[str] = _optional()
+    # On a day of an approved trip (travel request approved, settling or settled): the trip's id (AT-1). A working day
+    # that would be Absent or Incomplete is Travel instead, and every working day of the trip carries a Travel flag.
+    # None = not travelling, and the key is then left out of the hash input, so every other day keeps its inputs hash.
+    on_travel: Optional[str] = _optional()
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> 'DayContext':
@@ -214,6 +221,7 @@ class Flag(_Json):
     Late/EarlyOut/OTCapExceeded/ShortLeave: minutes. HolidayWork: worked_min. OTPreapprovalMissing: raw_minutes.
     HalfDayLeave: half. UnpairedPunch: punch_id. MissingOut/UnpaidLeave/AutoClockOut: nothing.
     OffDayPunches: count (punches on a roster "Off" day that has no shift to measure them with).
+    Travel: trip_id (a working day of an approved trip, AT-1).
     ShortLeave is hourly leave inside the shift: its minutes count toward the thresholds and excuse late/early."""
     kind: str
     minutes: Optional[Number] = _optional()
@@ -222,6 +230,7 @@ class Flag(_Json):
     half: Optional[Literal['first_half', 'second_half']] = _optional()
     punch_id: Optional[str] = _optional()
     count: Optional[Number] = _optional()
+    trip_id: Optional[str] = _optional()
 
 
 @dataclass(frozen=True, slots=True)

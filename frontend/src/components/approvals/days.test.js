@@ -17,6 +17,11 @@ describe('requestDays', () => {
       from: '2026-11-22',
       to: '2026-11-28',
     });
+    // A punch removal (AT-24) waiting for a second HR user is about its day, as a manual punch is.
+    expect(requestDays({ objectType: 'attendance_change_request', summary: { kind: 'void_punch', localDate: '2026-11-27' } })).toEqual({
+      from: '2026-11-27',
+      to: '2026-11-27',
+    });
   });
 
   it('takes a leave without an end date as one day and puts a reversed range the right way round', () => {
