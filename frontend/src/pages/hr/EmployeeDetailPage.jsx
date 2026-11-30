@@ -38,6 +38,7 @@ import { ShopFloorAccess } from '../../components/workforce/ShopFloorAccess';
 import { WorkforcePanel } from '../../components/workforce/WorkforcePanel';
 import { CareerStory } from '../../components/profile/CareerStory';
 import { EventsHistory } from '../../components/profile/EventsHistory';
+import { CvSnapshotButton } from '../../components/profile/CvSnapshot';
 import { ProfessionalLicences } from '../../components/profile/ProfessionalLicences';
 import { TrainingRecords } from '../../components/profile/TrainingRecords';
 import { FactsCard } from '../../components/profile/Facts';
@@ -286,6 +287,7 @@ export default function EmployeeDetailPage() {
             <Button variant="default" leftSection={<IconHierarchy2 size={16} stroke={1.6} />} onClick={() => setOrgTree(true)}>
               Org tree
             </Button>
+            {hasRole('hr') ? <CvSnapshotButton employeeId={e.id} /> : null}
             <Button leftSection={<IconPencil size={16} stroke={1.6} />} onClick={() => setEditing(true)}>
               Edit profile
             </Button>
