@@ -25,16 +25,14 @@ from empora.core.settings_store import get_setting, put_setting
 from empora.core.users import assert_may_close_account
 from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Branch, CareerEvent, CostCentre, Designation, Employee, EmployeeAssignment,
-                              EmployeeFieldHistory, EmployeeTempAssignment, OrgUnit, ProfileChangeRequest, WorkerCategory,
-                              WorkflowInstance)
+                              EmployeeFieldHistory, EmployeeTempAssignment, OrgUnit, ProfileChangeRequest, WorkerCategory)
 
 from . import career as career_mod
-from .change_requests import (CHANGE_TYPES, HR_ONLY_SECTIONS, REQ_COLS, cancel_request, create_change_request, decrypt_payload,
-                              req_row, req_values)
+from .change_requests import (HR_ONLY_SECTIONS, REQ_COLS, cancel_request, create_change_request, decrypt_payload, req_row,
+                              req_values)
 from .filters import DirectoryFilter
 from .profile import SECRET_FIELDS, SECTION_LABEL, SENSITIVE_SECTIONS, apply_section, diff_section, parse_section, read_profile
-from .serializers import (REQUEST_STATUSES, AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, PolicyIn, UnitIn,
-                          one_of)
+from .serializers import AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, PolicyIn, UnitIn
 
 PEOPLE_POLICY = 'people.policy'
 ACTIVE = Employee.Status.ACTIVE
@@ -576,20 +574,10 @@ def set_employee_avatar(user: AuthUser, employee_id: str, body: dict | None) -> 
 # ---------------------------------------------------------------- change requests (HR)
 
 def change_requests(user: AuthUser, status: str = 'pending') -> list[dict]:
-    _hr(user)
-    status = one_of(REQUEST_STATUSES, status or 'pending')
-    qs = ProfileChangeRequest.objects.for_company(company_id_of(user))
-    if user.employee_id:
-        # An HR user does not see HR-raised salary or job changes about themselves (SEC-A-02).
-        qs = qs.exclude(employee_id=user.employee_id, section__in=HR_ONLY_SECTIONS)
-    if status != 'all':
-        qs = qs.filter(status=status)
-    instance = (WorkflowInstance.objects.filter(object_type__in=CHANGE_TYPES, object_id=OuterRef('pk'))
-                .order_by('-created_at').values('id')[:1])
-    qs = (qs.annotate(employee_name=F('employee__name_en'), emp_code=F('employee__emp_code'),
-                      requested_by_name=F('requested_by__name'), instance_id=Subquery(instance))
-          .order_by('-created_at').values(*REQ_COLS, 'employee_name', 'emp_code', 'requested_by_name', 'instance_id'))
-    return [_with_label(req_row(r)) for r in qs[:300]]
+    """Every change request in a status ('all' for every status), newest first. GET /people/change-requests pages and
+    filters them (change_register, EV-8)."""
+    from .change_register import all_requests
+    return all_requests(user, status)
 
 
 def load_request(user: AuthUser, id_: str) -> dict:

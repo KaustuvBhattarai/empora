@@ -272,7 +272,7 @@ export const RIGO_MENU = [
               {
                 "label": "Data Change Request",
                 "to": "/employees/requests",
-                "desc": "Changes employees asked for in their own records.",
+                "desc": "Changes to employees' records waiting for approval, General and Critical, and the change history.",
                 "keywords": [
                   "profile change"
                 ]

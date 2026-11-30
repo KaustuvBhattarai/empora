@@ -16,9 +16,11 @@ from rest_framework.views import APIView
 from empora.core.api import SameOriginAuthentication
 from empora.files.store import stored_file_response
 
+from . import change_register
 from . import events as events_mod
 from . import service as svc
-from .serializers import AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, EventsQueryIn, PolicyIn, UnitIn
+from .serializers import (AvatarIn, BranchIn, ChangeHistoryQueryIn, ChangeIn, ChangeRequestsQueryIn, DesignationIn, DirectoryQuery,
+                          EventsQueryIn, PolicyIn, UnitIn)
 
 OK = {'ok': True}
 _REVEAL = OpenApiParameter('reveal', str, required=False, description="'1' shows encrypted numbers in full (HR, audited)")
@@ -158,10 +160,24 @@ class MyAvatarView(ApiView):
 # ---------------------------------------------------------------- change requests (HR; the employee may read their own)
 
 class ChangeRequestsView(ApiView):
-    @extend_schema(operation_id='people_requests', parameters=[OpenApiParameter('status', str, required=False)], responses=dict)
+    @extend_schema(operation_id='people_requests', parameters=[ChangeRequestsQueryIn], responses=dict)
     def get(self, request):
-        """?status=pending|approved|rejected|cancelled|all (default pending)."""
-        return Response({'requests': svc.change_requests(request.user, request.query_params.get('status') or 'pending')})
+        """?status=pending|approved|rejected|cancelled|all (default pending), view=general|critical, the filters and a page
+        (EV-8)."""
+        return Response(change_register.change_requests(request.user, _query(request)))
+
+
+class FieldHistoryView(ApiView):
+    @extend_schema(operation_id='people_field_history', parameters=[ChangeHistoryQueryIn], responses=dict)
+    def get(self, request):
+        """Every recorded change of every employee's record (EV-8)."""
+        return Response(change_register.field_history(request.user, _query(request)))
+
+
+class FieldHistoryCsvView(ApiView):
+    @extend_schema(operation_id='people_field_history_csv', parameters=[ChangeHistoryQueryIn], responses={(200, 'text/csv'): str})
+    def get(self, request):
+        return change_register.field_history_csv(request.user, _query(request))
 
 
 class ChangeRequestView(ApiView):

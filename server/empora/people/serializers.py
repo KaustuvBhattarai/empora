@@ -258,6 +258,31 @@ class EventsQueryIn(serializers.Serializer):
 EventsQueryIn._declared_fields['from'] = iso_date(required=False)
 EventsQueryIn._declared_fields['to'] = iso_date(required=False)
 
+CHANGE_VIEWS = ('general', 'critical')
+CHANGE_ACTIONS = ('add', 'edit', 'delete')
+INITIATED_BY = ('self', 'admin')
+
+
+class ChangeHistoryQueryIn(serializers.Serializer):
+    """The change history's filters (EV-8), as RigoHR's Data Change Request: General or Critical (bank, ID and HR
+    sections), dates, employee, section, action (add, edit or delete) and initiated by (the employee or an admin)."""
+    view = choice(CHANGE_VIEWS, required=False)
+    employeeId = serializers.UUIDField(required=False)
+    section = serializers.CharField(max_length=40, required=False)
+    action = choice(CHANGE_ACTIONS, required=False)
+    initiatedBy = choice(INITIATED_BY, required=False)
+    page = serializers.IntegerField(min_value=1, max_value=100000, default=1)
+    pageSize = serializers.IntegerField(min_value=1, max_value=200, default=50)
+
+
+ChangeHistoryQueryIn._declared_fields['from'] = iso_date(required=False)
+ChangeHistoryQueryIn._declared_fields['to'] = iso_date(required=False)
+
+
+class ChangeRequestsQueryIn(ChangeHistoryQueryIn):
+    """The change requests register: the history's filters and the request status (default pending)."""
+    status = choice(REQUEST_STATUSES, required=False)
+
 
 # ---------------------------------------------------------------- profile sections (profile.ts)
 

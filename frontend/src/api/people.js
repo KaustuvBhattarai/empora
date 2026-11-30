@@ -52,7 +52,12 @@ export const people = {
   requestChange: (b) => post('/people/me/change-requests', b),
   myRequests: () => get('/people/me/change-requests'),
   cancelRequest: (id) => post(`/people/me/change-requests/${id}/cancel`),
-  requests: (status = 'pending') => get('/people/change-requests', { status }),
+  // The register (EV-8): a status, General or Critical, filters and a page; a plain status string still works.
+  requests: (q = 'pending') => get('/people/change-requests', typeof q === 'string' ? { status: q } : q),
+  // Every recorded change of every employee's record, with the same filters, and its CSV.
+  fieldHistory: (q = {}) => get('/people/field-history', q),
+  fieldHistoryCsv: (q = {}, filename = 'change-history.csv') =>
+    download(`/people/field-history.csv${qs({ ...q, page: undefined, pageSize: undefined })}`, filename),
   request: (id, reveal = false) => get(`/people/change-requests/${id}`, reveal ? { reveal: '1' } : undefined),
 
   setMyAvatar: (fileId) => post('/people/me/avatar', { fileId }),
