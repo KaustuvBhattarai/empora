@@ -149,11 +149,19 @@ class RequestsQuery(serializers.Serializer):
 # ---------------------------------------------------------------- policies
 
 class CompanyPolicyIn(serializers.Serializer):
+    """A resource (EV-27): a file (fileId) or a page (body), a draft or published at once."""
     title = serializers.CharField(min_length=1, max_length=160)
     description = _nullish_text(2000)
-    fileId = serializers.UUIDField()
+    kind = serializers.ChoiceField(CompanyPolicy.Kind.values, default=CompanyPolicy.Kind.FILE)
+    fileId = serializers.UUIDField(required=False, allow_null=True)
+    body = _nullish_text(100000, trim=False)
+    stage = serializers.ChoiceField(CompanyPolicy.Stage.values, default=CompanyPolicy.Stage.PUBLISHED)
     audience = serializers.ChoiceField(CompanyPolicy.Audience.values, default=CompanyPolicy.Audience.ALL)
     audienceIds = serializers.ListField(child=serializers.UUIDField(), max_length=100, default=list)
+    accessGroupId = serializers.UUIDField(required=False, allow_null=True)
+    categoryId = serializers.UUIDField(required=False, allow_null=True)
+    ackTemplateId = serializers.UUIDField(required=False, allow_null=True)
+    onboarding = serializers.BooleanField(default=False)
     requiresAck = serializers.BooleanField(default=True)
 
 
@@ -162,10 +170,41 @@ class CompanyPolicyPatchIn(serializers.Serializer):
     description = _nullish_text(2000)
     requiresAck = serializers.BooleanField(required=False)
     archived = serializers.BooleanField(required=False)
+    # Publishing a draft notifies its audience; a published resource does not go back to draft.
+    stage = serializers.ChoiceField((CompanyPolicy.Stage.PUBLISHED,), required=False)
+    body = _nullish_text(100000, trim=False)
+    categoryId = serializers.UUIDField(required=False, allow_null=True)
+    ackTemplateId = serializers.UUIDField(required=False, allow_null=True)
+    onboarding = serializers.BooleanField(required=False)
 
 
 class PolicyArchivedQuery(serializers.Serializer):
     archived = serializers.ChoiceField(('0', '1'), required=False)
+    stage = serializers.ChoiceField(CompanyPolicy.Stage.values, required=False)
+    categoryId = serializers.UUIDField(required=False)
+    accessGroupId = serializers.UUIDField(required=False)
+    onboarding = serializers.ChoiceField(('0', '1'), required=False)
+
+
+class ResourceCategoryIn(serializers.Serializer):
+    name = serializers.CharField(min_length=1, max_length=80)
+
+
+class AccessRuleIn(serializers.Serializer):
+    level = _nullish_text(80)
+    orgUnitId = serializers.UUIDField(required=False, allow_null=True)
+    designation = _nullish_text(120)
+
+
+class ResourceAccessGroupIn(serializers.Serializer):
+    """Rigo's access group: levels paired with departments or job titles (one rule a pair)."""
+    name = serializers.CharField(min_length=1, max_length=80)
+    rules = AccessRuleIn(many=True, max_length=200)
+
+
+class AckTemplateIn(serializers.Serializer):
+    name = serializers.CharField(min_length=1, max_length=80)
+    body = serializers.CharField(min_length=1, max_length=4000)
 
 
 # ---------------------------------------------------------------- responses (JSON API documentation)

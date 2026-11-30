@@ -3,6 +3,7 @@ import { Drawer } from '@/components/Panel';
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { auth as authApi } from '../../api';
+import { documents as docsApi } from '../../api/documents';
 import { ASSIGNEE_LABEL, lifecycle } from '../../api/lifecycle';
 import { people } from '../../api/people';
 import { DataTable } from '../../components/DataTable';
@@ -12,6 +13,8 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
 const ICON = { size: 16, stroke: 1.6 };
+// Where a task sends the joiner to read a resource (server: documents/resources.py resource_link).
+const resourceLink = (id) => `/me/profile/documents?resource=${id}`;
 function offsetText(n, kind) {
   const anchor = kind === 'onboarding' ? 'joining' : 'the last day';
   if (n === 0) return kind === 'onboarding' ? 'On the first day' : 'On the last day';
@@ -25,6 +28,11 @@ export function TemplatesPanel({ kind }) {
   // Branch and department decide which checklist a person gets (the most specific one), so the editor sets them
   // (audit 04 §13 C11).
   const structure = useQuery(() => people.structure(), []);
+  // Organization resources offered for onboarding (published ones), for "Add a resource to read".
+  const resources = useQuery(
+    () => (kind === 'onboarding' ? docsApi.policies(false, { onboarding: '1', stage: 'published' }) : Promise.resolve(null)),
+    [kind],
+  );
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState(false);
   const open = (t) =>
@@ -281,6 +289,32 @@ export function TemplatesPanel({ kind }) {
             >
               Add task
             </Button>
+            {kind === 'onboarding' && (resources.data?.policies ?? []).length ? (
+              <Select
+                label="Add a resource to read"
+                description="The joiner gets a task to read it; acknowledging the resource completes the task."
+                placeholder="Choose a resource offered for onboarding"
+                value={null}
+                data={(resources.data?.policies ?? []).map((p) => ({ value: p.id, label: p.title }))}
+                onChange={(id) => {
+                  const p = (resources.data?.policies ?? []).find((x) => x.id === id);
+                  if (!p) return;
+                  setEdit({
+                    ...edit,
+                    tasks: [
+                      ...edit.tasks,
+                      {
+                        title: `Read and acknowledge: ${p.title}`.slice(0, 160),
+                        assigneeType: 'employee',
+                        dueOffsetDays: 7,
+                        link: resourceLink(p.id),
+                      },
+                    ],
+                  });
+                }}
+                w={360}
+              />
+            ) : null}
             <Group justify="flex-end">
               <Button variant="default" onClick={() => setEdit(null)}>
                 Cancel

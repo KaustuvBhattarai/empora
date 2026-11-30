@@ -1,6 +1,7 @@
-import { Button, Group, Paper, Stack, Text } from '@mantine/core';
+import { Button, Group, Modal, Paper, Stack, Text } from '@mantine/core';
 import { IconFileDescription, IconMailPlus } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { documents as docsApi, nptDateOf } from '../../api/documents';
 import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -14,14 +15,45 @@ import { LetterTable, RequestLetterDrawer, RequestList } from './Letters';
 
 const ICON = { size: 16, stroke: 1.6 };
 
-/** Company policies addressed to me: open, read, acknowledge. Unacknowledged ones come first. */
+/** A page resource, to read in place (EV-27). */
+function PageReader({ policy, onClose }) {
+  const q = useQuery(() => (policy ? docsApi.policy(policy.id) : Promise.resolve(null)), [policy?.id]);
+  return (
+    <Modal opened={!!policy} onClose={onClose} title={policy?.title ?? ''} size="xl" centered>
+      {q.data?.policy ? (
+        <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+          {q.data.policy.body}
+        </Text>
+      ) : (
+        <Text size="sm" c="dimmed">
+          Loading…
+        </Text>
+      )}
+    </Modal>
+  );
+}
+
+/** Organization resources addressed to me: open, read, acknowledge. Unacknowledged ones come first. */
 function MyPolicies() {
   const q = useQuery(() => docsApi.policies(), []);
   const [busy, setBusy] = useState(null);
   const [opened, setOpened] = useState(new Set());
+  const [reading, setReading] = useState(null);
+  // ?resource=<id> (an onboarding task's link) opens that resource.
+  const [params] = useSearchParams();
+  const wanted = params.get('resource');
   const list = [...(q.data?.policies ?? [])].sort(
     (a, b) => Number(!!a.my_ack_at || !a.requires_ack) - Number(!!b.my_ack_at || !b.requires_ack),
   );
+  const target = wanted ? list.find((p) => p.id === wanted) : null;
+  useEffect(() => {
+    if (!target) return;
+    document.getElementById(`resource-${target.id}`)?.scrollIntoView({ block: 'center' });
+    if (target.kind === 'page') {
+      setReading(target);
+      setOpened((s) => new Set(s).add(target.id));
+    }
+  }, [target?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!list.length) return null;
   const ack = async (p) => {
     setBusy(p.id);
@@ -43,6 +75,7 @@ function MyPolicies() {
         {list.map((p) => (
           <Paper
             key={p.id}
+            id={`resource-${p.id}`}
             withBorder
             radius="md"
             p="sm"
@@ -56,23 +89,41 @@ function MyPolicies() {
                     {p.title}
                   </Text>
                   <Text size="xs" c="dimmed">
-                    Published {fmtDate(nptDateOf(p.published_at))}
+                    {p.category_name ? `${p.category_name} · ` : ''}Published {fmtDate(nptDateOf(p.published_at))}
                     {p.description ? ` · ${p.description}` : ''}
                   </Text>
+                  {p.ack_text && p.requires_ack && !p.my_ack_at ? (
+                    <Text size="xs" mt={4}>
+                      {p.ack_text}
+                    </Text>
+                  ) : null}
                 </div>
               </Group>
               <Group gap={6}>
-                <Button
-                  size="compact-sm"
-                  variant="default"
-                  component="a"
-                  href={docsApi.policyUrl(p.id)}
-                  target="_blank"
-                  rel="noopener"
-                  onClick={() => setOpened((s) => new Set(s).add(p.id))}
-                >
-                  Read
-                </Button>
+                {p.kind === 'page' ? (
+                  <Button
+                    size="compact-sm"
+                    variant="default"
+                    onClick={() => {
+                      setReading(p);
+                      setOpened((s) => new Set(s).add(p.id));
+                    }}
+                  >
+                    Read
+                  </Button>
+                ) : (
+                  <Button
+                    size="compact-sm"
+                    variant="default"
+                    component="a"
+                    href={docsApi.policyUrl(p.id)}
+                    target="_blank"
+                    rel="noopener"
+                    onClick={() => setOpened((s) => new Set(s).add(p.id))}
+                  >
+                    Read
+                  </Button>
+                )}
                 {p.my_ack_at ? (
                   <StatusPill tone="success">Acknowledged {fmtDate(nptDateOf(p.my_ack_at))}</StatusPill>
                 ) : p.requires_ack ? (
@@ -91,6 +142,7 @@ function MyPolicies() {
           </Paper>
         ))}
       </Stack>
+      <PageReader policy={reading} onClose={() => setReading(null)} />
     </div>
   );
 }

@@ -4,6 +4,7 @@ import {
   Code,
   Group,
   MultiSelect,
+  Modal,
   Paper,
   Progress,
   ScrollArea,
@@ -30,6 +31,7 @@ import { EmployeePicker } from '../../components/EmployeePicker';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { FileUpload } from '../../components/FileUpload';
+import { ResourceListsDrawer } from './ResourceLists';
 import { StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { CategoryBadge, StatusPill } from '../../components/StatusBadge';
@@ -728,34 +730,60 @@ function TemplatesSection() {
 // ---------------------------------------------------------------- policies
 function PoliciesSection() {
   const [showArchived, setShowArchived] = useState(false);
-  const q = useQuery(() => docsApi.policies(showArchived), [showArchived]);
+  // Organization resources (EV-27): stage, category and access group filters.
+  const [filters, setFilters] = useState({ stage: null, categoryId: null, accessGroupId: null });
+  const shown = Object.fromEntries(Object.entries(filters).filter(([, v]) => v));
+  const q = useQuery(() => docsApi.policies(showArchived, shown), [showArchived, filters.stage, filters.categoryId, filters.accessGroupId]);
+  const lists = useQuery(() => docsApi.resourceLists(), []);
   const branches = useQuery(() => settingsApi.branches(), []);
   const units = useQuery(() => settingsApi.orgUnits(), []);
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
   const [acksFor, setAcksFor] = useState(null);
   const [archiving, setArchiving] = useState(null);
+  const [managing, setManaging] = useState(false);
+  const [reading, setReading] = useState(null);
+  const page = useQuery(() => (reading ? docsApi.policy(reading.id) : Promise.resolve(null)), [reading?.id]);
   const acks = useQuery(() => (acksFor ? docsApi.policyAcks(acksFor.id) : Promise.resolve({ employees: [] })), [acksFor?.id]);
+  const pick = (key) => (lists.data?.[key] ?? []).map((x) => ({ value: x.id, label: x.name }));
 
-  const publish = async () => {
-    if (!form?.file) return;
+  const publish = async (stage) => {
+    if (form.kind === 'file' ? !form.file : !form.body.trim()) return;
     setBusy(true);
     try {
       await docsApi.publishPolicy({
         title: form.title.trim(),
         description: form.description.trim() || null,
-        fileId: form.file.id,
+        kind: form.kind,
+        ...(form.kind === 'file' ? { fileId: form.file.id } : { body: form.body }),
+        stage,
         audience: form.audience,
-        audienceIds: form.audience === 'all' ? [] : form.audienceIds,
+        audienceIds: form.audience === 'all' || form.audience === 'group' ? [] : form.audienceIds,
+        accessGroupId: form.audience === 'group' ? form.accessGroupId : null,
+        categoryId: form.categoryId ?? null,
+        ackTemplateId: form.requiresAck ? (form.ackTemplateId ?? null) : null,
+        onboarding: form.onboarding,
         requiresAck: form.requiresAck,
       });
-      toast.ok('Published. Everyone it applies to has been notified.');
+      toast.ok(
+        stage === 'draft' ? 'Saved as a draft. Employees do not see it yet.' : 'Published. Everyone it applies to has been notified.',
+      );
       setForm(null);
       await q.reload();
+      await lists.reload();
     } catch (e) {
       toast.err(e);
     } finally {
       setBusy(false);
+    }
+  };
+  const publishDraft = async (p) => {
+    try {
+      await docsApi.updatePolicy(p.id, { stage: 'published' });
+      toast.ok('Published. Everyone it applies to has been notified.');
+      await q.reload();
+    } catch (e) {
+      toast.err(e);
     }
   };
   const remind = async (p) => {
@@ -769,6 +797,7 @@ function PoliciesSection() {
   };
   const audienceLabel = (p) => {
     if (!p.audience || p.audience === 'all') return 'Everyone';
+    if (p.audience === 'group') return p.access_group_name ?? 'Access group';
     const names = (p.audience_ids ?? [])
       .map(
         (id) =>
@@ -787,25 +816,77 @@ function PoliciesSection() {
   return (
     <Stack gap="md">
       <Group justify="space-between" wrap="wrap">
-        <Switch label="Show archived" checked={showArchived} onChange={(e) => setShowArchived(e.currentTarget.checked)} />
-        <Button
-          leftSection={<IconPlus {...ICON} />}
-          onClick={() => setForm({ title: '', description: '', file: null, audience: 'all', audienceIds: [], requiresAck: true })}
-        >
-          Publish a policy
-        </Button>
+        <Group gap="sm" wrap="wrap">
+          <Select
+            aria-label="Stage"
+            placeholder="Any stage"
+            clearable
+            value={filters.stage}
+            onChange={(v) => setFilters({ ...filters, stage: v })}
+            data={[
+              { value: 'draft', label: 'Draft' },
+              { value: 'published', label: 'Published' },
+            ]}
+            w={140}
+          />
+          <Select
+            aria-label="Category"
+            placeholder="All categories"
+            clearable
+            value={filters.categoryId}
+            onChange={(v) => setFilters({ ...filters, categoryId: v })}
+            data={pick('categories')}
+            w={180}
+          />
+          <Select
+            aria-label="Access group"
+            placeholder="All access groups"
+            clearable
+            value={filters.accessGroupId}
+            onChange={(v) => setFilters({ ...filters, accessGroupId: v })}
+            data={pick('accessGroups')}
+            w={180}
+          />
+          <Switch label="Show archived" checked={showArchived} onChange={(e) => setShowArchived(e.currentTarget.checked)} />
+        </Group>
+        <Group gap="xs">
+          <Button variant="default" onClick={() => setManaging(true)}>
+            Lists
+          </Button>
+          <Button
+            leftSection={<IconPlus {...ICON} />}
+            onClick={() =>
+              setForm({
+                title: '',
+                description: '',
+                kind: 'file',
+                file: null,
+                body: '',
+                audience: 'all',
+                audienceIds: [],
+                accessGroupId: null,
+                categoryId: null,
+                ackTemplateId: null,
+                onboarding: false,
+                requiresAck: true,
+              })
+            }
+          >
+            Add a resource
+          </Button>
+        </Group>
       </Group>
       <DataTable
         rows={q.data?.policies ?? []}
         rowKey={(p) => p.id}
         loading={q.loading}
         error={q.error}
-        emptyTitle="No policies published"
-        emptyHint="Publish the employee handbook, code of conduct or leave policy and track who has read it."
+        emptyTitle="No resources yet"
+        emptyHint="Add the employee handbook, code of conduct or leave policy and track who has read it."
         columns={[
           {
             key: 't',
-            header: 'Policy',
+            header: 'Resource',
             render: (p) => (
               <div>
                 <Group gap={6}>
@@ -817,9 +898,22 @@ function PoliciesSection() {
                       Archived
                     </StatusPill>
                   ) : null}
+                  {p.stage === 'draft' ? (
+                    <StatusPill tone="warning" size="xs">
+                      Draft
+                    </StatusPill>
+                  ) : null}
                 </Group>
                 <Text size="xs" c="dimmed">
-                  {audienceLabel(p)} · published {fmtDate(nptDateOf(p.published_at))}
+                  {[
+                    p.kind === 'page' ? 'Page' : null,
+                    p.category_name,
+                    audienceLabel(p),
+                    p.stage === 'draft' ? 'not published' : `published ${fmtDate(nptDateOf(p.published_at))}`,
+                    p.onboarding ? 'offered for onboarding' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </Text>
               </div>
             ),
@@ -847,18 +941,29 @@ function PoliciesSection() {
             align: 'right',
             render: (p) => (
               <Group gap={4} justify="flex-end" wrap="nowrap">
-                <Button
-                  size="compact-sm"
-                  variant="subtle"
-                  component="a"
-                  href={docsApi.policyUrl(p.id)}
-                  target="_blank"
-                  rel="noopener"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  Open
-                </Button>
-                {p.requires_ack ? (
+                {p.stage === 'draft' && !p.archived_at ? (
+                  <Button size="compact-sm" variant="light" onClick={() => publishDraft(p)}>
+                    Publish
+                  </Button>
+                ) : null}
+                {p.kind === 'page' ? (
+                  <Button size="compact-sm" variant="subtle" onClick={() => setReading(p)}>
+                    Open
+                  </Button>
+                ) : (
+                  <Button
+                    size="compact-sm"
+                    variant="subtle"
+                    component="a"
+                    href={docsApi.policyUrl(p.id)}
+                    target="_blank"
+                    rel="noopener"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    Open
+                  </Button>
+                )}
+                {p.requires_ack && p.stage !== 'draft' ? (
                   <Button size="compact-sm" variant="subtle" onClick={() => setAcksFor(p)}>
                     Who has read it
                   </Button>
@@ -880,7 +985,7 @@ function PoliciesSection() {
         ]}
       />
 
-      <Drawer opened={!!form} onClose={() => setForm(null)} position="right" size="md" title={<Text fw={600}>Publish a policy</Text>}>
+      <Drawer opened={!!form} onClose={() => setForm(null)} position="right" size="lg" title={<Text fw={600}>Add a resource</Text>}>
         {form ? (
           <Stack gap="md">
             <TextInput
@@ -899,29 +1004,61 @@ function PoliciesSection() {
               value={form.description}
               onChange={(e) => setForm({ ...form, description: e.currentTarget.value })}
             />
-            <div>
-              <Text size="sm" fw={500} mb={6}>
-                Document
-              </Text>
+            <Select
+              label="Category"
+              placeholder="No category"
+              clearable
+              value={form.categoryId}
+              onChange={(v) => setForm({ ...form, categoryId: v })}
+              data={pick('categories')}
+            />
+            <SegmentedControl
+              value={form.kind}
+              onChange={(v) => setForm({ ...form, kind: v })}
+              data={[
+                { value: 'file', label: 'Attach a file' },
+                { value: 'page', label: 'Write a page' },
+              ]}
+            />
+            {form.kind === 'file' ? (
               <FileUpload
                 purpose="company_document"
                 value={form.file}
                 onChange={(f) => setForm({ ...form, file: f, title: form.title || (f?.filename.replace(/\.[a-z]+$/i, '') ?? '') })}
                 label="Choose PDF"
               />
-            </div>
+            ) : (
+              <Textarea
+                label="Page"
+                autosize
+                minRows={8}
+                maxRows={24}
+                maxLength={100000}
+                value={form.body}
+                onChange={(e) => setForm({ ...form, body: e.currentTarget.value })}
+              />
+            )}
             <Select
               label="Who it applies to"
               value={form.audience}
               allowDeselect={false}
-              onChange={(v) => v && setForm({ ...form, audience: v, audienceIds: [] })}
+              onChange={(v) => v && setForm({ ...form, audience: v, audienceIds: [], accessGroupId: null })}
               data={[
                 { value: 'all', label: 'Everyone' },
+                { value: 'group', label: 'An access group' },
                 { value: 'branch', label: 'Selected branches' },
                 { value: 'department', label: 'Selected departments' },
               ]}
             />
-            {form.audience !== 'all' ? (
+            {form.audience === 'group' ? (
+              <Select
+                label="Access group"
+                placeholder={pick('accessGroups').length ? 'Choose' : 'Add an access group under Lists first'}
+                value={form.accessGroupId}
+                onChange={(v) => setForm({ ...form, accessGroupId: v })}
+                data={pick('accessGroups')}
+              />
+            ) : form.audience !== 'all' ? (
               <MultiSelect
                 label={form.audience === 'branch' ? 'Branches' : 'Departments'}
                 data={options}
@@ -936,21 +1073,54 @@ function PoliciesSection() {
               checked={form.requiresAck}
               onChange={(e) => setForm({ ...form, requiresAck: e.currentTarget.checked })}
             />
+            {form.requiresAck ? (
+              <Select
+                label="Acknowledgement template"
+                placeholder="The standard statement"
+                clearable
+                value={form.ackTemplateId}
+                onChange={(v) => setForm({ ...form, ackTemplateId: v })}
+                data={pick('ackTemplates')}
+              />
+            ) : null}
+            <Switch
+              label="Offer it for onboarding"
+              description="Onboarding checklists can then add a task to read it; acknowledging it completes the task."
+              checked={form.onboarding}
+              onChange={(e) => setForm({ ...form, onboarding: e.currentTarget.checked })}
+            />
             <Group justify="flex-end">
               <Button variant="default" onClick={() => setForm(null)}>
                 Cancel
               </Button>
-              <Button
-                loading={busy}
-                disabled={!form.title.trim() || !form.file || (form.audience !== 'all' && !form.audienceIds.length)}
-                onClick={publish}
-              >
-                Publish
-              </Button>
+              {(() => {
+                const incomplete =
+                  !form.title.trim() ||
+                  (form.kind === 'file' ? !form.file : !form.body.trim()) ||
+                  (form.audience === 'group' ? !form.accessGroupId : form.audience !== 'all' && !form.audienceIds.length);
+                return (
+                  <>
+                    <Button variant="default" loading={busy} disabled={incomplete} onClick={() => publish('draft')}>
+                      Save as draft
+                    </Button>
+                    <Button loading={busy} disabled={incomplete} onClick={() => publish('published')}>
+                      Publish
+                    </Button>
+                  </>
+                );
+              })()}
             </Group>
           </Stack>
         ) : null}
       </Drawer>
+
+      <ResourceListsDrawer opened={managing} onClose={() => setManaging(false)} lists={lists} units={units.data?.orgUnits} />
+
+      <Modal opened={!!reading} onClose={() => setReading(null)} title={reading?.title ?? ''} size="xl" centered>
+        <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+          {page.data?.policy?.body ?? 'Loading…'}
+        </Text>
+      </Modal>
 
       <Drawer opened={!!acksFor} onClose={() => setAcksFor(null)} position="right" size="md" title={<Text fw={600}>{acksFor?.title}</Text>}>
         <Stack gap="md">
@@ -1004,7 +1174,7 @@ function PoliciesSection() {
 
       <ConfirmDialog
         opened={!!archiving}
-        title="Archive policy?"
+        title="Archive resource?"
         confirmLabel="Archive"
         color="gray"
         message={archiving ? `${archiving.title} will be hidden from employees and reminders stop. Acknowledgements are kept.` : ''}
@@ -1216,7 +1386,7 @@ export default function DocumentsAdminPage() {
             { value: 'review', label: 'To review' },
             { value: 'letters', label: 'Letters' },
             { value: 'templates', label: 'Templates' },
-            { value: 'policies', label: 'Policies' },
+            { value: 'policies', label: 'Resources' },
             { value: 'categories', label: 'Document types' },
           ]}
         />

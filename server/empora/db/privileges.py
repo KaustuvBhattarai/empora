@@ -121,6 +121,10 @@ FULL: frozenset[str] = frozenset({
     # Manual leave balance entries waiting for a second HR (CH-23); facilities and personal vehicles on the record
     # (CH-14, EV-25), which HR removes when entered by mistake, as in Rigo.
     'leave_adjustment_request', 'employee_facility', 'employee_vehicle',
+}) | frozenset({
+    # Organization resources (EV-27): categories, access groups and acknowledgement templates, removable once no
+    # resource uses them.
+    'resource_category', 'resource_access_group', 'resource_ack_template',
 })
 
 
