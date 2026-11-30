@@ -114,8 +114,8 @@ def _contractor_bank(r: dict) -> str:
 
 
 def _bank_file(r: dict) -> str:
-    from empora.payroll.transfer import bank_file_aad
-    return bank_file_aad(str(r['run_id']), r['checksum'])
+    from empora.payroll.transfer import bank_file_aad_of
+    return bank_file_aad_of(r['run_id'], r['company_id'], r['checksum'])
 
 
 def _template(r: dict) -> str:
@@ -134,7 +134,7 @@ COLUMNS: tuple[EncryptedColumn, ...] = (
     EncryptedColumn('employee_family', 'national_id_enc', 'id', ('id', 'employee_id'), _family('nationalId')),
     EncryptedColumn('import_row', 'secret_enc', 'id', ('id', 'job_id', 'row_no'), _import_row),
     EncryptedColumn('contractor', 'bank_account_enc', 'id', ('id',), _contractor_bank),
-    EncryptedColumn('bank_file', 'content_enc', 'id', ('id', 'run_id', 'checksum'), _bank_file),
+    EncryptedColumn('bank_file', 'content_enc', 'id', ('id', 'run_id', 'company_id', 'checksum'), _bank_file),
     EncryptedColumn('app_user', 'totp_secret_enc', 'id', ('id',), _totp),
     EncryptedColumn('app_user', 'totp_pending_enc', 'id', ('id',), _totp),
     EncryptedColumn('stored_file', 'data_enc', 'id', ('id', 'company_id'), _stored_file),
