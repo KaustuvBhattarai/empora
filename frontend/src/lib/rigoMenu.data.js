@@ -2062,7 +2062,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Tax Certificate Income Groups",
-                "plan": "PS-22",
+                "to": "/payroll/structures",
                 "desc": "How income heads are grouped on the tax certificate.",
                 "keywords": [
                   "certificate groups"

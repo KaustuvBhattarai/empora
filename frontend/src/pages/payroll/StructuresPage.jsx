@@ -63,6 +63,7 @@ export default function StructuresPage() {
       // Only a taxable earning has a tax timing; a new head of another kind is sent with the defaults.
       if (isNew && !(b.type === 'earning' && b.taxable)) Object.assign(b, { taxTreatment: 'regular', taxOnPayment: false });
       if (b.type !== 'deduction') b.retirementFund = false;
+      b.certificateGroup = (b.certificateGroup ?? '').trim() || null;
       let r;
       if (isNew) r = await payApi.createComponent(b);
       else {
@@ -160,6 +161,7 @@ export default function StructuresPage() {
                     taxTreatment: 'regular',
                     taxOnPayment: false,
                     retirementFund: false,
+                    certificateGroup: '',
                   })
                 }
               >
@@ -194,6 +196,7 @@ export default function StructuresPage() {
                 taxTreatment: c.tax_treatment,
                 taxOnPayment: c.tax_on_payment,
                 retirementFund: c.retirement_fund,
+                certificateGroup: c.certificate_group ?? '',
               })
             }
             columns={[
@@ -475,6 +478,15 @@ export default function StructuresPage() {
                   onChange={(e) => set('taxOnPayment', e.currentTarget.checked)}
                 />
               </Stack>
+            ) : null}
+            {edit.type === 'earning' || edit.type === 'deemed' ? (
+              <TextInput
+                label="Tax certificate group"
+                description="Heads with the same group print as one line on the tax certificate. Leave empty for its own line."
+                maxLength={80}
+                value={edit.certificateGroup ?? ''}
+                onChange={(e) => set('certificateGroup', e.currentTarget.value)}
+              />
             ) : null}
             {edit.type === 'deduction' && !edit.statutory ? (
               <Switch

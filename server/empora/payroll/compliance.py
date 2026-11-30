@@ -115,7 +115,10 @@ def annual_summaries(company_id: str, fiscal_year_start: int, employee_ids: list
         tax=F('inputs_snapshot__result__tax'), start_ad=F('run__period__start_ad')))
     lines = (PayslipLine.objects.filter(payslip_id__in=[sl['id'] for sl in slips], type__in=(*PAID_LINE_TYPES, PayslipLine.Type.DEEMED))
              .values('payslip_id', 'component_code', 'type', 'name_en', 'amount', 'sort_order'))
-    taxable_code = dict(SalaryComponent.objects.for_company(company_id).values_list('code', 'taxable'))
+    meta = {c: (t, g) for c, t, g in SalaryComponent.objects.for_company(company_id).values_list('code', 'taxable', 'certificate_group')}
+    taxable_code = {c: t for c, (t, _) in meta.items()}
+    # Rigo's Tax Certificate Income Groups (PS-22): heads in a group print as one line with their total.
+    group_of = {c: g for c, (_, g) in meta.items() if g}
     byslip: dict[str, list[dict]] = {}
     slips_of: dict[str, list[dict]] = {}
     for sl in slips:
@@ -151,12 +154,15 @@ def annual_summaries(company_id: str, fiscal_year_start: int, employee_ids: list
                         add(k, ln['amount'])
                     if ln['type'] in (PayslipLine.Type.EARNING, PayslipLine.Type.DEEMED) and ln['component_code'] != 'ROUNDING':
                         deemed = ln['type'] == PayslipLine.Type.DEEMED
-                        h = heads.get(ln['component_code']) or {'code': ln['component_code'],
-                                                                'name': ln['name_en'] + (' (non-cash)' if deemed else ''), 'amount': D(0),
-                                                                'taxable': True if deemed else taxable_code.get(ln['component_code'], True),
-                                                                'order': ln['sort_order']}
+                        taxable = True if deemed else taxable_code.get(ln['component_code'], True)
+                        group = group_of.get(ln['component_code'])
+                        hk = f'group:{group}' if group else ln['component_code']
+                        name = group or (ln['name_en'] + (' (non-cash)' if deemed else ''))
+                        h = heads.get(hk) or {'code': hk, 'name': name, 'amount': D(0), 'taxable': taxable, 'order': ln['sort_order']}
                         h['amount'] = h['amount'] + D(ln['amount'])
-                        heads[ln['component_code']] = h
+                        h['taxable'] = h['taxable'] and taxable
+                        h['order'] = min(h['order'], ln['sort_order'])
+                        heads[hk] = h
                 months[key] = m
             month_list = list(months.values())
 

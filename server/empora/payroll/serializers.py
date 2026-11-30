@@ -135,6 +135,8 @@ class ComponentIn(serializers.Serializer):
     # A deduction that counts toward the retirement deduction (PS-17: an other fund withheld monthly). Left out: off
     # for a new head; an edit keeps the current value.
     retirementFund = serializers.BooleanField(required=False)
+    # Rigo's Tax Certificate Income Groups (PS-22): heads with the same group print as one line; null clears it.
+    certificateGroup = text(max=80, trim=True, required=False, null=True)
 
 
 class ComponentPatchIn(ComponentIn):

@@ -419,6 +419,8 @@ class SalaryComponent(models.Model):
     tax_on_payment = models.BooleanField(db_default=False)
     # Prorate for days employed (joiners and leavers; PS-2). depends_on_payment_days is "Deduct unpaid leave".
     prorate_service = models.BooleanField(db_default=True)
+    # The line it is added up into on the tax certificate (PS-22); none: its own line.
+    certificate_group = models.TextField(blank=True, null=True)
     # Counts toward the retirement deduction (PS-17: an other fund, Rigo's Retirement Benefit heads).
     retirement_fund = models.BooleanField(db_default=False)
 
