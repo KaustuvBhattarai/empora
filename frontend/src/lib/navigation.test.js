@@ -196,7 +196,14 @@ describe('visibleNav per role', () => {
 
     const a = menu(ROLE.attendance);
     expect(a.attendance).toHaveLength(11); // includes Punch review (SEC-B-05), Time requests, Night shifts and the Leave & time dashboard
-    expect(a.leave).toEqual(['/leave', '/leave/history', '/leave/balances', '/leave/policies', '/leave/year-end']);
+    expect(a.leave).toEqual([
+      '/leave',
+      '/leave/history',
+      '/leave/balances',
+      '/leave/current-balances',
+      '/leave/policies',
+      '/leave/year-end',
+    ]);
     expect(a.schedules).toEqual(['/attendance/rosters', '/attendance/rotations', '/attendance/timesheets', '/attendance/projects']);
     // Shifts, terminals, phones and locations are HR-only routes (/settings, /relations): not offered.
     expect(a['attendance-setup']).toEqual([
@@ -356,7 +363,7 @@ describe('breadcrumbs, titles and siblings', () => {
   });
   it('offers the visible siblings of a page', () => {
     expect(siblingsOf('/leave/history', ROLE.manager).map((p) => p.path)).toEqual(['/leave']);
-    expect(siblingsOf('/leave', ROLE.attendance)).toHaveLength(5);
+    expect(siblingsOf('/leave', ROLE.attendance)).toHaveLength(6);
   });
 });
 

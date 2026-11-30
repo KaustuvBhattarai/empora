@@ -106,6 +106,7 @@ function TabLink({ children, onClick }) {
 export default function EmployeeDetailPage() {
   const { id = '' } = useParams();
   const { hasRole } = useAuth();
+  const canAssign = hasRole('hr', 'attendance_admin');
   const canOpen = useCanOpen();
   const emp = useQuery(() => empApi.get(id), [id]);
   const card = useQuery(() => people.card(id), [id]);
@@ -499,13 +500,19 @@ export default function EmployeeDetailPage() {
               <div className="hj-pf-card-head">
                 <div>
                   <h2 className="hj-pf-card-title" id="pf-apply-leave">
-                    Apply on their behalf
+                    {canAssign ? 'Assign leave' : 'Apply on their behalf'}
                   </h2>
-                  <p className="hj-pf-card-sub">Files a leave request for this employee.</p>
+                  <p className="hj-pf-card-sub">
+                    {canAssign
+                      ? 'Files leave for this employee: approved at once, or sent through their approval chain.'
+                      : 'Files a leave request for this employee.'}
+                  </p>
                 </div>
               </div>
               <LeaveApplyForm
                 employeeId={id}
+                assign={canAssign}
+                {...(canAssign ? { submitLabel: 'Assign leave' } : {})}
                 onDone={() => {
                   void balances.reload();
                 }}

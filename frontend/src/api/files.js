@@ -1,11 +1,17 @@
 import { post } from './client';
 
 export const FILE_MAX_BYTES = 4 * 1024 * 1024;
+/** A leave request takes up to 5 MB, as in Rigo (LV-9); every other purpose keeps 4 MB. */
+export const LEAVE_FILE_MAX_BYTES = 5 * 1024 * 1024;
+const LARGER = { leave_certificate: LEAVE_FILE_MAX_BYTES };
+/** The most bytes a file for this purpose may have. */
+export const maxBytesFor = (purpose) => LARGER[purpose] ?? FILE_MAX_BYTES;
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const DOC = 'application/msword';
 // PDF, images and Word, as Rigo takes them (docs/rigo-parity CH-24). The server checks each file's real type.
 export const FILE_ACCEPT = `application/pdf,image/jpeg,image/png,image/webp,image/gif,${DOC},${DOCX},.doc,.docx`;
 export const FILE_TYPES_TEXT = 'PDF, JPG, PNG, WebP, GIF, DOC or DOCX, up to 4 MB';
+export const LEAVE_FILE_TYPES_TEXT = 'PNG, JPG, GIF, WebP, PDF, DOC or DOCX, up to 5 MB';
 
 const BY_EXTENSION = {
   pdf: 'application/pdf',
@@ -43,9 +49,10 @@ export function fileToDataUrl(file) {
   });
 }
 
-/** Upload one PDF, image or Word file (max 4 MB); attach the returned id to the record that needs it. */
+/** Upload one PDF, image or Word file (max 4 MB, 5 MB for a leave request); attach the returned id to the record that needs it. */
 export async function uploadFile(file, purpose) {
-  if (file.size > FILE_MAX_BYTES) throw new Error('The file is too large (max 4 MB).');
+  const max = maxBytesFor(purpose);
+  if (file.size > max) throw new Error(`The file is too large (max ${max / 1024 / 1024} MB).`);
   const r = await post('/files', { purpose, filename: file.name, dataUrl: await fileToDataUrl(file) });
   return r.file;
 }

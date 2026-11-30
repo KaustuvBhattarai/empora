@@ -1097,7 +1097,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Current Leave Balances",
-                "to": "/leave/balances",
+                "to": "/leave/current-balances",
                 "desc": "Each employee's leave balance by type today.",
                 "keywords": [
                   "leave balance"
@@ -1105,7 +1105,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Monthly Leave Balances",
-                "plan": "LV-13",
+                "to": "/reports?report=leave-monthly",
                 "desc": "Opening, added, used, adjusted and closing leave for each BS month.",
                 "keywords": [
                   "monthly balance"
@@ -1113,16 +1113,23 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Annual Leave Balances",
+                "to": "/reports?report=leave-annual",
+                "desc": "Opening, added, used, adjusted, lapsed, encashed and carried forward leave for a leave year.",
+                "keywords": [
+                  "annual balance"
+                ]
+              },
+              {
+                "label": "Leave Year End",
                 "to": "/leave/year-end",
                 "desc": "Year-end leave balances with carried and lapsing days.",
                 "keywords": [
-                  "annual balance",
                   "year end"
                 ]
               },
               {
                 "label": "Leave Adjustment Report",
-                "to": "/leave/balances",
+                "to": "/reports?report=leave-adjustments",
                 "desc": "Leave adjustments with before, adjusted, after and reason.",
                 "keywords": [
                   "adjustment report"
@@ -1130,7 +1137,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Leave Logs",
-                "to": "/leave/balances",
+                "to": "/reports?report=leave-log",
                 "desc": "Every leave ledger line for an employee.",
                 "keywords": [
                   "leave log"
@@ -1138,7 +1145,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Workday Summary",
-                "plan": "LV-14",
+                "to": "/reports?report=workday-summary",
                 "desc": "Days in the period, weekly offs, holidays, leave and days worked per employee.",
                 "keywords": [
                   "workdays"

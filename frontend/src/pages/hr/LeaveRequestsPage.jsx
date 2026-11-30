@@ -64,6 +64,7 @@ const TABS = [
   { value: 'pending', label: 'Pending' },
   { value: 'approved', label: 'Approved' },
   { value: 'rejected', label: 'Rejected' },
+  { value: 'cancelled', label: 'Cancelled' },
   { value: 'all', label: 'All' },
 ];
 
@@ -119,8 +120,9 @@ function stampNpt(iso) {
   return at ? `${bsIso(at.date)} (${at.date}) ${at.time}` : '';
 }
 
-/** Deduct on compensatory leave being used; Add would be a credit request, which Empora files from overtime instead. */
-function compTag(r) {
+/** Add on a claim for compensatory leave earned, Deduct on compensatory leave being taken (RigoHR's tags). */
+export function compTag(r) {
+  if (r.kind === 'add') return 'Add';
   return r.type_code === 'SUBSTITUTE' ? 'Deduct' : null;
 }
 
@@ -515,8 +517,9 @@ export default function LeaveRequestsPage() {
 }
 
 /**
- * Assign Leave: pick the employee, then the same form employees use, filed on their behalf. It goes through the
- * employee's approval chain (shown in the form) like a proxy request.
+ * Assign Leave: pick the employee, then the same form employees use, filed on their behalf. "Approve now" (the
+ * default) approves it at once with HR as the decider; "Send for approval" follows the employee's chain (shown in the
+ * form) like a proxy request.
  */
 function AssignLeave({ onDone, onCancel, branchName, unitName, onPopup }) {
   const [employeeId, setEmployeeId] = useState(null);
@@ -557,6 +560,7 @@ function AssignLeave({ onDone, onCancel, branchName, unitName, onPopup }) {
           onCancel={onCancel}
           onPopup={onPopup}
           submitLabel="Assign leave"
+          assign
         />
       ) : (
         <Text size="sm" c="dimmed">
@@ -571,6 +575,7 @@ function AssignLeave({ onDone, onCancel, branchName, unitName, onPopup }) {
 function RequestDetails({ row, onClose, onChanged }) {
   const [flowOpen, setFlowOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const wf = useQuery(
     () => (row?.workflow_instance_id ? workflowApi.detail(row.workflow_instance_id) : Promise.resolve(null)),
     [row?.workflow_instance_id],
@@ -578,6 +583,7 @@ function RequestDetails({ row, onClose, onChanged }) {
   );
   useEffect(() => {
     setFlowOpen(false);
+    setEditOpen(false);
   }, [row?.id]);
   if (!row) return <Modal opened={false} onClose={onClose} />;
   const steps = wf.data?.instance?.steps ?? [];
@@ -622,6 +628,7 @@ function RequestDetails({ row, onClose, onChanged }) {
                   </>
                 ) : null}
               </Field>
+              {row.assigned ? <Field label="Assigned">By HR, approved at once</Field> : null}
               <Field label="Leave days">
                 <Group gap={6} wrap="wrap">
                   <Badge variant="default" radius="sm" className="num" style={{ textTransform: 'none' }}>
@@ -740,18 +747,39 @@ function RequestDetails({ row, onClose, onChanged }) {
         </div>
 
         <Group justify="space-between">
-          {row.status === 'pending' || row.status === 'approved' ? (
-            <Button variant="subtle" color="red" onClick={() => setCancelling(true)}>
-              Cancel leave
-            </Button>
-          ) : (
-            <span />
-          )}
+          <Group gap="xs">
+            {row.status === 'pending' || row.status === 'approved' ? (
+              <Button variant="subtle" color="red" onClick={() => setCancelling(true)}>
+                Cancel leave
+              </Button>
+            ) : null}
+            {row.status === 'approved' && row.kind !== 'add' ? (
+              <Button variant="default" onClick={() => setEditOpen(true)}>
+                Edit
+              </Button>
+            ) : null}
+          </Group>
           <Button variant="default" onClick={onClose}>
             Close
           </Button>
         </Group>
       </Stack>
+      <Modal opened={editOpen} onClose={() => setEditOpen(false)} title="Edit approved leave" size="lg">
+        {editOpen ? (
+          <LeaveApplyForm
+            key={row.id}
+            employeeId={row.employee_id}
+            editing={row}
+            submitLabel="Save changes"
+            onCancel={() => setEditOpen(false)}
+            onDone={async () => {
+              setEditOpen(false);
+              onClose();
+              await onChanged();
+            }}
+          />
+        ) : null}
+      </Modal>
       <ConfirmDialog
         opened={cancelling}
         onClose={() => setCancelling(false)}

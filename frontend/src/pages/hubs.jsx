@@ -17,6 +17,7 @@ const TimeRequestsPage = lazy(() => import('./hr/TimeRequestsPage'));
 const LeaveYearEndPage = lazy(() => import('./hr/LeaveYearEndPage'));
 const TeamCalendarPage = lazy(() => import('./manager/TeamCalendarPage'));
 const LeaveAdjustPage = lazy(() => import('./hr/LeaveAdjustPage'));
+const CurrentLeaveBalancesPage = lazy(() => import('./hr/CurrentLeaveBalancesPage'));
 const LeaveTypesPage = lazy(() => import('./hr/LeaveTypesPage'));
 const PayrollHubPage = lazy(() => import('./payroll/PayrollHubPage'));
 const StructuresPage = lazy(() => import('./payroll/StructuresPage'));
@@ -211,6 +212,7 @@ export function LeaveHub() {
       pages={[
         { path: '/leave', element: <TeamCalendarPage /> },
         { path: '/leave/balances', element: <LeaveAdjustPage /> },
+        { path: '/leave/current-balances', element: <CurrentLeaveBalancesPage /> },
         { path: '/leave/policies', element: <LeaveTypesPage /> },
         { path: '/leave/history', element: <LeaveRequestsPage /> },
         { path: '/leave/year-end', element: <LeaveYearEndPage /> },
