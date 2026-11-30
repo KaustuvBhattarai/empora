@@ -397,8 +397,19 @@ class DevicesView(_HrView):
         return Response(services.list_devices(request.user, _query(request)))
 
 
+class DeviceHistoryView(_HrView):
+    """GET /relations/devices/history?employeeId= -> {employee, devices}: every device the person has had (HR)."""
+
+    @extend_schema(parameters=[s.DeviceHistoryQueryIn], responses=dict)
+    def get(self, request):
+        from empora.core.validation import validate
+        from .device_register import history
+        q = validate(s.DeviceHistoryQueryIn, _query(request))
+        return Response(history(request.user, str(q['employeeId'])))
+
+
 class DeviceDecisionView(_HrView):
-    """POST /relations/devices/:id/approve|reject|revoke -> {ok} (HR)."""
+    """POST /relations/devices/:id/approve|reject|revoke|reset -> {ok} (HR)."""
 
     @extend_schema(request=None, responses=dict)
     def post(self, request, id, action):

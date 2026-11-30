@@ -252,8 +252,16 @@ class DeviceIn(serializers.Serializer):
 
 
 DEVICE_STATUSES = (*RegisteredDevice.Status.values, 'all')
-DEVICE_ACTIONS = ('approve', 'reject', 'revoke')
+# reset (Rigo's Reset): an approved device is removed and its token freed, so the person can register again.
+DEVICE_ACTIONS = ('approve', 'reject', 'revoke', 'reset')
+DEVICE_VIEWS = ('all', 'changes', 'registered', 'unregistered', 'terminated')
 
 
 class DevicesQueryIn(serializers.Serializer):
     status = serializers.ChoiceField(DEVICE_STATUSES, default='all')
+    # Rigo's tabs (CH-22, relations/device_register.py); without it the list is by status as before.
+    view = serializers.ChoiceField(DEVICE_VIEWS, required=False)
+
+
+class DeviceHistoryQueryIn(serializers.Serializer):
+    employeeId = serializers.UUIDField()

@@ -52,6 +52,7 @@ urlpatterns = [
     path(f'{_API}devices/mine', api.MyDevicesView.as_view(), name='api-devices-mine'),
     path(f'{_API}devices/mine/<str:id>', api.MyDeviceView.as_view(), name='api-device-mine'),
     path(f'{_API}devices/register', api.RegisterDeviceView.as_view(), name='api-device-register'),
+    path(f'{_API}devices/history', api.DeviceHistoryView.as_view(), name='api-device-history'),
     path(f'{_API}devices', api.DevicesView.as_view(), name='api-devices'),
     path(f'{_API}devices/<str:id>/<str:action>', api.DeviceDecisionView.as_view(), name='api-device-decision'),
 ]
