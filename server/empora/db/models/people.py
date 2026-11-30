@@ -24,6 +24,9 @@ class Branch(models.Model):
     province = models.TextField(blank=True, null=True)
     district = models.TextField(blank=True, null=True)
     municipality = models.TextField(blank=True, null=True)
+    # Check-in channels for this branch (AD-6): NULL follows the company's attendance policy.
+    web_clock_in = models.BooleanField(blank=True, null=True)
+    mobile_clock_in = models.BooleanField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -1008,3 +1011,46 @@ class EmployeeBackground(models.Model):
 
     def __str__(self):
         return f'EmployeeBackground {self.id}'
+
+
+class CareerEventType(models.Model):
+    """Rigo's Events and Event Reasons master (AD-13): one row per career event kind a company uses, with its category,
+    its label and whether the event is shown on the employee's own timeline. Created on first use."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('Company', models.DO_NOTHING, related_name='career_event_types')
+    kind = models.TextField()
+    category = models.TextField()
+    label = models.TextField()
+    show_in_history = models.BooleanField(db_default=True)
+    active = models.BooleanField(db_default=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'career_event_type'
+        unique_together = (('company', 'kind'),)
+
+    def __str__(self):
+        return str(self.label)
+
+
+class CareerEventReason(models.Model):
+    """A reason HR can pick for one kind of career event (AD-13). The text is copied onto the event, so a reason that
+    is later disabled or renamed leaves past events as they were."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('Company', models.DO_NOTHING, related_name='career_event_reasons')
+    kind = models.TextField()
+    text = models.TextField()
+    sort_order = models.SmallIntegerField(db_default=0)
+    active = models.BooleanField(db_default=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'career_event_reason'
+
+    def __str__(self):
+        return str(self.text)

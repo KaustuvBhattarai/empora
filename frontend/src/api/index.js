@@ -24,6 +24,8 @@ export const employees = {
   get: (id) => get(`/employees/${id}`),
   sensitive: (id) => get(`/employees/${id}/sensitive`),
   create: (b) => post('/employees', b),
+  // The code the company's numbering offers for a new employee ({ code } or { code: null }).
+  nextCode: () => get('/employees/next-code'),
   update: (id, b) => patch(`/employees/${id}`, b),
   importCsv: (csv, dryRun) => post(`/employees/import${dryRun ? '?dryRun=true' : ''}`, { csv }),
   assignments: (id) => get(`/employees/${id}/assignments`),
@@ -298,6 +300,8 @@ export const settings = {
   company: () => get('/settings/company'),
   all: () => get('/settings'),
   put: (key, value) => put(`/settings/${key}`, value),
+  // Configuration summary (AD-9).
+  summary: () => get('/settings/summary'),
   previewAttendance: (policy, from, to) => post('/settings/preview/attendance', { policy, from, to }),
   branches: () => get('/settings/branches'),
   createBranch: (b) => post('/settings/branches', b),

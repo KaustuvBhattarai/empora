@@ -7,6 +7,7 @@ from . import api
 
 urlpatterns = [
     path('api/v1/settings', api.SettingsView.as_view(), name='api_settings'),
+    path('api/v1/settings/summary', api.SummaryView.as_view(), name='api_summary'),
     path('api/v1/settings/company', api.CompanyView.as_view(), name='api_company'),
     path('api/v1/settings/preview/attendance', api.PreviewAttendanceView.as_view(), name='api_preview_attendance'),
     path('api/v1/settings/branches', api.BranchesView.as_view(), name='api_branches'),

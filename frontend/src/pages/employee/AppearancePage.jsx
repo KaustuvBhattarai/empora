@@ -1,4 +1,4 @@
-import { Alert, Button, FileButton, Group, Paper, Slider, Stack, Text } from '@mantine/core';
+import { Alert, Button, FileButton, Group, Paper, SegmentedControl, Slider, Stack, Text } from '@mantine/core';
 import { IconAlertCircle, IconCheck, IconPhoto, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useAppearance, useLook } from '../../components/AppearanceProvider';
@@ -100,6 +100,20 @@ export default function AppearancePage() {
             </Choice>
           ))}
         </div>
+      </Paper>
+
+      <Paper withBorder p="lg">
+        <SectionTitle hint="Nepali dates are the default. Choose English, or both with the English date in brackets.">Dates</SectionTitle>
+        <SegmentedControl
+          aria-label="Dates"
+          value={prefs.dateDisplay}
+          onChange={(v) => update({ dateDisplay: v })}
+          data={[
+            { value: 'bs', label: 'Nepali (BS)' },
+            { value: 'ad', label: 'English (AD)' },
+            { value: 'both', label: 'Both' },
+          ]}
+        />
       </Paper>
 
       <Paper withBorder p="lg">

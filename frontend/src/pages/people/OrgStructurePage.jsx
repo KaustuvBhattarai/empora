@@ -27,6 +27,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
+import { EventCatalogue } from '../../components/people/EventCatalogue';
 import { ManagedLists } from '../../components/people/ManagedLists';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { plural } from '../../lib/format';
@@ -110,6 +111,14 @@ function UnitTree({ units, onEdit, onAdd, onDelete }) {
   );
 }
 
+const CHANNEL_OPTIONS = [
+  { value: 'default', label: 'Company default' },
+  { value: 'on', label: 'On' },
+  { value: 'off', label: 'Off' },
+];
+const channelChoice = (v) => (v === true ? 'on' : v === false ? 'off' : 'default');
+const channelValue = (v) => (v === 'on' ? true : v === 'off' ? false : null);
+
 /** HR maintains the company's departments, teams, branches and designations. */
 export default function OrgStructurePage() {
   const q = useQuery(() => people.structure(), []);
@@ -171,8 +180,20 @@ export default function OrgStructurePage() {
             province: b.province ?? '',
             district: b.district ?? '',
             municipality: b.municipality ?? '',
+            webClockIn: channelChoice(b.web_clock_in),
+            mobileClockIn: channelChoice(b.mobile_clock_in),
           }
-        : { code: '', nameEn: '', address: '', phone: '', province: '', district: '', municipality: '' },
+        : {
+            code: '',
+            nameEn: '',
+            address: '',
+            phone: '',
+            province: '',
+            district: '',
+            municipality: '',
+            webClockIn: 'default',
+            mobileClockIn: 'default',
+          },
     });
   const openDesignation = (d) =>
     setEdit({
@@ -199,6 +220,10 @@ export default function OrgStructurePage() {
       const { id, headName: _head, ...rest } = edit.draft;
       // Empty optional text becomes null so it clears; required text is sent as typed.
       const body = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, v === '' && !['code', 'nameEn'].includes(k) ? null : v]));
+      if (edit.kind === 'branch') {
+        body.webClockIn = channelValue(rest.webClockIn);
+        body.mobileClockIn = channelValue(rest.mobileClockIn);
+      }
       if (edit.kind === 'unit') {
         if (id) await people.updateUnit(id, body);
         else await people.createUnit(body);
@@ -350,6 +375,7 @@ export default function OrgStructurePage() {
       </div>
 
       <ManagedLists branches={q.data?.branches ?? []} />
+      <EventCatalogue />
 
       <div>
         <SectionTitle
@@ -604,6 +630,22 @@ export default function OrgStructurePage() {
                 />
                 <TextInput label="Province" value={str('province')} onChange={(e) => set('province', e.currentTarget.value)} />
                 <TextInput label="Municipality" value={str('municipality')} onChange={(e) => set('municipality', e.currentTarget.value)} />
+                <Select
+                  label="Mobile check-in"
+                  description="Clocking in from the app on a phone"
+                  data={CHANNEL_OPTIONS}
+                  allowDeselect={false}
+                  value={d.mobileClockIn ?? 'default'}
+                  onChange={(v) => set('mobileClockIn', v)}
+                />
+                <Select
+                  label="Web check-in"
+                  description="Clocking in from a web browser"
+                  data={CHANNEL_OPTIONS}
+                  allowDeselect={false}
+                  value={d.webClockIn ?? 'default'}
+                  onChange={(v) => set('webClockIn', v)}
+                />
               </>
             ) : null}
             {edit.kind !== 'designation' ? (

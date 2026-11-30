@@ -1,5 +1,5 @@
 import { MantineProvider, useComputedColorScheme, useMantineColorScheme } from '@mantine/core';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   deletePicture,
   loadPicture,
@@ -11,6 +11,7 @@ import {
   savePicture,
   writePrefs,
 } from '../lib/appearance';
+import { setDateDisplay } from '../lib/format';
 import { createEmporaTheme, cssVariablesResolver } from '../theme';
 
 const AppearanceContext = createContext(null);
@@ -53,6 +54,9 @@ export function AppearanceProvider({ children }) {
   const [prefs, setPrefs] = useState(readPrefs);
   const [pictureUrl, setPictureUrl] = useState(null);
   const theme = useMemo(() => createEmporaTheme(prefs.accent), [prefs.accent]);
+  // Dates read by the chosen system (AD-26). Set while rendering, so everything drawn below already uses it; the pages
+  // are drawn again under a new key when the choice changes.
+  setDateDisplay(prefs.dateDisplay);
 
   // Their own picture, if one is saved. The object URL lives as long as this picture is the one shown.
   useEffect(() => {
@@ -135,7 +139,7 @@ export function AppearanceProvider({ children }) {
     <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} defaultColorScheme="auto">
       <AppearanceContext.Provider value={value}>
         <AppearanceEffects prefs={prefs} pictureUrl={pictureUrl} />
-        {children}
+        <Fragment key={prefs.dateDisplay}>{children}</Fragment>
       </AppearanceContext.Provider>
     </MantineProvider>
   );

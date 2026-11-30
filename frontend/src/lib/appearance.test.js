@@ -14,7 +14,13 @@ describe('appearance settings', () => {
       wallpaper: 'phewa',
       soften: 40,
       blur: 12,
+      dateDisplay: 'bs',
     });
+  });
+
+  it('keeps only a known date display', () => {
+    expect(normalizePrefs({ dateDisplay: 'both' }).dateDisplay).toBe('both');
+    expect(normalizePrefs({ dateDisplay: 'hijri' }).dateDisplay).toBe('bs');
   });
 
   it('clamps the sliders', () => {

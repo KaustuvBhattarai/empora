@@ -73,6 +73,20 @@ class AuditView(ApiView):
         return Response({'events': [{**e, 'id': str(e['id'])} for e in svc.audit_events(request.user, id)]})
 
 
+class NextCodeView(ApiView):
+    @extend_schema(operation_id='employees_next_code', responses=dict)
+    def get(self, request):
+        """The employee code to offer for a new employee from the company's numbering (null when none is set up)."""
+        return Response(svc.next_employee_code(request.user))
+
+
+class NextCodeView(ApiView):
+    @extend_schema(operation_id='employees_next_code', responses=dict)
+    def get(self, request):
+        """The employee code to offer for a new employee from the company's numbering (null when none is set up)."""
+        return Response(svc.next_employee_code(request.user))
+
+
 class ImportView(ApiView):
     @extend_schema(operation_id='employees_import', request=dict, parameters=[OpenApiParameter('dryRun', str, required=False)],
                    responses={200: dict, 201: dict, 400: dict})
