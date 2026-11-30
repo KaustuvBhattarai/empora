@@ -12,8 +12,10 @@ import {
   IconLuggage,
   IconMail,
   IconMessageReport,
+  IconPigMoney,
   IconReceipt,
   IconReceiptRefund,
+  IconSchool,
   IconTimelineEvent,
   IconUserEdit,
   IconUserMinus,
@@ -116,6 +118,8 @@ const REQUEST_ICON = {
   travelSettlement: IconReceiptRefund,
   expense: IconReceipt,
   letter: IconMail,
+  additionalSsf: IconPigMoney,
+  educationFee: IconSchool,
   grievance: IconMessageReport,
 };
 // Where each row's requests are listed (the Approvals list opens one type with ?kind=).
@@ -129,6 +133,8 @@ const REQUEST_KIND = {
   travelSettlement: 'travel_settlement',
   expense: 'expense_claim',
   letter: 'letter_request',
+  additionalSsf: 'ssf_additional',
+  educationFee: 'education_fee',
 };
 
 /** A list of kinds with how many of each wait; the count is a filled circle when there are some, a quiet 0 when not. */

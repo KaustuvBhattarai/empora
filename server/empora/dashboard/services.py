@@ -169,6 +169,9 @@ REQUEST_ROWS = (
     ('travelSettlement', 'Travel settlement', ('travel_settlement',)),
     ('expense', 'Expense claim', ('expense_claim',)),
     ('letter', 'Letter request', ('letter_request',)),
+    # Rigo's pending "Additional SSF Change" and "Children Education Fee" (PP-3, PP-4).
+    ('additionalSsf', 'Additional SSF change', ('ssf_additional',)),
+    ('educationFee', 'Children education fee', ('education_fee',)),
 )
 GRIEVANCE_OPEN = ('submitted', 'under_review', 'hearing_scheduled', 'appealed')
 
