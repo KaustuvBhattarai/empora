@@ -250,7 +250,12 @@ class MilestonesView(_HrView):
 
     @extend_schema(parameters=[s.MilestonesQueryIn], responses=dict)
     def get(self, request):
-        return Response(services.list_milestones(request.user, _query(request)))
+        query = _query(request)
+        if query.get('format') == 'csv':
+            from empora.web.csv import csv_response
+            return csv_response(f"milestones-{query.get('kind', 'all')}", services.MILESTONE_COLUMNS,
+                                services.milestones_csv(request.user, query))
+        return Response(services.list_milestones(request.user, query))
 
 
 class SeparatingView(_HrView):

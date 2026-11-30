@@ -1,4 +1,4 @@
-import { del, get, patch, post, put } from './client';
+import { del, download, get, patch, post, put, qs } from './client';
 
 export const GRIEVANCE_CATEGORY_LABEL = {
   harassment: 'Harassment or bullying',
@@ -80,6 +80,9 @@ export const relations = {
   withdrawCase: (id, reason) => post(`/relations/disciplinary/${id}/withdraw`, { reason }),
 
   milestones: (days) => get('/relations/milestones', { days }),
+  // Rigo's milestone lists (CH-17): kind, days, months, monthsTo, branchId, orgUnitId.
+  milestoneList: (q) => get('/relations/milestones', q),
+  milestonesCsv: (q) => download(`/relations/milestones${qs({ ...q, format: 'csv' })}`, `milestones-${q.kind}.csv`),
   separating: () => get('/relations/separating'),
   contract: (employeeId) => get(`/relations/employees/${employeeId}/contract`),
   setContract: (employeeId, contractEnd) => put(`/relations/employees/${employeeId}/contract`, { contractEnd }),

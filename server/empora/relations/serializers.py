@@ -187,7 +187,27 @@ class EmployeeQueryIn(serializers.Serializer):
 
 
 class MilestonesQueryIn(serializers.Serializer):
-    days = serializers.IntegerField(min_value=1, max_value=366, default=60)
+    days = serializers.IntegerField(min_value=1, max_value=3660, default=60)
+    # Rigo's Employee Milestone tabs (CH-17): expired contracts, contracts ending, retirement and service milestones.
+    # Without a kind, every upcoming date as before.
+    kind = serializers.ChoiceField(('expired_contract', 'contract_end', 'retirement', 'service'), required=False)
+    # Service: people completing this many months in the window, or with monthsTo, people whose service today is
+    # between the two (in whole months).
+    months = serializers.IntegerField(min_value=1, max_value=600, required=False)
+    monthsTo = serializers.IntegerField(min_value=1, max_value=600, required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    format = serializers.ChoiceField(('csv',), required=False)
+
+    def validate(self, attrs):
+        # The upcoming overview keeps its year at most; Rigo's lists take any number of days.
+        if not attrs.get('kind') and attrs['days'] > 366:
+            raise serializers.ValidationError({'days': 'Ensure this value is less than or equal to 366.'})
+        if attrs.get('kind') == 'service' and not attrs.get('months'):
+            raise serializers.ValidationError({'months': 'choose the months of service'})
+        if attrs.get('monthsTo') and attrs['monthsTo'] < (attrs.get('months') or 1):
+            raise serializers.ValidationError({'monthsTo': 'must not be less than the months'})
+        return attrs
 
 
 class ContractIn(serializers.Serializer):

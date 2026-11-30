@@ -1267,7 +1267,106 @@ def list_milestones(user: AuthUser, query: dict | None = None) -> dict:
     _require_hr(user)
     q = validate(MilestonesQueryIn, _q(query))
     company_id = company_id_of(user)
+    if q.get('kind'):
+        return {'milestones': milestone_list(company_id, q), 'policy': relations_policy(company_id)}
     return {'milestones': milestones(company_id, today(), q['days']), 'policy': relations_policy(company_id)}
+
+
+# The download of Rigo's milestone lists: the columns the page shows.
+MILESTONE_COLUMNS = [{'key': k, 'header': h} for k, h in (
+    ('empCode', 'Employee code'), ('name', 'Name'), ('branch', 'Branch'), ('department', 'Department'), ('level', 'Level'),
+    ('jobTitle', 'Job title'), ('jobStatus', 'Job status'), ('joinDate', 'Join date'), ('contractStart', 'Contract start'),
+    ('contractEnd', 'Contract end'), ('date', 'Date'), ('detail', 'Detail'), ('servicePeriod', 'Service period'))]
+
+
+def _add_months(d: date, n: int) -> date:
+    import calendar
+    y, m = d.year + (d.month - 1 + n) // 12, (d.month - 1 + n) % 12 + 1
+    return date(y, m, min(d.day, calendar.monthrange(y, m)[1]))
+
+
+def _months_between(a: date, b: date) -> int:
+    return (b.year - a.year) * 12 + (b.month - a.month) - (1 if b.day < a.day else 0)
+
+
+def _period_text(p: dict | None) -> str:
+    if not p:
+        return ''
+    parts = [f"{p['years']}y" if p['years'] else '', f"{p['months']}m" if p['months'] else '', f"{p['days']}d"]
+    return ' '.join(x for x in parts if x)
+
+
+def milestone_list(company_id: str, q: dict) -> list[dict]:
+    """Rigo's Employee Milestone lists (CH-17), for active people in the branch or department (with the units below it):
+    expired contracts (the contract ended before today), contracts ending in the next `days`, retirements due by then
+    (and any past due), and service milestones (completing `months` months in the window, or with `monthsTo` a service
+    between the two today). Each row has the placement, level, job title, job status, join date, the start of the
+    current job status (the contract start), the contract end and the service period to the row's date."""
+    from empora.core.bsdate import service_period
+    from empora.employees.service import current_or_latest_placement, units_under
+    kind, days = q['kind'], q['days']
+    start = npt_today()
+    end = start + timedelta(days=days)
+    age = relations_policy(company_id)['retirementAge']
+    placement = current_or_latest_placement(start)
+    qs = (Employee.objects.for_company(company_id).filter(status=ACTIVE)
+          .annotate(p_branch=Subquery(placement.values('branch_id')[:1]), p_unit=Subquery(placement.values('org_unit_id')[:1]),
+                    p_category=Subquery(placement.values('worker_category__name_en')[:1]),
+                    p_since=Subquery(placement.values('valid')[:1])))
+    if q.get('branchId'):
+        qs = qs.filter(p_branch=q['branchId'])
+    if q.get('orgUnitId'):
+        qs = qs.filter(p_unit__in=units_under(company_id, str(q['orgUnitId'])))
+    if kind == 'expired_contract':
+        qs = qs.filter(contract_end__lt=start)
+    elif kind == 'contract_end':
+        qs = qs.filter(contract_end__range=(start, end))
+    elif kind == 'retirement':
+        qs = qs.filter(dob__lte=add_years(end, -age) + DAY, exit_date__isnull=True)
+    else:
+        qs = qs.filter(join_date__isnull=False, join_date__lte=start if q.get('monthsTo') else end)
+    branches = {str(k): v for k, v in Branch.objects.for_company(company_id).values_list('id', 'name_en')}
+    units = {str(k): v for k, v in OrgUnit.objects.for_company(company_id).values_list('id', 'name_en')}
+    out = []
+    for e in qs.values('id', 'emp_code', 'name_en', 'designation', 'job_level', 'join_date', 'contract_end', 'dob', 'p_branch',
+                       'p_unit', 'p_category', 'p_since'):
+        if kind in ('expired_contract', 'contract_end'):
+            when, detail = e['contract_end'], 'Contract ended' if e['contract_end'] < start else 'Contract ends'
+        elif kind == 'retirement':
+            when = add_years(e['dob'], age)
+            if when > end:
+                continue
+            detail = f'Past retirement age ({age})' if when < start else f'Reaches retirement age ({age})'
+        elif q.get('monthsTo'):
+            done = _months_between(e['join_date'], start)
+            if not q['months'] <= done <= q['monthsTo']:
+                continue
+            when, detail = start, f"{done} {'month' if done == 1 else 'months'} of service"
+        else:
+            when = _add_months(e['join_date'], q['months'])
+            if not start <= when <= end:
+                continue
+            detail = f"Completes {q['months']} {'month' if q['months'] == 1 else 'months'} of service"
+        since = e['p_since'].lower if e['p_since'] is not None else None
+        period = service_period(e['join_date'], when) if e['join_date'] and e['join_date'] <= when else None
+        out.append({'kind': kind, 'employeeId': str(e['id']), 'empCode': e['emp_code'], 'name': e['name_en'],
+                    'branch': branches.get(str(e['p_branch'] or '')), 'department': units.get(str(e['p_unit'] or '')),
+                    'level': e['job_level'], 'jobTitle': e['designation'], 'jobStatus': e['p_category'],
+                    'joinDate': _iso(e['join_date']), 'contractStart': _iso(since), 'contractEnd': _iso(e['contract_end']),
+                    'date': _iso(when), 'detail': detail, 'servicePeriod': period, 'servicePeriodText': _period_text(period)})
+    out.sort(key=lambda m: (m['date'] or '', collate_key(m['name'])))
+    return out
+
+
+def milestones_csv(user: AuthUser, query: dict | None = None) -> list[dict]:
+    """The milestone list as the download writes it (the same rows, the service period as "7y 10m 10d"), audited."""
+    _require_hr(user)
+    q = validate(MilestonesQueryIn, _q(query))
+    if not q.get('kind'):
+        raise BadRequestError('choose a milestone list to download')
+    rows = milestone_list(company_id_of(user), q)
+    audit('export', 'milestone', actor_id=user.id, after={'kind': q['kind'], 'rows': len(rows)})
+    return [{**r, 'servicePeriod': r['servicePeriodText']} for r in rows]
 
 
 def separating(user: AuthUser) -> dict:
