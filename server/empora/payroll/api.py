@@ -763,10 +763,19 @@ def donation_decide(request, id):
 @authentication_classes(AUTH)
 @permission_classes(SIGNED_IN)
 def my_donations(request):
-    """An employee's own donations; a new one waits for HR."""
+    """An employee's own donations; a new one waits in the approvals inbox (object type donation_entry)."""
     if request.method == 'POST':
         return Response(donations.request_donation(request.user, request.data), status=201)
     return Response(donations.my_donations(request.user, _query(request)))
+
+
+@extend_schema(request=None, responses=dict)
+@api_view(['DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+def my_donation(request, id):
+    """Withdraw a donation HR has not decided yet."""
+    return Response(donations.withdraw_donation(request.user, id))
 
 
 @extend_schema(parameters=[tax_working.EmployeeTaxQueryIn], responses=dict)

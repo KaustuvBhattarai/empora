@@ -265,6 +265,7 @@ export const payroll = {
   decideDonation: (id, b) => patch(`/payroll/donations/${id}`, b),
   myDonations: (fy) => get('/me/donations', { fy }),
   requestDonation: (b) => post('/me/donations', b),
+  withdrawDonation: (id) => del(`/me/donations/${id}`),
   loans: (employeeId) => get('/payroll/loans', { employeeId }),
   createLoan: (b) => post('/payroll/loans', b),
   updateLoan: (id, b) => patch(`/payroll/loans/${id}`, b),

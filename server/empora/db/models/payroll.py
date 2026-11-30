@@ -617,6 +617,7 @@ class DonationEntry(models.Model):
     reviewed_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='reviewed_by', blank=True, null=True)
     reviewed_at = models.DateTimeField(blank=True, null=True)
     review_note = models.TextField(blank=True, null=True)
+    workflow_instance_id = models.UUIDField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

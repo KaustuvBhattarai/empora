@@ -30,7 +30,7 @@ import { useQuery } from '../../lib/useQuery';
 const money = (v) => fmtMoney(v ?? 0, { currency: false });
 
 /** The two kinds of donation, with the rule written out (Rigo's Add Donation sheet). */
-function KindCard({ active, title, rule, onClick }) {
+export function KindCard({ active, title, rule, onClick }) {
   return (
     <UnstyledButton onClick={onClick} style={{ display: 'block', width: '100%' }}>
       <Paper withBorder p="md" style={active ? { borderColor: 'var(--mantine-color-text)', borderWidth: 2 } : undefined}>

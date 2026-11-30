@@ -1,5 +1,6 @@
 """Donations (PP-20), as Rigo's Charity and Donation has it: each donation with its date, type, institution, amount and
-receipt. HR records them (approved at once) or reviews the ones employees send; a run uses the approved ones in place
+receipt. HR records them (approved at once) or reviews the ones employees send, which go through the approvals engine
+(object type 'donation_entry'; HR decides unless the company sets a flow for it); a run uses the approved ones in place
 of the declared donation once the employee has any in the year:
 - to a tax-exempt organisation (Sec 12): deducted up to the lower of 5% of the adjusted taxable income and the cap of
   the tax.deductions rule in force;
@@ -23,6 +24,7 @@ from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, N
 from empora.core.scoping import as_uuid
 from empora.core.validation import IsoDateField, validate
 from empora.db.models import DonationEntry, Employee
+from empora.notifications.service import notify, user_id_for_employee
 
 from .rules import resolve_rules
 from .serializers import amount, fiscal_year as fy_field
@@ -72,8 +74,13 @@ def _fy_of(date_ad: str) -> int:
     return fiscal_year_of(ad_to_bs(str(date_ad))).start_year
 
 
+def _fy_label(fy: int) -> str:
+    return f'{fy}/{str(fy + 1)[-2:]}'
+
+
 _FIELDS = ('id', 'employee_id', 'employee__emp_code', 'employee__name_en', 'fiscal_year_start', 'donation_date', 'kind',
-           'institution', 'amount', 'note', 'file_id', 'status', 'created_at', 'reviewed_by__name', 'reviewed_at', 'review_note')
+           'institution', 'amount', 'note', 'file_id', 'status', 'created_at', 'reviewed_by__name', 'reviewed_at', 'review_note',
+           'workflow_instance_id')
 
 
 def _row(r: dict) -> dict:
@@ -82,7 +89,8 @@ def _row(r: dict) -> dict:
             'kindLabel': KIND_LABEL[r['kind']], 'institution': r['institution'], 'amount': to_fixed(r['amount'], 2), 'note': r['note'],
             'fileId': str(r['file_id']) if r['file_id'] else None, 'status': r['status'],
             'requestedAt': r['created_at'].isoformat(), 'reviewedBy': r['reviewed_by__name'],
-            'reviewedAt': r['reviewed_at'].isoformat() if r['reviewed_at'] else None, 'reviewNote': r['review_note']}
+            'reviewedAt': r['reviewed_at'].isoformat() if r['reviewed_at'] else None, 'reviewNote': r['review_note'],
+            'approvalId': str(r['workflow_instance_id']) if r['workflow_instance_id'] else None}
 
 
 def _list(qs, q: dict) -> list[dict]:
@@ -135,9 +143,18 @@ def _create(user: AuthUser, b: dict, employee_id: str, *, approved: bool) -> dic
         **({'reviewed_by_id': user.id, 'reviewed_at': Now()} if approved else {}))
     if b.get('fileId'):
         attach_file(company_id=cid, file_id=str(b['fileId']), user_id=user.id, purpose='tax_proof', attached_to=f'donation:{row.id}')
+    inst_id = None
+    if not approved:
+        from empora.workflow.service import start_workflow
+        inst = start_workflow(company_id=cid, object_type='donation_entry', object_id=str(row.id), employee_id=str(employee_id),
+                              title='Donation to verify',
+                              body=f"{KIND_LABEL[b['kind']]}: {b['institution'].strip()}, NPR {to_fixed(D(b['amount']), 2)}"
+                                   f"{' with the receipt' if b.get('fileId') else ''}.")
+        inst_id = str(inst['id'])
+        DonationEntry.objects.for_company(cid).filter(pk=row.id).update(workflow_instance_id=inst_id)
     audit('create', 'donation_entry', actor_id=user.id, row_id=str(row.id),
           after={'employeeId': str(employee_id), 'kind': b['kind'], 'amount': str(b['amount']), 'status': row.status})
-    return {'id': str(row.id), 'fiscalYearStart': row.fiscal_year_start, 'status': row.status}
+    return {'id': str(row.id), 'fiscalYearStart': row.fiscal_year_start, 'status': row.status, 'approvalId': inst_id}
 
 
 @transaction.atomic
@@ -152,7 +169,8 @@ def add_donation(user: AuthUser, body: dict) -> dict:
 
 @transaction.atomic
 def request_donation(user: AuthUser, body: dict) -> dict:
-    """An employee's own donation, for HR to review."""
+    """An employee's own donation (the form on My tax savings): it waits in the approvals inbox, HR's step unless the
+    company sets a flow for 'donation_entry'."""
     if not user.employee_id:
         raise ForbiddenError('only employees record their own donations')
     b = validate(DonationIn, body)
@@ -162,20 +180,99 @@ def request_donation(user: AuthUser, body: dict) -> dict:
 
 
 @transaction.atomic
+def withdraw_donation(user: AuthUser, id_: str) -> dict:
+    """The employee takes back a donation HR has not decided yet; its approval ends as cancelled."""
+    from empora.workflow.service import cancel_workflow
+    if not user.employee_id:
+        raise ForbiddenError('only employees record their own donations')
+    found = (DonationEntry.objects.for_company(company_id_of(user)).select_for_update()
+             .filter(pk=as_uuid(id_), employee_id=user.employee_id))
+    cur = found.values('status').first()
+    if not cur:
+        raise NotFoundError('donation not found')
+    if cur['status'] != DonationEntry.Status.PENDING:
+        raise ConflictError(f"the donation is already {cur['status']}")
+    cancel_workflow('donation_entry', str(id_))
+    found.delete()
+    audit('delete', 'donation_entry', actor_id=user.id, row_id=str(id_), before={'status': cur['status']})
+    return {'ok': True}
+
+
+def _decide(company_id: str, id_: str, state: str, actor_id: str, note: str | None) -> dict:
+    found = DonationEntry.objects.for_company(company_id).select_for_update().filter(pk=as_uuid(id_))
+    cur = found.values('employee_id', 'status', 'fiscal_year_start', 'institution', 'amount').first()
+    if not cur:
+        raise NotFoundError('donation not found')
+    if cur['status'] == state:
+        raise ConflictError(f"the donation is already {cur['status']}")
+    found.update(status=state, reviewed_by_id=actor_id, reviewed_at=Now(), review_note=(note or '').strip() or None)
+    audit(state, 'donation_entry', actor_id=actor_id, row_id=str(id_), before={'status': cur['status']},
+          after={'status': state, 'reviewNote': note})
+    return cur
+
+
+def apply_donation_decision(object_id: str, state: str, ctx) -> None:
+    """Workflow decision handler for 'donation_entry' (the workflow engine checks the approver's access). The employee
+    hears the outcome of the donation they sent."""
+    from empora.workflow.service import instances
+    cid = instances().filter(object_type='donation_entry', object_id=as_uuid(object_id)).values_list('company_id', flat=True).first()
+    if not cid:
+        raise NotFoundError('donation not found')
+    cur = _decide(str(cid), object_id, state, ctx.actor_id, ctx.reason)
+    what = f"{cur['institution']}, NPR {to_fixed(cur['amount'], 2)}"
+    notify(company_id=str(cid), user_id=user_id_for_employee(cur['employee_id']), employee_id=cur['employee_id'],
+           template=f'donation_entry.{state}',
+           title='Donation approved' if state == 'approved' else 'Donation not accepted',
+           body=(f"Your donation ({what}) counts toward your tax for FY {_fy_label(cur['fiscal_year_start'])} from the next payroll."
+                 if state == 'approved' else
+                 f"HR did not accept your donation ({what}){f': {ctx.reason}' if ctx.reason else ''}."),
+           payload={'donationId': str(object_id)}, channels=('push',))
+
+
+def donation_summary(inst: dict) -> dict:
+    """The approvals inbox card for a donation."""
+    r = (DonationEntry.objects.for_company(inst['company_id']).filter(pk=as_uuid(inst['object_id']))
+         .values('fiscal_year_start', 'donation_date', 'kind', 'institution', 'amount', 'note', 'file_id').first())
+    if not r:
+        return {}
+    return {'fiscalYearStart': r['fiscal_year_start'], 'date': r['donation_date'].isoformat(), 'kind': r['kind'],
+            'kindLabel': KIND_LABEL[r['kind']], 'institution': r['institution'], 'amount': to_fixed(r['amount'], 2),
+            'note': r['note'], 'receipt': bool(r['file_id'])}
+
+
+def donation_card(item: dict) -> dict:
+    """The inbox line: what was given, to whom and when, with the year and the receipt."""
+    from empora.web.format import fmt_date_short, fmt_money
+    s = item.get('summary') or {}
+    if not s:
+        return {'main': 'Donation', 'extra': []}
+    extra = [f"{s['kindLabel']}, FY {_fy_label(int(s['fiscalYearStart']))}",
+             'Receipt attached' if s.get('receipt') else ('No receipt', 'warn')]
+    if s.get('note'):
+        extra.append(f"“{s['note']}”")
+    return {'main': f"{fmt_money(s['amount'])} to {s['institution']} on {fmt_date_short(s['date'])}", 'extra': extra}
+
+
+@transaction.atomic
 def decide_donation(user: AuthUser, id_: str, body: dict) -> dict:
+    """HR's Approve or Reject on the register: through the approvals engine while the employee's request waits there
+    (so a company's flow and the four-eyes rules hold), else directly (HR's own entries, or a second look later)."""
+    from empora.workflow.service import act
     _require(user)
     b = validate(DonationDecisionIn, body)
     cid = company_id_of(user)
-    found = DonationEntry.objects.for_company(cid).select_for_update().filter(pk=as_uuid(id_))
-    cur = found.values('employee_id', 'status').first()
+    cur = (DonationEntry.objects.for_company(cid).filter(pk=as_uuid(id_))
+           .values('employee_id', 'status', 'workflow_instance_id').first())
     if not cur:
         raise NotFoundError('donation not found')
     if str(cur['employee_id']) == str(user.employee_id):
         raise ForbiddenError('you cannot review your own donation')
-    if cur['status'] == b['status']:
-        raise ConflictError(f"the donation is already {cur['status']}")
-    found.update(status=b['status'], reviewed_by_id=user.id, reviewed_at=Now(), review_note=(b.get('reviewNote') or '').strip() or None)
-    audit(b['status'], 'donation_entry', actor_id=user.id, row_id=str(id_), before={'status': cur['status']}, after=b)
+    note = (b.get('reviewNote') or '').strip() or None
+    if cur['status'] == DonationEntry.Status.PENDING and cur['workflow_instance_id']:
+        act(instance_id=str(cur['workflow_instance_id']), user=user, decision='approve' if b['status'] == 'approved' else 'reject',
+            reason=note)
+        return {'ok': True}
+    _decide(cid, id_, b['status'], user.id, note)
     return {'ok': True}
 
 

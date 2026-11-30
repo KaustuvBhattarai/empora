@@ -79,6 +79,7 @@ urlpatterns = [
     path(P + 'donations', a.donation_list, name='api_donations'),
     path(P + 'donations/<str:id>', a.donation_decide, name='api_donation_decide'),
     path('api/v1/me/donations', a.my_donations, name='api_my_donations'),
+    path('api/v1/me/donations/<str:id>', a.my_donation, name='api_my_donation'),
     path(P + 'reports/employee-annual-tax', a.report_employee_annual_tax, name='api_report_employee_annual_tax'),
     path(P + 'reports/no-shift', a.report_no_shift, name='api_report_no_shift'),
     path(P + 'compliance/years', a.compliance_years, name='api_compliance_years'),

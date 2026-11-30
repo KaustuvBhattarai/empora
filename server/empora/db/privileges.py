@@ -101,6 +101,10 @@ FULL: frozenset[str] = frozenset({
     # Contractor payments (empora/contractors): agreed rates, bills and wage sheets and their lines. A payment is
     # cancelled or rejected by a status change and kept; only a draft's lines are replaced.
     'contract_rate', 'contractor_payment', 'contractor_payment_line',
+}) | frozenset({
+    # Rigo parity (PS-4, PR-21, PP-20): festival allowance rules, medical expenses and the credit carried in, and
+    # donations with their review.
+    'festival_rule', 'medical_expense', 'medical_credit_opening', 'donation_entry',
 })
 
 
