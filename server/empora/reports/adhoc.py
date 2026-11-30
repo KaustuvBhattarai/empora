@@ -15,7 +15,7 @@ from django.db import models
 from django.db.models import BooleanField, Case, DecimalField, ExpressionWrapper, F, Func, IntegerField, OuterRef, Q
 from django.db.models import Subquery, Sum, TextField, Value, When
 from django.db.models.fields.json import KT
-from django.db.models.functions import Cast, Coalesce, Lower, Replace, Upper
+from django.db.models.functions import Cast, Coalesce, Concat, Lower, Replace, Upper
 from django.db.models.lookups import Exact, GreaterThan, GreaterThanOrEqual, LessThan, LessThanOrEqual
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
@@ -26,6 +26,7 @@ from empora.core.errors import BadRequestError
 from empora.core.validation import validate
 from empora.db.models import (
     CareerEvent, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience, EmployeeFamily, LeaveLedger,
+    SalaryAssignment,
 )
 
 from .csv import Column
@@ -39,6 +40,7 @@ class Ctx:
     (Nepal date)."""
     e: str
     today: date
+    company_id: str | None = None
 
     def f(self, name: str) -> F:
         return F(self.e + name)
@@ -66,6 +68,7 @@ class Dataset:
     employee: str                             # path from a row to its employee
     default_columns: tuple[str, ...]
     columns: dict[str, C]
+    roles: tuple[str, ...] = ('hr',)          # who may list and run it (has_role: admins always)
 
 
 def field(name: str) -> Expr:
@@ -84,6 +87,19 @@ def placed(path: str) -> Expr:
 
 def is_set(name: str) -> Expr:
     return lambda c: ExpressionWrapper(Q(**{c.e + name + '__isnull': False}), output_field=BooleanField())
+
+
+def salary_in_force(path: str) -> Expr:
+    """The employee's salary assignment on the report date (as /payroll/assignments lists it): its structure."""
+    return lambda c: Subquery(SalaryAssignment.objects.for_company(c.company_id)
+                              .filter(employee=c.employee_ref, valid__contains=c.today).values(path)[:1])
+
+
+def masked_account(c: Ctx):
+    """'•••• 1234' from the last four digits kept in clear: the account number itself is never read."""
+    return Case(When(**{c.e + 'bank_account_last4__isnull': False},
+                     then=Concat(Value('•••• '), c.f('bank_account_last4'), output_field=TextField())),
+                default=Value(None), output_field=TextField())
 
 
 def underscores_to_spaces(expr: Expr) -> Expr:
@@ -249,6 +265,48 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'paid': C('Paid leave', field('company__leave_types__paid'), 'bool'),
         },
     ),
+    # Rigo's Employee Pay Master, for the cut-over check (docs/rigo-parity RP-1): job status, fund and statutory numbers,
+    # bank and salary structure side by side. No encrypted value is read: PAN, bank account and citizenship number are
+    # only checked for being on file, and the account shows its last four digits.
+    'pay_master': Dataset(
+        label='Pay master', roles=('hr', 'payroll_admin'),
+        description='One row per employee with job status, retirement fund, SSF, PF and CIT numbers, bank and salary '
+                    'structure (no full PAN or account numbers).',
+        rows=lambda cid: Employee.objects.for_company(cid), employee='',
+        default_columns=('emp_code', 'name', 'worker_category', 'regime', 'ssf_id', 'pf_id', 'bank_code', 'bank_account',
+                         'pan_on_file', 'structure'),
+        columns={
+            **WHO,
+            'designation': C('Designation', field('designation'), 'text'),
+            'grade': C('Grade', field('grade'), 'text'),
+            'job_level': C('Level', field('job_level'), 'text'),
+            'worker_category': C('Job status', placed('worker_category__name_en'), 'text'),
+            'payroll_eligible': C('Payroll eligible', placed('worker_category__payroll_eligible'), 'bool'),
+            'engagement_type': C('Engagement', underscores_to_spaces(placed('engagement_type')), 'text'),
+            'employment_type': C('Employment type', underscores_to_spaces(placed('employment_type')), 'text'),
+            'regime': C('Retirement fund', lambda c: Upper('regime'), 'text'),
+            'ssf_id': C('SSF No', field('ssf_id'), 'text'),
+            'pf_id': C('PF No', field('pf_id'), 'text'),
+            'cit_id': C('CIT No', field('cit_id'), 'text'),
+            'cit_code': C('CIT code', field('cit_code'), 'text'),
+            'pay_mode': C('Payment mode', lambda c: Case(When(pay_mode='bank', then=Value('Bank Deposit')),
+                                                         When(pay_mode='cash', then=Value('Cash')), default=Value(None),
+                                                         output_field=TextField()), 'text'),
+            'bank_code': C('Bank', field('bank_code'), 'text'),
+            'bank_branch': C('Bank branch', field('bank_branch'), 'text'),
+            'bank_account': C('Bank account', masked_account, 'text'),
+            'account_last_digits': C('Account last 4 digits', field('bank_account_last4'), 'text'),
+            'bank_on_file': C('Bank account on file', is_set('bank_account_enc'), 'bool'),
+            'pan_on_file': C('PAN on file', is_set('pan_enc'), 'bool'),
+            'citizenship_on_file': C('Citizenship no. on file', is_set('citizenship_no_enc'), 'bool'),
+            'is_resident': C('Resident', field('is_resident'), 'bool'),
+            'remote_area_class': C('Remote area class', field('remote_area_class'), 'text'),
+            'disability': C('Disability', field('disability'), 'bool'),
+            'structure': C('Salary structure', salary_in_force('structure_version__structure__code'), 'text'),
+            'structure_name': C('Salary structure name', salary_in_force('structure_version__structure__name_en'), 'text'),
+            'structure_version': C('Structure version', salary_in_force('structure_version__version'), 'number'),
+        },
+    ),
 }
 
 
@@ -353,7 +411,7 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
     ds = ADHOC_DATASETS.get(d['dataset'])
     if not ds:
         raise BadRequestError('unknown dataset')
-    ctx = Ctx(ds.employee, date.fromisoformat(today))
+    ctx = Ctx(ds.employee, date.fromisoformat(today), company_id)
 
     def col(k: str) -> C:
         c = ds.columns.get(k)
@@ -408,9 +466,9 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
                       columns=[Column(k, col(k).label, col(k).type) for k in keys])
 
 
-def datasets() -> dict:
-    """What the builder can offer: datasets with their whitelisted columns, and the operators."""
+def datasets(may: Callable[[Dataset], bool] = lambda d: True) -> dict:
+    """What the builder can offer: the datasets `may` allows, with their whitelisted columns, and the operators."""
     return {'datasets': [{'key': k, 'label': d.label, 'description': d.description,
                           'columns': [{'key': ck, 'label': c.label, 'type': c.type} for ck, c in d.columns.items()],
-                          'defaultColumns': list(d.default_columns)} for k, d in ADHOC_DATASETS.items()],
+                          'defaultColumns': list(d.default_columns)} for k, d in ADHOC_DATASETS.items() if may(d)],
             'operators': list(OPS)}

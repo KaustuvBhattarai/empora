@@ -55,13 +55,19 @@ class PeopleReportView(_Api):
         return _table(send_table(q.get('format'), people_report(request.user, name, q)))
 
 
-class DatasetsView(_Api):
+class _BuilderApi(_Api):
+    # The report builder: HR, and payroll admins for the datasets that name them (Pay master, RP-1). Managers pass here
+    # and are refused by the service, as before.
+    permission_classes = [HasRole('hr', 'manager', 'payroll_admin')]
+
+
+class DatasetsView(_BuilderApi):
     @extend_schema(operation_id='reports_adhoc_datasets', responses=OpenApiTypes.OBJECT, summary='Report builder datasets (HR)')
     def get(self, request):
         return Response(service.builder_datasets(request.user))
 
 
-class AdhocRunView(_Api):
+class AdhocRunView(_BuilderApi):
     @extend_schema(operation_id='reports_adhoc_run', parameters=[FORMAT], request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
                    summary='Run a report definition (HR): a preview of 100 rows, or CSV')
     def post(self, request):
@@ -69,7 +75,7 @@ class AdhocRunView(_Api):
         return out if not isinstance(out, dict) else Response(out)
 
 
-class SavedReportsView(_Api):
+class SavedReportsView(_BuilderApi):
     @extend_schema(operation_id='reports_saved_list', responses=OpenApiTypes.OBJECT)
     def get(self, request):
         return Response({'reports': service.list_saved(request.user)})
@@ -79,7 +85,7 @@ class SavedReportsView(_Api):
         return Response({'report': service.create_saved(request.user, request.data)}, status=status.HTTP_201_CREATED)
 
 
-class SavedReportView(_Api):
+class SavedReportView(_BuilderApi):
     @extend_schema(operation_id='reports_saved_update', request=service.SavedReportIn, responses=OpenApiTypes.OBJECT)
     def put(self, request, id):
         return Response({'report': service.update_saved(request.user, id, request.data)})
@@ -90,7 +96,7 @@ class SavedReportView(_Api):
         return Response({'ok': True})
 
 
-class SavedReportRunView(_Api):
+class SavedReportRunView(_BuilderApi):
     @extend_schema(operation_id='reports_saved_run', parameters=[FORMAT], responses=OpenApiTypes.OBJECT)
     def get(self, request, id):
         out = service.run_saved(request.user, id, csv=_wants_csv(request))

@@ -157,6 +157,12 @@ describe('visibleNav per role', () => {
     expect(Object.keys(menu(ROLE.executive))).toEqual(['overview', 'approvals', 'tasks', 'ask-hr', 'directory', 'engage', 'insights']);
   });
 
+  it('opens the report builder, not the report catalogue, to payroll admins (Pay master)', () => {
+    expect(canOpen('/reports/builder', ROLE.payroll)).toBe(true);
+    expect(canOpen('/reports', ROLE.payroll)).toBe(false);
+    expect(canOpen('/reports/builder', ROLE.attendance)).toBe(false);
+  });
+
   it('shows each specialist only their own area', () => {
     const p = menu(ROLE.payroll);
     expect(p.payroll).toHaveLength(10); // includes Employees without a shift (SEC-C-05), labour cost by cost centre and Import salaries

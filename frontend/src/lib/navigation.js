@@ -61,6 +61,8 @@ export const ROUTE_GUARDS = [
   { path: '/helpdesk', rule: { ...HR, features: ['helpdesk'] }, exact: true },
   { path: '/relations', rule: HR },
   { path: '/reports', rule: HR },
+  // The report builder also serves payroll admins, who may run Pay master (docs/rigo-parity RP-1).
+  { path: '/reports/builder', rule: PAYROLL, exact: true },
   { path: '/settings', rule: HR },
   { path: '/payroll', rule: PAYROLL },
   { path: '/contractors', rule: CONTRACTORS },

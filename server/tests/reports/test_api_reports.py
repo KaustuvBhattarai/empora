@@ -159,7 +159,7 @@ def test_builder_datasets_run_and_csv_are_hr_only(t):
     keys = [d['key'] for d in r.json()['datasets']]
     assert {'employees', 'education', 'family', 'experience', 'career_events', 'leave_balances'} <= set(keys)
     assert 'eq' in r.json()['operators']
-    assert get(f'{R}/adhoc/datasets', t['ram_t']).json() == {'error': 'requires role hr'}
+    assert get(f'{R}/adhoc/datasets', t['ram_t']).json() == {'error': 'requires role hr or payroll_admin'}
     run = post(f'{R}/adhoc/run', t['hr'], {'dataset': 'employees', 'columns': ['emp_code', 'province'],
                                            'filters': [{'column': 'province', 'op': 'eq', 'value': 'bagmati'}]})
     assert run.status_code == 200

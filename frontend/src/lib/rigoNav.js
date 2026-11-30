@@ -128,10 +128,15 @@ const TOP_PATHS = new Set(
   ),
 );
 
+// Pages that serve the people of several modules (the report builder: HR, and payroll admins for Pay master): in the HR
+// menu they show under a module only to the people that module is for.
+const SHARED_PATHS = new Set(['/reports/builder']);
+
 /** Whether this person can open what the item leads to. */
 export function canOpenEntry(e, ctx) {
   if (e.item.planned) return allows(guardFor(PLANNED_BASE), ctx) && allows(e.module.rule, ctx);
-  if (TOP_PATHS.has(stripPath(e.item.href)) && !allows(e.module.rule, ctx)) return false;
+  const path = stripPath(e.item.href);
+  if ((TOP_PATHS.has(path) || SHARED_PATHS.has(path)) && !allows(e.module.rule, ctx)) return false;
   return canOpen(e.item.href, ctx);
 }
 

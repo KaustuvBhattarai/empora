@@ -33,7 +33,8 @@ from empora.db.models import (
     PunchEvent, SalaryAssignment, SavedReport,
 )
 
-from .adhoc import AdhocDefinitionIn, build_adhoc_query, datasets as adhoc_datasets, parse_definition, plain_dict
+from .adhoc import (ADHOC_DATASETS, AdhocDefinitionIn, build_adhoc_query, datasets as adhoc_datasets, parse_definition,
+                    plain_dict)
 from .csv import Table, to_fixed, cols, hours, npt_hhmm, table_response
 
 
@@ -316,15 +317,26 @@ ATTENDANCE_REPORTS = ('daily', 'register', 'ot', 'late-early', 'leave-balances',
 
 # ---------------------------------------------------------------- ad-hoc report builder (HR)
 
+# Who may use the builder at all; each dataset then names its own roles (HR only, but for Pay master, RP-1).
+BUILDER_ROLES = ('hr', 'payroll_admin')
+
+
+def _may_run(user: AuthUser, dataset: str) -> None:
+    ds = ADHOC_DATASETS.get(dataset)
+    if ds is not None and not has_role(user, *ds.roles):
+        raise ForbiddenError(f'requires role {" or ".join(ds.roles)}')
+
+
 def builder_datasets(user: AuthUser) -> dict:
-    _require(user, 'hr')
-    return adhoc_datasets()
+    _require(user, *BUILDER_ROLES)
+    return adhoc_datasets(lambda ds: has_role(user, *ds.roles))
 
 
 def run_adhoc(user: AuthUser, definition, *, csv: bool = False, name: str = 'report'):
     """Preview (at most 100 rows, with the total) or, with csv=True, a CSV download of up to 10,000 rows (audited)."""
-    _require(user, 'hr')
+    _require(user, *BUILDER_ROLES)
     d = parse_definition(definition)
+    _may_run(user, d['dataset'])
     built = build_adhoc_query(d, company_id_of(user), npt_today().isoformat(), 10_000 if csv else 100)
     found = built.fetch()
     if csv:
@@ -350,12 +362,15 @@ def _saved_body(body) -> dict:
 
 
 def list_saved(user: AuthUser) -> list[dict]:
-    _require(user, 'hr')
-    return list(SavedReport.objects.for_company(company_id_of(user)).filter(Q(created_by_id=user.id) | Q(shared=True))
-                .annotate(mine=ExpressionWrapper(Q(created_by_id=user.id), output_field=BooleanField()),
-                          owner_name=F('created_by__name'))
-                .order_by('name')
-                .values('id', 'name', 'description', 'shared', 'definition', 'mine', 'owner_name', 'updated_at'))
+    _require(user, *BUILDER_ROLES)
+    found = (SavedReport.objects.for_company(company_id_of(user)).filter(Q(created_by_id=user.id) | Q(shared=True))
+             .annotate(mine=ExpressionWrapper(Q(created_by_id=user.id), output_field=BooleanField()),
+                       owner_name=F('created_by__name'))
+             .order_by('name')
+             .values('id', 'name', 'description', 'shared', 'definition', 'mine', 'owner_name', 'updated_at'))
+    # Only the reports of datasets this user may run.
+    return [r for r in found if (ds := ADHOC_DATASETS.get((r['definition'] or {}).get('dataset'))) is None
+            or has_role(user, *ds.roles)]
 
 
 def _saved_row(report_id) -> dict:
@@ -365,8 +380,9 @@ def _saved_row(report_id) -> dict:
 
 @transaction.atomic
 def create_saved(user: AuthUser, body: dict) -> dict:
-    _require(user, 'hr')
+    _require(user, *BUILDER_ROLES)
     b = _saved_body(body)
+    _may_run(user, b['definition']['dataset'])
     r = SavedReport.objects.create(company_id=company_id_of(user), name=b['name'], description=b.get('description'),
                                    shared=b['shared'], definition=b['definition'], created_by_id=user.id)
     audit('create', 'saved_report', actor_id=user.id, row_id=str(r.pk), after={'name': b['name'], 'dataset': b['definition']['dataset']})
@@ -384,18 +400,19 @@ def _own_saved(user: AuthUser, report_id: str) -> dict:
 
 def run_saved(user: AuthUser, report_id: str, *, csv: bool = False):
     """Saved definitions are validated again when run."""
-    _require(user, 'hr')
+    _require(user, *BUILDER_ROLES)
     r = _own_saved(user, report_id)
     return run_adhoc(user, r['definition'], csv=csv, name=r['name'])
 
 
 @transaction.atomic
 def update_saved(user: AuthUser, report_id: str, body: dict) -> dict:
-    _require(user, 'hr')
+    _require(user, *BUILDER_ROLES)
     r = _own_saved(user, report_id)
     if str(r['created_by_id']) != user.id:
         raise ForbiddenError('only the person who saved this report can change it')
     b = _saved_body(body)
+    _may_run(user, b['definition']['dataset'])
     SavedReport.objects.filter(pk=r['id']).update(name=b['name'], description=b.get('description'), shared=b['shared'],
                                                   definition=b['definition'], updated_at=Now())
     return _saved_row(r['id'])
@@ -403,7 +420,7 @@ def update_saved(user: AuthUser, report_id: str, body: dict) -> dict:
 
 @transaction.atomic
 def delete_saved(user: AuthUser, report_id: str) -> None:
-    _require(user, 'hr')
+    _require(user, *BUILDER_ROLES)
     r = _own_saved(user, report_id)
     if str(r['created_by_id']) != user.id:
         raise ForbiddenError('only the person who saved this report can delete it')
