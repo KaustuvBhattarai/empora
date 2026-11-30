@@ -221,6 +221,10 @@ def run_placements(company_id: str, emps: list[dict], end_ad: str) -> dict[str, 
     cc = names(CostCentre, 'name_en', {p['cost_centre_id'] for p in found.values() if p['cost_centre_id']})
     cat = names(WorkerCategory, 'name_en', {p['worker_category_id'] for p in found.values() if p['worker_category_id']})
     sup = names(Contractor, 'name', {p['contractor_id'] for p in found.values() if p['contractor_id']})
+    # The designation and level the person was paid under, kept with the payslip like the rest of the placement, so a
+    # report printed after a promotion still shows them as they were (docs/rigo-parity/09-payroll-reports.md PR-12).
+    job = {str(i): (d, lvl) for i, d, lvl in Employee.objects.for_company(company_id).filter(pk__in=[e['id'] for e in emps])
+           .values_list('id', 'designation', 'job_level')}
     out = {}
     for day, ids in by_day.items():
         for eid in ids:
@@ -233,7 +237,8 @@ def run_placements(company_id: str, emps: list[dict], end_ad: str) -> dict[str, 
                     'costCentreId': p['cost_centre_id'], 'costCentreCode': c[0] if c else None, 'costCentreName': c[1] if c else None,
                     'costCentreSource': p['cost_centre_source'], 'workerCategoryId': p['worker_category_id'],
                     'workerCategory': k[1] if k else None, 'engagementType': p['engagement_type'],
-                    'contractorId': p['contractor_id'], 'contractor': s[1] if s else None}
+                    'contractorId': p['contractor_id'], 'contractor': s[1] if s else None,
+                    'designation': job.get(eid, (None, None))[0], 'jobLevel': job.get(eid, (None, None))[1]}
     return out
 
 

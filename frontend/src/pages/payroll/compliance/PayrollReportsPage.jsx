@@ -118,6 +118,39 @@ function MonthReport({ kind }) {
   );
 }
 
+/** Pay Grouping and Backdated Changes (Rigo's name): payslips that a transfer or designation change entered after the
+ * lock contradicts, with the placement saved with the payslip beside the one the record now shows. */
+function BackdatedReport() {
+  const bs = safeAdToBs(todayNpt());
+  const [m, setM] = useState({ year: bs?.year ?? 2083, month: bs ? (bs.month === 1 ? 12 : bs.month - 1) : 5 });
+  const q = useQuery(() => compliance.backdatedChanges(m.year, m.month), [m.year, m.month]);
+  return (
+    <Stack>
+      <Group justify="space-between" align="flex-end" wrap="wrap">
+        <BsMonthPicker label="Pay month" value={m} onChange={setM} />
+        <Button
+          variant="default"
+          leftSection={<IconDownload {...ICON} />}
+          onClick={() => compliance.monthCsv('backdated-changes', m.year, m.month).catch((e) => toast.err(e))}
+        >
+          Download CSV
+        </Button>
+      </Group>
+      <Text size="sm" c="dimmed">
+        Payroll reports group pay by the branch and department saved with each payslip. These payslips were locked before a transfer or
+        designation change that takes effect on or before the month end was entered, so the record now places the person somewhere else.
+      </Text>
+      {q.error ? (
+        <Alert color="red" variant="light">
+          {q.error}
+        </Alert>
+      ) : (
+        <ReportTable result={q.data} empty={`No backdated changes for ${bsMonthLabel(m.year, m.month)}`} />
+      )}
+    </Stack>
+  );
+}
+
 function VarianceReport() {
   const runs = useQuery(() => payApi.runs(), []);
   const regular = (runs.data?.runs ?? []).filter((r) => r.run_type === 'regular' && r.computed_at);
@@ -307,6 +340,7 @@ const TAB_HASH = {
   tax: 'tax-deposit',
   funds: 'retirement-funds',
   variance: 'pay-variance',
+  backdated: 'backdated-changes',
   liability: 'leave-liability',
   annual: 'annual-tax',
   certs: 'certificates',
@@ -337,6 +371,7 @@ export default function PayrollReportsPage() {
             { value: 'tax', label: 'Tax deposit' },
             { value: 'funds', label: 'Retirement funds' },
             { value: 'variance', label: 'Pay variance' },
+            { value: 'backdated', label: 'Backdated changes' },
             { value: 'liability', label: 'Leave liability' },
             { value: 'annual', label: 'Annual tax' },
             { value: 'certs', label: 'Certificates' },
@@ -345,6 +380,7 @@ export default function PayrollReportsPage() {
       </ScrollArea>
       {kind === 'tax' || kind === 'funds' ? <MonthReport key={kind} kind={kind} /> : null}
       {kind === 'variance' ? <VarianceReport /> : null}
+      {kind === 'backdated' ? <BackdatedReport /> : null}
       {kind === 'liability' ? <LiabilityReport /> : null}
       {kind === 'annual' ? <AnnualReport fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}
       {kind === 'certs' ? <Certificates fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}

@@ -30,6 +30,7 @@ export const compliance = {
     download(`/payroll/reports/annual-tax${qs({ fiscalYearStart, format: 'csv' })}`, `annual-tax-${fiscalYearStart}.csv`),
   taxDeposit: (bsYear, bsMonth) => get('/payroll/reports/tax-deposit', { bsYear, bsMonth }),
   retirementDeposit: (bsYear, bsMonth) => get('/payroll/reports/retirement-deposit', { bsYear, bsMonth }),
+  backdatedChanges: (bsYear, bsMonth) => get('/payroll/reports/backdated-changes', { bsYear, bsMonth }),
   monthCsv: (report, bsYear, bsMonth) =>
     download(
       `/payroll/reports/${report}${qs({ bsYear, bsMonth, format: 'csv' })}`,
