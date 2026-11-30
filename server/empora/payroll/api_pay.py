@@ -8,8 +8,8 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
 from rest_framework.response import Response
 
-from . import pay_heads, pay_stops
-from .api import AUTH, JSON, PAYROLL, _body, _query
+from . import overview, pay_changes, pay_heads, pay_stops
+from .api import AUTH, JSON, PAYROLL, _body, _query, report_format, report_response
 
 
 # ---------------------------------------------------------------- pay on the employee record (PS-8)
@@ -110,3 +110,43 @@ def pay_stop_resume(request, id):
 def pay_stop_cancel(request, id):
     """Cancel a stop (a reason is required)."""
     return Response(pay_stops.cancel_stop(request.user, id, _body(request)))
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def payroll_overview(request):
+    """The payroll overview dashboard (PP-6)."""
+    return Response(overview.payroll_overview(request.user))
+
+
+@extend_schema(parameters=[pay_changes.PayChangesQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def pay_changes_view(request):
+    """The pay change register (PP-13); format=csv downloads it."""
+    r = pay_changes.list_changes(request.user, _query(request))
+    if r['format'] == 'csv':
+        return report_response(r)
+    return Response({k: v for k, v in r.items() if k != 'format'})
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def pay_change_detail(request, id):
+    return Response(pay_changes.change_detail(request.user, id))
+
+
+@extend_schema(request=pay_changes.CancelIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def pay_change_cancel(request, id):
+    """Pay Change - Cancellation: withdraw an approved change whose month is not locked."""
+    return _done(pay_changes.cancel_change(request.user, id, _body(request)))

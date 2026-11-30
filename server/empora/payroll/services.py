@@ -1150,7 +1150,14 @@ def load_payslip(user: AuthUser, id_: str) -> tuple[dict, list[dict]]:
 def payslip_detail(user: AuthUser, id_: str) -> dict:
     row, lines = load_payslip(user, id_)
     rest = {k: v for k, v in row.items() if k not in ('pan_enc', 'inputs_snapshot')}
-    return {'payslip': rest, 'lines': lines, 'tax': ((row.get('inputs_snapshot') or {}).get('result') or {}).get('tax')}
+    # Rigo's "Pay Change Events this month": the approved changes of pay effective inside the payslip's period (PP-13).
+    from .pay_changes import approved_rows
+    keep = ('effective', 'code', 'head', 'before', 'after', 'difference', 'reason')
+    changes = ([{k: c[k] for k in keep} for c in approved_rows(_cid(user), from_=str(row['start_ad']), to=str(row['end_ad']),
+                                                               employee_ids=[str(row['employee_id'])])]
+               if row.get('start_ad') and row.get('employee_id') else [])
+    return {'payslip': rest, 'lines': lines, 'tax': ((row.get('inputs_snapshot') or {}).get('result') or {}).get('tax'),
+            'payChanges': changes}
 
 
 def _month_projected(bs_year: int, bs_month: int) -> bool:

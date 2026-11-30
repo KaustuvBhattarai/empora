@@ -158,7 +158,7 @@ def back_pay(company_id: str, emp: dict, run: dict, period: dict) -> dict | None
                 continue
             found = True
             days = (hi - lo).days + 1
-            label = f"{bs_month_name(p['period__bs_year'], p['period__bs_month'])} {p['period__bs_year']}"
+            label = bs_month_name(p['period__bs_year'], p['period__bs_month'])
             inputs.append({'code': 'ARREARS', 'amount': f'{amount:.2f}', 'note': f'stopped pay paid back for {label} ({days} days)'})
             explain.append(f'{label}: {days} stopped days paid back, {amount:.2f}')
             basic += part

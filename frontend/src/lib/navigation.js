@@ -791,9 +791,15 @@ export const SECTIONS = [
         icon: 'payroll',
         pages: [
           {
+            path: '/payroll/overview',
+            label: 'Overview',
+            title: 'Payroll overview',
+            description: 'This period at a glance: the run, add-on pay, attendance, changes, alerts and waiting requests.',
+            keywords: ['dashboard', 'payroll dashboard', 'current period', 'alerts', 'pending requests'],
+          },
+          {
             path: '/payroll',
             label: 'Pay runs',
-            title: 'Payroll',
             description: 'Calculate, check, approve and lock each month’s pay.',
             keywords: ['pay run', 'salary', 'run payroll', 'payslips', 'lock'],
           },
@@ -802,6 +808,12 @@ export const SECTIONS = [
             label: 'Employee salaries',
             description: 'Who is paid on which salary structure, and how much.',
             keywords: ['salary', 'ctc', 'assignment', 'increment', 'revision'],
+          },
+          {
+            path: '/payroll/pay-changes',
+            label: 'Pay changes',
+            description: 'Every change of pay by head, waiting, approved or rejected, with its posting month and arrears.',
+            keywords: ['pay change', 'increment', 'revision', 'arrears', 'mass increment', 'cancellation'],
           },
           {
             path: '/payroll/declarations',

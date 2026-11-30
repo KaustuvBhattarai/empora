@@ -159,7 +159,7 @@ describe('visibleNav per role', () => {
 
   it('shows each specialist only their own area', () => {
     const p = menu(ROLE.payroll);
-    expect(p.payroll).toHaveLength(10); // includes Employees without a shift (SEC-C-05), labour cost by cost centre, the salary journal
+    expect(p.payroll).toHaveLength(12); // the Overview first, Pay changes; includes Employees without a shift (SEC-C-05), labour cost by cost centre, the salary journal
     expect(p['payroll-setup']).toEqual([
       '/payroll/structures',
       '/payroll/allowances',
@@ -303,7 +303,10 @@ describe('breadcrumbs, titles and siblings', () => {
   });
   it('leads from a record back to its list', () => {
     expect(breadcrumbsFor('/employees/abc', ROLE.hr)).toEqual([{ label: 'Employees', to: '/employees' }]);
-    expect(breadcrumbsFor('/payroll/runs/abc', ROLE.payroll)).toEqual([{ label: 'Payroll', to: '/payroll' }]);
+    expect(breadcrumbsFor('/payroll/runs/abc', ROLE.payroll)).toEqual([
+      { label: 'Payroll', to: '/payroll/overview' },
+      { label: 'Pay runs', to: '/payroll' },
+    ]);
     expect(breadcrumbsFor('/me/payslips/abc', ROLE.employee)).toEqual([{ label: 'Payslips', to: '/me/payslips' }]);
     expect(breadcrumbsFor('/tasks/b1', ROLE.employee)).toEqual([{ label: 'Tasks', to: '/tasks' }]);
     // HR opens a payslip from a pay run; the payslip list is not theirs, so no crumb leads there.
@@ -363,7 +366,7 @@ describe('paletteFilter', () => {
     expect(ids('zzz')).toEqual([]);
   });
   it('puts pages whose name matches first', () => {
-    expect(ids('payroll')[0]).toBe('/payroll');
+    expect(ids('payroll')[0]).toBe('/payroll/overview');
     expect(ids('holidays')[0]).toBe('/settings/holidays');
   });
   it('groups the results without the group field on each action', () => {
