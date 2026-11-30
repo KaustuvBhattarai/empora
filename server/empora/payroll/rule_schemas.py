@@ -140,7 +140,12 @@ def _tax_deductions(c: _Check, v: Any) -> None:
         c.add('remoteArea', 'must be an object of area class to amount (A, B, C, D, E)')
     else:
         for k in ra:
+            if k not in ('A', 'B', 'C', 'D', 'E'):
+                c.add('remoteArea', f'{k} is not an area class (A, B, C, D, E)')
             c.number(ra, k, 'remoteArea')
+    # Remote-area postings (PR-23): their amounts by days in the area (the default), or the whole class amount.
+    if 'remoteAreaProrate' in o and not isinstance(o['remoteAreaProrate'], bool):
+        c.add('remoteAreaProrate', 'must be true or false')
 
 
 def _ssf_rates(c: _Check, v: Any) -> None:
@@ -193,6 +198,18 @@ def _deposit_days(c: _Check, v: Any) -> None:
         return
     c.number(o, 'days', '', lo='1', hi='365', integer=True)
     c.rate(o, 'lateInterest', '', required=False)
+
+
+def _etds_codes(c: _Check, v: Any) -> None:
+    """{tds, sst}: the IRD e-TDS TDS Type codes, short digit strings (20 and 33 today)."""
+    o = c.obj(v, '')
+    if o is None:
+        return
+    for k in ('tds', 'sst'):
+        if k not in o:
+            c.add(k, 'is required')
+        elif not (isinstance(o[k], (str, int)) and not isinstance(o[k], bool) and str(o[k]).isdigit() and len(str(o[k])) <= 4):
+            c.add(k, 'must be the e-TDS type code, up to 4 digits')
 
 
 def _proration(c: _Check, v: Any) -> None:
@@ -281,6 +298,7 @@ CHECKS = {
     'bonus.caps': _bonus,
     'ssf.deposit_days': _deposit_days,
     'tds.deposit_days': _deposit_days,
+    'tax.etds_codes': _etds_codes,
     'payroll.proration': _proration,
     'tax.sst_exemptions': _sst_exemptions,
     'labour.final_settlement_days': lambda c, v: _deposit_days(c, v),

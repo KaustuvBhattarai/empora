@@ -10,6 +10,8 @@ from empora.people.labour import KEYS as LABOUR_HR_KEYS
 REQUIRED = ['tax.schedule', 'tax.deductions', 'ssf.rates', 'pf.rates', 'ot.multiplier', 'festival.allowance', 'min_wage']
 STATUTORY_KEYS = frozenset({'tax.schedule', 'tax.deductions', 'ssf.rates', 'pf.rates', 'ot.multiplier', 'festival.allowance',
                             'min_wage', 'bonus.caps', 'ssf.deposit_days', 'tds.deposit_days', 'tax.sst_exemptions',
+                            # The IRD e-TDS type codes on the Tax Deposit Report (payroll/deposits.py).
+                            'tax.etds_codes',
                             'labour.final_settlement_days', 'labour.deduction_caps', 'labour.working_time',
                             # Contractor payments (empora/contractors/tax.py): TDS on payments to contractors, and VAT.
                             'contractor.tds', 'vat.rate'}) | LABOUR_HR_KEYS

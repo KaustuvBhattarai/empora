@@ -1,4 +1,4 @@
-import { del, download, get, post, put } from './client';
+import { del, download, get, patch, post, put } from './client';
 
 const qs = (o) => {
   const p = new URLSearchParams();
@@ -40,4 +40,18 @@ export const compliance = {
   leaveLiability: (params) => get('/payroll/reports/leave-liability', params),
   fixedTax: () => get('/payroll/reports/fixed-tax'),
   fixedTaxCsv: () => download(`/payroll/reports/fixed-tax${qs({ format: 'csv' })}`, 'fixed-tax-employees.csv'),
+  // Salary Transfer Sheet of a locked run (PR-4): Bank Pay of one bank, Cash Pay, held pay; stored bank files.
+  transfer: (runId, params) => get(`/payroll/runs/${runId}/transfer`, params),
+  transferCsv: (runId, params, filename) => download(`/payroll/runs/${runId}/transfer${qs({ ...params, format: 'csv' })}`, filename),
+  bankFiles: (runId) => get(`/payroll/runs/${runId}/bank-files`),
+  makeBankFile: (runId, bank) => post(`/payroll/runs/${runId}/bank-files`, { bank }),
+  bankFile: (id, filename) => download(`/payroll/bank-files/${id}`, filename),
+  // Bank transfer history (PP-26): every batch, and the bank's answer as HR records it.
+  bankHistory: (params) => get('/payroll/bank-files', params),
+  setBankStatus: (id, body) => patch(`/payroll/bank-files/${id}`, body),
+  // Remote-area postings (PR-23).
+  remoteAreaPostings: (params) => get('/payroll/remote-area-postings', params),
+  addRemoteAreaPosting: (body) => post('/payroll/remote-area-postings', body),
+  updateRemoteAreaPosting: (id, body) => patch(`/payroll/remote-area-postings/${id}`, body),
+  deleteRemoteAreaPosting: (id) => del(`/payroll/remote-area-postings/${id}`),
 };

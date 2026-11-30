@@ -43,6 +43,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
 import { ledger as ledgerApi } from '../../api/ledger';
+import { compliance } from '../../api/compliance';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
@@ -54,11 +55,14 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { StatusBadge, StatusPill } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
 import { payslipsText, runStateText, runStateTone } from '../../lib/payRuns';
+import { paidReference } from '../../lib/payrollReports';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { CalculationErrors } from './CalculationErrors';
 import { SalarySheet } from './SalarySheet';
+import { YearEndChecks } from './YearEndChecks';
 import { RunHolds } from './compliance/RunHolds';
+import { SalaryTransferSheet } from './compliance/SalaryTransferSheet';
 
 // Heads the calculation works out itself and never adds a one-time amount to (server: payroll/services.py
 // IGNORES_INPUTS), and heads with a formula: an input on them would be ignored, so the server refuses it (B20).
@@ -146,10 +150,10 @@ function StepNav({ onBack, children }) {
 }
 
 /** The text an action needs: a reason (required) or a reference (optional). */
-function TextActionModal({ action, onClose, onSubmit }) {
-  const [text, setText] = useState('');
+function TextActionModal({ action, initial = '', onClose, onSubmit }) {
+  const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setText(''), [action]);
+  useEffect(() => setText(initial), [action, initial]);
   if (!action) return null;
   const min = action.min ?? 0;
   return (
@@ -292,6 +296,9 @@ export default function RunWizardPage() {
   // The heads the chosen employee can take in this run: their salary structure's, less formula and built-in heads.
   const heads = useQuery(() => (inEmp ? payApi.inputHeads(id, inEmp) : Promise.resolve(null)), [id, inEmp]);
   const allowed = heads.data ? new Set(heads.data.codes) : null;
+  const lockedAt = q.data?.run?.locked_at ?? null;
+  // The bank files saved from the transfer sheet: Mark as paid quotes their names as the reference (PR-4).
+  const bankFiles = useQuery(() => (lockedAt ? compliance.bankFiles(id) : Promise.resolve(null)), [id, lockedAt]);
   const run = q.data?.run;
   const period = q.data?.period;
   useEffect(() => {
@@ -368,6 +375,7 @@ export default function RunWizardPage() {
   const actionModal = (
     <TextActionModal
       action={action ? ACTIONS[action] : null}
+      initial={action === 'disbursed' ? paidReference(bankFiles.data?.files) : ''}
       onClose={() => setAction(null)}
       onSubmit={async (text) => {
         await ACTIONS[action].call(id, text);
@@ -551,6 +559,7 @@ export default function RunWizardPage() {
               hint="Run the checks to see anything that would stop this run from calculating correctly."
             />
           )}
+          {pf?.yearEnd ? <YearEndChecks yearEnd={pf.yearEnd} /> : null}
           {run.run_type === 'regular' ? <PayrollAttendanceCheck bsYear={period.bs_year} bsMonth={period.bs_month} /> : null}
           <StepNav>
             {pf && !pf.ok && hasRole('hr') && canCompute ? (
@@ -605,6 +614,15 @@ export default function RunWizardPage() {
               },
               { key: 'component_code', header: 'Component' },
               { key: 'amount', header: 'Amount', align: 'right', render: (i) => <span className="num">{fmtMoney(i.amount)}</span> },
+              {
+                key: 'added_by',
+                header: 'Added by',
+                render: (i) => (
+                  <Text size="sm" c="dimmed">
+                    {i.added_by ?? ''}
+                  </Text>
+                ),
+              },
               {
                 key: 'note',
                 header: 'Note',
@@ -871,6 +889,7 @@ export default function RunWizardPage() {
             Approve and lock
           </SectionTitle>
           <StatStrip stats={summary} />
+          {run.preflight?.yearEnd ? <YearEndChecks yearEnd={run.preflight.yearEnd} /> : null}
           {run.approved_at ? (
             <Alert variant="light" color="green" icon={<IconCircleCheck {...ICON} />} title="Approved">
               Signed {stamp(run.approved_at)}. Signature{' '}
@@ -951,11 +970,13 @@ export default function RunWizardPage() {
                 </Text>
               </div>
               <Group gap="xs">
+                {/* The SSF deposit sheet of the month (every locked run), in the portal's layout (PR-3). */}
                 <Button
                   variant="default"
-                  leftSection={<IconDownload {...ICON} />}
+                  leftSection={<IconFileCheck {...ICON} />}
                   disabled={!locked}
-                  onClick={() => payApi.ssfSheet(id).catch((e) => toast.err(e))}
+                  component={locked ? Link : undefined}
+                  to={locked ? `/payroll/reports?month=${period.bs_year}-${period.bs_month}#retirement-funds` : undefined}
                 >
                   SSF sheet
                 </Button>
@@ -983,6 +1004,22 @@ export default function RunWizardPage() {
               </Group>
             </Group>
           </Paper>
+          {locked ? (
+            <Paper withBorder p="md">
+              <Stack>
+                <div>
+                  <Text fw={600} size="sm">
+                    Salary transfer
+                  </Text>
+                  <Text size="sm" c="dimmed">
+                    Bank Pay and Cash Pay of this run. Save the bank file for each bank you pay through; Mark as paid quotes the saved
+                    files.
+                  </Text>
+                </div>
+                <SalaryTransferSheet runId={id} onSaved={() => bankFiles.reload()} />
+              </Stack>
+            </Paper>
+          ) : null}
           {locked ? (
             <Paper withBorder p="md">
               <Group justify="space-between" wrap="wrap" gap="sm">

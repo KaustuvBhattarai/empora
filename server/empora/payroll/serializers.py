@@ -123,6 +123,8 @@ class ComponentIn(serializers.Serializer):
     active = serializers.BooleanField(default=True)
     # An earning that may carry a negative one-time amount (a reversal that reduces gross and taxable pay).
     allowNegative = serializers.BooleanField(required=False)
+    # A retirement fund other than SSF, PF and CIT (Rigo's retirement fund option on a head).
+    retirementFund = serializers.BooleanField(required=False)
 
 
 class ComponentPatchIn(ComponentIn):
@@ -402,10 +404,170 @@ class PayrollReportQuery(serializers.Serializer):
 
     def validate(self, attrs):
         if (attrs.get('bsYear') is None) != (attrs.get('bsMonth') is None):
-            raise serializers.ValidationError({'bsMonth': 'give both bsYear and bsMonth'})
+            raise serializers.ValidationError({'bsMonth': 'give both bsYear and bsMonth'}, code='custom')
         if attrs.get('from') and attrs.get('to') and attrs['from'] > attrs['to']:
-            raise serializers.ValidationError({'to': 'the range ends before it starts'})
+            raise serializers.ValidationError({'to': 'the range ends before it starts'}, code='custom')
         return attrs
+
+
+def _codes(attrs: dict, key: str) -> list[str]:
+    """A comma-separated list of pay head codes, upper-cased and without repeats (a 400 naming `key` otherwise)."""
+    codes = [c.strip().upper() for c in (attrs.get(key) or '').split(',') if c.strip()]
+    if len(codes) > 80 or any(not re.fullmatch(r'[A-Z0-9_]{1,40}', c) for c in codes):
+        raise serializers.ValidationError({key: f'{key} must be pay head codes, separated by commas'}, code='custom')
+    return list(dict.fromkeys(codes))
+
+
+class _RangeQuery(PayrollReportQuery):
+    """A range of pay months, Rigo's Starting period and Ending period (from and to, YYYY-MM)."""
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if not attrs.get('from') or not attrs.get('to'):
+            raise serializers.ValidationError({'from': 'give the starting and ending periods (from, to as YYYY-MM)'}, code='custom')
+        fy, fm = (int(x) for x in attrs['from'].split('-'))
+        ty, tm = (int(x) for x in attrs['to'].split('-'))
+        if (ty - fy) * 12 + (tm - fm) >= 36:
+            raise serializers.ValidationError({'to': 'a range covers at most 36 months'}, code='custom')
+        return attrs
+
+
+SUMMARIZE = ('branch', 'department', 'level', 'unit', 'title')
+
+
+class PaySummaryQueryIn(PayrollReportQuery):
+    """Rigo's Pay Summary: Pay period, Summarize by, Group by, Employee details, Compare with, Columns to show."""
+    bsYear = fiscal_year()
+    bsMonth = bs_month()
+    summarize = serializers.ChoiceField(SUMMARIZE, default='branch')
+    groupBy = serializers.ChoiceField(('none', 'department', 'level', 'unit', 'title'), default='none')
+    employees = serializers.ChoiceField(('hide', 'show'), default='hide')
+    compareYear = fiscal_year(required=False)
+    compareMonth = bs_month(required=False)
+    columns = serializers.ChoiceField(('everything', 'incomes', 'deductions', 'net', 'select'), default='everything')
+    components = text(max=2000, required=False)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        attrs['components'] = _codes(attrs, 'components')
+        if (attrs.get('compareYear') is None) != (attrs.get('compareMonth') is None):
+            raise serializers.ValidationError({'compareMonth': 'give both compareYear and compareMonth'}, code='custom')
+        if attrs['groupBy'] != 'none' and attrs['groupBy'] == attrs['summarize']:
+            raise serializers.ValidationError({'groupBy': 'group by something other than what the rows summarize'}, code='custom')
+        if attrs.get('compareYear') is not None and (attrs['groupBy'] != 'none' or attrs['employees'] == 'show'):
+            raise serializers.ValidationError({'compareYear': 'compare with another month only when Group by is None and '
+                                                              'employee details are hidden'}, code='custom')
+        if attrs['columns'] == 'select' and not attrs.get('components'):
+            raise serializers.ValidationError({'components': 'choose the pay heads to show'}, code='custom')
+        return attrs
+
+
+class ConsolidatedQueryIn(_RangeQuery):
+    """Rigo's Consolidated Salary Sheet: a range, the Scope of heads, and a page of rows."""
+    scope = serializers.ChoiceField(('everything', 'incomes', 'gross', 'deductions', 'retirement', 'taxes', 'net'), default='everything')
+    page = serializers.IntegerField(min_value=1, max_value=10_000, default=1)
+    pageSize = serializers.ChoiceField((10, 20, 30, 40, 50), default=20)
+
+
+class TaxSummaryQueryIn(_RangeQuery):
+    """Rigo's Annual Tax Summary: the TDS or SST tab, and Add on tax shown separately (default) or combined in months."""
+    tax = serializers.ChoiceField(('tds', 'sst'), default='tds')
+    addOn = serializers.ChoiceField(('separate', 'combined'), default='separate')
+
+
+class RetirementStatementQueryIn(_RangeQuery):
+    """Rigo's Retirement Fund Statement: one employee (required) and the funds to show (all when not given)."""
+    employeeId = serializers.UUIDField()
+    funds = text(max=200, required=False)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        attrs['funds'] = _codes(attrs, 'funds')
+        if any(c not in ('SSF_EE', 'PF_EE', 'CIT') for c in attrs['funds']):
+            raise serializers.ValidationError({'funds': 'funds are SSF_EE, PF_EE and CIT'}, code='custom')
+        return attrs
+
+
+SCOPE_NEEDS = {'employee': ('employeeId', 'choose the employee'), 'branch': ('branchId', 'choose the branch'),
+               'department': ('orgUnitId', 'choose the department'), 'level': ('jobLevel', 'choose the level')}
+
+
+def _scope_picked(attrs):
+    need = SCOPE_NEEDS.get(attrs['scope'])
+    if need and not attrs.get(need[0]):
+        raise serializers.ValidationError({need[0]: need[1]}, code='custom')
+
+
+class VarianceRangeQueryIn(_RangeQuery):
+    """Rigo's Pay Variance: a range and a Scope (Employee, the default, Organization, Branch, Department or Level), the
+    scope's own pick being the matching report filter."""
+    scope = serializers.ChoiceField(('employee', 'organization', 'branch', 'department', 'level'), default='employee')
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        _scope_picked(attrs)
+        return attrs
+
+
+class PayTrendQueryIn(_RangeQuery):
+    """Rigo's Pay Trend Analysis: a range, a Scope (Organization, Branch, Department or Level) and up to 3 components (a
+    pay head code, GROSS, TOTAL_DEDUCTION or NET)."""
+    scope = serializers.ChoiceField(('organization', 'branch', 'department', 'level'), default='organization')
+    components = text(max=200)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        attrs['components'] = _codes(attrs, 'components')
+        if not attrs['components']:
+            raise serializers.ValidationError({'components': 'choose a component to analyse'}, code='custom')
+        if len(attrs['components']) > 3:
+            raise serializers.ValidationError({'components': 'choose up to 3 components'}, code='custom')
+        _scope_picked(attrs)
+        return attrs
+
+
+class AdjustmentsQueryIn(PayrollReportQuery):
+    """Rigo's Adjustment in Payroll: one run (runId) or a pay month (bsYear, bsMonth), an Adjustment head, and a page of
+    rows (paged as at Rigo; the file has every row)."""
+    runId = serializers.UUIDField(required=False)
+    component = text(required=False, regex=CODE_RE, regex_message='component must be a pay head code')
+    page = serializers.IntegerField(min_value=1, max_value=10_000, default=1)
+    pageSize = serializers.ChoiceField((10, 20, 30, 40, 50), default=20)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if not attrs.get('runId') and attrs.get('bsYear') is None:
+            raise serializers.ValidationError({'bsYear': 'give a pay month (bsYear and bsMonth) or a run'}, code='custom')
+        return attrs
+
+
+class CustomFundQueryIn(_RangeQuery):
+    """Rigo's Custom Retirement Fund: the fund (a head marked as a retirement fund) and a range of pay months. Without
+    a code the report gives the funds to choose from."""
+    code = text(required=False, regex=CODE_RE, regex_message='code must be a pay head code')
+
+    def validate(self, attrs):
+        if not attrs.get('code'):
+            return PayrollReportQuery.validate(self, attrs)
+        return super().validate(attrs)
+
+
+class ExtraHoursQueryIn(PayrollReportQuery):
+    """Rigo's Extra Work Hours: a date range (from, to as YYYY-MM-DD), in AD or, with calendar=bs, in BS, and the
+    shared filters."""
+    calendar = serializers.ChoiceField(('ad', 'bs'), default='ad')
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['from'] = text(regex=r'^\d{4}-\d{2}-\d{2}$', regex_message='from must be a date, YYYY-MM-DD')
+        fields['to'] = text(regex=r'^\d{4}-\d{2}-\d{2}$', regex_message='to must be a date, YYYY-MM-DD')
+        return fields
+
+
+class AbstractQueryIn(PayrollReportQuery):
+    """Rigo's Salary Abstract for a pay month."""
+    bsYear = fiscal_year()
+    bsMonth = bs_month()
 
 
 class AnnualQueryIn(PayrollReportQuery):
@@ -421,6 +583,11 @@ class MonthQueryIn(PayrollReportQuery):
     runId = serializers.UUIDField(required=False)
 
 
+class SalarySheetQueryIn(MonthQueryIn):
+    """Rigo's Monthly Salary Sheet for a month: on screen, the file (csv) or the print view (html)."""
+    format = serializers.ChoiceField(('json', 'csv', 'html'), default='json')
+
+
 class TaxDepositQueryIn(MonthQueryIn):
     """Tax Deposit Report: Rigo's two sheets, TDS (type 20) and SST (type 33)."""
     sheet = serializers.ChoiceField(('tds', 'sst'), default='tds')
@@ -434,6 +601,29 @@ class FundDepositQueryIn(MonthQueryIn):
 class TransferQueryIn(PayrollReportQuery):
     """Salary Transfer Sheet: Rigo's Bank Pay (one bank at a time) and Cash Pay; Empora lists held pay apart."""
     mode = serializers.ChoiceField(('bank', 'cash', 'held'), default='bank')
+
+
+class BankHistoryQueryIn(serializers.Serializer):
+    """Bank transfer history: Rigo's Category (Monthly salary, Expense claim), the status, and the dates made (from, to)."""
+    category = serializers.ChoiceField(('salary', 'expense'), required=False)
+    status = serializers.ChoiceField(('processing', 'success', 'failed', 'partial'), required=False)
+    to = IsoDateField(required=False)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['from'] = IsoDateField(required=False)
+        return fields
+
+
+class BankStatusIn(serializers.Serializer):
+    """The bank's answer to a transfer batch; a failed or partial transfer says what happened."""
+    status = serializers.ChoiceField(('processing', 'success', 'failed', 'partial'))
+    note = text(trim=True, max=500, required=False, null=True)
+
+    def validate(self, attrs):
+        if attrs['status'] in ('failed', 'partial') and not (attrs.get('note') or '').strip():
+            raise serializers.ValidationError({'note': 'say what the bank reported'}, code='custom')
+        return attrs
 
 
 class BankFileIn(serializers.Serializer):

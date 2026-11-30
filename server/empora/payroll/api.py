@@ -8,7 +8,7 @@ service. Bodies are JSON only; rules and validation stay in the services.
 """
 from __future__ import annotations
 
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
 from rest_framework.negotiation import DefaultContentNegotiation
@@ -18,10 +18,11 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import backdated, compliance, deferrals, report_scope, services, tax_savings
+from . import (adjustments, attendance_deductions, backdated, bank_history, compliance, custom_fund, deferrals, deposits, extra_hours,
+               pay_lines, pay_trend, remote_area, report_scope, services, tax_savings, tax_summary, transfer)
 from . import loans as loan_service
 from . import serializers as s
-from .responses import csv_download, html_response, report_csv, sheet_response
+from .responses import csv_download, html_response, month_sheet_response, report_csv, sheet_response
 
 NUL = 'text contains a character that is not allowed'
 PAYROLL = [IsSignedIn, HasModule('payroll')]
@@ -65,7 +66,7 @@ def _created(data) -> Response:
 
 def report_response(r: dict):
     """A compliance report: CSV download, or {columns, rows} with whatever else the report adds (warnings, totals)."""
-    return report_csv(r) if r['format'] == 'csv' else Response({k: v for k, v in r.items() if k not in ('format', 'filename', 'csv')})
+    return report_csv(r) if r['format'] == 'csv' else Response({k: v for k, v in r.items() if k not in ('format', 'filename', 'csv', 'csvRows')})
 
 
 # ---------------------------------------------------------------- rules, components, structures, assignments
@@ -653,13 +654,141 @@ def report_annual_tax(request):
     return report_response(compliance.annual_tax(request.user, _query(request)))
 
 
+@extend_schema(parameters=[s.SalarySheetQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_salary_sheet(request):
+    out = month_sheet_response(*services.month_sheet_for(request.user, _query(request)))
+    return Response(out) if isinstance(out, dict) else out
+
+
+@extend_schema(parameters=[s.PaySummaryQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_pay_summary(request):
+    return report_response(pay_lines.pay_summary(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.ConsolidatedQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_consolidated(request):
+    return report_response(pay_lines.consolidated(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.TaxSummaryQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_tax_summary(request):
+    return report_response(tax_summary.tax_summary(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.RetirementStatementQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_retirement_statement(request):
+    return report_response(tax_summary.retirement_statement(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.MonthQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_attendance_deductions(request):
+    return report_response(attendance_deductions.attendance_deductions(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.CustomFundQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_custom_fund(request):
+    return report_response(custom_fund.custom_fund(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.ExtraHoursQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_extra_hours(request):
+    return report_response(extra_hours.extra_hours(request.user, _query(request)))
+
+
+@extend_schema(parameters=[remote_area.RemoteAreaQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_remote_area(request):
+    return report_response(remote_area.remote_area_report(request.user, _query(request)))
+
+
+@extend_schema(methods=['GET'], parameters=[remote_area.PostingsQueryIn], responses=dict)
+@extend_schema(methods=['POST'], request=remote_area.PostingIn, responses={201: dict})
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def remote_area_postings(request):
+    """Remote-area postings (PR-23): each stint with its class and place."""
+    if request.method == 'POST':
+        return _created(remote_area.create_posting(request.user, _body(request)))
+    return Response(remote_area.list_postings(request.user, _query(request)))
+
+
+@extend_schema(methods=['PATCH'], request=remote_area.PostingIn, responses=dict)
+@extend_schema(methods=['DELETE'], responses=dict)
+@api_view(['PATCH', 'DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def remote_area_posting(request, id):
+    if request.method == 'DELETE':
+        return Response(remote_area.delete_posting(request.user, id))
+    return Response(remote_area.update_posting(request.user, id, _body(request)))
+
+
+@extend_schema(parameters=[s.AdjustmentsQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_adjustments(request):
+    return report_response(adjustments.adjustments(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.AbstractQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_abstract(request):
+    a = pay_lines.abstract(request.user, _query(request))
+    if a['format'] == 'csv':
+        return csv_download(f"{a['filename']}.csv", pay_lines.abstract_csv(a))
+    return Response({k: v for k, v in a.items() if k != 'format'})
+
+
 @extend_schema(parameters=[s.TaxDepositQueryIn], responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
 @report_format
 def report_tax_deposit(request):
-    return report_response(compliance.tax_deposit(request.user, _query(request)))
+    return report_response(deposits.tax_deposit(request.user, _query(request)))
 
 
 @extend_schema(parameters=[s.FundDepositQueryIn], responses=dict)
@@ -668,16 +797,19 @@ def report_tax_deposit(request):
 @permission_classes(PAYROLL)
 @report_format
 def report_retirement_deposit(request):
-    return report_response(compliance.retirement_deposit(request.user, _query(request)))
+    return report_response(deposits.retirement_deposit(request.user, _query(request)))
 
 
-@extend_schema(parameters=[s.VarianceQueryIn], responses=dict)
+@extend_schema(parameters=[s.VarianceRangeQueryIn, OpenApiParameter('runId', str, description='one regular run against the previous one')],
+               responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
 @report_format
 def report_pay_variance(request):
     r = compliance.pay_variance(request.user, _query(request))
+    if 'previous' not in r:
+        return report_response(r)
     if r['format'] == 'json':
         return Response({'previous': r['previous'], 'rows': r['rows']})
     return report_csv(r)
@@ -690,6 +822,15 @@ def report_pay_variance(request):
 @report_format
 def report_fixed_tax(request):
     return report_response(compliance.fixed_tax(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.PayTrendQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_pay_trend(request):
+    return report_response(pay_trend.pay_trend(request.user, _query(request)))
 
 
 @extend_schema(parameters=[s.LiabilityQueryIn], responses=dict)
@@ -751,3 +892,53 @@ def report_filter_options(request):
 def report_backdated_changes(request):
     return report_response(backdated.backdated_changes(request.user, _query(request)))
 
+
+# ---------------------------------------------------------------- salary transfer sheet and bank files (PR-4)
+
+@extend_schema(parameters=[s.TransferQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def run_transfer(request, id):
+    r = transfer.transfer_sheet(request.user, id, _query(request))
+    if r['format'] == 'csv':
+        return csv_download(r['filename'], r['csv'])
+    return report_response(r)
+
+
+@extend_schema(methods=['GET'], responses=dict)
+@extend_schema(methods=['POST'], request=s.BankFileIn, responses={201: dict})
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_bank_files(request, id):
+    """The bank files stored for a run; POST makes (or finds) the file of one bank and stores it."""
+    if request.method == 'POST':
+        out, created = transfer.create_bank_file(request.user, id, _body(request))
+        return Response(out, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+    return Response(transfer.list_bank_files(request.user, id))
+
+
+@extend_schema(methods=['GET'], responses={200: str})
+@extend_schema(methods=['PATCH'], request=s.BankStatusIn, responses=dict)
+@api_view(['GET', 'PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def bank_file(request, id):
+    """A stored bank file, downloaded again exactly as it was made; PATCH records the bank's answer (PP-26)."""
+    if request.method == 'PATCH':
+        return Response(bank_history.set_transfer_status(request.user, id, _body(request)))
+    name, text = transfer.bank_file_download(request.user, id)
+    return csv_download(name, text)
+
+
+@extend_schema(parameters=[s.BankHistoryQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def bank_files(request):
+    """Bank transfer history: every transfer batch with its status (PP-26)."""
+    return Response(bank_history.transfer_history(request.user, _query(request)))

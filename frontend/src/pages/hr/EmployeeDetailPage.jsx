@@ -17,6 +17,7 @@ import { bsMonthLabel, fmtAd, fmtMoney, fmtTime, NPT_OFFSET_MIN, todayNpt } from
 import { useFeatures } from '../../lib/features';
 import { toast } from '../../lib/toast';
 import { useCanOpen, useDocumentTitle } from '../../lib/useAccess';
+import { RemoteAreaPostings } from '../payroll/RemoteAreaPostings';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { LeaveApplyForm } from '../employee/LeavePage';
@@ -442,6 +443,7 @@ export default function EmployeeDetailPage() {
               ) : null}
             </Group>
             {canOpen('/payroll/assignments') ? <EmployeePay employeeId={id} /> : null}
+            {canOpen('/payroll/reports') ? <RemoteAreaPostings employeeId={id} /> : null}
             <SectionTitle>Payslips</SectionTitle>
             <DataTable
               rows={payslips.data?.payslips ?? []}

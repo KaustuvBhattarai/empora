@@ -201,7 +201,7 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
     p = {'id': 'estimate', 'company_id': company_id, 'bs_year': bs.year, 'bs_month': bs.month, 'start_ad': b['startAd'], 'end_ad': b['endAd'],
          'days': b['days'], 'attendance_locked_at': None}
     emps = active_employees(company_id, p, {'params': {'employeeIds': [employee_id]}})
-    from empora.field.remote_area import for_tax as remote_area_days
+    from .remote_area import for_tax as remote_area_days
     emp = emps[0] if emps else None
     if not emp or not emp['assignment']:
         return {'reason': 'The salary is not set up in Empora yet, so tax cannot be estimated.'}
@@ -224,7 +224,7 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
                      'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
                      'festivalMonth': emp['festival_month'], 'taxMode': emp.get('tax_mode') or 'slab',
                      'flatTaxRate': None if emp.get('flat_tax_rate') is None else str(emp['flat_tax_rate']),
-                     'remoteAreaDays': remote_area_days(company_id, [emp['id']], fy.start_ad, fy.end_ad).get(str(emp['id']))},
+                     'remoteAreaDays': remote_area_days(company_id, [emp['id']], fy).get(str(emp['id']))},
         'period': {'bsYear': p['bs_year'], 'bsMonth': p['bs_month'], 'daysInMonth': p['days'], 'fiscalYearStart': fy.start_year,
                    'monthIndexInFy': month_index},
         'components': components, 'baseAmounts': emp['assignment']['base_amounts'], 'inputs': [],

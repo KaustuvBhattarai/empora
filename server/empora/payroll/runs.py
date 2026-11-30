@@ -39,6 +39,7 @@ from . import deferrals
 from . import calc_errors, completeness, pay_heads, pay_stops, period_order, salary_attendance, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
+from .lop import lop_detail_in
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
 from .queries import MONEY, count_of, in_fiscal_window, latest_days, locked_payslips, sum_of, tuple_before
 from .rules import pending_in_force, resolve_rules
@@ -569,7 +570,10 @@ def preflight(company_id: str, run: dict) -> dict:
 
     joiners = [e['emp_code'] for e in emps if e['join_date'] and p['start_ad'] <= e['join_date'] <= p['end_ad']]
     leavers = [e['emp_code'] for e in emps if e['exit_date'] and p['start_ad'] <= e['exit_date'] <= p['end_ad']]
-    return {'ok': not blockers, 'blockers': blockers, 'warnings': warnings,
+    # Ashadh: Rigo's Year End Payroll Approval checks (PP-28), kept with the pre-flight for the Approve step.
+    from .year_end import year_end_checks
+    year_end = year_end_checks(company_id, run, p, emps)
+    return {'ok': not blockers, 'blockers': blockers, 'warnings': warnings, **({'yearEnd': year_end} if year_end else {}),
             'info': {'employees': len(emps), 'joiners': joiners, 'leavers': leavers,
                      'stopped': pay_stops.stopped_in(company_id, p['start_ad'], p['end_ad']),
                      'period': {'bsYear': p['bs_year'], 'bsMonth': p['bs_month'], 'startAd': p['start_ad'], 'endAd': p['end_ad'], 'days': p['days']}}}
@@ -873,9 +877,10 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     settled_fy = fiscal_year_of(ad_to_bs(pp['start_ad']))
     month_index = ((p['bs_month'] - 4 + 12) % 12) + 1
     emps = active_employees(company_id, pp, run)
-    # The remote area deduction pro-rated by the days at classed work sites this fiscal year (AT-19).
-    from empora.field.remote_area import for_tax as remote_area_days
-    remote_days = remote_area_days(company_id, [e['id'] for e in emps], fy.start_ad, fy.end_ad)
+    # The remote area deduction pro-rated by the days this fiscal year at a class: on each day the better of the
+    # remote-area posting (PR-23) and the work site (AT-19); the others keep their profile class.
+    from .remote_area import for_tax as remote_area_days
+    remote_days = remote_area_days(company_id, [e['id'] for e in emps], fy)
     # Shift and night allowances of the days paid, and where each person worked (docs/industrial-baseline.md §6, §1).
     from empora.workforce import allowances
     alw_rules = (allowances.rules_in_force(company_id, date.fromisoformat(pp['start_ad']), date.fromisoformat(pp['end_ad']))
@@ -1228,6 +1233,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                                                     f"the previous period ({', '.join(carried_in['dates'])})"}]
             if regular and regular['detail']:
                 snapshot['regularArrears'] = regular['detail']
+            if carries_salary and lop > 0:
+                # The loss of pay split as Rigo's Attendance Deduction Amount shows it (PR-18): each kind with its dates,
+                # over the days paid up to the attendance cut-off and the days carried in from the previous period (AT-4).
+                spans = lop_windows + ([(d_, d_) for d_ in carried_in['dates']] if carried_in else [])
+                snapshot['lop'] = lop_detail_in(emp['id'], spans, penalty=penalty, unscheduled=unscheduled_lop)
             if unscheduled or missing:
                 snapshot['days'] = {'unscheduled': unscheduled, 'unscheduledPolicy': policy['unscheduledDays'],
                                     'unscheduledDeducted': to_fixed(unscheduled_lop, 2), 'missing': missing}

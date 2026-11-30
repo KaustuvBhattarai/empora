@@ -1,17 +1,25 @@
-import { Alert, Box, Button, Group, Paper, ScrollArea, Select, SimpleGrid, Stack, Table, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { Alert, Box, Button, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
 import {
   IconArrowLeft,
+  IconAdjustments,
   IconArrowRight,
+  IconCalendarMinus,
   IconBuildingBank,
   IconCalendarStats,
   IconChartBar,
-  IconDownload,
+  IconChartLine,
+  IconClockPlus,
   IconFileCertificate,
   IconInfoCircle,
+  IconListDetails,
+  IconMapPin,
   IconPigMoney,
   IconReceiptTax,
+  IconReportAnalytics,
   IconSearch,
   IconSettings,
+  IconTable,
+  IconTableColumn,
   IconTransfer,
   IconBeach,
 } from '@tabler/icons-react';
@@ -28,128 +36,85 @@ import { bsMonthLabel, fmtMoney, safeAdToBs, todayNpt } from '../../../lib/forma
 import {
   FILTER_DEFAULTS,
   GROUPS,
-  MONEY_KEYS,
   pickFy,
   pickMonth,
+  pickRange,
   reportByKey,
   reportQuery,
+  runsOf,
   searchReports,
 } from '../../../lib/payrollReports';
-import { toast } from '../../../lib/toast';
 import { useQuery } from '../../../lib/useQuery';
 import { useUrlFilters } from '../../../lib/useUrlFilters';
+import { AdjustmentsReport } from './AdjustmentsReport';
+import { AttendanceDeductionsReport } from './AttendanceDeductionsReport';
+import { ExtraHoursReport } from './ExtraHoursReport';
+import { RemoteAreaReport } from './RemoteAreaReport';
+import { CustomFundReport } from './CustomFundReport';
+import { RetirementStatementReport, TaxSummaryReport } from './AnnualSummaries';
+import { PayTrendReport, VarianceRangeReport } from './TrendReports';
+import { AbstractReport, ConsolidatedReport, DownloadButton, Failed, PaySummaryReport } from './PayLinesReports';
 import { PayrollReportFilters } from './PayrollReportFilters';
+import { SalarySheet } from '../SalarySheet';
+import { ReportTable } from './ReportTable';
+import { SalaryTransferSheet } from './SalaryTransferSheet';
 import { CERTIFICATE_FORMATS, LetterSettingsSheet } from './LetterSettings';
 
 const ICON = { size: 16, stroke: 1.6 };
 const ICONS = {
+  'salary-sheet': IconTable,
+  'salary-abstract': IconListDetails,
   'salary-transfer': IconTransfer,
+  'adjustment-in-payroll': IconAdjustments,
+  'attendance-deduction-amount': IconCalendarMinus,
+  'extra-work-hours': IconClockPlus,
+  'custom-retirement-fund': IconBuildingBank,
+  'pay-summary': IconReportAnalytics,
+  'consolidated-salary-sheet': IconTableColumn,
+  'annual-tax-summary': IconReceiptTax,
+  'retirement-fund-statement': IconPigMoney,
   'tax-deposit': IconReceiptTax,
   'retirement-funds': IconPigMoney,
   'pay-variance': IconChartBar,
+  'pay-trend-analysis': IconChartLine,
   'backdated-changes': IconCalendarStats,
   'annual-tax': IconBuildingBank,
+  'remote-area-employees': IconMapPin,
   'leave-liability': IconBeach,
   'fixed-tax': IconReceiptTax,
   certificates: IconFileCertificate,
 };
 
-/** A report table: money columns right-aligned and totalled in a Grand Total row; the first column stays in place
- * while the table scrolls sideways. `dash` shows a zero amount as "–" (Rigo's sheets do). */
-export function ReportTable({ result, empty, dash = false }) {
-  if (!result) return null;
-  if (!result.rows.length) return <EmptyState compact title={empty} />;
-  const cols = result.columns.filter((c) => c.key !== 'employeeId');
-  const money = (k) => MONEY_KEYS.test(k);
-  const sticky = (i) =>
-    i === 0 ? { position: 'sticky', left: 0, zIndex: 1, background: 'var(--mantine-color-body)', whiteSpace: 'nowrap' } : {};
-  const cell = (c, v) => {
-    if (!money(c.key) || v === '' || v === null || v === undefined) return v;
-    if (dash && Number(v) === 0) return '–';
-    return fmtMoney(v, { currency: false });
-  };
-  return (
-    <Paper withBorder style={{ overflow: 'hidden' }}>
-      <ScrollArea type="auto">
-        <Table striped miw={Math.min(1400, cols.length * 130)} stickyHeader>
-          <Table.Thead>
-            <Table.Tr>
-              {cols.map((c, i) => (
-                <Table.Th key={c.key} style={{ textAlign: money(c.key) ? 'right' : 'left', whiteSpace: 'nowrap', ...sticky(i) }}>
-                  {c.header}
-                </Table.Th>
-              ))}
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {result.rows.map((r, n) => (
-              <Table.Tr key={n}>
-                {cols.map((c, i) => (
-                  <Table.Td key={c.key} ta={money(c.key) ? 'right' : 'left'} className={money(c.key) ? 'num' : undefined} style={sticky(i)}>
-                    {cell(c, r[c.key])}
-                  </Table.Td>
-                ))}
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-          <Table.Tfoot>
-            <Table.Tr>
-              {cols.map((c, i) => (
-                <Table.Th key={c.key} ta={money(c.key) ? 'right' : 'left'} className="num" style={sticky(i)}>
-                  {i === 0
-                    ? `Grand Total (${result.rows.length})`
-                    : money(c.key) && c.key !== 'dailyRate' && c.key !== 'percent'
-                      ? fmtMoney(
-                          result.rows.reduce((a, r) => a + Number(r[c.key] || 0), 0),
-                          { currency: false },
-                        )
-                      : ''}
-                </Table.Th>
-              ))}
-            </Table.Tr>
-          </Table.Tfoot>
-        </Table>
-      </ScrollArea>
-    </Paper>
-  );
-}
-
-function Failed({ error }) {
-  return (
-    <Alert color="red" variant="light">
-      {error}
-    </Alert>
-  );
-}
-
-function DownloadButton({ onClick, label = 'Download', disabled }) {
-  return (
-    <Button
-      variant="default"
-      leftSection={<IconDownload {...ICON} />}
-      disabled={disabled}
-      onClick={() => onClick().catch((e) => toast.err(e))}
-    >
-      {label}
-    </Button>
-  );
-}
-
-/** A month report: the shared filters, the table and its download, for every locked run of the processed month. */
-function MonthReport({ name, ctx, note, empty }) {
+/** A month report: the shared filters, the table and its download, for every locked run of the processed month. With
+ * `tabs`, the report has one sheet per tab (Rigo's TDS and SST sheets, one per fund), each with its own download; people
+ * missing a number the sheet needs are named above the table. */
+function MonthReport({ name, ctx, note, empty, tabs, tabParam, dash = false, downloadLabel }) {
   const { month, q, file } = ctx;
-  const params = month ? { bsYear: month.year, bsMonth: month.month, ...q } : null;
+  const [tab, setTab] = useState(tabs?.[0]?.value ?? null);
+  const params = month ? { bsYear: month.year, bsMonth: month.month, ...q, ...(tabs ? { [tabParam]: tab } : {}) } : null;
   const key = JSON.stringify(params);
   const r = useQuery(() => (params ? compliance.report(name, params) : Promise.resolve(null)), [key]);
+  const warnings = r.data?.warnings ?? [];
   return (
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <PayrollReportFilters {...ctx} />
-        <DownloadButton disabled={!params} onClick={() => compliance.reportCsv(name, params, `${file}.csv`)} />
+        <DownloadButton
+          label={downloadLabel}
+          disabled={!params || !r.data?.rows?.length}
+          onClick={() => compliance.reportCsv(name, params, `${r.data?.filename ?? file}.csv`)}
+        />
       </Group>
+      {tabs ? <SegmentedControl value={tab} onChange={setTab} data={tabs} aria-label="Sheet" style={{ alignSelf: 'flex-start' }} /> : null}
       {note ? (
         <Text size="sm" c="dimmed">
-          {note}
+          {typeof note === 'function' ? note(tab, r.data) : note}
+        </Text>
+      ) : null}
+      {warnings.length ? (
+        <Text size="sm" className="hj-note">
+          No {warnings[0].missing} on file for {warnings.map((x) => `${x.name} (${x.empCode})`).join(', ')}. Their rows have it blank; add
+          it on the employee&rsquo;s profile.
         </Text>
       ) : null}
       {!month ? (
@@ -157,13 +122,37 @@ function MonthReport({ name, ctx, note, empty }) {
       ) : r.error ? (
         <Failed error={r.error} />
       ) : (
-        <ReportTable result={r.data} empty={empty(month)} />
+        <ReportTable result={r.data} empty={empty(month, tab)} dash={dash} />
       )}
     </Stack>
   );
 }
 
+/** Pay Variance: Rigo's view over a range (the default), or Empora's view of each person against the previous month. */
 function VarianceReport({ ctx }) {
+  const [view, setView] = useState('range');
+  return (
+    <Stack>
+      <SegmentedControl
+        value={view}
+        onChange={setView}
+        data={[
+          { value: 'range', label: 'Over a range' },
+          { value: 'previous', label: 'Against the previous month' },
+        ]}
+        aria-label="View"
+        style={{ alignSelf: 'flex-start' }}
+      />
+      {view === 'range' ? (
+        <VarianceRangeReport ctx={ctx} />
+      ) : (
+        <PreviousVarianceReport ctx={{ ...ctx, uses: ctx.uses.filter((u) => u !== 'range') }} />
+      )}
+    </Stack>
+  );
+}
+
+function PreviousVarianceReport({ ctx }) {
   const runs = useQuery(() => payApi.runs(), []);
   const regular = (runs.data?.runs ?? []).filter((r) => r.run_type === 'regular' && r.computed_at);
   const [runId, setRunId] = useState(null);
@@ -297,27 +286,60 @@ function LiabilityReport({ ctx }) {
   );
 }
 
+/** Rigo's Annual Tax Calculation: View (Standard or Additional) and State (Active or Retired, Active first, as at Rigo). */
 function AnnualReport({ ctx }) {
   const { fy, q: shared } = ctx;
-  const params = fy ? { fiscalYearStart: fy, ...shared } : null;
+  const [view, setView] = useState('standard');
+  const [state, setState] = useState('active');
+  const params = fy ? { fiscalYearStart: fy, view, state, ...shared } : null;
   const key = JSON.stringify(params);
   const q = useQuery(() => (params ? compliance.report('annual-tax', params) : Promise.resolve(null)), [key]);
   return (
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap">
-        <PayrollReportFilters {...ctx} />
-        <DownloadButton disabled={!params} onClick={() => compliance.reportCsv('annual-tax', params, `annual-tax-${fy}.csv`)} />
+        <PayrollReportFilters {...ctx}>
+          <Select
+            label="State"
+            data={[
+              { value: 'active', label: 'Active' },
+              { value: 'retired', label: 'Retired' },
+            ]}
+            value={state}
+            onChange={(v) => v && setState(v)}
+            allowDeselect={false}
+            w={130}
+          />
+        </PayrollReportFilters>
+        <DownloadButton
+          disabled={!params || !q.data?.rows?.length}
+          onClick={() => compliance.reportCsv('annual-tax', params, `${q.data?.filename ?? `annual-tax-${fy}`}.csv`)}
+        />
       </Group>
+      <SegmentedControl
+        value={view}
+        onChange={setView}
+        data={[
+          { value: 'standard', label: 'Standard' },
+          { value: 'additional', label: 'Additional' },
+        ]}
+        aria-label="View"
+        style={{ alignSelf: 'flex-start' }}
+      />
       <Text size="sm" c="dimmed">
-        Remuneration, retirement contributions, tax liability and tax deducted for everyone paid in the year, including opening balances.
-        Until Ashadh is paid, the liability is the projection from the latest payslip.
+        Each person&rsquo;s year as the latest locked payslip projects it: income heads (paid so far plus the recurring amount for the
+        months to come), retirement funds and deductions, the tax in each band, and the SST and TDS withheld. Retired lists people who left
+        during the year.
+        {view === 'additional' ? ' On screen a PAN shows its last 4 digits; the download has it in full.' : ''}
       </Text>
       {!fy ? (
         <EmptyState compact title="No locked payslips yet" />
       ) : q.error ? (
         <Failed error={q.error} />
       ) : (
-        <ReportTable result={q.data} empty="No locked payslips in this fiscal year" />
+        <ReportTable
+          result={q.data}
+          empty={state === 'retired' ? 'Nobody left during this fiscal year' : 'No locked payslips in this fiscal year'}
+        />
       )}
     </Stack>
   );
@@ -393,24 +415,120 @@ function Certificates({ ctx }) {
   );
 }
 
+/** Rigo's Monthly Salary Sheet: every locked run of the month added up, or one run, with the shared filters. */
+function SalarySheetReport({ ctx }) {
+  const runs = runsOf(ctx.periods, ctx.month);
+  const [picked, setPicked] = useState('');
+  const runId = runs.some((r) => r.id === picked) ? picked : '';
+  const params = ctx.month ? { bsYear: ctx.month.year, bsMonth: ctx.month.month, ...ctx.q, ...(runId ? { runId } : {}) } : null;
+  return (
+    <Stack>
+      <PayrollReportFilters {...ctx}>
+        <Select
+          label="Pay run"
+          data={[
+            { value: '', label: 'All runs' },
+            ...runs.map((r) => ({ value: r.id, label: RUN_LABEL[r.type] ?? r.type.replace(/_/g, ' ') })),
+          ]}
+          value={runId}
+          onChange={(v) => setPicked(v ?? '')}
+          allowDeselect={false}
+          disabled={runs.length < 2}
+          w={190}
+        />
+      </PayrollReportFilters>
+      {params ? <SalarySheet month={params} /> : <EmptyState compact title="No locked pay run yet" />}
+    </Stack>
+  );
+}
+
+/** Salary Transfer Sheet: a locked run of the processed month (the regular run first), then its sheet. */
+function TransferReport({ ctx }) {
+  const runs = runsOf(ctx.periods, ctx.month);
+  const [picked, setPicked] = useState(null);
+  const ordered = [...runs.filter((r) => r.type === 'regular'), ...runs.filter((r) => r.type !== 'regular')];
+  const runId = ordered.some((r) => r.id === picked) ? picked : (ordered[0]?.id ?? null);
+  return (
+    <Stack>
+      <PayrollReportFilters {...ctx}>
+        <Select
+          label="Pay run"
+          data={ordered.map((r) => ({ value: r.id, label: RUN_LABEL[r.type] ?? r.type.replace(/_/g, ' ') }))}
+          value={runId}
+          onChange={(v) => v && setPicked(v)}
+          allowDeselect={false}
+          disabled={ordered.length < 2}
+          w={190}
+        />
+      </PayrollReportFilters>
+      {runId ? (
+        <SalaryTransferSheet runId={runId} q={ctx.q} bank={ctx.filters.bank || null} onBank={(v) => ctx.setFilters({ bank: v ?? '' })} />
+      ) : (
+        <EmptyState compact title="No locked pay run yet" />
+      )}
+    </Stack>
+  );
+}
+
+const RUN_LABEL = {
+  regular: 'Regular run',
+  supplementary: 'Supplementary run',
+  arrears: 'Arrears run',
+  off_cycle: 'Off-cycle run',
+  final_settlement: 'Final settlement',
+  bonus: 'Bonus run',
+};
+
 const fileOf = (name, m) => `${name}-${m ? `${m.year}-${String(m.month).padStart(2, '0')}` : 'month'}`;
 
 /** The body of each report. */
 const BODIES = {
+  'salary-sheet': (ctx) => <SalarySheetReport ctx={ctx} />,
+  'salary-abstract': (ctx) => <AbstractReport ctx={ctx} />,
+  'pay-summary': (ctx) => <PaySummaryReport ctx={ctx} />,
+  'consolidated-salary-sheet': (ctx) => <ConsolidatedReport ctx={ctx} />,
+  'annual-tax-summary': (ctx) => <TaxSummaryReport ctx={ctx} />,
+  'retirement-fund-statement': (ctx) => <RetirementStatementReport ctx={ctx} />,
+  'salary-transfer': (ctx) => <TransferReport ctx={ctx} />,
+  'adjustment-in-payroll': (ctx) => <AdjustmentsReport ctx={ctx} />,
+  'attendance-deduction-amount': (ctx) => <AttendanceDeductionsReport ctx={ctx} />,
+  'extra-work-hours': (ctx) => <ExtraHoursReport ctx={ctx} />,
+  'remote-area-employees': (ctx) => <RemoteAreaReport ctx={ctx} />,
+  'custom-retirement-fund': (ctx) => <CustomFundReport ctx={ctx} />,
   'tax-deposit': (ctx) => (
     <MonthReport
       name="tax-deposit"
       ctx={{ ...ctx, file: fileOf('tax-deposit', ctx.month) }}
-      note="Tax withheld from every locked run of the month, split into social security tax (the 1% band) and income tax. Deposit with the tax office within 25 days of month end. The download includes full PANs."
-      empty={(m) => `No locked payslips for ${bsMonthLabel(m.year, m.month)}`}
+      tabs={[
+        { value: 'tds', label: 'TDS' },
+        { value: 'sst', label: 'SST' },
+      ]}
+      tabParam="sheet"
+      dash
+      downloadLabel="Download for e-TDS"
+      note={(tab, d) =>
+        `${tab === 'sst' ? 'Social security tax (the 1% band)' : 'Income tax'} withheld from every locked run of the month, in the IRD e-TDS layout (TDS Type ${d?.tdsType ?? (tab === 'sst' ? '33' : '20')}). Deposit within 25 days of month end. On screen a PAN shows its last 4 digits; the download has it in full.`
+      }
+      empty={(m, tab) =>
+        tab === 'tds'
+          ? `No income tax withheld for ${bsMonthLabel(m.year, m.month)}`
+          : `No locked payslips for ${bsMonthLabel(m.year, m.month)}`
+      }
     />
   ),
   'retirement-funds': (ctx) => (
     <MonthReport
       name="retirement-deposit"
       ctx={{ ...ctx, file: fileOf('retirement-deposit', ctx.month) }}
-      note="SSF, provident fund, gratuity and CIT for every locked run of the month, to deposit with each fund (SSF within 25 days of month end)."
-      empty={(m) => `No locked payslips for ${bsMonthLabel(m.year, m.month)}`}
+      tabs={[
+        { value: 'ssf', label: 'Social Security Fund' },
+        { value: 'pf', label: 'Provident Fund' },
+        { value: 'cit', label: 'Citizen Investment Trust' },
+        { value: 'other', label: 'Other Fund' },
+      ]}
+      tabParam="fund"
+      note="Contributions from every locked run of the month, in each fund's upload layout. SSF is due within 25 days of month end. Other Fund lists the pay heads marked as a retirement fund in Payroll setup > Components."
+      empty={() => 'No contributions this month'}
     />
   ),
   'backdated-changes': (ctx) => (
@@ -422,6 +540,7 @@ const BODIES = {
     />
   ),
   'pay-variance': (ctx) => <VarianceReport ctx={ctx} />,
+  'pay-trend-analysis': (ctx) => <PayTrendReport ctx={ctx} />,
   'leave-liability': (ctx) => <LiabilityReport ctx={ctx} />,
   'annual-tax': (ctx) => <AnnualReport ctx={ctx} />,
   'fixed-tax': () => <FixedTaxReport />,
@@ -510,6 +629,7 @@ export default function PayrollReportsPage() {
     options: options.data,
     month: pickMonth(filters.month, periods.data),
     fy: pickFy(filters.fy, periods.data),
+    range: pickRange(filters, periods.data),
     q: reportQuery(filters, report.uses),
   };
   return (

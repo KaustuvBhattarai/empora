@@ -9,7 +9,7 @@ const W = 190;
  * payslips, then unit, branch, department, level, status and bank (the placement saved with each payslip), the employee
  * group and one employee. `uses` names the filters this report shows; `children` adds the report's own (a view, a run).
  */
-export function PayrollReportFilters({ uses, filters, setFilters, periods, options, month, fy, children }) {
+export function PayrollReportFilters({ uses, filters, setFilters, periods, options, month, fy, range, children }) {
   const has = (k) => uses.includes(k);
   const set = (k) => (v) => setFilters({ [k]: v ?? '' });
   const opts = options ?? {};
@@ -27,6 +27,28 @@ export function PayrollReportFilters({ uses, filters, setFilters, periods, optio
           allowDeselect={false}
           w={170}
         />
+      ) : null}
+      {has('range') ? (
+        <>
+          <Select
+            label="Starting period"
+            placeholder={monthOptions(periods).length ? undefined : 'No locked month yet'}
+            data={monthOptions(periods)}
+            value={range ? monthValue(range.from.year, range.from.month) : null}
+            onChange={(v) => v && setFilters({ from: v })}
+            allowDeselect={false}
+            w={170}
+          />
+          <Select
+            label="Ending period"
+            placeholder={monthOptions(periods).length ? undefined : 'No locked month yet'}
+            data={monthOptions(periods)}
+            value={range ? monthValue(range.to.year, range.to.month) : null}
+            onChange={(v) => v && setFilters({ to: v })}
+            allowDeselect={false}
+            w={170}
+          />
+        </>
       ) : null}
       {has('fy') ? (
         <Select
@@ -98,7 +120,7 @@ export function PayrollReportFilters({ uses, filters, setFilters, periods, optio
               w={170}
             />
           ) : null}
-          {opts.banks?.length ? (
+          {opts.banks?.length && !has('bankpick') ? (
             <Select
               label="Bank"
               placeholder="All banks"

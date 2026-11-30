@@ -13,9 +13,9 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { IconAlertTriangle, IconHistory, IconPlus } from '@tabler/icons-react';
+import { IconAlertTriangle, IconHistory, IconPlus, IconTable } from '@tabler/icons-react';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
@@ -219,6 +219,14 @@ export default function AssignmentsPage() {
         actions={
           <>
             <EmployeePicker value={employeeId} onChange={setEmployeeId} label="" status="all" />
+            <Button
+              variant="default"
+              component={Link}
+              to="/reports/builder?start=pay-master"
+              leftSection={<IconTable size={16} stroke={1.6} />}
+            >
+              Pay master report
+            </Button>
             <Button
               leftSection={<IconPlus size={16} stroke={1.6} />}
               onClick={() => {

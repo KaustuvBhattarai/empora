@@ -30,7 +30,7 @@ from empora.db.models import (Employee, PayChangeReason, PayrollHold, PayrollInp
 from . import completeness, period_order, salary_attendance, salary_history, settlement, ssf_presentation
 from . import runs as svc
 from .filters import AssignmentFilter
-from .numbers import column_row, range_text, strs
+from .numbers import column_row, iso_ms, range_text, strs
 from .payslip_html import render_payslip_html
 from .queries import department_on, sum_of
 from .rules import STATUTORY_KEYS, rules_in_force
@@ -199,8 +199,9 @@ def _notify_platform_admins(rid: str, rule_key: str, valid_from, exclude: str | 
 # ---------------------------------------------------------------- components, structures, assignments (plan §9.2)
 
 COMPONENT_FIELDS = ('code', 'company_id', 'name_en', 'name_ne', 'type', 'formula', 'condition', 'depends_on_payment_days', 'taxable',
-                    'statutory', 'rounding', 'sort_order', 'active', 'allow_negative')
+                    'statutory', 'rounding', 'sort_order', 'active', 'allow_negative', 'retirement_fund')
 NEGATIVE_ONLY_EARNINGS = 'only earnings can allow negative one-time amounts (a reversal or recovery line)'
+STATUTORY_FUNDS = 'SSF, PF and CIT have their own deposit sheets; mark only another retirement fund'
 
 
 def components(company_id: str):
@@ -271,10 +272,13 @@ def create_component(user: AuthUser, body: dict) -> dict:
     check_formulas(cid, b['code'], b.get('formula'), b.get('condition'))
     if b.get('allowNegative') and b['type'] != SalaryComponent.Type.EARNING:
         raise BadRequestError(NEGATIVE_ONLY_EARNINGS)
+    if b.get('retirementFund') and b['type'] == SalaryComponent.Type.STATISTICAL:
+        raise BadRequestError('a retirement fund is paid or withheld: choose an earning, deduction or employer contribution')
     SalaryComponent.objects.create(
         company_id=cid, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'), type=b['type'], formula=b.get('formula'),
         condition=b.get('condition'), depends_on_payment_days=b['dependsOnPaymentDays'], taxable=b['taxable'], rounding=b['rounding'],
-        sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')))
+        sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')),
+        retirement_fund=bool(b.get('retirementFund')))
     audit('create', 'salary_component', actor_id=user.id, row_id=b['code'], after=b)
     return {'code': b['code']}
 
@@ -297,9 +301,11 @@ def update_component(user: AuthUser, code: str, body: dict) -> dict:
     check_formulas(cid, code, b['formula'] if 'formula' in b else _MISSING, b['condition'] if 'condition' in b else _MISSING)
     if b.get('allowNegative') and (cur['statutory'] or cur['type'] != SalaryComponent.Type.EARNING):
         raise BadRequestError(NEGATIVE_ONLY_EARNINGS)
+    if b.get('retirementFund') and cur['statutory']:
+        raise BadRequestError(STATUTORY_FUNDS)
     changes = {col: b[key] for key, col in (('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('dependsOnPaymentDays', 'depends_on_payment_days'),
                                             ('taxable', 'taxable'), ('rounding', 'rounding'), ('sortOrder', 'sort_order'), ('active', 'active'),
-                                            ('allowNegative', 'allow_negative'))
+                                            ('allowNegative', 'allow_negative'), ('retirementFund', 'retirement_fund'))
                if b.get(key) is not None}
     # formula and condition may be cleared (null); the others keep their value when left out.
     changes.update({k: b[k] for k in ('formula', 'condition') if k in b})
@@ -1096,8 +1102,9 @@ def delete_input(user: AuthUser, id_: str, input_id: str) -> dict:
 def list_inputs(user: AuthUser, id_: str) -> dict:
     run = get_input_run(user, id_)
     r = (PayrollInput.objects.filter(run_id=run['id']).order_by('employee__emp_code')
-         .values('id', 'employee_id', 'component_code', 'amount', 'note', emp_code=F('employee__emp_code')))
-    return {'inputs': [strs(i, 'id', 'employee_id') for i in r]}
+         .values('id', 'employee_id', 'component_code', 'amount', 'note', 'created_at', emp_code=F('employee__emp_code'),
+                 added_by=F('created_by__name')))
+    return {'inputs': [{**strs(i, 'id', 'employee_id'), 'created_at': iso_ms(i['created_at'])} for i in r]}
 
 
 def compute(user: AuthUser, id_: str, body: dict | None) -> dict:
@@ -1167,7 +1174,7 @@ def salary_sheet_for(user: AuthUser, id_: str, query: dict) -> tuple[str, dict]:
     """(format, sheet). JSON, ?format=csv for Excel, ?format=html to print. Audited like the TS route."""
     require_payroll(user)
     fmt = validate(SheetQueryIn, query)['format']
-    sheet = salary_sheet(_cid(user), parse_uuid(id_))
+    sheet = salary_sheet(_cid(user), parse_uuid(id_), reveal=fmt == 'csv')
     if not sheet:
         raise NotFoundError('payroll run not found')
     # The employer's SSF inside gross, as Rigo shows it, unless the company chose otherwise (PS-12).
@@ -1176,6 +1183,19 @@ def salary_sheet_for(user: AuthUser, id_: str, query: dict) -> tuple[str, dict]:
         raise ConflictError('this run has no payslips yet; calculate it first')
     audit('salary_sheet', 'payroll_run', actor_id=user.id, row_id=sheet['run']['id'], after={'format': fmt})
     return fmt, sheet
+
+
+def month_sheet_for(user: AuthUser, query: dict) -> tuple[str, dict]:
+    """(format, sheet): Rigo's Monthly Salary Sheet, every locked run of a BS month (or one), with the report filters.
+    The file carries full PAN and account numbers; every view is audited."""
+    from .salary_sheet import month_sheet
+    from .serializers import SalarySheetQueryIn
+    require_payroll(user)
+    qy = plain(validate(SalarySheetQueryIn, query))
+    sheet = month_sheet(_cid(user), qy, reveal=qy['format'] == 'csv')
+    audit('salary_sheet', 'payroll_period', actor_id=user.id, row_id=f"{qy['bsYear']}-{qy['bsMonth']:02d}",
+          after={'format': qy['format'], 'runId': str(qy['runId']) if qy.get('runId') else None, 'rows': len(sheet['rows'])})
+    return qy['format'], sheet
 
 
 # ---------------------------------------------------------------- payslips (employee self-service, plan §13.7)

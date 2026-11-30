@@ -12,21 +12,21 @@ from decimal import Decimal
 from typing import Any, Callable
 
 from django.db import models
-from django.db.models import BooleanField, Case, DecimalField, ExpressionWrapper, F, Func, IntegerField, OuterRef, Q
-from django.db.models import Subquery, Sum, TextField, Value, When
+from django.db.models import BooleanField, Case, DecimalField, Exists, ExpressionWrapper, F, Func, IntegerField, OuterRef, Q
+from django.db.models import Subquery, Sum, TextField, UUIDField, Value, When
 from django.db.models.fields.json import KT
-from django.db.models.functions import Cast, Coalesce, Lower, Replace, Upper
+from django.db.models.functions import Cast, Coalesce, Concat, LPad, Lower, Replace, Upper
 from django.db.models.lookups import Exact, GreaterThan, GreaterThanOrEqual, LessThan, LessThanOrEqual
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from empora.company_settings.fields import JsonBool, JsonString, StrictSerializer, plain_dict  # noqa: F401 - re-exported
-from empora.core.errors import BadRequestError
+from empora.core.errors import BadRequestError, ForbiddenError
 from empora.core.validation import validate
 from empora.db.models import (
-    CareerEvent, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience, EmployeeFacility, EmployeeFamily,
-    EmployeeVehicle, LeaveLedger,
+    Branch, CareerEvent, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience, EmployeeFacility, EmployeeFamily,
+    EmployeeVehicle, LeaveLedger, OrgUnit, PayslipLine, SalaryAssignment, SalaryComponent, WorkerCategory,
 )
 
 from .csv import Column
@@ -67,6 +67,14 @@ class Dataset:
     employee: str                             # path from a row to its employee
     default_columns: tuple[str, ...]
     columns: dict[str, C]
+    module: str | None = None                 # a module the user must have to see the dataset (payroll lines: payroll)
+    # Columns that depend on the company (one per pay head of the salary assignments): (company id, today) -> columns.
+    extra: Callable[[str, date], dict[str, C]] | None = None
+
+    def all_columns(self, company_id: str | None, today: date | None) -> dict[str, C]:
+        if not self.extra or company_id is None or today is None:
+            return self.columns
+        return {**self.columns, **self.extra(company_id, today)}
 
 
 def field(name: str) -> Expr:
@@ -127,6 +135,126 @@ def _balance(c: Ctx):
 def _used(c: Ctx):
     return -Coalesce(Subquery(_ledger(c, reason='usage'), output_field=DecimalField()), Value(Decimal(0)),
                      output_field=DecimalField())
+
+
+def _pay_lines(cid: str) -> models.QuerySet:
+    """Lines of locked payslips (statistical lines left out), with the placement saved with each payslip (PR-12)."""
+    from empora.payroll.queries import locked_payslips
+    return (PayslipLine.objects.for_company(cid).filter(payslip__in=locked_payslips().filter(run__company_id=cid).values('id'))
+            .exclude(type=PayslipLine.Type.STATISTICAL)
+            .annotate(_snap=F('payslip__inputs_snapshot'))
+            .annotate(_branch_id=Cast(KT('_snap__placement__branchId'), UUIDField()),
+                      _unit_id=Cast(KT('_snap__placement__orgUnitId'), UUIDField()),
+                      _cat_id=Cast(KT('_snap__placement__workerCategoryId'), UUIDField())))
+
+
+def _then(path: str) -> Expr:
+    """The assignment on the last day of the payslip's period (a payslip from before placements were saved)."""
+    # Tenancy: correlated to each line of the company's payslips (_pay_lines).
+    return lambda c: Subquery(EmployeeAssignment.objects.filter(employee_id=OuterRef('payslip__employee_id'),
+                                                                valid__contains=OuterRef('payslip__run__period__end_ad'))
+                              .values(path)[:1])
+
+
+def _saved(model, ref: str, fallback: str) -> Expr:
+    """The name of the branch, department or worker category saved with the payslip."""
+    def build(c):
+        saved = Subquery(model.objects.filter(pk=OuterRef(ref)).values('name_en')[:1])
+        return Case(When(Q(_snap__placement__isnull=True), then=_then(fallback)(c)), default=saved, output_field=TextField())
+    return build
+
+
+def _in_force(c: Ctx) -> models.QuerySet:
+    """The employee's salary assignment in force today."""
+    # Tenancy: correlated to each row of the company's employees (_assigned).
+    return SalaryAssignment.objects.filter(employee=OuterRef('pk'), valid__contains=c.today)
+
+
+def _assigned(cid: str) -> models.QuerySet:
+    """Employees with a salary assignment in force today (Nepal date)."""
+    from empora.core.clock import npt_today
+    # Tenancy: the assignment is correlated to each of the company's employees.
+    return Employee.objects.for_company(cid).filter(
+        Exists(SalaryAssignment.objects.filter(employee=OuterRef('pk'), valid__contains=npt_today())))
+
+
+def _head_key(code: str) -> str:
+    return 'pay_' + re.sub(r'[^a-z0-9_]', '_', code.lower())[:36]
+
+
+def pay_heads(cid: str, today: date) -> dict[str, C]:
+    """One column per pay head with an amount in an assignment in force today (Rigo's Income Head option), in the
+    heads' order: the fixed monthly amount of the assignment."""
+    codes: set[str] = set()
+    for amounts in (SalaryAssignment.objects.for_company(cid).filter(valid__contains=today).values_list('base_amounts', flat=True)):
+        codes.update(k for k in (amounts or {}) if re.fullmatch(r'[A-Z0-9_]{1,40}', k))
+    names = {c['code']: c for c in SalaryComponent.objects.for_company(cid).filter(code__in=codes).values('code', 'name_en', 'sort_order')}
+    order = sorted(codes, key=lambda k: (names[k]['sort_order'] if k in names else 10_000, k))
+
+    def amount(code: str) -> Expr:
+        money = DecimalField(max_digits=14, decimal_places=2)
+        return lambda c: Subquery(_in_force(c).annotate(_a=Cast(KT(f'base_amounts__{code}'), money)).values('_a')[:1],
+                                  output_field=money)
+    return {_head_key(k): C(names[k]['name_en'] if k in names else k, amount(k), 'number') for k in order}
+
+
+SALARY_ASSIGNMENTS = {
+    'emp_code': C('EID', emp('emp_code'), 'text'),
+    'name': C('Employee Name', emp('name_en'), 'text'),
+    'ein': C('EIN', emp('alt_code'), 'text'),
+    'gender': C('Gender', emp('gender'), 'text'),
+    'tax_status': C('Tax status', lambda c: Case(When(marital_status='couple', then=Value('Married')),
+                                                When(marital_status='single', then=Value('Single')),
+                                                default=F('marital_status'), output_field=TextField()), 'text'),
+    'employee_status': WHO['employee_status'],
+    'job_status': C('Job status', placed('worker_category__name_en'), 'text'),
+    'designation': C('Position', field('designation'), 'text'),
+    'job_level': C('Level', field('job_level'), 'text'),
+    'grade': C('Grade', field('grade'), 'text'),
+    'branch': WHO['branch'],
+    'department': WHO['department'],
+    'join_date': C('Join date', field('join_date'), 'date'),
+    # Masked as everywhere else: PAN is kept encrypted (on file or not), the account by its last four digits.
+    'pan_on_file': C('PAN on file', is_set('pan_enc'), 'bool'),
+    'pf_id': C('PF Number', field('pf_id'), 'text'),
+    'cit_id': C('CIT No', field('cit_id'), 'text'),
+    'ssf_id': C('SSF Number', field('ssf_id'), 'text'),
+    'bank_code': C('Bank Name', field('bank_code'), 'text'),
+    'bank_account': C('Bank Ac No', lambda c: Case(When(bank_account_last4__isnull=False,
+                                                        then=Concat(Value('****'), F('bank_account_last4'), output_field=TextField())),
+                                                   default=Value(None), output_field=TextField()), 'text'),
+    'structure': C('Salary structure', lambda c: Subquery(_in_force(c).values('structure_version__structure__name_en')[:1]), 'text'),
+    'assigned_from': C('Amounts from', lambda c: Subquery(_in_force(c).annotate(_f=Func(F('valid'), function='lower'))
+                                                          .values('_f')[:1], output_field=models.DateField()), 'date'),
+    'wage_basis': C('Wage basis', lambda c: Subquery(_in_force(c).values('wage_basis')[:1]), 'text'),
+    'wage_rate': C('Wage rate', lambda c: Subquery(_in_force(c).values('wage_rate')[:1], output_field=DecimalField()), 'number'),
+}
+
+
+PAY_LINES = {
+    'emp_code': WHO['emp_code'],
+    'name': WHO['name'],
+    'employee_status': WHO['employee_status'],
+    'period': C('Period', lambda c: Concat(Cast(F('payslip__run__period__bs_year'), TextField()), Value('-'),
+                                           LPad(Cast(F('payslip__run__period__bs_month'), TextField()), 2, Value('0')),
+                                           output_field=TextField()), 'text'),
+    'bs_year': C('Year', field('payslip__run__period__bs_year'), 'number'),
+    'bs_month': C('Month', field('payslip__run__period__bs_month'), 'number'),
+    'run_type': C('Run type', underscores_to_spaces(field('payslip__run__run_type')), 'text'),
+    'branch': C('Branch', _saved(Branch, '_branch_id', 'branch__name_en'), 'text'),
+    'department': C('Department', _saved(OrgUnit, '_unit_id', 'org_unit__name_en'), 'text'),
+    'worker_category': C('Status', _saved(WorkerCategory, '_cat_id', 'worker_category__name_en'), 'text'),
+    'job_level': C('Level', lambda c: Coalesce(KT('_snap__placement__jobLevel'), F('payslip__employee__job_level'),
+                                               output_field=TextField()), 'text'),
+    'designation': C('Designation', lambda c: Coalesce(KT('_snap__placement__designation'), F('payslip__employee__designation'),
+                                                       output_field=TextField()), 'text'),
+    'component': C('Pay head code', field('component_code'), 'text'),
+    'component_name': C('Pay head', field('name_en'), 'text'),
+    'line_type': C('Type', lambda c: Case(When(type='earning', then=Value('Income')), When(type='deduction', then=Value('Deduction')),
+                                         When(type='employer_contribution', then=Value('Employer contribution')),
+                                         default=F('type'), output_field=TextField()), 'text'),
+    'amount': C('Amount', field('amount'), 'number'),
+}
 
 
 ADHOC_DATASETS: dict[str, Dataset] = {
@@ -278,11 +406,25 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'number': C('Vehicle number', field('number'), 'text'),
         },
     ),
+    'payslip_lines': Dataset(
+        label='Pay lines', description='One row per pay head of each locked payslip, with the branch, department and level it was paid under.',
+        rows=_pay_lines, employee='payslip__employee__',
+        default_columns=('period', 'run_type', 'emp_code', 'name', 'branch', 'component_name', 'line_type', 'amount'),
+        columns=PAY_LINES, module='payroll',
+    ),
+    'salary_assignments': Dataset(
+        label='Employee pay master',
+        description="One row per employee with a salary assignment in force today: identifiers, placement, and each pay head's "
+                    'fixed monthly amount.',
+        rows=_assigned, employee='',
+        default_columns=('name', 'emp_code', 'ein', 'gender', 'tax_status'),
+        columns=SALARY_ASSIGNMENTS, module='payroll', extra=pay_heads,
+    ),
 }
 
 
 OPS = ('eq', 'neq', 'contains', 'starts', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty')
-KEY = r'^[a-z_]{1,40}$'
+KEY = r'^[a-z_][a-z0-9_]{0,39}$'
 
 
 def _key(**kw) -> JsonString:
@@ -376,16 +518,20 @@ def _as_text(expr):
     return Cast(expr, TextField())
 
 
-def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> BuiltQuery:
+def build_adhoc_query(d: dict, company_id: str, today: str, limit: int,
+                      allowed: Callable[[str], bool] = lambda module: True) -> BuiltQuery:
     """The queryset for a parsed definition, scoped to the company: the chosen columns, the filters (bound values) and
-    the sort, at most `limit` rows."""
+    the sort, at most `limit` rows. `allowed` says whether the user has a module a dataset needs."""
     ds = ADHOC_DATASETS.get(d['dataset'])
     if not ds:
         raise BadRequestError('unknown dataset')
+    if ds.module and not allowed(ds.module):
+        raise ForbiddenError(f'{ds.label} needs the {ds.module} module')
     ctx = Ctx(ds.employee, date.fromisoformat(today))
+    columns = ds.all_columns(company_id, ctx.today)
 
     def col(k: str) -> C:
-        c = ds.columns.get(k)
+        c = columns.get(k)
         if not c:
             raise BadRequestError(f'unknown column "{k}" for {ds.label}')
         return c
@@ -437,9 +583,12 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
                       columns=[Column(k, col(k).label, col(k).type) for k in keys])
 
 
-def datasets() -> dict:
-    """What the builder can offer: datasets with their whitelisted columns, and the operators."""
+def datasets(allowed: Callable[[str], bool] = lambda module: True, company_id: str | None = None, today: date | None = None) -> dict:
+    """What the builder can offer: datasets with their whitelisted columns (and the company's pay heads, given the
+    company and today), and the operators. A dataset that needs a module the user lacks is left out."""
     return {'datasets': [{'key': k, 'label': d.label, 'description': d.description,
-                          'columns': [{'key': ck, 'label': c.label, 'type': c.type} for ck, c in d.columns.items()],
-                          'defaultColumns': list(d.default_columns)} for k, d in ADHOC_DATASETS.items()],
+                          'columns': [{'key': ck, 'label': c.label, 'type': c.type}
+                                      for ck, c in d.all_columns(company_id, today).items()],
+                          'defaultColumns': list(d.default_columns)} for k, d in ADHOC_DATASETS.items()
+                         if not d.module or allowed(d.module)],
             'operators': list(OPS)}

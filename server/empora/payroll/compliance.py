@@ -1,7 +1,7 @@
 """
-Payroll compliance extras for HR (port of payroll/compliance.ts; HR runs payroll alone, there is no bank sheet or
-accounting export): opening balances, optimum CIT, held pay, tax and salary certificates, the annual tax summary and
-the monthly statutory reports (tax deposit, retirement fund deposit, pay variance) plus the leave liability estimate.
+Payroll compliance extras for HR (port of payroll/compliance.ts): opening balances, optimum CIT, held pay, tax and
+salary certificates, the annual tax summary, pay variance and the leave liability estimate. The monthly deposit sheets
+are in deposits.py and the salary transfer sheet in transfer.py.
 Route functions take (user, query/body) and return the TS response bodies.
 """
 from __future__ import annotations
@@ -39,17 +39,16 @@ from empora.notifications.service import notify, user_id_for_employee
 
 from .compliance_service import OPENING_AMOUNTS, effective_cit
 from .filters import HoldFilter
-from .numbers import fx, iso
+from .numbers import iso
 from .queries import department_on, locked_payslips
 from .salary_sheet import esc
-from .serializers import (AnnualQueryIn, ApplyCitIn, CertificateQueryIn, HoldIn, HoldsQueryIn, LetterSettingsIn, LiabilityQueryIn,
-                          MonthQueryIn, OpeningIn, OpeningsQueryIn, ReleaseIn, VarianceQueryIn)
+from .serializers import (AnnualQueryIn, ApplyCitIn, CertificateQueryIn, HoldIn, HoldsQueryIn, LetterSettingsIn, LiabilityQueryIn, OpeningIn,
+                          OpeningsQueryIn, ReleaseIn, VarianceQueryIn)
 from .tax_savings import current_fiscal_year_start, estimate_input, fy_label
 
 Status = PayrollHold.Status
 RunStatus = PayrollRun.Status
 PAID_LINE_TYPES = (PayslipLine.Type.EARNING, PayslipLine.Type.DEDUCTION, PayslipLine.Type.EMPLOYER_CONTRIBUTION)
-FUND_CODES = ('SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT')
 
 
 def npr(v) -> str:
@@ -717,95 +716,10 @@ def put_letter_settings(user: AuthUser, body: dict) -> dict:
     return get_letter_settings(user)
 
 
-ANNUAL_COLUMNS = [
-    {'key': 'empCode', 'header': 'Employee code'}, {'key': 'name', 'header': 'Name'}, {'key': 'pan', 'header': 'PAN'}, {'key': 'gross', 'header': 'Gross'},
-    {'key': 'taxable', 'header': 'Taxable pay'}, {'key': 'retirementEmployee', 'header': 'Retirement (employee)'},
-    {'key': 'retirementEmployer', 'header': 'Retirement (employer)'}, {'key': 'taxableAfterDeductions', 'header': 'Taxable income'},
-    {'key': 'annualTax', 'header': 'Tax liability'}, {'key': 'sst', 'header': 'SST deducted'}, {'key': 'tds', 'header': 'TDS deducted'},
-    {'key': 'balance', 'header': 'Balance'}, {'key': 'complete', 'header': 'Year complete'}, {'key': 'opening', 'header': 'Opening balance'},
-]
-
-
 def annual_tax(user: AuthUser, query: dict) -> dict:
-    """{'format', 'filename', 'columns', 'rows'}: JSON answers {columns, rows}, CSV a download."""
-    _require_hr(user)
-    qy = validate(AnnualQueryIn, query)
-    fy = qy.get('fiscalYearStart') or current_fiscal_year_start()
-    lst = annual_summaries(company_id_of(user), fy, _filtered_people(company_id_of(user), fy, qy), reveal_ids=qy['format'] == 'csv')
-    if qy['format'] == 'csv':
-        audit('export', 'payroll_annual_tax', actor_id=user.id, after={'fiscalYearStart': fy, 'rows': len(lst)})
-    out = [{'employeeId': s['employee']['id'], 'empCode': s['employee']['code'], 'name': s['employee']['name'], 'pan': s['employee']['pan'],
-            'gross': s['totals']['gross'], 'taxable': s['totals']['taxable'], 'retirementEmployee': s['totals']['retirementEmployee'],
-            'retirementEmployer': s['totals']['retirementEmployer'], 'taxableAfterDeductions': (s['tax'] or {}).get('taxableAfterDeductions', ''),
-            'annualTax': (s['tax'] or {}).get('annualTax', ''), 'sst': s['totals']['sst'], 'tds': s['totals']['tds'],
-            'balance': s['balance'] if s['balance'] is not None else '', 'complete': 'yes' if (s['tax'] or {}).get('complete') else 'no',
-            'opening': 'yes' if s['opening'] else 'no'} for s in lst]
-    return {'format': qy['format'], 'filename': f'annual-tax-{fy}', 'columns': ANNUAL_COLUMNS, 'rows': out}
-
-
-def _month_query(query: dict) -> dict:
-    return validate(MonthQueryIn, query)
-
-
-TAX_DEPOSIT_COLUMNS = [
-    {'key': 'empCode', 'header': 'Employee code'}, {'key': 'name', 'header': 'Name'}, {'key': 'pan', 'header': 'PAN'},
-    {'key': 'taxable', 'header': 'Taxable pay'}, {'key': 'sst', 'header': 'Social security tax (1%)'}, {'key': 'incomeTax', 'header': 'Income tax'},
-    {'key': 'tds', 'header': 'Total TDS'},
-]
-
-
-def tax_deposit(user: AuthUser, query: dict) -> dict:
-    """TDS and SST withheld per employee in a BS month (all locked runs of the period), to deposit with the tax office."""
-    _require_hr(user)
-    qy = _month_query(query)
-    company_id = company_id_of(user)
-    r = (_month_slips(company_id, qy).order_by('employee__emp_code', 'run__locked_at')
-         .values('employee_id', 'taxable', 'tds', emp_code=F('employee__emp_code'), name_en=F('employee__name_en'),
-                 pan_enc=F('employee__pan_enc'), tax=F('inputs_snapshot__result__tax')))
-    by: dict[str, dict] = {}
-    with localcontext(ENGINE_CONTEXT):
-        for row in r:
-            eid = str(row['employee_id'])
-            cur = by.get(eid) or {'empCode': row['emp_code'], 'name': row['name_en'], 'pan': _decrypt_pan(row['pan_enc'], eid),
-                                  'taxable': D(0), 'sst': D(0), 'tds': D(0)}
-            cur['taxable'] = cur['taxable'] + D(row['taxable'])
-            cur['tds'] = cur['tds'] + D(row['tds'])
-            cur['sst'] = cur['sst'] + sst_share(row['tds'], row['tax'])
-            by[eid] = cur
-        out = [{'empCode': v['empCode'], 'name': v['name'],
-                'pan': v['pan'] if qy['format'] == 'csv' else (f"*****{v['pan'][-4:]}" if v['pan'] else None),
-                'taxable': to_fixed(v['taxable'], 2), 'sst': to_fixed(v['sst'], 2), 'incomeTax': to_fixed(v['tds'] - v['sst'], 2),
-                'tds': to_fixed(v['tds'], 2)} for v in by.values()]
-    if qy['format'] == 'csv':
-        audit('export', 'payroll_tax_deposit', actor_id=user.id, after={'bsYear': qy['bsYear'], 'bsMonth': qy['bsMonth']})
-    return {'format': qy['format'], 'filename': f"tax-deposit-{qy['bsYear']}-{qy['bsMonth']:02d}", 'columns': TAX_DEPOSIT_COLUMNS, 'rows': out}
-
-
-RETIREMENT_COLUMNS = [
-    {'key': 'empCode', 'header': 'Employee code'}, {'key': 'name', 'header': 'Name'}, {'key': 'ssfId', 'header': 'SSF number'},
-    {'key': 'SSF_EE', 'header': 'SSF employee (11%)'}, {'key': 'SSF_ER', 'header': 'SSF employer (20%)'}, {'key': 'ssfTotal', 'header': 'SSF total'},
-    {'key': 'pfId', 'header': 'PF number'}, {'key': 'PF_EE', 'header': 'PF employee'}, {'key': 'PF_ER', 'header': 'PF employer'},
-    {'key': 'GRATUITY', 'header': 'Gratuity'}, {'key': 'pfTotal', 'header': 'PF + gratuity total'}, {'key': 'citId', 'header': 'CIT number'},
-    {'key': 'CIT', 'header': 'CIT'},
-]
-
-
-def retirement_deposit(user: AuthUser, query: dict) -> dict:
-    """SSF, PF, gratuity and CIT per employee in a BS month, to deposit with each fund."""
-    _require_hr(user)
-    qy = _month_query(query)
-    r = (PayslipLine.objects.filter(payslip__in=_month_slips(company_id_of(user), qy), component_code__in=FUND_CODES)
-         .values(emp_code=F('payslip__employee__emp_code'), employee_name=F('payslip__employee__name_en'), ssf_id=F('payslip__employee__ssf_id'),
-                 pf_id=F('payslip__employee__pf_id'), cit_id=F('payslip__employee__cit_id'), code=F('component_code'))
-         .annotate(amount=Sum('amount')).order_by('emp_code'))
-    by: dict[str, dict] = {}
-    for row in r:
-        cur = by.get(row['emp_code']) or {'empCode': row['emp_code'], 'name': row['employee_name'], 'ssfId': row['ssf_id'] or '', 'pfId': row['pf_id'] or '',
-                                          'citId': row['cit_id'] or '', **{code: '0.00' for code in FUND_CODES}}
-        cur[row['code']] = fx(D(cur.get(row['code']) or 0) + D(row['amount']))
-        by[row['emp_code']] = cur
-    out = [{**v, 'ssfTotal': fx(D(v['SSF_EE']) + D(v['SSF_ER'])), 'pfTotal': fx(D(v['PF_EE']) + D(v['PF_ER']) + D(v['GRATUITY']))} for v in by.values()]
-    return {'format': qy['format'], 'filename': f"retirement-deposit-{qy['bsYear']}-{qy['bsMonth']:02d}", 'columns': RETIREMENT_COLUMNS, 'rows': out}
+    """Rigo's Annual Tax Calculation (annual_report.py)."""
+    from .annual_report import annual_tax_calculation
+    return annual_tax_calculation(user, query)
 
 
 VARIANCE_COLUMNS = [
@@ -816,8 +730,12 @@ VARIANCE_COLUMNS = [
 
 
 def pay_variance(user: AuthUser, query: dict) -> dict:
-    """Per employee: this regular run's net against the previous locked regular run, with the reasons it changed."""
+    """Per employee: this regular run's net against the previous locked regular run, with the reasons it changed. Without
+    a run (from and to instead), Rigo's Pay Variance over a range (pay_trend.variance_range)."""
+    from .pay_trend import reasons as why, variance_range
     from .runs import get_run, previous_regular_run
+    if 'runId' not in query:
+        return variance_range(user, query)
     _require_hr(user)
     qy = plain(validate(VarianceQueryIn, query))
     company_id = company_id_of(user)
@@ -828,10 +746,10 @@ def pay_variance(user: AuthUser, query: dict) -> dict:
                 .values('id', bs_year=F('period__bs_year'), bs_month=F('period__bs_month')).first())
 
     from .report_scope import scoped
-    end_ad = PayrollRun.objects.filter(pk=run['id']).values_list('period__end_ad', flat=True).first()
+    end_ad = PayrollRun.objects.for_company(company_id).filter(pk=run['id']).values_list('period__end_ad', flat=True).first()
 
     def load(rid):
-        rows = list(scoped(company_id, Payslip.objects.filter(run_id=rid), qy, to_ad=end_ad).values(
+        rows = list(scoped(company_id, Payslip.objects.for_company(company_id).filter(run_id=rid), qy, to_ad=end_ad).values(
             'employee_id', 'net', 'gross', 'tds', 'lop_days', 'ot_hours', 'flags', emp_code=F('employee__emp_code'),
             name_en=F('employee__name_en'), basic=KT('inputs_snapshot__input__baseAmounts__BASIC'),
             one_offs=F('inputs_snapshot__input__inputs')))
@@ -848,23 +766,7 @@ def pay_variance(user: AuthUser, query: dict) -> dict:
             eid = str(c['employee_id'])
             seen.add(eid)
             p = prev.get(eid)
-            reasons: list[str] = []
-            flags = c['flags'] if isinstance(c['flags'], list) else []
-            if not p:
-                reasons.append('New in payroll')
-            else:
-                if c['basic'] != p['basic'] or 'SalaryRevised' in flags:
-                    reasons.append('Salary revision')
-                if D(c['lop_days']) != D(p['lop_days']):
-                    reasons.append(f"Unpaid days {js_str(D(p['lop_days']))} → {js_str(D(c['lop_days']))}")
-                if D(c['ot_hours']) != D(p['ot_hours']):
-                    reasons.append(f"Overtime {js_str(D(p['ot_hours']))} h → {js_str(D(c['ot_hours']))} h")
-                if c['inputs'] > 0 or p['inputs'] > 0:
-                    reasons.append('One-time pay or deductions')
-                if D(c['tds']) != D(p['tds']):
-                    reasons.append('Tax changed')
-                if 'LastMonth' in flags:
-                    reasons.append('Leaving this month')
+            reasons = why(c, p)
             diff = D(c['net']) - D(p['net']) if p else D(c['net'])
             out.append({'empCode': c['emp_code'], 'name': c['name_en'], 'previousNet': p['net'] if p else '', 'net': c['net'],
                         'difference': to_fixed(diff, 2),
@@ -976,15 +878,6 @@ __all__ = ['annual_summaries', 'tax_certificate_html', 'salary_certificate_html'
 
 def holds(company_id: str):
     return PayrollHold.objects.for_company(company_id)
-
-
-def _month_slips(company_id: str, qy: dict):
-    """Locked payslips of the company in a BS month (every run of the period), narrowed by the shared report filters."""
-    from .report_scope import scoped
-    slips = locked_payslips().filter(run__company_id=company_id, run__period__bs_year=qy['bsYear'], run__period__bs_month=qy['bsMonth'])
-    if qy.get('runId'):
-        slips = slips.filter(run_id=qy['runId'])
-    return scoped(company_id, slips, qy, to_ad=bs_month_bounds(qy['bsYear'], qy['bsMonth'])['endAd'])
 
 
 SHARED_FILTERS = ('branchId', 'orgUnitId', 'workerCategoryId', 'jobLevel', 'bank', 'businessUnit', 'employeeId')

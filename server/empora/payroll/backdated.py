@@ -68,7 +68,7 @@ def backdated_changes(user: AuthUser, query: dict) -> dict:
     now: dict[tuple[str, str], dict] = {}
     for r, _ in hits:
         on = (r['placement'] or {}).get('on') or str(r['end_ad'])
-        a = (EmployeeAssignment.objects.filter(employee_id=r['employee_id'], valid__contains=date.fromisoformat(str(on)))
+        a = (EmployeeAssignment.objects.for_company(company_id).filter(employee_id=r['employee_id'], valid__contains=date.fromisoformat(str(on)))
              .values('branch_id', 'org_unit_id').first()) or {}
         now[(str(r['id']), on)] = a
     branches = {str(i): n for i, n in Branch.objects.for_company(company_id).values_list('id', 'name_en')}

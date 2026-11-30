@@ -2,6 +2,8 @@ import { Badge, Button, Group, Paper, ScrollArea, Table, Text } from '@mantine/c
 import { IconDownload, IconPrinter, IconTable } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { payroll as payApi } from '../../api';
+import { qs } from '../../api/client';
+import { compliance } from '../../api/compliance';
 import { EmptyState } from '../../components/EmptyState';
 import { StatStrip } from '../../components/Kpi';
 import { SectionTitle } from '../../components/PageHeader';
@@ -36,17 +38,27 @@ const SORTS = {
 
 /**
  * One table of everyone's pay for the run, with the Excel download and print view HR hands on for payment. Each total
- * sorts the sheet by its column (audit 03 §4.2 #23); `sortBy` opens it sorted (from the run's totals).
+ * sorts the sheet by its column (audit 03 §4.2 #23); `sortBy` opens it sorted (from the run's totals). With `month`
+ * (the query of Payroll reports › Salary Sheet: bsYear, bsMonth, an optional runId and the report filters) it is Rigo's
+ * Monthly Salary Sheet: every locked run of the month added up per person, downloaded in Rigo's columns.
  */
-export function SalarySheet({ runId, version, sortBy = 'n' }) {
-  const q = useQuery(() => payApi.salarySheet(runId), [runId, version]);
+export function SalarySheet({ runId, version, sortBy = 'n', month }) {
+  const key = month ? JSON.stringify(month) : runId;
+  const q = useQuery(() => (month ? compliance.report('salary-sheet', month) : payApi.salarySheet(runId)), [key, version]);
   const [sort, setSort] = useState(sortBy);
   useEffect(() => setSort(sortBy), [sortBy]);
   const s = q.data;
   if (q.error) return <EmptyState compact title="Salary sheet unavailable" hint={String(q.error)} />;
   if (!s) return null;
   const { earnings, deductions, employer, rounding } = s.columns;
-  const filename = `salary-sheet-${s.period.bsYear}-${String(s.period.bsMonth).padStart(2, '0')}${s.run.final ? '' : '-draft'}.csv`;
+  const base = `salary-sheet-${s.period.bsYear}-${String(s.period.bsMonth).padStart(2, '0')}`;
+  const filename = month
+    ? `${base}${s.run.type === 'month' ? '' : `-${s.run.type.replace(/_/g, '-')}`}.csv`
+    : `${base}${s.run.final ? '' : '-draft'}.csv`;
+  const download = () => (month ? compliance.reportCsv('salary-sheet', month, filename) : payApi.salarySheetCsv(runId, filename));
+  const printUrl = month
+    ? `/api/v1/payroll/reports/salary-sheet${qs({ ...month, format: 'html' })}`
+    : `/api/v1/payroll/runs/${runId}/salary-sheet?format=html`;
   const t = s.totals;
   const rows = SORTS[sort] ? [...s.rows].sort((a, b) => SORTS[sort](b) - SORTS[sort](a)) : s.rows;
   const by = (key) => ({ onClick: () => setSort(sort === key ? 'n' : key), active: sort === key });
@@ -54,9 +66,11 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
     <>
       <SectionTitle
         hint={
-          s.run.final
-            ? 'Final. The run is locked, so these figures will not change. Download it for payment or print it for signatures.'
-            : 'Draft. Figures can still change until the run is approved and locked.'
+          month
+            ? `${s.runs?.length > 1 ? `${s.runs.length} locked runs of the month, added up per person` : 'The locked run of the month'}. The download has Rigo's columns, with full PAN and account numbers.`
+            : s.run.final
+              ? 'Final. The run is locked, so these figures will not change. Download it for payment or print it for signatures.'
+              : 'Draft. Figures can still change until the run is approved and locked.'
         }
         actions={
           <Group gap="xs">
@@ -69,7 +83,7 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
               variant="default"
               leftSection={<IconDownload {...ICON} />}
               disabled={!s.rows.length}
-              onClick={() => payApi.salarySheetCsv(runId, filename).catch((e) => toast.err(e))}
+              onClick={() => download().catch((e) => toast.err(e))}
             >
               Download for Excel
             </Button>
@@ -77,7 +91,7 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
               variant="default"
               leftSection={<IconPrinter {...ICON} />}
               disabled={!s.rows.length}
-              onClick={() => window.open(`/api/v1/payroll/runs/${runId}/salary-sheet?format=html`, '_blank', 'noopener')}
+              onClick={() => window.open(printUrl, '_blank', 'noopener')}
             >
               Print
             </Button>
@@ -92,7 +106,7 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
             key: 'n',
             label: 'Employees',
             value: String(s.rows.length),
-            help: 'People with a payslip in this run. Click to list them by employee code.',
+            help: `People with a payslip in this ${month ? 'month' : 'run'}. Click to list them by employee code.`,
             onClick: () => setSort('n'),
             active: sort === 'n' || !SORTS[sort],
           },
@@ -130,8 +144,8 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
         <EmptyState
           compact
           icon={<IconTable size={20} stroke={1.6} />}
-          title="No payslips yet"
-          hint="Calculate the run and the salary sheet fills in here."
+          title={month ? 'No locked payslips for these filters' : 'No payslips yet'}
+          hint={month ? 'Choose another month, or clear the filters.' : 'Calculate the run and the salary sheet fills in here.'}
         />
       ) : (
         <Paper withBorder style={{ overflow: 'hidden' }}>
@@ -145,6 +159,7 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
                   {groupHead('Deductions', deductions.length + 1, 'var(--hj-bad)')}
                   <Table.Th colSpan={rounding ? 2 : 1} />
                   {groupHead('Employer', employer.length + 2)}
+                  <Table.Th colSpan={5} />
                 </Table.Tr>
                 <Table.Tr>
                   <Table.Th style={sticky}>Employee</Table.Th>
@@ -171,6 +186,11 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
                   ))}
                   <Table.Th ta="right">Total</Table.Th>
                   <Table.Th ta="right">Cost to company</Table.Th>
+                  <Table.Th>PAN</Table.Th>
+                  <Table.Th>SSF Number</Table.Th>
+                  <Table.Th>CIT Number</Table.Th>
+                  <Table.Th>Bank</Table.Th>
+                  <Table.Th>A/C</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -182,6 +202,7 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
                       </Text>
                       <Text size="xs" c="dimmed">
                         {r.empCode}
+                        {r.ein ? ` · EIN ${r.ein}` : ''}
                         {r.designation ? ` · ${r.designation}` : ''}
                       </Text>
                     </Table.Td>
@@ -249,12 +270,17 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
                     <Table.Td ta="right" className="num">
                       {m(r.costToCompany)}
                     </Table.Td>
+                    {[r.pan, r.ssfId, r.citId, r.bankName, r.bankAccount].map((v, i) => (
+                      <Table.Td key={i} c={v ? undefined : 'dimmed'}>
+                        {v || '–'}
+                      </Table.Td>
+                    ))}
                   </Table.Tr>
                 ))}
               </Table.Tbody>
               <Table.Tfoot style={{ borderTop: '1px solid var(--hj-line)' }}>
                 <Table.Tr>
-                  <Table.Th style={sticky}>Total ({s.rows.length})</Table.Th>
+                  <Table.Th style={sticky}>Grand Total ({s.rows.length})</Table.Th>
                   <Table.Th ta="right" className="num">
                     {t.paidDays}
                   </Table.Th>
@@ -296,6 +322,7 @@ export function SalarySheet({ runId, version, sortBy = 'n' }) {
                   <Table.Th ta="right" className="num">
                     {m(t.costToCompany)}
                   </Table.Th>
+                  <Table.Th colSpan={5} />
                 </Table.Tr>
               </Table.Tfoot>
             </Table>

@@ -36,8 +36,7 @@ const OpeningBalancesPage = lazy(() => import('./payroll/compliance/OpeningBalan
 const HeldPayPage = lazy(() => import('./payroll/compliance/HeldPayPage'));
 const PayrollOverviewPage = lazy(() => import('./payroll/PayrollOverviewPage'));
 const PayChangesPage = lazy(() => import('./payroll/PayChangesPage'));
-const MassIncrementPage = lazy(() => import('./payroll/MassIncrementPage'));
-const ArrearReviewPage = lazy(() => import('./payroll/ArrearReviewPage'));
+const BankTransfersPage = lazy(() => import('./payroll/compliance/BankTransfersPage'));
 const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
 const SalaryAttendancePage = lazy(() => import('./payroll/SalaryAttendancePage'));
 const LeaveTimeDashboardPage = lazy(() => import('./attendance/LeaveTimeDashboardPage'));
@@ -211,9 +210,6 @@ export function PayrollHub() {
         { path: '/payroll/structures', element: <StructuresPage /> },
         { path: '/payroll/assignments', element: <AssignmentsPage /> },
         { path: '/payroll/pay-changes', element: <PayChangesPage /> },
-        { path: '/payroll/pay-changes/mass/new', element: <MassIncrementPage /> },
-        { path: '/payroll/pay-changes/mass/:id', element: <MassIncrementPage /> },
-        { path: '/payroll/runs/:id/arrears', element: <ArrearReviewPage /> },
         { path: '/payroll/allowances', element: <AllowanceRulesPage /> },
         { path: '/payroll/cost-centres', element: <CostCentreTotalsPage /> },
         { path: '/payroll/declarations', element: <DeclarationsPage /> },
@@ -224,6 +220,7 @@ export function PayrollHub() {
         { path: '/payroll/options', element: <PayrollOptionsPage /> },
         { path: '/payroll/optimum-cit', element: <OptimumCitPage /> },
         { path: '/payroll/held-pay', element: <HeldPayPage /> },
+        { path: '/payroll/bank-transfers', element: <BankTransfersPage /> },
         { path: '/payroll/no-shift', element: <NoShiftReportPage /> },
         { path: '/payroll/salary-attendance', element: <SalaryAttendancePage /> },
         { path: '/payroll/opening-balances', element: <OpeningBalancesPage /> },

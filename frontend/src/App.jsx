@@ -51,6 +51,8 @@ const DashboardPage = lazy(() => import('./pages/hr/DashboardPage'));
 const EmployeeDetailPage = lazy(() => import('./pages/hr/EmployeeDetailPage'));
 
 const RunWizardPage = lazy(() => import('./pages/payroll/RunWizardPage'));
+const MassIncrementPage = lazy(() => import('./pages/payroll/MassIncrementPage'));
+const ArrearReviewPage = lazy(() => import('./pages/payroll/ArrearReviewPage'));
 const ContractorPaymentDetailPage = lazy(() => import('./pages/contractors/PaymentDetailPage'));
 const HelpdeskPage = lazy(() => import('./pages/helpdesk/HelpdeskPage'));
 const InsightsPage = lazy(() => import('./pages/insights/InsightsPage'));
@@ -133,6 +135,7 @@ export function App() {
           <Route path="/me/team" element={guard('/me/team', <MyTeamPage />)} />
           <Route path="/me/payslips" element={guard('/me/payslips', <MyPayHub />)} />
           <Route path="/me/payslips/tax" element={guard('/me/payslips/tax', <MyPayHub />)} />
+          <Route path="/me/payslips/advance" element={guard('/me/payslips/advance', <MyPayHub />)} />
           {/* Grievances are a statutory channel, not a help desk add-on (SEC-C-06): open whatever the switch says. */}
           <Route path="/me/help/grievances" element={guard('/me/help/grievances', <HelpHub />)} />
           {/* Resigning belongs to the exits module, not the help desk (audit 04 §13 B8). */}
@@ -167,6 +170,9 @@ export function App() {
           <Route path="/reports/*" element={guard('/reports', <ReportsHub />)} />
           <Route path="/settings/*" element={guard('/settings', <SettingsHub />)} />
           <Route path="/payroll/runs/:id" element={guard('/payroll', <RunWizardPage />)} />
+          <Route path="/payroll/runs/:id/arrears" element={guard('/payroll', <ArrearReviewPage />)} />
+          <Route path="/payroll/pay-changes/mass/new" element={guard('/payroll', <MassIncrementPage />)} />
+          <Route path="/payroll/pay-changes/mass/:id" element={guard('/payroll', <MassIncrementPage />)} />
           <Route path="/payroll/*" element={guard('/payroll', <PayrollHub />)} />
           <Route path="/contractors/payments/:id" element={guard('/contractors', <ContractorPaymentDetailPage />)} />
           <Route path="/contractors/*" element={guard('/contractors', <ContractorsHub />)} />

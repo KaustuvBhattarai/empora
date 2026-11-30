@@ -893,6 +893,12 @@ export const SECTIONS = [
             keywords: ['hold', 'release', 'withheld', 'stop pay', 'stop payment', 'resume payment', 'suspension'],
           },
           {
+            path: '/payroll/bank-transfers',
+            label: 'Bank transfers',
+            description: 'Bank transfer batches made from pay runs, and what the bank reported.',
+            keywords: ['bank', 'transfer', 'batch', 'fund transfer history'],
+          },
+          {
             path: '/payroll/no-shift',
             label: 'Employees without a shift',
             description: 'Salaried people with working days no shift or roster covers, to fix before the pay run.',
@@ -914,7 +920,7 @@ export const SECTIONS = [
             path: '/payroll/reports',
             label: 'Payroll reports',
             description: 'Statutory and payroll reports: SSF, TDS, salary sheets and liabilities.',
-            keywords: ['ssf', 'tds', 'salary sheet', 'bank file', 'statutory'],
+            keywords: ['ssf', 'tds', 'salary sheet', 'statutory'],
           },
           {
             path: '/payroll/reports/journal',
@@ -1303,7 +1309,14 @@ export const ACCOUNT = {
 export const RECORD_PAGES = [
   { pattern: /^\/employees\/[^/]+$/, path: '/employees/:id', label: 'Employee record', parent: '/employees' },
   { pattern: /^\/payroll\/runs\/[^/]+$/, path: '/payroll/runs/:id', label: 'Pay run', parent: '/payroll' },
-  { pattern: /^\/me\/payslips\/(?!tax$)[^/]+$/, path: '/me/payslips/:id', label: 'Payslip', parent: '/me/payslips' },
+  { pattern: /^\/payroll\/runs\/[^/]+\/arrears$/, path: '/payroll/runs/:id/arrears', label: 'Arrear review', parent: '/payroll' },
+  {
+    pattern: /^\/payroll\/pay-changes\/mass\/[^/]+$/,
+    path: '/payroll/pay-changes/mass/:id',
+    label: 'Mass increment',
+    parent: '/payroll/pay-changes',
+  },
+  { pattern: /^\/me\/payslips\/(?!tax$|advance$)[^/]+$/, path: '/me/payslips/:id', label: 'Payslip', parent: '/me/payslips' },
   { pattern: /^\/tasks\/[^/]+$/, path: '/tasks/:boardId', label: 'Task board', parent: '/tasks' },
   {
     pattern: /^\/contractors\/payments\/[^/]+$/,

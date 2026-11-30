@@ -1494,7 +1494,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Fund Transfer History",
-                "plan": "PP-26",
+                "to": "/payroll/bank-transfers",
                 "desc": "Salary and expense bank transfer batches and their status.",
                 "keywords": [
                   "bank transfer"
@@ -1693,8 +1693,8 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Monthly Salary Sheet",
-                "to": "/payroll",
-                "desc": "The salary sheet of a pay run, on screen, as CSV or printed.",
+                "to": "/payroll/reports#salary-sheet",
+                "desc": "The salary sheet of a month or a pay run, on screen, as CSV or printed.",
                 "keywords": [
                   "salary sheet"
                 ]
@@ -1709,10 +1709,13 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Salary Transfer Sheet",
-                "plan": "PR-4",
+                "to": "/payroll/reports#salary-transfer",
                 "desc": "Bank and cash payment lists for the month's salaries.",
                 "keywords": [
-                  "bank sheet"
+                  "bank sheet",
+                  "bank file",
+                  "bank pay",
+                  "cash pay"
                 ]
               },
               {
@@ -1753,7 +1756,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Adjustment in Payroll",
-                "to": "/payroll",
+                "to": "/payroll/reports#adjustment-in-payroll",
                 "desc": "One-time inputs and adjustments made in a pay run.",
                 "keywords": [
                   "adjustment"
@@ -1761,7 +1764,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Custom Retirement Fund",
-                "plan": "PR-22",
+                "to": "/payroll/reports#custom-retirement-fund",
                 "desc": "Report of custom retirement fund contributions for a period.",
                 "keywords": [
                   "custom fund"
@@ -1769,7 +1772,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Attendance Deduction Amount",
-                "to": "/payroll",
+                "to": "/payroll/reports#attendance-deduction-amount",
                 "desc": "Pay deducted for absent and unpaid leave days.",
                 "keywords": [
                   "loss of pay"
@@ -1777,7 +1780,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Salary Abstract",
-                "to": "/payroll",
+                "to": "/payroll/reports#salary-abstract",
                 "desc": "Totals per income and deduction head for a month.",
                 "keywords": [
                   "abstract"
@@ -1785,8 +1788,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Extra Work Hours",
-                "to": "/reports?report=ot",
-                "desc": "Overtime days, hours and pay per overtime type.",
+                "to": "/payroll/reports#extra-work-hours",
+                "desc": "Paid overtime days, time and pay per overtime type, for a date range.",
                 "keywords": [
                   "extra hours"
                 ]
@@ -1798,16 +1801,26 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Pay Summary",
-                "to": "/payroll/cost-centres",
-                "desc": "Pay totals grouped by cost centre or department.",
+                "to": "/payroll/reports#pay-summary",
+                "desc": "Pay totals of a month by branch, department, level, unit or job title, or two months compared.",
                 "keywords": [
                   "pay summary"
                 ]
               },
               {
+                "label": "Labour cost by cost centre",
+                "to": "/payroll/cost-centres",
+                "desc": "A pay run's gross pay, overtime, allowances and employer contributions by cost centre.",
+                "keywords": [
+                  "cost centre",
+                  "labour cost"
+                ],
+                "extra": true
+              },
+              {
                 "label": "Pay Trend Analysis",
-                "to": "/insights",
-                "desc": "Gross, net, employer cost and tax month by month.",
+                "to": "/payroll/reports#pay-trend-analysis",
+                "desc": "Up to three pay components month by month, as a chart and a table.",
                 "keywords": [
                   "pay trend"
                 ]
@@ -1823,14 +1836,14 @@ export const RIGO_MENU = [
               {
                 "label": "Pay Variance",
                 "to": "/payroll/reports#pay-variance",
-                "desc": "Changes in net pay between one run and the previous one.",
+                "desc": "How pay changed run by run over a range of months, with the reasons.",
                 "keywords": [
                   "variance"
                 ]
               },
               {
                 "label": "Remote Area Employees",
-                "plan": "PR-23",
+                "to": "/payroll/reports#remote-area-employees",
                 "desc": "Employees posted in remote areas, with dates and class, for the tax deduction.",
                 "keywords": [
                   "remote area"
@@ -1838,8 +1851,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Pay Report",
-                "to": "/payroll/assignments",
-                "desc": "Each employee's salary structure and amounts.",
+                "to": "/reports/builder?start=pay-master",
+                "desc": "Each employee's identifiers, placement and pay head amounts, with columns to show, hide and save.",
                 "keywords": [
                   "pay master"
                 ]
@@ -1855,7 +1868,7 @@ export const RIGO_MENU = [
               {
                 "label": "Pay Analytics",
                 "to": "/insights",
-                "desc": "Pay charts by component and department.",
+                "desc": "Pay components, branches and departments over three months, and the six-month variance.",
                 "keywords": [
                   "pay analytics"
                 ]
@@ -1870,7 +1883,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Consolidated Salary Sheet",
-                "plan": "PR-16",
+                "to": "/payroll/reports#consolidated-salary-sheet",
                 "desc": "Salary sheet over a range of months, per employee and head.",
                 "keywords": [
                   "consolidated sheet"
@@ -1891,7 +1904,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Annual Tax Summary",
-                "to": "/payroll/reports#certificates",
+                "to": "/payroll/reports#annual-tax-summary",
                 "desc": "TDS and SST per employee per month for the year.",
                 "keywords": [
                   "tax summary"
@@ -1899,7 +1912,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Retirement Fund Statement",
-                "to": "/payroll/reports#certificates",
+                "to": "/payroll/reports#retirement-fund-statement",
                 "desc": "One employee's retirement fund contributions month by month.",
                 "keywords": [
                   "fund statement"

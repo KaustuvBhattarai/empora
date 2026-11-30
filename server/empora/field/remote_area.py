@@ -6,7 +6,8 @@ class (A deducts most) among the classed sites of the branch they are placed in 
 the sites they are assigned to at that branch (location_assignment) when they have any there, else every active site
 of the branch. Sites without a branch count only for the people assigned to them. Payroll's remote area deduction is
 then each class's amount pro-rated by the days of the fiscal year spent at it (engines/payroll/tax.py), so four
-months at a Ka site gives about 4/12 of the Ka amount. Someone with no classed day keeps the class on their record
+months at a Ka site gives about 4/12 of the Ka amount. A dated remote-area posting (PR-23, payroll/remote_area.py) on
+the same day counts instead when its class is better. Someone with no classed day keeps the class on their record
 (employee.remote_area_class) for the whole year, as before.
 """
 from __future__ import annotations
@@ -50,13 +51,14 @@ class Sites:
         return _best(s['remote_area_class'] for s in chosen)
 
 
-def days_by_class(company_id: str, employee_ids, start: date, end: date, sites: Sites | None = None) -> dict[str, dict[str, int]]:
-    """{employee_id: {class: days in [start, end]}} for the people with any classed day."""
+def spans(company_id: str, employee_ids, start: date, end: date, sites: Sites | None = None) -> dict[str, list[tuple]]:
+    """{employee_id: [(from, to, class, branch_id)]}: the stretches inside [start, end] each person is placed at a branch
+    whose sites give them a class."""
     ids = [str(e) for e in employee_ids]
     sites = sites or Sites(company_id, ids)
     if not sites.any_class or not ids:
         return {}
-    out: dict[str, dict[str, int]] = {}
+    out: dict[str, list[tuple]] = {}
     rows = (EmployeeAssignment.objects.for_company(company_id)
             .filter(employee_id__in=ids, valid__overlap=DateRange(start, end, '[]'))
             .values('employee_id', 'valid', 'branch_id'))
@@ -69,8 +71,17 @@ def days_by_class(company_id: str, employee_ids, start: date, end: date, sites: 
         hi = min(v.upper - timedelta(days=1) if not v.upper_inc else v.upper, end) if v.upper else end
         if lo > hi:
             continue
-        mine = out.setdefault(str(r['employee_id']), {})
-        mine[cls] = mine.get(cls, 0) + (hi - lo).days + 1
+        out.setdefault(str(r['employee_id']), []).append((lo, hi, cls, r['branch_id']))
+    return out
+
+
+def days_by_class(company_id: str, employee_ids, start: date, end: date, sites: Sites | None = None) -> dict[str, dict[str, int]]:
+    """{employee_id: {class: days in [start, end]}} for the people with any classed day."""
+    out: dict[str, dict[str, int]] = {}
+    for eid, stretches in spans(company_id, employee_ids, start, end, sites).items():
+        mine = out.setdefault(eid, {})
+        for lo, hi, cls, _branch in stretches:
+            mine[cls] = mine.get(cls, 0) + (hi - lo).days + 1
     return out
 
 

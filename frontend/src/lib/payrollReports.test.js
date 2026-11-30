@@ -6,9 +6,12 @@ import {
   activeFilterCount,
   fyOptions,
   monthOptions,
+  paidReference,
   parseMonth,
   pickFy,
   pickMonth,
+  pickRange,
+  rangeParams,
   reportQuery,
   runsOf,
   searchReports,
@@ -53,6 +56,18 @@ describe('payroll report catalogue', () => {
     expect(searchReports('e-tds').map((r) => r.key)).toEqual(['tax-deposit']);
     expect(searchReports('BACKDATED').map((r) => r.key)).toEqual(['backdated-changes']);
     expect(searchReports('')).toBe(REPORTS);
+  });
+});
+
+describe('ranges', () => {
+  it('default to the fiscal year of the latest month, in order, and become from and to', () => {
+    expect(pickRange({}, periods)).toEqual({ from: { year: 2083, month: 5 }, to: { year: 2083, month: 6 } });
+    expect(pickRange({ from: '2083-3', to: '2083-5' }, periods)).toEqual({ from: { year: 2083, month: 3 }, to: { year: 2083, month: 5 } });
+    // Chosen the wrong way round, a range is put in order; a month never processed falls back.
+    expect(pickRange({ from: '2083-6', to: '2083-3' }, periods)).toEqual({ from: { year: 2083, month: 3 }, to: { year: 2083, month: 6 } });
+    expect(pickRange({ from: '2083-9' }, periods).from).toEqual({ year: 2083, month: 5 });
+    expect(pickRange({}, { months: [] })).toBeNull();
+    expect(rangeParams(pickRange({}, periods))).toEqual({ from: '2083-05', to: '2083-06' });
   });
 });
 
@@ -104,5 +119,27 @@ describe('shared filters', () => {
   it('count the filters that narrow a report', () => {
     expect(activeFilterCount(filters, ['placement', 'group'])).toBe(3);
     expect(activeFilterCount(FILTER_DEFAULTS, ['placement', 'group', 'employee'])).toBe(0);
+  });
+});
+
+describe('mark as paid', () => {
+  it('quotes the saved bank files once each', () => {
+    const f = (filename) => ({ filename });
+    expect(paidReference([f('salary-transfer-2083-05-regular-bank-nmb.csv'), f('salary-transfer-2083-05-regular-bank-nic.csv')])).toBe(
+      'salary-transfer-2083-05-regular-bank-nmb.csv, salary-transfer-2083-05-regular-bank-nic.csv',
+    );
+    expect(paidReference([f('a.csv'), f('a.csv')])).toBe('a.csv');
+    expect(paidReference(null)).toBe('');
+    expect(paidReference(Array.from({ length: 10 }, (_, i) => f(`salary-transfer-2083-05-regular-bank-b${i}.csv`))).length).toBe(200);
+  });
+});
+
+describe('salary transfer sheet', () => {
+  it('is a monthly report that picks a run and its own bank', () => {
+    const r = REPORTS.find((x) => x.key === 'salary-transfer');
+    expect(r.title).toBe('Salary Transfer Sheet');
+    expect(r.group).toBe('Monthly Pay Reports');
+    expect(r.uses).toContain('run');
+    expect(searchReports('bank file').map((x) => x.key)).toEqual(['salary-transfer']);
   });
 });

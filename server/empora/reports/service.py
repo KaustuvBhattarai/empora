@@ -25,7 +25,7 @@ from empora.attendance.daily import day_details
 from empora.attendance.repo import latest_days
 from empora.company_settings.fields import JsonBool, JsonString, StrictSerializer
 from empora.core.audit import audit
-from empora.core.auth import AuthUser, assert_manages, company_id_of, has_role, manages
+from empora.core.auth import AuthUser, assert_manages, company_id_of, has_module, has_role, manages
 from empora.core.clock import npt_today
 from empora.core.errors import ForbiddenError, NotFoundError
 from empora.core.validation import IsoDateField, parse_uuid, plain, validate
@@ -359,14 +359,15 @@ ATTENDANCE_REPORTS = ('daily', 'register', 'ot', 'late-early', 'leave-balances',
 
 def builder_datasets(user: AuthUser) -> dict:
     _require(user, 'hr')
-    return adhoc_datasets()
+    return adhoc_datasets(lambda module: has_module(user, module), company_id_of(user), npt_today())
 
 
 def run_adhoc(user: AuthUser, definition, *, csv: bool = False, name: str = 'report'):
     """Preview (at most 100 rows, with the total) or, with csv=True, a CSV download of up to 10,000 rows (audited)."""
     _require(user, 'hr')
     d = parse_definition(definition)
-    built = build_adhoc_query(d, company_id_of(user), npt_today().isoformat(), 10_000 if csv else 100)
+    built = build_adhoc_query(d, company_id_of(user), npt_today().isoformat(), 10_000 if csv else 100,
+                              lambda module: has_module(user, module))
     found = built.fetch()
     if csv:
         audit('export', 'adhoc_report', actor_id=user.id, after={'dataset': d['dataset'], 'columns': d['columns'], 'rows': len(found)})

@@ -94,3 +94,45 @@ def test_four_months_at_a_ka_site_deduct_four_months_of_the_ka_amount(demo, logi
     deducted = Decimal(snap['result']['tax']['remoteAreaDeduction'])
     assert deducted == (Decimal(50000) * 123 / 365).quantize(Decimal('0.01'))          # 123 of 365 days, about 4/12
     assert abs(deducted - Decimal(50000) * 4 / 12) < 200
+
+
+def test_a_posting_and_a_classed_site_on_the_same_days_count_the_better_class_once(demo, login_as):
+    """PR-23 with AT-19: on each day the better of the remote-area posting's class and the work site's class counts, and
+    the year is pro-rated once. Placed at a Ga (C) site from Shrawan 1 to Kartik 30 2083 (2026-07-17 to 2026-11-16);
+    posted to a Ka (A) area from 2026-09-16 to 2027-01-14. So C for 2026-07-17 to 09-15 (61 days) and A from 09-16 to
+    2027-01-14 (121 days: where both apply, the posting's A beats the site's C). The class on the record is not used."""
+    from engines.bs_calendar import fiscal_year
+
+    from empora.payroll.remote_area import for_tax as payroll_for_tax
+
+    hr_login = login_as(['hr'])
+    hr = Browser(hr_login.token)
+    b, _site = _jumla(demo, hr, 'C')
+    _posted(demo, demo['sita'], b)
+    execute("UPDATE employee SET remote_area_class = 'B' WHERE id = %s", [demo['sita']])
+    made = post(hr_login.token, '/remote-area-postings', {'employeeId': demo['sita'], 'from': '2026-09-16', 'to': '2027-01-14',
+                                                          'areaClass': 'A', 'localBody': 'Simikot'})
+    assert made.status == 201, made
+
+    days = payroll_for_tax(demo['company_id'], [demo['sita']], fiscal_year(2083))
+    assert days == {demo['sita']: {'days': {'C': 61, 'A': 121}, 'fyDays': 365}}
+    expected = ((Decimal(50000) * 121 + Decimal(30000) * 61) / 365).quantize(Decimal('0.01'))
+
+    report = get(hr_login.token, '/reports/remote-area', {'fiscalYearStart': 2083, 'employeeId': demo['sita']})
+    assert report.status == 200, report
+    rows = report.body['rows']
+    assert [(x['areaClass'], x['days'], x['source']) for x in rows] == [('C', 61, 'Work site'), ('A', 121, 'Posting')]
+    assert rows[1]['localBody'] == 'Simikot'
+    assert report.body['footer'][0]['amount'] == f'{expected:.2f}'
+
+    # The payslip's tax working deducts the report's total.
+    master_data(demo)
+    std = get(hr_login.token, '/structures').body['structures'][0]['versions'][0]['id']
+    assert post(hr_login.token, '/assignments', {'employeeId': demo['sita'], 'structureVersionId': std, 'from': '2026-01-01',
+                                                 'baseAmounts': {'BASIC': '100000.00', 'ALLOWANCE': '60000.00'}}).status == 201
+    pid = post(hr_login.token, '/periods', {'bsYear': 2083, 'bsMonth': 8}).body['period']['id']
+    attendance_for(demo['sita'], '2026-11-17', '2026-12-15')
+    run = post(hr_login.token, '/runs', {'periodId': pid, 'employeeIds': [demo['sita']]}).body['id']
+    assert post(hr_login.token, f'/runs/{run}/compute').status == 200, 'compute'
+    snap = one('SELECT inputs_snapshot FROM payslip WHERE run_id = %s AND employee_id = %s', [run, demo['sita']])['inputs_snapshot']
+    assert Decimal(snap['result']['tax']['remoteAreaDeduction']) == expected

@@ -61,6 +61,8 @@ class TaxDeductionRules(TypedDict):
     lifePremiumCap: str
     healthPremiumCap: str
     remoteArea: dict[str, str]
+    # False: a year with remote-area days takes the largest whole class amount instead of pro-rating by days (PR-23).
+    remoteAreaProrate: NotRequired[bool]
     disabilityExtraFraction: str
     medicalCreditRate: str
     medicalCreditCap: str
@@ -103,8 +105,8 @@ class EmployeeInput(TypedDict):
     isResident: bool
     regime: Regime
     remoteAreaClass: RemoteArea | None
-    # Days of the fiscal year at each remote-area class, from the work-site postings (AT-19); when present it replaces
-    # remoteAreaClass: {'days': {'A': 123}, 'fyDays': 365}.
+    # Days of the fiscal year at each remote-area class, the better of the remote-area posting (PR-23) and the work site
+    # (AT-19) on each day; when present it replaces remoteAreaClass: {'days': {'A': 123}, 'fyDays': 365}.
     remoteAreaDays: NotRequired[dict | None]
     disability: bool
     otEligible: bool

@@ -13,6 +13,7 @@ import {
   Switch,
   Tabs,
   Text,
+  Textarea,
   TextInput,
 } from '@mantine/core';
 import { IconEye, IconLock, IconPlus } from '@tabler/icons-react';
@@ -396,6 +397,20 @@ function GenericSettings({ settingKey, title, description, value, fields, onSave
           {...(f.suffix ? { suffix: f.suffix } : {})}
         />
       );
+    if (f.type === 'lines')
+      // A list of short text lines, one per row (blank rows are dropped when saved).
+      return (
+        <Textarea
+          w={{ base: '100%', sm: 280 }}
+          autosize
+          minRows={2}
+          maxRows={8}
+          value={(p[f.key] ?? f.default ?? []).join('\n')}
+          onChange={(e) => change(f.key, e.currentTarget.value.split('\n').slice(0, f.maxLines ?? 8))}
+          aria-label={f.label}
+          error={fb.errors[f.key]}
+        />
+      );
     if (f.type === 'select')
       return (
         <Select
@@ -715,6 +730,24 @@ export default function SettingsPage() {
                   type: 'number',
                   suffix: 'h',
                   hint: "Turns a daily wage into an hourly rate for overtime, and an hourly wage into a day's pay. Default 8.",
+                },
+                {
+                  key: 'sheetFooter',
+                  label: 'Salary sheet footer',
+                  type: 'lines',
+                  default: ['Prepared by', 'Checked by', 'Approved by'],
+                  maxLines: 8,
+                  hint: 'Lines printed under the salary sheet for signatures, one per row (up to 8).',
+                },
+                {
+                  key: 'sheetFooterLayout',
+                  label: 'Footer lines',
+                  type: 'select',
+                  default: 'row',
+                  options: [
+                    { value: 'row', label: 'Left to right' },
+                    { value: 'column', label: 'Top to bottom' },
+                  ],
                 },
               ]}
             />

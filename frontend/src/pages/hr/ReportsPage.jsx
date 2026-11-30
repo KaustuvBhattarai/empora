@@ -147,7 +147,7 @@ export default function ReportsPage() {
       category: 'Attendance',
       icon: ico(IconClockPlus),
       title: 'Overtime register',
-      desc: 'Detected and approved overtime hours by day type and rate.',
+      desc: 'Detected and approved overtime hours by day type and rate. The pay for it is in Payroll reports, Extra Work Hours.',
       table: { path: '/reports/ot', params: [{ kind: 'range' }, { kind: 'placement' }], file: 'overtime' },
     },
     {

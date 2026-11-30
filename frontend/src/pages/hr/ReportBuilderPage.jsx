@@ -29,11 +29,13 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { catalog } from '../../api/catalog';
 import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
 import { PageHeader } from '../../components/PageHeader';
 import { ReportTable } from '../../components/ReportTable';
+import { STARTERS, starterDefinition } from '../../lib/reportStarters';
 import { toast } from '../../lib/toast';
 
 const OP_LABEL = {
@@ -67,6 +69,8 @@ export default function ReportBuilderPage() {
   const [saved, setSaved] = useState([]);
   const [current, setCurrent] = useState(null);
   const [saveOpen, setSaveOpen] = useState(false);
+  const [params] = useSearchParams();
+  const start = params.get('start');
 
   const loadSaved = () =>
     catalog
@@ -78,10 +82,19 @@ export default function ReportBuilderPage() {
       .datasets()
       .then((r) => {
         setDatasets(r.datasets);
-        if (r.datasets[0]) setDef(blank(r.datasets[0]));
+        // ?start=pay-master opens a starting report (Payroll > Salary assignments links here).
+        const first = starterDefinition(
+          STARTERS.find((s) => s.key === start),
+          r.datasets,
+        );
+        if (first) {
+          setDef(first);
+          void run(first);
+        } else if (r.datasets[0]) setDef(blank(r.datasets[0]));
       })
       .catch((e) => toast.err(e, 'Could not load the report builder'));
     void loadSaved();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once; a starter link opens the page afresh
   }, []);
 
   const ds = useMemo(() => datasets?.find((d) => d.key === def?.dataset) ?? null, [datasets, def?.dataset]);
@@ -300,6 +313,34 @@ export default function ReportBuilderPage() {
                 })}
               </Stack>
             </Paper>
+            {STARTERS.some((s) => starterDefinition(s, datasets)) ? (
+              <Paper withBorder p="md">
+                <Stack gap="xs">
+                  <Text fw={500} size="sm">
+                    Starting reports
+                  </Text>
+                  {STARTERS.map((s) => {
+                    const d = starterDefinition(s, datasets);
+                    return d ? (
+                      <Button
+                        key={s.key}
+                        variant="subtle"
+                        color="gray"
+                        size="compact-sm"
+                        styles={{ inner: { justifyContent: 'flex-start' } }}
+                        onClick={() => {
+                          setCurrent(null);
+                          setDef(d);
+                          void run(d);
+                        }}
+                      >
+                        {s.label}
+                      </Button>
+                    ) : null;
+                  })}
+                </Stack>
+              </Paper>
+            ) : null}
             <Paper withBorder p="md">
               <Stack gap="xs">
                 <Text fw={500} size="sm">

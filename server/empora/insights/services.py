@@ -496,8 +496,16 @@ def compute_insights(f: dict) -> dict:
 
 
 def insights(user: AuthUser, query: dict) -> dict:
-    """GET /insights: the filters checked against the company, then the computation, with pay shaped for the viewer."""
-    return shape_pay(user, compute_insights(parse_filters(user, query)))
+    """GET /insights: the filters checked against the company, then the computation, with pay shaped for the viewer.
+    Pay Analytics (PR-20) describes branches' and departments' pay month by month: HR and payroll admins only."""
+    f = parse_filters(user, query)
+    data = shape_pay(user, compute_insights(f))
+    return {**data, 'payAnalytics': _pay_analytics(user, f)}
+
+
+def _pay_analytics(user: AuthUser, f: dict) -> dict | None:
+    from .pay_analytics import pay_analytics
+    return pay_analytics(f, _employees(f).values('pk')) if has_role(user, 'hr', 'payroll_admin') else None
 
 
 # ---------------------------------------------------------------- pay figures for executives (SEC-A-20)
@@ -590,10 +598,17 @@ DATASETS: dict[str, dict] = {
 
 def export_dataset(user: AuthUser, name: str, query: dict) -> tuple[str, list[dict], list[dict]]:
     """GET /insights/export/:dataset -> (filename, columns, rows). The dataset name is checked before the filters."""
+    from . import pay_analytics
     _require(user)
+    if name in pay_analytics.DATASETS:
+        pa = _pay_analytics(user, parse_filters(user, query))
+        if pa is None:
+            raise ForbiddenError('pay analytics are for HR and payroll administrators')
+        filename, columns, out = pay_analytics.export(name, pa, query)
+        return f'insights-{filename}', columns, out
     ds = DATASETS.get(name) if name in DATASETS else None
     if not ds:
-        raise BadRequestError(f'unknown dataset; use one of {", ".join(DATASETS)}')
+        raise BadRequestError(f'unknown dataset; use one of {", ".join([*DATASETS, *pay_analytics.DATASETS])}')
     data = insights(user, query)
     if name in ('cost', 'costByDepartment') and data['pay'] == 'hidden':
         raise ForbiddenError('this company hides pay figures from executives')

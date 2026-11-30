@@ -12,11 +12,9 @@ PLANT = '00000000-0000-7000-8000-0000000000a2'
 FACTORY = '00000000-0000-7000-8000-0000000000b1'
 
 
-@pytest.fixture
-def w(demo, login_as, request):
-    """A locked Bhadra 2083 run. Marked `legacy`, its payslips lose their saved placement before the lock, as payslips
-    calculated before placements were kept."""
-    legacy = request.node.get_closest_marker('legacy') is not None
+def locked_month(demo, login_as, *, legacy=False, basic=(('sita', '60000.00'), ('ram', '30000.00'))):
+    """A locked Bhadra 2083 regular run for Sita and Ram. With `legacy`, its payslips lose their saved placement before
+    the lock, as payslips calculated before placements were kept."""
     hr = login_as(['hr']).token
     master_data(demo)
     c = demo['company_id']
@@ -26,9 +24,9 @@ def w(demo, login_as, request):
     execute('UPDATE employee_assignment SET org_unit_id = %s WHERE employee_id IN (%s, %s)', [ACCOUNTS, demo['sita'], demo['ram']])
     execute("UPDATE employee SET designation = 'Accountant', job_level = 'L4' WHERE id = %s", [demo['sita']])
     version = get(hr, '/structures').body['structures'][0]['versions'][0]['id']
-    for key, basic in (('sita', '60000.00'), ('ram', '30000.00')):
+    for key, amount in basic:
         post(hr, '/assignments', {'employeeId': demo[key], 'structureVersionId': version, 'from': '2026-01-01',
-                                  'baseAmounts': {'BASIC': basic}})
+                                  'baseAmounts': {'BASIC': amount}})
     attendance_for(demo['sita'], '2026-08-17', '2026-09-16')
     attendance_for(demo['ram'], '2026-08-17', '2026-09-16')
     p = post(hr, '/periods', {'bsYear': 2083, 'bsMonth': 5})
@@ -36,10 +34,24 @@ def w(demo, login_as, request):
     assert post(hr, f'/runs/{run}/compute').status == 200
     if legacy:
         execute("UPDATE payslip SET inputs_snapshot = inputs_snapshot - 'placement' WHERE run_id = %s", [run])
+    lock(hr, run)
+    return {'demo': demo, 'hr': hr, 'run': run, 'periodId': p.body['period']['id']}
+
+
+def lock(hr, run):
     assert post(hr, f'/runs/{run}/review', {}).status == 200
     assert post(hr, f'/runs/{run}/approve').status == 200
     assert post(hr, f'/runs/{run}/lock').status == 200
-    return {'demo': demo, 'hr': hr, 'run': run}
+
+
+@pytest.fixture
+def w(demo, login_as):
+    return locked_month(demo, login_as)
+
+
+@pytest.fixture
+def w_legacy(demo, login_as):
+    return locked_month(demo, login_as, legacy=True)
 
 
 def transfer_after_lock(w, *, effective='2026-09-01'):
@@ -73,8 +85,8 @@ def test_a_reprinted_salary_sheet_shows_the_saved_department(w):
     assert 'Accounts' in csv and 'Plant' not in csv
 
 
-@pytest.mark.legacy
-def test_a_payslip_without_a_saved_placement_uses_the_assignment_on_the_last_day(w):
+def test_a_payslip_without_a_saved_placement_uses_the_assignment_on_the_last_day(w_legacy):
+    w = w_legacy
     transfer_after_lock(w)
     sheet = get(w['hr'], f"/runs/{w['run']}/salary-sheet").body
     sita = next(r for r in sheet['rows'] if r['employeeId'] == w['demo']['sita'])

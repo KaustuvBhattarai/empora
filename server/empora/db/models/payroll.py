@@ -15,10 +15,22 @@ class BankFile(models.Model):
     bank_code = models.TextField()
     format = models.TextField()
     filename = models.TextField()
-    content = models.TextField()
+    # The file is kept encrypted (content_enc, AAD bank_file:<run id>:<checksum>): it holds full account numbers.
+    content = models.TextField(blank=True, null=True)
+    content_enc = models.BinaryField(blank=True, null=True)
     checksum = models.TextField()
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='bank_files_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # Transfer history (PP-26): the batch's category, rows and amount, and the bank's answer as HR recorded it.
+    category = models.TextField(choices=[('salary', 'Monthly salary'), ('expense', 'Expense claim')], db_default='salary')
+    rows = models.IntegerField(blank=True, null=True)
+    amount = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    status = models.TextField(choices=[('processing', 'Processing'), ('success', 'Success'), ('failed', 'Failed'),
+                                       ('partial', 'Partial Transfer')], db_default='processing')
+    status_note = models.TextField(blank=True, null=True)
+    status_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='bank_files_as_status_by', db_column='status_by',
+                                  blank=True, null=True)
+    status_at = models.DateTimeField(blank=True, null=True)
 
     company_scope = 'run__company'
     objects = CompanyQuerySet.as_manager()
@@ -472,6 +484,8 @@ class SalaryComponent(models.Model):
     # An earning that may carry a negative one-time amount: a reversal or recovery line that reduces gross and taxable
     # pay (ARREARS by default). Statutory components never do.
     allow_negative = models.BooleanField(db_default=False)
+    # A retirement fund other than SSF, PF and CIT (PR-22; PS-17's flag): Custom Retirement Fund and the Other Fund sheet.
+    retirement_fund = models.BooleanField(db_default=False)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -957,3 +971,35 @@ class PayResetRule(models.Model):
     class Meta:
         db_table = 'pay_reset_rule'
         unique_together = (('company', 'event'),)
+
+
+class RemoteAreaPosting(models.Model):
+    """A stint in a remote area (PR-23): dated, with its class and where it is. One employee's stints never overlap."""
+    class AreaClass(models.TextChoices):
+        A = 'A', 'A'
+        B = 'B', 'B'
+        C = 'C', 'C'
+        D = 'D', 'D'
+        E = 'E', 'E'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='remote_area_postings')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='remote_area_postings')
+    from_date = models.DateField()
+    to_date = models.DateField(blank=True, null=True)
+    area_class = models.TextField(choices=AreaClass)
+    branch = models.ForeignKey('empora.Branch', models.DO_NOTHING, related_name='remote_area_postings', blank=True, null=True)
+    province = models.TextField(blank=True, null=True)
+    district = models.TextField(blank=True, null=True)
+    local_body = models.TextField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='remote_area_postings_created',
+                                   db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'remote_area_posting'
