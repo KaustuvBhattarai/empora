@@ -104,6 +104,8 @@ FULL: frozenset[str] = frozenset({
 }) | frozenset({
     # Additional SSF (docs/rigo-parity PP-3): HR edits and removes amounts; requests are decided and kept.
     'ssf_additional', 'ssf_additional_request',
+    # Accounts & Tax (docs/rigo-parity PS-13): one row per employee, edited by payroll.
+    'employee_pay_profile',
 })
 
 

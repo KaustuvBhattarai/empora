@@ -191,6 +191,7 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
     The payroll engine input for this month's payslip of one employee, as a real run would build it, with full
     attendance, no one-offs and the verified declaration. Returns {input, bsYear, bsMonth} or {reason}.
     """
+    from . import pay_profile
     from .runs import active_employees, components_for, payroll_policy, year_to_date
     today = npt_today().isoformat()
     bs = ad_to_bs(today)
@@ -219,7 +220,9 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
         return fx(D(a) + D(b2 if b2 is not None else 0))
     input_ = {
         'employee': {'id': emp['id'], 'code': emp['emp_code'], 'nameEn': emp['name_en'], 'nameNe': emp['name_ne'], 'gender': emp['gender'],
-                     'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
+                     # Rigo's "Tax paid as" where set (Accounts & Tax, PS-13), as in a pay run.
+                     'maritalStatus': pay_profile.tax_status(company_id, [emp['id']]).get(emp['id']) or emp['marital_status'],
+                     'isResident': emp['is_resident'], 'regime': emp['regime'],
                      'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
                      'festivalMonth': emp['festival_month']},
         'period': {'bsYear': p['bs_year'], 'bsMonth': p['bs_month'], 'daysInMonth': p['days'], 'fiscalYearStart': fy.start_year,

@@ -258,6 +258,9 @@ export const payroll = {
   loans: (employeeId) => get('/payroll/loans', { employeeId }),
   createLoan: (b) => post('/payroll/loans', b),
   updateLoan: (id, b) => patch(`/payroll/loans/${id}`, b),
+  /** Rigo's Accounts & Tax of an employee (PS-13); blank flags are null. */
+  accountsTax: (employeeId) => get(`/payroll/employees/${employeeId}/accounts-tax`),
+  saveAccountsTax: (employeeId, b) => put(`/payroll/employees/${employeeId}/accounts-tax`, b),
   /** Additional SSF (PP-3): SSF contributors with Basic, 11%, additional amount and total; has 'yes' | 'no'. */
   ssfAdditional: (params) => get('/payroll/ssf-additional', params),
   setSsfAdditional: (b) => post('/payroll/ssf-additional', b),

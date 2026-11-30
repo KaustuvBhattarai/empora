@@ -34,7 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, pay_events, period_order, settlement, ssf_additional
+from . import completeness, pay_events, pay_profile, period_order, settlement, ssf_additional
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -266,6 +266,8 @@ def active_employees(company_id: str, p: dict, run: dict) -> list[dict]:
         # payroll, are not in pay runs (docs/industrial-baseline.md §2); pre-flight lists them.
         from empora.workforce.eligibility import ot_overrides, payroll_exclusions
         left_out = payroll_exclusions(company_id, out, end)
+        # Rigo's "Do not calculate salary" = Yes leaves the person out too (Accounts & Tax, PS-13).
+        left_out = {**left_out, **dict.fromkeys(pay_profile.no_salary(company_id, [r['id'] for r in out]), 'no salary')}
         out = [r for r in out if r['id'] not in left_out]
         # A worker category may override overtime eligibility; attendance applied the same rule day by day.
         over = ot_overrides(company_id, out, end)
@@ -280,6 +282,8 @@ def left_out_of_payroll(company_id: str, p: dict, run: dict) -> dict[str, str]:
     from empora.workforce.eligibility import payroll_exclusions
     rows = active_employees(company_id, p, {**run, 'run_type': None})
     reasons = payroll_exclusions(company_id, rows, date.fromisoformat(p['end_ad']))
+    for eid in pay_profile.no_salary(company_id, [r['id'] for r in rows]):
+        reasons.setdefault(eid, 'Do not calculate salary (Accounts & Tax)')
     return {r['emp_code']: reasons[r['id']] for r in rows if r['id'] in reasons}
 
 
@@ -433,7 +437,11 @@ def preflight(company_id: str, run: dict) -> dict:
                                  ExpressionWrapper(Q(regime=Employee.Regime.SSF, ssf_id__isnull=True), output_field=BooleanField()),
                                  ExpressionWrapper(Q(regime=Employee.Regime.PF, pf_id__isnull=True), output_field=BooleanField())))
     labels = ('bank account', 'PAN', 'SSF id', 'PF id')
-    missing = [(code, ', '.join(label for label, gone in zip(labels, flags) if gone)) for code, *flags in missing_rows]
+    # Paid in cash or by cheque (Accounts & Tax, Pay through): no bank account needed.
+    no_bank = {c for c, in Employee.objects.for_company(company_id)
+               .filter(pk__in=list(pay_profile.not_by_bank(company_id, ids))).values_list('emp_code')}
+    missing = [(code, ', '.join(label for label, gone in zip(labels, flags) if gone and not (label == 'bank account' and code in no_bank)))
+               for code, *flags in missing_rows]
     missing = [m for m in missing if m[1]]
     if missing:
         blockers.append({'code': 'missing_master_data', 'message': 'Employees missing bank/PAN/SSF details', 'count': len(missing),
@@ -839,6 +847,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     settled_fy = fiscal_year_of(ad_to_bs(pp['start_ad']))
     month_index = ((p['bs_month'] - 4 + 12) % 12) + 1
     emps = active_employees(company_id, pp, run)
+    # Rigo's "Tax paid as" (Accounts & Tax, PS-13) is the tax band where it is set; blank follows marital status.
+    tax_paid_as = pay_profile.tax_status(company_id, [e['id'] for e in emps])
     # Shift and night allowances of the days paid, and where each person worked (docs/industrial-baseline.md §6, §1).
     from empora.workforce import allowances
     alw_rules = (allowances.rules_in_force(company_id, date.fromisoformat(pp['start_ad']), date.fromisoformat(pp['end_ad']))
@@ -997,7 +1007,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                     inputs.extend(alw['inputs'])
                     components = alw['components']
             employee = {'id': emp['id'], 'code': emp['emp_code'], 'nameEn': emp['name_en'], 'nameNe': emp['name_ne'], 'gender': emp['gender'],
-                        'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
+                        'maritalStatus': tax_paid_as.get(emp['id']) or emp['marital_status'], 'isResident': emp['is_resident'],
+                        'regime': emp['regime'],
                         'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
                         'festivalMonth': emp['festival_month']}
             ot_text = to_fixed(ot_hours, 2) if run['run_type'] in OT_RUNS else '0'

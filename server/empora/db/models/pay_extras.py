@@ -2,13 +2,14 @@
 Pay records beside the salary structure, as Rigo keeps them (docs/rigo-parity/07-payroll-processing.md):
 - Additional SSF (PP-3): a voluntary monthly amount an employee pays into SSF on top of the 11%, from a BS month, and
   the employee's requests to start or change it.
+- Accounts & Tax (PS-13, docs/rigo-parity/08-payroll-setup.md): the employee's pay and tax fields as Rigo holds them.
 """
 from django.db import models
 from django.db.models.functions import Now
 
 from .base import CompanyQuerySet
 
-__all__ = ['SsfAdditional', 'SsfAdditionalRequest']
+__all__ = ['EmployeePayProfile', 'SsfAdditional', 'SsfAdditionalRequest']
 
 
 class SsfAdditionalRequest(models.Model):
@@ -76,4 +77,53 @@ class SsfAdditional(models.Model):
 
     def __str__(self):
         return f'SsfAdditional {self.id}'
+
+class EmployeePayProfile(models.Model):
+    """
+    Rigo's Accounts & Tax fields for one employee. Three-way flags: None is blank (never set in Rigo), kept apart from
+    an explicit No. No row: every field blank, and pay follows the employee record.
+    - tax_status ("Tax paid as"): the tax band used for the employee; blank follows marital status.
+    - pay_through: bank deposit (blank means bank), cash or cheque; people paid in cash or by cheque need no bank account.
+    - no_salary ("Do not calculate salary"): Yes leaves the employee out of pay runs.
+    - fixed_tax_rate, local_employee, no_tax, other_income, gratuity_no and the CIT, SSF and PF enrolment flags are
+      held as Rigo shows them.
+    """
+    class TaxStatus(models.TextChoices):
+        SINGLE = 'single', 'Single'
+        COUPLE = 'couple', 'Couple'
+
+    class PayThrough(models.TextChoices):
+        BANK = 'bank', 'Bank deposit'
+        CASH = 'cash', 'Cash'
+        CHEQUE = 'cheque', 'Cheque'
+
+    employee = models.OneToOneField('empora.Employee', models.DO_NOTHING, primary_key=True, related_name='pay_profile')
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='employee_pay_profiles')
+    tax_status = models.TextField(choices=TaxStatus, blank=True, null=True)
+    pay_through = models.TextField(choices=PayThrough, blank=True, null=True)
+    fixed_tax_rate = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
+    local_employee = models.BooleanField(blank=True, null=True)
+    no_tax = models.BooleanField(blank=True, null=True)
+    no_salary = models.BooleanField(blank=True, null=True)
+    other_income = models.BooleanField(blank=True, null=True)
+    gratuity_no = models.TextField(blank=True, null=True)
+    cit_enabled = models.BooleanField(blank=True, null=True)
+    ssf_enabled = models.BooleanField(blank=True, null=True)
+    pf_enabled = models.BooleanField(blank=True, null=True)
+    bank2_code = models.TextField(blank=True, null=True)
+    bank2_branch = models.TextField(blank=True, null=True)
+    bank2_account_enc = models.BinaryField(blank=True, null=True)
+    bank2_account_last4 = models.TextField(blank=True, null=True)
+    updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='employee_pay_profiles_as_updated_by',
+                                   db_column='updated_by', blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_pay_profile'
+
+    def __str__(self):
+        return f'EmployeePayProfile {self.employee_id}'
 

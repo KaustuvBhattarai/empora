@@ -1,6 +1,7 @@
 """
 Payroll endpoints for the records Rigo keeps beside the salary structure (docs/rigo-parity/07-payroll-processing.md):
-Additional SSF (PP-3) for HR, and the employee's own Additional SSF requests. Rules live in the domain modules.
+Additional SSF (PP-3) for HR, the employee's own Additional SSF requests, and an employee's Accounts & Tax (PS-13).
+Rules live in the domain modules.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from empora.core.errors import BadRequestError, NotFoundError
 from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import Employee
 
-from . import ssf_additional
+from . import pay_profile, ssf_additional
 from .api import AUTH, PAYROLL, SIGNED_IN, _body, _created, _query
 
 
@@ -115,3 +116,17 @@ def my_ssf_requests(request):
     audit('submit', 'ssf_additional_request', actor_id=user.id, row_id=out['id'], after={'amount': out['amount']})
     return _created(out)
 
+
+
+@extend_schema(methods=['PUT'], request=pay_profile.AccountsTaxIn, responses=dict)
+@extend_schema(methods=['GET'], responses=dict)
+@api_view(['GET', 'PUT'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def accounts_tax(request, id):
+    # Rigo's Accounts & Tax for one employee (PS-13): every field Rigo shows, blank flags kept blank.
+    cid = company_id_of(request.user)
+    eid = str(parse_uuid(id))
+    if request.method == 'GET':
+        return Response(pay_profile.get(cid, eid))
+    return Response(pay_profile.save(cid, eid, _body(request), request.user.id))

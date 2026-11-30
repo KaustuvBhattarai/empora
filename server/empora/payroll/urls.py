@@ -72,4 +72,6 @@ urlpatterns = [
     path(P + 'ssf-additional', x.ssf_additional_root, name='api_ssf_additional'),
     path(P + 'ssf-additional/<str:id>', x.ssf_additional_item, name='api_ssf_additional_item'),
     path('api/v1/me/ssf-requests', x.my_ssf_requests, name='api_my_ssf_requests'),
+    # Accounts & Tax of an employee (PS-13).
+    path(P + 'employees/<str:id>/accounts-tax', x.accounts_tax, name='api_accounts_tax'),
 ]
