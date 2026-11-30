@@ -570,22 +570,33 @@ OPEN_EXIT = (ExitStatus.PENDING, ExitStatus.ACCEPTED)
 EXIT_FIELDS = ('id', 'employee_id', 'kind', 'voluntary', 'reason_category', 'reason', 'submitted_on', 'notice_days', 'proposed_lwd',
                'accepted_lwd', 'status', 'decided_at', 'completed_at', 'created_at', 'emp_code', 'name_en', 'designation', 'join_date',
                'case_id', 'tasks_total', 'tasks_done', 'assets_held', 'interview_done', 'do_not_process_pay', 'without_settlement',
-               'flags_note', 'rehired_on', 'rehire_pending')
+               'flags_note', 'rehired_on', 'rehire_pending', 'branch_name', 'unit_name', 'job_status', 'job_level', 'dob')
 
 
 def exit_rows(qs):
     """Exits with the employee, the clearance checklist and its progress, assets still held and the interview flag
-    (EXIT_COLS of the TS route)."""
+    (EXIT_COLS of the TS route), and the place the person worked on their last day (today while it is ahead): branch,
+    department, job status (worker category) and level, as RigoHR's separation lists show them (EV-10)."""
     clearance = LifecycleTask.objects.filter(case__exit_id=OuterRef('pk')).exclude(case__status=CaseStatus.CANCELLED)
+    if 'placed_on' not in qs.query.annotations:
+        qs = qs.annotate(placed_on=Least(Value(npt_today()), Coalesce(F('accepted_lwd'), F('proposed_lwd'))))
     return (qs.annotate(
         emp_code=F('employee__emp_code'), name_en=F('employee__name_en'), designation=F('employee__designation'),
-        join_date=F('employee__join_date'),
+        join_date=F('employee__join_date'), job_level=F('employee__job_level'), dob=F('employee__dob'),
+        branch_name=_placed('branch__name_en'), unit_name=_placed('org_unit__name_en'),
+        job_status=_placed('worker_category__name_en'),
         case_id=Subquery(LifecycleCase.objects.filter(exit_id=OuterRef('pk')).order_by('-created_at').values('id')[:1]),
         tasks_total=count_of(clearance), tasks_done=count_of(clearance.exclude(status=TaskStatus.OPEN)),
         assets_held=count_of(AssetAssignment.objects.filter(employee_id=OuterRef('employee_id'), returned_on__isnull=True)),
         interview_done=Exists(ExitInterview.objects.filter(exit=OuterRef('pk'))),
         rehire_pending=_rehire_pending())
         .values(*EXIT_FIELDS))
+
+
+def _placed(path: str) -> Subquery:
+    """A value of the exit's person's placement on the day the row is placed on."""
+    return Subquery(EmployeeAssignment.objects.for_company(OuterRef('company_id'))
+                    .filter(employee_id=OuterRef('employee_id'), valid__contains=OuterRef('placed_on')).values(path)[:1])
 
 
 def _rehire_pending():
@@ -599,15 +610,22 @@ def _rehire_pending():
     return ExpressionWrapper(Exists(scheduled) | Exists(waiting), output_field=BooleanField())
 
 
-def _exit(r, accept_within: int | None = None):
+def _exit(r, accept_within: int | None = None, *, with_dob: bool = False):
     """An exit row with its last working day, the notice it fell short of what the Labour Act asks (notice_days is that
-    notice, Sec 144) and, for a resignation still waiting, the last day to accept it (Sec 141)."""
+    notice, Sec 144) and, for a resignation still waiting, the last day to accept it (Sec 141). RigoHR's list facts
+    (EV-10): the pay month of the last working day and whether it is in a future, the current or a past pay period,
+    the service to the last working day and the age today (the date of birth only where asked for, for HR)."""
+    from .exit_list import row_facts
     r = _s(r, 'id', 'employee_id', 'case_id')
     if r is not None:
         r['lwd'] = r['accepted_lwd'] or r['proposed_lwd']
         r['notice_short_days'] = max(0, (r['notice_days'] or 0) - diff_days(r['lwd'], r['submitted_on']))
         waiting = r['kind'] == EmployeeExit.Kind.RESIGNATION and r['status'] == ExitStatus.PENDING
         r['accept_by'] = (r['submitted_on'] + timedelta(days=accept_within)).isoformat() if waiting and accept_within else None
+        dob = r.pop('dob', None)
+        r.update(row_facts(r['lwd'], r['join_date'], dob))
+        if with_dob:
+            r['dob'] = dob
     return r
 
 

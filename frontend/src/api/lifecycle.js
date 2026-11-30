@@ -1,4 +1,4 @@
-import { del, get, patch, post, put } from './client';
+import { del, download, get, patch, post, put, qs } from './client';
 
 export const lifecycle = {
   policy: () => get('/lifecycle/settings'),
@@ -19,7 +19,12 @@ export const lifecycle = {
   probation: (within = 60) => get('/lifecycle/probation', { within }),
   submitReview: (b) => post('/lifecycle/probation/reviews', b),
   confirm: (employeeId, confirmedOn) => post('/lifecycle/probation/confirm', { employeeId, confirmedOn }),
-  exits: (status) => get('/lifecycle/exits', { status }),
+  // The exits list (EV-10): a tab, filters and a page; the CSV takes the same filters without the page.
+  exits: (q = {}) => get('/lifecycle/exits', q),
+  exitsCsv: (q = {}, filename = 'exits.csv') =>
+    download(`/lifecycle/exits.csv${qs({ ...q, page: undefined, pageSize: undefined })}`, filename),
+  // The Record exit form's facts: join date, age, service and pay period, today and on the last working day.
+  exitFacts: (employeeId, on) => get('/lifecycle/exits/facts', { employeeId, on }),
   myExits: () => get('/lifecycle/exits/mine'),
   resign: (b) => post('/lifecycle/exits/resign', b),
   recordExit: (b) => post('/lifecycle/exits', b),

@@ -246,7 +246,7 @@ def test_resignation_to_completed_exit(w, a):
     assert a['sita'].post(f'/lifecycle/exits/{exit_id}/withdraw').status_code == 409
     assert a['sita'].get(f'/lifecycle/exits/{exit_id}').json()['settlement'] is None
     assert a['foreign_hr'].get(f'/lifecycle/exits/{exit_id}').status_code == 404
-    assert a['foreign_hr'].get('/lifecycle/exits').json() == {'exits': []}
+    assert a['foreign_hr'].get('/lifecycle/exits').json()['exits'] == []
     assert exit_id in [e['id'] for e in a['hr'].get('/lifecycle/exits', status='open').json()['exits']]
     assert a['sita'].get('/lifecycle/exits').status_code == 403
 

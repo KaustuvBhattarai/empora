@@ -15,9 +15,10 @@ from rest_framework.views import APIView
 from empora.core.api import FeatureEnabled, IsSignedIn, SameOriginAuthentication
 
 from . import api as lc
+from . import exit_list
 from .serializers import (AddTaskIn, AssetIn, AssetQuery, AssetTypeIn, AssetUpdateIn, AssignAssetIn, CancelExitIn, CommentIn,
-                          CompleteExitIn, ConfirmIn, InterviewIn, PolicyIn, ProbationQuery, QuestionsIn, RecordExitIn, ResignIn,
-                          ReturnAssetIn, ReviewIn, StartCaseIn, TemplateIn, UpdateExitIn, UpdateTaskIn)
+                          CompleteExitIn, ConfirmIn, ExitFactsIn, ExitsQueryIn, InterviewIn, PolicyIn, ProbationQuery, QuestionsIn,
+                          RecordExitIn, ResignIn, ReturnAssetIn, ReviewIn, StartCaseIn, TemplateIn, UpdateExitIn, UpdateTaskIn)
 
 OK = {'ok': True}
 
@@ -155,16 +156,32 @@ class ProbationConfirmView(LifecycleView):
 
 # ------------------------------------------------------------ exits
 
+def _query(request) -> dict:
+    return {k: v for k, v in request.query_params.dict().items() if v != ''}
+
+
 class ExitsView(LifecycleView):
-    @extend_schema(operation_id='lifecycle_exits', parameters=[OpenApiParameter('status', str, required=False)], responses=dict)
+    @extend_schema(operation_id='lifecycle_exits', parameters=[ExitsQueryIn], responses=dict)
     def get(self, request):
-        return Response({'exits': lc.exits(request.user, _q(request, 'status'))})
+        return Response(exit_list.exit_list(request.user, _query(request)))
 
     @extend_schema(operation_id='lifecycle_exit_record', request=RecordExitIn, responses={201: dict})
     def post(self, request):
         r = lc.create_exit(request.user, request.data)
         # With maker-checker on, an exit recorded by HR waits for a second HR user: 202 with the request.
         return Response(r, status=202) if r.get('pending') else _created(r)
+
+
+class ExitsCsvView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_exits_csv', parameters=[ExitsQueryIn], responses={(200, 'text/csv'): str})
+    def get(self, request):
+        return exit_list.exits_csv(request.user, _query(request))
+
+
+class ExitFactsView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_exit_facts', parameters=[ExitFactsIn], responses=dict)
+    def get(self, request):
+        return Response(exit_list.exit_facts(request.user, _query(request)))
 
 
 class MyExitsView(LifecycleView):
