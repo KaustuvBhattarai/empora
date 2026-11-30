@@ -81,6 +81,7 @@ urlpatterns = [
     path(P + 'holds/<str:id>/release', a.hold_release, name='api_hold_release'),
     path(P + 'holds/<str:id>/cancel', a.hold_cancel, name='api_hold_cancel'),
     path(P + 'certificates/<str:employee>', a.certificate, name='api_certificate'),
+    path(P + 'letter-settings', a.letter_settings, name='api_letter_settings'),
     path(P + 'reports/annual-tax', a.report_annual_tax, name='api_report_annual_tax'),
     path(P + 'reports/tax-deposit', a.report_tax_deposit, name='api_report_tax_deposit'),
     path(P + 'reports/retirement-deposit', a.report_retirement_deposit, name='api_report_retirement_deposit'),

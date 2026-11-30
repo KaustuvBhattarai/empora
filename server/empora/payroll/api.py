@@ -585,6 +585,17 @@ def certificate(request, employee):
     return html_response(compliance.certificate(request.user, employee, _query(request)))
 
 
+@extend_schema(request=s.LetterSettingsIn, responses=dict)
+@api_view(['GET', 'PUT'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def letter_settings(request):
+    """Letter settings of the salary and tax certificates (PS-15)."""
+    if request.method == 'PUT':
+        return Response(compliance.put_letter_settings(request.user, request.data))
+    return Response(compliance.get_letter_settings(request.user))
+
+
 @extend_schema(parameters=[s.AnnualQueryIn], responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)

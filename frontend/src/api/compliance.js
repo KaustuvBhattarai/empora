@@ -22,8 +22,11 @@ export const compliance = {
   release: (id, mode, note) => post(`/payroll/holds/${id}/release`, { mode, ...(note ? { note } : {}) }),
   cancelHold: (id) => post(`/payroll/holds/${id}/cancel`),
 
-  certificateUrl: (employeeId, kind, fiscalYearStart, purpose) =>
-    `/api/v1/payroll/certificates/${employeeId}${qs({ kind, fiscalYearStart, purpose })}`,
+  // format: detail | gross | gross_net (salary certificate); without one the company's default.
+  certificateUrl: (employeeId, kind, fiscalYearStart, purpose, format) =>
+    `/api/v1/payroll/certificates/${employeeId}${qs({ kind, fiscalYearStart, purpose, format })}`,
+  letterSettings: () => get('/payroll/letter-settings'),
+  saveLetterSettings: (b) => put('/payroll/letter-settings', b),
 
   annualTax: (fiscalYearStart) => get('/payroll/reports/annual-tax', { fiscalYearStart }),
   annualTaxCsv: (fiscalYearStart) =>
