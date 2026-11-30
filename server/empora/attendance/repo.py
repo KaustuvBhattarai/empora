@@ -404,6 +404,9 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
     shift_reg = first([r for r in regs if r['kind'] == Reg.Kind.SHIFT_CHANGE], lambda r: key(r['employee_id'], iso(r['local_date'])))
     half_reg = {key(r['employee_id'], iso(r['local_date'])) for r in regs if r['kind'] == Reg.Kind.HALF_DAY}
     wfh_reg = {key(r['employee_id'], iso(r['local_date'])) for r in regs if r['kind'] in (Reg.Kind.WFH, Reg.Kind.ON_DUTY)}
+    # Remote default days of a category that needs no clock-in count like an approved work-from-home day (AT-22).
+    from empora.attendance.remote import default_days_without_punch
+    wfh_reg |= default_days_without_punch(company_id, ids, lo, hi)
     roster_by = first(roster, lambda r: key(r['employee_id'], iso(r['local_date'])))
     ot_by = first(ot, lambda r: key(r['employee_id'], iso(r['local_date'])))
     stored_by = {key(r['employee_id'], iso(r['local_date'])): r for r in stored}

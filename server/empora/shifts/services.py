@@ -530,7 +530,7 @@ def work_category(user: AuthUser, query: dict | None = None):
 SHIFT_VALUES = ('id', 'code', 'name_en', 'name_ne', 'start', 'end', 'grace_in_min', 'grace_out_min', 'early_in_window_min',
                 'late_out_window_min', 'break_minutes', 'half_day_threshold_min', 'absent_threshold_min', 'pairing_mode',
                 'rounding_min', 'rounding_direction', 'crosses_midnight', 'assigned_employees', 'cutoff', 'kind', 'is_default',
-                'archived_at', 'break_from', 'break_to')
+                'archived_at', 'break_from', 'break_to', 'target_min')
 
 # Changed in place (not dated): the shift's name, code and type.
 _IN_PLACE = [('code', 'code'), ('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('kind', 'kind')]
@@ -538,7 +538,7 @@ _IN_PLACE = [('code', 'code'), ('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('k
 _HOURS = list(versions.HOUR_KEYS)
 _COLUMN_OF = _IN_PLACE + _HOURS
 # Sent as null, these clear the column (the others keep it).
-_NULLABLE = ('nameNe', 'halfDayCutoff', 'breakStart', 'breakEnd')
+_NULLABLE = ('nameNe', 'halfDayCutoff', 'breakStart', 'breakEnd', 'targetMin')
 
 
 def _shift_rows(company_id: str | None, include_archived: bool = True):

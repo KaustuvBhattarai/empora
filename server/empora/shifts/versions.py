@@ -25,7 +25,9 @@ HOUR_KEYS = (('start', 'start_time'), ('end', 'end_time'), ('breakStart', 'break
              ('earlyInWindowMin', 'early_in_window_min'), ('lateOutWindowMin', 'late_out_window_min'),
              ('halfDayThresholdMin', 'half_day_threshold_min'), ('absentThresholdMin', 'absent_threshold_min'),
              ('pairingMode', 'pairing_mode'), ('roundingMin', 'rounding_min'), ('roundingDirection', 'rounding_direction'),
-             ('halfDayCutoff', 'half_day_cutoff'))
+             ('halfDayCutoff', 'half_day_cutoff'),
+             # A flexi shift's target minutes a day (AT-22; flexi settlement, attendance/flexi.py).
+             ('targetMin', 'target_min'))
 HOUR_COLUMNS = tuple(col for _, col in HOUR_KEYS)
 TIME_COLUMNS = ('start_time', 'end_time', 'break_start', 'break_end', 'half_day_cutoff')
 

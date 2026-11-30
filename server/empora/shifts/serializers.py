@@ -76,6 +76,8 @@ class ShiftIn(serializers.Serializer):
     breakEnd = HhmmField(required=False, allow_null=True)
     # RigoHR's shift type (AT-12). Left out: Overnight when the end is not after the start, else Regular.
     kind = serializers.ChoiceField(Shift.Kind.values, required=False)
+    # A flexi shift's target minutes a day (AT-22); null = the shift's length less its break.
+    targetMin = serializers.IntegerField(min_value=30, max_value=1440, required=False, allow_null=True)
     # RigoHR "Default Shift": given to new employees created without a shift.
     isDefault = StrictBooleanField(required=False)
 
@@ -116,6 +118,7 @@ class ShiftVersionIn(_KeywordFields):
     halfDayCutoff = HhmmField(required=False, allow_null=True)
     breakStart = HhmmField(required=False, allow_null=True)
     breakEnd = HhmmField(required=False, allow_null=True)
+    targetMin = serializers.IntegerField(min_value=30, max_value=1440, required=False, allow_null=True)
     keyword_fields = {'from': IsoDateField}
 
 

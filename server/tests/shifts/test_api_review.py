@@ -15,7 +15,9 @@ SHIFT_KEYS = {'id', 'code', 'name_en', 'name_ne', 'start', 'end', 'grace_in_min'
               # AT-2: the half-day leave cut-off as set (null = the middle of the shift) and as used.
               'half_day_cutoff', 'half_day_cutoff_in_use',
               # AT-12: RigoHR's shift type, default shift, archive and break times.
-              'kind', 'is_default', 'archived_at', 'break_start', 'break_end'}
+              'kind', 'is_default', 'archived_at', 'break_start', 'break_end',
+              # AT-22: a flexi shift's target minutes a day (null = the shift's length less its break).
+              'target_min'}
 
 
 def test_shift_rows_have_the_ts_columns_and_types(api, demo):
@@ -32,7 +34,7 @@ def test_shift_rows_have_the_ts_columns_and_types(api, demo):
                    'break_minutes': 30, 'half_day_threshold_min': 240, 'absent_threshold_min': 120, 'pairing_mode': 'first_last',
                    'rounding_min': 5, 'rounding_direction': 'down', 'crosses_midnight': False, 'assigned_employees': '0',
                    'half_day_cutoff': None, 'half_day_cutoff_in_use': '13:30', 'kind': 'regular', 'is_default': False,
-                   'archived_at': None, 'break_start': None, 'break_end': None}
+                   'archived_at': None, 'break_start': None, 'break_end': None, 'target_min': None}
     listed = hr('get', '').json()['shifts']
     assert [s['code'] for s in listed] == sorted(s['code'] for s in listed)          # ORDER BY code
     gen = next(s for s in listed if s['id'] == demo['shift_id'])

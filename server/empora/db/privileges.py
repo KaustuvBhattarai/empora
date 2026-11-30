@@ -43,6 +43,9 @@ NARROWER: dict[str, frozenset[str]] = {
     # Reset links are marked used or revoked, never removed: the record of who reset whose password stays
     # (docs/security/remediation/account-recovery.md).
     'password_reset_token': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
+    # Flexi settlements (AT-22): posted once per person and month and reversed by a status change with the reason,
+    # never removed (the leave and overtime they posted point back at them).
+    'flexi_settlement': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
 }
 
 FULL_PRIVILEGES = frozenset({'SELECT', 'INSERT', 'UPDATE', 'DELETE'})
@@ -105,6 +108,8 @@ FULL: frozenset[str] = frozenset({
     # RigoHR parity: office time versions (AT-12), replaced when a shift's hours change; salary attendance (AT-4), days
     # carried past the cut-off (settled, and removed when a lock is undone) and re-openings (closed when relocked).
     'shift_version', 'attendance_carry', 'attendance_reopen',
+    # Remote work (AT-22): categories (an unused one may be removed) and who is in which, dated.
+    'remote_category', 'remote_assignment',
 })
 
 

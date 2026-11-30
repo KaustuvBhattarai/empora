@@ -948,7 +948,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Remote requests",
-                "plan": "AT-22",
+                "to": "/attendance/remote?tab=requests",
                 "desc": "Requests to work remotely, with days covered and days over the limit.",
                 "keywords": [
                   "wfh request"
@@ -956,7 +956,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Flexi settlement",
-                "plan": "AT-22",
+                "to": "/attendance/remote?tab=flexi",
                 "desc": "Settle flexi-shift hours by carrying, deducting leave or requesting overtime.",
                 "keywords": [
                   "flexi"
@@ -1300,7 +1300,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Remote work",
-                "plan": "AT-22",
+                "to": "/attendance/remote",
                 "desc": "Remote and hybrid categories, limits and check-in channels.",
                 "keywords": [
                   "remote work settings"

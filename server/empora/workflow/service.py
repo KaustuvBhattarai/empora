@@ -712,7 +712,7 @@ def _leave_summary(company_id: str, oid: str) -> dict:
     return _leave_summaries(company_id, [oid]).get(str(oid), {})
 
 
-_REG_FIELDS = ('local_date', 'kind', 'punch_time', 'punch_direction', 'shift_id', 'reason')
+_REG_FIELDS = ('local_date', 'kind', 'punch_time', 'punch_direction', 'shift_id', 'reason', 'over_limit')
 _OT_FIELDS = ('local_date', 'requested_min', 'reason')
 
 

@@ -94,7 +94,9 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
         shift_resolved = repo.regular_shift(employee_id, local_date)
     punches = repo.get_punches_around(employee_id, local_date)
     leave = repo.approved_leave(employee_id, local_date)
-    wfh = repo.approved_wfh(employee_id, local_date)
+    # An approved work-from-home day, or a remote default day of a category that needs no clock-in (AT-22).
+    from empora.attendance.remote import counts_without_punch
+    wfh = repo.approved_wfh(employee_id, local_date) or counts_without_punch(employee['company_id'], employee_id, local_date)
     ot_pre = repo.approved_ot_minutes(employee_id, local_date)
     ot_week = repo.ot_minutes_this_week(employee_id, local_date)
     policy_raw = repo.attendance_policy(employee['company_id'])

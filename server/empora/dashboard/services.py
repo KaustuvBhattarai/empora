@@ -362,6 +362,10 @@ def me(user: AuthUser, today: str | None = None) -> dict:
     wfh = (Employee.objects.filter(pk=employee_id)
            .values('work_from_home', approved_today=ExpressionWrapper(Exists(wfh_today), output_field=BooleanField()))
            .first())
+    # A remote default day of the person's remote category is a day at home without a request (AT-22).
+    from empora.attendance.remote import category_on, is_default_day
+    if wfh and not wfh['approved_today'] and is_default_day(category_on(company_id_of(user), str(employee_id), today), today):
+        wfh['approved_today'] = True
     summary: dict[str, int] = {}
     late_min = ot_min = 0
     for m in month:

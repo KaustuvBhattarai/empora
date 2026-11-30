@@ -12,4 +12,18 @@ urlpatterns = [
     path('api/v1/attendance/punches/<str:punch_id>/void', api_views.PunchVoidView.as_view(), name='api_punch_void'),
     path('api/v1/attendance/exceptions', api_views.ExceptionsView.as_view(), name='api_exceptions'),
     path('api/v1/attendance/today', api_views.TodayView.as_view(), name='api_today'),
+    # Remote and hybrid work, and flexi settlement (AT-22).
+    path('api/v1/attendance/remote/categories', api_views.RemoteCategoriesView.as_view(), name='api_remote_categories'),
+    path('api/v1/attendance/remote/categories/<str:category_id>', api_views.RemoteCategoryView.as_view(),
+         name='api_remote_category'),
+    path('api/v1/attendance/remote/assignments', api_views.RemoteAssignmentsView.as_view(), name='api_remote_assignments'),
+    path('api/v1/attendance/remote/assignments/<str:assignment_id>', api_views.RemoteAssignmentView.as_view(),
+         name='api_remote_assignment'),
+    path('api/v1/attendance/remote/requests', api_views.RemoteRequestsView.as_view(), name='api_remote_requests'),
+    path('api/v1/attendance/remote/me', api_views.RemoteMeView.as_view(), name='api_remote_me'),
+    path('api/v1/attendance/flexi/settlement', api_views.FlexiSettlementView.as_view(), name='api_flexi_settlement'),
+    path('api/v1/attendance/flexi/settlement/history', api_views.FlexiSettlementHistoryView.as_view(),
+         name='api_flexi_settlement_history'),
+    path('api/v1/attendance/flexi/settlement/<str:settlement_id>/reverse', api_views.FlexiSettlementReverseView.as_view(),
+         name='api_flexi_settlement_reverse'),
 ]

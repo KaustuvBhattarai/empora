@@ -54,6 +54,7 @@ const blank = {
   breakStart: '',
   breakEnd: '',
   kind: 'regular',
+  targetMin: null,
   isDefault: false,
 };
 
@@ -81,6 +82,7 @@ const toForm = (s) => ({
   breakStart: s.break_start ?? '',
   breakEnd: s.break_end ?? '',
   kind: s.kind ?? 'regular',
+  targetMin: s.target_min ?? null,
   isDefault: !!s.is_default,
   archived: !!s.archived_at,
   // New hours and rules apply from this date (RigoHR Office Time "Starting from"); earlier days keep theirs.
@@ -343,6 +345,19 @@ export default function ShiftsPage() {
                   Regular and Overnight follow the hours.
                 </Text>
               </Stack>
+              {edit.kind === 'flexi' ? (
+                <NumberInput
+                  mt="md"
+                  label="Target hours a day"
+                  description="Settled each month in Remote and flexi. Empty: the shift's length less its break."
+                  min={0.5}
+                  max={24}
+                  step={0.5}
+                  decimalScale={2}
+                  value={edit.targetMin ? edit.targetMin / 60 : ''}
+                  onChange={(v) => setEdit({ ...edit, targetMin: v === '' ? null : Math.round(Number(v) * 60) })}
+                />
+              ) : null}
               <Switch
                 mt="md"
                 label="Default shift"

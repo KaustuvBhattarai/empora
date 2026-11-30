@@ -779,6 +779,13 @@ export const SECTIONS = [
             keywords: ['geofence', 'location', 'site', 'office'],
           },
           {
+            path: '/attendance/remote',
+            label: 'Remote and flexi',
+            description: 'Remote and hybrid categories, who is in them, work-from-home requests and the flexi settlement.',
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['remote work', 'hybrid', 'wfh limit', 'remote requests', 'flexi', 'flexi settlement'],
+          },
+          {
             path: '/attendance/penalties',
             label: 'Late penalties',
             title: 'Late penalties and attendance rules',

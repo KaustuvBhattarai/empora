@@ -103,6 +103,9 @@ def card(item: dict) -> dict:
         main = f"{_cap(kind)} on {fmt_date_short(s.get('local_date'))}{punch}"
         if s.get('reason'):
             extra.append(_q(s['reason']))
+        if s.get('over_limit'):
+            # Past the remote category's weekly or monthly limit (AT-22): shown, not refused.
+            extra.append(('Over the remote work limit', 'warn'))
     elif t == 'attendance_change_request':
         # Hand-entered attendance past the day's limits, waiting for a second person (attendance_tools.second_approval).
         if s.get('kind') == 'manual_punch':

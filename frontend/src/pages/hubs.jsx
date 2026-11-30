@@ -103,6 +103,7 @@ const EngageFeedPage = lazy(() => import('./engage/EngageFeedPage'));
 const SurveysPage = lazy(() => import('./engage/SurveysPage'));
 const AttendanceIssuesPage = lazy(() => import('./attendance-tools/AttendanceIssuesPage'));
 const LatePenaltiesPage = lazy(() => import('./attendance-tools/LatePenaltiesPage'));
+const RemoteFlexiPage = lazy(() => import('./attendance/RemoteFlexiPage'));
 const AttendanceUploadPage = lazy(() => import('./attendance-tools/AttendanceUploadPage'));
 const PunchQuarantinePage = lazy(() => import('./attendance-tools/PunchQuarantinePage'));
 const SuggestionsPage = lazy(() => import('./engage/SuggestionsPage'));
@@ -168,6 +169,7 @@ export function AttendanceHub() {
         { path: '/attendance/kiosks', element: <KiosksPage /> },
         { path: '/attendance/issues', element: <AttendanceIssuesPage /> },
         { path: '/attendance/penalties', element: <LatePenaltiesPage /> },
+        { path: '/attendance/remote', element: <RemoteFlexiPage /> },
         { path: '/attendance/upload', element: <AttendanceUploadPage /> },
         { path: '/attendance/fix', element: <FixPunchPage /> },
         { path: '/attendance/quarantine', element: <PunchQuarantinePage /> },

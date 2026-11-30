@@ -430,6 +430,8 @@ class Shift(models.Model):
     # RigoHR "Regular break" times; break_minutes stays the deduction.
     break_start = models.TimeField(blank=True, null=True)
     break_end = models.TimeField(blank=True, null=True)
+    # A flexi shift's target minutes a day (AT-22; RigoHR's flexi office time). NULL = the shift's length less its break.
+    target_min = models.SmallIntegerField(blank=True, null=True)
     # The hour columns above mirror the version in force today (ShiftVersion, AT-12); days use their own version.
     kind = models.TextField(choices=Kind, db_default='regular')
     # RigoHR's "Default Shift": given to a new employee created without a shift. One per company.
@@ -472,6 +474,7 @@ class ShiftVersion(models.Model):
     rounding_min = models.SmallIntegerField()
     rounding_direction = models.TextField(choices=Shift.RoundingDirection)
     half_day_cutoff = models.TimeField(blank=True, null=True)
+    target_min = models.SmallIntegerField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='shift_versions_as_created_by',
                                    db_column='created_by', blank=True, null=True)

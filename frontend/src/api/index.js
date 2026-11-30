@@ -44,6 +44,28 @@ export const attendance = {
   today: (date, opts, filters) => get('/attendance/today', { date, ...filters }, opts),
 };
 
+// Remote and hybrid work, and flexi settlement (AT-22; RigoHR Remote work settings, Remote employees, Remote requests
+// and Flexi settlement).
+export const remote = {
+  categories: () => get('/attendance/remote/categories'),
+  createCategory: (b) => post('/attendance/remote/categories', b),
+  updateCategory: (id, b) => patch(`/attendance/remote/categories/${id}`, b),
+  deleteCategory: (id) => del(`/attendance/remote/categories/${id}`),
+  assignments: (q) => get('/attendance/remote/assignments', q),
+  assign: (b) => post('/attendance/remote/assignments', b),
+  unassign: (id) => del(`/attendance/remote/assignments/${id}`),
+  requests: (q) => get('/attendance/remote/requests', q),
+  // The work-from-home form: the person's category on the day and the requests used against its limits.
+  me: (date, employeeId) => get('/attendance/remote/me', { date, employeeId }),
+};
+
+export const flexi = {
+  calculate: (bsYear, bsMonth) => get('/attendance/flexi/settlement', { bsYear, bsMonth }),
+  post: (b) => post('/attendance/flexi/settlement', b),
+  history: (bsYear, bsMonth) => get('/attendance/flexi/settlement/history', { bsYear, bsMonth }),
+  reverse: (id, reason) => post(`/attendance/flexi/settlement/${id}/reverse`, { reason }),
+};
+
 export const punch = {
   create: (b) => api('POST', '/punch', b, { headers: deviceHeaders() }),
   today: () => get('/punch/today'),

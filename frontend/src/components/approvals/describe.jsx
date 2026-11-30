@@ -128,6 +128,7 @@ export function describe(item) {
         s.punch_time ? `, ${str(s.punch_direction).toLowerCase() === 'in' ? 'clock-in' : 'clock-out'} at ${fmtTime(str(s.punch_time))}` : ''
       }`;
       if (s.reason) d.quote = str(s.reason);
+      if (s.over_limit) d.notes.push('Over the remote work limit');
       break;
     }
     case 'ot_request':

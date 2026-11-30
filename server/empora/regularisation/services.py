@@ -228,17 +228,25 @@ def create_request(user: AuthUser, body: dict) -> dict:
                             'ask HR to correct it in a later pay run')
     if requests.filter(employee_id=employee_id, local_date=b['localDate'], kind=kind, status=Status.PENDING).exists():
         raise ConflictError('a pending request of this kind already exists for that day')
+    # Work from home under a remote category (AT-22): none is needed on a remote default day, and one past the weekly
+    # or monthly limit is flagged for the approver.
+    category_id, over_limit = None, False
+    if kind == Kind.WFH:
+        from empora.attendance.remote import check_request
+        category_id, over_limit = check_request(company_id, employee_id, b['localDate'])
 
     state = Status.PENDING
     with transaction.atomic():
         rr = RegularisationRequest.objects.create(
             employee_id=employee_id, local_date=b['localDate'], kind=kind, punch_time=punch_at,
             punch_direction=b.get('punchDirection'), shift_id=b.get('shiftId'), reason=b['reason'],
-            attachment_key=b.get('attachmentKey'), created_by_id=user.id)
+            attachment_key=b.get('attachmentKey'), created_by_id=user.id, remote_category_id=category_id,
+            over_limit=over_limit)
         rid = str(rr.pk)
         inst = start_workflow(company_id=company_id, object_type=OBJECT_TYPE, object_id=rid, employee_id=employee_id,
                               title='Attendance correction to approve',
-                              body=f"{kind_label(kind)} on {bs_label(b['localDate'])}: {b['reason']}")
+                              body=f"{kind_label(kind)} on {bs_label(b['localDate'])}: {b['reason']}"
+                                   + (' (over the remote work limit)' if over_limit else ''))
         RegularisationRequest.objects.filter(pk=rr.pk).update(workflow_instance_id=inst['id'])
         audit('create', 'regularisation_request', actor_id=user.id, row_id=rid,
               after={**b, 'employeeId': employee_id, 'onBehalf': on_behalf})
