@@ -113,6 +113,11 @@ FULL: frozenset[str] = frozenset({
     # Standing stops of pay (PP-5): resumed and cancelled stops are kept; nothing is deleted.
     'pay_stop',
 }) | frozenset({
+    # Mass increments and heads given to similar employees in batches (PP-14, PS-9); arrears a regular run paid,
+    # written again each time the run is calculated (PP-21); the salary advance rule and employees' advance requests
+    # (PS-19); income reset on a branch transfer (PS-26).
+    'pay_change_batch', 'pay_change_batch_row', 'arrears_paid', 'salary_advance_rule', 'advance_request', 'pay_reset_rule',
+}) | frozenset({
     # Manual leave balance entries waiting for a second HR (CH-23); facilities and personal vehicles on the record
     # (CH-14, EV-25), which HR removes when entered by mistake, as in Rigo.
     'leave_adjustment_request', 'employee_facility', 'employee_vehicle',
