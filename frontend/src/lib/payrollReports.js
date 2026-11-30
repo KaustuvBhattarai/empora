@@ -96,6 +96,22 @@ export const REPORTS = [
     uses: ['fy', 'placement', 'employee'],
   },
   {
+    key: 'annual-tax-summary',
+    group: 'Annual Pay Reports',
+    title: 'Annual Tax Summary',
+    desc: 'TDS and SST withheld from each employee month by month over a range, with add-on runs separately or in their month.',
+    keywords: ['tax summary', 'consolidated tax', 'tds', 'sst'],
+    uses: ['range', 'placement', 'employee'],
+  },
+  {
+    key: 'retirement-fund-statement',
+    group: 'Annual Pay Reports',
+    title: 'Retirement Fund Statement',
+    desc: "One employee's SSF, provident fund and CIT deductions month by month.",
+    keywords: ['pf statement', 'cit statement', 'ssf statement'],
+    uses: ['range', 'employee'],
+  },
+  {
     key: 'leave-liability',
     group: 'Annual Pay Reports',
     title: 'Leave – Estimated Liability',

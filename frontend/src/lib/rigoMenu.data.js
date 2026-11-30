@@ -1904,7 +1904,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Annual Tax Summary",
-                "to": "/payroll/reports#certificates",
+                "to": "/payroll/reports#annual-tax-summary",
                 "desc": "TDS and SST per employee per month for the year.",
                 "keywords": [
                   "tax summary"
@@ -1912,7 +1912,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Retirement Fund Statement",
-                "to": "/payroll/reports#certificates",
+                "to": "/payroll/reports#retirement-fund-statement",
                 "desc": "One employee's retirement fund contributions month by month.",
                 "keywords": [
                   "fund statement"

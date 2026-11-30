@@ -459,6 +459,24 @@ class ConsolidatedQueryIn(_RangeQuery):
     pageSize = serializers.ChoiceField((10, 20, 30, 40, 50), default=20)
 
 
+class TaxSummaryQueryIn(_RangeQuery):
+    """Rigo's Annual Tax Summary: the TDS or SST tab, and Add on tax shown separately (default) or combined in months."""
+    tax = serializers.ChoiceField(('tds', 'sst'), default='tds')
+    addOn = serializers.ChoiceField(('separate', 'combined'), default='separate')
+
+
+class RetirementStatementQueryIn(_RangeQuery):
+    """Rigo's Retirement Fund Statement: one employee (required) and the funds to show (all when not given)."""
+    employeeId = serializers.UUIDField()
+    funds = text(max=200, required=False)
+
+    def validate_funds(self, value):
+        codes = _codes(value)
+        if any(c not in ('SSF_EE', 'PF_EE', 'CIT') for c in codes):
+            raise serializers.ValidationError('funds are SSF_EE, PF_EE and CIT')
+        return codes
+
+
 class AbstractQueryIn(PayrollReportQuery):
     """Rigo's Salary Abstract for a pay month."""
     bsYear = fiscal_year()

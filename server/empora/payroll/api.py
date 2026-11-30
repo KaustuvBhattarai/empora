@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import backdated, compliance, deposits, pay_lines, report_scope, services, tax_savings, transfer
+from . import backdated, compliance, deposits, pay_lines, report_scope, services, tax_savings, tax_summary, transfer
 from . import serializers as s
 from .responses import csv_download, html_response, month_sheet_response, report_csv, sheet_response
 
@@ -619,6 +619,24 @@ def report_pay_summary(request):
 @report_format
 def report_consolidated(request):
     return report_response(pay_lines.consolidated(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.TaxSummaryQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_tax_summary(request):
+    return report_response(tax_summary.tax_summary(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.RetirementStatementQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_retirement_statement(request):
+    return report_response(tax_summary.retirement_statement(request.user, _query(request)))
 
 
 @extend_schema(parameters=[s.AbstractQueryIn], responses=dict)

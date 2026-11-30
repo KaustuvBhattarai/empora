@@ -40,6 +40,7 @@ import {
 } from '../../../lib/payrollReports';
 import { useQuery } from '../../../lib/useQuery';
 import { useUrlFilters } from '../../../lib/useUrlFilters';
+import { RetirementStatementReport, TaxSummaryReport } from './AnnualSummaries';
 import { AbstractReport, ConsolidatedReport, DownloadButton, Failed, PaySummaryReport } from './PayLinesReports';
 import { PayrollReportFilters } from './PayrollReportFilters';
 import { SalarySheet } from '../SalarySheet';
@@ -53,6 +54,8 @@ const ICONS = {
   'salary-transfer': IconTransfer,
   'pay-summary': IconReportAnalytics,
   'consolidated-salary-sheet': IconTableColumn,
+  'annual-tax-summary': IconReceiptTax,
+  'retirement-fund-statement': IconPigMoney,
   'tax-deposit': IconReceiptTax,
   'retirement-funds': IconPigMoney,
   'pay-variance': IconChartBar,
@@ -398,6 +401,8 @@ const BODIES = {
   'salary-abstract': (ctx) => <AbstractReport ctx={ctx} />,
   'pay-summary': (ctx) => <PaySummaryReport ctx={ctx} />,
   'consolidated-salary-sheet': (ctx) => <ConsolidatedReport ctx={ctx} />,
+  'annual-tax-summary': (ctx) => <TaxSummaryReport ctx={ctx} />,
+  'retirement-fund-statement': (ctx) => <RetirementStatementReport ctx={ctx} />,
   'salary-transfer': (ctx) => <TransferReport ctx={ctx} />,
   'tax-deposit': (ctx) => (
     <MonthReport
