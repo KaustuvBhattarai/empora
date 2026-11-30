@@ -816,6 +816,12 @@ export const SECTIONS = [
             keywords: ['education fee', 'school fee', 'children', 'tuition', 'tax'],
           },
           {
+            path: '/payroll/child-education',
+            label: 'Children education allowance',
+            description: 'An amount a month for each eligible child, paid with the salary.',
+            keywords: ['children education allowance', 'child allowance', 'school allowance'],
+          },
+          {
             path: '/payroll/loans',
             label: 'Loans & advances',
             description: 'Salary advances and loans, and their repayment.',

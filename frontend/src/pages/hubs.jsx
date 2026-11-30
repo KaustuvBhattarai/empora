@@ -32,6 +32,7 @@ const OpeningBalancesPage = lazy(() => import('./payroll/compliance/OpeningBalan
 const HeldPayPage = lazy(() => import('./payroll/compliance/HeldPayPage'));
 const AdditionalSsfPage = lazy(() => import('./payroll/AdditionalSsfPage'));
 const EducationFeesPage = lazy(() => import('./payroll/EducationFeesPage'));
+const ChildEducationPage = lazy(() => import('./payroll/ChildEducationPage'));
 const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
 const SettingsPage = lazy(() => import('./hr/SettingsPage'));
 const ShiftsPage = lazy(() => import('./hr/ShiftsPage'));
@@ -205,6 +206,7 @@ export function PayrollHub() {
         { path: '/payroll/held-pay', element: <HeldPayPage /> },
         { path: '/payroll/ssf-additional', element: <AdditionalSsfPage /> },
         { path: '/payroll/education-fees', element: <EducationFeesPage /> },
+        { path: '/payroll/child-education', element: <ChildEducationPage /> },
         { path: '/payroll/no-shift', element: <NoShiftReportPage /> },
         { path: '/payroll/opening-balances', element: <OpeningBalancesPage /> },
         { path: '/payroll/rules', element: <RulesPage /> },

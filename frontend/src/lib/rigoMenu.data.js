@@ -1429,7 +1429,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Children Education Allowance",
-                "plan": "PS-24",
+                "to": "/payroll/child-education",
                 "desc": "Education allowance paid for employees' children.",
                 "keywords": [
                   "education allowance"
@@ -2037,7 +2037,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Children Education Allowance Rules",
-                "plan": "PS-24",
+                "to": "/payroll/child-education",
                 "desc": "Eligibility and amounts for the children's education allowance.",
                 "keywords": [
                   "education allowance rule"

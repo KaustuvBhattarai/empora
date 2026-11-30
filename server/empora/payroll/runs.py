@@ -916,6 +916,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     from . import festival
     fest = (festival.for_run(company_id, fy.start_year, [str(e['id']) for e in emps])
             if run['run_type'] == RunType.REGULAR else {})
+    # Children education allowance (PS-24): amount × eligible children on the salary runs, when the rule is on.
+    from . import child_education
+    child_edu = (child_education.run_lines(company_id, [e['id'] for e in emps], fy.start_year, date.fromisoformat(pp['end_ad']))
+                 if run['run_type'] == RunType.REGULAR else {})
+    child_edu_head = child_education.head_def(company_id, next(iter(child_edu.values()))['code']) if child_edu else None
 
     results: list[dict] = []
     cache: dict[str, list[dict]] = {}
@@ -979,6 +984,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if payouts:
                 inputs.extend(payouts)
                 components = with_payout_components(company_id, components, payouts)
+            ce = child_edu.get(str(emp['id'])) if carries_salary and child_edu_head else None
+            if ce:
+                inputs.append(ce)
+                if not any(c['code'] == ce['code'] for c in components):
+                    components = [*components, child_edu_head]
             # Pay held in an earlier run and released through this one: paid once, not taxed again.
             releases = claim_releases(company_id, run_id, run['run_type'], emp['id'])
             if releases:

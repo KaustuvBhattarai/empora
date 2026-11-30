@@ -302,6 +302,9 @@ export const payroll = {
   unpublishRun: (id, reason) => post(`/payroll/runs/${id}/unpublish`, { reason }),
   /** An add-on's name, note, "Show this add-on in payslip" and tax choice, before lock (PP-15). */
   updateAddOn: (id, b) => patch(`/payroll/runs/${id}/add-on`, b),
+  childEducation: () => get('/payroll/child-education'),
+  saveChildEducation: (b) => put('/payroll/child-education', b),
+  childEducationEligible: (fy) => get('/payroll/child-education/eligible', fy ? { fy } : {}),
   runPayslipsMail: (id, params) => get(`/payroll/runs/${id}/payslips/email`, params),
   emailPayslips: (id, body) => post(`/payroll/runs/${id}/payslips/email`, body),
   runPayslipsFile: (id, params) => download(`/payroll/runs/${id}/payslips.html${qs(params ?? {})}`, 'payslips.html'),
