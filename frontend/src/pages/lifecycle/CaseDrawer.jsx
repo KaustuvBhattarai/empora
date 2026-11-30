@@ -28,6 +28,7 @@ import { fmtAd, relativeTime, todayNpt } from '../../lib/format';
 import { safeNext } from '../../lib/group';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { HeldSystems } from './HeldSystems';
 
 const ICON = { size: 16, stroke: 1.6 };
 
@@ -130,6 +131,7 @@ export function TaskRow({ task, onChanged, canSkip }) {
               {task.description}
             </Text>
           ) : null}
+          <HeldSystems task={task} canAsk={canSkip} onChanged={onChanged} />
           <Group gap={6} wrap="wrap">
             <Badge size="xs" variant="light" color="gray">
               {task.department ? `${task.department}, ${owner}` : owner}

@@ -272,3 +272,43 @@ class VehicleIn(serializers.Serializer):
     brand = nullish_text(80)
     model = nullish_text(80)
     number = nullish_text(40)
+
+
+# ---------------------------------------------------------------- system access register (EV-28)
+
+class AccessSystemIn(serializers.Serializer):
+    name = serializers.CharField(min_length=1, max_length=120)
+    description = nullish_text(2000)
+    ownerUserId = _nullish_uuid()
+    active = serializers.BooleanField(required=False)
+
+
+class AccessRoleIn(serializers.Serializer):
+    name = serializers.CharField(min_length=1, max_length=80)
+    description = nullish_text(2000)
+
+
+class SystemAccessGroupIn(serializers.Serializer):
+    name = serializers.CharField(min_length=1, max_length=80)
+    description = nullish_text(2000)
+    roleIds = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=100)
+
+
+class AccessRequestIn(serializers.Serializer):
+    """Give or remove access: a system (and role), or every role of an access group."""
+    employeeId = serializers.UUIDField()
+    action = serializers.ChoiceField(('grant', 'revoke'))
+    systemId = _nullish_uuid()
+    roleId = _nullish_uuid()
+    groupId = _nullish_uuid()
+    reason = nullish_text(1000)
+
+
+class AccessRevokeAllIn(serializers.Serializer):
+    reason = nullish_text(1000)
+
+
+class AccessQuery(serializers.Serializer):
+    status = serializers.ChoiceField(('pending', 'approved', 'rejected', 'cancelled'), required=False)
+    systemId = serializers.UUIDField(required=False)
+    employeeId = serializers.UUIDField(required=False)

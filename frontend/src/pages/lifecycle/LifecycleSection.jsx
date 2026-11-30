@@ -13,6 +13,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { CaseDrawer } from './CaseDrawer';
 import { EmployeeFacilities } from './EmployeeFacilities';
+import { EmployeeSystemAccess } from './EmployeeSystemAccess';
 import { exitStatusBadge } from './ExitsPage';
 import { progressCell } from './OnboardingPage';
 import { ProbationReviewModal } from './ProbationReviewModal';
@@ -196,6 +197,7 @@ export function LifecycleSection({ employeeId }) {
         />
       </div>
       {hr ? <EmployeeFacilities employeeId={employeeId} /> : null}
+      {hr ? <EmployeeSystemAccess employeeId={employeeId} /> : null}
       <CaseDrawer
         caseId={caseId}
         onClose={() => setCaseId(null)}

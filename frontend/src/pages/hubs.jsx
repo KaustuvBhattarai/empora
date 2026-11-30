@@ -46,6 +46,7 @@ const UsersPage = lazy(() => import('./hr/UsersPage'));
 const SetupPage = lazy(() => import('./hr/SetupPage'));
 const ApprovalFlowsPage = lazy(() => import('./hr/ApprovalFlowsPage'));
 const PrivacyRetentionPage = lazy(() => import('./hr/PrivacyRetentionPage'));
+const SystemAccessPage = lazy(() => import('./hr/SystemAccessPage'));
 const ProfilePage = lazy(() => import('./employee/ProfilePage'));
 const MyDataPage = lazy(() => import('./employee/MyDataPage'));
 const MyTicketsPage = lazy(() => import('./helpdesk/MyTicketsPage'));
@@ -237,6 +238,7 @@ export function SettingsHub() {
         { path: '/settings/features', element: <FeaturesPage /> },
         { path: '/settings/setup', element: <SetupPage /> },
         { path: '/settings/privacy', element: <PrivacyRetentionPage /> },
+        { path: '/settings/system-access', element: <SystemAccessPage /> },
       ]}
     />
   );

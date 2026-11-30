@@ -125,6 +125,10 @@ FULL: frozenset[str] = frozenset({
     # Organization resources (EV-27): categories, access groups and acknowledgement templates, removable once no
     # resource uses them.
     'resource_category', 'resource_access_group', 'resource_ack_template',
+}) | frozenset({
+    # System access register (EV-28): systems, roles and access groups HR keeps; access changes are decided by a
+    # status change and kept as the change log.
+    'access_system', 'access_system_role', 'access_group', 'employee_access',
 })
 
 

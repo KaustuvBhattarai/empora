@@ -1159,6 +1159,12 @@ export const SECTIONS = [
             keywords: ['setup', 'getting started', 'go live'],
           },
           {
+            path: '/settings/system-access',
+            label: 'System access',
+            description: 'Company systems, their owners and roles, who holds which, and every access change.',
+            keywords: ['systems', 'access', 'system owner', 'access request', 'access log', 'offboarding'],
+          },
+          {
             path: '/settings/privacy',
             label: 'Privacy & retention',
             title: 'Privacy and retention',

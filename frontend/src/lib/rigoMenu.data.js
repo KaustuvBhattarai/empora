@@ -705,7 +705,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Systems and Access",
-                "plan": "EV-28",
+                "to": "/settings/system-access",
                 "desc": "Company systems, their roles and which employees have access.",
                 "keywords": [
                   "system access"

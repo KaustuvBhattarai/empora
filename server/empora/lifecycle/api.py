@@ -269,12 +269,19 @@ def case_detail(user: AuthUser, id_: str) -> dict:
              .order_by('sort', 'due_date').values(*TASK_COLS, 'assignee_name', 'done_by_name', 'comments'))
     out = []
     allowed: dict[tuple, bool] = {}   # the tasks share the case's employee: one check per kind of owner, not per task
+    held = None
     for t in tasks:
         t = task_row(t)
         key = (t['assignee_type'], t['assignee_user_id'])
         if key not in allowed:
             allowed[key] = can_complete_task(user, t)
         t['can_complete'] = allowed[key]
+        # An exit's "remove system access" task lists what the person holds (the system access register, EV-28).
+        if c['kind'] == LifecycleCase.Kind.OFFBOARDING and 'system access' in (t['title'] or '').lower():
+            if held is None:
+                from .access import held_systems
+                held = held_systems(c['company_id'], c['employee_id'])
+            t['systems'] = held
         out.append(t)
     return {'case': c, 'employee': emp, 'tasks': out}
 

@@ -2,9 +2,11 @@ from django.urls import path
 
 # JSON API for the React app and Bearer-token clients (TS: /api/v1/lifecycle/...). Ids are <str:...> so the route
 # functions answer a malformed one with the TS 400 "Invalid UUID"; fixed paths come before the <id> ones.
+from . import access_views as x
 from . import api_views as a
 
 L = 'api/v1/lifecycle'
+X = 'api/v1/access'
 urlpatterns = [
     path(f'{L}/settings', a.SettingsView.as_view(), name='api_settings'),
     path(f'{L}/templates', a.TemplatesView.as_view(), name='api_templates'),
@@ -44,4 +46,17 @@ urlpatterns = [
     path(f'{L}/employees/<str:employee_id>/facilities/<str:id>', a.EmployeeFacilityView.as_view(), name='api_employee_facility'),
     path(f'{L}/employees/<str:employee_id>/vehicles', a.EmployeeVehiclesView.as_view(), name='api_employee_vehicles'),
     path(f'{L}/employees/<str:employee_id>/vehicles/<str:id>', a.EmployeeVehicleView.as_view(), name='api_employee_vehicle'),
+    # System access register (EV-28).
+    path(f'{X}/systems', x.SystemsView.as_view(), name='api_access_systems'),
+    path(f'{X}/systems/<str:id>', x.SystemView.as_view(), name='api_access_system'),
+    path(f'{X}/systems/<str:id>/holders', x.SystemHoldersView.as_view(), name='api_access_system_holders'),
+    path(f'{X}/systems/<str:id>/roles', x.SystemRolesView.as_view(), name='api_access_system_roles'),
+    path(f'{X}/roles/<str:id>', x.RoleView.as_view(), name='api_access_role'),
+    path(f'{X}/groups', x.GroupsView.as_view(), name='api_access_groups'),
+    path(f'{X}/groups/<str:id>', x.GroupView.as_view(), name='api_access_group'),
+    path(f'{X}/employees/<str:employee_id>', x.EmployeeAccessView.as_view(), name='api_access_employee'),
+    path(f'{X}/employees/<str:employee_id>/revoke-all', x.EmployeeRevokeAllView.as_view(), name='api_access_revoke_all'),
+    path(f'{X}/requests', x.RequestsView.as_view(), name='api_access_requests'),
+    path(f'{X}/requests/<str:id>/cancel', x.RequestCancelView.as_view(), name='api_access_request_cancel'),
+    path(f'{X}/log', x.LogView.as_view(), name='api_access_log'),
 ]

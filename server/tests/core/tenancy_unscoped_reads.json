@@ -47,6 +47,7 @@
  "leave/service.py": 13,
  "leave/services.py": 20,
  "leave/year_end.py": 6,
+ "lifecycle/access.py": 1,
  "lifecycle/api.py": 44,
  "lifecycle/service.py": 40,
  "notifications/service.py": 8,
