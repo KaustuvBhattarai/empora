@@ -123,6 +123,7 @@ def user_json(u: auth.AuthUser) -> dict:
     return {'id': u.id, 'companyId': u.company_id, 'employeeId': u.employee_id, 'email': u.email, 'name': u.name,
             'roles': list(u.roles), 'mustChangePassword': u.must_change_password, 'twoFactorEnabled': u.two_factor_enabled,
             'mustSetUpTwoFactor': u.must_set_up_two_factor,
+            'mustSeeTour': u.must_see_tour,
             # A named proxy today (Access authority, CH-15): the app offers My team to file requests.
             'actsFor': files_for_anyone(u.company_id, u.employee_id)}
 
@@ -287,6 +288,22 @@ def me(request):
     token = getattr(request._request, 'session_token', None) or request.auth
     limits = auth.session_limits(token) if isinstance(token, str) else None
     return Response({'user': user_json(request.user), **({'session': limits} if limits else {})})
+
+
+class TourIn(serializers.Serializer):
+    result = serializers.ChoiceField(choices=auth.TOUR_RESULTS)
+
+
+@extend_schema(request=TourIn, responses=OpenApiTypes.OBJECT, summary='Finish or skip the first-run tour')
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes([IsSignedIn])
+@parser_classes([JSONParser])
+def tour(request):
+    """The person finished or skipped the web app's first-run tour, so it no longer starts on its own (a second call is
+    harmless)."""
+    b = validate(TourIn, request.data)
+    return Response({'user': user_json(auth.mark_tour_seen(request.user, b['result']))})
 
 
 @extend_schema(request=ChangePasswordIn, responses=OpenApiTypes.OBJECT, summary='Change the password (signs out everywhere)')

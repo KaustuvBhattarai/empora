@@ -3190,3 +3190,107 @@ body:has(.hj-tabbar) .mantine-Notifications-root[data-position^='bottom'] {
     align-items: flex-start;
   }
 }
+
+/* ------------------------------------------------------------ the first-run tour (components/tour) */
+
+/*
+ * A spotlight on one thing at a time and a card beside it, over a page dimmed as a dialog dims it (theme.js Modal).
+ * The cut-out is the spotlight's own shadow, so it can glide from one target to the next. The layer sits above
+ * Mantine's dialogs and menus (300) and below its notifications (400), so an error still shows.
+ */
+:root {
+  --hj-tour-scrim: rgba(0, 0, 0, 0.4);
+}
+:root[data-mantine-color-scheme='dark'] {
+  --hj-tour-scrim: rgba(0, 0, 0, 0.6);
+}
+.hj-tour {
+  position: fixed;
+  inset: 0;
+  z-index: 350;
+  touch-action: none;
+  animation: hj-tour-in 240ms var(--hj-ease-out) both;
+}
+.hj-tour-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--hj-tour-scrim);
+}
+.hj-tour-spot {
+  position: fixed;
+  pointer-events: none;
+  box-shadow:
+    0 0 0 2px var(--hj-accent),
+    0 0 0 200vmax var(--hj-tour-scrim);
+  transition:
+    top 320ms var(--hj-ease-out),
+    left 320ms var(--hj-ease-out),
+    width 320ms var(--hj-ease-out),
+    height 320ms var(--hj-ease-out),
+    border-radius 320ms var(--hj-ease-out);
+}
+.hj-tour-card {
+  position: fixed;
+  padding: 16px 16px 12px 18px;
+  border-radius: 20px;
+  background: var(--hj-glass-thick);
+  -webkit-backdrop-filter: var(--hj-glass-filter);
+  backdrop-filter: var(--hj-glass-filter);
+  box-shadow:
+    inset 0 0 0 1px var(--hj-glass-edge),
+    var(--hj-shadow-float);
+  color: var(--mantine-color-text);
+  touch-action: manipulation;
+  transition:
+    top 320ms var(--hj-ease-out),
+    left 320ms var(--hj-ease-out);
+}
+/* Measured first, then shown where it belongs. */
+.hj-tour-card:not([data-placed]) {
+  visibility: hidden;
+  transition: none;
+}
+.hj-tour-count {
+  color: var(--hj-muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.hj-tour-title {
+  margin: 4px 0 6px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.012em;
+}
+.hj-tour-body {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.hj-tour-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 16px 0 0 -10px;
+}
+.hj-tour-nav {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+@keyframes hj-tour-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hj-tour,
+  .hj-tour-spot,
+  .hj-tour-card {
+    animation: none;
+    transition: none;
+  }
+}

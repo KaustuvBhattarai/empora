@@ -5,10 +5,14 @@ import { useAuth } from '../../auth/AuthProvider';
 import { relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 
-/** Notices HR marked "show at sign-in": one at a time, once per person, or until they confirm reading it. */
-export function PopupNotices() {
+/**
+ * Notices HR marked "show at sign-in": one at a time, once per person, or until they confirm reading it.
+ * `onBusyChange(true|false)`: whether they are still loading or showing (the first-run tour waits for them).
+ */
+export function PopupNotices({ onBusyChange }) {
   const { user } = useAuth();
   const [queue, setQueue] = useState([]);
+  const [loaded, setLoaded] = useState(false);
   const [ack, setAck] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -19,11 +23,18 @@ export function PopupNotices() {
       .then((r) => {
         if (alive) setQueue(r.popups);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => {
+        if (alive) setLoaded(true);
+      });
     return () => {
       alive = false;
     };
   }, [user?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waiting = !loaded || queue.length > 0;
+  useEffect(() => {
+    onBusyChange?.(waiting);
+  }, [waiting, onBusyChange]);
   const p = queue[0];
   if (!p) return null;
   const dismiss = async () => {

@@ -18,7 +18,7 @@ left (a single-company leaver cannot sign in at all, as before).
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Literal
 
@@ -128,6 +128,14 @@ class AuthUser:
     companies: tuple['CompanyRef', ...] = ()
     group_id: str | None = None             # the group of the active company (None: standalone)
     group_roles: tuple[str, ...] = ()       # the person's group roles in that group
+    # The account finished or skipped the web app's first-run tour (app_user.tour_seen_at is set).
+    tour_seen: bool = True
+
+    @property
+    def must_see_tour(self) -> bool:
+        """The first-run tour starts on its own only for someone who works here as an employee (it points at the clock
+        button and the self-service pages) and has not finished or skipped it yet."""
+        return bool(self.employee_id) and not self.tour_seen
 
     @property
     def home(self) -> str | None:
@@ -295,7 +303,7 @@ def _auth_user(u, *, is_head: bool, required: list[str], company_id=None, roles=
         must_set_up_two_factor=u.totp_enabled_at is None
         and (is_owner(raw_roles) or is_two_factor_required(effective, required) or also_required),
         home_company_id=home, company_ids=company_ids or ((home,) if home else ()), companies=tuple(companies),
-        group_id=group_id, group_roles=tuple(group_roles))
+        group_id=group_id, group_roles=tuple(group_roles), tour_seen=u.tour_seen_at is not None)
 
 
 def _user_in(u, requested_company, today=None, hints: dict | None = None) -> AuthUser | None:
@@ -631,6 +639,20 @@ def change_password(user_id: str, current: str, new: str, pepper: str | None = N
                                                 password_expires_at=None)
     revoke_sign_in(user_id)
     audit('password_change', 'app_user', actor_id=str(user_id), row_id=str(user_id))
+
+
+TOUR_RESULTS = ('done', 'skipped')
+
+
+@transaction.atomic
+def mark_tour_seen(user: AuthUser, result: str) -> AuthUser:
+    """The person finished ('done') or skipped the web app's first-run tour, so it no longer starts on its own. Only the
+    first call stamps the account and is audited; later ones (a replay from the menu) change nothing."""
+    if result not in TOUR_RESULTS:
+        raise BadRequestError('result must be done or skipped')
+    if _models().AppUser.objects.filter(pk=user.id, tour_seen_at__isnull=True).update(tour_seen_at=Now()):
+        audit('tour_seen', 'app_user', actor_id=user.id, row_id=user.id, after={'result': result})
+    return replace(user, tour_seen=True)
 
 
 # ---------------------------------------------------------------- the active company

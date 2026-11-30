@@ -11,6 +11,7 @@ urlpatterns = [
     path('api/v1/auth/login/code', auth_api.login_code, name='api_login_code'),
     path('api/v1/auth/logout', auth_api.logout, name='api_logout'),
     path('api/v1/auth/me', auth_api.me, name='api_me'),
+    path('api/v1/auth/me/tour', auth_api.tour, name='api_me_tour'),
     path('api/v1/auth/change-password', auth_api.change_password, name='api_change_password'),
     path('api/v1/auth/password/recovery', recovery_api.password_recovery, name='api_password_recovery'),
     path('api/v1/auth/password/forgot', recovery_api.password_forgot, name='api_password_forgot'),

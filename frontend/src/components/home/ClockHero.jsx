@@ -66,6 +66,7 @@ export function ClockHero({ ready, state, badge, worked, goal, clockedIn, shiftL
             <button
               type="button"
               className="hj-home-punch"
+              data-tour="clock"
               data-done={done ? '' : undefined}
               aria-disabled={blocked || undefined}
               aria-busy={busy || undefined}
