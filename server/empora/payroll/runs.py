@@ -111,8 +111,7 @@ def payroll_policy(company_id: str) -> dict:
         'payDay': num('payDay', 25),
         # Four-eyes is on unless an administrator saved it off (SEC-A-04; a company that never saved the setting has it on).
         'separateApprover': v.get('separateApprover') is not False,
-        # Leave encashment divides by 30 unless the company chose the month's days (RigoHR at HKU, PR-6).
-        'encashmentDivisor': 'fixed_30' if enc is None else (str(enc) if not isinstance(enc, bool) else str(enc).lower()),
+        'encashmentDivisor': 'bs_days' if enc is None else (str(enc) if not isinstance(enc, bool) else str(enc).lower()),
         'publishOnLock': v.get('publishOnLock') is True,
         # How working days with no shift, roster or shift assignment are paid (SEC-C-05; completeness.py). Every company
         # is 'undecided' until HR chooses, and pre-flight stops while such days exist.

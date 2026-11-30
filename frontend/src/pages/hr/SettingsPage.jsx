@@ -659,7 +659,7 @@ export default function SettingsPage() {
                   key: 'encashmentDivisor',
                   label: 'Leave encashment divisor',
                   type: 'select',
-                  default: 'fixed_30',
+                  default: 'bs_days',
                   hint: 'Encashed leave pays days × basic salary ÷ this number, at year end and when someone leaves.',
                   options: [
                     { value: 'bs_days', label: 'Days in the month' },

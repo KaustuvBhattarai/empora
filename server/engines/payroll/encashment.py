@@ -18,11 +18,11 @@ BS_DAYS = 'bs_days'
 
 
 def encashment_divisor(setting: Any, days_in_month: int) -> int | float:
-    """The divisor for a month: 30 for 'fixed_30' (and when nothing is set, the default), the month's days for
-    'bs_days', a positive number typed into the setting as it is; anything else falls back to the month's days."""
-    if setting is None or setting == '' or setting == FIXED_30:
+    """The divisor for a month: 30 for 'fixed_30', the month's days for 'bs_days' (and when nothing is set, as
+    before), a positive number typed into the setting as it is; anything else falls back to the month's days."""
+    if setting == FIXED_30:
         return 30
-    if setting == BS_DAYS:
+    if setting is None or setting == '' or setting == BS_DAYS:
         return int(days_in_month)
     if isinstance(setting, bool):
         return int(days_in_month)

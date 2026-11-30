@@ -101,7 +101,7 @@ def test_settlement_after_the_locked_regular_run_pays_the_settlement_items_only(
     # the settlement items are still paid, on the monthly basic.
     assert 'BASIC' not in codes and 'DA' not in codes and 'FESTIVAL' not in codes
     assert line(slip(w, reg, demo['ram'])['lines'], 'FESTIVAL') == '7500.00'
-    assert line(d['lines'], 'LEAVE_ENCASH') == '12000.00'   # 12 days x 30,000 / 30 (Fixed 30 days, as RigoHR)
+    assert line(d['lines'], 'LEAVE_ENCASH') == '11612.90'   # 12 days x 30,000 / 31
     assert line(d['lines'], 'NOTICE_DEDUCTION') == '3000.00'
     assert d['payslip']['paid_days'] == '0.00'
     assert 'SettlementItemsOnly' in d['payslip']['flags']
@@ -185,7 +185,7 @@ def test_a_locked_settlement_debits_the_encashed_leave_once(w):
                VALUES (%s, %s, '2026-09-20', 12, 'allocation')""", [demo['ram'], home])
     fs = computed(w, {'periodId': period(w, P6), 'runType': 'final_settlement', 'employeeIds': [demo['ram']]})
     d = slip(w, fs, demo['ram'])
-    assert line(d['lines'], 'LEAVE_ENCASH') == '12000.00'   # 12 days x 30,000 / 30 (Fixed 30 days, as RigoHR)
+    assert line(d['lines'], 'LEAVE_ENCASH') == '11612.90'   # 12 days x 30,000 / 31
     # Leave taken after the calculation: the pay and the ledger would disagree, so the lock is refused.
     execute("""INSERT INTO leave_ledger (employee_id, leave_type_id, effective_date, delta_days, reason)
                VALUES (%s, %s, '2026-10-01', -1, 'adjustment')""", [demo['ram'], home])
@@ -195,7 +195,7 @@ def test_a_locked_settlement_debits_the_encashed_leave_once(w):
     assert res.status == 409 and 'leave balance changed' in res.body['error']
     assert post(w['hr'], f'/runs/{fs}/reopen', {'reason': 'balance changed'}).status == 200
     assert post(w['hr'], f'/runs/{fs}/compute').status == 200
-    assert line(slip(w, fs, demo['ram'])['lines'], 'LEAVE_ENCASH') == '11000.00'   # 11 days now
+    assert line(slip(w, fs, demo['ram'])['lines'], 'LEAVE_ENCASH') == '10645.16'   # 11 days now
     locked(w, fs)
     enc = rows("SELECT delta_days, ref_type FROM leave_ledger WHERE employee_id = %s AND reason = 'encashment'", [demo['ram']])
     assert [(str(r['delta_days']), r['ref_type']) for r in enc] == [('-11.000', 'payslip')]

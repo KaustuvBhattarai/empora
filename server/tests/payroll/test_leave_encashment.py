@@ -13,7 +13,7 @@ import pytest
 from engines.payroll.encashment import encashment_amount, encashment_divisor
 from empora.leave.encashment import caps, exit_days, exit_split, year_end_days
 
-from .helpers import attendance_for, execute, get, line, master_data, one, post, rows
+from .helpers import attendance_for, execute, get, hku_encashment, line, master_data, one, post, rows
 
 P6 = (2083, 6, '2026-09-17', '2026-10-17')   # Ashwin 2083, 31 days
 HKU_HOME = {'encashable': True, 'carry_forward': True, 'max_balance': 90, 'carry_forward_cap': 90, 'year_end_encash_cap': 20,
@@ -24,7 +24,7 @@ HKU_HOME = {'encashable': True, 'carry_forward': True, 'max_balance': 90, 'carry
 
 def test_fixed_30_divides_by_30_in_any_month():
     assert encashment_divisor('fixed_30', 31) == 30 and encashment_divisor('fixed_30', 29) == 30
-    assert encashment_divisor('bs_days', 31) == 31 and encashment_divisor(None, 32) == 30
+    assert encashment_divisor('bs_days', 31) == 31 and encashment_divisor(None, 32) == 32
     assert encashment_amount(12, '30000', 30) == Decimal('12000.00')
     assert encashment_amount('-3', '40000', 30) == Decimal('-4000.00')
     assert encashment_amount('1', '10000', 30) == Decimal('333.33')
@@ -56,6 +56,7 @@ def w(demo, login_as):
     for emp, base in ((demo['sita'], {'BASIC': '40000.00'}), (demo['ram'], {'BASIC': '30000.00'})):
         assert post(hr.token, '/assignments', {'employeeId': emp, 'structureVersionId': std, 'from': '2026-01-01', 'baseAmounts': base}).status == 201
     cid = demo['company_id']
+    hku_encashment(cid)
     home = one("SELECT id FROM leave_type WHERE company_id = %s AND code = 'HOME'", [cid])['id']
     sick = one("SELECT id FROM leave_type WHERE company_id = %s AND code = 'SICK'", [cid])['id']
     return {'demo': demo, 'hr': hr.token, 'hr_user': hr.user, 'hr2': hr2.token, 'home': home, 'sick': sick}

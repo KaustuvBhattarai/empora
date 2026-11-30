@@ -9,12 +9,10 @@ Leave encashment caps per type, as RigoHR's Leave Types and Rules hold them (PR-
   'encash_first'.
 
 The columns are added only if missing, so this sits alongside the leave year-end work (LV-3) adding the same ones.
-Home leave (Rigo's Annual Leave) and sick leave take HKU's values from RigoHR where nothing is set yet: home leave
-carries 90, pays 20 at year end and 90 on leaving, carry forward first; sick leave 45, 45 and 45, carry forward first.
-
-The leave encashment divisor becomes RigoHR's "Fixed 30 days" (days × basic ÷ 30) where a company still has the old
-seeded "Days in the month" (every company was seeded with it; nobody chose it); Settings › Payroll can switch it back.
-Reversible (the columns are dropped; the divisor setting stays as it is).
+No company's values change: the caps start empty (no limit, as before) and the encashment divisor setting is left
+as each company saved it. HKU's RigoHR values (home leave 90/20/90, sick leave 45/45/45, carry forward first; "Fixed
+30 days") are set through its own settings when its data is loaded.
+Reversible (the columns are dropped).
 """
 from django.db import migrations, models
 
@@ -28,12 +26,6 @@ DO $$ BEGIN
     ALTER TABLE public.leave_type ADD CONSTRAINT leave_type_year_end_order_check
         CHECK ((year_end_order = ANY (ARRAY['carry_first'::text, 'encash_first'::text])));
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
-UPDATE public.leave_type SET carry_forward_cap = 90, year_end_encash_cap = 20, separation_encash_cap = 90
-    WHERE code = 'HOME' AND carry_forward_cap IS NULL AND year_end_encash_cap IS NULL AND separation_encash_cap IS NULL;
-UPDATE public.leave_type SET carry_forward_cap = 45, year_end_encash_cap = 45, separation_encash_cap = 45
-    WHERE code = 'SICK' AND carry_forward_cap IS NULL AND year_end_encash_cap IS NULL AND separation_encash_cap IS NULL;
-UPDATE public.company_setting SET value = jsonb_set(value, '{encashmentDivisor}', '"fixed_30"')
-    WHERE key = 'payroll.policy' AND value->>'encashmentDivisor' = 'bs_days';
 """
 
 REVERSE = r"""

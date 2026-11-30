@@ -50,7 +50,7 @@ SETTINGS = (
                            'wfhPhotoRequired': True, 'wfhPhotoRetentionDays': 90}),
     ('leave.policy', {'leaveYear': 'fiscal', 'sandwichRule': False, 'probationRestriction': True, 'maxContinuousDays': 30}),
     ('payroll.policy', {'prorationBasis': 'bs_calendar_days', 'hourlyDivisor': 208, 'payDay': 25, 'rounding': 'half_up_rupee',
-                        'separateApprover': True, 'encashmentDivisor': 'fixed_30'}),
+                        'separateApprover': True, 'encashmentDivisor': 'bs_days'}),
     ('payslip.policy', {'numerals': 'latin'}),
     ('time.policy', {'enabled': True, 'requireProject': False, 'roundingStep': 0, 'roundingMode': 'nearest',
                      'fridayReminder': True, 'autoStopHours': 12}),
@@ -71,10 +71,6 @@ _LEAVE_FIELDS = ('code', 'name_en', 'name_ne', 'paid', 'statutory', 'accrual_bas
 EVENT_DAYS = {'MATERNITY': 60, 'PATERNITY': 15, 'MOURNING': 13}
 # Home and sick leave can be taken by the hour from the start (HR can switch it off; re-seeding never turns it back on).
 HOURLY = ('HOME', 'SICK')
-# Encashment caps as RigoHR's leave rules hold them at HKU (PR-6): Annual (home) leave carries 90, pays 20 at year end
-# and 90 on leaving; sick leave 45, 45 and 45; carry forward first.
-ENCASH_CAPS = {'HOME': {'carry_forward_cap': 90, 'year_end_encash_cap': 20, 'separation_encash_cap': 90},
-               'SICK': {'carry_forward_cap': 45, 'year_end_encash_cap': 45, 'separation_encash_cap': 45}}
 
 
 @transaction.atomic
@@ -84,7 +80,7 @@ def seed_defaults(company_id: str) -> dict[str, int]:
         row = dict(zip(_LEAVE_FIELDS, t))
         _, created = LeaveType.objects.get_or_create(
             company_id=company_id, code=row.pop('code'),
-            defaults={**row, 'sort_order': i, 'allow_hourly': t[0] in HOURLY, **ENCASH_CAPS.get(t[0], {})})
+            defaults={**row, 'sort_order': i, 'allow_hourly': t[0] in HOURLY})
         n += created
     for code, days in EVENT_DAYS.items():
         LeaveType.objects.for_company(company_id).filter(code=code, event_days__isnull=True).update(event_days=days)

@@ -97,6 +97,19 @@ def set_policy(company_id, **values):
             [json.dumps(values), company_id])
 
 
+# HKU's leave encashment as RigoHR holds it (live2/leave.md): "Fixed 30 days" on basic salary; Annual (home) leave
+# carries 90, pays 20 at year end and 90 on leaving; sick leave 45/45/45; carry forward first.
+HKU_CAPS = {'HOME': (90, 20, 90), 'SICK': (45, 45, 45)}
+
+
+def hku_encashment(company_id):
+    set_policy(company_id, encashmentDivisor='fixed_30')
+    for code, (carry, year_end, on_exit) in HKU_CAPS.items():
+        execute("""UPDATE leave_type SET carry_forward_cap = %s, year_end_encash_cap = %s, separation_encash_cap = %s,
+                   year_end_order = 'carry_first' WHERE company_id = %s AND code = %s""",
+                [carry, year_end, on_exit, company_id, code])
+
+
 def line(lines, code):
     return next((ln['amount'] for ln in lines if ln['code'] == code), None)
 

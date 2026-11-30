@@ -12,7 +12,7 @@ from decimal import Decimal
 
 import pytest
 
-from .helpers import attendance_for, execute, get, line, master_data, one, post, rows
+from .helpers import attendance_for, execute, get, hku_encashment, line, master_data, one, post, rows
 from .test_separation_flags import LWD, P6, lc, lock
 
 
@@ -27,6 +27,7 @@ def w(demo, login_as):
     attendance_for(demo['ram'], P6[2], LWD)
     pid = post(hr.token, '/periods', {'bsYear': P6[0], 'bsMonth': P6[1]}).body['period']['id']
     cid = demo['company_id']
+    hku_encashment(cid)
     home = str(one("SELECT id FROM leave_type WHERE company_id = %s AND code = 'HOME'", [cid])['id'])
     sick = str(one("SELECT id FROM leave_type WHERE company_id = %s AND code = 'SICK'", [cid])['id'])
     for t, days in ((home, 12), (sick, 5)):
