@@ -24,6 +24,7 @@ NAMED = {
     'view': ('visits', 'breaks'),
     'report': ('tax-deposit', 'retirement-deposit'),
     'name': ('spend', 'advances', 'pending-payment'),
+    'list': ('levels', 'business-units', 'locations'),      # people.listItems (components/people/ManagedLists.jsx)
 }
 
 

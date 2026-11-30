@@ -121,14 +121,16 @@ def test_the_csv_has_every_column_on_screen(w):
     assert 'exits-in-progress.csv' in res['Content-Disposition']
     rows = list(csv.DictReader(io.StringIO(res.content.decode('utf-8-sig'))))
     assert list(rows[0]) == ['Employee code', 'Employee', 'Branch', 'Department', 'Job title', 'Level', 'Job status', 'Type',
-                             'Reason', 'Last working day', 'Pay period', 'Pay month', 'Join date', 'Service', 'Age',
-                             'Requested on', 'Status', 'Settlement', 'Pay', 'Clearance', 'Assets held', 'Rehired']
+                             'Reason', 'Last working day (BS)', 'Last working day (AD)', 'Pay period', 'Pay month',
+                             'Join date (BS)', 'Join date (AD)', 'Service', 'Age', 'Requested on (BS)', 'Requested on (AD)',
+                             'Status', 'Settlement', 'Pay', 'Clearance', 'Assets held', 'Rehired (BS)', 'Rehired (AD)']
     assert len(rows) == 1
     row = rows[0]
     assert (row['Employee code'], row['Department'], row['Job status'], row['Type'], row['Pay period'], row['Status']) == (
         'E001', 'Packing', 'Contract', 'Resignation', 'Future', 'Serving notice')
     assert (row['Settlement'], row['Pay']) == ('Yes', 'Process pay')
-    assert row['Last working day'] != iso(w.future) and row['Last working day']   # in Bikram Sambat
+    # Each date in BS and in AD (reports/csv.py dual_dates).
+    assert row['Last working day (AD)'] == iso(w.future) and row['Last working day (BS)'] not in ('', iso(w.future))
     assert one("SELECT count(*) AS n FROM audit_log WHERE table_name = 'employee_exit' AND action = 'export'")['n'] == 1
     assert Api(w.sita).get('/lifecycle/exits.csv').status_code == 403
     assert Api(w.foreign_hr).get('/lifecycle/exits.csv', search='sita').content.decode('utf-8-sig').count('\n') == 1

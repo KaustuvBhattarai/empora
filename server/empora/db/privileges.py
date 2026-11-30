@@ -167,6 +167,20 @@ FULL: frozenset[str] = frozenset({
     # Professional licences (CH-12): the company's licence list (switched off, kept) and each person's licences
     # (removed by a date, kept).
     'licence_type', 'employee_licence',
+}) | frozenset({
+    # Attendance rules per employee (AT-10), the late penalty's monthly calculation (rewritten each time it is
+    # calculated) and manual monthly attendance (AT-16); the late check-in reminder's editable messages and its sends.
+    'employee_attendance_rule', 'late_penalty_run', 'late_penalty_line', 'manual_attendance_month',
+    'notification_template', 'reminder_batch',
+    # Overtime types and their automatic rules (OT-1, OT-2), edited and switched off by HR.
+    'ot_type', 'ot_auto_rule',
+    # Allowance types with employee requests, CIT requests and the monthly CIT plan, and insurance policies with their
+    # requests: requests are decided by a status change and kept; HR edits plans and policies.
+    'allowance_type', 'allowance_request', 'cit_change_request', 'cit_plan', 'insurance_policy',
+    # The defined pay matrix (a head's amount by level and grade) and pay shared between projects, edited by payroll.
+    'pay_matrix', 'project_allocation',
+    # Replacing an approver, mass career events with their rows, and the disciplinary ladder's dated steps.
+    'approver_change', 'career_batch', 'career_batch_row', 'disciplinary_step',
 })
 
 

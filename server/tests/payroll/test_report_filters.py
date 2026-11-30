@@ -58,7 +58,8 @@ def test_annual_tax_and_leave_liability_take_the_filters(w):  # noqa: F811
     execute("INSERT INTO leave_ledger (employee_id, leave_type_id, effective_date, delta_days, reason) VALUES (%s, %s, '2026-09-01', 10, 'allocation')",
             [demo['ram'], home['id']])
     r = get(w['hr'], '/reports/leave-liability', {'asOf': '2026-10-01', 'orgUnitId': ACCOUNTS}).body
-    assert any(x['leaveType'] == 'Home leave' and x['balance'] == '10.00' for x in r['rows'])
+    # Days to three places, as the leave encashment report (PR-6) writes them.
+    assert any(x['leaveType'] == 'Home leave' and x['balance'] == '10.000' for x in r['rows'])
     assert get(w['hr'], '/reports/leave-liability', {'asOf': '2026-10-01', 'orgUnitId': PLANT}).body['rows'] == []
     assert D(get(w['hr'], '/reports/leave-liability', {'asOf': '2026-10-01', 'employeeId': demo['sita']}).body['total']) == 0
 

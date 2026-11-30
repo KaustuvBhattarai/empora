@@ -163,8 +163,11 @@ def test_default_shift_goes_to_new_employees_from_their_join_date(call, demo, hr
     blocked = call('patch', f'/{regular}', {'archived': True})
     assert blocked.status_code == 409 and 'default' in blocked.json()['error']
 
-    emp = create_employee(hr_user, {'empCode': 'E900', 'nameEn': 'Hari Rai', 'joinDate': '2026-11-01'})
+    # Adding someone needs gender and date of birth (CH-2).
+    emp = create_employee(hr_user, {'empCode': 'E900', 'nameEn': 'Hari Rai', 'joinDate': '2026-11-01', 'gender': 'male',
+                                    'dob': '1990-05-01'})
     a = ShiftAssignment.objects.get(employee_id=emp)
     assert str(a.shift_id) == regular and a.valid.lower.isoformat() == '2026-11-01'
-    chosen = create_employee(hr_user, {'empCode': 'E901', 'nameEn': 'Gita Rai', 'joinDate': '2026-11-01', 'shiftId': other})
+    chosen = create_employee(hr_user, {'empCode': 'E901', 'nameEn': 'Gita Rai', 'joinDate': '2026-11-01', 'shiftId': other,
+                                       'gender': 'female', 'dob': '1992-03-01'})
     assert str(ShiftAssignment.objects.get(employee_id=chosen).shift_id) == other

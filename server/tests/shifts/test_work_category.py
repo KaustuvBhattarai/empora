@@ -8,7 +8,7 @@ from datetime import timedelta
 import pytest
 from django.test import Client
 
-from empora.core.bsdate import bs_label
+from empora.core.bsdate import bs_iso
 from empora.core.clock import npt_today
 from empora.db.models import EmployeeAssignment, OrgUnit
 from tests.support.sql import execute
@@ -89,9 +89,10 @@ def test_csv_download_with_bs_dates(call, demo):
     assert 'employee-work-category.csv' in r['Content-Disposition']
     text = r.content.decode('utf-8-sig')
     lines = text.strip().splitlines()
-    assert lines[0] == 'EID,Employee name,Branch,Department,Assigned shift,Shift type,Effective from'
+    # The date in BS and in AD, as every table download writes a date (reports/csv.py dual_dates).
+    assert lines[0] == 'EID,Employee name,Branch,Department,Assigned shift,Shift type,Effective from (BS),Effective from (AD)'
     assert any(line.startswith('E001,Sita Sharma,Head Office,,General 10-18 (GEN),Fixed hours,') for line in lines[1:])
-    assert bs_label('2026-01-01') in text
+    assert f"{bs_iso('2026-01-01')},2026-01-01" in text
     hist = hr('get', '/assignments', format='csv', history='1')
     assert 'employee-work-category-history.csv' in hist['Content-Disposition']
 

@@ -28,7 +28,13 @@ from dataclasses import dataclass, field
 from django.db import models
 from psycopg.types.range import Range
 
-from empora.db.models import (AdditionalResponsibility, AnnouncementAck, AppUser, AssetAssignment, BranchDeviceUser, CareerEvent, Company,
+from empora.db.models import (AdditionalResponsibility, AdvanceRequest, AllowanceRequest, AnnouncementAck, AppUser, ArrearsPaid,
+                              AssetAssignment, AttendanceCarry, AttendanceReopen, BranchDeviceUser, CareerBatchRow, CareerEvent,
+                              CitChangeRequest, CitPlan, Company, EducationFeeEntry, EmployeeAccess, EmployeeAttendanceRule,
+                              EmployeeBackground, EmployeeFacility, EmployeeLicence, EmployeeOnboarding, EmployeePayProfile,
+                              EmployeeProxy, EmployeeVehicle, ExitSettlement, FlexiSettlement, HeadAssignment, InsurancePolicy,
+                              LatePenaltyLine, LeaveAdjustmentRequest, ManualAttendanceMonth, PayChangeBatchRow,
+                              ProjectAllocation, RemoteAreaPosting, RemoteAssignment, SsfAdditional, SsfAdditionalRequest,
                               CompanyMembership, CrewMember, DeviceUserMap, DisciplinaryCase, Employee,
                               DonationEntry, EmployeeAssignment, EmployeeBadge, EmployeeConfirmation, EmployeeDocument,
                               EmployeeExit, EmployeeFieldHistory, EmployeeTempAssignment, EngageComment, EngagePref,
@@ -115,6 +121,19 @@ SECTIONS: tuple[Section, ...] = (
     S('letterRequests', LetterRequest, 'employee'),
     S('profileChangeRequests', ProfileChangeRequest, 'employee'),
     S('assets', AssetAssignment, 'employee'),
+    # Records added with the Rigo parity work: education and training beyond education and experience, licences,
+    # facilities and vehicles, head appointments, access to company systems, who may act for the person, the
+    # self-onboarding steps, rows of mass career events, and remote-area postings.
+    S('educationAndTraining', EmployeeBackground, 'employee'),
+    S('licences', EmployeeLicence, 'employee'),
+    S('facilities', EmployeeFacility, 'employee'),
+    S('vehicles', EmployeeVehicle, 'employee'),
+    S('headAppointments', HeadAssignment, 'employee'),
+    S('systemAccess', EmployeeAccess, 'employee'),
+    S('accessAuthority', EmployeeProxy, 'employee'),             # who may act for the person, never the colleague's id
+    S('selfOnboarding', EmployeeOnboarding, 'employee'),
+    S('massCareerEvents', CareerBatchRow, 'employee'),
+    S('remoteAreaPostings', RemoteAreaPosting, 'employee'),
     # Time and attendance
     S('shiftAssignments', ShiftAssignment, 'employee'),
     S('roster', Roster, 'employee'),
@@ -143,6 +162,15 @@ SECTIONS: tuple[Section, ...] = (
     S('punchPhotos', PunchPhoto, 'employee'),                      # when and how big; the photo is viewed in the app
     S('quarantinedPunches', PunchQuarantine, 'employee'),
     S('latePenalties', LatePenalty, 'employee'),
+    S('latePenaltyCalculations', LatePenaltyLine, 'employee'),
+    S('attendanceRules', EmployeeAttendanceRule, 'employee'),
+    S('remoteWork', RemoteAssignment, 'employee'),
+    S('manualAttendanceMonths', ManualAttendanceMonth, 'employee'),
+    S('flexiSettlements', FlexiSettlement, 'employee'),
+    S('attendanceCarried', AttendanceCarry, 'employee'),
+    S('attendanceReopened', AttendanceReopen, 'employee'),
+    S('leaveAdjustmentRequests', LeaveAdjustmentRequest, 'employee'),
+    S('allowanceRequests', AllowanceRequest, 'employee'),
     S('overtimeSlips', OtSlip, 'employee'),
     S('shiftSwapsRequested', ShiftSwap, 'requester'),
     S('shiftSwapsAsked', ShiftSwap, 'colleague'),
@@ -162,6 +190,19 @@ SECTIONS: tuple[Section, ...] = (
     S('salaryLines', SalaryAssignmentLine, 'employee'),           # heads given to the person alone (PS-8)
     S('payStops', PayStop, 'employee'),                           # pay stopped and resumed (PP-5)
     S('loans', Loan, 'employee'),
+    S('advanceRequests', AdvanceRequest, 'employee'),
+    # Accounts & Tax: the second bank account's number is encrypted and left out; its last four digits go in.
+    S('payProfile', EmployeePayProfile, 'employee'),
+    S('payChangeBatchRows', PayChangeBatchRow, 'employee'),
+    S('arrearsPaid', ArrearsPaid, 'employee'),
+    S('projectAllocations', ProjectAllocation, 'employee'),
+    S('citPlans', CitPlan, 'employee'),
+    S('citChangeRequests', CitChangeRequest, 'employee'),
+    S('additionalSsf', SsfAdditional, 'employee'),
+    S('additionalSsfRequests', SsfAdditionalRequest, 'employee'),
+    S('educationFees', EducationFeeEntry, 'employee'),
+    S('insurancePolicies', InsurancePolicy, 'employee'),
+    S('exitSettlements', ExitSettlement, 'employee'),
     S('ledgerCodes', EmployeeLedgerCode, 'employee'),           # the person's sub-ledger code in the salary voucher
     S('taxDeclarations', TaxDeclaration, 'employee'),
     S('taxDeclarationRequests', TaxDeclarationRequest, 'employee'),
@@ -239,6 +280,9 @@ EXCLUDED: dict[str, str] = {
     'perf_review.manager_employee': "Reviews this employee wrote as a manager: the other person's records.",
     'perf_peer.reviewer_employee': 'Peer reviews this employee wrote about colleagues: about them.',
     'recompute_queue.employee': 'An internal queue of days waiting to be recalculated, kept for minutes.',
+    'disciplinary_case.reported_by': 'Cases this employee reported about a colleague: the colleague\'s records.',
+    'employee_proxy.proxy_employee': 'Acting for a colleague (access authority): an arrangement made in a work role; it '
+                                     "is in the colleague's export.",
     'import_row.employee': 'Lines of a data import HR ran (the sheet as uploaded): the values they set are in the '
                            'employee record and its field history, which are exported.',
 }

@@ -105,8 +105,9 @@ def test_both_lists_in_the_report_builder(w, a):
     hr.post(f'/lifecycle/employees/{w.sita_id}/vehicles', {'type': 'scooter', 'brand': 'Yamaha', 'number': 'Ga 1 Pa 11'})
     keys = {d['key'] for d in hr.get('/reports/adhoc/datasets').json()['datasets']}
     assert {'facilities', 'vehicles'} <= keys
+    # Each builder row carries the person's id (hidden) to open their record.
     f = hr.post('/reports/adhoc/run', {'dataset': 'facilities', 'columns': ['emp_code', 'facility', 'current']}).json()
-    assert f['rows'] == [{'emp_code': 'E001', 'facility': 'Staff quarters', 'current': True}]
+    assert f['rows'] == [{'emp_code': 'E001', 'facility': 'Staff quarters', 'current': True, 'employee_id': str(w.sita_id)}]
     v = hr.post('/reports/adhoc/run', {'dataset': 'vehicles', 'columns': ['emp_code', 'vehicle_type', 'number']}).json()
-    assert v['rows'] == [{'emp_code': 'E001', 'vehicle_type': 'Scooter', 'number': 'Ga 1 Pa 11'}]
+    assert v['rows'] == [{'emp_code': 'E001', 'vehicle_type': 'Scooter', 'number': 'Ga 1 Pa 11', 'employee_id': str(w.sita_id)}]
     assert a['sita'].post('/reports/adhoc/run', {'dataset': 'vehicles', 'columns': ['number']}).status_code == 403

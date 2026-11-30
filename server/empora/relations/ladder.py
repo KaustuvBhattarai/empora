@@ -75,7 +75,7 @@ def steps_of(company_id: str, case_id: str) -> list[dict]:
     """The case's steps, oldest first, for HR."""
     from .services import dec_text
     ladder = ladder_of(company_id)
-    rows = (DisciplinaryStep.objects.for_company(company_id).filter(case_id=case_id).order_by('step_date', 'created_at')
+    rows = (DisciplinaryStep.objects.for_company(company_id).filter(case_id=case_id).order_by('step_date', 'created_at', 'id')
             .values('id', 'kind', 'level', 'stage_id', 'step_date', 'effective_from', 'effective_to', 'by_text', 'delivery',
                     'note_enc', 'file_id', 'created_at', stage_name=F('stage__name'), stage_effect=F('stage__effect'),
                     file_name=F('file__filename'), created_by_name=F('created_by__name')))
