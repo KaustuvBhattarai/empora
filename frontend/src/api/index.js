@@ -295,6 +295,7 @@ export const payroll = {
   runAbsence: (id, state) => get(`/payroll/runs/${id}/absence`, { state }),
   runAbsenceDays: (id, employeeId) => get(`/payroll/runs/${id}/absence/${employeeId}`),
   runOvertime: (id, state) => get(`/payroll/runs/${id}/overtime`, { state }),
+  runSummary: (id) => get(`/payroll/runs/${id}/summary`),
   importSsfAdditional: (csv) => post('/payroll/ssf-additional/import', { csv }),
   /** The signed-in employee's additional SSF and requests; a request starts, changes or stops it (amount 0). */
   mySsfRequests: () => get('/me/ssf-requests'),

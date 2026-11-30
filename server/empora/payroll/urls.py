@@ -54,6 +54,7 @@ urlpatterns = [
     path(P + 'runs/<str:id>/absence', r.run_absence, name='api_run_absence'),
     path(P + 'runs/<str:id>/absence/<str:employee_id>', r.run_absence_days, name='api_run_absence_days'),
     path(P + 'runs/<str:id>/overtime', r.run_overtime, name='api_run_overtime'),
+    path(P + 'runs/<str:id>/summary', r.run_summary_view, name='api_run_summary'),
     path(P + 'runs/<str:id>/payslips/<str:payslip_id>/calculation', r.run_calculation, name='api_run_calculation'),
     path(P + 'payslips', a.payslips, name='api_payslips'),
     path(P + 'payslips/<str:id>', a.payslip, name='api_payslip'),

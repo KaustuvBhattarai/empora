@@ -1,7 +1,7 @@
 """
 Pay run endpoints for the wizard's steps as Rigo shows them (docs/rigo-parity/07-payroll-processing.md): the review
-views and each payslip's calculation (PP-7), the inputs grid with its upload and template (PP-8), and the unpaid days and
-overtime lists (PP-9). Rules live in the domain modules.
+views and each payslip's calculation (PP-7), the inputs grid with its upload and template (PP-8), the unpaid days and
+overtime lists (PP-9), and the approver's month-on-month summary (PP-10). Rules live in the domain modules.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from empora.core.errors import BadRequestError
 from empora.core.validation import parse_uuid, plain, validate
 from empora.reports.csv import csv_response
 
-from . import input_grid, review, run_lists
+from . import input_grid, review, run_lists, run_summary
 from . import runs as svc
 from .api import AUTH, JSON, PAYROLL, _body, _query
 from .services import require_payroll
@@ -164,3 +164,15 @@ def run_overtime(request, id):
     # GET /payroll/runs/:id/overtime?state=to_pay|posted|waiting.
     cid, run = _run(request, id)
     return Response(run_lists.overtime(cid, run, _state(request, ('to_pay', 'posted', 'waiting'))))
+
+
+# ---------------------------------------------------------------- the approver's summary (PP-10)
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_summary_view(request, id):
+    # GET /payroll/runs/:id/summary: each head this month and last, and the counts with their people.
+    cid, run = _run(request, id)
+    return Response(run_summary.summary(cid, run))

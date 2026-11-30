@@ -54,6 +54,7 @@ import { PayChangesCard } from '../../components/pay/PayChangesCard';
 import { RunReview } from '../../components/pay/RunReview';
 import { RunInputsGrid } from '../../components/pay/RunInputsGrid';
 import { RunAttendanceLists } from '../../components/pay/RunAttendanceLists';
+import { RunSummary } from '../../components/pay/RunSummary';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { SalarySheet } from './SalarySheet';
@@ -774,6 +775,7 @@ export default function RunWizardPage() {
           <SectionTitle hint="HR signs off the totals, then locks the run. Locking freezes the payslips and makes attendance for the period read-only; later corrections go in a supplementary run.">
             Approve and lock
           </SectionTitle>
+          {run.computed_at ? <RunSummary runId={id} refreshKey={run.computed_at} /> : null}
           <StatStrip stats={summary} />
           {run.approved_at ? (
             <Alert variant="light" color="green" icon={<IconCircleCheck {...ICON} />} title="Approved">
