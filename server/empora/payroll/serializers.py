@@ -91,6 +91,13 @@ def is_url(v: str) -> bool:
 
 # ---------------------------------------------------------------- rules, components, structures, assignments
 
+class ComponentsQueryIn(serializers.Serializer):
+    """Rigo's Incomes and Deductions list (PS-16): by type, Active or Archived, and a search over code and name."""
+    type = serializers.ChoiceField(COMPONENT_TYPES, required=False)
+    active = serializers.BooleanField(required=False, allow_null=True, default=None)
+    q = text(max=60, trim=True, required=False)
+
+
 class RulesQueryIn(serializers.Serializer):
     key = text(required=False)
     asOf = IsoDateField(required=False)

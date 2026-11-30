@@ -123,6 +123,11 @@ class EmployeeInput(TypedDict):
     # Income tax (PS-6; service inputs): 'slab' (default), 'flat' at flatTaxRate of the month's taxable pay, or 'none'.
     taxMode: NotRequired[Literal['slab', 'flat', 'none']]
     flatTaxRate: NotRequired[str | None]
+    # Eligible statuses (PS-16; service inputs): the worker category's name, the level's name and the employment type,
+    # for conditions such as worker_category == 'Permanent'.
+    workerCategory: NotRequired[str | None]
+    level: NotRequired[str | None]
+    employmentType: NotRequired[str | None]
 
 
 class PeriodInput(TypedDict):

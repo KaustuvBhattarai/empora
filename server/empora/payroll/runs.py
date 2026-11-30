@@ -243,6 +243,7 @@ def run_placements(company_id: str, emps: list[dict], end_ad: str) -> dict[str, 
                     'costCentreId': p['cost_centre_id'], 'costCentreCode': c[0] if c else None, 'costCentreName': c[1] if c else None,
                     'costCentreSource': p['cost_centre_source'], 'workerCategoryId': p['worker_category_id'],
                     'workerCategory': k[1] if k else None, 'engagementType': p['engagement_type'],
+                    'employmentType': p.get('employment_type'),
                     'contractorId': p['contractor_id'], 'contractor': s[1] if s else None,
                     'designation': job.get(eid, (None, None))[0], 'jobLevel': job.get(eid, (None, None))[1]}
     return out
@@ -1066,7 +1067,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                         'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
                         'festivalMonth': fr['month'] if fr and carries_salary and not is_final else emp['festival_month'],
                         'taxMode': emp.get('tax_mode') or 'slab',
-                        'flatTaxRate': None if emp.get('flat_tax_rate') is None else str(emp['flat_tax_rate'])}
+                        'flatTaxRate': None if emp.get('flat_tax_rate') is None else str(emp['flat_tax_rate']),
+                        # Eligible statuses (PS-16): where the person worked on the period's last employed day.
+                        'workerCategory': (placed.get(emp['id']) or {}).get('workerCategory'),
+                        'level': (placed.get(emp['id']) or {}).get('jobLevel'),
+                        'employmentType': (placed.get(emp['id']) or {}).get('employmentType')}
             ot_text = to_fixed(ot_hours, 2) if run['run_type'] in OT_RUNS else '0'
             if carries_salary:
                 # employedDays lets the engine prorate a joiner's or leaver's month correctly on the 26-day basis

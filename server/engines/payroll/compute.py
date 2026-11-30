@@ -265,6 +265,9 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         'months_in_service': D(nullish(months_of_service, 12)), 'is_female': employee['gender'] == 'female',
         'regime': employee['regime'], 'bs_month': D(period['bsMonth']), 'fiscal_year': D(period['fiscalYearStart']),
         'wage_rate': wage_rate, 'wage_units': wage_units,
+        # Eligible statuses (PS-16): a condition may test the worker category, the level and the employment type.
+        'worker_category': employee.get('workerCategory') or '', 'level': employee.get('level') or '',
+        'employment_type': employee.get('employmentType') or '',
     }
 
     def set_var(code: str, v: Decimal) -> None:

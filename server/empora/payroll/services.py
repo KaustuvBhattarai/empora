@@ -35,7 +35,7 @@ from .payslip_html import render_payslip_html
 from .queries import department_on, sum_of
 from .rules import STATUTORY_KEYS, rules_in_force
 from .salary_sheet import salary_sheet, ssf_sheet_csv
-from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, BonusRunIn, ComponentIn, ComponentPatchIn, ComputeIn,
+from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, BonusRunIn, ComponentIn, ComponentPatchIn, ComponentsQueryIn, ComputeIn,
                           DeclarationIn, DeclarationQueryIn, DeclarationVerifyIn, EmployeeQueryIn, InputPatchIn, InputsIn, LoanIn,
                           LoanPatchIn, MarkIn, NoShiftQueryIn, PayslipsQueryIn, PeriodIn, ReasonIn, ReviewIn, RuleIn, RulesQueryIn, RunIn,
                           SheetQueryIn, StructureIn, StructurePatchIn, StructureVersionIn)
@@ -209,10 +209,41 @@ def components(company_id: str):
     return SalaryComponent.objects.for_company(company_id)
 
 
-def list_components(user: AuthUser) -> dict:
+# How a head is paid, as Rigo's list names it (PS-16): the engine's own heads are calculated; FESTIVAL follows the
+# festival rules; loan and advance recovery come from loans; a formula head is a percent head; heads paid by a one-time
+# input are variable; the rest are a fixed amount on the employee's salary.
+LOAN_CODES = frozenset({'LOAN', 'ADVANCE'})
+
+
+def component_method(c: dict) -> str:
+    code = c['code']
+    if code == 'FESTIVAL':
+        return 'festival'
+    if code in LOAN_CODES:
+        return 'loan'
+    if c.get('statutory') or (code in BUILTIN and code not in ONE_TIME_BUILTIN) or c['type'] == 'statistical':
+        return 'calculated'
+    if c.get('formula'):
+        return 'percent'
+    if code in ONE_OFF or code in ONE_TIME_BUILTIN or c.get('tax_treatment') == 'one_time':
+        return 'variable'
+    return 'fixed'
+
+
+def list_components(user: AuthUser, query: dict | None = None) -> dict:
+    """Every head, or with `type`, `active` (true: Active, false: Archived) and `q` (code or name), Rigo's filtered list.
+    Each head carries its display method."""
     require_payroll(user)
-    r = components(_cid(user)).order_by('sort_order', 'code').values(*COMPONENT_FIELDS)
-    return {'components': [strs(c, 'company_id') for c in r]}
+    q = plain(validate(ComponentsQueryIn, query or {}))
+    qs = components(_cid(user))
+    if q.get('type'):
+        qs = qs.filter(type=q['type'])
+    if q.get('active') is not None:
+        qs = qs.filter(active=q['active'])
+    if q.get('q'):
+        qs = qs.filter(Q(code__icontains=q['q']) | Q(name_en__icontains=q['q']) | Q(name_ne__icontains=q['q']))
+    r = qs.order_by('sort_order', 'code').values(*COMPONENT_FIELDS)
+    return {'components': [{**strs(c, 'company_id'), 'method': component_method(c)} for c in r]}
 
 
 _MISSING = object()

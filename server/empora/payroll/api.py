@@ -99,7 +99,7 @@ def rule_approve(request, id):
 def components(request):
     if request.method == 'POST':
         return _created(services.create_component(request.user, _body(request)))
-    return Response(services.list_components(request.user))
+    return Response(services.list_components(request.user, _query(request)))
 
 
 @extend_schema(request=s.ComponentPatchIn, responses=dict)
