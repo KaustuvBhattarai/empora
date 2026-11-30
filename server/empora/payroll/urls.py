@@ -20,6 +20,7 @@ urlpatterns = [
     path(P + 'loans', a.loans, name='api_loans'),
     path(P + 'loans/<str:id>', a.loan, name='api_loan'),
     path(P + 'periods', a.periods, name='api_periods'),
+    path(P + 'periods/next', a.period_next, name='api_period_next'),
     path(P + 'runs', a.runs, name='api_runs'),
     path(P + 'runs/bonus', a.bonus_run, name='api_bonus_run'),
     path(P + 'runs/<str:id>', a.run, name='api_run'),

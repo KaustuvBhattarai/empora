@@ -264,6 +264,15 @@ def periods(request):
     return Response(services.list_periods(request.user))
 
 
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def period_next(request):
+    # The month "Start next month" opens, and whether the period before it is closed (PP-2).
+    return Response(services.next_period(request.user))
+
+
 @extend_schema(methods=['POST'], request=s.RunIn, responses={201: dict})
 @extend_schema(methods=['GET'], responses=dict, operation_id='api_v1_payroll_runs_list')
 @api_view(['GET', 'POST'])

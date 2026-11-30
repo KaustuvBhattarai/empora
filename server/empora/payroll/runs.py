@@ -34,7 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, settlement
+from . import completeness, period_order, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -413,6 +413,10 @@ def preflight(company_id: str, run: dict) -> dict:
         warnings.append({'code': 'not_paid_through_payroll', 'count': len(left_out),
                          'employees': [f'{code}: {why}' for code, why in sorted(left_out.items())],
                          'message': 'Contract labour, contract workers and worker categories not paid through payroll are not in this run'})
+    # Two runs of one month count each other's tax only once one of them is locked (PP-2).
+    open_other = period_order.open_runs_warning(company_id, run)
+    if open_other:
+        warnings.append(open_other)
 
     unlocked = days.filter(locked_at__isnull=True).count()
     if unlocked > 0 and run['run_type'] == RunType.REGULAR:
@@ -1510,6 +1514,8 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
             settlement.assert_settlement_lockable(company_id, run)
             settlement.assert_balances_unchanged(run_id)
         _assert_overtime_unchanged(run_id)
+        # Another run of the month locked since this one was calculated: its tax did not count that run (PP-2).
+        period_order.assert_no_later_lock(company_id, run)
         # Conditional: two people locking (or one locking while another reopens) cannot both act (SEC-A-22).
         if not runs(company_id).filter(pk=run_id, status=RunStatus.APPROVED).update(status=RunStatus.LOCKED, locked_at=Now()):
             raise ConflictError('the run changed meanwhile; reload it')

@@ -262,6 +262,8 @@ export const payroll = {
   /** A projected BS month needs projectedOverride {reason} (audited); without it the server answers 409. */
   createPeriod: (bsYear, bsMonth, projectedOverride) =>
     post('/payroll/periods', projectedOverride ? { bsYear, bsMonth, projectedOverride } : { bsYear, bsMonth }),
+  /** The month "Start next month" opens: {bsYear, bsMonth, label, ready, reason, runId?, first?}. */
+  nextPeriod: () => get('/payroll/periods/next'),
   runs: () => get('/payroll/runs'),
   createRun: (b) => post('/payroll/runs', b),
   bonusRun: (b) => post('/payroll/runs/bonus', b),
