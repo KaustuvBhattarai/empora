@@ -13,7 +13,7 @@ from django.db.backends.postgresql.psycopg_any import DateRange
 from django.db.models import Exists, F, OuterRef, Sum
 from django.db.models.functions import Coalesce
 
-from engines.attendance import DAY_MIN, MIN_MS, Punch, Shift, ShortLeaveWindow, local_midnight_ms
+from engines.attendance import DAY_MIN, MIN_MS, Punch, Shift, ShortLeaveWindow, local_midnight_ms, parse_hhmm
 
 from empora.core.settings_store import get_setting
 from empora.db.models import (
@@ -117,6 +117,28 @@ def to_shift(r: dict) -> Shift:
 def get_shift(shift_id: str) -> Shift | None:
     s = ShiftRow.objects.filter(pk=shift_id).values(*SHIFT_FIELDS).first()
     return to_shift(s) if s else None
+
+
+def middle_of_shift(start: str, end: str) -> str:
+    """'HH:MM' halfway through a shift (rounded down to the minute); a shift whose end is not after its start runs
+    past midnight."""
+    a, b = parse_hhmm(start), parse_hhmm(end)
+    span = b - a if b > a else b + DAY_MIN - a
+    m = (a + span // 2) % DAY_MIN
+    return f'{m // 60:02d}:{m % 60:02d}'
+
+
+def cutoff_or_middle(cutoff, shift: Shift) -> str:
+    """The shift's half-day leave cut-off as 'HH:MM', or the middle of the shift when none is set (AT-2)."""
+    if cutoff is None:
+        return middle_of_shift(shift.start, shift.end)
+    return _hm(cutoff) if isinstance(cutoff, time) else str(cutoff)[:5]
+
+
+def half_day_cutoff(shift: Shift) -> str:
+    """Where a half-day leave splits this shift ('HH:MM'). Tenancy: the shift the recompute resolved for the employee."""
+    cutoff = ShiftRow.objects.filter(pk=shift.id).values_list('half_day_cutoff', flat=True).first() if shift.id else None
+    return cutoff_or_middle(cutoff, shift)
 
 
 def resolve_shift(employee_id: str, local_date: str) -> Shift | None:
@@ -275,6 +297,8 @@ class DayInputs:
     weekly_off: bool = False
     # A roster "Off" day without any shift to measure it with (DayContext.rest_day).
     rest_day: bool = False
+    # On a half-day leave day: where the leave splits the shift (DayContext.half_day_cutoff); None on other days.
+    half_day_cutoff: str | None = None
 
 
 def _in_range(rng, d: str) -> bool:
@@ -316,7 +340,9 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
                   .values('employee_id', 'local_date', 'status', 'late_min', 'ot_min'))
     holidays = holiday_map(company_id, [{'id': e['id'], 'gender': e.get('gender')} for e in employees], lo, hi)
     shift_ids = {str(x['shift_id']) for x in regs + roster + sa if x.get('shift_id')}
-    shifts = {str(r['id']): to_shift(r) for r in ShiftRow.objects.filter(pk__in=shift_ids).values(*SHIFT_FIELDS)}
+    shift_rows = list(ShiftRow.objects.filter(pk__in=shift_ids).values(*SHIFT_FIELDS, 'half_day_cutoff'))
+    shifts = {str(r['id']): to_shift(r) for r in shift_rows}
+    cutoffs = {str(r['id']): r['half_day_cutoff'] for r in shift_rows}
 
     def key(e, d):
         return f'{e}|{d}'
@@ -367,11 +393,14 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
                     week += (stored_by.get(key(eid, wd)) or {}).get('ot_min') or 0
             lo_ms = local_midnight_ms(d) - DAY_MIN * MIN_MS
             hi_ms = local_midnight_ms(d) + 3 * DAY_MIN * MIN_MS
+            shift = shifts.get(str(shift_id)) if shift_id else None
             out[k] = DayInputs(
-                shift=shifts.get(str(shift_id)) if shift_id else None,
+                shift=shift,
                 punches=[p for p in allp if lo_ms <= p.at < hi_ms],
                 holiday=any(h['applies'] for h in holidays.get((eid, d), ())),
                 leave=cover, wfh=k in wfh_reg, ot_preapproved_min=(ot_by.get(k) or {}).get('approved_min'),
                 ot_minutes_this_week=week, stored=stored_by.get(k), short_leave=short,
-                weekly_off=is_weekly_off(d, e.get('weekly_off_days'), cell), rest_day=cell is None and not shift_id)
+                weekly_off=is_weekly_off(d, e.get('weekly_off_days'), cell), rest_day=cell is None and not shift_id,
+                half_day_cutoff=(cutoff_or_middle(cutoffs.get(str(shift_id)), shift)
+                                 if shift and cover in ('first_half', 'second_half') else None))
     return out

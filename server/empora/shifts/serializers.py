@@ -69,6 +69,8 @@ class ShiftIn(serializers.Serializer):
     pairingMode = serializers.ChoiceField(Shift.PairingMode.values, default=Shift.PairingMode.ALTERNATING)
     roundingMin = _minutes(60, 0)
     roundingDirection = serializers.ChoiceField(Shift.RoundingDirection.values, default=Shift.RoundingDirection.NEAREST)
+    # RigoHR "Half day leave cut-off": where a half-day leave splits the shift; null = the middle of the shift (AT-2).
+    halfDayCutoff = HhmmField(required=False, allow_null=True)
 
 
 class _KeywordFields(serializers.Serializer):

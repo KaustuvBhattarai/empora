@@ -9,6 +9,7 @@ import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { minutesToHm, todayNpt } from '../../lib/format';
+import { cutoffInsideShift, middleOfShift } from '../../lib/shiftHours';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -32,6 +33,7 @@ const blank = {
   pairingMode: 'alternating',
   roundingMin: 0,
   roundingDirection: 'nearest',
+  halfDayCutoff: '',
 };
 
 const toForm = (s) => ({
@@ -51,6 +53,7 @@ const toForm = (s) => ({
   pairingMode: s.pairing_mode,
   roundingMin: s.rounding_min,
   roundingDirection: s.rounding_direction,
+  halfDayCutoff: s.half_day_cutoff ?? '',
 });
 
 export default function ShiftsPage() {
@@ -67,7 +70,9 @@ export default function ShiftsPage() {
     if (!edit) return;
     setBusy(true);
     try {
-      const { id, ...body } = edit;
+      const { id, ...form } = edit;
+      // An empty cut-off means the middle of the shift.
+      const body = { ...form, halfDayCutoff: form.halfDayCutoff || null };
       if (id) await shiftApi.update(id, body);
       else await shiftApi.create(body);
       toast.ok('Shift saved.');
@@ -147,6 +152,16 @@ export default function ShiftsPage() {
               render: (s) => (
                 <Text size="sm" c="dimmed" className="num">
                   {minutesToHm(s.half_day_threshold_min)} / {minutesToHm(s.absent_threshold_min)}
+                </Text>
+              ),
+            },
+            {
+              key: 'cut',
+              header: 'Half-day leave cut-off',
+              render: (s) => (
+                <Text size="sm" c="dimmed" className="num">
+                  {s.half_day_cutoff_in_use ?? '—'}
+                  {s.half_day_cutoff ? '' : ' (middle)'}
                 </Text>
               ),
             },
@@ -241,6 +256,14 @@ export default function ShiftsPage() {
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <NumberInput label="Half day if worked under" {...n('halfDayThresholdMin')} />
                 <NumberInput label="Absent if worked under" {...n('absentThresholdMin')} />
+                <TextInput
+                  label="Half-day leave cut-off"
+                  placeholder={middleOfShift(edit.start, edit.end) ?? 'HH:MM'}
+                  description={`Where a half-day leave splits the shift. Empty uses the middle (${middleOfShift(edit.start, edit.end) ?? '—'}).`}
+                  value={edit.halfDayCutoff}
+                  error={cutoffInsideShift(edit.start, edit.end, edit.halfDayCutoff) ? null : 'Must fall inside the shift'}
+                  onChange={(e) => setEdit({ ...edit, halfDayCutoff: e.currentTarget.value })}
+                />
               </SimpleGrid>
             </div>
             <div>

@@ -27,7 +27,7 @@ from django.db.models.functions import Cast
 
 from engines.bs_calendar import weekday_of
 
-from empora.attendance.repo import latest_days
+from empora.attendance.repo import latest_days, middle_of_shift
 from empora.attendance.service import date_range, enqueue_recompute
 from empora.attendance.weekly_off import weekly_offs
 from empora.core.audit import audit
@@ -525,13 +525,16 @@ def work_category(user: AuthUser, query: dict | None = None):
 
 SHIFT_VALUES = ('id', 'code', 'name_en', 'name_ne', 'start', 'end', 'grace_in_min', 'grace_out_min', 'early_in_window_min',
                 'late_out_window_min', 'break_minutes', 'half_day_threshold_min', 'absent_threshold_min', 'pairing_mode',
-                'rounding_min', 'rounding_direction', 'crosses_midnight', 'assigned_employees')
+                'rounding_min', 'rounding_direction', 'crosses_midnight', 'assigned_employees', 'cutoff')
 
 _COLUMN_OF = [('code', 'code'), ('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('start', 'start_time'), ('end', 'end_time'),
               ('graceInMin', 'grace_in_min'), ('graceOutMin', 'grace_out_min'), ('earlyInWindowMin', 'early_in_window_min'),
               ('lateOutWindowMin', 'late_out_window_min'), ('breakMinutes', 'break_minutes'),
               ('halfDayThresholdMin', 'half_day_threshold_min'), ('absentThresholdMin', 'absent_threshold_min'),
-              ('pairingMode', 'pairing_mode'), ('roundingMin', 'rounding_min'), ('roundingDirection', 'rounding_direction')]
+              ('pairingMode', 'pairing_mode'), ('roundingMin', 'rounding_min'), ('roundingDirection', 'rounding_direction'),
+              ('halfDayCutoff', 'half_day_cutoff')]
+# Sent as null, these clear the column (the others keep it).
+_NULLABLE = ('nameNe', 'halfDayCutoff')
 
 
 def _shift_rows(company_id: str | None):
@@ -539,14 +542,36 @@ def _shift_rows(company_id: str | None):
     and how many people are on it today."""
     return (Shift.objects.for_company(company_id)
             .annotate(start=Cast('start_time', TextField()), end=Cast('end_time', TextField()),
+                      cutoff=Cast('half_day_cutoff', TextField()),
                       crosses_midnight=ExpressionWrapper(Q(end_time__lte=F('start_time')), output_field=BooleanField()),
                       assigned_employees=Count('shift_assignments', filter=Q(shift_assignments__valid__contains=npt_today())))
             .values(*SHIFT_VALUES))
 
 
 def _shift_row(r: dict) -> dict:
+    """The row with the half-day leave cut-off as set (`half_day_cutoff`, 'HH:MM' or null for the middle of the shift)
+    and as used (`half_day_cutoff_in_use`)."""
     r['id'] = str(r['id'])
+    cutoff = r.pop('cutoff', None)
+    r['half_day_cutoff'] = cutoff[:5] if cutoff else None
+    r['half_day_cutoff_in_use'] = r['half_day_cutoff'] or middle_of_shift(r['start'][:5], r['end'][:5])
     return r
+
+
+def _minute(hhmm: str) -> int:
+    h, m = hhmm[:5].split(':')
+    return int(h) * 60 + int(m)
+
+
+def check_cutoff(start: str, end: str, cutoff: str | None) -> None:
+    """A half-day leave cut-off must fall strictly inside the shift (after its start, before its end; a shift whose end
+    is not after its start runs past midnight)."""
+    if cutoff is None:
+        return
+    a, b, c = _minute(start), _minute(end), _minute(cutoff)
+    span = b - a if b > a else b + 1440 - a
+    if not 0 < (c - a) % 1440 < span:
+        raise BadRequestError(f'the half-day leave cut-off {cutoff[:5]} must fall inside the shift ({start[:5]} to {end[:5]})')
 
 
 def list_shifts(company_id: str | None) -> list[dict]:
@@ -569,9 +594,10 @@ def get_shift(user: AuthUser, shift_id: str) -> dict:
 def create_shift(user: AuthUser, body: dict) -> dict:
     _require_module(user, 'attendance')
     b = plain(validate(ShiftIn, body))
+    check_cutoff(b['start'], b['end'], b.get('halfDayCutoff'))
     with transaction.atomic():
-        s = Shift.objects.create(company_id=user.company_id, name_ne=b.get('nameNe'),
-                                 **{col: b[k] for k, col in _COLUMN_OF if k != 'nameNe'})
+        s = Shift.objects.create(company_id=user.company_id, **{col: b.get(k) for k, col in _COLUMN_OF if k in _NULLABLE},
+                                 **{col: b[k] for k, col in _COLUMN_OF if k not in _NULLABLE})
         audit('create', 'shift', actor_id=user.id, row_id=s.id, after=b)
     return {'id': str(s.id)}
 
@@ -585,7 +611,9 @@ def update_shift(user: AuthUser, shift_id: str, body: dict) -> dict:
         before = _shift_rows(user.company_id).filter(pk=sid).first()
         if not before:
             raise NotFoundError('shift not found')
-        changes = _changes(b, _COLUMN_OF)
+        cutoff = b['halfDayCutoff'] if 'halfDayCutoff' in b else (before['cutoff'] or None)
+        check_cutoff(b.get('start') or before['start'], b.get('end') or before['end'], cutoff)
+        changes = _changes(b, _COLUMN_OF, _NULLABLE)
         if changes:
             Shift.objects.filter(pk=sid).update(**changes)
         emps = list(ShiftAssignment.objects.for_company(user.company_id).filter(shift_id=sid, valid__contains=npt_today()).values_list('employee_id', flat=True))
