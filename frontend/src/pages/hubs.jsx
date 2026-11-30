@@ -31,6 +31,8 @@ const OpeningBalancesPage = lazy(() => import('./payroll/compliance/OpeningBalan
 const HeldPayPage = lazy(() => import('./payroll/compliance/HeldPayPage'));
 const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
 const SettingsPage = lazy(() => import('./hr/SettingsPage'));
+const DataImportPage = lazy(() => import('./hr/DataImportPage'));
+const PAY_IMPORT = ['pay'];
 const ShiftsPage = lazy(() => import('./hr/ShiftsPage'));
 const HolidaysPage = lazy(() => import('./hr/HolidaysPage'));
 const DevicesPage = lazy(() => import('./hr/DevicesPage'));
@@ -192,6 +194,7 @@ export function PayrollHub() {
         { path: '/payroll', element: <PayrollHubPage /> },
         { path: '/payroll/structures', element: <StructuresPage /> },
         { path: '/payroll/assignments', element: <AssignmentsPage /> },
+        { path: '/payroll/import', element: <DataImportPage only={PAY_IMPORT} /> },
         { path: '/payroll/allowances', element: <AllowanceRulesPage /> },
         { path: '/payroll/cost-centres', element: <CostCentreTotalsPage /> },
         { path: '/payroll/declarations', element: <DeclarationsPage /> },
@@ -220,6 +223,7 @@ export function SettingsHub() {
         { path: '/settings/approvals', element: <ApprovalFlowsPage /> },
         { path: '/settings/features', element: <FeaturesPage /> },
         { path: '/settings/setup', element: <SetupPage /> },
+        { path: '/settings/data-import', element: <DataImportPage /> },
         { path: '/settings/privacy', element: <PrivacyRetentionPage /> },
       ]}
     />

@@ -166,6 +166,36 @@ def assignment_history(request):
     return Response(services.assignment_history(request.user, _query(request)))
 
 
+@extend_schema(responses={200: str})
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def assignments_csv(request):
+    """The current salaries in the pay import's layout (docs/rigo-parity PS-7); the import's template filters apply."""
+    from empora.imports.service import export_pay_csv
+    name, body = export_pay_csv(request.user, _query(request))
+    return csv_download(name, body)
+
+
+@extend_schema(request={'text/csv': str, 'application/json': dict}, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def assignments_import(request):
+    """Many salaries at once (PS-7): CSV as a text/csv body or JSON {"csv": "..."}; ?dryRun=true checks only, ?reason=."""
+    from empora.imports.service import import_pay_csv
+    if (request.content_type or '').split(';')[0].strip() in ('text/csv', 'text/plain'):
+        text = request.body.decode('utf-8-sig', errors='replace')
+    else:
+        b = _body(request)
+        text = b.get('csv') if isinstance(b, dict) else None
+        text = text if isinstance(text, str) else None
+    code, body = import_pay_csv(request.user, text, _query(request))
+    return Response(body, status=code)
+
+
 # ---------------------------------------------------------------- declarations, loans, tax savings
 
 @extend_schema(methods=['GET'], parameters=[s.DeclarationQueryIn], responses=dict)

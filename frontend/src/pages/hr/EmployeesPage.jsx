@@ -1,21 +1,6 @@
-import {
-  Alert,
-  Button,
-  Code,
-  Group,
-  Input,
-  List,
-  Modal,
-  Pill,
-  SegmentedControl,
-  Select,
-  Stack,
-  Text,
-  Textarea,
-  TextInput,
-} from '@mantine/core';
+import { Button, Group, Input, Modal, Pill, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core';
 import { useDebouncedValue, useLocalStorage } from '@mantine/hooks';
-import { IconCheck, IconFilterOff, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react';
+import { IconFilterOff, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { employees as empApi } from '../../api';
@@ -95,33 +80,6 @@ export default function EmployeesPage() {
   const branches = structure.data?.branches ?? [];
   const [create, setCreate] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [imp, setImp] = useState(false);
-  const [csv, setCsv] = useState('');
-  const [impResult, setImpResult] = useState(null);
-  const [impBusy, setImpBusy] = useState(false);
-  const runImport = async (dryRun) => {
-    setImpBusy(true);
-    try {
-      const r = await empApi.importCsv(csv, dryRun);
-      setImpResult(r);
-      if (!dryRun) {
-        toast.ok(`${r.imported} employees imported.`);
-        await q.reload();
-      }
-    } catch (e) {
-      const err = e;
-      if (Array.isArray(err.details?.errors))
-        setImpResult({ imported: 0, ...(err.details.valid !== undefined ? { valid: err.details.valid } : {}), errors: err.details.errors });
-      else setImpResult({ imported: 0, errors: [{ row: 0, message: err.message }] });
-    } finally {
-      setImpBusy(false);
-    }
-  };
-  const closeImport = () => {
-    setImp(false);
-    setImpResult(null);
-  };
-
   const unitName = (id) => units.find((u) => u.id === id)?.name_en;
   const branchName = (id) => branches.find((b) => b.id === id)?.name_en;
   const hasChildren = (id) => units.some((u) => u.parent_id === id);
@@ -153,7 +111,6 @@ export default function EmployeesPage() {
 
   const rows = q.data?.employees ?? [];
   const total = q.data?.total ?? rows.length;
-  const errCount = impResult?.errors.length ?? 0;
   return (
     <Stack gap="md">
       <PageHeader
@@ -161,8 +118,8 @@ export default function EmployeesPage() {
         subtitle="Everyone on the payroll, with their code, role and status."
         actions={
           <>
-            <Button variant="default" leftSection={<IconUpload size={16} stroke={1.6} />} onClick={() => setImp(true)}>
-              Import CSV
+            <Button variant="default" leftSection={<IconUpload size={16} stroke={1.6} />} onClick={() => nav('/settings/data-import')}>
+              Import
             </Button>
             <Button leftSection={<IconPlus size={16} stroke={1.6} />} onClick={() => setCreate(true)}>
               Add employee
@@ -358,79 +315,6 @@ export default function EmployeesPage() {
             }
           }}
         />
-      </Modal>
-      <Modal opened={imp} onClose={closeImport} title="Import employees from CSV" size="lg" centered>
-        <Stack gap="sm">
-          <Text size="sm">
-            Paste a CSV with a header row. Required columns: <Code>emp_code</Code> and <Code>name_en</Code>.
-          </Text>
-          <Text size="xs" c="dimmed">
-            Optional columns: gender, dob, marital_status, join_date, designation, grade, phone, email, regime, ssf_id, pan, bank_code,
-            bank_branch, bank_account, ot_eligible. Dates use YYYY-MM-DD.
-          </Text>
-          <Textarea
-            value={csv}
-            onChange={(e) => {
-              setCsv(e.currentTarget.value);
-              setImpResult(null);
-            }}
-            autosize
-            minRows={6}
-            maxRows={14}
-            placeholder={'emp_code,name_en,join_date,designation,work_from_home\nE010,Hari Lal,2026-01-01,Accountant,yes'}
-            ff="monospace"
-            fz="xs"
-            aria-label="CSV contents"
-          />
-          {impResult ? (
-            errCount ? (
-              <Alert
-                color="red"
-                variant="light"
-                title={`${errCount} ${errCount === 1 ? 'row needs' : 'rows need'} fixing before you can import`}
-              >
-                <List size="xs" spacing={2}>
-                  {impResult.errors.slice(0, 20).map((e, i) => (
-                    <List.Item key={i}>
-                      {e.row ? `Row ${e.row}: ` : ''}
-                      {e.message}
-                    </List.Item>
-                  ))}
-                </List>
-                {errCount > 20 ? (
-                  <Text size="xs" c="dimmed" mt={4}>
-                    and {errCount - 20} more
-                  </Text>
-                ) : null}
-              </Alert>
-            ) : (
-              <Alert
-                color="green"
-                variant="light"
-                icon={<IconCheck size={16} stroke={1.6} />}
-                title={`${impResult.valid ?? impResult.imported} ${(impResult.valid ?? impResult.imported) === 1 ? 'row' : 'rows'} valid`}
-              />
-            )
-          ) : null}
-          <Group justify="space-between" wrap="wrap">
-            <Text size="xs" c="dimmed">
-              Check the file first. Nothing is saved until you import.
-            </Text>
-            <Group gap="xs">
-              <Button variant="default" loading={impBusy} disabled={!csv.trim()} onClick={() => runImport(true)}>
-                Check file
-              </Button>
-              <Button
-                leftSection={<IconUpload size={16} stroke={1.6} />}
-                loading={impBusy}
-                disabled={!csv.trim() || errCount > 0 || !impResult}
-                onClick={() => runImport(false)}
-              >
-                Import
-              </Button>
-            </Group>
-          </Group>
-        </Stack>
       </Modal>
     </Stack>
   );

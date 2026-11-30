@@ -804,6 +804,12 @@ export const SECTIONS = [
             keywords: ['salary', 'ctc', 'assignment', 'increment', 'revision'],
           },
           {
+            path: '/payroll/import',
+            label: 'Import salaries',
+            description: 'Salary structures and pay heads for many people at once, from a sheet.',
+            keywords: ['salary import', 'fixed income import', 'pay information', 'go-live', 'mass increment', 'bulk salary'],
+          },
+          {
             path: '/payroll/declarations',
             label: 'Tax declarations',
             description: 'Investment and insurance declarations that lower income tax.',
@@ -1114,6 +1120,12 @@ export const SECTIONS = [
             label: 'Features',
             description: 'Switch modules on or off for this company.',
             keywords: ['modules', 'switch on', 'switch off'],
+          },
+          {
+            path: '/settings/data-import',
+            label: 'Data import',
+            description: 'Employees, their account details and their pay from a spreadsheet: check every row, then import.',
+            keywords: ['import', 'upload', 'excel', 'xlsx', 'csv', 'basic info', 'account and codes', 'bulk', 'migration'],
           },
           {
             path: '/settings/setup',

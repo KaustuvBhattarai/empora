@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import io
 from datetime import date
+from decimal import Decimal
 
 from django.db import IntegrityError, transaction
 from django.db.backends.postgresql.psycopg_any import DateRange
@@ -39,7 +40,8 @@ PUBLIC_FIELDS = ('id', 'company_id', 'emp_code', 'name_en', 'name_ne', 'gender',
                  'ssf_id', 'pf_id', 'cit_id', 'bank_code', 'bank_branch', 'bank_account_last4', 'is_resident', 'remote_area_class',
                  'disability', 'festival_month', 'probation_end', 'created_at', 'has_pan', 'branch_id', 'org_unit_id',
                  'manager_id', 'employment_type', 'shift_id', 'worker_category_id', 'engagement_type', 'contractor_id',
-                 'alt_code', 'business_unit', 'cluster', 'work_location', 'job_level', 'job_level_since', 'functional_title')
+                 'alt_code', 'business_unit', 'cluster', 'work_location', 'job_level', 'job_level_since', 'functional_title',
+                 'contract_end', 'pay_mode', 'cit_code', 'cit_amount', 'cit_rate')
 _IDS = ('id', 'company_id', 'branch_id', 'org_unit_id', 'manager_id', 'shift_id', 'worker_category_id', 'contractor_id')
 
 # Specialist admins need the employee list and cards (not PAN, bank or edits) to do payroll and attendance work.
@@ -49,7 +51,8 @@ READ_ALL = ('payroll_admin', 'attendance_admin')
 # status, disability) go to HR and payroll, and to the employee themselves; managers and attendance admins read the
 # work fields of the list and the employee page.
 PERSONAL_FIELDS = frozenset({'dob', 'marital_status', 'disability', 'ssf_id', 'pf_id', 'cit_id', 'bank_code', 'bank_branch',
-                             'bank_account_last4', 'has_pan', 'regime', 'is_resident', 'remote_area_class', 'festival_month'})
+                             'bank_account_last4', 'has_pan', 'regime', 'is_resident', 'remote_area_class', 'festival_month',
+                             'pay_mode', 'cit_code', 'cit_amount', 'cit_rate'})
 PERSONAL_ROLES = ('hr', 'payroll_admin')
 
 
@@ -332,7 +335,6 @@ def _secrets(id_: str, b: dict) -> dict:
 
 def create_employee(user: AuthUser, body: dict) -> str:
     from empora.lifecycle.service import auto_start_onboarding
-    from empora.people.career import record_career_event
     _require_hr(user)
     company_id = company_id_of(user)
     b = clean_body(plain(validate(EmployeeIn, body)))
@@ -340,31 +342,49 @@ def create_employee(user: AuthUser, body: dict) -> str:
     if b.get('pan'):
         assert_pan_free(company_id, b['pan'])
     with transaction.atomic():
-        emp = Employee.objects.create(
-            company_id=company_id, emp_code=b['empCode'], name_en=b['nameEn'], name_ne=b.get('nameNe'), gender=b.get('gender'),
-            dob=b.get('dob'), marital_status=b.get('maritalStatus'), join_date=b.get('joinDate'), designation=b.get('designation'),
-            grade=b.get('grade'), phone=b.get('phone'), email=b.get('email'), ot_eligible=b.get('otEligible', True),
-            weekly_off_days=b.get('weeklyOffDays', [6]), regime=b.get('regime', Employee.Regime.SSF), ssf_id=b.get('ssfId'),
-            pf_id=b.get('pfId'), cit_id=b.get('citId'), bank_code=b.get('bankCode'), bank_branch=b.get('bankBranch'),
-            is_resident=b.get('isResident', True), remote_area_class=b.get('remoteAreaClass'), disability=b.get('disability', False),
-            festival_month=b.get('festivalMonth'), probation_end=b.get('probationEnd'), work_from_home=b.get('workFromHome', False),
-            **{col: b.get(k) for k, col in _MASTER_EXTRA})
-        id_ = str(emp.pk)
-        secrets = _secrets(id_, b)
-        if secrets:
-            Employee.objects.filter(pk=id_).update(**secrets)
-        frm = _d(b.get('joinDate')) or npt_today()
-        EmployeeAssignment.objects.create(employee_id=id_, valid=DateRange(frm, None), branch_id=b.get('branchId'),
-                                          org_unit_id=b.get('orgUnitId'), manager_id=b.get('managerId'),
-                                          employment_type=b.get('employmentType', EmployeeAssignment.EmploymentType.REGULAR))
-        if b.get('shiftId'):
-            ShiftAssignment.objects.create(employee_id=id_, shift_id=b['shiftId'], valid=DateRange(frm, None))
-        if b.get('designation'):
-            link_designation(id_)
-        details = {**({'designation': b['designation']} if b.get('designation') else {}), **({'grade': b['grade']} if b.get('grade') else {})}
-        record_career_event(company_id=company_id, employee_id=id_, kind='hire', effective_date=frm, details=details, actor_id=user.id)
+        id_ = insert_employee(company_id, b, actor_id=user.id)
         audit('create', 'employee', actor_id=user.id, row_id=id_, after=_audit_fields(b))
         auto_start_onboarding(company_id, id_, b.get('joinDate') or npt_today().isoformat(), user.id)
+    return id_
+
+
+# Fields of the record that the form, the import or both set when a person is added (beyond the ones named below).
+_CREATE_EXTRA = [('contractEnd', 'contract_end'), ('payMode', 'pay_mode'), ('citCode', 'cit_code'), ('citAmount', 'cit_amount'),
+                 ('citRate', 'cit_rate'), ('personalEmail', 'personal_email'), ('personalPhone', 'personal_phone'),
+                 ('workPhone', 'work_phone')]
+
+
+def insert_employee(company_id: str, b: dict, *, actor_id: str | None, exit_date: date | None = None) -> str:
+    """A new employee (create_employee and the basic-info import, empora.imports.basic): the record, PAN and bank account
+    encrypted, the first placement from the join date (branch, department, manager, employment type and worker
+    category), the shift, the designation linked to the catalogue and the hire event. `exit_date` adds someone who has
+    already left (kept for the record). Call inside a transaction; the caller audits."""
+    from empora.people.career import record_career_event
+    emp = Employee.objects.create(
+        company_id=company_id, emp_code=b['empCode'], name_en=b['nameEn'], name_ne=b.get('nameNe'), gender=b.get('gender'),
+        dob=b.get('dob'), marital_status=b.get('maritalStatus'), join_date=b.get('joinDate'), designation=b.get('designation'),
+        grade=b.get('grade'), phone=b.get('phone'), email=b.get('email'), ot_eligible=b.get('otEligible', True),
+        weekly_off_days=b.get('weeklyOffDays', [6]), regime=b.get('regime', Employee.Regime.SSF), ssf_id=b.get('ssfId'),
+        pf_id=b.get('pfId'), cit_id=b.get('citId'), bank_code=b.get('bankCode'), bank_branch=b.get('bankBranch'),
+        is_resident=b.get('isResident', True), remote_area_class=b.get('remoteAreaClass'), disability=b.get('disability', False),
+        festival_month=b.get('festivalMonth'), probation_end=b.get('probationEnd'), work_from_home=b.get('workFromHome', False),
+        **({'status': Employee.Status.EXITED, 'exit_date': exit_date} if exit_date else {}),
+        **{col: b.get(k) for k, col in (*_MASTER_EXTRA, *_CREATE_EXTRA) if b.get(k) is not None})
+    id_ = str(emp.pk)
+    secrets = _secrets(id_, b)
+    if secrets:
+        Employee.objects.filter(pk=id_).update(**secrets)
+    frm = _d(b.get('joinDate')) or npt_today()
+    EmployeeAssignment.objects.create(employee_id=id_, valid=DateRange(frm, None), branch_id=b.get('branchId'),
+                                      org_unit_id=b.get('orgUnitId'), manager_id=b.get('managerId'),
+                                      employment_type=b.get('employmentType') or EmployeeAssignment.EmploymentType.REGULAR,
+                                      worker_category_id=b.get('workerCategoryId'))
+    if b.get('shiftId'):
+        ShiftAssignment.objects.create(employee_id=id_, shift_id=b['shiftId'], valid=DateRange(frm, None))
+    if b.get('designation'):
+        link_designation(id_)
+    details = {**({'designation': b['designation']} if b.get('designation') else {}), **({'grade': b['grade']} if b.get('grade') else {})}
+    record_career_event(company_id=company_id, employee_id=id_, kind='hire', effective_date=frm, details=details, actor_id=actor_id)
     return id_
 
 
@@ -374,7 +394,8 @@ _PATCH_MAP = [
     ('otEligible', 'ot_eligible'), ('workFromHome', 'work_from_home'), ('weeklyOffDays', 'weekly_off_days'), ('regime', 'regime'),
     ('ssfId', 'ssf_id'), ('pfId', 'pf_id'), ('citId', 'cit_id'), ('bankCode', 'bank_code'), ('bankBranch', 'bank_branch'),
     ('isResident', 'is_resident'), ('remoteAreaClass', 'remote_area_class'), ('disability', 'disability'), ('festivalMonth', 'festival_month'),
-    ('probationEnd', 'probation_end'),
+    ('probationEnd', 'probation_end'), ('payMode', 'pay_mode'), ('citCode', 'cit_code'), ('citAmount', 'cit_amount'),
+    ('citRate', 'cit_rate'),
 ]
 # Group structure and the second employee number: set on the form and in the CSV import, edited like any other field.
 _MASTER_EXTRA = [
@@ -401,11 +422,16 @@ def _norm(v) -> str | None:
 
 # Optional text and choice fields: an empty string clears them, as null does (audit 04 §13 A2).
 _CLEARABLE = ('nameNe', 'designation', 'grade', 'phone', 'email', 'ssfId', 'pfId', 'citId', 'bankCode', 'bankBranch', 'gender',
-              'maritalStatus', 'altCode', 'businessUnit', 'cluster', 'workLocation', 'jobLevel', 'functionalTitle')
+              'maritalStatus', 'altCode', 'businessUnit', 'cluster', 'workLocation', 'jobLevel', 'functionalTitle', 'payMode',
+              'citCode')
 
 
 def clean_body(b: dict) -> dict:
-    return {k: (None if k in _CLEARABLE and v == '' else v) for k, v in b.items()}
+    out = {k: (None if k in _CLEARABLE and v == '' else v) for k, v in b.items()}
+    for k in ('citAmount', 'citRate'):      # 1500 and 1500.00 are the same amount (no change in history)
+        if isinstance(out.get(k), Decimal):
+            out[k] = out[k].quantize(Decimal('0.01'))
+    return out
 
 
 # Job and placement are changed through effective-dated career events (people.career), never by editing the record, so
@@ -438,7 +464,6 @@ def update_employee(user: AuthUser, id_: str, body: dict) -> dict:
     """PATCH /employees/:id: only the fields sent, and of those only what changed, is written and goes to field history
     (a save that changes nothing writes nothing). Job, placement and exit date changes are refused with where to make
     them (_refuse_placement_and_exit); unchanged values sent back are fine."""
-    from empora.people.history import diff_employee_rows, record_field_changes
     from empora.people.service import people_policy
     _require_hr(user)
     id_ = parse_uuid(str(id_))
@@ -461,6 +486,15 @@ def update_employee(user: AuthUser, id_: str, body: dict) -> dict:
     if 'probationEnd' in b or 'joinDate' in b:
         # Only when either date changes, so a probation end recorded before the rule never blocks other edits.
         labour.check_probation_end(join, probation_end)
+    return apply_employee_patch(company_id, id_, b, before, actor_id=user.id)
+
+
+def apply_employee_patch(company_id: str, id_: str, b: dict, before: dict, *, actor_id: str | None, source: str = 'hr_edit',
+                         ref_id: str | None = None, audit_extra: dict | None = None) -> dict:
+    """Write what b changes on the record (only the fields sent and changed, PAN and the bank account when given), with
+    field history (masked where secret), the audit entry and the bank-change notice to the employee. The caller has made
+    its checks (update_employee; the account and selective imports, source 'import'). Returns the row after."""
+    from empora.people.history import diff_employee_rows, record_field_changes
     with transaction.atomic():
         sets = {col: b[k] for k, col in _PATCH_MAP if k in b and k != 'exitDate' and _norm(b[k]) != _norm(before[col])}
         if b.get('pan'):
@@ -479,11 +513,11 @@ def update_employee(user: AuthUser, id_: str, body: dict) -> dict:
         if b.get('pan'):
             changes.append({'field': 'pan', 'label': 'PAN', 'from': 'Recorded' if before['has_pan'] else None, 'to': f"•••• {b['pan'][-4:]}"})
             changes = [x for x in changes if x['field'] != 'has_pan']
-        record_field_changes(company_id=company_id, employee_id=id_, changes=changes, source='hr_edit', actor_id=user.id)
-        audit('update', 'employee', actor_id=user.id, row_id=id_,
-              after={'fields': sorted(k for k, v in b.items() if (k in ('pan', 'bankAccount') and v) or _changed(k, v, before))})
-        if b.get('bankAccount') or any(_norm(b[k]) != _norm(before[col]) for k, col in (('bankCode', 'bank_code'), ('bankBranch', 'bank_branch'))
-                                       if k in b):
+        record_field_changes(company_id=company_id, employee_id=id_, changes=changes, source=source, actor_id=actor_id, ref_id=ref_id)
+        audit('update', 'employee', actor_id=actor_id, row_id=id_,
+              after={'fields': sorted(k for k, v in b.items() if (k in ('pan', 'bankAccount') and v) or _changed(k, v, before)),
+                     **(audit_extra or {})})
+        if b.get('bankAccount') or any(_norm(b[k]) != _norm(before[col]) for k, col in _BANK_FIELDS if k in b):
             from empora.people.profile import notify_bank_change
             notify_bank_change(company_id, id_)
     return after_row
@@ -499,7 +533,7 @@ def _changed(key: str, value, before: dict) -> bool:
 
 # Employee-form fields that need a second HR approval while people.policy.makerChecker is on (SEC-A-04): PAN and bank
 # details, changed as profile requests instead. (Job, placement and exit date are refused for everyone above.)
-_BANK_FIELDS = (('bankCode', 'bank_code'), ('bankBranch', 'bank_branch'))
+_BANK_FIELDS = (('bankCode', 'bank_code'), ('bankBranch', 'bank_branch'), ('payMode', 'pay_mode'))
 
 
 def _maker_checked(b: dict, before: dict) -> None:
@@ -513,13 +547,11 @@ def parse_csv(text: str) -> list[list[str]]:
     return [r for r in csv.reader(io.StringIO(text, newline='')) if any(f.strip() != '' for f in r)]
 
 
-def _bool_text(v: str, *truthy: str) -> bool:
-    return v.lower() in truthy
-
-
 def import_csv(user: AuthUser, text: str | None, *, dry_run: bool = False) -> tuple[int, dict]:
-    """Excel/CSV import with row-level validation (plan §13.8). Returns (http status, body) as the TS route."""
-    from empora.people.career import record_career_event
+    """The older CSV endpoint (text/csv or {"csv": "..."}; plan §13.8), kept for API callers: snake_case columns, every
+    row checked and nothing written while any has an error, no job kept. New employees are written as the import jobs
+    write them (insert_employee); HR's sheets go through those jobs (empora.imports), which take Rigo's columns, .xlsx
+    and placement. Returns (http status, body) as the TS route."""
     _require_hr(user)
     if not text:
         raise BadRequestError('send CSV as text/csv body or {"csv": "..."}')
@@ -545,9 +577,7 @@ def import_csv(user: AuthUser, text: str | None, *, dry_run: bool = False) -> tu
         if rec.get('ot_eligible'):
             cand['otEligible'] = rec['ot_eligible'].lower() == 'true' or rec['ot_eligible'] == '1'
         if rec.get('work_from_home'):
-            cand['workFromHome'] = _bool_text(rec['work_from_home'], 'true', '1', 'yes')
-        if 'emp_code' not in rec:
-            del cand['empCode']
+            cand['workFromHome'] = rec['work_from_home'].lower() in ('true', '1', 'yes')
         try:
             valid.append(plain(validate(EmployeeIn, cand)))
         except ValidationError as res:
@@ -573,29 +603,12 @@ def import_csv(user: AuthUser, text: str | None, *, dry_run: bool = False) -> tu
         for b in valid:
             try:
                 with transaction.atomic():           # a savepoint: a duplicate code skips this row only
-                    emp = Employee.objects.create(
-                        company_id=company_id, emp_code=b['empCode'], name_en=b['nameEn'], name_ne=b.get('nameNe'), gender=b.get('gender'),
-                        dob=b.get('dob'), marital_status=b.get('maritalStatus'), join_date=b.get('joinDate'),
-                        designation=b.get('designation'), grade=b.get('grade'), phone=b.get('phone'), email=b.get('email'),
-                        ot_eligible=b.get('otEligible', True), regime=b.get('regime', Employee.Regime.SSF), ssf_id=b.get('ssfId'),
-                        bank_code=b.get('bankCode'), bank_branch=b.get('bankBranch'), work_from_home=b.get('workFromHome', False),
-                        **{col: b.get(k) for k, col in _MASTER_EXTRA})
+                    insert_employee(company_id, b, actor_id=user.id)
             except IntegrityError as e:
                 if getattr(getattr(e, '__cause__', None), 'sqlstate', None) != '23505':
                     raise
                 errors.append({'row': 0, 'message': f"emp_code {b['empCode']} already exists; skipped"})
                 continue
-            id_ = str(emp.pk)
-            secrets = _secrets(id_, b)
-            if secrets:
-                Employee.objects.filter(pk=id_).update(**secrets)
-            frm = _d(b.get('joinDate')) or npt_today()
-            EmployeeAssignment.objects.create(employee_id=id_, valid=DateRange(frm, None),
-                                              employment_type=EmployeeAssignment.EmploymentType.REGULAR)
-            if b.get('designation'):
-                link_designation(id_)
-            details = {**({'designation': b['designation']} if b.get('designation') else {}), **({'grade': b['grade']} if b.get('grade') else {})}
-            record_career_event(company_id=company_id, employee_id=id_, kind='hire', effective_date=frm, details=details, actor_id=user.id)
             imported += 1
         audit('import', 'employee', actor_id=user.id, after={'imported': imported, 'skipped': len(errors)})
     return 201, {'imported': imported, 'errors': errors}

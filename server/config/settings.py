@@ -187,6 +187,7 @@ INSTALLED_APPS = [
     'empora.leave',
     'empora.people',
     'empora.employees',
+    'empora.imports',
     'empora.lifecycle',
     'empora.shifts',
     'empora.regularisation',

@@ -237,7 +237,26 @@ export const reports = {
   },
 };
 
+/** HR data imports (Settings › Data import): a template, then upload, verify and import a job. */
+export const imports = {
+  kinds: () => get('/imports/kinds'),
+  jobs: (kind) => get('/imports', { kind }),
+  job: (id, rows) => get(`/imports/${id}`, { rows }),
+  fields: (category) => get('/imports/selective/fields', { category }),
+  template: (kind, q, filename) => download(`/imports/${kind}/template${qs(q)}`, filename),
+  upload: (kind, options, file) => {
+    const form = new FormData();
+    form.set('kind', kind);
+    form.set('options', JSON.stringify(options ?? {}));
+    form.set('file', file);
+    return api('POST', '/imports', form);
+  },
+  apply: (id) => post(`/imports/${id}/apply`),
+  cancel: (id) => post(`/imports/${id}/cancel`),
+};
+
 export const payroll = {
+  salariesCsv: (q) => download(`/payroll/assignments.csv${qs(q)}`, 'salaries.csv'),
   rules: (q) => get('/payroll/rules', q),
   approveRule: (id) => post(`/payroll/rules/${id}/approve`),
   createRule: (b) => post('/payroll/rules', b),

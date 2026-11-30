@@ -141,6 +141,10 @@ class Employee(models.Model):
         ACTIVE = 'active', 'Active'
         EXITED = 'exited', 'Exited'
 
+    class PayMode(models.TextChoices):
+        BANK = 'bank', 'Bank deposit'
+        CASH = 'cash', 'Cash'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='employees')
     emp_code = models.TextField()
@@ -207,6 +211,12 @@ class Employee(models.Model):
     functional_title = models.TextField(blank=True, null=True)
     national_id_enc = models.BinaryField(blank=True, null=True)
     licence_category = models.TextField(blank=True, null=True)
+    # How pay is paid (Rigo's "Payment Mode": Bank Deposit or Cash); null is a bank deposit. A cash-paid person needs no
+    # bank account. CIT code, amount and rate as Rigo's Account & Codes import carries them.
+    pay_mode = models.TextField(choices=PayMode, blank=True, null=True)
+    cit_code = models.TextField(blank=True, null=True)
+    cit_amount = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    cit_rate = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

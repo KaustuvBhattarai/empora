@@ -109,7 +109,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "HR Data Import",
-                "to": "/employees",
+                "to": "/settings/data-import",
                 "desc": "Import employee records from a spreadsheet.",
                 "keywords": [
                   "import",
@@ -1445,7 +1445,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Fixed Income Import",
-                "plan": "PS-7",
+                "to": "/payroll/import",
                 "desc": "Import fixed monthly income amounts for many employees from a grid.",
                 "keywords": [
                   "salary import"

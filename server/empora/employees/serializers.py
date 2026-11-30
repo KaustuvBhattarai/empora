@@ -45,7 +45,7 @@ class EmployeeIn(serializers.Serializer):
     pfId = _opt(40)
     citId = _opt(40)
     pan = _pan(required=False)
-    bankCode = _opt(20)
+    bankCode = _opt(80)            # the bank as Rigo names it, e.g. "Himalayan Bank Limited"
     bankBranch = _opt(80)
     bankAccount = raw_text(40, min_length=4, required=False)
     isResident = serializers.BooleanField(required=False)
@@ -61,6 +61,11 @@ class EmployeeIn(serializers.Serializer):
     jobLevel = _opt(60)
     jobLevelSince = IsoDateField(required=False, allow_null=True)
     functionalTitle = _opt(120)
+    # Rigo's Account & Codes fields: the payment mode (Bank Deposit or Cash) and the CIT code, amount and rate.
+    payMode = serializers.ChoiceField(Employee.PayMode.values, required=False, allow_null=True, allow_blank=True)
+    citCode = _opt(40)
+    citAmount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False, allow_null=True)
+    citRate = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=0, max_value=100, required=False, allow_null=True)
     # Placement is set when the employee is added; afterwards it changes through career events (service.update_employee).
     branchId = serializers.UUIDField(required=False, allow_null=True)
     orgUnitId = serializers.UUIDField(required=False, allow_null=True)

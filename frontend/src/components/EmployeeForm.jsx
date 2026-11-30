@@ -13,6 +13,7 @@ import { Field } from './Kpi';
 import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from './form';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const BANKS = ['NMB', 'NABIL', 'NIC_ASIA', 'EVEREST', 'PRABHU', 'GLOBAL_IME', 'OTHER'];
 
 const DOW = [
   ['0', 'Sunday'],
@@ -409,9 +410,13 @@ export function EmployeeForm({
           value={d.bankCode ?? null}
           error={fb.errors.bankCode}
           onChange={s('bankCode')}
-          data={['NMB', 'NABIL', 'NIC_ASIA', 'EVEREST', 'PRABHU', 'GLOBAL_IME', 'OTHER'].map((b) => ({
+          data={[
+            // A bank as an import wrote it (Rigo's own name, e.g. "Himalayan Bank Limited") stays shown and selectable.
+            ...(d.bankCode && !BANKS.includes(d.bankCode) ? [d.bankCode] : []),
+            ...BANKS,
+          ].map((b) => ({
             value: b,
-            label: b === 'OTHER' ? 'Other' : b.replace('_', ' '),
+            label: b === 'OTHER' ? 'Other' : BANKS.includes(b) ? b.replace('_', ' ') : b,
           }))}
           clearable
         />

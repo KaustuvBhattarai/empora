@@ -259,7 +259,7 @@ class ContactIn(StrictSerializer):
 
 
 class BankIn(StrictSerializer):
-    bankCode = nullish_text(20)
+    bankCode = nullish_text(80)
     bankBranch = nullish_text(80)
     bankAccount = regex(r'^[0-9A-Za-z-]{4,40}$', 'account number', required=False)
 

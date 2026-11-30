@@ -25,6 +25,7 @@ urlpatterns = [
     path('', include(('empora.leave.urls', 'leave'))),
     path('', include(('empora.people.urls', 'people'))),
     path('', include(('empora.employees.urls', 'employees'))),
+    path('', include(('empora.imports.urls', 'imports'))),
     path('', include(('empora.lifecycle.urls', 'lifecycle'))),
     path('', include(('empora.shifts.urls', 'shifts'))),
     path('', include(('empora.regularisation.urls', 'regularisation'))),

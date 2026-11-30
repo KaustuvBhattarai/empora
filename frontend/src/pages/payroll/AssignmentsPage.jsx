@@ -13,9 +13,9 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { IconAlertTriangle, IconHistory, IconPlus } from '@tabler/icons-react';
+import { IconAlertTriangle, IconDownload, IconHistory, IconPlus, IconUpload } from '@tabler/icons-react';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
@@ -146,6 +146,7 @@ function SalaryHistory({ employeeId }) {
                   </Text>
                   <Text size="xs" c="dimmed">
                     {stamp(c.at)}
+                    {c.reason ? `; ${c.reason}${c.importJobId ? ' (salary import)' : ''}` : ''}
                     {c.replaced?.length
                       ? `; replaced ${c.replaced.length} earlier ${c.replaced.length === 1 ? 'version' : 'versions'}`
                       : ''}
@@ -163,6 +164,7 @@ function SalaryHistory({ employeeId }) {
 }
 
 export default function AssignmentsPage() {
+  const nav = useNavigate();
   const [params] = useSearchParams();
   const [employeeId, setEmployeeId] = useState(params.get('employeeId'));
   const q = useQuery(() => payApi.assignments(employeeId ?? undefined), [employeeId]);
@@ -219,6 +221,16 @@ export default function AssignmentsPage() {
         actions={
           <>
             <EmployeePicker value={employeeId} onChange={setEmployeeId} label="" status="all" />
+            <Button
+              variant="default"
+              leftSection={<IconDownload size={16} stroke={1.6} />}
+              onClick={() => payApi.salariesCsv({}).catch((e) => toast.err(e, 'Not downloaded'))}
+            >
+              Download
+            </Button>
+            <Button variant="default" leftSection={<IconUpload size={16} stroke={1.6} />} onClick={() => nav('/payroll/import')}>
+              Import
+            </Button>
             <Button
               leftSection={<IconPlus size={16} stroke={1.6} />}
               onClick={() => {
