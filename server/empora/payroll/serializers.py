@@ -412,6 +412,11 @@ class MonthQueryIn(PayrollReportQuery):
     runId = serializers.UUIDField(required=False)
 
 
+class SalarySheetQueryIn(MonthQueryIn):
+    """Rigo's Monthly Salary Sheet for a month: on screen, the file (csv) or the print view (html)."""
+    format = serializers.ChoiceField(('json', 'csv', 'html'), default='json')
+
+
 class TaxDepositQueryIn(MonthQueryIn):
     """Tax Deposit Report: Rigo's two sheets, TDS (type 20) and SST (type 33)."""
     sheet = serializers.ChoiceField(('tds', 'sst'), default='tds')

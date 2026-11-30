@@ -62,6 +62,7 @@ urlpatterns = [
     path(P + 'holds/<str:id>/cancel', a.hold_cancel, name='api_hold_cancel'),
     path(P + 'certificates/<str:employee>', a.certificate, name='api_certificate'),
     path(P + 'reports/annual-tax', a.report_annual_tax, name='api_report_annual_tax'),
+    path(P + 'reports/salary-sheet', a.report_salary_sheet, name='api_report_salary_sheet'),
     path(P + 'reports/tax-deposit', a.report_tax_deposit, name='api_report_tax_deposit'),
     path(P + 'reports/retirement-deposit', a.report_retirement_deposit, name='api_report_retirement_deposit'),
     path(P + 'reports/pay-variance', a.report_pay_variance, name='api_report_pay_variance'),

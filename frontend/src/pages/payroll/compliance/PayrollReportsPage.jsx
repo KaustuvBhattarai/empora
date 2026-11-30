@@ -11,6 +11,7 @@ import {
   IconPigMoney,
   IconReceiptTax,
   IconSearch,
+  IconTable,
   IconTransfer,
   IconBeach,
 } from '@tabler/icons-react';
@@ -29,11 +30,13 @@ import { toast } from '../../../lib/toast';
 import { useQuery } from '../../../lib/useQuery';
 import { useUrlFilters } from '../../../lib/useUrlFilters';
 import { PayrollReportFilters } from './PayrollReportFilters';
+import { SalarySheet } from '../SalarySheet';
 import { ReportTable } from './ReportTable';
 import { SalaryTransferSheet } from './SalaryTransferSheet';
 
 const ICON = { size: 16, stroke: 1.6 };
 const ICONS = {
+  'salary-sheet': IconTable,
   'salary-transfer': IconTransfer,
   'tax-deposit': IconReceiptTax,
   'retirement-funds': IconPigMoney,
@@ -329,6 +332,33 @@ function Certificates({ ctx }) {
   );
 }
 
+/** Rigo's Monthly Salary Sheet: every locked run of the month added up, or one run, with the shared filters. */
+function SalarySheetReport({ ctx }) {
+  const runs = runsOf(ctx.periods, ctx.month);
+  const [picked, setPicked] = useState('');
+  const runId = runs.some((r) => r.id === picked) ? picked : '';
+  const params = ctx.month ? { bsYear: ctx.month.year, bsMonth: ctx.month.month, ...ctx.q, ...(runId ? { runId } : {}) } : null;
+  return (
+    <Stack>
+      <PayrollReportFilters {...ctx}>
+        <Select
+          label="Pay run"
+          data={[
+            { value: '', label: 'All runs' },
+            ...runs.map((r) => ({ value: r.id, label: RUN_LABEL[r.type] ?? r.type.replace(/_/g, ' ') })),
+          ]}
+          value={runId}
+          onChange={(v) => setPicked(v ?? '')}
+          allowDeselect={false}
+          disabled={runs.length < 2}
+          w={190}
+        />
+      </PayrollReportFilters>
+      {params ? <SalarySheet month={params} /> : <EmptyState compact title="No locked pay run yet" />}
+    </Stack>
+  );
+}
+
 /** Salary Transfer Sheet: a locked run of the processed month (the regular run first), then its sheet. */
 function TransferReport({ ctx }) {
   const runs = runsOf(ctx.periods, ctx.month);
@@ -370,6 +400,7 @@ const fileOf = (name, m) => `${name}-${m ? `${m.year}-${String(m.month).padStart
 
 /** The body of each report. */
 const BODIES = {
+  'salary-sheet': (ctx) => <SalarySheetReport ctx={ctx} />,
   'salary-transfer': (ctx) => <TransferReport ctx={ctx} />,
   'tax-deposit': (ctx) => (
     <MonthReport

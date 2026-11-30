@@ -1693,8 +1693,8 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Monthly Salary Sheet",
-                "to": "/payroll",
-                "desc": "The salary sheet of a pay run, on screen, as CSV or printed.",
+                "to": "/payroll/reports#salary-sheet",
+                "desc": "The salary sheet of a month or a pay run, on screen, as CSV or printed.",
                 "keywords": [
                   "salary sheet"
                 ]

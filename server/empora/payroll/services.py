@@ -1115,13 +1115,26 @@ def salary_sheet_for(user: AuthUser, id_: str, query: dict) -> tuple[str, dict]:
     """(format, sheet). JSON, ?format=csv for Excel, ?format=html to print. Audited like the TS route."""
     require_payroll(user)
     fmt = validate(SheetQueryIn, query)['format']
-    sheet = salary_sheet(_cid(user), parse_uuid(id_))
+    sheet = salary_sheet(_cid(user), parse_uuid(id_), reveal=fmt == 'csv')
     if not sheet:
         raise NotFoundError('payroll run not found')
     if not sheet['rows'] and fmt != 'json':
         raise ConflictError('this run has no payslips yet; calculate it first')
     audit('salary_sheet', 'payroll_run', actor_id=user.id, row_id=sheet['run']['id'], after={'format': fmt})
     return fmt, sheet
+
+
+def month_sheet_for(user: AuthUser, query: dict) -> tuple[str, dict]:
+    """(format, sheet): Rigo's Monthly Salary Sheet, every locked run of a BS month (or one), with the report filters.
+    The file carries full PAN and account numbers; every view is audited."""
+    from .salary_sheet import month_sheet
+    from .serializers import SalarySheetQueryIn
+    require_payroll(user)
+    qy = plain(validate(SalarySheetQueryIn, query))
+    sheet = month_sheet(_cid(user), qy, reveal=qy['format'] == 'csv')
+    audit('salary_sheet', 'payroll_period', actor_id=user.id, row_id=f"{qy['bsYear']}-{qy['bsMonth']:02d}",
+          after={'format': qy['format'], 'runId': str(qy['runId']) if qy.get('runId') else None, 'rows': len(sheet['rows'])})
+    return qy['format'], sheet
 
 
 # ---------------------------------------------------------------- payslips (employee self-service, plan §13.7)

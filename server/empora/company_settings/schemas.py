@@ -79,6 +79,14 @@ class PayrollPolicyIn(serializers.Serializer):
     # Defaults for the company to confirm.
     dailyWageDays = serializers.ChoiceField(('paid_days', 'worked_days'), default='paid_days')
     dailyWageHours = _int(min_value=1, max_value=24, default=8)
+    # The salary sheet's footer (Rigo's Config Report): text lines printed under the sheet, side by side ('row') or one
+    # under the other ('column'). Blank lines are dropped.
+    sheetFooter = serializers.ListField(child=serializers.CharField(max_length=80, allow_blank=True, trim_whitespace=True),
+                                        max_length=8, default=lambda: ['Prepared by', 'Checked by', 'Approved by'])
+    sheetFooterLayout = serializers.ChoiceField(('row', 'column'), default='row')
+
+    def validate_sheetFooter(self, value):
+        return [x for x in value if x]
 
 
 class PayslipPolicyIn(serializers.Serializer):
@@ -151,7 +159,7 @@ SETTING_KEYS: tuple[str, ...] = tuple(SETTING_SCHEMAS)
 SETTING_DESCRIPTIONS = {
     'attendance.policy': 'Overtime threshold/rounding/approval, holiday work, night premium, auto clock-out, regularisation limits. Statutory OT caps (4 h/day, 24 h/week) cannot be raised.',
     'leave.policy': 'Leave year, sandwich rule, probation restriction, maximum continuous days, hourly leave (hours in a leave day, longest and shortest hourly leave, minute steps, rostered shifts).',
-    'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid.',
+    'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid, the salary sheet footer lines.',
     'payslip.policy': 'Payslip numerals (Latin or Devanagari).',
     'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time.',
     'company.profile': 'Company name, address, PAN, SSF employer ID and logo shown on payslips and the app header.',

@@ -20,7 +20,7 @@ from empora.core.errors import BadRequestError
 
 from . import backdated, compliance, deposits, report_scope, services, tax_savings, transfer
 from . import serializers as s
-from .responses import csv_download, html_response, report_csv, sheet_response
+from .responses import csv_download, html_response, month_sheet_response, report_csv, sheet_response
 
 NUL = 'text contains a character that is not allowed'
 PAYROLL = [IsSignedIn, HasModule('payroll')]
@@ -591,6 +591,16 @@ def certificate(request, employee):
 @report_format
 def report_annual_tax(request):
     return report_response(compliance.annual_tax(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.SalarySheetQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_salary_sheet(request):
+    out = month_sheet_response(*services.month_sheet_for(request.user, _query(request)))
+    return Response(out) if isinstance(out, dict) else out
 
 
 @extend_schema(parameters=[s.TaxDepositQueryIn], responses=dict)
