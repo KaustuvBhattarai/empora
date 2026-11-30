@@ -88,21 +88,6 @@ const NOMINEE_FILTER = [
   { value: 'missing', label: 'Not added' },
   { value: 'all', label: 'All' },
 ];
-const BIRTHDAY_EVENTS = [
-  { value: 'all', label: 'All events' },
-  { value: 'birthday', label: 'Birthday' },
-  { value: 'anniversary', label: 'Work Anniversary' },
-];
-const BIRTHDAY_PERIODS = [
-  { value: 'today', label: 'Today' },
-  { value: 'tomorrow', label: 'Tomorrow' },
-  { value: 'next7', label: 'Next 7 Days' },
-  { value: 'next30', label: 'Next 30 Days' },
-  { value: 'year', label: 'This Year' },
-  { value: 'month', label: 'Specific Month' },
-];
-const BS_MONTHS = BS_MONTH_NAMES_EN.map((name, i) => ({ value: String(i + 1), label: name }));
-const THIS_BS_MONTH = String(safeAdToBs(todayNpt())?.month ?? 1);
 
 /** RigoHR's Event and Period choices on Employee Birthdays and Anniversaries, in its own words. */
 const BIRTHDAY_EVENTS = [
