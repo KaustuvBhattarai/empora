@@ -11,7 +11,9 @@ from tests.web.factories import make_employee
 
 SHIFT_KEYS = {'id', 'code', 'name_en', 'name_ne', 'start', 'end', 'grace_in_min', 'grace_out_min', 'early_in_window_min',
               'late_out_window_min', 'break_minutes', 'half_day_threshold_min', 'absent_threshold_min', 'pairing_mode',
-              'rounding_min', 'rounding_direction', 'crosses_midnight', 'assigned_employees'}
+              'rounding_min', 'rounding_direction', 'crosses_midnight', 'assigned_employees',
+              # AT-2: the half-day leave cut-off as set (null = the middle of the shift) and as used.
+              'half_day_cutoff', 'half_day_cutoff_in_use'}
 
 
 def test_shift_rows_have_the_ts_columns_and_types(api, demo):
@@ -26,7 +28,8 @@ def test_shift_rows_have_the_ts_columns_and_types(api, demo):
     assert row == {'id': sid, 'code': 'DAY', 'name_en': 'Day', 'name_ne': '', 'start': '09:30:00', 'end': '17:30:00',
                    'grace_in_min': 15, 'grace_out_min': 0, 'early_in_window_min': 60, 'late_out_window_min': 120,
                    'break_minutes': 30, 'half_day_threshold_min': 240, 'absent_threshold_min': 120, 'pairing_mode': 'first_last',
-                   'rounding_min': 5, 'rounding_direction': 'down', 'crosses_midnight': False, 'assigned_employees': '0'}
+                   'rounding_min': 5, 'rounding_direction': 'down', 'crosses_midnight': False, 'assigned_employees': '0',
+                   'half_day_cutoff': None, 'half_day_cutoff_in_use': '13:30'}
     listed = hr('get', '').json()['shifts']
     assert [s['code'] for s in listed] == sorted(s['code'] for s in listed)          # ORDER BY code
     gen = next(s for s in listed if s['id'] == demo['shift_id'])
