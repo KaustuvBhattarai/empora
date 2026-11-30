@@ -667,6 +667,12 @@ export default function SettingsPage() {
                   ],
                 },
                 {
+                  key: 'stepSignOff',
+                  label: 'Sign off each pay run step',
+                  type: 'boolean',
+                  hint: 'Pre-flight, Inputs and Calculate & review are each marked as done before the run is marked reviewed.',
+                },
+                {
                   key: 'encashmentDivisor',
                   label: 'Leave encashment divisor',
                   type: 'select',

@@ -1,6 +1,7 @@
 import { Card, ScrollArea, Stack, Table, Text } from '@mantine/core';
 import { useState } from 'react';
 import { payroll as payApi } from '../../api';
+import { fmtAd } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
 import { StatStrip } from '../Kpi';
 import { Drawer } from '../Panel';
@@ -48,6 +49,11 @@ export function RunSummary({ runId, refreshKey }) {
       <Card withBorder padding="md">
         <Stack gap="sm">
           <Text fw={600}>Pay summary</Text>
+          {s.preparedBy ? (
+            <Text size="sm" c="dimmed">
+              {`Prepared and submitted by ${s.preparedBy}${s.computedAt ? `, calculated ${fmtAd(s.computedAt)}` : ''}`}
+            </Text>
+          ) : null}
           <ScrollArea type="auto">
             <Table miw={560}>
               <Table.Thead>

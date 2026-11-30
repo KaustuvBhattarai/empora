@@ -34,7 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, education_fee, pay_events, pay_profile, period_order, settlement, ssf_additional
+from . import completeness, education_fee, pay_events, pay_profile, period_order, run_steps, settlement, ssf_additional
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -122,6 +122,8 @@ def payroll_policy(company_id: str) -> dict:
         # without them) and the hours of a wage day (an hourly rate's day, a daily rate's hour).
         'dailyWageDays': 'worked_days' if v.get('dailyWageDays') == 'worked_days' else 'paid_days',
         'dailyWageHours': num('dailyWageHours', 8) if 0 < num('dailyWageHours', 8) <= 24 else 8,
+        # Per-step sign-off before Mark reviewed (PP-22; run_steps.py), off unless the company turns it on.
+        'stepSignOff': v.get('stepSignOff') is True,
     }
 
 
@@ -643,7 +645,10 @@ def compute_run(company_id: str, run_id: str, actor_id: str, override: dict | No
               after={'reason': override['reason'], 'blockers': [b['code'] for b in pf['blockers']]})
     try:
         with transaction.atomic():
-            return _compute(company_id, run, actor_id, pf)
+            out = _compute(company_id, run, actor_id, pf)
+            # Calculating again needs the review signed off again (PP-22).
+            run_steps.clear(company_id, run['id'], 'review')
+            return out
     except (PayrollError, FormulaError) as e:
         raise UnprocessableError(str(e))
 
@@ -1347,6 +1352,8 @@ def review_run(company_id: str, run_id: str, actor_id: str, notes: str | None = 
     run = get_run(company_id, run_id)
     if run['status'] != RunStatus.COMPUTED:
         raise ConflictError(f"run is {run['status']}; compute it first")
+    if payroll_policy(company_id)['stepSignOff']:
+        run_steps.assert_signed_off(run)
     runs(company_id).filter(pk=run['id']).update(status=RunStatus.REVIEWED, reviewed_at=Now(), maker_id=actor_id,
                                                  **({'notes': notes} if notes is not None else {}))
     audit('review', 'payroll_run', actor_id=actor_id, row_id=run['id'])

@@ -27,7 +27,7 @@ from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Employee, Loan, LoanInstallment, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
-from . import completeness, pay_events, period_order, salary_history, settlement, ssf_presentation
+from . import completeness, pay_events, period_order, run_steps, salary_history, settlement, ssf_presentation
 from . import runs as svc
 from .filters import AssignmentFilter, LoanFilter
 from .numbers import column_row, range_text, strs
@@ -943,6 +943,7 @@ def add_inputs(user: AuthUser, id_: str, body: dict) -> dict:
             raise NotFoundError('one or more employees do not belong to this company')
         PayrollInput.objects.bulk_create(rows)
         added = len(rows)
+        run_steps.clear(cid, run['id'], 'inputs')   # PP-22: an input changed, so Inputs and Review are signed off again
         # New inputs invalidate a maker review; the run must be recomputed and reviewed again.
         if run['status'] == RunStatus.REVIEWED:
             svc.runs(cid).filter(pk=run['id']).update(status=RunStatus.COMPUTED, reviewed_at=None)
@@ -1044,7 +1045,9 @@ def _input_row(run: dict, input_id: str):
 
 
 def _inputs_changed(cid: str, run: dict) -> None:
-    """A changed input invalidates the maker review: the run is recalculated and reviewed again."""
+    """A changed input invalidates the maker review: the run is recalculated and reviewed again, and the Inputs and
+    Review steps are signed off again (PP-22)."""
+    run_steps.clear(cid, run['id'], 'inputs')
     if run['status'] == RunStatus.REVIEWED:
         svc.runs(cid).filter(pk=run['id'], status=RunStatus.REVIEWED).update(status=RunStatus.COMPUTED, reviewed_at=None)
 

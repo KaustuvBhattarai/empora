@@ -1,7 +1,7 @@
 """
 Pay run endpoints for the wizard's steps as Rigo shows them (docs/rigo-parity/07-payroll-processing.md): the review
 views and each payslip's calculation (PP-7), the inputs grid with its upload and template (PP-8), the unpaid days and
-overtime lists (PP-9), and the approver's month-on-month summary (PP-10). Rules live in the domain modules.
+overtime lists (PP-9), the approver's month-on-month summary (PP-10) and per-step sign-off (PP-22). Rules live in the domain modules.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from empora.core.errors import BadRequestError
 from empora.core.validation import parse_uuid, plain, validate
 from empora.reports.csv import csv_response
 
-from . import input_grid, review, run_lists, run_summary
+from . import input_grid, review, run_lists, run_steps, run_summary
 from . import runs as svc
 from .api import AUTH, JSON, PAYROLL, _body, _query
 from .services import require_payroll
@@ -176,3 +176,26 @@ def run_summary_view(request, id):
     # GET /payroll/runs/:id/summary: each head this month and last, and the counts with their people.
     cid, run = _run(request, id)
     return Response(run_summary.summary(cid, run))
+
+
+# ---------------------------------------------------------------- per-step sign-off (PP-22)
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_steps_view(request, id):
+    # GET /payroll/runs/:id/steps: each step's sign-off (who and when), and whether the policy requires them.
+    cid, run = _run(request, id)
+    return Response({'steps': run_steps.steps_of(cid, run), 'required': svc.payroll_policy(cid)['stepSignOff']})
+
+
+@extend_schema(responses=dict)
+@api_view(['POST', 'DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_step_done(request, id, step):
+    # POST /payroll/runs/:id/steps/:step/done marks the step done; DELETE is "Needs another look".
+    cid, run = _run(request, id)
+    act = run_steps.sign if request.method == 'POST' else run_steps.unsign
+    return Response({'steps': act(cid, run['id'], step, request.user.id), 'required': svc.payroll_policy(cid)['stepSignOff']})

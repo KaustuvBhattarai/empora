@@ -55,6 +55,8 @@ import { RunReview } from '../../components/pay/RunReview';
 import { RunInputsGrid } from '../../components/pay/RunInputsGrid';
 import { RunAttendanceLists } from '../../components/pay/RunAttendanceLists';
 import { RunSummary } from '../../components/pay/RunSummary';
+import { StepSignOff } from '../../components/pay/StepSignOff';
+import { signOffText, stepsMissing } from '../../components/pay/stepSignOff';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { SalarySheet } from './SalarySheet';
@@ -260,6 +262,8 @@ export default function RunWizardPage() {
   const { hasRole } = useAuth();
   const q = useQuery(() => payApi.run(id), [id]);
   const inputs = useQuery(() => payApi.inputs(id), [id]);
+  // Per-step sign-off (PP-22): read again whenever the run or its inputs change, as both can clear sign-offs.
+  const steps = useQuery(() => payApi.runSteps(id), [id, q.data, inputs.data]);
   const [inputsView, setInputsView] = useState('grid');
   const [step, setStep] = useState(0);
   // The salary sheet opens sorted by the total clicked; the payslip table can show only flagged rows (audit 03 §4.2 #22).
@@ -539,6 +543,7 @@ export default function RunWizardPage() {
           {['regular', 'final_settlement'].includes(run.run_type) ? <RunAttendanceLists runId={id} refreshKey={pf} /> : null}
           {run.run_type === 'regular' ? <PayrollAttendanceCheck bsYear={period.bs_year} bsMonth={period.bs_month} /> : null}
           <StepNav>
+            <StepSignOff runId={id} step="preflight" steps={steps.data} open={inputsOpen} onChange={steps.setData} />
             {pf && !pf.ok && hasRole('hr') && canCompute ? (
               <Button variant="default" color="orange" leftSection={<IconAlertTriangle {...ICON} />} onClick={() => setOverride(true)}>
                 Calculate anyway
@@ -657,6 +662,7 @@ export default function RunWizardPage() {
             />
           )}
           <StepNav onBack={() => setStep(0)}>
+            <StepSignOff runId={id} step="inputs" steps={steps.data} open={inputsOpen} onChange={steps.setData} />
             <Button onClick={() => setStep(2)}>Continue to review</Button>
           </StepNav>
         </Stack>
@@ -753,7 +759,18 @@ export default function RunWizardPage() {
             minRows={2}
             readOnly={run.status !== 'computed'}
           />
+          {run.status === 'computed' && stepsMissing(steps.data).length ? (
+            <Text size="sm" c="dimmed">{`Before marking the run reviewed, sign off: ${stepsMissing(steps.data).join(', ')}.`}</Text>
+          ) : null}
           <StepNav onBack={() => setStep(1)}>
+            <StepSignOff
+              runId={id}
+              step="review"
+              steps={steps.data}
+              open={inputsOpen}
+              disabled={!run.computed_at}
+              onChange={steps.setData}
+            />
             {run.computed_at ? (
               <Button variant="default" onClick={() => setStep(4)}>
                 Preview salary sheet
@@ -776,6 +793,11 @@ export default function RunWizardPage() {
             Approve and lock
           </SectionTitle>
           {run.computed_at ? <RunSummary runId={id} refreshKey={run.computed_at} /> : null}
+          {steps.data?.steps?.review ? (
+            <Text size="sm" c="dimmed">
+              {`Calculate & review: ${signOffText(steps.data.steps.review)}`}
+            </Text>
+          ) : null}
           <StatStrip stats={summary} />
           {run.approved_at ? (
             <Alert variant="light" color="green" icon={<IconCircleCheck {...ICON} />} title="Approved">
