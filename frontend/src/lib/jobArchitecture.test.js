@@ -21,8 +21,16 @@ describe('job architecture', () => {
   it('names a title’s levels in rank order and shortens long lists', () => {
     expect(levelNames(['m', 's', 'gone'], LEVELS)).toEqual(['Senior Level', 'Mid Level']);
     expect(levelsSummary([], LEVELS)).toBe('Any level');
-    expect(levelsSummary(['m', 's'], LEVELS)).toBe('Senior Level, Mid Level');
-    expect(levelsSummary(['m', 's', 'o'], LEVELS)).toBe('Senior Level, Operator +1 more');
+    expect(levelsSummary(['s'], LEVELS)).toBe('Senior Level');
+    expect(levelsSummary(['m', 's', 'o'], LEVELS)).toBe('Senior Level +2 more');
+    expect(levelsSummary(['m', 's', 'o'], LEVELS, 2)).toBe('Senior Level, Operator +1 more');
+    const eight = Array.from({ length: 8 }, (_, i) => ({ id: `l${i}`, name_en: `Level ${i}`, rank: i, active: true }));
+    expect(
+      levelsSummary(
+        eight.map((l) => l.id),
+        eight,
+      ),
+    ).toBe('Level 0 +7 more');
   });
 
   it('offers active levels, and a switched-off one only to the title that has it', () => {

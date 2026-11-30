@@ -29,8 +29,8 @@ export function levelNames(levelIds, levels) {
     .map((l) => l.name_en);
 }
 
-/** A title's levels for a table cell: the first `shown` names, then "+N more". */
-export function levelsSummary(levelIds, levels, shown = 2) {
+/** A title's levels for a table cell: the first `shown` names, then "+N more" (a title on 8 levels: "Senior Level +7 more"). */
+export function levelsSummary(levelIds, levels, shown = 1) {
   const names = levelNames(levelIds, levels);
   if (!names.length) return 'Any level';
   const head = names.slice(0, shown).join(', ');
