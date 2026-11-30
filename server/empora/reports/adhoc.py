@@ -27,9 +27,12 @@ from empora.core.errors import BadRequestError
 from empora.core.validation import IsoDateField, validate
 from empora.db.models import (
     Branch, CareerEvent, CostCentre, Designation, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience,
-    EmployeeFamily, LeaveLedger, OrgUnit, WorkerCategory,
+    EmployeeFamily, LeaveLedger, WorkerCategory,
 )
 
+from engines.bs_calendar import ad_to_bs, fiscal_year_of
+
+from . import periods as P
 from .csv import Column
 
 Expr = Callable[['Ctx'], Any]
@@ -46,20 +49,8 @@ class Ctx:
 
     @cached_property
     def units(self) -> dict[str, tuple[str, str | None]]:
-        """Each org unit's department and sub-department, as RigoHR shows them: the department is the topmost unit of
-        kind department above the unit (or the unit itself); the sub-department is the unit when it sits below that
-        department, else none. Without a department above it, the top of its tree is the department."""
-        tree = {str(u['id']): u for u in OrgUnit.objects.for_company(self.company_id).values('id', 'parent_id', 'kind', 'name_en')}
-        out = {}
-        for uid, u in tree.items():
-            chain, cur, seen = [], u, set()
-            while cur and str(cur['id']) not in seen:
-                seen.add(str(cur['id']))
-                chain.append(cur)
-                cur = tree.get(str(cur['parent_id'])) if cur['parent_id'] else None
-            top = next((x for x in reversed(chain) if x['kind'] == OrgUnit.Kind.DEPARTMENT), chain[-1])
-            out[uid] = (top['name_en'], None if top is u else u['name_en'])
-        return out
+        """Each org unit's (department, sub-department), RigoHR's roll-up (periods.department_rollup)."""
+        return P.department_rollup(self.company_id)
 
     @cached_property
     def retirement_age(self) -> int:
@@ -89,10 +80,13 @@ class C:
 class Dataset:
     label: str
     description: str
-    rows: Callable[[str], models.QuerySet]   # company id -> the dataset's rows
-    employee: str                             # path from a row to its employee
+    rows: Callable[[str], models.QuerySet] | None   # company id -> the dataset's rows (None: computed in Python)
+    employee: str                                    # path from a row to its employee
     default_columns: tuple[str, ...]
     columns: dict[str, C]
+    # A dataset computed in Python from merged placement periods: (definition, company, people, window) -> rows. It
+    # takes a window and a "view by" (RigoHR's Branch Movement and Service Period).
+    compute: Callable[..., list[dict]] | None = None
 
 
 def field(name: str) -> Expr:
@@ -197,6 +191,53 @@ def _balance(c: Ctx):
 def _used(c: Ctx):
     return -Coalesce(Subquery(_ledger(c, reason='usage'), output_field=DecimalField()), Value(Decimal(0)),
                      output_field=DecimalField())
+
+
+# ---------------------------------------------------------------- placement periods and transfers (RP-9)
+
+def _window(d: dict, today: date) -> tuple[date, date]:
+    """The definition's window; by default Shrawan 1 of the fiscal year to the report date, as RigoHR opens."""
+    w = d.get('window') or {}
+    hi = date.fromisoformat(w['to']) if w.get('to') else today
+    lo = date.fromisoformat(w['from']) if w.get('from') else date.fromisoformat(fiscal_year_of(ad_to_bs(hi)).start_ad)
+    if lo > hi:
+        raise BadRequestError('the window starts after it ends')
+    return lo, hi
+
+
+def _people_rows(people: list[dict], by: str, window: tuple[date, date], company_id: str, transfers: bool) -> list[dict]:
+    lo, hi = window
+    periods = P.placements(company_id, [e['id'] for e in people])
+    out = []
+    for e in people:
+        who = {'employee_id': str(e['id']), 'emp_code': e['emp_code'], 'name': e['name_en'], 'employee_status': e['status']}
+        merged = P.stretches(periods.get(str(e['id']), []), by)
+        if not transfers:
+            for st in merged:
+                span = P.clip(st, lo, hi)
+                if span:
+                    out.append({**who, 'value': st.value, 'start': span[0], 'end': span[1], 'days': P.days(span),
+                                'period': P.ymd(*span), 'open': st.end is None})
+            continue
+        moves = [t for t in P.transfers(merged) if lo <= t.on <= hi]
+        for t in moves:
+            out.append({**who, 'date': t.on, 'from_value': t.source.value, 'to_value': t.dest.value,
+                        'days_from': P.days(P.clip(t.source, lo, hi)), 'days_to': P.days(P.clip(t.dest, lo, hi)),
+                        'transfers': len(moves)})
+    return out
+
+
+def _placement_rows(transfers: bool):
+    def compute(d: dict, company_id: str, people: list[dict], window: tuple[date, date]) -> list[dict]:
+        return _people_rows(people, d.get('by') or 'branch', window, company_id, transfers)
+    return compute
+
+
+PY_WHO = {
+    'emp_code': C('Emp code', None, 'text', 'Who'),
+    'name': C('Name', None, 'text', 'Who'),
+    'employee_status': C('Employee status', None, 'text', 'Who'),
+}
 
 
 ADHOC_DATASETS: dict[str, Dataset] = {
@@ -340,6 +381,36 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'note': C('Note', field('note'), 'text'),
         },
     ),
+    'placements': Dataset(
+        label='Placement periods',
+        description='One row per stretch in the same branch, department or job status, inside the window.',
+        rows=None, employee='', compute=_placement_rows(False),
+        default_columns=('emp_code', 'name', 'value', 'start', 'end', 'days', 'period'),
+        columns={
+            **PY_WHO,
+            'value': C('Branch, department or job status', None, 'text', 'Placement'),
+            'start': C('From', None, 'date', 'Placement'),
+            'end': C('To', None, 'date', 'Placement'),
+            'days': C('Days', None, 'number', 'Placement'),
+            'period': C('Years, months, days', None, 'text', 'Placement'),
+            'open': C('Still there', None, 'bool', 'Placement'),
+        },
+    ),
+    'transfers': Dataset(
+        label='Transfers',
+        description='One row per move to another branch, department or job status inside the window.',
+        rows=None, employee='', compute=_placement_rows(True),
+        default_columns=('emp_code', 'name', 'date', 'from_value', 'to_value', 'days_from', 'days_to', 'transfers'),
+        columns={
+            **PY_WHO,
+            'date': C('Date', None, 'date', 'Transfer'),
+            'from_value': C('From', None, 'text', 'Transfer'),
+            'to_value': C('To', None, 'text', 'Transfer'),
+            'days_from': C('Days in from', None, 'number', 'Transfer'),
+            'days_to': C('Days in to', None, 'number', 'Transfer'),
+            'transfers': C('Transfers in the window', None, 'number', 'Transfer'),
+        },
+    ),
     'leave_balances': Dataset(
         label='Leave balances', description='One row per employee and leave type, with the balance today.',
         # One row per employee and each leave type of their company (the join through company).
@@ -415,6 +486,8 @@ def column_options(dataset: str, column: str, company_id: str, today: date) -> l
     if not src:
         raise BadRequestError(f'{c.label} has no list of values')
     ctx = Ctx(ds.employee, today, company_id)
+    if ds.compute:
+        return []   # computed per window: typed, not picked
     if src == DISTINCT:
         values = (ds.rows(company_id).annotate(v=c.expr(ctx)).exclude(v__isnull=True).order_by('v')
                   .values_list('v', flat=True).distinct()[:MAX_OPTIONS])
@@ -465,6 +538,11 @@ class SortIn(StrictSerializer):
 SCOPES = ('current', 'left', 'everyone')
 
 
+# {"from": ..., "to": ...}: "from" is a Python keyword, so the class is built with type().
+WindowIn = type('WindowIn', (StrictSerializer,), {'from': IsoDateField(required=False, allow_null=True),
+                                                 'to': IsoDateField(required=False, allow_null=True)})
+
+
 class AdhocDefinitionIn(StrictSerializer):
     dataset = _key()
     columns = serializers.ListField(child=_key(), min_length=1, max_length=30)
@@ -475,6 +553,9 @@ class AdhocDefinitionIn(StrictSerializer):
     # with includeExited).
     asOf = IsoDateField(required=False, allow_null=True)
     scope = serializers.ChoiceField(SCOPES, required=False, allow_null=True)
+    # Placement periods and Transfers: the window (default Shrawan 1 to the report date) and the view by.
+    window = WindowIn(required=False, allow_null=True)
+    by = serializers.ChoiceField(P.BY, required=False, allow_null=True)
 
 
 def _in_scope(d: dict, path: str, on: date) -> Q:
@@ -553,6 +634,8 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
         raise BadRequestError('unknown dataset')
     # Placement, age, years of service and balances on the report date (today without one).
     ctx = Ctx(ds.employee, date.fromisoformat(d.get('asOf') or today), company_id)
+    if ds.compute:
+        return _build_computed(d, ds, ctx, limit)
 
     def col(k: str) -> C:
         c = ds.columns.get(k)
@@ -621,11 +704,101 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
                       columns=[Column(k, col(k).label, col(k).type) for k in keys])
 
 
+class _Total:
+    def __init__(self, n: int):
+        self.n = n
+
+    def count(self) -> int:
+        return self.n
+
+
+@dataclass(frozen=True)
+class ComputedQuery:
+    """The rows of a computed dataset, already filtered and sorted, with the BuiltQuery interface."""
+    found: list[dict]
+    total: int
+    keys: list[str]
+    columns: list[Column]
+
+    @property
+    def count(self) -> _Total:
+        return _Total(self.total)
+
+    def fetch(self) -> list[dict]:
+        return [{**{k: r.get(k) for k in self.keys}, 'employee_id': r['employee_id']} for r in self.found]
+
+
+def _py_match(c: C, op: str, have: Any, want: Any) -> bool:
+    """One filter on a computed row, as the SQL filters decide it (text case-insensitive; an empty value matches
+    neither "is" nor "is not", but does match "is none of")."""
+    empty = have is None or have == ''
+    if op in ('empty', 'not_empty'):
+        return empty == (op == 'empty')
+    if op in LIST_OPS:
+        if c.type != 'text':
+            raise BadRequestError(f'{c.label} cannot be matched against a list')
+        if not isinstance(want, list) or not want:
+            raise BadRequestError(f'choose at least one value for the filter on {c.label}')
+        inside = not empty and str(have).lower() in {str(v).lower() for v in want}
+        return inside if op == 'in' else not inside
+    if isinstance(want, list):
+        raise BadRequestError(f'a list of values needs "is any of" or "is none of" ({c.label})')
+    if op in ('contains', 'starts'):
+        s = str(_coerce('text', want, c.label)).lower()
+        return not empty and (s in str(have).lower() if op == 'contains' else str(have).lower().startswith(s))
+    v = _coerce(c.type, want, c.label)
+    if empty:
+        return False
+    if c.type == 'text':
+        a, b = str(have).lower(), str(v).lower()
+    elif c.type == 'date':
+        a, b = have, date.fromisoformat(v)
+    elif c.type == 'bool':
+        if op not in ('eq', 'neq'):
+            raise BadRequestError(f'{c.label} can only be compared with "is" or "is not"')
+        a, b = bool(have), v
+    else:
+        a, b = Decimal(str(have)), Decimal(str(v))
+    return {'eq': a == b, 'neq': a != b, 'gt': a > b, 'gte': a >= b, 'lt': a < b, 'lte': a <= b}[op]
+
+
+def _build_computed(d: dict, ds: Dataset, ctx: Ctx, limit: int) -> ComputedQuery:
+    def col(k: str) -> C:
+        c = ds.columns.get(k)
+        if not c:
+            raise BadRequestError(f'unknown column "{k}" for {ds.label}')
+        return c
+
+    keys = list(dict.fromkeys(d['columns']))
+    for k in keys:
+        col(k)
+    window = _window(d, ctx.today)
+    people = list(Employee.objects.for_company(ctx.company_id).filter(_in_scope(d, '', window[1]))
+                  .values('id', 'emp_code', 'name_en', 'status'))
+    rows = ds.compute(d, ctx.company_id, people, window)
+    for f in d.get('filters', []):
+        c = col(f['column'])
+        rows = [r for r in rows if _py_match(c, f['op'], r.get(f['column']), f.get('value'))]
+    sort = d.get('sort')
+    rows.sort(key=lambda r: r['emp_code'] or '')
+    if sort:
+        col(sort['column'])
+        k, desc = sort['column'], sort.get('dir') == 'desc'
+        present = sorted((r for r in rows if r.get(k) is not None), key=lambda r: r[k], reverse=desc)
+        rows = present + [r for r in rows if r.get(k) is None]
+    by = d.get('by') or 'branch'
+    label = {'value': P.BY_LABEL[by]} if d['dataset'] == 'placements' else {
+        'from_value': f'From {P.BY_LABEL[by].lower()}', 'to_value': f'To {P.BY_LABEL[by].lower()}'}
+    lim = max(1, min(limit, 10_000))
+    return ComputedQuery(rows[:lim], len(rows), keys, [Column(k, label.get(k, col(k).label), col(k).type) for k in keys])
+
+
 def datasets() -> dict:
     """What the builder can offer: datasets with their whitelisted columns, and the operators."""
     return {'datasets': [{'key': k, 'label': d.label, 'description': d.description,
                           'columns': [{'key': ck, 'label': c.label, 'type': c.type, 'group': c.group or d.label,
-                                       'options': c.type == 'text' and ck in OPTIONS}
+                                       'options': c.type == 'text' and ck in OPTIONS and not d.compute}
                                       for ck, c in d.columns.items()],
+                          'window': d.compute is not None,
                           'defaultColumns': list(d.default_columns)} for k, d in ADHOC_DATASETS.items()],
             'operators': list(OPS)}

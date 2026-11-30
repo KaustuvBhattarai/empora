@@ -40,12 +40,21 @@ import { toast } from '../../lib/toast';
 import { groupedColumns } from './reportColumns';
 import { OP_LABEL, opsFor, valueControl, valueForOp } from './reportFilters';
 import { presetByKey } from './reportPresets';
-import { SCOPES, everyoneText, scopeHeader, scopeOf } from './reportScope';
+import { SCOPES, VIEW_BY, everyoneText, scopeHeader, scopeOf, windowOf } from './reportScope';
 
 const DATE_OP_LABEL = { eq: 'is on', gt: 'is after', gte: 'is on or after', lt: 'is before', lte: 'is on or before' };
 
 // Current people on today, as RigoHR's HR Master opens (Scope Active, Report Date today).
-const blank = (ds) => ({ dataset: ds.key, columns: ds.defaultColumns, filters: [], sort: null, scope: 'current', asOf: null });
+// Placement periods and Transfers also take a window (Shrawan 1 to the report date) and a view by (Branch).
+const blank = (ds) => ({
+  dataset: ds.key,
+  columns: ds.defaultColumns,
+  filters: [],
+  sort: null,
+  scope: 'current',
+  asOf: null,
+  ...(ds.window ? { window: null, by: 'branch' } : {}),
+});
 
 /** Reports → Build a report: pick a dataset, columns, filters and a sort; preview 100 rows; export or save it. */
 export default function ReportBuilderPage() {
@@ -223,6 +232,34 @@ export default function ReportBuilderPage() {
                   value={def.asOf || todayNpt()}
                   onChange={(v) => update({ asOf: v && v !== todayNpt() ? v : null })}
                 />
+                {ds.window ? (
+                  <>
+                    <Group gap="xs" grow align="flex-start">
+                      <DateField
+                        label="From"
+                        value={windowOf(def, todayNpt()).from}
+                        onChange={(v) => update({ window: { ...windowOf(def, todayNpt()), from: v || null } })}
+                      />
+                      <DateField
+                        label="To"
+                        value={windowOf(def, todayNpt()).to}
+                        onChange={(v) => update({ window: { ...windowOf(def, todayNpt()), to: v || null } })}
+                      />
+                    </Group>
+                    <Stack gap={4}>
+                      <Text size="sm" fw={500} id="report-by">
+                        View by
+                      </Text>
+                      <SegmentedControl
+                        fullWidth
+                        aria-labelledby="report-by"
+                        data={VIEW_BY}
+                        value={def.by ?? 'branch'}
+                        onChange={(v) => update({ by: v })}
+                      />
+                    </Stack>
+                  </>
+                ) : null}
               </Stack>
             </Paper>
             <Paper withBorder p="md">
