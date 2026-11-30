@@ -46,6 +46,8 @@ class AppUser(models.Model):
     totp_last_step = models.BigIntegerField(blank=True, null=True)
     # When a temporary password given by HR stops working (empora.core.recovery); None: it does not expire.
     password_expires_at = models.DateTimeField(blank=True, null=True)
+    # When the person finished or skipped the web app's first-run tour (empora.core.auth.mark_tour_seen); None: not yet.
+    tour_seen_at = models.DateTimeField(blank=True, null=True)
 
     company_scope = 'company'
     objects = AppUserQuerySet.as_manager()
