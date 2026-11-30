@@ -903,7 +903,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Attendance Deduction",
-                "plan": "AT-5",
+                "to": "/reports?report=attendance-deduction",
                 "desc": "Absent and unpaid leave days deducted from pay, per month.",
                 "keywords": [
                   "upl",

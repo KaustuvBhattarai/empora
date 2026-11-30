@@ -34,8 +34,9 @@ from empora.db.models import (
     PunchEvent, SalaryAssignment, SavedReport,
 )
 
-from . import attendance_summary
+from . import attendance_deduction, attendance_summary
 from .adhoc import AdhocDefinitionIn, build_adhoc_query, datasets as adhoc_datasets, parse_definition, plain_dict
+from .attendance_deduction import deduction_fields
 from .attendance_summary import summary_fields
 from .csv import Table, to_fixed, cols, hours, npt_hhmm, table_response
 
@@ -60,6 +61,7 @@ RegisterQuery = query_serializer('RegisterQuery', {'bsYear': serializers.Integer
                                                    'employeeId': serializers.UUIDField(required=False),
                                                    **_placement_fields()})
 SummaryQuery = query_serializer('SummaryQuery', summary_fields(_placement_fields()))
+DeductionQuery = query_serializer('DeductionQuery', deduction_fields(_placement_fields()))
 PunchAuditQuery = query_serializer('PunchAuditQuery', {'from': IsoDateField(), 'to': IsoDateField(),
                                                        'employeeId': serializers.UUIDField()})
 
@@ -341,11 +343,16 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
         build = attendance_summary.matrix if name == 'attendance-matrix' else attendance_summary.periodic
         return build(cid, user, q, days, team=team, placed_in=placed_in)
 
+    if name == 'attendance-deduction':
+        # RigoHR's Attendance Deduction (AT-5): ABS and LWP of this month (CM) and carried from the last (PM).
+        _require(user, 'hr')
+        return attendance_deduction.report(cid, user, _q(DeductionQuery, query), days, team=team, placed_in=placed_in)
+
     raise NotFoundError('not found')
 
 
 ATTENDANCE_REPORTS = ('daily', 'register', 'ot', 'late-early', 'leave-balances', 'headcount', 'exceptions-summary',
-                      'devices', 'punch-audit', 'attendance-matrix', 'attendance-periodic')
+                      'devices', 'punch-audit', 'attendance-matrix', 'attendance-periodic', 'attendance-deduction')
 
 
 # ---------------------------------------------------------------- ad-hoc report builder (HR)
