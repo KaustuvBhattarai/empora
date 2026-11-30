@@ -292,14 +292,14 @@ function SectionView({ section, p }) {
 }
 
 /** The value an edit form starts from: secret numbers start empty (blank keeps the stored one). */
-function initialValue(section, p) {
+export function initialValue(section, p) {
   const v = structuredClone(p[section]);
   for (const k of Object.keys(v)) if (SECRET.has(k)) v[k] = '';
   return v;
 }
 
 /** Strip what the server should not receive: empty secrets (unchanged), empty strings become null in flat sections. */
-function toPayload(section, v) {
+export function toPayload(section, v) {
   const out = {};
   const listSections = ['emergency', 'family', 'education', 'experience', 'skills'];
   if (listSections.includes(section)) {
@@ -370,7 +370,7 @@ function ListEditor({ items, onChange, blank, render, addLabel, max }) {
   );
 }
 
-function SectionForm({ section, value, onChange, masked }) {
+export function SectionForm({ section, value, onChange, masked }) {
   const set = (k, x) => onChange({ ...value, [k]: x });
   const s = (k) => value[k] ?? '';
   const keep = (k, current) => (current ? `Leave blank to keep ${current}` : undefined);

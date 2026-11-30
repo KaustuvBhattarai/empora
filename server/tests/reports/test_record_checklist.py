@@ -109,12 +109,13 @@ def test_the_document_checklist(p):
     _document(p, p['sita'], cats['citizenship']['id'], status='pending')
     _document(p, p['ram'], cats['citizenship']['id'], status='rejected')
     t = people_report(p['hr'], 'document-checklist', {})
-    # A required category is a column, and comes first.
-    assert [c.header for c in t.columns][3] == 'Passport (required)'
+    # Required categories come first (the citizenship certificate is required by default).
+    assert set([c.header for c in t.columns][3:5]) == {'Passport (required)', 'Citizenship certificate (required)'}
     key = {c.header: c.key for c in t.columns}
     sita, ram = by_code(t)['E001'], by_code(t)['E002']
     assert (sita[key['Passport (required)']], ram[key['Passport (required)']]) == ('Verified', 'Expired')
-    assert (sita[key['Citizenship certificate']], ram[key['Citizenship certificate']]) == ('Waiting for HR', 'Missing')
+    citizenship = key['Citizenship certificate (required)']
+    assert (sita[citizenship], ram[citizenship]) == ('Waiting for HR', 'Missing')
     assert sita[key['PAN card']] == 'Missing'
     # Missing: the people with a required document missing or expired.
     gaps = people_report(p['hr'], 'document-checklist', {'missing': 'true'})

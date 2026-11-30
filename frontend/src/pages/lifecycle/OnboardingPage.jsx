@@ -29,6 +29,7 @@ import { useUrlFilters } from '../../lib/useUrlFilters';
 import { AssetsPanel } from './AssetsPanel';
 import { CaseDrawer } from './CaseDrawer';
 import { ProbationReviewModal } from './ProbationReviewModal';
+import { SelfOnboardingSettings } from './SelfOnboardingSettings';
 import { TemplatesPanel } from './TemplatesPanel';
 
 const ICON = { size: 16, stroke: 1.6 };
@@ -474,7 +475,12 @@ export default function OnboardingPage() {
       {tab === 'probation' ? <ProbationPanel /> : null}
       {tab === 'templates' ? <TemplatesPanel kind="onboarding" /> : null}
       {tab === 'assets' ? <AssetsPanel /> : null}
-      {tab === 'settings' ? <LifecycleSettings /> : null}
+      {tab === 'settings' ? (
+        <Stack gap="md">
+          <LifecycleSettings />
+          <SelfOnboardingSettings />
+        </Stack>
+      ) : null}
     </Stack>
   );
 }

@@ -196,8 +196,32 @@ class SignedInAnyState(permissions.BasePermission):
         return True
 
 
+ONBOARDING_REQUIRED_MESSAGE = 'onboarding_required'
+#: What a new employee reaches while their self-onboarding is pending (people/onboarding.py), besides the session
+#: endpoints (SignedInAnyState) and the onboarding steps themselves (people/me/onboarding...): uploads, their own
+#: documents, profile and photo, and the reference lists the forms read. The services check that each is their own.
+ONBOARDING_ROUTES = frozenset({
+    'api/v1/files', 'api/v1/files/<str:file_id>',
+    'api/v1/documents/categories', 'api/v1/documents/mine', 'api/v1/documents/employee/<str:employee_id>',
+    'api/v1/documents/<str:doc_id>', 'api/v1/documents/<str:doc_id>/file',
+    'api/v1/people/me/avatar', 'api/v1/people/<str:id>/avatar', 'api/v1/people/<str:id>/profile',
+    'api/v1/people/me/change-requests',
+    'api/v1/shifts/bs-calendar', 'api/v1/settings/features',
+})
+ONBOARDING_PREFIX = 'api/v1/people/me/onboarding'
+
+
+def onboarding_allows(request) -> bool:
+    """May a person whose onboarding is pending call this route?"""
+    match = getattr(request, 'resolver_match', None)
+    route = getattr(match, 'route', '') or ''
+    return route.startswith(ONBOARDING_PREFIX) or route in ONBOARDING_ROUTES
+
+
 class IsSignedIn(SignedInAnyState):
-    """Signed in, password changed and two-step sign-in set up when the company requires it."""
+    """Signed in, password changed, two-step sign-in set up when the company requires it, and self-onboarding done
+    when it is pending. HR and administrators are never held by onboarding (the app shows them a banner instead), so
+    an HR person who is also a new employee can keep working."""
 
     def has_permission(self, request, view):
         super().has_permission(request, view)
@@ -206,6 +230,8 @@ class IsSignedIn(SignedInAnyState):
             raise ForbiddenError('password change required')
         if user.must_set_up_two_factor:
             raise ForbiddenError(TWO_FACTOR_SETUP_MESSAGE)
+        if user.must_complete_onboarding and not has_role(user, 'hr') and not onboarding_allows(request):
+            raise ForbiddenError(ONBOARDING_REQUIRED_MESSAGE)
         return True
 
 

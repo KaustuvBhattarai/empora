@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { canSubmit, keepSteps, openSteps, progress, resumeAt } from './onboardingSteps';
+import { bigEnough, clampOffset, cropRect, outputSize } from './passportCrop';
+
+const item = (key, step, state) => ({ key, step, state });
+const items = [
+  item('dob', 'about', 'done'),
+  item('gender', 'about', 'done'),
+  item('address', 'contact', 'missing'),
+  item('emergency', 'contact', 'draft'),
+  item('pan', 'ids', 'missing'),
+  item('bank', 'bank', 'waiting'),
+  item('doc:1', 'documents', 'missing'),
+  item('photo', 'photo', 'waived'),
+];
+
+describe('which steps a person sees', () => {
+  it('shows only the steps with something missing or filled in here, in order', () => {
+    expect(openSteps(items)).toEqual(['contact', 'ids', 'documents']);
+    // Family is never shown unless HR requires something there.
+    expect(openSteps(items)).not.toContain('family');
+    expect(openSteps([...items, item('father', 'family', 'missing')])).toContain('family');
+  });
+
+  it('keeps a step for the visit once shown, so an upload does not make the steps jump', () => {
+    const after = items.map((i) => (i.key === 'doc:1' ? { ...i, state: 'waiting' } : i));
+    expect(openSteps(after)).not.toContain('documents');
+    expect(keepSteps(['contact', 'ids', 'documents'], after).map((s) => s.key)).toEqual(['contact', 'ids', 'documents']);
+  });
+
+  it('resumes at the first step with something missing, or the review', () => {
+    const steps = keepSteps([], items);
+    expect(resumeAt(steps, items)).toBe(0);
+    const later = items.map((i) => (i.key === 'address' ? { ...i, state: 'draft' } : i));
+    expect(resumeAt(steps, later)).toBe(1);
+    const all = items.map((i) => ({ ...i, state: i.state === 'missing' ? 'draft' : i.state }));
+    expect(resumeAt(steps, all)).toBe(steps.length);
+  });
+
+  it('counts what is given, and submits only when nothing is missing', () => {
+    expect(progress(items)).toEqual({ done: 5, total: 8, percent: 63 });
+    expect(progress([])).toEqual({ done: 0, total: 0, percent: 100 });
+    expect(canSubmit(items)).toBe(false);
+    expect(canSubmit(items.filter((i) => i.state !== 'missing'))).toBe(true);
+  });
+});
+
+describe('the passport photo crop', () => {
+  const img = { width: 3000, height: 4000 };
+  const frame = { width: 280, height: 360 };
+
+  it('covers the frame and crops 35 x 45 from the middle', () => {
+    const r = cropRect(img, frame, 1, 0, 0);
+    expect(r.sw / r.sh).toBeCloseTo(35 / 45, 5);
+    expect(r.sx + r.sw / 2).toBeCloseTo(1500, 5);
+    expect(r.sy + r.sh / 2).toBeCloseTo(2000, 5);
+    expect(outputSize(r)).toEqual({ width: 900, height: 1157 });
+  });
+
+  it('never leaves a gap in the frame and never enlarges a small photo', () => {
+    const c = clampOffset(img, frame, 1, 999, -999);
+    expect(c.x).toBe(0);
+    expect(c.y).toBeCloseTo(-(4000 * (280 / 3000) - 360) / 2, 5);
+    const small = { width: 300, height: 400 };
+    const r = cropRect(small, frame, 1, 0, 0);
+    expect(bigEnough(r)).toBe(false);
+    expect(outputSize(r).width).toBeLessThan(350);
+    expect(bigEnough(cropRect(img, frame, 2, 0, 0))).toBe(true);
+  });
+});

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { auth as authApi, shifts as shiftsApi } from '../api';
 import { setBsCalendar } from '../lib/bs-calendar';
-import { onPasswordChangeRequired, onTwoFactorSetupRequired, onUnauthorized } from '../api/client';
+import { onOnboardingRequired, onPasswordChangeRequired, onTwoFactorSetupRequired, onUnauthorized } from '../api/client';
 import { security } from '../api/security';
 import { announceSignOut, SIGNED_OUT_KEY } from '../lib/session';
 /** The password was right and two-step sign-in is on: the code from the app completes the sign-in. */
@@ -92,6 +92,7 @@ export function AuthProvider({ children }) {
   }, [signedIn]);
   useEffect(() => onPasswordChangeRequired(() => setUser((u) => (u ? { ...u, mustChangePassword: true } : u))), []);
   useEffect(() => onTwoFactorSetupRequired(() => setUser((u) => (u ? { ...u, mustSetUpTwoFactor: true } : u))), []);
+  useEffect(() => onOnboardingRequired(() => setUser((u) => (u ? { ...u, mustCompleteOnboarding: true } : u))), []);
 
   const value = useMemo(
     () => ({

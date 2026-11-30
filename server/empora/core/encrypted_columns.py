@@ -51,6 +51,11 @@ def _profile_change(r: dict) -> str:
     return _aad(str(r['company_id']), str(r['employee_id']))
 
 
+def _onboarding_draft(r: dict) -> str:
+    from empora.people.onboarding import _aad
+    return _aad(str(r['company_id']), str(r['employee_id']))
+
+
 def _exit_interview(r: dict) -> str:
     from empora.lifecycle.api import _interview_aad
     return _interview_aad(str(r['exit_id']))
@@ -98,6 +103,7 @@ COLUMNS: tuple[EncryptedColumn, ...] = (
     EncryptedColumn('stored_file', 'data_enc', 'id', ('id', 'company_id'), _stored_file),
     EncryptedColumn('punch_photo', 'image_enc', 'id', ('id', 'employee_id', 'punch_id'), _punch_photo),
     EncryptedColumn('profile_change_request', 'payload_enc', 'id', ('id', 'company_id', 'employee_id'), _profile_change),
+    EncryptedColumn('employee_onboarding', 'draft_enc', 'id', ('id', 'company_id', 'employee_id'), _onboarding_draft),
     EncryptedColumn('exit_interview', 'answers_enc', 'exit_id', ('exit_id',), _exit_interview),
     EncryptedColumn('disciplinary_case', 'incident_enc', 'id', ('id', 'company_id'), _case('incident')),
     EncryptedColumn('disciplinary_case', 'show_cause_enc', 'id', ('id', 'company_id'), _case('show_cause')),

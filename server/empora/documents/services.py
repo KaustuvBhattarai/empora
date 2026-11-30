@@ -475,7 +475,9 @@ def add_document(user: AuthUser, employee_id: str, body: dict) -> dict:
         audit('create', 'employee_document', actor_id=user.id, row_id=doc_id,
               after={'employeeId': eid, 'categoryId': b['categoryId'], 'title': b['title'], 'version': version,
                      'expiryDate': expiry})
-        if not verifies:
+        # While the employee's self-onboarding is pending, HR hears once, when it is submitted (people/onboarding.py).
+        from empora.people.onboarding import holds_notices as onboarding_holds_notices
+        if not verifies and not onboarding_holds_notices(company_id, eid):
             notify_role(company_id, 'hr', template='document.uploaded', title='Document to verify',
                         body=f"{emp['name_en']} ({emp['emp_code']}) uploaded {b['title']}.",
                         payload={'documentId': doc_id, 'employeeId': eid})

@@ -486,6 +486,41 @@ class EmployeeFieldHistory(models.Model):
         return f'EmployeeFieldHistory {self.id}'
 
 
+class EmployeeOnboarding(models.Model):
+    """Self-onboarding (people/onboarding.py, 0077): `pending` gates the employee's sign-in until they submit."""
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        SUBMITTED = 'submitted', 'Submitted'
+        COMPLETE = 'complete', 'Complete'
+        WAIVED = 'waived', 'Waived'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='employee_onboardings')
+    employee = models.OneToOneField(Employee, models.DO_NOTHING, related_name='onboarding')
+    status = models.TextField(choices=Status, db_default='pending')
+    required_snapshot = models.JSONField(db_default=[])
+    draft_enc = models.BinaryField(blank=True, null=True)
+    waived = models.JSONField(db_default={})
+    request_ids = models.JSONField(db_default=[])
+    started_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='employee_onboardings_as_started_by', db_column='started_by', blank=True, null=True)
+    started_at = models.DateTimeField(db_default=Now())
+    submitted_at = models.DateTimeField(blank=True, null=True)
+    completed_at = models.DateTimeField(blank=True, null=True)
+    waived_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='employee_onboardings_as_waived_by', db_column='waived_by', blank=True, null=True)
+    waived_at = models.DateTimeField(blank=True, null=True)
+    waive_reason = models.TextField(blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_onboarding'
+
+    def __str__(self):
+        return f'EmployeeOnboarding {self.id}'
+
+
 class EmployeeTempAssignment(models.Model):
     class Kind(models.TextChoices):
         ACTING = 'acting', 'Acting'

@@ -121,7 +121,7 @@ def _wants_token(request, b: dict) -> bool:
 def user_json(u: auth.AuthUser) -> dict:
     return {'id': u.id, 'companyId': u.company_id, 'employeeId': u.employee_id, 'email': u.email, 'name': u.name,
             'roles': list(u.roles), 'mustChangePassword': u.must_change_password, 'twoFactorEnabled': u.two_factor_enabled,
-            'mustSetUpTwoFactor': u.must_set_up_two_factor}
+            'mustSetUpTwoFactor': u.must_set_up_two_factor, 'mustCompleteOnboarding': u.must_complete_onboarding}
 
 
 def _with_cookie(res, token: str):

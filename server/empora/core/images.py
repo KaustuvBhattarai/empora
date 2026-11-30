@@ -20,8 +20,9 @@ JPEG_QUALITY = 85                 # canvas.toBlob(..., 'image/jpeg', 0.85)
 MAX_PIXELS = 40_000_000           # refuse decompression bombs well above any phone photo
 
 
-def square_jpeg(data: bytes, size: int = AVATAR_SIZE, quality: int = JPEG_QUALITY) -> bytes:
-    """A centre-cropped square JPEG of `size` pixels from any image Pillow can read (JPEG, PNG, WebP, ...)."""
+def square_jpeg(data: bytes, size: int = AVATAR_SIZE, quality: int = JPEG_QUALITY, top: float = 0.5) -> bytes:
+    """A centre-cropped square JPEG of `size` pixels from any image Pillow can read (JPEG, PNG, WebP, ...). `top` moves
+    the crop up a tall image (0 keeps the top; a passport photo keeps the face with 0.35)."""
     from PIL import Image, ImageOps, UnidentifiedImageError
 
     try:
@@ -35,7 +36,7 @@ def square_jpeg(data: bytes, size: int = AVATAR_SIZE, quality: int = JPEG_QUALIT
                 rgba = img.convert('RGBA')
                 background.paste(rgba, mask=rgba.getchannel('A'))
                 img = background
-            out = ImageOps.fit(img.convert('RGB'), (size, size), method=Image.Resampling.LANCZOS, centering=(0.5, 0.5))
+            out = ImageOps.fit(img.convert('RGB'), (size, size), method=Image.Resampling.LANCZOS, centering=(0.5, top))
             buf = io.BytesIO()
             out.save(buf, format='JPEG', quality=quality, optimize=True)
             return buf.getvalue()

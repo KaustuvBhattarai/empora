@@ -18,6 +18,7 @@ import { CommandPalette, openPalette } from './nav/CommandPalette';
 import { SidebarNav } from './nav/Sidebar';
 import { TabBar, useTabs } from './nav/TabBar';
 import { OfflineBanner } from './OfflineBanner';
+import { OnboardingBanner } from './OnboardingBanner';
 import { PopupNotices } from './relations/PopupNotices';
 import { SessionTimeout } from './SessionTimeout';
 import { UnsavedChangesPrompt } from './form';
@@ -267,6 +268,7 @@ export function Layout() {
       <main className="hj-main" id="main" tabIndex={-1}>
         <div className="hj-sheet" ref={sheet}>
           <OfflineBanner />
+          <OnboardingBanner />
           {/* A page that fails to render shows a panel here; the menu and toolbar keep working (UX-001). */}
           <ErrorBoundary resetKey={loc.pathname}>
             <Suspense fallback={<PageLoader />}>

@@ -380,12 +380,13 @@ def _now_ms() -> datetime:
 
 
 def start_workflow(*, company_id: str, object_type: str, object_id: str, employee_id: str | None, title: str, body: str,
-                   amount=None) -> dict:
+                   amount=None, quiet: bool = False) -> dict:
     """
     Open the approval for a request (call inside the request's transaction). The chain is fixed now (the most
     specific flow, then amount thresholds); who fills each step is worked out when someone looks, so manager changes
     and delegations apply to requests already waiting. The first approvers get `title`/`body` as a push notification
-    (template '<object_type>.pending'). `amount` (NPR) is for money requests.
+    (template '<object_type>.pending'), unless `quiet` (the caller sends one notice for several requests). `amount`
+    (NPR) is for money requests.
     """
     flow = choose_flow(str(company_id), object_type, employee_id and str(employee_id))
     steps = steps_for_amount(flow.steps, amount)
@@ -393,7 +394,7 @@ def start_workflow(*, company_id: str, object_type: str, object_id: str, employe
         company_id=company_id, object_type=object_type, object_id=object_id, employee_id=employee_id, steps=steps,
         amount=None if amount is None else Decimal(str(amount)), flow_id=flow.flow_id)
     inst = get_instance(created.pk)
-    _notify_step_approvers(inst, title, body)
+    _notify_step_approvers(inst, title, body, quiet=quiet)
     return get_instance(inst['id'])
 
 
@@ -404,7 +405,7 @@ def _append_routing(instance_id: str, entries: list[dict]) -> None:
         output_field=JSONField()))
 
 
-def _notify_step_approvers(inst: dict, title: str, body: str) -> None:
+def _notify_step_approvers(inst: dict, title: str, body: str, quiet: bool = False) -> None:
     step = _current_step(inst)
     if not step:
         return
@@ -413,6 +414,8 @@ def _notify_step_approvers(inst: dict, title: str, body: str) -> None:
     # Approver away, delegated or nobody set: say so on the request so the requester and HR can see why it went where it did.
     if notes or fell_back_to_hr(res):
         _append_routing(inst['id'], [{'step': inst['current_step'], 'at': _iso_ms(datetime.now(timezone.utc)), 'notes': notes}])
+    if quiet:
+        return
     for user_id in step_recipients(inst, res.users):
         notify(company_id=inst['company_id'], user_id=user_id, template=f"{inst['object_type']}.pending", title=title, body=body,
                payload={'instanceId': inst['id'], 'objectType': inst['object_type'], 'objectId': inst['object_id'],
