@@ -1,8 +1,10 @@
-import { Button, Group, Modal, Paper, SegmentedControl, Stack, Switch, Text, Textarea } from '@mantine/core';
+import { Button, Group, Modal, Paper, SegmentedControl, Select, Stack, Switch, Text, Textarea } from '@mantine/core';
 import { IconBulb } from '@tabler/icons-react';
 import { useState } from 'react';
+import { settings as settingsApi } from '../../api';
 import { engage } from '../../api/engage';
 import { categoryLabel } from '../../components/engage/Panels';
+import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
@@ -16,13 +18,39 @@ const STATUS_TONE = { new: 'warning', reviewed: 'info', answered: 'success', arc
 const STATUS_LABEL = { new: 'New', reviewed: 'Reviewed', answered: 'Answered', archived: 'Archived' };
 const PAGE = 50;
 
-/** HR inbox for the anonymous suggestion box: read, reply, and choose whether the answer is shared with everyone. */
+/** Rigo's Voices filters (EV-23): the period, the sender's branch (named feedback only) and whether HR replied. */
+const query = (f, status) => ({
+  status,
+  ...(f.from ? { from: f.from } : {}),
+  ...(f.to ? { to: f.to } : {}),
+  ...(f.branch ? { branchId: f.branch } : {}),
+  ...(f.responded ? { responded: f.responded } : {}),
+});
+
+/**
+ * HR inbox for the suggestion box (Rigo's Employee Feedback): read, reply, and choose whether the answer is shared
+ * with everyone. Suggestions are anonymous unless HR lets employees send one with their name and the employee chooses
+ * it (EV-23).
+ */
 export default function SuggestionsPage() {
-  const [f, setFilters] = useUrlFilters({ status: 'open' });
+  const [f, setFilters] = useUrlFilters({ status: 'open', from: '', to: '', branch: '', responded: '' });
   const status = ['open', 'answered', 'archived'].includes(f.status) ? f.status : 'open';
+  const filterKey = JSON.stringify(query(f, status));
   // The server filters by status ('open' is new and reviewed) and says how many match in all, so "To handle" is never
   // only the open ones among the newest few hundred (audit 04 §13 E23). Later pages load with "Show more".
-  const q = useQuery(() => engage.suggestions({ status, limit: PAGE }), [status]);
+  const q = useQuery(() => engage.suggestions({ ...query(f, status), limit: PAGE }), [filterKey]);
+  const settings = useQuery(() => engage.values(), []);
+  const branches = useQuery(() => settingsApi.branches(), []);
+  const named = settings.data?.namedSuggestions ?? false;
+  const setNamed = async (on) => {
+    try {
+      await engage.saveSettings({ namedSuggestions: on });
+      toast.ok(on ? 'Employees can now add their name to a suggestion.' : 'Suggestions are anonymous again.');
+      await settings.reload();
+    } catch (e) {
+      toast.err(e);
+    }
+  };
   const [extra, setExtra] = useState({ after: null, rows: [] });
   const [loadingMore, setLoadingMore] = useState(false);
   const [replying, setReplying] = useState(null);
@@ -35,7 +63,7 @@ export default function SuggestionsPage() {
     const first = q.data;
     setLoadingMore(true);
     try {
-      const r = await engage.suggestions({ status, limit: PAGE, offset: list.length });
+      const r = await engage.suggestions({ ...query(f, status), limit: PAGE, offset: list.length });
       setExtra((x) => ({ after: first, rows: [...(x.after === first ? x.rows : []), ...r.suggestions] }));
     } catch (e) {
       toast.err(e, 'Could not load more suggestions');
@@ -56,7 +84,11 @@ export default function SuggestionsPage() {
     <>
       <PageHeader
         title="Suggestions"
-        subtitle="Anonymous ideas and concerns from employees. Nothing about the sender is stored, only the day it arrived."
+        subtitle={
+          named
+            ? 'Ideas and concerns from employees. A suggestion shows its sender only when they chose to add their name.'
+            : 'Anonymous ideas and concerns from employees. Nothing about the sender is stored, only the day it arrived.'
+        }
         actions={
           <SegmentedControl
             size="xs"
@@ -71,6 +103,45 @@ export default function SuggestionsPage() {
           />
         }
       />
+      <Group gap="sm" align="flex-end" wrap="wrap" mb="md">
+        <DateField label="From" w={170} value={f.from || null} onChange={(v) => setFilters({ from: v ?? '' })} />
+        <DateField label="To" w={170} value={f.to || null} minDate={f.from || undefined} onChange={(v) => setFilters({ to: v ?? '' })} />
+        <Select
+          label="Branch"
+          description={named ? undefined : 'Named feedback only'}
+          placeholder="All"
+          clearable
+          w={180}
+          value={f.branch || null}
+          onChange={(v) => setFilters({ branch: v ?? '' })}
+          data={(branches.data?.branches ?? []).map((b) => ({ value: b.id, label: b.name_en }))}
+        />
+        <Select
+          label="Replied"
+          placeholder="All"
+          clearable
+          w={140}
+          value={f.responded || null}
+          onChange={(v) => setFilters({ responded: v ?? '' })}
+          data={[
+            { value: 'yes', label: 'Replied' },
+            { value: 'no', label: 'Not replied' },
+          ]}
+        />
+        {f.from || f.to || f.branch || f.responded ? (
+          <Button variant="subtle" size="sm" onClick={() => setFilters({ from: '', to: '', branch: '', responded: '' })}>
+            Clear
+          </Button>
+        ) : null}
+        <Switch
+          ml="auto"
+          label="Employees can add their name"
+          description="Off: every suggestion is anonymous."
+          checked={named}
+          disabled={!settings.data}
+          onChange={(e) => void setNamed(e.currentTarget.checked)}
+        />
+      </Group>
       {q.error ? (
         <ErrorState title="Could not load the suggestions" error={q.error} onRetry={() => void q.reload()} />
       ) : q.loading && !q.data ? (
@@ -95,6 +166,7 @@ export default function SuggestionsPage() {
                   {s.isPublic ? <CategoryBadge>Shared</CategoryBadge> : null}
                 </Group>
                 <Text size="xs" c="dimmed">
+                  {s.sender ? `${s.sender.name} (${s.sender.empCode}) · ` : ''}
                   {fmtDate(s.receivedOn)}
                 </Text>
               </Group>

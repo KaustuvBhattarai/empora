@@ -174,8 +174,13 @@ export function SuggestionBoxPanel() {
   const [open, setOpen] = useState(false);
   const [category, setCategory] = useState('general');
   const [body, setBody] = useState('');
+  const [named, setNamed] = useState(false);
   const [busy, setBusy] = useState(false);
   const answered = useQuery(() => engage.publicSuggestions(), []);
+  // Named feedback (EV-23): offered only when HR allows it; anonymous stays the default.
+  const settings = useQuery(() => engage.values(), []);
+  const canName = settings.data?.namedSuggestions ?? false;
+  const withName = canName && named;
   return (
     <Paper withBorder p="md" radius="lg">
       <Group gap={8} mb={4}>
@@ -185,7 +190,9 @@ export function SuggestionBoxPanel() {
         </Text>
       </Group>
       <Text size="sm" c="dimmed" mb="sm">
-        Share an idea or concern with HR anonymously. Your name is never stored with it.
+        {canName
+          ? 'Share an idea or concern with HR, anonymously or with your name.'
+          : 'Share an idea or concern with HR anonymously. Your name is never stored with it.'}
       </Text>
       <Button variant="default" size="sm" fullWidth onClick={() => setOpen(true)}>
         Write a suggestion
@@ -207,10 +214,12 @@ export function SuggestionBoxPanel() {
           ))}
         </Stack>
       ) : null}
-      <Modal opened={open} onClose={() => setOpen(false)} title="Anonymous suggestion" centered>
+      <Modal opened={open} onClose={() => setOpen(false)} title={withName ? 'Suggestion' : 'Anonymous suggestion'} centered>
         <Stack>
           <Text size="sm" c="dimmed">
-            HR sees only the topic, your words and the day it arrived. Don't include anything that identifies you unless you want to.
+            {withName
+              ? 'HR sees your name with the topic, your words and the day it arrived.'
+              : "HR sees only the topic, your words and the day it arrived. Don't include anything that identifies you unless you want to."}
           </Text>
           <Select label="Topic" data={CATEGORIES} value={category} onChange={setCategory} allowDeselect={false} />
           <Textarea
@@ -221,6 +230,14 @@ export function SuggestionBoxPanel() {
             value={body}
             onChange={(e) => setBody(e.currentTarget.value)}
           />
+          {canName ? (
+            <Switch
+              label="Send with my name"
+              description="Off: HR can't tell who sent it."
+              checked={named}
+              onChange={(e) => setNamed(e.currentTarget.checked)}
+            />
+          ) : null}
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setOpen(false)}>
               Cancel
@@ -231,9 +248,10 @@ export function SuggestionBoxPanel() {
               onClick={async () => {
                 setBusy(true);
                 try {
-                  await engage.suggest({ category: category ?? 'general', body: body.trim() });
-                  toast.ok('Sent anonymously. Thank you.');
+                  await engage.suggest({ category: category ?? 'general', body: body.trim(), named: withName });
+                  toast.ok(withName ? 'Sent with your name. Thank you.' : 'Sent anonymously. Thank you.');
                   setBody('');
+                  setNamed(false);
                   setOpen(false);
                 } catch (e) {
                   toast.err(e, 'Not sent');
@@ -242,7 +260,7 @@ export function SuggestionBoxPanel() {
                 }
               }}
             >
-              Send anonymously
+              {withName ? 'Send' : 'Send anonymously'}
             </Button>
           </Group>
         </Stack>

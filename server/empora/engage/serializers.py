@@ -131,7 +131,10 @@ class ValuePatchIn(serializers.Serializer):
 
 
 class SettingsIn(serializers.Serializer):
-    kudosMonthlyLimit = serializers.IntegerField(min_value=1, max_value=100, allow_null=True)
+    """Each setting sent is saved; one left out keeps its value."""
+    kudosMonthlyLimit = serializers.IntegerField(min_value=1, max_value=100, allow_null=True, required=False)
+    # Employees may send a suggestion with their name (EV-23).
+    namedSuggestions = serializers.BooleanField(required=False)
 
 
 # ---------------------------------------------------------------- kudos
@@ -211,6 +214,8 @@ class RespondIn(serializers.Serializer):
 class SuggestIn(serializers.Serializer):
     category = serializers.ChoiceField(SUGGESTION_CATEGORIES, default=Suggestion.Category.GENERAL)
     body = text(5, 3000)
+    # Send with my name (EV-23): only when the company allows it.
+    named = serializers.BooleanField(default=False)
 
 
 class SuggestionsQuery(serializers.Serializer):
@@ -218,6 +223,15 @@ class SuggestionsQuery(serializers.Serializer):
     status = serializers.ChoiceField((*SUGGESTION_STATUSES, 'open'), required=False)
     limit = serializers.IntegerField(required=False, min_value=1, max_value=300, default=300)
     offset = serializers.IntegerField(required=False, min_value=0, default=0)
+    # Rigo's Voices filters (EV-23): the period it arrived in, the sender's branch (named feedback only: an anonymous
+    # suggestion has no branch) and whether HR has replied.
+    branchId = serializers.UUIDField(required=False)
+    responded = serializers.ChoiceField(('yes', 'no'), required=False)
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.fields['from'] = IsoDateField(required=False)
+        self.fields['to'] = IsoDateField(required=False)
 
 
 class SuggestionPatchIn(serializers.Serializer):

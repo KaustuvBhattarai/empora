@@ -149,6 +149,8 @@ class EngageReaction(models.Model):
 class EngageSetting(models.Model):
     company = models.OneToOneField('empora.Company', models.DO_NOTHING, related_name='engage_setting', primary_key=True)
     kudos_monthly_limit = models.SmallIntegerField(blank=True, null=True)
+    # Employees may send a suggestion with their name (EV-23); off until HR switches it on.
+    named_suggestions = models.BooleanField(db_default=False)
     updated_at = models.DateTimeField(db_default=Now())
 
     company_scope = 'company'
@@ -242,6 +244,8 @@ class Suggestion(models.Model):
     is_public = models.BooleanField(db_default=False)
     replied_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='suggestions_as_replied_by', db_column='replied_by', blank=True, null=True)
     replied_at = models.DateTimeField(blank=True, null=True)
+    # Only when the employee chose to send it with their name (EV-23) and the company allows it; otherwise null.
+    sender_employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='suggestions_sent', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

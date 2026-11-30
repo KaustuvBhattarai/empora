@@ -42,7 +42,7 @@ from empora.db.models import (AdditionalResponsibility, AnnouncementAck, AppUser
                               PerfGoal, PerfOneOnOne, PerfOneOnOneItem, PerfReview, PolicyAck, PolicyNudge,
                               ProbationReview, ProfileChangeRequest, PunchPhoto, PunchQuarantine, RegisteredDevice,
                               Roster, SalaryAssignment, SalaryAssignmentHistory, Session, ShiftAssignment, ShiftSwap,
-                              SignInPin,
+                              SignInPin, Suggestion,
                               SurveyResponse, TaxDeclaration, TaxDeclarationRequest, TimeEntry, Timesheet,
                               TimeProjectMember, TravelRequest, TravelSettlement, WorkBreak, WorkflowInstance)
 
@@ -174,6 +174,9 @@ SECTIONS: tuple[Section, ...] = (
     S('goals', PerfGoal, 'employee'),
     # Additional responsibilities sent to the employee; a draft is HR's until it is sent.
     S('additionalResponsibilities', AdditionalResponsibility, 'employee', where={'status': 'sent'}),
+    # Suggestions sent with the person's name (an anonymous one keeps no sender and is not theirs to find).
+    S('suggestionsSent', Suggestion, 'sender_employee',
+      fields=('category', 'body', 'received_on', 'status', 'reply', 'replied_at')),
     S('oneOnOnes', PerfOneOnOne, 'employee', exclude=('manager_private_notes',)),
     S('oneOnOneItems', PerfOneOnOneItem, 'owner_employee'),
     S('reviews', PerfReview, 'employee', exclude=('calibration_reason',), post=_released_only),

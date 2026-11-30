@@ -40,7 +40,7 @@ from empora.db.models import (Announcement, AnnouncementAck, Branch, Employee, E
 from . import serializers as ser
 from .filters import SuggestionFilter
 from .audience import (Placement, accounts_of, audience_members, audience_q,  # noqa: F401
-                       audience_target_exists, is_hr, placement_of)
+                       audience_target_exists, current_assignments, is_hr, placement_of)
 from .surveys import (check_answers, is_open, iso, members_of, new_survey_key_version, notify_opened, participants,
                       question_issues, questions_of, raise_issues, record_participation, respondent_key, survey_results)
 
@@ -447,6 +447,11 @@ def _kudos_limit(company_id: str) -> int | None:
     return EngageSetting.objects.for_company(company_id).values_list('kudos_monthly_limit', flat=True).first()
 
 
+def named_suggestions_on(company_id: str) -> bool:
+    """Whether employees may send a suggestion with their name (EV-23); off unless HR switched it on."""
+    return bool(EngageSetting.objects.for_company(company_id).values_list('named_suggestions', flat=True).first())
+
+
 def list_values(user: AuthUser) -> dict:
     company = company_id_of(user)
     ensure_default_values(company)
@@ -454,7 +459,7 @@ def list_values(user: AuthUser) -> dict:
                 .values('id', 'name', 'description', 'emoji', 'active', sortOrder=F('sort_order')))
     for v in vals:
         v['id'] = str(v['id'])
-    return {'values': vals, 'kudosMonthlyLimit': _kudos_limit(company)}
+    return {'values': vals, 'kudosMonthlyLimit': _kudos_limit(company), 'namedSuggestions': named_suggestions_on(company)}
 
 
 def _require_hr(user: AuthUser) -> None:
@@ -488,13 +493,18 @@ def update_value(user: AuthUser, id_: str, body: dict) -> dict:
 
 
 def save_settings(user: AuthUser, body: dict) -> dict:
+    """Saves the settings sent; one left out keeps its value."""
     _require_hr(user)
     b = validate(ser.SettingsIn, body)
     company = company_id_of(user)
+    cols = {col: b[key] for key, col in (('kudosMonthlyLimit', 'kudos_monthly_limit'), ('namedSuggestions', 'named_suggestions'))
+            if key in b}
+    if not cols:
+        raise BadRequestError('nothing to save')
     with transaction.atomic():
         EngageSetting.objects.bulk_create(
-            [EngageSetting(company_id=company, kudos_monthly_limit=b['kudosMonthlyLimit'])],
-            update_conflicts=True, unique_fields=['company'], update_fields=['kudos_monthly_limit', 'updated_at'])
+            [EngageSetting(company_id=company, **cols)],
+            update_conflicts=True, unique_fields=['company'], update_fields=[*cols, 'updated_at'])
         audit('update', 'engage_setting', actor_id=user.id, row_id=company, after=b)
     return {'ok': True}
 
@@ -981,8 +991,17 @@ def suggest(user: AuthUser, body: dict) -> dict:
     company = company_id_of(user)
     if not suggestion_allowed(user.id):
         raise ConflictError('You have sent several suggestions today. Please try again tomorrow.')
-    # Deliberately no author and no time of day: only the company and the day it arrived.
-    Suggestion.objects.create(company_id=company, category=b['category'], body=b['body'], received_on=npt_today())
+    sender = None
+    if b['named']:
+        # Named feedback (EV-23): only when the company allows it and the employee chose it.
+        if not named_suggestions_on(company):
+            raise BadRequestError('suggestions are anonymous in this company')
+        if not user.employee_id:
+            raise BadRequestError('only an employee can send a suggestion with their name')
+        sender = user.employee_id
+    # Deliberately no author (unless the employee chose to give it) and no time of day: the company and the day it arrived.
+    Suggestion.objects.create(company_id=company, category=b['category'], body=b['body'], received_on=npt_today(),
+                              sender_employee_id=sender)
     return {'ok': True}
 
 
@@ -997,6 +1016,18 @@ def _suggestion_rows(qs, *extra: str, **aliases) -> list[dict]:
     return out
 
 
+_SENDER = {'senderId': F('sender_employee_id'), 'senderName': F('sender_employee__name_en'),
+           'senderCode': F('sender_employee__emp_code')}
+
+
+def _with_sender(rows: list[dict]) -> list[dict]:
+    """HR's rows: the sender of named feedback, None for anonymous (EV-23)."""
+    for r in rows:
+        sid, name, code = r.pop('senderId'), r.pop('senderName'), r.pop('senderCode')
+        r['sender'] = {'id': str(sid), 'name': name, 'empCode': code} if sid else None
+    return rows
+
+
 def public_suggestions(user: AuthUser) -> list[dict]:
     """Answered suggestions HR chose to share with everyone."""
     return _suggestion_rows(Suggestion.objects.for_company(company_id_of(user))
@@ -1009,8 +1040,20 @@ def suggestions_page(user: AuthUser, query: dict | None = None) -> dict:
     _require_hr(user)
     q = validate(ser.SuggestionsQuery, query or {})
     limit, offset = q.get('limit') or 300, q.get('offset') or 0
-    qs = SuggestionFilter({'status': q.get('status')}, queryset=Suggestion.objects.for_company(company_id_of(user))).qs
-    rows = _suggestion_rows(qs.order_by('-received_on', 'status', 'id')[offset:offset + limit], 'status', isPublic=F('is_public'))
+    company = company_id_of(user)
+    qs = SuggestionFilter({'status': q.get('status')}, queryset=Suggestion.objects.for_company(company)).qs
+    # Rigo's Voices filters (EV-23). A branch matches named feedback only: anonymous suggestions keep no branch.
+    if q.get('from'):
+        qs = qs.filter(received_on__gte=q['from'])
+    if q.get('to'):
+        qs = qs.filter(received_on__lte=q['to'])
+    if q.get('responded'):
+        qs = qs.filter(replied_at__isnull=q['responded'] == 'no')
+    if q.get('branchId'):
+        here = current_assignments().filter(in_force=True, branch_id=q['branchId']).values('employee_id')
+        qs = qs.filter(sender_employee_id__in=here)
+    rows = _with_sender(_suggestion_rows(qs.order_by('-received_on', 'status', 'id')[offset:offset + limit], 'status',
+                                         isPublic=F('is_public'), **_SENDER))
     total = qs.count() if (offset or len(rows) == limit) else offset + len(rows)
     return {'suggestions': rows, 'total': total, 'more': offset + len(rows) < total}
 
@@ -1023,8 +1066,8 @@ def get_suggestion(user: AuthUser, id_: str) -> dict:
     """One suggestion of the company, in the list shape (for HR's reply form)."""
     _require_hr(user)
     id_ = parse_uuid(id_)
-    found = _suggestion_rows(Suggestion.objects.for_company(company_id_of(user)).filter(pk=id_), 'status',
-                             isPublic=F('is_public'))
+    found = _with_sender(_suggestion_rows(Suggestion.objects.for_company(company_id_of(user)).filter(pk=id_), 'status',
+                                          isPublic=F('is_public'), **_SENDER))
     if not found:
         raise NotFoundError('suggestion not found')
     return found[0]

@@ -393,7 +393,7 @@ def test_suggestions_store_no_author_hr_replies_and_can_share_the_answer(w):
     assert sita.get('/suggestions').status_code == 403
     listed = hr.get('/suggestions').json()['suggestions']
     assert len(listed) == 1
-    assert set(listed[0]) == {'id', 'category', 'body', 'receivedOn', 'status', 'reply', 'isPublic', 'repliedAt'}
+    assert set(listed[0]) == {'id', 'category', 'body', 'receivedOn', 'status', 'reply', 'isPublic', 'repliedAt', 'sender'}
     sid = listed[0]['id']
     assert hr.get('/suggestions', {'status': 'nope'}).status_code == 400
     assert foreign.patch(f'/suggestions/{sid}', {'status': 'reviewed'}).status_code == 404
