@@ -57,6 +57,11 @@ class AccountsTaxIn(serializers.Serializer):
     additionalAccount = serializers.RegexField(r'^[0-9A-Za-z-]{4,34}$', allow_null=True, allow_blank=True, required=False)
 
 
+def bank2_aad(employee_id) -> str:
+    """The additional bank account's ciphertext is bound to its employee (core/encrypted_columns.py re-encrypts it)."""
+    return f'employee:{employee_id}:bank2'
+
+
 def _employee(company_id: str, employee_id: str) -> dict:
     e = (Employee.objects.for_company(company_id).filter(pk=employee_id)
          .values('id', 'marital_status', 'is_resident', 'remote_area_class', 'disability', 'regime', 'ssf_id', 'pf_id', 'cit_id',
@@ -124,7 +129,7 @@ def save(user, company_id: str, employee_id: str, body: dict) -> dict:
     values = {FIELDS[k]: (v or None) if isinstance(v, str) else v for k, v in b.items() if k in FIELDS}
     if 'additionalAccount' in b:
         acct = (b['additionalAccount'] or '').strip()
-        values['bank2_account_enc'] = field_cipher().encrypt(acct, f'employee:{employee_id}:bank2') if acct else None
+        values['bank2_account_enc'] = field_cipher().encrypt(acct, bank2_aad(employee_id)) if acct else None
         values['bank2_account_last4'] = acct[-4:] if acct else None
     with transaction.atomic():
         before = Profile.objects.for_company(company_id).filter(employee_id=employee_id).values(*FIELDS.values()).first()

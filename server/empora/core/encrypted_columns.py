@@ -34,6 +34,13 @@ def _employee(field: str) -> Callable[[dict], str]:
 def _cit_account(r: dict) -> str:
     from empora.payroll.cit_plans import account_aad
     return account_aad(str(r['id']))
+
+
+def _pay_profile_bank2(r: dict) -> str:
+    from empora.payroll.pay_profile import bank2_aad
+    return bank2_aad(str(r['employee_id']))
+
+
 def _family(field: str) -> Callable[[dict], str]:
     """field: a key of empora.people.profile.FAMILY_SECRET_COLS (a family member's citizenship or national ID)."""
     def aad(r: dict) -> str:
@@ -91,6 +98,11 @@ def _grievance(field: str) -> Callable[[dict], str]:
     return aad
 
 
+def _step_note(r: dict) -> str:
+    from empora.relations.ladder import _aad
+    return _aad(str(r['company_id']), str(r['case_id']), str(r['id']))
+
+
 def _grievance_note(r: dict) -> str:
     from empora.relations.services import grievance_note_aad
     return grievance_note_aad(str(r['grievance_id']), str(r['id']))
@@ -134,6 +146,7 @@ COLUMNS: tuple[EncryptedColumn, ...] = (
     EncryptedColumn('disciplinary_case', 'show_cause_enc', 'id', ('id', 'company_id'), _case('show_cause')),
     EncryptedColumn('disciplinary_case', 'response_enc', 'id', ('id', 'company_id'), _case('response')),
     EncryptedColumn('disciplinary_case', 'decision_note_enc', 'id', ('id', 'company_id'), _case('decision')),
+    EncryptedColumn('disciplinary_step', 'note_enc', 'id', ('id', 'company_id', 'case_id'), _step_note),
     EncryptedColumn('grievance', 'subject_enc', 'id', ('id', 'company_id'), _grievance('subject')),
     EncryptedColumn('grievance', 'description_enc', 'id', ('id', 'company_id'), _grievance('description')),
     EncryptedColumn('grievance', 'concerns_enc', 'id', ('id', 'company_id'), _grievance('concerns')),
@@ -144,6 +157,7 @@ COLUMNS: tuple[EncryptedColumn, ...] = (
     EncryptedColumn('biometric_template', 'ciphertext', 'id', ('id', 'employee_id', 'modality'), _template,
                     kind='template'),
     EncryptedColumn('cit_plan', 'account_no_enc', 'id', ('id',), _cit_account),
+    EncryptedColumn('employee_pay_profile', 'bank2_account_enc', 'employee_id', ('employee_id',), _pay_profile_bank2),
 )
 
 

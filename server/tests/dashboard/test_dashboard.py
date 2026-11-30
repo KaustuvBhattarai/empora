@@ -193,10 +193,12 @@ def test_workforce_counts_people_movements_requests_and_job_status_as_rigos_hr_d
     assert w['marital'] == {'single': 1, 'married': 1, 'divorced': 0, 'widow': 0, 'widower': 0, 'unknown': 0}
     assert w['last30']['hires'] == 1 and w['next30']['contractsExpiring'] == 1
     assert sum(j['count'] for j in w['jobStatus']) == 2
-    # Rigo's ten words in Rigo's order (Grievance last), Empora's own kinds and Other before it.
+    # Rigo's ten words in Rigo's order (Grievance last), Empora's own kinds (with Rigo's Additional SSF and Children
+    # education fee, PP-3 and PP-4) and Other before it.
     assert [r['label'] for r in w['requests']] == [
         'Leave', 'Allowance', 'Overtime', 'Time', 'Advance', 'Data change', 'Critical data change', 'Travel',
-        'Travel settlement', 'Expense claim', 'Letter request', 'Other', 'Grievance']
+        'Travel settlement', 'Expense claim', 'Letter request', 'Additional SSF change', 'Children education fee', 'Other',
+        'Grievance']
     for k in ('birthdays', 'anniversaries'):
         assert set(w[k]) == {'today', 'tomorrow', 'week', 'all', 'people'}
     assert set(w['events']) == {'scheduled', 'separationRequests'}

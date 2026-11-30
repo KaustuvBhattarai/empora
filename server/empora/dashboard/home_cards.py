@@ -39,6 +39,8 @@ def is_manager(user: AuthUser, today: str) -> bool:
     """Someone reports to the person today, or they hold the manager role."""
     if has_role(user, 'manager'):
         return True
+    if not user.employee_id:
+        return False
     return (EmployeeAssignment.objects.for_company(user.company_id)
             .filter(manager_id=user.employee_id, valid__contains=date.fromisoformat(today)).exists())
 
