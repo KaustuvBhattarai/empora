@@ -9,8 +9,8 @@ describe('report date and scope', () => {
   });
 
   it('names who and when, in Bikram Sambat', () => {
-    expect(scopeHeader({ scope: 'current', asOf: '2026-11-27' }, '2026-11-30')).toBe('Current on 11 Mangsir 2083');
-    expect(scopeHeader({ scope: 'left' }, '2026-11-27')).toBe('Left on 11 Mangsir 2083');
-    expect(everyoneText({ scope: 'everyone' })).toBe('every employee, current or left');
+    expect(scopeHeader({ scope: 'current', asOf: '2026-11-27' }, '2026-11-30')).toBe('Active on 11 Mangsir 2083');
+    expect(scopeHeader({ scope: 'left' }, '2026-11-27')).toBe('Retired on 11 Mangsir 2083');
+    expect(everyoneText({ scope: 'everyone' })).toBe('every employee, active or left');
   });
 });

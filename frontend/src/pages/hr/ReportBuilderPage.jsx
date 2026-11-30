@@ -208,7 +208,7 @@ export default function ReportBuilderPage() {
                 </Group>
                 <Stack gap={4}>
                   <Text size="sm" fw={500} id="report-scope">
-                    People
+                    Scope
                   </Text>
                   <SegmentedControl
                     fullWidth
@@ -219,8 +219,8 @@ export default function ReportBuilderPage() {
                   />
                 </Stack>
                 <DateField
-                  label="On"
-                  description="Who is current or has left, and their placement, age and years of service, on this day."
+                  label="Report date"
+                  description="Who is active or has left, and their placement, age and years of service, on this day."
                   value={def.asOf || todayNpt()}
                   onChange={(v) => update({ asOf: v && v !== todayNpt() ? v : null })}
                 />

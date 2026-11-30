@@ -40,7 +40,7 @@ export const REPORT_PRESETS = [
     key: 'current-status',
     title: 'Current status',
     rigo: 'Current Status',
-    desc: 'Everyone current with their level, job title, placement, employment type and years of service on a date.',
+    desc: 'Everyone active with their level, job title, placement, employment type and years of service on a date.',
     definition: () => ({
       dataset: 'employees',
       columns: ['emp_code', 'name', ...PLACE, 'employment_type', 'join_date', 'service_years'],
@@ -54,7 +54,7 @@ export const REPORT_PRESETS = [
     key: 'promotion-evaluation',
     title: 'Promotion evaluation',
     rigo: 'Promotion Evaluation',
-    desc: 'Level, job title, join date and years of service of everyone current, longest serving first.',
+    desc: 'Level, job title, join date and years of service of everyone active, longest serving first.',
     definition: () => ({
       dataset: 'employees',
       columns: ['emp_code', 'name', ...PLACE, 'join_date', 'service_years', 'confirmed_on'],
@@ -82,7 +82,7 @@ export const REPORT_PRESETS = [
     key: 'service-period',
     title: 'Service period for reviews',
     rigo: 'Service Period - PMS',
-    desc: 'Join date and years of service of everyone current, for performance reviews.',
+    desc: 'Join date and years of service of everyone active, for performance reviews.',
     definition: () => ({
       dataset: 'employees',
       columns: ['emp_code', 'name', ...PLACE, 'join_date', 'service_years'],
@@ -96,7 +96,7 @@ export const REPORT_PRESETS = [
     key: 'education-reviews',
     title: 'Education for reviews',
     rigo: 'Education Record - PMS',
-    desc: 'Each qualification of everyone current: level, degree, institution and year, for performance reviews.',
+    desc: 'Each qualification of everyone active: level, degree, institution and year, for performance reviews.',
     definition: () => ({
       dataset: 'education',
       columns: ['emp_code', 'name', 'department', 'branch', 'level', 'degree', 'field', 'institution', 'end_year'],
@@ -110,7 +110,7 @@ export const REPORT_PRESETS = [
     key: 'experience',
     title: 'Experience',
     rigo: 'Experience',
-    desc: 'Earlier jobs of everyone current: organisation, job title there, dates and years.',
+    desc: 'Earlier jobs of everyone active: organisation, job title there, dates and years.',
     definition: () => ({
       dataset: 'experience',
       columns: ['emp_code', 'name', 'department', 'organisation', 'job_title', 'from_date', 'to_date', 'years'],
@@ -124,7 +124,7 @@ export const REPORT_PRESETS = [
     key: 'family',
     title: 'Family',
     rigo: 'Family Report',
-    desc: 'Family members of everyone current: relation, date of birth, occupation, dependants and nominees.',
+    desc: 'Family members of everyone active: relation, date of birth, occupation, dependants and nominees.',
     definition: () => ({
       dataset: 'family',
       columns: ['emp_code', 'name', 'department', 'member', 'relation', 'member_dob', 'occupation', 'dependent', 'nominee'],
