@@ -28,6 +28,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { DataTable } from '../../components/DataTable';
 import { ErrorState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
+import { ApproverAbsencesPanel } from './ApproverAbsencesPanel';
 import { ApproverReviewPanel } from './ApproverReviewPanel';
 import { fmtMoney } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -563,6 +564,7 @@ export default function ApprovalFlowsPage() {
           { value: 'groups', label: `User groups (${cfg.data?.groups.length ?? 0})` },
           { value: 'check', label: 'Check & preview' },
           { value: 'review', label: 'Approver review' },
+          { value: 'absences', label: 'Absences' },
         ]}
       />
       {cfg.error ? <ErrorState error={cfg.error} title="The approval flows could not be loaded" onRetry={() => void cfg.reload()} /> : null}
@@ -728,6 +730,7 @@ export default function ApprovalFlowsPage() {
 
       {tab === 'check' ? <CheckPanel types={types} lk={lk} /> : null}
       {tab === 'review' ? <ApproverReviewPanel users={users.data?.users ?? []} /> : null}
+      {tab === 'absences' ? <ApproverAbsencesPanel users={users.data?.users ?? []} /> : null}
 
       {editFlow ? (
         <FlowDrawer type={editFlow.type} flow={editFlow.flow} lk={lk} onClose={() => setEditFlow(null)} onSaved={() => void cfg.reload()} />

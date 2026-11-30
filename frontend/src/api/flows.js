@@ -20,6 +20,9 @@ export const flows = {
   replaceApprover: (b) => post('/workflow/replace-approver', b),
   keepApprover: (b) => post('/workflow/approver-review/keep', b),
   approverChanges: () => get('/workflow/approver-changes'),
+  // Approver absences (EV-15): approvers with full-day leave in the next days, and every replacement ever set.
+  absences: (days = 30) => get('/workflow/absences', { days }),
+  delegateHistory: () => get('/workflow/delegates/history'),
 };
 
 /** Turn a stored step back into the form the editor uses. */

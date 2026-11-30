@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from empora.core.validation import parse_uuid, plain, validate
 
-from . import approver_update, flow_admin, service, tracker
+from . import absences, approver_update, flow_admin, service, tracker
 from .serializers import (BulkApproveIn, BulkOut, DecisionIn, DefaultStepsIn, DelegateIn, FlowIn, FlowPatchIn, GroupIn,
                           GroupPatchIn, InboxOut, PreviewQueryIn, StateOut)
 
@@ -244,6 +244,22 @@ class DelegateCandidatesView(APIView):
     @extend_schema(responses=dict)
     def get(self, request):
         return Response({'users': flow_admin.delegate_candidates(request.user)})
+
+
+class AbsencesView(APIView):
+    """GET /api/v1/workflow/absences?days=30: approvers with full-day leave in the next days (EV-15)."""
+
+    @extend_schema(operation_id='workflow_absences', parameters=[absences.AbsencesQueryIn], responses=dict)
+    def get(self, request):
+        return Response(absences.absences(request.user, _query(request)))
+
+
+class DelegateHistoryView(APIView):
+    """GET /api/v1/workflow/delegates/history: every delegation, ended or not (HR; EV-15 Replacement history)."""
+
+    @extend_schema(operation_id='workflow_delegate_history', responses=dict)
+    def get(self, request):
+        return Response(absences.history(request.user))
 
 
 class DelegateView(APIView):

@@ -279,8 +279,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Approver Absence",
-                "plan": "EV-15",
-                "desc": "Absent approvers and the replacement who approves for them meanwhile.",
+                "to": "/settings/approvals?tab=absences",
+                "desc": "Absent approvers and the replacement who approves for them meanwhile, with the history.",
                 "keywords": [
                   "delegate",
                   "absent approver"
