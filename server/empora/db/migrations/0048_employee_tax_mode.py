@@ -19,7 +19,7 @@ ALTER TABLE public.employee DROP CONSTRAINT employee_flat_tax_rate_set, DROP COL
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('empora', '0046_placeholder_sign_in_domain'),
+        ('empora', '0047_shift_half_day_cutoff'),
     ]
 
     operations = [
