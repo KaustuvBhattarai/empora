@@ -57,7 +57,8 @@ def changed_months(company_id: str, employee_id: str, before: str) -> list[dict]
     not use, or that starts inside the month, or a head given to the person alone whose amount for the month is not the
     one the payslip used. Each with the earliest and latest effective date inside the month. A month that did not
     really change (a mid-month split the payslip already blended) comes to nothing when worked out again
-    (runs.arrears_for)."""
+    (runs.arrears_for). Heads an assignment takes from the pay matrix count at the month's cells (PS-25)."""
+    from .pay_matrix import month_cells
     from .runs import ARREARS_SOURCES, blend_segments
     slips = list(Payslip.objects.for_company(company_id).filter(employee_id=employee_id, run__locked_at__isnull=False,
                                                                 run__run_type__in=ARREARS_SOURCES, run__period__end_ad__lt=before)
@@ -66,7 +67,7 @@ def changed_months(company_id: str, employee_id: str, before: str) -> list[dict]
     if not slips:
         return []
     made = list(SalaryAssignment.objects.for_company(company_id).filter(employee_id=employee_id)
-                .values('valid', 'base_amounts', 'disabled_codes'))
+                .values('valid', 'base_amounts', 'disabled_codes', 'matrix_codes'))
     lines = list(SalaryAssignmentLine.objects.for_company(company_id).filter(employee_id=employee_id)
                  .values('code', 'amount', 'from_bs_year', 'from_bs_month', 'to_bs_year', 'to_bs_month'))
     out = []
@@ -83,9 +84,16 @@ def changed_months(company_id: str, employee_id: str, before: str) -> list[dict]
                 continue
             s_lo = max(v.lower or lo, lo)
             segs.append({'base_amounts': {k: x for k, x in (a['base_amounts'] or {}).items() if x is not None},
-                         'days': (min(v.upper or stop, stop) - s_lo).days})
+                         'days': (min(v.upper or stop, stop) - s_lo).days, 'matrix_codes': list(a['matrix_codes'] or [])})
             starts.append(s_lo)
             disabled |= set(a['disabled_codes'] or [])
+        matrix_codes = {c for sg in segs for c in sg['matrix_codes']}
+        if matrix_codes:
+            # A cell that is missing is not compared here; working the month out again says which (runs.arrears_for).
+            mx, _ = month_cells(company_id, employee_id, matrix_codes, hi,
+                                ((s['inputs_snapshot'] or {}).get('placement') or {}).get('jobLevel'))
+            for sg in segs:
+                sg['base_amounts'].update({c: mx[c] for c in sg['matrix_codes'] if c in mx})
         if segs:
             # The month's pay as a run works it out today (runs.blend_segments), against what the payslip used.
             now_ = blend_segments(segs)

@@ -1644,7 +1644,8 @@ def referenced_payslip(ref_run_id: str, employee_id: str) -> dict | None:
     period_id = ((snap.get('settlement') or {}).get('periodId')) or str(row['run__period_id'])
     p = get_period(str(row['run__company_id']), period_id)
     return {'runId': str(ref_run_id), 'gross': str(row['earned']), 'basic': str(row['basic']), 'input': snap.get('input') or {},
-            'period': p, 'salaryCarried': (snap.get('settlement') or {}).get('salaryCarried', True)}
+            'period': p, 'salaryCarried': (snap.get('settlement') or {}).get('salaryCarried', True),
+            'placement': snap.get('placement') or {}}
 
 
 def assignment_segments(employee_id: str, start_ad: str, end_ad: str, join: str | None, exit_: str | None):
@@ -1673,9 +1674,12 @@ def arrears_for(company_id: str, run: dict, emp: dict) -> dict | None:
     """
     Arrears of one employee: for each referenced locked run, the pay as if the salary assignments in force for that
     period now had applied (day-weighted by their effective dates, with the run's own attendance, inputs, rules and
-    policy) less what was paid. The difference may be negative (an overpayment recovered). Returns the ARREARS inputs,
-    the basic-pay part of the difference (statutory shares are due on it) and an explanation per month.
+    policy) less what was paid. The difference may be negative (an overpayment recovered). Heads from the defined pay
+    matrix (PS-25) are the month's cells (pay_matrix.month_cells); a missing cell stops this employee's calculation.
+    Returns the ARREARS inputs, the basic-pay part of the difference (statutory shares are due on it) and an explanation
+    per month.
     """
+    from . import pay_matrix
     inputs, detail, basic_diff = [], [], D(0)
     for ref_id in referenced_run_ids(run):
         ref = referenced_payslip(ref_id, emp['id'])
@@ -1693,6 +1697,14 @@ def arrears_for(company_id: str, run: dict, emp: dict) -> dict | None:
         if mixed_wage(segs) or (basis != 'monthly') != bool(recorded) or (recorded and recorded['basis'] != basis):
             continue
         wage = {'wage': {**recorded, 'rate': pick['wage_rate']}} if recorded else {}
+        matrix_codes = {c for sg in segs for c in sg.get('matrix_codes') or []} | set(pick.get('matrix_codes') or [])
+        if matrix_codes:
+            mx, problems = pay_matrix.month_cells(company_id, emp['id'], matrix_codes, rp['end_ad'], ref['placement'].get('jobLevel'))
+            if problems:
+                raise PayrollError(f"arrears for {bs_month_name(rp['bs_year'], rp['bs_month'])}: the pay matrix has no amount for "
+                                   + '; '.join(problems))
+            segs = [{**sg, 'base_amounts': {**sg['base_amounts'], **{c: mx[c] for c in sg.get('matrix_codes') or []}}} for sg in segs]
+            pick = {**pick, 'base_amounts': {**pick['base_amounts'], **{c: mx[c] for c in pick.get('matrix_codes') or []}}}
         base = blend_segments(segs) if len(segs) > 1 else pick['base_amounts']
         comps = components_for(company_id, pick['structure_version_id'])
         own = pay_heads.month_lines(company_id, emp['id'], rp['bs_year'], rp['bs_month'])
