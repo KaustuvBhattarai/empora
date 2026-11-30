@@ -323,6 +323,7 @@ export function EmployeeAttendanceTab({ employeeId }) {
             employeeId={employeeId}
             initialDate={leaveOn}
             submitLabel="Assign leave"
+            assign
             onCancel={() => setLeaveOn(null)}
             onDone={async () => {
               setLeaveOn(null);

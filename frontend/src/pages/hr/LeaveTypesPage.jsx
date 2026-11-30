@@ -37,7 +37,7 @@ const CITATION = {
 };
 
 // Encashment caps as RigoHR's leave rules hold them (empty = no cap).
-const ENCASH_CAPS = ['carryForwardCap', 'yearEndEncashCap', 'separationEncashCap'];
+const ENCASH_CAPS = ['carryForwardCap', 'yearEndEncashCap', 'separationEncashCap', 'compMonthlyCap', 'compMaxPerRequest'];
 const capOf = (v) => (v === null || v === undefined ? undefined : Number(v));
 
 function accrualText(l) {
@@ -119,6 +119,11 @@ export default function LeaveTypesPage() {
             yearEndEncashCap: capOf(lt.year_end_encash_cap),
             separationEncashCap: capOf(lt.separation_encash_cap),
             yearEndOrder: lt.year_end_order ?? 'carry_first',
+            compFullCredit: Number(lt.comp_full_credit ?? 1),
+            compHalfCredit: Number(lt.comp_half_credit ?? 0.5),
+            compMonthlyCap: capOf(lt.comp_monthly_cap),
+            compMaxPerRequest: capOf(lt.comp_max_per_request),
+            compWithoutAttendance: !!lt.comp_without_attendance,
           }
         : {
             code: '',
@@ -375,6 +380,22 @@ export default function LeaveTypesPage() {
                 {sw('encashable', 'Encashment', 'Unused balance can be paid out at year end and when the employee leaves')}
               </Stack>
             </div>
+            {edit.code === 'SUBSTITUTE' ? (
+              <div>
+                <SectionTitle hint="What an employee earns by working a day, claimed with Add balance on a leave request.">
+                  Compensatory leave
+                </SectionTitle>
+                <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                  {num('compFullCredit', 'Days earned for a full day worked', { decimalScale: 2 })}
+                  {num('compHalfCredit', 'Days earned for a half day worked', { decimalScale: 2 })}
+                  {num('compMonthlyCap', 'Most days added in a month', { decimalScale: 1, description: 'Empty: no limit' })}
+                  {num('compMaxPerRequest', 'Most days in one request', { decimalScale: 1, description: 'Empty: no limit' })}
+                </SimpleGrid>
+                <Stack gap="sm" mt="md">
+                  {sw('compWithoutAttendance', 'Allow adding without attendance', 'A day with no attendance record can be claimed')}
+                </Stack>
+              </div>
+            ) : null}
             {edit.encashable || edit.carryForward ? (
               <div>
                 <SectionTitle>Year end and leaving</SectionTitle>

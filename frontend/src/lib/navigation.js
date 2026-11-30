@@ -774,6 +774,14 @@ export const SECTIONS = [
             keywords: ['balance', 'adjust', 'credit', 'encash'],
           },
           {
+            path: '/leave/current-balances',
+            label: 'Current balances',
+            title: 'Current leave balances',
+            description: "Each employee's leave by type after booked leave, with the year summary and the leave log.",
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['balance', 'leave balance', 'leave log', 'year summary'],
+          },
+          {
             path: '/leave/policies',
             label: 'Leave types',
             description: 'Leave types and their rules: entitlement, carry-forward and encashment.',

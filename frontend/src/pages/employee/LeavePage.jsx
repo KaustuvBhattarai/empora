@@ -25,6 +25,7 @@ import { leave as leaveApi, shifts as shiftApi } from '../../api';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
+import { LEAVE_FILE_TYPES_TEXT } from '../../api/files';
 import { FileUpload } from '../../components/FileUpload';
 import { DataTable } from '../../components/DataTable';
 import { Field, StatStrip } from '../../components/Kpi';
@@ -99,18 +100,24 @@ export function LeaveApplyForm({
   initialDate = null,
   submitLabel = 'Send request',
   onPopup,
+  assign = false, // HR assigns the leave: approved at once, or sent for approval (LV-9)
+  editing = null, // an approved request being edited by HR: its row (LV-10)
 }) {
   const types = useQuery(() => leaveApi.types(), []);
   const balances = useQuery(() => leaveApi.balances(employeeId), [employeeId]);
-  const [typeId, setTypeId] = useState(initialTypeId);
-  const [from, setFrom] = useState(initialDate ?? todayNpt());
-  const [to, setTo] = useState(initialDate ?? todayNpt());
+  const [typeId, setTypeId] = useState(editing?.leave_type_id ?? initialTypeId);
+  const [from, setFrom] = useState(editing?.from_date ?? initialDate ?? todayNpt());
+  const [to, setTo] = useState(editing?.to_date ?? initialDate ?? todayNpt());
   const [calendar, setCalendarState] = useState(readCalendar);
-  const [duration, setDuration] = useState('full');
-  const [fromTime, setFromTime] = useState('10:00');
-  const [durH, setDurH] = useState(1);
-  const [durM, setDurM] = useState(0);
-  const [reason, setReason] = useState('');
+  const [duration, setDuration] = useState(editing ? (editing.half_day ?? (editing.hours != null ? 'hours' : 'full')) : 'full');
+  const [fromTime, setFromTime] = useState(editing?.from_time ?? '10:00');
+  const [durH, setDurH] = useState(editing?.hours != null ? Math.floor(Number(editing.hours)) : 1);
+  const [durM, setDurM] = useState(editing?.hours != null ? Math.round((Number(editing.hours) % 1) * 60) : 0);
+  const [reason, setReason] = useState(editing?.reason ?? '');
+  // Compensatory leave: "Add balance" claims the days worked instead of taking leave (LV-11).
+  const [claim, setClaim] = useState(false);
+  // Assign Leave: "Approve now" files it approved with HR as the decider; "Send for approval" follows the chain.
+  const [approveNow, setApproveNow] = useState(true);
   const [substituteId, setSubstituteId] = useState(null);
   const [attachment, setAttachment] = useState(null); // the uploaded document {id, filename, ...}
   const [preview, setPreview] = useState(null);
@@ -130,9 +137,11 @@ export function LeaveApplyForm({
   const holidays = useMemo(() => new Map([...holidayMap(cal.data?.days)].map(([d, h]) => [d, h.label])), [cal.data]);
 
   const selectedType = (types.data?.types ?? []).find((lt) => lt.id === typeId);
+  const canClaim = !editing && !!selectedType?.comp_claims;
+  const isClaim = claim && canClaim;
   const single = !!from && from === to;
-  const canHalf = single && !!selectedType?.allow_half_day;
-  const canHours = single && !!selectedType?.allow_hourly && preview?.hourlyRules?.enabled !== false;
+  const canHalf = single && (isClaim || !!selectedType?.allow_half_day);
+  const canHours = single && !isClaim && !!selectedType?.allow_hourly && preview?.hourlyRules?.enabled !== false;
   const mode =
     (duration === 'hours' && canHours) || ((duration === 'first_half' || duration === 'second_half') && canHalf) ? duration : 'full';
   const minutes = (Number(durH) || 0) * 60 + (Number(durM) || 0);
@@ -160,7 +169,7 @@ export function LeaveApplyForm({
     }
     let alive = true;
     leaveApi
-      .preview({ employeeId, leaveTypeId: typeId, from, to, ...shape() })
+      .preview({ employeeId, leaveTypeId: typeId, from, to, ...shape(), ...(isClaim ? { kind: 'add' } : {}) })
       .then((p) => {
         if (!alive) return;
         setPreview(p);
@@ -174,7 +183,7 @@ export function LeaveApplyForm({
     return () => {
       alive = false;
     };
-  }, [typeId, from, to, mode, employeeId, fromTime, toTime]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [typeId, from, to, mode, employeeId, fromTime, toTime, isClaim]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const bal = (id) => balances.data?.balances.find((b) => b.leaveTypeId === id);
   const left = preview?.available ?? bal(typeId)?.available;
@@ -184,25 +193,36 @@ export function LeaveApplyForm({
     to: !to ? 'Choose the last day' : from && to < from ? 'The last day is before the first' : null,
     leaveTypeId: typeId ? null : 'Choose a leave type',
     fromTime: mode === 'hours' && !toTime ? 'Give a start time and how long, ending before midnight' : null,
-    reason: reason.trim() ? null : 'Say why you are taking leave',
+    reason: reason.trim() ? null : isClaim ? 'Say what the compensatory leave is for' : 'Say why you are taking leave',
   });
   const submit = async () => {
     setBusy(true);
     setSuggestion(null);
     try {
-      const r = await leaveApi.request({
+      const body = {
         employeeId,
         leaveTypeId: typeId,
         from,
         to,
         ...shape(),
         reason: reason.trim(),
-        ...(substituteId ? { substituteId } : {}),
+        ...(substituteId && !isClaim ? { substituteId } : {}),
         ...(attachment ? { attachmentKey: attachment.id } : {}),
-      });
+        ...(isClaim ? { kind: 'add' } : {}),
+      };
+      const r = editing
+        ? await leaveApi.edit(editing.id, body)
+        : assign
+          ? await leaveApi.assign({ ...body, approveNow })
+          : await leaveApi.request(body);
+      const overlap = r.teamOverlap.length ? ` ${r.teamOverlap.join(', ')} are also off; the manager will see this.` : '';
       toast.ok(
-        `${r.explanation}${r.teamOverlap.length ? ` ${r.teamOverlap.join(', ')} are also off; the manager will see this.` : ''}`,
-        'Leave requested',
+        editing
+          ? `Leave changed. ${r.explanation}`
+          : assign && approveNow
+            ? `Leave assigned and approved. ${r.explanation}`
+            : `${r.explanation}${overlap}`,
+        editing ? 'Leave edited' : assign && approveNow ? 'Leave assigned' : isClaim ? 'Compensatory leave requested' : 'Leave requested',
       );
       setSent(true);
       onDone();
@@ -225,11 +245,29 @@ export function LeaveApplyForm({
 
   return (
     <FormShell feedback={fb} validate={validate} onSubmit={submit} aria-label="Leave request">
-      <UnsavedChangesGuard when={!sent && (!!reason.trim() || !!attachment)} message="Your leave request has not been sent." />
+      <UnsavedChangesGuard when={!sent && !editing && (!!reason.trim() || !!attachment)} message="Your leave request has not been sent." />
+      {assign && !editing ? (
+        <Radio.Group value={approveNow ? 'now' : 'send'} onChange={(v) => setApproveNow(v === 'now')} aria-label="After saving">
+          <Group gap="lg">
+            <Radio value="now" label="Approve now" />
+            <Radio value="send" label="Send for approval" />
+          </Group>
+        </Radio.Group>
+      ) : null}
+      {assign && approveNow && !editing ? (
+        <Text size="xs" c="dimmed" mt={-6}>
+          The leave is approved at once with your name as the approver; the approval chain is skipped and the days come off the balance.
+        </Text>
+      ) : null}
+      {editing ? (
+        <Text size="xs" c="dimmed">
+          The approved leave is cancelled, its days returned, and this replaces it, approved by you.
+        </Text>
+      ) : null}
       {/* The two dates are one question, so they are grouped under their name (UX-005: "Dates *" was plain text). */}
       <fieldset className="hj-fieldset">
         <legend>
-          Dates{' '}
+          {isClaim ? 'Day worked' : 'Dates'}{' '}
           <span className="hj-required" aria-hidden>
             *
           </span>
@@ -318,6 +356,14 @@ export function LeaveApplyForm({
           </Badge>
         ) : null}
       </Group>
+      {canClaim ? (
+        <Radio.Group value={isClaim ? 'add' : 'take'} onChange={(v) => setClaim(v === 'add')} aria-label="Compensatory leave">
+          <Group gap="lg">
+            <Radio value="take" label="Take leave" />
+            <Radio value="add" label="Add balance" />
+          </Group>
+        </Radio.Group>
+      ) : null}
       {durationOptions.length > 1 ? (
         <Radio.Group value={mode} onChange={setDuration} aria-label="Duration">
           <Group gap="lg">
@@ -364,7 +410,16 @@ export function LeaveApplyForm({
           </Text>
         </Stack>
       ) : null}
-      {preview ? (
+      {preview && isClaim ? (
+        <Alert variant="light" color="gray" p="sm">
+          <Text size="sm" fw={600}>
+            {fmtDays(preview.days)} will be added
+          </Text>
+          <Text size="sm" c="dimmed">
+            {preview.explanation}. Balance now: {Math.round(preview.balance * 1000) / 1000} days.
+          </Text>
+        </Alert>
+      ) : preview ? (
         <Alert variant="light" color={preview.balanceAfter < 0 ? 'orange' : 'gray'} p="sm">
           <Text size="sm" fw={600}>
             {preview.hours
@@ -411,16 +466,18 @@ export function LeaveApplyForm({
         minRows={3}
         maxLength={1000}
       />
-      <EmployeePicker
-        label="Substitute in my absence"
-        placeholder="Search by name"
-        value={substituteId}
-        onChange={(v) => setSubstituteId(v)}
-        filter={({ options, search }) =>
-          options.filter((o) => o.value !== employeeId && o.label.toLowerCase().includes(search.trim().toLowerCase()))
-        }
-        clearable
-      />
+      {isClaim ? null : (
+        <EmployeePicker
+          label="Substitute in my absence"
+          placeholder="Search by name"
+          value={substituteId}
+          onChange={(v) => setSubstituteId(v)}
+          filter={({ options, search }) =>
+            options.filter((o) => o.value !== employeeId && o.label.toLowerCase().includes(search.trim().toLowerCase()))
+          }
+          clearable
+        />
+      )}
       <Stack gap={4}>
         <Text size="sm" fw={500}>
           Supporting document
@@ -431,7 +488,7 @@ export function LeaveApplyForm({
             <div style={{ flex: 1 }}>
               <Text size="sm">Upload image or document</Text>
               <Text size="xs" c="dimmed">
-                PNG, JPG, WebP, PDF (max 4 MB).{' '}
+                {LEAVE_FILE_TYPES_TEXT}.{' '}
                 {selectedType?.certificate_after_days != null
                   ? `Required for more than ${selectedType.certificate_after_days} consecutive days of ${selectedType.name_en}.`
                   : ''}{' '}
@@ -442,17 +499,19 @@ export function LeaveApplyForm({
           </Group>
         </Paper>
       </Stack>
-      <Stack gap={6}>
-        <UnstyledButton onClick={() => setApprovalOpen((o) => !o)} aria-expanded={approvalOpen}>
-          <Group gap={4}>
-            <Text size="sm" fw={500}>
-              Approval
-            </Text>
-            {approvalOpen ? <IconChevronDown size={16} stroke={1.6} /> : <IconChevronRight size={16} stroke={1.6} />}
-          </Group>
-        </UnstyledButton>
-        {approvalOpen ? <ApprovalChainPreview objectType="leave_request" employeeId={employeeId} /> : null}
-      </Stack>
+      {(assign && approveNow) || editing ? null : (
+        <Stack gap={6}>
+          <UnstyledButton onClick={() => setApprovalOpen((o) => !o)} aria-expanded={approvalOpen}>
+            <Group gap={4}>
+              <Text size="sm" fw={500}>
+                Approval
+              </Text>
+              {approvalOpen ? <IconChevronDown size={16} stroke={1.6} /> : <IconChevronRight size={16} stroke={1.6} />}
+            </Group>
+          </UnstyledButton>
+          {approvalOpen ? <ApprovalChainPreview objectType="leave_request" employeeId={employeeId} /> : null}
+        </Stack>
+      )}
       <FormError feedback={fb} title="Request not sent" />
       <Group justify="flex-end">
         {onCancel ? (
@@ -566,6 +625,12 @@ export default function LeavePage() {
               render: (r) => (
                 <Text size="sm" fw={500}>
                   {r.type_name}
+                  {r.kind === 'add' ? (
+                    <Text span size="sm" c="dimmed">
+                      {' '}
+                      added for days worked
+                    </Text>
+                  ) : null}
                 </Text>
               ),
             },
@@ -587,6 +652,7 @@ export default function LeavePage() {
               header: 'Days',
               render: (r) => (
                 <span className="num">
+                  {r.kind === 'add' ? '+' : ''}
                   {Number(r.days_requested)}
                   {r.hours ? <Text span size="xs" c="dimmed">{` (${Number(r.hours)} h)`}</Text> : null}
                 </span>

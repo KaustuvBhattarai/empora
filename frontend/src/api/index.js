@@ -95,6 +95,16 @@ export const leave = {
   // The same tab and filters as CSV (every row, not only the page shown).
   requestsCsv: (q, filename) => download(`/leave/requests${qs({ ...q, page: undefined, format: 'csv' })}`, filename),
   cancel: (id, reason) => post(`/leave/requests/${id}/cancel`, { reason }),
+  // HR assigns leave: approved at once (approveNow, the default) or sent through the employee's chain (LV-9).
+  assign: (b) => post('/leave/requests/assign', b),
+  // HR edits an approved request: it is cancelled and replaced in one step (LV-10).
+  edit: (id, b) => post(`/leave/requests/${id}/edit`, b),
+  // Current leave balances (LV-12): the grid, one employee's year summary, and the log with a running balance.
+  balanceGrid: (q) => get('/leave/balances/grid', q),
+  balanceGridCsv: (q, filename) => download(`/leave/balances/grid${qs({ ...q, format: 'csv' })}`, filename),
+  balanceYear: (employeeId, leaveYear) => get('/leave/balances/year', { employeeId, leaveYear }),
+  ledgerPage: (employeeId, leaveTypeId, leaveYear, page) =>
+    get('/leave/ledger', { employeeId, ...(leaveTypeId ? { leaveTypeId } : {}), ...(leaveYear ? { leaveYear } : {}), page: page ?? 1 }),
   adjust: (b) => post('/leave/adjust', b),
   ledger: (employeeId, leaveTypeId) => get('/leave/ledger', leaveTypeId ? { employeeId, leaveTypeId } : { employeeId }),
   teamCalendar: (from, to) => get('/leave/team-calendar', { from, to }),

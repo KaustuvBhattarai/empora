@@ -11,13 +11,14 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from empora.core.api import HasModule, HasRole, IsSignedIn
+from empora.core.errors import BadRequestError
 from empora.core.api import exception_handler as default_handler
 from empora.core.validation import parse_uuid, plain, validate
 from empora.files.store import stored_file_response
 
-from . import services
+from . import balance_grid, services
 from .serializers import (
-    AdjustIn, BalancesQueryIn, CancelIn, LedgerQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn,
+    AdjustIn, AssignIn, BalanceGridQueryIn, BalanceYearQueryIn, BalancesQueryIn, CancelIn, EditIn, LedgerQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn,
     YearEndApplyIn, YearEndQueryIn,
 )
 
@@ -84,6 +85,29 @@ class BalancesView(LeaveApiView):
         return Response(services.get_balances(request.user, q.get('employeeId'), q.get('asOf')))
 
 
+class BalanceGridView(LeaveApiView):
+    """GET /leave/balances/grid: employees by leave type (HR; branchId, orgUnitId, asOf; format=csv), LV-12."""
+    permission_classes = [HasModule('attendance')]
+
+    @extend_schema(parameters=[BalanceGridQueryIn], responses=dict)
+    def get(self, request):
+        from empora.reports.csv import table_response
+        q = plain(validate(BalanceGridQueryIn, _query(request)))
+        table = balance_grid.grid(request.user, q)
+        if q.get('format') == 'csv':
+            return table_response(table)
+        return Response(table.to_dict())
+
+
+class BalanceYearView(LeaveApiView):
+    """GET /leave/balances/year: one employee's balance per type for a leave year (LV-12)."""
+
+    @extend_schema(parameters=[BalanceYearQueryIn], responses=dict)
+    def get(self, request):
+        q = plain(validate(BalanceYearQueryIn, _query(request)))
+        return Response(balance_grid.year_summary(request.user, q.get('employeeId') or request.user.employee_id, q.get('leaveYear')))
+
+
 class PreviewView(LeaveApiView):
     @extend_schema(parameters=[PreviewQueryIn], responses=dict)
     def get(self, request):
@@ -103,6 +127,24 @@ class RequestsView(LeaveApiView):
     @extend_schema(request=RequestIn, responses={201: dict})
     def post(self, request):
         return Response(services.create_request(request.user, request.data), status=status.HTTP_201_CREATED)
+
+
+class AssignView(LeaveApiView):
+    """POST /leave/requests/assign: HR assigns leave, approved at once (approveNow) or sent through the chain (LV-9)."""
+    permission_classes = [HasModule('attendance')]
+
+    @extend_schema(request=AssignIn, responses={201: dict})
+    def post(self, request):
+        return Response(services.assign_leave(request.user, request.data), status=status.HTTP_201_CREATED)
+
+
+class EditView(LeaveApiView):
+    """POST /leave/requests/<id>/edit: HR edits an approved request (cancel and replace, LV-10)."""
+    permission_classes = [HasModule('attendance')]
+
+    @extend_schema(request=EditIn, responses={201: dict})
+    def post(self, request, id):
+        return Response(services.edit_request(request.user, parse_uuid(id), request.data), status=status.HTTP_201_CREATED)
 
 
 class CancelView(LeaveApiView):
@@ -156,6 +198,13 @@ class LedgerView(LeaveApiView):
     @extend_schema(parameters=[LedgerQueryIn], responses=dict)
     def get(self, request):
         q = plain(validate(LedgerQueryIn, _query(request)))
+        if q.get('page') or q.get('leaveYear') or q.get('pageSize'):
+            # With a running balance, a leave year and pages (LV-12); without them the old list of at most 500 lines.
+            eid = q.get('employeeId') or request.user.employee_id
+            if not eid:
+                raise BadRequestError('employeeId required')
+            return Response(balance_grid.log_page(request.user, eid, q.get('leaveTypeId'), q.get('leaveYear'),
+                                                  q.get('page') or 1, q.get('pageSize') or 100))
         return Response({'ledger': services.ledger(request.user, q.get('employeeId'), q.get('leaveTypeId'))})
 
 

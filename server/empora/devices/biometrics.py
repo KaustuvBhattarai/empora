@@ -231,7 +231,8 @@ def _requests(eid: str) -> list[dict]:
     """Every leave, correction and overtime request of the employee, oldest first: one UNION ALL query. Every part
     selects the same columns in the same order (status, reason, created_at, then the annotations kind, from, to)."""
     def part(model, kind, start, end):
-        return model.objects.filter(employee_id=eid).values(
+        # all_kinds: leave includes the claims for compensatory leave (kind 'add'), which `objects` leaves out.
+        return getattr(model, 'all_kinds', model.objects).filter(employee_id=eid).values(
             'status', 'reason', 'created_at', kind_t=Value(kind, output_field=TextField()),
             from_t=Cast(start, TextField()), to_t=Cast(end, TextField()))
     union = part(LeaveRequest, 'leave', 'from_date', 'to_date').union(

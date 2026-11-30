@@ -163,6 +163,9 @@ export default function ReportsPage() {
   const setCat = (v) => setFilters({ cat: v });
 
   const bsYearNow = safeAdToBs(todayNpt())?.year ?? 2083;
+  // The leave year runs Shrawan (month 4) to Ashadh; it is named by the BS year it starts in.
+  const bsNow = safeAdToBs(todayNpt());
+  const leaveYearNow = bsNow ? (bsNow.month >= 4 ? bsNow.year : bsNow.year - 1) : 2083;
   const entries = [
     // Attendance: each opens on screen, filtered by branch and department where the rows belong to people, and
     // downloads the same view as CSV (05 §6.2 #17).
@@ -183,6 +186,33 @@ export default function ReportsPage() {
       title: 'Attendance deductions',
       desc: 'Absent and unpaid leave days deducted from pay in a month: this month and carried from the last, with dates.',
       table: { path: '/reports/attendance-deduction', params: [{ kind: 'month' }, { kind: 'placement' }], file: 'attendance-deduction' },
+    },
+    {
+      // RigoHR's Workday Summary (LV-14): the days of a period shared out as weekly offs, holidays, absent, travel, worked
+      // and leave; "Leavewise" adds a column per leave type.
+      key: 'workday-summary',
+      category: 'Attendance',
+      icon: ico(IconCalendarStats),
+      title: 'Workday summary',
+      desc: 'Total days, weekly offs, public holidays, absent, on travel, days worked and the percentage, paid and unpaid leave for each employee.',
+      table: {
+        path: '/reports/workday-summary',
+        params: [
+          { kind: 'range' },
+          {
+            kind: 'select',
+            key: 'view',
+            label: 'View',
+            def: 'summary',
+            options: [
+              { value: 'summary', label: 'Summary' },
+              { value: 'leavewise', label: 'Leavewise detail' },
+            ],
+          },
+          { kind: 'placement' },
+        ],
+        file: 'workday-summary',
+      },
     },
     {
       key: 'daily',
@@ -286,6 +316,46 @@ export default function ReportsPage() {
       title: 'Leave balances and liability',
       desc: 'Balance per leave type, with encashment liability at current basic pay.',
       table: { path: '/reports/leave-balances', params: [{ kind: 'placement' }], file: 'leave-balances' },
+    },
+    // RigoHR's Monthly and Annual Leave Balances, Leave Adjustment Report and Leave Logs (LV-13), from the leave ledger.
+    {
+      key: 'leave-monthly',
+      category: 'Leave',
+      icon: ico(IconBeach),
+      title: 'Monthly leave balances',
+      desc: 'Opening, added, used, adjusted, lapsed, encashed and closing leave for each employee and type in a BS month.',
+      table: { path: '/reports/leave-monthly', params: [{ kind: 'month' }, { kind: 'placement' }], file: 'leave-monthly' },
+    },
+    {
+      key: 'leave-annual',
+      category: 'Leave',
+      icon: ico(IconBeach),
+      title: 'Annual leave balances',
+      desc: 'The same for a leave year (Shrawan to Ashadh), with the balance carried forward at its end.',
+      table: {
+        path: '/reports/leave-annual',
+        params: [
+          { kind: 'days', key: 'leaveYear', label: 'Leave year (BS year it starts)', def: leaveYearNow, max: 2200 },
+          { kind: 'placement' },
+        ],
+        file: 'leave-annual',
+      },
+    },
+    {
+      key: 'leave-adjustments',
+      category: 'Leave',
+      icon: ico(IconBeach),
+      title: 'Leave adjustment report',
+      desc: 'Each balance HR adjusted in a period, with the balance before, the adjustment, the balance after, the reason and who entered it.',
+      table: { path: '/reports/leave-adjustments', params: [{ kind: 'range' }, { kind: 'placement' }], file: 'leave-adjustments' },
+    },
+    {
+      key: 'leave-log',
+      category: 'Leave',
+      icon: ico(IconBeach),
+      title: 'Leave logs',
+      desc: 'Every approved leave, and compensatory leave added, over a period, with the days it covers.',
+      table: { path: '/reports/leave-log', params: [{ kind: 'range' }, { kind: 'placement' }], file: 'leave-log' },
     },
     // Payroll
     {
