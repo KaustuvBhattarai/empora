@@ -28,7 +28,7 @@ from empora.core.auth import AuthUser, company_id_of
 from empora.core.blind_index import pan_index_candidates
 from empora.core.errors import BadRequestError, HttpError, ValidationError
 from empora.core.validation import validate
-from empora.db.models import Employee, EmployeeAssignment, EmployeeExit, EmployeeFamily
+from empora.db.models import Employee, EmployeeAssignment, EmployeeExit
 from empora.people import labour
 
 from .base import Checked, Kind, Refs, instructions, lookup_sheet
@@ -468,9 +468,6 @@ class BasicKind(Kind):
                 continue
             r.employee_id = id_
             created[b['empCode']] = id_
-            for rel, key in (('father', 'fatherName'), ('mother', 'motherName')):
-                if b.get(key):
-                    EmployeeFamily.objects.create(employee_id=id_, name=b[key][:120], relation=rel)
             if exit_date:
                 kind = r.value['exitKind']
                 EmployeeExit.objects.create(company_id=cid, employee_id=id_, kind=kind, voluntary=kind in VOLUNTARY,

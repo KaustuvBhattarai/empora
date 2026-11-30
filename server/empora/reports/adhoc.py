@@ -181,6 +181,16 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'work_email': C('Work email', field('email'), 'text'),
             'work_phone': C('Work phone', lambda c: Coalesce('work_phone', 'phone'), 'text'),
             'personal_email': C('Personal email', field('personal_email'), 'text'),
+            'work_extension': C('Extension', field('work_extension'), 'text'),
+            'work_mobile': C('Office mobile', field('work_mobile'), 'text'),
+            # How they were hired and the appointment letter (CH-2), in Rigo's words.
+            'hiring_method': C('Hiring method', lambda c: Case(
+                *(When(hiring_method=v, then=Value(label)) for v, label in Employee.HiringMethod.choices),
+                default=Value(None), output_field=TextField()), 'text'),
+            'hiring_reference': C('Hiring reference', field('hiring_reference'), 'text'),
+            'appointment_letter_no': C('Appointment letter number', field('appointment_letter_no'), 'text'),
+            'appointment_letter_date': C('Appointment letter date', field('appointment_letter_date'), 'date'),
+            'contract_end': C('Contract end', field('contract_end'), 'date'),
             'province': C('Province', lambda c: KT('permanent_address__province'), 'text'),
             'district': C('District', lambda c: KT('permanent_address__district'), 'text'),
             'regime': C('Retirement fund', lambda c: Upper('regime'), 'text'),

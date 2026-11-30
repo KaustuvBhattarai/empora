@@ -68,7 +68,23 @@ class EmployeeIn(serializers.Serializer):
     citCode = _opt(40)
     citAmount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False, allow_null=True)
     citRate = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=0, max_value=100, required=False, allow_null=True)
+    contractEnd = IsoDateField(required=False, allow_null=True)
+    # Add Employee as Rigo has it (CH-2): how they were hired and the appointment letter; the contacts.
+    hiringMethod = serializers.ChoiceField(Employee.HiringMethod.values, required=False, allow_null=True, allow_blank=True)
+    hiringReference = _opt(120)
+    appointmentLetterNo = _opt(60)
+    appointmentLetterDate = IsoDateField(required=False, allow_null=True)
+    personalEmail = serializers.EmailField(required=False, trim_whitespace=False, allow_null=True, allow_blank=True)
+    personalPhone = _opt(30)
+    workPhone = _opt(30)
+    workExtension = _opt(10)
+    workMobile = _opt(30)
+    # Only when the employee is added: the parents go to Family and the photo to the profile; both are edited there.
+    fatherName = _opt(120)
+    motherName = _opt(120)
+    photoFileId = serializers.UUIDField(required=False, allow_null=True)
     # Placement is set when the employee is added; afterwards it changes through career events (service.update_employee).
+    workerCategoryId = serializers.UUIDField(required=False, allow_null=True)
     branchId = serializers.UUIDField(required=False, allow_null=True)
     orgUnitId = serializers.UUIDField(required=False, allow_null=True)
     managerId = serializers.UUIDField(required=False, allow_null=True)

@@ -38,7 +38,10 @@ EMPLOYEE_FIELDS: list[tuple[str, str]] = [
     ('shift_id', 'Shift'), ('alt_code', 'Second employee number'), ('business_unit', 'Business unit'), ('cluster', 'Cluster'),
     ('work_location', 'Work location'), ('job_level', 'Level'), ('job_level_since', 'Level since'), ('functional_title', 'Functional title'),
     ('contract_end', 'Contract end'), ('pay_mode', 'Payment mode'), ('cit_code', 'CIT code'), ('cit_amount', 'CIT amount'),
-    ('cit_rate', 'CIT rate'),
+    ('cit_rate', 'CIT rate'), ('hiring_method', 'Hiring method'), ('hiring_reference', 'Hiring reference'),
+    ('appointment_letter_no', 'Appointment letter number'), ('appointment_letter_date', 'Appointment letter date'),
+    ('personal_email', 'Personal email'), ('personal_phone', 'Personal phone'), ('work_phone', 'Office phone'),
+    ('work_extension', 'Extension'), ('work_mobile', 'Office mobile'),
 ]
 
 # Columns that refer to another record, shown by that record's name.

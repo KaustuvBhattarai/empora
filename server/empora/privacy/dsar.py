@@ -226,6 +226,8 @@ EXCLUDED: dict[str, str] = {
     'perf_review.manager_employee': "Reviews this employee wrote as a manager: the other person's records.",
     'perf_peer.reviewer_employee': 'Peer reviews this employee wrote about colleagues: about them.',
     'recompute_queue.employee': 'An internal queue of days waiting to be recalculated, kept for minutes.',
+    'import_row.employee': 'Lines of a data import HR ran (the sheet as uploaded): the values they set are in the '
+                           'employee record and its field history, which are exported.',
 }
 
 

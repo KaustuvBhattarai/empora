@@ -26,8 +26,8 @@ from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, N
 from empora.people import labour
 from empora.core.users import assert_may_close_account
 from empora.core.validation import parse_uuid, plain, validate
-from empora.db.models import (AppUser, AuditLog, Branch, Designation, Employee, EmployeeAssignment, OrgUnit, Shift,
-                              ShiftAssignment)
+from empora.db.models import (AppUser, AuditLog, Branch, Designation, Employee, EmployeeAssignment, EmployeeFamily, OrgUnit, Shift,
+                              ShiftAssignment, WorkerCategory)
 
 from .filters import EmployeeFilter
 from .serializers import EMPLOYMENT_TYPES, EmployeeIn, EmployeeListQuery  # noqa: F401
@@ -41,7 +41,9 @@ PUBLIC_FIELDS = ('id', 'company_id', 'emp_code', 'name_en', 'name_ne', 'gender',
                  'disability', 'festival_month', 'probation_end', 'created_at', 'has_pan', 'branch_id', 'org_unit_id',
                  'manager_id', 'employment_type', 'shift_id', 'worker_category_id', 'engagement_type', 'contractor_id',
                  'alt_code', 'business_unit', 'cluster', 'work_location', 'job_level', 'job_level_since', 'functional_title',
-                 'contract_end', 'pay_mode', 'cit_code', 'cit_amount', 'cit_rate')
+                 'contract_end', 'pay_mode', 'cit_code', 'cit_amount', 'cit_rate', 'hiring_method', 'hiring_reference',
+                 'appointment_letter_no', 'appointment_letter_date', 'personal_email', 'personal_phone', 'work_phone',
+                 'work_extension', 'work_mobile')
 _IDS = ('id', 'company_id', 'branch_id', 'org_unit_id', 'manager_id', 'shift_id', 'worker_category_id', 'contractor_id')
 
 # Specialist admins need the employee list and cards (not PAN, bank or edits) to do payroll and attendance work.
@@ -52,7 +54,8 @@ READ_ALL = ('payroll_admin', 'attendance_admin')
 # work fields of the list and the employee page.
 PERSONAL_FIELDS = frozenset({'dob', 'marital_status', 'civil_status', 'disability', 'ssf_id', 'pf_id', 'cit_id', 'bank_code', 'bank_branch',
                              'bank_account_last4', 'has_pan', 'regime', 'is_resident', 'remote_area_class', 'festival_month',
-                             'pay_mode', 'cit_code', 'cit_amount', 'cit_rate'})
+                             'pay_mode', 'cit_code', 'cit_amount', 'cit_rate', 'personal_email', 'personal_phone',
+                             'hiring_reference'})
 PERSONAL_ROLES = ('hr', 'payroll_admin')
 
 
@@ -93,7 +96,8 @@ def _d(s) -> date | None:
     return date.fromisoformat(s) if isinstance(s, str) else s
 
 
-_REFS = ((Shift, 'shiftId', 'shift'), (Branch, 'branchId', 'branch'), (OrgUnit, 'orgUnitId', 'org unit'), (Employee, 'managerId', 'manager'))
+_REFS = ((Shift, 'shiftId', 'shift'), (Branch, 'branchId', 'branch'), (OrgUnit, 'orgUnitId', 'org unit'), (Employee, 'managerId', 'manager'),
+         (WorkerCategory, 'workerCategoryId', 'job status'))
 
 
 def validate_refs(company_id: str, b: dict, self_id: str | None = None) -> None:
@@ -107,6 +111,8 @@ def validate_refs(company_id: str, b: dict, self_id: str | None = None) -> None:
         raise BadRequestError('exit date cannot be before join date')
     if b.get('probationEnd') and b.get('joinDate') and b['probationEnd'] < b['joinDate']:
         raise BadRequestError('probation end cannot be before join date')
+    if b.get('contractEnd') and b.get('joinDate') and b['contractEnd'] < b['joinDate']:
+        raise BadRequestError('contract end cannot be before join date')
     # Labour Act 2074 Sec 13: at most six months of probation (empora.people.labour).
     labour.check_probation_end(_d(b.get('joinDate')), _d(b.get('probationEnd')))
 
@@ -293,7 +299,8 @@ def placement_names(company_id: str, emp: dict) -> dict:
     def name(model, pk):
         return model.objects.for_company(company_id).filter(pk=pk).values_list('name_en', flat=True).first() if pk else None
     return {'branch_name': name(Branch, emp['branch_id']), 'org_unit_name': name(OrgUnit, emp['org_unit_id']),
-            'manager_name': name(Employee, emp['manager_id'])}
+            'manager_name': name(Employee, emp['manager_id']),
+            'worker_category_name': name(WorkerCategory, emp.get('worker_category_id'))}
 
 
 def _require_hr(user: AuthUser) -> None:
@@ -338,20 +345,36 @@ def create_employee(user: AuthUser, body: dict) -> str:
     _require_hr(user)
     company_id = company_id_of(user)
     b = clean_body(plain(validate(EmployeeIn, body)))
+    _require_gender_and_dob(b)
     validate_refs(company_id, b)
     if b.get('pan'):
         assert_pan_free(company_id, b['pan'])
     with transaction.atomic():
         id_ = insert_employee(company_id, b, actor_id=user.id)
         audit('create', 'employee', actor_id=user.id, row_id=id_, after=_audit_fields(b))
+        if b.get('photoFileId'):
+            from empora.people.service import set_avatar
+            set_avatar(user, id_, b['photoFileId'])
         auto_start_onboarding(company_id, id_, b.get('joinDate') or npt_today().isoformat(), user.id)
     return id_
+
+
+def _require_gender_and_dob(b: dict) -> None:
+    """Adding someone needs their gender and date of birth, as in Rigo (CH-2): the tax rebate for women and the
+    retirement date depend on them. Records from an import keep what the sheet has."""
+    issues = [{'path': k, 'message': m} for k, m in (
+        ('gender', 'Choose the gender: the income tax rebate for women depends on it'),
+        ('dob', 'Enter the date of birth: the retirement date and the age rules depend on it')) if not b.get(k)]
+    if issues:
+        raise ValidationError(issues)
 
 
 # Fields of the record that the form, the import or both set when a person is added (beyond the ones named below).
 _CREATE_EXTRA = [('contractEnd', 'contract_end'), ('payMode', 'pay_mode'), ('citCode', 'cit_code'), ('citAmount', 'cit_amount'),
                  ('citRate', 'cit_rate'), ('personalEmail', 'personal_email'), ('personalPhone', 'personal_phone'),
-                 ('workPhone', 'work_phone')]
+                 ('workPhone', 'work_phone'), ('hiringMethod', 'hiring_method'), ('hiringReference', 'hiring_reference'),
+                 ('appointmentLetterNo', 'appointment_letter_no'), ('appointmentLetterDate', 'appointment_letter_date'),
+                 ('workExtension', 'work_extension'), ('workMobile', 'work_mobile')]
 
 
 def insert_employee(company_id: str, b: dict, *, actor_id: str | None, exit_date: date | None = None) -> str:
@@ -384,6 +407,10 @@ def insert_employee(company_id: str, b: dict, *, actor_id: str | None, exit_date
         ShiftAssignment.objects.create(employee_id=id_, shift_id=b['shiftId'], valid=DateRange(frm, None))
     if b.get('designation'):
         link_designation(id_)
+    # The parents named when the person is added go to Family (the form's father's and mother's names, the import's).
+    for rel, key in (('father', 'fatherName'), ('mother', 'motherName')):
+        if b.get(key):
+            EmployeeFamily.objects.create(employee_id=id_, name=b[key][:120], relation=rel)
     details = {**({'designation': b['designation']} if b.get('designation') else {}), **({'grade': b['grade']} if b.get('grade') else {})}
     record_career_event(company_id=company_id, employee_id=id_, kind='hire', effective_date=frm, details=details, actor_id=actor_id)
     return id_
@@ -402,7 +429,11 @@ _PATCH_MAP = [
     ('ssfId', 'ssf_id'), ('pfId', 'pf_id'), ('citId', 'cit_id'), ('bankCode', 'bank_code'), ('bankBranch', 'bank_branch'),
     ('isResident', 'is_resident'), ('remoteAreaClass', 'remote_area_class'), ('disability', 'disability'), ('festivalMonth', 'festival_month'),
     ('probationEnd', 'probation_end'), ('payMode', 'pay_mode'), ('citCode', 'cit_code'), ('citAmount', 'cit_amount'),
-    ('citRate', 'cit_rate'),
+    ('citRate', 'cit_rate'), ('contractEnd', 'contract_end'), ('hiringMethod', 'hiring_method'),
+    ('hiringReference', 'hiring_reference'), ('appointmentLetterNo', 'appointment_letter_no'),
+    ('appointmentLetterDate', 'appointment_letter_date'), ('personalEmail', 'personal_email'),
+    ('personalPhone', 'personal_phone'), ('workPhone', 'work_phone'), ('workExtension', 'work_extension'),
+    ('workMobile', 'work_mobile'),
 ]
 # Group structure and the second employee number: set on the form and in the CSV import, edited like any other field.
 _MASTER_EXTRA = [
@@ -430,7 +461,8 @@ def _norm(v) -> str | None:
 # Optional text and choice fields: an empty string clears them, as null does (audit 04 §13 A2).
 _CLEARABLE = ('nameNe', 'designation', 'grade', 'phone', 'email', 'ssfId', 'pfId', 'citId', 'bankCode', 'bankBranch', 'gender',
               'maritalStatus', 'civilStatus', 'altCode', 'businessUnit', 'cluster', 'workLocation', 'jobLevel', 'functionalTitle', 'payMode',
-              'citCode')
+              'citCode', 'hiringMethod', 'hiringReference', 'appointmentLetterNo', 'personalEmail', 'personalPhone', 'workPhone',
+              'workExtension', 'workMobile')
 
 
 def clean_body(b: dict) -> dict:

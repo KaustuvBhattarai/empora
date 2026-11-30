@@ -41,11 +41,13 @@ const REGIME = { ssf: 'SSF', pf: 'PF and gratuity', none: 'None' };
 const GROUP_FIELDS = [
   ['job_level', 'Level'],
   ['functional_title', 'Functional title'],
-  ['business_unit', 'Business unit'],
+  ['business_unit', 'Unit'],
   ['cluster', 'Cluster'],
-  ['work_location', 'Work location'],
+  ['work_location', 'Location'],
   ['alt_code', 'Second employee number'],
 ];
+const HIRING = { free_competition: 'Free competition', direct_hire: 'Direct hire', referral: 'Referral' };
+const CIVIL = { single: 'Single', married: 'Married', divorced: 'Divorced', widow: 'Widow', widower: 'Widower' };
 // How many steps of the career the overview shows; the Career tab has them all.
 const OVERVIEW_STEPS = 4;
 
@@ -148,6 +150,7 @@ export default function EmployeeDetailPage() {
         { label: 'Department', value: e.org_unit_name },
         { label: 'Reports to', value: manager },
         { label: 'Employment type', value: e.employment_type ? (EMPLOYMENT[e.employment_type] ?? humanize(e.employment_type)) : null },
+        ...(e.worker_category_name ? [{ label: 'Job status', value: e.worker_category_name }] : []),
         { label: 'Grade', value: e.grade },
         ...GROUP_FIELDS.filter(([k]) => e[k]).map(([k, label]) => ({
           key: k,
@@ -156,18 +159,47 @@ export default function EmployeeDetailPage() {
         })),
         { label: 'Join date', value: <span className="num">{fmtAd(e.join_date)}</span> },
         { label: 'Probation ends', value: <span className="num">{fmtAd(e.probation_end)}</span> },
+        ...(e.contract_end ? [{ label: 'Contract ends', value: <span className="num">{fmtAd(e.contract_end)}</span> }] : []),
         { label: 'Exit date', value: <span className="num">{fmtAd(e.exit_date)}</span> },
       ],
     },
+    // How they were hired and the appointment letter (CH-2), when recorded.
+    ...(e.hiring_method || e.hiring_reference || e.appointment_letter_no || e.appointment_letter_date
+      ? [
+          {
+            key: 'appointment',
+            title: 'Appointment',
+            facts: [
+              { label: 'Hiring method', value: HIRING[e.hiring_method] ?? humanize(e.hiring_method) },
+              ...('hiring_reference' in e ? [{ label: 'Reference', value: e.hiring_reference }] : []),
+              { label: 'Appointment letter number', value: e.appointment_letter_no },
+              { label: 'Appointment letter date', value: <span className="num">{fmtAd(e.appointment_letter_date)}</span> },
+            ],
+          },
+        ]
+      : []),
     {
       key: 'contact',
       title: 'Contact and personal',
       facts: [
         { label: 'Email', value: e.email, wide: true },
-        { label: 'Phone', value: e.phone ? <span className="num">{e.phone}</span> : null },
+        { label: 'Mobile', value: e.phone ? <span className="num">{e.phone}</span> : null },
+        ...(e.work_phone || e.work_extension
+          ? [
+              {
+                label: 'Office phone',
+                value: (
+                  <span className="num">{[e.work_phone, e.work_extension && `ext. ${e.work_extension}`].filter(Boolean).join(', ')}</span>
+                ),
+              },
+            ]
+          : []),
+        ...(e.work_mobile ? [{ label: 'Office mobile', value: <span className="num">{e.work_mobile}</span> }] : []),
         { label: 'Gender', value: humanize(e.gender) },
         // Personal and statutory fields come only to HR, payroll and the employee (SEC-A-18).
         ...('dob' in e ? [{ label: 'Date of birth', value: <span className="num">{fmtAd(e.dob)}</span> }] : []),
+        ...(e.personal_email ? [{ label: 'Personal email', value: e.personal_email, wide: true }] : []),
+        ...(e.civil_status ? [{ label: 'Marital status', value: CIVIL[e.civil_status] ?? humanize(e.civil_status) }] : []),
       ],
     },
     {

@@ -148,6 +148,11 @@ class Employee(models.Model):
         HEALTH_ISSUE = 'health_issue', 'Health issue'
         CRITICAL = 'critical', 'Critical'
 
+    class HiringMethod(models.TextChoices):
+        FREE_COMPETITION = 'free_competition', 'Free competition'
+        DIRECT_HIRE = 'direct_hire', 'Direct hire'
+        REFERRAL = 'referral', 'Referral'
+
     class Regime(models.TextChoices):
         SSF = 'ssf', 'SSF'
         PF = 'pf', 'PF'
@@ -237,6 +242,13 @@ class Employee(models.Model):
     avatar_file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='employees', blank=True, null=True)
     field_work = models.BooleanField(db_default=False)
     contract_end = models.DateField(blank=True, null=True)
+    # How they were hired and the appointment letter, the office extension and mobile (0084, CH-2).
+    hiring_method = models.TextField(choices=HiringMethod, blank=True, null=True)
+    hiring_reference = models.TextField(blank=True, null=True)
+    appointment_letter_no = models.TextField(blank=True, null=True)
+    appointment_letter_date = models.DateField(blank=True, null=True)
+    work_extension = models.TextField(blank=True, null=True)
+    work_mobile = models.TextField(blank=True, null=True)
     # A second employee number (an old HR system's or the group's), and where the person sits in a group's structure.
     alt_code = models.TextField(blank=True, null=True)
     business_unit = models.TextField(blank=True, null=True)

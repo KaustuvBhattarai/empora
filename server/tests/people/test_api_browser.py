@@ -33,7 +33,7 @@ def test_cookie_writes_from_the_app_origin_work(world):
     assert r.status_code == 200 and r.json() == {'policy': {'makerChecker': False}}
     r = _send(c, 'patch', f'/employees/{w.sita_id}', {'phone': '9800000001'}, h)
     assert r.status_code == 200 and r.json()['employee']['phone'] == '9800000001'
-    r = _send(c, 'post', '/employees', {'empCode': 'BR1', 'nameEn': 'Browser One'}, h)
+    r = _send(c, 'post', '/employees', {'empCode': 'BR1', 'nameEn': 'Browser One', 'gender': 'male', 'dob': '1990-01-01'}, h)
     assert r.status_code == 201 and set(r.json()) == {'id'}
     r = _send(c, 'post', '/lifecycle/asset-types', {'name': 'Tablet'}, h)
     assert r.status_code == 201 and r.json()['type']['name'] == 'Tablet'

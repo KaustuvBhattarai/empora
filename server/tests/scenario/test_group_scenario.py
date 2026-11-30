@@ -196,7 +196,7 @@ def test_a_holding_group_runs_three_companies_from_one_sign_in():
         hari.switch(company)
         body = {'empCode': code, 'nameEn': name, 'joinDate': joined.isoformat(), 'shiftId': shift_of[company.code],
                 'pan': next(pans), 'bankCode': 'NMB', 'bankBranch': 'Kathmandu', 'bankAccount': f'01234567{code[-3:]}',
-                'ssfId': f'2{code[-3:]}0000000', 'gender': 'female', 'designation': 'Officer', **extra}
+                'ssfId': f'2{code[-3:]}0000000', 'gender': 'female', 'dob': '1990-01-01', 'designation': 'Officer', **extra}
         eid = hari.post('/api/v1/employees', body, status=201)['id']
         people[code] = eid
         structures = hari.get('/api/v1/payroll/structures')['structures']

@@ -1,14 +1,42 @@
-import { Button, Divider, Group, MultiSelect, Paper, Select, SimpleGrid, Stack, Switch, Text, TextInput } from '@mantine/core';
+import {
+  Button,
+  Divider,
+  Group,
+  MultiSelect,
+  NativeSelect,
+  Paper,
+  Radio,
+  Select,
+  SimpleGrid,
+  Stack,
+  Switch,
+  Text,
+  TextInput,
+} from '@mantine/core';
 import { IconDoorExit, IconLock, IconTimelineEvent } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { settings as settingsApi, shifts as shiftApi } from '../api';
 import { people } from '../api/people';
-import { createBody, editBody, offDays, toForm } from '../lib/employeeForm';
+import { workforce } from '../api/workforce';
+import {
+  HIRING_METHODS,
+  PHONE_CODES,
+  createBody,
+  editBody,
+  joinPhone,
+  missingOnCreate,
+  offDays,
+  splitPhone,
+  toForm,
+  unitsForBranch,
+} from '../lib/employeeForm';
 import { fmtAd } from '../lib/format';
 import { PROBATION_HINT } from '../lib/labour';
+import { CIVIL_STATUS, TAX_STATUS, suggestedTax } from '../lib/personalInfo';
 import { toast } from '../lib/toast';
 import { DateField } from './BsDatePicker';
 import { EmployeePicker } from './EmployeePicker';
+import { FileUpload } from './FileUpload';
 import { Field } from './Kpi';
 import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from './form';
 import { ListSelect } from './people/ManagedLists';
@@ -48,6 +76,42 @@ const EMPLOYMENT_TYPES = [
   { value: 'part_time', label: 'Part-time (under 35 h a week)' },
 ];
 const NEW_EMPLOYEE = { regime: 'ssf', otEligible: true, weeklyOffDays: [6], employmentType: 'regular', isResident: true };
+const PAY_MODES = [
+  { value: 'bank', label: 'Bank deposit' },
+  { value: 'cash', label: 'Cash' },
+];
+const PHOTO_TYPES = 'image/png,image/jpeg,image/webp';
+
+/** A phone number with its country code, Nepal's (+977) unless another is chosen, stored as "+977 9841000001". */
+function PhoneField({ label, value, onChange, error, description }) {
+  const parts = splitPhone(value);
+  const [code, setCode] = useState(parts.code);
+  return (
+    <TextInput
+      label={label}
+      description={description}
+      error={error}
+      value={parts.number}
+      inputMode="tel"
+      onChange={(e) => onChange(joinPhone(code, e.currentTarget.value))}
+      leftSectionWidth={78}
+      leftSectionPointerEvents="all"
+      leftSection={
+        <NativeSelect
+          variant="unstyled"
+          size="xs"
+          data={PHONE_CODES}
+          value={code}
+          aria-label={`${label}: country code`}
+          onChange={(e) => {
+            setCode(e.currentTarget.value);
+            onChange(joinPhone(e.currentTarget.value, parts.number));
+          }}
+        />
+      }
+    />
+  );
+}
 
 function Section({ title, hint, children }) {
   return (
@@ -89,6 +153,7 @@ export function EmployeeForm({
   const [branches, setBranches] = useState([]);
   const [shifts, setShifts] = useState([]);
   const [units, setUnits] = useState([]);
+  const [categories, setCategories] = useState([]);
   useEffect(() => {
     settingsApi
       .branches()
@@ -98,11 +163,24 @@ export function EmployeeForm({
       .list()
       .then((r) => setShifts(r.shifts.map((s) => ({ value: s.id, label: `${s.code}, ${s.start.slice(0, 5)} to ${s.end.slice(0, 5)}` }))))
       .catch(() => undefined);
-    if (!initial)
+    if (!initial) {
       people
         .structure()
-        .then((r) => setUnits(r.units.map((u) => ({ value: u.id, label: u.kind === 'team' ? `${u.name_en} (team)` : u.name_en }))))
+        .then((r) =>
+          setUnits(
+            r.units.map((u) => ({
+              value: u.id,
+              label: u.kind === 'team' ? `${u.name_en} (team)` : u.name_en,
+              branchId: u.branch_id ?? null,
+            })),
+          ),
+        )
         .catch(() => undefined);
+      workforce
+        .categories()
+        .then((r) => setCategories(r.categories.filter((c) => c.active !== false).map((c) => ({ value: c.id, label: c.name_en }))))
+        .catch(() => undefined);
+    }
   }, [initial]);
   useEffect(() => {
     setD(base ?? NEW_EMPLOYEE);
@@ -119,7 +197,22 @@ export function EmployeeForm({
     nameEn: str('nameEn').trim() ? null : 'Enter the full name',
     empCode: str('empCode').trim() ? null : 'Enter the employee code',
     email: !str('email').trim() || EMAIL.test(str('email').trim()) ? null : 'Enter an email address such as name@example.com',
+    personalEmail:
+      !str('personalEmail').trim() || EMAIL.test(str('personalEmail').trim()) ? null : 'Enter an email address such as name@example.com',
+    // Gender and date of birth are asked for when someone is added, as in Rigo (tax rebate, retirement date).
+    ...(initial ? {} : missingOnCreate(d)),
   });
+  // Choosing a branch narrows Department to the branch's units and those under no branch.
+  const branchUnits = unitsForBranch(units, d.branchId);
+  const pickBranch = (v) => {
+    setD((p) => ({ ...p, branchId: v, orgUnitId: unitsForBranch(units, v).some((u) => u.value === p.orgUnitId) ? p.orgUnitId : null }));
+    fb.clear('branchId');
+  };
+  // A marital status suggests the tax status (married files as a couple); HR can still choose the other.
+  const pickCivil = (v) => {
+    setD((p) => ({ ...p, civilStatus: v, ...(v ? { maritalStatus: suggestedTax(v) } : {}) }));
+    fb.clear('civilStatus');
+  };
   const submit = async () => {
     if (!initial) {
       await onSubmit(createBody(d));
@@ -136,7 +229,7 @@ export function EmployeeForm({
   return (
     <FormShell feedback={fb} validate={validate} onSubmit={submit} gap="lg" className="hj-fields-aligned" aria-label={submitLabel}>
       <UnsavedChangesGuard when={dirty && !fb.submitting} message="The employee details you entered have not been saved." />
-      <Section title="Personal details">
+      <Section title="Introduction">
         <TextInput
           label="Full name"
           required
@@ -169,137 +262,150 @@ export function EmployeeForm({
           onChange={(e) => s('altCode')(e.currentTarget.value)}
           maxLength={32}
         />
-        <TextInput
-          label="Email"
-          type="email"
-          value={str('email')}
-          error={fb.errors.email}
-          onChange={(e) => s('email')(e.currentTarget.value)}
-        />
-        <TextInput label="Phone" value={str('phone')} error={fb.errors.phone} onChange={(e) => s('phone')(e.currentTarget.value)} />
-        <Select
+        <Radio.Group
           label="Gender"
-          value={d.gender ?? null}
+          required={!initial}
+          description={initial ? undefined : 'The income tax rebate for women depends on it.'}
+          value={d.gender ?? ''}
           error={fb.errors.gender}
           onChange={s('gender')}
-          data={[
-            { value: 'male', label: 'Male' },
-            { value: 'female', label: 'Female' },
-            { value: 'other', label: 'Other' },
-          ]}
-          clearable
+        >
+          <Group gap="lg" mt={6}>
+            <Radio value="female" label="Female" />
+            <Radio value="male" label="Male" />
+            <Radio value="other" label="Other" />
+          </Group>
+        </Radio.Group>
+        {initial ? null : (
+          <Stack gap={4}>
+            <Text size="sm" fw={500}>
+              Profile photo
+            </Text>
+            <FileUpload purpose="avatar" accept={PHOTO_TYPES} label="Choose a photo" value={d.photo ?? null} onChange={s('photo')} />
+            <Text size="xs" c="dimmed">
+              PNG, JPG or WebP, up to 4 MB. It can be changed later under Profile.
+            </Text>
+          </Stack>
+        )}
+      </Section>
+      <Divider />
+      <Section
+        title="Additional information"
+        hint={initial ? 'Parents and other family members are kept under Family on the Profile tab.' : undefined}
+      >
+        <DateField
+          label="Date of birth"
+          required={!initial}
+          description={initial ? undefined : 'The retirement date and the age rules depend on it.'}
+          value={d.dob ?? null}
+          error={fb.errors.dob}
+          onChange={s('dob')}
         />
-        <DateField label="Date of birth" value={d.dob ?? null} error={fb.errors.dob} onChange={s('dob')} />
+        {initial ? null : (
+          <>
+            <TextInput
+              label="Father's name"
+              value={str('fatherName')}
+              error={fb.errors.fatherName}
+              onChange={(e) => s('fatherName')(e.currentTarget.value)}
+              maxLength={120}
+            />
+            <TextInput
+              label="Mother's name"
+              value={str('motherName')}
+              error={fb.errors.motherName}
+              onChange={(e) => s('motherName')(e.currentTarget.value)}
+              maxLength={120}
+            />
+          </>
+        )}
         <Select
           label="Marital status"
-          description="Sets the income tax slab."
+          value={d.civilStatus ?? null}
+          error={fb.errors.civilStatus}
+          onChange={pickCivil}
+          data={CIVIL_STATUS}
+          clearable
+        />
+        <Select
+          label="Tax status"
+          description="Sets the income tax slab. Married people usually file as a couple."
           value={d.maritalStatus ?? null}
           error={fb.errors.maritalStatus}
           onChange={s('maritalStatus')}
-          data={[
-            { value: 'single', label: 'Single' },
-            { value: 'couple', label: 'Couple' },
-          ]}
+          data={TAX_STATUS}
           clearable
         />
       </Section>
       <Divider />
-      {initial ? (
-        <Stack gap="sm">
-          <Section title="Job">
-            <DateField label="Join date" value={d.joinDate ?? null} error={fb.errors.joinDate} onChange={s('joinDate')} />
-            <DateField
-              label="Probation ends"
-              description={PROBATION_HINT}
-              value={d.probationEnd ?? null}
-              error={fb.errors.probationEnd}
-              onChange={s('probationEnd')}
-            />
-          </Section>
-          <Paper withBorder p="sm">
-            <Stack gap="sm">
-              <Text size="xs" c="dimmed">
-                Job, placement and leaving are recorded as dated events in the career history (with a second HR approval when that safeguard
-                is on), so the history and payroll stay correct.
-              </Text>
-              <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md" verticalSpacing="sm">
-                <Field label="Designation">{initial.designation || '—'}</Field>
-                <Field label="Grade">{initial.grade || '—'}</Field>
-                <Field label="Employment type">{employment}</Field>
-                <Field label="Branch">{initial.branch_name ?? '—'}</Field>
-                <Field label="Department">{initial.org_unit_name ?? '—'}</Field>
-                <Field label="Reports to">{initial.manager_name ?? '—'}</Field>
-                <Field label="Exit date">{initial.exit_date ? fmtAd(initial.exit_date) : '—'}</Field>
-              </SimpleGrid>
-              <Group gap="xs">
-                {onRecordJobChange ? (
-                  <Button
-                    size="xs"
-                    variant="default"
-                    leftSection={<IconTimelineEvent size={14} stroke={1.6} />}
-                    onClick={onRecordJobChange}
-                  >
-                    Record a job change
-                  </Button>
-                ) : null}
-                {onRecordExit ? (
-                  <Button size="xs" variant="default" leftSection={<IconDoorExit size={14} stroke={1.6} />} onClick={onRecordExit}>
-                    Record an exit
-                  </Button>
-                ) : null}
-              </Group>
-            </Stack>
-          </Paper>
-        </Stack>
-      ) : (
-        <Section title="Job">
-          <TextInput
-            label="Designation"
-            value={str('designation')}
-            error={fb.errors.designation}
-            onChange={(e) => s('designation')(e.currentTarget.value)}
-          />
-          <TextInput label="Grade" value={str('grade')} error={fb.errors.grade} onChange={(e) => s('grade')(e.currentTarget.value)} />
-          <DateField label="Join date" value={d.joinDate ?? null} error={fb.errors.joinDate} onChange={s('joinDate')} />
-          <DateField
-            label="Probation ends"
-            description={PROBATION_HINT}
-            value={d.probationEnd ?? null}
-            error={fb.errors.probationEnd}
-            onChange={s('probationEnd')}
-          />
-          <Select
-            label="Employment type"
-            value={d.employmentType ?? 'regular'}
-            onChange={s('employmentType')}
-            allowDeselect={false}
-            data={EMPLOYMENT_TYPES}
-          />
-          <Select label="Branch" value={d.branchId ?? null} error={fb.errors.branchId} onChange={s('branchId')} data={branches} clearable />
-          <Select
-            label="Department"
-            value={d.orgUnitId ?? null}
-            error={fb.errors.orgUnitId}
-            onChange={s('orgUnitId')}
-            data={units}
-            clearable
-            searchable
-            nothingFoundMessage="No department or team by that name"
-          />
-          <EmployeePicker label="Reports to" value={d.managerId ?? null} error={fb.errors.managerId} onChange={(v) => s('managerId')(v)} />
-        </Section>
-      )}
+      <Section title="Appointment" hint="Pay is worked out from the salary assignment under Payroll, which has its own start date.">
+        <Select
+          label="Hiring method"
+          value={d.hiringMethod ?? null}
+          error={fb.errors.hiringMethod}
+          onChange={s('hiringMethod')}
+          data={HIRING_METHODS}
+          clearable
+        />
+        <TextInput
+          label="Reference"
+          description="Who referred them, or the vacancy notice."
+          value={str('hiringReference')}
+          error={fb.errors.hiringReference}
+          onChange={(e) => s('hiringReference')(e.currentTarget.value)}
+          maxLength={120}
+        />
+        <DateField
+          label="Appointment date"
+          description="The join date."
+          value={d.joinDate ?? null}
+          error={fb.errors.joinDate}
+          onChange={s('joinDate')}
+        />
+        <DateField
+          label="Probation ends"
+          description={PROBATION_HINT}
+          value={d.probationEnd ?? null}
+          error={fb.errors.probationEnd}
+          onChange={s('probationEnd')}
+        />
+        <TextInput
+          label="Appointment letter number"
+          value={str('appointmentLetterNo')}
+          error={fb.errors.appointmentLetterNo}
+          onChange={(e) => s('appointmentLetterNo')(e.currentTarget.value)}
+          maxLength={60}
+        />
+        <DateField
+          label="Appointment letter date"
+          value={d.appointmentLetterDate ?? null}
+          error={fb.errors.appointmentLetterDate}
+          onChange={s('appointmentLetterDate')}
+        />
+      </Section>
       <Divider />
-      <Section title="Level and group structure" hint="Optional. For groups that track people by business unit, cluster or location.">
+      <Section title="Job placement">
         <ListSelect list="levels" label="Level" value={d.jobLevel ?? null} error={fb.errors.jobLevel} onChange={s('jobLevel')} />
         <DateField label="Level since" value={d.jobLevelSince ?? null} error={fb.errors.jobLevelSince} onChange={s('jobLevelSince')} />
-        <TextInput
-          label="Functional title"
-          description="The role as people know it, when it differs from the designation."
-          value={str('functionalTitle')}
-          error={fb.errors.functionalTitle}
-          onChange={(e) => s('functionalTitle')(e.currentTarget.value)}
-          maxLength={120}
+        {initial ? null : (
+          <Select
+            label="Job status"
+            description="Permanent, contract, trainee and so on (Settings › Worker categories)."
+            value={d.workerCategoryId ?? null}
+            error={fb.errors.workerCategoryId}
+            onChange={s('workerCategoryId')}
+            data={categories}
+            clearable
+            searchable
+            nothingFoundMessage="No job status by that name"
+          />
+        )}
+        <DateField
+          label="Contract ends"
+          description="For a contract or temporary job."
+          value={d.contractEnd ?? null}
+          error={fb.errors.contractEnd}
+          onChange={s('contractEnd')}
         />
         <ListSelect
           list="business-units"
@@ -308,13 +414,6 @@ export function EmployeeForm({
           error={fb.errors.businessUnit}
           onChange={s('businessUnit')}
         />
-        <TextInput
-          label="Cluster"
-          value={str('cluster')}
-          error={fb.errors.cluster}
-          onChange={(e) => s('cluster')(e.currentTarget.value)}
-          maxLength={80}
-        />
         <ListSelect
           list="locations"
           label="Location"
@@ -322,6 +421,117 @@ export function EmployeeForm({
           value={d.workLocation ?? null}
           error={fb.errors.workLocation}
           onChange={s('workLocation')}
+        />
+        {initial ? null : (
+          <>
+            <Select label="Branch" value={d.branchId ?? null} error={fb.errors.branchId} onChange={pickBranch} data={branches} clearable />
+            <Select
+              label="Department"
+              description={d.branchId ? "The branch's departments and those under no branch." : undefined}
+              value={d.orgUnitId ?? null}
+              error={fb.errors.orgUnitId}
+              onChange={s('orgUnitId')}
+              data={branchUnits}
+              clearable
+              searchable
+              nothingFoundMessage="No department or team by that name"
+            />
+            <TextInput
+              label="Designation"
+              value={str('designation')}
+              error={fb.errors.designation}
+              onChange={(e) => s('designation')(e.currentTarget.value)}
+            />
+            <TextInput label="Grade" value={str('grade')} error={fb.errors.grade} onChange={(e) => s('grade')(e.currentTarget.value)} />
+            <Select
+              label="Employment type"
+              value={d.employmentType ?? 'regular'}
+              onChange={s('employmentType')}
+              allowDeselect={false}
+              data={EMPLOYMENT_TYPES}
+            />
+            <EmployeePicker
+              label="Reports to"
+              value={d.managerId ?? null}
+              error={fb.errors.managerId}
+              onChange={(v) => s('managerId')(v)}
+            />
+          </>
+        )}
+        <TextInput
+          label="Functional title"
+          description="The role as people know it, when it differs from the designation."
+          value={str('functionalTitle')}
+          error={fb.errors.functionalTitle}
+          onChange={(e) => s('functionalTitle')(e.currentTarget.value)}
+          maxLength={120}
+        />
+        <TextInput
+          label="Cluster"
+          value={str('cluster')}
+          error={fb.errors.cluster}
+          onChange={(e) => s('cluster')(e.currentTarget.value)}
+          maxLength={80}
+        />
+      </Section>
+      {initial ? (
+        <Paper withBorder p="sm">
+          <Stack gap="sm">
+            <Text size="xs" c="dimmed">
+              Job, placement and leaving are recorded as dated events in the career history (with a second HR approval when that safeguard
+              is on), so the history and payroll stay correct.
+            </Text>
+            <SimpleGrid cols={{ base: 1, sm: 3 }} spacing="md" verticalSpacing="sm">
+              <Field label="Designation">{initial.designation || '—'}</Field>
+              <Field label="Grade">{initial.grade || '—'}</Field>
+              <Field label="Employment type">{employment}</Field>
+              <Field label="Job status">{initial.worker_category_name ?? '—'}</Field>
+              <Field label="Branch">{initial.branch_name ?? '—'}</Field>
+              <Field label="Department">{initial.org_unit_name ?? '—'}</Field>
+              <Field label="Reports to">{initial.manager_name ?? '—'}</Field>
+              <Field label="Exit date">{initial.exit_date ? fmtAd(initial.exit_date) : '—'}</Field>
+            </SimpleGrid>
+            <Group gap="xs">
+              {onRecordJobChange ? (
+                <Button size="xs" variant="default" leftSection={<IconTimelineEvent size={14} stroke={1.6} />} onClick={onRecordJobChange}>
+                  Record a job change
+                </Button>
+              ) : null}
+              {onRecordExit ? (
+                <Button size="xs" variant="default" leftSection={<IconDoorExit size={14} stroke={1.6} />} onClick={onRecordExit}>
+                  Record an exit
+                </Button>
+              ) : null}
+            </Group>
+          </Stack>
+        </Paper>
+      ) : null}
+      <Divider />
+      <Section title="Contacts">
+        <PhoneField label="Mobile" value={str('phone')} error={fb.errors.phone} onChange={s('phone')} />
+        <TextInput
+          label="Personal email"
+          type="email"
+          value={str('personalEmail')}
+          error={fb.errors.personalEmail}
+          onChange={(e) => s('personalEmail')(e.currentTarget.value)}
+        />
+        <PhoneField label="Office phone" value={str('workPhone')} error={fb.errors.workPhone} onChange={s('workPhone')} />
+        <TextInput
+          label="Extension"
+          value={str('workExtension')}
+          error={fb.errors.workExtension}
+          onChange={(e) => s('workExtension')(e.currentTarget.value)}
+          maxLength={10}
+          inputMode="numeric"
+        />
+        <PhoneField label="Office mobile" value={str('workMobile')} error={fb.errors.workMobile} onChange={s('workMobile')} />
+        <TextInput
+          label="Office email"
+          type="email"
+          value={str('email')}
+          error={fb.errors.email}
+          onChange={(e) => s('email')(e.currentTarget.value)}
         />
       </Section>
       <Divider />
@@ -364,6 +574,30 @@ export function EmployeeForm({
         <TextInput label="PF ID" value={str('pfId')} error={fb.errors.pfId} onChange={(e) => s('pfId')(e.currentTarget.value)} />
         <TextInput label="CIT ID" value={str('citId')} error={fb.errors.citId} onChange={(e) => s('citId')(e.currentTarget.value)} />
         <TextInput
+          label="CIT code"
+          value={str('citCode')}
+          error={fb.errors.citCode}
+          onChange={(e) => s('citCode')(e.currentTarget.value)}
+          maxLength={40}
+        />
+        <TextInput
+          label="CIT amount"
+          description="A fixed monthly amount, in rupees."
+          value={str('citAmount')}
+          error={fb.errors.citAmount}
+          onChange={(e) => s('citAmount')(e.currentTarget.value)}
+          inputMode="decimal"
+        />
+        <TextInput
+          label="CIT rate"
+          description="Or a percentage of pay."
+          value={str('citRate')}
+          error={fb.errors.citRate}
+          onChange={(e) => s('citRate')(e.currentTarget.value)}
+          inputMode="decimal"
+          rightSection={<Text size="sm">%</Text>}
+        />
+        <TextInput
           label="PAN"
           description={initial?.has_pan ? 'A PAN is on file. Enter a new one to replace it.' : '9 digits.'}
           value={str('pan')}
@@ -400,6 +634,14 @@ export function EmployeeForm({
       </Section>
       <Divider />
       <Section title="Bank">
+        <Select
+          label="Payment mode"
+          value={d.payMode ?? null}
+          error={fb.errors.payMode}
+          onChange={s('payMode')}
+          data={PAY_MODES}
+          clearable
+        />
         <Select
           label="Bank"
           value={d.bankCode ?? null}

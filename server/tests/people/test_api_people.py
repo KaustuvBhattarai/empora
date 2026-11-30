@@ -460,7 +460,7 @@ def test_summary_counts_the_company(world):
 def test_creating_an_employee_records_hire_and_links_designation(world):
     a, s = setup(world)
     w = world
-    c = a['hr'].post('/employees', {'empCode': 'E500', 'nameEn': 'New Joiner', 'joinDate': TODAY(), 'designation': 'software engineer ii',
+    c = a['hr'].post('/employees', {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'E500', 'nameEn': 'New Joiner', 'joinDate': TODAY(), 'designation': 'software engineer ii',
                                     'branchId': w.branch_id})
     assert c.status_code == 201
     new_id = c.json()['id']

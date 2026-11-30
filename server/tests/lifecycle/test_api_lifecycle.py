@@ -40,7 +40,7 @@ def a(w):
 
 def start_new_joiner(w, a):
     join = plus(5)
-    c = a['hr'].post('/employees', {'empCode': 'NEW1', 'nameEn': 'New Joiner', 'joinDate': join, 'managerId': w.ram_id,
+    c = a['hr'].post('/employees', {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'NEW1', 'nameEn': 'New Joiner', 'joinDate': join, 'managerId': w.ram_id,
                                     'branchId': w.branch_id})
     assert c.status_code == 201
     new_id = c.json()['id']
@@ -300,7 +300,7 @@ def test_resignation_to_completed_exit(w, a):
 
 
 def test_hr_records_an_exit_and_the_daily_job_completes_it(w, a):
-    c = a['hr'].post('/employees', {'empCode': 'TMP1', 'nameEn': 'Contract Worker', 'joinDate': plus(-100)})
+    c = a['hr'].post('/employees', {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'TMP1', 'nameEn': 'Contract Worker', 'joinDate': plus(-100)})
     eid = c.json()['id']
     assert a['ram'].post('/lifecycle/exits', {'employeeId': eid, 'kind': 'contract_end', 'lastWorkingDay': plus(-2)}).status_code == 403
     assert a['foreign_hr'].post('/lifecycle/exits', {'employeeId': eid, 'kind': 'contract_end', 'lastWorkingDay': plus(-2)}).status_code == 404

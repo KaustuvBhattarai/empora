@@ -43,7 +43,7 @@ def test_lists_and_references_stay_in_the_active_company(g):
     codes = {e['emp_code'] for e in emp.list_employees(b)}
     assert 'B100' in codes and 'A100' not in codes
     # The same employee code may exist in both companies.
-    new_id = emp.create_employee(b, {'empCode': 'A100', 'nameEn': 'Another A100'})
+    new_id = emp.create_employee(b, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'A100', 'nameEn': 'Another A100'})
     assert emp.get_employee(b, new_id)['company_id'] == str(g.beta.id)
 
 
@@ -65,7 +65,7 @@ def test_json_api(g):
     assert c.get(f'/api/v1/employees/{g.beta_emp.id}/assignments', **bearer(tok_a)).status_code == 404
     assert c.patch(f'/api/v1/employees/{g.beta_emp.id}', {'grade': 'X'}, content_type='application/json',
                    **bearer(tok_a)).status_code == 404
-    r = c.post('/api/v1/employees', {'empCode': 'API1', 'nameEn': 'From the API', 'joinDate': '2026-01-01'},
+    r = c.post('/api/v1/employees', {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'API1', 'nameEn': 'From the API', 'joinDate': '2026-01-01'},
                content_type='application/json', **bearer(tok_a))
     assert r.status_code == 201
     new_id = r.json()['id']
@@ -73,7 +73,7 @@ def test_json_api(g):
     assert r.status_code == 200 and r.json()['employee']['company_id'] == str(g.alpha.id)
     r = c.patch(f'/api/v1/employees/{new_id}', {'phone': '9801234567'}, content_type='application/json', **bearer(tok_a))
     assert r.status_code == 200 and r.json()['employee']['phone'] == '9801234567'
-    r = c.post('/api/v1/employees', {'empCode': '', 'nameEn': 'x'}, content_type='application/json', **bearer(tok_a))
+    r = c.post('/api/v1/employees', {'gender': 'male', 'dob': '1990-01-01', 'empCode': '', 'nameEn': 'x'}, content_type='application/json', **bearer(tok_a))
     assert r.status_code == 400 and r.json()['error'] == 'validation'
     assert r.json()['issues'][0] == {'path': 'empCode', 'message': 'Too small: expected string to have >=1 characters'}
     r = c.post('/api/v1/employees/import?dryRun=true', 'emp_code,name_en\nCSV1,From CSV\n', content_type='text/csv', **bearer(tok_a))
