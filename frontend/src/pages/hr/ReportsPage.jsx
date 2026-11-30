@@ -40,6 +40,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { PageHeader } from '../../components/PageHeader';
 import { ReportTable } from '../../components/ReportTable';
 import { useFeatures } from '../../lib/features';
+import { BS_MONTH_NAMES_EN } from '@/lib/bs-calendar';
 import { addDays, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -49,6 +50,23 @@ const CATEGORIES = ['Attendance', 'Leave', 'Payroll', 'People', 'Time', 'Expense
 /** What a viewable report asks for before it runs. */
 const ico = (I) => <I size={18} stroke={1.6} />;
 const people = (name) => `/reports/people/${name}`;
+
+/** RigoHR's Event and Period choices on Employee Birthdays and Anniversaries, in its own words. */
+const BIRTHDAY_EVENTS = [
+  { value: 'all', label: 'All events' },
+  { value: 'birthday', label: 'Birthday' },
+  { value: 'anniversary', label: 'Work Anniversary' },
+];
+const BIRTHDAY_PERIODS = [
+  { value: 'today', label: 'Today' },
+  { value: 'tomorrow', label: 'Tomorrow' },
+  { value: 'next7', label: 'Next 7 Days' },
+  { value: 'next30', label: 'Next 30 Days' },
+  { value: 'year', label: 'This Year' },
+  { value: 'month', label: 'Specific Month' },
+];
+const BS_MONTHS = BS_MONTH_NAMES_EN.map((name, i) => ({ value: String(i + 1), label: name }));
+const THIS_BS_MONTH = String(safeAdToBs(todayNpt())?.month ?? 1);
 
 /** The breaks endpoint's rows as a report table (the CSV comes from the same endpoint with format=csv). */
 function breaksTable(r) {
@@ -227,10 +245,12 @@ export default function ReportsPage() {
       desc: 'Who has a birthday or a work anniversary in the coming days.',
       table: {
         path: people('birthdays-anniversaries'),
+        // RigoHR's Employee Birthdays and Anniversaries: Event and Period (Specific Month asks for the BS month).
         params: [
-          { kind: 'date', key: 'from', label: 'From' },
-          { kind: 'days', key: 'days', label: 'Days ahead', max: 92, def: 30 },
-          { kind: 'placement' },
+          { kind: 'select', key: 'occasion', label: 'Event', def: 'all', options: BIRTHDAY_EVENTS },
+          { kind: 'select', key: 'period', label: 'Period', def: 'next30', options: BIRTHDAY_PERIODS },
+          { kind: 'select', key: 'month', label: 'Month', def: THIS_BS_MONTH, options: BS_MONTHS, when: (v) => v.period === 'month' },
+          { kind: 'placement', unit: false },
         ],
         file: 'birthdays-anniversaries',
       },
@@ -578,6 +598,8 @@ function TableReportModal({ title, spec, onClose }) {
       <Stack gap="md">
         <Group gap="sm" wrap="wrap" align="flex-end">
           {spec.params.map((p) => {
+            // A choice that only applies with another (the month of "Specific Month").
+            if (p.when && !p.when(vals)) return null;
             switch (p.kind) {
               case 'date':
                 return <DateField key={p.key} label={p.label} value={vals[p.key] ?? null} onChange={(v) => set(p.key, v)} w={170} />;

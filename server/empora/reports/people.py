@@ -15,6 +15,8 @@ from django.db.models.functions import Cast, Coalesce, Replace
 from django.db.models.lookups import LessThan
 from rest_framework import serializers
 
+from engines.bs_calendar import BS_MONTH_NAMES_EN, BsDate, ad_to_bs, bs_to_ad, days_in_bs_month
+
 from empora.core.auth import AuthUser, company_id_of, has_role
 from empora.core.bsdate import bs_month_day
 from empora.core.clock import npt_today
@@ -242,38 +244,7 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
                      out, f"joiners-leavers-{q['from']}_{q['to']}")
 
     if name == 'birthdays-anniversaries':
-        q = validate(_query('WindowQuery', {'from': IsoDateField(default=today.isoformat()),
-                                            'days': serializers.IntegerField(min_value=1, max_value=92, default=30)}),
-                     _pick(query, 'from', 'days'))
-        start = date.fromisoformat(q['from'])
-        # Birthdays and work anniversaries repeat on the same BS month and day each BS year, as in the celebrations
-        # feed (engage/services.py), so the report and the feed name the same day (B14). A BS day that this year's
-        # month does not have is not in the window, as in the feed.
-        window: dict[str, tuple[date, int]] = {}
-        for i in range(q['days']):
-            d = start + timedelta(days=i)
-            b, md = bs_month_day(d)
-            if b and md not in window:
-                window[md] = (d, b.year)
-        people = (people_in_scope(user, {**f, 'status': 'active'}, today).annotate(**placement(today))
-                  .values('emp_code', 'name_en', 'dob', 'join_date', 'p_department', 'p_branch'))
-        found = []
-        for e in people:
-            row = {'emp_code': e['emp_code'], 'name': e['name_en'], 'department': e['p_department'], 'branch': e['p_branch']}
-            if e['dob']:
-                b, md = bs_month_day(e['dob'])
-                if b and md in window:
-                    d, year = window[md]
-                    found.append({'occasion': 'Birthday', 'date': d, **row, 'years': year - b.year})
-            if e['join_date']:
-                b, md = bs_month_day(e['join_date'])
-                if b and md in window and window[md][1] > b.year:
-                    d, year = window[md]
-                    found.append({'occasion': 'Work anniversary', 'date': d, **row, 'years': year - b.year})
-        found.sort(key=lambda r: (r['date'], r['occasion'], collate_key(r['name'])))
-        return Table(cols(('date', 'Date', 'date'), ('occasion', 'Occasion'), ('emp_code', 'Emp code'), ('name', 'Name'),
-                          ('department', 'Department'), ('branch', 'Branch'), ('years', 'Years', 'number')),
-                     found, f"birthdays-anniversaries-{q['from']}")
+        return _birthdays_anniversaries(user, f, query, today)
 
     def of_people(model, **filters):
         """Rows of an employee's records (family, contacts, education) for the people in scope, with their placement."""
@@ -406,3 +377,106 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
     out.sort(key=lambda r: (r['complete'], str(r['emp_code'])))
     return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'),
                       ('complete', 'Complete (%)', 'number'), ('missing', 'Missing')), out, 'record-completeness')
+
+
+# ---------------------------------------------------------------- birthdays and work anniversaries (RP-7)
+
+#: RigoHR's Period choices on Employee Birthdays and Anniversaries; Next 30 Days is the default there.
+BIRTHDAY_PERIODS = ('today', 'tomorrow', 'next7', 'next30', 'year', 'month')
+#: RigoHR's Event choices; 'all' (or no choice) lists both, as its "All events".
+BIRTHDAY_EVENTS = ('all', 'birthday', 'anniversary')
+BIRTHDAY = 'Birthday'
+ANNIVERSARY = 'Work Anniversary'
+
+
+def ordinal(n: int) -> str:
+    """1st, 2nd, 3rd, 4th, 11th, 12th, 13th, 21st, 22nd, 23rd, 101st, 111th."""
+    suffix = 'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')
+    return f'{n}{suffix}'
+
+
+def days_away(d: date, today: date) -> str:
+    """RigoHR's relative column: Today, Tomorrow, "12 days later" (and "3 days ago" for a day of this year gone by)."""
+    n = (d - today).days
+    if n == 0:
+        return 'Today'
+    if n == 1:
+        return 'Tomorrow'
+    if n == -1:
+        return '1 day ago'
+    return f'{n} days later' if n > 0 else f'{-n} days ago'
+
+
+def birthday_days(q: dict, today: date) -> list[date]:
+    """The AD days a Period covers, in order: Today, Tomorrow, Next 7 Days (today and the six after), Next 30 Days,
+    This Year (the whole current BS year) and Specific Month (that BS month of the current BS year). Without a period,
+    the older `from` and `days` (up to 92) still give the window."""
+    period = q.get('period')
+    if period is None:
+        start = date.fromisoformat(q['from'])
+        return [start + timedelta(days=i) for i in range(q['days'])]
+    if period in ('today', 'tomorrow', 'next7', 'next30'):
+        first = today + timedelta(days=1) if period == 'tomorrow' else today
+        n = {'today': 1, 'tomorrow': 1, 'next7': 7, 'next30': 30}[period]
+        return [first + timedelta(days=i) for i in range(n)]
+    year = ad_to_bs(today.isoformat()).year
+    months = range(1, 13) if period == 'year' else [q['month']]
+    return [date.fromisoformat(bs_to_ad(BsDate(year, m, day)))
+            for m in months for day in range(1, days_in_bs_month(year, m) + 1)]
+
+
+def _birthdays_anniversaries(user: AuthUser, f: dict, query: dict, today: date) -> Table:
+    """
+    Employee Birthdays and Anniversaries (RigoHR's report, kept column for column): Event (Birthday or Work
+    Anniversary), Level, Job title, Branch, Department, Event Date as a BS month and day ("Mangsir 11"), how far away it
+    is (Today, Tomorrow, "12 days later") and the milestone ("27th Birthday", "1st Work Anniversary"), by Period and
+    Event. HR only; everyone current is listed (the opt-in decides only what colleagues see in the celebrations feed).
+    """
+    q = validate(_query('BirthdayQuery', {
+        'from': IsoDateField(default=today.isoformat()),
+        'days': serializers.IntegerField(min_value=1, max_value=92, default=30),
+        'period': serializers.ChoiceField(BIRTHDAY_PERIODS, required=False),
+        'month': serializers.IntegerField(min_value=1, max_value=12, required=False),
+        'occasion': serializers.ChoiceField(BIRTHDAY_EVENTS, required=False),
+    }), _pick(query, 'from', 'days', 'period', 'month', 'occasion'))
+    if q.get('period') == 'month' and not q.get('month'):
+        raise BadRequestError('choose the month')
+    # Birthdays and work anniversaries repeat on the same BS month and day each BS year, as in the celebrations
+    # feed (engage/services.py), so the report and the feed name the same day (B14). A BS day that this year's
+    # month does not have is not in the window, as in the feed.
+    window: dict[str, tuple[date, int]] = {}
+    for d in birthday_days(q, today):
+        b, md = bs_month_day(d)
+        if b and md not in window:
+            window[md] = (d, b.year)
+    people = (people_in_scope(user, {**f, 'status': 'active'}, today).annotate(**placement(today))
+              .values('emp_code', 'name_en', 'dob', 'join_date', 'job_level', 'designation', 'p_department', 'p_branch'))
+    wanted = q.get('occasion')
+    found = []
+    for e in people:
+        row = {'emp_code': e['emp_code'], 'name': e['name_en'], 'level': e['job_level'], 'job_title': e['designation'],
+               'department': e['p_department'], 'branch': e['p_branch']}
+        events = []
+        if e['dob'] and wanted != 'anniversary':
+            events.append((BIRTHDAY, e['dob']))
+        if e['join_date'] and wanted != 'birthday':
+            events.append((ANNIVERSARY, e['join_date']))
+        for occasion, since in events:
+            b, md = bs_month_day(since)
+            if not b or md not in window:
+                continue
+            d, year = window[md]
+            years = year - b.year
+            # Someone who joined in the current BS year has no anniversary yet.
+            if years < 1:
+                continue
+            bs = ad_to_bs(d.isoformat())
+            found.append({'occasion': occasion, 'date': d, **row, 'years': years,
+                          'event_date': f'{BS_MONTH_NAMES_EN[bs.month - 1]} {bs.day}', 'days_away': days_away(d, today),
+                          'milestone': f'{ordinal(years)} {occasion}'})
+    found.sort(key=lambda r: (r['date'], r['occasion'], collate_key(r['name'])))
+    return Table(cols(('name', 'Employee name'), ('emp_code', 'Emp code'), ('occasion', 'Event'), ('level', 'Level'),
+                      ('job_title', 'Job title'), ('branch', 'Branch'), ('department', 'Department'),
+                      ('event_date', 'Event Date'), ('days_away', 'When'), ('milestone', 'Milestone'),
+                      ('date', 'Date', 'date'), ('years', 'Years', 'number')),
+                 found, f"birthdays-anniversaries-{q.get('period') or q['from']}")
