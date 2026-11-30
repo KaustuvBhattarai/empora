@@ -691,10 +691,10 @@ def pay_variance(user: AuthUser, query: dict) -> dict:
                 .values('id', bs_year=F('period__bs_year'), bs_month=F('period__bs_month')).first())
 
     from .report_scope import scoped
-    end_ad = PayrollRun.objects.filter(pk=run['id']).values_list('period__end_ad', flat=True).first()
+    end_ad = PayrollRun.objects.for_company(company_id).filter(pk=run['id']).values_list('period__end_ad', flat=True).first()
 
     def load(rid):
-        rows = list(scoped(company_id, Payslip.objects.filter(run_id=rid), qy, to_ad=end_ad).values(
+        rows = list(scoped(company_id, Payslip.objects.for_company(company_id).filter(run_id=rid), qy, to_ad=end_ad).values(
             'employee_id', 'net', 'gross', 'tds', 'lop_days', 'ot_hours', 'flags', emp_code=F('employee__emp_code'),
             name_en=F('employee__name_en'), basic=KT('inputs_snapshot__input__baseAmounts__BASIC'),
             one_offs=F('inputs_snapshot__input__inputs')))

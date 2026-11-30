@@ -106,7 +106,7 @@ def retirement_statement(user, query: dict) -> dict:
         raise NotFoundError('employee not found')
     sp = span(qy)
     slips = slips_in(company_id, qy, sp)
-    found = list(PayslipLine.objects.filter(payslip__in=slips.values('id'), component_code__in=RF_CODES, type='deduction')
+    found = list(PayslipLine.objects.for_company(company_id).filter(payslip__in=slips.values('id'), component_code__in=RF_CODES, type='deduction')
                  .values('component_code', 'name_en', 'sort_order', 'amount', bs_year=F('payslip__run__period__bs_year'),
                          bs_month=F('payslip__run__period__bs_month')))
     heads: dict[str, dict] = {}

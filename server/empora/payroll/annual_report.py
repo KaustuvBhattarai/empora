@@ -85,6 +85,7 @@ def t_status(status: str | None, marital: str | None) -> str:
 
 def _head_lines(slip_ids: list[str]) -> dict[str, list[dict]]:
     out: dict[str, list[dict]] = {}
+    # Tenancy: the ids of payslips the caller read with locked_payslips() of its company.
     for ln in (PayslipLine.objects.filter(payslip_id__in=slip_ids)
                .filter(Q(type=PayslipLine.Type.EARNING) | Q(component_code__in=list(FUND_LINES)) | Q(component_code__in=('TDS', 'SST')))
                .values('payslip_id', 'component_code', 'type', 'name_en', 'amount', 'basis', 'sort_order')):
@@ -128,7 +129,7 @@ def annual_tax_calculation(user: AuthUser, query: dict) -> dict:
                  .values('id', 'employee_id', 'tds', run_type=F('run__run_type'), bs_year=F('run__period__bs_year'),
                          bs_month=F('run__period__bs_month'), tax=F('inputs_snapshot__result__tax')))
     lines = _head_lines([sl['id'] for sl in slips])
-    other_rf = dict(TaxDeclaration.objects.filter(employee_id__in=ids, fiscal_year_start=fy_start)
+    other_rf = dict(TaxDeclaration.objects.for_company(company_id).filter(employee_id__in=ids, fiscal_year_start=fy_start)
                     .values_list('employee_id', 'other_retirement_annual'))
     other_rf = {str(k): v for k, v in other_rf.items()}
     bands = band_columns(fy_start)

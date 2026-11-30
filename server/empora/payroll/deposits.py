@@ -110,6 +110,7 @@ def _month(company_id: str, qy: dict):
 
 def _lines(slip_ids, codes) -> dict[str, dict[str, D]]:
     out: dict[str, dict[str, D]] = {}
+    # Tenancy: the ids of payslips the caller read for its company.
     for ln in PayslipLine.objects.filter(payslip_id__in=list(slip_ids), component_code__in=codes).values('payslip_id', 'component_code', 'amount'):
         d = out.setdefault(str(ln['payslip_id']), {})
         d[ln['component_code']] = d.get(ln['component_code'], D(0)) + D(ln['amount'])

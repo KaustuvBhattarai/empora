@@ -94,7 +94,7 @@ def load(company_id: str, slips_qs) -> tuple[list[dict], dict[str, dict]]:
         s['lines'] = {}
         by_id[str(s['id'])] = s
     heads: dict[str, dict] = {}
-    lines = (PayslipLine.objects.filter(payslip__in=slips_qs.values('id'), type__in=(EARNING, DEDUCTION))
+    lines = (PayslipLine.objects.for_company(company_id).filter(payslip__in=slips_qs.values('id'), type__in=(EARNING, DEDUCTION))
              .exclude(component_code='ROUNDING').values('payslip_id', 'component_code', 'type', 'name_en', 'sort_order', 'amount'))
     with localcontext(ENGINE_CONTEXT):
         for ln in lines:
@@ -339,7 +339,7 @@ def abstract(user: AuthUser, query: dict) -> dict:
     sp = span(qy)
     qs = slips_in(company_id, qy, sp)
     slips, heads = load(company_id, qs)
-    held_pairs = set(PayrollHold.objects.filter(run_id__in={s['run_id'] for s in slips}).exclude(status=PayrollHold.Status.CANCELLED)
+    held_pairs = set(PayrollHold.objects.for_company(company_id).filter(run_id__in={s['run_id'] for s in slips}).exclude(status=PayrollHold.Status.CANCELLED)
                      .values_list('run_id', 'employee_id'))
     inc, ded = head_list(heads)
     with localcontext(ENGINE_CONTEXT):

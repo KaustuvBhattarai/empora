@@ -88,7 +88,7 @@ def variance_range(user, query: dict) -> dict:
     ordered = sorted(runs.values(), key=lambda g: (g[0]['bs_year'], g[0]['bs_month'], g[0]['run_type'] != 'regular', g[0]['locked_at']))
     detail = {}
     if one:
-        detail = {str(d['id']): d for d in Payslip.objects.filter(pk__in=[s['id'] for s in slips]).values(
+        detail = {str(d['id']): d for d in Payslip.objects.for_company(company_id).filter(pk__in=[s['id'] for s in slips]).values(
             'id', 'tds', 'lop_days', 'ot_hours', 'flags', basic=KT('inputs_snapshot__input__baseAmounts__BASIC'),
             one_offs=F('inputs_snapshot__input__inputs'))}
         for d in detail.values():

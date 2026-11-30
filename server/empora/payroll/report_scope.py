@@ -69,6 +69,7 @@ def _placed(key: str, values: list[str]) -> Q:
     """Payslips whose saved placement has one of `values` under `key`; a payslip without a saved placement matches on
     the assignment covering its period's last day."""
     col = SAVED[key]
+    # Tenancy: correlated to each payslip of a queryset the caller scoped to its company.
     then = EmployeeAssignment.objects.filter(employee_id=OuterRef('employee_id'), valid__contains=OuterRef('run__period__end_ad'),
                                              **{f'{col}__in': values})
     return (Q(**{f'inputs_snapshot__placement__{key}__in': values})
@@ -124,7 +125,7 @@ def slip_placements(company_id: str, rows: list[dict]) -> dict[str, dict]:
             missing.setdefault(str(r['end_ad']), set()).add(str(r['employee_id']))
     fallback: dict[tuple[str, str], dict] = {}
     for day, ids in missing.items():
-        for a in (EmployeeAssignment.objects.filter(employee_id__in=list(ids), valid__contains=date.fromisoformat(day))
+        for a in (EmployeeAssignment.objects.for_company(company_id).filter(employee_id__in=list(ids), valid__contains=date.fromisoformat(day))
                   .values('employee_id', 'branch_id', 'org_unit_id')):
             fallback[(day, str(a['employee_id']))] = {'branchId': str(a['branch_id']) if a['branch_id'] else None,
                                                      'orgUnitId': str(a['org_unit_id']) if a['org_unit_id'] else None}

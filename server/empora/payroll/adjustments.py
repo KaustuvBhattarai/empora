@@ -63,7 +63,7 @@ def adjustments(user, query: dict) -> dict:
         if not run:
             raise NotFoundError('payroll run not found')
         from empora.db.models import Payslip
-        slips = scoped(company_id, Payslip.objects.filter(run_id=run['id']), qy, to_ad=run['period__end_ad'])
+        slips = scoped(company_id, Payslip.objects.for_company(company_id).filter(run_id=run['id']), qy, to_ad=run['period__end_ad'])
         label = f"{run['period__bs_year']}-{run['period__bs_month']:02d}"
     else:
         w = window(qy)
@@ -72,13 +72,13 @@ def adjustments(user, query: dict) -> dict:
         label = f"{qy['bsYear']}-{qy['bsMonth']:02d}"
     slip_rows = list(slips.values('id', 'run_id', 'employee_id', emp_code=F('employee__emp_code'), name=F('employee__name_en')))
     by_slip = {(str(s['run_id']), str(s['employee_id'])): s for s in slip_rows}
-    inputs = PayrollInput.objects.filter(run_id__in={s['run_id'] for s in slip_rows})
+    inputs = PayrollInput.objects.for_company(company_id).filter(run_id__in={s['run_id'] for s in slip_rows})
     if qy.get('component'):
         inputs = inputs.filter(component_code=qy['component'])
     inputs = list(inputs.order_by('created_at').values('run_id', 'employee_id', 'component_code', 'amount', 'note', 'created_at',
                                                        author=F('created_by__name')))
     lines: dict[tuple, dict] = {}
-    for ln in (PayslipLine.objects.filter(payslip_id__in=[s['id'] for s in slip_rows])
+    for ln in (PayslipLine.objects.for_company(company_id).filter(payslip_id__in=[s['id'] for s in slip_rows])
                .values('payslip_id', 'component_code', 'type', 'name_en', 'amount')):
         k = (str(ln['payslip_id']), ln['component_code'])
         cur = lines.get(k)

@@ -77,15 +77,15 @@ def _mode(row: dict) -> str:
 def transfer_rows(company_id: str, run: dict, qy: dict | None = None) -> list[dict]:
     """Every payslip of the run with net pay above zero: {'employeeId', 'empCode', 'name', 'bank', 'account',
     'last4', 'amount', 'mode', 'reason'}, account numbers decrypted (the caller audits what it shows or exports)."""
-    hold = PayrollHold.objects.filter(run_id=OuterRef('run_id'), employee_id=OuterRef('employee_id')).exclude(
+    hold = PayrollHold.objects.for_company(company_id).filter(run_id=OuterRef('run_id'), employee_id=OuterRef('employee_id')).exclude(
         status=PayrollHold.Status.CANCELLED)
-    slips = Payslip.objects.filter(run_id=run['id'], net__gt=0)
+    slips = Payslip.objects.for_company(company_id).filter(run_id=run['id'], net__gt=0)
     if qy:
         slips = scoped(company_id, slips, {k: v for k, v in qy.items() if k != 'bank'}, to_ad=run['end_ad'])
     rows = list(slips.annotate(held=Exists(hold)).order_by('employee__emp_code').values(
         'employee_id', 'net', 'held', emp_code=F('employee__emp_code'), name_en=F('employee__name_en'),
         bank_code=F('employee__bank_code'), last4=F('employee__bank_account_last4'), account_enc=F('employee__bank_account_enc')))
-    reasons = dict(PayrollHold.objects.filter(run_id=run['id']).exclude(status=PayrollHold.Status.CANCELLED)
+    reasons = dict(PayrollHold.objects.for_company(company_id).filter(run_id=run['id']).exclude(status=PayrollHold.Status.CANCELLED)
                    .values_list('employee_id', 'reason'))
     c = field_cipher()
     out = []
