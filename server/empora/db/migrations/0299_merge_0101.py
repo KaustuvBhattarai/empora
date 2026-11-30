@@ -8,6 +8,7 @@ class Migration(migrations.Migration):
         ('empora', '0212_weekly_off_history'),
         ('empora', '0220_leave_assign_and_comp_claims'),
         ('empora', '0241_event_reasons'),
+        ('empora', '0252_job_architecture'),
         ('empora', '0270_attendance_history_import'),
     ]
 
