@@ -201,6 +201,8 @@ class Holiday(models.Model):
     counts_toward_sec41 = models.BooleanField(db_default=True)
     observances = ArrayField(models.TextField(), db_default=[])
     catalog_key = models.TextField(blank=True, null=True)
+    # One festival entered once for several days: the days share a series (still one row per day).
+    series_id = models.UUIDField(blank=True, null=True)
     note = models.TextField(blank=True, null=True)
     cancel_reason = models.TextField(blank=True, null=True)
     cancelled_at = models.DateTimeField(blank=True, null=True)
@@ -272,6 +274,47 @@ class HolidayAdjustment(models.Model):
 
     def __str__(self):
         return f'HolidayAdjustment {self.local_date} {self.kind}'
+
+
+class HolidayGroup(models.Model):
+    """
+    A set of branches (and, when needed, single employees) that share holidays, as Rigo's Holiday Groups: a holiday for
+    the group is a holiday only for people placed in one of its branches that day, or named in it (LV-7).
+    """
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='holiday_groups')
+    name = models.TextField()
+    note = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by',
+                                   blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'holiday_group'
+        unique_together = (('company', 'name'),)
+
+    def __str__(self):
+        return str(self.name)
+
+
+class HolidayGroupMember(models.Model):
+    """A branch, or one employee, in a holiday group (exactly one of the two is set)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    group = models.ForeignKey(HolidayGroup, models.DO_NOTHING, related_name='members')
+    branch = models.ForeignKey('empora.Branch', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='+', blank=True, null=True)
+
+    company_scope = 'group__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'holiday_group_member'
+
+    def __str__(self):
+        return f'{self.group_id}:{self.branch_id or self.employee_id}'
 
 
 class HolidayApplicability(models.Model):

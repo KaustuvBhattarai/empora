@@ -26,7 +26,9 @@ from typing import Callable
 from django.db.backends.postgresql.psycopg_any import DateRange
 from django.db.models import Q
 
-from empora.db.models import Branch, Employee, EmployeeAssignment, Holiday, HolidayApplicability, HolidayElection
+from empora.db.models import (
+    Branch, Employee, EmployeeAssignment, Holiday, HolidayApplicability, HolidayElection, HolidayGroupMember,
+)
 
 HOLIDAY_FIELDS = ('id', 'local_date', 'branch_id', 'gender_scope', 'optional', 'name_en', 'name_ne', 'observances',
                   'status', 'kind', 'counts_toward_sec41', 'calendar_id')
@@ -78,8 +80,12 @@ register_dimension('worker_category', 'Worker category',
 register_dimension('engagement_type', 'Engagement type',
                    lambda p, d: {d['engagement_type']} if d.get('engagement_type') else set())
 
+# A holiday group (LV-7, shifts/holiday_groups.py): the groups of the branch the person is placed in that day, and the
+# groups that name the person. The value is the group's id.
+register_dimension('holiday_group', 'Holiday group', lambda p, d: set(d.get('holiday_groups') or ()), lambda v: v.strip().lower())
+
 # Dimensions read from the employee's assignment on the day (branch, employment type, worker category, engagement).
-_PER_DAY = {'province', 'district', 'municipality', 'employment_type', 'worker_category', 'engagement_type'}
+_PER_DAY = {'province', 'district', 'municipality', 'employment_type', 'worker_category', 'engagement_type', 'holiday_group'}
 
 
 def _day(v) -> date:
@@ -190,6 +196,14 @@ def day_context(company_id: str, employee_ids, lo, hi, *, nearest: bool = False)
         by_emp[str(eid)].append(((branch, etype, category, engagement), valid))
     branches = {str(b['id']): b for b in Branch.objects.for_company(company_id).filter(pk__in={r[1] for r in rows if r[1]})
                 .values('id', 'province', 'district', 'municipality')}
+    by_branch: dict[str, set[str]] = defaultdict(set)
+    by_person: dict[str, set[str]] = defaultdict(set)
+    for gid, bid, eid in (HolidayGroupMember.objects.for_company(company_id)
+                          .values_list('group_id', 'branch_id', 'employee_id')):
+        if bid:
+            by_branch[str(bid)].add(_place(str(gid)))
+        if eid:
+            by_person[str(eid)].add(_place(str(gid)))
 
     def get(employee_id: str, d: date) -> dict:
         mine = by_emp.get(str(employee_id), ())
@@ -198,7 +212,8 @@ def day_context(company_id: str, employee_ids, lo, hi, *, nearest: bool = False)
             hit = min(mine, key=lambda r: _distance(r[1], d))[0]
         branch, etype, category, engagement = hit or (None, None, None, None)
         return {'branch_id': branch, 'employment_type': etype, 'worker_category_id': category, 'engagement_type': engagement,
-                'branch': branches.get(str(branch)) if branch else None}
+                'branch': branches.get(str(branch)) if branch else None,
+                'holiday_groups': by_branch.get(str(branch), set()) | by_person.get(str(employee_id), set())}
     return get
 
 

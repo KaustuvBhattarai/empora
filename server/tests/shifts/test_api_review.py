@@ -61,7 +61,7 @@ def test_holiday_rows_have_text_dates_and_the_ts_columns(api, demo):
     assert isinstance(created.json()['recomputeQueued'], int)
     hid = created.json()['id']
     rows = sita('get', '/holidays').json()['holidays']                    # everyone reads holidays (SetupPage, pickers)
-    assert rows == [{'id': hid, 'branch_id': None, 'local_date': '2026-12-31', 'bs_date': rows[0]['bs_date'],
+    assert rows == [{'id': hid, 'series_id': None, 'series_days': 1, 'group': None, 'branch_id': None, 'local_date': '2026-12-31', 'bs_date': rows[0]['bs_date'],
                      'name_en': 'Anniversary', 'name_ne': '', 'gender_scope': 'all', 'optional': False,
                      'kind': 'company', 'source': 'company', 'source_ref': None, 'source_url': None, 'source_date': None,
                      'date_rule': 'fixed', 'status': 'confirmed', 'counts_toward_sec41': True, 'observances': [],

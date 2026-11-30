@@ -17,12 +17,12 @@ list (import, differences, corrections), and the one place that turns a holiday 
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import date, datetime
-from uuid import UUID
+from datetime import date, datetime, timedelta
+from uuid import UUID, uuid4
 
 from django.db import transaction
 from django.db.backends.postgresql.psycopg_any import DateRange
-from django.db.models import F, Q
+from django.db.models import Count, F, Q
 from django.utils import timezone
 
 from empora.attendance.service import enqueue_recompute
@@ -31,7 +31,8 @@ from empora.core.auth import MODULE_ROLES, AuthUser, has_role
 from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (
-    Branch, BsCalendar, Company, Employee, EmployeeAssignment, Holiday, HolidayApplicability, HolidayCalendar, WorkerCategory,
+    Branch, BsCalendar, Company, Employee, EmployeeAssignment, Holiday, HolidayApplicability, HolidayCalendar, HolidayGroup,
+    WorkerCategory,
 )
 
 from .filters import HolidayFilter
@@ -52,7 +53,7 @@ DIMENSION_VALUES = {'gender': Employee.Gender.values, 'disability': ['true'],
 LOCATION_DIMENSIONS = ('province', 'district', 'municipality')
 
 # One holiday in GET /shifts/holidays: the TS keys, then provenance, status and scope.
-ROW_VALUES = ('id', 'branch_id', 'local_date', 'bs_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'kind', 'source',
+ROW_VALUES = ('id', 'series_id', 'branch_id', 'local_date', 'bs_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'kind', 'source',
               'source_ref', 'source_url', 'source_date', 'date_rule', 'status', 'counts_toward_sec41', 'observances',
               'catalog_key', 'note', 'cancel_reason', 'cancelled_at')
 _SNAPSHOT = tuple(v for v in ROW_VALUES if v != 'id') + ('calendar_id',)
@@ -116,7 +117,17 @@ def rows(company_id: str, qs) -> list[dict]:
     found = list(qs.annotate(calendar_status=F('calendar__status')).order_by('local_date', 'id')
                  .values(*ROW_VALUES, 'calendar_status'))
     scope = scopes_of(company_id, [r['id'] for r in found])
-    return [{**r, 'applicability': scope.get(str(r['id']), [])} for r in found]
+    groups = {str(g): n for g, n in HolidayGroup.objects.for_company(company_id).values_list('id', 'name')}
+    series = {str(sid): n for sid, n in (Holiday.objects.for_company(company_id).exclude(status=CANCELLED)
+                                         .filter(series_id__in={r['series_id'] for r in found if r['series_id']})
+                                         .values_list('series_id').annotate(n=Count('id')).order_by())}
+    out = []
+    for r in found:
+        mine = scope.get(str(r['id']), [])
+        gid = next((a['value'] for a in mine if a['dimension'] == 'holiday_group'), None)
+        out.append({**r, 'applicability': mine, 'group': {'id': gid, 'name': groups.get(gid)} if gid else None,
+                    'series_days': series.get(str(r['series_id']), 1) if r['series_id'] else 1})
+    return out
 
 
 def _snapshot(company_id: str, holiday_id) -> dict:
@@ -138,9 +149,16 @@ def _clean_applicability(items, company_id: str) -> list[tuple[str, str]]:
             raise BadRequestError(f"applicability {dim} must be one of: {', '.join(allowed)}")
         if not value:
             raise BadRequestError(f'applicability {dim} needs a value')
-        if dim == 'worker_category':
+        if dim in ('worker_category', 'holiday_group'):
             value = value.lower()
         out.add((dim, value))
+    groups = {v for d, v in out if d == 'holiday_group'}
+    if groups:
+        known = {str(i) for i in HolidayGroup.objects.for_company(company_id).filter(pk__in={v for v in groups if _is_uuid(v)})
+                 .values_list('id', flat=True)}
+        unknown = sorted(groups - known)
+        if unknown:
+            raise BadRequestError(f"applicability holiday_group: not a holiday group of this company: {', '.join(unknown)}")
     categories = {v for d, v in out if d == 'worker_category'}
     if categories:
         ids = {v for v in categories if _is_uuid(v)}
@@ -261,38 +279,67 @@ def get_holiday(user: AuthUser, holiday_id: str) -> dict:
 
 # ---------------------------------------------------------------- adding, changing, cancelling
 
+MAX_SERIES_DAYS = 31
+
+
+def _with_group(pairs: list[tuple[str, str]], group_id) -> list[tuple[str, str]]:
+    """The applicability with its holiday group set to `group_id` (None: no group)."""
+    rest = [(d, v) for d, v in pairs if d != 'holiday_group']
+    return sorted(rest + ([('holiday_group', str(group_id).lower())] if group_id else []))
+
+
 def create_holiday(user: AuthUser, body: dict) -> dict:
-    """POST /shifts/holidays: add a holiday (to its year's calendar). Adding a cancelled holiday again (same date, name
-    and branch) restores it."""
+    """POST /shifts/holidays: add a holiday (to its year's calendar). `groupId` limits it to a holiday group and `to`
+    makes it a festival of several days entered once (one row per day, sharing a series). Adding a cancelled holiday
+    again (same date, name and branch) restores it."""
     _require_attendance(user)
     b = plain(validate(HolidayIn, body))
     cid = user.company_id
     pairs = _clean_applicability(b.get('applicability'), cid)
+    if b.get('groupId'):
+        pairs = _clean_applicability([{'dimension': d, 'value': v} for d, v in _with_group(pairs, b['groupId'])], cid)
+    first = date.fromisoformat(b['localDate'])
+    last = date.fromisoformat(b['to']) if b.get('to') else first
+    if last < first:
+        raise BadRequestError('to must be on or after localDate')
+    if (last - first).days >= MAX_SERIES_DAYS:
+        raise BadRequestError(f'a festival can last at most {MAX_SERIES_DAYS} days')
+    days = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+    series_id = uuid4() if len(days) > 1 else None
     cols = _columns(b, partial=False)
     _check(cols)
+    made, restored, queued = [], False, 0
     with transaction.atomic():
         _assert_branch(cid, b.get('branchId'))
         _lock_company(cid)
-        # The UNIQUE constraint treats NULL branch_id as distinct, so company-wide duplicates are refused explicitly.
-        same = (Holiday.objects.for_company(cid).filter(branch_id=b.get('branchId'), local_date=b['localDate'], name_en=b['nameEn'])
-                .values('id', 'status').first())
-        if same and same['status'] != CANCELLED:
-            raise ConflictError('this holiday already exists for that date')
-        cal = calendar_for(cid, b['localDate'], user.id)
-        fields = cols | {'bs_date': _bs_of(b['localDate']), 'calendar_id': cal.pk if cal else None}
-        if same:
-            hid, before = same['id'], _snapshot(cid, same['id'])
-            Holiday.objects.for_company(cid).filter(pk=hid).update(**fields, cancel_reason=None, cancelled_at=None,
-                                                                   cancelled_by_id=None, updated_at=timezone.now(),
-                                                                   updated_by_id=user.id)
-            _set_applicability(cid, hid, pairs)
-            audit('restore', 'holiday', actor_id=user.id, row_id=hid, before=before, after=_snapshot(cid, hid))
-        else:
-            hid = Holiday.objects.create(company_id=cid, created_by_id=user.id, **fields).pk
-            _set_applicability(cid, hid, pairs)
-            audit('create', 'holiday', actor_id=user.id, row_id=hid, after=_snapshot(cid, hid))
-        queued = holiday_changed(cid, [b['localDate']], 'holiday_added') if _live(cid, fields['calendar_id']) else 0
-    return {'id': str(hid), 'recomputeQueued': queued} | ({'restored': True} if same else {})
+        for d in days:
+            iso = d.isoformat()
+            # The UNIQUE constraint treats NULL branch_id as distinct, so company-wide duplicates are refused explicitly.
+            same = (Holiday.objects.for_company(cid).filter(branch_id=b.get('branchId'), local_date=iso, name_en=b['nameEn'])
+                    .values('id', 'status').first())
+            if same and same['status'] != CANCELLED:
+                raise ConflictError('this holiday already exists for that date' if len(days) == 1
+                                    else f'this holiday already exists on {iso}')
+            cal = calendar_for(cid, iso, user.id)
+            fields = cols | {'local_date': iso, 'bs_date': _bs_of(iso), 'calendar_id': cal.pk if cal else None,
+                             'series_id': series_id}
+            if same:
+                hid, before = same['id'], _snapshot(cid, same['id'])
+                Holiday.objects.for_company(cid).filter(pk=hid).update(**fields, cancel_reason=None, cancelled_at=None,
+                                                                       cancelled_by_id=None, updated_at=timezone.now(),
+                                                                       updated_by_id=user.id)
+                _set_applicability(cid, hid, pairs)
+                audit('restore', 'holiday', actor_id=user.id, row_id=hid, before=before, after=_snapshot(cid, hid))
+                restored = True
+            else:
+                hid = Holiday.objects.create(company_id=cid, created_by_id=user.id, **fields).pk
+                _set_applicability(cid, hid, pairs)
+                audit('create', 'holiday', actor_id=user.id, row_id=hid, after=_snapshot(cid, hid))
+            made.append(str(hid))
+            if _live(cid, fields['calendar_id']):
+                queued += holiday_changed(cid, [iso], 'holiday_added')
+    return ({'id': made[0], 'recomputeQueued': queued} | ({'restored': True} if restored else {})
+            | ({'ids': made, 'days': len(made), 'seriesId': str(series_id)} if series_id else {}))
 
 
 def update_holiday(user: AuthUser, holiday_id: str, body: dict) -> dict:
@@ -302,6 +349,9 @@ def update_holiday(user: AuthUser, holiday_id: str, body: dict) -> dict:
     b = plain(validate(HolidayIn, body, partial=True))
     cid = user.company_id
     pairs = _clean_applicability(b['applicability'], cid) if 'applicability' in b else None
+    if 'groupId' in b:
+        base = pairs if pairs is not None else [(a['dimension'], a['value']) for a in scopes_of(cid, [hid]).get(str(hid), [])]
+        pairs = _clean_applicability([{'dimension': d, 'value': v} for d, v in _with_group(base, b['groupId'])], cid)
     with transaction.atomic():
         _assert_branch(cid, b.get('branchId'))
         _lock_company(cid)
@@ -344,18 +394,24 @@ def cancel_holiday(user: AuthUser, holiday_id: str, body: dict | None = None) ->
     with transaction.atomic():
         _lock_company(cid)
         row = (Holiday.objects.for_company(cid).select_for_update().filter(pk=hid).exclude(status=CANCELLED)
-               .values('local_date', 'calendar_id').first())
+               .values('local_date', 'calendar_id', 'series_id').first())
         if not row:
             raise NotFoundError('holiday not found')
-        before = _snapshot(cid, hid)
-        now = timezone.now()
-        Holiday.objects.for_company(cid).filter(pk=hid).update(status=CANCELLED, cancelled_at=now, cancelled_by_id=user.id,
-                                                               cancel_reason=reason, updated_at=now, updated_by_id=user.id)
-        audit('cancel', 'holiday', actor_id=user.id, row_id=hid, before=before,
-              after={'status': CANCELLED, 'cancel_reason': reason})
-        if _live(cid, row['calendar_id']):
-            holiday_changed(cid, [row['local_date']], 'holiday_removed')
-    return {'ok': True}
+        ids = [hid]
+        if b.get('wholeSeries') and row['series_id']:
+            ids = list(Holiday.objects.for_company(cid).select_for_update().filter(series_id=row['series_id'])
+                       .exclude(status=CANCELLED).values_list('id', flat=True))
+        for one in ids:
+            r = Holiday.objects.for_company(cid).filter(pk=one).values('local_date', 'calendar_id').get()
+            before = _snapshot(cid, one)
+            now = timezone.now()
+            Holiday.objects.for_company(cid).filter(pk=one).update(status=CANCELLED, cancelled_at=now, cancelled_by_id=user.id,
+                                                                   cancel_reason=reason, updated_at=now, updated_by_id=user.id)
+            audit('cancel', 'holiday', actor_id=user.id, row_id=one, before=before,
+                  after={'status': CANCELLED, 'cancel_reason': reason})
+            if _live(cid, r['calendar_id']):
+                holiday_changed(cid, [r['local_date']], 'holiday_removed')
+    return {'ok': True} | ({'cancelled': len(ids)} if len(ids) > 1 else {})
 
 
 def branch_location_changed(company_id: str, branch_id: str) -> int:

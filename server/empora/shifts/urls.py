@@ -23,6 +23,7 @@ urlpatterns = [
 ]
 router = SimpleRouter(trailing_slash=False)
 router.register('api/v1/shifts/holidays', api.HolidayViewSet, basename='api-holiday')
+router.register('api/v1/shifts/holiday-groups', api.HolidayGroupViewSet, basename='api-holiday-group')
 router.register('api/v1/shifts/holiday-elections', api.HolidayElectionViewSet, basename='api-holiday-election')
 router.register('api/v1/shifts/holiday-calendars', api.HolidayCalendarViewSet, basename='api-holiday-calendar')
 router.register('api/v1/shifts/holiday-adjustments', api.HolidayAdjustmentViewSet, basename='api-holiday-adjustment')
