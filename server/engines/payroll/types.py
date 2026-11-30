@@ -107,6 +107,8 @@ class PayrollPolicy(TypedDict):
     # Plan §11.4 includes the employer retirement contribution in taxable income (confirm with the CA, Gap G-1).
     includeEmployerContributionInIncome: bool
     fullTime: bool
+    # Rigo's "Allow negative net salary": withholding and loan instalments are not cut to the pay left. Default off.
+    allowNegativeNet: NotRequired[bool]
 
 
 class EmployeeInput(TypedDict):

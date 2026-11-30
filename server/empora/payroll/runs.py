@@ -135,6 +135,10 @@ def payroll_policy(company_id: str) -> dict:
         'stepSignOff': v.get('stepSignOff') is True,
         # The tax an add-on run's pay causes (PS-1): recovered now and over the remaining months (Rigo's default), or now.
         'addOnTaxRecovery': 'full' if v.get('addOnTaxRecovery') == 'full' else 'distribute',
+        # Rigo's "Female rebate for all female employees" (couple filers too) and "Allow negative net salary"; both off
+        # unless the company turns them on (HKU: on).
+        'femaleRebateAll': v.get('femaleRebateAll') is True,
+        'allowNegativeNet': v.get('allowNegativeNet') is True,
     }
 
 
@@ -1191,6 +1195,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             }
             if recurring_override:
                 extras['recurringOverride'] = recurring_override
+            if policy['femaleRebateAll']:
+                extras['femaleRebateAllFemale'] = True
             if not carries_salary and not is_final:
                 # An add-on run withholds the tax its own pay causes, never a share of the salary's tax (PS-1, B19).
                 tr = run['params'].get('taxRecovery')

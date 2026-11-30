@@ -213,6 +213,9 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
     ytd = input['ytd']
     declaration = input['declaration']
     extras: dict[str, Any] = nullish(input.get('extras'), {})  # type: ignore[assignment]
+    # Rigo's "Allow negative net salary" (a company setting; absent in the recorded cases): withholding and loan
+    # instalments are taken in full, so net pay can go below zero, instead of being cut to the pay left.
+    negative_net = js_truthy(policy.get('allowNegativeNet'))  # type: ignore[attr-defined]
     flags: list[str] = []
     explain: list[dict[str, str]] = []
     lines: list[Line] = []
@@ -709,7 +712,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             for loan in mine:
                 due = (D(loan['remaining']) if js_truthy(extras.get('recoverLoansInFull'))
                        else dmin(D(loan['emi']), D(loan['remaining'])))
-                take = dmin(due, available)
+                take = due if negative_net else dmin(due, available)
                 if take < due:
                     flags.append('LoanCapped')
                 if take > 0:
@@ -845,7 +848,8 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             # Withholding cannot exceed the pay it is withheld from: TDS (Sec 87 applies to amounts paid) and the Sec 38
             # (c)-(i) deductions are capped at the pay remaining after the statutory shares, so net never goes below
             # zero. A capped TDS is caught by the true-up in later months (only what was actually withheld counts).
-            if c['type'] == 'deduction' and p >= 4 and code not in loan_codes:
+            # With negative net salary allowed (Rigo's setting) nothing is cut.
+            if c['type'] == 'deduction' and p >= 4 and code not in loan_codes and not negative_net:
                 available = max0(earning_total() - deduction_total())
                 if amount > available:
                     flags.append('TdsCapped' if code in ('TDS', 'SST') else f'DeductionCapped:{code}')
