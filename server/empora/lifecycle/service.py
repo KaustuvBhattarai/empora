@@ -344,21 +344,28 @@ IN_PROGRESS = (ExitStatus.PENDING, ExitStatus.ACCEPTED)
 
 def record_exit(*, company_id: str, employee_id: str, kind: str, voluntary: bool, last_working_day, actor_id: str | None,
                 reason_category: str | None = None, reason: str | None = None, template_id: str | None = None,
-                initiated_by: str | None = None, notice_days: int = 0) -> str:
+                initiated_by: str | None = None, notice_days: int = 0, do_not_process_pay: bool = False,
+                without_settlement: bool = False, flags_note: str | None = None) -> str:
     """
     An accepted exit: the last working day becomes the employee's exit date (sign-in stops the day after) and the exit
     clearance checklist starts; the employee stays active until the exit is completed. Used for HR-initiated exits and
     terminations (after a failed probation or a disciplinary decision). `initiated_by` is the HR user who raised it when
     someone else approved it (maker-checker); `actor_id` accepts it. `notice_days`: the notice the Labour Act asks for
     (Sec 144, by length of service) when the exit is a resignation or a termination HR recorded; 0 otherwise.
+    `do_not_process_pay` and `without_settlement` are RigoHR's separation flags (EV-5).
     """
     if EmployeeExit.objects.filter(employee_id=employee_id, status__in=IN_PROGRESS).exists():
         raise ConflictError('an exit is already in progress for this employee')
     x = EmployeeExit.objects.create(company_id=company_id, employee_id=employee_id, kind=kind, voluntary=voluntary,
                                     reason_category=reason_category, reason=reason, submitted_on=npt_today(), notice_days=notice_days,
                                     proposed_lwd=last_working_day, accepted_lwd=last_working_day, status=ExitStatus.ACCEPTED,
-                                    initiated_by_id=initiated_by or actor_id, decided_at=Now())
+                                    initiated_by_id=initiated_by or actor_id, decided_at=Now(),
+                                    do_not_process_pay=do_not_process_pay, without_settlement=without_settlement,
+                                    flags_note=flags_note)
     exit_id = str(x.pk)
+    if do_not_process_pay or without_settlement:
+        audit('set_separation_flags', 'employee_exit', actor_id=actor_id, row_id=exit_id,
+              after={'doNotProcessPay': do_not_process_pay, 'withoutSettlement': without_settlement, 'note': flags_note})
     accept_exit(exit_id, last_working_day, actor_id, template_id)
     return exit_id
 
@@ -374,10 +381,12 @@ def apply_exit_request(*, company_id: str, employee_id: str, value: dict, actor_
                           reason_category=value.get('reasonCategory'), reason=value.get('reason'),
                           last_working_day=date.fromisoformat(value['lastWorkingDay']), actor_id=actor_id,
                           template_id=value.get('templateId'), initiated_by=requested_by,
-                          notice_days=int(value.get('noticeDays') or 0))
+                          notice_days=int(value.get('noticeDays') or 0), do_not_process_pay=bool(value.get('doNotProcessPay')),
+                          without_settlement=bool(value.get('withoutSettlement')), flags_note=value.get('flagsNote'))
     audit('create', 'employee_exit', actor_id=actor_id, row_id=exit_id,
           after={'employeeId': employee_id, 'kind': value['kind'], 'lastWorkingDay': value['lastWorkingDay'],
-                 'requestedBy': requested_by, 'requestId': request_id})
+                 'requestedBy': requested_by, 'requestId': request_id,
+                 'doNotProcessPay': bool(value.get('doNotProcessPay')), 'withoutSettlement': bool(value.get('withoutSettlement'))})
     return exit_id
 
 
@@ -477,7 +486,7 @@ def clearance_blockers(exit_id: str, employee_id: str) -> dict:
 def complete_exit(exit_id: str, actor_id: str | None, *, skip_open_tasks: bool = False) -> None:
     """Finish an exit: the employee becomes exited (sign-in already stops after the last working day)."""
     ex = (EmployeeExit.objects.select_for_update().filter(pk=exit_id)
-          .values('status', 'employee_id', 'company_id', 'accepted_lwd', 'kind', 'reason').first())
+          .values('status', 'employee_id', 'company_id', 'accepted_lwd', 'kind', 'reason', 'without_settlement').first())
     if not ex:
         raise NotFoundError('exit not found')
     if ex['status'] != ExitStatus.ACCEPTED:
@@ -485,6 +494,12 @@ def complete_exit(exit_id: str, actor_id: str | None, *, skip_open_tasks: bool =
     if ex['accepted_lwd'] > npt_today():
         raise ConflictError(f"the last working day is {bs_label(ex['accepted_lwd'])}; complete the exit after it")
     employee_id = str(ex['employee_id'])
+    # RigoHR completes a separation after its settlement (EV-6): a leaver paid through payroll waits for the locked
+    # final-settlement run, unless the exit is "Without settlement".
+    from .settlement_review import needs_settlement
+    if needs_settlement(str(ex['company_id']), employee_id, ex['without_settlement']):
+        raise ConflictError('the final settlement has not been paid yet: lock its pay run first, or set the exit to '
+                            '"Without settlement"')
     b = clearance_blockers(exit_id, employee_id)
     if b['assetsHeld']:
         n = b['assetsHeld']
@@ -507,8 +522,12 @@ def complete_exit(exit_id: str, actor_id: str | None, *, skip_open_tasks: bool =
 BS_MONTHS = ['Baishakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashwin', 'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra']
 
 
-def settlement_status(company_id: str, employee_id: str, lwd) -> dict:
-    """What HR still needs to do in payroll for a leaver (final settlement run, loans, leave encashment)."""
+def settlement_status(company_id: str, employee_id: str, lwd, *, without_settlement: bool = False) -> dict:
+    """What HR still needs to do in payroll for a leaver (final settlement run, loans, leave encashment). An exit
+    "Without settlement" (RigoHR's "Record only", EV-5) needs none: 'required' is False and there are no steps."""
+    if without_settlement:
+        return {'required': False, 'period': None, 'run': None, 'activeLoans': 0, 'loanOutstanding': '0', 'encashableLeaveDays': 0,
+                'steps': [], 'duesDeadline': None}
     period = (PayrollPeriod.objects.for_company(company_id).filter(start_ad__lte=lwd, end_ad__gte=lwd)
               .values('id', 'bs_year', 'bs_month').first()) if lwd else None
     run = (PayrollRun.objects.for_company(company_id)
@@ -545,6 +564,7 @@ def settlement_status(company_id: str, employee_id: str, lwd) -> dict:
     if days > 0:
         steps.append(f'Encashable leave of {days:.1f} days is paid out in the settlement.')
     return {
+        'required': True,
         'period': {'id': str(period['id']), 'bsYear': period['bs_year'], 'bsMonth': period['bs_month']} if period else None,
         'run': {'id': str(run['id']), 'status': run['status'], 'locked': bool(run['locked_at'])} if run else None,
         'activeLoans': loans['n'], 'loanOutstanding': str(loans['outstanding']) if loans['outstanding'] is not None else '0',
@@ -631,9 +651,18 @@ def lifecycle_daily(now: datetime | None = None) -> dict:
 
     # 3. Exits past their last working day: complete when clearance is done, otherwise tell HR once.
     exits = (EmployeeExit.objects.filter(status=ExitStatus.ACCEPTED, accepted_lwd__lt=today)
-             .annotate(name_en=F('employee__name_en')).values('id', 'company_id', 'employee_id', 'name_en'))
+             .annotate(name_en=F('employee__name_en')).values('id', 'company_id', 'employee_id', 'name_en', 'without_settlement'))
+    from .settlement_review import needs_settlement
     for x in exits:
         xid, cid, eid = str(x['id']), str(x['company_id']), str(x['employee_id'])
+        # Waiting for the final settlement (EV-6): tell HR once.
+        if needs_settlement(cid, eid, x['without_settlement']):
+            if remind_once(cid, 'exit_pending', xid, 'settlement'):
+                notify_hr(cid, template='lifecycle.exit.settlement_pending', title=f"Final settlement pending for {x['name_en']}",
+                          body='The last working day has passed. The exit completes once the final settlement run is locked.',
+                          payload={'exitId': xid})
+                out['exitsFlagged'] += 1
+            continue
         b = clearance_blockers(xid, eid)
         if not b['openTasks'] and not b['assetsHeld']:
             try:

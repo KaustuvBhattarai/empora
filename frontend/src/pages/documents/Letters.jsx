@@ -8,8 +8,10 @@ import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { CategoryBadge, StatusPill } from '../../components/StatusBadge';
 import { fmtDate } from '../../lib/format';
+import { inputsReady, inputValues } from '../../lib/letterTemplates';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { InputField } from './TemplateParts';
 
 const ICON = { size: 16, stroke: 1.6 };
 
@@ -48,7 +50,20 @@ export function LetterFrame({ html, height = 640 }) {
  * Issue a letter from a template: pick the employee (unless fixed), the template and any request details, preview it
  * with missing details highlighted, then issue it with the next reference number.
  */
-export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssued }) {
+/**
+ * Issue a letter from a template. A template's custom inputs are asked for here; `eventId` and `templateId` come from
+ * the event letter queue, where the letter is of that career event.
+ */
+export function IssueLetterDrawer({
+  opened,
+  onClose,
+  employeeId,
+  request,
+  onIssued,
+  eventId = null,
+  templateId: fixedTemplate = null,
+  title,
+}) {
   const tpls = useQuery(() => docsApi.templates(), [], { enabled: opened });
   const ph = useQuery(() => docsApi.placeholders(), [], { enabled: opened });
   const [emp, setEmp] = useState(null);
@@ -60,22 +75,27 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [vals, setVals] = useState({});
 
   useEffect(() => {
     if (!opened) return;
     setEmp(request?.employee_id ?? employeeId ?? null);
-    setTemplateId(request?.template_id ?? null);
+    setTemplateId(request?.template_id ?? fixedTemplate ?? null);
     setPurpose(request?.purpose ?? '');
     setAddressedTo(request?.addressed_to ?? '');
     setAllowMissing(false);
     setPreview(null);
-  }, [opened, request, employeeId]);
+  }, [opened, request, employeeId, fixedTemplate]);
 
   const templates = (tpls.data?.templates ?? []).filter((t) => t.active !== false);
   const tpl = useMemo(() => templates.find((t) => t.id === templateId), [templates, templateId]);
   useEffect(() => {
     if (tpl) setVisible(tpl.visible_to_employee !== false);
+    setVals({});
   }, [tpl]);
+  const defs = useMemo(() => tpl?.inputs ?? [], [tpl]);
+  const sent = useMemo(() => inputValues(defs, vals), [defs, vals]);
+  const sentKey = JSON.stringify(sent);
   const usesPurpose = !!tpl?.body && /\{\{\s*purpose\s*\}\}/.test(tpl.body + tpl.subject);
   const usesAddressee = !!tpl?.body && /\{\{\s*addressed_to\s*\}\}/.test(tpl.body + tpl.subject);
 
@@ -94,6 +114,8 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
           templateId,
           purpose: purpose.trim() || null,
           addressedTo: addressedTo.trim() || null,
+          inputValues: sent,
+          ...(eventId ? { eventId } : {}),
         });
         if (alive) setPreview({ html: r.html, missing: r.missing });
       } catch (e) {
@@ -109,7 +131,7 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
       alive = false;
       clearTimeout(t);
     };
-  }, [opened, emp, templateId, purpose, addressedTo]);
+  }, [opened, emp, templateId, purpose, addressedTo, sentKey, eventId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const issue = async () => {
     if (!emp || !templateId) return;
@@ -122,6 +144,8 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
         purpose: purpose.trim() || null,
         addressedTo: addressedTo.trim() || null,
         ...(request ? { requestId: request.id } : {}),
+        ...(eventId ? { eventId } : {}),
+        inputs: sent,
         allowMissing,
       });
       toast.ok(`Letter ${r.refNo} issued.`);
@@ -136,14 +160,19 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
     }
   };
 
-  const missing = preview?.missing ?? [];
+  // The template's own inputs are asked for in the form, so they are not "missing details".
+  const missing = (preview?.missing ?? []).filter((k) => !k.startsWith('input.'));
   const label = (k) => ph.data?.placeholders.find((p) => p.key === k)?.label.toLowerCase() ?? k;
   return (
     <Drawer
       opened={opened}
       onClose={onClose}
       size="xl"
-      title={<Text fw={600}>{request ? `Issue ${request.template_name.toLowerCase()} for ${request.name_en}` : 'Issue a letter'}</Text>}
+      title={
+        <Text fw={600}>
+          {title ?? (request ? `Issue ${request.template_name.toLowerCase()} for ${request.name_en}` : 'Issue a letter')}
+        </Text>
+      }
     >
       <Stack gap="md">
         {!employeeId && !request ? <EmployeePicker value={emp} onChange={(v) => setEmp(v)} required status="all" /> : null}
@@ -153,7 +182,7 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
           searchable
           value={templateId}
           onChange={setTemplateId}
-          disabled={!!request}
+          disabled={!!request || !!fixedTemplate}
           allowDeselect={false}
           data={templates.map((t) => ({ value: t.id, label: t.name }))}
           placeholder={tpls.loading ? 'Loading templates…' : 'Choose a template'}
@@ -176,6 +205,9 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
             placeholder="e.g. The Manager, ABC Bank"
           />
         ) : null}
+        {defs.map((d) => (
+          <InputField key={d.key} def={d} value={vals[d.key]} onChange={(v) => setVals((x) => ({ ...x, [d.key]: v }))} />
+        ))}
         <Switch label="Employee can see and print this letter" checked={visible} onChange={(e) => setVisible(e.currentTarget.checked)} />
         {missing.length ? (
           <Alert variant="light" color="orange" icon={<IconAlertTriangle {...ICON} />} title="Some details are missing">
@@ -207,7 +239,7 @@ export function IssueLetterDrawer({ opened, onClose, employeeId, request, onIssu
           <Button
             leftSection={<IconPrinter {...ICON} />}
             loading={busy}
-            disabled={!emp || !templateId || (missing.length > 0 && !allowMissing)}
+            disabled={!emp || !templateId || !inputsReady(defs, vals) || (missing.length > 0 && !allowMissing)}
             onClick={issue}
           >
             Issue letter
@@ -289,6 +321,7 @@ export function LetterTable({ letters, loading, error, hr, showEmployee, onChang
             ),
           },
           { key: 'date', header: 'Issued', render: (l) => <Text size="sm">{fmtDate(nptDateOf(l.issued_at))}</Text> },
+          ...(hr ? [{ key: 'by', header: 'Issued by', render: (l) => <Text size="sm">{l.issued_by_name ?? '—'}</Text> }] : []),
           {
             key: 'act',
             header: '',

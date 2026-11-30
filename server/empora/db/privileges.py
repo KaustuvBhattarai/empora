@@ -71,6 +71,7 @@ FULL: frozenset[str] = frozenset({
     'kudos', 'kudos_recipient', 'kye_campaign', 'kye_response', 'late_penalty', 'leave_ledger', 'leave_request',
     'leave_type', 'letter_request', 'letter_sequence', 'letter_template', 'lifecycle_case', 'lifecycle_reminder',
     'lifecycle_task', 'lifecycle_task_comment', 'lifecycle_template', 'lifecycle_template_task', 'loan',
+    'exit_settlement', 'exit_settlement_line',
     'loan_installment', 'location', 'location_assignment', 'login_challenge', 'lrn_attempt', 'lrn_course',
     'lrn_enrollment', 'lrn_question', 'lrn_session', 'notification_outbox', 'org_unit', 'ot_request', 'ot_slip',
     'payroll_hold', 'payroll_input', 'payroll_opening_balance', 'payroll_period', 'payroll_run', 'payslip',

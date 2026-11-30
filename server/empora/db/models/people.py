@@ -72,6 +72,11 @@ class CareerEvent(models.Model):
     applied_at = models.DateTimeField(blank=True, null=True)
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='career_events_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # RigoHR's event document (EV-9): the letter or order behind the event.
+    file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='career_events', blank=True, null=True)
+    # The event letter queue (EV-17): when HR generated the event's letter or marked the event processed.
+    letter_processed_at = models.DateTimeField(blank=True, null=True)
+    letter_processed_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='career_events_as_letter_processed_by', db_column='letter_processed_by', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -81,6 +86,61 @@ class CareerEvent(models.Model):
 
     def __str__(self):
         return f'CareerEvent {self.id}'
+
+
+class CareerBatch(models.Model):
+    """A mass event (EV-16, RigoHR's Mass Events): one kind of career event for many employees, approved once."""
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        PENDING = 'pending', 'Pending'
+        APPLIED = 'applied', 'Applied'
+        DECLINED = 'declined', 'Declined'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('Company', models.DO_NOTHING, related_name='career_batches')
+    kind = models.TextField()
+    reason = models.TextField(blank=True, null=True)
+    effective_date = models.DateField()
+    status = models.TextField(choices=Status, db_default='draft')
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='career_batches_as_created_by', db_column='created_by', blank=True, null=True)
+    submitted_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='career_batches_as_submitted_by', db_column='submitted_by', blank=True, null=True)
+    submitted_at = models.DateTimeField(blank=True, null=True)
+    decided_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='career_batches_as_decided_by', db_column='decided_by', blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_reason = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'career_batch'
+
+    def __str__(self):
+        return f'CareerBatch {self.id}'
+
+
+class CareerBatchRow(models.Model):
+    """One employee of a mass event: the event's details, a note and a document; the career event once applied."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    batch = models.ForeignKey(CareerBatch, models.DO_NOTHING, related_name='rows')
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='career_batch_rows')
+    details = models.JSONField(db_default={})
+    note = models.TextField(blank=True, null=True)
+    file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='career_batch_rows', blank=True, null=True)
+    event = models.ForeignKey(CareerEvent, models.DO_NOTHING, related_name='career_batch_rows', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'batch__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'career_batch_row'
+
+    def __str__(self):
+        return f'CareerBatchRow {self.id}'
 
 
 class Designation(models.Model):
@@ -538,6 +598,12 @@ class EmployeeExit(models.Model):
     decided_at = models.DateTimeField(blank=True, null=True)
     completed_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # RigoHR's separation flags (EV-5): "Do not process pay" and "Without settlement" (Rigo's "Record only").
+    do_not_process_pay = models.BooleanField(db_default=False)
+    without_settlement = models.BooleanField(db_default=False)
+    flags_note = models.TextField(blank=True, null=True)
+    # RigoHR's "Rehired Date" (EV-11): set when the rehire event of a completed exit is applied.
+    rehired_on = models.DateField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -639,9 +705,11 @@ class EmployeeTempAssignment(models.Model):
         DEPUTATION = 'deputation', 'Deputation'
 
     class Status(models.TextChoices):
+        PENDING = 'pending', 'Waiting for approval'
         ACTIVE = 'active', 'Active'
         ENDED = 'ended', 'Ended'
         CANCELLED = 'cancelled', 'Cancelled'
+        DECLINED = 'declined', 'Declined'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='employee_temp_assignments')
@@ -658,6 +726,15 @@ class EmployeeTempAssignment(models.Model):
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='employee_temp_assignments_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     ended_at = models.DateTimeField(blank=True, null=True)
+    # RigoHR's Acting Employees and Employees on Deputation (CH-9): reason, acting level, letter and its file, commute
+    # days; the approval of the appointment and an early end waiting for approval.
+    reason = models.TextField(blank=True, null=True)
+    job_level = models.TextField(blank=True, null=True)
+    letter_no = models.TextField(blank=True, null=True)
+    file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='employee_temp_assignments', blank=True, null=True)
+    commute_days = models.SmallIntegerField(blank=True, null=True)
+    workflow_instance = models.ForeignKey('WorkflowInstance', models.DO_NOTHING, related_name='employee_temp_assignments', blank=True, null=True)
+    end_request = models.JSONField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

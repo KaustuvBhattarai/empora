@@ -1,28 +1,32 @@
 import {
   ActionIcon,
   Alert,
-  Anchor,
   Badge,
   Button,
   Group,
-  List,
+  Menu,
   Modal,
   Paper,
   SegmentedControl,
   Select,
   SimpleGrid,
+  Skeleton,
   Stack,
   Switch,
+  Table,
   Text,
   TagsInput,
   Textarea,
   TextInput,
+  useMatches,
 } from '@mantine/core';
+import { useDebouncedValue, useLocalStorage } from '@mantine/hooks';
 import { Drawer } from '@/components/Panel';
-import { IconAlertTriangle, IconCash, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconAlertTriangle, IconDots, IconFilterOff, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { EXIT_KIND_LABEL, lifecycle, RESIGN_REASONS } from '../../api/lifecycle';
+import { people } from '../../api/people';
+import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
@@ -32,12 +36,17 @@ import { ErrorState, LoadingState } from '../../components/feedback';
 import { Field, StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
-import { addDays, bsMonthLabel, fmtAd, fmtMoney, todayNpt } from '../../lib/format';
+import { exitCsvName, exitFiltered, exitListParams, EXIT_TABS, exitTab, PAY_PERIODS, periodStatus, tabLabel } from '../../lib/exitList';
+import { addDays, fmtAd, plural, todayNpt } from '../../lib/format';
+import { canRehire, rehireStatus } from '../../lib/rehire';
+import { flagChanges, payStatus, SEPARATION_FLAGS, settlementStatus } from '../../lib/separation';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { TaskRow } from './CaseDrawer';
 import { progressCell } from './OnboardingPage';
+import { RehireDrawer } from './RehireDrawer';
+import { SettlementReview } from './SettlementReview';
 import { TemplatesPanel } from './TemplatesPanel';
 
 const ICON = { size: 16, stroke: 1.6 };
@@ -51,17 +60,87 @@ const STATUS = {
 };
 export const exitStatusBadge = (s) => <StatusPill tone={STATUS[s]?.tone}>{STATUS[s]?.label ?? s}</StatusPill>;
 const lwdOf = (x) => x.accepted_lwd ?? x.proposed_lwd;
-
-/** The list's filters in the URL (audit 03 §4): which exits, and the stage a count above the list opens. */
-// `record` (an employee id) opens "Record an exit" for that person: the employee page's edit form links here.
-const EXIT_FILTERS = { tab: 'exits', status: 'open', filter: '', record: '' };
-const STAGES = {
-  pending: (r) => r.status === 'pending',
-  accepted: (r) => r.status === 'accepted',
-  overdue: (r) => r.status === 'accepted' && lwdOf(r) < todayNpt(),
+const NEW_EXIT = {
+  employeeId: null,
+  kind: 'resignation',
+  lwd: null,
+  voluntary: true,
+  reasonCategory: null,
+  reason: '',
+  doNotProcessPay: false,
+  withoutSettlement: false,
+  flagsNote: '',
 };
 
-function ExitDrawer({ exitId, onClose, onChanged }) {
+/** The list's filters in the URL (audit 03 §4): the tab (`status`), the stage a count above the list opens (`filter`),
+ * RigoHR's filters (EV-10) and the page. */
+// `record` (an employee id) opens "Record an exit" for that person: the employee page's edit form links here.
+const EXIT_FILTERS = {
+  tab: 'exits',
+  status: 'open',
+  filter: '',
+  record: '',
+  search: '',
+  lwdFrom: '',
+  lwdTo: '',
+  when: '',
+  branchId: '',
+  orgUnitId: '',
+  level: '',
+  page: 1,
+};
+/** RigoHR's separation flags on the exit: switches while it is open, words once it is done. */
+function FlagsPanel({ x, open, onSave }) {
+  const [v, setV] = useState({});
+  useEffect(() => {
+    setV({ doNotProcessPay: x.do_not_process_pay, withoutSettlement: x.without_settlement, flagsNote: x.flags_note ?? '' });
+  }, [x.id, x.do_not_process_pay, x.without_settlement, x.flags_note]);
+  const changes = flagChanges(x, v);
+  return (
+    <Paper withBorder p="md">
+      <Text fw={600} size="sm" mb="xs">
+        Pay and settlement
+      </Text>
+      {open ? (
+        <Stack gap="sm">
+          {SEPARATION_FLAGS.map((f) => (
+            <Switch
+              key={f.key}
+              label={f.label}
+              description={f.help}
+              checked={!!v[f.key]}
+              onChange={(e) => setV({ ...v, [f.key]: e.currentTarget.checked })}
+            />
+          ))}
+          <TextInput
+            label="Note"
+            placeholder="Why, for the record"
+            value={v.flagsNote ?? ''}
+            onChange={(e) => setV({ ...v, flagsNote: e.currentTarget.value })}
+            maxLength={500}
+          />
+          <Group justify="flex-end">
+            <Button variant="default" disabled={!Object.keys(changes).length} onClick={() => onSave(changes)}>
+              Save
+            </Button>
+          </Group>
+        </Stack>
+      ) : (
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <Field label="Pay">
+            <StatusPill tone={payStatus(x).tone}>{payStatus(x).label}</StatusPill>
+          </Field>
+          <Field label="Settlement processing">
+            <StatusPill tone={settlementStatus(x).tone}>{settlementStatus(x).label}</StatusPill>
+          </Field>
+          {x.flags_note ? <Field label="Note">{x.flags_note}</Field> : null}
+        </SimpleGrid>
+      )}
+    </Paper>
+  );
+}
+
+function ExitDrawer({ exitId, onClose, onChanged, onRehire }) {
   const q = useQuery(() => (exitId ? lifecycle.exit(exitId) : Promise.resolve(null)), [exitId]);
   const x = q.data?.exit;
   const c = useQuery(() => (x?.case_id ? lifecycle.case(x.case_id) : Promise.resolve(null)), [x?.case_id]);
@@ -112,6 +191,7 @@ function ExitDrawer({ exitId, onClose, onChanged }) {
         <Stack gap="lg">
           <Group gap="xs">
             {exitStatusBadge(x.status)}
+            {rehireStatus(x) ? <StatusPill tone={rehireStatus(x).tone}>{rehireStatus(x).label}</StatusPill> : null}
             {x.reason_category ? (
               <Badge variant="outline" color="gray">
                 {x.reason_category}
@@ -129,7 +209,15 @@ function ExitDrawer({ exitId, onClose, onChanged }) {
               </Field>
             ) : null}
             {x.accept_by ? <Field label="Answer the resignation by">{fmtAd(x.accept_by)}</Field> : null}
+            {x.rehired_on ? <Field label="Rehired">{fmtAd(x.rehired_on)}</Field> : null}
           </SimpleGrid>
+          {canRehire(x) ? (
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => onRehire(x)}>
+                Rehire
+              </Button>
+            </Group>
+          ) : null}
           {x.accept_by && x.accept_by < todayNpt() ? (
             <Text size="sm" c="red">
               Not answered within the Labour Act's time, so it counts as accepted since {fmtAd(addDays(x.accept_by, 1))} (Sec 141(3)). If
@@ -154,52 +242,9 @@ function ExitDrawer({ exitId, onClose, onChanged }) {
             </Group>
           ) : null}
 
-          {s ? (
-            <Paper withBorder p="md">
-              <Group gap="xs" mb="xs">
-                <IconCash {...ICON} />
-                <Text fw={600} size="sm">
-                  Final settlement
-                </Text>
-                {s.run?.locked ? (
-                  <Badge size="sm" color="teal" variant="light">
-                    Paid in a locked run
-                  </Badge>
-                ) : null}
-              </Group>
-              {s.steps.length ? (
-                <List size="sm" spacing={4}>
-                  {s.steps.map((t) => (
-                    <List.Item key={t}>{t}</List.Item>
-                  ))}
-                </List>
-              ) : (
-                <Text size="sm" c="dimmed">
-                  Nothing left to do in payroll.
-                </Text>
-              )}
-              <Group gap="lg" mt="sm">
-                {s.period ? (
-                  <Text size="xs" c="dimmed">
-                    Pay period {bsMonthLabel(s.period.bsYear, s.period.bsMonth)}
-                  </Text>
-                ) : null}
-                {s.activeLoans ? (
-                  <Text size="xs" c="dimmed">
-                    Loans outstanding {fmtMoney(s.loanOutstanding)}
-                  </Text>
-                ) : null}
-                {s.encashableLeaveDays ? (
-                  <Text size="xs" c="dimmed">
-                    Encashable leave {s.encashableLeaveDays.toFixed(1)} days
-                  </Text>
-                ) : null}
-              </Group>
-              <Anchor component={Link} to={s.run ? `/payroll/runs/${s.run.id}` : '/payroll'} size="sm" mt="xs" display="inline-block">
-                {s.run ? 'Open the settlement run' : 'Go to payroll'}
-              </Anchor>
-            </Paper>
-          ) : null}
+          <FlagsPanel x={x} open={open} onSave={(b) => act(() => lifecycle.updateExit(x.id, b), 'Saved.')} />
+
+          {s && s.required !== false ? <SettlementReview exitId={x.id} status={s} onChanged={onChanged} /> : null}
 
           <div>
             <SectionTitle
@@ -472,24 +517,75 @@ function QuestionsEditor() {
   );
 }
 
+/** RigoHR's Set Separation comparison (EV-10): join date, age, service and pay period, today and on the chosen day. */
+function ExitFacts({ employeeId, lwd }) {
+  const q = useQuery(() => (employeeId ? lifecycle.exitFacts(employeeId, lwd ?? undefined) : Promise.resolve(null)), [employeeId, lwd]);
+  if (!employeeId || q.error) return null;
+  if (!q.data) return <Skeleton h={120} radius="md" />;
+  const { today, on, joinDate } = q.data;
+  const years = (n) => (n === null || n === undefined ? '—' : `${n} ${n === 1 ? 'year' : 'years'}`);
+  const rows = [
+    ['Join date', joinDate ? fmtAd(joinDate) : '—', joinDate ? fmtAd(joinDate) : '—'],
+    ['Age', years(today.age), on ? years(on.age) : '—'],
+    ['Service period', today.service ?? '—', on ? (on.service ?? '—') : '—'],
+    ['Pay period', today.payPeriod ?? '—', on ? (on.payPeriod ?? '—') : '—'],
+  ];
+  return (
+    <Table withTableBorder fz="sm" aria-label="The employee today and on the last working day">
+      <Table.Thead>
+        <Table.Tr>
+          <Table.Th>Description</Table.Th>
+          <Table.Th>Today</Table.Th>
+          <Table.Th>On the last working day</Table.Th>
+        </Table.Tr>
+      </Table.Thead>
+      <Table.Tbody>
+        {rows.map(([label, a, b]) => (
+          <Table.Tr key={label}>
+            <Table.Td>{label}</Table.Td>
+            <Table.Td className="num">{a}</Table.Td>
+            <Table.Td className="num">{b}</Table.Td>
+          </Table.Tr>
+        ))}
+      </Table.Tbody>
+    </Table>
+  );
+}
+
+const PAGE_SIZES = [25, 50, 100];
+const NO_FILTERS = { search: '', lwdFrom: '', lwdTo: '', when: '', branchId: '', orgUnitId: '', level: '', filter: '' };
+
 function ExitsList() {
-  const [f, setFilters] = useUrlFilters(EXIT_FILTERS);
-  const status = ['open', 'completed', 'all'].includes(f.status) ? f.status : 'open';
-  // The stages are parts of the in-progress list (at most 500, so it is complete and the counts match the rows).
-  const stage = status === 'open' && STAGES[f.filter] ? f.filter : '';
-  const q = useQuery(() => lifecycle.exits(status === 'all' ? undefined : status), [status]);
+  const [raw, setUrl] = useUrlFilters(EXIT_FILTERS);
+  const tab = exitTab(raw.status);
+  const f = { ...raw, status: tab };
+  // A new filter starts again at the first page.
+  const setF = (patch) => setUrl({ page: 1, ...patch });
+  const [pageSize, setPageSize] = useLocalStorage({ key: 'hj-exits-page-size', defaultValue: 50 });
+  const size = PAGE_SIZES.includes(Number(pageSize)) ? Number(pageSize) : 50;
+  const [search] = useDebouncedValue(f.search.trim(), 250);
+  const params = exitListParams(f, search, size);
+  const q = useQuery(() => lifecycle.exits(params), [JSON.stringify(params)]);
+  const structure = useQuery(() => people.structure(), []);
+  const tabsOrientation = useMatches({ base: 'vertical', sm: 'horizontal' });
+  const stage = params.stage ?? '';
   const [openId, setOpenId] = useState(null);
+  const [rehire, setRehire] = useState(null);
   const [rec, setRec] = useState(null);
   const [confirmRec, setConfirmRec] = useState(false);
   useEffect(() => {
     if (!f.record) return;
-    setRec({ employeeId: f.record, kind: 'resignation', lwd: null, voluntary: true, reasonCategory: null, reason: '' });
-    setFilters({ record: '' });
+    setRec({ ...NEW_EXIT, employeeId: f.record });
+    setUrl({ record: '' });
   }, [f.record]); // eslint-disable-line react-hooks/exhaustive-deps
-  const all = q.data?.exits ?? [];
-  const rows = stage ? all.filter(STAGES[stage]) : all;
-  const count = (k) => all.filter(STAGES[k]).length;
-  const toggle = (k) => setFilters({ filter: stage === k ? '' : k });
+  const rows = q.data?.exits ?? [];
+  const total = q.data?.total ?? rows.length;
+  const count = (k) => q.data?.stages?.[k] ?? 0;
+  const toggle = (k) => setF({ filter: stage === k ? '' : k });
+  const filtered = exitFiltered(f);
+  const branches = structure.data?.branches ?? [];
+  const units = structure.data?.units ?? [];
+  const showRehire = tab === 'left' || tab === 'rehired';
   const save = async () => {
     if (!rec?.employeeId || !rec.lwd) return;
     try {
@@ -500,6 +596,9 @@ function ExitsList() {
         voluntary: rec.voluntary,
         reasonCategory: rec.reasonCategory,
         reason: rec.reason || null,
+        doNotProcessPay: rec.doNotProcessPay,
+        withoutSettlement: rec.withoutSettlement,
+        flagsNote: rec.flagsNote.trim() || null,
       });
       setRec(null);
       if (r.pending) {
@@ -514,9 +613,201 @@ function ExitsList() {
       toast.err(e);
     }
   };
+  const columns = [
+    {
+      key: 'name',
+      header: 'Employee',
+      render: (r) => (
+        <div>
+          <Text size="sm" fw={500}>
+            {r.name_en}
+          </Text>
+          <Text size="xs" c="dimmed">
+            {r.emp_code}
+          </Text>
+        </div>
+      ),
+    },
+    {
+      key: 'place',
+      header: 'Place',
+      render: (r) => (
+        <div>
+          <Text size="sm">{r.branch_name ?? '—'}</Text>
+          {r.unit_name ? (
+            <Text size="xs" c="dimmed">
+              {r.unit_name}
+            </Text>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: 'job',
+      header: 'Job title',
+      render: (r) => (
+        <div>
+          <Text size="sm">{r.designation ?? '—'}</Text>
+          {r.job_level ? (
+            <Text size="xs" c="dimmed">
+              {r.job_level}
+            </Text>
+          ) : null}
+        </div>
+      ),
+    },
+    { key: 'job_status', header: 'Job status', render: (r) => r.job_status ?? '—' },
+    {
+      key: 'kind',
+      header: 'Type',
+      render: (r) => (
+        <div>
+          <Text size="sm">{EXIT_KIND_LABEL[r.kind]}</Text>
+          <Text size="xs" c="dimmed">
+            {r.reason_category ?? (r.voluntary ? 'Voluntary' : 'Involuntary')}
+          </Text>
+        </div>
+      ),
+    },
+    {
+      key: 'lwd',
+      header: 'Last working day',
+      render: (r) => (
+        <div>
+          <Group gap={6} wrap="wrap">
+            <span className="num">{fmtAd(lwdOf(r))}</span>
+            {periodStatus(r.period) ? (
+              <StatusPill tone={periodStatus(r.period).tone} size="sm">
+                {periodStatus(r.period).label}
+              </StatusPill>
+            ) : null}
+          </Group>
+          {r.notice_short_days ? (
+            <Text size="xs" c="orange">
+              Notice {r.notice_short_days} {r.notice_short_days === 1 ? 'day' : 'days'} short of {r.notice_days}
+            </Text>
+          ) : null}
+        </div>
+      ),
+    },
+    { key: 'pay_month', header: 'Pay month', render: (r) => r.pay_month ?? '—' },
+    {
+      key: 'service',
+      header: 'Service',
+      render: (r) => (
+        <div>
+          <Text size="sm" className="num">
+            {r.service ?? '—'}
+          </Text>
+          {r.join_date ? (
+            <Text size="xs" c="dimmed">
+              Joined {fmtAd(r.join_date)}
+            </Text>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: 'age',
+      header: 'Age',
+      render: (r) => (
+        <div>
+          <Text size="sm" className="num">
+            {r.age ?? '—'}
+          </Text>
+          {r.dob ? (
+            <Text size="xs" c="dimmed">
+              {fmtAd(r.dob)}
+            </Text>
+          ) : null}
+        </div>
+      ),
+    },
+    { key: 'requested', header: 'Requested on', render: (r) => <span className="num">{fmtAd(r.submitted_on)}</span> },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (r) => (
+        <div>
+          {exitStatusBadge(r.status)}
+          {r.accept_by ? (
+            <Text size="xs" c={r.accept_by < todayNpt() ? 'red' : 'dimmed'}>
+              {r.accept_by < todayNpt() ? 'Accepted by law since ' : 'Answer by '}
+              {fmtAd(r.accept_by < todayNpt() ? addDays(r.accept_by, 1) : r.accept_by)}
+            </Text>
+          ) : null}
+        </div>
+      ),
+    },
+    {
+      key: 'settlement',
+      header: 'Settlement',
+      render: (r) => <StatusPill tone={settlementStatus(r).tone}>{settlementStatus(r).label}</StatusPill>,
+    },
+    { key: 'pay', header: 'Pay', render: (r) => <StatusPill tone={payStatus(r).tone}>{payStatus(r).label}</StatusPill> },
+    {
+      key: 'clear',
+      header: 'Clearance',
+      render: (r) =>
+        r.tasks_total ? (
+          progressCell(r.tasks_done, r.tasks_total)
+        ) : (
+          <Text size="xs" c="dimmed">
+            —
+          </Text>
+        ),
+    },
+    {
+      key: 'assets',
+      header: 'Assets held',
+      align: 'right',
+      render: (r) => (
+        <Text size="sm" c={r.assets_held ? 'orange' : 'dimmed'} className="num">
+          {r.assets_held}
+        </Text>
+      ),
+    },
+    ...(showRehire
+      ? [
+          {
+            key: 'rehired',
+            header: 'Rehired',
+            render: (r) =>
+              rehireStatus(r) ? (
+                <div>
+                  <StatusPill tone={rehireStatus(r).tone}>{rehireStatus(r).label}</StatusPill>
+                  {r.rehired_on ? (
+                    <Text size="xs" c="dimmed">
+                      {fmtAd(r.rehired_on)}
+                    </Text>
+                  ) : null}
+                </div>
+              ) : null,
+          },
+          {
+            key: 'actions',
+            header: '',
+            align: 'right',
+            render: (r) =>
+              canRehire(r) ? (
+                <Menu position="bottom-end" withinPortal>
+                  <Menu.Target>
+                    <ActionIcon variant="subtle" color="gray" aria-label={`More for ${r.name_en}`}>
+                      <IconDots {...ICON} />
+                    </ActionIcon>
+                  </Menu.Target>
+                  <Menu.Dropdown>
+                    <Menu.Item onClick={() => setRehire(r)}>Rehire</Menu.Item>
+                  </Menu.Dropdown>
+                </Menu>
+              ) : null,
+          },
+        ]
+      : []),
+  ];
   return (
     <Stack gap="md">
-      {status === 'open' && q.data ? (
+      {tab === 'open' && q.data ? (
         <StatStrip
           label="Exits in progress"
           stats={[
@@ -545,122 +836,159 @@ function ExitsList() {
           ]}
         />
       ) : null}
-      <Group justify="space-between" wrap="wrap">
+      <Group justify="space-between" wrap="wrap" align="flex-start">
         <SegmentedControl
-          value={status}
-          onChange={(v) => setFilters({ status: v, filter: '' })}
-          data={[
-            { value: 'open', label: 'In progress' },
-            { value: 'completed', label: 'Left' },
-            { value: 'all', label: 'All' },
-          ]}
+          value={tab}
+          onChange={(v) => setF({ status: v, filter: '' })}
+          orientation={tabsOrientation}
+          fullWidth={tabsOrientation === 'vertical'}
+          w={tabsOrientation === 'vertical' ? '100%' : undefined}
+          aria-label="Which exits"
+          data={EXIT_TABS.map((t) => ({ value: t.value, label: tabLabel(t.value, q.data?.counts) }))}
         />
-        <Button
-          leftSection={<IconPlus {...ICON} />}
-          onClick={() => setRec({ employeeId: null, kind: 'resignation', lwd: null, voluntary: true, reasonCategory: null, reason: '' })}
-        >
+        <Button leftSection={<IconPlus {...ICON} />} onClick={() => setRec({ ...NEW_EXIT })}>
           Record an exit
         </Button>
+      </Group>
+      {/* RigoHR's filters: a name, the separation dates, the pay period, and the place (branch, department, level). */}
+      <Group gap="sm" wrap="wrap" align="flex-end">
+        <TextInput
+          label="Search"
+          placeholder="Name or code"
+          leftSection={<IconSearch {...ICON} />}
+          value={f.search}
+          onChange={(e) => setF({ search: e.currentTarget.value })}
+          w={{ base: '100%', sm: 220 }}
+          data-list-search
+        />
+        <DateField
+          label="Last working day from"
+          value={f.lwdFrom || null}
+          onChange={(v) => setF({ lwdFrom: v ?? '' })}
+          w={{ base: 'calc(50% - 6px)', xs: 180 }}
+        />
+        <DateField label="To" value={f.lwdTo || null} onChange={(v) => setF({ lwdTo: v ?? '' })} w={{ base: 'calc(50% - 6px)', xs: 180 }} />
+        <Select
+          label="Pay period"
+          placeholder="Any"
+          clearable
+          value={f.when || null}
+          onChange={(v) => setF({ when: v ?? '' })}
+          w={{ base: 'calc(50% - 6px)', xs: 150 }}
+          data={PAY_PERIODS.map((p) => ({ value: p.value, label: p.label }))}
+        />
+        <Select
+          label="Branch"
+          placeholder="All branches"
+          clearable
+          searchable
+          value={f.branchId || null}
+          onChange={(v) => setF({ branchId: v ?? '' })}
+          w={{ base: 'calc(50% - 6px)', xs: 180 }}
+          data={branches.map((b) => ({ value: b.id, label: b.name_en }))}
+        />
+        <Select
+          label="Department"
+          placeholder="All departments"
+          clearable
+          searchable
+          value={f.orgUnitId || null}
+          onChange={(v) => setF({ orgUnitId: v ?? '' })}
+          w={{ base: 'calc(50% - 6px)', xs: 200 }}
+          data={units.map((u) => ({ value: u.id, label: u.name_en }))}
+        />
+        <Select
+          label="Level"
+          placeholder="All levels"
+          clearable
+          searchable
+          value={f.level || null}
+          onChange={(v) => setF({ level: v ?? '' })}
+          w={{ base: 'calc(50% - 6px)', xs: 160 }}
+          data={q.data?.levels ?? (f.level ? [f.level] : [])}
+        />
+        {filtered ? (
+          <Button
+            variant="subtle"
+            size="compact-sm"
+            mb={6}
+            leftSection={<IconFilterOff size={14} stroke={1.6} />}
+            onClick={() => setF(NO_FILTERS)}
+          >
+            Clear filters
+          </Button>
+        ) : null}
+        {q.data ? (
+          <Text size="sm" c="dimmed" ml="auto" className="num" aria-live="polite">
+            {plural(total, 'exit', 'exits')}
+            {tab === 'open' && q.data.payPeriod ? `. This pay period: ${q.data.payPeriod}` : ''}
+          </Text>
+        ) : null}
       </Group>
       <DataTable
         rows={rows}
         rowKey={(r) => r.id}
+        caption="Exits"
         loading={q.loading}
         error={q.error}
         onRetry={() => void q.reload()}
         onRowClick={(r) => setOpenId(r.id)}
         rowLabel={(r) => `Open the exit of ${r.name_en}`}
-        emptyTitle={stage ? 'No exits at this stage' : status === 'open' ? 'Nobody is leaving right now' : 'No exits recorded'}
+        pagination={{
+          page: q.data?.page ?? params.page,
+          pageSize: size,
+          total,
+          onChange: ({ page, pageSize: n }) => {
+            if (n !== size) {
+              setPageSize(n);
+              setUrl({ page: 1 });
+            } else setUrl({ page });
+          },
+        }}
+        pageSizes={PAGE_SIZES}
+        columnsId="exits"
+        exportCsv={{ filename: exitCsvName(tab).replace(/\.csv$/, ''), onExport: () => lifecycle.exitsCsv(params, exitCsvName(tab)) }}
+        emptyTitle={
+          stage
+            ? 'No exits at this stage'
+            : filtered
+              ? 'No exits match these filters'
+              : tab === 'open'
+                ? 'Nobody is leaving right now'
+                : tab === 'rehired'
+                  ? 'Nobody has been rehired'
+                  : tab === 'declined'
+                    ? 'No declined or cancelled exits'
+                    : 'No exits recorded'
+        }
         emptyHint={
           stage
             ? 'Every exit in progress is at another stage.'
-            : 'Resignations submitted by employees appear here, or record a termination, retirement or contract end.'
+            : filtered
+              ? 'Try another name or date, or clear the filters.'
+              : 'Resignations submitted by employees appear here, or record a termination, retirement or contract end.'
         }
-        {...(stage ? { emptyAction: { label: 'Show all in progress', onClick: () => setFilters({ filter: '' }) } } : {})}
-        columns={[
-          {
-            key: 'name',
-            header: 'Employee',
-            render: (r) => (
-              <div>
-                <Text size="sm" fw={500}>
-                  {r.name_en}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {[r.emp_code, r.designation].filter(Boolean).join(', ')}
-                </Text>
-              </div>
-            ),
-          },
-          {
-            key: 'kind',
-            header: 'Type',
-            render: (r) => (
-              <div>
-                <Text size="sm">{EXIT_KIND_LABEL[r.kind]}</Text>
-                <Text size="xs" c="dimmed">
-                  {r.reason_category ?? (r.voluntary ? 'Voluntary' : 'Involuntary')}
-                </Text>
-              </div>
-            ),
-          },
-          {
-            key: 'lwd',
-            header: 'Last working day',
-            render: (r) => (
-              <div>
-                <span className="num">{fmtAd(lwdOf(r))}</span>
-                {r.notice_short_days ? (
-                  <Text size="xs" c="orange">
-                    Notice {r.notice_short_days} {r.notice_short_days === 1 ? 'day' : 'days'} short of {r.notice_days}
-                  </Text>
-                ) : null}
-              </div>
-            ),
-          },
-          {
-            key: 'status',
-            header: 'Status',
-            render: (r) => (
-              <div>
-                {exitStatusBadge(r.status)}
-                {r.accept_by ? (
-                  <Text size="xs" c={r.accept_by < todayNpt() ? 'red' : 'dimmed'}>
-                    {r.accept_by < todayNpt() ? 'Accepted by law since ' : 'Answer by '}
-                    {fmtAd(r.accept_by < todayNpt() ? addDays(r.accept_by, 1) : r.accept_by)}
-                  </Text>
-                ) : null}
-              </div>
-            ),
-          },
-          {
-            key: 'clear',
-            header: 'Clearance',
-            render: (r) =>
-              r.tasks_total ? (
-                progressCell(r.tasks_done, r.tasks_total)
-              ) : (
-                <Text size="xs" c="dimmed">
-                  —
-                </Text>
-              ),
-          },
-          {
-            key: 'assets',
-            header: 'Assets held',
-            align: 'right',
-            render: (r) => (
-              <Text size="sm" c={r.assets_held ? 'orange' : 'dimmed'} className="num">
-                {r.assets_held}
-              </Text>
-            ),
-          },
-        ]}
+        {...(stage
+          ? { emptyAction: { label: 'Show all in progress', onClick: () => setF({ filter: '' }) } }
+          : filtered
+            ? { emptyAction: { label: 'Clear filters', onClick: () => setF(NO_FILTERS) } }
+            : {})}
+        columns={columns}
       />
       <ExitDrawer
         exitId={openId}
         onClose={() => setOpenId(null)}
+        onRehire={(x) => setRehire(x)}
         onChanged={() => {
+          void q.reload();
+        }}
+      />
+      <RehireDrawer
+        exit={rehire}
+        onClose={() => setRehire(null)}
+        onDone={() => {
+          setRehire(null);
+          setOpenId(null);
           void q.reload();
         }}
       />
@@ -668,6 +996,7 @@ function ExitsList() {
         {rec ? (
           <Stack>
             <EmployeePicker value={rec.employeeId} onChange={(id) => setRec({ ...rec, employeeId: id })} required />
+            <ExitFacts employeeId={rec.employeeId} lwd={rec.lwd} />
             <SimpleGrid cols={{ base: 1, sm: 2 }}>
               <Select
                 label="Type"
@@ -698,6 +1027,26 @@ function ExitsList() {
               autosize
               minRows={2}
             />
+            {SEPARATION_FLAGS.map((fl) => (
+              <Switch
+                key={fl.key}
+                label={fl.label}
+                description={fl.help}
+                checked={rec[fl.key]}
+                onChange={(e) => setRec({ ...rec, [fl.key]: e.currentTarget.checked })}
+              />
+            ))}
+            {rec.doNotProcessPay || rec.withoutSettlement ? (
+              <TextInput
+                label="Why"
+                value={rec.flagsNote}
+                onChange={(e) => setRec({ ...rec, flagsNote: e.currentTarget.value })}
+                maxLength={500}
+              />
+            ) : null}
+            {rec.employeeId ? (
+              <ApprovalChainPreview objectType={rec.kind === 'termination' ? 'termination' : 'separation'} employeeId={rec.employeeId} />
+            ) : null}
             <Group justify="flex-end">
               <Button variant="default" onClick={() => setRec(null)}>
                 Cancel

@@ -111,6 +111,14 @@ export const workflow = {
   approve: (id, b) => post(`/workflow/${id}/approve`, b ?? {}).then(decided),
   reject: (id, reason) => post(`/workflow/${id}/reject`, { reason }).then(decided),
   bulkApprove: (ids) => post('/workflow/bulk-approve', { ids }).then(decided),
+  // The approval tracker (EV-7, HR and admin): every request by state, its CSV, and HR's overrides with a note.
+  tracker: (q = {}) => get('/workflow/tracker', q),
+  trackerCsv: (q = {}, filename = 'approval-tracker.csv') =>
+    download(`/workflow/tracker.csv${qs({ ...q, page: undefined, pageSize: undefined })}`, filename),
+  forceApprove: (id, note) => post(`/workflow/${id}/force-approve`, { note }).then(decided),
+  reassign: (id, userId, note) => post(`/workflow/${id}/reassign`, { userId, note }).then(decided),
+  cancel: (id, note) => post(`/workflow/${id}/cancel`, { note }).then(decided),
+  candidates: () => get('/workflow/delegates/candidates'),
 };
 
 /** Every request of the company, with its state and step; HR assign and posting to a payroll month (PP-17). */

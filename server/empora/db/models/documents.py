@@ -63,6 +63,8 @@ class IssuedLetter(models.Model):
     voided_at = models.DateTimeField(blank=True, null=True)
     voided_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='issued_letters_as_voided_by', db_column='voided_by', blank=True, null=True)
     void_reason = models.TextField(blank=True, null=True)
+    # The career event an event letter was issued for (EV-17).
+    career_event = models.ForeignKey('empora.CareerEvent', models.DO_NOTHING, related_name='issued_letters', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -137,6 +139,13 @@ class LetterTemplate(models.Model):
     updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='letter_templates_as_updated_by', db_column='updated_by', blank=True, null=True)
     updated_at = models.DateTimeField(db_default=Now())
     created_at = models.DateTimeField(db_default=Now())
+    # RigoHR's template editor (EV-18): formatted text, the page, the event it is the letter of, the issue-time inputs.
+    body_format = models.TextField(choices=[('text', 'Plain text'), ('html', 'Formatted')], db_default='text')
+    page_size = models.TextField(choices=[('A4', 'A4'), ('A5', 'A5'), ('Letter', 'Letter'), ('Legal', 'Legal')], db_default='A4')
+    orientation = models.TextField(choices=[('portrait', 'Portrait'), ('landscape', 'Landscape')], db_default='portrait')
+    margins = models.JSONField(db_default={'top': 18, 'right': 20, 'bottom': 18, 'left': 20})
+    career_kind = models.TextField(blank=True, null=True)
+    inputs = models.JSONField(db_default=[])
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

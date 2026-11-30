@@ -19,7 +19,12 @@ export const lifecycle = {
   probation: (within = 60) => get('/lifecycle/probation', { within }),
   submitReview: (b) => post('/lifecycle/probation/reviews', b),
   confirm: (employeeId, confirmedOn) => post('/lifecycle/probation/confirm', { employeeId, confirmedOn }),
-  exits: (status) => get('/lifecycle/exits', { status }),
+  // The exits list (EV-10): a tab, filters and a page; the CSV takes the same filters without the page.
+  exits: (q = {}) => get('/lifecycle/exits', q),
+  exitsCsv: (q = {}, filename = 'exits.csv') =>
+    download(`/lifecycle/exits.csv${qs({ ...q, page: undefined, pageSize: undefined })}`, filename),
+  // The Record exit form's facts: join date, age, service and pay period, today and on the last working day.
+  exitFacts: (employeeId, on) => get('/lifecycle/exits/facts', { employeeId, on }),
   myExits: () => get('/lifecycle/exits/mine'),
   resign: (b) => post('/lifecycle/exits/resign', b),
   recordExit: (b) => post('/lifecycle/exits', b),
@@ -28,6 +33,15 @@ export const lifecycle = {
   withdraw: (id) => post(`/lifecycle/exits/${id}/withdraw`),
   cancelExit: (id, reason) => post(`/lifecycle/exits/${id}/cancel`, { reason }),
   completeExit: (id, skipOpenTasks = false) => post(`/lifecycle/exits/${id}/complete`, { skipOpenTasks }),
+  // RigoHR's Re-Hire on a completed exit (EV-11): the form's starting placement, then the rehire itself.
+  rehireForm: (id) => get(`/lifecycle/exits/${id}/rehire`),
+  rehire: (id, b) => post(`/lifecycle/exits/${id}/rehire`, b),
+  // The settlement review of an exit (EV-6): leave, loans and recoveries, pay heads, and its printable statement.
+  settlement: (id) => get(`/lifecycle/exits/${id}/settlement`),
+  saveSettlement: (id, b) => put(`/lifecycle/exits/${id}/settlement`, b),
+  addSettlementLine: (id, b) => post(`/lifecycle/exits/${id}/settlement/lines`, b),
+  deleteSettlementLine: (id, lineId) => del(`/lifecycle/exits/${id}/settlement/lines/${lineId}`),
+  settlementStatementUrl: (id) => `/api/v1/lifecycle/exits/${id}/settlement/statement`,
   questions: () => get('/lifecycle/exit-questions'),
   saveQuestions: (questions) => put('/lifecycle/exit-questions', { questions }),
   interview: (exitId) => get(`/lifecycle/exits/${exitId}/interview`),

@@ -275,7 +275,8 @@ def test_rejects_templates_with_unknown_placeholders_and_saves_valid_ones(a):
     assert r.status_code == 403
     hr_tpl = next(t for t in a.hr.get('/documents/templates').json()['templates'] if t['id'] == ok.json()['id'])
     assert set(hr_tpl) == {'id', 'code', 'name', 'subject', 'body', 'requestable', 'visible_to_employee', 'is_builtin',
-                           'active', 'updated_at'}
+                           'active', 'updated_at', 'body_format', 'page_size', 'orientation', 'margins', 'career_kind',
+                           'inputs'}    # the template editor's page, event and inputs (EV-18)
     assert a.hr.patch(f"/documents/templates/{ok.json()['id']}", {'requestable': True}).json() == {'ok': True}
     r = a.hr.patch(f"/documents/templates/{ok.json()['id']}", {'body': '{{nope}}'})
     assert r.status_code == 400 and r.json()['details'] == {'unknown': ['nope']}
@@ -348,9 +349,9 @@ def test_refuses_to_issue_with_missing_values_unless_allowed_then_numbers_letter
     hr_list = a.hr.get('/documents/letters', {'employeeId': a.w.sita_id}).json()['letters']
     assert {x['id'] for x in hr_list} == {lid, two.json()['id']}
     assert {'id', 'employee_id', 'emp_code', 'name_en', 'template_code', 'ref_no', 'subject', 'visible_to_employee',
-            'request_id', 'issued_at', 'voided_at', 'void_reason', 'issued_by_name'} == set(hr_list[0])
+            'request_id', 'issued_at', 'voided_at', 'void_reason', 'issued_by_name', 'career_event_id'} == set(hr_list[0])
     assert a.hr.get('/documents/letters', {'q': 'CV/HR/'}).json()['letters']
-    assert a.foreign_hr.get('/documents/letters').json() == {'letters': []}
+    assert a.foreign_hr.get('/documents/letters').json() == {'letters': [], 'issuers': []}
     r = a.foreign_hr.post('/documents/letters', {'templateId': tpl, 'employeeId': a.w.sita_id})
     assert r.status_code == 404 and r.json() == {'error': 'template not found'}
 

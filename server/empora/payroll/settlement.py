@@ -153,15 +153,30 @@ def assert_settlement_lockable(company_id: str, run: dict) -> None:
                                 'calculated; calculate the settlement again (it then pays the settlement items only)')
 
 
-def leave_balances(employee_id: str) -> list[dict]:
-    """Balances of the employee's encashable leave types, overdrawn ones included (the amount paid is the net, as before):
-    [{'leaveTypeId', 'code', 'days'}] with days as a string, types with a zero balance left out."""
+def leave_balances(employee_id: str, final_days: dict | None = None) -> list[dict]:
+    """Encashable leave of a leaver, per type, overdrawn types included (recovered, as RigoHR keeps them):
+    [{'leaveTypeId', 'code', 'name', 'balance', 'defaultDays', 'days', 'regular', 'retirement'}] as strings, where
+    `defaultDays` is what may be encashed on leaving under the type's separation cap (leave/encashment.py) and `days`
+    what is paid: the default, or the days HR chose in the exit's settlement review (`final_days`, by leave type id),
+    split into RigoHR's regular and retirement parts. Types with a zero balance are left out."""
+    from empora.leave.encashment import CAP_FIELDS, caps, exit_split, split_days
+    final_days = final_days or {}
     rows = (LeaveLedger.objects.filter(employee_id=employee_id, leave_type__encashable=True)
-            .values('leave_type_id', 'leave_type__code')
+            .values('leave_type_id', 'leave_type__code', 'leave_type__name_en', *(f'leave_type__{f}' for f in CAP_FIELDS))
             .annotate(days=Coalesce(Sum('delta_days'), Value(Decimal('0')), output_field=DecimalField()))
-            .order_by('leave_type__code'))
-    return [{'leaveTypeId': str(r['leave_type_id']), 'code': r['leave_type__code'], 'days': str(r['days'])}
-            for r in rows if r['days'] != 0]
+            .order_by('leave_type__sort_order', 'leave_type__code'))
+    out = []
+    for r in rows:
+        if r['days'] == 0:
+            continue
+        c = caps({f: r[f'leave_type__{f}'] for f in CAP_FIELDS})
+        default = exit_split(r['days'], c)
+        chosen = final_days.get(str(r['leave_type_id']))
+        split = split_days(chosen, c) if chosen is not None else default
+        out.append({'leaveTypeId': str(r['leave_type_id']), 'code': r['leave_type__code'], 'name': r['leave_type__name_en'],
+                    'balance': str(r['days']), 'defaultDays': str(default['days']), 'days': str(split['days']),
+                    'regular': str(split['regular']), 'retirement': str(split['retirement'])})
+    return out
 
 
 def assert_balances_unchanged(run_id: str) -> None:
@@ -175,8 +190,9 @@ def assert_balances_unchanged(run_id: str) -> None:
         posted = LeaveLedger.objects.filter(employee_id=eid, reason=LeaveLedger.Reason.ENCASHMENT, ref_type=ENCASHMENT_REF, ref_id=pid)
         if posted.exists():
             continue
-        then = {i['leaveTypeId']: Decimal(str(i['days'])) for i in snap['encashment']}
-        now = {i['leaveTypeId']: Decimal(i['days']) for i in leave_balances(str(eid))}
+        # The balance each type had at the calculation (older payslips recorded only the days, which were the balance).
+        then = {i['leaveTypeId']: Decimal(str(i.get('balance', i['days']))) for i in snap['encashment']}
+        now = {i['leaveTypeId']: Decimal(i['balance']) for i in leave_balances(str(eid))}
         if then != now:
             raise ConflictError('the leave balance changed since the settlement was calculated; calculate it again before locking')
 
@@ -200,4 +216,11 @@ def debit_encashment(run_id: str, actor_id: str | None) -> int:
                 continue
             post_encashment(str(eid), item['leaveTypeId'], float(days), ref_type=ENCASHMENT_REF, ref_id=str(pid), posted_by=actor_id)
             written += 1
+            # Days over the type's limit on leaving are not paid; they lapse with the exit (RigoHR: up to 90 on retirement).
+            over = Decimal(str(item.get('balance', days))) - days
+            if over > 0:
+                LeaveLedger.objects.create(employee_id=eid, leave_type_id=item['leaveTypeId'], effective_date=npt_today(),
+                                           delta_days=-over, reason=LeaveLedger.Reason.EXPIRY, ref_type=ENCASHMENT_REF,
+                                           ref_id=pid, note='Over the limit encashed on leaving', posted_by_id=actor_id)
+                written += 1
     return written

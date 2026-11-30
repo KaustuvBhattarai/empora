@@ -93,7 +93,7 @@ def test_letters_requests_and_settings_through_the_api():
     assert [x['id'] for x in mine] == [letter]
     found = call(w.hr, 'get', '/api/v1/documents/letters', {'q': 'sita'}).json()['letters']
     assert [x['id'] for x in found] == [letter] and found[0]['name_en'] == 'Sita Sharma'
-    assert call(w.hr, 'get', '/api/v1/documents/letters', {'q': 'nobody'}).json() == {'letters': []}
+    assert call(w.hr, 'get', '/api/v1/documents/letters', {'q': 'nobody'}).json()['letters'] == []
     html = call(w.sita, 'get', f'/api/v1/documents/letters/{letter}/html')
     assert html.status_code == 200 and html['Content-Type'].startswith('text/html') and 'bank loan' in html.content.decode()
     assert call(w.hr, 'post', f'/api/v1/documents/letters/{letter}/void', {'reason': 'wrong'}).json() == {'ok': True}

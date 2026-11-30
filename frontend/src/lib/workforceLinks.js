@@ -21,12 +21,13 @@ export function movesPath(kind, last30) {
 
 export const contractsEndingPath = () => withFilters('/relations/milestones', { list: 'contract_end', within: '30' });
 
-/** A request row's list: one kind opens the Approvals list of that kind; Other opens all; Grievance the relations desk. */
+/** A request row's list: one kind opens the approval tracker (EV-7) on that request type's pending requests; Other
+ * opens the tracker; Grievance the relations desk. */
 export function requestPath(row) {
   if (row.key === 'grievance') return '/relations';
-  if (row.key === 'other') return '/approvals';
+  if (row.key === 'other') return withFilters('/approvals', { view: 'tracker' });
   if (!row.kinds?.length) return undefined;
-  return withFilters('/approvals', { kind: row.kinds[0] });
+  return withFilters('/approvals', { view: 'tracker', objectType: row.kinds[0] });
 }
 
 /** Rigo's marital status words, in its order. */

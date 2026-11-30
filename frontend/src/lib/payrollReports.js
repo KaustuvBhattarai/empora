@@ -184,6 +184,22 @@ export const REPORTS = [
     uses: ['placement', 'group', 'employee'],
   },
   {
+    key: 'leave-encashments',
+    group: 'Annual Pay Reports',
+    title: 'Leave Encashment Details',
+    desc: 'Leave paid out by locked final settlements, per leave type, for a fiscal year or one payment month.',
+    keywords: ['leave encashed', 'leave encashment', 'settlement'],
+    uses: ['fy', 'placement', 'group', 'employee'],
+  },
+  {
+    key: 'settlements',
+    group: 'Annual Pay Reports',
+    title: 'Retirement Settlement Sheet',
+    desc: 'Every final settlement locked in a range of pay months: pay, leave encashment, recoveries and net.',
+    keywords: ['settlement sheet', 'final settlement', 'retirement settlement', 'exit'],
+    uses: ['range', 'placement', 'group', 'employee'],
+  },
+  {
     key: 'certificates',
     group: 'Letters',
     title: 'Tax and Salary Certificate Letters',
@@ -314,4 +330,4 @@ export function paidReference(files) {
 
 /** Money columns of a report table (right-aligned, totalled). */
 export const MONEY_KEYS =
-  /^(gross|taxable|sst|incomeTax|tds|SSF_EE|SSF_ER|PF_EE|PF_ER|GRATUITY|CIT|ssfTotal|pfTotal|retirementEmployee|retirementEmployer|taxableAfterDeductions|annualTax|balance|previousNet|net|difference|dailyRate|amount|paymentAmount|tdsAmount|basic|additional|cit|employee|employer|gratuity)$/;
+  /^(gross|taxable|sst|incomeTax|tds|SSF_EE|SSF_ER|PF_EE|PF_ER|GRATUITY|CIT|ssfTotal|pfTotal|retirementEmployee|retirementEmployer|taxableAfterDeductions|annualTax|balance|previousNet|net|difference|dailyRate|amount|paymentAmount|tdsAmount|basic|additional|cit|employee|employer|gratuity|salary|yearEndAmount|exitAmount)$/;

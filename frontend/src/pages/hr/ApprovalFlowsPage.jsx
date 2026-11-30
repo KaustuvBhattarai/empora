@@ -28,9 +28,12 @@ import { EmptyState } from '../../components/EmptyState';
 import { DataTable } from '../../components/DataTable';
 import { ErrorState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
+import { ApproverAbsencesPanel } from './ApproverAbsencesPanel';
+import { ApproverReviewPanel } from './ApproverReviewPanel';
 import { fmtMoney } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const ICON = { size: 16, stroke: 1.6 };
 
@@ -527,7 +530,9 @@ export default function ApprovalFlowsPage() {
   const users = useQuery(() => authApi.users(), []);
   const emps = useQuery(() => empApi.list({ status: 'active' }), []);
   const structure = useQuery(() => peopleApi.structure(), []);
-  const [tab, setTab] = useState('flows');
+  // The tab is in the URL (tab=review), so the HR menu's Approver Update opens the review directly.
+  const [{ tab }, setUrl] = useUrlFilters({ tab: 'flows' });
+  const setTab = (v) => setUrl({ tab: v });
   const [editFlow, setEditFlow] = useState(null);
   const [editGroup, setEditGroup] = useState(null);
 
@@ -558,6 +563,8 @@ export default function ApprovalFlowsPage() {
           { value: 'flows', label: 'Flows' },
           { value: 'groups', label: `User groups (${cfg.data?.groups.length ?? 0})` },
           { value: 'check', label: 'Check & preview' },
+          { value: 'review', label: 'Approver review' },
+          { value: 'absences', label: 'Absences' },
         ]}
       />
       {cfg.error ? <ErrorState error={cfg.error} title="The approval flows could not be loaded" onRetry={() => void cfg.reload()} /> : null}
@@ -722,6 +729,8 @@ export default function ApprovalFlowsPage() {
       ) : null}
 
       {tab === 'check' ? <CheckPanel types={types} lk={lk} /> : null}
+      {tab === 'review' ? <ApproverReviewPanel users={users.data?.users ?? []} /> : null}
+      {tab === 'absences' ? <ApproverAbsencesPanel users={users.data?.users ?? []} /> : null}
 
       {editFlow ? (
         <FlowDrawer type={editFlow.type} flow={editFlow.flow} lk={lk} onClose={() => setEditFlow(null)} onSaved={() => void cfg.reload()} />

@@ -15,11 +15,12 @@ from rest_framework.views import APIView
 from empora.core.api import FeatureEnabled, IsSignedIn, SameOriginAuthentication
 
 from . import api as lc
+from . import exit_list
 from . import facilities as fac
 from .serializers import (AddTaskIn, AssetIn, AssetQuery, AssetTypeIn, AssetUpdateIn, AssignAssetIn, CancelExitIn, CommentIn,
-                          CompleteExitIn, ConfirmIn, FacilityIn, FacilityQuery, InterviewIn, PolicyIn, ProbationQuery, QuestionsIn,
-                          RecordExitIn, RegisterFacilityIn, ResignIn, ReturnAssetIn, ReviewIn, StartCaseIn, TemplateIn, UpdateExitIn,
-                          UpdateTaskIn, VehicleIn)
+                          CompleteExitIn, ConfirmIn, ExitFactsIn, ExitsQueryIn, FacilityIn, FacilityQuery, InterviewIn, PolicyIn,
+                          ProbationQuery, QuestionsIn, RecordExitIn, RegisterFacilityIn, ResignIn, ReturnAssetIn, ReviewIn, StartCaseIn,
+                          TemplateIn, UpdateExitIn, UpdateTaskIn, VehicleIn)
 
 OK = {'ok': True}
 
@@ -157,16 +158,32 @@ class ProbationConfirmView(LifecycleView):
 
 # ------------------------------------------------------------ exits
 
+def _query(request) -> dict:
+    return {k: v for k, v in request.query_params.dict().items() if v != ''}
+
+
 class ExitsView(LifecycleView):
-    @extend_schema(operation_id='lifecycle_exits', parameters=[OpenApiParameter('status', str, required=False)], responses=dict)
+    @extend_schema(operation_id='lifecycle_exits', parameters=[ExitsQueryIn], responses=dict)
     def get(self, request):
-        return Response({'exits': lc.exits(request.user, _q(request, 'status'))})
+        return Response(exit_list.exit_list(request.user, _query(request)))
 
     @extend_schema(operation_id='lifecycle_exit_record', request=RecordExitIn, responses={201: dict})
     def post(self, request):
         r = lc.create_exit(request.user, request.data)
         # With maker-checker on, an exit recorded by HR waits for a second HR user: 202 with the request.
         return Response(r, status=202) if r.get('pending') else _created(r)
+
+
+class ExitsCsvView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_exits_csv', parameters=[ExitsQueryIn], responses={(200, 'text/csv'): str})
+    def get(self, request):
+        return exit_list.exits_csv(request.user, _query(request))
+
+
+class ExitFactsView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_exit_facts', parameters=[ExitFactsIn], responses=dict)
+    def get(self, request):
+        return Response(exit_list.exit_facts(request.user, _query(request)))
 
 
 class MyExitsView(LifecycleView):
@@ -211,6 +228,50 @@ class ExitCompleteView(LifecycleView):
     def post(self, request, id):
         lc.complete(request.user, id, request.data or {})
         return Response(OK)
+
+
+class ExitRehireView(LifecycleView):
+    """RigoHR's Re-Hire on a completed exit (EV-11)."""
+    @extend_schema(operation_id='lifecycle_exit_rehire_form', responses=dict)
+    def get(self, request, id):
+        return Response(lc.rehire_form(request.user, id))
+
+    @extend_schema(operation_id='lifecycle_exit_rehire', request=dict, responses={201: dict, 202: dict})
+    def post(self, request, id):
+        r = lc.rehire(request.user, id, request.data)
+        # With maker-checker on, the rehire waits for a second HR user: 202 with the request.
+        return Response(r, status=202) if r.get('pending') else _created(r)
+
+
+class ExitSettlementView(LifecycleView):
+    """The exit's settlement review (EV-6): leave, loans and recoveries, pay heads, and the run that pays it."""
+    @extend_schema(operation_id='lifecycle_exit_settlement', responses=dict)
+    def get(self, request, id):
+        return Response(lc.exit_settlement(request.user, id))
+
+    @extend_schema(operation_id='lifecycle_exit_settlement_save', request=dict, responses=dict)
+    def put(self, request, id):
+        return Response(lc.save_exit_settlement(request.user, id, request.data))
+
+
+class ExitSettlementLinesView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_exit_settlement_line_add', request=dict, responses={201: dict})
+    def post(self, request, id):
+        return _created(lc.add_settlement_line(request.user, id, request.data))
+
+
+class ExitSettlementLineView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_exit_settlement_line_delete', request=None, responses=dict)
+    def delete(self, request, id, line_id):
+        lc.delete_settlement_line(request.user, id, line_id)
+        return Response(OK)
+
+
+class ExitSettlementStatementView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_exit_settlement_statement', responses={(200, 'text/html'): str})
+    def get(self, request, id):
+        from empora.payroll.responses import html_response
+        return html_response(lc.settlement_statement(request.user, id))
 
 
 class ExitQuestionsView(LifecycleView):

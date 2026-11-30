@@ -15,3 +15,6 @@ class PeopleConfig(AppConfig):
         # Branch and department head appointments and their completion (docs/rigo-parity CH-8).
         from .heads import register as register_heads
         register_heads()
+        # Mass events (EV-16): one approval for a batch of career events.
+        from .mass_events import register as register_mass_events
+        register_mass_events()

@@ -7,6 +7,7 @@ import { useAuth } from '../../auth/AuthProvider';
 import { AllDone } from '../../components/approvals/AllDone';
 import { AllRequests } from '../../components/approvals/AllRequests';
 import { ApprovalCard } from '../../components/approvals/ApprovalCard';
+import { ApprovalTracker } from '../../components/approvals/ApprovalTracker';
 import { CardSkeleton } from '../../components/approvals/CardSkeleton';
 import { clashSentence, teamClash, teamOf } from '../../components/approvals/clash';
 import { ConfirmApprove } from '../../components/approvals/ConfirmApprove';
@@ -21,6 +22,7 @@ import { FormError, FormShell, useFormFeedback } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
 import { approveInBatches, inBulk, NOT_IN_BULK } from '../../lib/approvals';
+import { TRACKER_FILTERS } from '../../lib/approvalTracker';
 import { fmtDateShort, fmtTime, plural } from '../../lib/format';
 import { landingPath } from '../../lib/navigation';
 import { toast } from '../../lib/toast';
@@ -33,23 +35,28 @@ const LEAVE_MS = 300;
 const pause = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
 /**
- * Approvals: what waits for the viewer's decision; HR and payroll staff can switch to every request of the company
- * (Rigo's request lists, PP-17).
+ * Approvals: what waits for the viewer's decision. HR and payroll staff can switch to every request of the company
+ * (Rigo's request lists, PP-17); HR also to the approval tracker (EV-7), where requests are force-approved, given
+ * another approver or cancelled.
  */
 export default function ApprovalsPage() {
-  const { user } = useAuth();
+  const { user, hasRole } = useAuth();
   const roles = user?.roles ?? [];
   const staff = ['owner', 'admin', 'hr', 'payroll_admin'].some((r) => roles.includes(r));
-  const [{ view }, setUrl] = useUrlFilters({ view: 'mine' });
-  const setView = (v) => setUrl({ view: v });
+  const isHr = hasRole('hr');
+  const [{ view: asked }, setUrl] = useUrlFilters({ view: 'mine' });
+  const view = asked === 'tracker' && isHr ? 'tracker' : asked === 'all' && staff ? 'all' : 'mine';
+  const setView = (v) => setUrl({ view: v, kind: '', state: '', page: '', ...TRACKER_FILTERS });
   const toggle = staff ? (
     <SegmentedControl
       value={view}
       onChange={setView}
+      style={{ alignSelf: 'flex-start' }}
       aria-label="Show"
       data={[
         { value: 'mine', label: 'Waiting for me' },
         { value: 'all', label: 'All requests' },
+        ...(isHr ? [{ value: 'tracker', label: 'Tracker' }] : []),
       ]}
     />
   ) : null;
@@ -59,6 +66,14 @@ export default function ApprovalsPage() {
         <PageHeader title="Approvals" subtitle="Every request in the company, with where it waits and who decided it." />
         {toggle}
         <AllRequests />
+      </Stack>
+    );
+  if (view === 'tracker')
+    return (
+      <Stack gap="md">
+        <PageHeader title="Approvals" subtitle="Every request of every employee, where it waits and who it waits on." />
+        {toggle}
+        <ApprovalTracker />
       </Stack>
     );
   return <WaitingForMe toggle={toggle} />;
@@ -572,3 +587,8 @@ function WaitingForMe({ toggle }) {
     </Stack>
   );
 }
+
+/**
+ * Approvals: what waits for you and, for HR and administrators, the Tracker (EV-7, RigoHR's Approval Tracker) with
+ * every request of every employee by state. Managers see only their own inbox.
+ */

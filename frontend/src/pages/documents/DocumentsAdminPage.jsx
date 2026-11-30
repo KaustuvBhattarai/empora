@@ -1,10 +1,10 @@
 import {
   Alert,
   Button,
-  Code,
   Group,
   MultiSelect,
   Modal,
+  NumberInput,
   Paper,
   Progress,
   ScrollArea,
@@ -16,8 +16,6 @@ import {
   Text,
   Textarea,
   TextInput,
-  Tooltip,
-  UnstyledButton,
 } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
 import { IconArchive, IconBell, IconCheck, IconEye, IconFilePlus, IconPlus, IconPrinter, IconSearch, IconX } from '@tabler/icons-react';
@@ -25,6 +23,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { settings as settingsApi } from '../../api';
 import { documents as docsApi, nptDateOf } from '../../api/documents';
+import { DateField } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
@@ -32,17 +31,21 @@ import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { FileUpload } from '../../components/FileUpload';
 import { ResourceListsDrawer } from './ResourceLists';
+import { RichTextEditor } from '../../components/RichTextEditor';
 import { StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { CategoryBadge, StatusPill } from '../../components/StatusBadge';
 import { fmtDate } from '../../lib/format';
+import { cleanInputs, DEFAULT_MARGINS, EVENT_KINDS, textToHtml, withInputs } from '../../lib/letterTemplates';
 import { toast } from '../../lib/toast';
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { LicencesSection } from './LicencesSection';
 import { ExpiryText } from './EmployeeDocuments';
+import { EventLettersPanel } from './EventLetters';
 import { IssueLetterDrawer, LetterFrame, LetterTable, RequestList } from './Letters';
+import { CustomPlaceholdersCard, InputsTable, PageFields, PlaceholderPanel } from './TemplateParts';
 
 const ICON = { size: 16, stroke: 1.6 };
 // ---------------------------------------------------------------- to review
@@ -328,9 +331,34 @@ function ReviewSection() {
 }
 
 // ---------------------------------------------------------------- letters register
+const LETTER_TYPES = [
+  { value: 'event', label: 'Event letters' },
+  { value: 'other', label: 'Other letters' },
+];
+
+/** Letters: the log of issued letters (RigoHR's Letter Generation History) and the event letter queue (EV-17). */
 function LettersSection() {
-  // The search is in the URL (`search`), written a moment after typing stops.
-  const [f, setFilters] = useUrlFilters({ search: '' });
+  const [f, setFilters] = useUrlFilters({ view: 'issued' });
+  return (
+    <Stack gap="md">
+      <ScrollArea type="never">
+        <SegmentedControl
+          value={f.view === 'events' ? 'events' : 'issued'}
+          onChange={(v) => setFilters({ view: v })}
+          data={[
+            { value: 'issued', label: 'Issued letters' },
+            { value: 'events', label: 'Event letters' },
+          ]}
+        />
+      </ScrollArea>
+      {f.view === 'events' ? <EventLettersPanel /> : <IssuedLetters />}
+    </Stack>
+  );
+}
+
+function IssuedLetters() {
+  // The search is in the URL (`search`), written a moment after typing stops; so are the filters.
+  const [f, setFilters] = useUrlFilters({ search: '', from: '', to: '', type: '', kind: '', templateId: '', issuedBy: '' });
   const [search, setSearch] = useState(f.search);
   const term = f.search.trim();
   useEffect(() => {
@@ -339,7 +367,10 @@ function LettersSection() {
     }, 300);
     return () => clearTimeout(t);
   }, [search]); // eslint-disable-line react-hooks/exhaustive-deps
-  const q = useQuery(() => docsApi.letters(term ? { q: term } : {}), [term]);
+  const query = { q: term, from: f.from, to: f.to, type: f.type, kind: f.kind, templateId: f.templateId, issuedBy: f.issuedBy };
+  const key = JSON.stringify(query);
+  const q = useQuery(() => docsApi.letters(query), [key]);
+  const tpls = useQuery(() => docsApi.templates(), []);
   const [issuing, setIssuing] = useState(false);
   return (
     <Stack gap="md">
@@ -357,6 +388,48 @@ function LettersSection() {
         <Button leftSection={<IconFilePlus {...ICON} />} onClick={() => setIssuing(true)}>
           Issue a letter
         </Button>
+      </Group>
+      <Group gap="sm" align="flex-end" wrap="wrap">
+        <DateField label="Issued from" value={f.from || null} onChange={(v) => setFilters({ from: v ?? '' })} w={170} />
+        <DateField label="To" value={f.to || null} onChange={(v) => setFilters({ to: v ?? '' })} w={170} />
+        <Select
+          label="Type"
+          placeholder="All letters"
+          clearable
+          w={160}
+          data={LETTER_TYPES}
+          value={f.type || null}
+          onChange={(v) => setFilters({ type: v ?? '' })}
+        />
+        <Select
+          label="Event"
+          placeholder="All events"
+          clearable
+          w={190}
+          data={EVENT_KINDS}
+          value={f.kind || null}
+          onChange={(v) => setFilters({ kind: v ?? '' })}
+        />
+        <Select
+          label="Template"
+          placeholder="All templates"
+          clearable
+          searchable
+          w={200}
+          data={(tpls.data?.templates ?? []).map((t) => ({ value: t.id, label: t.name }))}
+          value={f.templateId || null}
+          onChange={(v) => setFilters({ templateId: v ?? '' })}
+        />
+        <Select
+          label="Issued by"
+          placeholder="Anyone"
+          clearable
+          searchable
+          w={180}
+          data={(q.data?.issuers ?? []).map((u) => ({ value: u.id, label: u.name }))}
+          value={f.issuedBy || null}
+          onChange={(v) => setFilters({ issuedBy: v ?? '' })}
+        />
       </Group>
       <LetterTable
         letters={q.data?.letters ?? []}
@@ -390,6 +463,11 @@ function SignatoryCard() {
         signatoryName: q.data.settings.signatoryName ?? '',
         signatoryTitle: q.data.settings.signatoryTitle ?? '',
         refPrefix: q.data.settings.refPrefix,
+        printLetterhead: q.data.settings.printLetterhead !== false,
+        topMargin: q.data.settings.topMargin ?? 0,
+        companyEmail: q.data.settings.companyEmail ?? '',
+        companyPhone: q.data.settings.companyPhone ?? '',
+        companyWebsite: q.data.settings.companyWebsite ?? '',
       });
   }, [q.data]);
   if (q.error) return <ErrorState title="Could not load the letter settings" error={q.error} onRetry={() => void q.reload()} />;
@@ -401,6 +479,11 @@ function SignatoryCard() {
         signatoryName: f.signatoryName.trim() || null,
         signatoryTitle: f.signatoryTitle.trim() || null,
         refPrefix: f.refPrefix.trim(),
+        printLetterhead: f.printLetterhead,
+        topMargin: f.printLetterhead ? 0 : Number(f.topMargin) || 0,
+        companyEmail: f.companyEmail.trim() || null,
+        companyPhone: f.companyPhone.trim() || null,
+        companyWebsite: f.companyWebsite.trim() || null,
       });
       toast.ok('Letter settings saved.');
     } catch (e) {
@@ -440,13 +523,67 @@ function SignatoryCard() {
           onChange={(e) => setF({ ...f, refPrefix: e.currentTarget.value })}
           placeholder="e.g. CV/HR"
         />
-        <Button mt={{ sm: 25 }} loading={busy} disabled={!/^[A-Za-z0-9/_-]{1,20}$/.test(f.refPrefix.trim())} onClick={save}>
+        <div />
+        <TextInput
+          label="Company e-mail"
+          value={f.companyEmail}
+          maxLength={120}
+          onChange={(e) => setF({ ...f, companyEmail: e.currentTarget.value })}
+          placeholder="e.g. hr@company.com"
+        />
+        <TextInput
+          label="Company phone"
+          value={f.companyPhone}
+          maxLength={40}
+          onChange={(e) => setF({ ...f, companyPhone: e.currentTarget.value })}
+        />
+        <TextInput
+          label="Company website"
+          value={f.companyWebsite}
+          maxLength={120}
+          onChange={(e) => setF({ ...f, companyWebsite: e.currentTarget.value })}
+        />
+        <div />
+      </SimpleGrid>
+      <Group mt="sm" gap="lg" align="flex-end" justify="space-between">
+        <Group gap="lg" align="flex-end">
+          <Switch
+            label="Print the letterhead"
+            description="Turn off for paper with a printed header"
+            checked={f.printLetterhead}
+            onChange={(e) => setF({ ...f, printLetterhead: e.currentTarget.checked })}
+          />
+          {!f.printLetterhead ? (
+            <NumberInput
+              label="Top margin (px)"
+              description="Room left for the printed header"
+              min={0}
+              max={400}
+              clampBehavior="strict"
+              allowDecimal={false}
+              w={200}
+              value={f.topMargin}
+              onChange={(v) => setF({ ...f, topMargin: Number(v) || 0 })}
+            />
+          ) : null}
+        </Group>
+        <Button loading={busy} disabled={!/^[A-Za-z0-9/_-]{1,20}$/.test(f.refPrefix.trim())} onClick={save}>
           Save
         </Button>
-      </SimpleGrid>
+      </Group>
     </Paper>
   );
 }
+
+/** A template's format, page, event and inputs as the API takes them. */
+const templateShape = (form) => ({
+  bodyFormat: form.bodyFormat,
+  pageSize: form.pageSize,
+  orientation: form.orientation,
+  margins: form.margins,
+  careerKind: form.careerKind || null,
+  inputs: cleanInputs(form.inputs),
+});
 
 function TemplateEditor({ form, setForm, onClose, onSaved }) {
   const ph = useQuery(() => docsApi.placeholders(), []);
@@ -454,6 +591,9 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
   const bodyRef = useRef(null);
+  const richRef = useRef(null);
+  const html = form.bodyFormat === 'html';
+  const shape = JSON.stringify(templateShape(form));
 
   useEffect(() => {
     if (!emp || !form.subject.trim() || !form.body.trim()) {
@@ -469,6 +609,7 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
           body: form.body,
           purpose: 'the stated purpose',
           addressedTo: 'The Recipient',
+          ...JSON.parse(shape),
         });
         if (alive) setPreview(r);
       } catch {
@@ -479,11 +620,16 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
       alive = false;
       clearTimeout(t);
     };
-  }, [emp, form.subject, form.body]);
+  }, [emp, form.subject, form.body, shape]);
 
   const insert = (key) => {
-    const el = bodyRef.current;
     const token = `{{${key}}}`;
+    if (html) {
+      if (richRef.current) richRef.current.insert(token);
+      else setForm({ ...form, body: form.body + token });
+      return;
+    }
+    const el = bodyRef.current;
     if (!el) {
       setForm({ ...form, body: form.body + token });
       return;
@@ -507,6 +653,7 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
         body: form.body,
         requestable: form.requestable,
         visibleToEmployee: form.visibleToEmployee,
+        ...templateShape(form),
       };
       if (form.id) await docsApi.updateTemplate(form.id, { ...body, active: form.active });
       else await docsApi.createTemplate({ code: form.code.trim(), ...body });
@@ -549,35 +696,52 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
             maxLength={160}
             onChange={(e) => setForm({ ...form, subject: e.currentTarget.value })}
           />
-          <Textarea
-            ref={bodyRef}
-            label="Letter text"
-            required
-            autosize
-            minRows={14}
-            maxRows={26}
-            value={form.body}
-            maxLength={20000}
-            styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12.5, lineHeight: 1.6 } }}
-            description="Blank line = new paragraph. Lines starting with - become a list. **text** is bold."
-            onChange={(e) => setForm({ ...form, body: e.currentTarget.value })}
+          <Select
+            label="Letter for an event"
+            description="One template per event. Its event details come from the event the letter is issued for."
+            placeholder="None"
+            clearable
+            data={EVENT_KINDS}
+            value={form.careerKind ?? null}
+            onChange={(v) => setForm({ ...form, careerKind: v })}
           />
-          <div>
-            <Text size="sm" fw={500} mb={6}>
-              Insert a detail
-            </Text>
-            <ScrollArea.Autosize mah={140}>
-              <Group gap={6}>
-                {(ph.data?.placeholders ?? []).map((p) => (
-                  <Tooltip key={p.key} label={p.label} withinPortal>
-                    <UnstyledButton onClick={() => insert(p.key)}>
-                      <Code fz={11}>{`{{${p.key}}}`}</Code>
-                    </UnstyledButton>
-                  </Tooltip>
-                ))}
+          {html ? (
+            <RichTextEditor
+              ref={richRef}
+              label="Letter text"
+              value={form.body}
+              minHeight={320}
+              onChange={(v) => setForm({ ...form, body: v })}
+            />
+          ) : (
+            <>
+              <Textarea
+                ref={bodyRef}
+                label="Letter text"
+                required
+                autosize
+                minRows={14}
+                maxRows={26}
+                value={form.body}
+                maxLength={20000}
+                styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12.5, lineHeight: 1.6 } }}
+                description="Blank line = new paragraph. Lines starting with - become a list. **text** is bold."
+                onChange={(e) => setForm({ ...form, body: e.currentTarget.value })}
+              />
+              <Group justify="flex-start">
+                <Button
+                  size="compact-sm"
+                  variant="subtle"
+                  onClick={() => setForm({ ...form, bodyFormat: 'html', body: textToHtml(form.body) })}
+                >
+                  Switch to formatted text
+                </Button>
               </Group>
-            </ScrollArea.Autosize>
-          </div>
+            </>
+          )}
+          <PlaceholderPanel groups={withInputs(ph.data?.groups, form.inputs)} onInsert={insert} />
+          <PageFields form={form} setForm={setForm} />
+          <InputsTable inputs={form.inputs} onChange={(inputs) => setForm({ ...form, inputs })} />
           <Group gap="lg">
             <Switch
               label="Employees can request it"
@@ -598,7 +762,7 @@ function TemplateEditor({ form, setForm, onClose, onSaved }) {
           <EmployeePicker label="Preview for" value={emp} onChange={(v) => setEmp(v)} status="all" />
           {preview?.unknown.length ? (
             <Alert color="red" variant="light" title="Unknown placeholders">
-              {preview.unknown.join(', ')} will not save. Use the list on the left.
+              {preview.unknown.join(', ')} will not save. Use the details on the left, or add an input.
             </Alert>
           ) : null}
           {preview?.missing.length ? (
@@ -645,21 +809,35 @@ function TemplatesSection() {
             visibleToEmployee: t.visible_to_employee !== false,
             active: t.active !== false,
             builtin: !!t.is_builtin,
+            bodyFormat: t.body_format ?? 'text',
+            pageSize: t.page_size ?? 'A4',
+            orientation: t.orientation ?? 'portrait',
+            margins: t.margins ?? DEFAULT_MARGINS,
+            careerKind: t.career_kind ?? null,
+            inputs: (t.inputs ?? []).map((i) => ({ ...i, saved: true })),
           }
         : {
             code: '',
             name: '',
             subject: '',
-            body: 'Dear {{employee.title}} {{employee.name}},\n\n',
+            body: '<p>Dear {{employee.title}} {{employee.name}},</p><p><br></p>',
             requestable: false,
             visibleToEmployee: true,
             active: true,
             builtin: false,
+            bodyFormat: 'html',
+            pageSize: 'A4',
+            orientation: 'portrait',
+            margins: DEFAULT_MARGINS,
+            careerKind: null,
+            inputs: [],
           },
     );
+  const eventLabel = (k) => EVENT_KINDS.find((e) => e.value === k)?.label ?? k;
   return (
     <Stack gap="md">
       <SignatoryCard />
+      <CustomPlaceholdersCard />
       <Group justify="flex-end">
         <Button leftSection={<IconPlus {...ICON} />} onClick={() => open()}>
           New template
@@ -694,6 +872,7 @@ function TemplatesSection() {
             header: '',
             render: (t) => (
               <Group gap={4}>
+                {t.career_kind ? <CategoryBadge size="sm">{`${eventLabel(t.career_kind)} letter`}</CategoryBadge> : null}
                 {t.requestable ? <CategoryBadge size="sm">Requestable</CategoryBadge> : null}
                 {t.is_builtin ? <CategoryBadge size="sm">Built in</CategoryBadge> : null}
                 {t.active === false ? (

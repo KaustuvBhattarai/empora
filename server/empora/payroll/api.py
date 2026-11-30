@@ -19,8 +19,8 @@ from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
 from . import (adjustments, attendance_deductions, backdated, bank_history, compliance, custom_fund, deemed_import, deferrals, deposits,
-               donations, extra_hours, festival, medical, pay_lines, pay_trend, remote_area, report_scope, services, tax_savings,
-               tax_summary, tax_working, transfer)
+               donations, extra_hours, festival, leave_reports, medical, pay_lines, pay_trend, remote_area, report_scope, services,
+               settlement_report, tax_savings, tax_summary, tax_working, transfer)
 from . import cit_plans, insurance
 from . import loans as loan_service
 from . import serializers as s
@@ -1058,7 +1058,7 @@ def report_pay_trend(request):
     return report_response(pay_trend.pay_trend(request.user, _query(request)))
 
 
-@extend_schema(parameters=[s.LiabilityQueryIn], responses=dict)
+@extend_schema(parameters=[leave_reports.LiabilityQueryIn], responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
@@ -1066,7 +1066,33 @@ def report_pay_trend(request):
 def report_leave_liability(request):
     r = compliance.leave_liability(request.user, _query(request))
     if r['format'] == 'json':
-        return Response({'asOf': r['asOf'], 'divisor': r['divisor'], 'total': r['total'], 'byDepartment': r['byDepartment'], 'rows': r['rows']})
+        return Response({k: r[k] for k in ('asOf', 'divisor', 'total', 'totalYearEnd', 'byDepartment', 'columns', 'rows')})
+    return report_csv(r)
+
+
+@extend_schema(parameters=[settlement_report.SettlementsQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_settlements(request):
+    """RigoHR's Retirement Settlement Sheet (PR-8)."""
+    r = settlement_report.settlement_sheet(request.user, _query(request))
+    if r['format'] == 'json':
+        return Response({k: r[k] for k in ('from', 'to', 'totals', 'columns', 'rows')})
+    return report_csv(r)
+
+
+@extend_schema(parameters=[leave_reports.EncashmentsQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_leave_encashments(request):
+    """RigoHR's Leave Encashment Details (PR-6)."""
+    r = leave_reports.leave_encashments(request.user, _query(request))
+    if r['format'] == 'json':
+        return Response({k: r[k] for k in ('from', 'to', 'total', 'columns', 'rows')})
     return report_csv(r)
 
 

@@ -191,13 +191,41 @@ class StageIn(serializers.Serializer):
     active = serializers.BooleanField(default=True)
 
 
+class LadderNamesIn(serializers.Serializer):
+    counselling = Text(40)
+    verbal = Text(40)
+    written = Text(40)
+    action = Text(40)
+
+
+class LadderIn(serializers.Serializer):
+    """RigoHR's Disciplinary Stages (CH-18): the four stages' names and the written warning levels."""
+    names = LadderNamesIn()
+    writtenLevels = serializers.ListField(child=Text(40), min_length=1, max_length=9)
+
+
 class StagesIn(serializers.Serializer):
     stages = StageIn(many=True, min_length=1, max_length=20)
+    ladder = LadderIn(required=False)
+
+
+LADDER_TABS = ('open', 'counselling', 'verbal', 'written', 'action', 'closed')
 
 
 class CasesQueryIn(serializers.Serializer):
     employeeId = serializers.UUIDField(required=False)
     status = serializers.CharField(max_length=20, required=False, trim_whitespace=False)
+    # RigoHR's tabs and filters (CH-18): the ladder step, registered between two days, level, job title and case title.
+    ladder = serializers.ChoiceField(LADDER_TABS, required=False)
+    to = IsoDateField(required=False)
+    level = serializers.CharField(max_length=80, required=False)
+    designation = serializers.CharField(max_length=120, required=False)
+    title = serializers.CharField(max_length=160, required=False)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['from'] = IsoDateField(required=False)    # a Python keyword
+        return fields
 
 
 class CaseIn(serializers.Serializer):
@@ -205,6 +233,26 @@ class CaseIn(serializers.Serializer):
     category = serializers.ChoiceField(DisciplinaryCase.Category.values)
     incidentDate = IsoDateField()
     incident = Text(8000)
+    # RigoHR's New Case (CH-18): title, reported by, notify to and a file.
+    title = OptionalText(160)
+    reportedById = NullableUuid()
+    notifyTo = Uuids(20, required=False)
+    fileId = NullableUuid()
+
+
+class StepIn(serializers.Serializer):
+    """A step of the ladder (CH-18). `by`: counselled by, in presence of, or authorised by."""
+    kind = serializers.ChoiceField(('counselling', 'verbal', 'written', 'action', 'close'))
+    date = IsoDateField()
+    by = OptionalText(120)
+    note = Text(4000)
+    level = serializers.IntegerField(min_value=1, max_value=9, required=False)
+    delivery = serializers.ChoiceField(('email', 'in_person'), required=False)
+    stageId = NullableUuid()
+    effectiveFrom = IsoDateField(required=False)
+    effectiveTo = IsoDateField(required=False)
+    fileId = NullableUuid()
+    force = serializers.BooleanField(default=False)
 
 
 class ShowCauseIn(serializers.Serializer):
@@ -222,6 +270,8 @@ class CaseDecisionIn(serializers.Serializer):
     suspensionFrom = IsoDateField(required=False)
     suspensionTo = IsoDateField(required=False)
     lastWorkingDay = IsoDateField(required=False)
+    # The date a Close step (CH-18) gives the decision.
+    closeDate = IsoDateField(required=False)
     # HR confirms the employee had the Labour Act's chance to explain (Sec 135) where the case does not show it: deciding
     # before the reply deadline because they already explained (e.g. admitted the incident in a hearing), or deciding an
     # action with no show-cause notice in Empora because one was served outside it and its time to explain has passed.
@@ -279,6 +329,11 @@ ASSIGNMENT_STATUSES = (*EmployeeTempAssignment.Status.values, 'all')
 class AssignmentsQueryIn(serializers.Serializer):
     employeeId = serializers.UUIDField(required=False)
     status = serializers.ChoiceField(ASSIGNMENT_STATUSES, default=EmployeeTempAssignment.Status.ACTIVE)
+    # RigoHR's filters (CH-9): the kind, the employee's branch and department, and the acting level.
+    kind = serializers.ChoiceField(EmployeeTempAssignment.Kind.values, required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    level = serializers.CharField(max_length=80, required=False)
 
 
 @extend_schema_serializer(component_name='RelationsAssignmentIn')
@@ -292,6 +347,28 @@ class AssignmentIn(serializers.Serializer):
     startDate = IsoDateField()
     endDate = IsoDateField()
     note = OptionalText(500)
+    # RigoHR's form (CH-9): reason, acting level, letter number and its file; commute days for a deputation.
+    reason = OptionalText(500)
+    jobLevel = OptionalText(80)
+    letterNo = OptionalText(60)
+    fileId = NullableUuid()
+    commuteDays = serializers.IntegerField(min_value=0, max_value=366, required=False, allow_null=True)
+
+
+class AssignmentPatchIn(serializers.Serializer):
+    """Changes to an assignment waiting for approval (CH-9): any field but the employee and the kind."""
+    designationId = NullableUuid()
+    designation = OptionalText(120)
+    branchId = NullableUuid()
+    orgUnitId = NullableUuid()
+    startDate = IsoDateField(required=False)
+    endDate = IsoDateField(required=False)
+    note = OptionalText(500)
+    reason = OptionalText(500)
+    jobLevel = OptionalText(80)
+    letterNo = OptionalText(60)
+    fileId = NullableUuid()
+    commuteDays = serializers.IntegerField(min_value=0, max_value=366, required=False, allow_null=True)
 
 
 class AssignmentEndIn(serializers.Serializer):

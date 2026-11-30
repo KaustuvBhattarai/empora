@@ -231,6 +231,13 @@ class CareerDetailsIn(StrictSerializer):
     revisionPercent = NumberField(min_value=-100, max_value=1000, required=False)
     reason = opt_text(500)
     endDate = iso_date(required=False)
+    # RigoHR's Job Placement fields (Re-Hire, EV-11): level, job status (the worker category) and location; the
+    # appointment letter's number and date.
+    jobLevel = text(80, required=False)
+    workerCategoryId = serializers.UUIDField(required=False)
+    workLocation = text(120, required=False)
+    letterNumber = text(60, required=False)
+    letterDate = iso_date(required=False)
 
 
 class CareerIn(serializers.Serializer):
@@ -238,6 +245,52 @@ class CareerIn(serializers.Serializer):
     effectiveDate = iso_date()
     details = CareerDetailsIn(default=dict)
     note = opt_text(1000)
+    # RigoHR's event document (EV-9): an upload with purpose career_event.
+    fileId = nullish(serializers.UUIDField)
+
+
+EVENT_STATES = ('waiting', 'scheduled', 'applied', 'declined', 'cancelled')
+
+
+class EventsQueryIn(serializers.Serializer):
+    """The employee events register's filters (EV-9), as RigoHR's Employee Events: the state tab, the employee, the
+    effective dates, the event category, branch and department (with the units below it)."""
+    state = choice(EVENT_STATES, required=False)
+    employeeId = serializers.UUIDField(required=False)
+    category = serializers.CharField(max_length=40, required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    page = serializers.IntegerField(min_value=1, max_value=100000, default=1)
+    pageSize = serializers.IntegerField(min_value=1, max_value=200, default=50)
+
+
+EventsQueryIn._declared_fields['from'] = iso_date(required=False)
+EventsQueryIn._declared_fields['to'] = iso_date(required=False)
+
+CHANGE_VIEWS = ('general', 'critical')
+CHANGE_ACTIONS = ('add', 'edit', 'delete')
+INITIATED_BY = ('self', 'admin')
+
+
+class ChangeHistoryQueryIn(serializers.Serializer):
+    """The change history's filters (EV-8), as RigoHR's Data Change Request: General or Critical (bank, ID and HR
+    sections), dates, employee, section, action (add, edit or delete) and initiated by (the employee or an admin)."""
+    view = choice(CHANGE_VIEWS, required=False)
+    employeeId = serializers.UUIDField(required=False)
+    section = serializers.CharField(max_length=40, required=False)
+    action = choice(CHANGE_ACTIONS, required=False)
+    initiatedBy = choice(INITIATED_BY, required=False)
+    page = serializers.IntegerField(min_value=1, max_value=100000, default=1)
+    pageSize = serializers.IntegerField(min_value=1, max_value=200, default=50)
+
+
+ChangeHistoryQueryIn._declared_fields['from'] = iso_date(required=False)
+ChangeHistoryQueryIn._declared_fields['to'] = iso_date(required=False)
+
+
+class ChangeRequestsQueryIn(ChangeHistoryQueryIn):
+    """The change requests register: the history's filters and the request status (default pending)."""
+    status = choice(REQUEST_STATUSES, required=False)
 
 
 # ---------------------------------------------------------------- profile sections (profile.ts)

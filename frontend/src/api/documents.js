@@ -26,6 +26,8 @@ export const documents = {
   placeholders: () => get('/documents/placeholders'),
   letterSettings: () => get('/documents/letter-settings'),
   saveLetterSettings: (b) => put('/documents/letter-settings', b),
+  customPlaceholders: () => get('/documents/custom-placeholders'),
+  saveCustomPlaceholders: (items) => put('/documents/custom-placeholders', { items }),
   templates: () => get('/documents/templates'),
   createTemplate: (b) => post('/documents/templates', b),
   updateTemplate: (id, b) => patch(`/documents/templates/${id}`, b),
@@ -35,6 +37,10 @@ export const documents = {
   letters: (q) => get('/documents/letters', q),
   letterUrl: (id) => `/api/v1/documents/letters/${id}/html`,
   voidLetter: (id, reason) => post(`/documents/letters/${id}/void`, { reason }),
+  // The event letter queue (EV-17).
+  eventLetters: (q) => get('/documents/event-letters', q),
+  issueEventLetter: (eventId, b) => post(`/documents/event-letters/${eventId}/issue`, b),
+  markEventLettersProcessed: (ids) => post('/documents/event-letters/mark-processed', { ids }),
 
   requestLetter: (b) => post('/documents/letter-requests', b),
   requests: (q) => get('/documents/letter-requests', q),

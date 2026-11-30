@@ -6,7 +6,9 @@ What every payroll report shares (docs/rigo-parity/09-payroll-reports.md PR-11, 
   placement, so a report reprinted after a transfer still puts each person where they were paid (`scoped`);
 - the names of those saved placements for display (`slip_placements`);
 - the BS months and fiscal years that have locked payslips, for the pickers (`report_periods`), and the values the
-  filter selects offer (`filter_options`).
+  filter selects offer (`filter_options`);
+- for the leave encashment and settlement reports (PR-6, PR-8), which read people rather than payslips, the branch and
+  department choice of the HR reports (`ScopeIn`, `scope_filter`).
 
 A payslip calculated before placements were kept has no saved placement: it falls back to the person's assignment on
 the last day of its period, which is what such a payslip was paid under unless a change was back-dated later.
@@ -16,6 +18,7 @@ from __future__ import annotations
 from datetime import date
 
 from django.db.models import Exists, F, OuterRef, Q
+from rest_framework import serializers
 
 from engines.bs_calendar import BS_MONTH_NAMES_EN, bs_month_bounds, fiscal_year
 
@@ -205,3 +208,55 @@ def filter_options(user: AuthUser) -> dict:
                        WorkerCategory.objects.for_company(company_id).order_by('name_en').values_list('id', 'name_en')],
         'levels': distinct('job_level'), 'banks': distinct('bank_code'), 'units': distinct('business_unit'),
     }
+
+
+class ScopeIn(serializers.Serializer):
+    """The filter fields these reports accept: branch and department (scope_filter), and the other shared report
+    filters (PR-11: people_on for a date, beyond_placement for payslips)."""
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    workerCategoryId = serializers.UUIDField(required=False)
+    jobLevel = serializers.CharField(max_length=80, required=False)
+    bank = serializers.CharField(max_length=80, required=False)
+    businessUnit = serializers.CharField(max_length=80, required=False)
+    population = serializers.ChoiceField(('all', 'active', 'retired'), default='all')
+    employeeId = serializers.UUIDField(required=False)
+
+
+def scope_filter(company_id: str, q: dict, *, ref: str = 'employee_id', on=None, period=None) -> Q:
+    """Rows whose employee is in the chosen branch and department on `on` (or at any time in `period`); every row when
+    nothing is chosen."""
+    from empora.reports.service import placed_in
+    picked = {k: str(q[k]) for k in ('branchId', 'orgUnitId') if q.get(k)}
+    return placed_in(company_id, picked, ref=ref, on=on, period=period)
+
+
+def people_on(company_id: str, qy: dict, on) -> Q:
+    """The shared report filters (PR-11) for a report about people on a date (no payslip): their assignment that day.
+    Rows reach their employee through `employee_id` / `employee__`."""
+    q = Q()
+    if qy.get('employeeId'):
+        q &= Q(employee_id=qy['employeeId'])
+    a = EmployeeAssignment.objects.filter(employee_id=OuterRef('employee_id'), valid__contains=on)
+    placed = False
+    if qy.get('branchId'):
+        a, placed = a.filter(branch_id=qy['branchId']), True
+    if qy.get('orgUnitId'):
+        a, placed = a.filter(org_unit_id__in=subtree(company_id, qy['orgUnitId'])), True
+    if qy.get('workerCategoryId'):
+        a, placed = a.filter(worker_category_id=qy['workerCategoryId']), True
+    if placed:
+        q &= Q(Exists(a))
+    if qy.get('jobLevel'):
+        q &= Q(employee__job_level__iexact=qy['jobLevel'])
+    if qy.get('bank'):
+        q &= Q(employee__bank_code__iexact=qy['bank'])
+    if qy.get('businessUnit'):
+        q &= Q(employee__business_unit__iexact=qy['businessUnit'])
+    return q & population_q(qy.get('population') or 'all', on)
+
+
+def beyond_placement(company_id: str, slips, q: dict, to_ad):
+    """Payslips narrowed by the shared report filters (PR-11) other than branch and department, for the reports that
+    place people with scope_filter."""
+    return scoped(company_id, slips, {k: v for k, v in q.items() if k not in ('branchId', 'orgUnitId')}, to_ad=to_ad)

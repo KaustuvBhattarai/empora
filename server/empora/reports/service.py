@@ -245,27 +245,32 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
                           ('half_days', 'Half days')), out, f"late-early-{q['from']}_{q['to']}")
 
     if name == 'leave-balances':
-        # Balance per employee and type; liability = balance x daily basic for encashable types.
+        # Balance per employee and type; liability = what leaving today would pay for it, by the one encashment rule of
+        # the final settlement and the payroll liability (PR-6, B23): the days the type's separation cap allows x
+        # basic / the company's encashment divisor.
+        from engines.payroll.encashment import encashment_amount
+        from empora.leave.encashment import CAP_FIELDS, caps, exit_days
+        from empora.payroll.leave_reports import divisor_on
         _require(user, 'hr')
         q = _q(PlacedQuery, query)
         people = list(Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE)
                       .filter(placed_in(cid, q, ref='pk', on=today)).order_by('emp_code')
                       .values('id', 'emp_code', 'name_en'))
         types = list(LeaveType.objects.for_company(cid).exclude(accrual_basis=LeaveType.AccrualBasis.NONE)
-                     .order_by('sort_order', 'code').values('id', 'code', 'encashable'))
+                     .order_by('sort_order', 'code').values('id', 'code', *CAP_FIELDS))
         balance = {(r['employee_id'], r['leave_type_id']): r['n'] for r in LeaveLedger.objects.for_company(cid)
                    .values('employee_id', 'leave_type_id').annotate(n=Sum('delta_days'))}
         basic = dict(SalaryAssignment.objects.for_company(cid).filter(valid__contains=today)
                      .annotate(basic=KT('base_amounts__BASIC')).values_list('employee_id', 'basic'))
-        month = BsCalendar.objects.filter(ad_date=today).values('bs_year', 'bs_month').first()
-        n = BsCalendar.objects.filter(**month).count() if month else 0
-        days_in_month = n or 30
+        divisor = divisor_on(cid, today.isoformat())
         out = []
         for e in people:
-            pay = float(basic[e['id']]) if basic.get(e['id']) else None
+            pay = basic.get(e['id']) or None
             for t in types:
-                b = Decimal(balance.get((e['id'], t['id'])) or 0).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-                liability = to_fixed((pay / days_in_month) * float(b), 2) if t['encashable'] and pay is not None else ''
+                raw = Decimal(balance.get((e['id'], t['id'])) or 0)
+                b = raw.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+                days = exit_days(raw, caps(t))
+                liability = to_fixed(encashment_amount(days, pay, divisor), 2) if days is not None and pay is not None else ''
                 out.append({'emp_code': e['emp_code'], 'name_en': e['name_en'], 'leave_type': t['code'], 'balance': str(b),
                             'encashable': t['encashable'], 'liability_npr': liability})
         return Table(cols(('emp_code', 'Emp code'), ('name_en', 'Name'), ('leave_type', 'Leave type'), ('balance', 'Balance (days)'),

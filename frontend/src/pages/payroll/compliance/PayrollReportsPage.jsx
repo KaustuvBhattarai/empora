@@ -22,10 +22,12 @@ import {
   IconTableColumn,
   IconTransfer,
   IconBeach,
+  IconCash,
+  IconDoorExit,
 } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { payroll as payApi } from '../../../api';
+import { leave as leaveApi, payroll as payApi } from '../../../api';
 import { compliance } from '../../../api/compliance';
 import { DateField } from '../../../components/BsDatePicker';
 import { EmployeePicker } from '../../../components/EmployeePicker';
@@ -82,6 +84,8 @@ const ICONS = {
   'annual-tax': IconBuildingBank,
   'remote-area-employees': IconMapPin,
   'leave-liability': IconBeach,
+  'leave-encashments': IconCash,
+  settlements: IconDoorExit,
   'fixed-tax': IconReceiptTax,
   'employee-tax': IconReceiptTax,
   certificates: IconFileCertificate,
@@ -225,9 +229,18 @@ function FixedTaxReport() {
   );
 }
 
+/** Encashable leave types, for the report pickers. */
+function useLeaveTypes() {
+  const q = useQuery(() => leaveApi.types(), []);
+  const list = Array.isArray(q.data) ? q.data : (q.data?.types ?? []);
+  return list.filter((t) => t.encashable).map((t) => ({ value: t.id, label: t.name_en }));
+}
+
 function LiabilityReport({ ctx }) {
   const [asOf, setAsOf] = useState(todayNpt());
-  const params = { asOf, ...ctx.q };
+  const [leaveTypeId, setLeaveTypeId] = useState(null);
+  const types = useLeaveTypes();
+  const params = { asOf, ...(leaveTypeId ? { leaveTypeId } : {}), ...ctx.q };
   const key = JSON.stringify(params);
   const q = useQuery(() => compliance.leaveLiability(params), [key]);
   // A department's total shows that department's rows; the total shows everyone (audit 03 §4.2 #25).
@@ -237,12 +250,22 @@ function LiabilityReport({ ctx }) {
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <PayrollReportFilters {...ctx}>
           <DateField label="As of" value={asOf} onChange={(v) => v && setAsOf(v)} w={170} />
+          <Select
+            label="Leave"
+            placeholder="All encashable leave"
+            clearable
+            data={types}
+            value={leaveTypeId}
+            onChange={setLeaveTypeId}
+            w={200}
+          />
         </PayrollReportFilters>
         <DownloadButton onClick={() => compliance.reportCsv('leave-liability', params, `leave-liability-${asOf}.csv`)} />
       </Group>
       <Text size="sm" c="dimmed">
-        What unused encashable leave would cost if paid out: balance × basic salary ÷ {q.data?.divisor ?? 'the encashment divisor'} days
-        (Payroll settings).
+        What unused encashable leave would cost: days × basic salary ÷ {q.data?.divisor ?? 'the encashment divisor'} (Payroll settings).
+        Year end pays what the leave rules encash then, after carry forward; on exit pays up to the limit on leaving. A dash means the leave
+        is not paid out at year end. Overdrawn balances are recovered, so they count against the total.
       </Text>
       {q.error ? <Failed error={q.error} /> : null}
       {q.data ? (
@@ -250,17 +273,23 @@ function LiabilityReport({ ctx }) {
           stats={[
             {
               key: 't',
-              label: 'Total liability',
+              label: 'On exit',
               value: fmtMoney(q.data.total, { decimals: 0 }),
-              help: 'What all encashable leave balances would cost if paid out on this date. Click to show every department.',
+              help: 'What all encashable leave would cost if everyone left on this date. Click to show every department.',
               onClick: () => setDept(null),
               active: dept === null,
             },
-            ...q.data.byDepartment.slice(0, 3).map((d) => ({
+            {
+              key: 'ye',
+              label: 'At year end',
+              value: fmtMoney(q.data.totalYearEnd, { decimals: 0 }),
+              help: 'What the year-end encashment would pay for these balances.',
+            },
+            ...q.data.byDepartment.slice(0, 2).map((d) => ({
               key: d.department,
               label: d.department,
               value: fmtMoney(d.amount, { decimals: 0 }),
-              help: `The liability for ${d.department}. Click to show only its balances.`,
+              help: `On exit, for ${d.department}. Click to show only its balances.`,
               onClick: () => setDept(dept === d.department ? null : d.department),
               active: dept === d.department,
             })),
@@ -270,20 +299,105 @@ function LiabilityReport({ ctx }) {
       {q.data ? (
         <ReportTable
           empty="No encashable leave balances"
+          blank="—"
           result={{
             columns: [
-              { key: 'empCode', header: 'Code' },
               { key: 'name', header: 'Name' },
+              { key: 'empCode', header: 'Code' },
               { key: 'department', header: 'Department' },
-              { key: 'leaveType', header: 'Leave type' },
-              { key: 'balance', header: 'Days' },
-              { key: 'dailyRate', header: 'Daily rate' },
-              { key: 'amount', header: 'Amount' },
+              { key: 'leaveType', header: 'Leave' },
+              { key: 'salary', header: 'Salary for leave encashment' },
+              { key: 'balanceDays', header: 'Balance' },
+              { key: 'yearEndDays', header: 'Encashable days (year end)' },
+              { key: 'exitDays', header: 'Encashable days (on exit)' },
+              { key: 'yearEndAmount', header: 'Estimated pay (year end)' },
+              { key: 'exitAmount', header: 'Estimated pay (on exit)' },
             ],
-            rows: dept === null ? q.data.rows : q.data.rows.filter((r) => r.department === dept),
+            rows: (dept === null ? q.data.rows : q.data.rows.filter((r) => r.department === dept)).map((r) => ({
+              ...r,
+              balanceDays: r.balance,
+            })),
           }}
         />
       ) : null}
+    </Stack>
+  );
+}
+
+const ym = (m) => `${m.year}-${String(m.month).padStart(2, '0')}`;
+
+/** RigoHR's Retirement Settlement Sheet (PR-8): every final settlement locked in a range of pay months. */
+function SettlementsReport({ ctx }) {
+  const query = ctx.range ? { from: ym(ctx.range.from), to: ym(ctx.range.to), ...ctx.q } : null;
+  const key = JSON.stringify(query);
+  const q = useQuery(() => (query ? compliance.settlements(query) : Promise.resolve(null)), [key]);
+  return (
+    <Stack>
+      <Group justify="space-between" align="flex-end" wrap="wrap">
+        <PayrollReportFilters {...ctx} />
+        <DownloadButton disabled={!query} onClick={() => compliance.settlementsCsv(query)} />
+      </Group>
+      <Text size="sm" c="dimmed">
+        Final settlements of people who left, from locked settlement runs, newest exit first. Leave encashment on exit matches the Leave
+        Encashment Details report; a loan the settlement could not recover in full is flagged. Open a row for its payslip. The CSV has full
+        account numbers.
+      </Text>
+      {q.error ? (
+        <Failed error={q.error} />
+      ) : (
+        <ReportTable
+          result={q.data}
+          blank="—"
+          empty="No final settlements locked in these months"
+          onRow={(r) => r.payslipId && window.open(`/me/payslips/${r.payslipId}`, '_blank', 'noopener')}
+        />
+      )}
+    </Stack>
+  );
+}
+
+const BS_MONTHS = ['Shrawan', 'Bhadra', 'Ashwin', 'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra', 'Baisakh', 'Jestha', 'Ashadh'];
+
+/** RigoHR's Leave Encashment Details: what locked settlements paid for leave, per type, in a fiscal year. */
+function EncashedReport({ ctx }) {
+  const [month, setMonth] = useState(null);
+  const [leaveTypeId, setLeaveTypeId] = useState(null);
+  const types = useLeaveTypes();
+  // Months run Shrawan (4) to Ashadh (3) of the next BS year.
+  const pick = month ? Number(month) : null;
+  const query =
+    ctx.fy == null
+      ? null
+      : {
+          bsYear: pick && pick < 4 ? ctx.fy + 1 : ctx.fy,
+          ...(pick ? { bsMonth: pick } : {}),
+          ...(leaveTypeId ? { leaveTypeId } : {}),
+          ...ctx.q,
+        };
+  const key = JSON.stringify(query);
+  const q = useQuery(() => (query ? compliance.leaveEncashments(query) : Promise.resolve(null)), [key]);
+  const monthOptions = BS_MONTHS.map((label, i) => ({ value: String(((i + 3) % 12) + 1), label }));
+  return (
+    <Stack>
+      <Group justify="space-between" align="flex-end" wrap="wrap">
+        <PayrollReportFilters {...ctx}>
+          <Select label="Payment month" placeholder="Whole year" clearable data={monthOptions} value={month} onChange={setMonth} w={170} />
+          <Select
+            label="Leave"
+            placeholder="All encashable leave"
+            clearable
+            data={types}
+            value={leaveTypeId}
+            onChange={setLeaveTypeId}
+            w={200}
+          />
+        </PayrollReportFilters>
+        <DownloadButton disabled={!query} onClick={() => compliance.leaveEncashmentsCsv(query)} />
+      </Group>
+      <Text size="sm" c="dimmed">
+        Leave paid out by locked final settlements, per leave type. The amounts add up to each payslip's leave encashment line.
+      </Text>
+      {q.error ? <Failed error={q.error} /> : <ReportTable result={q.data} empty="No leave encashed in this period" />}
     </Stack>
   );
 }
@@ -554,6 +668,8 @@ const BODIES = {
   'pay-variance': (ctx) => <VarianceReport ctx={ctx} />,
   'pay-trend-analysis': (ctx) => <PayTrendReport ctx={ctx} />,
   'leave-liability': (ctx) => <LiabilityReport ctx={ctx} />,
+  'leave-encashments': (ctx) => <EncashedReport ctx={ctx} />,
+  settlements: (ctx) => <SettlementsReport ctx={ctx} />,
   'annual-tax': (ctx) => <AnnualReport ctx={ctx} />,
   'fixed-tax': () => <FixedTaxReport />,
   'employee-tax': (ctx) => <EmployeeTax ctx={ctx} />,

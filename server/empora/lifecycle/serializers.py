@@ -9,8 +9,8 @@ from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
 from empora.core.validation import IsoDateField, MoneyField
-from empora.db.models import (Asset, AssetAssignment, EmployeeExit, EmployeeVehicle, ExitInterviewQuestion, LifecycleCase,
-                              LifecycleTask, ProbationReview)
+from empora.db.models import (Asset, AssetAssignment, EmployeeAssignment, EmployeeExit, EmployeeVehicle, ExitInterviewQuestion,
+                              LifecycleCase, LifecycleTask, ProbationReview)
 from empora.people.serializers import PatternField, nullish_text, raw_text, text
 
 ASSIGNEES = tuple(LifecycleTask.AssigneeType.values)
@@ -143,6 +143,57 @@ class RecordExitIn(serializers.Serializer):
     reasonCategory = nullish_text(60)
     reason = nullish_text(2000)
     templateId = _nullish_uuid()
+    # RigoHR's separation flags (EV-5).
+    doNotProcessPay = serializers.BooleanField(default=False)
+    withoutSettlement = serializers.BooleanField(default=False)
+    flagsNote = nullish_text(500)
+
+
+EXIT_TABS = ('open', 'left', 'declined', 'rehired')
+EXIT_STAGES = ('pending', 'accepted', 'overdue')
+EXIT_WHEN = ('future', 'current', 'past')
+
+
+class ExitsQueryIn(serializers.Serializer):
+    """The exits list's filters (EV-10), as RigoHR's Employees Set to Separate and Employee Separation screens: the tab,
+    a stage of the in-progress tab, the last working day against the current pay period (future, current or past) or
+    between two dates, a name or code, and the place (branch, department with the units below it, level)."""
+    status = serializers.ChoiceField((*EmployeeExit.Status.values, 'open'), required=False)
+    tab = serializers.ChoiceField(EXIT_TABS, required=False)
+    stage = serializers.ChoiceField(EXIT_STAGES, required=False)
+    when = serializers.ChoiceField(EXIT_WHEN, required=False)
+    search = text(100, required=False)
+    lwdFrom = IsoDateField(required=False)
+    lwdTo = IsoDateField(required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    level = text(80, required=False)
+    page = serializers.IntegerField(min_value=1, max_value=100000, default=1)
+    pageSize = serializers.IntegerField(min_value=1, max_value=200, default=50)
+
+
+class ExitFactsIn(serializers.Serializer):
+    """The facts the Record exit form shows (EV-10): the employee, and the last working day once one is chosen."""
+    employeeId = serializers.UUIDField()
+    on = IsoDateField(required=False)
+
+
+class RehireIn(serializers.Serializer):
+    """RigoHR's Re-Hire form (EV-11): Appointment (rehire date, letter number and date) and Job Placement (level, job
+    title, job status, branch, department, location). Manager, employment type and grade are Empora's own extras."""
+    rehireDate = IsoDateField()
+    letterNumber = nullish_text(60)
+    letterDate = _nullish_date()
+    jobLevel = text(80)
+    designationId = serializers.UUIDField()
+    workerCategoryId = _nullish_uuid()
+    branchId = serializers.UUIDField()
+    orgUnitId = serializers.UUIDField()
+    workLocation = nullish_text(120)
+    managerId = _nullish_uuid()
+    employmentType = serializers.ChoiceField(tuple(EmployeeAssignment.EmploymentType.values), required=False, allow_null=True)
+    grade = nullish_text(40)
+    note = nullish_text(1000)
 
 
 class UpdateExitIn(serializers.Serializer):
@@ -150,6 +201,9 @@ class UpdateExitIn(serializers.Serializer):
     voluntary = serializers.BooleanField(required=False)
     reasonCategory = nullish_text(60)
     reason = nullish_text(2000)
+    doNotProcessPay = serializers.BooleanField(required=False)
+    withoutSettlement = serializers.BooleanField(required=False)
+    flagsNote = nullish_text(500)
 
 
 class CancelExitIn(serializers.Serializer):

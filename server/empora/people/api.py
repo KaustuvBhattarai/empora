@@ -16,9 +16,13 @@ from rest_framework.views import APIView
 from empora.core.api import SameOriginAuthentication
 from empora.files.store import stored_file_response
 
+from . import change_register
+from . import events as events_mod
 from . import job_descriptions as jd
+from . import mass_events
 from . import service as svc
-from .serializers import AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, MyTeamQuery, PolicyIn, UnitIn
+from .serializers import (AvatarIn, BranchIn, ChangeHistoryQueryIn, ChangeIn, ChangeRequestsQueryIn, DesignationIn, DirectoryQuery,
+                          EventsQueryIn, MyTeamQuery, PolicyIn, UnitIn)
 
 OK = {'ok': True}
 _REVEAL = OpenApiParameter('reveal', str, required=False, description="'1' shows encrypted numbers in full (HR, audited)")
@@ -208,10 +212,24 @@ class MyAvatarView(ApiView):
 # ---------------------------------------------------------------- change requests (HR; the employee may read their own)
 
 class ChangeRequestsView(ApiView):
-    @extend_schema(operation_id='people_requests', parameters=[OpenApiParameter('status', str, required=False)], responses=dict)
+    @extend_schema(operation_id='people_requests', parameters=[ChangeRequestsQueryIn], responses=dict)
     def get(self, request):
-        """?status=pending|approved|rejected|cancelled|all (default pending)."""
-        return Response({'requests': svc.change_requests(request.user, request.query_params.get('status') or 'pending')})
+        """?status=pending|approved|rejected|cancelled|all (default pending), view=general|critical, the filters and a page
+        (EV-8)."""
+        return Response(change_register.change_requests(request.user, _query(request)))
+
+
+class FieldHistoryView(ApiView):
+    @extend_schema(operation_id='people_field_history', parameters=[ChangeHistoryQueryIn], responses=dict)
+    def get(self, request):
+        """Every recorded change of every employee's record (EV-8)."""
+        return Response(change_register.field_history(request.user, _query(request)))
+
+
+class FieldHistoryCsvView(ApiView):
+    @extend_schema(operation_id='people_field_history_csv', parameters=[ChangeHistoryQueryIn], responses={(200, 'text/csv'): str})
+    def get(self, request):
+        return change_register.field_history_csv(request.user, _query(request))
 
 
 class ChangeRequestView(ApiView):
@@ -258,6 +276,82 @@ class MyProxiedView(ApiView):
         """The people the signed-in person may file requests for today, with what they may file."""
         from .proxies import proxied
         return Response(proxied(request.user))
+
+
+# ---------------------------------------------------------------- employee events register (EV-9)
+
+def _query(request) -> dict:
+    return {k: v for k, v in request.query_params.dict().items() if v != ''}
+
+
+class EventsView(ApiView):
+    @extend_schema(operation_id='people_events', parameters=[EventsQueryIn], responses=dict)
+    def get(self, request):
+        return Response(events_mod.events(request.user, _query(request)))
+
+
+class EventsCsvView(ApiView):
+    @extend_schema(operation_id='people_events_csv', parameters=[EventsQueryIn], responses={(200, 'text/csv'): str})
+    def get(self, request):
+        return events_mod.events_csv(request.user, _query(request))
+
+
+class EventFileView(ApiView):
+    @extend_schema(operation_id='people_event_file', parameters=[OpenApiParameter('download', str, required=False)],
+                   responses={(200, 'application/octet-stream'): bytes})
+    def get(self, request, id):
+        return stored_file_response(events_mod.event_file(request.user, id), download=request.query_params.get('download') == '1')
+
+
+class CareerBatchesView(ApiView):
+    @extend_schema(operation_id='people_career_batches', parameters=[OpenApiParameter('status', str, required=False)],
+                   responses=dict)
+    def get(self, request):
+        return Response(mass_events.list_batches(request.user, request.query_params.dict()))
+
+    @extend_schema(operation_id='people_career_batch_create', request=dict, responses={201: dict})
+    def post(self, request):
+        return _created(mass_events.create_batch(request.user, request.data))
+
+
+class CareerBatchTemplateView(ApiView):
+    @extend_schema(operation_id='people_career_batch_template', parameters=[OpenApiParameter('kind', str)],
+                   responses={(200, 'text/csv'): str})
+    def get(self, request):
+        return mass_events.template_csv(request.user, request.query_params.get('kind', ''))
+
+
+class CareerBatchView(ApiView):
+    @extend_schema(operation_id='people_career_batch', responses=dict)
+    def get(self, request, id):
+        return Response(mass_events.batch(request.user, id))
+
+    @extend_schema(operation_id='people_career_batch_update', request=dict, responses=dict)
+    def put(self, request, id):
+        return Response(mass_events.update_batch(request.user, id, request.data))
+
+
+class CareerBatchSubmitView(ApiView):
+    @extend_schema(operation_id='people_career_batch_submit', request=None, responses=dict)
+    def post(self, request, id):
+        return Response(mass_events.submit(request.user, id))
+
+
+class CareerBatchCancelView(ApiView):
+    @extend_schema(operation_id='people_career_batch_cancel', request=dict, responses=dict)
+    def post(self, request, id):
+        return Response(mass_events.cancel(request.user, id, request.data))
+
+
+class CareerBatchRowsCsvView(ApiView):
+    @extend_schema(operation_id='people_career_batch_rows_csv', request=dict, responses=dict)
+    def post(self, request, id):
+        """The CSV as text/csv or {"csv": "..."}."""
+        if (request.content_type or '').startswith('text/'):
+            body = {'csv': request.body.decode('utf-8-sig', errors='replace')}
+        else:
+            body = request.data
+        return Response(mass_events.upload_rows(request.user, id, body))
 
 
 # ---------------------------------------------------------------- one person

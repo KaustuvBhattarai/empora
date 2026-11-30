@@ -15,6 +15,7 @@ from empora.core.api import FeatureEnabled, HasRole, IsSignedIn, SameOriginAuthe
 from empora.files.store import stored_file_response
 
 from . import serializers as s
+from . import event_letters as event_letters_service
 from . import services
 from .views import letter_response
 
@@ -119,7 +120,19 @@ def verify(request, doc_id):
 @authentication_classes(AUTH)
 @permission_classes(HR)
 def placeholders(request):
-    return Response({'placeholders': services.placeholders(request.user)})
+    return Response(services.placeholders(request.user))
+
+
+@extend_schema(methods=['GET'], responses=dict)
+@extend_schema(methods=['PUT'], request=s.CustomPlaceholdersIn, responses=dict)
+@api_view(['GET', 'PUT'])
+@authentication_classes(AUTH)
+@permission_classes(HR)
+def custom_placeholders(request):
+    """RigoHR's Custom Placeholders (EV-18): the company's fixed letter values."""
+    if request.method == 'PUT':
+        return Response(services.save_custom_placeholders(request.user, request.data))
+    return Response(services.get_custom_placeholders(request.user))
 
 
 @extend_schema(methods=['GET'], responses=dict)
@@ -170,7 +183,36 @@ def template_preview(request):
 def letters(request):
     if request.method == 'POST':
         return _created(services.issue_letter(request.user, request.data))
-    return Response({'letters': services.list_letters(request.user, _query(request))})
+    out = {'letters': services.list_letters(request.user, _query(request))}
+    if services.is_hr(request.user):
+        # The letter log's Issued by filter (EV-17).
+        out['issuers'] = services.letter_issuers(services.company_id_of(request.user))
+    return Response(out)
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(HR)
+def event_letters(request):
+    """RigoHR's Employee Event Letters (EV-17)."""
+    return Response(event_letters_service.event_letters(request.user, _query(request)))
+
+
+@extend_schema(request=s.EventLetterIssueIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(HR)
+def event_letter_issue(request, event_id):
+    return _created(event_letters_service.issue_event_letter(request.user, event_id, request.data))
+
+
+@extend_schema(request=s.MarkProcessedIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(HR)
+def event_letters_processed(request):
+    return Response(event_letters_service.mark_processed(request.user, request.data))
 
 
 @extend_schema(responses={(200, 'text/html'): str})

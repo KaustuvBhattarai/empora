@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from ._js import js_get, js_member, js_mod, js_truthy, nullish
+from .encashment import encashment_amount
 from .formula import EvalEnv, FormulaError, evaluate_formula, formula_references
 from .numeric import (
     UNDEFINED, ZERO, D, Decimal, dmax, dmin, dsum, engine_context, is_neg, js_num_str, js_str, max0, paisa, rupee,
@@ -36,6 +37,8 @@ ONE_TIME_BUILTIN = frozenset({'OT', 'FESTIVAL', 'LEAVE_ENCASH'})
 RETIREMENT_CODES = ('SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT')
 # What a rate head's units are (PS-21).
 RATE_UNIT = {'unit': 'units', 'day': 'days', 'hour': 'h'}
+# Heads a settlement review cannot set (totals, and loans, which the review splits per loan instead).
+NO_OVERRIDE = frozenset({'GROSS', 'TAXABLE', 'LOAN'})
 
 
 class PayrollError(Exception):
@@ -360,6 +363,9 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
 
     # Basic pay inside an arrears line (service input; absent in the recorded cases): statutory shares are due on it too.
     arrears_basic = D(nullish(extras.get('arrearsBasic'), 0))
+    # A settlement review's final amounts per head ({code: {'amount', 'note'}}, EV-6): the head pays the final amount
+    # instead of the calculated one, and its basis keeps both.
+    head_overrides: dict[str, Any] = {k: v for k, v in (nullish(extras.get('headOverrides'), {}) or {}).items() if k not in NO_OVERRIDE}
 
     def with_inputs(c: ComponentDef, b: tuple[Decimal, dict[str, Any], str] | None) -> tuple[Decimal, dict[str, Any], str] | None:
         """A one-time input on OT, FESTIVAL or LEAVE_ENCASH is added to the computed amount instead of being dropped."""
@@ -580,7 +586,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                         f'{_fx(days)} days × day wage {_fx(paisa(day_wage))} = {_fx(amt)} (Sec 49(2))')
             divisor = nullish(extras.get('leaveEncashDivisor'), period['daysInMonth'])
             last = D(extras['lastBasic']) if 'lastBasic' in extras else basic_full
-            amt = paisa(days * last / D(divisor))
+            amt = encashment_amount(days, last, divisor)
             return (amt, {'days': _fx(days), 'lastBasic': _fx(last), 'divisor': divisor},
                     f'{_fx(days)} days × last basic {_fx(last)} ÷ {js_num_str(divisor)} = {_fx(amt)} (Sec 49(2))')
         if code == 'SSF_EE':
@@ -743,6 +749,8 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 text = f"{c['formula']} = {_fx(paisa(amount))}"
             elif code in BUILTIN or code in loan_codes:
                 b = builtin(c)
+                if b is None and code in head_overrides:
+                    b = (ZERO, {}, None)
                 if b is None:
                     set_var(code, ZERO)
                     amounts[code] = ZERO
@@ -816,6 +824,13 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 amount = amount - cut
                 basis = {**basis, 'penalty': {'days': _fx(penalty_days), 'basisDays': penalty_basis, 'amount': _fx(paisa(cut))}}
                 text = f"{text}; less {_fx(penalty_days)} penalty day(s) = {_fx(paisa(amount))}"
+            if code in head_overrides:
+                ov = head_overrides[code]
+                final = D(ov['amount'])
+                basis = {**basis, 'override': {'calculated': _fx(paisa(amount)), 'final': _fx(final), 'note': ov.get('note')}}
+                text = (f"{text or c['nameEn']}; set to {_fx(final)} in the settlement review"
+                        + (f" ({ov['note']})" if ov.get('note') else ''))
+                amount = final
             # A reversal or recovery line (an earning whose component allows negative amounts) stays negative, so it
             # reduces gross and taxable pay; any other negative amount is a mistake and is dropped with a flag.
             if is_neg(amount) and c['type'] != 'statistical' and not (c['type'] == 'earning' and js_truthy(c.get('allowNegative'))):

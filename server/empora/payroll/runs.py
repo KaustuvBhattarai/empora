@@ -6,7 +6,6 @@ the ACTIVE company id and reads only that company's rows.
 from __future__ import annotations
 
 import json
-import math
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 from typing import Any
@@ -19,6 +18,7 @@ from django.db.models.functions import Coalesce, Greatest, Now
 
 from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of
 from engines.payroll import PayrollError, compute_payslip
+from engines.payroll.encashment import encashment_divisor
 from engines.payroll.formula import FormulaError
 from engines.payroll.numeric import ENGINE_CONTEXT, D, dmin, to_dp, to_fixed
 from engines.payroll.tax import sst_part
@@ -38,7 +38,7 @@ from empora.notifications.service import notify, user_id_for_employee
 from . import arrears as arrears_mod
 from . import deferrals
 from . import (calc_errors, completeness, donations, education_fee, medical, pay_events, pay_heads, pay_profile, pay_stops,
-               period_order, run_steps, salary_attendance, settlement, ssf_additional)
+               period_order, run_steps, salary_attendance, separation, settlement, ssf_additional)
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .lop import lop_detail_in
@@ -292,6 +292,10 @@ def active_employees(company_id: str, p: dict, run: dict) -> list[dict]:
         settled = settlement.settled_employee_ids(company_id, p['start_ad'], p['end_ad'])
         if settled:
             qs = qs.exclude(pk__in=[as_uuid(i) for i in settled])
+        # RigoHR's "Do not process pay" on a separation: left out from the separation month (EV-5).
+        held = separation.not_processed(company_id, p['start_ad'], p['end_ad'])
+        if held:
+            qs = qs.exclude(pk__in=[as_uuid(i) for i in held])
     out = []
     for e in qs:
         row = {k: getattr(e, k) for k in EMPLOYEE_FIELDS}
@@ -459,6 +463,13 @@ def preflight(company_id: str, run: dict) -> dict:
             codes = list(Employee.objects.filter(pk__in=[as_uuid(i) for i in settled]).order_by('emp_code').values_list('emp_code', flat=True))
             warnings.append({'code': 'settled_leavers', 'count': len(codes), 'employees': codes,
                              'message': 'Leavers paid by their final settlement are not in this run'})
+        held = separation.not_processed(company_id, p['start_ad'], p['end_ad'])
+        if held:
+            codes = list(Employee.objects.for_company(company_id).filter(pk__in=[as_uuid(i) for i in held]).order_by('emp_code')
+                         .values_list('emp_code', flat=True))
+            warnings.append({'code': 'separation_pay_not_processed', 'count': len(codes), 'employees': codes,
+                             'message': 'Separations set to "Do not process pay": these people are not in this run. Their '
+                                        'final settlement pays the month, unless the exit is without settlement'})
     if run['run_type'] == RunType.ARREARS:
         _arrears_checks(company_id, run, blockers, warnings)
     if run['run_type'] in OT_RUNS:
@@ -705,14 +716,6 @@ def months_between(from_ad: str, to_ad: str) -> int:
     return max(0, round_half_up(_days_between(from_ad, to_ad) / 30.44))
 
 
-def _setting_number(v: Any) -> float:
-    """A number typed into a setting (NaN for text that is not a number, 0 for blank)."""
-    try:
-        return float(str(v).strip()) if str(v).strip() else 0.0
-    except ValueError:
-        return math.nan
-
-
 def compute_run(company_id: str, run_id: str, actor_id: str, override: dict | None = None) -> dict:
     run = get_run(company_id, run_id)
     if run['status'] not in COMPUTABLE:
@@ -930,6 +933,19 @@ def retirement_options(emp: dict) -> dict:
         out.update(ssfPayToEmployee=True, regime='none')
     if emp.get('pf_method') in ('fixed', 'percent') and emp.get('pf_value') is not None:
         out.update(pfMethod=emp['pf_method'], pfValue=str(emp['pf_value']), pfBaseCodes=list(emp.get('pf_base_codes') or ['BASIC']))
+    return out
+
+
+def _reviewed_loans(loans: list[dict], decided: dict) -> list[dict]:
+    """The loans a settlement recovers after the review: a loan HR split recovers only its payroll part (none when 0)."""
+    out = []
+    for ln in loans:
+        if ln['id'] in decided:
+            take = min(D(ln['remaining']), D(decided[ln['id']] or 0))
+            if take <= 0:
+                continue
+            ln = {**ln, 'remaining': fx(take)}
+        out.append(ln)
     return out
 
 
@@ -1185,10 +1201,22 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             mx = matrix.get(str(emp['id'])) or {}
             base = {**emp['assignment']['base_amounts'], **{c: mx[c] for c in emp['assignment'].get('matrix_codes') or [] if c in mx}}
             balances: list[dict] = []
+            review = None
             if is_final:
+                # The exit's settlement review (EV-6): the leave days, loan recoveries, other recoveries and head
+                # amounts HR decided; without one, all encashable leave is paid and every loan recovered in full.
+                from empora.lifecycle import settlement_review
+                review = settlement_review.for_run(company_id, emp['id'])
+                if review:
+                    loan_inputs = _reviewed_loans(loan_inputs, review['loans'])
+                    if review['recoveries']:
+                        inputs.extend(review['recoveries'])
+                        components = settlement_review.with_recovery_component(company_id, components)
+                    if review['heads']:
+                        extras['headOverrides'] = review['heads']
                 # Encashable leave per type at the time of calculation; the lock debits exactly these days (net of any
                 # overdrawn type, as the amount paid is).
-                balances = settlement.leave_balances(emp['id'])
+                balances = settlement.leave_balances(emp['id'], review['leave'] if review else None)
                 enc = D(0)
                 for b_ in balances:
                     enc = enc + D(b_['days'])
@@ -1196,11 +1224,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 extras['recoverLoansInFull'] = True
                 extras['deductFullTaxNow'] = True
                 extras['leaveEncashDays'] = fx(enc)
-                if policy['encashmentDivisor'] == 'bs_days':
-                    extras['leaveEncashDivisor'] = pp['days']
-                else:
-                    n = _setting_number(policy['encashmentDivisor'])
-                    extras['leaveEncashDivisor'] = (int(n) if float(n).is_integer() else n) if n and not math.isnan(n) else pp['days']
+                # One rule for the divisor (PR-6, B22): 'fixed_30' divides by 30 in any month.
+                extras['leaveEncashDivisor'] = encashment_divisor(policy['encashmentDivisor'], pp['days'])
                 festival_paid = bool(y['festival'])
                 other_year = _festival_context(emp, fy, settled_fy, run_id, pp['start_ad'])
                 if other_year:
@@ -1491,6 +1516,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 snapshot['settlement'] = {'periodId': pp['id'], 'exitDate': emp['exit_date'], 'salaryCarried': carries_salary,
                                           **({'paidByRunId': str(paid_by['run_id'])} if paid_by else {})}
                 snapshot['encashment'] = balances
+                if review:
+                    snapshot['settlementReview'] = {'id': review['id'], 'revision': review['revision']}
             if arrears:
                 snapshot['arrears'] = [{k: v for k, v in d_.items() if k != 'text'} for d_ in arrears['detail']]
             if carried_in or lop_to < to:
@@ -1948,9 +1975,12 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
         # does not pay salary a regular run locked meanwhile already paid.
         if run['run_type'] == RunType.REGULAR:
             settlement.assert_regular_run_lockable(company_id, run, p)
+            separation.assert_regular_run_lockable(company_id, run, p)
         if run['run_type'] == RunType.FINAL_SETTLEMENT:
             settlement.assert_settlement_lockable(company_id, run)
             settlement.assert_balances_unchanged(run_id)
+            from empora.lifecycle import settlement_review
+            settlement_review.assert_unchanged(company_id, run_id)
         _assert_overtime_unchanged(run_id)
         allowance_requests.assert_unchanged(company_id, run_id)
         # New blocking events since the calculation: someone's pay changed (PP-1), or another run of the month was
@@ -1989,6 +2019,10 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
         settle_run_releases(run_id, actor_id)
         # Leave paid out by a final settlement leaves the ledger (once per payslip and leave type).
         encashed = settlement.debit_encashment(run_id, actor_id) if run['run_type'] == RunType.FINAL_SETTLEMENT else 0
+        # The exit settlement reviews it paid are frozen; loans recovered outside payroll close (EV-6).
+        if run['run_type'] == RunType.FINAL_SETTLEMENT:
+            from empora.lifecycle import settlement_review
+            settlement_review.on_locked(company_id, run_id, actor_id)
         audit('lock', 'payroll_run', actor_id=actor_id, row_id=run_id,
               after={'attendanceLocked': n, **({'overtimePosted': posted} if posted else {}),
                      **({'allowanceRequestsPaid': allowances_paid} if allowances_paid else {}),

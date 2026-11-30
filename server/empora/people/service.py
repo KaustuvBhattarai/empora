@@ -25,11 +25,11 @@ from empora.core.settings_store import get_setting, put_setting
 from empora.core.users import assert_may_close_account
 from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Branch, CareerEvent, CostCentre, Designation, Employee, EmployeeAssignment,
-                              EmployeeFieldHistory, EmployeeTempAssignment, OrgUnit, ProfileChangeRequest, WorkflowInstance)
+                              EmployeeFieldHistory, EmployeeTempAssignment, OrgUnit, ProfileChangeRequest, WorkerCategory)
 
 from . import career as career_mod
-from .change_requests import (CHANGE_TYPES, HR_ONLY_SECTIONS, REQ_COLS, cancel_request, create_change_request, decrypt_payload,
-                              req_row, req_values)
+from .change_requests import (HR_ONLY_SECTIONS, REQ_COLS, cancel_request, create_change_request, decrypt_payload, req_row,
+                              req_values)
 from .filters import DirectoryFilter
 from .profile import (FAMILY_SECRET_COLS, HR_ONLY_PROFILE_SECTIONS, SECRET_FIELDS, SECTION_LABEL, SENSITIVE_SECTIONS, apply_section,
                       diff_section, field_label, hr_only_removed, parse_section, read_profile)
@@ -621,20 +621,10 @@ def set_employee_avatar(user: AuthUser, employee_id: str, body: dict | None) -> 
 # ---------------------------------------------------------------- change requests (HR)
 
 def change_requests(user: AuthUser, status: str = 'pending') -> list[dict]:
-    _hr(user)
-    status = one_of(REQUEST_STATUSES, status or 'pending')
-    qs = ProfileChangeRequest.objects.for_company(company_id_of(user))
-    if user.employee_id:
-        # An HR user does not see HR-raised salary or job changes about themselves (SEC-A-02).
-        qs = qs.exclude(employee_id=user.employee_id, section__in=HR_ONLY_SECTIONS)
-    if status != 'all':
-        qs = qs.filter(status=status)
-    instance = (WorkflowInstance.objects.filter(object_type__in=CHANGE_TYPES, object_id=OuterRef('pk'))
-                .order_by('-created_at').values('id')[:1])
-    qs = (qs.annotate(employee_name=F('employee__name_en'), emp_code=F('employee__emp_code'),
-                      requested_by_name=F('requested_by__name'), instance_id=Subquery(instance))
-          .order_by('-created_at').values(*REQ_COLS, 'employee_name', 'emp_code', 'requested_by_name', 'instance_id'))
-    return [_with_label(req_row(r)) for r in qs[:300]]
+    """Every change request in a status ('all' for every status), newest first. GET /people/change-requests pages and
+    filters them (change_register, EV-8)."""
+    from .change_register import all_requests
+    return all_requests(user, status)
 
 
 def load_request(user: AuthUser, id_: str) -> dict:
@@ -800,7 +790,8 @@ _HR_ONLY_LABELS = [field_label(f) for f in ('height', 'weightKg', 'birthmark', '
                                             'disabilityNote', 'ethnicity')]
 
 
-_DETAIL_NAMES = {'designationId': Designation, 'branchId': Branch, 'orgUnitId': OrgUnit, 'managerId': Employee}
+_DETAIL_NAMES = {'designationId': Designation, 'branchId': Branch, 'orgUnitId': OrgUnit, 'managerId': Employee,
+                 'workerCategoryId': WorkerCategory}
 
 #: The categories of Rigo's Events and History table (docs/rigo-parity CH-6): its tabs, by the filter value.
 CAREER_CATEGORIES = {
@@ -906,6 +897,16 @@ def career(user: AuthUser, id_: str, query: dict | None = None) -> list[dict]:
             parts.append(f"reports to {lookup('managerId', d['managerId']) or 'nobody'}")
         if d.get('employmentType'):
             parts.append(d['employmentType'].replace('_', '-'))
+        if d.get('jobLevel'):
+            parts.append(f"level {d['jobLevel']}")
+        category = lookup('workerCategoryId', d.get('workerCategoryId'))
+        if category:
+            parts.append(category)
+        if d.get('workLocation'):
+            parts.append(d['workLocation'])
+        if full and (d.get('letterNumber') or d.get('letterDate')):
+            parts.append(' '.join(p for p in ('letter', d.get('letterNumber'),
+                                              f"of {bs_label(d['letterDate'])}" if d.get('letterDate') else None) if p))
         # Managers see the event but not separation types, salary revisions or reasons.
         if full and d.get('separationType'):
             parts.append(d['separationType'].replace('_', ' '))
@@ -965,6 +966,8 @@ def record_career(user: AuthUser, id_: str, body: dict) -> dict:
     b = career_mod.parse_career(body)
     if b['kind'] == career_mod.Kind.SEPARATION and feature_on(company_id, 'lifecycle'):
         from empora.lifecycle.api import hr_exit
+        if b.get('fileId'):
+            raise BadRequestError('a separation is recorded as an exit, which takes no document here')
         kind = b['details'].get('separationType')
         if not kind:
             raise BadRequestError('choose the type of separation')
@@ -979,17 +982,28 @@ def record_career(user: AuthUser, id_: str, body: dict) -> dict:
             assert_may_close_account(user, company_id, id_, b['effectiveDate'])
         with transaction.atomic():
             value, changes = career_mod.career_request(company_id, id_, b)
+            _attach_event_file(user, company_id, id_, b.get('fileId'))
             created = create_change_request(company_id=company_id, employee_id=id_, requested_by=user.id, section='career',
-                                            value=value, reason=b.get('note') or 'Recorded by HR', by_hr=True, changes=changes)
+                                            value=value, reason=b.get('note') or 'Recorded by HR', by_hr=True, changes=changes,
+                                            proof_file_id=b.get('fileId'))
             audit('create', 'profile_change_request', actor_id=user.id, row_id=created['id'],
                   after={'section': 'career', 'kind': b['kind'], 'effectiveDate': b['effectiveDate'], 'byHr': True})
         return {'pending': True, 'requestId': created['id'], 'request': _with_label(created)}
     with transaction.atomic():
+        _attach_event_file(user, company_id, id_, b.get('fileId'))
         ev = career_mod.record_career_event(company_id=company_id, employee_id=id_, kind=b['kind'], effective_date=b['effectiveDate'],
-                                            details=b['details'], note=b.get('note'), actor_id=user.id)
+                                            details=b['details'], note=b.get('note'), actor_id=user.id, file_id=b.get('fileId'))
         audit('create', 'career_event', actor_id=user.id, row_id=ev['id'],
               after={'employeeId': id_, 'kind': b['kind'], 'effectiveDate': b['effectiveDate'], 'status': ev['status']})
     return ev
+
+
+def _attach_event_file(user: AuthUser, company_id: str, employee_id: str, file_id: str | None) -> None:
+    """An event's document (EV-9): the HR user's own upload for career events, kept with the employee's career."""
+    if file_id:
+        from empora.files.store import attach_file
+        attach_file(company_id=company_id, file_id=file_id, user_id=user.id, purpose='career_event',
+                    attached_to=f'career_event:{employee_id}')
 
 
 def cancel_career(user: AuthUser, id_: str, event_id: str) -> None:

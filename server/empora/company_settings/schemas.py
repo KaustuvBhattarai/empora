@@ -76,6 +76,7 @@ class PayrollPolicyIn(serializers.Serializer):
     rounding = serializers.ChoiceField(('half_up_rupee', 'paisa'), default='half_up_rupee')
     # Four-eyes (SEC-A-04): on unless an administrator switches it off with a reason (core/safeguards.py).
     separateApprover = JsonBool(default=True)
+    # Leave encashment: days × basic ÷ the month's days ('bs_days') or ÷ 30 ('fixed_30', RigoHR's "Fixed 30 days"; PR-6).
     encashmentDivisor = serializers.ChoiceField(('bs_days', 'fixed_30'), default='bs_days')
     publishOnLock = JsonBool(default=False)
     # Working days with no shift, roster or shift assignment (SEC-C-05): 'undecided' stops payroll pre-flight while

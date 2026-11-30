@@ -131,6 +131,13 @@ class LeaveType(models.Model):
     event_days = models.DecimalField(max_digits=6, decimal_places=2, blank=True, null=True)
     allow_hourly = models.BooleanField(db_default=False)
     club_with = models.ForeignKey('self', models.DO_NOTHING, related_name='leave_types_as_club_with', blank=True, null=True)
+    # Encashment caps as RigoHR's Leave Types and Rules hold them (PR-6; leave/encashment.py). Null = no cap; a
+    # carry-forward cap of null falls back to max_balance; a year-end cap of 0 means never paid out at year end.
+    carry_forward_cap = models.DecimalField(max_digits=7, decimal_places=3, blank=True, null=True)
+    year_end_encash_cap = models.DecimalField(max_digits=7, decimal_places=3, blank=True, null=True)
+    separation_encash_cap = models.DecimalField(max_digits=7, decimal_places=3, blank=True, null=True)
+    year_end_order = models.TextField(choices=[('carry_first', 'Carry forward first'), ('encash_first', 'Encash first')],
+                                      db_default='carry_first')
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

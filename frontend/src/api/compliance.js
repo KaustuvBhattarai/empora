@@ -80,4 +80,14 @@ export const compliance = {
   // Rigo's Employee Tax Summary and Annual Tax Details for one employee (PR-14).
   employeeTax: (employeeId, bsYear, bsMonth) => get('/payroll/reports/employee-tax', { employeeId, bsYear, bsMonth }),
   employeeAnnualTax: (employeeId, fiscalYearStart) => get('/payroll/reports/employee-annual-tax', { employeeId, fiscalYearStart }),
+  // Leave estimated liability (PR-6) as CSV; q: {asOf | bsYear+bsMonth, leaveTypeId} and the shared filters.
+  leaveLiabilityCsv: (q = {}) =>
+    download(`/payroll/reports/leave-liability${qs({ ...q, format: 'csv' })}`, `leave-liability-${q.asOf ?? 'today'}.csv`),
+  // RigoHR's Retirement Settlement Sheet (PR-8); q: {from, to (YYYY-MM BS), branchId, orgUnitId}.
+  settlements: (q = {}) => get(`/payroll/reports/settlements${qs(q)}`),
+  settlementsCsv: (q = {}) =>
+    download(`/payroll/reports/settlements${qs({ ...q, format: 'csv' })}`, `settlement-sheet-${q.from ?? ''}-${q.to ?? ''}.csv`),
+  leaveEncashments: (q = {}) => get(`/payroll/reports/leave-encashments${qs(q)}`),
+  leaveEncashmentsCsv: (q = {}) =>
+    download(`/payroll/reports/leave-encashments${qs({ ...q, format: 'csv' })}`, `leave-encashed-${q.bsYear ?? 'year'}.csv`),
 };

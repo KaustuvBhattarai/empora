@@ -245,11 +245,20 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Employee Events",
-                "to": "/employees/requests",
-                "desc": "Career events such as transfers and promotions waiting for approval.",
+                "to": "/employees/events",
+                "desc": "Career events of every employee, such as transfers and promotions, by approval state.",
                 "keywords": [
                   "transfer",
                   "promotion"
+                ]
+              },
+              {
+                "label": "Mass Events",
+                "to": "/employees/events?state=drafts",
+                "desc": "One position change or transfer for many employees, approved once, with its drafts.",
+                "keywords": [
+                  "bulk transfer",
+                  "mass promotion"
                 ]
               },
               {
@@ -263,8 +272,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Approval Tracker",
-                "to": "/approvals",
-                "desc": "Requests waiting for approval and who they are waiting on.",
+                "to": "/approvals?view=tracker",
+                "desc": "Every request of every employee by state, who it waits on, and HR's overrides.",
                 "keywords": [
                   "pending approvals"
                 ]
@@ -272,15 +281,15 @@ export const RIGO_MENU = [
               {
                 "label": "Data Change Request",
                 "to": "/employees/requests",
-                "desc": "Changes employees asked for in their own records.",
+                "desc": "Changes to employees' records waiting for approval, General and Critical, and the change history.",
                 "keywords": [
                   "profile change"
                 ]
               },
               {
                 "label": "Approver Absence",
-                "plan": "EV-15",
-                "desc": "Absent approvers and the replacement who approves for them meanwhile.",
+                "to": "/settings/approvals?tab=absences",
+                "desc": "Absent approvers and the replacement who approves for them meanwhile, with the history.",
                 "keywords": [
                   "delegate",
                   "absent approver"
@@ -288,8 +297,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Approver Update",
-                "plan": "EV-14",
-                "desc": "Replace an approver across flows and pending requests, with history.",
+                "to": "/settings/approvals?tab=review",
+                "desc": "Approvers to review, replace an approver across flows, groups and waiting requests, and the history.",
                 "keywords": [
                   "replace approver"
                 ]
@@ -1920,7 +1929,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Retirement Settlement Sheet",
-                "to": "/payroll",
+                "to": "/payroll/reports#settlements",
                 "desc": "Final settlement of leavers: pay, leave encashment, recoveries and tax.",
                 "keywords": [
                   "final settlement"
@@ -1945,7 +1954,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Leave Encashment Details",
-                "plan": "PR-6",
+                "to": "/payroll/reports#leave-encashments",
                 "desc": "Leave encashed per employee with days, salary used and amount.",
                 "keywords": [
                   "encashment"

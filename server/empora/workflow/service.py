@@ -351,6 +351,17 @@ def can_act(user: AuthUser, inst: dict, cache: dict | None = None) -> bool:
     return user.id in approvers_for_step(inst['company_id'], inst.get('employee_id'), step, cache)
 
 
+def can_force(user: AuthUser, inst: dict, cache: dict | None = None) -> bool:
+    """RigoHR's Force Approve (EV-7): HR or an administrator approves a step whose own approver cannot. Never their own
+    request, one they are a party to or made, nor a second step of the same request."""
+    if inst['state'] != State.PENDING or user.company_id != str(inst['company_id']) or not has_role(user, 'hr', 'admin'):
+        return False
+    if inst.get('employee_id') and user.employee_id == str(inst['employee_id']):
+        return False
+    return not (user.id in party_users(inst, cache) or decided_earlier_step(user.id, inst, cache)
+                or user.id in maker_users(inst, cache))
+
+
 def can_view(user: AuthUser, inst: dict) -> bool:
     """Who may read an approval: HR, the subject, the subject's line manager, a current approver, or anyone who already
     acted. A restricted request (register_restricted) is not shown to its subject or their manager."""
@@ -439,11 +450,12 @@ def signature_of(instance_id: str, step: int, actor_id: str, decision: str, acte
 
 
 def act(*, instance_id: str, user: AuthUser, decision: str, reason: str | None = None, on_behalf_of: str | None = None,
-        payload: dict | None = None) -> str:
+        payload: dict | None = None, force: bool = False) -> str:
     """
     Record a signed decision ('approve' | 'reject'). Reject ends the workflow; approve advances a step and the last
     step applies the object's handler. Must be called inside a transaction; the row is locked FOR UPDATE.
-    Returns the new state.
+    Returns the new state. `force`: HR's or an administrator's Force Approve from the approval tracker (can_force),
+    always recorded as an override with its reason.
     """
     decision = str(decision)
     inst = _inst(instances().select_for_update().filter(pk=as_uuid(instance_id)).values(*INSTANCE_FIELDS).first())
@@ -451,7 +463,8 @@ def act(*, instance_id: str, user: AuthUser, decision: str, reason: str | None =
         raise NotFoundError('approval not found')
     if inst['state'] != State.PENDING:
         raise ConflictError(f"request already {inst['state']}")
-    if not can_act(user, inst):
+    forced = force and not can_act(user, inst) and can_force(user, inst)
+    if not can_act(user, inst) and not forced:
         if decided_earlier_step(user.id, inst):
             raise ForbiddenError('you already decided an earlier step of this request; someone else must decide this step')
         if user.id in party_users(inst):
@@ -472,7 +485,7 @@ def act(*, instance_id: str, user: AuthUser, decision: str, reason: str | None =
         if decided_earlier_step(str(on_behalf_of), inst):
             raise ForbiddenError('that approver already decided an earlier step of this request; someone else must decide this step')
     # HR over a line manager, or an administrator anywhere: an explicit, reasoned override, recorded as such (SEC-A-05).
-    override = not on_behalf_of and bool(approvers) and user.id not in approvers
+    override = forced or (not on_behalf_of and bool(approvers) and user.id not in approvers)
     if override and len(reason or '') < 3:
         step = _current_step(inst)
         raise BadRequestError(f"this step belongs to its own approver ({step_label(step) if step else 'someone else'}): give a "

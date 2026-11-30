@@ -390,3 +390,64 @@ class EmployeeVehicle(models.Model):
 
     def __str__(self):
         return f'EmployeeVehicle {self.id}'
+
+
+class ExitSettlement(models.Model):
+    """The settlement review of an exit (EV-6): HR's decisions on leave, loans, other recoveries, items paid outside
+    payroll and pay heads, read by the final-settlement run. `revision` goes up with every change; the run that paid
+    it is recorded at its lock, after which the review is frozen."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='exit_settlements')
+    exit = models.OneToOneField('empora.EmployeeExit', models.DO_NOTHING, related_name='settlement')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='exit_settlements')
+    revision = models.IntegerField(db_default=0)
+    note = models.TextField(blank=True, null=True)
+    settled_run = models.ForeignKey('empora.PayrollRun', models.DO_NOTHING, related_name='exit_settlements', blank=True, null=True)
+    settled_at = models.DateTimeField(blank=True, null=True)
+    updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='exit_settlements_as_updated_by',
+                                   db_column='updated_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'exit_settlement'
+
+    def __str__(self):
+        return f'ExitSettlement {self.id}'
+
+
+class ExitSettlementLine(models.Model):
+    class Kind(models.TextChoices):
+        LEAVE = 'leave', 'Leave'
+        LOAN = 'loan', 'Loan or advance'
+        RECOVERY = 'recovery', 'Other recovery'
+        PAYABLE = 'payable', 'Payable outside payroll'
+        HEAD = 'head', 'Pay head'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    settlement = models.ForeignKey(ExitSettlement, models.DO_NOTHING, related_name='lines')
+    kind = models.TextField(choices=Kind)
+    leave_type = models.ForeignKey('empora.LeaveType', models.DO_NOTHING, related_name='exit_settlement_lines', blank=True, null=True)
+    loan = models.ForeignKey('empora.Loan', models.DO_NOTHING, related_name='exit_settlement_lines', blank=True, null=True)
+    component_code = models.TextField(blank=True, null=True)
+    description = models.TextField(blank=True, null=True)
+    default_days = models.DecimalField(max_digits=9, decimal_places=3, blank=True, null=True)
+    final_days = models.DecimalField(max_digits=9, decimal_places=3, blank=True, null=True)
+    default_amount = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    final_amount = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    outside_amount = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    received_on = models.DateField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'settlement__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'exit_settlement_line'
+
+    def __str__(self):
+        return f'ExitSettlementLine {self.id}'

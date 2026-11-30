@@ -320,7 +320,7 @@ def test_change_request_with_proof_approved_and_applied(world):
     assert a['sita'].get(f'/people/change-requests/{req_id}').status_code == 200
     assert a['peer'].get(f'/people/change-requests/{req_id}').status_code == 404
     assert a['foreign_hr'].get(f'/people/change-requests/{req_id}').status_code == 404
-    assert a['foreign_hr'].get('/people/change-requests').json() == {'requests': []}
+    assert a['foreign_hr'].get('/people/change-requests').json()['requests'] == []
     assert wf.decide(w.hr, item['instanceId'], 'approve') == 'approved'
     p = a['sita'].get(f'/people/{w.sita_id}/profile').json()
     assert p['profile']['contact']['personalPhone'] == '+977 9800000001'

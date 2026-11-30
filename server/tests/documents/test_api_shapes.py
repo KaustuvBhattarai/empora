@@ -145,7 +145,8 @@ def test_category_and_template_shapes(a):
     assert tpls
     for t in tpls:
         assert set(t) == {'id', 'code', 'name', 'subject', 'body', 'requestable', 'visible_to_employee', 'is_builtin',
-                          'active', 'updated_at'}
+                          'active', 'updated_at', 'body_format', 'page_size', 'orientation', 'margins', 'career_kind',
+                          'inputs'}    # the template editor's page, event and inputs (EV-18)
         assert TS.match(t['updated_at']) and isinstance(t['is_builtin'], bool)
     # The template editor's save bodies (create, then update with active).
     body = {'name': 'Welcome', 'subject': 'Welcome {{employee.first_name}}', 'body': 'Hello\n\n{{company.name}}',
@@ -163,7 +164,8 @@ def test_category_and_template_shapes(a):
 def test_placeholders_settings_and_preview_shapes(a):
     ph = a.hr.get('/documents/placeholders').json()['placeholders']
     assert all(set(p) == {'key', 'label'} for p in ph)
-    assert len(ph) == 28 and ph[0] == {'key': 'employee.name', 'label': 'Employee full name'}
+    # The original 28 and RigoHR's further placeholders (EV-18).
+    assert len(ph) == 83 and ph[0] == {'key': 'employee.name', 'label': 'Employee full name'}
     assert a.sita.get('/documents/placeholders').json() == {'error': 'requires role hr'}
     s = a.hr.get('/documents/letter-settings').json()['settings']
     assert set(s) == {'signatoryName', 'signatoryTitle', 'refPrefix'} and isinstance(s['refPrefix'], str)
@@ -191,14 +193,15 @@ def test_letter_and_request_row_types(a):
     rows = a.sita.get('/documents/letters').json()['letters']
     row = next(x for x in rows if x['id'] == lid)
     assert set(row) == {'id', 'employee_id', 'emp_code', 'name_en', 'template_code', 'ref_no', 'subject',
-                        'visible_to_employee', 'request_id', 'issued_at', 'voided_at', 'void_reason', 'issued_by_name'}
+                        'visible_to_employee', 'request_id', 'issued_at', 'voided_at', 'void_reason', 'issued_by_name',
+                        'career_event_id'}    # the event an event letter is for (EV-17)
     assert TS.match(row['issued_at']) and row['voided_at'] is None and row['request_id'] is None
     assert row['ref_no'] == r.json()['refNo'] and row['template_code'] == 'confirmation'
     a.hr.post(f'/documents/letters/{lid}/void', {'reason': 'typo in date'})
     hr_row = next(x for x in a.hr.get('/documents/letters', {'employeeId': a.w.sita_id}).json()['letters'] if x['id'] == lid)
     assert TS.match(hr_row['voided_at']) and hr_row['void_reason'] == 'typo in date'
     # HR's register search (?q=) and limit.
-    assert a.hr.get('/documents/letters', {'q': 'zzz-no-match'}).json() == {'letters': []}
+    assert a.hr.get('/documents/letters', {'q': 'zzz-no-match'}).json()['letters'] == []
     assert len(a.hr.get('/documents/letters', {'limit': 1}).json()['letters']) == 1
 
     sal = next(t['id'] for t in a.sita.get('/documents/templates').json()['templates'] if t['code'] == 'salary_certificate')

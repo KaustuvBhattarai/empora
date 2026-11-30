@@ -28,6 +28,7 @@ export const TYPE_LABEL = {
   attendance_change_request: 'Attendance change',
   head_assignment: 'Head appointment',
   head_completion: 'Head appointment end',
+  career_batch: 'Mass event',
   ...HR_ACTION_LABEL,
   ...EXPENSE_TYPE_LABEL,
 };

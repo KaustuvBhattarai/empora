@@ -33,6 +33,8 @@ urlpatterns = [
     path(f'{_API}disciplinary/<str:id>/show-cause', api.CaseShowCauseView.as_view(), name='api-case-show-cause'),
     path(f'{_API}disciplinary/<str:id>/respond', api.CaseRespondView.as_view(), name='api-case-respond'),
     path(f'{_API}disciplinary/<str:id>/decide', api.CaseDecideView.as_view(), name='api-case-decide'),
+    path(f'{_API}disciplinary/<str:id>/steps', api.CaseStepsView.as_view(), name='api-case-steps'),
+    path(f'{_API}disciplinary/<str:id>/files/<str:file_id>', api.CaseFileView.as_view(), name='api-case-file'),
     path(f'{_API}disciplinary/<str:id>/letter', api.CaseLetterView.as_view(), name='api-case-letter'),
     path(f'{_API}disciplinary/<str:id>/withdraw', api.CaseWithdrawView.as_view(), name='api-case-withdraw'),
 
@@ -41,6 +43,9 @@ urlpatterns = [
     path(f'{_API}employees/<str:id>/contract', api.ContractView.as_view(), name='api-contract'),
 
     path(f'{_API}assignments', api.AssignmentsView.as_view(), name='api-assignments'),
+    path(f'{_API}assignments.csv', api.AssignmentsCsvView.as_view(), name='api-assignments-csv'),
+    path(f'{_API}assignments/<str:id>', api.AssignmentView.as_view(), name='api-assignment'),
+    path(f'{_API}assignments/<str:id>/file', api.AssignmentFileView.as_view(), name='api-assignment-file'),
     path(f'{_API}assignments/<str:id>/end', api.AssignmentEndView.as_view(), name='api-assignment-end'),
 
     path(f'{_API}kye/campaigns', api.CampaignsView.as_view(), name='api-campaigns'),

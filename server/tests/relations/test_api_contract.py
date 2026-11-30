@@ -31,11 +31,17 @@ CASE_KEYS = {
 }
 # HR's view adds the decision waiting for a second HR approval (null when none); the employee's view never has it.
 HR_CASE_KEYS = CASE_KEYS | {'pendingDecision'}
+# RigoHR's Disciplinary Action (CH-18), HR only: the case title, the step of the ladder, who reported it and who was told,
+# the case file, and the employee's level and position.
+HR_CASE_KEYS |= {'title', 'ladder', 'reportedById', 'reportedByName', 'notifyTo', 'file', 'jobLevel', 'designation',
+                 'registeredOn'}
 RETIREMENT_KEYS = {'age', 'statutoryAge', 'citation', 'source', 'warning', 'confirm'}
 CASE_RULE_KEYS = {'responseDays', 'earliestResponseDue', 'decideBy', 'citation', 'source'}
 ASSIGNMENT_KEYS = {
     'id', 'employee_id', 'employee_name', 'emp_code', 'kind', 'designation', 'designation_id', 'branch_id', 'branch_name',
     'org_unit_id', 'unit_name', 'start_date', 'end_date', 'note', 'status', 'created_at',
+    # RigoHR's form (CH-9): reason, acting level, letter and its file, commute days; the approval and an early end waiting.
+    'reason', 'job_level', 'letter_no', 'file_id', 'file', 'commute_days', 'workflow_instance_id', 'end_request',
 }
 COMPLETENESS_KEYS = {'employeeId', 'empCode', 'name', 'missing', 'percent'}
 MILESTONE_KEYS = {'kind', 'employeeId', 'empCode', 'name', 'date', 'detail'}
@@ -151,7 +157,8 @@ def test_case_shapes_and_the_react_decide_and_stage_bodies(world):
     cid = _open_case(w)
     got = Api(w.hr).get(f'/disciplinary/{cid}').json()
     k = got['case']
-    assert set(got) == {'case', 'labour'} and set(got['labour']) == CASE_RULE_KEYS and got['labour']['responseDays'] == 7
+    # HR's view adds the ladder's steps (CH-18).
+    assert set(got) == {'case', 'labour', 'steps'} and set(got['labour']) == CASE_RULE_KEYS and got['labour']['responseDays'] == 7
     assert got['labour']['earliestResponseDue'] == (npt_today() + timedelta(days=7)).isoformat()
     assert set(k) == HR_CASE_KEYS and k['incidentDate'] == '2026-10-01' and isinstance(k['number'], int)
     assert k['pendingDecision'] is None

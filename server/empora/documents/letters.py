@@ -4,6 +4,11 @@ Letter engine (port of apps/api/src/modules/documents/letters.ts).
 Letter templates: plain text with {{placeholders}}, blank lines between paragraphs, "- " bullet lines and **bold**.
 Nothing else is interpreted; every value and every piece of template text is HTML-escaped, so a template or an
 employee's name can never inject markup into a printed letter.
+
+Formatted templates (EV-18, RigoHR's template editor) hold HTML kept to an allowlist (documents/html_clean.py); their
+placeholders are filled in text only, with escaped values. A template has its page (size, orientation, margins), may be
+the letter of a career event (its {{event.*}} values are the event's), asks for custom inputs ({{input.*}}) when issued,
+and uses the company's custom placeholders ({{custom.*}}, fixed values set by HR).
 """
 from __future__ import annotations
 
@@ -16,7 +21,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import BooleanField, ExpressionWrapper, F, Q
+from django.db.models import BooleanField, ExpressionWrapper, F, Q, Sum
 from django.utils.html import strip_tags
 
 from engines.bs_calendar import ad_to_bs
@@ -25,43 +30,107 @@ from empora.core.bsdate import bs_label
 from empora.core.clock import npt_today as _npt_today
 from empora.core.settings_store import get_setting
 from empora.db.models import (
-    Company, DocumentCategory, Employee, EmployeeAssignment, LetterSequence, LetterTemplate, SalaryAssignment,
-    WorkflowDefinition,
+    CareerEvent, Company, DocumentCategory, Employee, EmployeeAssignment, LetterSequence, LetterTemplate, Payslip,
+    SalaryAssignment, WorkflowDefinition,
 )
 
-PLACEHOLDERS: list[dict[str, str]] = [
-    {'key': 'employee.name', 'label': 'Employee full name'},
-    {'key': 'employee.first_name', 'label': 'Employee first name'},
-    {'key': 'employee.code', 'label': 'Employee code'},
-    {'key': 'employee.title', 'label': 'Mr. / Ms. (from gender)'},
-    {'key': 'employee.email', 'label': 'Work email'},
-    {'key': 'employee.phone', 'label': 'Phone'},
-    {'key': 'designation', 'label': 'Designation'},
-    {'key': 'grade', 'label': 'Grade'},
-    {'key': 'department', 'label': 'Department'},
-    {'key': 'branch', 'label': 'Branch'},
-    {'key': 'manager.name', 'label': 'Line manager'},
-    {'key': 'employment_type', 'label': 'Employment type'},
-    {'key': 'join_date', 'label': 'Joining date (BS)'},
-    {'key': 'exit_date', 'label': 'Last working date (BS)'},
-    {'key': 'probation_end', 'label': 'Probation end date (BS)'},
-    {'key': 'service_period', 'label': 'Length of service'},
-    {'key': 'salary.gross', 'label': 'Monthly salary (NPR)'},
-    {'key': 'salary.gross_words', 'label': 'Monthly salary in words'},
-    {'key': 'salary.annual', 'label': 'Annual salary (NPR)'},
-    {'key': 'today', 'label': "Today's date (BS)"},
-    {'key': 'company.name', 'label': 'Company name'},
-    {'key': 'company.address', 'label': 'Company address'},
-    {'key': 'company.pan', 'label': 'Company PAN'},
-    {'key': 'signatory.name', 'label': 'Signatory name'},
-    {'key': 'signatory.title', 'label': 'Signatory title'},
-    {'key': 'ref_no', 'label': 'Letter reference number'},
-    {'key': 'purpose', 'label': 'Purpose (from the request)'},
-    {'key': 'addressed_to', 'label': 'Addressed to (from the request)'},
-]
+# (group, key, label). The first 28 are the original list; RigoHR's further placeholders follow (EV-18).
+_PLACEHOLDERS: tuple[tuple[str, str, str], ...] = (
+    ('employee', 'employee.name', 'Employee full name'),
+    ('employee', 'employee.first_name', 'Employee first name'),
+    ('employee', 'employee.code', 'Employee code'),
+    ('employee', 'employee.title', 'Mr. / Ms. (from gender)'),
+    ('employee', 'employee.email', 'Work email'),
+    ('employee', 'employee.phone', 'Phone'),
+    ('job', 'designation', 'Designation'),
+    ('job', 'grade', 'Grade'),
+    ('job', 'department', 'Department'),
+    ('job', 'branch', 'Branch'),
+    ('job', 'manager.name', 'Line manager'),
+    ('job', 'employment_type', 'Employment type'),
+    ('dates', 'join_date', 'Joining date (BS)'),
+    ('dates', 'exit_date', 'Last working date (BS)'),
+    ('dates', 'probation_end', 'Probation end date (BS)'),
+    ('job', 'service_period', 'Length of service'),
+    ('pay', 'salary.gross', 'Monthly salary (NPR)'),
+    ('pay', 'salary.gross_words', 'Monthly salary in words'),
+    ('pay', 'salary.annual', 'Annual salary (NPR)'),
+    ('dates', 'today', "Today's date (BS)"),
+    ('company', 'company.name', 'Company name'),
+    ('company', 'company.address', 'Company address'),
+    ('company', 'company.pan', 'Company PAN'),
+    ('letter', 'signatory.name', 'Signatory name'),
+    ('letter', 'signatory.title', 'Signatory title'),
+    ('letter', 'ref_no', 'Letter reference number'),
+    ('letter', 'purpose', 'Purpose (from the request)'),
+    ('letter', 'addressed_to', 'Addressed to (from the request)'),
+    # RigoHR's list (EV-18).
+    ('employee', 'employee.ein', 'EIN'),
+    ('employee', 'employee.dob', 'Date of birth (BS)'),
+    ('employee', 'employee.dob_ad', 'Date of birth (AD)'),
+    ('employee', 'employee.he_she', 'he / she'),
+    ('employee', 'employee.he_she_cap', 'He / She'),
+    ('employee', 'employee.his_her', 'his / her'),
+    ('employee', 'employee.him_her', 'him / her'),
+    ('employee', 'employee.permanent_address', 'Permanent address'),
+    ('employee', 'employee.temporary_address', 'Temporary address'),
+    ('job', 'service_years', 'Years of service'),
+    ('job', 'work_history', 'Work history'),
+    ('dates', 'join_date_ad', 'Joining date (AD)'),
+    ('dates', 'exit_date_ad', 'Last working date (AD)'),
+    ('dates', 'probation_end_ad', 'Probation end date (AD)'),
+    ('dates', 'separation_date', 'Separation date (BS)'),
+    ('dates', 'separation_date_ad', 'Separation date (AD)'),
+    ('dates', 'today_ad', "Today's date (AD)"),
+    ('dates', 'fiscal_year', 'This fiscal year'),
+    ('dates', 'last_fiscal_year', 'Last fiscal year'),
+    ('pay', 'salary.income_this_fy', 'Gross income this fiscal year (NPR)'),
+    ('pay', 'salary.income_last_fy', 'Gross income last fiscal year (NPR)'),
+    ('pay', 'employee.pan', 'PAN'),
+    ('pay', 'employee.bank', 'Bank'),
+    ('pay', 'employee.bank_branch', 'Bank branch'),
+    ('pay', 'employee.bank_account', 'Bank account number'),
+    ('pay', 'employee.pf_number', 'PF number'),
+    ('pay', 'employee.cit_number', 'CIT number'),
+    ('pay', 'employee.ssf_number', 'SSF number'),
+    ('event', 'event.name', 'Event'),
+    ('event', 'event.date', 'Event effective date (BS)'),
+    ('event', 'event.date_ad', 'Event effective date (AD)'),
+    ('event', 'event.end_date', 'Event end date (BS)'),
+    ('event', 'event.reason', 'Event reason'),
+    ('event', 'event.designation', 'New designation'),
+    ('event', 'event.grade', 'New grade'),
+    ('event', 'event.department', 'New department'),
+    ('event', 'event.branch', 'New branch'),
+    ('event', 'event.manager', 'New manager'),
+    ('event', 'event.employment_type', 'New employment type'),
+    ('event', 'event.level', 'New level'),
+    ('event', 'event.location', 'New location'),
+    ('event', 'event.previous_designation', 'Previous designation'),
+    ('event', 'event.previous_grade', 'Previous grade'),
+    ('event', 'event.previous_department', 'Previous department'),
+    ('event', 'event.previous_branch', 'Previous branch'),
+    ('event', 'event.previous_manager', 'Previous manager'),
+    ('event', 'event.previous_employment_type', 'Previous employment type'),
+    ('event', 'event.job_status', 'New job status'),
+    ('event', 'event.previous_job_status', 'Previous job status'),
+    ('event', 'event.gross', 'Monthly salary from the event (NPR)'),
+    ('event', 'event.letter_number', 'Event letter number'),
+    ('event', 'event.letter_date', 'Event letter date (BS)'),
+    ('company', 'company.email', 'Company e-mail'),
+    ('company', 'company.phone', 'Company phone'),
+    ('company', 'company.website', 'Company website'),
+)
+GROUPS: tuple[tuple[str, str], ...] = (('employee', 'Employee'), ('job', 'Job'), ('dates', 'Dates'), ('pay', 'Pay and funds'),
+                                       ('event', 'Event'), ('company', 'Company'), ('letter', 'Letter'))
+PLACEHOLDERS: list[dict[str, str]] = [{'key': k, 'label': lbl} for _g, k, lbl in _PLACEHOLDERS]
+GROUP_OF = {k: g for g, k, _lbl in _PLACEHOLDERS}
 KEYS = {p['key'] for p in PLACEHOLDERS}
 LABEL = {p['key']: p['label'] for p in PLACEHOLDERS}
-TOKEN = re.compile(r'\{\{\s*([a-z_.]+)\s*\}\}')
+TOKEN = re.compile(r'\{\{\s*([a-z0-9_.]+)\s*\}\}')
+# Custom inputs (asked for when a letter is issued) and custom placeholders (the company's fixed values).
+INPUT_PREFIX, CUSTOM_PREFIX = 'input.', 'custom.'
+INPUT_TYPES = ('letter_number', 'number', 'short_text', 'long_text', 'date', 'bs_date')
 _STRAY = re.compile(r'\{\{[^}\n]{0,30}|[^{\n]{0,30}\}\}')
 
 
@@ -69,12 +138,13 @@ def npt_today() -> str:
     return _npt_today().isoformat()
 
 
-def unknown_placeholders(*texts: str) -> list[str]:
-    """Placeholders used in a template that are not on the whitelist (a typo would otherwise print blank)."""
+def unknown_placeholders(*texts: str, extra: set[str] | frozenset[str] = frozenset()) -> list[str]:
+    """Placeholders used in a template that are not on the whitelist (a typo would otherwise print blank). `extra`: the
+    template's inputs and the company's custom placeholders."""
     bad: dict[str, None] = {}
     for t in texts:
         for m in TOKEN.finditer(t):
-            if m[1] not in KEYS:
+            if m[1] not in KEYS and m[1] not in extra:
                 bad[m[1]] = None
         # Stray braces such as "{{name" or "{{ Name }}" are almost always mistakes.
         stripped = TOKEN.sub('', t)
@@ -110,9 +180,41 @@ def _fill(text: str, values: dict, missing: dict, mark: bool) -> str:
         if v is None or v == '':
             missing[key] = None
             return f'<span class="missing">[{esc(key)}]</span>' if mark else ''
-        return esc(str(v)).replace('*', '&#42;')
+        return esc(str(v)).replace('*', '&#42;').replace('\n', '<br>')
 
     return re.sub(r'\u0000(\d+)\u0000', value, html)
+
+
+def _fill_text(text: str, values: dict, missing: dict, mark: bool) -> str:
+    """A run of text of a formatted template: escaped, its placeholders filled with escaped values."""
+    out, last = [], 0
+    for m in TOKEN.finditer(text):
+        out.append(esc(text[last:m.start()]))
+        v = values.get(m[1])
+        if v is None or v == '':
+            missing[m[1]] = None
+            out.append(f'<span class="missing">[{esc(m[1])}]</span>' if mark else '')
+        else:
+            out.append(esc(str(v)).replace('\n', '<br>'))
+        last = m.end()
+    out.append(esc(text[last:]))
+    return ''.join(out)
+
+
+def render_html_body(body: str, values: dict, *, mark: bool = False) -> dict:
+    """A formatted template's body: the allowed markup, placeholders filled in its text. Returns {'html', 'missing'}."""
+    from .html_clean import clean_html
+    missing: dict[str, None] = {}
+    html = clean_html(body, lambda t: _fill_text(t, values, missing, mark))
+    return {'html': html, 'missing': list(missing)}
+
+
+def template_text(body: str, body_format: str = 'text') -> str:
+    """The text whose placeholders are checked: a formatted body's text runs, a plain body as it is."""
+    if body_format == 'html':
+        from .html_clean import text_of
+        return text_of(body)
+    return body
 
 
 _BULLET = re.compile(r'^\s*[-•]\s+')
@@ -181,6 +283,28 @@ def brand_logo() -> str | None:
 
 _LOGO_OK = re.compile(r'^data:image/(png|jpeg|svg\+xml);base64,[A-Za-z0-9+/=]+$')
 
+PAGE_MM = {'A4': (210, 297), 'A5': (148, 210), 'Letter': (216, 279), 'Legal': (216, 356)}
+DEFAULT_MARGINS = {'top': 18, 'right': 20, 'bottom': 18, 'left': 20}
+DEFAULT_PAGE = {'size': 'A4', 'orientation': 'portrait', 'margins': DEFAULT_MARGINS}
+
+
+def _page_css(page: dict | None, top_px: int) -> str:
+    """The template's page: its size and orientation for printing, its margins, and the screen width to match. Without
+    the letterhead, `top_px` leaves room for a pre-printed header."""
+    p = {**DEFAULT_PAGE, **(page or {})}
+    size = p['size'] if p['size'] in PAGE_MM else 'A4'
+    orientation = 'landscape' if p['orientation'] == 'landscape' else 'portrait'
+    m = {k: max(0, min(60, int((p.get('margins') or {}).get(k, DEFAULT_MARGINS[k])))) for k in DEFAULT_MARGINS}
+    css = ''
+    if (size, orientation, m) != ('A4', 'portrait', DEFAULT_MARGINS):
+        w = PAGE_MM[size][1] if orientation == 'landscape' else PAGE_MM[size][0]
+        css += (f"@page{{size:{size} {orientation};margin:{m['top']}mm {m['right']}mm {m['bottom']}mm {m['left']}mm}}\n"
+                f"@media screen{{body{{max-width:{w - m['left'] - m['right']}mm}}}}\n")
+    if top_px:
+        css += f'.top{{height:{max(0, min(400, int(top_px)))}px}}\n'
+    return css
+
+
 _STYLE = """@page{size:A4;margin:18mm 20mm}
 body{font-family:Manrope,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:13.5px;color:#17191e;margin:32px auto;max-width:760px;line-height:1.65;padding:0 28px;background:#fff}
 .head{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;padding-bottom:14px;border-bottom:2px solid #12773a}
@@ -191,13 +315,17 @@ p{margin:0 0 12px;text-align:justify}ul{margin:0 0 12px 18px;padding:0}li{margin
 .sign{margin-top:46px}.sign .line{width:200px;border-top:1px solid #17191e;margin-bottom:6px}.sign b{display:block}
 .foot{margin-top:40px;font-size:10.5px;color:#8a8f99;border-top:1px solid #e6e7ea;padding-top:8px}
 .missing{background:#fff1c2;color:#8a5a00;border-radius:3px;padding:0 3px;font-family:ui-monospace,monospace;font-size:11.5px}
+table{border-collapse:collapse}td,th{vertical-align:top}
 .wm{position:fixed;top:38%;left:0;right:0;text-align:center;font-size:110px;font-weight:800;color:rgba(200,30,30,.10);transform:rotate(-24deg);pointer-events:none;letter-spacing:.1em}
 @media print{body{margin:0 auto;padding:0}}"""
 
 
 def render_letter_html(*, company: dict, ref_no: str, date_bs: str, subject_html: str, body_html: str,
-                       signatory: dict, draft: bool = False, voided: str | None = None) -> str:
-    """A4 printable letter with the company letterhead, reference and date, subject, body and signature block."""
+                       signatory: dict, draft: bool = False, voided: str | None = None, page: dict | None = None,
+                       letterhead: bool = True, top_margin: int = 0) -> str:
+    """A printable letter with the company letterhead, reference and date, subject, body and signature block, on the
+    template's page (A4 portrait by default). Without the letterhead (paper with a pre-printed header), the letter
+    starts `top_margin` px down."""
     logo_url = company.get('logoDataUrl')
     logo = logo_url if logo_url and _LOGO_OK.match(logo_url) else brand_logo()
     wm = 'VOID' if voided else 'DRAFT' if draft else None
@@ -208,10 +336,11 @@ def render_letter_html(*, company: dict, ref_no: str, date_bs: str, subject_html
     wm_html = f'<div class="wm">{wm}</div>' if wm else ''
     void_note = f' This letter was voided: {esc(voided)}.' if voided else ''
     return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{esc(ref_no)}</title>\n'
-            f'<style>\n{_STYLE}\n</style></head><body>\n'
+            f'<style>\n{_STYLE}\n{_page_css(page, 0 if letterhead else top_margin)}</style></head><body>\n'
             f'{wm_html}\n'
-            f'<div class="head">{head_logo}<div class="co">{co}</div></div>\n'
-            f'<div class="meta"><div>Ref: <b>{esc(ref_no)}</b></div><div>Date: <b>{esc(date_bs)}</b></div></div>\n'
+            + (f'<div class="head">{head_logo}<div class="co">{co}</div></div>\n' if letterhead
+               else ('<div class="top"></div>\n' if top_margin else ''))
+            + f'<div class="meta"><div>Ref: <b>{esc(ref_no)}</b></div><div>Date: <b>{esc(date_bs)}</b></div></div>\n'
             f'<h1>{subject_html}</h1>\n'
             f'{body_html}\n'
             f"<div class=\"sign\"><div class=\"line\"></div><b>{esc(signatory.get('name') or '')}</b>"
@@ -224,14 +353,28 @@ def render_letter_html(*, company: dict, ref_no: str, date_bs: str, subject_html
 # ---------------------------------------------------------------- values for an employee
 
 DEFAULT_LETTER_SETTINGS = {'signatoryName': None, 'signatoryTitle': 'Human Resources', 'refPrefix': 'HR'}
+# RigoHR's Configurations (EV-18), read with these defaults when HR has not saved them: print the letterhead, no extra
+# top margin, and the company's e-mail, phone and website for the {{company.*}} placeholders.
+EXTRA_LETTER_SETTINGS = {'printLetterhead': True, 'topMargin': 0, 'companyEmail': None, 'companyPhone': None,
+                         'companyWebsite': None}
 
 
 SETTINGS_KEY = 'documents.letters'
+CUSTOM_KEY = 'documents.placeholders'
 
 
 def letter_settings(company_id: str) -> dict:
+    """The saved settings over the defaults. RigoHR's Configurations (EXTRA_LETTER_SETTINGS) are there once saved;
+    read them with .get(key, default)."""
     v = get_setting(company_id, SETTINGS_KEY)
     return {**DEFAULT_LETTER_SETTINGS, **(v if isinstance(v, dict) else {})}
+
+
+def custom_placeholders(company_id: str) -> list[dict]:
+    """RigoHR's Custom Placeholders: the company's fixed values, [{key, label, value}]."""
+    v = get_setting(company_id, CUSTOM_KEY)
+    items = v.get('items') if isinstance(v, dict) else None
+    return [i for i in (items or []) if isinstance(i, dict) and i.get('key')]
 
 
 def company_head(company_id: str) -> dict:
@@ -356,6 +499,162 @@ def employee_letter_values(company_id: str, employee_id: str, *, ref_no: str | N
         'purpose': purpose,
         'addressed_to': addressed_to,
     }
+
+
+# ---------------------------------------------------------------- RigoHR's further values (EV-18)
+
+def _ad_long(d) -> str | None:
+    """'1 December 2026'."""
+    if not d:
+        return None
+    d = d if isinstance(d, date) else date.fromisoformat(str(d)[:10])
+    return f"{d.day} {d.strftime('%B')} {d.year}"
+
+
+def _address(a) -> str | None:
+    if not isinstance(a, dict):
+        return None
+    place = a.get('municipality')
+    if place and a.get('ward'):
+        place = f"{place}-{a['ward']}"
+    parts = [a.get('street'), place, a.get('district'), a.get('province')]
+    return ', '.join(str(x) for x in parts if x) or None
+
+
+def _secret(enc, employee_id: str, suffix: str) -> str | None:
+    """An encrypted number of the employee (HR issues the letter; the issue is audited)."""
+    if not enc:
+        return None
+    from empora.core.crypto import field_cipher
+    try:
+        return field_cipher().decrypt(bytes(enc), f'employee:{employee_id}:{suffix}')
+    except Exception:  # noqa: BLE001 - a value that cannot be read prints as missing
+        return None
+
+
+def fiscal_year_of(d: date) -> int:
+    """The BS year a Nepal fiscal year (Shrawan to Ashadh) starts in."""
+    try:
+        b = ad_to_bs(d.isoformat())
+        return b.year if b.month >= 4 else b.year - 1
+    except Exception:  # noqa: BLE001 - outside the calendar table
+        return d.year + 56
+
+
+def fy_label(fy: int) -> str:
+    return f'{fy}/{str(fy + 1)[-2:]}'
+
+
+_FINAL_RUNS = ('approved', 'locked', 'disbursed', 'filed')
+
+
+def fy_gross(company_id: str, employee_id: str, fy: int) -> str | None:
+    """The employee's gross pay in a fiscal year: their payslips of approved or later runs."""
+    t = (Payslip.objects.for_company(company_id).filter(employee_id=employee_id, run__status__in=_FINAL_RUNS)
+         .filter(Q(run__period__bs_year=fy, run__period__bs_month__gte=4) | Q(run__period__bs_year=fy + 1, run__period__bs_month__lte=3))
+         .aggregate(t=Sum('gross'))['t'])
+    return f'NPR {format_npr(_money(t), "latin")}' if t else None
+
+
+def _work_history(company_id: str, employee_id: str) -> str | None:
+    from empora.people.career import CAREER_LABEL
+    rows = (CareerEvent.objects.for_company(company_id).filter(employee_id=employee_id, status='applied').exclude(kind='note')
+            .order_by('effective_date', 'created_at').values_list('kind', 'effective_date')[:40])
+    return '\n'.join(f'{CAREER_LABEL.get(k, k)}, {bs_label(d)}' for k, d in rows) or None
+
+
+_EVENT_FIELDS = {'designationId': 'designation', 'designation': 'designation', 'grade': 'grade', 'branchId': 'branch',
+                 'orgUnitId': 'department', 'managerId': 'manager', 'employmentType': 'employment_type', 'jobLevel': 'level',
+                 'workLocation': 'location', 'workerCategoryId': 'job_status'}
+
+
+def event_letter_values(company_id: str, event_id: str | None) -> dict:
+    """{{event.*}}: the event's name, dates and reason, its new values and the ones they replaced."""
+    if not event_id:
+        return {}
+    from empora.people.career import CAREER_LABEL, _snapshot, detail_changes
+    e = (CareerEvent.objects.for_company(company_id).filter(pk=event_id)
+         .values('employee_id', 'kind', 'effective_date', 'details', 'before', 'status').first())
+    if not e:
+        return {}
+    d = e['details'] or {}
+    before = e['before'] if e['before'] is not None else _snapshot(str(e['employee_id']), e['effective_date'])
+    gross = monthly_gross(str(e['employee_id']), e['effective_date'])
+    out = {'event.name': CAREER_LABEL.get(e['kind'], e['kind']), 'event.date': bs_label(e['effective_date']),
+           'event.date_ad': _ad_long(e['effective_date']), 'event.reason': d.get('reason'),
+           'event.end_date': bs_label(d['endDate']) if d.get('endDate') else None,
+           'event.gross': f'NPR {format_npr(gross, "latin")}' if gross else None,
+           'event.letter_number': d.get('letterNumber'),
+           'event.letter_date': bs_label(d['letterDate']) if d.get('letterDate') else None}
+    for line in detail_changes(d, before):
+        name = _EVENT_FIELDS.get(line['field'])
+        if name:
+            out[f'event.{name}'] = line['to']
+            out[f'event.previous_{name}'] = line['from']
+    return out
+
+
+def latest_event_id(company_id: str, employee_id: str, kind: str | None) -> str | None:
+    """The employee's latest event of a kind (an event letter's preview when no event is chosen)."""
+    if not kind:
+        return None
+    r = (CareerEvent.objects.for_company(company_id).filter(employee_id=employee_id, kind=kind)
+         .exclude(status='cancelled').order_by('-effective_date', '-created_at').values_list('id', flat=True).first())
+    return str(r) if r else None
+
+
+def input_values(defs: list[dict], given: dict | None) -> dict:
+    """{{input.*}}: the values given when the letter is issued, as they print (a BS date in BS, a date in words)."""
+    out = {}
+    for i in defs or []:
+        v = (given or {}).get(i['key'])
+        v = str(v).strip() if v is not None else ''
+        if v and i.get('type') in ('date', 'bs_date'):
+            try:
+                v = bs_label(v[:10]) if i['type'] == 'bs_date' else _ad_long(v[:10])
+            except ValueError:
+                pass
+        out[f"{INPUT_PREFIX}{i['key']}"] = v or None
+    return out
+
+
+def extra_letter_values(company_id: str, employee_id: str) -> dict:
+    """The employee's further values (RigoHR's list) and the company's custom placeholders."""
+    e = (Employee.objects.for_company(company_id).filter(pk=employee_id)
+         .values('alt_code', 'gender', 'dob', 'join_date', 'exit_date', 'probation_end', 'permanent_address',
+                 'temporary_address', 'pan_enc', 'bank_code', 'bank_branch', 'bank_account_enc', 'pf_id', 'cit_id', 'ssf_id')
+         .first())
+    if not e:
+        return {}
+    today = _npt_today()
+    fy = fiscal_year_of(today)
+    s = letter_settings(company_id)
+    he = {'male': ('he', 'He', 'his', 'him'), 'female': ('she', 'She', 'her', 'her')}.get(e['gender'], (None,) * 4)
+    joined, left = e['join_date'], e['exit_date']
+    end = left if left and left < today else today
+    years = None
+    if joined and end >= joined:
+        years = str(end.year - joined.year - ((end.month, end.day) < (joined.month, joined.day)))
+    out = {
+        'employee.ein': e['alt_code'], 'employee.dob': bs_label(e['dob']) if e['dob'] else None,
+        'employee.dob_ad': _ad_long(e['dob']), 'employee.he_she': he[0], 'employee.he_she_cap': he[1],
+        'employee.his_her': he[2], 'employee.him_her': he[3],
+        'employee.permanent_address': _address(e['permanent_address']),
+        'employee.temporary_address': _address(e['temporary_address']),
+        'service_years': years, 'work_history': _work_history(company_id, employee_id),
+        'join_date_ad': _ad_long(joined), 'exit_date_ad': _ad_long(left), 'probation_end_ad': _ad_long(e['probation_end']),
+        'separation_date': bs_label(left) if left else None, 'separation_date_ad': _ad_long(left),
+        'today_ad': _ad_long(today), 'fiscal_year': fy_label(fy), 'last_fiscal_year': fy_label(fy - 1),
+        'salary.income_this_fy': fy_gross(company_id, employee_id, fy),
+        'salary.income_last_fy': fy_gross(company_id, employee_id, fy - 1),
+        'employee.pan': _secret(e['pan_enc'], employee_id, 'pan'), 'employee.bank': e['bank_code'],
+        'employee.bank_branch': e['bank_branch'], 'employee.bank_account': _secret(e['bank_account_enc'], employee_id, 'bank'),
+        'employee.pf_number': e['pf_id'], 'employee.cit_number': e['cit_id'], 'employee.ssf_number': e['ssf_id'],
+        'company.email': s.get('companyEmail'), 'company.phone': s.get('companyPhone'), 'company.website': s.get('companyWebsite'),
+    }
+    for c in custom_placeholders(company_id):
+        out[f"{CUSTOM_PREFIX}{c['key']}"] = c.get('value')
+    return out
 
 
 # ---------------------------------------------------------------- built-in templates
@@ -501,7 +800,9 @@ def next_ref_no(company_id: str, prefix: str, today: str | None = None) -> str:
     return f'{clean}/{year}/{str(last_no).zfill(4)}'
 
 
-__all__ = ['PLACEHOLDERS', 'KEYS', 'LABEL', 'unknown_placeholders', 'esc', 'render_body', 'render_subject', 'subject_text',
+__all__ = ['PLACEHOLDERS', 'GROUPS', 'GROUP_OF', 'KEYS', 'LABEL', 'INPUT_PREFIX', 'CUSTOM_PREFIX', 'INPUT_TYPES',
+           'render_html_body', 'template_text', 'custom_placeholders', 'extra_letter_values', 'event_letter_values',
+           'latest_event_id', 'input_values', 'EXTRA_LETTER_SETTINGS', 'CUSTOM_KEY', 'fiscal_year_of', 'fy_label', 'unknown_placeholders', 'esc', 'render_body', 'render_subject', 'subject_text',
            'render_letter_html', 'letter_settings', 'company_head', 'service_period', 'bs_year_of',
            'employee_letter_values', 'BUILTIN_TEMPLATES', 'DEFAULT_CATEGORIES', 'seed_document_defaults', 'next_ref_no',
            'DEFAULT_LETTER_SETTINGS']

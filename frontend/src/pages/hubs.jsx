@@ -97,6 +97,7 @@ const ReportingPage = lazy(() => import('./people/ReportingPage'));
 const HeadsPage = lazy(() => import('./people/HeadsPage'));
 const WorkforceSetupPage = lazy(() => import('./people/WorkforceSetupPage'));
 const ChangeRequestsPage = lazy(() => import('./people/ChangeRequestsPage'));
+const EventsPage = lazy(() => import('./people/EventsPage'));
 const MyDocumentsPage = lazy(() => import('./documents/MyDocumentsPage'));
 const DocumentsAdminPage = lazy(() => import('./documents/DocumentsAdminPage'));
 const OnboardingPage = lazy(() => import('./lifecycle/OnboardingPage'));
@@ -382,6 +383,7 @@ export const EMPLOYEES_HUB_PATHS = [
   '/employees/onboarding',
   '/employees/exits',
   '/employees/documents',
+  '/employees/events',
   '/employees/requests',
 ];
 
@@ -397,6 +399,7 @@ export function EmployeesHub() {
         { path: '/employees/onboarding', element: <OnboardingPage /> },
         { path: '/employees/exits', element: <ExitsPage /> },
         { path: '/employees/documents', element: <DocumentsAdminPage /> },
+        { path: '/employees/events', element: <EventsPage /> },
         { path: '/employees/requests', element: <ChangeRequestsPage /> },
       ]}
     />

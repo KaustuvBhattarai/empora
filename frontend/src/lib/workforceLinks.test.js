@@ -22,7 +22,9 @@ describe('Core HR dashboard links (CH-21)', () => {
   });
 
   it('opens a request row on its kind; a row with no request type opens nothing', () => {
-    expect(requestPath({ key: 'leave', kinds: ['leave_request'] })).toBe('/approvals?kind=leave_request');
+    expect(params(requestPath({ key: 'leave', kinds: ['leave_request'] }))).toEqual({ view: 'tracker', objectType: 'leave_request' });
+    expect(requestPath({ key: 'leave', kinds: ['leave_request'] }).startsWith('/approvals?')).toBe(true);
+    expect(params(requestPath({ key: 'other', kinds: ['x'] }))).toEqual({ view: 'tracker' });
     expect(requestPath({ key: 'allowance', kinds: [] })).toBeUndefined();
     expect(requestPath({ key: 'grievance', kinds: [] })).toBe('/relations');
   });

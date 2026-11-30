@@ -550,6 +550,14 @@ export const SECTIONS = [
             keywords: ['documents', 'letters', 'certificate', 'experience letter', 'verify'],
           },
           {
+            path: '/employees/events',
+            label: 'Events',
+            title: 'Employee events',
+            description: 'Promotions, transfers and other career events of every employee, and those waiting for approval.',
+            rule: { roles: ['hr'] },
+            keywords: ['employee events', 'promotion', 'transfer', 'career', 'event register'],
+          },
+          {
             path: '/employees/requests',
             label: 'Change requests',
             title: 'Profile change requests',
