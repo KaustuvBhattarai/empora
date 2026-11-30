@@ -192,7 +192,7 @@ def run_steps_view(request, id):
     return Response({'steps': run_steps.steps_of(cid, run), 'required': svc.payroll_policy(cid)['stepSignOff']})
 
 
-@extend_schema(responses=dict)
+@extend_schema(request=None, responses=dict)
 @api_view(['POST', 'DELETE'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
