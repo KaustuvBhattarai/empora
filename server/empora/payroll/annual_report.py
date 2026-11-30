@@ -1,7 +1,7 @@
 """
 Rigo's Annual Tax Calculation for HKU (docs/rigo-parity/09-payroll-reports.md PR-7): one row per employee for a fiscal
-year, in Rigo's column order. Name | EID | Gender | T Status | Ref Month, the income heads, the retirement funds and the
-other deductions, Taxable Income, an amount and a tax column for each band of the year's tax.schedule rule version,
+year, in Rigo's column order. Name | EID | Gender | T Status | Ref Month, the income heads, the retirement funds (with
+Additional SSF, PP-3) and the other deductions (with the children's education fee, PP-4), Taxable Income, an amount and a tax column for each band of the year's tax.schedule rule version,
 Total Annual Tax, Female Rebate, Medical Tax Credit, Add on SST, Add on TDS, SST/TDS Payable, SST Paid, TDS Paid and
 Excess TDS. The additional view adds EIN, PAN (full only in the file), marital status and the twelve monthly TDS
 figures. State Active (the default, as at Rigo) lists people still employed at the year end, Retired those who left
@@ -46,7 +46,8 @@ from .serializers import AnnualQueryIn
 from .tax_savings import current_fiscal_year_start
 
 ADD_ON_RUNS = frozenset({PayrollRun.RunType.BONUS, PayrollRun.RunType.OFF_CYCLE, PayrollRun.RunType.SUPPLEMENTARY})
-FUND_LINES = {'SSF_EE': 'ssf', 'SSF_ER': 'ssf', 'PF_EE': 'pf', 'PF_ER': 'pf', 'GRATUITY': 'pf', 'CIT': 'cit'}
+# SSF_ADD: Additional SSF (PP-3), the employee's voluntary SSF on top of the 11%, a retirement contribution for tax.
+FUND_LINES = {'SSF_EE': 'ssf', 'SSF_ER': 'ssf', 'PF_EE': 'pf', 'PF_ER': 'pf', 'GRATUITY': 'pf', 'CIT': 'cit', 'SSF_ADD': 'ssfAdd'}
 FY_MONTHS = (4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2, 3)
 MONTH_SHORT = ('Baisakh', 'Jestha', 'Ashadh', 'Shrawan', 'Bhadra', 'Ashwin', 'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra')
 GENDER = {'female': 'Female', 'male': 'Male', 'other': 'Other'}
@@ -146,8 +147,8 @@ def annual_tax_calculation(user: AuthUser, query: dict) -> dict:
             future = max(0, int(tax.get('remainingMonths') or 1) - 1)
             paid: dict[str, D] = {}
             ahead: dict[str, D] = {}
-            fund = {'ssf': D(0), 'pf': D(0), 'cit': D(0)}
-            fund_ahead = {'ssf': D(0), 'pf': D(0), 'cit': D(0)}
+            fund = {'ssf': D(0), 'pf': D(0), 'cit': D(0), 'ssfAdd': D(0)}
+            fund_ahead = {'ssf': D(0), 'pf': D(0), 'cit': D(0), 'ssfAdd': D(0)}
             sst_paid = tds_paid = add_sst = add_tds = D(0)
             monthly = {m: D(0) for m in FY_MONTHS}
             for sl in mine:
@@ -187,16 +188,18 @@ def annual_tax_calculation(user: AuthUser, query: dict) -> dict:
                 row[f'head:{code}'] = to_fixed(paid.get(code, D(0)) + ahead.get(code, D(0)), 2)
             rf = {k: fund[k] + fund_ahead[k] for k in fund}
             declared = D(other_rf.get(eid) or 0)
-            rf_total = rf['ssf'] + rf['pf'] + rf['cit'] + declared + opening_rf
+            rf_total = rf['ssf'] + rf['pf'] + rf['cit'] + rf['ssfAdd'] + declared + opening_rf
             band_rows = tax.get('bands') or []
             row.update({
                 'otherIncome': to_fixed(annual_gross - head_total - opening_income, 2) if tax else '0.00',
                 'openingIncome': to_fixed(opening_income, 2), 'annualGross': to_fixed(annual_gross, 2),
                 'rfSsf': to_fixed(rf['ssf'], 2), 'rfPf': to_fixed(rf['pf'], 2), 'rfCit': to_fixed(rf['cit'], 2),
+                'rfSsfAdditional': to_fixed(rf['ssfAdd'], 2),
                 'rfOther': to_fixed(declared, 2), 'rfOpening': to_fixed(opening_rf, 2), 'rfTotal': to_fixed(rf_total, 2),
                 'rfEligible': to_fixed(D(tax.get('retirementDeduction') or 0), 2),
                 'remoteArea': to_fixed(D(tax.get('remoteAreaDeduction') or 0), 2),
                 'insurance': to_fixed(D(tax.get('insuranceDeduction') or 0), 2),
+                'educationFee': to_fixed(D(tax.get('educationFeeDeduction') or 0), 2),
                 'donation': to_fixed(D(tax.get('donationDeduction') or 0), 2),
                 'disability': to_fixed(D(tax.get('disabilityDeduction') or 0), 2),
                 'taxableIncome': to_fixed(D(tax.get('taxableAfterDeductions') or 0), 2),
@@ -229,9 +232,11 @@ def annual_tax_calculation(user: AuthUser, query: dict) -> dict:
                + [_c('gender', 'Gender', False), _c('tStatus', 'T Status', False), _c('refMonth', 'Ref Month', False)]
                + head_cols
                + [_c('otherIncome', 'Other Assessable Income'), _c('openingIncome', 'Opening Income'), _c('annualGross', 'Annual Gross'),
-                  _c('rfSsf', 'SSF'), _c('rfPf', 'PF'), _c('rfCit', 'CIT'), _c('rfOther', 'Other Fund'), _c('rfOpening', 'Opening RF'),
+                  _c('rfSsf', 'SSF'), _c('rfPf', 'PF'), _c('rfCit', 'CIT'), _c('rfSsfAdditional', 'Additional SSF'),
+                  _c('rfOther', 'Other Fund'), _c('rfOpening', 'Opening RF'),
                   _c('rfTotal', 'Total RF'), _c('rfEligible', 'Eligible RF'), _c('remoteArea', 'Remote Area'),
-                  _c('insurance', 'Insurance'), _c('donation', 'Donation'), _c('disability', 'Disability'),
+                  _c('insurance', 'Insurance'), _c('educationFee', 'Education Fee'),
+                  _c('donation', 'Donation'), _c('disability', 'Disability'),
                   _c('taxableIncome', 'Taxable Income')]
                + bands
                + [_c('totalAnnualTax', 'Total Annual Tax'), _c('femaleRebate', 'Female Rebate'), _c('medicalCredit', 'Medical Tax Credit'),

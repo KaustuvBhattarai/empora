@@ -87,3 +87,17 @@ def test_the_additional_view_adds_ein_pan_and_the_monthly_tds(taxed):  # noqa: F
     csv = get(hr, '/reports/annual-tax', {**FY, 'view': 'additional', 'format': 'csv'})
     assert '123456789' in csv.text and csv.text.lstrip('﻿').startswith('Name,EID,EIN,PAN,')
     assert [a['action'] for a in rows("SELECT action FROM audit_log WHERE table_name = 'payroll_annual_tax'")] == ['export']
+
+
+def test_additional_ssf_and_the_education_fee_have_their_own_columns(taxed):  # noqa: F811
+    # Cluster 10's Additional SSF (PP-3, a retirement contribution) and children's education fee (PP-4, a deduction).
+    body = get(taxed['hr'], '/reports/annual-tax', FY).body
+    h = headers(body)
+    assert h.index('CIT') < h.index('Additional SSF') < h.index('Other Fund') < h.index('Total RF')
+    assert h.index('Insurance') < h.index('Education Fee') < h.index('Donation') < h.index('Taxable Income')
+    for row in body['rows']:
+        latest = one("""SELECT p.inputs_snapshot #> '{result,tax}' AS t FROM payslip p JOIN payroll_run r ON r.id = p.run_id
+                        WHERE p.employee_id = %s AND r.locked_at IS NOT NULL ORDER BY r.locked_at DESC LIMIT 1""", [row['employeeId']])['t']
+        assert D(row['educationFee']) == D(latest.get('educationFeeDeduction') or 0)
+        assert D(row['rfTotal']) == sum((D(row[k]) for k in ('rfSsf', 'rfPf', 'rfCit', 'rfSsfAdditional', 'rfOther', 'rfOpening')), D(0))
+    assert 'rfSsfAdditional' in body['grandTotal'] and 'educationFee' in body['grandTotal']
