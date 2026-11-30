@@ -209,6 +209,9 @@ export const notifications = {
   list: (q, opts) => get('/notifications', q, opts),
   read: (id) => post(`/notifications/${id}/read`),
   readAll: () => post('/notifications/read-all'),
+  /** The wording of an automatic notification (HR): subject, body, placeholders and the default. */
+  template: (key) => get(`/notifications/templates/${key}`),
+  saveTemplate: (key, b) => put(`/notifications/templates/${key}`, b),
 };
 
 export const dashboard = {

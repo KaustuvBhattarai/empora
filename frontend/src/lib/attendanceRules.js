@@ -14,7 +14,7 @@ export const RULE_SWITCHES = [
     hint: 'A phone or browser punch outside the work location is refused, even for field staff.',
   },
   { key: 'saveLocation', label: 'Save location', hint: 'A phone or browser punch needs the position.' },
-  { key: 'noLateReminder', label: 'No late e-mail', hint: 'No reminder when they have not clocked in.' },
+  { key: 'noLateReminder', label: 'No late e-mail', hint: 'No late check-in reminder (Settings, Notifications).' },
   {
     key: 'skipInReports',
     label: 'Skip in att report',

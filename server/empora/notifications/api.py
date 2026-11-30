@@ -5,11 +5,12 @@ from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from empora.core.api import SameOriginAuthentication
 from empora.core.validation import parse_uuid
 
-from . import service
+from . import service, templates
 
 
 class NotificationViewSet(viewsets.ViewSet):
@@ -32,3 +33,18 @@ class NotificationViewSet(viewsets.ViewSet):
     @action(detail=True, methods=['post'])
     def read(self, request, pk=None):
         return Response(service.mark_read(request.user.id, parse_uuid(pk), company_id=request.user.company_id))
+
+
+class TemplateView(APIView):
+    """GET and PUT /api/v1/notifications/templates/<key>: a company's wording of an automatic notification (HR)."""
+    authentication_classes = [SameOriginAuthentication]
+
+    @extend_schema(responses=OpenApiTypes.OBJECT, summary='Notification template (HR)',
+                   parameters=[OpenApiParameter('key', str, OpenApiParameter.PATH)])
+    def get(self, request, key):
+        return Response(templates.get_template(request.user, key))
+
+    @extend_schema(request=templates.TemplateIn, responses=OpenApiTypes.OBJECT, summary='Save a notification template (HR)',
+                   parameters=[OpenApiParameter('key', str, OpenApiParameter.PATH)])
+    def put(self, request, key):
+        return Response(templates.put_template(request.user, key, request.data))

@@ -88,12 +88,26 @@ class PayslipPolicyIn(serializers.Serializer):
     numerals = serializers.ChoiceField(('latin', 'devanagari'), default='latin')
 
 
+# Rigo's Reminders › Automation › Late check-ins (AT-14; attendance_tools/late_reminder.py): Send at, Send on weekly
+# off days, Send on public holidays, Also send by email. Off until the company turns it on.
+_LATE_REMINDER_DEFAULT = {'enabled': False, 'at': '10:30', 'onWeeklyOff': False, 'onHolidays': False, 'email': True}
+
+
+class LateReminderIn(serializers.Serializer):
+    enabled = JsonBool(default=False)
+    at = HhmmField(default='10:30')
+    onWeeklyOff = JsonBool(default=False)
+    onHolidays = JsonBool(default=False)
+    email = JsonBool(default=True)
+
+
 class NotificationsPolicyIn(serializers.Serializer):
     quietHoursStart = HhmmField(default='21:00')
     quietHoursEnd = HhmmField(default='07:00')
     slaHours = _int(min_value=1, max_value=168, default=24)
     escalationHours = _int(min_value=1, max_value=336, default=48)
     digestTime = HhmmField(default='10:45')
+    lateReminder = LateReminderIn(default=lambda: dict(_LATE_REMINDER_DEFAULT))
 
 
 class WorkingTimePolicyIn(serializers.Serializer):
@@ -153,7 +167,7 @@ SETTING_DESCRIPTIONS = {
     'leave.policy': 'Leave year, sandwich rule, probation restriction, maximum continuous days, hourly leave (hours in a leave day, longest and shortest hourly leave, minute steps, rostered shifts).',
     'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid.',
     'payslip.policy': 'Payslip numerals (Latin or Devanagari).',
-    'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time.',
+    'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time, late check-in reminder.',
     'company.profile': 'Company name, address, PAN, SSF employer ID and logo shown on payslips and the app header.',
     'security.policy': 'Roles that must use two-step sign-in (an authenticator app code after the password).',
     'workforce.working_time': 'Roster working-time warnings: minimum rest between shifts, most days in a row, and the evening and morning times for the Sec 33 night-transport check. Warnings only.',
