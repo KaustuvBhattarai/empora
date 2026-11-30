@@ -317,8 +317,8 @@ class FamilyMemberIn(StrictSerializer):
     nomineeShare = PositiveShare(max_value=100, required=False, allow_null=True)
     # RigoHR's Family and Nominee forms (RP-12).
     nationality = nullish_text(60)
-    healthInsurance = serializers.BooleanField(default=False)
-    address = AddressIn(required=False, allow_null=True)
+    insuranceEligible = serializers.BooleanField(default=False)
+    nomineeAddress = AddressIn(required=False, allow_null=True)
 
 
 class FamilyIn(StrictSerializer):

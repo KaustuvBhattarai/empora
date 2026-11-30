@@ -183,14 +183,14 @@ function SectionView({ section, p }) {
                   {m.dob ? `, born ${fmtAd(m.dob)}` : ''}
                   {m.nationality ? `, ${m.nationality}` : ''})
                 </Text>
-                {m.isNominee && addressLine(m.address) ? (
+                {m.isNominee && addressLine(m.nomineeAddress) ? (
                   <Text span display="block" c="dimmed" size="xs" fw={400}>
-                    {addressLine(m.address)}
+                    {addressLine(m.nomineeAddress)}
                   </Text>
                 ) : null}
               </Text>
               <Group gap={6}>
-                {m.healthInsurance ? (
+                {m.insuranceEligible ? (
                   <Badge size="sm" variant="light" color="gray">
                     Health insurance
                   </Badge>
@@ -530,8 +530,8 @@ function SectionForm({ section, value, onChange, masked }) {
               isNominee: false,
               nomineeShare: null,
               nationality: null,
-              healthInsurance: false,
-              address: null,
+              insuranceEligible: false,
+              nomineeAddress: null,
             }}
             render={(m, up) => (
               <>
@@ -559,8 +559,8 @@ function SectionForm({ section, value, onChange, masked }) {
                   <Checkbox label="Dependent" checked={m.isDependent} onChange={(e) => up('isDependent', e.currentTarget.checked)} />
                   <Checkbox
                     label="Covered by health insurance"
-                    checked={Boolean(m.healthInsurance)}
-                    onChange={(e) => up('healthInsurance', e.currentTarget.checked)}
+                    checked={Boolean(m.insuranceEligible)}
+                    onChange={(e) => up('insuranceEligible', e.currentTarget.checked)}
                   />
                   <Checkbox
                     label="Nominee"
@@ -583,7 +583,9 @@ function SectionForm({ section, value, onChange, masked }) {
                   ) : null}
                 </Group>
                 {/* RigoHR's Nominee form: where the nominee lives, as the employee's own address is kept. */}
-                {m.isNominee ? <AddressFields title="Nominee's address" value={m.address} onChange={(a) => up('address', a)} /> : null}
+                {m.isNominee ? (
+                  <AddressFields title="Nominee's address" value={m.nomineeAddress} onChange={(a) => up('nomineeAddress', a)} />
+                ) : null}
               </>
             )}
           />

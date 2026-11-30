@@ -299,7 +299,7 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
         if q['nominee'] in ('added', 'all'):
             found = (of_people(EmployeeFamily, is_nominee=True)
                      .annotate(n_relation=Replace('relation', Value('_'), Value(' '), output_field=TextField()), n_share=Cast('nominee_share', TextField()),
-                               **{f'a_{k}': KT(f'address__{k}') for k in ADDRESS_PARTS})
+                               **{f'a_{k}': KT(f'nominee_address__{k}') for k in ADDRESS_PARTS})
                      .order_by('employee__emp_code', 'sort', 'name')
                      .values('employee_id', 'e_code', 'e_name', 'p_department', 'name', 'n_relation', 'dob', 'n_share', 'phone',
                              *(f'a_{k}' for k in ADDRESS_PARTS)))

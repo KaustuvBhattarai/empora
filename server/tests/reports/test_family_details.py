@@ -13,8 +13,8 @@ HOME = {'province': 'Gandaki', 'district': 'Kaski', 'municipality': 'Pokhara Met
 def family(p):
     return [
         {'name': 'Hari Sharma', 'relation': 'father', 'dob': '1960-02-01', 'nationality': 'Nepali'},
-        {'name': 'Gita Sharma', 'relation': 'mother', 'isNominee': True, 'nomineeShare': 100, 'healthInsurance': True,
-         'address': HOME},
+        {'name': 'Gita Sharma', 'relation': 'mother', 'isNominee': True, 'nomineeShare': 100, 'insuranceEligible': True,
+         'nomineeAddress': HOME},
         {'name': 'Ram Sharma', 'relation': 'spouse', 'occupation': 'Teacher'},
         {'name': 'Asha', 'relation': 'daughter', 'dob': '2014-12-01', 'isDependent': True},
         {'name': 'Bikash', 'relation': 'son', 'dob': '2017-06-15', 'isDependent': True},
@@ -22,17 +22,21 @@ def family(p):
     ]
 
 
-def test_the_profile_keeps_nationality_health_insurance_and_the_nominee_address(p):
+def test_the_profile_keeps_nationality_insurance_and_the_nominee_address(p):
     assert ppl.save_section(p['hr'], p['sita'], 'family', {'members': family(p)})['pending'] is False
     members = ppl.profile(p['hr'], p['sita'])['profile']['family']['members']
     gita = next(m for m in members if m['name'] == 'Gita Sharma')
-    assert (gita['healthInsurance'], gita['address']) == (True, HOME)
+    assert (gita['insuranceEligible'], gita['nomineeAddress']) == (True, HOME)
     assert next(m for m in members if m['name'] == 'Hari Sharma')['nationality'] == 'Nepali'
     # Saving the same list again changes nothing, and an empty address is no address.
     assert ppl.save_section(p['hr'], p['sita'], 'family', {'members': family(p)})['changes'] == []
-    blank = [{**m, 'address': {'province': None, 'ward': None}} if m['name'] == 'Hari Sharma' else m for m in family(p)]
-    assert ppl.save_section(p['hr'], p['sita'], 'family', {'members': blank})['changes'] == []
-    assert one("SELECT address FROM employee_family WHERE name = 'Hari Sharma'")['address'] is None
+    blank = [{**m, 'nomineeAddress': {'province': None, 'ward': None}} if m['name'] == 'Gita Sharma' else m for m in family(p)]
+    assert ppl.save_section(p['hr'], p['sita'], 'family', {'members': blank})['changes'] != []
+    assert one("SELECT nominee_address FROM employee_family WHERE name = 'Gita Sharma'")['nominee_address'] is None
+    # Only a nominee keeps an address.
+    other = [{**m, 'nomineeAddress': HOME} if m['name'] == 'Hari Sharma' else m for m in family(p)]
+    ppl.save_section(p['hr'], p['sita'], 'family', {'members': other})
+    assert one("SELECT nominee_address FROM employee_family WHERE name = 'Hari Sharma'")['nominee_address'] is None
 
 
 def test_nominees_added_not_added_and_their_addresses(p):
@@ -64,12 +68,12 @@ def test_family_columns_in_the_builder(p):
     assert (sita['children'], sita['children_ages'], sita['dependants'], sita['nominee_on_file']) == (2, '11, 9', 2, True)
     assert (ram['children'], ram['children_ages'], ram['dependants'], ram['nominee_on_file']) == (0, None, 0, False)
     fam = service.run_adhoc(p['hr'], {'dataset': 'family', 'scope': 'everyone', 'asOf': D, 'columns': [
-        'emp_code', 'member', 'member_age', 'member_nationality', 'health_insurance', 'member_phone', 'member_province',
+        'emp_code', 'member', 'member_age', 'member_nationality', 'insurance_eligible', 'member_phone', 'member_province',
         'member_district', 'member_local_body', 'member_ward', 'member_locality']})
     by = {x['member']: x for x in fam['rows']}
     # Age: whole years from the member's date of birth to the report date.
     assert by['Hari Sharma']['member_age'] == 66 and by['Asha']['member_age'] == 11 and by['Grandpa']['member_age'] is None
-    assert by['Hari Sharma']['member_nationality'] == 'Nepali' and by['Gita Sharma']['health_insurance'] is True
+    assert by['Hari Sharma']['member_nationality'] == 'Nepali' and by['Gita Sharma']['insurance_eligible'] is True
     assert (by['Gita Sharma']['member_province'], by['Gita Sharma']['member_ward'], by['Gita Sharma']['member_locality']) == (
         'Gandaki', '8', 'Lakeside')
     # On her twelfth birthday Asha is 12.

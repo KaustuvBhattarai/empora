@@ -147,7 +147,7 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
         'name', 'relation', 'phone', 'alt_phone', 'address')
     family = EmployeeFamily.objects.filter(employee_id=employee_id).order_by('sort', 'name').values(
         'name', 'relation', 'dob', 'occupation', 'phone', 'is_dependent', 'is_nominee', 'nominee_share', 'nationality',
-        'health_insurance', 'address')
+        'insurance_eligible', 'nominee_address')
     education = EmployeeEducation.objects.filter(employee_id=employee_id).order_by('sort').values(
         'level', 'degree', 'field', 'institution', 'board', 'start_year', 'end_year', 'result')
     experience = EmployeeExperience.objects.filter(employee_id=employee_id).order_by('sort').values(
@@ -169,7 +169,7 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
         'family': {'members': [{
             'name': m['name'], 'relation': m['relation'], 'dob': _iso(m['dob']), 'occupation': m['occupation'], 'phone': m['phone'],
             'isDependent': m['is_dependent'], 'isNominee': m['is_nominee'], 'nomineeShare': js_num(m['nominee_share']),
-            'nationality': m['nationality'], 'healthInsurance': m['health_insurance'], 'address': m['address'],
+            'nationality': m['nationality'], 'insuranceEligible': m['insurance_eligible'], 'nomineeAddress': m['nominee_address'],
         } for m in family]},
         'education': {'items': [{'level': x['level'], 'degree': x['degree'], 'field': x['field'], 'institution': x['institution'],
                                  'board': x['board'], 'startYear': x['start_year'], 'endYear': x['end_year'], 'result': x['result']}
@@ -259,7 +259,7 @@ def diff_section(employee_id: str, section: str, value: dict, *, reveal: bool = 
 # ---------------------------------------------------------------- writing
 
 def _address(a: dict | None) -> dict | None:
-    """A family member's address as stored: the parts given, or nothing."""
+    """A nominee's address as stored: the parts given, or nothing."""
     parts = {k: x for k, x in dict(a or {}).items() if x not in (None, '')}
     return parts or None
 
@@ -327,7 +327,8 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
             'name': m['name'], 'relation': m['relation'], 'dob': m.get('dob'), 'occupation': m.get('occupation'), 'phone': m.get('phone'),
             'is_dependent': m.get('isDependent', False), 'is_nominee': m.get('isNominee', False),
             'nominee_share': m.get('nomineeShare') if m.get('isNominee') else None, 'nationality': m.get('nationality'),
-            'health_insurance': m.get('healthInsurance', False), 'address': _address(m.get('address'))})
+            'insurance_eligible': m.get('insuranceEligible', False),
+            'nominee_address': _address(m.get('nomineeAddress')) if m.get('isNominee') else None})
     elif section == 'education':
         replace(EmployeeEducation, v['items'], lambda x: {
             'level': x['level'], 'degree': x.get('degree'), 'field': x.get('field'), 'institution': x['institution'],

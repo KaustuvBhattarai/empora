@@ -438,11 +438,11 @@ class EmployeeFamily(models.Model):
     is_nominee = models.BooleanField(db_default=False)
     nominee_share = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
     sort = models.SmallIntegerField(db_default=0)
-    # RigoHR's Family and Nominee forms (0075): nationality, "Eligible for health insurance", and a nominee's address
-    # in the shape of the employee's addresses.
+    # RigoHR's Family and Nominee forms (0075; the same columns as CH-10's 0083): nationality, "Eligible for health
+    # insurance", and a nominee's address in the shape of the employee's addresses.
     nationality = models.TextField(blank=True, null=True)
-    health_insurance = models.BooleanField(db_default=False)
-    address = models.JSONField(blank=True, null=True)
+    insurance_eligible = models.BooleanField(db_default=False)
+    nominee_address = models.JSONField(blank=True, null=True)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
