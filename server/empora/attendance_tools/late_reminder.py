@@ -4,6 +4,8 @@ in past their designated time, in one batch at a fixed time."
 
 Setting notifications.policy.lateReminder: enabled, at (Send at, HH:MM Nepal time), onWeeklyOff (Send on weekly off
 days), onHolidays (Send on public holidays), email (Also send by email). The in-app notification is always sent.
+Off for every company until HR switches it on in Settings (is_on): Rigo's 10:30, e-mail, subject and placeholders are
+only the pre-filled values for then. Nothing is sent, and no batch is recorded, while it is off.
 
 The worker checks every 5 minutes (jobs.py). Once the time has come, one batch per company and day goes out
 (reminder_batch) to everyone whose first check-in today was late:
@@ -17,7 +19,7 @@ no reminder that day.
 The message is the company's late_check_in template (notifications/templates.py) with {EmployeeName},
 {CheckInTime}, {OfficeInTime}, {LateMinutes} (minutes after the office time) and {CompanyName} filled in.
 
-Public interface: KIND, TEMPLATE, rule_of(policy), late_people(company_id, day, rule), send_batch(company_id, day, rule),
+Public interface: KIND, TEMPLATE, rule_of(policy), is_on(rule), late_people(company_id, day, rule), send_batch(company_id, day, rule),
 remind_if_due(now)
 """
 from __future__ import annotations
@@ -48,6 +50,12 @@ TRAVELLING = (TravelRequest.Status.APPROVED, TravelRequest.Status.SETTLING, Trav
 def rule_of(policy: dict | None) -> dict:
     """The lateReminder part of a notifications.policy value, with the defaults filled in."""
     return {**DEFAULT, **((policy or {}).get('lateReminder') or {})}
+
+
+def is_on(rule: dict) -> bool:
+    """Only an explicit "on" saved by HR in Settings sends anything: the reminder is off for every company, existing or
+    new, until then, and no migration or default turns it on. Rigo's values are only the pre-filled settings."""
+    return rule.get('enabled') is True
 
 
 def _hhmm(text: str) -> int:
@@ -132,7 +140,7 @@ def remind_if_due(now: datetime | None = None) -> int:
     for cid in Company.objects.values_list('pk', flat=True):
         cid = str(cid)
         rule = rule_of(get_setting(cid, 'notifications.policy'))
-        if not rule['enabled'] or npt_min < _hhmm(rule['at']):
+        if not is_on(rule) or npt_min < _hhmm(rule['at']):
             continue
         if ReminderBatch.objects.for_company(cid).filter(kind=KIND, local_date=today).exists():
             continue

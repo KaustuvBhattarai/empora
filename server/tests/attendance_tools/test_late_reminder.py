@@ -155,3 +155,45 @@ def test_the_message_is_editable(demo, s, login_as):
     name = Employee.objects.get(pk=demo['ram']).name_en
     assert n.title == f'Late today, {name}'
     assert n.body.startswith('10:40 AM vs 10:00 AM: 40 min. ') and '{' not in n.body
+
+
+def test_nothing_without_an_explicit_on_from_hr(demo, s, settings):
+    """Rigo already sends this e-mail to HKU's staff: Empora sends nothing, records no batch and queues no mail for a
+    company that has not switched the reminder on in Settings, whatever else is saved, and no migration turns it on."""
+    from pathlib import Path
+
+    from django.core import mail
+
+    from empora.attendance_tools.late_reminder import is_on, rule_of
+    from empora.core.settings_store import get_setting, put_setting
+    from empora.db.models import Company
+
+    settings.EMAIL_BACKEND = 'django.core.mail.backends.locmem.EmailBackend'
+    hr, cid = s['hr'], demo['company_id']
+    punch_in(hr, demo['ram'], MONDAY, '10:40')
+    punch_in(hr, demo['sita'], MONDAY, '11:30')
+
+    def nothing_sent():
+        for t in ('10:30', '11:00', '23:59'):
+            assert remind_if_due(at(MONDAY, t)) == 0
+        assert not ReminderBatch.objects.exists()
+        assert not NotificationOutbox.objects.filter(template=TEMPLATE).exists()   # neither in-app nor e-mail
+        assert getattr(mail, 'outbox', []) == []
+
+    assert all(not is_on(rule_of(get_setting(str(c), 'notifications.policy')))
+               for c in Company.objects.values_list('pk', flat=True))             # as created and migrated
+    nothing_sent()
+
+    r = get(hr, '/settings')                     # saved by HR with Rigo's values but not switched on
+    value = next(x['value'] for x in r.body['settings'] if x['key'] == 'notifications.policy')
+    r = put(hr, '/settings/notifications.policy',
+            {**value, 'lateReminder': {'at': '10:30', 'email': True, 'onWeeklyOff': True, 'onHolidays': True}})
+    assert r.status == 200 and r.body['value']['lateReminder']['enabled'] is False
+    nothing_sent()
+
+    for not_on in ('true', 1, 'on', None):       # anything stored that is not an explicit on
+        put_setting(cid, 'notifications.policy', {**value, 'lateReminder': {'enabled': not_on, 'at': '10:30'}})
+        nothing_sent()
+
+    migrations = Path(__file__).resolve().parents[2] / 'empora' / 'db' / 'migrations'
+    assert not [p.name for p in migrations.glob('*.py') if 'lateReminder' in p.read_text()]
