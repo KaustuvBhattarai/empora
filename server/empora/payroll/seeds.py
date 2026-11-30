@@ -119,7 +119,8 @@ def seed_payroll_defaults(company_id: str) -> dict[str, int]:
                                formula=c.get('formula'), condition=c.get('condition'), depends_on_payment_days=c['dependsOnPaymentDays'],
                                taxable=c['taxable'], statutory=bool(c.get('statutory', False)), rounding=c['rounding'],
                                sort_order=c['sortOrder'], allow_negative=c['code'] in REVERSIBLE,
-                               tax_treatment='one_time' if c['code'] in ONE_OFF else 'regular')
+                               tax_treatment='one_time' if c['code'] in ONE_OFF else 'regular',
+                               prorate_service=c['dependsOnPaymentDays'])
                for c in DEFAULT_COMPONENTS if c['code'] not in have]
     SalaryComponent.objects.bulk_create(missing, ignore_conflicts=True)
     structures = 0

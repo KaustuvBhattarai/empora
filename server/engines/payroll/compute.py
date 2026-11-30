@@ -214,6 +214,27 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
     fraction = payable_fraction(paid_days, period['daysInMonth'], policy['prorationBasis'], employed_days)
     partial_26 = (employed_days is not None and policy['prorationBasis'] == '26_day'
                   and employed_days != D(period['daysInMonth']))
+    # PS-2 (heads that carry prorateService, a service input): the days employed alone, or the unpaid leave alone.
+    dim = D(period['daysInMonth'])
+    service_days = employed_days if employed_days is not None else dim
+    service_fraction = payable_fraction(service_days, period['daysInMonth'], policy['prorationBasis'], service_days)
+    unpaid_leave = dmax(0, service_days - paid_days)
+    leave_fraction = payable_fraction(dim - unpaid_leave, period['daysInMonth'], policy['prorationBasis'], dim)
+
+    def head_fraction(c: ComponentDef) -> tuple[Decimal, str] | None:
+        """The fraction a head is paid and why: 'paid' (days paid: days employed less unpaid leave), 'service' (days
+        employed only: a joiner's or leaver's month) or 'leave' (unpaid leave only). None: paid in full."""
+        leave = js_truthy(c['dependsOnPaymentDays'])
+        if 'prorateService' not in c:
+            return (fraction, 'paid') if leave else None
+        service = js_truthy(c['prorateService'])
+        if service and leave:
+            return fraction, 'paid'
+        if service:
+            return service_fraction, 'service'
+        if leave:
+            return leave_fraction, 'leave'
+        return None
 
     def base(code: str) -> Decimal:
         return D(nullish(js_get(input['baseAmounts'], code), 0))
@@ -575,7 +596,25 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                     and text):
                 text = f'{text} (one-time: not projected over the remaining months for tax)'
             from_wage = bool(wage) and code == 'BASIC' and not js_truthy(c.get('formula'))
-            if c['dependsOnPaymentDays'] and not fraction == 1 and not from_wage:
+            hf = head_fraction(c)
+            if hf is not None and hf[1] != 'paid' and not hf[0] == 1 and not from_wage:
+                before = amount
+                amount = amount * hf[0]
+                basis_days = (period['daysInMonth'] if policy['prorationBasis'] == 'bs_calendar_days'
+                              else 30 if policy['prorationBasis'] == 'fixed_30' else 26)
+                if hf[1] == 'service':
+                    basis = {**basis, 'prorated': {'from': _fx(before), 'employedDays': _fx(service_days),
+                                                   'daysInMonth': period['daysInMonth'], 'basis': policy['prorationBasis'],
+                                                   'fraction': 'days employed'}}
+                    text = (f'{_fx(before)} for {_fx(service_days)} of {period["daysInMonth"]} days employed '
+                            f'(unpaid leave not deducted) = {_fx(paisa(amount * 1))}')
+                else:
+                    basis = {**basis, 'prorated': {'from': _fx(before), 'unpaidLeaveDays': _fx(unpaid_leave),
+                                                   'daysInMonth': period['daysInMonth'], 'basis': policy['prorationBasis'],
+                                                   'fraction': 'unpaid leave'}}
+                    text = (f'{_fx(before)} × ({js_num_str(basis_days)} − {_fx(unpaid_leave)} unpaid)/{js_num_str(basis_days)} '
+                            f'(not prorated for days employed) = {_fx(paisa(amount * 1))}')
+            elif hf is not None and hf[1] == 'paid' and not fraction == 1 and not from_wage:
                 before = amount
                 amount = amount * fraction
                 basis = {**basis, 'prorated': {'from': _fx(before), 'paidDays': _fx(paid_days),

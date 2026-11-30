@@ -403,6 +403,8 @@ class SalaryComponent(models.Model):
     # in the month it is paid; with tax_on_payment the tax it causes is recovered in full in that month.
     tax_treatment = models.TextField(choices=[('regular', 'Regular'), ('one_time', 'One time')], db_default='regular')
     tax_on_payment = models.BooleanField(db_default=False)
+    # Prorate for days employed (joiners and leavers; PS-2). depends_on_payment_days is "Deduct unpaid leave".
+    prorate_service = models.BooleanField(db_default=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

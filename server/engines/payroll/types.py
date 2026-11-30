@@ -36,8 +36,8 @@ class ComponentDef(TypedDict):
     # full in the month it is paid.
     taxTreatment: NotRequired[Literal['regular', 'one_time']]
     taxOnPayment: NotRequired[bool]
-    # Prorate for days employed (joiners and leavers) without deducting unpaid leave (PS-2; a service input). Absent:
-    # dependsOnPaymentDays alone decides, as recorded.
+    # Prorate for days employed (joiners and leavers), apart from deducting unpaid leave (dependsOnPaymentDays; PS-2, a
+    # service input). Absent: dependsOnPaymentDays alone decides, by days paid, as recorded.
     prorateService: NotRequired[bool]
 
 

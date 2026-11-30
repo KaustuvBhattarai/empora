@@ -199,7 +199,8 @@ def _notify_platform_admins(rid: str, rule_key: str, valid_from, exclude: str | 
 # ---------------------------------------------------------------- components, structures, assignments (plan §9.2)
 
 COMPONENT_FIELDS = ('code', 'company_id', 'name_en', 'name_ne', 'type', 'formula', 'condition', 'depends_on_payment_days', 'taxable',
-                    'statutory', 'rounding', 'sort_order', 'active', 'allow_negative', 'tax_treatment', 'tax_on_payment')
+                    'statutory', 'rounding', 'sort_order', 'active', 'allow_negative', 'tax_treatment', 'tax_on_payment',
+                    'prorate_service')
 NEGATIVE_ONLY_EARNINGS = 'only earnings can allow negative one-time amounts (a reversal or recovery line)'
 TAX_TIMING_EARNINGS = 'only taxable earnings have a tax treatment (One time) or recover their tax in the month paid'
 
@@ -264,6 +265,23 @@ def check_formulas(company_id: str, code: str, formula=_MISSING, condition=_MISS
         raise BadRequestError(f"formula refers back to itself: {' → '.join(cycle)}")
 
 
+def proration_warnings(company_id: str, code: str) -> list[str]:
+    """A formula head that is prorated itself and refers to a head already prorated is prorated twice (PS-2): the
+    formula already sees the prorated amount."""
+    heads = {c['code']: c for c in components(company_id).values('code', 'formula', 'depends_on_payment_days', 'prorate_service')}
+    me = heads.get(code)
+    if not me or not me['formula'] or not (me['depends_on_payment_days'] or me['prorate_service']):
+        return []
+    try:
+        refs = formula_references(me['formula'])
+    except Exception:  # noqa: BLE001 - an invalid formula is refused before it is saved
+        return []
+    twice = [r for r in dict.fromkeys(refs) if r in heads and r != code
+             and (heads[r]['depends_on_payment_days'] or heads[r]['prorate_service'])]
+    return [f'{r} is already prorated, so {code} = {me["formula"]} is prorated twice. Turn off proration on {code}, '
+            'or refer to an unprorated head.' for r in twice]
+
+
 @transaction.atomic
 def create_component(user: AuthUser, body: dict) -> dict:
     require_payroll(user)
@@ -279,9 +297,11 @@ def create_component(user: AuthUser, body: dict) -> dict:
         company_id=cid, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'), type=b['type'], formula=b.get('formula'),
         condition=b.get('condition'), depends_on_payment_days=b['dependsOnPaymentDays'], taxable=b['taxable'], rounding=b['rounding'],
         sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')), tax_treatment=treatment,
-        tax_on_payment=bool(b.get('taxOnPayment')))
+        tax_on_payment=bool(b.get('taxOnPayment')),
+        prorate_service=b['prorateService'] if b.get('prorateService') is not None else b['dependsOnPaymentDays'])
     audit('create', 'salary_component', actor_id=user.id, row_id=b['code'], after=b)
-    return {'code': b['code']}
+    warnings = proration_warnings(cid, b['code'])
+    return {'code': b['code'], **({'warnings': warnings} if warnings else {})}
 
 
 @transaction.atomic
@@ -310,14 +330,15 @@ def update_component(user: AuthUser, code: str, body: dict) -> dict:
     changes = {col: b[key] for key, col in (('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('dependsOnPaymentDays', 'depends_on_payment_days'),
                                             ('taxable', 'taxable'), ('rounding', 'rounding'), ('sortOrder', 'sort_order'), ('active', 'active'),
                                             ('allowNegative', 'allow_negative'), ('taxTreatment', 'tax_treatment'),
-                                            ('taxOnPayment', 'tax_on_payment'))
+                                            ('taxOnPayment', 'tax_on_payment'), ('prorateService', 'prorate_service'))
                if b.get(key) is not None}
     # formula and condition may be cleared (null); the others keep their value when left out.
     changes.update({k: b[k] for k in ('formula', 'condition') if k in b})
     if changes:
         found.update(**changes)
     audit('update', 'salary_component', actor_id=user.id, row_id=code, before=strs(dict(cur), 'company_id'), after=b)
-    return {'ok': True}
+    warnings = proration_warnings(cid, code)
+    return {'ok': True, **({'warnings': warnings} if warnings else {})}
 
 
 def structures(company_id: str):

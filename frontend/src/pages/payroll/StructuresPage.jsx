@@ -31,6 +31,15 @@ const TYPES = [
 const typeLabel = (t) => TYPES.find((x) => x.value === t)?.label ?? t;
 // Rigo's Treatment and Tax Payment columns, in words: a taxable earning is Regular or One time, and may recover its tax
 // in the month it is paid.
+// Which proration a head has (PS-2): days employed, unpaid leave, or both (the days paid).
+const prorationLabel = (c) =>
+  c.depends_on_payment_days && c.prorate_service ? 'Prorated' : c.prorate_service ? 'Prorated for days employed' : 'Unpaid leave deducted';
+// Heads a formula refers to that are prorated already (a formula sees their prorated amount).
+const proratedRefs = (formula, comps, code) => {
+  const byCode = new Map(comps.map((c) => [c.code, c]));
+  const refs = [...new Set(String(formula ?? '').match(/[A-Z][A-Z0-9_]*/g) ?? [])];
+  return refs.filter((r) => r !== code && (byCode.get(r)?.depends_on_payment_days || byCode.get(r)?.prorate_service));
+};
 const taxLabel = (c) =>
   c.type !== 'earning'
     ? '—'
@@ -52,12 +61,14 @@ export default function StructuresPage() {
       const { isNew, statutory: _s, ...b } = edit;
       // Only a taxable earning has a tax timing; a new head of another kind is sent with the defaults.
       if (isNew && !(b.type === 'earning' && b.taxable)) Object.assign(b, { taxTreatment: 'regular', taxOnPayment: false });
-      if (isNew) await payApi.createComponent(b);
+      let r;
+      if (isNew) r = await payApi.createComponent(b);
       else {
         const { code, ...rest } = b;
-        await payApi.updateComponent(code, rest);
+        r = await payApi.updateComponent(code, rest);
       }
-      toast.ok('Component saved.');
+      if (r?.warnings?.length) toast.info(r.warnings.join(' '), 'Saved, but prorated twice');
+      else toast.ok('Component saved.');
       setEdit(null);
       await comps.reload();
     } catch (e) {
@@ -66,6 +77,10 @@ export default function StructuresPage() {
       setBusy(false);
     }
   };
+  const twice =
+    edit && edit.formula && (edit.dependsOnPaymentDays || edit.prorateService)
+      ? proratedRefs(edit.formula, comps.data?.components ?? [], edit.code)
+      : [];
   const saveStructure = async () => {
     if (!newS) return;
     setBusy(true);
@@ -135,6 +150,7 @@ export default function StructuresPage() {
                     formula: '',
                     condition: '',
                     dependsOnPaymentDays: false,
+                    prorateService: true,
                     taxable: true,
                     rounding: 'paisa',
                     sortOrder: 100,
@@ -167,6 +183,7 @@ export default function StructuresPage() {
                 formula: c.formula ?? '',
                 condition: c.condition ?? '',
                 dependsOnPaymentDays: c.depends_on_payment_days,
+                prorateService: c.prorate_service,
                 taxable: c.taxable,
                 rounding: c.rounding,
                 sortOrder: c.sort_order,
@@ -224,9 +241,9 @@ export default function StructuresPage() {
                         Taxable
                       </Badge>
                     ) : null}
-                    {c.depends_on_payment_days ? (
+                    {c.depends_on_payment_days || c.prorate_service ? (
                       <Badge size="sm" variant="light" color="gray">
-                        Prorated
+                        {prorationLabel(c)}
                       </Badge>
                     ) : null}
                   </Group>
@@ -389,6 +406,12 @@ export default function StructuresPage() {
               disabled={!!edit.statutory}
               ff="monospace"
             />
+            {twice.length ? (
+              <Text size="sm" c="dimmed" className="hj-note">
+                {twice.join(', ')} {twice.length === 1 ? 'is' : 'are'} already prorated, so this formula would be prorated twice. Turn off
+                both proration switches below, or refer to a head that is not prorated.
+              </Text>
+            ) : null}
             <TextInput
               label="Condition"
               description={'Optional. Applies the component only when true, for example regime == "ssf".'}
@@ -406,7 +429,12 @@ export default function StructuresPage() {
             </SimpleGrid>
             <Group gap="lg" wrap="wrap">
               <Switch
-                label="Prorate by paid days"
+                label="Prorate for days employed (joiners and leavers)"
+                checked={!!edit.prorateService}
+                onChange={(e) => set('prorateService', e.currentTarget.checked)}
+              />
+              <Switch
+                label="Deduct unpaid leave"
                 checked={!!edit.dependsOnPaymentDays}
                 onChange={(e) => set('dependsOnPaymentDays', e.currentTarget.checked)}
               />

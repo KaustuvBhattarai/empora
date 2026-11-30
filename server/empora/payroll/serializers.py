@@ -129,6 +129,9 @@ class ComponentIn(serializers.Serializer):
     # heads) with its tax spread over the year; an edit keeps the current values.
     taxTreatment = serializers.ChoiceField(TAX_TREATMENTS, required=False)
     taxOnPayment = serializers.BooleanField(required=False)
+    # Prorate for days employed (PS-2), apart from dependsOnPaymentDays ("Deduct unpaid leave"). Left out: a new head
+    # follows dependsOnPaymentDays (as before the switch existed); an edit keeps the current value.
+    prorateService = serializers.BooleanField(required=False)
 
 
 class ComponentPatchIn(ComponentIn):
