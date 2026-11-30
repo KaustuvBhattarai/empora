@@ -106,6 +106,7 @@ urlpatterns = [
     # Children's education fees (PP-4).
     path(P + 'child-education', st.child_education_rule, name='api_child_education'),
     path(P + 'child-education/eligible', st.child_education_eligible, name='api_child_education_eligible'),
+    path(P + 'pay-matrix', st.pay_matrix_root, name='api_pay_matrix'),
     path(P + 'education-fees', x.education_fees_root, name='api_education_fees'),
     path(P + 'education-fees/summary', x.education_fees_summary, name='api_education_fees_summary'),
     path(P + 'education-fees/children', x.education_fee_children, name='api_education_fee_children'),

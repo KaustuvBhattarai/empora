@@ -190,6 +190,8 @@ class AssignmentIn(serializers.Serializer):
     # A daily or hourly wage (docs/industrial-baseline.md §6): BASIC is wageRate times the days or hours paid.
     wageBasis = serializers.ChoiceField(['monthly', 'daily', 'hourly'], required=False)
     wageRate = amount(required=False, allow_null=True)
+    # Heads paid from the defined pay matrix (PS-25), with no amount here.
+    matrixCodes = serializers.ListField(child=text(regex=CODE_RE), required=False, max_length=20)
 
     def get_fields(self):
         fields = super().get_fields()

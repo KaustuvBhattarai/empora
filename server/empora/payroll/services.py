@@ -482,6 +482,25 @@ def assignment_history(user: AuthUser, query: dict) -> dict:
     return out
 
 
+def _check_matrix_codes(cid: str, b: dict, in_structure: set) -> None:
+    """Heads from the pay matrix (PS-25): earnings of the structure paid by an amount, given no amount here."""
+    codes = b.get('matrixCodes') or []
+    if not codes:
+        return
+    if len(set(codes)) != len(codes):
+        raise BadRequestError('each pay matrix head once')
+    if b.get('wageBasis') not in (None, 'monthly') and 'BASIC' in codes:
+        raise BadRequestError('a daily or hourly wage pays BASIC from its rate, not the pay matrix')
+    ok = set(SalaryComponent.objects.for_company(cid).filter(code__in=codes, type=SalaryComponent.Type.EARNING, statutory=False,
+                                                             formula__isnull=True).values_list('code', flat=True))
+    bad = [c for c in codes if c not in in_structure or c not in ok]
+    if bad:
+        raise BadRequestError(f"not earnings of this salary structure paid by an amount: {', '.join(bad)}")
+    both = [c for c in codes if c in b['baseAmounts']]
+    if both:
+        raise BadRequestError(f"{', '.join(both)} come from the pay matrix; leave their amounts out")
+
+
 def _checked_assignment(cid: str, b: dict) -> list[dict]:
     """The structure version's components once the assignment is known to be valid (employee, structure, amounts)."""
     if not _employee_in(cid, b['employeeId']):
@@ -493,11 +512,12 @@ def _checked_assignment(cid: str, b: dict) -> list[dict]:
     unknown = [c for c in b['baseAmounts'] if c not in in_structure]
     if unknown:
         raise BadRequestError(f"not components of this salary structure: {', '.join(unknown)}")
+    _check_matrix_codes(cid, b, in_structure)
     basis = b.get('wageBasis') or 'monthly'
     if basis == 'monthly':
         if b.get('wageRate') is not None:
             raise BadRequestError('a monthly salary has no wage rate: give its amounts')
-        if not b['baseAmounts']:
+        if not b['baseAmounts'] and not b.get('matrixCodes'):
             raise BadRequestError('baseAmounts needs at least one component amount')
         return sv
     # A daily or hourly wage pays BASIC from the rate (docs/industrial-baseline.md §6).

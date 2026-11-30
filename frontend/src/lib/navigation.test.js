@@ -163,6 +163,8 @@ describe('visibleNav per role', () => {
     expect(p['payroll-setup']).toEqual([
       '/payroll/structures',
       '/payroll/festival',
+      '/payroll/child-education',
+      '/payroll/pay-matrix',
       '/payroll/allowances',
       '/payroll/opening-balances',
       '/payroll/rules',

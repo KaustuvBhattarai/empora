@@ -1,12 +1,12 @@
 """Payroll setup endpoints from the Rigo parity plan (docs/rigo-parity/08-payroll-setup.md): the children education
-allowance rule (PS-24)."""
+allowance rule (PS-24) and the defined pay matrix (PS-25)."""
 from __future__ import annotations
 
 from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
 from rest_framework.response import Response
 
-from . import child_education
+from . import child_education, pay_matrix
 from .api import AUTH, JSON, PAYROLL, _body, _query
 
 
@@ -27,3 +27,18 @@ def child_education_rule(request):
 @permission_classes(PAYROLL)
 def child_education_eligible(request):
     return Response(child_education.eligible(request.user, _query(request)))
+
+
+@extend_schema(methods=['GET'], parameters=[pay_matrix.MatrixQueryIn], responses=dict)
+@extend_schema(methods=['PUT'], request=pay_matrix.VersionIn, responses=dict)
+@extend_schema(methods=['DELETE'], parameters=[pay_matrix.VersionRefIn], responses=dict)
+@api_view(['GET', 'PUT', 'DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def pay_matrix_root(request):
+    if request.method == 'PUT':
+        return Response(pay_matrix.put_version(request.user, _body(request)))
+    if request.method == 'DELETE':
+        return Response(pay_matrix.delete_version(request.user, _query(request)))
+    return Response(pay_matrix.matrix(request.user, _query(request)))

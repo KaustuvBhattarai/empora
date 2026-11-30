@@ -339,6 +339,8 @@ class SalaryAssignment(models.Model):
     # A daily or hourly wage (docs/industrial-baseline.md §6): BASIC is wage_rate times the days or hours paid.
     wage_basis = models.TextField(choices=WAGE_BASIS, db_default='monthly')
     wage_rate = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    # Heads paid from the defined pay matrix (PS-25): the cell for the employee's level and grade.
+    matrix_codes = ArrayField(models.TextField(), db_default=[])
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -580,3 +582,27 @@ class FestivalRule(models.Model):
 
     def __str__(self):
         return f'FestivalRule {self.code}'
+
+
+class PayMatrixCell(models.Model):
+    """One cell of the defined pay matrix (PS-25): a head's amount for a level and grade, in the version from valid_from."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='pay_matrix_cells')
+    component_code = models.TextField()
+    level = models.TextField()
+    grade = models.TextField()
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    valid_from = models.DateField()
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='pay_matrix_cells_as_created_by',
+                                   db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'pay_matrix'
+        unique_together = (('company', 'component_code', 'valid_from', 'level', 'grade'),)
+
+    def __str__(self):
+        return f'PayMatrixCell {self.component_code} {self.level}/{self.grade}'

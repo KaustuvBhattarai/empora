@@ -148,9 +148,10 @@ def _window_segments(assignments, start: date, end: date) -> tuple[dict | None, 
         lo = max(a.valid.lower or start, start)
         hi = min(a.valid.upper or stop, stop)
         segs.append({'base_amounts': a.base_amounts, 'from': lo.isoformat(), 'days': (hi - lo).days,
-                     'wage_basis': a.wage_basis, 'wage_rate': _rate(a.wage_rate)})
+                     'wage_basis': a.wage_basis, 'wage_rate': _rate(a.wage_rate), 'matrix_codes': list(a.matrix_codes or [])})
     return {'structure_version_id': str(pick.structure_version_id), 'base_amounts': pick.base_amounts,
-            'valid': range_text(pick.valid), 'wage_basis': pick.wage_basis, 'wage_rate': _rate(pick.wage_rate)}, segs
+            'valid': range_text(pick.valid), 'wage_basis': pick.wage_basis, 'wage_rate': _rate(pick.wage_rate),
+            'matrix_codes': list(pick.matrix_codes or [])}, segs
 
 
 def _rate(v) -> str | None:
@@ -922,6 +923,21 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                  if run['run_type'] == RunType.REGULAR else {})
     child_edu_head = child_education.head_def(company_id, next(iter(child_edu.values()))['code']) if child_edu else None
 
+    # Heads from the defined pay matrix (PS-25): the cell for each person's level and grade in the version in force on
+    # the period's last day, put in the salary amounts (and in each salary segment that takes the head).
+    from . import pay_matrix
+    grades = {str(i): g for i, g in Employee.objects.for_company(company_id).filter(pk__in=[e['id'] for e in emps]).values_list('id', 'grade')}
+    pays_salary = run['run_type'] in (RunType.REGULAR, RunType.FINAL_SETTLEMENT)
+    matrix, matrix_problems = pay_matrix.amounts_for(company_id, {
+        str(e['id']): (sorted({c for sg in (e['segments'] or []) for c in sg.get('matrix_codes', [])}
+                              | set(e['assignment'].get('matrix_codes') or [])),
+                       (placed.get(e['id']) or {}).get('jobLevel'), grades.get(e['id']), e['emp_code'])
+        for e in emps if e['assignment'] and pays_salary}, date.fromisoformat(pp['end_ad']))
+    if matrix_problems:
+        raise ConflictError('the pay matrix has no amount for: ' + '; '.join(matrix_problems[:5])
+                            + (f' (and {len(matrix_problems) - 5} more)' if len(matrix_problems) > 5 else '')
+                            + '. Add the cells on Payroll › Defined pay matrix, or correct the level or grade.')
+
     results: list[dict] = []
     cache: dict[str, list[dict]] = {}
     is_final = run['run_type'] == RunType.FINAL_SETTLEMENT
@@ -1020,7 +1036,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 # Paid before this month's regular payslip is locked: the projection counts this month's salary too.
                 if not _regular_locked(emp['id'], p['id']):
                     extras['projectCurrentMonth'] = True
-            base = emp['assignment']['base_amounts']
+            mx = matrix.get(str(emp['id'])) or {}
+            base = {**emp['assignment']['base_amounts'], **{c: mx[c] for c in emp['assignment'].get('matrix_codes') or [] if c in mx}}
             balances: list[dict] = []
             if is_final:
                 # Encashable leave per type at the time of calculation; the lock debits exactly these days (net of any
@@ -1052,6 +1069,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             # Segments are clipped to the employment window so a joiner's single assignment is not diluted.
             segs = []
             for sg in emp['segments'] or []:
+                if sg.get('matrix_codes'):
+                    sg = {**sg, 'base_amounts': {**sg['base_amounts'], **{c: mx[c] for c in sg['matrix_codes'] if c in mx}}}
                 start = sg['from'] if sg['from'] > from_ else from_
                 end_excl = _add_days(sg['from'], sg['days'])
                 stop = end_excl if end_excl <= to else _add_days(to, 1)

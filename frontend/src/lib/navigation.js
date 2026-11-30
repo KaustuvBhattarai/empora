@@ -816,12 +816,6 @@ export const SECTIONS = [
             keywords: ['education fee', 'school fee', 'children', 'tuition', 'tax'],
           },
           {
-            path: '/payroll/child-education',
-            label: 'Children education allowance',
-            description: 'An amount a month for each eligible child, paid with the salary.',
-            keywords: ['children education allowance', 'child allowance', 'school allowance'],
-          },
-          {
             path: '/payroll/loans',
             label: 'Loans & advances',
             description: 'Salary advances and loans, and their repayment.',
@@ -881,6 +875,18 @@ export const SECTIONS = [
             label: 'Festival allowance',
             description: 'How the Dashain or other festival allowance is worked out, with its estimate per person.',
             keywords: ['dashain', 'festival', 'bonus', 'estimate', 'tihar'],
+          },
+          {
+            path: '/payroll/child-education',
+            label: 'Children education allowance',
+            description: 'An amount a month for each eligible child, paid with the salary.',
+            keywords: ['children education allowance', 'child allowance', 'school allowance'],
+          },
+          {
+            path: '/payroll/pay-matrix',
+            label: 'Defined pay matrix',
+            description: "A head's amount for each level and grade, in versions from a date.",
+            keywords: ['pay matrix', 'pay scale', 'grade', 'level', 'salary scale'],
           },
           {
             path: '/payroll/allowances',

@@ -1589,7 +1589,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Pay Scale Changes",
-                "plan": "PS-25",
+                "to": "/payroll/pay-matrix",
                 "desc": "Salary and grade changes based on level and pay scale.",
                 "keywords": [
                   "pay scale"
@@ -1597,7 +1597,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Defined Pay Matrix Changes",
-                "plan": "PS-25",
+                "to": "/payroll/pay-matrix",
                 "desc": "Changes to amounts in the pay matrix by level and grade.",
                 "keywords": [
                   "pay matrix"
@@ -2045,7 +2045,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Defined Pay Matrix",
-                "plan": "PS-25",
+                "to": "/payroll/pay-matrix",
                 "desc": "Income amounts by level and grade.",
                 "keywords": [
                   "pay matrix"
