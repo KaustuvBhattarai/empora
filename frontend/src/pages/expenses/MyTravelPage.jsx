@@ -1,7 +1,7 @@
 import { Button, Group, Stack, Text } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
 import { IconPlane, IconPlus } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { expenses as api } from '../../api/expenses';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
@@ -29,8 +29,14 @@ const FILTERS = {
 export default function MyTravelPage() {
   const policy = useQuery(() => api.policy(), []);
   const q = useQuery(() => api.trips({ scope: 'own' }), []);
-  const [{ filter }, setFilters] = useUrlFilters({ filter: '' });
+  const [{ filter, request }, setFilters] = useUrlFilters({ filter: '', request: false });
   const [form, setForm] = useState(false);
+  // ?request=true (Home's quick request, CH-25) opens the request form straight away.
+  useEffect(() => {
+    if (!request) return;
+    setForm(true);
+    setFilters({ request: false });
+  }, [request]); // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState(null);
   const rows = q.data?.trips ?? [];
   const today = todayNpt();

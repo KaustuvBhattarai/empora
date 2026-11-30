@@ -52,3 +52,10 @@ def leave_time(request):
 @authentication_classes(AUTH)
 def whereabout(request):
     return Response(services.whereabout(request.user, request.query_params.get('employeeId') or ''))
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+def me_cards(request):
+    """The self-service Home cards (CH-25): next holidays, requests waiting for the person, team events."""
+    from .home_cards import home_cards
+    return Response(home_cards(request.user))

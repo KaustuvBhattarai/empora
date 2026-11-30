@@ -2244,10 +2244,13 @@ def popups(user: AuthUser) -> dict:
           .exclude(Exists(AnnouncementPopupSeen.objects.filter(announcement=OuterRef('pk'), user_id=user.id)))
           .exclude(Exists(AnnouncementAck.objects.filter(announcement=OuterRef('pk'), user_id=user.id)))
           .order_by('-created_at')
-          .values('id', 'title', 'body', 'requires_ack', 'created_at',
+          .values('id', 'title', 'body', 'requires_ack', 'created_at', 'popup_image_web_id', 'popup_image_mobile_id',
                   author_name=Coalesce(F('author_employee__name_en'), F('author__name')))[:5])
+    # With an image (EV-19), the pop-up shows it: the phone one on narrow screens.
     return {'popups': [{'id': str(x['id']), 'title': x['title'], 'body': x['body'], 'requiresAck': x['requires_ack'],
-                        'createdAt': x['created_at'], 'authorName': x['author_name']} for x in rs]}
+                        'createdAt': x['created_at'], 'authorName': x['author_name'],
+                        'imageWeb': bool(x['popup_image_web_id'] or x['popup_image_mobile_id']),
+                        'imageMobile': bool(x['popup_image_mobile_id'])} for x in rs]}
 
 
 def dismiss_popup(user: AuthUser, id_: str, body: dict | None = None) -> dict:

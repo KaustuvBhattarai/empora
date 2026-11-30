@@ -277,6 +277,8 @@ export const dashboard = {
   // Rigo's Core HR dashboard (CH-21): scope 'company' or 'group'.
   workforce: (scope) => get('/dashboard/workforce', { scope }),
   me: () => get('/dashboard/me'),
+  // The self-service Home cards (CH-25): next holidays, requests waiting, team events.
+  meCards: () => get('/dashboard/me/cards'),
 };
 
 export const settings = {

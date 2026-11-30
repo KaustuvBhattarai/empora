@@ -504,7 +504,7 @@ def test_popups_each_person_sees_once_or_until_they_acknowledge(world):
     b = engage.post_announcement(w.hr, {'title': 'New leave policy', 'body': 'Read it', 'popup': True, 'requiresAck': True})
     p1 = Api(w.sita).get('/popups').json()['popups']
     assert {a['id'], b['id']} <= {x['id'] for x in p1}
-    assert set(p1[0]) == {'id', 'title', 'body', 'requiresAck', 'createdAt', 'authorName'}
+    assert set(p1[0]) == {'id', 'title', 'body', 'requiresAck', 'createdAt', 'authorName', 'imageWeb', 'imageMobile'}
     assert Api(w.sita).post(f"/popups/{a['id']}/dismiss").json() == {'ok': True}
     need = Api(w.sita).post(f"/popups/{b['id']}/dismiss")
     assert need.status_code == 400 and need.json() == {'error': 'confirm that you have read this notice'}

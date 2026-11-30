@@ -17,7 +17,9 @@ ANNOUNCEMENT_KEYS = {'type', 'id', 'createdAt', 'title', 'body', 'authorName', '
                      'audienceLabel', 'pinned', 'requiresAck', 'acked', 'expiresOn', 'popup', 'popupUntil',
                      'reactions', 'mine', 'comments', 'canEdit',
                      # Notices management (EV-12).
-                     'status', 'publishedAt', 'channels', 'fileId', 'audienceIds'}
+                     'status', 'publishedAt', 'channels', 'fileId', 'audienceIds',
+                     # The sign-in pop-up's images (EV-19).
+                     'popupImageWebId', 'popupImageMobileId'}
 KUDOS_KEYS = {'type', 'id', 'createdAt', 'message', 'giver', 'recipients', 'value', 'reactions', 'mine', 'comments',
               'canDelete'}
 PERSON_KEYS = {'employeeId', 'name', 'designation'}
