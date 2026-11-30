@@ -31,6 +31,19 @@ def _employee(field: str) -> Callable[[dict], str]:
     return aad
 
 
+def _family(field: str) -> Callable[[dict], str]:
+    """field: a key of empora.people.profile.FAMILY_SECRET_COLS (a family member's citizenship or national ID)."""
+    def aad(r: dict) -> str:
+        from empora.people.profile import family_aad
+        return family_aad(str(r['employee_id']), field)
+    return aad
+
+
+def _import_row(r: dict) -> str:
+    from empora.imports.service import _aad
+    return _aad(str(r['job_id']), int(r['row_no']))
+
+
 def _totp(r: dict) -> str:
     from empora.core.auth import _secret_aad
     return _secret_aad(str(r['id']))
@@ -92,6 +105,9 @@ COLUMNS: tuple[EncryptedColumn, ...] = (
     EncryptedColumn('employee', 'passport_no_enc', 'id', ('id',), _employee('passportNo')),
     EncryptedColumn('employee', 'licence_no_enc', 'id', ('id',), _employee('licenceNo')),
     EncryptedColumn('employee', 'national_id_enc', 'id', ('id',), _employee('nationalId')),
+    EncryptedColumn('employee_family', 'citizenship_no_enc', 'id', ('id', 'employee_id'), _family('citizenshipNo')),
+    EncryptedColumn('employee_family', 'national_id_enc', 'id', ('id', 'employee_id'), _family('nationalId')),
+    EncryptedColumn('import_row', 'secret_enc', 'id', ('id', 'job_id', 'row_no'), _import_row),
     EncryptedColumn('contractor', 'bank_account_enc', 'id', ('id',), _contractor_bank),
     EncryptedColumn('app_user', 'totp_secret_enc', 'id', ('id',), _totp),
     EncryptedColumn('app_user', 'totp_pending_enc', 'id', ('id',), _totp),

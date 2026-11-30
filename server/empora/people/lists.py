@@ -169,3 +169,15 @@ def _views(key: str, name: str):
 LevelsView, LevelView = _views('levels', 'level')
 BusinessUnitsView, BusinessUnitView = _views('business-units', 'business_unit')
 LocationsView, LocationView = _views('locations', 'location')
+
+
+class NepalDivisionsView(ApiView):
+    """GET /reference/nepal-divisions: the 7 provinces, 77 districts and 753 local bodies with their wards, for address
+    forms (CH-10; the list RP-17 builds on). The same for everyone signed in, so the browser may keep it a day."""
+
+    @extend_schema(operation_id='reference_nepal_divisions', responses=dict)
+    def get(self, request):
+        from engines.nepal_divisions import divisions
+        r = Response(divisions())
+        r['Cache-Control'] = 'private, max-age=86400'
+        return r

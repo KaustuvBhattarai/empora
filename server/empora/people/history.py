@@ -28,7 +28,8 @@ def record_field_changes(*, company_id: str, employee_id: str, changes: list[dic
 
 # Plain employee columns edited on the HR employee form, with the label used in history.
 EMPLOYEE_FIELDS: list[tuple[str, str]] = [
-    ('emp_code', 'Employee code'), ('name_en', 'Name'), ('name_ne', 'Name in Nepali'), ('gender', 'Gender'), ('dob', 'Date of birth'), ('marital_status', 'Marital status'),
+    ('emp_code', 'Employee code'), ('name_en', 'Name'), ('name_ne', 'Name in Nepali'), ('gender', 'Gender'), ('dob', 'Date of birth'), ('marital_status', 'Tax status'),
+    ('civil_status', 'Marital status'),
     ('join_date', 'Join date'), ('exit_date', 'Exit date'), ('designation', 'Designation'), ('grade', 'Grade'), ('phone', 'Phone'), ('email', 'Work email'),
     ('ot_eligible', 'Overtime eligible'), ('work_from_home', 'Work from home'), ('regime', 'Retirement scheme'), ('ssf_id', 'SSF ID'), ('pf_id', 'PF number'),
     ('cit_id', 'CIT ID'), ('bank_code', 'Bank'), ('bank_branch', 'Bank branch'), ('bank_account_last4', 'Bank account'), ('is_resident', 'Resident'),

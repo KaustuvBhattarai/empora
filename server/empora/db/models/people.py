@@ -123,8 +123,30 @@ class Employee(models.Model):
         OTHER = 'other', 'Other'
 
     class MaritalStatus(models.TextChoices):
+        """The tax status payroll reads (marital_status). The person's own marital status is civil_status."""
         SINGLE = 'single', 'Single'
         COUPLE = 'couple', 'Couple'
+
+    class CivilStatus(models.TextChoices):
+        SINGLE = 'single', 'Single'
+        MARRIED = 'married', 'Married'
+        DIVORCED = 'divorced', 'Divorced'
+        WIDOW = 'widow', 'Widow'
+        WIDOWER = 'widower', 'Widower'
+
+    class AddressType(models.TextChoices):
+        OWN = 'own', 'I own the house'
+        FAMILY = 'family', 'My family owns the house'
+        RENT = 'rent', 'The house is on rent'
+
+    class Correspondence(models.TextChoices):
+        PERMANENT = 'permanent', 'Permanent address'
+        CURRENT = 'current', 'Current address'
+
+    class HealthStatus(models.TextChoices):
+        NORMAL = 'normal', 'Normal'
+        HEALTH_ISSUE = 'health_issue', 'Health issue'
+        CRITICAL = 'critical', 'Critical'
 
     class Regime(models.TextChoices):
         SSF = 'ssf', 'SSF'
@@ -188,6 +210,20 @@ class Employee(models.Model):
     work_phone = models.TextField(blank=True, null=True)
     permanent_address = models.JSONField(blank=True, null=True)
     temporary_address = models.JSONField(blank=True, null=True)
+    # Personal information as Rigo keeps it (0083, CH-10). Health and ethnicity are for HR only.
+    civil_status = models.TextField(choices=CivilStatus, blank=True, null=True)
+    same_address = models.BooleanField(db_default=False)
+    address_type = models.TextField(choices=AddressType, blank=True, null=True)
+    geo_location = models.TextField(blank=True, null=True)
+    correspondence_address = models.TextField(choices=Correspondence, blank=True, null=True)
+    height = models.TextField(blank=True, null=True)
+    weight_kg = models.DecimalField(max_digits=5, decimal_places=1, blank=True, null=True)
+    birthmark = models.TextField(blank=True, null=True)
+    health_status = models.TextField(choices=HealthStatus, blank=True, null=True)
+    health_condition = models.TextField(blank=True, null=True)
+    ongoing_treatment = models.TextField(blank=True, null=True)
+    disability_note = models.TextField(blank=True, null=True)
+    ethnicity = models.TextField(blank=True, null=True)
     skills = ArrayField(models.TextField(), db_default=[])
     languages = ArrayField(models.TextField(), db_default=[])
     citizenship_no_enc = models.BinaryField(blank=True, null=True)
@@ -455,6 +491,13 @@ class EmployeeFamily(models.Model):
     is_nominee = models.BooleanField(db_default=False)
     nominee_share = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
     sort = models.SmallIntegerField(db_default=0)
+    # 0083 (CH-10): ID numbers are encrypted like the employee's own (profile.FAMILY_SECRET_COLS).
+    nationality = models.TextField(blank=True, null=True)
+    citizenship_no_enc = models.BinaryField(blank=True, null=True)
+    national_id_enc = models.BinaryField(blank=True, null=True)
+    insurance_eligible = models.BooleanField(db_default=False)
+    note = models.TextField(blank=True, null=True)
+    nominee_address = models.JSONField(blank=True, null=True)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()

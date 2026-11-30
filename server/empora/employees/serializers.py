@@ -30,7 +30,9 @@ class EmployeeIn(serializers.Serializer):
     nameNe = _opt(120)
     gender = serializers.ChoiceField(Employee.Gender.values, required=False, allow_null=True, allow_blank=True)
     dob = IsoDateField(required=False, allow_null=True)
+    # The tax status (single or couple); civilStatus is the marital status in Rigo's five words (CH-10).
     maritalStatus = serializers.ChoiceField(Employee.MaritalStatus.values, required=False, allow_null=True, allow_blank=True)
+    civilStatus = serializers.ChoiceField(Employee.CivilStatus.values, required=False, allow_null=True, allow_blank=True)
     joinDate = IsoDateField(required=False, allow_null=True)
     exitDate = IsoDateField(required=False, allow_null=True)
     designation = _opt(120)

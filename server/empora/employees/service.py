@@ -35,7 +35,7 @@ from .serializers import EMPLOYMENT_TYPES, EmployeeIn, EmployeeListQuery  # noqa
 PAN_RE = r'^\d{9}$'
 Status = Employee.Status
 
-PUBLIC_FIELDS = ('id', 'company_id', 'emp_code', 'name_en', 'name_ne', 'gender', 'dob', 'marital_status', 'join_date', 'exit_date',
+PUBLIC_FIELDS = ('id', 'company_id', 'emp_code', 'name_en', 'name_ne', 'gender', 'dob', 'marital_status', 'civil_status', 'join_date', 'exit_date',
                  'designation', 'grade', 'phone', 'email', 'ot_eligible', 'work_from_home', 'weekly_off_days', 'status', 'regime',
                  'ssf_id', 'pf_id', 'cit_id', 'bank_code', 'bank_branch', 'bank_account_last4', 'is_resident', 'remote_area_class',
                  'disability', 'festival_month', 'probation_end', 'created_at', 'has_pan', 'branch_id', 'org_unit_id',
@@ -50,7 +50,7 @@ READ_ALL = ('payroll_admin', 'attendance_admin')
 # SEC-A-18 (WP9): statutory ids, bank details and the personal fields tax and the law need (date of birth, marital
 # status, disability) go to HR and payroll, and to the employee themselves; managers and attendance admins read the
 # work fields of the list and the employee page.
-PERSONAL_FIELDS = frozenset({'dob', 'marital_status', 'disability', 'ssf_id', 'pf_id', 'cit_id', 'bank_code', 'bank_branch',
+PERSONAL_FIELDS = frozenset({'dob', 'marital_status', 'civil_status', 'disability', 'ssf_id', 'pf_id', 'cit_id', 'bank_code', 'bank_branch',
                              'bank_account_last4', 'has_pan', 'regime', 'is_resident', 'remote_area_class', 'festival_month',
                              'pay_mode', 'cit_code', 'cit_amount', 'cit_rate'})
 PERSONAL_ROLES = ('hr', 'payroll_admin')
@@ -362,7 +362,8 @@ def insert_employee(company_id: str, b: dict, *, actor_id: str | None, exit_date
     from empora.people.career import record_career_event
     emp = Employee.objects.create(
         company_id=company_id, emp_code=b['empCode'], name_en=b['nameEn'], name_ne=b.get('nameNe'), gender=b.get('gender'),
-        dob=b.get('dob'), marital_status=b.get('maritalStatus'), join_date=b.get('joinDate'), designation=b.get('designation'),
+        dob=b.get('dob'), marital_status=b.get('maritalStatus') or _tax_status_of(b.get('civilStatus')), civil_status=b.get('civilStatus'),
+        join_date=b.get('joinDate'), designation=b.get('designation'),
         grade=b.get('grade'), phone=b.get('phone'), email=b.get('email'), ot_eligible=b.get('otEligible', True),
         weekly_off_days=b.get('weeklyOffDays', [6]), regime=b.get('regime', Employee.Regime.SSF), ssf_id=b.get('ssfId'),
         pf_id=b.get('pfId'), cit_id=b.get('citId'), bank_code=b.get('bankCode'), bank_branch=b.get('bankBranch'),
@@ -388,8 +389,14 @@ def insert_employee(company_id: str, b: dict, *, actor_id: str | None, exit_date
     return id_
 
 
+def _tax_status_of(civil: str | None) -> str | None:
+    """The tax status a marital status suggests when none is given: married files as a couple, anyone else as single."""
+    return None if not civil else 'couple' if civil == 'married' else 'single'
+
+
 _PATCH_MAP = [
     ('empCode', 'emp_code'), ('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('gender', 'gender'), ('dob', 'dob'), ('maritalStatus', 'marital_status'),
+    ('civilStatus', 'civil_status'),
     ('joinDate', 'join_date'), ('exitDate', 'exit_date'), ('designation', 'designation'), ('grade', 'grade'), ('phone', 'phone'), ('email', 'email'),
     ('otEligible', 'ot_eligible'), ('workFromHome', 'work_from_home'), ('weeklyOffDays', 'weekly_off_days'), ('regime', 'regime'),
     ('ssfId', 'ssf_id'), ('pfId', 'pf_id'), ('citId', 'cit_id'), ('bankCode', 'bank_code'), ('bankBranch', 'bank_branch'),
@@ -422,7 +429,7 @@ def _norm(v) -> str | None:
 
 # Optional text and choice fields: an empty string clears them, as null does (audit 04 §13 A2).
 _CLEARABLE = ('nameNe', 'designation', 'grade', 'phone', 'email', 'ssfId', 'pfId', 'citId', 'bankCode', 'bankBranch', 'gender',
-              'maritalStatus', 'altCode', 'businessUnit', 'cluster', 'workLocation', 'jobLevel', 'functionalTitle', 'payMode',
+              'maritalStatus', 'civilStatus', 'altCode', 'businessUnit', 'cluster', 'workLocation', 'jobLevel', 'functionalTitle', 'payMode',
               'citCode')
 
 

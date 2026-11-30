@@ -12,6 +12,8 @@ export const SECTION_LABEL = {
   education: 'Education',
   experience: 'Previous employment',
   skills: 'Skills and languages',
+  health: 'Health',
+  ethnicity: 'Ethnicity',
 };
 
 export const avatarUrl = (employeeId) => `/api/v1/people/${employeeId}/avatar`;
@@ -24,6 +26,8 @@ export const people = {
   card: (id) => get(`/people/${id}/card`),
 
   structure: () => get('/people/structure'),
+  // Nepal's provinces, districts and local bodies for address forms (CH-10).
+  nepalDivisions: () => get('/reference/nepal-divisions'),
   // Levels, units and locations as managed lists (CH-3): list = 'levels' | 'business-units' | 'locations'.
   listItems: (list) => get(`/people/structure/${list}`),
   createListItem: (list, b) => post(`/people/structure/${list}`, b),

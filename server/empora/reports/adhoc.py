@@ -166,8 +166,11 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'gender': C('Gender', field('gender'), 'text'),
             'dob': C('Date of birth', field('dob'), 'date'),
             'age': C('Age', age_today, 'number'),
-            'marital_status': C('Marital status', lambda c: Case(When(marital_status='couple', then=Value('married')),
-                                                                 default=F('marital_status'), output_field=TextField()), 'text'),
+            # Rigo's five words (CH-10); a record with only a tax status reads it as single or married.
+            'marital_status': C('Marital status', lambda c: Coalesce(
+                F('civil_status'), Case(When(marital_status='couple', then=Value('married')), default=F('marital_status'),
+                                        output_field=TextField()), output_field=TextField()), 'text'),
+            'tax_status': C('Tax status', field('marital_status'), 'text'),
             'blood_group': C('Blood group', field('blood_group'), 'text'),
             'nationality': C('Nationality', field('nationality'), 'text'),
             'join_date': C('Join date', field('join_date'), 'date'),

@@ -9,6 +9,7 @@ Shared helpers for the slice (employees and lifecycle use them too):
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 
 from drf_spectacular.utils import extend_schema_serializer
@@ -235,17 +236,23 @@ class CareerIn(serializers.Serializer):
 
 
 class AddressIn(StrictSerializer):
+    """A Nepal address as Rigo keeps it: country, province, district, local body (municipality), ward and two locality
+    lines. The text is kept as given; engines.nepal_divisions offers the choices."""
+    country = nullish_text(60)
     province = nullish_text(60)
     district = nullish_text(60)
     municipality = nullish_text(80)
     ward = nullish(serializers.IntegerField, min_value=1, max_value=40)
     street = nullish_text(160)
+    street2 = nullish_text(160)
 
 
 class PersonalIn(StrictSerializer):
     gender = nullish(serializers.ChoiceField, Employee.Gender.values)
     dob = nullish(IsoDateField)
+    # The tax status (single or couple); civilStatus is the marital status in Rigo's five words (CH-10).
     maritalStatus = nullish(serializers.ChoiceField, Employee.MaritalStatus.values)
+    civilStatus = nullish(serializers.ChoiceField, Employee.CivilStatus.values)
     bloodGroup = nullish(serializers.ChoiceField, Employee.BloodGroup.values)
     nationality = nullish_text(60)
 
@@ -256,6 +263,28 @@ class ContactIn(StrictSerializer):
     workPhone = phone_number(required=False, allow_null=True)
     permanentAddress = AddressIn(required=False, allow_null=True)
     temporaryAddress = AddressIn(required=False, allow_null=True)
+    sameAddress = serializers.BooleanField(required=False)
+    addressType = nullish(serializers.ChoiceField, Employee.AddressType.values)
+    geoLocation = regex(r'^-?\d{1,2}(\.\d+)?\s*,\s*-?\d{1,3}(\.\d+)?$', 'location as latitude,longitude (e.g. 27.7172,85.3240)',
+                        required=False, allow_null=True, max_length=60)
+    correspondence = nullish(serializers.ChoiceField, Employee.Correspondence.values)
+
+
+class HealthIn(StrictSerializer):
+    """Health, for HR only (Rigo's Health card)."""
+    height = regex(r'^\d{1,2}(-\d{1,2})?$', 'height in feet-inch, e.g. 5-10', required=False, allow_null=True)
+    weightKg = nullish(serializers.DecimalField, max_digits=5, decimal_places=1, min_value=1, max_value=399, coerce_to_string=False)
+    birthmark = nullish_text(120)
+    healthStatus = nullish(serializers.ChoiceField, Employee.HealthStatus.values)
+    healthCondition = nullish_text(240)
+    ongoingTreatment = nullish_text(240)
+    disability = serializers.BooleanField(required=False)
+    disabilityNote = nullish_text(240)
+
+
+class EthnicityIn(StrictSerializer):
+    """Optional and for HR only; religion is not kept."""
+    ethnicity = nullish_text(60)
 
 
 class BankIn(StrictSerializer):
@@ -302,8 +331,10 @@ class PositiveShare(serializers.FloatField):
         return int(v) if float(v).is_integer() else v
 
 
-FAMILY_RELATIONS = ('spouse', 'father', 'mother', 'son', 'daughter', 'brother', 'sister', 'father_in_law', 'mother_in_law',
-                    'grandfather', 'grandmother', 'other')
+FAMILY_RELATIONS = ('spouse', 'father', 'mother', 'son', 'daughter', 'sibling', 'brother', 'sister', 'father_in_law',
+                    'mother_in_law', 'grandfather', 'grandmother', 'other')
+MASKED = '••••'
+FAMILY_ID_RE = re.compile(r'^[0-9A-Za-z/ -]{3,30}$')
 
 
 class FamilyMemberIn(StrictSerializer):
@@ -315,6 +346,20 @@ class FamilyMemberIn(StrictSerializer):
     isDependent = serializers.BooleanField(default=False)
     isNominee = serializers.BooleanField(default=False)
     nomineeShare = PositiveShare(max_value=100, required=False, allow_null=True)
+    # CH-10. The ID numbers come back masked ("•••• 1234") when unchanged; the stored number is then kept.
+    nationality = nullish_text(60)
+    citizenshipNo = nullish_text(40)
+    nationalId = nullish_text(40)
+    insuranceEligible = serializers.BooleanField(default=False)
+    note = nullish_text(240)
+    nomineeAddress = AddressIn(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        for k, what in (('citizenshipNo', 'citizenship number'), ('nationalId', 'national ID number')):
+            v = attrs.get(k)
+            if v and not v.startswith(MASKED) and not FAMILY_ID_RE.match(v):
+                raise serializers.ValidationError({k: [f'Invalid {what}']})
+        return attrs
 
 
 class FamilyIn(StrictSerializer):
@@ -388,4 +433,5 @@ class SkillsIn(StrictSerializer):
 SECTION_SERIALIZERS: dict[str, type[serializers.Serializer]] = {
     'personal': PersonalIn, 'contact': ContactIn, 'bank': BankIn, 'ids': IdsIn, 'emergency': EmergencyIn,
     'family': FamilyIn, 'education': EducationIn, 'experience': ExperienceIn, 'skills': SkillsIn,
+    'health': HealthIn, 'ethnicity': EthnicityIn,
 }

@@ -234,7 +234,7 @@ def test_hr_edits_sections_ids_encrypted_and_masked(world):
     raw = bytes(one('SELECT citizenship_no_enc FROM employee WHERE id = %s', [w.sita_id])['citizenship_no_enc'])
     assert '12345' not in raw.decode('latin1')
     masked = a['sita'].get(f'/people/{w.sita_id}/profile')
-    assert set(masked.json()) == {'profile', 'pending', 'secretFields'}
+    assert set(masked.json()) == {'profile', 'pending', 'secretFields', 'familySecretFields'}
     assert masked.json()['profile']['ids']['citizenshipNo'] == '•••• 2345'
     revealed = a['hr'].get(f'/people/{w.sita_id}/profile', reveal='1')
     assert revealed.json()['profile']['ids']['passportNo'] == 'PA1234567'

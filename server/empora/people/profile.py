@@ -6,6 +6,7 @@ experience) replace the whole list. ID numbers, PAN and the bank account are sto
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
@@ -19,7 +20,7 @@ from empora.core.validation import validate
 from empora.db.models import (Employee, EmployeeEducation, EmployeeEmergencyContact, EmployeeExperience, EmployeeFamily)
 
 from .history import record_field_changes
-from .serializers import EDUCATION_LEVELS, FAMILY_RELATIONS, SECTION_SERIALIZERS  # noqa: F401
+from .serializers import EDUCATION_LEVELS, FAMILY_RELATIONS, MASKED, SECTION_SERIALIZERS  # noqa: F401
 
 BLOOD_GROUPS = tuple(Employee.BloodGroup.values)
 
@@ -30,13 +31,15 @@ SECTIONS = tuple(SECTION_SERIALIZERS)
 SECTION_LABEL = {
     'personal': 'Personal details', 'contact': 'Contact and address', 'bank': 'Bank account', 'ids': 'ID documents',
     'emergency': 'Emergency contacts', 'family': 'Family and nominees', 'education': 'Education',
-    'experience': 'Previous employment', 'skills': 'Skills and languages',
+    'experience': 'Previous employment', 'skills': 'Skills and languages', 'health': 'Health', 'ethnicity': 'Ethnicity',
     # HR-raised maker-checker requests about pay and employment (change_requests.HR_ONLY_SECTIONS), not profile sections.
     'salary': 'Salary', 'career': 'Job and status', 'exit': 'Exit', 'disciplinary': 'Disciplinary decision',
     'calibration': 'Calibration override',
 }
 # Sections whose direct edits by HR need a second HR's approval when people.policy.makerChecker is on.
 SENSITIVE_SECTIONS = ('bank', 'ids')
+# Sections only HR sees and edits (CH-10): not shown to the employee or their manager, not requested from My profile.
+HR_ONLY_PROFILE_SECTIONS = ('health', 'ethnicity')
 
 
 def _plain(v: Any) -> Any:
@@ -59,9 +62,13 @@ def parse_section(section: str, value: Any) -> tuple[str, dict]:
 # ---------------------------------------------------------------- reading
 
 FIELD_LABEL = {
-    'gender': 'Gender', 'dob': 'Date of birth', 'maritalStatus': 'Marital status', 'bloodGroup': 'Blood group', 'nationality': 'Nationality',
-    'personalEmail': 'Personal email', 'personalPhone': 'Personal phone', 'workPhone': 'Work phone', 'permanentAddress': 'Permanent address',
-    'temporaryAddress': 'Temporary address', 'bankCode': 'Bank', 'bankBranch': 'Bank branch', 'bankAccount': 'Bank account', 'pan': 'PAN',
+    'gender': 'Gender', 'dob': 'Date of birth', 'maritalStatus': 'Tax status', 'civilStatus': 'Marital status', 'bloodGroup': 'Blood group',
+    'nationality': 'Nationality', 'personalEmail': 'Personal email', 'personalPhone': 'Personal phone', 'workPhone': 'Work phone',
+    'permanentAddress': 'Permanent address', 'temporaryAddress': 'Current address', 'sameAddress': 'Current address same as permanent',
+    'addressType': 'Current address type', 'geoLocation': 'Geo location', 'correspondence': 'Preferred address for correspondence',
+    'height': 'Height', 'weightKg': 'Weight (kg)', 'birthmark': 'Birthmark', 'healthStatus': 'Health status',
+    'healthCondition': 'Health condition', 'ongoingTreatment': 'Ongoing treatment', 'disability': 'Disability',
+    'disabilityNote': 'Disability details', 'ethnicity': 'Ethnicity', 'bankCode': 'Bank', 'bankBranch': 'Bank branch', 'bankAccount': 'Bank account', 'pan': 'PAN',
     'citizenshipNo': 'Citizenship number', 'citizenshipDistrict': 'Citizenship issue district', 'citizenshipIssuedOn': 'Citizenship issue date',
     'passportNo': 'Passport number', 'passportExpiry': 'Passport expiry', 'licenceNo': 'Driving licence number',
     'licenceExpiry': 'Driving licence expiry', 'licenceCategory': 'Driving licence category', 'nationalId': 'National ID number',
@@ -84,10 +91,18 @@ SECRET_COLS = {
     'licenceNo': ('licence_no_enc', 'licence'), 'nationalId': ('national_id_enc', 'national_id'),
 }
 SECRET_FIELDS = tuple(SECRET_COLS)
+# A family member's ID numbers (CH-10), encrypted the same way; members are rewritten on each save, so the AAD names
+# the employee and the kind of number, not the row.
+FAMILY_SECRET_COLS = {'citizenshipNo': ('citizenship_no_enc', 'family_citizenship'),
+                      'nationalId': ('national_id_enc', 'family_national_id')}
 
 
 def secret_aad(employee_id: str, f: str) -> str:
     return f'employee:{employee_id}:{SECRET_COLS[f][1]}'
+
+
+def family_aad(employee_id: str, f: str) -> str:
+    return f'employee:{employee_id}:{FAMILY_SECRET_COLS[f][1]}'
 
 
 def mask(v: str | None) -> str | None:
@@ -120,7 +135,9 @@ _PROFILE_COLS = ('id', 'gender', 'dob', 'marital_status', 'blood_group', 'nation
                  'work_phone', 'permanent_address', 'temporary_address', 'bank_code', 'bank_branch', 'bank_account_last4',
                  'ssf_id', 'cit_id', 'pf_id', 'citizenship_district', 'citizenship_issued_on', 'passport_expiry',
                  'licence_expiry', 'licence_category', 'skills', 'languages', 'pan_enc', 'bank_account_enc', 'citizenship_no_enc',
-                 'passport_no_enc', 'licence_no_enc', 'national_id_enc')
+                 'passport_no_enc', 'licence_no_enc', 'national_id_enc', 'civil_status', 'same_address', 'address_type',
+                 'geo_location', 'correspondence_address', 'height', 'weight_kg', 'birthmark', 'health_status', 'health_condition',
+                 'ongoing_treatment', 'disability', 'disability_note', 'ethnicity')
 
 
 def _load_emp(employee_id: str) -> dict:
@@ -146,16 +163,26 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
     contacts = EmployeeEmergencyContact.objects.filter(employee_id=employee_id).order_by('sort', 'name').values(
         'name', 'relation', 'phone', 'alt_phone', 'address')
     family = EmployeeFamily.objects.filter(employee_id=employee_id).order_by('sort', 'name').values(
-        'name', 'relation', 'dob', 'occupation', 'phone', 'is_dependent', 'is_nominee', 'nominee_share')
+        'name', 'relation', 'dob', 'occupation', 'phone', 'is_dependent', 'is_nominee', 'nominee_share', 'nationality',
+        'citizenship_no_enc', 'national_id_enc', 'insurance_eligible', 'note', 'nominee_address')
+
+    def family_secret(m: dict, f: str) -> str | None:
+        blob = m[FAMILY_SECRET_COLS[f][0]]
+        if not blob:
+            return None
+        plain = cipher.decrypt(bytes(blob), family_aad(employee_id, f))
+        return plain if reveal else mask(plain)
     education = EmployeeEducation.objects.filter(employee_id=employee_id).order_by('sort').values(
         'level', 'degree', 'field', 'institution', 'board', 'start_year', 'end_year', 'result')
     experience = EmployeeExperience.objects.filter(employee_id=employee_id).order_by('sort').values(
         'organisation', 'designation', 'from_date', 'to_date', 'responsibilities', 'reason_for_leaving')
     return {
-        'personal': {'gender': e['gender'], 'dob': _iso(e['dob']), 'maritalStatus': e['marital_status'], 'bloodGroup': e['blood_group'],
-                     'nationality': e['nationality']},
+        'personal': {'gender': e['gender'], 'dob': _iso(e['dob']), 'civilStatus': e['civil_status'], 'maritalStatus': e['marital_status'],
+                     'bloodGroup': e['blood_group'], 'nationality': e['nationality']},
         'contact': {'personalEmail': e['personal_email'], 'personalPhone': e['personal_phone'], 'workPhone': e['work_phone'],
-                    'permanentAddress': e['permanent_address'], 'temporaryAddress': e['temporary_address']},
+                    'permanentAddress': e['permanent_address'], 'temporaryAddress': e['temporary_address'],
+                    'sameAddress': e['same_address'], 'addressType': e['address_type'], 'geoLocation': e['geo_location'],
+                    'correspondence': e['correspondence_address']},
         'bank': {'bankCode': e['bank_code'], 'bankBranch': e['bank_branch'], 'bankAccount': secret('bankAccount')},
         'ids': {
             'pan': secret('pan'), 'citizenshipNo': secret('citizenshipNo'), 'citizenshipDistrict': e['citizenship_district'],
@@ -168,6 +195,9 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
         'family': {'members': [{
             'name': m['name'], 'relation': m['relation'], 'dob': _iso(m['dob']), 'occupation': m['occupation'], 'phone': m['phone'],
             'isDependent': m['is_dependent'], 'isNominee': m['is_nominee'], 'nomineeShare': js_num(m['nominee_share']),
+            'nationality': m['nationality'], 'citizenshipNo': family_secret(m, 'citizenshipNo'),
+            'nationalId': family_secret(m, 'nationalId'), 'insuranceEligible': m['insurance_eligible'], 'note': m['note'],
+            'nomineeAddress': m['nominee_address'],
         } for m in family]},
         'education': {'items': [{'level': x['level'], 'degree': x['degree'], 'field': x['field'], 'institution': x['institution'],
                                  'board': x['board'], 'startYear': x['start_year'], 'endYear': x['end_year'], 'result': x['result']}
@@ -176,7 +206,45 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
                                   'toDate': _iso(x['to_date']), 'responsibilities': x['responsibilities'],
                                   'reasonForLeaving': x['reason_for_leaving']} for x in experience]},
         'skills': {'skills': list(e['skills'] or []), 'languages': list(e['languages'] or [])},
+        'health': {'height': e['height'], 'weightKg': js_num(e['weight_kg']), 'birthmark': e['birthmark'],
+                   'healthStatus': e['health_status'], 'healthCondition': e['health_condition'],
+                   'ongoingTreatment': e['ongoing_treatment'], 'disability': e['disability'], 'disabilityNote': e['disability_note']},
+        'ethnicity': {'ethnicity': e['ethnicity']},
     }
+
+
+def hr_only_removed(profile: dict) -> dict:
+    """The profile without the sections only HR sees."""
+    return {k: v for k, v in profile.items() if k not in HR_ONLY_PROFILE_SECTIONS}
+
+
+def _name_key(s) -> str:
+    return ' '.join(str(s or '').lower().split())
+
+
+def resolve_masked(employee_id: str, section: str, value: dict) -> dict:
+    """A family list comes back with unchanged ID numbers masked ("•••• 1234"): put the stored numbers back, matching
+    the member by relation and name, else by position. A masked number that matches nothing must be typed again."""
+    if section != 'family' or not any(str(m.get(k) or '').startswith(MASKED) for m in value.get('members') or []
+                                       for k in FAMILY_SECRET_COLS):
+        return value
+    current = read_profile(employee_id, reveal=True)['family']['members']
+    by_key = {(c['relation'], _name_key(c['name'])): c for c in current}
+    out = []
+    for i, m in enumerate(value['members']):
+        m = dict(m)
+        for k in FAMILY_SECRET_COLS:
+            v = m.get(k)
+            if not (isinstance(v, str) and v.startswith(MASKED)):
+                continue
+            cands = [by_key.get((m['relation'], _name_key(m['name']))), current[i] if i < len(current) else None]
+            hit = next((c[k] for c in cands if c and c.get(k) and mask(c[k]) == v), None)
+            if hit is None:
+                what = 'citizenship number' if k == 'citizenshipNo' else 'national ID number'
+                raise ValidationError([{'path': f'members.{i}.{k}', 'message': f'Type the {what} of {m["name"]} again'}])
+            m[k] = hit
+        out.append(m)
+    return {**value, 'members': out}
 
 
 # ---------------------------------------------------------------- diffing
@@ -211,10 +279,11 @@ def display(field: str, v: Any) -> str | None:
         return '; '.join(parts)
     if isinstance(v, dict):
         a = v
-        bits = [a.get('street'), f"Ward {_js(a['ward'])}" if a.get('ward') else None, a.get('municipality'), a.get('district'), a.get('province')]
+        bits = [a.get('street'), a.get('street2'), f"Ward {_js(a['ward'])}" if a.get('ward') else None, a.get('municipality'),
+                a.get('district'), a.get('province'), a.get('country')]
         return ', '.join(_js(x) for x in bits if x is not None and x != '') or None
-    if field in ('gender', 'maritalStatus'):
-        s = str(v)
+    if field in ('gender', 'maritalStatus', 'civilStatus', 'healthStatus', 'addressType', 'correspondence'):
+        s = str(v).replace('_', ' ')
         return s[:1].upper() + s[1:]
     return _js(v)
 
@@ -239,6 +308,7 @@ def _same(a, b) -> bool:
 def diff_section(employee_id: str, section: str, value: dict, *, reveal: bool = False) -> list[dict]:
     """Field-by-field differences between the stored section and a proposed value. Secret numbers are compared in
     clear and shown masked unless `reveal`."""
+    value = resolve_masked(employee_id, section, value)
     current = read_profile(employee_id, reveal=True)[section]
     out = []
     for k, nxt in value.items():
@@ -259,6 +329,7 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
                   ref_id: str | None = None) -> list[dict]:
     """Write a validated section value and record field history. Call inside a transaction. Returns what changed."""
     employee_id = str(employee_id)
+    value = resolve_masked(employee_id, section, value)
     changes = diff_section(employee_id, section, value)
     if not changes:
         return []
@@ -281,17 +352,44 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
             return None
         return cipher.encrypt(str(plain), secret_aad(employee_id, f))
 
+    def fam_enc(f: str, plain):
+        return cipher.encrypt(str(plain), family_aad(employee_id, f)) if plain else None
+
     def replace(model, items: list[dict], build) -> None:
         """List sections replace the whole list, keeping the posted order."""
         model.objects.filter(employee_id=employee_id).delete()
         model.objects.bulk_create([model(employee_id=employee_id, sort=i, **build(x)) for i, x in enumerate(items)])
 
     if section == 'personal':
-        set_({'gender': g('gender'), 'dob': g('dob'), 'marital_status': g('maritalStatus'), 'blood_group': g('bloodGroup'),
+        tax = g('maritalStatus')
+        civil = g('civilStatus')
+        if tax is U and civil and any(c['field'] == 'civilStatus' for c in changes):
+            # A new marital status suggests the tax status when none is given: married files as a couple; single,
+            # divorced and widowed as single (HR sets couple where the law allows it).
+            was = Employee.objects.for_company(company_id).filter(pk=employee_id).values_list('marital_status', flat=True).first()
+            tax = 'couple' if civil == 'married' else 'single'
+            if tax != was:
+                changes.append({'field': 'maritalStatus', 'label': field_label('maritalStatus'), 'from': display('maritalStatus', was),
+                                'to': display('maritalStatus', tax)})
+        set_({'gender': g('gender'), 'dob': g('dob'), 'marital_status': tax, 'civil_status': civil, 'blood_group': g('bloodGroup'),
               'nationality': g('nationality')})
     elif section == 'contact':
+        geo = g('geoLocation')
+        temp = g('temporaryAddress')
+        if g('sameAddress') is True:
+            perm = g('permanentAddress')
+            temp = perm if perm is not U else (Employee.objects.for_company(company_id).filter(pk=employee_id)
+                                               .values_list('permanent_address', flat=True).first())
         set_({'personal_email': g('personalEmail'), 'personal_phone': g('personalPhone'), 'work_phone': g('workPhone'),
-              'permanent_address': g('permanentAddress'), 'temporary_address': g('temporaryAddress')})
+              'permanent_address': g('permanentAddress'), 'temporary_address': temp, 'same_address': g('sameAddress'),
+              'address_type': g('addressType'), 'geo_location': re.sub(r'\s+', '', geo) if isinstance(geo, str) else geo,
+              'correspondence_address': g('correspondence')})
+    elif section == 'health':
+        set_({'height': g('height'), 'weight_kg': g('weightKg'), 'birthmark': g('birthmark'), 'health_status': g('healthStatus'),
+              'health_condition': g('healthCondition'), 'ongoing_treatment': g('ongoingTreatment'), 'disability': g('disability'),
+              'disability_note': g('disabilityNote')})
+    elif section == 'ethnicity':
+        set_({'ethnicity': g('ethnicity')})
     elif section == 'bank':
         acct = g('bankAccount')
         set_({'bank_code': g('bankCode'), 'bank_branch': g('bankBranch'), 'bank_account_enc': enc('bankAccount', acct),
@@ -317,7 +415,10 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
         replace(EmployeeFamily, v['members'], lambda m: {
             'name': m['name'], 'relation': m['relation'], 'dob': m.get('dob'), 'occupation': m.get('occupation'), 'phone': m.get('phone'),
             'is_dependent': m.get('isDependent', False), 'is_nominee': m.get('isNominee', False),
-            'nominee_share': m.get('nomineeShare') if m.get('isNominee') else None})
+            'nominee_share': m.get('nomineeShare') if m.get('isNominee') else None, 'nationality': m.get('nationality'),
+            'citizenship_no_enc': fam_enc('citizenshipNo', m.get('citizenshipNo')), 'national_id_enc': fam_enc('nationalId', m.get('nationalId')),
+            'insurance_eligible': m.get('insuranceEligible', False), 'note': m.get('note'),
+            'nominee_address': m.get('nomineeAddress') if m.get('isNominee') else None})
     elif section == 'education':
         replace(EmployeeEducation, v['items'], lambda x: {
             'level': x['level'], 'degree': x.get('degree'), 'field': x.get('field'), 'institution': x['institution'],

@@ -31,7 +31,8 @@ from . import career as career_mod
 from .change_requests import (CHANGE_TYPES, HR_ONLY_SECTIONS, REQ_COLS, cancel_request, create_change_request, decrypt_payload,
                               req_row, req_values)
 from .filters import DirectoryFilter
-from .profile import SECRET_FIELDS, SECTION_LABEL, SENSITIVE_SECTIONS, apply_section, diff_section, parse_section, read_profile
+from .profile import (FAMILY_SECRET_COLS, HR_ONLY_PROFILE_SECTIONS, SECRET_FIELDS, SECTION_LABEL, SENSITIVE_SECTIONS, apply_section,
+                      diff_section, field_label, hr_only_removed, parse_section, read_profile)
 from .serializers import (REQUEST_STATUSES, AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, PolicyIn, UnitIn,
                           one_of)
 
@@ -502,6 +503,8 @@ def request_change(user: AuthUser, body: dict) -> dict:
     if not employee_id:
         raise ForbiddenError('only employees have a profile to change')
     b = plain(validate(ChangeIn, body))
+    if b['section'] in HR_ONLY_PROFILE_SECTIONS:
+        raise ForbiddenError(f"{SECTION_LABEL[b['section']].lower()} is recorded by HR")
     section, value = parse_section(b['section'], b.get('value'))
     with transaction.atomic():
         if b.get('proofFileId'):
@@ -668,7 +671,11 @@ def profile(user: AuthUser, id_: str, *, reveal: bool = False) -> dict:
         # HR's pending pay, job, exit and conduct actions stay HR's until they take effect (SEC-A-02).
         pending_qs = pending_qs.exclude(section__in=HR_ONLY_SECTIONS)
     pending = [_sid(r, 'id') for r in pending_qs.values('id', 'section', 'created_at')]
-    return {'profile': read_profile(id_, reveal=reveal), 'pending': pending, 'secretFields': list(SECRET_FIELDS)}
+    p = read_profile(id_, reveal=reveal)
+    if not has_role(user, 'hr'):
+        p = hr_only_removed(p)           # health and ethnicity are HR's (CH-10)
+    return {'profile': p, 'pending': pending, 'secretFields': list(SECRET_FIELDS),
+            'familySecretFields': list(FAMILY_SECRET_COLS)}
 
 
 def save_section(user: AuthUser, id_: str, section: str, body) -> dict:
@@ -699,9 +706,16 @@ def history(user: AuthUser, id_: str) -> list[dict]:
     id_ = parse_uuid(str(id_))
     employee_in(company_id, id_)
     self_or_hr(user, id_)
-    return list(EmployeeFieldHistory.objects.for_company(company_id).filter(employee_id=id_)
-                .annotate(changed_by_name=F('changed_by__name')).order_by('-changed_at', '-id')
+    qs = EmployeeFieldHistory.objects.for_company(company_id).filter(employee_id=id_)
+    if not has_role(user, 'hr'):
+        qs = qs.exclude(field__in=_HR_ONLY_LABELS)
+    return list(qs.annotate(changed_by_name=F('changed_by__name')).order_by('-changed_at', '-id')
                 .values('id', 'field', 'old_value', 'new_value', 'source', 'ref_id', 'changed_at', 'changed_by_name')[:500])
+
+
+# The history labels of the HR-only sections (health, ethnicity), left out for everyone else.
+_HR_ONLY_LABELS = [field_label(f) for f in ('height', 'weightKg', 'birthmark', 'healthStatus', 'healthCondition', 'ongoingTreatment',
+                                            'disabilityNote', 'ethnicity')]
 
 
 _DETAIL_NAMES = {'designationId': Designation, 'branchId': Branch, 'orgUnitId': OrgUnit, 'managerId': Employee}

@@ -26,7 +26,7 @@ from empora.core.validation import validate
 from empora.db.models import Employee
 
 from .base import Checked, Kind, employees_by_code, instructions
-from .basic import GENDER, MARITAL, PAN_RE, PAY_MODE, REGIME, TAX_PAID_AS
+from .basic import CIVIL, GENDER, PAN_RE, PAY_MODE, REGIME, TAX_PAID_AS, tax_status_of
 from .sheets import CellError, Col, choice, code_text, parse_bool, parse_date, parse_money
 from .xlsx import Sheet
 
@@ -59,6 +59,8 @@ class Field:
             return {'bank': 'Bank Deposit', 'cash': 'Cash'}.get(v, v)
         if self.key == 'maritalStatus':
             return {'single': 'Single', 'couple': 'Couple'}.get(v, v)
+        if self.key == 'civilStatus':
+            return str(v).capitalize()
         if self.key == 'regime':
             return str(v).upper() if v != 'none' else 'None'
         if self.key == 'isResident':
@@ -75,8 +77,8 @@ PERSONAL = [
     _f('name_ne', 'Name in Nepali', 'nameNe', 'name_ne', ('नाम', 'nepali name')),
     _f('gender', 'Gender', 'gender', 'gender', ('sex',), GENDER, 'choice', note='Male, Female or Other'),
     _f('dob', 'Date of birth', 'dob', 'dob', ('birth date',), kind='date'),
-    _f('marital_status', 'Marital status', 'maritalStatus', 'marital_status', (), MARITAL, 'choice',
-       note='Single, Married, Divorced, Widow or Widower'),
+    _f('marital_status', 'Marital status', 'civilStatus', 'civil_status', (), CIVIL, 'choice',
+       note='Single, Married, Divorced, Widow or Widower; a change sets the tax status too unless Tax paid as is given'),
     _f('phone', 'Mobile', 'phone', 'phone', ('mobile no', 'mobile number', 'phone')),
     _f('email', 'Office e-mail', 'email', 'email', ('office email', 'email', 'work email')),
 ]
@@ -235,9 +237,14 @@ class UpdateKind(Kind):
                 r.issue(f.col, str(e))
                 unreadable.add(f.col.key)
                 continue
-            if f.key == 'maritalStatus' and 'maritalStatus' in patch and f.col.key == 'marital_status':
-                continue                      # "Tax paid as" decides the tax status when both are given
             patch[f.key] = v
+        # A new marital status suggests the tax status when the sheet gives none (married: couple; others: single).
+        # Only a change does, so HR's couple for a widowed person stays when the same sheet is imported again.
+        derived = None
+        if (patch.get('civilStatus') and 'maritalStatus' not in patch and 'tax_paid_as' not in {f.col.key for f in fs}
+                and patch['civilStatus'] != cur.get('civil_status')):
+            derived = tax_status_of(patch['civilStatus'])
+            patch['maritalStatus'] = derived
         # What is on file after the row: the Rigo requirements of Account & Codes (not judged while the payment mode
         # itself cannot be read).
         keys = {f.col.key for f in fs} - unreadable
@@ -267,8 +274,12 @@ class UpdateKind(Kind):
             return
         # Only what changes.
         changes, write = [], {}
+        if derived and derived != cur.get('marital_status'):
+            changes.append({'label': 'Tax paid as', 'from': FIELDS['tax_paid_as'].shown(cur.get('marital_status')),
+                            'to': FIELDS['tax_paid_as'].shown(derived)})
+            write['maritalStatus'] = derived
         for f in fs:
-            if f.key not in patch or (f.key in write and f.col.key == 'marital_status'):
+            if f.key not in patch:
                 continue
             v = patch[f.key]
             if f.kind == 'pan':

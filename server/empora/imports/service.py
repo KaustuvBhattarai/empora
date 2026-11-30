@@ -31,6 +31,7 @@ from empora.files.store import clean_filename
 from empora.notifications.service import notify, user_ids_with_role
 
 from .base import Checked, Kind, checked_rows
+from .address import AddressKind
 from .basic import BasicKind
 from .pay import PayKind, csv_text
 from .sheets import match_headers, raw_rows, read_table
@@ -43,7 +44,7 @@ from .xlsx import SheetError, write_xlsx
 
 # In Rigo's order (HR Data Import): employees, then history, then structure.
 KINDS: dict[str, Kind] = {k.key: k for k in (
-    BasicKind(), AccountsKind(), PayKind(), SelectiveKind(),
+    BasicKind(), AccountsKind(), PayKind(), SelectiveKind(), AddressKind(),
     TransferHistoryKind(), StatusHistoryKind(), LevelHistoryKind(), GradeHistoryKind(), PayHistoryKind(), FamilyKind(),
     BranchKind(), DepartmentKind(), LevelKind(), JobTitleKind(),
 )}

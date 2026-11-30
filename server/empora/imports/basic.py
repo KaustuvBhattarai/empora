@@ -42,9 +42,17 @@ GENDER = choice({'male': 'male', 'm': 'male', 'female': 'female', 'f': 'female',
                 'Male, Female or Other')
 # Rigo's marital status (Single, Married, Divorced, Widow, Widower) gives the tax status Empora keeps (single or couple):
 # married is a couple, the others are taxed single. "Tax paid as" (Rigo's Single or Couple), when given, decides.
-MARITAL = choice({'single': 'single', 'unmarried': 'single', 'married': 'couple', 'couple': 'couple', 'divorced': 'single',
-                  'widow': 'single', 'widower': 'single', 'widowed': 'single', 'separated': 'single'},
-                 'Single, Married, Divorced, Widow or Widower')
+# The marital status in Rigo's five words (CH-10); the tax status follows it unless "Tax paid as" is given.
+CIVIL = choice({'single': 'single', 'unmarried': 'single', 'married': 'married', 'couple': 'married', 'divorced': 'divorced',
+                'widow': 'widow', 'widower': 'widower'},
+               'Single, Married, Divorced, Widow or Widower')
+
+
+def tax_status_of(civil: str | None) -> str | None:
+    """The tax status a marital status suggests: married files as a couple; single, divorced and widowed as single."""
+    return None if not civil else 'couple' if civil == 'married' else 'single'
+
+
 TAX_PAID_AS = choice({'single': 'single', 'couple': 'couple', 'married': 'couple'}, 'Single or Couple')
 REGIME = choice({'ssf': 'ssf', 'social security fund': 'ssf', 'pf': 'pf', 'provident fund': 'pf', 'none': 'none', 'no': 'none'},
                 'SSF, PF or None')
@@ -145,7 +153,7 @@ _DATES = {'dob': 'dob', 'join_date': 'joinDate', 'job_level_since': 'jobLevelSin
           'contract_end': 'contractEnd', 'exit_date': 'exitDate'}
 # EmployeeIn key -> the column it came from (to name the column in a message).
 _COL_OF_KEY = {'empCode': 'emp_code', 'nameEn': 'name', **{v: k for k, v in _TEXT.items()}, **{v: k for k, v in _DATES.items()},
-               'gender': 'gender', 'maritalStatus': 'marital_status', 'otEligible': 'ot_eligible', 'workFromHome': 'work_from_home',
+               'gender': 'gender', 'maritalStatus': 'tax_paid_as', 'civilStatus': 'marital_status', 'otEligible': 'ot_eligible', 'workFromHome': 'work_from_home',
                'regime': 'regime', 'pan': 'pan', 'bankAccount': 'bank_account', 'payMode': 'pay_mode', 'branchId': 'branch',
                'orgUnitId': 'department', 'employmentType': 'employment_type'}
 
@@ -283,10 +291,10 @@ class BasicKind(Kind):
             if key in cols:
                 parse(key, lambda t, k=key: parse_date(t, typed_number=r.typed(k), date_system=ds, date1904=r.date1904), out)
         parse('gender', GENDER, 'gender')
-        ms = parse('marital_status', MARITAL)
+        ms = parse('marital_status', CIVIL, 'civilStatus')
         tax = parse('tax_paid_as', TAX_PAID_AS)
         if tax or ms:
-            b['maritalStatus'] = tax or ms
+            b['maritalStatus'] = tax or tax_status_of(ms)
         parse('regime', REGIME, 'regime')
         parse('pay_mode', PAY_MODE, 'payMode')
         parse('employment_type', EMPLOYMENT, 'employmentType')
@@ -364,7 +372,7 @@ class BasicKind(Kind):
                 b['exitNote'] = r.text('exit_note')[:500]
         # The record's own rules (lengths, formats), on the cells that read well so far.
         cand = {k: (v.isoformat() if isinstance(v, date) else v) for k, v in b.items()
-                if k in ('empCode', 'nameEn', 'nameNe', 'gender', 'dob', 'maritalStatus', 'joinDate', 'designation', 'grade',
+                if k in ('empCode', 'nameEn', 'nameNe', 'gender', 'dob', 'maritalStatus', 'civilStatus', 'joinDate', 'designation', 'grade',
                          'phone', 'email', 'otEligible', 'workFromHome', 'regime', 'ssfId', 'pfId', 'citId', 'pan', 'bankCode',
                          'bankBranch', 'bankAccount', 'probationEnd', 'altCode', 'businessUnit', 'cluster', 'workLocation',
                          'jobLevel', 'jobLevelSince', 'functionalTitle', 'payMode', 'branchId', 'orgUnitId', 'employmentType')}

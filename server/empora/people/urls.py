@@ -23,6 +23,8 @@ urlpatterns = [
     path(f'{P}/structure/business-units/<str:id>', lists.BusinessUnitView.as_view(), name='api_business_unit'),
     path(f'{P}/structure/locations', lists.LocationsView.as_view(), name='api_locations'),
     path(f'{P}/structure/locations/<str:id>', lists.LocationView.as_view(), name='api_location'),
+    # Nepal's provinces, districts and local bodies for address forms (CH-10, RP-17).
+    path('api/v1/reference/nepal-divisions', lists.NepalDivisionsView.as_view(), name='api_nepal_divisions'),
     path(f'{P}/policy', api.PolicyView.as_view(), name='api_policy'),
     path(f'{P}/me/change-requests', api.MyChangeRequestsView.as_view(), name='api_my_requests'),
     path(f'{P}/me/change-requests/<str:id>/cancel', api.MyChangeRequestCancelView.as_view(), name='api_my_request_cancel'),
