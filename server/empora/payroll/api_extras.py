@@ -10,7 +10,7 @@ from decimal import Decimal
 from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
 from rest_framework.response import Response
 
 from empora.core.audit import audit
@@ -18,9 +18,10 @@ from empora.core.auth import company_id_of
 from empora.core.errors import BadRequestError, NotFoundError
 from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import Employee
+from empora.reports.csv import csv_response
 
 from . import education_fee, pay_profile, ssf_additional
-from .api import AUTH, PAYROLL, SIGNED_IN, _body, _created, _query
+from .api import AUTH, JSON, PAYROLL, SIGNED_IN, _body, _created, _query
 
 
 class _Month(serializers.Serializer):
@@ -75,6 +76,34 @@ def ssf_additional_root(request):
         rid = ssf_additional.set_amount(cid, b['employeeId'], b['amount'], b['fromBsYear'], b['fromBsMonth'],
                                         actor_id=request.user.id, note=b.get('note') or None)
     return _created({'id': rid})
+
+
+@extend_schema(responses={(200, 'text/csv'): str})
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def ssf_additional_csv(request):
+    # Rigo's Export: the list (with its filters) as a CSV, which is also the import template.
+    cid = company_id_of(request.user)
+    q = plain(validate(SsfListQueryIn, _query(request)))
+    rows = ssf_additional.listing(cid, has=q.get('has'), branch_id=q.get('branchId'), org_unit_id=q.get('orgUnitId'))
+    return csv_response('additional-ssf', ssf_additional.CSV_COLUMNS, ssf_additional.csv_rows(rows))
+
+
+@extend_schema(request={'text/csv': str, 'application/json': dict}, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def ssf_additional_import(request):
+    # Rigo's Import: CSV as a text/csv (or text/plain) body, or JSON {"csv": "..."}.
+    if (request.content_type or '').split(';')[0].strip() in ('text/csv', 'text/plain'):
+        text = request.body.decode('utf-8', errors='replace')
+    else:
+        b = _body(request)
+        text = b.get('csv') if isinstance(b, dict) else None
+        text = text if isinstance(text, str) else None
+    return Response(ssf_additional.import_csv(company_id_of(request.user), text, request.user.id))
 
 
 @extend_schema(methods=['PATCH'], request=SsfAdditionalPatchIn, responses=dict)

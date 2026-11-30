@@ -1,6 +1,7 @@
-import { Button, Group, Modal, NumberInput, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
+import { Button, FileButton, Group, Modal, NumberInput, SegmentedControl, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useState } from 'react';
 import { payApi } from '../../api';
+import { ApiError } from '../../api/client';
 import { BsMonthPicker } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
@@ -35,6 +36,38 @@ export default function AdditionalSsfPage() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [stopping, setStopping] = useState(null);
+  const [csvOpen, setCsvOpen] = useState(false);
+  const [csv, setCsv] = useState('');
+  const [csvErrors, setCsvErrors] = useState([]);
+  const filter = has === 'all' ? {} : { has };
+
+  const download = async () => {
+    try {
+      await payApi.ssfAdditionalCsv(filter);
+    } catch (e) {
+      toast.err(e);
+    }
+  };
+  const readFile = async (file) => {
+    if (file) setCsv(await file.text());
+  };
+  const doImport = async () => {
+    setBusy(true);
+    setCsvErrors([]);
+    try {
+      const r = await payApi.importSsfAdditional(csv);
+      toast.ok(`${r.imported} additional SSF amount${r.imported === 1 ? '' : 's'} imported.`);
+      setCsvOpen(false);
+      setCsv('');
+      await q.reload();
+    } catch (e) {
+      const d = e instanceof ApiError ? e.details : undefined;
+      if (d?.errors?.length) setCsvErrors(d.errors);
+      else toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const open = (row) => {
     setEditing(row);
@@ -68,15 +101,29 @@ export default function AdditionalSsfPage() {
         title="Additional SSF"
         subtitle="Voluntary SSF on top of the 11% of Basic. It is deducted on its own payslip line from the month it starts and counts as a retirement contribution for tax. Employees ask for it from Tax savings; their requests wait in Approvals."
         actions={
-          <SegmentedControl
-            value={has}
-            onChange={setHas}
-            data={[
-              { value: 'all', label: 'All' },
-              { value: 'yes', label: 'Has additional' },
-              { value: 'no', label: 'Has not' },
-            ]}
-          />
+          <Group gap="xs">
+            <SegmentedControl
+              value={has}
+              onChange={setHas}
+              data={[
+                { value: 'all', label: 'All' },
+                { value: 'yes', label: 'Has additional' },
+                { value: 'no', label: 'Has not' },
+              ]}
+            />
+            <Button variant="default" onClick={download}>
+              Download
+            </Button>
+            <Button
+              variant="default"
+              onClick={() => {
+                setCsvErrors([]);
+                setCsvOpen(true);
+              }}
+            >
+              Import
+            </Button>
+          </Group>
         }
       />
       <DataTable
@@ -150,6 +197,56 @@ export default function AdditionalSsfPage() {
             </Button>
             <Button onClick={save} loading={busy}>
               Save
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
+
+      <Modal opened={csvOpen} onClose={() => setCsvOpen(false)} title="Import additional SSF" size="xl" centered>
+        <Stack>
+          <Text size="sm" c="dimmed">
+            Use the downloaded file: change the additional column (and from_bs_year and from_bs_month for the month it starts; blank is this
+            month), then import it. 0 stops the amount from that month. Rows that are unchanged are skipped, and nothing is saved if any row
+            has an error.
+          </Text>
+          <Group>
+            <FileButton onChange={readFile} accept=".csv,text/csv">
+              {(props) => (
+                <Button variant="default" {...props}>
+                  Choose CSV file
+                </Button>
+              )}
+            </FileButton>
+          </Group>
+          <Textarea
+            value={csv}
+            onChange={(e) => setCsv(e.currentTarget.value)}
+            autosize
+            minRows={8}
+            maxRows={18}
+            placeholder="emp_code,additional,from_bs_year,from_bs_month,note"
+            styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 12 } }}
+          />
+          {csvErrors.length ? (
+            <Stack gap={2}>
+              {csvErrors.slice(0, 12).map((x, i) => (
+                <Text key={i} size="xs" c="red">
+                  Row {x.row}: {x.message}
+                </Text>
+              ))}
+              {csvErrors.length > 12 ? (
+                <Text size="xs" c="red">
+                  and {csvErrors.length - 12} more
+                </Text>
+              ) : null}
+            </Stack>
+          ) : null}
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setCsvOpen(false)}>
+              Cancel
+            </Button>
+            <Button loading={busy} disabled={csv.trim().split('\n').length < 2} onClick={doImport}>
+              Import
             </Button>
           </Group>
         </Stack>

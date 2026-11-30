@@ -119,3 +119,49 @@ def test_an_employee_requests_it_and_hr_approves(setup, login_as):
     # A month already past cannot be asked for.
     py, pm = (y - 1, 12) if m == 1 else (y, m - 1)
     assert call('post', me, '/api/v1/me/ssf-requests', {'amount': '100', 'fromBsYear': py, 'fromBsMonth': pm}).status_code == 400
+
+
+def test_download_import_and_the_tax_estimate(setup):
+    from empora.payroll.tax_savings import estimate_input, estimate_tax
+    hr, demo = setup['hr'], setup['demo']
+    cid, sita = demo['company_id'], demo['sita']
+    y, m = ssf_additional.current_month()
+    fy = y if m >= 4 else y - 1
+    execute("UPDATE employee SET regime = 'pf' WHERE id = %s", [demo['ram']])
+    before = estimate_tax(cid, sita, fy, None)
+    imp = '/api/v1/payroll/ssf-additional/import'
+
+    def download():
+        r = call('get', hr, '/api/v1/payroll/ssf-additional.csv')
+        assert r.status_code == 200 and 'additional-ssf.csv' in r['Content-Disposition']
+        return r.content.decode('utf-8-sig')
+    text = download()
+    header = text.splitlines()[0].split(',')
+    assert header[:7] == ['emp_code', 'name', 'branch', 'basic', 'ssf_11_percent', 'additional', 'total']
+    # Ram is on PF, so only Sita is listed.
+    assert [ln.split(',')[0] for ln in text.splitlines()[1:]] == ['E001']
+
+    # All rows or none: an unknown code or a PF member stops the whole file.
+    bad = call('post', hr, imp, {'csv': 'emp_code,additional\nNOPE,100\nE002,100\nE001,100\n'})
+    assert bad.status_code == 400, bad.content
+    assert [e['row'] for e in bad.json()['details']['errors']] == [2, 3]
+    assert ssf_additional.amount_for(cid, sita, y, m) is None
+    ok = call('post', hr, imp, {'csv': f'emp_code,additional,from_bs_year,from_bs_month,note\nE001,"1,500",{y},{m},from the file\n'})
+    assert ok.status_code == 200 and ok.json() == {'imported': 1}, ok.content
+    assert ssf_additional.amount_for(cid, sita, y, m) == D('1500.00')
+    # The downloaded file imports back unchanged.
+    assert call('post', hr, imp, {'csv': download()}).json() == {'imported': 0}
+
+    # The estimate counts the year's total as a retirement contribution, as a pay run does; the declaration shown is
+    # as the employee made it.
+    total = ssf_additional.fy_total(cid, sita, fy)
+    assert total > 0
+    built = estimate_input(cid, sita, fy)
+    assert D(built['input']['declaration']['otherRetirementAnnual']) == total
+    after = estimate_tax(cid, sita, fy, None)
+    assert D(after['current']['retirementDeduction']) == D(before['current']['retirementDeduction']) + total
+    assert D(after['current']['declaration']['otherRetirementAnnual']) == 0 and D(after['ssfAdditional']) == total
+
+    # 0 stops it from the month in the file.
+    assert call('post', hr, imp, {'csv': f'emp_code,additional,from_bs_year,from_bs_month\nE001,0,{y},{m}\n'}).json() == {'imported': 1}
+    assert ssf_additional.amount_for(cid, sita, y, m) is None

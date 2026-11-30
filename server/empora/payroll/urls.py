@@ -75,6 +75,8 @@ urlpatterns = [
     path(P + 'compliance/years', a.compliance_years, name='api_compliance_years'),
     # Additional SSF (PP-3): HR's list and edits, and the employee's own requests.
     path(P + 'ssf-additional', x.ssf_additional_root, name='api_ssf_additional'),
+    path(P + 'ssf-additional.csv', x.ssf_additional_csv, name='api_ssf_additional_csv'),
+    path(P + 'ssf-additional/import', x.ssf_additional_import, name='api_ssf_additional_import'),
     path(P + 'ssf-additional/<str:id>', x.ssf_additional_item, name='api_ssf_additional_item'),
     path('api/v1/me/ssf-requests', x.my_ssf_requests, name='api_my_ssf_requests'),
     # Accounts & Tax of an employee (PS-13).

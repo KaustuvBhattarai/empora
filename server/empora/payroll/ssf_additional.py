@@ -9,12 +9,18 @@ Requests): a voluntary monthly amount an SSF contributor pays on top of the 11% 
   of `otherRetirementAnnual`, so the retirement deduction (with its cap) counts it once for the whole year; SSF_ADD is
   not one of the year-to-date retirement codes, so nothing is counted twice.
 - The SSF sheet shows it in its own column.
+- Download and import (Rigo's Export and Import): GET /api/v1/payroll/ssf-additional.csv is the list as a CSV, and the
+  same file, edited, imports back through POST /api/v1/payroll/ssf-additional/import (emp_code, additional, from_bs_year,
+  from_bs_month, note; all rows or none; an additional of 0 stops the amount from that month).
+- The tax-savings estimate and Optimum CIT count the year's total as a pay run does.
 
 Every read is scoped to the company (for_company).
 """
 from __future__ import annotations
 
-from decimal import Decimal
+import csv
+import io
+from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
 from django.db.models import Q
@@ -191,6 +197,98 @@ def listing(company_id: str, *, has: str | None = None, branch_id: str | None = 
                     else 'scheduled' if r else 'none',
                     'note': r['note'] if r else None})
     return out
+
+
+# ---------------------------------------------------------------- download and import (CSV)
+
+CSV_COLUMNS = [
+    {'key': 'empCode', 'header': 'emp_code'}, {'key': 'name', 'header': 'name'}, {'key': 'branch', 'header': 'branch'},
+    {'key': 'basic', 'header': 'basic'}, {'key': 'ssf', 'header': 'ssf_11_percent'}, {'key': 'additional', 'header': 'additional'},
+    {'key': 'total', 'header': 'total'}, {'key': 'fromBsYear', 'header': 'from_bs_year'},
+    {'key': 'fromBsMonth', 'header': 'from_bs_month'}, {'key': 'state', 'header': 'state'}, {'key': 'note', 'header': 'note'},
+]
+STATE_WORD = {'active': 'Active', 'scheduled': 'Scheduled', 'none': ''}
+
+
+def csv_rows(rows: list[dict]) -> list[dict]:
+    """The list as CSV rows: one per SSF contributor, the template the import reads back."""
+    return [{**r, 'fromBsYear': (r['from'] or {}).get('bsYear'), 'fromBsMonth': (r['from'] or {}).get('bsMonth'),
+             'state': STATE_WORD[r['state']]} for r in rows]
+
+
+def import_csv(company_id: str, text: str | None, actor_id: str) -> dict:
+    """Set amounts from a CSV (emp_code, additional, from_bs_year, from_bs_month, note); other columns are ignored, so
+    the download imports back. A row whose amount equals the one running from the same month is skipped; a row without
+    a month starts this month; 0 stops the amount. All rows or none: BadRequestError with {errors: [{row, message}]}."""
+    if not text:
+        raise BadRequestError('send the CSV as a text/csv body or {"csv": "..."}')
+    rows = list(csv.reader(io.StringIO(text.lstrip('\ufeff'))))
+    if len(rows) < 2:
+        raise BadRequestError('the CSV needs a header row and at least one data row')
+    if len(rows) > 5001:
+        raise BadRequestError('the CSV has more than 5,000 data rows; split the file')
+    header = [h.strip().lower() for h in rows[0]]
+    for h in ('emp_code', 'additional'):
+        if h not in header:
+            raise BadRequestError(f'missing column {h}')
+    people = {code.lower(): (str(eid), regime) for eid, code, regime in
+              Employee.objects.for_company(company_id).values_list('id', 'emp_code', 'regime')}
+    cy, cm = current_month()
+    current = {}
+    for r in (SsfAdditional.objects.for_company(company_id).filter(state=ACTIVE)
+              .values('employee_id', 'amount', 'from_bs_year', 'from_bs_month')):
+        current[(str(r['employee_id']), r['from_bs_year'], r['from_bs_month'])] = r['amount']
+    errors, valid, seen = [], [], set()
+    for i in range(1, len(rows)):
+        rec = {h: (rows[i][j].strip() if j < len(rows[i]) else '') for j, h in enumerate(header)}
+        if all(not v for v in rec.values()):
+            continue
+        n = i + 1
+        who = people.get(rec.get('emp_code', '').lower())
+        if not who:
+            errors.append({'row': n, 'message': f"no employee with code {rec.get('emp_code', '')}"})
+            continue
+        if who[1] != Employee.Regime.SSF:
+            errors.append({'row': n, 'message': f"{rec['emp_code']} is not an SSF contributor"})
+            continue
+        try:
+            amount = Decimal(rec.get('additional', '').replace(',', '') or '0').quantize(Decimal('0.01'))
+        except InvalidOperation:
+            errors.append({'row': n, 'message': f"additional is not a number: {rec.get('additional')}"})
+            continue
+        if amount < 0:
+            errors.append({'row': n, 'message': 'additional cannot be negative'})
+            continue
+        try:
+            y = int(rec.get('from_bs_year') or cy)
+            m = int(rec.get('from_bs_month') or cm)
+        except ValueError:
+            errors.append({'row': n, 'message': 'from_bs_year and from_bs_month must be whole numbers'})
+            continue
+        if not 1 <= m <= 12 or not 2000 <= y <= 2200:
+            errors.append({'row': n, 'message': f'{y}-{m} is not a BS month'})
+            continue
+        if who[0] in seen:
+            errors.append({'row': n, 'message': f"{rec['emp_code']} appears more than once"})
+            continue
+        seen.add(who[0])
+        running = current.get((who[0], y, m))
+        if running == amount or (running is None and amount == 0 and not _has_from(company_id, who[0], y, m)):
+            continue
+        valid.append((who[0], amount, y, m, rec.get('note') or None))
+    if errors:
+        raise BadRequestError('some rows have errors; nothing was imported', {'errors': errors})
+    with transaction.atomic():
+        for employee_id, amount, y, m, note in valid:
+            set_amount(company_id, employee_id, amount, y, m, actor_id=actor_id, note=note)
+    audit('import', 'ssf_additional', actor_id=actor_id, row_id=company_id, after={'rows': len(valid)})
+    return {'imported': len(valid)}
+
+
+def _has_from(company_id: str, employee_id: str, y: int, m: int) -> bool:
+    """Whether an active amount covers BS month (y, m) or starts after it (so a 0 in the import has something to stop)."""
+    return (SsfAdditional.objects.for_company(company_id).filter(employee_id=employee_id, state=ACTIVE)
+            .filter(_covering(y, m) | Q(from_bs_year__gt=y) | Q(from_bs_year=y, from_bs_month__gt=m)).exists())
 
 
 # ---------------------------------------------------------------- employee requests (workflow 'ssf_additional')

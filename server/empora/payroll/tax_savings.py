@@ -81,6 +81,21 @@ def education_fee_paid(company_id: str, employee_id: str, fiscal_year_start: int
     return to_fixed(paid, 2) if paid else '0'
 
 
+def ssf_additional_paid(company_id: str, emp: dict, fiscal_year_start: int) -> str:
+    """The year's Additional SSF of an SSF contributor (PP-3): a retirement contribution, as in a pay run."""
+    from .ssf_additional import fy_total
+    if emp.get('regime') != Employee.Regime.SSF:
+        return '0'
+    paid = fy_total(company_id, emp['id'], fiscal_year_start)
+    return to_fixed(paid, 2) if paid else '0'
+
+
+def _plus_retirement(declaration: dict, amount: str, sign: int = 1) -> dict:
+    if D(amount).is_zero():
+        return declaration
+    return {**declaration, 'otherRetirementAnnual': fx(D(declaration.get('otherRetirementAnnual') or '0') + sign * D(amount))}
+
+
 def deduction_caps(fiscal_year_start: int) -> dict:
     """The caps of the approved tax.deductions version in force in the fiscal year, for the declaration form's hints
     (PR-9; B26): insurance, donation, housing insurance and education fee (None where the version has none)."""
@@ -257,12 +272,15 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
                 'retirementEmployee': plus(y['ee'], (ob or {}).get('retirement_employee')),
                 'retirementEmployer': plus(y['er'], (ob or {}).get('retirement_employer')),
                 'festivalPaid': bool(y['festival']) or bool((ob or {}).get('festival_paid'))},
-        # Approved children's education fees of the year count as in a pay run (PP-4).
-        'declaration': {**to_input(declared, month_index), 'educationFee': education_fee_paid(company_id, emp['id'], fy.start_year)},
+        # Approved children's education fees of the year count as in a pay run (PP-4), and so does the year's Additional
+        # SSF, as other retirement contribution (PP-3).
+        'declaration': _plus_retirement({**to_input(declared, month_index),
+                                         'educationFee': education_fee_paid(company_id, emp['id'], fy.start_year)},
+                                        ssf_add := ssf_additional_paid(company_id, emp, fy.start_year)),
         'loans': [], 'rules': rules, 'policy': policy,
         'extras': {'monthsOfServiceInFy': months},
     }
-    return {'input': input_, 'bsYear': bs.year, 'bsMonth': bs.month}
+    return {'input': input_, 'bsYear': bs.year, 'bsMonth': bs.month, 'ssfAdditional': ssf_add}
 
 
 def estimate_tax(company_id: str, employee_id: str, fiscal_year_start: int, proposed: dict | None) -> dict:
@@ -274,12 +292,15 @@ def estimate_tax(company_id: str, employee_id: str, fiscal_year_start: int, prop
     def run(declaration):
         return compute_payslip({**built['input'], 'declaration': declaration})
     current_decl = built['input']['declaration']
-    cur = _summary(run(current_decl)['tax'], current_decl)
-    out = {'available': True, 'fiscalYearStart': fiscal_year_start, 'bsYear': built['bsYear'], 'bsMonth': built['bsMonth'], 'current': cur}
+    ssf_add = built['ssfAdditional']
+    # Each summary shows the declaration as made; the year's Additional SSF is added for the engine only.
+    cur = _summary(run(current_decl)['tax'], _plus_retirement(current_decl, ssf_add, -1))
+    out = {'available': True, 'fiscalYearStart': fiscal_year_start, 'bsYear': built['bsYear'], 'bsMonth': built['bsMonth'], 'current': cur,
+           'ssfAdditional': ssf_add}
     if proposed:
         # The proposal is the declaration form; education fees are separate entries and stay as approved.
         proposed = {**proposed, 'educationFee': current_decl.get('educationFee') or '0'}
-        prop = _summary(run(proposed)['tax'], proposed)
+        prop = _summary(run(_plus_retirement(proposed, ssf_add))['tax'], proposed)
         out['proposed'] = prop
         with localcontext(ENGINE_CONTEXT):
             out['annualSaving'] = to_fixed(D(cur['annualTax']) - D(prop['annualTax']), 2)
