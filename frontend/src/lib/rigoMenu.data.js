@@ -245,8 +245,8 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Employee Events",
-                "to": "/employees/requests",
-                "desc": "Career events such as transfers and promotions waiting for approval.",
+                "to": "/employees/events",
+                "desc": "Career events of every employee, such as transfers and promotions, by approval state.",
                 "keywords": [
                   "transfer",
                   "promotion"

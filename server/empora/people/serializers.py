@@ -236,6 +236,27 @@ class CareerIn(serializers.Serializer):
     effectiveDate = iso_date()
     details = CareerDetailsIn(default=dict)
     note = opt_text(1000)
+    # RigoHR's event document (EV-9): an upload with purpose career_event.
+    fileId = nullish(serializers.UUIDField)
+
+
+EVENT_STATES = ('waiting', 'scheduled', 'applied', 'declined', 'cancelled')
+
+
+class EventsQueryIn(serializers.Serializer):
+    """The employee events register's filters (EV-9), as RigoHR's Employee Events: the state tab, the employee, the
+    effective dates, the event category, branch and department (with the units below it)."""
+    state = choice(EVENT_STATES, required=False)
+    employeeId = serializers.UUIDField(required=False)
+    category = serializers.CharField(max_length=40, required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    page = serializers.IntegerField(min_value=1, max_value=100000, default=1)
+    pageSize = serializers.IntegerField(min_value=1, max_value=200, default=50)
+
+
+EventsQueryIn._declared_fields['from'] = iso_date(required=False)
+EventsQueryIn._declared_fields['to'] = iso_date(required=False)
 
 
 # ---------------------------------------------------------------- profile sections (profile.ts)

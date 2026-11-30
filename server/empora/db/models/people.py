@@ -72,6 +72,8 @@ class CareerEvent(models.Model):
     applied_at = models.DateTimeField(blank=True, null=True)
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='career_events_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # RigoHR's event document (EV-9): the letter or order behind the event.
+    file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='career_events', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

@@ -16,8 +16,9 @@ from rest_framework.views import APIView
 from empora.core.api import SameOriginAuthentication
 from empora.files.store import stored_file_response
 
+from . import events as events_mod
 from . import service as svc
-from .serializers import AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, PolicyIn, UnitIn
+from .serializers import AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, EventsQueryIn, PolicyIn, UnitIn
 
 OK = {'ok': True}
 _REVEAL = OpenApiParameter('reveal', str, required=False, description="'1' shows encrypted numbers in full (HR, audited)")
@@ -174,6 +175,31 @@ class ChangeRequestProofView(ApiView):
                    responses={(200, 'application/octet-stream'): bytes})
     def get(self, request, id):
         return stored_file_response(svc.request_proof(request.user, id), download=request.query_params.get('download') == '1')
+
+
+# ---------------------------------------------------------------- employee events register (EV-9)
+
+def _query(request) -> dict:
+    return {k: v for k, v in request.query_params.dict().items() if v != ''}
+
+
+class EventsView(ApiView):
+    @extend_schema(operation_id='people_events', parameters=[EventsQueryIn], responses=dict)
+    def get(self, request):
+        return Response(events_mod.events(request.user, _query(request)))
+
+
+class EventsCsvView(ApiView):
+    @extend_schema(operation_id='people_events_csv', parameters=[EventsQueryIn], responses={(200, 'text/csv'): str})
+    def get(self, request):
+        return events_mod.events_csv(request.user, _query(request))
+
+
+class EventFileView(ApiView):
+    @extend_schema(operation_id='people_event_file', parameters=[OpenApiParameter('download', str, required=False)],
+                   responses={(200, 'application/octet-stream'): bytes})
+    def get(self, request, id):
+        return stored_file_response(events_mod.event_file(request.user, id), download=request.query_params.get('download') == '1')
 
 
 # ---------------------------------------------------------------- one person

@@ -1,4 +1,4 @@
-import { del, get, patch, post, put } from './client';
+import { del, download, get, patch, post, put, qs } from './client';
 
 /** People and core HR: structure, directory, org chart, profile sections, career events, change requests. */
 
@@ -43,6 +43,11 @@ export const people = {
   career: (id) => get(`/people/${id}/career`),
   recordCareer: (id, b) => post(`/people/${id}/career`, b),
   cancelCareer: (id, eventId) => post(`/people/${id}/career/${eventId}/cancel`),
+  // The employee events register (EV-9): every employee's events and waiting changes, its CSV and an event's document.
+  events: (q = {}) => get('/people/events', q),
+  eventsCsv: (q = {}, filename = 'employee-events.csv') =>
+    download(`/people/events.csv${qs({ ...q, page: undefined, pageSize: undefined })}`, filename),
+  eventFileUrl: (id) => `/api/v1/people/events/${id}/file`,
 
   requestChange: (b) => post('/people/me/change-requests', b),
   myRequests: () => get('/people/me/change-requests'),

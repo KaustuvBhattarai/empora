@@ -794,6 +794,8 @@ def record_career(user: AuthUser, id_: str, body: dict) -> dict:
     b = career_mod.parse_career(body)
     if b['kind'] == career_mod.Kind.SEPARATION and feature_on(company_id, 'lifecycle'):
         from empora.lifecycle.api import hr_exit
+        if b.get('fileId'):
+            raise BadRequestError('a separation is recorded as an exit, which takes no document here')
         kind = b['details'].get('separationType')
         if not kind:
             raise BadRequestError('choose the type of separation')
@@ -808,17 +810,28 @@ def record_career(user: AuthUser, id_: str, body: dict) -> dict:
             assert_may_close_account(user, company_id, id_, b['effectiveDate'])
         with transaction.atomic():
             value, changes = career_mod.career_request(company_id, id_, b)
+            _attach_event_file(user, company_id, id_, b.get('fileId'))
             created = create_change_request(company_id=company_id, employee_id=id_, requested_by=user.id, section='career',
-                                            value=value, reason=b.get('note') or 'Recorded by HR', by_hr=True, changes=changes)
+                                            value=value, reason=b.get('note') or 'Recorded by HR', by_hr=True, changes=changes,
+                                            proof_file_id=b.get('fileId'))
             audit('create', 'profile_change_request', actor_id=user.id, row_id=created['id'],
                   after={'section': 'career', 'kind': b['kind'], 'effectiveDate': b['effectiveDate'], 'byHr': True})
         return {'pending': True, 'requestId': created['id'], 'request': _with_label(created)}
     with transaction.atomic():
+        _attach_event_file(user, company_id, id_, b.get('fileId'))
         ev = career_mod.record_career_event(company_id=company_id, employee_id=id_, kind=b['kind'], effective_date=b['effectiveDate'],
-                                            details=b['details'], note=b.get('note'), actor_id=user.id)
+                                            details=b['details'], note=b.get('note'), actor_id=user.id, file_id=b.get('fileId'))
         audit('create', 'career_event', actor_id=user.id, row_id=ev['id'],
               after={'employeeId': id_, 'kind': b['kind'], 'effectiveDate': b['effectiveDate'], 'status': ev['status']})
     return ev
+
+
+def _attach_event_file(user: AuthUser, company_id: str, employee_id: str, file_id: str | None) -> None:
+    """An event's document (EV-9): the HR user's own upload for career events, kept with the employee's career."""
+    if file_id:
+        from empora.files.store import attach_file
+        attach_file(company_id=company_id, file_id=file_id, user_id=user.id, purpose='career_event',
+                    attached_to=f'career_event:{employee_id}')
 
 
 def cancel_career(user: AuthUser, id_: str, event_id: str) -> None:

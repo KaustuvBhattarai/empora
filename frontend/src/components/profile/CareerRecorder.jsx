@@ -1,12 +1,15 @@
 import { Button, Group, NumberInput, Select, Stack, Textarea, TextInput } from '@mantine/core';
 import { useEffect, useState } from 'react';
 import { people } from '../../api/people';
+import { approvalTypeFor } from '../../lib/careerEvents';
 import { useFeatures } from '../../lib/features';
 import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { ApprovalChainPreview } from '../ApprovalChainPreview';
 import { DateField } from '../BsDatePicker';
 import { EmployeePicker } from '../EmployeePicker';
+import { FileUpload } from '../FileUpload';
 import { Drawer } from '../Panel';
 
 // The choices, hints and requests of the career history's recorder, which this replaced.
@@ -46,29 +49,33 @@ const SEPARATION = [
 /**
  * HR's form for a career change (promotion, transfer, confirmation, separation...), effective from a date: a date
  * ahead is scheduled and applied on that day. Open while `kind` is set (the kind to start on); `onSaved` runs after the
- * server accepts it, `onClose` when the form should close.
+ * server accepts it, `onClose` when the form should close. Without `employeeId` it starts with an employee picker (the
+ * events register, EV-9). The document and the approval chain are RigoHR's New Event "Upload document" and "Approval".
  */
 export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(false);
   const structure = useQuery(() => people.structure(), [], { enabled: !!kind });
+  const policy = useQuery(() => people.policy(), [], { enabled: !!kind });
   const exitsOn = useFeatures().on('lifecycle');
   const today = todayNpt();
   useEffect(() => {
-    setForm(kind ? { kind, effectiveDate: todayNpt(), details: {}, note: '' } : null);
-  }, [kind]);
+    setForm(kind ? { kind, effectiveDate: todayNpt(), details: {}, note: '', employeeId: employeeId ?? null, file: null } : null);
+  }, [kind, employeeId]);
+  const who = employeeId ?? form?.employeeId;
   const setD = (k, v) => setForm((f) => f && { ...f, details: { ...f.details, [k]: v === null || v === '' ? undefined : v } });
 
   const save = async () => {
-    if (!form?.effectiveDate) return;
+    if (!form?.effectiveDate || !who) return;
     setBusy(true);
     try {
       const details = Object.fromEntries(Object.entries(form.details).filter(([, v]) => v !== undefined));
-      const r = await people.recordCareer(employeeId, {
+      const r = await people.recordCareer(who, {
         kind: form.kind,
         effectiveDate: form.effectiveDate,
         details,
         ...(form.note.trim() ? { note: form.note.trim() } : {}),
+        ...(form.file && !asExit ? { fileId: form.file.id } : {}),
       });
       // A separation with the lifecycle module on is an exit with clearance ({exitId}); the rest are career events.
       toast.ok(
@@ -89,6 +96,9 @@ export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
   };
 
   const k = form?.kind;
+  // A separation with the lifecycle module on is an exit, which takes no document here.
+  const asExit = k === 'separation' && exitsOn;
+  const chain = form ? approvalTypeFor(k, form.details, policy.data?.policy?.makerChecker) : null;
   const designations = (structure.data?.designations ?? [])
     .filter((d) => d.active)
     .map((d) => ({ value: d.id, label: `${d.name_en}${d.grade ? ` (${d.grade})` : ''}` }));
@@ -96,6 +106,9 @@ export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
     <Drawer opened={!!form} onClose={onClose} position="right" size="md" title="Record a career change">
       {form ? (
         <Stack gap="md">
+          {employeeId ? null : (
+            <EmployeePicker label="Employee" required value={form.employeeId} onChange={(v) => setForm({ ...form, employeeId: v })} />
+          )}
           <Select
             label="What happened"
             data={KINDS}
@@ -206,11 +219,20 @@ export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
             value={form.note}
             onChange={(e) => setForm({ ...form, note: e.currentTarget.value })}
           />
+          {asExit ? null : (
+            <FileUpload
+              purpose="career_event"
+              label="Upload document"
+              value={form.file}
+              onChange={(f) => setForm((x) => x && { ...x, file: f })}
+            />
+          )}
+          {who && chain ? <ApprovalChainPreview objectType={chain} employeeId={who} /> : null}
           <Group justify="flex-end" mt="sm">
             <Button variant="default" onClick={onClose}>
               Cancel
             </Button>
-            <Button onClick={save} loading={busy} disabled={!form.effectiveDate}>
+            <Button onClick={save} loading={busy} disabled={!form.effectiveDate || !who}>
               Save
             </Button>
           </Group>

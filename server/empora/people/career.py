@@ -143,8 +143,10 @@ def assert_may_rehire(company_id: str, employee_id: str, *, requests: bool = Tru
 
 
 def record_career_event(*, company_id: str, employee_id: str, kind: str, effective_date, details: dict | None = None,
-                        note: str | None = None, actor_id: str | None = None, today: date | None = None) -> dict:
-    """Record a career event; applies it now when due. Call inside a transaction (it locks the employee row)."""
+                        note: str | None = None, actor_id: str | None = None, today: date | None = None,
+                        file_id: str | None = None) -> dict:
+    """Record a career event; applies it now when due. Call inside a transaction (it locks the employee row). `file_id`
+    is the event's document (EV-9), already attached by the caller."""
     today = today or npt_today()
     d = parse_details(details)
     eff = _d(effective_date)
@@ -164,7 +166,7 @@ def record_career_event(*, company_id: str, employee_id: str, kind: str, effecti
         # The exit date is known as soon as the separation is recorded (payroll settles up to it); the status changes on the day after.
         Employee.objects.filter(pk=employee_id).update(exit_date=eff, updated_at=Now())
     created = CareerEvent.objects.create(company_id=company_id, employee_id=employee_id, kind=kind, effective_date=eff,
-                                         details=d, note=note, created_by_id=actor_id)
+                                         details=d, note=note, created_by_id=actor_id, file_id=file_id)
     if kind in RECORD_KINDS:
         CareerEvent.objects.filter(pk=created.pk).update(status=EventStatus.APPLIED, applied_at=Now())
         return _event(created.pk)
@@ -369,23 +371,41 @@ def career_request(company_id: str, employee_id: str, b: dict) -> tuple[dict, li
     if kind == Kind.SEPARATION and CareerEvent.objects.filter(employee_id=employee_id, kind=Kind.SEPARATION,
                                                               status=EventStatus.SCHEDULED).exists():
         raise ConflictError('a separation is already scheduled; cancel it first')
-    now = _snapshot(employee_id, eff)
     changes = [{'field': 'kind', 'label': 'Event', 'from': None, 'to': CAREER_LABEL[kind]},
-               {'field': 'effectiveDate', 'label': 'Effective date', 'from': None, 'to': eff.isoformat()}]
+               {'field': 'effectiveDate', 'label': 'Effective date', 'from': None, 'to': eff.isoformat()},
+               *detail_changes(d, _snapshot(employee_id, eff))]
+    value = {'kind': kind, 'effectiveDate': eff.isoformat(), 'details': d, 'note': b.get('note')}
+    if b.get('fileId'):
+        value['fileId'] = b['fileId']
+    return value, changes
+
+
+def detail_changes(d: dict, now: dict | None, names: dict | None = None) -> list[dict]:
+    """The from/to lines of an event's details against the record `now` (a snapshot; None when not known: the lines
+    then have only the new value). `names` caches the names looked up."""
+    names = {} if names is None else names
+
+    def name(model, id_):
+        if not id_:
+            return None
+        key = (model.__name__, str(id_))
+        if key not in names:
+            names[key] = (Designation.objects.filter(pk=id_).values_list('name_en', flat=True).first()
+                          if model is Designation else _name(model, id_))
+        return names[key]
+    out = []
     for key, label, col, model in _DETAIL_LINES:
         if key not in d or (key == 'designation' and 'designationId' in d):
             continue
-        frm = now.get(col) if col else None
+        frm = now.get(col) if col and now else None
         to = d[key]
         if model is not None:
-            to = _name(model, to) if model is not Designation else (
-                Designation.objects.filter(pk=to).values_list('name_en', flat=True).first())
-            frm = frm if model is Designation else _name(model, frm)
+            to = name(model, to)
+            frm = frm if model is Designation else name(model, frm)
         if col == 'employment_type':
             frm, to = EMPLOYMENT.get(frm, frm) if frm else None, EMPLOYMENT.get(to, to)
-        changes.append({'field': key, 'label': label, 'from': None if frm is None else str(frm), 'to': None if to is None else str(to)})
-    value = {'kind': kind, 'effectiveDate': eff.isoformat(), 'details': d, 'note': b.get('note')}
-    return value, changes
+        out.append({'field': key, 'label': label, 'from': None if frm is None else str(frm), 'to': None if to is None else str(to)})
+    return out
 
 
 def apply_career_request(*, company_id: str, employee_id: str, value: dict, actor_id: str, requested_by: str,
@@ -402,7 +422,7 @@ def apply_career_request(*, company_id: str, employee_id: str, value: dict, acto
               after={'confirmedOn': value['effectiveDate'], 'requestedBy': requested_by, 'requestId': request_id})
         return None
     ev = record_career_event(company_id=company_id, employee_id=employee_id, kind=value['kind'], effective_date=value['effectiveDate'],
-                             details=value.get('details'), note=value.get('note'), actor_id=actor_id)
+                             details=value.get('details'), note=value.get('note'), actor_id=actor_id, file_id=value.get('fileId'))
     audit('create', 'career_event', actor_id=actor_id, row_id=ev['id'],
           after={'employeeId': employee_id, 'kind': value['kind'], 'effectiveDate': value['effectiveDate'], 'status': ev['status'],
                  'requestedBy': requested_by, 'requestId': request_id})
