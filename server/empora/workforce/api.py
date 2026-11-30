@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from empora.core.api import SameOriginAuthentication
 
-from . import allowances, catalog, org, placement, reports, rotation, shopfloor, working_time
+from . import allowance_requests, allowances, catalog, org, placement, reports, rotation, shopfloor, working_time
 from .serializers import (
     AllowanceEndIn, AllowanceRuleIn, ApplyIn, CategoryIn, ContractorIn, CostCentreIn, CrewIn, DevicePinIn, MembersIn, PatternIn,
     PlacementIn,
@@ -284,3 +284,60 @@ class CostCentreTotalsView(ApiView):
     def get(self, request):
         """A pay run's labour cost by the cost centre each person was paid under (?runId=)."""
         return Response(reports.cost_centre_totals(request.user, request.query_params.dict()))
+
+
+# ---------------------------------------------------------------- allowance types and requests (PS-23)
+
+class AllowanceTypesView(ApiView):
+    """/api/v1/workforce/allowance-types: Rigo's Allowance Types (the ones you may ask for; payroll staff all)."""
+
+    @extend_schema(operation_id='workforce_allowance_types', parameters=[allowance_requests.TypesQuery], responses=dict)
+    def get(self, request):
+        return Response(allowance_requests.list_types(request.user, request.query_params.dict()))
+
+    @extend_schema(operation_id='workforce_allowance_type_create', request=allowance_requests.TypeIn, responses={201: dict})
+    def post(self, request):
+        return _created(allowance_requests.create_type(request.user, request.data))
+
+
+class AllowanceTypeView(ApiView):
+    @extend_schema(operation_id='workforce_allowance_type_update', request=allowance_requests.TypeIn, responses=dict)
+    def put(self, request, id):
+        return Response(allowance_requests.update_type(request.user, id, request.data))
+
+    @extend_schema(operation_id='workforce_allowance_type_delete', responses=dict)
+    def delete(self, request, id):
+        return Response(allowance_requests.delete_type(request.user, id))
+
+
+class AllowanceTypeArchiveView(ApiView):
+    @extend_schema(operation_id='workforce_allowance_type_archive', request=allowance_requests.ArchiveIn, responses=dict)
+    def post(self, request, id):
+        return Response(allowance_requests.archive_type(request.user, id, request.data))
+
+
+class MyAllowanceRequestsView(ApiView):
+    """/api/v1/me/allowance-requests: your allowance requests; ask for one (Rigo's Allowance Request)."""
+
+    @extend_schema(operation_id='me_allowance_requests', parameters=[allowance_requests.MineQuery], responses=dict)
+    def get(self, request):
+        return Response(allowance_requests.my_requests(request.user, request.query_params.dict()))
+
+    @extend_schema(operation_id='me_allowance_request_create', request=allowance_requests.RequestIn, responses={201: dict})
+    def post(self, request):
+        return _created(allowance_requests.create_request(request.user, {**request.data, 'employeeId': None}))
+
+
+class AllowanceRequestsView(ApiView):
+    """/api/v1/workforce/allowance-requests: a manager or HR asks for an allowance for an employee (Assign request)."""
+
+    @extend_schema(operation_id='workforce_allowance_request_assign', request=allowance_requests.RequestIn,
+                   responses={201: dict})
+    def post(self, request):
+        return _created(allowance_requests.create_request(request.user, request.data))
+
+
+class AllowanceRequestCancelView(ApiView):
+    @extend_schema(operation_id='allowance_request_cancel', request=None, responses=dict)
+    def post(self, request, id):
+        return Response(allowance_requests.cancel_request(request.user, id))

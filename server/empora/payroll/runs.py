@@ -879,6 +879,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     # Record): the month's loss of pay in place of their attendance days.
     from empora.attendance_tools.manual_month import deducted_days_by_employee, record_ot_minutes
     from empora.ot import types as ot_types
+    from empora.workforce import allowance_requests
     manual_deducted = deducted_days_by_employee(company_id, pp['bs_year'], pp['bs_month'])
 
     results: list[dict] = []
@@ -1035,6 +1036,15 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 if alw:
                     inputs.extend(alw['inputs'])
                     components = alw['components']
+            # Approved allowance requests (PS-23): the next run of a period their dates have begun in, or the month HR
+            # posted them to.
+            alw_req = None
+            if run['run_type'] in OT_RUNS:
+                _, day_wage_r = wage_rates(emp['assignment'], base_amounts or base, policy)
+                alw_req = allowance_requests.for_payslip(company_id, emp['id'], pp, day=day_wage_r, components=components)
+                if alw_req:
+                    inputs.extend(alw_req['inputs'])
+                    components = alw_req['components']
             # Overtime paid by type (AT-17): the typed slips, and a manual attendance record's overtime hours by type.
             typed_ot = None
             if run['run_type'] in OT_RUNS and emp['ot_eligible']:
@@ -1111,6 +1121,9 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if typed_ot:
                 added = set(typed_ot['codesAdded'])
                 result['explain'] = [e for e in result['explain'] if e['code'] not in added] + typed_ot['explain']
+            if alw_req:
+                added = set(alw_req['codesAdded'])
+                result['explain'] = [e for e in result['explain'] if e['code'] not in added] + alw_req['explain']
             if revised:
                 parts = '; '.join(f"{', '.join(f'{c} {v}' for c, v in sg['base_amounts'].items())} for {sg['days']} days from {sg['from']}" for sg in segs)
                 result['explain'].insert(0, {'code': 'SALARY_REVISION',
@@ -1180,6 +1193,9 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 snapshot['allowances'] = alw['detail']
             if typed_ot:
                 snapshot['otTypes'] = typed_ot['detail']
+            if alw_req:
+                # Exactly the requests this payslip pays; the lock marks these (and only these) as Paid.
+                snapshot['allowanceRequests'] = alw_req['detail']
             if emp['id'] in placed:
                 snapshot['placement'] = placed[emp['id']]
             if is_final:
@@ -1579,6 +1595,7 @@ def _post_overtime(run: dict, pp: dict) -> int:
 def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
     from empora.attendance.service import lock_attendance
     from empora.expenses.payroll import settle_run_payouts
+    from empora.workforce import allowance_requests
 
     run = get_run(company_id, run_id)
     run_id = run['id']
@@ -1596,6 +1613,7 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
             settlement.assert_settlement_lockable(company_id, run)
             settlement.assert_balances_unchanged(run_id)
         _assert_overtime_unchanged(run_id)
+        allowance_requests.assert_unchanged(company_id, run_id)
         # Another run of the month locked since this one was calculated: its tax did not count that run (PP-2).
         period_order.assert_no_later_lock(company_id, run)
         # Conditional: two people locking (or one locking while another reopens) cannot both act (SEC-A-22).
@@ -1611,6 +1629,7 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
             n = lock_attendance(company_id, p['start_ad'], p['end_ad'])
             periods(company_id).filter(pk=p['id']).update(attendance_locked_at=Coalesce(F('attendance_locked_at'), Now()))
         posted = _post_overtime(run, pp)
+        allowances_paid = allowance_requests.settle_run(company_id, run_id)
         installments = []
         for sl_id, snapshot in Payslip.objects.filter(run_id=run_id).values_list('id', 'inputs_snapshot'):
             for li in ((snapshot or {}).get('result') or {}).get('loanInstallments') or []:
@@ -1626,6 +1645,7 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
         encashed = settlement.debit_encashment(run_id, actor_id) if run['run_type'] == RunType.FINAL_SETTLEMENT else 0
         audit('lock', 'payroll_run', actor_id=actor_id, row_id=run_id,
               after={'attendanceLocked': n, **({'overtimePosted': posted} if posted else {}),
+                     **({'allowanceRequestsPaid': allowances_paid} if allowances_paid else {}),
                      **({'leaveEncashmentRows': encashed} if encashed else {})})
     # Company setting: payslips go to employees as soon as the run is locked (otherwise HR publishes them).
     published = publish_run(company_id, run_id, actor_id) if payroll_policy(company_id)['publishOnLock'] else 0

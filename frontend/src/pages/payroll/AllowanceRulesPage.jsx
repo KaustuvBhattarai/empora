@@ -11,6 +11,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { fmtAd, fmtMoney, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { AllowanceTypesSection } from './AllowanceTypesSection';
 
 const EMPTY = { kind: 'shift', code: 'SHIFT_ALW', name: '', shiftIds: [], categoryIds: [], how: 'amount', value: '', taxable: true };
 
@@ -233,6 +234,7 @@ export default function AllowanceRulesPage() {
           },
         ]}
       />
+      <AllowanceTypesSection />
       <RuleDrawer
         opened={adding}
         onClose={() => setAdding(false)}

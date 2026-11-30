@@ -53,6 +53,7 @@ const KyePage = lazy(() => import('./relations/KyePage'));
 const RegisteredDevicesPage = lazy(() => import('./relations/RegisteredDevicesPage'));
 const MyAttendancePage = lazy(() => import('./employee/MyAttendancePage'));
 const MyOvertimePage = lazy(() => import('./employee/MyOvertimePage'));
+const MyAllowancesPage = lazy(() => import('./employee/MyAllowancesPage'));
 const MyOptionalHolidaysPage = lazy(() => import('./employee/MyOptionalHolidaysPage'));
 const PayslipsPage = lazy(() => import('./employee/PayslipsPage'));
 const EmployeesPage = lazy(() => import('./hr/EmployeesPage'));
@@ -265,6 +266,7 @@ export function MyPayHub() {
       pages={[
         { path: '/me/payslips', element: <PayslipsPage /> },
         { path: '/me/payslips/tax', element: <MyTaxPage /> },
+        { path: '/me/payslips/allowances', element: <MyAllowancesPage /> },
       ]}
     />
   );

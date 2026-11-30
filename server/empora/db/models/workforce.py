@@ -263,6 +263,89 @@ class SignInPin(models.Model):
         return f'SignInPin {self.user_id}'
 
 
+class AllowanceType(models.Model):
+    """Rigo's Allowance Types (PS-23; workforce/allowance_requests.py): what an employee may ask for, the earning it is
+    paid on, what a unit is, its Calculation (an amount, or a rate of the day's wage, per unit) and its Eligibility."""
+    class Unit(models.TextChoices):
+        DAY = 'day', 'Days'
+        COUNT = 'count', 'Units'
+
+    class Calc(models.TextChoices):
+        AMOUNT = 'amount', 'Amount per unit'
+        RATE = 'rate', "Rate of the day's wage per unit"
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='allowance_types')
+    code = models.TextField()
+    name = models.TextField()
+    component_code = models.TextField()
+    unit = models.TextField(choices=Unit, db_default='day')
+    calc = models.TextField(choices=Calc, db_default='amount')
+    amount = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    rate = models.DecimalField(max_digits=8, decimal_places=4, blank=True, null=True)
+    max_units = models.DecimalField(max_digits=6, decimal_places=2, blank=True, null=True)
+    eligible_levels = ArrayField(models.TextField(), db_default=[])
+    eligible_designation_ids = ArrayField(models.UUIDField(), db_default=[])
+    eligible_category_ids = ArrayField(models.UUIDField(), db_default=[])
+    active = models.BooleanField(db_default=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='created_by', related_name='+', blank=True,
+                                   null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'allowance_type'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return str(self.name)
+
+
+class AllowanceRequest(models.Model):
+    """Rigo's Allowance Request (PS-23): a type, dates, units and a reason, approved through the 'allowance_request'
+    flow; Posted to a payroll month by HR (PP-17), and Paid by the run that locks with it."""
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+        POSTED = 'posted', 'Posted'
+        PAID = 'paid', 'Paid'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='allowance_requests')
+    allowance_type = models.ForeignKey(AllowanceType, models.DO_NOTHING, related_name='requests')
+    from_date = models.DateField()
+    to_date = models.DateField()
+    units = models.DecimalField(max_digits=6, decimal_places=2)
+    reason = models.TextField()
+    status = models.TextField(choices=Status, db_default='pending')
+    workflow_instance_id = models.UUIDField(blank=True, null=True)
+    assigned = models.BooleanField(db_default=False)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_note = models.TextField(blank=True, null=True)
+    post_bs_year = models.SmallIntegerField(blank=True, null=True)
+    post_bs_month = models.SmallIntegerField(blank=True, null=True)
+    posted_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='posted_by', related_name='+', blank=True,
+                                  null=True)
+    posted_at = models.DateTimeField(blank=True, null=True)
+    paid_payslip = models.ForeignKey('empora.Payslip', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    paid_amount = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='created_by', related_name='+', blank=True,
+                                   null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'allowance_request'
+
+
 class AllowanceRule(models.Model):
     """A shift or night allowance (docs/industrial-baseline.md §6): the company's own amounts or rates, dated, paid as
     the payslip line `code` (workforce/allowances.py)."""

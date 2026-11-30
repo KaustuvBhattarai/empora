@@ -42,6 +42,7 @@ export const ROUTE_GUARDS = [
   { path: '/me/leave', rule: EMPLOYEE, exact: true },
   { path: '/me/payslips', rule: EMPLOYEE, exact: true },
   { path: '/me/payslips/tax', rule: EMPLOYEE, exact: true },
+  { path: '/me/payslips/allowances', rule: EMPLOYEE, exact: true },
   { path: '/me/help', rule: { features: ['helpdesk'] } },
   // Grievances are a statutory channel, not a help desk add-on (SEC-C-06): open to every employee whatever the Help desk
   // switch says.
@@ -292,6 +293,12 @@ export const SECTIONS = [
             label: 'Tax savings',
             description: 'Your income tax for the year, and declarations that lower it.',
             keywords: ['tax', 'cit', 'insurance', 'declaration', 'tds'],
+          },
+          {
+            path: '/me/payslips/allowances',
+            label: 'Allowances',
+            description: 'Ask for an allowance your company offers, and follow the decision and payment.',
+            keywords: ['allowance', 'allowance request'],
           },
         ],
       },

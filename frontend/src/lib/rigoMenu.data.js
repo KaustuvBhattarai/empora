@@ -2006,7 +2006,7 @@ export const RIGO_MENU = [
               {
                 "label": "Allowance Types",
                 "to": "/payroll/allowances",
-                "desc": "Shift and night allowance rules.",
+                "desc": "Allowance types employees ask for (calculation, income head, eligibility), with the shift and night allowance rules.",
                 "keywords": [
                   "allowance"
                 ]
