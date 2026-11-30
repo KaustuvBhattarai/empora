@@ -21,6 +21,7 @@ from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, fiscal_
 from engines.payroll import PayrollError, compute_payslip
 from engines.payroll.formula import FormulaError
 from engines.payroll.numeric import ENGINE_CONTEXT, D, dmin, to_dp, to_fixed
+from engines.payroll.tax import sst_part
 
 from empora.core.audit import audit
 from empora.core.bsdate import bs_month_name
@@ -36,7 +37,7 @@ from empora.notifications.service import notify, user_id_for_employee
 
 from . import arrears as arrears_mod
 from . import deferrals
-from . import calc_errors, completeness, pay_heads, pay_stops, period_order, salary_attendance, settlement
+from . import calc_errors, completeness, donations, medical, pay_heads, pay_stops, period_order, salary_attendance, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .lop import lop_detail_in
@@ -49,7 +50,8 @@ RunType, RunStatus = PayrollRun.RunType, PayrollRun.Status
 Day = AttendanceDay.Status
 COMPUTABLE = (RunStatus.DRAFT, RunStatus.PREFLIGHT_FAILED, RunStatus.COMPUTED, RunStatus.REVIEWED)
 RETIREMENT_EE = ('SSF_EE', 'PF_EE', 'CIT')
-DECL_AMOUNTS = ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly')
+DECL_AMOUNTS = ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly',
+                'external_cit')
 
 
 def _period(r: dict) -> dict:
@@ -128,13 +130,16 @@ def payroll_policy(company_id: str) -> dict:
         'dailyWageHours': num('dailyWageHours', 8) if 0 < num('dailyWageHours', 8) <= 24 else 8,
         # Stopped pay (PP-5): not paid back when pay resumes (Rigo's Stop Payment), unless the company pays it back.
         'stoppedPay': 'paid_on_resume' if v.get('stoppedPay') == 'paid_on_resume' else 'not_paid',
+        # The tax an add-on run's pay causes (PS-1): recovered now and over the remaining months (Rigo's default), or now.
+        'addOnTaxRecovery': 'full' if v.get('addOnTaxRecovery') == 'full' else 'distribute',
     }
 
 
 # ---------------------------------------------------------------- pre-flight (plan §13.6 step 1)
 
 EMPLOYEE_FIELDS = ('id', 'emp_code', 'name_en', 'name_ne', 'gender', 'marital_status', 'is_resident', 'regime', 'remote_area_class',
-                   'disability', 'ot_eligible', 'festival_month', 'join_date', 'exit_date', 'tax_mode', 'flat_tax_rate')
+                   'disability', 'ot_eligible', 'festival_month', 'join_date', 'exit_date', 'tax_mode', 'flat_tax_rate',
+                   'ssf_pay_to_employee', 'pf_method', 'pf_value', 'pf_base_codes')
 
 
 def _window_segments(assignments, start: date, end: date) -> tuple[dict | None, list[dict] | None]:
@@ -326,7 +331,11 @@ def components_for(company_id: str, structure_version_id: str) -> list[dict]:
          .values_list('components', flat=True).first())
     if v is None:
         raise BadRequestError('salary structure version not found')
-    return component_rows(company_id, [c['code'] for c in v])
+    codes = [c['code'] for c in v]
+    if 'TDS' in codes and 'SST' not in codes:
+        # Social security tax is withheld on its own line wherever income tax is (PR-2).
+        codes.append('SST')
+    return component_rows(company_id, codes)
 
 
 def component_rows(company_id: str, codes: list[str]) -> list[dict]:
@@ -335,7 +344,16 @@ def component_rows(company_id: str, codes: list[str]) -> list[dict]:
     return [{'code': c['code'], 'type': c['type'], 'nameEn': c['name_en'], 'nameNe': c['name_ne'], 'formula': c['formula'],
              'condition': c['condition'], 'dependsOnPaymentDays': c['depends_on_payment_days'], 'taxable': c['taxable'],
              'statutory': c['statutory'], 'rounding': c['rounding'], 'sortOrder': c['sort_order'],
-             **({'allowNegative': True} if c['allow_negative'] and c['type'] == SalaryComponent.Type.EARNING else {})} for c in r]
+             'taxTreatment': c['tax_treatment'], 'taxOnPayment': c['tax_on_payment'], 'prorateService': c['prorate_service'],
+             **({'allowNegative': True} if c['allow_negative'] and c['type'] == SalaryComponent.Type.EARNING else {}),
+             **({'retirementFund': True} if c['retirement_fund'] else {})} for c in r]
+
+
+def with_pf_component(company_id: str, components: list[dict]) -> list[dict]:
+    """A PF of a fixed amount or percentage (PS-17) needs the PF line even where the structure has none."""
+    if any(c['code'] == 'PF_EE' for c in components):
+        return components
+    return [*components, *component_rows(company_id, ['PF_EE'])]
 
 
 def salary_day_employees(company_id: str, run: dict, pp: dict, emps: list[dict]) -> list[dict]:
@@ -689,9 +707,14 @@ def year_to_date(employee_id: str, fy_start_ad: str, last_start_ad: str, *, excl
     totals = slips.aggregate(taxable=Coalesce(Sum('taxable'), _zero_money()), tds=Coalesce(Sum('tds'), _zero_money()),
                              er=Coalesce(Sum('employer_statutory'), _zero_money()), gross=Coalesce(Sum('gross'), _zero_money()))
     lines = PayslipLine.objects.filter(payslip__in=slips).aggregate(
-        ee=Coalesce(Sum('amount', filter=Q(component_code__in=RETIREMENT_EE)), _zero_money()),
+        ee=Coalesce(Sum('amount', filter=Q(component_code__in=RETIREMENT_EE) | Q(basis__retirementFund=True)), _zero_money()),
         festival=Count('id', filter=Q(component_code='FESTIVAL')))
-    return {**{k: str(v) for k, v in totals.items()}, 'ee': str(lines['ee']), 'festival': lines['festival'] > 0}
+    # The SST withheld (PR-2): each payslip's own split, or its estimate for one from before the split.
+    sst = D(0)
+    for tds, tax in slips.values_list('tds', 'inputs_snapshot__result__tax'):
+        sst = sst + sst_part(tds, tax)
+    return {**{k: str(v) for k, v in totals.items()}, 'ee': str(lines['ee']), 'festival': lines['festival'] > 0,
+            'sst': fx(sst)}
 
 
 def verified_declaration(employee_id: str, fiscal_year_start: int) -> dict | None:
@@ -825,6 +848,17 @@ def _loans(employee_id: str, bs_year: int, bs_month: int) -> list[dict]:
     return loan_inputs(employee_id, bs_year, bs_month)
 
 
+def retirement_options(emp: dict) -> dict:
+    """Retirement fund options for the engine (PS-17): Pay SSF to employee (an SSF contributor is then paid the
+    employer's share as taxable pay, with nothing deducted), and a PF of a fixed amount or percentage."""
+    out: dict = {}
+    if emp.get('ssf_pay_to_employee') and emp.get('regime') == 'ssf':
+        out.update(ssfPayToEmployee=True, regime='none')
+    if emp.get('pf_method') in ('fixed', 'percent') and emp.get('pf_value') is not None:
+        out.update(pfMethod=emp['pf_method'], pfValue=str(emp['pf_value']), pfBaseCodes=list(emp.get('pf_base_codes') or ['BASIC']))
+    return out
+
+
 def _inputs(run_id: str, employee_id: str) -> list[dict]:
     out = []
     for i in (PayrollInput.objects.filter(run_id=run_id, employee_id=employee_id).order_by('created_at', 'id')
@@ -834,6 +868,11 @@ def _inputs(run_id: str, employee_id: str) -> list[dict]:
             item['note'] = i['note']
         out.append(item)
     return out
+
+
+def _regular_locked(employee_id: str, period_id: str) -> bool:
+    """Whether a locked regular payslip of this period pays the employee (its pay is then in the year-to-date)."""
+    return locked_payslips().filter(employee_id=employee_id, run__run_type=RunType.REGULAR, run__period_id=period_id).exists()
 
 
 def _recurring_reference(employee_id: str, fy_start_ad: str, last_start_ad: str) -> dict | None:
@@ -887,6 +926,10 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                  if run['run_type'] in OT_RUNS else [])
     placed = run_placements(company_id, emps, pp['end_ad'])
     prev = previous_nets(company_id, run)
+    # Festival allowance rules (PS-4): each employee's amount under the rule that covers them, for the salary runs.
+    from . import festival
+    fest = (festival.for_run(company_id, fy.start_year, [str(e['id']) for e in emps])
+            if run['run_type'] == RunType.REGULAR else {})
 
     results: list[dict] = []
     errors: list[dict] = []
@@ -952,7 +995,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             ob = opening_balance(emp['id'], fy.start_year)
             if ob:
                 y['taxable'] = fx(D(y['taxable']) + D(ob['taxable']))
-                y['tds'] = fx(D(y['tds']) + D(ob['tds_paid']))
+                y['tds'] = fx(D(y['tds']) + D(ob['tds_paid']) + D(ob['sst_paid']))
+                y['sst'] = fx(D(y['sst']) + D(ob['sst_paid']))
                 y['gross'] = fx(D(y['gross']) + D(ob['gross']))
                 y['ee'] = fx(D(y['ee']) + D(ob['retirement_employee']))
                 y['er'] = fx(D(y['er']) + D(ob['retirement_employer']))
@@ -976,6 +1020,9 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if releases:
                 inputs.extend(releases)
                 components = with_release_component(company_id, components)
+            options = retirement_options(emp)
+            if 'pfMethod' in options and carries_salary:
+                components = with_pf_component(company_id, components)
 
             # Festival allowance proration (Sec 37(3)): months of service inside the fiscal year.
             service_from = emp['join_date'] if emp['join_date'] and emp['join_date'] > fy.start_ad else fy.start_ad
@@ -989,6 +1036,13 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             }
             if recurring_override:
                 extras['recurringOverride'] = recurring_override
+            if not carries_salary and not is_final:
+                # An add-on run withholds the tax its own pay causes, never a share of the salary's tax (PS-1, B19).
+                tr = run['params'].get('taxRecovery')
+                extras['addOnTaxRecovery'] = tr if tr in ('full', 'distribute') else policy['addOnTaxRecovery']
+                # Paid before this month's regular payslip is locked: the projection counts this month's salary too.
+                if not _regular_locked(emp['id'], p['id']):
+                    extras['projectCurrentMonth'] = True
             base = emp['assignment']['base_amounts']
             balances: list[dict] = []
             if is_final:
@@ -1056,10 +1110,16 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 if alw:
                     inputs.extend(alw['inputs'])
                     components = alw['components']
+            fr = fest.get(str(emp['id']))
+            if fr and carries_salary and not is_final:
+                extras['festivalRule'] = fr
+                # Its estimate is projected in the year's tax from the start of the year until it is paid.
+                extras['festivalLater'] = fr['amount']
             employee = {'id': emp['id'], 'code': emp['emp_code'], 'nameEn': emp['name_en'], 'nameNe': emp['name_ne'], 'gender': emp['gender'],
                         'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
                         'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
-                        'festivalMonth': emp['festival_month'], 'taxMode': emp.get('tax_mode') or 'slab',
+                        'festivalMonth': fr['month'] if fr and carries_salary and not is_final else emp['festival_month'],
+                        'taxMode': emp.get('tax_mode') or 'slab', **options,
                         'flatTaxRate': None if emp.get('flat_tax_rate') is None else str(emp['flat_tax_rate']),
                         'remoteAreaDays': remote_days.get(str(emp['id']))}
             ot_text = to_fixed(ot_hours, 2) if run['run_type'] in OT_RUNS else '0'
@@ -1080,13 +1140,16 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 'components': components, 'baseAmounts': base_amounts, 'inputs': inputs,
                 'attendance': attendance,
                 'ytd': {'taxable': y['taxable'], 'tdsPaid': y['tds'], 'retirementEmployee': y['ee'], 'retirementEmployer': y['er'],
-                        'festivalPaid': bool(y['festival'])},
+                        'festivalPaid': bool(y['festival']), 'sstPaid': y['sst']},
                 'declaration': {'lifePremium': (dcl or {}).get('life_premium') or '0', 'healthPremium': (dcl or {}).get('health_premium') or '0',
                                 # CIT is a monthly contribution: a settlement after the regular run paid the month takes none.
                                 'citMonthly': '0' if is_final and not carries_salary else effective_cit(dcl, month_index),
                                 'medicalCost': (dcl or {}).get('medical_cost') or '0',
-                                'otherRetirementAnnual': (dcl or {}).get('other_retirement_annual') or '0',
-                                'donation': (dcl or {}).get('donation') or '0'},
+                                'otherRetirementAnnual': fx(D((dcl or {}).get('other_retirement_annual') or 0)
+                                                            + D((dcl or {}).get('external_cit') or 0)),
+                                'donation': (dcl or {}).get('donation') or '0',
+                                **medical.engine_declaration(company_id, emp['id'], fy.start_year),
+                                **donations.engine_declaration(company_id, emp['id'], fy.start_year)},
                 'loans': loan_inputs if run['run_type'] == RunType.REGULAR or is_final else [], 'rules': rules, 'policy': dict(policy),
                 'extras': extras,
             }

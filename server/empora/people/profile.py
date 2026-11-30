@@ -31,6 +31,7 @@ SECTION_LABEL = {
     'personal': 'Personal details', 'contact': 'Contact and address', 'bank': 'Bank account', 'ids': 'ID documents',
     'emergency': 'Emergency contacts', 'family': 'Family and nominees', 'education': 'Education',
     'experience': 'Previous employment', 'skills': 'Skills and languages', 'tax': 'Income tax',
+    'retirement': 'Retirement fund',
     # HR-raised maker-checker requests about pay and employment (change_requests.HR_ONLY_SECTIONS), not profile sections.
     'salary': 'Salary', 'career': 'Job and status', 'exit': 'Exit', 'disciplinary': 'Disciplinary decision',
     'calibration': 'Calibration override', 'reporting': 'Reporting lines',
@@ -38,7 +39,9 @@ SECTION_LABEL = {
 # Rigo's names for the employee's income tax (Accounts & Tax).
 TAX_MODE_LABEL = {'slab': 'Tax slabs', 'flat': 'Fixed flat tax rate', 'none': 'Do not calculate tax'}
 # Sections whose direct edits by HR need a second HR's approval when people.policy.makerChecker is on.
-SENSITIVE_SECTIONS = ('bank', 'ids', 'tax')
+SENSITIVE_SECTIONS = ('bank', 'ids', 'tax', 'retirement')
+# Rigo's PF Deduction Options.
+PF_METHOD_LABEL = {'default': 'Default PF', 'fixed': 'Fixed amount', 'percent': 'Fixed percentage'}
 
 
 def _plain(v: Any) -> Any:
@@ -69,6 +72,8 @@ FIELD_LABEL = {
     'licenceExpiry': 'Driving licence expiry', 'licenceCategory': 'Driving licence category', 'nationalId': 'National ID number',
     'ssfId': 'SSF ID', 'citId': 'CIT ID', 'pfId': 'PF number',
     'taxMode': 'Income tax', 'flatTaxRate': 'Flat tax rate',
+    'ssfPayToEmployee': 'Pay SSF to employee', 'pfMethod': 'PF deduction', 'pfValue': 'PF amount or percentage',
+    'pfBaseCodes': 'PF percentage of',
     'contacts': 'Emergency contacts', 'members': 'Family members', 'skills': 'Skills', 'languages': 'Languages',
 }
 LIST_LABEL = {'education': 'Education', 'experience': 'Previous employment'}
@@ -123,7 +128,8 @@ _PROFILE_COLS = ('id', 'gender', 'dob', 'marital_status', 'blood_group', 'nation
                  'work_phone', 'permanent_address', 'temporary_address', 'bank_code', 'bank_branch', 'bank_account_last4',
                  'ssf_id', 'cit_id', 'pf_id', 'citizenship_district', 'citizenship_issued_on', 'passport_expiry',
                  'licence_expiry', 'licence_category', 'skills', 'languages', 'pan_enc', 'bank_account_enc', 'citizenship_no_enc',
-                 'passport_no_enc', 'licence_no_enc', 'national_id_enc', 'tax_mode', 'flat_tax_rate')
+                 'passport_no_enc', 'licence_no_enc', 'national_id_enc', 'tax_mode', 'flat_tax_rate',
+                 'ssf_pay_to_employee', 'pf_method', 'pf_value', 'pf_base_codes')
 
 
 def _load_emp(employee_id: str) -> dict:
@@ -180,6 +186,9 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
                                   'reasonForLeaving': x['reason_for_leaving']} for x in experience]},
         'skills': {'skills': list(e['skills'] or []), 'languages': list(e['languages'] or [])},
         'tax': {'taxMode': e['tax_mode'], 'flatTaxRate': None if e['flat_tax_rate'] is None else f"{e['flat_tax_rate']:.4f}"},
+        'retirement': {'ssfPayToEmployee': e['ssf_pay_to_employee'], 'pfMethod': e['pf_method'],
+                       'pfValue': None if e['pf_value'] is None else f"{e['pf_value']:.4f}",
+                       'pfBaseCodes': list(e['pf_base_codes'] or ['BASIC'])},
     }
 
 
@@ -219,6 +228,12 @@ def display(field: str, v: Any) -> str | None:
         return ', '.join(_js(x) for x in bits if x is not None and x != '') or None
     if field == 'taxMode':
         return TAX_MODE_LABEL.get(str(v), str(v))
+    if field == 'pfMethod':
+        return PF_METHOD_LABEL.get(str(v), str(v))
+    if field == 'ssfPayToEmployee':
+        return 'On' if v else 'Off'
+    if field == 'pfValue':
+        return None if v is None else f'{Decimal(str(v)).normalize():f}'
     if field == 'flatTaxRate':
         return f'{(Decimal(str(v)) * 100).normalize():f}%'
     if field in ('gender', 'maritalStatus'):
@@ -338,6 +353,9 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
         set_({'skills': g('skills'), 'languages': g('languages')})
     elif section == 'tax':
         set_({'tax_mode': g('taxMode'), 'flat_tax_rate': g('flatTaxRate')})
+    elif section == 'retirement':
+        set_({'ssf_pay_to_employee': g('ssfPayToEmployee'), 'pf_method': g('pfMethod'), 'pf_value': g('pfValue'),
+              'pf_base_codes': g('pfBaseCodes')})
     else:
         raise BadRequestError('unknown section')
     record_field_changes(company_id=company_id, employee_id=employee_id, changes=changes, source=source, ref_id=ref_id,

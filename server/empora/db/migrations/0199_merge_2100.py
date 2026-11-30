@@ -12,6 +12,7 @@ class Migration(migrations.Migration):
         ('empora', '0124_remote_area_posting'),
         ('empora', '0144_system_access'),
         ('empora', '0160_app_user_tour_seen'),
+        ('empora', '0154_kudos_review'),
     ]
 
     operations = []

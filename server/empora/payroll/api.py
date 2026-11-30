@@ -18,8 +18,9 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import (adjustments, attendance_deductions, backdated, bank_history, compliance, custom_fund, deferrals, deposits, extra_hours,
-               pay_lines, pay_trend, remote_area, report_scope, services, tax_savings, tax_summary, transfer)
+from . import (adjustments, attendance_deductions, backdated, bank_history, compliance, custom_fund, deemed_import, deferrals, deposits,
+               donations, extra_hours, festival, medical, pay_lines, pay_trend, remote_area, report_scope, services, tax_savings,
+               tax_summary, tax_working, transfer)
 from . import loans as loan_service
 from . import serializers as s
 from .responses import csv_download, html_response, month_sheet_response, report_csv, sheet_response
@@ -296,6 +297,48 @@ def bonus_run(request):
     return _created(services.create_bonus_run(request.user, _body(request)))
 
 
+# ---------------------------------------------------------------- festival allowance rules (PS-4)
+
+@extend_schema(methods=['GET'], responses=dict, operation_id='api_v1_payroll_festival_rules_list')
+@extend_schema(methods=['POST'], request=festival.FestivalRuleIn, responses={201: dict})
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def festival_rules(request):
+    if request.method == 'POST':
+        return _created(festival.create_rule(request.user, _body(request)))
+    return Response(festival.list_rules(request.user))
+
+
+@extend_schema(request=festival.FestivalRulePatchIn, responses=dict)
+@api_view(['PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def festival_rule(request, id):
+    return Response(festival.update_rule(request.user, id, _body(request)))
+
+
+@extend_schema(parameters=[festival.EstimateQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def festival_estimate(request, id):
+    r = festival.estimate(request.user, id, _query(request))
+    return report_csv(r) if r['format'] == 'csv' else Response(r)
+
+
+@extend_schema(request=festival.FestivalRunIn, responses={201: dict})
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def festival_run(request, id):
+    return _created(festival.create_festival_run(request.user, id, _body(request)))
+
+
 @extend_schema(responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)
@@ -365,12 +408,46 @@ def run_inputs(request, id):
     return Response(services.list_inputs(request.user, id))
 
 
+@extend_schema(request={'text/csv': str, 'application/json': dict}, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_deemed_import(request, id):
+    """Rigo's Deemed Income Import (PS-20): CSV as a text/csv body, or JSON {"csv": "..."}; all rows or none."""
+    if (request.content_type or '').split(';')[0].strip() in ('text/csv', 'text/plain'):
+        text = request.body.decode('utf-8', errors='replace')
+    else:
+        b = _body(request)
+        text = b.get('csv') if isinstance(b, dict) else None
+        text = text if isinstance(text, str) else None
+    return Response(deemed_import.import_deemed(request.user, id, text))
+
+
 @extend_schema(responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
 def run_input_heads(request, id):
     return Response(services.input_heads(request.user, id, _query(request).get('employeeId')))
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_tax(request, id):
+    """Rigo's Tax Adjustment step (PP-12): SST, TDS, adjustments and the adjusted tax per payslip."""
+    return Response(services.run_tax(request.user, id))
+
+
+@extend_schema(request=None, responses=dict)
+@api_view(['DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_tax_adjustments(request, id):
+    """Removes every tax adjustment of the run (Rigo's 'Delete Everyone's Tax Adjustment')."""
+    return Response(services.remove_tax_adjustments(request.user, id))
 
 
 @extend_schema(methods=['PATCH'], request=s.InputPatchIn, responses=dict)
@@ -540,10 +617,13 @@ def payslip_html(request, id):
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
 @parser_classes(JSON)
+@report_format
 def opening_balances(request):
     if request.method == 'PUT':
         return Response(compliance.put_opening(request.user, _body(request)))
-    return Response(compliance.list_openings(request.user, _query(request)))
+    r = compliance.list_openings(request.user, _query(request))
+    # ?format=csv: the download, in the columns the import takes (PS-5).
+    return report_csv(r) if r.get('format') == 'csv' else Response(r)
 
 
 @extend_schema(request=None, responses=dict)
@@ -567,7 +647,9 @@ def opening_import(request):
         b = _body(request)
         text = b.get('csv') if isinstance(b, dict) else None   # a JSON list or string is "no CSV", not a crash
         text = text if isinstance(text, str) else None
-    return Response(compliance.import_openings(request.user, text))
+    # Rigo's file has no fiscal year column: ?fiscalYearStart= gives it.
+    fy = str(_query(request).get('fiscalYearStart') or '')
+    return Response(compliance.import_openings(request.user, text, int(fy) if fy.isdigit() else None))
 
 
 @extend_schema(responses=dict)
@@ -813,6 +895,106 @@ def report_pay_variance(request):
     if r['format'] == 'json':
         return Response({'previous': r['previous'], 'rows': r['rows']})
     return report_csv(r)
+
+
+@extend_schema(methods=['GET'], parameters=[medical.MedicalQueryIn], responses=dict)
+@extend_schema(methods=['POST'], request=medical.MedicalExpenseIn, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def medical_expenses(request):
+    """Rigo's Medical Tax Credit register (PR-21): the year's expenses, or a new one."""
+    if request.method == 'POST':
+        return Response(medical.add_expense(request.user, request.data), status=201)
+    return Response(medical.list_expenses(request.user, _query(request)))
+
+
+@extend_schema(methods=['PATCH'], request=medical.MedicalExpensePatchIn, responses=dict)
+@extend_schema(methods=['DELETE'], responses=dict)
+@api_view(['PATCH', 'DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def medical_expense(request, id):
+    if request.method == 'DELETE':
+        return Response(medical.delete_expense(request.user, id))
+    return Response(medical.update_expense(request.user, id, request.data))
+
+
+@extend_schema(request=medical.MedicalOpeningIn, responses=dict)
+@api_view(['PUT'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def medical_credit_opening(request):
+    """The unused medical tax credit an employee brings into a fiscal year (PR-21)."""
+    return Response(medical.set_opening(request.user, request.data))
+
+
+@extend_schema(parameters=[medical.MedicalQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def report_medical_credit(request):
+    """Rigo's Medical Tax Credit Details (PR-21): opening, expenses, credit, usable and carry-forward."""
+    return Response(medical.report(request.user, _query(request)))
+
+
+@extend_schema(methods=['GET'], parameters=[donations.DonationQueryIn], responses=dict)
+@extend_schema(methods=['POST'], request=donations.DonationIn, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def donation_list(request):
+    """Rigo's Charity and Donation (PP-20): the year's donations, or HR's Add Donation (approved at once)."""
+    if request.method == 'POST':
+        return Response(donations.add_donation(request.user, request.data), status=201)
+    return Response(donations.list_donations(request.user, _query(request)))
+
+
+@extend_schema(request=donations.DonationDecisionIn, responses=dict)
+@api_view(['PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def donation_decide(request, id):
+    return Response(donations.decide_donation(request.user, id, request.data))
+
+
+@extend_schema(methods=['GET'], parameters=[donations.DonationQueryIn], responses=dict)
+@extend_schema(methods=['POST'], request=donations.DonationIn, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+def my_donations(request):
+    """An employee's own donations; a new one waits in the approvals inbox (object type donation_entry)."""
+    if request.method == 'POST':
+        return Response(donations.request_donation(request.user, request.data), status=201)
+    return Response(donations.my_donations(request.user, _query(request)))
+
+
+@extend_schema(request=None, responses=dict)
+@api_view(['DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+def my_donation(request, id):
+    """Withdraw a donation HR has not decided yet."""
+    return Response(donations.withdraw_donation(request.user, id))
+
+
+@extend_schema(parameters=[tax_working.EmployeeTaxQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def report_employee_tax(request):
+    """Rigo's Employee Tax Summary (PR-14): one month's tax worked out line by line."""
+    return Response(tax_working.employee_tax(request.user, _query(request)))
+
+
+@extend_schema(parameters=[tax_working.EmployeeAnnualTaxQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def report_employee_annual_tax(request):
+    """Rigo's Employee Annual Tax Details (PR-14): the fiscal year by month, Actual or Forecast."""
+    return Response(tax_working.employee_annual_tax(request.user, _query(request)))
 
 
 @extend_schema(parameters=[s.AnnualQueryIn], responses=dict)

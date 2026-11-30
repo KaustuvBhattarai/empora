@@ -18,6 +18,8 @@ CODE_RE = r'^[A-Z][A-Z0-9_]{1,30}$'
 RUN_TYPES = tuple(t for t in PayrollRun.RunType.values if t != PayrollRun.RunType.BONUS)   # bonus runs have their own route
 COMPONENT_TYPES = tuple(SalaryComponent.Type.values)
 ROUNDINGS = tuple(SalaryComponent.Rounding.values)
+TAX_TREATMENTS = ('regular', 'one_time')
+TAX_RECOVERIES = ('distribute', 'full')
 HOLD_FILTERS = (*PayrollHold.Status.values, 'open')
 RELEASE_MODES = tuple(PayrollHold.ReleaseMode.values)
 OPENING_SOURCES = tuple(PayrollOpeningBalance.Source.values)
@@ -123,8 +125,18 @@ class ComponentIn(serializers.Serializer):
     active = serializers.BooleanField(default=True)
     # An earning that may carry a negative one-time amount (a reversal that reduces gross and taxable pay).
     allowNegative = serializers.BooleanField(required=False)
-    # A retirement fund other than SSF, PF and CIT (Rigo's retirement fund option on a head).
+    # Rigo's Treatment and Tax Payment (PS-1). Left out: a new head is Regular (One time for the built-in one-off
+    # heads) with its tax spread over the year; an edit keeps the current values.
+    taxTreatment = serializers.ChoiceField(TAX_TREATMENTS, required=False)
+    taxOnPayment = serializers.BooleanField(required=False)
+    # Prorate for days employed (PS-2), apart from dependsOnPaymentDays ("Deduct unpaid leave"). Left out: a new head
+    # follows dependsOnPaymentDays (as before the switch existed); an edit keeps the current value.
+    prorateService = serializers.BooleanField(required=False)
+    # A deduction that counts toward the retirement deduction (PS-17: an other fund withheld monthly). Left out: off
+    # for a new head; an edit keeps the current value.
     retirementFund = serializers.BooleanField(required=False)
+    # Rigo's Tax Certificate Income Groups (PS-22): heads with the same group print as one line; null clears it.
+    certificateGroup = text(max=80, trim=True, required=False, null=True)
 
 
 class ComponentPatchIn(ComponentIn):
@@ -207,6 +219,8 @@ class DeclarationQueryIn(serializers.Serializer):
 
 class DeclarationIn(DeclarationAmountsIn):
     employeeId = serializers.UUIDField(required=False)
+    # CIT paid outside payroll this year (PS-17); HR only, kept as it is when left out.
+    externalCit = amount(required=False)
     fiscalYearStart = serializers.IntegerField()
     submit = serializers.BooleanField(default=True)
 
@@ -250,6 +264,9 @@ class RunIn(serializers.Serializer):
     noticePay = money(required=False)
     notes = text(max=1000, required=False)
     projectedOverride = ProjectedOverrideIn(required=False)
+    # How an add-on run (bonus, arrears, off-cycle, supplementary) recovers the tax its pay causes (PS-1): 'distribute'
+    # now and over the remaining months (Rigo's default), or 'full' now. Left out: the payroll policy's choice.
+    taxRecovery = serializers.ChoiceField(TAX_RECOVERIES, required=False)
 
 
 class BonusRunIn(serializers.Serializer):
@@ -257,6 +274,9 @@ class BonusRunIn(serializers.Serializer):
     fiscalYearStart = serializers.IntegerField()
     netProfit = amount()
     projectedOverride = ProjectedOverrideIn(required=False)
+    # How an add-on run (bonus, arrears, off-cycle, supplementary) recovers the tax its pay causes (PS-1): 'distribute'
+    # now and over the remaining months (Rigo's default), or 'full' now. Left out: the payroll policy's choice.
+    taxRecovery = serializers.ChoiceField(TAX_RECOVERIES, required=False)
 
 
 class InputLineIn(serializers.Serializer):
@@ -306,16 +326,32 @@ class PayslipsQueryIn(serializers.Serializer):
 
 class OpeningsQueryIn(serializers.Serializer):
     fiscalYearStart = fiscal_year(required=False)
+    # Rigo's filters (PS-5): employee code or name, branch, unit (department); and the CSV download.
+    search = text(max=100, required=False)
+    branchId = serializers.UUIDField(required=False)
+    unitId = serializers.UUIDField(required=False)
+    format = serializers.ChoiceField(('json', 'csv'), default='json')
 
 
 class OpeningIn(serializers.Serializer):
     employeeId = serializers.UUIDField()
     fiscalYearStart = fiscal_year()
     gross = amount(default='0')
-    taxable = amount(default='0')
+    # Left out (or null): worked out from the gross (PS-5): the gross, plus the employer's contributions when the gross
+    # leaves them out and the payroll policy counts them as income.
+    taxable = amount(required=False, allow_null=True)
     tdsPaid = amount(default='0')
     retirementEmployee = amount(default='0')
     retirementEmployer = amount(default='0')
+    # Rigo's columns (PS-5): the deductions by fund (their sum is retirementEmployee when any is given), the remote area
+    # deduction, the SST paid (tax paid with the TDS) and whether the gross includes the employer's contributions.
+    ssfDeduction = amount(default='0')
+    pfDeduction = amount(default='0')
+    citDeduction = amount(default='0')
+    otherRfDeduction = amount(default='0')
+    remoteAreaDeduction = amount(default='0')
+    sstPaid = amount(default='0')
+    grossIncludesEmployer = serializers.BooleanField(default=False)
     festivalPaid = serializers.BooleanField(default=False)
     months = serializers.IntegerField(min_value=0, max_value=12, default=0)
     source = serializers.ChoiceField(OPENING_SOURCES, default=PayrollOpeningBalance.Source.PREVIOUS_EMPLOYER)
@@ -326,7 +362,11 @@ class OpeningIn(serializers.Serializer):
 
         from engines.payroll.numeric import ENGINE_CONTEXT, D
         with localcontext(ENGINE_CONTEXT):
-            if not D(attrs['taxable']) <= D(attrs['gross']) + D(attrs['retirementEmployer']):
+            split = sum(D(attrs[k]) for k in ('ssfDeduction', 'pfDeduction', 'citDeduction', 'otherRfDeduction'))
+            if split > 0:
+                attrs['retirementEmployee'] = f'{split:.2f}'
+            employer = D(0) if attrs['grossIncludesEmployer'] else D(attrs['retirementEmployer'])
+            if attrs.get('taxable') is not None and not D(attrs['taxable']) <= D(attrs['gross']) + employer:
                 raise serializers.ValidationError({'taxable': OPENING_REFINE})
         return attrs
 

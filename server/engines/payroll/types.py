@@ -32,6 +32,14 @@ class ComponentDef(TypedDict):
     allowNegative: NotRequired[bool]
     rounding: Literal['paisa', 'rupee']
     sortOrder: int
+    # Tax treatment (PS-1; service inputs, absent in the recorded cases, which use the built-in ONE_OFF codes): a
+    # 'one_time' earning is not projected over the remaining months, and with taxOnPayment its tax is recovered in
+    # full in the month it is paid.
+    taxTreatment: NotRequired[Literal['regular', 'one_time']]
+    taxOnPayment: NotRequired[bool]
+    # Prorate for days employed (joiners and leavers), apart from deducting unpaid leave (dependsOnPaymentDays; PS-2, a
+    # service input). Absent: dependsOnPaymentDays alone decides, by days paid, as recorded.
+    prorateService: NotRequired[bool]
 
 
 class TaxBand(TypedDict):
@@ -155,6 +163,8 @@ class YtdInput(TypedDict):
     retirementEmployee: str
     retirementEmployer: str
     festivalPaid: bool
+    # SST (1% band) withheld so far this year (PR-2; a service input).
+    sstPaid: NotRequired[str]
 
 
 class DeclarationInput(TypedDict):
@@ -205,6 +215,13 @@ class ExtrasInput(TypedDict, total=False):
     # A final settlement whose month a locked regular run already paid: no salary lines, but overtime, festival
     # allowance and leave encashment are worked out on this monthly basic.
     settlementBasic: str
+    # An add-on payment (bonus, arrears, off-cycle, supplementary; PS-1): it withholds only the tax it causes,
+    # recovered 'distribute' (now and over the remaining months, Rigo's default) or 'full' (now).
+    addOnTaxRecovery: Literal['full', 'distribute']
+    # The add-on is paid before the month's regular payslip is locked: project this month's recurring pay too.
+    projectCurrentMonth: bool
+    # Rigo's "Female rebate for all female employees" (couple filers too).
+    femaleRebateAllFemale: bool
 
 
 class OneTimeInput(TypedDict):
@@ -277,9 +294,23 @@ class TaxDetail(TypedDict):
     ytdTdsPaid: str
     remainingMonths: int
     tdsThisMonth: str
-    # The employee's income tax (PS-6; service output, absent in the recorded cases).
+    # Service output (absent in the recorded cases): tax mode, the tax on-payment amounts cause (PS-1) and the SST and
+    # income tax split (PR-2).
     taxMode: NotRequired[str]
     flatTaxRate: NotRequired[str]
+    onPaymentTaxable: NotRequired[str]
+    annualTaxWithout: NotRequired[str]
+    onPaymentTax: NotRequired[str]
+    onPaymentTaxThisMonth: NotRequired[str]
+    onPaymentRecovery: NotRequired[str]
+    regularShare: NotRequired[bool]
+    annualSst: NotRequired[str]
+    annualIncomeTax: NotRequired[str]
+    sstThisMonth: NotRequired[str]
+    incomeTaxThisMonth: NotRequired[str]
+    ytdSstPaid: NotRequired[str]
+    # SST actually withheld on this payslip, after any cap (what reports and the next year-to-date read).
+    sstWithheld: NotRequired[str]
 
 
 class LoanInstallment(TypedDict):

@@ -18,7 +18,7 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
-import { IconBuilding, IconPencil, IconPlus, IconSitemap, IconTrash } from '@tabler/icons-react';
+import { IconBuilding, IconFileText, IconPencil, IconPlus, IconSitemap, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { people } from '../../api/people';
@@ -33,6 +33,7 @@ import { plural } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { withFilters } from '../../lib/useUrlFilters';
 import { useQuery } from '../../lib/useQuery';
+import { JdEditor } from './JdEditor';
 
 const ICON = { size: 16, stroke: 1.6 };
 /** Departments and teams as a tree, each with its head and headcount. */
@@ -126,6 +127,7 @@ export default function OrgStructurePage() {
   const [mcOff, setMcOff] = useState(null);
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
+  const [jdFor, setJdFor] = useState(null);
   const [busy, setBusy] = useState(false);
   const units = q.data?.units ?? [];
   const set = (k, v) => setEdit((e) => e && { ...e, draft: { ...e.draft, [k]: v } });
@@ -317,17 +319,30 @@ export default function OrgStructurePage() {
               header: '',
               align: 'right',
               render: (x) => (
-                <ActionIcon
-                  variant="subtle"
-                  color="red"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setDel({ kind: 'designation', id: x.id, name: x.name_en });
-                  }}
-                  aria-label={`Delete ${x.name_en}`}
-                >
-                  <IconTrash {...ICON} />
-                </ActionIcon>
+                <Group gap={4} justify="flex-end" wrap="nowrap">
+                  <ActionIcon
+                    variant="subtle"
+                    color="gray"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setJdFor(x);
+                    }}
+                    aria-label={`Job description of ${x.name_en}`}
+                  >
+                    <IconFileText {...ICON} />
+                  </ActionIcon>
+                  <ActionIcon
+                    variant="subtle"
+                    color="red"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDel({ kind: 'designation', id: x.id, name: x.name_en });
+                    }}
+                    aria-label={`Delete ${x.name_en}`}
+                  >
+                    <IconTrash {...ICON} />
+                  </ActionIcon>
+                </Group>
               ),
             },
           ]}
@@ -620,6 +635,7 @@ export default function OrgStructurePage() {
         message="This cannot be undone. Anything still assigned to it must be moved first."
         onConfirm={remove}
       />
+      <JdEditor designation={jdFor} onClose={() => setJdFor(null)} />
     </Stack>
   );
 }

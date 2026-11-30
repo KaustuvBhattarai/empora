@@ -29,13 +29,14 @@ from decimal import localcontext
 from django.db.models import F
 
 from engines.payroll.numeric import ENGINE_CONTEXT, D, to_fixed
+from engines.payroll.tax import sst_part
 
 from empora.core.audit import audit
 from empora.core.auth import AuthUser, company_id_of
 from empora.core.validation import plain, validate
 from empora.db.models import PayslipLine
 
-from .compliance import _decrypt_pan, _require_hr, sst_share
+from .compliance import _decrypt_pan, _require_hr
 from .queries import locked_payslips
 from .report_scope import scoped, slip_placements, window
 from .rules import approved_value
@@ -93,10 +94,8 @@ def slip_tax_parts(slip: dict, lines: dict[str, D]) -> tuple[D, D]:
     if 'SST' in lines:
         return lines['SST'], lines.get('TDS', D(0))
     total = lines['TDS'] if 'TDS' in lines else D(slip['tds'])
-    if tax.get('sstThisMonth') is not None:
-        sst = D(tax['sstThisMonth'])
-        return sst, total - sst
-    sst = sst_share(total, tax)
+    # One TDS line: the SST it withheld as the payslip recorded it, else the 1% band's share (engines.payroll.tax.sst_part).
+    sst = sst_part(total, tax)
     return sst, total - sst
 
 

@@ -17,6 +17,8 @@ TARGET_TYPES = tuple(EngageReaction.TargetType.values)
 SUGGESTION_CATEGORIES = tuple(Suggestion.Category.values)
 SUGGESTION_STATUSES = tuple(Suggestion.Status.values)
 QUESTION_KINDS = tuple(SurveyQuestion.Kind.values)
+PULSE_AREAS = ('happiness', 'satisfaction', 'wellness', 'manager', 'peers', 'recognition', 'growth', 'alignment',
+               'feedback', 'ambassadorship')
 
 
 def text(min_length: int | None = None, max_length: int | None = None, *, trim: bool = True, **kw) -> serializers.CharField:
@@ -131,7 +133,15 @@ class ValuePatchIn(serializers.Serializer):
 
 
 class SettingsIn(serializers.Serializer):
-    kudosMonthlyLimit = serializers.IntegerField(min_value=1, max_value=100, allow_null=True)
+    """Each setting sent is saved; one left out keeps its value."""
+    kudosMonthlyLimit = serializers.IntegerField(min_value=1, max_value=100, allow_null=True, required=False)
+    # Employees may send a suggestion with their name (EV-23).
+    namedSuggestions = serializers.BooleanField(required=False)
+    # The weekday pulse rounds open on, ISO 1 (Monday) to 7 (Sunday) (EV-21).
+    pulseWeekday = serializers.IntegerField(min_value=1, max_value=7, required=False)
+    # Kudos whose message is not a preset wait for HR (EV-22), and the preset messages.
+    reviewCustomKudos = serializers.BooleanField(required=False)
+    kudosPresets = serializers.ListField(child=text(max_length=300), max_length=50, required=False)
 
 
 # ---------------------------------------------------------------- kudos
@@ -146,6 +156,26 @@ class KudosQuery(serializers.Serializer):
     before = _before()
     limit = _limit()
     employeeId = _uuid(required=False)
+    # Appreciation Feeds filters (EV-22): the day, the value, who received and who gave it, the receiver's branch and
+    # department; 'pending' (HR only) lists the custom kudos waiting for review.
+    valueId = _uuid(required=False)
+    receiverId = _uuid(required=False)
+    senderId = _uuid(required=False)
+    branchId = _uuid(required=False)
+    orgUnitId = _uuid(required=False)
+    status = serializers.ChoiceField(('pending',), required=False)
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.fields['from'] = IsoDateField(required=False)
+        self.fields['to'] = IsoDateField(required=False)
+
+
+class VibesQuery(serializers.Serializer):
+    """Rigo's Top Rank periods (EV-22), with the branch and department people sit in today."""
+    period = serializers.ChoiceField(('7d', 'week', 'month', 'year', 'lastyear'), required=False)
+    branchId = _uuid(required=False)
+    orgUnitId = _uuid(required=False)
 
 
 class LeaderboardQuery(serializers.Serializer):
@@ -175,6 +205,8 @@ class QuestionIn(serializers.Serializer):
     prompt = text(1, 300)
     options = serializers.ListField(child=text(1, 120), max_length=12, default=list)
     required = serializers.BooleanField(default=True)
+    # A pulse rating question's area (EV-21).
+    area = serializers.ChoiceField(PULSE_AREAS, required=False, allow_null=True)
 
 
 class AnswerIn(serializers.Serializer):
@@ -211,6 +243,8 @@ class RespondIn(serializers.Serializer):
 class SuggestIn(serializers.Serializer):
     category = serializers.ChoiceField(SUGGESTION_CATEGORIES, default=Suggestion.Category.GENERAL)
     body = text(5, 3000)
+    # Send with my name (EV-23): only when the company allows it.
+    named = serializers.BooleanField(default=False)
 
 
 class SuggestionsQuery(serializers.Serializer):
@@ -218,6 +252,31 @@ class SuggestionsQuery(serializers.Serializer):
     status = serializers.ChoiceField((*SUGGESTION_STATUSES, 'open'), required=False)
     limit = serializers.IntegerField(required=False, min_value=1, max_value=300, default=300)
     offset = serializers.IntegerField(required=False, min_value=0, default=0)
+    # Rigo's Voices filters (EV-23): the period it arrived in, the sender's branch (named feedback only: an anonymous
+    # suggestion has no branch) and whether HR has replied.
+    branchId = serializers.UUIDField(required=False)
+    responded = serializers.ChoiceField(('yes', 'no'), required=False)
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.fields['from'] = IsoDateField(required=False)
+        self.fields['to'] = IsoDateField(required=False)
+
+
+class PulseQuery(serializers.Serializer):
+    """Pulse analytics (EV-21): the period (60 days to today unless given), branch and department."""
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.fields['from'] = IsoDateField(required=False, as_string=False)
+        self.fields['to'] = IsoDateField(required=False, as_string=False)
+
+    def validate(self, data):
+        if data.get('from') and data.get('to') and data['from'] > data['to']:
+            raise serializers.ValidationError({'to': 'the end must be on or after the start'})
+        return data
 
 
 class SuggestionPatchIn(serializers.Serializer):

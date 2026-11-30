@@ -17,7 +17,7 @@ from rest_framework.views import APIView
 
 from empora.core.api import FeatureEnabled, IsSignedIn, SameOriginAuthentication
 
-from . import services
+from . import pulse, services, vibes
 
 CREATED = status.HTTP_201_CREATED
 
@@ -154,6 +154,25 @@ class KudosView(KudosFeatureView):
         return Response(services.delete_kudos(request.user, id))
 
 
+class KudosLeaderboardView(KudosFeatureView):
+    """Rigo's Top Rank, Trending and Legends (EV-22)."""
+    @extend_schema(operation_id='api_v1_engage_kudos_leaderboard', responses=dict)
+    def get(self, request):
+        return Response(vibes.leaderboard(request.user, _query(request)))
+
+
+class KudosPersonView(KudosFeatureView):
+    @extend_schema(operation_id='api_v1_engage_kudos_person', responses=dict)
+    def get(self, request, employee_id):
+        return Response(vibes.person(request.user, employee_id, _query(request)))
+
+
+class KudosPublishView(KudosFeatureView):
+    @extend_schema(request=None, responses=dict)
+    def post(self, request, id):
+        return Response(vibes.publish(request.user, id))
+
+
 class LeaderboardView(KudosFeatureView):
     @extend_schema(responses=dict)
     def get(self, request):
@@ -252,6 +271,32 @@ class SurveyResultsCsvView(SurveysFeatureView):
         resp = HttpResponse(services.results_csv(request.user, id), content_type='text/csv; charset=utf-8')
         resp['Content-Disposition'] = 'attachment; filename="survey-results.csv"'
         return resp
+
+
+# ---------------------------------------------------------------- pulse analytics (EV-21), HR only
+
+class PulseSummaryView(SurveysFeatureView):
+    @extend_schema(operation_id='api_v1_engage_pulse_summary', responses=dict)
+    def get(self, request):
+        return Response(pulse.summary(request.user, _query(request)))
+
+
+class PulseIndexView(SurveysFeatureView):
+    @extend_schema(operation_id='api_v1_engage_pulse_index', responses=dict)
+    def get(self, request):
+        return Response(pulse.index(request.user, _query(request)))
+
+
+class PulseAreasView(SurveysFeatureView):
+    @extend_schema(operation_id='api_v1_engage_pulse_areas', responses=dict)
+    def get(self, request):
+        return Response(pulse.areas(request.user, _query(request)))
+
+
+class PulseRedFlagsView(SurveysFeatureView):
+    @extend_schema(operation_id='api_v1_engage_pulse_red_flags', responses=dict)
+    def get(self, request):
+        return Response(pulse.red_flags(request.user, _query(request)))
 
 
 # ---------------------------------------------------------------- anonymous suggestion box

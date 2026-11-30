@@ -503,7 +503,8 @@ def request_change(user: AuthUser, body: dict) -> dict:
         raise ForbiddenError('only employees have a profile to change')
     b = plain(validate(ChangeIn, body))
     if b['section'] in HR_EDIT_SECTIONS:
-        raise ForbiddenError('your income tax treatment is set by HR')
+        raise ForbiddenError('your income tax treatment is set by HR' if b['section'] == 'tax'
+                             else 'your retirement fund options are set by HR')
     section, value = parse_section(b['section'], b.get('value'))
     with transaction.atomic():
         if b.get('proofFileId'):
@@ -670,7 +671,24 @@ def profile(user: AuthUser, id_: str, *, reveal: bool = False) -> dict:
         # HR's pending pay, job, exit and conduct actions stay HR's until they take effect (SEC-A-02).
         pending_qs = pending_qs.exclude(section__in=HR_ONLY_SECTIONS)
     pending = [_sid(r, 'id') for r in pending_qs.values('id', 'section', 'created_at')]
-    return {'profile': read_profile(id_, reveal=reveal), 'pending': pending, 'secretFields': list(SECRET_FIELDS)}
+    out = {'profile': read_profile(id_, reveal=reveal), 'pending': pending, 'secretFields': list(SECRET_FIELDS)}
+    if user.employee_id != id_ and has_role(user, 'hr'):
+        out['retirementStatus'] = retirement_status(company_id, id_)
+    return out
+
+
+def retirement_status(company_id: str, employee_id: str) -> dict:
+    """What the Retirement card shows beside the options (PS-17): the SSF and PF regime, and the CIT, other fund and
+    external CIT on this fiscal year's verified declaration."""
+    from empora.db.models import TaxDeclaration
+    from empora.payroll.tax_savings import current_fiscal_year_start
+    fy = current_fiscal_year_start()
+    regime = Employee.objects.for_company(company_id).filter(pk=employee_id).values_list('regime', flat=True).first()
+    d = (TaxDeclaration.objects.for_company(company_id)
+         .filter(employee_id=employee_id, fiscal_year_start=fy, status=TaxDeclaration.Status.VERIFIED)
+         .values('cit_monthly', 'other_retirement_annual', 'external_cit').first()) or {}
+    return {'fiscalYearStart': fy, 'regime': regime, 'citMonthly': str(d.get('cit_monthly') or '0.00'),
+            'otherFundAnnual': str(d.get('other_retirement_annual') or '0.00'), 'externalCit': str(d.get('external_cit') or '0.00')}
 
 
 def save_section(user: AuthUser, id_: str, section: str, body) -> dict:

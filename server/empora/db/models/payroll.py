@@ -230,6 +230,16 @@ class PayrollOpeningBalance(models.Model):
     retirement_employer = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
     festival_paid = models.BooleanField(db_default=False)
     months = models.SmallIntegerField(db_default=0)
+    # Rigo's Opening Incomes and Taxes Paid (PS-5): the retirement deductions by fund (retirement_employee is their
+    # sum when any is given), the remote area deduction, the SST paid apart from the TDS, and whether the gross
+    # includes the employer's contributions.
+    ssf_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    pf_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    cit_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    other_rf_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    remote_area_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    sst_paid = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    gross_includes_employer = models.BooleanField(db_default=False)
     source = models.TextField(choices=Source, db_default='previous_employer')
     note = models.TextField(blank=True, null=True)
     updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='payroll_opening_balances_as_updated_by', db_column='updated_by', blank=True, null=True)
@@ -363,6 +373,8 @@ class PayslipLine(models.Model):
         DEDUCTION = 'deduction', 'Deduction'
         EMPLOYER_CONTRIBUTION = 'employer_contribution', 'Employer contribution'
         STATISTICAL = 'statistical', 'Statistical'
+        # Non-cash income (PS-20): taxable, never paid, so not in gross or net pay.
+        DEEMED = 'deemed', 'Deemed (non-cash) income'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     payslip = models.ForeignKey(Payslip, models.DO_NOTHING, related_name='payslip_lines')
@@ -466,6 +478,8 @@ class SalaryComponent(models.Model):
         DEDUCTION = 'deduction', 'Deduction'
         EMPLOYER_CONTRIBUTION = 'employer_contribution', 'Employer contribution'
         STATISTICAL = 'statistical', 'Statistical'
+        # Non-cash income (PS-20): taxable, never paid, so not in gross or net pay.
+        DEEMED = 'deemed', 'Deemed (non-cash) income'
 
     pk = models.CompositePrimaryKey('company_id', 'code')
     code = models.TextField()
@@ -484,7 +498,16 @@ class SalaryComponent(models.Model):
     # An earning that may carry a negative one-time amount: a reversal or recovery line that reduces gross and taxable
     # pay (ARREARS by default). Statutory components never do.
     allow_negative = models.BooleanField(db_default=False)
-    # A retirement fund other than SSF, PF and CIT (PR-22; PS-17's flag): Custom Retirement Fund and the Other Fund sheet.
+    # Tax treatment (PS-1): a Regular head is projected over the rest of the fiscal year, a One time head only counts
+    # in the month it is paid; with tax_on_payment the tax it causes is recovered in full in that month.
+    tax_treatment = models.TextField(choices=[('regular', 'Regular'), ('one_time', 'One time')], db_default='regular')
+    tax_on_payment = models.BooleanField(db_default=False)
+    # Prorate for days employed (joiners and leavers; PS-2). depends_on_payment_days is "Deduct unpaid leave".
+    prorate_service = models.BooleanField(db_default=True)
+    # The line it is added up into on the tax certificate (PS-22); none: its own line.
+    certificate_group = models.TextField(blank=True, null=True)
+    # A retirement fund other than SSF, PF and CIT (PS-17, PR-22; Rigo's Retirement Benefit heads): a deduction that
+    # counts toward the retirement deduction, shown on Custom Retirement Fund and the Other Fund sheet.
     retirement_fund = models.BooleanField(db_default=False)
 
     company_scope = 'company'
@@ -556,6 +579,8 @@ class TaxDeclaration(models.Model):
     donation = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
     cit_from_month = models.SmallIntegerField(blank=True, null=True)
     cit_prev_monthly = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    # CIT paid outside payroll this year (PS-17, Rigo's External CIT): counts toward the retirement deduction.
+    external_cit = models.DecimalField(max_digits=12, decimal_places=2, db_default=0)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -1003,3 +1028,120 @@ class RemoteAreaPosting(models.Model):
 
     class Meta:
         db_table = 'remote_area_posting'
+
+
+class MedicalExpense(models.Model):
+    """An approved medical expense of an employee (PR-21, Rigo's Medical Tax Credit register)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='medical_expenses')
+    fiscal_year_start = models.IntegerField()
+    expense_date = models.DateField()
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    note = models.TextField(blank=True, null=True)
+    file_id = models.UUIDField(blank=True, null=True)
+    created_by = models.UUIDField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'medical_expense'
+
+    def __str__(self):
+        return f'MedicalExpense {self.id}'
+
+
+class MedicalCreditOpening(models.Model):
+    """The unused medical tax credit an employee brings into a fiscal year (PR-21)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='medical_credit_openings')
+    fiscal_year_start = models.IntegerField()
+    balance = models.DecimalField(max_digits=12, decimal_places=2)
+    note = models.TextField(blank=True, null=True)
+    updated_by = models.UUIDField(blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'medical_credit_opening'
+        unique_together = (('employee', 'fiscal_year_start'),)
+
+    def __str__(self):
+        return f'MedicalCreditOpening {self.employee_id} {self.fiscal_year_start}'
+
+
+class DonationEntry(models.Model):
+    """A donation of an employee (PP-20, Rigo's Charity and Donation), with its review."""
+    class Kind(models.TextChoices):
+        EXEMPT_ENTITY = 'exempt_entity', 'Tax-exempt organisation'
+        PM_RELIEF_FUND = 'pm_relief_fund', 'PM Disaster Relief Fund'
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='donations')
+    fiscal_year_start = models.IntegerField()
+    donation_date = models.DateField()
+    kind = models.TextField(choices=Kind)
+    institution = models.TextField()
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    note = models.TextField(blank=True, null=True)
+    file_id = models.UUIDField(blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='pending')
+    requested_by = models.UUIDField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    reviewed_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='reviewed_by', blank=True, null=True)
+    reviewed_at = models.DateTimeField(blank=True, null=True)
+    review_note = models.TextField(blank=True, null=True)
+    workflow_instance_id = models.UUIDField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'donation_entry'
+
+    def __str__(self):
+        return f'DonationEntry {self.id}'
+
+
+class FestivalRule(models.Model):
+    """A festival allowance rule (PS-4), as Rigo's Festival income form has it."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='festival_rules')
+    code = models.TextField()
+    name = models.TextField()
+    base_codes = ArrayField(models.TextField(), db_default=['BASIC'])
+    rate = models.DecimalField(max_digits=7, decimal_places=4, db_default=1)
+    bs_month = models.SmallIntegerField()
+    eligibility_day = models.SmallIntegerField(db_default=1)
+    counting = models.TextField(choices=[('service_days', 'Days of service'), ('fy_months', 'Months in the fiscal year')],
+                                db_default='service_days')
+    full_after_days = models.IntegerField(db_default=365)
+    divisor_days = models.IntegerField(db_default=365)
+    min_days = models.IntegerField(db_default=0)
+    deduct_unpaid = models.BooleanField(db_default=False)
+    exclude_leaving_before = models.BooleanField(db_default=True)
+    category_ids = ArrayField(models.UUIDField(), db_default=[])
+    pay_mode = models.TextField(choices=[('with_salary', 'With the salary'), ('separate', 'Paid separately')], db_default='separate')
+    active = models.BooleanField(db_default=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'festival_rule'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return f'FestivalRule {self.code}'

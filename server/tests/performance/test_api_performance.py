@@ -207,7 +207,7 @@ def test_review_cycle_end_to_end(w):
     hr.post('/competencies', {'kind': 'knowledge', 'name': 'Finance', 'designations': ['Accountant']})
     comps = sita.get('/competencies', {'designation': 'Engineer'}).json()['competencies']
     assert [x['name'] for x in comps] == ['Problem solving']
-    assert set(comps[0]) == {'id', 'kind', 'name', 'description', 'indicators', 'designations', 'grades', 'active'}
+    assert set(comps[0]) == {'id', 'kind', 'group_name', 'name', 'description', 'indicators', 'designations', 'grades', 'active'}
     assert comps[0]['indicators'] == [{'level': 3, 'text': 'Solves routine problems alone'}]
     assert sita.get('/competencies', {'all': '2'}).status_code == 400
     assert sita.patch(f'/competencies/{c.json()["id"]}', {'active': False}).status_code == 403

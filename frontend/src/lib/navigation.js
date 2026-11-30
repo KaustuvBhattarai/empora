@@ -472,6 +472,20 @@ export const SECTIONS = [
             keywords: ['survey', 'poll', 'enps'],
           },
           {
+            path: '/engage/pulse',
+            label: 'Pulse',
+            description: 'Engagement index, favourable score, satisfaction and red flags from the weekly pulse.',
+            rule: { roles: ['hr'], features: ['surveys'] },
+            keywords: ['pulse', 'engagement index', 'red flags', 'burnout', 'turnover risk'],
+          },
+          {
+            path: '/engage/recognition',
+            label: 'Recognition',
+            description: 'Top rank of appreciations by value and period, and kudos waiting for review.',
+            rule: { roles: ['hr'], features: ['kudos'] },
+            keywords: ['vibes', 'appreciation', 'kudos', 'leaderboard', 'top rank'],
+          },
+          {
             path: '/engage/suggestions',
             label: 'Suggestions',
             description: 'Ideas and suggestions from employees.',
@@ -940,6 +954,12 @@ export const SECTIONS = [
             label: 'Salary structures',
             description: 'Pay components and the structures that bundle them.',
             keywords: ['components', 'structure', 'allowance', 'basic', 'formula'],
+          },
+          {
+            path: '/payroll/festival',
+            label: 'Festival allowance',
+            description: 'How the Dashain or other festival allowance is worked out, with its estimate per person.',
+            keywords: ['dashain', 'festival', 'bonus', 'estimate', 'tihar'],
           },
           {
             path: '/payroll/allowances',

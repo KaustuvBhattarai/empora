@@ -413,9 +413,36 @@ class TaxIn(StrictSerializer):
         return attrs
 
 
+PF_METHODS = ('default', 'fixed', 'percent')
+
+
+class RetirementIn(StrictSerializer):
+    """Retirement fund options (PS-17, HR only): Rigo's Pay SSF to Employee, and its PF Deduction Options (Default PF at
+    the law's rates of basic; a fixed amount; or a percentage of chosen heads, e.g. 10 for 10%). A PF of its own runs
+    beside the SSF."""
+    ssfPayToEmployee = serializers.BooleanField(default=False)
+    pfMethod = serializers.ChoiceField(PF_METHODS, default='default', error_messages={'invalid_choice': choice_message(PF_METHODS)})
+    pfValue = serializers.DecimalField(max_digits=12, decimal_places=4, min_value=Decimal('0.0001'), required=False,
+                                       allow_null=True, coerce_to_string=True)
+    pfBaseCodes = serializers.ListField(child=serializers.RegexField(r'^[A-Z][A-Z0-9_]{0,39}$'), required=False, max_length=10)
+
+    def validate(self, attrs):
+        method = attrs.get('pfMethod', 'default')
+        if method == 'default':
+            return {**attrs, 'pfMethod': 'default', 'pfValue': None, 'pfBaseCodes': ['BASIC']}
+        value = attrs.get('pfValue')
+        if value is None:
+            raise serializers.ValidationError({'pfValue': 'an amount is required' if method == 'fixed' else 'a percentage is required'})
+        if method == 'percent' and Decimal(str(value)) > 100:
+            raise serializers.ValidationError({'pfValue': 'a percentage is at most 100'})
+        codes = list(dict.fromkeys(attrs.get('pfBaseCodes') or ['BASIC'])) if method == 'percent' else ['BASIC']
+        return {**attrs, 'pfValue': str(value), 'pfBaseCodes': codes}
+
+
 SECTION_SERIALIZERS: dict[str, type[serializers.Serializer]] = {
     'personal': PersonalIn, 'contact': ContactIn, 'bank': BankIn, 'ids': IdsIn, 'emergency': EmergencyIn,
     'family': FamilyIn, 'education': EducationIn, 'experience': ExperienceIn, 'skills': SkillsIn, 'tax': TaxIn,
+    'retirement': RetirementIn,
 }
 # Sections only HR may change (never requested by the employee).
-HR_EDIT_SECTIONS = ('tax',)
+HR_EDIT_SECTIONS = ('tax', 'retirement')

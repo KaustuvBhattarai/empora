@@ -40,9 +40,12 @@ from empora.db.models import (Announcement, AnnouncementAck, Branch, Employee, E
 from . import serializers as ser
 from .filters import SuggestionFilter
 from .audience import (Placement, accounts_of, audience_members, audience_q,  # noqa: F401
-                       audience_target_exists, is_hr, placement_of)
-from .surveys import (check_answers, is_open, iso, members_of, new_survey_key_version, notify_opened, participants,
-                      question_issues, questions_of, raise_issues, record_participation, respondent_key, survey_results)
+                       audience_target_exists, current_assignments, is_hr, placement_of)
+from . import vibes
+from .pulse import snap_to_weekday
+from .surveys import (add_ad, check_answers, days_between, is_open, iso, members_of, new_survey_key_version,
+                      notify_opened, participants, pulse_weekday_of, question_issues, questions_of, raise_issues,
+                      record_participation, respondent_key, survey_results)
 
 REACTIONS = ser.REACTIONS
 TARGET_TYPES = ser.TARGET_TYPES
@@ -215,7 +218,7 @@ def can_see_target(user: AuthUser, type_: str, id_: str) -> bool:
         return False
     pk = as_uuid(id_)
     if type_ == Target.KUDOS:
-        return Kudos.objects.for_company(company).filter(pk=pk, deleted_at__isnull=True).exists()
+        return vibes.published(company).filter(pk=pk).exists()
     return visible_announcement(user, pk) is not None
 
 
@@ -447,6 +450,11 @@ def _kudos_limit(company_id: str) -> int | None:
     return EngageSetting.objects.for_company(company_id).values_list('kudos_monthly_limit', flat=True).first()
 
 
+def named_suggestions_on(company_id: str) -> bool:
+    """Whether employees may send a suggestion with their name (EV-23); off unless HR switched it on."""
+    return bool(EngageSetting.objects.for_company(company_id).values_list('named_suggestions', flat=True).first())
+
+
 def list_values(user: AuthUser) -> dict:
     company = company_id_of(user)
     ensure_default_values(company)
@@ -454,7 +462,10 @@ def list_values(user: AuthUser) -> dict:
                 .values('id', 'name', 'description', 'emoji', 'active', sortOrder=F('sort_order')))
     for v in vals:
         v['id'] = str(v['id'])
-    return {'values': vals, 'kudosMonthlyLimit': _kudos_limit(company)}
+    s = EngageSetting.objects.for_company(company).values('review_custom_kudos', 'kudos_presets').first() or {}
+    return {'values': vals, 'kudosMonthlyLimit': _kudos_limit(company), 'namedSuggestions': named_suggestions_on(company),
+            'pulseWeekday': pulse_weekday_of(company), 'reviewCustomKudos': bool(s.get('review_custom_kudos')),
+            'kudosPresets': list(s.get('kudos_presets') or [])}
 
 
 def _require_hr(user: AuthUser) -> None:
@@ -488,13 +499,21 @@ def update_value(user: AuthUser, id_: str, body: dict) -> dict:
 
 
 def save_settings(user: AuthUser, body: dict) -> dict:
+    """Saves the settings sent; one left out keeps its value."""
     _require_hr(user)
     b = validate(ser.SettingsIn, body)
     company = company_id_of(user)
+    cols = {col: b[key] for key, col in (('kudosMonthlyLimit', 'kudos_monthly_limit'), ('namedSuggestions', 'named_suggestions'),
+                                         ('pulseWeekday', 'pulse_weekday'), ('reviewCustomKudos', 'review_custom_kudos'),
+                                         ('kudosPresets', 'kudos_presets')) if key in b}
+    if 'kudos_presets' in cols:
+        cols['kudos_presets'] = list(dict.fromkeys(p.strip() for p in cols['kudos_presets'] if p.strip()))
+    if not cols:
+        raise BadRequestError('nothing to save')
     with transaction.atomic():
         EngageSetting.objects.bulk_create(
-            [EngageSetting(company_id=company, kudos_monthly_limit=b['kudosMonthlyLimit'])],
-            update_conflicts=True, unique_fields=['company'], update_fields=['kudos_monthly_limit', 'updated_at'])
+            [EngageSetting(company_id=company, **cols)],
+            update_conflicts=True, unique_fields=['company'], update_fields=[*cols, 'updated_at'])
         audit('update', 'engage_setting', actor_id=user.id, row_id=company, after=b)
     return {'ok': True}
 
@@ -510,9 +529,36 @@ def colleagues(user: AuthUser) -> list[dict]:
     return out
 
 
-def kudos_items(user: AuthUser, *, before: datetime, limit: int, employee_id: str | None = None) -> list[dict]:
+def _kudos_filters(user: AuthUser, qs, f: dict):
+    """Appreciation Feeds (EV-22): published kudos and my own pending ones; HR's filters; 'pending' for HR only."""
+    mine = KudosRecipient.objects.for_company(company_id_of(user))
+    if f.get('status') == 'pending':
+        if not is_hr(user):
+            raise ForbiddenError('requires role hr')
+        qs = qs.filter(status=Kudos.Status.PENDING)
+    else:
+        qs = qs.filter(Q(status=Kudos.Status.PUBLISHED) | Q(giver_id=user.id))
+    if f.get('from'):
+        qs = qs.filter(_nepal_days(f['from'], f.get('to') or '9999-12-30'))
+    elif f.get('to'):
+        qs = qs.filter(_nepal_days('1900-01-01', f['to']))
+    if f.get('valueId'):
+        qs = qs.filter(value_id=f['valueId'])
+    if f.get('senderId'):
+        qs = qs.filter(giver_employee_id=f['senderId'])
+    if f.get('receiverId'):
+        qs = qs.filter(Exists(mine.filter(kudos=OuterRef('pk'), employee_id=f['receiverId'])))
+    here = vibes._sitting(f)
+    if here is not None:
+        qs = qs.filter(Exists(mine.filter(kudos=OuterRef('pk'), employee_id__in=here)))
+    return qs
+
+
+def kudos_items(user: AuthUser, *, before: datetime, limit: int, employee_id: str | None = None,
+                filters: dict | None = None) -> list[dict]:
     company = company_id_of(user)
-    qs = Kudos.objects.for_company(company).filter(deleted_at__isnull=True, created_at__lt=before)
+    qs = _kudos_filters(user, Kudos.objects.for_company(company).filter(deleted_at__isnull=True, created_at__lt=before),
+                        filters or {})
     if employee_id:
         qs = qs.filter(Q(giver_employee_id=employee_id)
                        | Exists(KudosRecipient.objects.filter(kudos=OuterRef('pk'), employee_id=employee_id)))
@@ -524,6 +570,7 @@ def kudos_items(user: AuthUser, *, before: datetime, limit: int, employee_id: st
     counts, mine, comments = reaction_summary(company, user.id, Target.KUDOS, ids)
     hr = is_hr(user)
     return [{
+        **({'pending': True} if k.status == Kudos.Status.PENDING else {}),
         'type': 'kudos', 'id': str(k.id), 'createdAt': k.created_at, 'message': k.message,
         'giver': {'employeeId': str(k.giver_employee_id), 'name': k.giver_employee.name_en,
                   'designation': k.giver_employee.designation},
@@ -537,7 +584,7 @@ def kudos_items(user: AuthUser, *, before: datetime, limit: int, employee_id: st
 
 def list_kudos(user: AuthUser, query: dict | None = None) -> list[dict]:
     q = plain(validate(ser.KudosQuery, query or {}))
-    return kudos_items(user, before=_before(q.get('before')), limit=q['limit'], employee_id=q.get('employeeId'))
+    return kudos_items(user, before=_before(q.get('before')), limit=q['limit'], employee_id=q.get('employeeId'), filters=q)
 
 
 def give_kudos(user: AuthUser, body: dict) -> dict:
@@ -564,10 +611,14 @@ def give_kudos(user: AuthUser, body: dict) -> dict:
                     .filter(_nepal_days(m['startAd'], m['endAd'])).count())
             if used >= limit:
                 raise ConflictError(f'You have given all {limit} kudos for this month. You can give more next month.')
+        # With "review custom kudos" on, a message of the giver's own waits for HR, and no one hears of it yet (EV-22).
+        pending = vibes.needs_review(company, b['message'])
         k = Kudos.objects.create(company_id=company, giver_id=user.id, giver_employee_id=giver, value_id=b.get('valueId'),
-                                 message=b['message'])
+                                 message=b['message'], status=Kudos.Status.PENDING if pending else Kudos.Status.PUBLISHED)
         kid = str(k.id)
         KudosRecipient.objects.bulk_create([KudosRecipient(kudos_id=kid, employee_id=e) for e in recipients])
+        if pending:
+            return {'id': kid, 'pending': True}
         for e, uid in accounts_of(recipients).items():
             _notify(company_id=company, user_id=uid, employee_id=e, template='engage.kudos',
                     title=f'{user.name} gave you kudos', body=b['message'][:200], payload={'kudosId': kid}, channels=('push',))
@@ -598,8 +649,7 @@ def leaderboard(user: AuthUser, query: dict | None = None) -> dict:
         bounds = bs_month_bounds(year, month)
     except (BsRangeError, ValueError, KeyError):
         raise BadRequestError('that month is outside the supported calendar')
-    in_month = Kudos.objects.for_company(company).filter(deleted_at__isnull=True).filter(
-        _nepal_days(bounds['startAd'], bounds['endAd']))
+    in_month = vibes.published(company).filter(_nepal_days(bounds['startAd'], bounds['endAd']))
 
     def people(qs, prefix):
         return [{'employeeId': str(x['eid']), 'name': x['name'], 'designation': x['designation'], 'count': x['count']}
@@ -761,7 +811,7 @@ def get_survey(user: AuthUser, id_: str) -> dict:
         raise NotFoundError('survey not found')
     return {'survey': public_survey(s), 'answered': has_answered(s, user.id),
             'questions': [{'id': q['id'], 'kind': q['kind'], 'prompt': q['prompt'], 'options': q['options'],
-                           'required': q['required']} for q in questions_of(id_)]}
+                           'required': q['required'], 'area': q['area']} for q in questions_of(id_)]}
 
 
 def parse_survey_body(body: Any) -> dict:
@@ -776,14 +826,36 @@ def parse_survey_body(body: Any) -> dict:
         issues.append((['closesOn'], 'the closing day must be on or after the opening day'))
     if b['kind'] == Survey.Kind.POLL and (len(b['questions']) != 1 or b['questions'][0]['kind'] not in ('single', 'multi')):
         issues.append((['questions'], 'a poll has exactly one choice question'))
+    if b['kind'] == Survey.Kind.PULSE:
+        # A pulse (EV-21) repeats weekly, each round closing before the next opens, and scores rating questions by area.
+        b['recurrence'] = Survey.Recurrence.WEEKLY
+        if b['closesOn'] > add_ad(b['opensOn'], 6):
+            issues.append((['closesOn'], 'a pulse round lasts at most 7 days, so it closes before the next one opens'))
+        if not any(q['kind'] == 'rating' and q.get('area') for q in b['questions']):
+            issues.append((['questions'], 'a pulse needs at least one rating question with an area'))
+        for i, q in enumerate(b['questions']):
+            if q.get('area') and q['kind'] != 'rating':
+                issues.append((['questions', i, 'area'], 'only a rating question has an area'))
+    else:
+        for q in b['questions']:
+            q['area'] = None
     raise_issues(issues)
     return b
+
+
+def _on_pulse_day(company_id: str, b: dict) -> dict:
+    """A pulse opens on the company's pulse day: the first one on or after the day HR picked, same length."""
+    if b['kind'] != Survey.Kind.PULSE:
+        return b
+    opens = snap_to_weekday(b['opensOn'], pulse_weekday_of(company_id))
+    shift = days_between(b['opensOn'], opens)
+    return {**b, 'opensOn': opens, 'closesOn': add_ad(b['closesOn'], shift)}
 
 
 def _write_questions(survey_id: str, questions: list[dict]) -> None:
     SurveyQuestion.objects.bulk_create([
         SurveyQuestion(survey_id=survey_id, position=i + 1, kind=q['kind'], prompt=q['prompt'], required=q['required'],
-                       options=list(q['options']) if q['kind'] in ('single', 'multi') else [])
+                       options=list(q['options']) if q['kind'] in ('single', 'multi') else [], area=q.get('area'))
         for i, q in enumerate(questions)])
 
 
@@ -796,8 +868,8 @@ def _survey_fields(b: dict) -> dict:
 
 def create_survey(user: AuthUser, body: dict) -> dict:
     _require_hr(user)
-    b = parse_survey_body(body)
     company = company_id_of(user)
+    b = _on_pulse_day(company, parse_survey_body(body))
     if not audience_target_exists(company, b['audienceKind'], b.get('audienceId')):
         raise BadRequestError('pick the branch or department this is for')
     with transaction.atomic():
@@ -826,7 +898,7 @@ def update_survey(user: AuthUser, id_: str, body: dict) -> dict:
             Survey.objects.filter(pk=id_).update(closes_on=b['closesOn'], reminded_at=None)
             audit('update', 'survey', actor_id=user.id, row_id=id_, after=b)
         return {'ok': True}
-    b = parse_survey_body(body)
+    b = _on_pulse_day(company, parse_survey_body(body))
     if not audience_target_exists(company, b['audienceKind'], b.get('audienceId')):
         raise BadRequestError('pick the branch or department this is for')
     with transaction.atomic():
@@ -981,8 +1053,17 @@ def suggest(user: AuthUser, body: dict) -> dict:
     company = company_id_of(user)
     if not suggestion_allowed(user.id):
         raise ConflictError('You have sent several suggestions today. Please try again tomorrow.')
-    # Deliberately no author and no time of day: only the company and the day it arrived.
-    Suggestion.objects.create(company_id=company, category=b['category'], body=b['body'], received_on=npt_today())
+    sender = None
+    if b['named']:
+        # Named feedback (EV-23): only when the company allows it and the employee chose it.
+        if not named_suggestions_on(company):
+            raise BadRequestError('suggestions are anonymous in this company')
+        if not user.employee_id:
+            raise BadRequestError('only an employee can send a suggestion with their name')
+        sender = user.employee_id
+    # Deliberately no author (unless the employee chose to give it) and no time of day: the company and the day it arrived.
+    Suggestion.objects.create(company_id=company, category=b['category'], body=b['body'], received_on=npt_today(),
+                              sender_employee_id=sender)
     return {'ok': True}
 
 
@@ -997,6 +1078,18 @@ def _suggestion_rows(qs, *extra: str, **aliases) -> list[dict]:
     return out
 
 
+_SENDER = {'senderId': F('sender_employee_id'), 'senderName': F('sender_employee__name_en'),
+           'senderCode': F('sender_employee__emp_code')}
+
+
+def _with_sender(rows: list[dict]) -> list[dict]:
+    """HR's rows: the sender of named feedback, None for anonymous (EV-23)."""
+    for r in rows:
+        sid, name, code = r.pop('senderId'), r.pop('senderName'), r.pop('senderCode')
+        r['sender'] = {'id': str(sid), 'name': name, 'empCode': code} if sid else None
+    return rows
+
+
 def public_suggestions(user: AuthUser) -> list[dict]:
     """Answered suggestions HR chose to share with everyone."""
     return _suggestion_rows(Suggestion.objects.for_company(company_id_of(user))
@@ -1009,8 +1102,20 @@ def suggestions_page(user: AuthUser, query: dict | None = None) -> dict:
     _require_hr(user)
     q = validate(ser.SuggestionsQuery, query or {})
     limit, offset = q.get('limit') or 300, q.get('offset') or 0
-    qs = SuggestionFilter({'status': q.get('status')}, queryset=Suggestion.objects.for_company(company_id_of(user))).qs
-    rows = _suggestion_rows(qs.order_by('-received_on', 'status', 'id')[offset:offset + limit], 'status', isPublic=F('is_public'))
+    company = company_id_of(user)
+    qs = SuggestionFilter({'status': q.get('status')}, queryset=Suggestion.objects.for_company(company)).qs
+    # Rigo's Voices filters (EV-23). A branch matches named feedback only: anonymous suggestions keep no branch.
+    if q.get('from'):
+        qs = qs.filter(received_on__gte=q['from'])
+    if q.get('to'):
+        qs = qs.filter(received_on__lte=q['to'])
+    if q.get('responded'):
+        qs = qs.filter(replied_at__isnull=q['responded'] == 'no')
+    if q.get('branchId'):
+        here = current_assignments().filter(in_force=True, branch_id=q['branchId']).values('employee_id')
+        qs = qs.filter(sender_employee_id__in=here)
+    rows = _with_sender(_suggestion_rows(qs.order_by('-received_on', 'status', 'id')[offset:offset + limit], 'status',
+                                         isPublic=F('is_public'), **_SENDER))
     total = qs.count() if (offset or len(rows) == limit) else offset + len(rows)
     return {'suggestions': rows, 'total': total, 'more': offset + len(rows) < total}
 
@@ -1023,8 +1128,8 @@ def get_suggestion(user: AuthUser, id_: str) -> dict:
     """One suggestion of the company, in the list shape (for HR's reply form)."""
     _require_hr(user)
     id_ = parse_uuid(id_)
-    found = _suggestion_rows(Suggestion.objects.for_company(company_id_of(user)).filter(pk=id_), 'status',
-                             isPublic=F('is_public'))
+    found = _with_sender(_suggestion_rows(Suggestion.objects.for_company(company_id_of(user)).filter(pk=id_), 'status',
+                                          isPublic=F('is_public'), **_SENDER))
     if not found:
         raise NotFoundError('suggestion not found')
     return found[0]

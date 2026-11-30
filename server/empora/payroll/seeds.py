@@ -6,6 +6,8 @@ from django.db import transaction
 from django.db.models.functions import Now
 
 from engines.payroll import DEFAULT_COMPONENTS, DEFAULT_RULES, TAX_SCHEDULE_2082, TAX_SCHEDULE_2083
+from engines.payroll.compute import ONE_OFF
+from engines.payroll.defaults import SST_COMPONENT
 
 from empora.db.models import RuleVersion, SalaryComponent, SalaryStructure, SalaryStructureVersion
 from empora.people.labour import SHIPPED as LABOUR_HR_RULES
@@ -119,8 +121,10 @@ def seed_payroll_defaults(company_id: str) -> dict[str, int]:
     missing = [SalaryComponent(company_id=company_id, code=c['code'], name_en=c['nameEn'], name_ne=c.get('nameNe'), type=c['type'],
                                formula=c.get('formula'), condition=c.get('condition'), depends_on_payment_days=c['dependsOnPaymentDays'],
                                taxable=c['taxable'], statutory=bool(c.get('statutory', False)), rounding=c['rounding'],
-                               sort_order=c['sortOrder'], allow_negative=c['code'] in REVERSIBLE)
-               for c in DEFAULT_COMPONENTS if c['code'] not in have]
+                               sort_order=c['sortOrder'], allow_negative=c['code'] in REVERSIBLE,
+                               tax_treatment='one_time' if c['code'] in ONE_OFF else 'regular',
+                               prorate_service=c['dependsOnPaymentDays'])
+               for c in (*DEFAULT_COMPONENTS, SST_COMPONENT) if c['code'] not in have]
     SalaryComponent.objects.bulk_create(missing, ignore_conflicts=True)
     structures = 0
     with transaction.atomic():

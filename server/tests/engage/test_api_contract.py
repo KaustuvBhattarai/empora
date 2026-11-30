@@ -31,7 +31,8 @@ def test_feed_announcements_kudos_reactions_comments_and_acks_shapes(w):
     assert a.status_code == 201 and set(a.json()) == {'id', 'notified'} and isinstance(a.json()['notified'], int)
     aid = a.json()['id']
     values = sita.get('/values').json()
-    assert set(values) == {'values', 'kudosMonthlyLimit'}
+    assert set(values) == {'values', 'kudosMonthlyLimit', 'namedSuggestions', 'pulseWeekday', 'reviewCustomKudos',
+                           'kudosPresets'}
     k = sita.post('/kudos', {'recipientIds': [w.ram_id], 'valueId': values['values'][0]['id'], 'message': 'Thanks a lot'})
     assert k.status_code == 201 and set(k.json()) == {'id'}
     kid = k.json()['id']
@@ -177,7 +178,7 @@ def test_survey_shapes_from_builder_to_results(w):
 
     one = hr.get(f'/surveys/{sid}').json()
     assert set(one) == {'survey', 'answered', 'questions'} and set(one['survey']) == PUBLIC_SURVEY_KEYS
-    assert all(set(q) == {'id', 'kind', 'prompt', 'options', 'required'} for q in one['questions'])
+    assert all(set(q) == {'id', 'kind', 'prompt', 'options', 'required', 'area'} for q in one['questions'])
     assert one['questions'][0]['options'] == [] and one['questions'][2]['options'] == ['A', 'B']
     # editing a draft sends the same full body back
     assert hr.put(f'/surveys/{sid}', {**body, 'title': 'Pulse 2'}).json() == {'ok': True}

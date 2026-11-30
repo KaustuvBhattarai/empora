@@ -21,6 +21,7 @@ export const TYPE_LABEL = {
   profile_change: 'Profile change',
   training_nomination: 'Training',
   tax_declaration: 'Tax savings',
+  donation_entry: 'Donation',
   device_command_request: 'Terminal command',
   attendance_change_request: 'Attendance change',
   ...HR_ACTION_LABEL,
@@ -202,6 +203,18 @@ export function describe(item) {
           .join(', ') || 'Nothing declared';
       d.facts.push(plural(Number(s.proofs ?? 0), 'proof file'));
       d.facts.push('Check the receipts under Payroll, Tax declarations');
+      if (s.note) d.quote = str(s.note);
+      break;
+    }
+    case 'donation_entry': {
+      // An employee's donation for their tax (PP-20).
+      const fy = Number(s.fiscalYearStart);
+      d.title = `Donation to ${str(s.institution)}`;
+      d.when = fmtDateShort(s.date);
+      d.amount = fmtMoney(str(s.amount));
+      d.facts.push(`${str(s.kindLabel)}, FY ${fy}/${String(fy + 1).slice(-2)}`);
+      if (s.receipt) d.facts.push('Receipt attached');
+      else d.notes.push('No receipt attached.');
       if (s.note) d.quote = str(s.note);
       break;
     }

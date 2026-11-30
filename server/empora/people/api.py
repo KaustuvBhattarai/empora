@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from empora.core.api import SameOriginAuthentication
 from empora.files.store import stored_file_response
 
+from . import job_descriptions as jd
 from . import service as svc
 from .serializers import AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, MyTeamQuery, PolicyIn, UnitIn
 
@@ -325,3 +326,63 @@ class CareerCancelView(ApiView):
     def post(self, request, id, event_id):
         svc.cancel_career(request.user, id, event_id)
         return Response(OK)
+
+
+# ---------------------------------------------------------------- job descriptions, KSAs, additional responsibilities (CH-19)
+
+class DesignationJdsView(ApiView):
+    @extend_schema(operation_id='people_designation_jds', responses=dict)
+    def get(self, request, id):
+        return Response(jd.list_jds(request.user, id))
+
+    @extend_schema(operation_id='people_designation_jd_create', request=jd.JdIn, responses={201: dict})
+    def post(self, request, id):
+        return _created(jd.create_jd(request.user, id, request.data))
+
+
+class DesignationJdView(ApiView):
+    @extend_schema(operation_id='people_designation_jd_update', request=jd.JdPatchIn, responses=dict)
+    def patch(self, request, id, jd_id):
+        return Response(jd.update_jd(request.user, id, jd_id, request.data))
+
+    @extend_schema(operation_id='people_designation_jd_delete', responses=dict)
+    def delete(self, request, id, jd_id):
+        return Response(jd.delete_jd(request.user, id, jd_id))
+
+
+class DesignationJdPublishView(ApiView):
+    @extend_schema(operation_id='people_designation_jd_publish', request=jd.PublishIn, responses=dict)
+    def post(self, request, id, jd_id):
+        return Response(jd.publish_jd(request.user, id, jd_id, request.data))
+
+
+class JobView(ApiView):
+    @extend_schema(operation_id='people_job', responses=dict)
+    def get(self, request, id):
+        return Response(jd.job_view(request.user, id))
+
+
+class ResponsibilitiesView(ApiView):
+    @extend_schema(operation_id='people_responsibilities', responses=dict)
+    def get(self, request, id):
+        return Response({'responsibilities': jd.job_view(request.user, id)['responsibilities']})
+
+    @extend_schema(operation_id='people_responsibility_add', request=jd.ResponsibilityIn, responses={201: dict})
+    def post(self, request, id):
+        return _created(jd.add_responsibility(request.user, id, request.data))
+
+
+class ResponsibilityView(ApiView):
+    @extend_schema(operation_id='people_responsibility_update', request=jd.ResponsibilityIn, responses=dict)
+    def patch(self, request, id, rid):
+        return Response(jd.update_responsibility(request.user, id, rid, request.data))
+
+    @extend_schema(operation_id='people_responsibility_delete', responses=dict)
+    def delete(self, request, id, rid):
+        return Response(jd.delete_responsibility(request.user, id, rid))
+
+
+class ResponsibilitySendView(ApiView):
+    @extend_schema(operation_id='people_responsibility_send', request=None, responses=dict)
+    def post(self, request, id, rid):
+        return Response(jd.send_responsibility(request.user, id, rid))

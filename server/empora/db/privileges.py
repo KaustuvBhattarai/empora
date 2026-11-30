@@ -139,6 +139,13 @@ FULL: frozenset[str] = frozenset({
     # System access register (EV-28): systems, roles and access groups HR keeps; access changes are decided by a
     # status change and kept as the change log.
     'access_system', 'access_system_role', 'access_group', 'employee_access',
+    # Rigo parity (PS-4, PR-21, PP-20): festival allowance rules, medical expenses and the credit carried in, and
+    # donations with their review.
+    'festival_rule', 'medical_expense', 'medical_credit_opening', 'donation_entry',
+}) | frozenset({
+    # Job descriptions by version and additional responsibilities (CH-19). A published JD is kept as history by the
+    # service; drafts and draft responsibilities are deleted.
+    'job_description', 'additional_responsibility',
 })
 
 

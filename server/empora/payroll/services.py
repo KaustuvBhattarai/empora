@@ -14,8 +14,9 @@ from django.db.models.functions import Coalesce, Now
 
 from engines.bs_calendar import BsRangeError, ad_to_bs
 from engines.payroll import formula_references, validate_formula
-from engines.payroll.numeric import ENGINE_CONTEXT, D
-from engines.payroll.compute import BUILTIN, ONE_TIME_BUILTIN
+from engines.payroll.numeric import ENGINE_CONTEXT, D, ceil, to_fixed
+from engines.payroll.tax import sst_part
+from engines.payroll.compute import BUILTIN, ONE_OFF, ONE_TIME_BUILTIN
 
 from empora.core.audit import audit
 from empora.core.auth import MODULE_ROLES, AuthUser, assert_manages, assert_not_self, company_id_of, has_module
@@ -42,7 +43,8 @@ from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, Attenda
 from .tax_savings import DECL_COLUMNS, decide_tax_savings, lock_employee, pending_tax_savings, submit_tax_savings, verify
 
 RunType, RunStatus = PayrollRun.RunType, PayrollRun.Status
-ACTIVE_INPUT_TYPES = (SalaryComponent.Type.EARNING, SalaryComponent.Type.DEDUCTION)
+# Deemed (non-cash) heads take a month's amount too: Rigo's variable deemed income (PS-20).
+ACTIVE_INPUT_TYPES = (SalaryComponent.Type.EARNING, SalaryComponent.Type.DEDUCTION, SalaryComponent.Type.DEEMED)
 INPUT_STATUSES = (RunStatus.DRAFT, RunStatus.PREFLIGHT_FAILED, RunStatus.COMPUTED, RunStatus.REVIEWED)
 
 __all__ = ['CODE_RE', 'RUN_TYPES', 'require_payroll', 'list_rules', 'create_rule', 'approve_rule', 'list_components', 'check_formulas',
@@ -199,9 +201,11 @@ def _notify_platform_admins(rid: str, rule_key: str, valid_from, exclude: str | 
 # ---------------------------------------------------------------- components, structures, assignments (plan §9.2)
 
 COMPONENT_FIELDS = ('code', 'company_id', 'name_en', 'name_ne', 'type', 'formula', 'condition', 'depends_on_payment_days', 'taxable',
-                    'statutory', 'rounding', 'sort_order', 'active', 'allow_negative', 'retirement_fund')
+                    'statutory', 'rounding', 'sort_order', 'active', 'allow_negative', 'tax_treatment', 'tax_on_payment',
+                    'prorate_service', 'retirement_fund', 'certificate_group')
 NEGATIVE_ONLY_EARNINGS = 'only earnings can allow negative one-time amounts (a reversal or recovery line)'
-STATUTORY_FUNDS = 'SSF, PF and CIT have their own deposit sheets; mark only another retirement fund'
+TAX_TIMING_EARNINGS = 'only taxable earnings have a tax treatment (One time) or recover their tax in the month paid'
+FUND_DEDUCTIONS = 'only a deduction that is not a statutory line can count toward the retirement deduction (an other fund)'
 
 
 def components(company_id: str):
@@ -264,23 +268,50 @@ def check_formulas(company_id: str, code: str, formula=_MISSING, condition=_MISS
         raise BadRequestError(f"formula refers back to itself: {' → '.join(cycle)}")
 
 
+def proration_warnings(company_id: str, code: str) -> list[str]:
+    """A formula head that is prorated itself and refers to a head already prorated is prorated twice (PS-2): the
+    formula already sees the prorated amount."""
+    heads = {c['code']: c for c in components(company_id).values('code', 'formula', 'depends_on_payment_days', 'prorate_service')}
+    me = heads.get(code)
+    if not me or not me['formula'] or not (me['depends_on_payment_days'] or me['prorate_service']):
+        return []
+    try:
+        refs = formula_references(me['formula'])
+    except Exception:  # noqa: BLE001 - an invalid formula is refused before it is saved
+        return []
+    twice = [r for r in dict.fromkeys(refs) if r in heads and r != code
+             and (heads[r]['depends_on_payment_days'] or heads[r]['prorate_service'])]
+    return [f'{r} is already prorated, so {code} = {me["formula"]} is prorated twice. Turn off proration on {code}, '
+            'or refer to an unprorated head.' for r in twice]
+
+
 @transaction.atomic
 def create_component(user: AuthUser, body: dict) -> dict:
     require_payroll(user)
     b = validate(ComponentIn, body)
     cid = _cid(user)
+    if b['code'] in TAX_ADJUSTMENTS:
+        raise BadRequestError(f"{b['code']} is the tax adjustment input; it cannot be a pay head")
     check_formulas(cid, b['code'], b.get('formula'), b.get('condition'))
     if b.get('allowNegative') and b['type'] != SalaryComponent.Type.EARNING:
         raise BadRequestError(NEGATIVE_ONLY_EARNINGS)
-    if b.get('retirementFund') and b['type'] == SalaryComponent.Type.STATISTICAL:
-        raise BadRequestError('a retirement fund is paid or withheld: choose an earning, deduction or employer contribution')
+    treatment = b.get('taxTreatment') or ('one_time' if b['code'] in ONE_OFF else 'regular')
+    if (b.get('taxTreatment') == 'one_time' or b.get('taxOnPayment')) and not (b['type'] == SalaryComponent.Type.EARNING and b['taxable']):
+        raise BadRequestError(TAX_TIMING_EARNINGS)
+    if b.get('retirementFund') and b['type'] != SalaryComponent.Type.DEDUCTION:
+        raise BadRequestError(FUND_DEDUCTIONS)
+    if b['type'] == SalaryComponent.Type.DEEMED:
+        b['taxable'] = True  # deemed income is always taxable (PS-20)
     SalaryComponent.objects.create(
         company_id=cid, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'), type=b['type'], formula=b.get('formula'),
         condition=b.get('condition'), depends_on_payment_days=b['dependsOnPaymentDays'], taxable=b['taxable'], rounding=b['rounding'],
-        sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')),
-        retirement_fund=bool(b.get('retirementFund')))
+        sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')), tax_treatment=treatment,
+        tax_on_payment=bool(b.get('taxOnPayment')), retirement_fund=bool(b.get('retirementFund')),
+        certificate_group=(b.get('certificateGroup') or '').strip() or None,
+        prorate_service=b['prorateService'] if b.get('prorateService') is not None else b['dependsOnPaymentDays'])
     audit('create', 'salary_component', actor_id=user.id, row_id=b['code'], after=b)
-    return {'code': b['code']}
+    warnings = proration_warnings(cid, b['code'])
+    return {'code': b['code'], **({'warnings': warnings} if warnings else {})}
 
 
 @transaction.atomic
@@ -301,18 +332,30 @@ def update_component(user: AuthUser, code: str, body: dict) -> dict:
     check_formulas(cid, code, b['formula'] if 'formula' in b else _MISSING, b['condition'] if 'condition' in b else _MISSING)
     if b.get('allowNegative') and (cur['statutory'] or cur['type'] != SalaryComponent.Type.EARNING):
         raise BadRequestError(NEGATIVE_ONLY_EARNINGS)
-    if b.get('retirementFund') and cur['statutory']:
-        raise BadRequestError(STATUTORY_FUNDS)
+    # Sending the current value back is fine (the built-in one-off deductions are One time since the migration).
+    taxable = b['taxable'] if b.get('taxable') is not None else cur['taxable']
+    if (((b.get('taxTreatment') == 'one_time' and cur['tax_treatment'] != 'one_time') or (b.get('taxOnPayment') and not cur['tax_on_payment']))
+            and (cur['statutory'] or cur['type'] != SalaryComponent.Type.EARNING or not taxable)):
+        raise BadRequestError(TAX_TIMING_EARNINGS)
+    if b.get('retirementFund') and not cur['retirement_fund'] and (cur['statutory'] or cur['type'] != SalaryComponent.Type.DEDUCTION):
+        raise BadRequestError(FUND_DEDUCTIONS)
+    if (b.get('type') or cur['type']) == SalaryComponent.Type.DEEMED:
+        b['taxable'] = True  # deemed income is always taxable (PS-20)
     changes = {col: b[key] for key, col in (('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('dependsOnPaymentDays', 'depends_on_payment_days'),
                                             ('taxable', 'taxable'), ('rounding', 'rounding'), ('sortOrder', 'sort_order'), ('active', 'active'),
-                                            ('allowNegative', 'allow_negative'), ('retirementFund', 'retirement_fund'))
+                                            ('allowNegative', 'allow_negative'), ('taxTreatment', 'tax_treatment'),
+                                            ('taxOnPayment', 'tax_on_payment'), ('prorateService', 'prorate_service'),
+                                            ('retirementFund', 'retirement_fund'))
                if b.get(key) is not None}
+    if 'certificateGroup' in b:
+        changes['certificate_group'] = (b['certificateGroup'] or '').strip() or None
     # formula and condition may be cleared (null); the others keep their value when left out.
     changes.update({k: b[k] for k in ('formula', 'condition') if k in b})
     if changes:
         found.update(**changes)
     audit('update', 'salary_component', actor_id=user.id, row_id=code, before=strs(dict(cur), 'company_id'), after=b)
-    return {'ok': True}
+    warnings = proration_warnings(cid, code)
+    return {'ok': True, **({'warnings': warnings} if warnings else {})}
 
 
 def structures(company_id: str):
@@ -536,14 +579,15 @@ def apply_salary_request(*, company_id: str, employee_id: str, value: dict, acto
 
 DECL_ROW_FIELDS = ('id', 'employee_id', 'fiscal_year_start', 'life_premium', 'health_premium', 'cit_monthly', 'medical_cost',
                    'other_retirement_annual', 'status', 'verified_by_id', 'verified_at', 'updated_at', 'donation', 'cit_from_month',
-                   'cit_prev_monthly')
+                   'cit_prev_monthly', 'external_cit')
 
 
 def _decl_row(r: dict | None) -> dict | None:
     if not r:
         return None
     r = strs(column_row(TaxDeclaration, r), 'id', 'employee_id', 'verified_by')
-    for k in ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly'):
+    for k in ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly',
+              'external_cit'):
         if r.get(k) is not None:
             r[k] = str(r[k])
     return r
@@ -566,7 +610,8 @@ def get_declaration(user: AuthUser, query: dict) -> dict:
     d = _decl_row(TaxDeclaration.objects.for_company(cid).filter(employee_id=employee_id, fiscal_year_start=qy['fiscalYearStart'])
                   .values(*DECL_ROW_FIELDS).first())
     pending = pending_tax_savings(employee_id, qy['fiscalYearStart']) if d or _employee_in(cid, employee_id) else None
-    return {'declaration': d, 'pending': pending}
+    from .donations import limits
+    return {'declaration': d, 'pending': pending, 'limits': limits(qy['fiscalYearStart'])}
 
 
 def put_declaration(user: AuthUser, body: dict) -> dict:
@@ -589,6 +634,8 @@ def put_declaration(user: AuthUser, body: dict) -> dict:
             req = submit_tax_savings(user, cid, employee_id, fy, values)
         return {'ok': True, 'requestId': req['id'], 'status': 'pending'}
     columns = {DECL_COLUMNS[k]: v for k, v in values.items()}
+    if b.get('externalCit') is not None:
+        columns['external_cit'] = b['externalCit']
     with transaction.atomic():
         if b['submit']:
             verify(employee_id, fy, columns, user.id)
@@ -739,7 +786,8 @@ def create_run(user: AuthUser, body: dict) -> dict:
         if b['runType'] == RunType.ARREARS and ref['run_type'] not in svc.ARREARS_SOURCES:
             raise BadRequestError('arrears can only correct a locked regular or final settlement run')
     params = {**({'employeeIds': emp_ids} if emp_ids is not None else {}), **({'noticePay': b['noticePay']} if b.get('noticePay') else {}),
-              **({'referencesRunIds': list(dict.fromkeys(refs))} if b.get('referencesRunIds') else {})}
+              **({'referencesRunIds': list(dict.fromkeys(refs))} if b.get('referencesRunIds') else {}),
+              **({'taxRecovery': b['taxRecovery']} if b.get('taxRecovery') else {})}
     r = PayrollRun.objects.create(company_id=cid, period_id=p['id'], run_type=b['runType'], references_run_id=refs[0] if refs else None,
                                   params=params, notes=b.get('notes'), maker_id=user.id)
     audit('create', 'payroll_run', actor_id=user.id, row_id=str(r.pk), after=b)
@@ -756,7 +804,8 @@ def create_bonus_run(user: AuthUser, body: dict) -> dict:
                         runType=RunType.BONUS)
     alloc = svc.bonus_allocation(cid, b['fiscalYearStart'], b['netProfit'])
     params = {'fiscalYearStart': b['fiscalYearStart'], 'netProfit': b['netProfit'], 'pool': alloc['pool'], 'bonusByEmployee': alloc['byEmployee'],
-              'detail': alloc['detail'], 'employeeIds': list(alloc['byEmployee'])}
+              'detail': alloc['detail'], 'employeeIds': list(alloc['byEmployee']),
+              **({'taxRecovery': b['taxRecovery']} if b.get('taxRecovery') else {})}
     r = PayrollRun.objects.create(company_id=cid, period_id=p['id'], run_type=RunType.BONUS, params=params, maker_id=user.id)
     audit('create', 'payroll_run', actor_id=user.id, row_id=str(r.pk), after={'runType': 'bonus', 'pool': alloc['pool']})
     return {'id': str(r.pk), 'pool': alloc['pool'], 'allocation': alloc['detail']}
@@ -928,6 +977,8 @@ def add_inputs(user: AuthUser, id_: str, body: dict) -> dict:
         raise ConflictError(f"run is {run['status']}; inputs can no longer change")
     b = plain(validate(InputsIn, body))
     reversible = _check_input_amounts(cid, b['inputs'])
+    if any(i['componentCode'] in TAX_ADJUSTMENTS and not (i.get('note') or '').strip() for i in b['inputs']):
+        raise BadRequestError('a tax adjustment needs a reason in its note')
     # A run scoped to named employees only pays them; an input for anyone else would be silently dropped.
     scoped_ids = run['params'].get('employeeIds')
     scoped = set(str(e) for e in scoped_ids) if isinstance(scoped_ids, list) else None
@@ -958,10 +1009,16 @@ def add_inputs(user: AuthUser, id_: str, body: dict) -> dict:
     return {'added': added}
 
 
+# Rigo's Tax Adjustment (PP-12): signed amounts added to this month's income tax (TDS_ADJ) and social security tax
+# (SST_ADJ) after they are worked out. They are inputs, not heads, and each needs a reason.
+TAX_ADJUSTMENTS = ('TDS_ADJ', 'SST_ADJ')
+
+
 def _check_input_amounts(cid: str, lines: list[dict]) -> set[str]:
     """Known active earning/deduction codes; a non-zero amount, negative only on an earning that allows reversals.
     Returns the codes that allow negative amounts."""
     rows = dict(components(cid).filter(active=True, type__in=ACTIVE_INPUT_TYPES).values_list('code', 'allow_negative'))
+    rows.update({c: True for c in TAX_ADJUSTMENTS})
     reversible = {c for c, neg in rows.items() if neg}
     unknown = [c for c in dict.fromkeys(i['componentCode'] for i in lines) if c not in rows]
     if unknown:
@@ -1006,7 +1063,9 @@ def _check_input_heads(cid: str, run: dict, lines: list[dict]) -> None:
             if sv not in heads:
                 heads[sv] = {c['code']: c for c in svc.components_for(cid, sv)}
             head = heads[sv].get(code)
-            if head is None:
+            if code in TAX_ADJUSTMENTS:
+                pass
+            elif head is None:
                 reason = "not in this employee's salary structure"
             elif head['formula']:
                 reason = 'worked out by a formula, so a one-time amount would be ignored'
@@ -1038,7 +1097,7 @@ def input_heads(user: AuthUser, id_: str, employee_id: str | None) -> dict:
     heads = svc.components_for(cid, str(emp['assignment']['structure_version_id']))
     codes = [h['code'] for h in sorted(heads, key=lambda h: (h['sortOrder'], h['code']))
              if h['type'] in ACTIVE_INPUT_TYPES and not h['formula'] and h['code'] not in IGNORES_INPUTS]
-    return {'codes': codes, 'reason': None}
+    return {'codes': [*codes, *TAX_ADJUSTMENTS], 'reason': None}
 
 
 INPUT_FIELDS = ('id', 'employee_id', 'component_code', 'amount', 'note')
@@ -1097,6 +1156,45 @@ def delete_input(user: AuthUser, id_: str, input_id: str) -> dict:
         audit('inputs', 'payroll_run', actor_id=user.id, row_id=run['id'], before={'input': {**cur, 'amount': str(cur['amount'])}},
               after={'deleted': cur['id']})
     return {'ok': True}
+
+
+def run_tax(user: AuthUser, id_: str) -> dict:
+    """Rigo's Tax Adjustment step (PP-12): per payslip of the run, the SST and TDS worked out, the adjustments and the
+    tax withheld."""
+    run = get_input_run(user, id_)
+    rows = []
+    with localcontext(ENGINE_CONTEXT):
+        for s in (Payslip.objects.for_company(_cid(user)).filter(run_id=run['id']).order_by('employee__emp_code')
+                  .values('employee_id', 'tds', tax=F('inputs_snapshot__result__tax'), emp_code=F('employee__emp_code'),
+                          name_en=F('employee__name_en'))):
+            t = s['tax'] or {}
+            sst = sst_part(s['tds'], t)
+            split = 'calculatedIncomeTax' in t
+            rows.append({'employeeId': str(s['employee_id']), 'empCode': s['emp_code'], 'name': s['name_en'],
+                         'sst': t.get('calculatedSst') or to_fixed(sst, 2),
+                         'tds': t.get('calculatedIncomeTax') if split else t.get('calculatedTds') or to_fixed(D(s['tds']) - sst, 2),
+                         'sstAdjustment': t.get('sstAdjustment') or '0.00', 'tdsAdjustment': t.get('tdsAdjustment') or '0.00',
+                         'adjustedSst': to_fixed(sst, 2), 'adjustedTds': to_fixed(D(s['tds']) - sst, 2),
+                         'adjusted': 'calculatedTds' in t})
+    return {'rows': rows}
+
+
+def remove_tax_adjustments(user: AuthUser, id_: str) -> dict:
+    """Rigo's 'Delete Everyone's Tax Adjustment': every TDS_ADJ and SST_ADJ input of the run (audited). Recalculate
+    the run to restore the calculated tax."""
+    run = get_input_run(user, id_)
+    cid = _cid(user)
+    if run['status'] not in INPUT_STATUSES:
+        raise ConflictError(f"run is {run['status']}; inputs can no longer change")
+    with transaction.atomic():
+        found = PayrollInput.objects.for_company(cid).filter(run_id=run['id'], component_code__in=TAX_ADJUSTMENTS)
+        removed = [{**strs(r, 'id', 'employee_id'), 'amount': str(r['amount'])} for r in found.values(*INPUT_FIELDS)]
+        found.delete()
+        if removed:
+            _inputs_changed(cid, run)
+            audit('inputs', 'payroll_run', actor_id=user.id, row_id=run['id'], before={'taxAdjustments': removed},
+                  after={'deleted': len(removed)})
+    return {'removed': len(removed)}
 
 
 def list_inputs(user: AuthUser, id_: str) -> dict:

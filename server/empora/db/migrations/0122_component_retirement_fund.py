@@ -4,10 +4,10 @@ Custom retirement funds (docs/rigo-parity/09-payroll-reports.md PR-22; the flag 
 CIT. The Custom Retirement Fund report and the Other Fund sheet of Retirement Fund Deposit read those heads' payslip
 lines. Off for every existing head, so nothing changes until HR turns it on.
 
-The payroll-tax work (its 0096) adds the same column: this one adds it only if it is missing, and going back leaves
-it in place, so neither migration drops the other's column.
+The payroll-tax work's 0096_retirement_options adds the same column and the model field, so this migration runs after
+it, adds the column only if it is missing and changes no model state; going back leaves it in place for 0096.
 """
-from django.db import migrations, models
+from django.db import migrations
 
 FORWARD = r"""
 ALTER TABLE public.salary_component ADD COLUMN IF NOT EXISTS retirement_fund boolean NOT NULL DEFAULT false;
@@ -21,13 +21,9 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('empora', '0121_etds_codes_rule_proposed'),
+        ('empora', '0096_retirement_options'),
     ]
 
     operations = [
-        migrations.SeparateDatabaseAndState(
-            database_operations=[migrations.RunSQL(FORWARD, REVERSE)],
-            state_operations=[
-                migrations.AddField(model_name='salarycomponent', name='retirement_fund', field=models.BooleanField(db_default=False)),
-            ],
-        ),
+        migrations.RunSQL(FORWARD, REVERSE),
     ]

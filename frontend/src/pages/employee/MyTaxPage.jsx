@@ -11,8 +11,10 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, NPT_OFFSET_MIN, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { donationHint, medicalHint } from '../../lib/taxHints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { OptimumCitCard } from '../payroll/compliance/OptimumCitCard';
+import { MyDonations } from './MyDonations';
 
 const EMPTY = { lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0 };
 const toValues = (f) => ({
@@ -244,8 +246,8 @@ export default function MyTaxPage() {
           {n('healthPremium', 'Health insurance premium', 'Deductible up to NPR 20,000 a year')}
           {n('citMonthly', 'Extra CIT contribution (monthly)', 'Counts toward the retirement limit with SSF/PF')}
           {n('otherRetirementAnnual', 'Other approved retirement fund (yearly)', 'Shares the retirement limit')}
-          {n('medicalCost', 'Medical costs (yearly)', '15% tax credit, up to NPR 1,500')}
-          {n('donation', 'Donations (yearly)', 'To organisations approved by the tax office; up to NPR 1,00,000 or 5% of taxable income')}
+          {n('medicalCost', 'Medical costs (yearly)', medicalHint(q.data?.limits))}
+          {n('donation', 'Donations (yearly)', `To organisations approved by the tax office. ${donationHint(q.data?.limits)}`)}
         </SimpleGrid>
         {prop && changed ? (
           <Text size="sm" mt="md">
@@ -301,6 +303,8 @@ export default function MyTaxPage() {
           </Button>
         </Group>
       </Paper>
+
+      <MyDonations fy={fy} />
 
       <div>
         <SectionTitle>History</SectionTitle>
@@ -412,6 +416,18 @@ function TaxBreakdown({ cur, prop, focus }) {
       cur: cur.annualTax,
       prop: prop?.annualTax,
     },
+    ...(cur.annualSst !== undefined
+      ? [
+          {
+            key: 'annual-sst',
+            label: 'of which social security tax (SST)',
+            note: 'The 1% band. SSF contributors do not pay it.',
+            cur: cur.annualSst,
+            prop: prop?.annualSst,
+          },
+          { key: 'annual-income-tax', label: 'of which income tax', cur: cur.annualIncomeTax, prop: prop?.annualIncomeTax },
+        ]
+      : []),
     {
       key: 'month',
       label: 'Tax this month',
@@ -421,6 +437,17 @@ function TaxBreakdown({ cur, prop, focus }) {
       cur: cur.tdsThisMonth,
       prop: prop?.tdsThisMonth,
     },
+    ...(cur.sstThisMonth !== undefined
+      ? [
+          { key: 'month-sst', label: 'of which SST', cur: cur.sstThisMonth, prop: prop?.sstThisMonth },
+          {
+            key: 'month-income-tax',
+            label: 'of which income tax',
+            cur: cur.incomeTaxThisMonth,
+            prop: prop?.incomeTaxThisMonth,
+          },
+        ]
+      : []),
   ];
   // "With your new figures" is the monthly tax with the proposed declaration.
   const highlighted = focus === 'after' ? 'month' : focus;

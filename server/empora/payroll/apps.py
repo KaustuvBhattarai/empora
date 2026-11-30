@@ -7,8 +7,10 @@ class PayrollConfig(AppConfig):
 
     def ready(self):
         # Tax savings requests are approved through the workflow engine (tax-savings.ts registerHandler/registerSummary).
+        from empora.workflow.cards import register_card
         from empora.workflow.service import register_handler, register_summariser
 
+        from .donations import apply_donation_decision, donation_card, donation_summary
         from .tax_savings import apply_tax_declaration_decision, tax_declaration_summary
         register_handler('tax_declaration', apply_tax_declaration_decision)
         register_summariser('tax_declaration', tax_declaration_summary)
@@ -19,3 +21,7 @@ class PayrollConfig(AppConfig):
         register_pay_batches()
         from .advances import register as register_advances
         register_advances()
+        # Donations an employee sends (PP-20): HR's step unless the company sets a flow for them.
+        register_handler('donation_entry', apply_donation_decision)
+        register_summariser('donation_entry', donation_summary)
+        register_card('donation_entry', donation_card)

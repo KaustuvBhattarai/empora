@@ -149,6 +149,13 @@ class EngageReaction(models.Model):
 class EngageSetting(models.Model):
     company = models.OneToOneField('empora.Company', models.DO_NOTHING, related_name='engage_setting', primary_key=True)
     kudos_monthly_limit = models.SmallIntegerField(blank=True, null=True)
+    # Employees may send a suggestion with their name (EV-23); off until HR switches it on.
+    named_suggestions = models.BooleanField(db_default=False)
+    # The weekday pulse rounds open on (ISO: 1 Monday to 7 Sunday; Rigo's Pulse Survey Options, Monday by default).
+    pulse_weekday = models.SmallIntegerField(db_default=1)
+    # Kudos whose message is not a preset wait for HR (EV-22, Rigo's Pending Review); off until HR switches it on.
+    review_custom_kudos = models.BooleanField(db_default=False)
+    kudos_presets = ArrayField(models.TextField(), db_default=[])
     updated_at = models.DateTimeField(db_default=Now())
 
     company_scope = 'company'
@@ -183,6 +190,11 @@ class EngageValue(models.Model):
 
 
 class Kudos(models.Model):
+    class Status(models.TextChoices):
+        PUBLISHED = 'published', 'Published'
+        # A custom message waiting for HR while "review custom kudos" is on (EV-22).
+        PENDING = 'pending', 'Pending'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='kudoses')
     giver = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='kudoses_as_giver')
@@ -191,6 +203,9 @@ class Kudos(models.Model):
     message = models.TextField()
     created_at = models.DateTimeField(db_default=Now())
     deleted_at = models.DateTimeField(blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='published')
+    published_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='published_by', blank=True, null=True)
+    published_at = models.DateTimeField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -242,6 +257,8 @@ class Suggestion(models.Model):
     is_public = models.BooleanField(db_default=False)
     replied_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='suggestions_as_replied_by', db_column='replied_by', blank=True, null=True)
     replied_at = models.DateTimeField(blank=True, null=True)
+    # Only when the employee chose to send it with their name (EV-23) and the company allows it; otherwise null.
+    sender_employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='suggestions_sent', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -262,6 +279,8 @@ class Survey(models.Model):
     class Kind(models.TextChoices):
         SURVEY = 'survey', 'Survey'
         POLL = 'poll', 'Poll'
+        # Weekly prompts on the company's pulse day, rating questions tagged by area (EV-21).
+        PULSE = 'pulse', 'Pulse'
 
     class Recurrence(models.TextChoices):
         NONE = 'none', 'None'
@@ -339,6 +358,9 @@ class SurveyQuestion(models.Model):
     prompt = models.TextField()
     options = models.JSONField(db_default=[])
     required = models.BooleanField(db_default=True)
+    # A pulse question's area (EV-21): happiness, satisfaction, wellness, manager, peers, recognition, growth, alignment,
+    # feedback or ambassadorship. Null on other surveys.
+    area = models.TextField(blank=True, null=True)
 
     company_scope = 'survey__company'
     objects = CompanyQuerySet.as_manager()

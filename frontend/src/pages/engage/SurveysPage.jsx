@@ -95,7 +95,7 @@ export default function SurveysPage() {
                     <Stack gap={6} h="100%" justify="space-between">
                       <div>
                         <Group gap={6} mb={4}>
-                          <CategoryBadge size="xs">{s.kind === 'poll' ? 'Poll' : 'Survey'}</CategoryBadge>
+                          <CategoryBadge size="xs">{s.kind === 'poll' ? 'Poll' : s.kind === 'pulse' ? 'Pulse' : 'Survey'}</CategoryBadge>
                           {s.anonymous ? (
                             <CategoryBadge size="xs" icon={<IconLock size={10} />}>
                               Anonymous
@@ -157,7 +157,7 @@ export default function SurveysPage() {
                         {s.title}
                       </Text>
                       <Text size="xs" c="dimmed">
-                        {s.kind === 'poll' ? 'Poll' : 'Survey'}
+                        {s.kind === 'poll' ? 'Poll' : s.kind === 'pulse' ? 'Pulse' : 'Survey'}
                         {s.anonymous ? ' · anonymous' : ''}
                         {REPEAT[s.recurrence] ? ` · ${REPEAT[s.recurrence]}` : ''}
                       </Text>

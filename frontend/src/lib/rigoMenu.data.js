@@ -205,7 +205,7 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Employee Engagement Summary",
-                "plan": "EV-21",
+                "to": "/engage/pulse",
                 "desc": "Engagement index, favourable score and satisfaction from pulse answers.",
                 "keywords": [
                   "engagement",
@@ -214,7 +214,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Engagement Index",
-                "plan": "EV-21",
+                "to": "/engage/pulse",
                 "desc": "Each employee's pulse prompts, responses and skips.",
                 "keywords": [
                   "engagement index"
@@ -222,15 +222,15 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Survey Response",
-                "to": "/engage/surveys",
-                "desc": "Survey results by question with a department breakdown.",
+                "to": "/engage/pulse",
+                "desc": "Pulse results by area: responses, average score and index.",
                 "keywords": [
                   "survey results"
                 ]
               },
               {
                 "label": "Red Flag",
-                "plan": "EV-21",
+                "to": "/engage/pulse",
                 "desc": "Employees at risk of turnover, burnout or isolation from pulse answers.",
                 "keywords": [
                   "risk",
@@ -360,8 +360,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Appreciations (Vibes)",
-                "to": "/engage?filter=kudos",
-                "desc": "Appreciations employees give each other, with a monthly leaderboard.",
+                "to": "/engage/recognition",
+                "desc": "Top rank of appreciations by period and value, trending, legends and each person's view.",
                 "keywords": [
                   "kudos",
                   "appreciation"
@@ -369,8 +369,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Appreciation Feeds",
-                "to": "/engage?filter=kudos",
-                "desc": "The feed of appreciations posted in the company.",
+                "to": "/engage/recognition?tab=feed",
+                "desc": "The feed of appreciations with filters, and custom kudos pending review.",
                 "keywords": [
                   "kudos feed"
                 ]
@@ -1453,8 +1453,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Deemed Income Import",
-                "plan": "PS-20",
-                "desc": "Import non-cash income such as loan benefit or housing, taxed but not paid.",
+                "to": "/payroll",
+                "desc": "Import non-cash income such as loan benefit or housing, taxed but not paid (a run's Inputs step).",
                 "keywords": [
                   "deemed income",
                   "non-cash"
@@ -1615,7 +1615,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Fixed Tax Employees",
-                "plan": "PS-6",
+                "to": "/payroll/reports#fixed-tax",
                 "desc": "Employees taxed at a flat rate instead of the slabs.",
                 "keywords": [
                   "flat tax"
@@ -1623,7 +1623,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Festival Bonus Estimation",
-                "plan": "PS-4",
+                "to": "/payroll/festival",
                 "desc": "Estimate each employee's festival allowance from service and eligibility.",
                 "keywords": [
                   "dashain",
@@ -1859,7 +1859,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Tax Summary",
-                "plan": "PR-14",
+                "to": "/payroll/reports#employee-tax",
                 "desc": "One employee's tax working for a month: incomes, deductions, slabs and tax.",
                 "keywords": [
                   "tax working"
@@ -1875,7 +1875,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Annual Tax Details",
-                "plan": "PR-14",
+                "to": "/payroll/reports#employee-tax",
                 "desc": "One employee's tax working month by month for a fiscal year.",
                 "keywords": [
                   "annual tax details"
@@ -2075,7 +2075,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Tax Certificate Income Groups",
-                "plan": "PS-22",
+                "to": "/payroll/structures",
                 "desc": "How income heads are grouped on the tax certificate.",
                 "keywords": [
                   "certificate groups"

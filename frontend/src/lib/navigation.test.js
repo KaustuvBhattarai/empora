@@ -172,6 +172,7 @@ describe('visibleNav per role', () => {
     expect(p.payroll).toHaveLength(14); // the Overview first, Pay changes; includes Employees without a shift (SEC-C-05), labour cost by cost centre, the salary journal, Salary attendance and bank transfers
     expect(p['payroll-setup']).toEqual([
       '/payroll/structures',
+      '/payroll/festival',
       '/payroll/allowances',
       '/payroll/opening-balances',
       '/payroll/rules',

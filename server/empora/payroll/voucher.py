@@ -403,17 +403,10 @@ class JournalQueryIn(serializers.Serializer):
 
 
 def _sst_of(tds_amount, result: dict | None):
-    """The SST part of a payslip's TDS, from its own tax computation: the 1% band's share of the tax before the
-    female rebate and medical credit (which lower every band alike), never more than the TDS itself."""
-    from engines.payroll.numeric import to_dp
-    tax = (result or {}).get('tax') or {}
-    tds = D(tds_amount)
-    bands = tax.get('bands') or []
-    first = bands[0] if bands else None
-    gross = D(tax.get('grossTax') or 0)
-    if not first or first.get('waived') or first.get('rate') != '0.01' or not gross > 0 or not tds > 0:
-        return D(0)
-    return min(tds, to_dp(tds * D(first['tax']) / gross, 2))
+    """The SST part of a payslip's single TDS line (PR-2, engines.payroll.tax.sst_part): what the payslip recorded as
+    withheld, else the 1% band's share of the tax before the female rebate and medical credit, never more than the TDS."""
+    from engines.payroll.tax import sst_part
+    return sst_part(tds_amount, (result or {}).get('tax'))
 
 
 def _runs(company_id: str, qy: dict) -> list[dict]:
@@ -472,8 +465,8 @@ def build_journal(company_id: str, qy: dict, *, full_accounts: bool = False) -> 
         return pop == 'all' or (pop == 'retired') == left
     slips = [s for s in slips if keep(s)]
     by_slip = {str(s['id']): s for s in slips}
-    lines = (PayslipLine.objects.for_company(company_id).filter(payslip_id__in=list(by_slip), type__in=LINE_TYPES)
-             .values('payslip_id', 'component_code', 'type', 'name_en', 'amount', 'sort_order'))
+    lines = list(PayslipLine.objects.for_company(company_id).filter(payslip_id__in=list(by_slip), type__in=LINE_TYPES)
+                 .values('payslip_id', 'component_code', 'type', 'name_en', 'amount', 'sort_order'))
     accounts = {str(a['id']): a for a in GlAccount.objects.for_company(company_id).values(*ACCOUNT_FIELDS)}
     mapping = {h: str(a) for h, a in GlMapping.objects.for_company(company_id).values_list('head', 'account_id')}
     names = {h['head']: h['name'] for h in heads(company_id)}
@@ -500,6 +493,7 @@ def build_journal(company_id: str, qy: dict, *, full_accounts: bool = False) -> 
             totals[(acc, *key)] = totals[(acc, *key)] + amount
             head_order[acc] = min(head_order.get(acc, 10 ** 6), order.get(head, 10 ** 5))
 
+        with_sst = {str(ln['payslip_id']) for ln in lines if ln['component_code'] == SST}
         for ln in lines:
             s = by_slip[str(ln['payslip_id'])]
             amt, code = D(ln['amount']), ln['component_code']
@@ -509,7 +503,8 @@ def build_journal(company_id: str, qy: dict, *, full_accounts: bool = False) -> 
                 post(s, code, amt, ln['name_en'])
                 post(s, code + PAYABLE, -amt, f"{ln['name_en']}: payable")
             elif code == 'TDS':
-                sst = _sst_of(amt, s['result'])
+                # A payslip with its own SST line (PR-2) has only income tax on the TDS line.
+                sst = D(0) if str(ln['payslip_id']) in with_sst else _sst_of(amt, s['result'])
                 post(s, SST, -sst)
                 post(s, 'TDS', -(amt - sst), ln['name_en'])
             else:

@@ -28,20 +28,21 @@ from dataclasses import dataclass, field
 from django.db import models
 from psycopg.types.range import Range
 
-from empora.db.models import (AnnouncementAck, AppUser, AssetAssignment, BranchDeviceUser, CareerEvent, Company,
+from empora.db.models import (AdditionalResponsibility, AnnouncementAck, AppUser, AssetAssignment, BranchDeviceUser, CareerEvent, Company,
                               CompanyMembership, CrewMember, DeviceUserMap, DisciplinaryCase, Employee,
-                              EmployeeAssignment, EmployeeBadge, EmployeeConfirmation, EmployeeDocument,
+                              DonationEntry, EmployeeAssignment, EmployeeBadge, EmployeeConfirmation, EmployeeDocument,
                               EmployeeExit, EmployeeFieldHistory, EmployeeTempAssignment, EngageComment, EngagePref,
                               EngageReaction, ExpenseClaim, ExpensePayout, FieldVisit, Grievance, GroupMember,
                               HelpdeskTicket, HiringApplication, HolidayAdjustment, HolidayElection, IssuedLetter,
                               KioskCredential, Kudos, KudosRecipient, KyeResponse, LatePenalty, LetterRequest,
-                              LifecycleCase, LifecycleTask, Loan, LocationAssignment, EmployeeLedgerCode, LrnEnrollment, OtSlip,
+                              LifecycleCase, LifecycleTask, Loan, LocationAssignment, EmployeeLedgerCode, LrnEnrollment, MedicalCreditOpening,
+                              MedicalExpense, OtSlip,
                               PasswordResetToken, PayrollHold, PayrollInput, PayrollOpeningBalance, PayStop, Payslip,
                               PayslipLine, PerfFeedback,
                               PerfGoal, PerfOneOnOne, PerfOneOnOneItem, PerfReview, PolicyAck, PolicyNudge,
                               ProbationReview, ProfileChangeRequest, PunchPhoto, PunchQuarantine, RegisteredDevice,
                               Roster, SalaryAssignment, SalaryAssignmentHistory, SalaryAssignmentLine, Session, ShiftAssignment, ShiftSwap,
-                              SignInPin,
+                              SignInPin, Suggestion,
                               SurveyResponse, TaxDeclaration, TaxDeclarationRequest, TimeEntry, Timesheet,
                               TimeProjectMember, TravelRequest, TravelSettlement, WorkBreak, WorkflowInstance)
 
@@ -164,12 +165,21 @@ SECTIONS: tuple[Section, ...] = (
     S('ledgerCodes', EmployeeLedgerCode, 'employee'),           # the person's sub-ledger code in the salary voucher
     S('taxDeclarations', TaxDeclaration, 'employee'),
     S('taxDeclarationRequests', TaxDeclarationRequest, 'employee'),
+    # Tax credits and reliefs: medical expenses with the credit carried forward, and donations with HR's decision.
+    S('medicalExpenses', MedicalExpense, 'employee', exclude=('created_by',)),
+    S('medicalCreditOpenings', MedicalCreditOpening, 'employee', exclude=('updated_by',)),
+    S('donations', DonationEntry, 'employee', exclude=('requested_by',)),
     S('expenseClaims', ExpenseClaim, 'employee'),
     S('expensePayouts', ExpensePayout, 'employee'),
     S('travelRequests', TravelRequest, 'employee'),
     S('travelSettlements', TravelSettlement, 'employee'),
     # Performance, learning, relations, engagement
     S('goals', PerfGoal, 'employee'),
+    # Additional responsibilities sent to the employee; a draft is HR's until it is sent.
+    S('additionalResponsibilities', AdditionalResponsibility, 'employee', where={'status': 'sent'}),
+    # Suggestions sent with the person's name (an anonymous one keeps no sender and is not theirs to find).
+    S('suggestionsSent', Suggestion, 'sender_employee',
+      fields=('category', 'body', 'received_on', 'status', 'reply', 'replied_at')),
     S('oneOnOnes', PerfOneOnOne, 'employee', exclude=('manager_private_notes',)),
     S('oneOnOneItems', PerfOneOnOneItem, 'owner_employee'),
     S('reviews', PerfReview, 'employee', exclude=('calibration_reason',), post=_released_only),

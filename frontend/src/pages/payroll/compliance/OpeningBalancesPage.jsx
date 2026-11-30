@@ -13,7 +13,7 @@ import {
   TextInput,
   Tooltip,
 } from '@mantine/core';
-import { IconPencil, IconPlus, IconTrash, IconUpload } from '@tabler/icons-react';
+import { IconDownload, IconPencil, IconPlus, IconTrash, IconUpload } from '@tabler/icons-react';
 import { useState } from 'react';
 import { compliance } from '../../../api/compliance';
 import { ApiError } from '../../../api/client';
@@ -30,8 +30,15 @@ const empty = (fy) => ({
   employeeId: '',
   fiscalYearStart: fy,
   gross: '0',
-  taxable: '0',
+  grossIncludesEmployer: false,
+  taxable: null,
   tdsPaid: '0',
+  sstPaid: '0',
+  ssfDeduction: '0',
+  pfDeduction: '0',
+  citDeduction: '0',
+  otherRfDeduction: '0',
+  remoteAreaDeduction: '0',
   retirementEmployee: '0',
   retirementEmployer: '0',
   festivalPaid: false,
@@ -39,15 +46,22 @@ const empty = (fy) => ({
   source: 'previous_employer',
   note: null,
 });
+// Rigo's columns first (its Download imports as it is; give the fiscal year above when the file has none), then Empora's.
 const TEMPLATE =
-  'emp_code,fiscal_year_start,gross,taxable,tds_paid,retirement_employee,retirement_employer,festival_paid,months,source,note\n';
+  'emp_code,fiscal_year_start,gross,gross_includes_employer,ssf,pf,cit,other_rf,remote_area,sst_paid,tds_paid,festival_paid,months,source,note\n';
 
 /** HR: income and tax a person had this fiscal year before Empora paid them, so the yearly tax is projected correctly. */
 export default function OpeningBalancesPage() {
   const bs = safeAdToBs(todayNpt());
   const curFy = bs ? (bs.month >= 4 ? bs.year : bs.year - 1) : 2083;
   const [fy, setFy] = useState(curFy);
-  const q = useQuery(() => compliance.openings(fy), [fy]);
+  const [search, setSearch] = useState('');
+  const [branch, setBranch] = useState(null);
+  const [dept, setDept] = useState(null);
+  const q = useQuery(() => compliance.openings(fy, search.trim()), [fy, search]);
+  const all = q.data?.balances ?? [];
+  const rows = all.filter((r) => (!branch || r.branch === branch) && (!dept || r.department === dept));
+  const choices = (k) => [...new Set(all.map((r) => r[k]).filter(Boolean))].sort();
   const [form, setForm] = useState(null);
   const [del, setDel] = useState(null);
   const [csvOpen, setCsvOpen] = useState(false);
@@ -73,7 +87,7 @@ export default function OpeningBalancesPage() {
     setBusy(true);
     setCsvErrors([]);
     try {
-      const r = await compliance.importOpenings(csv);
+      const r = await compliance.importOpenings(csv, fy);
       toast.ok(`${r.imported} opening balance${r.imported === 1 ? '' : 's'} imported.`);
       setCsvOpen(false);
       setCsv('');
@@ -122,6 +136,13 @@ export default function OpeningBalancesPage() {
             />
             <Button
               variant="default"
+              leftSection={<IconDownload size={16} stroke={1.6} />}
+              onClick={() => compliance.openingsCsv(fy).catch((e) => toast.err(e))}
+            >
+              Download
+            </Button>
+            <Button
+              variant="default"
               leftSection={<IconUpload size={16} stroke={1.6} />}
               onClick={() => {
                 setCsv(TEMPLATE);
@@ -137,8 +158,13 @@ export default function OpeningBalancesPage() {
           </>
         }
       />
+      <Group gap="sm" wrap="wrap" align="flex-end">
+        <TextInput label="Employee" placeholder="Name or code" value={search} onChange={(e) => setSearch(e.currentTarget.value)} w={220} />
+        <Select label="Branch" clearable data={choices('branch')} value={branch} onChange={setBranch} w={200} />
+        <Select label="Department" clearable data={choices('department')} value={dept} onChange={setDept} w={200} />
+      </Group>
       <DataTable
-        rows={q.data?.balances ?? []}
+        rows={rows}
         rowKey={(r) => r.id}
         loading={q.loading}
         error={q.error}
@@ -159,19 +185,36 @@ export default function OpeningBalancesPage() {
               </>
             ),
           },
-          { key: 'gross', header: 'Gross', align: 'right', render: (r) => <span className="num">{fmtMoney(r.gross)}</span> },
-          { key: 'taxable', header: 'Taxable', align: 'right', render: (r) => <span className="num">{fmtMoney(r.taxable)}</span> },
-          { key: 'tds', header: 'Tax paid', align: 'right', render: (r) => <span className="num">{fmtMoney(r.tds_paid)}</span> },
           {
-            key: 'ret',
-            header: 'Retirement (employee / employer)',
+            key: 'gross',
+            header: 'Gross',
             align: 'right',
             render: (r) => (
-              <span className="num">
-                {fmtMoney(r.retirement_employee, { decimals: 0 })} / {fmtMoney(r.retirement_employer, { decimals: 0 })}
-              </span>
+              <>
+                <span className="num">{fmtMoney(r.gross)}</span>
+                {r.gross_includes_employer ? (
+                  <Text size="xs" c="dimmed">
+                    incl. contributions
+                  </Text>
+                ) : null}
+              </>
             ),
           },
+          ...[
+            ['ssf_deduction', 'SSF'],
+            ['pf_deduction', 'PF'],
+            ['cit_deduction', 'CIT'],
+            ['other_rf_deduction', 'Other RF'],
+            ['remote_area_deduction', 'Remote area'],
+            ['sst_paid', 'SST paid'],
+            ['tds_paid', 'TDS paid'],
+            ['taxable', 'Taxable'],
+          ].map(([key, header]) => ({
+            key,
+            header,
+            align: 'right',
+            render: (r) => <span className="num">{fmtMoney(r[key], { decimals: 0 })}</span>,
+          })),
           { key: 'fest', header: 'Festival paid', render: (r) => (r.festival_paid ? 'Yes' : 'No') },
           {
             key: 'act',
@@ -189,8 +232,15 @@ export default function OpeningBalancesPage() {
                         employeeId: r.employee_id,
                         fiscalYearStart: r.fiscal_year_start,
                         gross: r.gross,
+                        grossIncludesEmployer: r.gross_includes_employer,
                         taxable: r.taxable,
                         tdsPaid: r.tds_paid,
+                        sstPaid: r.sst_paid,
+                        ssfDeduction: r.ssf_deduction,
+                        pfDeduction: r.pf_deduction,
+                        citDeduction: r.cit_deduction,
+                        otherRfDeduction: r.other_rf_deduction,
+                        remoteAreaDeduction: r.remote_area_deduction,
                         retirementEmployee: r.retirement_employee,
                         retirementEmployer: r.retirement_employer,
                         festivalPaid: r.festival_paid,
@@ -232,8 +282,23 @@ export default function OpeningBalancesPage() {
                 data={Object.entries(SOURCE).map(([value, label]) => ({ value, label }))}
               />
               {num('gross', 'Gross pay', 'Everything paid in the year before Empora')}
-              {num('taxable', 'Taxable pay', "Including the employer's SSF/PF share if it was taxed")}
-              {num('tdsPaid', 'Tax deducted (TDS and SST)')}
+              {form.taxable === null ? (
+                <Text size="sm" c="dimmed" mt="lg">
+                  Taxable pay is worked out from the gross.{' '}
+                  <Button variant="subtle" size="compact-sm" onClick={() => setForm({ ...form, taxable: form.gross })}>
+                    Enter it
+                  </Button>
+                </Text>
+              ) : (
+                num('taxable', 'Taxable pay', "Including the employer's SSF/PF share if it was taxed")
+              )}
+              {num('tdsPaid', 'TDS paid', 'Income tax deducted')}
+              {num('sstPaid', 'SST paid', 'Social security tax (the 1% band) deducted')}
+              {num('ssfDeduction', 'SSF', 'Retirement deduction: SSF contributions')}
+              {num('pfDeduction', 'PF', 'Provident fund contributions')}
+              {num('citDeduction', 'CIT', 'Citizen Investment Trust')}
+              {num('otherRfDeduction', 'Other RF', 'Other approved retirement funds')}
+              {num('remoteAreaDeduction', 'Remote area', 'Remote area deduction already allowed')}
               <NumberInput
                 label="Months"
                 description="Months of pay included"
@@ -245,6 +310,12 @@ export default function OpeningBalancesPage() {
               {num('retirementEmployee', 'Retirement, employee', 'SSF/PF employee share and CIT')}
               {num('retirementEmployer', 'Retirement, employer', 'SSF/PF employer share and gratuity')}
             </SimpleGrid>
+            <Checkbox
+              label="The gross includes the employer's SSF, PF and other retirement contributions"
+              description="As Rigo's screen gives it. They are then counted in taxable pay once, not added again."
+              checked={!!form.grossIncludesEmployer}
+              onChange={(e) => setForm({ ...form, grossIncludesEmployer: e.currentTarget.checked })}
+            />
             <Checkbox
               label="Festival allowance (Dashain) already paid this year"
               checked={form.festivalPaid}
@@ -271,8 +342,9 @@ export default function OpeningBalancesPage() {
       <Modal opened={csvOpen} onClose={() => setCsvOpen(false)} title="Import opening balances" size="xl" centered>
         <Stack>
           <Text size="sm" c="dimmed">
-            One row per employee and fiscal year, using the employee code. Amounts in NPR; festival_paid is yes or no; source is
-            previous_employer, go_live or other. Nothing is saved if any row has an error.
+            One row per employee, using the employee code. A file downloaded from Rigo&apos;s Opening Incomes and Taxes Paid screen imports
+            as it is, for the fiscal year chosen above. Amounts in NPR; yes or no columns take yes or no; source is previous_employer,
+            go_live or other. A blank taxable is worked out from the gross. Nothing is saved if any row has an error.
           </Text>
           <Textarea
             value={csv}

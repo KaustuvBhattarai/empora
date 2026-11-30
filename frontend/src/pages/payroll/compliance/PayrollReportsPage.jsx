@@ -59,6 +59,7 @@ import { SalarySheet } from '../SalarySheet';
 import { ReportTable } from './ReportTable';
 import { SalaryTransferSheet } from './SalaryTransferSheet';
 import { CERTIFICATE_FORMATS, LetterSettingsSheet } from './LetterSettings';
+import { EmployeeTaxReport } from './EmployeeTaxReport';
 
 const ICON = { size: 16, stroke: 1.6 };
 const ICONS = {
@@ -82,6 +83,7 @@ const ICONS = {
   'remote-area-employees': IconMapPin,
   'leave-liability': IconBeach,
   'fixed-tax': IconReceiptTax,
+  'employee-tax': IconReceiptTax,
   certificates: IconFileCertificate,
 };
 
@@ -415,6 +417,16 @@ function Certificates({ ctx }) {
   );
 }
 
+/** Rigo's Employee Tax Summary and Employee Annual Tax Details (PR-14): one employee, a month or a fiscal year. */
+function EmployeeTax({ ctx }) {
+  const bs = safeAdToBs(todayNpt());
+  const curFy = bs ? (bs.month >= 4 ? bs.year : bs.year - 1) : 2083;
+  const years = ctx.periods?.fiscalYears?.length ? ctx.periods.fiscalYears.map((y) => y.start) : [curFy];
+  const [fy, setFy] = useState(null);
+  const fyOptions = years.map((y) => ({ value: String(y), label: `FY ${y}/${String(y + 1).slice(-2)}` }));
+  return <EmployeeTaxReport fy={fy ?? years[0]} setFy={setFy} fyOptions={fyOptions} />;
+}
+
 /** Rigo's Monthly Salary Sheet: every locked run of the month added up, or one run, with the shared filters. */
 function SalarySheetReport({ ctx }) {
   const runs = runsOf(ctx.periods, ctx.month);
@@ -544,6 +556,7 @@ const BODIES = {
   'leave-liability': (ctx) => <LiabilityReport ctx={ctx} />,
   'annual-tax': (ctx) => <AnnualReport ctx={ctx} />,
   'fixed-tax': () => <FixedTaxReport />,
+  'employee-tax': (ctx) => <EmployeeTax ctx={ctx} />,
   certificates: (ctx) => <Certificates ctx={ctx} />,
 };
 

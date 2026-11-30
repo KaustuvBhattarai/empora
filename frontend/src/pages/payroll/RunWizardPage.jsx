@@ -29,6 +29,7 @@ import {
   IconCircleCheck,
   IconDownload,
   IconFileCheck,
+  IconFileUpload,
   IconInfoCircle,
   IconLock,
   IconLockOpen,
@@ -61,12 +62,14 @@ import { useQuery } from '../../lib/useQuery';
 import { CalculationErrors } from './CalculationErrors';
 import { SalarySheet } from './SalarySheet';
 import { YearEndChecks } from './YearEndChecks';
+import { DeemedImport } from './DeemedImport';
+import { RunTaxPanel } from './RunTaxPanel';
 import { RunHolds } from './compliance/RunHolds';
 import { SalaryTransferSheet } from './compliance/SalaryTransferSheet';
 
 // Heads the calculation works out itself and never adds a one-time amount to (server: payroll/services.py
 // IGNORES_INPUTS), and heads with a formula: an input on them would be ignored, so the server refuses it (B20).
-const IGNORES_INPUTS = new Set(['SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT', 'GROSS', 'TAXABLE', 'TDS', 'LOAN']);
+const IGNORES_INPUTS = new Set(['SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT', 'GROSS', 'TAXABLE', 'TDS', 'SST', 'LOAN']);
 const takesInput = (c) => !IGNORES_INPUTS.has(c.code) && !c.formula;
 
 const ORDER = ['draft', 'preflight_failed', 'computed', 'reviewed', 'approved', 'locked', 'disbursed', 'filed'];
@@ -275,6 +278,7 @@ export default function RunWizardPage() {
   const [pf, setPf] = useState(null);
   const [busy, setBusy] = useState(null);
   const [addInput, setAddInput] = useState(false);
+  const [deemedOpen, setDeemedOpen] = useState(false);
   const [inEmp, setInEmp] = useState(null);
   const [inCode, setInCode] = useState('ALLOWANCE');
   const [inAmt, setInAmt] = useState('');
@@ -589,13 +593,32 @@ export default function RunWizardPage() {
                   : 'The run is locked: its inputs are final. Correct it with a supplementary or arrears run.'
             }
             actions={
-              <Button variant="default" leftSection={<IconPlus {...ICON} />} disabled={!inputsOpen} onClick={() => setAddInput(true)}>
-                Add input
-              </Button>
+              <Group gap="xs">
+                <Button
+                  variant="default"
+                  leftSection={<IconFileUpload {...ICON} />}
+                  disabled={!inputsOpen}
+                  onClick={() => setDeemedOpen(true)}
+                >
+                  Deemed income import
+                </Button>
+                <Button variant="default" leftSection={<IconPlus {...ICON} />} disabled={!inputsOpen} onClick={() => setAddInput(true)}>
+                  Add input
+                </Button>
+              </Group>
             }
           >
             One-time inputs
           </SectionTitle>
+          <DeemedImport
+            runId={id}
+            opened={deemedOpen}
+            onClose={() => setDeemedOpen(false)}
+            onDone={() => {
+              inputs.reload();
+              q.reload();
+            }}
+          />
           <DataTable
             rows={inputs.data?.inputs ?? []}
             rowKey={(i) => i.id}
@@ -850,6 +873,16 @@ export default function RunWizardPage() {
               </ScrollArea.Autosize>
             </Paper>
           )}
+          {run.computed_at ? (
+            <RunTaxPanel
+              runId={id}
+              canEdit={['draft', 'preflight_failed', 'computed', 'reviewed'].includes(run.status)}
+              onChanged={() => {
+                inputs.reload();
+                q.reload();
+              }}
+            />
+          ) : null}
           {run.computed_at ? (
             <RunHolds runId={id} slips={slips} canHold={['computed', 'reviewed', 'approved', 'locked'].includes(run.status)} />
           ) : null}

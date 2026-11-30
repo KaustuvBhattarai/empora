@@ -20,6 +20,7 @@ const LeaveAdjustPage = lazy(() => import('./hr/LeaveAdjustPage'));
 const LeaveTypesPage = lazy(() => import('./hr/LeaveTypesPage'));
 const PayrollHubPage = lazy(() => import('./payroll/PayrollHubPage'));
 const StructuresPage = lazy(() => import('./payroll/StructuresPage'));
+const FestivalRulesPage = lazy(() => import('./payroll/FestivalRulesPage'));
 const AssignmentsPage = lazy(() => import('./payroll/AssignmentsPage'));
 const AllowanceRulesPage = lazy(() => import('./payroll/AllowanceRulesPage'));
 const CostCentreTotalsPage = lazy(() => import('./payroll/CostCentreTotalsPage'));
@@ -116,6 +117,8 @@ const RemoteFlexiPage = lazy(() => import('./attendance/RemoteFlexiPage'));
 const AttendanceUploadPage = lazy(() => import('./attendance-tools/AttendanceUploadPage'));
 const PunchQuarantinePage = lazy(() => import('./attendance-tools/PunchQuarantinePage'));
 const SuggestionsPage = lazy(() => import('./engage/SuggestionsPage'));
+const PulsePage = lazy(() => import('./engage/PulsePage'));
+const RecognitionPage = lazy(() => import('./engage/RecognitionPage'));
 const FeaturesPage = lazy(() => import('./hr/FeaturesPage'));
 const ReportsPage = lazy(() => import('./hr/ReportsPage'));
 const ReportBuilderPage = lazy(() => import('./hr/ReportBuilderPage'));
@@ -208,6 +211,7 @@ export function PayrollHub() {
         { path: '/payroll', element: <PayrollHubPage /> },
         { path: '/payroll/overview', element: <PayrollOverviewPage /> },
         { path: '/payroll/structures', element: <StructuresPage /> },
+        { path: '/payroll/festival', element: <FestivalRulesPage /> },
         { path: '/payroll/assignments', element: <AssignmentsPage /> },
         { path: '/payroll/pay-changes', element: <PayChangesPage /> },
         { path: '/payroll/allowances', element: <AllowanceRulesPage /> },
@@ -339,6 +343,8 @@ export function EngageHub() {
       pages={[
         { path: '/engage', element: <EngageFeedPage /> },
         { path: '/engage/surveys', element: <SurveysPage /> },
+        { path: '/engage/pulse', element: <PulsePage /> },
+        { path: '/engage/recognition', element: <RecognitionPage /> },
         { path: '/engage/suggestions', element: <SuggestionsPage /> },
       ]}
     />

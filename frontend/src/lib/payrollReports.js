@@ -136,6 +136,14 @@ export const REPORTS = [
     uses: [],
   },
   {
+    key: 'employee-tax',
+    group: 'Analytics and Summary',
+    title: 'Employee Tax Summary',
+    desc: "One employee's tax worked out line by line: a month as the payslip stored it, or the fiscal year (Employee Annual Tax Details).",
+    keywords: ['employee tax', 'tax summary', 'annual tax details', 'tax working'],
+    uses: [],
+  },
+  {
     key: 'remote-area-employees',
     group: 'Annual Pay Reports',
     title: 'Remote Area Employees',
