@@ -23,7 +23,7 @@ def csv_download(filename: str, text: str) -> HttpResponse:
 
 def report_csv(r: dict) -> HttpResponse:
     """A compliance report ({filename, columns, rows}) as a CSV download."""
-    return csv_download(f"{r['filename']}.csv", to_csv(r['columns'], r['rows']))
+    return csv_download(f"{r['filename']}.csv", to_csv(r['columns'], r.get('csvRows') or r['rows']))
 
 
 def month_sheet_response(fmt: str, sheet: dict):

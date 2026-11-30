@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import backdated, compliance, deposits, report_scope, services, tax_savings, transfer
+from . import backdated, compliance, deposits, pay_lines, report_scope, services, tax_savings, transfer
 from . import serializers as s
 from .responses import csv_download, html_response, month_sheet_response, report_csv, sheet_response
 
@@ -64,7 +64,7 @@ def _created(data) -> Response:
 
 def report_response(r: dict):
     """A compliance report: CSV download, or {columns, rows} with whatever else the report adds (warnings, totals)."""
-    return report_csv(r) if r['format'] == 'csv' else Response({k: v for k, v in r.items() if k not in ('format', 'filename', 'csv')})
+    return report_csv(r) if r['format'] == 'csv' else Response({k: v for k, v in r.items() if k not in ('format', 'filename', 'csv', 'csvRows')})
 
 
 # ---------------------------------------------------------------- rules, components, structures, assignments
@@ -601,6 +601,36 @@ def report_annual_tax(request):
 def report_salary_sheet(request):
     out = month_sheet_response(*services.month_sheet_for(request.user, _query(request)))
     return Response(out) if isinstance(out, dict) else out
+
+
+@extend_schema(parameters=[s.PaySummaryQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_pay_summary(request):
+    return report_response(pay_lines.pay_summary(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.ConsolidatedQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_consolidated(request):
+    return report_response(pay_lines.consolidated(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.AbstractQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_abstract(request):
+    a = pay_lines.abstract(request.user, _query(request))
+    if a['format'] == 'csv':
+        return csv_download(f"{a['filename']}.csv", pay_lines.abstract_csv(a))
+    return Response({k: v for k, v in a.items() if k != 'format'})
 
 
 @extend_schema(parameters=[s.TaxDepositQueryIn], responses=dict)

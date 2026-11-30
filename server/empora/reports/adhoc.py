@@ -13,19 +13,20 @@ from typing import Any, Callable
 
 from django.db import models
 from django.db.models import BooleanField, Case, DecimalField, ExpressionWrapper, F, Func, IntegerField, OuterRef, Q
-from django.db.models import Subquery, Sum, TextField, Value, When
+from django.db.models import Subquery, Sum, TextField, UUIDField, Value, When
 from django.db.models.fields.json import KT
-from django.db.models.functions import Cast, Coalesce, Lower, Replace, Upper
+from django.db.models.functions import Cast, Coalesce, Concat, LPad, Lower, Replace, Upper
 from django.db.models.lookups import Exact, GreaterThan, GreaterThanOrEqual, LessThan, LessThanOrEqual
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from empora.company_settings.fields import JsonBool, JsonString, StrictSerializer, plain_dict  # noqa: F401 - re-exported
-from empora.core.errors import BadRequestError
+from empora.core.errors import BadRequestError, ForbiddenError
 from empora.core.validation import validate
 from empora.db.models import (
-    CareerEvent, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience, EmployeeFamily, LeaveLedger,
+    Branch, CareerEvent, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience, EmployeeFamily, LeaveLedger, OrgUnit,
+    PayslipLine, WorkerCategory,
 )
 
 from .csv import Column
@@ -66,6 +67,7 @@ class Dataset:
     employee: str                             # path from a row to its employee
     default_columns: tuple[str, ...]
     columns: dict[str, C]
+    module: str | None = None                 # a module the user must have to see the dataset (payroll lines: payroll)
 
 
 def field(name: str) -> Expr:
@@ -126,6 +128,58 @@ def _balance(c: Ctx):
 def _used(c: Ctx):
     return -Coalesce(Subquery(_ledger(c, reason='usage'), output_field=DecimalField()), Value(Decimal(0)),
                      output_field=DecimalField())
+
+
+def _pay_lines(cid: str) -> models.QuerySet:
+    """Lines of locked payslips (statistical lines left out), with the placement saved with each payslip (PR-12)."""
+    from empora.payroll.queries import locked_payslips
+    return (PayslipLine.objects.filter(payslip__in=locked_payslips().filter(run__company_id=cid).values('id'))
+            .exclude(type=PayslipLine.Type.STATISTICAL)
+            .annotate(_snap=F('payslip__inputs_snapshot'))
+            .annotate(_branch_id=Cast(KT('_snap__placement__branchId'), UUIDField()),
+                      _unit_id=Cast(KT('_snap__placement__orgUnitId'), UUIDField()),
+                      _cat_id=Cast(KT('_snap__placement__workerCategoryId'), UUIDField())))
+
+
+def _then(path: str) -> Expr:
+    """The assignment on the last day of the payslip's period (a payslip from before placements were saved)."""
+    return lambda c: Subquery(EmployeeAssignment.objects.filter(employee_id=OuterRef('payslip__employee_id'),
+                                                                valid__contains=OuterRef('payslip__run__period__end_ad'))
+                              .values(path)[:1])
+
+
+def _saved(model, ref: str, fallback: str) -> Expr:
+    """The name of the branch, department or worker category saved with the payslip."""
+    def build(c):
+        saved = Subquery(model.objects.filter(pk=OuterRef(ref)).values('name_en')[:1])
+        return Case(When(Q(_snap__placement__isnull=True), then=_then(fallback)(c)), default=saved, output_field=TextField())
+    return build
+
+
+PAY_LINES = {
+    'emp_code': WHO['emp_code'],
+    'name': WHO['name'],
+    'employee_status': WHO['employee_status'],
+    'period': C('Period', lambda c: Concat(Cast(F('payslip__run__period__bs_year'), TextField()), Value('-'),
+                                           LPad(Cast(F('payslip__run__period__bs_month'), TextField()), 2, Value('0')),
+                                           output_field=TextField()), 'text'),
+    'bs_year': C('Year', field('payslip__run__period__bs_year'), 'number'),
+    'bs_month': C('Month', field('payslip__run__period__bs_month'), 'number'),
+    'run_type': C('Run type', underscores_to_spaces(field('payslip__run__run_type')), 'text'),
+    'branch': C('Branch', _saved(Branch, '_branch_id', 'branch__name_en'), 'text'),
+    'department': C('Department', _saved(OrgUnit, '_unit_id', 'org_unit__name_en'), 'text'),
+    'worker_category': C('Status', _saved(WorkerCategory, '_cat_id', 'worker_category__name_en'), 'text'),
+    'job_level': C('Level', lambda c: Coalesce(KT('_snap__placement__jobLevel'), F('payslip__employee__job_level'),
+                                               output_field=TextField()), 'text'),
+    'designation': C('Designation', lambda c: Coalesce(KT('_snap__placement__designation'), F('payslip__employee__designation'),
+                                                       output_field=TextField()), 'text'),
+    'component': C('Pay head code', field('component_code'), 'text'),
+    'component_name': C('Pay head', field('name_en'), 'text'),
+    'line_type': C('Type', lambda c: Case(When(type='earning', then=Value('Income')), When(type='deduction', then=Value('Deduction')),
+                                         When(type='employer_contribution', then=Value('Employer contribution')),
+                                         default=F('type'), output_field=TextField()), 'text'),
+    'amount': C('Amount', field('amount'), 'number'),
+}
 
 
 ADHOC_DATASETS: dict[str, Dataset] = {
@@ -249,6 +303,12 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'paid': C('Paid leave', field('company__leave_types__paid'), 'bool'),
         },
     ),
+    'payslip_lines': Dataset(
+        label='Pay lines', description='One row per pay head of each locked payslip, with the branch, department and level it was paid under.',
+        rows=_pay_lines, employee='payslip__employee__',
+        default_columns=('period', 'run_type', 'emp_code', 'name', 'branch', 'component_name', 'line_type', 'amount'),
+        columns=PAY_LINES, module='payroll',
+    ),
 }
 
 
@@ -347,12 +407,15 @@ def _as_text(expr):
     return Cast(expr, TextField())
 
 
-def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> BuiltQuery:
+def build_adhoc_query(d: dict, company_id: str, today: str, limit: int,
+                      allowed: Callable[[str], bool] = lambda module: True) -> BuiltQuery:
     """The queryset for a parsed definition, scoped to the company: the chosen columns, the filters (bound values) and
-    the sort, at most `limit` rows."""
+    the sort, at most `limit` rows. `allowed` says whether the user has a module a dataset needs."""
     ds = ADHOC_DATASETS.get(d['dataset'])
     if not ds:
         raise BadRequestError('unknown dataset')
+    if ds.module and not allowed(ds.module):
+        raise ForbiddenError(f'{ds.label} needs the {ds.module} module')
     ctx = Ctx(ds.employee, date.fromisoformat(today))
 
     def col(k: str) -> C:
@@ -408,9 +471,11 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
                       columns=[Column(k, col(k).label, col(k).type) for k in keys])
 
 
-def datasets() -> dict:
-    """What the builder can offer: datasets with their whitelisted columns, and the operators."""
+def datasets(allowed: Callable[[str], bool] = lambda module: True) -> dict:
+    """What the builder can offer: datasets with their whitelisted columns, and the operators. A dataset that needs a
+    module the user lacks is left out."""
     return {'datasets': [{'key': k, 'label': d.label, 'description': d.description,
                           'columns': [{'key': ck, 'label': c.label, 'type': c.type} for ck, c in d.columns.items()],
-                          'defaultColumns': list(d.default_columns)} for k, d in ADHOC_DATASETS.items()],
+                          'defaultColumns': list(d.default_columns)} for k, d in ADHOC_DATASETS.items()
+                         if not d.module or allowed(d.module)],
             'operators': list(OPS)}

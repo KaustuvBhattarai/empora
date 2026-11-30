@@ -10,6 +10,8 @@ import {
   parseMonth,
   pickFy,
   pickMonth,
+  pickRange,
+  rangeParams,
   reportQuery,
   runsOf,
   searchReports,
@@ -54,6 +56,18 @@ describe('payroll report catalogue', () => {
     expect(searchReports('e-tds').map((r) => r.key)).toEqual(['tax-deposit']);
     expect(searchReports('BACKDATED').map((r) => r.key)).toEqual(['backdated-changes']);
     expect(searchReports('')).toBe(REPORTS);
+  });
+});
+
+describe('ranges', () => {
+  it('default to the fiscal year of the latest month, in order, and become from and to', () => {
+    expect(pickRange({}, periods)).toEqual({ from: { year: 2083, month: 5 }, to: { year: 2083, month: 6 } });
+    expect(pickRange({ from: '2083-3', to: '2083-5' }, periods)).toEqual({ from: { year: 2083, month: 3 }, to: { year: 2083, month: 5 } });
+    // Chosen the wrong way round, a range is put in order; a month never processed falls back.
+    expect(pickRange({ from: '2083-6', to: '2083-3' }, periods)).toEqual({ from: { year: 2083, month: 3 }, to: { year: 2083, month: 6 } });
+    expect(pickRange({ from: '2083-9' }, periods).from).toEqual({ year: 2083, month: 5 });
+    expect(pickRange({}, { months: [] })).toBeNull();
+    expect(rangeParams(pickRange({}, periods))).toEqual({ from: '2083-05', to: '2083-06' });
   });
 });
 

@@ -9,6 +9,7 @@ export const GROUPS = ['Monthly Pay Reports', 'Analytics and Summary', 'Annual P
 /**
  * Each report: `key` is its address (/payroll/reports#key), `uses` the filters its bar shows:
  *   month     a processed pay month         fy         a fiscal year with locked payslips
+ *   range     Starting and Ending period (processed months)
  *   placement unit, branch, department, level, status and bank
  *   group     All, Active or Retired        employee   one employee
  *   run       one locked run of the month                bankpick   the report picks its own bank (no Bank filter)
@@ -21,6 +22,14 @@ export const REPORTS = [
     desc: "Everyone's pay heads for a month, every locked run added up or one run, with PAN, SSF, CIT and bank details.",
     keywords: ['salary sheet', 'pay sheet', 'payroll register'],
     uses: ['month', 'run', 'placement', 'group', 'employee'],
+  },
+  {
+    key: 'salary-abstract',
+    group: 'Monthly Pay Reports',
+    title: 'Salary Abstract',
+    desc: 'Totals of every income and deduction head for a month, the net salary paid and how it was paid, bank by bank.',
+    keywords: ['abstract', 'component totals', 'payment mode'],
+    uses: ['month', 'placement', 'group'],
   },
   {
     key: 'salary-transfer',
@@ -45,6 +54,22 @@ export const REPORTS = [
     desc: 'SSF, provident fund, CIT and other fund contributions of a month, each in its portal layout.',
     keywords: ['ssf', 'cit', 'provident fund'],
     uses: ['month', 'placement', 'group', 'employee'],
+  },
+  {
+    key: 'pay-summary',
+    group: 'Analytics and Summary',
+    title: 'Pay Summary',
+    desc: 'Pay heads of a month by branch, department, level, unit or job title, with a second grouping, the people, or a month to compare.',
+    keywords: ['summary', 'pivot', 'compare'],
+    uses: ['month', 'placement', 'group'],
+  },
+  {
+    key: 'consolidated-salary-sheet',
+    group: 'Analytics and Summary',
+    title: 'Consolidated Salary Sheet',
+    desc: "Each employee's pay heads added up over a range of months, with the months paid, joiners and leavers.",
+    keywords: ['consolidated', 'salary consolidation', 'range'],
+    uses: ['range', 'placement', 'group', 'employee'],
   },
   {
     key: 'pay-variance',
@@ -94,6 +119,8 @@ export const reportByKey = (key) => REPORTS.find((r) => r.key === key) ?? null;
 export const FILTER_DEFAULTS = {
   month: '',
   fy: '',
+  from: '',
+  to: '',
   branchId: '',
   orgUnitId: '',
   jobLevel: '',
@@ -135,6 +162,34 @@ export function pickFy(chosen, periods) {
   const opts = fyOptions(periods);
   if (opts.some((o) => o.value === chosen)) return Number(chosen);
   return opts.length ? Number(opts[0].value) : null;
+}
+
+/**
+ * The range a report shows, `{ from, to }` as `{ year, month }`: the months chosen if both were processed (in order),
+ * else from the first processed month of the latest month's fiscal year to the latest month. Null when nothing is
+ * processed.
+ */
+export function pickRange(filters, periods) {
+  const months = periods?.months ?? [];
+  if (!months.length) return null;
+  const key = (m) => m.year * 100 + m.month;
+  const known = (v) => {
+    const m = parseMonth(v);
+    return m && months.some((x) => x.bsYear === m.year && x.bsMonth === m.month) ? m : null;
+  };
+  const latest = { year: months[0].bsYear, month: months[0].bsMonth };
+  const fyStart = latest.month >= 4 ? latest.year : latest.year - 1;
+  const inFy = months.filter((x) => (x.bsYear === fyStart && x.bsMonth >= 4) || (x.bsYear === fyStart + 1 && x.bsMonth <= 3));
+  const first = inFy.length ? { year: inFy[inFy.length - 1].bsYear, month: inFy[inFy.length - 1].bsMonth } : latest;
+  const from = known(filters?.from) ?? first;
+  const to = known(filters?.to) ?? latest;
+  return key(from) <= key(to) ? { from, to } : { from: to, to: from };
+}
+
+/** A range as the API's `from` and `to` (YYYY-MM). */
+export function rangeParams(range) {
+  const ym = (m) => `${m.year}-${String(m.month).padStart(2, '0')}`;
+  return range ? { from: ym(range.from), to: ym(range.to) } : null;
 }
 
 /** The locked runs of a month, newest data first as the API lists them. */

@@ -399,6 +399,72 @@ class PayrollReportQuery(serializers.Serializer):
         return attrs
 
 
+def _codes(value: str) -> list[str]:
+    codes = [c.strip().upper() for c in (value or '').split(',') if c.strip()]
+    if len(codes) > 80 or any(not re.fullmatch(r'[A-Z0-9_]{1,40}', c) for c in codes):
+        raise serializers.ValidationError('components must be pay head codes, separated by commas')
+    return list(dict.fromkeys(codes))
+
+
+class _RangeQuery(PayrollReportQuery):
+    """A range of pay months, Rigo's Starting period and Ending period (from and to, YYYY-MM)."""
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if not attrs.get('from') or not attrs.get('to'):
+            raise serializers.ValidationError({'from': 'give the starting and ending periods (from, to as YYYY-MM)'})
+        fy, fm = (int(x) for x in attrs['from'].split('-'))
+        ty, tm = (int(x) for x in attrs['to'].split('-'))
+        if (ty - fy) * 12 + (tm - fm) >= 36:
+            raise serializers.ValidationError({'to': 'a range covers at most 36 months'})
+        return attrs
+
+
+SUMMARIZE = ('branch', 'department', 'level', 'unit', 'title')
+
+
+class PaySummaryQueryIn(PayrollReportQuery):
+    """Rigo's Pay Summary: Pay period, Summarize by, Group by, Employee details, Compare with, Columns to show."""
+    bsYear = fiscal_year()
+    bsMonth = bs_month()
+    summarize = serializers.ChoiceField(SUMMARIZE, default='branch')
+    groupBy = serializers.ChoiceField(('none', 'department', 'level', 'unit', 'title'), default='none')
+    employees = serializers.ChoiceField(('hide', 'show'), default='hide')
+    compareYear = fiscal_year(required=False)
+    compareMonth = bs_month(required=False)
+    columns = serializers.ChoiceField(('everything', 'incomes', 'deductions', 'net', 'select'), default='everything')
+    components = text(max=2000, required=False)
+
+    def validate_components(self, value):
+        return _codes(value)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if (attrs.get('compareYear') is None) != (attrs.get('compareMonth') is None):
+            raise serializers.ValidationError({'compareMonth': 'give both compareYear and compareMonth'})
+        if attrs['groupBy'] != 'none' and attrs['groupBy'] == attrs['summarize']:
+            raise serializers.ValidationError({'groupBy': 'group by something other than what the rows summarize'})
+        if attrs.get('compareYear') is not None and (attrs['groupBy'] != 'none' or attrs['employees'] == 'show'):
+            raise serializers.ValidationError({'compareYear': 'compare with another month only when Group by is None and '
+                                                              'employee details are hidden'})
+        if attrs['columns'] == 'select' and not attrs.get('components'):
+            raise serializers.ValidationError({'components': 'choose the pay heads to show'})
+        return attrs
+
+
+class ConsolidatedQueryIn(_RangeQuery):
+    """Rigo's Consolidated Salary Sheet: a range, the Scope of heads, and a page of rows."""
+    scope = serializers.ChoiceField(('everything', 'incomes', 'gross', 'deductions', 'retirement', 'taxes', 'net'), default='everything')
+    page = serializers.IntegerField(min_value=1, max_value=10_000, default=1)
+    pageSize = serializers.ChoiceField((10, 20, 30, 40, 50), default=20)
+
+
+class AbstractQueryIn(PayrollReportQuery):
+    """Rigo's Salary Abstract for a pay month."""
+    bsYear = fiscal_year()
+    bsMonth = bs_month()
+
+
 class AnnualQueryIn(PayrollReportQuery):
     """Annual Tax Calculation: Rigo's View (standard or additional) and State (Active or Retired; default Active)."""
     view = serializers.ChoiceField(('standard', 'additional'), default='standard')

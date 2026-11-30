@@ -1780,7 +1780,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Salary Abstract",
-                "to": "/payroll",
+                "to": "/payroll/reports#salary-abstract",
                 "desc": "Totals per income and deduction head for a month.",
                 "keywords": [
                   "abstract"
@@ -1801,11 +1801,21 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Pay Summary",
-                "to": "/payroll/cost-centres",
-                "desc": "Pay totals grouped by cost centre or department.",
+                "to": "/payroll/reports#pay-summary",
+                "desc": "Pay totals of a month by branch, department, level, unit or job title, or two months compared.",
                 "keywords": [
                   "pay summary"
                 ]
+              },
+              {
+                "label": "Labour cost by cost centre",
+                "to": "/payroll/cost-centres",
+                "desc": "A pay run's gross pay, overtime, allowances and employer contributions by cost centre.",
+                "keywords": [
+                  "cost centre",
+                  "labour cost"
+                ],
+                "extra": true
               },
               {
                 "label": "Pay Trend Analysis",
@@ -1873,7 +1883,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Consolidated Salary Sheet",
-                "plan": "PR-16",
+                "to": "/payroll/reports#consolidated-salary-sheet",
                 "desc": "Salary sheet over a range of months, per employee and head.",
                 "keywords": [
                   "consolidated sheet"

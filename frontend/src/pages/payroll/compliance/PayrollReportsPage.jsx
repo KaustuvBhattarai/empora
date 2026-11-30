@@ -5,13 +5,15 @@ import {
   IconBuildingBank,
   IconCalendarStats,
   IconChartBar,
-  IconDownload,
   IconFileCertificate,
   IconInfoCircle,
+  IconListDetails,
   IconPigMoney,
   IconReceiptTax,
+  IconReportAnalytics,
   IconSearch,
   IconTable,
+  IconTableColumn,
   IconTransfer,
   IconBeach,
 } from '@tabler/icons-react';
@@ -25,10 +27,20 @@ import { EmptyState } from '../../../components/EmptyState';
 import { StatStrip } from '../../../components/Kpi';
 import { PageHeader } from '../../../components/PageHeader';
 import { bsMonthLabel, fmtMoney, safeAdToBs, todayNpt } from '../../../lib/format';
-import { FILTER_DEFAULTS, GROUPS, pickFy, pickMonth, reportByKey, reportQuery, runsOf, searchReports } from '../../../lib/payrollReports';
-import { toast } from '../../../lib/toast';
+import {
+  FILTER_DEFAULTS,
+  GROUPS,
+  pickFy,
+  pickMonth,
+  pickRange,
+  reportByKey,
+  reportQuery,
+  runsOf,
+  searchReports,
+} from '../../../lib/payrollReports';
 import { useQuery } from '../../../lib/useQuery';
 import { useUrlFilters } from '../../../lib/useUrlFilters';
+import { AbstractReport, ConsolidatedReport, DownloadButton, Failed, PaySummaryReport } from './PayLinesReports';
 import { PayrollReportFilters } from './PayrollReportFilters';
 import { SalarySheet } from '../SalarySheet';
 import { ReportTable } from './ReportTable';
@@ -37,7 +49,10 @@ import { SalaryTransferSheet } from './SalaryTransferSheet';
 const ICON = { size: 16, stroke: 1.6 };
 const ICONS = {
   'salary-sheet': IconTable,
+  'salary-abstract': IconListDetails,
   'salary-transfer': IconTransfer,
+  'pay-summary': IconReportAnalytics,
+  'consolidated-salary-sheet': IconTableColumn,
   'tax-deposit': IconReceiptTax,
   'retirement-funds': IconPigMoney,
   'pay-variance': IconChartBar,
@@ -46,27 +61,6 @@ const ICONS = {
   'leave-liability': IconBeach,
   certificates: IconFileCertificate,
 };
-
-function Failed({ error }) {
-  return (
-    <Alert color="red" variant="light">
-      {error}
-    </Alert>
-  );
-}
-
-function DownloadButton({ onClick, label = 'Download', disabled }) {
-  return (
-    <Button
-      variant="default"
-      leftSection={<IconDownload {...ICON} />}
-      disabled={disabled}
-      onClick={() => onClick().catch((e) => toast.err(e))}
-    >
-      {label}
-    </Button>
-  );
-}
 
 /** A month report: the shared filters, the table and its download, for every locked run of the processed month. With
  * `tabs`, the report has one sheet per tab (Rigo's TDS and SST sheets, one per fund), each with its own download; people
@@ -401,6 +395,9 @@ const fileOf = (name, m) => `${name}-${m ? `${m.year}-${String(m.month).padStart
 /** The body of each report. */
 const BODIES = {
   'salary-sheet': (ctx) => <SalarySheetReport ctx={ctx} />,
+  'salary-abstract': (ctx) => <AbstractReport ctx={ctx} />,
+  'pay-summary': (ctx) => <PaySummaryReport ctx={ctx} />,
+  'consolidated-salary-sheet': (ctx) => <ConsolidatedReport ctx={ctx} />,
   'salary-transfer': (ctx) => <TransferReport ctx={ctx} />,
   'tax-deposit': (ctx) => (
     <MonthReport
@@ -534,6 +531,7 @@ export default function PayrollReportsPage() {
     options: options.data,
     month: pickMonth(filters.month, periods.data),
     fy: pickFy(filters.fy, periods.data),
+    range: pickRange(filters, periods.data),
     q: reportQuery(filters, report.uses),
   };
   return (
