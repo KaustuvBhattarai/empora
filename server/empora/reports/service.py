@@ -33,7 +33,7 @@ from empora.db.models import (
     PunchEvent, SalaryAssignment, SavedReport,
 )
 
-from .adhoc import AdhocDefinitionIn, build_adhoc_query, datasets as adhoc_datasets, parse_definition, plain_dict
+from .adhoc import AdhocDefinitionIn, build_adhoc_query, column_options, datasets as adhoc_datasets, parse_definition, plain_dict
 from .csv import Table, to_fixed, cols, hours, npt_hhmm, table_response
 
 
@@ -319,6 +319,13 @@ ATTENDANCE_REPORTS = ('daily', 'register', 'ot', 'late-early', 'leave-balances',
 def builder_datasets(user: AuthUser) -> dict:
     _require(user, 'hr')
     return adhoc_datasets()
+
+
+def builder_options(user: AuthUser, query: dict) -> dict:
+    """The pick list of a builder column (RigoHR's filter dropdowns), from the active company only."""
+    _require(user, 'hr')
+    return {'values': column_options(str(query.get('dataset') or ''), str(query.get('column') or ''), company_id_of(user),
+                                     npt_today())}
 
 
 def run_adhoc(user: AuthUser, definition, *, csv: bool = False, name: str = 'report'):

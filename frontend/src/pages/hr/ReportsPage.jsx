@@ -1,4 +1,19 @@
-import { Badge, Box, Button, Chip, Group, Modal, NumberInput, Paper, Select, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
+import {
+  Badge,
+  Box,
+  Button,
+  Chip,
+  Group,
+  Modal,
+  MultiSelect,
+  NumberInput,
+  Paper,
+  Select,
+  Stack,
+  Text,
+  TextInput,
+  ThemeIcon,
+} from '@mantine/core';
 import {
   IconAddressBook,
   IconAlertTriangle,
@@ -46,6 +61,7 @@ import { BS_MONTH_NAMES_EN } from '@/lib/bs-calendar';
 import { addDays, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { findPerson } from './reportFilters';
 import { REPORT_PRESETS, catalogueText } from './reportPresets';
 
 const CATEGORIES = ['Attendance', 'Leave', 'Payroll', 'People', 'Time', 'Expenses', 'Hiring', 'Learning'];
@@ -561,6 +577,9 @@ function TableReportModal({ title, spec, onClose }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [lookups, setLookups] = useState({ branches: [], units: [] });
+  // RigoHR's filter bar on the People reports: level, job title, unit and job status, each any of several.
+  const [people, setPeople] = useState({ levels: [], designations: [], units: [], jobStatuses: [] });
+  const [needle, setNeedle] = useState('');
   const set = (k, v) =>
     setVals((s) => {
       const n = { ...s };
@@ -569,6 +588,7 @@ function TableReportModal({ title, spec, onClose }) {
       return n;
     });
   const placement = spec.params.find((p) => p.kind === 'placement');
+  const peopleFilters = !!placement && spec.path.startsWith('/reports/people/');
 
   // A report that needs a choice first (an employee), or a large one (a month's register), runs when asked.
   const missing = spec.params.some((p) => p.kind === 'employee' && !vals[p.key]);
@@ -585,6 +605,11 @@ function TableReportModal({ title, spec, onClose }) {
         }),
       )
       .catch(() => undefined);
+    if (peopleFilters)
+      catalog
+        .peopleOptions()
+        .then(setPeople)
+        .catch(() => undefined);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const key = JSON.stringify(vals);
@@ -610,8 +635,10 @@ function TableReportModal({ title, spec, onClose }) {
       alive = false;
     };
   }, [key, ready]); // eslint-disable-line react-hooks/exhaustive-deps
-  const total = data?.rows.length ?? 0;
-  const rows = total > SCREEN_ROWS ? data.rows.slice(0, SCREEN_ROWS) : (data?.rows ?? []);
+  // "Find a person" narrows the rows already loaded; the CSV keeps the filters above, not the search.
+  const found = findPerson(data?.rows ?? [], needle);
+  const total = found.length;
+  const rows = total > SCREEN_ROWS ? found.slice(0, SCREEN_ROWS) : found;
 
   return (
     <Modal opened onClose={onClose} title={<Text fw={600}>{title}</Text>} size="min(1200px, 96vw)">
@@ -711,13 +738,38 @@ function TableReportModal({ title, spec, onClose }) {
                         w={210}
                       />
                     )}
+                    {peopleFilters
+                      ? [
+                          ['jobLevel', 'Level', 'All levels', people.levels],
+                          ['designation', 'Job title', 'All job titles', people.designations],
+                          ['businessUnit', 'Unit', 'All units', people.units],
+                          [
+                            'workerCategoryId',
+                            'Job status',
+                            'Any job status',
+                            people.jobStatuses.map((j) => ({ value: j.id, label: j.name })),
+                          ],
+                        ].map(([k, label, all, data]) => (
+                          <MultiSelect
+                            key={k}
+                            label={label}
+                            placeholder={vals[k]?.length ? undefined : all}
+                            data={data}
+                            value={vals[k] ?? []}
+                            onChange={(v) => set(k, v.length ? v : null)}
+                            clearable
+                            searchable
+                            w={200}
+                          />
+                        ))
+                      : null}
                     {p.status ? (
                       <Select
-                        label="Employees"
+                        label="Scope"
                         data={[
-                          { value: 'active', label: 'Current' },
-                          { value: 'exited', label: 'Left' },
-                          { value: 'all', label: 'Everyone' },
+                          { value: 'active', label: 'Active' },
+                          { value: 'exited', label: 'Retired' },
+                          { value: 'all', label: 'All' },
                         ]}
                         value={vals.status ?? 'active'}
                         onChange={(v) => set('status', v ?? 'active')}
@@ -764,6 +816,16 @@ function TableReportModal({ title, spec, onClose }) {
                 Showing the first {SCREEN_ROWS.toLocaleString('en-US')} on screen; the CSV has all of them.
               </Text>
             ) : null}
+            <Box style={{ flex: 1 }} />
+            <TextInput
+              size="xs"
+              w={220}
+              placeholder="Find a person"
+              aria-label="Find a person by code or name"
+              leftSection={<IconSearch size={14} stroke={1.6} />}
+              value={needle}
+              onChange={(e) => setNeedle(e.currentTarget.value)}
+            />
           </Group>
         ) : null}
         {ready ? <ReportTable columns={data?.columns ?? []} rows={rows} loading={loading && !data} /> : null}

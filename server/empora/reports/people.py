@@ -25,7 +25,7 @@ from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError
 from empora.core.validation import IsoDateField, plain, validate
 from empora.db.models import (
     Employee, EmployeeAssignment, EmployeeDocument, EmployeeEducation, EmployeeEmergencyContact, EmployeeExit,
-    EmployeeFamily, OrgUnit,
+    EmployeeFamily, OrgUnit, WorkerCategory,
 )
 
 from .csv import Table, to_fixed, cols
@@ -36,11 +36,39 @@ PEOPLE_REPORTS = ('headcount-on-date', 'statistics', 'joiners-leavers', 'birthda
 MANAGER_REPORTS = frozenset({'headcount-on-date', 'joiners-leavers'})
 
 
+def _many(child) -> serializers.ListField:
+    return serializers.ListField(child=child, required=False, max_length=100)
+
+
 class Filters(serializers.Serializer):
     format = serializers.ChoiceField(('json', 'csv'), required=False)
     branchId = serializers.UUIDField(required=False)
     orgUnitId = serializers.UUIDField(required=False)
     status = serializers.ChoiceField(('active', 'exited', 'all'), default='active')
+    # RigoHR's filter bar: level, job title, unit and job status, each any of several values.
+    jobLevel = _many(serializers.CharField(max_length=120))
+    designation = _many(serializers.CharField(max_length=200))
+    businessUnit = _many(serializers.CharField(max_length=120))
+    workerCategoryId = _many(serializers.UUIDField())
+
+
+#: The filters that may repeat in a query string (?jobLevel=A&jobLevel=B).
+REPEATABLE = ('jobLevel', 'designation', 'businessUnit', 'workerCategoryId')
+
+
+def people_filter_options(user: AuthUser) -> dict:
+    """The choices of the filter bar: levels, job titles and units the company's people have, and its job statuses."""
+    if not has_role(user, 'hr', 'manager'):
+        raise ForbiddenError('requires role hr or manager')
+    cid = company_id_of(user)
+    people = Employee.objects.for_company(cid)
+
+    def distinct(name):
+        return sorted({v for v in people.exclude(**{f'{name}__isnull': True}).values_list(name, flat=True).distinct() if v},
+                      key=str.lower)
+    return {'levels': distinct('job_level'), 'designations': distinct('designation'), 'units': distinct('business_unit'),
+            'jobStatuses': [{'id': str(i), 'name': n} for i, n in WorkerCategory.objects.for_company(cid)
+                            .filter(active=True).order_by('name_en').values_list('id', 'name_en')]}
 
 
 def _query(name: str, fields: dict) -> type[serializers.Serializer]:
@@ -85,6 +113,11 @@ def people_in_scope(user: AuthUser, f: dict, as_of, *, dated: bool = False):
         qs = qs.filter(Exists(placed.filter(branch_id=f['branchId'])))
     if f.get('orgUnitId'):
         qs = qs.filter(Exists(placed.filter(org_unit_id__in=_subtree(cid, f['orgUnitId']))))
+    for key, name in (('jobLevel', 'job_level'), ('designation', 'designation'), ('businessUnit', 'business_unit')):
+        if f.get(key):
+            qs = qs.filter(**{f'{name}__in': f[key]})
+    if f.get('workerCategoryId'):   # the job status of the placement on the report's date, as the branch is
+        qs = qs.filter(Exists(placed.filter(worker_category_id__in=f['workerCategoryId'])))
     if not has_role(user, 'hr'):
         if not user.employee_id:
             return qs.none()    # manager_id = NULL would match everyone without a line manager (SEC-A-17)
@@ -163,7 +196,8 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
     _check_access(user, name)
     today = npt_today()
     cid = company_id_of(user)
-    f = plain(validate(Filters, _pick(query, 'format', 'branchId', 'orgUnitId', 'status')))
+    picked = _pick(query, 'format', 'branchId', 'orgUnitId', 'status', *REPEATABLE)
+    f = plain(validate(Filters, {k: [v] if k in REPEATABLE and isinstance(v, str) else v for k, v in picked.items()}))
 
     def base(as_of=today, **kw):
         return people_in_scope(user, f, as_of, **kw).annotate(**placement(as_of))

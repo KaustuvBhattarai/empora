@@ -38,27 +38,10 @@ import { ReportTable } from '../../components/ReportTable';
 import { todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { groupedColumns } from './reportColumns';
+import { OP_LABEL, opsFor, valueControl, valueForOp } from './reportFilters';
 import { presetByKey } from './reportPresets';
 import { SCOPES, everyoneText, scopeHeader, scopeOf } from './reportScope';
 
-const OP_LABEL = {
-  eq: 'is',
-  neq: 'is not',
-  contains: 'contains',
-  starts: 'starts with',
-  gt: 'is more than',
-  gte: 'is at least',
-  lt: 'is less than',
-  lte: 'is at most',
-  empty: 'is empty',
-  not_empty: 'is not empty',
-};
-const OPS_FOR = {
-  text: ['eq', 'neq', 'contains', 'starts', 'empty', 'not_empty'],
-  number: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty'],
-  date: ['eq', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty'],
-  bool: ['eq', 'neq'],
-};
 const DATE_OP_LABEL = { eq: 'is on', gt: 'is after', gte: 'is on or after', lt: 'is before', lte: 'is on or before' };
 
 // Current people on today, as RigoHR's HR Master opens (Scope Active, Report Date today).
@@ -101,7 +84,21 @@ export default function ReportBuilderPage() {
   const ds = useMemo(() => datasets?.find((d) => d.key === def?.dataset) ?? null, [datasets, def?.dataset]);
   // Grouped as RigoHR's customizer groups them (Who, Job, Placement, IDs on file, Contact, addresses, Personal).
   const colOptions = useMemo(() => groupedColumns(ds?.columns), [ds]);
-  const colType = (k) => ds?.columns.find((c) => c.key === k)?.type ?? 'text';
+  const colMeta = (k) => ds?.columns.find((c) => c.key === k) ?? null;
+  // Pick lists of the filtered columns (RigoHR's filter dropdowns), loaded once per column.
+  const [picks, setPicks] = useState({});
+  const pickKey = (col) => `${def?.dataset}:${col}`;
+  const wanted = (def?.filters ?? []).map((f) => f.column).filter((k) => colMeta(k)?.options && !(pickKey(k) in picks));
+  useEffect(() => {
+    for (const col of new Set(wanted)) {
+      const k = pickKey(col);
+      setPicks((p) => ({ ...p, [k]: null }));
+      catalog
+        .options(def.dataset, col)
+        .then((r) => setPicks((p) => ({ ...p, [k]: r.values })))
+        .catch(() => setPicks((p) => ({ ...p, [k]: [] })));
+    }
+  }, [wanted.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (d = def) => {
     if (!d) return;
@@ -253,9 +250,11 @@ export default function ReportBuilderPage() {
                   </Text>
                 ) : null}
                 {def.filters.map((f, i) => {
-                  const t = colType(f.column);
-                  const ops = OPS_FOR[t] ?? OPS_FOR.text;
-                  const needsValue = f.op !== 'empty' && f.op !== 'not_empty';
+                  const meta = colMeta(f.column);
+                  const t = meta?.type ?? 'text';
+                  const ops = opsFor(meta);
+                  const control = valueControl(meta, f.op);
+                  const pick = picks[pickKey(f.column)] ?? [];
                   return (
                     <Paper key={i} withBorder p="xs" radius="md">
                       <Stack gap={6}>
@@ -269,8 +268,8 @@ export default function ReportBuilderPage() {
                             style={{ flex: 1 }}
                             aria-label="Column"
                             onChange={(v) => {
-                              const nt = colType(v ?? f.column);
-                              setFilter(i, { column: v ?? f.column, op: (OPS_FOR[nt] ?? [])[0] ?? 'eq', value: nt === 'bool' ? true : '' });
+                              const nm = colMeta(v ?? f.column);
+                              setFilter(i, { column: v ?? f.column, op: opsFor(nm)[0] ?? 'eq', value: nm?.type === 'bool' ? true : '' });
                             }}
                           />
                           <ActionIcon variant="subtle" color="gray" onClick={() => setFilter(i, null)} aria-label="Remove filter">
@@ -285,9 +284,34 @@ export default function ReportBuilderPage() {
                             value={f.op}
                             allowDeselect={false}
                             aria-label="Condition"
-                            onChange={(v) => setFilter(i, { ...f, op: v ?? 'eq' })}
+                            onChange={(v) => setFilter(i, { ...f, op: v ?? 'eq', value: valueForOp(v ?? 'eq', f.value) })}
                           />
-                          {needsValue ? (
+                          {control === 'single' ? (
+                            <Select
+                              size="xs"
+                              style={{ flex: 1 }}
+                              data={pick}
+                              value={typeof f.value === 'string' && f.value ? f.value : null}
+                              searchable
+                              aria-label="Value"
+                              placeholder="Choose"
+                              nothingFoundMessage="No such value"
+                              onChange={(v) => setFilter(i, { ...f, value: v ?? '' })}
+                            />
+                          ) : control === 'multi' ? (
+                            <MultiSelect
+                              size="xs"
+                              style={{ flex: 1 }}
+                              data={pick}
+                              value={Array.isArray(f.value) ? f.value : []}
+                              searchable
+                              maxValues={200}
+                              aria-label="Values"
+                              placeholder={Array.isArray(f.value) && f.value.length ? undefined : 'Choose one or more'}
+                              nothingFoundMessage="No such value"
+                              onChange={(v) => setFilter(i, { ...f, value: v })}
+                            />
+                          ) : control !== 'none' ? (
                             t === 'date' ? (
                               <DateField
                                 value={typeof f.value === 'string' && f.value ? f.value : null}

@@ -26,7 +26,8 @@ from empora.company_settings.fields import JsonBool, JsonString, StrictSerialize
 from empora.core.errors import BadRequestError
 from empora.core.validation import IsoDateField, validate
 from empora.db.models import (
-    CareerEvent, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience, EmployeeFamily, LeaveLedger, OrgUnit,
+    Branch, CareerEvent, CostCentre, Designation, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience,
+    EmployeeFamily, LeaveLedger, OrgUnit, WorkerCategory,
 )
 
 from .csv import Column
@@ -358,7 +359,68 @@ ADHOC_DATASETS: dict[str, Dataset] = {
 }
 
 
-OPS = ('eq', 'neq', 'contains', 'starts', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty')
+OPS = ('eq', 'neq', 'contains', 'starts', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty', 'in', 'not_in')
+LIST_OPS = ('in', 'not_in')   # "is any of" / "is none of" (RigoHR's Include / Leave out)
+
+
+# ---------------------------------------------------------------- pick lists (RP-3)
+
+DISTINCT = 'distinct'   # the values the column takes in the company
+
+
+def _names(model) -> Callable[[Ctx], list]:
+    return lambda c: list(model.objects.for_company(c.company_id).values_list('name_en', flat=True))
+
+
+def _codes(choices) -> Callable[[Ctx], list]:
+    return lambda c: [k for k, _ in choices]
+
+
+#: Where a text column's pick list comes from: a master of the company, a fixed list of what the column shows, or the
+#: distinct values it takes. A column not listed has no pick list (free text: "contains" and "starts with").
+OPTIONS: dict[str, Any] = {
+    'branch': _names(Branch),
+    'department': lambda c: sorted({names[0] for names in c.units.values()}),
+    'sub_department': lambda c: sorted({names[1] for names in c.units.values() if names[1]}),
+    'employee_status': _codes(Employee.Status.choices),
+    'designation': lambda c: [*_names(Designation)(c), *Employee.objects.for_company(c.company_id)
+                              .exclude(designation__isnull=True).values_list('designation', flat=True).distinct()],
+    'job_status': _names(WorkerCategory),
+    'cost_centre': _names(CostCentre),
+    'employment_type': _codes(EmployeeAssignment.EmploymentType.choices),
+    'engagement': lambda c: [str(v) for _, v in EmployeeAssignment.EngagementType.choices],
+    'gender': _codes(Employee.Gender.choices),
+    'marital_status': lambda c: sorted({'married' if k == 'couple' else k for k, _ in Employee.MaritalStatus.choices}),
+    'blood_group': _codes(Employee.BloodGroup.choices),
+    'regime': lambda c: [k.upper() for k, _ in Employee.Regime.choices],
+    **{k: DISTINCT for k in (
+        'job_level', 'grade', 'functional_title', 'business_unit', 'cluster', 'work_location', 'nationality', 'province',
+        'district', 'permanent_local_body', 'temporary_province', 'temporary_district', 'temporary_local_body',
+        'branch_province', 'branch_district', 'citizenship_district', 'licence_category', 'manager',
+        # the other datasets
+        'level', 'relation', 'event', 'event_status', 'separation_type', 'leave_type', 'leave_code')},
+}
+MAX_OPTIONS = 500
+
+
+def column_options(dataset: str, column: str, company_id: str, today: date) -> list[str]:
+    """The pick list of a builder column: at most 500 values, from the active company only."""
+    ds = ADHOC_DATASETS.get(dataset)
+    if not ds:
+        raise BadRequestError('unknown dataset')
+    c = ds.columns.get(column)
+    src = OPTIONS.get(column) if c and c.type == 'text' else None
+    if not c:
+        raise BadRequestError(f'unknown column "{column}" for {ds.label}')
+    if not src:
+        raise BadRequestError(f'{c.label} has no list of values')
+    ctx = Ctx(ds.employee, today, company_id)
+    if src == DISTINCT:
+        values = (ds.rows(company_id).annotate(v=c.expr(ctx)).exclude(v__isnull=True).order_by('v')
+                  .values_list('v', flat=True).distinct()[:MAX_OPTIONS])
+    else:
+        values = src(ctx)
+    return sorted({str(v) for v in values if v not in (None, '')}, key=str.lower)[:MAX_OPTIONS]
 KEY = r'^[a-z_]{1,40}$'
 
 
@@ -368,9 +430,14 @@ def _key(**kw) -> JsonString:
 
 @extend_schema_field(OpenApiTypes.ANY)
 class FilterValue(serializers.Field):
-    """A filter value: a string of at most 200 characters, a number or a boolean (or nothing)."""
+    """A filter value: a string of at most 200 characters, a number or a boolean (or nothing); for "is any of" and "is
+    none of", a list of at most 200 such strings."""
 
     def to_internal_value(self, v):
+        if isinstance(v, list):
+            if not 0 < len(v) <= 200 or not all(isinstance(x, str) and len(x) <= 200 for x in v):
+                raise serializers.ValidationError('Invalid input')
+            return v
         if isinstance(v, str):
             if len(v) > 200:
                 raise serializers.ValidationError('Invalid input')
@@ -506,6 +573,20 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
             blank = (Q(**{f'{alias}__isnull': True}) | Q(Exact(_as_text(ref), Value(''))) if c.type == 'text'
                      else Q(**{f'{alias}__isnull': True}))
             qs = qs.filter(blank if op == 'empty' else ~blank)
+        elif op in LIST_OPS:
+            # "is any of" / "is none of", case-insensitive like "is". "Is none of" keeps the rows with no value, as
+            # RigoHR's Leave out does ("is not" keeps dropping them).
+            values = f.get('value')
+            if c.type != 'text':
+                raise BadRequestError(f'{c.label} cannot be matched against a list')
+            if not isinstance(values, list) or not values:
+                raise BadRequestError(f'choose at least one value for the filter on {c.label}')
+            lower = f'{alias}_lower'
+            qs = qs.alias(**{lower: Lower(_as_text(ref))})
+            match = Q(**{f'{lower}__in': [v.lower() for v in values]})
+            qs = qs.filter(match if op == 'in' else Q(**{f'{alias}__isnull': True}) | Q(**{lower: ''}) | ~match)
+        elif isinstance(f.get('value'), list):
+            raise BadRequestError(f'a list of values needs "is any of" or "is none of" ({c.label})')
         elif op in ('contains', 'starts'):
             s = str(_coerce('text', f.get('value'), c.label))
             text = f'{alias}_text'
@@ -543,7 +624,8 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
 def datasets() -> dict:
     """What the builder can offer: datasets with their whitelisted columns, and the operators."""
     return {'datasets': [{'key': k, 'label': d.label, 'description': d.description,
-                          'columns': [{'key': ck, 'label': c.label, 'type': c.type, 'group': c.group or d.label}
+                          'columns': [{'key': ck, 'label': c.label, 'type': c.type, 'group': c.group or d.label,
+                                       'options': c.type == 'text' and ck in OPTIONS}
                                       for ck, c in d.columns.items()],
                           'defaultColumns': list(d.default_columns)} for k, d in ADHOC_DATASETS.items()],
             'operators': list(OPS)}
