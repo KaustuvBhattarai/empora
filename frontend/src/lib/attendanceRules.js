@@ -32,6 +32,42 @@ export const RULE_GRACE = [
   { key: 'monthGraceOutMin', label: 'Month grace out', max: 3000 },
 ];
 
+/**
+ * Auto OT Rule (AT-23): the person's own overtime rule over the company's attendance policy. Empty follows the company.
+ * The statutory limits stay: at most 4 hours a day and 24 a week, at least 1.5 times the hourly wage.
+ */
+export const OT_RULE_FIELDS = [
+  { key: 'otMinThresholdMin', label: 'Overtime after', suffix: ' min', min: 0, max: 240 },
+  { key: 'otRoundingMin', label: 'Round down to', suffix: ' min', min: 0, max: 60 },
+  { key: 'otCapDayMin', label: 'At most a day', suffix: ' min', min: 0, max: 240 },
+  { key: 'otCapWeekMin', label: 'At most a week', suffix: ' min', min: 0, max: 1440 },
+  { key: 'multiplier', label: 'Multiplier', prefix: '× ', min: 1.5, max: 5, decimal: true },
+];
+
+/** The rule with the empty values left out, or null when it sets nothing (the company's rule). */
+export function cleanOtRule(rule) {
+  const out = {};
+  for (const f of OT_RULE_FIELDS) {
+    const v = rule?.[f.key];
+    if (v !== null && v !== undefined && v !== '') out[f.key] = Number(v);
+  }
+  return Object.keys(out).length ? out : null;
+}
+
+/** "After 60 min, round to 15 min, × 2" for the list; '' for the company's rule. */
+export function otRuleText(rule) {
+  const r = cleanOtRule(rule);
+  if (!r) return '';
+  const parts = [];
+  if (r.otMinThresholdMin != null) parts.push(`after ${r.otMinThresholdMin} min`);
+  if (r.otRoundingMin != null) parts.push(`round to ${r.otRoundingMin} min`);
+  if (r.otCapDayMin != null) parts.push(`at most ${r.otCapDayMin} min a day`);
+  if (r.otCapWeekMin != null) parts.push(`at most ${r.otCapWeekMin} min a week`);
+  if (r.multiplier != null) parts.push(`× ${r.multiplier}`);
+  const text = parts.join(', ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 /** Rigo's tabs of Attendance Permission and Rules. */
 export const RULE_TABS = [
   { value: 'all', label: 'All' },
@@ -67,6 +103,7 @@ export function emptyRule() {
     dayGraceOutMin: null,
     monthGraceInMin: null,
     monthGraceOutMin: null,
+    otPolicy: null,
   };
 }
 

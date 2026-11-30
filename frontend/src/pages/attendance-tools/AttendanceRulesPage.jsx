@@ -8,7 +8,7 @@ import { StatStrip } from '../../components/Kpi';
 import { SectionTitle } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
 import { AttendanceRuleDrawer } from '../../components/workforce/AttendanceRuleForm';
-import { graceSummary, onOff, RULE_SWITCHES, RULE_TABS } from '../../lib/attendanceRules';
+import { graceSummary, onOff, otRuleText, RULE_SWITCHES, RULE_TABS } from '../../lib/attendanceRules';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -197,6 +197,17 @@ export default function AttendanceRulesPage() {
         render: (r) => (
           <Text size="sm" c={graceSummary(r.rule) ? undefined : 'dimmed'}>
             {graceSummary(r.rule) || 'Policy'}
+          </Text>
+        ),
+      },
+      {
+        key: 'otRule',
+        header: 'Auto OT Rule',
+        hideable: true,
+        csv: (r) => otRuleText(r.rule.otPolicy) || 'Company',
+        render: (r) => (
+          <Text size="sm" c={otRuleText(r.rule.otPolicy) ? undefined : 'dimmed'}>
+            {otRuleText(r.rule.otPolicy) || 'Company'}
           </Text>
         ),
       },

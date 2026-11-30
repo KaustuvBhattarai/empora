@@ -70,6 +70,24 @@ def policy_from_settings(v: dict) -> AttendancePolicy:
                    cap_day_min=min(240, n('otCapDayMin', 240)), cap_week_min=min(1440, n('otCapWeekMin', 1440))))
 
 
+def with_employee_ot(policy: AttendancePolicy, rule: dict | None) -> AttendancePolicy:
+    """The person's own overtime rule (AT-23) over the company's: only the values it sets, the statutory caps never
+    raised. The policy is part of the day's inputs hash, so a changed rule recomputes the day."""
+    if not rule:
+        return policy
+
+    def n(k, d):
+        x = rule.get(k)
+        return x if isinstance(x, (int, float)) and not isinstance(x, bool) else d
+
+    ot = policy.ot
+    m = n('multiplier', None)
+    return replace(policy, ot=replace(
+        ot, min_threshold_min=n('otMinThresholdMin', ot.min_threshold_min), rounding_min=n('otRoundingMin', ot.rounding_min),
+        cap_day_min=min(240, n('otCapDayMin', ot.cap_day_min)), cap_week_min=min(1440, n('otCapWeekMin', ot.cap_week_min)),
+        **({'multiplier_working': m, 'multiplier_weekly_off': m, 'multiplier_holiday': m} if m is not None else {})))
+
+
 def recompute_day(employee_id: str, local_date: str) -> RecomputeResult:
     """Recompute one (employee, date) under an advisory lock, in its own transaction (a savepoint when nested)."""
     with transaction.atomic():
@@ -118,7 +136,7 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
         rest_day=True if cell is None and shift is None and employed else None,
         # Only on a half-day leave day: where the leave splits the shift (AT-2), so other days keep their inputs hash.
         half_day_cutoff=repo.half_day_cutoff(shift) if shift and leave.cover in ('first_half', 'second_half') else None)
-    policy = policy_from_settings(policy_raw)
+    policy = with_employee_ot(policy_from_settings(policy_raw), repo.employee_ot_rule(employee['company_id'], employee_id))
     day = compute_day(ComputeDayInput(employee_id=employee_id, local_date=local_date, shift=shift,
                                       punches=tuple(punches), ctx=ctx, policy=policy))
     flags = day.flags + (Flag(kind='UnpaidLeave'),) if leave.cover != 'none' and not leave.paid else day.flags

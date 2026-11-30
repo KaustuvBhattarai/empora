@@ -39,7 +39,7 @@ def test_the_rules_page_tabs_and_one_persons_rules(demo, w):
             'monthGraceInMin': 90, 'monthGraceOutMin': None}
     r = put(hr, f"/attendance-tools/rules/{demo['sita']}", rule)
     assert r.status == 200, r.body
-    assert r.body['row']['rule'] == rule
+    assert r.body['row']['rule'] == {**rule, 'otPolicy': None}              # no Auto OT Rule: the company's (AT-23)
     assert AuditLog.objects.filter(action='update', table_name='employee_attendance_rule', row_id=demo['sita']).count() == 1
     assert put(hr, f"/attendance-tools/rules/{demo['sita']}", rule).status == 200          # no change: no audit row
     assert AuditLog.objects.filter(action='update', table_name='employee_attendance_rule', row_id=demo['sita']).count() == 1

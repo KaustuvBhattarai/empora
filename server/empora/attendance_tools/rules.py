@@ -31,6 +31,7 @@ Public interface:
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import F, OuterRef, Q, Subquery
@@ -63,13 +64,16 @@ RULE_FIELDS = (
     ('dayGraceOutMin', 'day_grace_out_min', 'Day Grace Out'),
     ('monthGraceInMin', 'month_grace_in_min', 'Month Grace In'),
     ('monthGraceOutMin', 'month_grace_out_min', 'Month Grace Out'),
+    ('otPolicy', 'ot_policy', 'Auto OT Rule'),
 )
 KEY_TO_COLUMN = {k: c for k, c, _ in RULE_FIELDS}
 COLUMNS = tuple(c for _, c, _ in RULE_FIELDS)
 CHANNELS = {'web': 'webClockIn', 'mobile': 'mobileClockIn', 'field': 'fieldClockIn'}
 CHANNEL_NAME = {'web': 'Web check-in', 'mobile': 'Mobile check-in', 'field': 'Field check-in'}
 NULLABLE = {'webClockIn', 'mobileClockIn', 'fieldClockIn', 'dayGraceInMin', 'dayGraceOutMin', 'monthGraceInMin',
-            'monthGraceOutMin'}
+            'monthGraceOutMin', 'otPolicy'}
+# Columns a rules file may carry (the Auto OT Rule is set on the page, one person at a time).
+CSV_FIELDS = tuple(f for f in RULE_FIELDS if f[0] != 'otPolicy')
 DAY_GRACE_MAX, MONTH_GRACE_MAX = 240, 3000
 
 
@@ -79,6 +83,26 @@ def _grace(maximum: int) -> serializers.IntegerField:
 
 def _channel() -> serializers.BooleanField:
     return serializers.BooleanField(allow_null=True, required=False, default=None)
+
+
+class OtRuleIn(serializers.Serializer):
+    """Auto OT Rule: the values that replace the company's attendance policy for this person (a value left out follows
+    the company). The statutory caps (Labour Act 2074 Sec 30(1): 4 hours a day, 24 a week) are never raised, and the
+    multiplier is never below Sec 31(1)'s 1.5."""
+    otMinThresholdMin = serializers.IntegerField(min_value=0, max_value=240, required=False, allow_null=True)
+    otRoundingMin = serializers.IntegerField(min_value=0, max_value=60, required=False, allow_null=True)
+    otCapDayMin = serializers.IntegerField(min_value=0, max_value=240, required=False, allow_null=True)
+    otCapWeekMin = serializers.IntegerField(min_value=0, max_value=1440, required=False, allow_null=True)
+    multiplier = serializers.DecimalField(max_digits=4, decimal_places=2, min_value=Decimal('1.5'),
+                                          max_value=Decimal('5'), required=False, allow_null=True,
+                                          coerce_to_string=False)
+
+    def to_representation(self, instance):
+        return instance
+
+    def to_internal_value(self, data):
+        v = super().to_internal_value(data)
+        return {k: (float(x) if isinstance(x, Decimal) else x) for k, x in v.items() if x is not None}
 
 
 class RuleIn(serializers.Serializer):
@@ -96,6 +120,10 @@ class RuleIn(serializers.Serializer):
     dayGraceOutMin = _grace(DAY_GRACE_MAX)
     monthGraceInMin = _grace(MONTH_GRACE_MAX)
     monthGraceOutMin = _grace(MONTH_GRACE_MAX)
+    otPolicy = OtRuleIn(required=False, allow_null=True, default=None)
+
+    def validate_otPolicy(self, v):
+        return v or None                   # a rule that sets nothing is the company's
 
 
 class RulesQuery(serializers.Serializer):
@@ -273,7 +301,21 @@ def put_rule(user: AuthUser, employee_id: str, body: dict) -> dict:
         before, after = _save(company_id, str(e['id']), b, user.id)
         if before != after:
             audit('update', 'employee_attendance_rule', actor_id=user.id, row_id=str(e['id']), before=before, after=after)
+        if before.get('otPolicy') != after.get('otPolicy'):
+            recompute_month(str(e['id']))
     return get_rule(user, str(e['id']))
+
+
+def recompute_month(employee_id: str) -> None:
+    """Queue the person's days of this BS month up to today, so a changed overtime rule reaches their overtime (days
+    whose payroll is locked stay as they are)."""
+    from engines.bs_calendar import ad_to_bs, bs_month_bounds
+
+    from empora.attendance.service import date_range, enqueue_recompute
+    today = npt_today()
+    bs = ad_to_bs(today)
+    start = bs_month_bounds(bs.year, bs.month)['startAd']
+    enqueue_recompute([(employee_id, d) for d in date_range(start, today.isoformat())], 'ot_rule_changed')
 
 
 # ---------------------------------------------------------------- CSV import
@@ -292,8 +334,8 @@ def _header_key(h: str) -> str:
     return re.sub(r'[^a-z0-9]', '', h.lower())
 
 
-HEADER = {_header_key(name): key for key, _, name in RULE_FIELDS}
-HEADER.update({_header_key(k): k for k, _, _ in RULE_FIELDS})
+HEADER = {_header_key(name): key for key, _, name in CSV_FIELDS}
+HEADER.update({_header_key(k): k for k, _, _ in CSV_FIELDS})
 HEADER.update({'eid': 'empCode', 'employeeid': 'empCode', 'empcode': 'empCode', 'employeecode': 'empCode',
                'deviceid': 'deviceId', 'skiplatepenalty': 'skipLatePenalty', 'nolatereminder': 'noLateReminder',
                'skipinattendancereport': 'skipInReports', 'forcedgeofencing': 'forceGeofence', 'attendancemode': 'attendanceMode'})

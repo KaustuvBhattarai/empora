@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   breakdownText,
   channelsOff,
+  cleanOtRule,
   emptyRule,
   graceSummary,
   lineStatus,
   minutes,
   onOff,
+  otRuleText,
   policyOptions,
   RULE_TABS,
   slabRanges,
@@ -73,5 +75,19 @@ describe('late penalty (AT-3)', () => {
     expect(slabRanges(hku)).toEqual(['4–10 irregular days: 0.5 days']);
     expect(slabRanges([...hku, { count: 12, days: 1 }])).toEqual(['4–10 irregular days: 0.5 days', '12 irregular days: 1 day']);
     expect(sortSlabs([{ overMin: 90 }, { overMin: 45 }, { overMin: 45 }], 'overMin')).toEqual([{ overMin: 45 }, { overMin: 90 }]);
+  });
+});
+
+describe('Auto OT Rule (AT-23)', () => {
+  it('keeps only the values set, and nothing set is the company rule', () => {
+    expect(cleanOtRule({ otMinThresholdMin: 60, otRoundingMin: '', multiplier: null })).toEqual({ otMinThresholdMin: 60 });
+    expect(cleanOtRule({ otCapDayMin: '' })).toBeNull();
+    expect(cleanOtRule(null)).toBeNull();
+    expect(emptyRule().otPolicy).toBeNull();
+  });
+  it('reads as one line', () => {
+    expect(otRuleText({ otMinThresholdMin: 60, otRoundingMin: 15, multiplier: 2 })).toBe('After 60 min, round to 15 min, × 2');
+    expect(otRuleText({ otCapDayMin: 120 })).toBe('At most 120 min a day');
+    expect(otRuleText(null)).toBe('');
   });
 });

@@ -54,6 +54,13 @@ def _hm(t: time | None) -> str | None:
     return t.strftime('%H:%M') if t is not None else None
 
 
+def employee_ot_rule(company_id: str, employee_id: str) -> dict | None:
+    """The person's own overtime rule (Auto OT Rule in their attendance rules, AT-23), or None for the company's."""
+    from empora.db.models import EmployeeAttendanceRule
+    return (EmployeeAttendanceRule.objects.for_company(company_id).filter(employee_id=employee_id)
+            .values_list('ot_policy', flat=True).first())
+
+
 def latest_days():
     """attendance_day rows that are the newest computed version of their day (what the v_attendance_latest view
     shows); add .for_company(cid) and filters."""

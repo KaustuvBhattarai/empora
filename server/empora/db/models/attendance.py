@@ -694,6 +694,9 @@ class EmployeeAttendanceRule(models.Model):
     day_grace_out_min = models.SmallIntegerField(blank=True, null=True)
     month_grace_in_min = models.SmallIntegerField(blank=True, null=True)
     month_grace_out_min = models.SmallIntegerField(blank=True, null=True)
+    # Auto OT Rule (AT-23): the person's own overtime threshold, rounding, caps and multiplier over the company's
+    # attendance policy; null follows the company.
+    ot_policy = models.JSONField(blank=True, null=True)
     updated_at = models.DateTimeField(db_default=Now())
     updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='updated_by', related_name='+',
                                    blank=True, null=True)
