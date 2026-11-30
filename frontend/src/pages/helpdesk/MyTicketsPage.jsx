@@ -15,7 +15,7 @@ import {
   UnstyledButton,
 } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
-import { IconDoorExit, IconLock, IconPlus } from '@tabler/icons-react';
+import { IconCompass, IconDoorExit, IconLock, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { helpdesk } from '../../api/helpdesk';
@@ -24,6 +24,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { FileUpload } from '../../components/FileUpload';
 import { PageHeader } from '../../components/PageHeader';
+import { startTour } from '../../components/tour/tour';
 import { relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useFeatures } from '../../lib/features';
@@ -203,6 +204,16 @@ export default function MyTicketsPage() {
             <Text size="sm">Leaving the company? Resign, follow your notice and clearance, and see the assets you hold.</Text>
             <Button component={Link} to="/me/help/leaving" size="xs" variant="default" leftSection={<IconDoorExit {...ICON} />}>
               Leaving
+            </Button>
+          </Group>
+        </Paper>
+      ) : null}
+      {user?.employeeId ? (
+        <Paper withBorder p="md">
+          <Group justify="space-between" wrap="wrap" gap="sm">
+            <Text size="sm">Not sure where things are? A short tour shows how to clock in and where your days, leave and pay live.</Text>
+            <Button size="xs" variant="default" leftSection={<IconCompass {...ICON} />} onClick={startTour}>
+              Take the tour again
             </Button>
           </Group>
         </Paper>

@@ -20,6 +20,7 @@ import { TabBar, useTabs } from './nav/TabBar';
 import { OfflineBanner } from './OfflineBanner';
 import { PopupNotices } from './relations/PopupNotices';
 import { SessionTimeout } from './SessionTimeout';
+import { Tour } from './tour/Tour';
 import { UnsavedChangesPrompt } from './form';
 
 /** Dispatch this after deciding approvals, so the menu's count follows at once instead of on its next refresh. */
@@ -50,6 +51,8 @@ export function Layout() {
   const sheet = useRef(null);
   const [unread, setUnread] = useState(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
+  // HR's sign-in notices are loading or showing: the first-run tour waits for them.
+  const [noticesOpen, setNoticesOpen] = useState(true);
   // Phones with pages of their own get a tab bar at the foot, whose last button opens the menu.
   const tabs = useTabs();
   const tabbar = phone && tabs.length > 0;
@@ -173,6 +176,7 @@ export function Layout() {
       <Link
         className="hj-toolbar-button"
         to="/me/notifications"
+        data-tour="notifications"
         aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
         style={{ position: 'relative' }}
       >
@@ -273,7 +277,7 @@ export function Layout() {
               <div className="hj-page" ref={page}>
                 <Outlet />
               </div>
-              <PopupNotices />
+              <PopupNotices onBusyChange={setNoticesOpen} />
             </Suspense>
           </ErrorBoundary>
         </div>
@@ -283,6 +287,7 @@ export function Layout() {
 
       <CommandPalette />
       <SessionTimeout />
+      <Tour phone={phone} noticesOpen={noticesOpen} />
       <UnsavedChangesPrompt />
     </div>
   );

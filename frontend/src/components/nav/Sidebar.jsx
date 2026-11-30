@@ -281,7 +281,7 @@ function ModuleItem({ module: m, baseId, mark, within, open, onToggle, count }) 
     const p = m.pages[0];
     return (
       <li>
-        <Link to={p.path} className="hj-nav-item" aria-current={mark(p.path)}>
+        <Link to={p.path} className="hj-nav-item" aria-current={mark(p.path)} data-tour={`nav-${m.id}`}>
           <Icon size={18} stroke={1.6} aria-hidden />
           <span className="hj-nav-item-label">{m.label}</span>
           {badge}
@@ -298,6 +298,7 @@ function ModuleItem({ module: m, baseId, mark, within, open, onToggle, count }) 
         aria-expanded={open}
         aria-controls={subId}
         data-within={within || undefined}
+        data-tour={`nav-${m.id}`}
         onClick={onToggle}
       >
         <Icon size={18} stroke={1.6} aria-hidden />

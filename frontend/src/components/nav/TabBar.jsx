@@ -5,12 +5,12 @@ import { canOpen } from '../../lib/navigation';
 import { useAccess } from '../../lib/useAccess';
 import { NAV_ICONS } from './navIcons';
 
-/** The everyday pages, in the order of the menu's "Me" section. */
+/** The everyday pages, in the order of the menu's "Me" section. `tour`: what the first-run tour calls the tab. */
 const TABS = [
-  { path: '/', label: 'Home', icon: 'home' },
-  { path: '/me/attendance', label: 'Attendance', icon: 'myAttendance' },
-  { path: '/me/leave', label: 'Time off', icon: 'timeOff' },
-  { path: '/me/payslips', label: 'Pay', icon: 'payslips' },
+  { path: '/', label: 'Home', icon: 'home', tour: 'home' },
+  { path: '/me/attendance', label: 'Attendance', icon: 'myAttendance', tour: 'attendance' },
+  { path: '/me/leave', label: 'Time off', icon: 'timeOff', tour: 'time-off' },
+  { path: '/me/payslips', label: 'Pay', icon: 'payslips', tour: 'pay' },
 ];
 
 /**
@@ -40,13 +40,13 @@ export function TabBar({ tabs, menuOpen, onMenu, waiting = 0 }) {
         const Icon = NAV_ICONS[t.icon];
         const on = isCurrent(t, pathname);
         return (
-          <Link key={t.path} to={t.path} className="hj-tab" aria-current={on ? 'page' : undefined}>
+          <Link key={t.path} to={t.path} className="hj-tab" aria-current={on ? 'page' : undefined} data-tour={`tab-${t.tour}`}>
             <Icon size={23} stroke={on ? 2 : 1.7} aria-hidden />
             <span className="hj-tab-label">{t.label}</span>
           </Link>
         );
       })}
-      <button type="button" className="hj-tab" onClick={onMenu} aria-expanded={menuOpen} aria-haspopup="dialog">
+      <button type="button" className="hj-tab" onClick={onMenu} aria-expanded={menuOpen} aria-haspopup="dialog" data-tour="tab-menu">
         <span className="hj-tab-icon">
           <IconMenu2 size={23} stroke={1.7} aria-hidden />
           {waiting > 0 ? (

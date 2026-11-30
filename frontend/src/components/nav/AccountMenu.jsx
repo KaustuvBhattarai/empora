@@ -1,5 +1,14 @@
 import { Menu, Text, UnstyledButton } from '@mantine/core';
-import { IconCheck, IconFileCertificate, IconLogout, IconPalette, IconSelector, IconShieldLock, IconUserCircle } from '@tabler/icons-react';
+import {
+  IconCheck,
+  IconCompass,
+  IconFileCertificate,
+  IconLogout,
+  IconPalette,
+  IconSelector,
+  IconShieldLock,
+  IconUserCircle,
+} from '@tabler/icons-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthProvider';
 import { useCompanies } from '../../auth/CompaniesProvider';
@@ -8,6 +17,7 @@ import { useCanOpen } from '../../lib/useAccess';
 import { useLook } from '../AppearanceProvider';
 import { LOOKS } from '../looks';
 import { PersonAvatar } from '../people/PersonAvatar';
+import { startTour } from '../tour/tour';
 
 /** The initials the avatar shows, as Mantine draws them: "Sita Ram Sharma" -> "SR", "Sita" -> "SI". */
 function avatarInitials(name) {
@@ -46,7 +56,7 @@ export function AccountMenu({ row = false }) {
       <Menu.Target>
         {row ? (
           // Named by what it shows (WCAG 2.5.3): the name and role line, then "account menu" for screen readers.
-          <button type="button" className="hj-account">
+          <button type="button" className="hj-account" data-tour="account">
             <span aria-hidden style={{ display: 'inline-flex' }}>
               <PersonAvatar name={user?.name} size={34} />
             </span>
@@ -58,7 +68,11 @@ export function AccountMenu({ row = false }) {
             <IconSelector size={15} stroke={1.8} color="var(--hj-text-3)" aria-hidden />
           </button>
         ) : (
-          <UnstyledButton aria-label={avatarLabel} style={{ borderRadius: 999, display: 'inline-flex', margin: '0 2px' }}>
+          <UnstyledButton
+            aria-label={avatarLabel}
+            data-tour="account"
+            style={{ borderRadius: 999, display: 'inline-flex', margin: '0 2px' }}
+          >
             <PersonAvatar name={user?.name} size={32} />
           </UnstyledButton>
         )}
@@ -83,6 +97,12 @@ export function AccountMenu({ row = false }) {
             {i.label}
           </Menu.Item>
         ))}
+        {/* The tour points at Home's clock button and the person's own pages, so it is for people with an employee record. */}
+        {user?.employeeId ? (
+          <Menu.Item leftSection={<IconCompass size={17} stroke={1.6} />} onClick={startTour}>
+            Take the tour again
+          </Menu.Item>
+        ) : null}
         <Menu.Divider />
         <Menu.Label>Look</Menu.Label>
         {LOOKS.map((s) => (
