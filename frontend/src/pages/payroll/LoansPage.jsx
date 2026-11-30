@@ -131,7 +131,7 @@ export default function LoansPage() {
               align: 'right',
               render: (l) => <span className="num">{l.remaining_months}</span>,
             },
-            { key: 'start', header: 'Starts', render: (l) => l.start_label },
+            { key: 'start', header: 'Starts', nowrap: true, render: (l) => l.start_label },
             {
               key: 'status',
               header: 'Status',

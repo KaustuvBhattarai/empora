@@ -171,14 +171,16 @@ function Pager({ page, size, total, sizes, onChange, label }) {
 /**
  * The data table (audit 03 TBL-1 to TBL-8; UX-008).
  *
- * Columns: `{ key, header, align?, width?, sticky?, render?, label?, hideOnMobile?, nowrap?, sortValue?, sortable?,
- * csv?, hideable?, defaultHidden? }`. A column without a header (an actions column) gets a hidden "Actions" header for screen readers.
+ * Columns: `{ key, header, align?, width?, minWidth?, sticky?, render?, label?, hideOnMobile?, nowrap?, sortValue?,
+ * sortable?, csv?, hideable?, defaultHidden? }`. A column without a header (an actions column) gets a hidden "Actions" header for screen readers.
  *
  * - Rows open with `rowHref(row)` (preferred: a real link, so it can open in a new tab) or `onRowClick(row)`.
  *   Either way they are reachable by keyboard (Tab, then Enter) and show a focus ring.
  * - Below 768 px rows become cards: the first column is the card's title, the rest are label/value pairs, and an
  *   actions column sits at the bottom. Nothing scrolls sideways on a phone.
- * - Headers wrap instead of being cut; badges and amounts keep their width.
+ * - Headers wrap instead of being cut; badges and amounts keep their width. The first column (usually a name) keeps at
+ *   least FIRST_MIN_WIDTH, so text that may break anywhere (an e-mail address) cannot squeeze it to one letter;
+ *   `minWidth` sets another floor (0 for none). `nowrap` keeps a column's header and cells on one line.
  * - Sorting: a column with `sortValue(row)` sorts here when its header is clicked (`defaultSort` sets the first order);
  *   with `sort` and `onSortChange` the page sorts instead (on the server), and `sortable: true` marks its columns.
  *   The sorted header carries aria-sort; on a phone a "Sort by" menu does the same.
@@ -188,6 +190,9 @@ function Pager({ page, size, total, sizes, onChange, label }) {
  *   `exportCsv: { filename }` adds "Download CSV" of every row in the current order and the shown columns (`csv(row)`
  *   or the sort value); `exportCsv.onExport(shownKeys)` lets the server write it instead.
  */
+const FIRST_MIN_WIDTH = 160;
+const minWidthOf = (c, i) => c.minWidth ?? (i === 0 ? FIRST_MIN_WIDTH : undefined);
+
 export function DataTable({
   columns: allColumns,
   rows,
@@ -525,7 +530,7 @@ export function DataTable({
                   />
                 </Table.Th>
               ) : null}
-              {columns.map((c) => {
+              {columns.map((c, i) => {
                 const active = sortState?.key === c.key;
                 return (
                   <Table.Th
@@ -535,6 +540,8 @@ export function DataTable({
                     style={{
                       textAlign: c.align ?? 'left',
                       width: c.width,
+                      minWidth: minWidthOf(c, i),
+                      whiteSpace: c.nowrap ? 'nowrap' : undefined,
                       position: c.sticky ? 'sticky' : undefined,
                       left: c.sticky ? 0 : undefined,
                       zIndex: c.sticky ? 3 : undefined,
@@ -604,6 +611,7 @@ export function DataTable({
                           className={c.sticky ? 'hj-sticky' : undefined}
                           style={{
                             textAlign: c.align ?? 'left',
+                            minWidth: minWidthOf(c, i),
                             whiteSpace: c.nowrap ? 'nowrap' : undefined,
                             position: c.sticky ? 'sticky' : undefined,
                             left: c.sticky ? 0 : undefined,

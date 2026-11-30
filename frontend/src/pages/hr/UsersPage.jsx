@@ -162,6 +162,7 @@ export default function UsersPage() {
           {
             key: 'name',
             header: 'Name',
+            minWidth: 240,
             sortValue: (u) => u.name,
             render: (u) => (
               <Group gap="sm" wrap="nowrap">
@@ -180,7 +181,8 @@ export default function UsersPage() {
           {
             key: 'roles',
             header: 'Roles',
-            width: 280,
+            width: 240,
+            minWidth: 200,
             sortValue: (u) => u.roles.map((r) => ROLE_LABEL[r] ?? r).join(', '),
             render: (u) =>
               isAdmin ? (
@@ -209,7 +211,8 @@ export default function UsersPage() {
           {
             key: 'emp',
             header: 'Employee record',
-            width: 240,
+            width: 220,
+            minWidth: 200,
             sortValue: (u) => (u.employee_id ? (empName.get(u.employee_id) ?? 'Linked') : null),
             render: (u) =>
               isAdmin && !u.membership ? (
@@ -244,6 +247,7 @@ export default function UsersPage() {
           {
             key: 'last',
             header: 'Last sign-in',
+            nowrap: true,
             sortValue: (u) => u.last_login_at,
             sortFirst: 'desc',
             render: (u) => (
@@ -255,6 +259,7 @@ export default function UsersPage() {
           {
             key: 'two',
             header: 'Two-step',
+            nowrap: true,
             sortValue: (u) => (u.two_factor ? 1 : 0),
             render: (u) => (
               <Group gap={6} wrap="nowrap">
@@ -282,7 +287,7 @@ export default function UsersPage() {
               </Group>
             ),
           },
-          { key: 'status', header: 'Status', sortValue: (u) => u.status, render: (u) => <StatusBadge status={u.status} /> },
+          { key: 'status', header: 'Status', nowrap: true, sortValue: (u) => u.status, render: (u) => <StatusBadge status={u.status} /> },
           {
             key: 'a',
             header: '',

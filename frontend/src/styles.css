@@ -65,6 +65,10 @@ td,
 .mantine-Table-td {
   font-variant-numeric: tabular-nums;
 }
+/* An amount ("NPR 1,000.00") never splits across lines. */
+.num {
+  white-space: nowrap;
+}
 ::selection {
   background: var(--hj-focus);
 }
