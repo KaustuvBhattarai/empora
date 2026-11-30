@@ -26,6 +26,14 @@ class DisciplinaryCase(models.Model):
         DECIDED = 'decided', 'Decided'
         WITHDRAWN = 'withdrawn', 'Withdrawn'
 
+    class Ladder(models.TextChoices):
+        OPEN = 'open', 'Open'
+        COUNSELLING = 'counselling', 'Counselling'
+        VERBAL = 'verbal', 'Verbal'
+        WRITTEN = 'written', 'Written'
+        ACTION = 'action', 'Action'
+        CLOSED = 'closed', 'Closed'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='disciplinary_cases')
     number = models.IntegerField()
@@ -51,6 +59,13 @@ class DisciplinaryCase(models.Model):
     overdue_notified = models.BooleanField(db_default=False)
     created_at = models.DateTimeField(db_default=Now())
     updated_at = models.DateTimeField(db_default=Now())
+    # RigoHR's Disciplinary Action (CH-18): the case's title, who reported it, who is told of it, its file, and the step
+    # of the ladder it is at (disciplinary_step).
+    title = models.TextField(blank=True, null=True)
+    reported_by = models.ForeignKey('Employee', models.DO_NOTHING, related_name='disciplinary_cases_reported', db_column='reported_by', blank=True, null=True)
+    notify_to = ArrayField(models.UUIDField(), db_default=[])
+    file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='disciplinary_cases', blank=True, null=True)
+    ladder = models.TextField(choices=Ladder, db_default='open')
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -68,6 +83,8 @@ class DisciplinaryStage(models.Model):
         NONE = 'none', 'None'
         SUSPENSION = 'suspension', 'Suspension'
         TERMINATION = 'termination', 'Termination'
+        STOP_PROMOTION = 'stop_promotion', 'Stop promotions'
+        GRADE_STOP = 'grade_stop', 'Grade stop'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='disciplinary_stages')
@@ -88,6 +105,46 @@ class DisciplinaryStage(models.Model):
 
     def __str__(self):
         return str(self.name)
+
+
+class DisciplinaryStep(models.Model):
+    """A step of a case's ladder (CH-18, RigoHR's Disciplinary Action): counselling, verbal warning, written warning
+    (level, delivery), action (a stage of the action list with its dates) or close."""
+    class Kind(models.TextChoices):
+        COUNSELLING = 'counselling', 'Counselling'
+        VERBAL = 'verbal', 'Verbal warning'
+        WRITTEN = 'written', 'Written warning'
+        ACTION = 'action', 'Take action'
+        CLOSE = 'close', 'Close'
+
+    class Delivery(models.TextChoices):
+        EMAIL = 'email', 'E-mail'
+        IN_PERSON = 'in_person', 'In person'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='disciplinary_steps')
+    case = models.ForeignKey(DisciplinaryCase, models.DO_NOTHING, related_name='steps')
+    kind = models.TextField(choices=Kind)
+    level = models.SmallIntegerField(blank=True, null=True)
+    stage = models.ForeignKey(DisciplinaryStage, models.DO_NOTHING, related_name='steps', blank=True, null=True)
+    step_date = models.DateField()
+    effective_from = models.DateField(blank=True, null=True)
+    effective_to = models.DateField(blank=True, null=True)
+    by_text = models.TextField(blank=True, null=True)
+    delivery = models.TextField(choices=Delivery, blank=True, null=True)
+    note_enc = models.BinaryField(blank=True, null=True)
+    file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='disciplinary_steps', blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='disciplinary_steps', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'disciplinary_step'
+
+    def __str__(self):
+        return f'DisciplinaryStep {self.id}'
 
 
 class Grievance(models.Model):

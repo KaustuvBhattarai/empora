@@ -393,7 +393,9 @@ def _problems(cid: str, b: CareerBatch, rows: list[dict], user: AuthUser | None 
             msg = 'the effective date is before they joined'
         else:
             try:
-                career_mod._check_refs(cid, e, b.kind, career_mod.parse_details(r['details']))
+                d = career_mod.parse_details(r['details'])
+                career_mod._check_refs(cid, e, b.kind, d)
+                career_mod._check_blocks(cid, e, b.kind, d, b.effective_date)
             except HttpError as err:
                 msg = err.message
         if msg:

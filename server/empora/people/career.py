@@ -92,6 +92,12 @@ def _is_due(kind: str, effective: date, today: date) -> bool:
     return effective < today if kind == Kind.SEPARATION else effective <= today
 
 
+def _check_blocks(company_id: str, employee_id: str, kind: str, d: dict, eff) -> None:
+    """A disciplinary Stop promotions or Grade stop covering the date refuses a promotion or grade change (CH-18)."""
+    from empora.relations.ladder import assert_not_blocked
+    assert_not_blocked(company_id, employee_id, kind, d, eff)
+
+
 def _check_refs(company_id: str, employee_id: str, kind: str, d: dict) -> None:
     for model, id_, label in ((Designation, d.get('designationId'), 'designation'), (Branch, d.get('branchId'), 'branch'),
                               (OrgUnit, d.get('orgUnitId'), 'department'), (Employee, d.get('managerId'), 'manager'),
@@ -155,6 +161,7 @@ def record_career_event(*, company_id: str, employee_id: str, kind: str, effecti
     if not emp:
         raise NotFoundError('employee not found')
     _check_refs(company_id, employee_id, kind, d)
+    _check_blocks(company_id, employee_id, kind, d, eff)
     joined = emp['join_date']
     if joined and eff < joined and kind not in (Kind.HIRE, Kind.NOTE):
         raise BadRequestError('the effective date is before the employee joined')
@@ -364,6 +371,7 @@ def career_request(company_id: str, employee_id: str, b: dict) -> tuple[dict, li
     if not emp:
         raise NotFoundError('employee not found')
     _check_refs(company_id, employee_id, kind, d)
+    _check_blocks(company_id, employee_id, kind, d, eff)
     if kind == Kind.REHIRE:
         assert_may_rehire(company_id, employee_id)
     if emp['join_date'] and eff < emp['join_date'] and kind not in (Kind.HIRE, Kind.NOTE):

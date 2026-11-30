@@ -708,6 +708,9 @@ DEFAULT_STAGES = [
     {'code': 'final_warning', 'name': 'Final written warning', 'severity': 3, 'effect': 'none', 'letter': 'warning'},
     {'code': 'suspension', 'name': 'Suspension', 'severity': 4, 'effect': 'suspension', 'letter': 'warning'},
     {'code': 'termination', 'name': 'Termination', 'severity': 5, 'effect': 'termination', 'letter': None},
+    # RigoHR's Take Action list (CH-18): dated blocks on promotions and grade changes.
+    {'code': 'stop_promotion', 'name': 'Stop promotions', 'severity': 4, 'effect': 'stop_promotion', 'letter': 'warning'},
+    {'code': 'grade_stop', 'name': 'Grade stop', 'severity': 4, 'effect': 'grade_stop', 'letter': 'warning'},
 ]
 CASE_CATEGORIES = tuple(DisciplinaryCase.Category.values)
 CASE_CATEGORY_LABEL = {'attendance': 'Attendance', 'conduct': 'Conduct', 'performance': 'Performance', 'policy': 'Policy breach',
@@ -737,7 +740,8 @@ def list_stages(user: AuthUser) -> dict:
     ensure_stages(company_id)
     rs = stages_of(company_id).order_by('sort', 'severity').values('id', 'code', 'name', 'severity', 'effect',
                                                                     'letter_template_code', 'sort', 'active')
-    return {'stages': [{**r, 'id': str(r['id'])} for r in rs]}
+    from .ladder import ladder_of
+    return {'stages': [{**r, 'id': str(r['id'])} for r in rs], 'ladder': ladder_of(company_id)}
 
 
 def save_stages(user: AuthUser, body: dict) -> dict:
@@ -755,11 +759,15 @@ def save_stages(user: AuthUser, body: dict) -> dict:
             else:
                 DisciplinaryStage.objects.create(company_id=company_id, **fields)
         audit('update', 'disciplinary_stage', actor_id=user.id, after={'count': len(b['stages'])})
+        if b.get('ladder'):
+            from .ladder import save_ladder
+            save_ladder(company_id, user.id, plain(b['ladder']))
     return {'ok': True}
 
 
 _CASE_FIELDS = tuple(f.attname for f in DisciplinaryCase._meta.concrete_fields)
-_CASE_IDS = ('id', 'company_id', 'employee_id', 'stage_id', 'exit_id', 'letter_id', 'opened_by', 'decided_by')
+_CASE_IDS = ('id', 'company_id', 'employee_id', 'stage_id', 'exit_id', 'letter_id', 'opened_by', 'decided_by', 'reported_by',
+             'file_id')
 _CASE_DATES = ('incident_date', 'response_due', 'suspension_from', 'suspension_to')
 
 
@@ -767,11 +775,15 @@ def cases(company_id: str):
     """The company's disciplinary cases with the employee, stage and linked letter next to each row (dicts)."""
     return DisciplinaryCase.objects.for_company(company_id).values(
         *_CASE_FIELDS, employee_name=F('employee__name_en'), emp_code=F('employee__emp_code'), stage_name=F('stage__name'),
-        stage_effect=F('stage__effect'), stage_letter=F('stage__letter_template_code'), letter_ref=F('letter__ref_no'))
+        stage_effect=F('stage__effect'), stage_letter=F('stage__letter_template_code'), letter_ref=F('letter__ref_no'),
+        reported_by_name=F('reported_by__name_en'), file_name=F('file__filename'), job_level=F('employee__job_level'),
+        designation=F('employee__designation'))
 
 
 def _case_row(k: dict) -> dict:
     k['opened_by'], k['decided_by'] = k.pop('opened_by_id', None), k.pop('decided_by_id', None)
+    k['reported_by'] = k.pop('reported_by_id', None)
+    k['notify_to'] = [str(x) for x in k.get('notify_to') or []]
     return _row(k, _CASE_IDS, _CASE_DATES)
 
 
@@ -788,6 +800,13 @@ def case_view(k: dict, for_employee: bool) -> dict:
         'suspensionFrom': k['suspension_from'], 'suspensionTo': k['suspension_to'], 'letterId': k['letter_id'],
         'letterRef': k['letter_ref'], 'exitId': None if for_employee else k['exit_id'], 'decidedAt': k['decided_at'],
         'createdAt': k['created_at'], 'updatedAt': k['updated_at'],
+        # HR's view (CH-18, RigoHR's Disciplinary Action): the case title, the step of the ladder, who reported it, who was
+        # told, the case file, and the employee's level and position.
+        **({} if for_employee else {
+            'title': k.get('title'), 'ladder': k.get('ladder'), 'reportedById': k.get('reported_by'),
+            'reportedByName': k.get('reported_by_name'), 'notifyTo': k.get('notify_to') or [],
+            'file': {'id': k['file_id'], 'filename': k.get('file_name')} if k.get('file_id') else None,
+            'jobLevel': k.get('job_level'), 'designation': k.get('designation')}),
     }
 
 
@@ -818,9 +837,24 @@ def list_cases(user: AuthUser, query: dict | None = None) -> dict:
     _require_hr(user)
     q = plain(validate(CasesQueryIn, _q(query)))
     company_id = company_id_of(user)
-    rs = apply(CaseFilter, q, cases(company_id))
+    rs = apply(CaseFilter, {'employeeId': q.get('employeeId'), 'status': q.get('status')}, cases(company_id))
     if user.employee_id:
         rs = rs.exclude(employee_id=user.employee_id)    # never the HR user's own case (SEC-A-02)
+    # RigoHR's filters (CH-18): registered between two days, level, job title, case title; then its tabs.
+    if q.get('from'):
+        rs = rs.filter(created_at__gte=datetime.combine(date.fromisoformat(q['from']), datetime.min.time(), NPT))
+    if q.get('to'):
+        rs = rs.filter(created_at__lt=datetime.combine(date.fromisoformat(q['to']) + timedelta(days=1), datetime.min.time(), NPT))
+    if q.get('level'):
+        rs = rs.filter(employee__job_level__iexact=q['level'])
+    if q.get('designation'):
+        rs = rs.filter(employee__designation__icontains=q['designation'])
+    if q.get('title'):
+        rs = rs.filter(Q(title__icontains=q['title']) | Q(employee__name_en__icontains=q['title']))
+    from .ladder import tab_counts
+    counts = tab_counts(rs)
+    if q.get('ladder'):
+        rs = rs.filter(ladder=q['ladder'])
     from empora.people.change_requests import pending_requests
     waiting = {(p['summary'] or {}).get('refId'): p for p in pending_requests(company_id).filter(section='disciplinary')
                .values('id', 'summary', 'requested_by_id', 'created_at', requested_by_name=F('requested_by__name'))}
@@ -829,7 +863,7 @@ def list_cases(user: AuthUser, query: dict | None = None) -> dict:
         v = case_view(_case_row(k), False)
         v['pendingDecision'] = _pending_view(company_id, waiting.get(v['id']), user, False)
         out.append(v)
-    return {'cases': out}
+    return {'cases': out, 'counts': counts}
 
 
 def my_cases(user: AuthUser) -> dict:
@@ -867,7 +901,8 @@ def case_detail(user: AuthUser, id_: str) -> dict:
     if own:
         return {'case': view}
     view['pendingDecision'] = _pending_view(k['company_id'], pending_decision(k['company_id'], k['id']), user, True)
-    return {'case': view, 'labour': case_rules(k)}
+    from .ladder import steps_of
+    return {'case': view, 'labour': case_rules(k), 'steps': steps_of(k['company_id'], k['id'])}
 
 
 def case_rules(k: dict) -> dict:
@@ -899,14 +934,33 @@ def open_case(user: AuthUser, body: dict) -> dict:
         raise BadRequestError('the incident date is in the future')
     if user.employee_id == b['employeeId']:
         raise ForbiddenError('you cannot open a case about yourself')
+    notify_to = list(dict.fromkeys(str(x) for x in b.get('notifyTo') or []))
+    people = {b['reportedById']} if b.get('reportedById') else set()
+    people |= set(notify_to)
+    if people and Employee.objects.for_company(company_id).filter(pk__in=people).count() != len(people):
+        raise BadRequestError('choose employees of your company')
     with transaction.atomic():
         id_ = new_id()
         number = next_number(DisciplinaryCase, company_id)
+        if b.get('fileId'):
+            from empora.files.store import attach_file
+            attach_file(company_id=company_id, file_id=str(b['fileId']), user_id=user.id, purpose='career_event',
+                        attached_to=f'disciplinary_case:{id_}')
         DisciplinaryCase.objects.create(id=id_, company_id=company_id, number=number, employee_id=b['employeeId'],
                                         category=b['category'], incident_date=b['incidentDate'], opened_by_id=user.id,
-                                        incident_enc=enc_text(b['incident'], case_aad(company_id, id_, 'incident')))
+                                        incident_enc=enc_text(b['incident'], case_aad(company_id, id_, 'incident')),
+                                        title=b.get('title') or None, reported_by_id=b.get('reportedById') or None,
+                                        notify_to=notify_to, file_id=b.get('fileId') or None)
         audit('create', 'disciplinary_case', actor_id=user.id, row_id=id_,
               after={'employeeId': b['employeeId'], 'category': b['category'], 'number': number})
+        # RigoHR's Notify to: the people named are told a case was opened (not what it says).
+        for eid in notify_to:
+            uid = user_id_for_employee(eid)
+            if uid and uid != user.id:
+                notify(company_id=company_id, user_id=uid, employee_id=eid, template='relations.disciplinary.notify',
+                       title=f'Disciplinary case D-{number} opened',
+                       body=f"HR opened a disciplinary case{': ' + b['title'] if b.get('title') else ''}. HR will contact you.",
+                       payload={'caseId': id_})
     return {'id': id_, 'number': number}
 
 
@@ -988,6 +1042,9 @@ def _decision_stage(k: dict, b: dict) -> dict | None:
             raise BadRequestError('the suspension ends before it starts')
     if effect == Effect.TERMINATION and not b.get('lastWorkingDay'):
         raise BadRequestError('enter the last working day')
+    if effect in (Effect.STOP_PROMOTION, Effect.GRADE_STOP) and not b.get('closeDate'):
+        # A dated block (CH-18): taken as a step of the ladder (Take action), which sets the dates it applies.
+        raise BadRequestError(f"record {stage['name']} with Take action, which sets the dates it applies")
     return stage
 
 
@@ -1062,7 +1119,7 @@ def decide_case(user: AuthUser, id_: str, body: dict) -> dict:
                 assert_may_close_account(user, k['company_id'], k['employee_id'], b['lastWorkingDay'])
             value = {'caseId': k['id'], 'stageId': stage['id'] if stage else None, 'note': b['note'],
                      'suspensionFrom': b.get('suspensionFrom'), 'suspensionTo': b.get('suspensionTo'),
-                     'lastWorkingDay': b.get('lastWorkingDay'), 'confirmed': b['confirmed']}
+                     'lastWorkingDay': b.get('lastWorkingDay'), 'confirmed': b['confirmed'], 'closeDate': b.get('closeDate')}
             created = create_change_request(company_id=k['company_id'], employee_id=k['employee_id'], requested_by=user.id,
                                             section='disciplinary', value=value, reason=f"Decision on case D-{k['number']}",
                                             by_hr=True, changes=_decision_lines(k, stage, b), ref_id=k['id'])
@@ -1105,6 +1162,9 @@ def _apply_decision(k: dict, stage: dict | None, b: dict, *, actor_id: str, requ
                  suspension_from=b.get('suspensionFrom') if suspended else None,
                  suspension_to=b.get('suspensionTo') if suspended else None,
                  exit_id=exit_id, decided_by_id=actor_id, decided_at=Now())
+    # The ladder (CH-18): a suspension or termination is the case's action, and the case is closed.
+    from .ladder import on_decided
+    on_decided(k, stage, b, actor_id)
     audit('decide', 'disciplinary_case', actor_id=actor_id, row_id=k['id'],
           after={'stage': stage['name'] if stage else 'no action', 'exitId': exit_id,
                  **({'confirmed': b['confirmed']} if b.get('confirmed') else {}),
@@ -1149,6 +1209,8 @@ def withdraw_case(user: AuthUser, id_: str, body: dict) -> dict:
             cancel_request({'id': waiting['id'], 'summary': waiting['summary']}, user.id)
         _update_case(k, status=CStatus.WITHDRAWN, decided_by_id=user.id, decided_at=Now(),
                      decision_note_enc=enc_text(b['reason'], case_aad(k['company_id'], k['id'], 'decision')))
+        from .ladder import on_withdrawn
+        on_withdrawn(k, user.id)
         audit('withdraw', 'disciplinary_case', actor_id=user.id, row_id=k['id'])
         if k['status'] != CStatus.OPEN:
             uid = user_id_for_employee(k['employee_id'])

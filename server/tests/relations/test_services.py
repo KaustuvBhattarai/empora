@@ -245,7 +245,7 @@ def open_sita_case(w):
 def test_default_stages_are_seeded_hr_edits_them(world):
     w = world
     stages = S.list_stages(w.hr)['stages']
-    assert [s['code'] for s in stages] == ['verbal_warning', 'written_warning', 'final_warning', 'suspension', 'termination']
+    assert [s['code'] for s in stages] == ['verbal_warning', 'written_warning', 'final_warning', 'suspension', 'termination', 'stop_promotion', 'grade_stop']
     assert status_of(S.save_stages, w.sita, {'stages': []}) == 403
     edited = [{'id': s['id'], 'code': s['code'], 'name': s['name'], 'severity': s['severity'], 'effect': s['effect'],
                'letterTemplateCode': s['letter_template_code'], 'active': s['code'] != 'verbal_warning'} for s in stages]

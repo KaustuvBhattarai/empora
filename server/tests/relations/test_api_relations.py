@@ -274,13 +274,13 @@ def _open_case(w, employee_id=None, **kw):
 def test_default_stages_are_seeded_hr_edits_them(world):
     w = world
     stages = _stages(w)
-    assert [s['code'] for s in stages] == ['verbal_warning', 'written_warning', 'final_warning', 'suspension', 'termination']
+    assert [s['code'] for s in stages] == ['verbal_warning', 'written_warning', 'final_warning', 'suspension', 'termination', 'stop_promotion', 'grade_stop']
     assert set(stages[0]) == {'id', 'code', 'name', 'severity', 'effect', 'letter_template_code', 'sort', 'active'}
     assert Api(w.sita).put('/disciplinary/stages', {'stages': []}).status_code == 403
     edited = [{'id': s['id'], 'code': s['code'], 'name': s['name'], 'severity': s['severity'], 'effect': s['effect'],
                'letterTemplateCode': s['letter_template_code'], 'active': s['code'] != 'verbal_warning'} for s in stages]
     assert Api(w.hr).put('/disciplinary/stages', {'stages': edited}).json() == {'ok': True}
-    assert [s['active'] for s in _stages(w)] == [False, True, True, True, True]
+    assert [s['active'] for s in _stages(w)] == [False, True, True, True, True, True, True]
     # Another company's stage id is not found.
     other = Api(w.other_hr).put('/disciplinary/stages', {'stages': edited[:1]})
     assert other.status_code == 404 and other.json() == {'error': 'stage not found'}
@@ -300,7 +300,7 @@ def test_hr_opens_a_case_the_employee_does_not_see_it_until_asked(world):
     assert k['incident'] == 'Absent without notice for three days' and k['status'] == 'open' and k['employeeName'] == 'Sita Sharma'
     listed = Api(w.hr).get('/disciplinary', employeeId=str(w.sita_e.id)).json()['cases']
     assert [x['id'] for x in listed] == [cid]
-    assert Api(w.other_hr).get('/disciplinary').json() == {'cases': []}
+    assert Api(w.other_hr).get('/disciplinary').json() == {'cases': [], 'counts': {'open': 0, 'counselling': 0, 'verbal': 0, 'written': 0, 'action': 0, 'closed': 0}}
     future = Api(w.hr).post('/disciplinary', {'employeeId': str(w.sita_e.id), 'category': 'attendance', 'incidentDate': '2099-01-01', 'incident': 'x'})
     assert future.status_code == 400 and future.json() == {'error': 'the incident date is in the future'}
     foreign = Api(w.other_hr).post('/disciplinary', {'employeeId': str(w.sita_e.id), 'category': 'attendance', 'incidentDate': '2026-10-01', 'incident': 'x'})

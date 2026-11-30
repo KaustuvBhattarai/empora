@@ -68,7 +68,8 @@ export const relations = {
   close: (id) => post(`/relations/grievances/${id}/close`),
 
   stages: () => get('/relations/disciplinary/stages'),
-  saveStages: (stages) => put('/relations/disciplinary/stages', { stages }),
+  // With the ladder (CH-18): the four stages' names and the written warning levels.
+  saveStages: (stages, ladder) => put('/relations/disciplinary/stages', ladder ? { stages, ladder } : { stages }),
   cases: (q = {}) => get('/relations/disciplinary', q),
   myCases: () => get('/relations/disciplinary/mine'),
   case: (id) => get(`/relations/disciplinary/${id}`),
@@ -78,6 +79,8 @@ export const relations = {
   decideCase: (id, b) => post(`/relations/disciplinary/${id}/decide`, b),
   linkLetter: (id, letterId) => post(`/relations/disciplinary/${id}/letter`, { letterId }),
   withdrawCase: (id, reason) => post(`/relations/disciplinary/${id}/withdraw`, { reason }),
+  addStep: (id, b) => post(`/relations/disciplinary/${id}/steps`, b),
+  caseFileUrl: (id, fileId) => `/api/v1/relations/disciplinary/${id}/files/${fileId}`,
 
   milestones: (days) => get('/relations/milestones', { days }),
   separating: () => get('/relations/separating'),

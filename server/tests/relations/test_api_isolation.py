@@ -41,7 +41,7 @@ def test_a_sister_or_outside_company_record_is_not_found(grp, who):  # noqa: F81
     missing = c.post(f'{R}/devices/{NOWHERE}/approve')
     assert foreign.status_code == missing.status_code == 409 and foreign.json() == missing.json()
     # Lists show only the active company.
-    assert c.get(f'{R}/disciplinary').json() == {'cases': []}
+    assert c.get(f'{R}/disciplinary').json() == {'cases': [], 'counts': {'open': 0, 'counselling': 0, 'verbal': 0, 'written': 0, 'action': 0, 'closed': 0}}
     assert c.get(f'{R}/kye/campaigns').json() == {'campaigns': []}
     assert c.get(f'{R}/devices').json() == {'devices': []}
     assert c.get(f'{R}/grievances', {'scope': 'handle'}).json() == {'grievances': []}

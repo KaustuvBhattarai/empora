@@ -231,6 +231,30 @@ class CaseDecideView(_HrView):
         return Response(r, status=202 if r.get('pending') else 200)
 
 
+class CaseStepsView(_HrView):
+    """POST /relations/disciplinary/:id/steps (CH-18): a step of the ladder -> 201 {id}; a Close decides the case
+    (200, or 202 while it waits for a second HR user)."""
+
+    @extend_schema(request=s.StepIn, responses=dict)
+    def post(self, request, id):
+        from . import ladder
+        r = ladder.add_step(request.user, id, _body(request))
+        if 'id' in r:
+            return _created(r)
+        return Response(r, status=202 if r.get('pending') else 200)
+
+
+class CaseFileView(_HrView):
+    """GET /relations/disciplinary/:id/files/:fileId: the case's file or a step's (HR)."""
+
+    @extend_schema(responses={(200, 'application/octet-stream'): bytes})
+    def get(self, request, id, file_id):
+        from empora.files.store import stored_file_response
+        from . import ladder
+        return stored_file_response(ladder.case_file(request.user, id, file_id),
+                                    download=request.query_params.get('download') == '1')
+
+
 class CaseLetterView(_HrView):
     @extend_schema(request=s.LetterLinkIn, responses=dict)
     def post(self, request, id):

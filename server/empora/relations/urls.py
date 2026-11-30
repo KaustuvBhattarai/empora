@@ -28,6 +28,8 @@ urlpatterns = [
     path(f'{_API}disciplinary/<str:id>/show-cause', api.CaseShowCauseView.as_view(), name='api-case-show-cause'),
     path(f'{_API}disciplinary/<str:id>/respond', api.CaseRespondView.as_view(), name='api-case-respond'),
     path(f'{_API}disciplinary/<str:id>/decide', api.CaseDecideView.as_view(), name='api-case-decide'),
+    path(f'{_API}disciplinary/<str:id>/steps', api.CaseStepsView.as_view(), name='api-case-steps'),
+    path(f'{_API}disciplinary/<str:id>/files/<str:file_id>', api.CaseFileView.as_view(), name='api-case-file'),
     path(f'{_API}disciplinary/<str:id>/letter', api.CaseLetterView.as_view(), name='api-case-letter'),
     path(f'{_API}disciplinary/<str:id>/withdraw', api.CaseWithdrawView.as_view(), name='api-case-withdraw'),
 
