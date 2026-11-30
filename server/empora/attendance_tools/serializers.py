@@ -183,31 +183,40 @@ class ReverseIn(serializers.Serializer):
     reason = serializers.CharField(min_length=3, max_length=300)
 
 
+EMPLOYMENT_TYPES = ('regular', 'work_based', 'time_based', 'casual', 'part_time')
+
+
+def issue_filter_fields() -> dict:
+    """The issue filters (RigoHR's): one employee, branch, department, level, employment status, worker category."""
+    return {'employeeId': serializers.UUIDField(required=False), 'branchId': serializers.UUIDField(required=False),
+            'orgUnitId': serializers.UUIDField(required=False), 'level': serializers.CharField(required=False, max_length=60),
+            'employmentType': serializers.ChoiceField(EMPLOYMENT_TYPES, required=False),
+            'workerCategoryId': serializers.UUIDField(required=False)}
+
+
+def _period(attrs):
+    if attrs['from'] > attrs['to']:
+        raise serializers.ValidationError('from must be on or before to')
+    if (date.fromisoformat(attrs['to']) - date.fromisoformat(attrs['from'])).days > 92:
+        raise serializers.ValidationError('pick at most 92 days')
+    return attrs
+
+
 class IssueRangeIn(serializers.Serializer):
-    """?from=&to= of at most 92 days, and Rigo's filters: branch, department, level, worker category, employee (PS-14)."""
+    """?from=&to= of at most 92 days, and the filters."""
 
     def get_fields(self):
-        return {'from': IsoDateField(), 'to': IsoDateField(), **issue_filters()}
+        return {'from': IsoDateField(), 'to': IsoDateField(), **issue_filter_fields()}
 
     def validate(self, attrs):
-        if attrs['from'] > attrs['to']:
-            raise serializers.ValidationError('from must be on or before to')
-        if (date.fromisoformat(attrs['to']) - date.fromisoformat(attrs['from'])).days > 92:
-            raise serializers.ValidationError('pick at most 92 days')
-        return attrs
-
-
-def issue_filters() -> dict:
-    return {'branch': serializers.UUIDField(required=False), 'department': serializers.UUIDField(required=False),
-            'level': serializers.CharField(required=False, max_length=100), 'category': serializers.UUIDField(required=False),
-            'employee': serializers.UUIDField(required=False)}
+        return _period(attrs)
 
 
 class IssueMonthIn(MonthIn):
     """?bsYear=&bsMonth= and the filters of IssueRangeIn (the pay run's attendance check)."""
 
     def get_fields(self):
-        return {**super().get_fields(), **issue_filters()}
+        return {**super().get_fields(), **issue_filter_fields()}
 
 
 class NudgeAllIn(IssueRangeIn):
@@ -230,9 +239,35 @@ class ApproverNudgeIn(serializers.Serializer):
     instanceId = serializers.UUIDField()
 
 
+class _BulkNudgeIn(serializers.Serializer):
+    """Notify All: the chosen ones (ids) or everyone the period and the filters list (all)."""
+    all = serializers.BooleanField(required=False, default=False)
+
+    def get_fields(self):
+        return {**super().get_fields(), 'from': IsoDateField(), 'to': IsoDateField(), **issue_filter_fields()}
+
+    def validate(self, attrs):
+        if bool(attrs.get(self.ids)) == bool(attrs.get('all')):
+            raise serializers.ValidationError(f'send either {self.ids} or all')
+        return _period(attrs)
+
+
+class EmployeesNudgeIn(_BulkNudgeIn):
+    ids = 'employeeIds'
+    target = serializers.ChoiceField(('employees',))
+    employeeIds = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=5000)
+
+
+class ApproversNudgeIn(_BulkNudgeIn):
+    ids = 'instanceIds'
+    target = serializers.ChoiceField(('approvers',))
+    instanceIds = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=5000)
+    type = serializers.ChoiceField(('leave', 'time'), required=False)
+
+
 def nudge_body(body) -> dict:
-    """A reminder to an employee (fix the days) or to the approvers of a waiting request."""
-    for variant in (EmployeeNudgeIn, ApproverNudgeIn):
+    """A reminder to an employee (fix the days) or to the approvers of a waiting request, or Notify All of either."""
+    for variant in (EmployeeNudgeIn, ApproverNudgeIn, EmployeesNudgeIn, ApproversNudgeIn):
         try:
             return validate(variant, body)
         except ValidationError:

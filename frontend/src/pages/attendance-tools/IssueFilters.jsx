@@ -8,9 +8,16 @@ import { EmployeePicker } from '../../components/EmployeePicker';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
+/** The API's name for each filter (the attendance issue filters, as Attendance issues sends them). */
+const API_NAME = { branch: 'branchId', department: 'orgUnitId', level: 'level', category: 'workerCategoryId', employee: 'employeeId' };
+
 /** The filters of Rigo's Pre-Payroll Attendance Check, as sent to the API (empty ones left out). */
 export const issueQuery = (f) =>
-  Object.fromEntries(['branch', 'department', 'level', 'category', 'employee'].filter((k) => f[k]).map((k) => [k, f[k]]));
+  Object.fromEntries(
+    Object.entries(API_NAME)
+      .filter(([k]) => f[k])
+      .map(([k, api]) => [api, f[k]]),
+  );
 
 /** Branch, department, level, worker category and employee. `value` holds them by those names; `onChange` gets a patch. */
 export function IssueFilters({ value, onChange }) {

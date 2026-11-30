@@ -36,11 +36,12 @@ from empora.db.models import (
 
 from . import attendance_deduction, attendance_summary
 from . import overtime
-from .adhoc import (ADHOC_DATASETS, AdhocDefinitionIn, build_adhoc_query, datasets as adhoc_datasets, parse_definition,
-                    plain_dict)
+from .adhoc import (ADHOC_DATASETS, AdhocDefinitionIn, build_adhoc_query, column_options, datasets as adhoc_datasets,
+                    parse_definition, plain_dict)
 from .attendance_deduction import deduction_fields
 from .attendance_summary import summary_fields
 from .csv import Table, to_fixed, cols, hours, npt_hhmm, table_response
+from .summary import summarise
 
 
 def query_serializer(name: str, fields: dict) -> type[serializers.Serializer]:
@@ -176,7 +177,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
                           ('break_in', 'Break in'), ('in_source', 'Check-in source'), ('out_source', 'Check-out source'),
                           ('in_place', 'In location/IP'), ('out_place', 'Out location/IP'), ('in_note', 'Check-in note'),
                           ('out_note', 'Check-out note')),
-                     out, f"daily-{q['date']}")
+                     out, f"daily-{q['date']}", day=q['date'])
 
     if name == 'register':
         # Monthly attendance register, inspector-ready: one row per employee per calendar day of the BS month.
@@ -386,13 +387,34 @@ def builder_datasets(user: AuthUser) -> dict:
                           may=lambda ds: has_role(user, *ds.roles))
 
 
+def builder_options(user: AuthUser, query: dict) -> dict:
+    """The pick list of a builder column (RigoHR's filter dropdowns), from the active company only, for a dataset the
+    user may run."""
+    _require(user, *BUILDER_ROLES)
+    dataset = str(query.get('dataset') or '')
+    _may_run(user, dataset)
+    ds = ADHOC_DATASETS.get(dataset)
+    if ds is not None and ds.module and not has_module(user, ds.module):
+        raise ForbiddenError(f'{ds.label} needs the {ds.module} module')
+    return {'values': column_options(str(query.get('dataset') or ''), str(query.get('column') or ''), company_id_of(user),
+                                     npt_today())}
+
+
 def run_adhoc(user: AuthUser, definition, *, csv: bool = False, name: str = 'report'):
     """Preview (at most 100 rows, with the total) or, with csv=True, a CSV download of up to 10,000 rows (audited)."""
     _require(user, *BUILDER_ROLES)
     d = parse_definition(definition)
     _may_run(user, d['dataset'])
-    built = build_adhoc_query(d, company_id_of(user), npt_today().isoformat(), 10_000 if csv else 100,
-                              lambda module: has_module(user, module))
+    allowed = lambda module: has_module(user, module)  # noqa: E731
+    if d.get('summary'):
+        # Counts by one or two columns, split by a third, with subtotals (RP-5): the same Table on screen and in the CSV.
+        table = summarise(d, company_id_of(user), npt_today().isoformat(), name, allowed)
+        if csv:
+            audit('export', 'adhoc_report', actor_id=user.id, after={'dataset': d['dataset'], 'summary': d['summary'],
+                                                                      'rows': len(table.rows)})
+            return table_response(table)
+        return table.to_dict()
+    built = build_adhoc_query(d, company_id_of(user), npt_today().isoformat(), 10_000 if csv else 100, allowed)
     found = built.fetch()
     if csv:
         audit('export', 'adhoc_report', actor_id=user.id, after={'dataset': d['dataset'], 'columns': d['columns'], 'rows': len(found)})

@@ -163,6 +163,8 @@ def invite_user(actor: AuthUser, body: dict, pepper: str | None = None) -> dict:
     _check_employee(cid, b.get('employeeId'), None)
     user = create_user(company_id=cid, employee_id=b.get('employeeId'), email=email, name=b['name'], password=b['password'],
                        roles=list(dict.fromkeys(b['roles'])), must_change_password=True, pepper=pepper, actor_id=actor.id)
+    from empora.people.onboarding import start_for_new_account
+    start_for_new_account(cid, b.get('employeeId'), actor.id)
     return {'userId': user.id, 'companyId': cid, 'email': user.email, 'roles': list(user.roles)}
 
 

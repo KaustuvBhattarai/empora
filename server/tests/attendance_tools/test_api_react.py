@@ -91,7 +91,7 @@ def test_rules_penalties_upload_issues_and_whos_out_with_the_cookie(demo, login_
 
     # issues, the pre-payroll summary and nudges
     iss = hr.get('/attendance-tools/issues', {'from': '2026-10-01', 'to': '2026-10-10'})
-    assert iss.status == 200 and set(iss.body) == {'summary', 'rows', 'remind'}
+    assert iss.status == 200 and set(iss.body) == {'summary', 'rows', 'remind', 'levels'}
     s = hr.get('/attendance-tools/issues/summary', {'bsYear': 2083, 'bsMonth': 6})
     assert s.status == 200 and {'bsYear', 'bsMonth', 'from', 'to', 'absent'} <= set(s.body)
     assert evil.post('/attendance-tools/issues/nudge', {'target': 'approver', 'instanceId': pid}).body == CROSS_SITE

@@ -44,6 +44,11 @@ export const attendanceTools = {
   nudgeAll: (kind, from, to, filters = {}) => post('/attendance-tools/issues/nudge-all', { kind, from, to, ...filters }),
   nudgeEmployee: (employeeId, from, to) => post('/attendance-tools/issues/nudge', { target: 'employee', employeeId, from, to }),
   nudgeApprover: (instanceId) => post('/attendance-tools/issues/nudge', { target: 'approver', instanceId }),
+  // Notify All Employees / Notify All Managers: everyone the period and the filters list (type: 'time' | 'leave').
+  notifyAllEmployees: (from, to, filters = {}) =>
+    post('/attendance-tools/issues/nudge', { target: 'employees', all: true, from, to, ...filters }),
+  notifyAllManagers: (from, to, filters = {}, type = null) =>
+    post('/attendance-tools/issues/nudge', { target: 'approvers', all: true, from, to, ...filters, ...(type ? { type } : {}) }),
   checkUpload: (csv) => post('/attendance-tools/upload/check', { csv }),
   importUpload: (csv, reason, filename) => post('/attendance-tools/upload/import', { csv, reason, ...(filename ? { filename } : {}) }),
   uploads: () => get('/attendance-tools/uploads'),

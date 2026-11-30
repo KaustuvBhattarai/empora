@@ -30,6 +30,7 @@ import { RemoteAreaPostings } from '../payroll/RemoteAreaPostings';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { LeaveApplyForm } from '../employee/LeavePage';
+import { EmployeeAttendanceTab } from './EmployeeAttendanceTab';
 import { EmployeeDocumentsTab } from '../documents/EmployeeDocumentsTab';
 import { EmployeePay } from './pay/EmployeePay';
 import { StopPaySheet } from '../payroll/compliance/StoppedPay';
@@ -315,6 +316,7 @@ export default function EmployeeDetailPage() {
           {perfOn ? <Tabs.Tab value="performance">Performance</Tabs.Tab> : null}
           <Tabs.Tab value="job">Job description</Tabs.Tab>
           <Tabs.Tab value="leave">Leave</Tabs.Tab>
+          <Tabs.Tab value="attendance">Attendance</Tabs.Tab>
           <Tabs.Tab value="history">Employment history</Tabs.Tab>
           <Tabs.Tab value="workforce">Workforce</Tabs.Tab>
           <Tabs.Tab value="lifecycle">Lifecycle</Tabs.Tab>
@@ -438,6 +440,9 @@ export default function EmployeeDetailPage() {
           <FieldHistory employeeId={id} />
         </Tabs.Panel>
 
+        <Tabs.Panel value="attendance" pt="lg">
+          <EmployeeAttendanceTab employeeId={id} />
+        </Tabs.Panel>
         <Tabs.Panel value="leave" pt="lg">
           <div className="hj-pf">
             <LeaveRings balances={balances} all />

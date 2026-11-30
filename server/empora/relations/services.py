@@ -44,17 +44,16 @@ from empora.core.users import company_users as _company_people, user_ids_with_ro
 from empora.core.validation import choice_message, parse_uuid, plain, validate
 from empora.db.models import (
     Announcement, AnnouncementAck, AnnouncementPopupSeen, Branch, Company, Designation, DisciplinaryCase,
-    DisciplinaryStage, Employee, EmployeeAssignment, EmployeeEducation, EmployeeEmergencyContact, EmployeeExperience,
-    EmployeeFamily, EmployeeTempAssignment, Grievance, GrievanceCategory, GrievanceCommitteeMember, GrievanceFile,
-    GrievanceNote,
+    DisciplinaryStage, Employee, EmployeeAssignment, EmployeeTempAssignment, Grievance, GrievanceCategory,
+    GrievanceCommitteeMember, GrievanceFile, GrievanceNote,
     IssuedLetter, KyeCampaign, KyeResponse, OrgUnit, ProfileChangeRequest, RegisteredDevice, RelationsReminderSent, StoredFile,
 )
 from empora.notifications.service import notify, user_id_for_employee
-from empora.people import labour
+from empora.people import completeness as record_checks, labour
 
 from .filters import AssignmentFilter, CaseFilter, DeviceFilter, GrievanceFilter, apply
 from .serializers import (
-    DEVICE_ACTIONS, GRIEVANCE_GROUPS, KYE_SECTIONS, AppealDecisionIn, AppealIn, ArchiveIn, AssignmentEndIn,
+    DEVICE_ACTIONS, GRIEVANCE_GROUPS, AppealDecisionIn, AppealIn, ArchiveIn, AssignmentEndIn,
     AssignmentIn, AssignmentPatchIn, AssignmentsQueryIn, CampaignIn, CaseDecisionIn, CaseIn, CaseResponseIn,
     CasesQueryIn, CategoriesIn, CommitteeIn, ContractIn, DeviceIn, DevicesQueryIn, DismissIn, EmployeeQueryIn,
     GrievanceDecisionIn, GrievanceIn, GrievanceQueryIn, GrievanceUpdateIn, KyeResponseIn, LetterLinkIn,
@@ -1544,32 +1543,21 @@ SECTION_LABEL = {
     'family': 'Family and nominees', 'education': 'Education', 'experience': 'Previous employment', 'ids': 'ID documents',
     'bank': 'Bank account', 'photo': 'Profile photo',
 }
-# Sections whose absence counts against the record; previous employment is optional (first jobs have none).
-REQUIRED_SECTIONS = ('personal', 'contact', 'emergency', 'family', 'education', 'ids', 'bank', 'photo')
-
-
-def _has(model) -> Exists:
-    return Exists(model.objects.filter(employee=OuterRef('pk')))
 
 
 def completeness(company_id: str, employee_id: str | None = None) -> list[dict]:
+    """How complete each active person's record is, by the one definition the Record completeness report uses
+    (empora.people.completeness): the same percent, and the profile sections with something missing."""
     qs = Employee.objects.for_company(company_id).filter(status=ACTIVE)
     if employee_id:
         qs = qs.filter(pk=employee_id)
-    rs = qs.annotate(
-        personal=_flag(Q(dob__isnull=False, gender__isnull=False, marital_status__isnull=False, blood_group__isnull=False)),
-        contact=_flag((Q(personal_phone__isnull=False) | Q(phone__isnull=False)) & Q(permanent_address__isnull=False)),
-        emergency=_has(EmployeeEmergencyContact), family=_has(EmployeeFamily), education=_has(EmployeeEducation),
-        experience=_has(EmployeeExperience),
-        ids=_flag(Q(citizenship_no_enc__isnull=False, pan_enc__isnull=False)),
-        bank=_flag(Q(bank_account_enc__isnull=False)), photo=_flag(Q(avatar_file__isnull=False)),
-    ).order_by('emp_code').values('id', 'emp_code', 'name_en', *KYE_SECTIONS)
+    rs = record_checks.annotate(qs, company_id, npt_today()).order_by('emp_code').values('id', 'emp_code', 'name_en',
+                                                                                        *record_checks.values())
     out = []
     for x in rs:
-        missing = [s for s in REQUIRED_SECTIONS if not x[s]]
-        pct = (len(REQUIRED_SECTIONS) - len(missing)) / len(REQUIRED_SECTIONS) * 100
-        out.append({'employeeId': str(x['id']), 'empCode': x['emp_code'], 'name': x['name_en'], 'missing': missing,
-                    'percent': int(pct + 0.5)})  # Math.round
+        f = record_checks.flags(x)
+        out.append({'employeeId': str(x['id']), 'empCode': x['emp_code'], 'name': x['name_en'],
+                    'missing': record_checks.missing_sections(f), 'percent': record_checks.percent(f)})
     return out
 
 

@@ -116,11 +116,11 @@ def test_filters_paging_and_the_csv(w):
     res = hr.get('/people/events.csv', state='applied', category='transfer')
     assert res.status_code == 200 and 'employee-events-applied.csv' in res['Content-Disposition']
     data = list(csv.DictReader(io.StringIO(res.content.decode('utf-8-sig'))))
-    assert list(data[0]) == ['Employee code', 'Employee', 'Event category', 'Event', 'Event reason', 'Effective date', 'Before',
-                             'After', 'State', 'Requested by', 'Requested on']
+    assert list(data[0]) == ['Employee code', 'Employee', 'Event category', 'Event', 'Event reason', 'Effective date (BS)',
+                             'Effective date (AD)', 'Before', 'After', 'State', 'Requested by', 'Requested on (BS)', 'Requested on (AD)']
     assert (data[0]['Employee code'], data[0]['Before'], data[0]['After'], data[0]['State']) == (
         'E002', 'Branch: Kathmandu', 'Branch: Birgunj', 'Applied')
-    assert data[0]['Effective date'] and data[0]['Effective date'] != plus(0)
+    assert data[0]['Effective date (BS)'] and data[0]['Effective date (BS)'] != data[0]['Effective date (AD)']
 
 
 def test_only_hr_and_only_their_company(w):

@@ -1,4 +1,19 @@
-import { Badge, Box, Button, Chip, Group, Modal, NumberInput, Paper, Select, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
+import {
+  Badge,
+  Box,
+  Button,
+  Chip,
+  Group,
+  Modal,
+  MultiSelect,
+  NumberInput,
+  Paper,
+  Select,
+  Stack,
+  Text,
+  TextInput,
+  ThemeIcon,
+} from '@mantine/core';
 import {
   IconAddressBook,
   IconAlertTriangle,
@@ -9,6 +24,9 @@ import {
   IconCalendarStats,
   IconCertificate,
   IconChartBar,
+  IconChartLine,
+  IconFileCheck,
+  IconFileSearch,
   IconClockHour4,
   IconClockPlus,
   IconCoffee,
@@ -24,6 +42,7 @@ import {
   IconReceiptRefund,
   IconSchool,
   IconSearch,
+  IconSend,
   IconUserPlus,
   IconUsers,
   IconUsersGroup,
@@ -44,6 +63,9 @@ import { BS_MONTH_NAMES_EN } from '@/lib/bs-calendar';
 import { addDays, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { defaultShown, remindSummary, visibleColumns } from './reportChecks';
+import { findPerson } from './reportFilters';
+import { REPORT_PRESETS, catalogueText } from './reportPresets';
 
 const CATEGORIES = ['Attendance', 'Leave', 'Payroll', 'People', 'Time', 'Expenses', 'Hiring', 'Learning'];
 
@@ -61,6 +83,22 @@ const OT_POSTED = [
 /** What a viewable report asks for before it runs. */
 const ico = (I) => <I size={18} stroke={1.6} />;
 const people = (name) => `/reports/people/${name}`;
+const preset = (key) => `/reports/builder?preset=${key}`;
+
+/** RigoHR's Event and Period choices on Employee Birthdays and Anniversaries, in its own words. */
+// RigoHR's "New join" on Personal Records and Additional Documents.
+const JOINED = [
+  { value: '7', label: 'In the last 7 days' },
+  { value: '30', label: 'In the last 30 days' },
+  { value: '90', label: 'In the last 90 days' },
+];
+const DOCUMENT_GAPS = [{ value: 'true', label: 'Missing a required document' }];
+// RigoHR's Nominee report: nominees added, people with none, or both.
+const NOMINEE_FILTER = [
+  { value: 'added', label: 'Added' },
+  { value: 'missing', label: 'Not added' },
+  { value: 'all', label: 'All' },
+];
 
 /** RigoHR's Event and Period choices on Employee Birthdays and Anniversaries, in its own words. */
 const BIRTHDAY_EVENTS = [
@@ -310,8 +348,15 @@ export default function ReportsPage() {
       category: 'People',
       icon: ico(IconUsersGroup),
       title: 'Nominees',
-      desc: 'Nominees for SSF, gratuity and insurance, with their share.',
-      table: { path: people('nominees'), params: [{ kind: 'placement', status: true }], file: 'nominees' },
+      desc: 'Nominees for SSF, gratuity and insurance, with their share and address. Choose Not added to chase the missing ones.',
+      table: {
+        path: people('nominees'),
+        params: [
+          { kind: 'select', key: 'nominee', label: 'Nominee', def: 'added', options: NOMINEE_FILTER },
+          { kind: 'placement', status: true },
+        ],
+        file: 'nominees',
+      },
     },
     {
       key: 'emergency',
@@ -358,7 +403,51 @@ export default function ReportsPage() {
       icon: ico(IconListCheck),
       title: 'Record completeness',
       desc: 'How complete each employee record is and what is missing, least complete first.',
-      table: { path: people('record-completeness'), params: [{ kind: 'placement', status: true }], file: 'record-completeness' },
+      table: {
+        path: people('record-completeness'),
+        params: [
+          { kind: 'select', key: 'joinedWithinDays', label: 'Joined', placeholder: 'Any time', options: JOINED, clearable: true },
+          { kind: 'placement', status: true },
+        ],
+        file: 'record-completeness',
+        checks: 'records',
+      },
+    },
+    {
+      key: 'document-checklist',
+      category: 'People',
+      icon: ico(IconFileCheck),
+      title: 'Document checklist',
+      desc: 'Which documents each person has on file: verified, waiting for HR, expired or missing, required ones first. Remind people of what is missing.',
+      rigo: 'Additional Documents',
+      table: {
+        path: people('document-checklist'),
+        params: [
+          { kind: 'select', key: 'missing', label: 'Show', placeholder: 'Everyone', options: DOCUMENT_GAPS, clearable: true },
+          { kind: 'select', key: 'joinedWithinDays', label: 'Joined', placeholder: 'Any time', options: JOINED, clearable: true },
+          { kind: 'placement', status: true },
+        ],
+        file: 'document-checklist',
+        checks: 'documents',
+      },
+    },
+    // RigoHR's report names as starter views of the builder (RP-13): they open filled in and run.
+    ...REPORT_PRESETS.map((p) => ({
+      key: `preset-${p.key}`,
+      category: 'People',
+      icon: ico(IconFileSearch),
+      title: p.title,
+      desc: p.desc,
+      rigo: p.rigo,
+      link: { to: preset(p.key), label: 'Open' },
+    })),
+    {
+      key: 'attrition',
+      category: 'People',
+      icon: ico(IconChartLine),
+      title: 'Attrition',
+      desc: 'Leavers by month, voluntary and involuntary, and the attrition rate, in Insights.',
+      link: { to: '/insights', label: 'Open insights' },
     },
     {
       key: 'directory',
@@ -468,9 +557,7 @@ export default function ReportsPage() {
   const open = visible.find((e) => e.key === filters.report && e.table) ?? null;
   const setOpen = (r) => setFilters({ report: r ? r.key : '' });
   const needle = q.trim().toLowerCase();
-  const shown = visible.filter(
-    (e) => (cat === 'all' || e.category === cat) && (!needle || `${e.title} ${e.desc} ${e.category}`.toLowerCase().includes(needle)),
-  );
+  const shown = visible.filter((e) => (cat === 'all' || e.category === cat) && (!needle || catalogueText(e).includes(needle)));
   const counts = useMemo(
     () => Object.fromEntries(CATEGORIES.map((c) => [c, visible.filter((e) => e.category === c).length])),
     [visible.length], // eslint-disable-line react-hooks/exhaustive-deps -- the counts change only when the number does
@@ -591,6 +678,13 @@ function TableReportModal({ title, spec, onClose }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [lookups, setLookups] = useState({ branches: [], units: [] });
+  // RigoHR's filter bar on the People reports: level, job title, unit and job status, each any of several.
+  const [people, setPeople] = useState({ levels: [], designations: [], units: [], jobStatuses: [] });
+  const [needle, setNeedle] = useState('');
+  // The record and document checklists: which check columns show, the rows picked for a reminder.
+  const [shown, setShown] = useState(null);
+  const [picked, setPicked] = useState(new Set());
+  const [reminding, setReminding] = useState(false);
   const set = (k, v) =>
     setVals((s) => {
       const n = { ...s };
@@ -599,6 +693,7 @@ function TableReportModal({ title, spec, onClose }) {
       return n;
     });
   const placement = spec.params.find((p) => p.kind === 'placement');
+  const peopleFilters = !!placement && spec.path.startsWith('/reports/people/');
 
   // A report that needs a choice first (an employee), or a large one (a month's register), runs when asked.
   const missing = spec.params.some((p) => p.kind === 'employee' && !vals[p.key]);
@@ -615,6 +710,11 @@ function TableReportModal({ title, spec, onClose }) {
         }),
       )
       .catch(() => undefined);
+    if (peopleFilters)
+      catalog
+        .peopleOptions()
+        .then(setPeople)
+        .catch(() => undefined);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const key = JSON.stringify(vals);
@@ -640,8 +740,26 @@ function TableReportModal({ title, spec, onClose }) {
       alive = false;
     };
   }, [key, ready]); // eslint-disable-line react-hooks/exhaustive-deps
-  const total = data?.rows.length ?? 0;
-  const rows = total > SCREEN_ROWS ? data.rows.slice(0, SCREEN_ROWS) : (data?.rows ?? []);
+  // "Find a person" narrows the rows already loaded; the CSV keeps the filters above, not the search.
+  const found = findPerson(data?.rows ?? [], needle);
+  const total = found.length;
+  const rows = total > SCREEN_ROWS ? found.slice(0, SCREEN_ROWS) : found;
+  const checks = spec.checks ? (data?.checks ?? []) : [];
+  const shownChecks = shown ?? defaultShown(checks);
+  const columns = spec.checks ? visibleColumns(data?.columns, checks, shownChecks) : (data?.columns ?? []);
+  const remindTo = async (ids) => {
+    setReminding(true);
+    try {
+      const items = checks.filter((c) => shownChecks.includes(c.key)).map((c) => c.id);
+      const r = await catalog.remind({ employeeIds: ids, kind: spec.checks, items });
+      toast.ok(remindSummary(r));
+      setPicked(new Set());
+    } catch (e) {
+      toast.err(e, 'Could not send the reminder');
+    } finally {
+      setReminding(false);
+    }
+  };
 
   return (
     <Modal opened onClose={onClose} title={<Text fw={600}>{title}</Text>} size="min(1200px, 96vw)">
@@ -690,10 +808,12 @@ function TableReportModal({ title, spec, onClose }) {
                     key={p.key}
                     label={p.label}
                     data={p.options}
-                    value={vals[p.key] ?? p.def}
+                    value={vals[p.key] ?? p.def ?? null}
                     onChange={(v) => set(p.key, v ?? p.def)}
-                    w={170}
-                    allowDeselect={false}
+                    w={p.clearable ? 210 : 170}
+                    placeholder={p.placeholder}
+                    clearable={!!p.clearable}
+                    allowDeselect={!!p.clearable}
                   />
                 );
               case 'month':
@@ -741,13 +861,38 @@ function TableReportModal({ title, spec, onClose }) {
                         w={210}
                       />
                     )}
+                    {peopleFilters
+                      ? [
+                          ['jobLevel', 'Level', 'All levels', people.levels],
+                          ['designation', 'Job title', 'All job titles', people.designations],
+                          ['businessUnit', 'Unit', 'All units', people.units],
+                          [
+                            'workerCategoryId',
+                            'Job status',
+                            'Any job status',
+                            people.jobStatuses.map((j) => ({ value: j.id, label: j.name })),
+                          ],
+                        ].map(([k, label, all, data]) => (
+                          <MultiSelect
+                            key={k}
+                            label={label}
+                            placeholder={vals[k]?.length ? undefined : all}
+                            data={data}
+                            value={vals[k] ?? []}
+                            onChange={(v) => set(k, v.length ? v : null)}
+                            clearable
+                            searchable
+                            w={200}
+                          />
+                        ))
+                      : null}
                     {p.status ? (
                       <Select
-                        label="Employees"
+                        label="Scope"
                         data={[
-                          { value: 'active', label: 'Current' },
-                          { value: 'exited', label: 'Left' },
-                          { value: 'all', label: 'Everyone' },
+                          { value: 'active', label: 'Active' },
+                          { value: 'exited', label: 'Retired' },
+                          { value: 'all', label: 'All' },
                         ]}
                         value={vals.status ?? 'active'}
                         onChange={(v) => set('status', v ?? 'active')}
@@ -794,9 +939,72 @@ function TableReportModal({ title, spec, onClose }) {
                 Showing the first {SCREEN_ROWS.toLocaleString('en-US')} on screen; the CSV has all of them.
               </Text>
             ) : null}
+            <Box style={{ flex: 1 }} />
+            <TextInput
+              size="xs"
+              w={220}
+              placeholder="Find a person"
+              aria-label="Find a person by code or name"
+              leftSection={<IconSearch size={14} stroke={1.6} />}
+              value={needle}
+              onChange={(e) => setNeedle(e.currentTarget.value)}
+            />
           </Group>
         ) : null}
-        {ready ? <ReportTable columns={data?.columns ?? []} rows={rows} loading={loading && !data} /> : null}
+        {spec.checks && checks.length ? (
+          <Group gap="sm" align="flex-end" wrap="wrap">
+            <MultiSelect
+              label={spec.checks === 'documents' ? 'Documents' : 'Checks'}
+              data={checks.map((c) => ({ value: c.key, label: c.label }))}
+              value={shownChecks}
+              onChange={setShown}
+              searchable
+              w={{ base: '100%', sm: 520 }}
+            />
+            {spec.checks === 'records' ? (
+              <Select
+                label="Missing"
+                placeholder="Anything"
+                data={checks.map((c) => ({ value: c.id, label: c.label }))}
+                value={vals.missing ?? null}
+                onChange={(v) => set('missing', v)}
+                clearable
+                searchable
+                w={210}
+              />
+            ) : null}
+          </Group>
+        ) : null}
+        {ready ? (
+          <ReportTable
+            columns={columns}
+            rows={rows}
+            loading={loading && !data}
+            {...(spec.checks
+              ? {
+                  selection: {
+                    selected: picked,
+                    onSelect: setPicked,
+                    bulkBar: (
+                      <Button
+                        size="xs"
+                        leftSection={<IconSend size={14} stroke={1.8} />}
+                        loading={reminding}
+                        onClick={() => void remindTo([...picked])}
+                      >
+                        Send reminder
+                      </Button>
+                    ),
+                  },
+                  rowAction: (r) => (
+                    <Button size="compact-xs" variant="default" disabled={reminding} onClick={() => void remindTo([r.employee_id])}>
+                      Remind
+                    </Button>
+                  ),
+                }
+              : {})}
+          />
+        ) : null}
       </Stack>
     </Modal>
   );

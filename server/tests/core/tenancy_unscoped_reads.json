@@ -87,7 +87,7 @@
  "performance/jobs.py": 4,
  "performance/reviews.py": 25,
  "punch/services.py": 8,
- "regularisation/services.py": 7,
+ "regularisation/services.py": 5,
  "relations/services.py": 27,
  "reports/adhoc.py": 5,
  "reports/people.py": 3,

@@ -83,7 +83,10 @@ def test_csv_shows_bs_dates_and_neutralises_formula_cells(p):
     assert 'text/csv' in csv['Content-Type']
     assert '"\'=HYPERLINK(""x"")"' in csv.content.decode()
     jl = send_table('csv', people_report(p['hr'], 'joiners-leavers', {'from': '2024-04-01', 'to': '2024-04-30', 'format': 'csv'}))
-    assert '1 Baishakh 2081' in jl.content.decode()
+    text = jl.content.decode()
+    # Each date twice (RigoHR's AD and BS pair); the hidden employee id is not a column.
+    assert 'Movement,Date (BS),Date (AD),Emp code' in text and '2081-01-01,2024-04-13,E001' in text
+    assert str(p['sita']) not in text
     assert jl['Content-Disposition'] == 'attachment; filename="joiners-leavers-2024-04-01_2024-04-30.csv"'
 
 
@@ -139,12 +142,12 @@ def test_runs_with_columns_filters_and_sort(p):
     assert len(r['rows']) == 1
     row = r['rows'][0]
     assert (row['emp_code'], row['name'], row['province']) == ('E001', 'Sita Sharma', 'Bagmati') and isinstance(row['age'], int)
-    assert set(row) == {'emp_code', 'name', 'age', 'province'}
+    assert set(row) == {'emp_code', 'name', 'age', 'province', 'employee_id'} and row['employee_id'] == str(p['sita'])
     assert r['total'] == 1 and r['limited'] is False
     allr = run(p['hr'], {'dataset': 'employees', 'columns': ['emp_code'], 'filters': [{'column': 'join_date', 'op': 'gte', 'value': '2023-01-01'}]})
     assert [x['emp_code'] for x in allr['rows']] == ['E001']
     nom = run(p['hr'], {'dataset': 'family', 'columns': ['emp_code', 'member', 'nominee'], 'filters': [{'column': 'nominee', 'op': 'eq', 'value': True}]})
-    assert nom['rows'] == [{'emp_code': 'E001', 'member': 'Gita Sharma', 'nominee': True}]
+    assert nom['rows'] == [{'emp_code': 'E001', 'member': 'Gita Sharma', 'nominee': True, 'employee_id': str(p['sita'])}]
     contains = run(p['hr'], {'dataset': 'education', 'columns': ['institution'], 'filters': [{'column': 'institution', 'op': 'contains', 'value': '%'}]})
     assert contains['rows'] == []  # % is matched literally
 
@@ -173,7 +176,7 @@ def test_exports_csv_with_bs_dates_and_is_hr_only(p):
     csv = run(p['hr'], {'dataset': 'employees', 'columns': ['emp_code', 'join_date', 'pan_on_file']}, csv=True)
     text = csv.content.decode()
     assert 'text/csv' in csv['Content-Type'] and 'Join date' in text
-    assert 'E001,1 Baishakh 2081,No' in text
+    assert 'Emp code,Join date (BS),Join date (AD),PAN on file' in text and 'E001,2081-01-01,2024-04-13,No' in text
     assert one("SELECT after FROM audit_log WHERE action = 'export' AND table_name = 'adhoc_report'")['after']['rows'] == 2
     for u in ('ram_user', 'sita_user'):
         with pytest.raises(ForbiddenError):

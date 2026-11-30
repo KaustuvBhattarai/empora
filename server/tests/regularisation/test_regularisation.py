@@ -82,20 +82,25 @@ def test_missed_out_punch_employee_files_manager_approves_punch_created_day_pres
     assert (day.status, day.worked_min) == ('Present', 480)
 
 
-def test_hr_fixes_a_punch_on_behalf_approved_immediately_with_a_signed_action(demo, reg):
+def test_hr_assigns_time_approved_at_once_and_audited_while_a_filing_on_behalf_follows_the_chain(demo, reg):
     d2 = workday_ago(4)
-    r1, b1 = post(reg['hr'], {'employeeId': demo['ram'], 'localDate': d2, 'kind': 'missed_punch', 'punchTime': npt(d2, '10:00'),
-                              'punchDirection': 'in', 'reason': 'device offline'})
-    assert r1.status_code == 201
-    assert b1['status'] == 'approved'
-    _, b2 = post(reg['hr'], {'employeeId': demo['ram'], 'localDate': d2, 'kind': 'missed_punch', 'punchTime': npt(d2, '18:00'),
-                             'punchDirection': 'out', 'reason': 'device offline'})
-    assert b2['status'] == 'approved'
-    acts = rows("""SELECT a.decision FROM approval_action a JOIN workflow_instance w ON w.id = a.instance_id
-                    WHERE w.object_id = %s""", [b1['id']])
-    assert acts == [{'decision': 'approve'}]
+    # RigoHR's Assign Time: approved without the approval chain, audited as an assignment.
+    r1, b1 = post(reg['hr'], {'employeeId': demo['ram'], 'lines': [{'localDate': d2, 'inTime': '10:00', 'outTime': '18:00'}],
+                              'reason': 'device offline'}, url=f'{URL}/assign')
+    assert r1.status_code == 201 and b1['status'] == 'approved'
+    assert one('SELECT workflow_instance_id, initiated_by FROM regularisation_request WHERE id = %s', [b1['id']]) == {
+        'workflow_instance_id': None, 'initiated_by': 'admin'}
+    assert rows("SELECT action FROM audit_log WHERE row_id = %s", [b1['id']]) == [{'action': 'assign'}]
     day = recompute_day(demo['ram'], d2).day
     assert (day.status, day.worked_min) == ('Present', 480)
+    # The same day filed for him through the chain (B4): pending, nobody has approved anything on his behalf.
+    d3 = workday_ago(5)
+    _, b2 = post(reg['hr'], {'employeeId': demo['ram'], 'localDate': d3, 'kind': 'missed_punch', 'punchTime': npt(d3, '18:00'),
+                             'punchDirection': 'out', 'reason': 'device offline'})
+    assert b2['status'] == 'pending'
+    acts = rows("""SELECT a.decision FROM approval_action a JOIN workflow_instance w ON w.id = a.instance_id
+                    WHERE w.object_id = %s""", [b2['id']])
+    assert acts == []
 
 
 def test_wfh_approval_turns_an_absent_day_into_wfh(demo, reg):

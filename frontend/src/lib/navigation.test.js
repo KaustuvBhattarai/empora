@@ -195,7 +195,7 @@ describe('visibleNav per role', () => {
     expect(p.attendance).toBeUndefined();
 
     const a = menu(ROLE.attendance);
-    expect(a.attendance).toHaveLength(10); // includes Punch review (SEC-B-05), Time requests and the Leave & time dashboard
+    expect(a.attendance).toHaveLength(11); // includes Punch review (SEC-B-05), Time requests, Night shifts and the Leave & time dashboard
     expect(a.leave).toEqual(['/leave', '/leave/history', '/leave/balances', '/leave/policies', '/leave/year-end']);
     expect(a.schedules).toEqual(['/attendance/rosters', '/attendance/rotations', '/attendance/timesheets', '/attendance/projects']);
     // Shifts, terminals, phones and locations are HR-only routes (/settings, /relations): not offered.

@@ -46,14 +46,66 @@ class CorrectionIn(serializers.Serializer):
     attachmentKey = serializers.CharField(max_length=200, required=False, allow_blank=True, trim_whitespace=False)
 
 
+def _note() -> serializers.CharField:
+    return serializers.CharField(max_length=500, required=False, allow_blank=True, allow_null=True, trim_whitespace=True)
+
+
+class TimeLineIn(serializers.Serializer):
+    """One day of a time request (RigoHR's timeRequestLine): the check-in and check-out in Nepal time, each with its
+    note; the check-out may be on the next day."""
+    localDate = IsoDateField()
+    inTime = HhmmField(required=False, allow_null=True, allow_blank=True)
+    outTime = HhmmField(required=False, allow_null=True, allow_blank=True)
+    outNextDay = serializers.BooleanField(required=False, default=False)
+    inNote = _note()
+    outNote = _note()
+
+
+class TimeRequestIn(serializers.Serializer):
+    """POST /regularisation with lines: a time request for oneself, or for someone else through their approval chain
+    (a manager, or HR's "Send for approval instead"). `reason` is optional when every time carries its note."""
+    employeeId = serializers.UUIDField(required=False)
+    kind = serializers.ChoiceField((Kind.MISSED_PUNCH,), required=False)
+    reason = _text(3, 1000, required=False)
+    lines = TimeLineIn(many=True, allow_empty=False, max_length=31)
+
+
+class AssignTimeIn(TimeRequestIn):
+    """POST /regularisation/assign: HR's Assign Time, approved without the approval chain."""
+    employeeId = serializers.UUIDField()
+
+
+STAGES = ('request', 'pending', 'approved', 'rejected', 'cancelled', 'all')
+INITIATED_BY = tuple(RegularisationRequest.InitiatedBy.values)
+
 # GET /regularisation query; 'from' is a Python keyword, so the class is built with type().
 CorrectionQueryIn = type('CorrectionQueryIn', (serializers.Serializer,), {
-    '__doc__': 'GET /regularisation: ?employeeId=&status=&from=&to=&scope=',
+    '__doc__': ('GET /regularisation: ?employeeId=&status=&from=&to=&scope= and, for Time Requests, &stage=&kind='
+                '&initiatedBy=&branchId=&orgUnitId=&requestedFrom=&requestedTo=&page=&pageSize=&format='),
     'employeeId': serializers.UUIDField(required=False),
     'status': serializers.ChoiceField(Status.values, required=False),
     'from': IsoDateField(required=False),
     'to': IsoDateField(required=False),
     'scope': serializers.ChoiceField(SCOPES, required=False),
+    'stage': serializers.ChoiceField(STAGES, required=False),
+    'kind': serializers.ChoiceField(Kind.values, required=False),
+    'initiatedBy': serializers.ChoiceField(INITIATED_BY, required=False),
+    'branchId': serializers.UUIDField(required=False),
+    'orgUnitId': serializers.UUIDField(required=False),
+    'requestedFrom': IsoDateField(required=False),
+    'requestedTo': IsoDateField(required=False),
+    'page': serializers.IntegerField(required=False, min_value=1),
+    'pageSize': serializers.IntegerField(required=False, min_value=1, max_value=200),
+    'format': serializers.ChoiceField(('json', 'csv'), required=False),
+})
+
+
+# GET /regularisation/recorded: one employee's days, at most 31.
+RecordedQueryIn = type('RecordedQueryIn', (serializers.Serializer,), {
+    '__doc__': 'GET /regularisation/recorded: ?employeeId=&from=&to= (to defaults to from).',
+    'employeeId': serializers.UUIDField(required=False),
+    'from': IsoDateField(),
+    'to': IsoDateField(required=False),
 })
 
 

@@ -35,7 +35,7 @@ def pm(demo, login_as):
                                                                  'from': '2026-01-01', 'baseAmounts': {'BASIC': '40000.00'}}),
                       content_type='application/json', HTTP_AUTHORIZATION=f'Bearer {hr.token}')
     assert r.status_code == 201
-    return {'hr': hr, 'pay': pay, 'mgr': mgr}
+    return {'hr': hr, 'pay': pay, 'mgr': mgr, 'sita': str(sita), 'ram': str(ram)}
 
 
 def test_hr_and_payroll_admins_run_pay_master_with_nothing_decrypted(pm, monkeypatch):
@@ -45,6 +45,8 @@ def test_hr_and_payroll_admins_run_pay_master_with_nothing_decrypted(pm, monkeyp
     for who in ('hr', 'pay'):
         out = service.run_adhoc(pm[who].user, {'dataset': 'pay_master', 'columns': COLS, 'sort': {'column': 'emp_code'}})
         sita, ram = out['rows']
+        # Each row carries its person (not a column) so the builder can open the record.
+        assert (sita.pop('employee_id'), ram.pop('employee_id')) == (pm['sita'], pm['ram'])
         assert sita == {'emp_code': 'E001', 'worker_category': 'Trainee', 'payroll_eligible': False, 'regime': 'SSF',
                         'ssf_id': 'SSF-001', 'pf_id': None, 'bank_code': 'Himalayan Bank Limited', 'bank_account': '•••• 0123',
                         'account_last_digits': '0123', 'bank_on_file': True, 'pan_on_file': True, 'citizenship_on_file': True,

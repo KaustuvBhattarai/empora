@@ -40,6 +40,7 @@ const ForgotPasswordPage = lazy(() => import('./pages/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('./pages/ResetPasswordPage'));
 const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'));
 const TwoStepSetupPage = lazy(() => import('./pages/employee/TwoStepSetupPage'));
+const SelfOnboardingPage = lazy(() => import('./pages/onboarding/SelfOnboardingPage'));
 const HomePage = lazy(() => import('./pages/employee/HomePage'));
 const LeavePage = lazy(() => import('./pages/employee/LeavePage'));
 const MyTeamPage = lazy(() => import('./pages/people/MyTeamPage'));
@@ -117,6 +118,7 @@ export function App() {
       <Route element={<RequireRole />}>
         <Route path="/change-password" element={<ChangePasswordPage />} />
         <Route path="/setup-two-step" element={<TwoStepSetupPage />} />
+        <Route path="/onboarding" element={<SelfOnboardingPage />} />
         <Route
           element={
             <FeaturesProvider>

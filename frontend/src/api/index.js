@@ -32,6 +32,12 @@ export const employees = {
 
 export const attendance = {
   days: (employeeId, from, to) => get('/attendance/days', { employeeId, from, to }),
+  // Employee Attendance Check: {days, summary} with an optional type (absent, time_issue, leave, present, late, early_out).
+  check: (q) => get('/attendance/days', q),
+  checkCsv: (q, filename) => download(`/attendance/days${qs({ ...q, format: 'csv' })}`, filename),
+  // Overnight attendance check (Night shifts): the three-day view, and moving a punch to its day or the day before.
+  overnight: (q) => get('/attendance/overnight', q),
+  movePunch: (id, body) => post(`/attendance/punches/${id}/move`, body),
   punches: (employeeId, from, to) => get('/attendance/punches', { employeeId, from, to }),
   // RigoHR's Delete attendance (AT-24): 201 removed, or 202 {pending, message} when a second HR user must approve.
   voidPunch: (punchId, reason) => post(`/attendance/punches/${punchId}/void`, { reason }),
@@ -133,7 +139,14 @@ export const requests = {
 export const regularisation = {
   create: (b) => post('/regularisation', b),
   list: (q) => get('/regularisation', q),
+  // HR's Time Requests: one tab and page at a time, and its CSV (every row of the tab and filters).
+  page: (q) => get('/regularisation', { page: 1, ...q }),
+  csv: (q, filename) => download(`/regularisation${qs({ ...q, page: undefined, pageSize: undefined, format: 'csv' })}`, filename),
   cancel: (id) => post(`/regularisation/${id}/cancel`),
+  // HR's Assign Time: approved at once (202 {pending, message} past the day's limits for hand-entered attendance).
+  assign: (b) => post('/regularisation/assign', b),
+  // What the device recorded on each day from `from` to `to`, for one employee.
+  recorded: (q) => get('/regularisation/recorded', q),
 };
 
 // `expectedStatus` is the slip status the reviewer saw: a slip someone else decided meanwhile answers 409 (SEC-A-22).

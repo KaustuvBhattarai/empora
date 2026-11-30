@@ -30,6 +30,8 @@ import { AssetsPanel } from './AssetsPanel';
 import { FacilitiesPanel } from './FacilitiesPanel';
 import { CaseDrawer } from './CaseDrawer';
 import { ProbationReviewModal } from './ProbationReviewModal';
+import { SelfOnboardingPanel } from './SelfOnboardingPanel';
+import { SelfOnboardingSettings } from './SelfOnboardingSettings';
 import { TemplatesPanel } from './TemplatesPanel';
 
 const ICON = { size: 16, stroke: 1.6 };
@@ -448,7 +450,7 @@ function LifecycleSettings() {
   );
 }
 
-const TABS = ['joiners', 'probation', 'templates', 'assets', 'facilities', 'settings'];
+const TABS = ['joiners', 'self', 'probation', 'templates', 'assets', 'facilities', 'settings'];
 
 export default function OnboardingPage() {
   const [f, setFilters] = useUrlFilters(ONBOARDING_FILTERS);
@@ -465,6 +467,7 @@ export default function OnboardingPage() {
         style={{ alignSelf: 'flex-start', maxWidth: '100%', overflowX: 'auto' }}
         data={[
           { value: 'joiners', label: 'Joiners' },
+          { value: 'self', label: 'Self-onboarding' },
           { value: 'probation', label: 'Probation' },
           { value: 'templates', label: 'Checklists' },
           { value: 'assets', label: 'Assets' },
@@ -473,11 +476,17 @@ export default function OnboardingPage() {
         ]}
       />
       {tab === 'joiners' ? <Joiners /> : null}
+      {tab === 'self' ? <SelfOnboardingPanel onSettings={() => setFilters({ tab: 'settings' })} /> : null}
       {tab === 'probation' ? <ProbationPanel /> : null}
       {tab === 'templates' ? <TemplatesPanel kind="onboarding" /> : null}
       {tab === 'assets' ? <AssetsPanel /> : null}
       {tab === 'facilities' ? <FacilitiesPanel /> : null}
-      {tab === 'settings' ? <LifecycleSettings /> : null}
+      {tab === 'settings' ? (
+        <Stack gap="md">
+          <LifecycleSettings />
+          <SelfOnboardingSettings />
+        </Stack>
+      ) : null}
     </Stack>
   );
 }

@@ -35,7 +35,7 @@ LABEL = 'Second person for bulk and manual attendance changes'
 LIMIT_FIELDS = ('rows', 'employees', 'days')
 FIELD_LABEL = {'enabled': 'on', 'rows': 'rows a day', 'employees': 'people a day', 'days': 'attendance dates a day'}
 KIND_LABEL = {'manual_punch': 'Manual punch', 'upload': 'Attendance upload', 'void_punch': 'Punch removal',
-              'rules_import': 'Attendance rules import'}
+              'rules_import': 'Attendance rules import', 'time_request': 'Assigned time'}
 # The kinds about one punch on one day: the inbox card and the list show the punch.
 ONE_PUNCH = ('manual_punch', 'void_punch')
 Kind = AttendanceChangeRequest.Kind
@@ -130,7 +130,8 @@ def request(*, user: AuthUser, company_id: str, kind: str, payload: dict, reason
     audit('request', OBJECT_TYPE, actor_id=user.id, row_id=str(r.id),
           after={'kind': kind, 'rows': rows, 'employees': len(summary['employeeIds']), 'days': len(summary['dates']),
                  'over': over, 'reason': reason})
-    what = {Kind.MANUAL_PUNCH: 'This punch', Kind.VOID_PUNCH: 'This removal', Kind.RULES_IMPORT: 'This rules import'}.get(kind, 'This upload')
+    what = {Kind.MANUAL_PUNCH: 'This punch', Kind.VOID_PUNCH: 'This removal', Kind.RULES_IMPORT: 'This rules import',
+            Kind.TIME_REQUEST: 'This time assignment'}.get(kind, 'This upload')
     return {'pending': True, 'requestId': str(r.id),
             'message': (f'{what} would bring the attendance you entered by hand today to {describe(over, lim)}, so it '
                         'waits for a second HR user to approve it in Approvals. Nothing changes until then.')}
@@ -182,6 +183,9 @@ def _apply(r: AttendanceChangeRequest, approver: str) -> dict:
     if r.kind == Kind.RULES_IMPORT:
         from .rules import apply_rules_import
         return apply_rules_import(payload=r.payload, **common)
+    if r.kind == Kind.TIME_REQUEST:
+        from empora.regularisation.services import apply_assignment
+        return apply_assignment(body=r.payload, **common)
     from .services import apply_upload
     return apply_upload(payload=r.payload, **common)
 
@@ -201,6 +205,13 @@ def summarise(inst: dict) -> dict:
         out.update({'employeeId': p.get('employeeId'), 'localDate': p.get('localDate'), 'time': p.get('time'),
                     'direction': p.get('direction'),
                     'employeeName': Employee.objects.filter(pk=p.get('employeeId')).values_list('name_en', flat=True).first()})
+    elif r['kind'] == Kind.TIME_REQUEST:
+        # HR's Assign Time past the day's limits: each day's check-in and check-out as entered.
+        lines = sorted(p.get('lines') or [], key=lambda x: x.get('localDate') or '')
+        out.update({'employeeId': p.get('employeeId'), 'lines': lines,
+                    'from': lines[0].get('localDate') if lines else None, 'to': lines[-1].get('localDate') if lines else None,
+                    'employeeName': (Employee.objects.for_company(inst['company_id']).filter(pk=p.get('employeeId'))
+                                     .values_list('name_en', flat=True).first())})
     else:
         out['filename'] = p.get('filename')
     return out
@@ -254,6 +265,7 @@ def change_requests(user: AuthUser, query: dict) -> dict:
                     'over': s.get('over') or [], 'filename': p.get('filename'),
                     'punch': ({k: p.get(k) for k in ('employeeId', 'localDate', 'time', 'direction')}
                               if r['kind'] in ONE_PUNCH else None),
+                    'lines': p.get('lines') if r['kind'] == Kind.TIME_REQUEST else None,
                     'mine': str(r['requested_by_id']) == str(user.id)})
     return {'requests': out, 'limits': limits(company_id_of(user))}
 

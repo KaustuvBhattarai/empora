@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Modal, Paper, Select, SimpleGrid, Stack, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Group, Modal, Paper, Select, SimpleGrid, Stack, Text, Textarea } from '@mantine/core';
 import { IconAlertTriangle, IconCalendarEvent, IconChevronLeft, IconChevronRight, IconClockEdit, IconLock } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -7,11 +7,11 @@ import { bsMonthBounds } from '@/lib/bs-calendar';
 import { useAuth } from '../../auth/AuthProvider';
 import { Field, StatStrip } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
-import { liveStatus, StatusBadge, statusLabel, toneColor } from '../../components/StatusBadge';
+import { liveStatus, StatusBadge } from '../../components/StatusBadge';
 import { useI18n } from '../../i18n';
 import { bsMonthGrid, holidayMap, nextMonth, prevMonth, safe } from '../../lib/bs';
 import { adSpanLabel } from '../../components/BsDatePicker';
-import { bsMonthLabel, fmtDateLong, fmtTime, minutesToHm, nptInstant, todayNpt } from '../../lib/format';
+import { bsMonthLabel, fmtDateLong, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -20,45 +20,51 @@ import { describeFlag, sourceLabel } from './HomePage';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
 import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from '../../components/form';
 import { LatePenaltyNote } from '../attendance-tools/HomeAttendanceExtras';
+import { AttendanceCalendar } from '../../components/AttendanceCalendar';
+import { lineProblems, TimeLinesFields } from '../../components/TimeLines';
+import { linesPayload, linesText, newLine } from '../../lib/timeRequests';
 
 export function CorrectionForm({ employeeId, date, onDone }) {
   const { t } = useI18n();
   const [kind, setKind] = useState('missed_punch');
-  const [time, setTime] = useState('18:00');
-  const [direction, setDirection] = useState('out');
+  // A time request (RigoHR's): the day's check-in and check-out with a note for each, and more days with + Next day.
+  const [lines, setLines] = useState(() => [newLine(date)]);
   const [reason, setReason] = useState('');
   const [shiftId, setShiftId] = useState(null);
   const shifts = useQuery(() => shiftApi.list(), []);
   const [busy, setBusy] = useState(false);
   const fb = useFormFeedback();
-  const timeOk = /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  const timeRequest = kind === 'missed_punch';
   // The form's own checks (UX-005), keyed like the server's fields.
-  const validate = () => ({
-    punchTime: kind === 'missed_punch' && !timeOk ? 'Use HH:MM, for example 09:30' : null,
-    shiftId: kind === 'shift_change' && !shiftId ? 'Choose the shift you worked' : null,
-    reason: reason.trim().length >= 3 ? null : 'Give a reason of at least 3 characters',
-  });
+  const validate = () =>
+    timeRequest
+      ? lineProblems(lines)
+      : {
+          shiftId: kind === 'shift_change' && !shiftId ? 'Choose the shift you worked' : null,
+          reason: reason.trim().length >= 3 ? null : 'Give a reason of at least 3 characters',
+        };
   const submit = async () => {
     setBusy(true);
     try {
-      const punchTime = nptInstant(date, time);
-      await regApi.create({
-        employeeId,
-        localDate: date,
-        kind,
-        reason,
-        ...(kind === 'missed_punch' ? { punchTime, punchDirection: direction } : {}),
-        ...(kind === 'shift_change' && shiftId ? { shiftId } : {}),
-      });
+      if (timeRequest) await regApi.create({ employeeId, lines: linesPayload(lines) });
+      else
+        await regApi.create({
+          employeeId,
+          localDate: date,
+          kind,
+          reason,
+          ...(kind === 'shift_change' && shiftId ? { shiftId } : {}),
+        });
       toast.ok('Correction request sent. Your manager will see it in their inbox.');
       onDone();
     } finally {
       setBusy(false);
     }
   };
+  const dirty = timeRequest ? lines.some((l) => l.inTime || l.outTime || l.inNote || l.outNote) : !!reason.trim();
   return (
     <FormShell feedback={fb} validate={validate} onSubmit={submit} gap="md" aria-label="Attendance correction">
-      <UnsavedChangesGuard when={!!reason.trim() && !fb.submitting} message="Your correction request has not been sent." />
+      <UnsavedChangesGuard when={dirty && !fb.submitting} message="Your correction request has not been sent." />
       <Select
         label="What needs correcting?"
         value={kind}
@@ -72,30 +78,8 @@ export function CorrectionForm({ employeeId, date, onDone }) {
           { value: 'shift_change', label: 'I worked a different shift' },
         ]}
       />
-      {kind === 'missed_punch' ? (
-        <SimpleGrid cols={{ base: 1, sm: 2 }}>
-          <Select
-            label="Missing entry"
-            value={direction}
-            onChange={(v) => v && setDirection(v)}
-            allowDeselect={false}
-            data={[
-              { value: 'in', label: 'Clock-in' },
-              { value: 'out', label: 'Clock-out' },
-            ]}
-          />
-          <TextInput
-            label="Time"
-            value={time}
-            onChange={(e) => {
-              setTime(e.currentTarget.value);
-              fb.clear('punchTime');
-            }}
-            placeholder="HH:MM"
-            required
-            error={(time && !timeOk ? 'Use HH:MM, for example 09:30' : undefined) ?? fb.errors.punchTime}
-          />
-        </SimpleGrid>
+      {timeRequest ? (
+        <TimeLinesFields employeeId={employeeId} lines={lines} onChange={setLines} errors={fb.errors} onClear={fb.clear} />
       ) : null}
       {kind === 'shift_change' ? (
         <Select
@@ -111,19 +95,21 @@ export function CorrectionForm({ employeeId, date, onDone }) {
           data={(shifts.data?.shifts ?? []).map((s) => ({ value: s.id, label: `${s.name_en || s.code}, ${s.start} to ${s.end}` }))}
         />
       ) : null}
-      <Textarea
-        label={t('reason')}
-        required
-        value={reason}
-        onChange={(e) => {
-          setReason(e.currentTarget.value);
-          fb.clear('reason');
-        }}
-        error={fb.errors.reason}
-        autosize
-        minRows={2}
-        description="Your manager sees this when reviewing the request."
-      />
+      {timeRequest ? null : (
+        <Textarea
+          label={t('reason')}
+          required
+          value={reason}
+          onChange={(e) => {
+            setReason(e.currentTarget.value);
+            fb.clear('reason');
+          }}
+          error={fb.errors.reason}
+          autosize
+          minRows={2}
+          description="Your manager sees this when reviewing the request."
+        />
+      )}
       <ApprovalChainPreview objectType="regularisation_request" employeeId={employeeId} />
       <FormError feedback={fb} title="Request not sent" />
       <Group justify="flex-end">
@@ -137,13 +123,14 @@ export function CorrectionForm({ employeeId, date, onDone }) {
 
 const CORRECTION_KIND = {
   wfh: 'Work from home',
-  missed_punch: 'Missed punch',
+  missed_punch: 'Time request',
   on_duty: 'On duty elsewhere',
   half_day: 'Half day',
   shift_change: 'Shift change',
 };
 const correctionLabel = (r) => {
   const base = CORRECTION_KIND[r.kind] ?? r.kind.replace(/_/g, ' ');
+  if (r.lines?.length) return `${base}, ${linesText(r.lines)}`;
   if (!r.punch_time) return base;
   const dir = r.punch_direction === 'in' ? 'clock-in' : r.punch_direction ? 'clock-out' : '';
   return `${base}, ${dir ? `${dir} ` : ''}at ${fmtTime(r.punch_time)}`;
@@ -218,7 +205,6 @@ export default function MyAttendancePage() {
       return [];
     }
   }, [ym, offKey]);
-  const isOff = (c) => offByDate.get(c.ad) ?? c.weeklyOff;
   const sel = selected ? byDate.get(selected) : undefined;
   const selPunches = selected ? (pByDate.get(selected) ?? []) : [];
   const statusOf = (d) =>
@@ -254,7 +240,9 @@ export default function MyAttendancePage() {
     ...extra,
   });
   const corrections = regs.data?.requests ?? [];
-  const dayCorrections = selected ? corrections.filter((r) => r.local_date === selected) : [];
+  const dayCorrections = selected
+    ? corrections.filter((r) => r.local_date === selected || (r.lines ?? []).some((l) => l.local_date === selected))
+    : [];
 
   return (
     <Stack gap="lg">
@@ -312,110 +300,21 @@ export default function MyAttendancePage() {
       ) : null}
       <LatePenaltyNote bsYear={ym.year} bsMonth={ym.month} />
 
-      <Paper withBorder p="sm" style={{ overflowX: 'auto' }}>
-        {/* Seven columns fit a 320 px phone without scrolling sideways; a day stays a tall target (72 px). */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(32px, 1fr))', gap: 'clamp(3px, 1vw, 4px)' }}>
-          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d, i) => (
-            <Text
-              key={d}
-              ta="center"
-              className="mono"
-              fz={10.5}
-              c={i === 6 ? 'var(--hj-bad)' : 'dimmed'}
-              py={4}
-              style={{ letterSpacing: '0.08em', textTransform: 'uppercase' }}
-            >
-              {d}
-            </Text>
-          ))}
-          {grid.map((c) => {
-            const d = byDate.get(c.ad);
-            const hol = holidays.get(c.ad);
-            const st = d ? statusOf(d) : null;
-            const isToday = c.ad === todayIso;
-            const isSel = selected === c.ad;
-            const adDay = Number(c.ad.slice(8, 10));
-            return (
-              <button
-                key={c.ad}
-                type="button"
-                onClick={() => {
-                  setSelected(c.ad);
-                  setCorrect(false);
-                }}
-                disabled={!c.inMonth}
-                className="hj-cal-cell"
-                // Named by what it shows (WCAG 2.5.3, UX-013): the day, then hidden words that complete the date.
-                style={{
-                  minHeight: 72,
-                  borderRadius: 8,
-                  textAlign: 'left',
-                  font: 'inherit',
-                  // Days of other months and, while a filter is on, the days it does not pick are drawn in the
-                  // secondary text colour instead of being faded (UX-017: never mute by opacity).
-                  color: !c.inMonth || (show && !highlighted(c.ad)) ? 'var(--mantine-color-dimmed)' : 'inherit',
-                  border: isSel || highlighted(c.ad) ? '1px solid var(--hj-hydro)' : '1px solid var(--hj-line-soft)',
-                  boxShadow: isSel || highlighted(c.ad) ? '0 0 0 1px var(--hj-hydro)' : undefined,
-                  background: isOff(c) || hol?.off ? 'var(--hj-canvas)' : 'var(--hj-surface)',
-                  cursor: c.inMonth ? 'pointer' : 'default',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 2,
-                }}
-              >
-                {/* Side by side where there is room; on a phone the English date wraps under the Nepali day. */}
-                <Group justify="space-between" wrap="wrap" gap={0} rowGap={0}>
-                  <span
-                    className="hj-day num"
-                    data-size="sm"
-                    data-today={isToday || undefined}
-                    style={isToday ? undefined : { color: isOff(c) || hol?.off ? 'var(--hj-bad)' : undefined }}
-                  >
-                    {c.bs.day}
-                    <span className="hj-visually-hidden"> {fmtDateLong(c.ad).replace(/^\d+\s*/, '')}, AD</span>
-                  </span>
-                  <Text className="mono" fz={10} c="dimmed">
-                    {adDay === 1 || c === grid[0]
-                      ? `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(c.ad.slice(5, 7)) - 1]} ${adDay}`
-                      : adDay}
-                  </Text>
-                </Group>
-                {d && d.late_min > 0 ? (
-                  <Tooltip label={`${d.late_min} min late`}>
-                    <Text size="xs" c="var(--hj-warn)" className="num" visibleFrom="sm">
-                      {d.late_min} min late
-                    </Text>
-                  </Tooltip>
-                ) : null}
-                {st ? (
-                  <Group gap={5} wrap="nowrap" visibleFrom="md">
-                    <span className="hj-dot" style={{ background: toneColor(st) }} aria-hidden />
-                    <Text size="xs" truncate title={statusLabel(st)}>
-                      {statusLabel(st)}
-                    </Text>
-                  </Group>
-                ) : hol ? (
-                  <Text size="xs" c="dimmed" truncate visibleFrom="md" title={hol.label}>
-                    {hol.label}
-                  </Text>
-                ) : null}
-                {st || hol ? (
-                  <Group hiddenFrom="md">
-                    {st ? <span className="hj-dot" style={{ background: toneColor(st) }} aria-hidden title={statusLabel(st)} /> : null}
-                    <span className="hj-visually-hidden">{st ? statusLabel(st) : hol.label}</span>
-                  </Group>
-                ) : null}
-                {d?.first_in ? (
-                  <Text size="xs" c="dimmed" className="num" visibleFrom="sm">
-                    {fmtTime(d.first_in)}
-                    {d.last_out ? `–${fmtTime(d.last_out)}` : ''}
-                  </Text>
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </Paper>
+      <AttendanceCalendar
+        grid={grid}
+        byDate={byDate}
+        holidays={holidays}
+        offByDate={offByDate}
+        selected={selected}
+        onSelect={(ad) => {
+          setSelected(ad);
+          setCorrect(false);
+        }}
+        show={show}
+        highlighted={highlighted}
+        statusOf={statusOf}
+        todayIso={todayIso}
+      />
 
       {corrections.length ? (
         <Paper withBorder p="md">

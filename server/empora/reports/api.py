@@ -12,8 +12,8 @@ from empora.core.api import HasRole, SameOriginAuthentication
 from empora.core.validation import validate
 
 from . import service
-from .csv import csv_response, send_table
-from .people import people_report
+from .csv import attendance_csv, send_table
+from .people import REPEATABLE, people_filter_options, people_report, remind
 
 FORMAT = OpenApiParameter('format', str, enum=['json', 'csv'], required=False)
 
@@ -45,14 +45,14 @@ class AttendanceReportView(_Api):
         q = request.query_params.dict()
         t = service.attendance_report(request.user, name, q)
         if q.get('format') == 'csv':
-            return csv_response(t.filename, t.columns, t.rows)       # TS sendReport: values as stored, no BS dates
+            return attendance_csv(t)
         return Response(t.to_dict())
 
 
 class PeopleReportView(_Api):
     @extend_schema(operation_id='reports_people', parameters=[FORMAT], responses=OpenApiTypes.OBJECT, summary='People record reports')
     def get(self, request, name):
-        q = request.query_params.dict()
+        q = {**request.query_params.dict(), **{k: request.query_params.getlist(k) for k in REPEATABLE if k in request.query_params}}
         return _table(send_table(q.get('format'), people_report(request.user, name, q)))
 
 
@@ -62,10 +62,32 @@ class _BuilderApi(_Api):
     permission_classes = [HasRole('hr', 'manager', 'payroll_admin')]
 
 
+class PeopleRemindView(_Api):
+    @extend_schema(operation_id='reports_people_remind', request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+                   summary='Remind people of what is missing from their record or documents (HR; in the app, once in 20 hours)')
+    def post(self, request):
+        return Response(remind(request.user, request.data))
+
+
 class DatasetsView(_BuilderApi):
     @extend_schema(operation_id='reports_adhoc_datasets', responses=OpenApiTypes.OBJECT, summary='Report builder datasets (HR)')
     def get(self, request):
         return Response(service.builder_datasets(request.user))
+
+
+class OptionsView(_BuilderApi):
+    @extend_schema(operation_id='reports_adhoc_options', responses=OpenApiTypes.OBJECT,
+                   parameters=[OpenApiParameter('dataset', str), OpenApiParameter('column', str)],
+                   summary="A builder column's pick list (HR): at most 500 values of the active company")
+    def get(self, request):
+        return Response(service.builder_options(request.user, request.query_params.dict()))
+
+
+class PeopleOptionsView(_Api):
+    @extend_schema(operation_id='reports_people_options', responses=OpenApiTypes.OBJECT,
+                   summary='The Level, Job title, Unit and Job status choices of the People reports')
+    def get(self, request):
+        return Response(people_filter_options(request.user))
 
 
 class AdhocRunView(_BuilderApi):

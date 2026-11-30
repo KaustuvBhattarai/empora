@@ -355,7 +355,7 @@ def compute_insights(f: dict) -> dict:
             'involuntary': sum(1 for e in with_reason if e['exit_class'] == 'involuntary'),
             'other': sum(1 for e in with_reason if e['exit_class'] == 'other'),
             'notRecorded': len(leavers) - len(with_reason),
-        } if with_reason else None,
+        } if leavers else None,   # RP-8: whenever someone left, so "not recorded" shows too
     }
 
     as_of = last['endAd'] if last['endAd'] < f['today'] else f['today']

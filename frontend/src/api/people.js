@@ -123,3 +123,17 @@ export const people = {
   setAvatar: (id, fileId) => post(`/people/${id}/avatar`, { fileId }),
   removeAvatar: (id) => del(`/people/${id}/avatar`),
 };
+
+/** Self-onboarding (people/onboarding.py): the employee's steps, and HR's settings, list, reminders and waivers. */
+export const onboarding = {
+  mine: () => get('/people/me/onboarding'),
+  saveStep: (section, value) => put(`/people/me/onboarding/draft/${section}`, value),
+  savePhoto: (fileId) => post('/people/me/onboarding/photo', { fileId }),
+  submit: () => post('/people/me/onboarding/submit'),
+  policy: () => get('/people/onboarding/policy'),
+  savePolicy: (b) => put('/people/onboarding/policy', b),
+  list: (show = 'open') => get(`/people/onboarding?show=${encodeURIComponent(show)}`),
+  remind: (employeeIds) => post('/people/onboarding/remind', { employeeIds }),
+  ask: (employeeIds) => post('/people/onboarding/ask', { employeeIds }),
+  waive: (employeeId, body) => post(`/people/onboarding/${employeeId}/waive`, body),
+};

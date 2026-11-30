@@ -15,20 +15,49 @@ from rest_framework.views import APIView
 from empora.core.api import SameOriginAuthentication
 
 from . import services
-from .serializers import CorrectionCreatedOut, CorrectionQueryIn, OfflineClockIn, CorrectionCancelOut, CorrectionIn, CorrectionListOut
+from .serializers import (AssignTimeIn, CorrectionCancelOut, CorrectionCreatedOut, CorrectionIn, CorrectionListOut,
+                          CorrectionQueryIn, OfflineClockIn, RecordedQueryIn)
 
 
 class RequestsView(APIView):
-    """/api/v1/regularisation: list (own, team or all) and file a correction."""
+    """/api/v1/regularisation: list (own, team or all; with ?page= or ?stage=, HR's Time Requests one page at a time;
+    ?format=csv, its download) and file a correction or a time request (`lines`)."""
     authentication_classes = [SameOriginAuthentication]     # the React app's cookie requests: Origin check, as in TS
 
     @extend_schema(parameters=[CorrectionQueryIn], responses=CorrectionListOut)
     def get(self, request):
-        return Response({'requests': services.list_requests(request.user, request.query_params.dict())})
+        q = request.query_params.dict()
+        if q.get('format') == 'csv':
+            return services.requests_csv(request.user, q)
+        if q.get('page') or q.get('stage'):
+            return Response(services.request_page(request.user, q))
+        return Response({'requests': services.list_requests(request.user, q)})
 
+    # A body with `lines` is a time request (TimeRequestIn); without, one correction (CorrectionIn).
     @extend_schema(request=CorrectionIn, responses={201: CorrectionCreatedOut})
     def post(self, request):
         return Response(services.create_request(request.user, request.data), status=status.HTTP_201_CREATED)
+
+
+class RecordedView(APIView):
+    """/api/v1/regularisation/recorded?employeeId=&from=&to=: what the device recorded on each day, for the time request
+    and Assign Time forms (oneself, one's team, or anyone for HR)."""
+    authentication_classes = [SameOriginAuthentication]
+
+    @extend_schema(parameters=[RecordedQueryIn], responses=dict)
+    def get(self, request):
+        return Response(services.recorded_for(request.user, request.query_params.dict()))
+
+
+class AssignView(APIView):
+    """/api/v1/regularisation/assign: HR's Assign Time, approved without the approval chain (202 when it waits for a
+    second HR user)."""
+    authentication_classes = [SameOriginAuthentication]
+
+    @extend_schema(request=AssignTimeIn, responses={201: CorrectionCreatedOut, 202: dict})
+    def post(self, request):
+        code, body = services.assign_time(request.user, request.data)
+        return Response(body, status=code)
 
 
 class CancelView(APIView):

@@ -20,7 +20,7 @@ import {
 } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
 import { IconEye, IconLock, IconPencil, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { people, SECTION_LABEL } from '../../api/people';
 import {
   BACKGROUND_SECTIONS,
@@ -69,6 +69,11 @@ import { BackgroundForm, BackgroundView, fileIdOf, RecordFileField, RecordFileLi
 import { IdsForm, IdsView } from './IdDocuments';
 
 const ICON = { size: 16, stroke: 1.6 };
+
+// A family member's nationality (RigoHR's Family form), Nepali first.
+const NATIONALITIES = ['Nepali', 'Indian', 'Bhutanese', 'Bangladeshi', 'Chinese', 'Pakistani', 'Sri Lankan', 'Other'];
+const nationalityData = (v) => (v && !NATIONALITIES.includes(v) ? [...NATIONALITIES, v] : NATIONALITIES);
+
 // Health and ethnicity come only to HR (the server leaves them out for anyone else).
 const ORDER = [
   'personal',
@@ -397,14 +402,14 @@ function SectionView({ section, p, status, employeeId }) {
 }
 
 /** The value an edit form starts from: secret numbers start empty (blank keeps the stored one). */
-function initialValue(section, p) {
+export function initialValue(section, p) {
   const v = structuredClone(p[section]);
   for (const k of Object.keys(v)) if (SECRET.has(k)) v[k] = '';
   return v;
 }
 
 /** Strip what the server should not receive: empty secrets (unchanged), empty strings become null in flat sections. */
-function toPayload(section, v) {
+export function toPayload(section, v) {
   const out = {};
   const listSections = ['emergency', 'family', 'education', 'experience', 'skills', ...BACKGROUND_SECTIONS];
   if (listSections.includes(section)) {
@@ -526,13 +531,33 @@ function ListEditor({ items, onChange, blank, render, addLabel, max }) {
   );
 }
 
-function SectionForm({ section, value, onChange, masked, employeeId }) {
+const EVERY_FIELD = () => true;
+
+/** Fields side by side, as many columns as are shown (a picked form can show one of a pair). */
+function FieldRow({ cols, children }) {
+  const shown = children.filter(Boolean);
+  if (!shown.length) return null;
+  return (
+    <SimpleGrid cols={Math.min(cols, shown.length)} spacing="xs">
+      {shown.map((node, i) => (
+        <Fragment key={i}>{node}</Fragment>
+      ))}
+    </SimpleGrid>
+  );
+}
+
+/**
+ * One section's form. `pick(key)` keeps only some fields of the personal, contact, bank and ID sections (self-onboarding
+ * shows the required ones first and the rest under "Other details"); by default every field.
+ */
+export function SectionForm({ section, value, onChange, masked, employeeId, pick = EVERY_FIELD }) {
   const needsPlaces = section === 'contact' || section === 'family' || section === 'ids';
   const places = useQuery(() => (needsPlaces ? loadDivisions(people.nepalDivisions) : Promise.resolve(null)), [needsPlaces]);
   const divs = places.data;
   const set = (k, x) => onChange({ ...value, [k]: x });
   const s = (k) => value[k] ?? '';
   const keep = (k, current) => (current ? `Leave blank to keep ${current}` : undefined);
+  const f = (k, node) => (pick(k) ? node : null);
   switch (section) {
     case 'retirement':
       return (
@@ -611,60 +636,81 @@ function SectionForm({ section, value, onChange, masked, employeeId }) {
     case 'personal':
       return (
         <Stack gap="sm">
-          <Select label="Gender" clearable data={GENDER} value={s('gender') || null} onChange={(x) => set('gender', x)} />
-          <DateField
-            label="Date of birth"
-            value={s('dob') || null}
-            onChange={(x) => set('dob', x)}
-            description={s('dob') ? `${ageOn(s('dob'), todayNpt()) ?? '—'} years old` : undefined}
-          />
-          <Select
-            label="Marital status"
-            clearable
-            data={CIVIL_STATUS}
-            value={s('civilStatus') || null}
-            onChange={(x) =>
-              onChange({ ...value, civilStatus: x, ...(x && x !== value.civilStatus ? { maritalStatus: suggestedTax(x) } : {}) })
-            }
-          />
-          <Select
-            label="Tax status"
-            clearable
-            data={TAX_STATUS}
-            value={s('maritalStatus') || null}
-            onChange={(x) => set('maritalStatus', x)}
-            description="Sets the income tax slab. It follows the marital status (married people file as a couple); change it only where the tax law allows."
-          />
-          <Select label="Blood group" clearable data={BLOOD} value={s('bloodGroup') || null} onChange={(x) => set('bloodGroup', x)} />
-          <TextInput label="Nationality" value={s('nationality')} onChange={(e) => set('nationality', e.currentTarget.value)} />
+          {f('gender', <Select label="Gender" clearable data={GENDER} value={s('gender') || null} onChange={(x) => set('gender', x)} />)}
+          {f(
+            'dob',
+            <DateField
+              label="Date of birth"
+              value={s('dob') || null}
+              onChange={(x) => set('dob', x)}
+              description={s('dob') ? `${ageOn(s('dob'), todayNpt()) ?? '—'} years old` : undefined}
+            />,
+          )}
+          {f(
+            'maritalStatus',
+            <Select
+              label="Marital status"
+              clearable
+              data={CIVIL_STATUS}
+              value={s('civilStatus') || null}
+              onChange={(x) =>
+                onChange({ ...value, civilStatus: x, ...(x && x !== value.civilStatus ? { maritalStatus: suggestedTax(x) } : {}) })
+              }
+            />,
+          )}
+          {f(
+            'maritalStatus',
+            <Select
+              label="Tax status"
+              clearable
+              data={TAX_STATUS}
+              value={s('maritalStatus') || null}
+              onChange={(x) => set('maritalStatus', x)}
+              description="Sets the income tax slab. It follows the marital status (married people file as a couple); change it only where the tax law allows."
+            />,
+          )}
+          {f(
+            'bloodGroup',
+            <Select label="Blood group" clearable data={BLOOD} value={s('bloodGroup') || null} onChange={(x) => set('bloodGroup', x)} />,
+          )}
+          {f(
+            'nationality',
+            <TextInput label="Nationality" value={s('nationality')} onChange={(e) => set('nationality', e.currentTarget.value)} />,
+          )}
         </Stack>
       );
-    case 'contact':
-      return (
-        <Stack gap="sm">
+    case 'contact': {
+      const reach = [
+        f(
+          'personalEmail',
           <TextInput
             label="Personal email"
             type="email"
             value={s('personalEmail')}
             onChange={(e) => set('personalEmail', e.currentTarget.value)}
-          />
-          <SimpleGrid cols={2} spacing="xs">
-            <TextInput
-              label="Personal phone"
-              value={s('personalPhone')}
-              onChange={(e) => set('personalPhone', e.currentTarget.value)}
-              placeholder="98XXXXXXXX"
-            />
-            <TextInput label="Work phone" value={s('workPhone')} onChange={(e) => set('workPhone', e.currentTarget.value)} />
-          </SimpleGrid>
-          <Divider />
-          <AddressFields
-            title="Permanent address"
-            divs={divs}
-            value={value.permanentAddress}
-            onChange={(a) => set('permanentAddress', a)}
-          />
-          <Divider />
+          />,
+        ),
+        <FieldRow key="phones" cols={2}>
+          {[
+            f(
+              'personalPhone',
+              <TextInput
+                label="Personal phone"
+                value={s('personalPhone')}
+                onChange={(e) => set('personalPhone', e.currentTarget.value)}
+                placeholder="98XXXXXXXX"
+              />,
+            ),
+            f(
+              'workPhone',
+              <TextInput label="Work phone" value={s('workPhone')} onChange={(e) => set('workPhone', e.currentTarget.value)} />,
+            ),
+          ]}
+        </FieldRow>,
+      ];
+      // The current address with its type, the address for letters and the location go with the temporary address.
+      const current = (
+        <Stack gap="sm">
           <Checkbox
             label="My permanent and current address are the same"
             checked={!!value.sameAddress}
@@ -703,27 +749,57 @@ function SectionForm({ section, value, onChange, masked, employeeId }) {
           />
         </Stack>
       );
+      const blocks = [
+        pick('personalEmail') || pick('personalPhone') || pick('workPhone') ? <Stack gap="sm">{reach}</Stack> : null,
+        f(
+          'permanentAddress',
+          <AddressFields
+            title="Permanent address"
+            divs={divs}
+            value={value.permanentAddress}
+            onChange={(a) => set('permanentAddress', a)}
+          />,
+        ),
+        f('temporaryAddress', current),
+      ].filter(Boolean);
+      return (
+        <Stack gap="sm">
+          {blocks.map((b, i) => (
+            <Fragment key={i}>
+              {i ? <Divider /> : null}
+              {b}
+            </Fragment>
+          ))}
+        </Stack>
+      );
+    }
     case 'bank':
       return (
         <Stack gap="sm">
-          <TextInput
-            label="Bank"
-            placeholder="e.g. NABIL"
-            value={s('bankCode')}
-            onChange={(e) => set('bankCode', e.currentTarget.value.toUpperCase())}
-          />
-          <TextInput label="Branch" value={s('bankBranch')} onChange={(e) => set('bankBranch', e.currentTarget.value)} />
-          <TextInput
-            label="Account number"
-            value={s('bankAccount')}
-            onChange={(e) => set('bankAccount', e.currentTarget.value.replace(/\s/g, ''))}
-            {...(keep('bankAccount', masked.bank.bankAccount) ? { description: keep('bankAccount', masked.bank.bankAccount) } : {})}
-            autoComplete="off"
-          />
+          {f(
+            'bankCode',
+            <TextInput
+              label="Bank"
+              placeholder="e.g. NABIL"
+              value={s('bankCode')}
+              onChange={(e) => set('bankCode', e.currentTarget.value.toUpperCase())}
+            />,
+          )}
+          {f('bankBranch', <TextInput label="Branch" value={s('bankBranch')} onChange={(e) => set('bankBranch', e.currentTarget.value)} />)}
+          {f(
+            'bankAccount',
+            <TextInput
+              label="Account number"
+              value={s('bankAccount')}
+              onChange={(e) => set('bankAccount', e.currentTarget.value.replace(/\s/g, ''))}
+              {...(keep('bankAccount', masked.bank.bankAccount) ? { description: keep('bankAccount', masked.bank.bankAccount) } : {})}
+              autoComplete="off"
+            />,
+          )}
         </Stack>
       );
     case 'ids':
-      return <IdsForm value={value} onChange={onChange} masked={masked.ids} employeeId={employeeId} divs={divs} />;
+      return <IdsForm value={value} onChange={onChange} masked={masked.ids} employeeId={employeeId} divs={divs} pick={pick} />;
     case 'emergency':
       return (
         <ListEditor
@@ -772,7 +848,7 @@ function SectionForm({ section, value, onChange, masked, employeeId }) {
               isDependent: false,
               isNominee: false,
               nomineeShare: null,
-              nationality: '',
+              nationality: null,
               citizenshipNo: '',
               nationalId: '',
               insuranceEligible: false,
@@ -798,7 +874,14 @@ function SectionForm({ section, value, onChange, masked, employeeId }) {
                     value={m.occupation ? matchOption(OCCUPATIONS, m.occupation) : null}
                     onChange={(x) => up('occupation', x ?? '')}
                   />
-                  <TextInput label="Nationality" value={m.nationality ?? ''} onChange={(e) => up('nationality', e.currentTarget.value)} />
+                  <Select
+                    label="Nationality"
+                    data={nationalityData(m.nationality)}
+                    value={m.nationality || null}
+                    clearable
+                    searchable
+                    onChange={(x) => up('nationality', x)}
+                  />
                   <TextInput label="Phone" value={m.phone ?? ''} onChange={(e) => up('phone', e.currentTarget.value)} />
                   <TextInput
                     label="Citizenship no."

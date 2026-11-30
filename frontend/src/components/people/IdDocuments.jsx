@@ -1,6 +1,6 @@
 import { Anchor, Button, Checkbox, FileButton, Group, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { IconPaperclip } from '@tabler/icons-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { documents } from '../../api/documents';
 import { FILE_ACCEPT, uploadFile } from '../../api/files';
 import { fmtAd } from '../../lib/format';
@@ -121,120 +121,216 @@ function Heading({ children }) {
   );
 }
 
-/** The IDs section form, as Rigo's Citizenship, National ID, Driving licence and Passport forms. */
-export function IdsForm({ value, onChange, masked, employeeId, divs }) {
+const EVERY_FIELD = () => true;
+
+/** Fields side by side, as many columns as are shown (a picked form shows only some). */
+function Row({ cols, children }) {
+  const shown = children.filter(Boolean);
+  if (!shown.length) return null;
+  return (
+    <SimpleGrid cols={Math.min(cols, shown.length)} spacing="xs">
+      {shown}
+    </SimpleGrid>
+  );
+}
+
+/**
+ * The IDs section form, as Rigo's Citizenship, National ID, Driving licence and Passport forms. `pick(key)` keeps only
+ * some fields (self-onboarding shows the required ones first): a field goes with the key of its group (the licence's
+ * issue date with its expiry, the passport's issuing district with its number). Scans are uploaded on the record only
+ * (with `employeeId`).
+ */
+export function IdsForm({ value, onChange, masked, employeeId, divs, pick = EVERY_FIELD }) {
   const set = (k, x) => onChange({ ...value, [k]: x });
   const s = (k) => value[k] ?? '';
   const keep = (k) => (masked?.[k] ? { description: `Leave blank to keep ${masked[k]}` } : {});
   const districts = (current) => withCurrent(districtOptions(divs), current);
-  const scan = (key) => (
-    <ScanField
-      employeeId={employeeId}
-      scan={ID_SCANS[key]}
-      docId={value[ID_SCANS[key].key] ?? null}
-      expiry={ID_SCANS[key].expiry ? value[ID_SCANS[key].expiry] || null : null}
-      onChange={(id) => set(ID_SCANS[key].key, id)}
-    />
-  );
-  return (
-    <Stack gap="sm">
-      <Heading>Citizenship</Heading>
-      <TextInput
-        label="Citizenship number"
-        value={s('citizenshipNo')}
-        onChange={(e) => set('citizenshipNo', e.currentTarget.value)}
-        {...keep('citizenshipNo')}
-        autoComplete="off"
+  const f = (k, node) => (pick(k) ? node : null);
+  const scan = (key, ...keys) =>
+    employeeId && keys.some(pick) ? (
+      <ScanField
+        employeeId={employeeId}
+        scan={ID_SCANS[key]}
+        docId={value[ID_SCANS[key].key] ?? null}
+        expiry={ID_SCANS[key].expiry ? value[ID_SCANS[key].expiry] || null : null}
+        onChange={(id) => set(ID_SCANS[key].key, id)}
       />
-      <SimpleGrid cols={2} spacing="xs">
-        <Select
-          label="Issuing district"
-          searchable
-          clearable
-          data={districts(value.citizenshipDistrict)}
-          value={value.citizenshipDistrict || null}
-          onChange={(x) => set('citizenshipDistrict', x)}
-        />
-        <DateField label="Date issued" value={s('citizenshipIssuedOn') || null} onChange={(x) => set('citizenshipIssuedOn', x)} />
-      </SimpleGrid>
-      {scan('citizenship')}
-
-      <Heading>National ID</Heading>
-      <TextInput
-        label="National ID number (NIN)"
-        value={s('nationalId')}
-        onChange={(e) => set('nationalId', e.currentTarget.value)}
-        {...keep('nationalId')}
-        autoComplete="off"
-      />
-      {scan('nationalId')}
-
-      <Heading>Driving licence</Heading>
-      <TextInput
-        label="Licence number"
-        value={s('licenceNo')}
-        onChange={(e) => set('licenceNo', e.currentTarget.value)}
-        {...keep('licenceNo')}
-        autoComplete="off"
-      />
-      <Checkbox.Group label="Vehicle category" value={value.licenceCategories ?? []} onChange={(x) => set('licenceCategories', x)}>
-        <SimpleGrid cols={{ base: 2, xs: 4 }} spacing="xs" mt={6}>
-          {VEHICLES.map((v) => (
-            <Checkbox key={v.value} value={v.value} label={v.label} />
-          ))}
-        </SimpleGrid>
-      </Checkbox.Group>
-      <SimpleGrid cols={2} spacing="xs">
-        <DateField label="Date issued" value={s('licenceIssuedOn') || null} onChange={(x) => set('licenceIssuedOn', x)} />
-        <DateField label="Expiry date" value={s('licenceExpiry') || null} onChange={(x) => set('licenceExpiry', x)} />
-      </SimpleGrid>
-      {value.licenceCategory ? (
+    ) : null;
+  const group = (title, keys, body) => (keys.some(pick) ? [<Heading key={`h-${title}`}>{title}</Heading>, ...body] : []);
+  const parts = [
+    ...group(
+      'Citizenship',
+      ['citizenshipNo', 'citizenshipDistrict', 'citizenshipIssuedOn'],
+      [
+        f(
+          'citizenshipNo',
+          <TextInput
+            key="citizenshipNo"
+            label="Citizenship number"
+            value={s('citizenshipNo')}
+            onChange={(e) => set('citizenshipNo', e.currentTarget.value)}
+            {...keep('citizenshipNo')}
+            autoComplete="off"
+          />,
+        ),
+        <Row key="citizenship-issue" cols={2}>
+          {[
+            f(
+              'citizenshipDistrict',
+              <Select
+                key="d"
+                label="Issuing district"
+                searchable
+                clearable
+                data={districts(value.citizenshipDistrict)}
+                value={value.citizenshipDistrict || null}
+                onChange={(x) => set('citizenshipDistrict', x)}
+              />,
+            ),
+            f(
+              'citizenshipIssuedOn',
+              <DateField
+                key="o"
+                label="Date issued"
+                value={s('citizenshipIssuedOn') || null}
+                onChange={(x) => set('citizenshipIssuedOn', x)}
+              />,
+            ),
+          ]}
+        </Row>,
+        <Fragment key="citizenship-scan">{scan('citizenship', 'citizenshipNo', 'citizenshipDistrict', 'citizenshipIssuedOn')}</Fragment>,
+      ],
+    ),
+    ...group(
+      'National ID',
+      ['nationalId'],
+      [
         <TextInput
-          label="Category letters"
-          description="As printed on the licence, e.g. A, B."
-          value={s('licenceCategory')}
-          onChange={(e) => set('licenceCategory', e.currentTarget.value.toUpperCase())}
-          maxLength={40}
-        />
-      ) : null}
-      {scan('licence')}
-
-      <Heading>Passport</Heading>
-      <TextInput
-        label="Passport number"
-        value={s('passportNo')}
-        onChange={(e) => set('passportNo', e.currentTarget.value.toUpperCase())}
-        {...keep('passportNo')}
-        autoComplete="off"
-      />
-      <Select
-        label="Issuing district"
-        searchable
-        clearable
-        data={districts(value.passportIssueDistrict)}
-        value={value.passportIssueDistrict || null}
-        onChange={(x) => set('passportIssueDistrict', x)}
-      />
-      <SimpleGrid cols={2} spacing="xs">
-        <DateField label="Date issued" value={s('passportIssuedOn') || null} onChange={(x) => set('passportIssuedOn', x)} />
-        <DateField label="Expiry date" value={s('passportExpiry') || null} onChange={(x) => set('passportExpiry', x)} />
-      </SimpleGrid>
-      {scan('passport')}
-
-      <Heading>Tax and funds</Heading>
-      <TextInput
-        label="PAN"
-        maxLength={9}
-        value={s('pan')}
-        onChange={(e) => set('pan', e.currentTarget.value.replace(/\D/g, ''))}
-        {...keep('pan')}
-        autoComplete="off"
-      />
-      <SimpleGrid cols={3} spacing="xs">
-        <TextInput label="SSF ID" value={s('ssfId')} onChange={(e) => set('ssfId', e.currentTarget.value)} />
-        <TextInput label="CIT ID" value={s('citId')} onChange={(e) => set('citId', e.currentTarget.value)} />
-        <TextInput label="PF number" value={s('pfId')} onChange={(e) => set('pfId', e.currentTarget.value)} />
-      </SimpleGrid>
-    </Stack>
-  );
+          key="nationalId"
+          label="National ID number (NIN)"
+          value={s('nationalId')}
+          onChange={(e) => set('nationalId', e.currentTarget.value)}
+          {...keep('nationalId')}
+          autoComplete="off"
+        />,
+        <Fragment key="nationalId-scan">{scan('nationalId', 'nationalId')}</Fragment>,
+      ],
+    ),
+    ...group(
+      'Driving licence',
+      ['licenceNo', 'licenceCategory', 'licenceExpiry'],
+      [
+        f(
+          'licenceNo',
+          <TextInput
+            key="licenceNo"
+            label="Licence number"
+            value={s('licenceNo')}
+            onChange={(e) => set('licenceNo', e.currentTarget.value)}
+            {...keep('licenceNo')}
+            autoComplete="off"
+          />,
+        ),
+        f(
+          'licenceCategory',
+          <Checkbox.Group
+            key="licenceCategories"
+            label="Vehicle category"
+            value={value.licenceCategories ?? []}
+            onChange={(x) => set('licenceCategories', x)}
+          >
+            <SimpleGrid cols={{ base: 2, xs: 4 }} spacing="xs" mt={6}>
+              {VEHICLES.map((v) => (
+                <Checkbox key={v.value} value={v.value} label={v.label} />
+              ))}
+            </SimpleGrid>
+          </Checkbox.Group>,
+        ),
+        f(
+          'licenceExpiry',
+          <SimpleGrid key="licence-dates" cols={2} spacing="xs">
+            <DateField label="Date issued" value={s('licenceIssuedOn') || null} onChange={(x) => set('licenceIssuedOn', x)} />
+            <DateField label="Expiry date" value={s('licenceExpiry') || null} onChange={(x) => set('licenceExpiry', x)} />
+          </SimpleGrid>,
+        ),
+        value.licenceCategory
+          ? f(
+              'licenceCategory',
+              <TextInput
+                key="licenceCategory"
+                label="Category letters"
+                description="As printed on the licence, e.g. A, B."
+                value={s('licenceCategory')}
+                onChange={(e) => set('licenceCategory', e.currentTarget.value.toUpperCase())}
+                maxLength={40}
+              />,
+            )
+          : null,
+        <Fragment key="licence-scan">{scan('licence', 'licenceNo', 'licenceCategory', 'licenceExpiry')}</Fragment>,
+      ],
+    ),
+    ...group(
+      'Passport',
+      ['passportNo', 'passportExpiry'],
+      [
+        f(
+          'passportNo',
+          <TextInput
+            key="passportNo"
+            label="Passport number"
+            value={s('passportNo')}
+            onChange={(e) => set('passportNo', e.currentTarget.value.toUpperCase())}
+            {...keep('passportNo')}
+            autoComplete="off"
+          />,
+        ),
+        f(
+          'passportNo',
+          <Select
+            key="passportIssueDistrict"
+            label="Issuing district"
+            searchable
+            clearable
+            data={districts(value.passportIssueDistrict)}
+            value={value.passportIssueDistrict || null}
+            onChange={(x) => set('passportIssueDistrict', x)}
+          />,
+        ),
+        f(
+          'passportExpiry',
+          <SimpleGrid key="passport-dates" cols={2} spacing="xs">
+            <DateField label="Date issued" value={s('passportIssuedOn') || null} onChange={(x) => set('passportIssuedOn', x)} />
+            <DateField label="Expiry date" value={s('passportExpiry') || null} onChange={(x) => set('passportExpiry', x)} />
+          </SimpleGrid>,
+        ),
+        <Fragment key="passport-scan">{scan('passport', 'passportNo', 'passportExpiry')}</Fragment>,
+      ],
+    ),
+    ...group(
+      'Tax and funds',
+      ['pan', 'ssfId', 'citId', 'pfId'],
+      [
+        f(
+          'pan',
+          <TextInput
+            key="pan"
+            label="PAN"
+            maxLength={9}
+            value={s('pan')}
+            onChange={(e) => set('pan', e.currentTarget.value.replace(/\D/g, ''))}
+            {...keep('pan')}
+            autoComplete="off"
+          />,
+        ),
+        <Row key="funds" cols={3}>
+          {[
+            f('ssfId', <TextInput key="ssf" label="SSF ID" value={s('ssfId')} onChange={(e) => set('ssfId', e.currentTarget.value)} />),
+            f('citId', <TextInput key="cit" label="CIT ID" value={s('citId')} onChange={(e) => set('citId', e.currentTarget.value)} />),
+            f('pfId', <TextInput key="pf" label="PF number" value={s('pfId')} onChange={(e) => set('pfId', e.currentTarget.value)} />),
+          ]}
+        </Row>,
+      ],
+    ),
+  ];
+  return <Stack gap="sm">{parts}</Stack>;
 }

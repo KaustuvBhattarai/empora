@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { auth as authApi } from '../api';
 import { useAuth } from '../auth/AuthProvider';
+import { gateFor } from '../auth/gates';
 import { AuthField, AuthHeading, AuthLayout } from '../components/AuthLayout';
 import { signInError } from '../lib/errors';
 import { toast } from '../lib/toast';
@@ -82,7 +83,7 @@ export default function LoginPage() {
     };
   }, []);
 
-  const next = (u) => (u.mustChangePassword ? '/change-password' : u.mustSetUpTwoFactor ? '/setup-two-step' : (loc.state?.from ?? '/'));
+  const next = (u) => gateFor(u) ?? loc.state?.from ?? '/';
   if (!loading && user) return <Navigate to={next(user)} replace />;
 
   const backToPassword = () => {

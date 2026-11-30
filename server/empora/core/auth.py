@@ -134,8 +134,13 @@ class AuthUser:
     @property
     def must_see_tour(self) -> bool:
         """The first-run tour starts on its own only for someone who works here as an employee (it points at the clock
-        button and the self-service pages) and has not finished or skipped it yet."""
-        return bool(self.employee_id) and not self.tour_seen
+        button and the self-service pages) and has not finished or skipped it yet, and not while the onboarding steps
+        hold them (it starts once they submit)."""
+        return bool(self.employee_id) and not self.tour_seen and not self.must_complete_onboarding
+
+    # The person's self-onboarding is pending and the company has it on (people/onboarding.py): core/api.IsSignedIn
+    # keeps them to the onboarding steps until they submit. Never for an account without an employee record.
+    must_complete_onboarding: bool = False
 
     @property
     def home(self) -> str | None:
@@ -286,7 +291,7 @@ def _pick_active(refs: list[CompanyRef], requested) -> CompanyRef | None:
 
 def _auth_user(u, *, is_head: bool, required: list[str], company_id=None, roles=None, employee_id=None,
                company_ids: tuple[str, ...] = (), also_required: bool = False, companies: tuple = (),
-               group_id=None, group_roles: tuple[str, ...] = ()) -> AuthUser:
+               group_id=None, group_roles: tuple[str, ...] = (), onboarding: bool = False) -> AuthUser:
     """AuthUser for an app_user row, in its home company unless company_id/roles/employee_id say otherwise."""
     home = u.company_id and str(u.company_id)
     active = str(company_id) if company_id else home
@@ -303,7 +308,18 @@ def _auth_user(u, *, is_head: bool, required: list[str], company_id=None, roles=
         must_set_up_two_factor=u.totp_enabled_at is None
         and (is_owner(raw_roles) or is_two_factor_required(effective, required) or also_required),
         home_company_id=home, company_ids=company_ids or ((home,) if home else ()), companies=tuple(companies),
-        group_id=group_id, group_roles=tuple(group_roles), tour_seen=u.tour_seen_at is not None)
+        group_id=group_id, group_roles=tuple(group_roles), tour_seen=u.tour_seen_at is not None,
+        must_complete_onboarding=onboarding and bool(emp))
+
+
+def _onboarding_pending(company_id, employee_id) -> bool:
+    """The employee's self-onboarding is pending and the company has not switched it off (people/onboarding.py)."""
+    if not employee_id:
+        return False
+    m = _models()
+    return (m.EmployeeOnboarding.objects.for_company(company_id).filter(employee_id=employee_id, status='pending').exists()
+            and not m.CompanySetting.objects.filter(company_id=company_id, key='people.onboarding',
+                                                    value__enabled=False).exists())
 
 
 def _user_in(u, requested_company, today=None, hints: dict | None = None) -> AuthUser | None:
@@ -325,11 +341,13 @@ def _user_in(u, requested_company, today=None, hints: dict | None = None) -> Aut
     if active.home and 'home_policy' in hints:
         policy = {active.id: _policy_roles(hints['home_policy'])}
         head = bool(hints.get('home_head'))
+        onboarding = bool(hints.get('home_onboarding'))
     else:
         wanted = [active.id] + ([home] if home and home != active.id else [])
         policy = {str(c): _policy_roles(v) for c, v in m.CompanySetting.objects
                   .filter(company_id__in=wanted, key='security.policy').values_list('company_id', 'value__require2faRoles')}
         head = bool(active.employee_id) and m.Employee.objects.filter(pk=active.employee_id).filter(IsHeadExpr(F('id'))).exists()
+        onboarding = _onboarding_pending(active.id, active.employee_id)
     also = False
     if home_ref and home_ref.id != active.id:
         # Working in another company: the home company's requirement still applies, for the roles held at home
@@ -341,7 +359,8 @@ def _user_in(u, requested_company, today=None, hints: dict | None = None) -> Aut
         also = is_two_factor_required(_effective_roles(home_ref.roles, home_head), policy.get(home_ref.id, []))
     return _auth_user(u, is_head=head, required=policy.get(active.id, []), company_id=active.id, roles=active.roles,
                       employee_id=active.employee_id, company_ids=company_ids, also_required=also, companies=refs,
-                      group_id=active.group_id, group_roles=groups.get(active.group_id, ()) if active.group_id else ())
+                      group_id=active.group_id, group_roles=groups.get(active.group_id, ()) if active.group_id else (),
+                      onboarding=onboarding)
 
 
 def has_role(user: AuthUser, *roles: str) -> bool:
@@ -595,7 +614,12 @@ def resolve_session(token: str, touch: bool = True) -> AuthUser | None:
                    home_policy=Subquery(m.CompanySetting.objects.filter(company_id=OuterRef('user__company_id'),
                                                                          key='security.policy')
                                         .values('value__require2faRoles')[:1], output_field=models.JSONField()),
-                   home_head=IsHeadExpr(F('user__employee_id')))
+                   home_head=IsHeadExpr(F('user__employee_id')),
+                   # The onboarding gate in the same query: a pending row, and the company has not switched it off.
+                   home_onboarding=Exists(m.EmployeeOnboarding.objects.for_company(OuterRef('user__company_id'))
+                                          .filter(employee_id=OuterRef('user__employee_id'), status='pending')),
+                   home_onboarding_off=Exists(m.CompanySetting.objects.filter(
+                       company_id=OuterRef('user__company_id'), key='people.onboarding', value__enabled=False)))
          .first())
     if s is None:
         return None
@@ -604,7 +628,7 @@ def resolve_session(token: str, touch: bool = True) -> AuthUser | None:
         return None
     user = _user_in(s.user, s.active_company_id, today, hints={
         'memberships': s.has_memberships, 'group': s.has_group_roles, 'home_policy': s.home_policy,
-        'home_head': s.home_head})
+        'home_head': s.home_head, 'home_onboarding': s.home_onboarding and not s.home_onboarding_off})
     if user is None:
         return None
     if touch:

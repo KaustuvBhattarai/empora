@@ -95,7 +95,9 @@ def test_punches_for_self_manager_and_hr(demo, tok):
     execute('UPDATE employee_assignment SET manager_id = %s WHERE employee_id = %s', [demo['ram'], demo['sita']])
     assert len(get(f'{A}/punches', tok['ram'], employeeId=demo['sita'],
                    **{'from': '2026-09-01', 'to': '2026-09-02'}).json()['punches']) == 1
-    assert get(f'{A}/days', tok['sita'], employeeId=demo['sita'], **{'from': '2026-09-01', 'to': '2026-09-02'}).json() == {'days': []}
+    # The Employee Attendance Check counts (AT-8) come with the days.
+    assert get(f'{A}/days', tok['sita'], employeeId=demo['sita'], **{'from': '2026-09-01', 'to': '2026-09-02'}).json() == {
+        'days': [], 'summary': {'total': 0, 'present': 0, 'leave': 0, 'absent': 0, 'timeIssue': 0, 'late': 0, 'earlyOut': 0}}
 
 
 def test_exceptions_queue_for_hr_and_a_managers_team(demo, tok):

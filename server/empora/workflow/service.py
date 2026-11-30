@@ -398,13 +398,14 @@ def _now_ms() -> datetime:
 
 
 def start_workflow(*, company_id: str, object_type: str, object_id: str, employee_id: str | None, title: str, body: str,
-                   amount=None, steps: list[dict] | None = None) -> dict:
+                   amount=None, steps: list[dict] | None = None, quiet: bool = False) -> dict:
     """
     Open the approval for a request (call inside the request's transaction). The chain is fixed now (the most
     specific flow, then amount thresholds); who fills each step is worked out when someone looks, so manager changes
     and delegations apply to requests already waiting. The first approvers get `title`/`body` as a push notification
-    (template '<object_type>.pending'). `amount` (NPR) is for money requests. `steps` names the chain instead of a
-    flow, for a request whose approver is set on the object itself (a system's owner, EV-28).
+    (template '<object_type>.pending'), unless `quiet` (the caller sends one notice for several requests). `amount`
+    (NPR) is for money requests. `steps` names the chain instead of a flow, for a request whose approver is set on the
+    object itself (a system's owner, EV-28).
     """
     flow_id = None
     if steps is None:
@@ -414,7 +415,7 @@ def start_workflow(*, company_id: str, object_type: str, object_id: str, employe
         company_id=company_id, object_type=object_type, object_id=object_id, employee_id=employee_id, steps=steps,
         amount=None if amount is None else Decimal(str(amount)), flow_id=flow_id)
     inst = get_instance(created.pk)
-    _notify_step_approvers(inst, title, body)
+    _notify_step_approvers(inst, title, body, quiet=quiet)
     return get_instance(inst['id'])
 
 
@@ -425,7 +426,7 @@ def _append_routing(instance_id: str, entries: list[dict]) -> None:
         output_field=JSONField()))
 
 
-def _notify_step_approvers(inst: dict, title: str, body: str) -> None:
+def _notify_step_approvers(inst: dict, title: str, body: str, quiet: bool = False) -> None:
     step = _current_step(inst)
     if not step:
         return
@@ -434,6 +435,8 @@ def _notify_step_approvers(inst: dict, title: str, body: str) -> None:
     # Approver away, delegated or nobody set: say so on the request so the requester and HR can see why it went where it did.
     if notes or fell_back_to_hr(res):
         _append_routing(inst['id'], [{'step': inst['current_step'], 'at': _iso_ms(datetime.now(timezone.utc)), 'notes': notes}])
+    if quiet:
+        return
     for user_id in step_recipients(inst, res.users):
         notify(company_id=inst['company_id'], user_id=user_id, template=f"{inst['object_type']}.pending", title=title, body=body,
                payload={'instanceId': inst['id'], 'objectType': inst['object_type'], 'objectId': inst['object_id'],
@@ -735,7 +738,6 @@ def _leave_summary(company_id: str, oid: str) -> dict:
     return _leave_summaries(company_id, [oid]).get(str(oid), {})
 
 
-_REG_FIELDS = ('local_date', 'kind', 'punch_time', 'punch_direction', 'shift_id', 'reason', 'over_limit')
 _OT_FIELDS = ('local_date', 'requested_min', 'reason')
 
 
@@ -760,6 +762,12 @@ def _filers(object_type: str, company_id: str, ids) -> dict[str, str]:
             .exclude(created_by__employee_id=F('employee_id')).values_list('pk', 'created_by__name')}
 
 
+def _reg_summaries(company_id: str, ids) -> dict[str, dict]:
+    """Correction cards: the request, its days with the times asked, and what was recorded on them (SS-17)."""
+    from empora.regularisation.services import card_summaries
+    return card_summaries(company_id, ids)
+
+
 def summaries(insts: list[dict]) -> dict[str, dict]:
     """summarise() for many instances of one company ({instance id: summary}), with the built-in leave, correction and
     overtime cards read in one query per type instead of one per card."""
@@ -768,7 +776,7 @@ def summaries(insts: list[dict]) -> dict[str, dict]:
     cid = insts[0]['company_id']
     of = lambda t: [i['object_id'] for i in insts if i['object_type'] == t]  # noqa: E731
     batched = {'leave_request': _leave_summaries(cid, of('leave_request')),
-               'regularisation_request': _rows_by_id(RegularisationRequest, cid, of('regularisation_request'), _REG_FIELDS),
+               'regularisation_request': _reg_summaries(cid, of('regularisation_request')),
                'ot_request': _rows_by_id(OtRequest, cid, of('ot_request'), _OT_FIELDS)}
     for t, found in batched.items():
         for oid, name in _filers(t, cid, of(t)).items():
@@ -818,7 +826,7 @@ def _summarise_one(t: str, oid, cid, inst: dict) -> dict:
     if t == 'leave_request':
         return _leave_summary(cid, oid)
     if t == 'regularisation_request':
-        return RegularisationRequest.objects.for_company(cid).filter(pk=oid).values(*_REG_FIELDS).first() or {}
+        return _reg_summaries(cid, [oid]).get(str(oid), {})
     if t == 'ot_request':
         return OtRequest.objects.for_company(cid).filter(pk=oid).values(*_OT_FIELDS).first() or {}
     if t == 'payroll_run':

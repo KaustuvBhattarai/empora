@@ -5,7 +5,6 @@ Table; `?format=csv` gives Bikram Sambat dates and neutralised formula cells (se
 """
 from __future__ import annotations
 
-import math
 from datetime import date, timedelta
 
 from django.db.models import BooleanField, Case, Count, DurationField, Exists, ExpressionWrapper, F, Func, IntegerField
@@ -24,16 +23,23 @@ from empora.core.collation import collate_key
 from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError
 from empora.core.validation import IsoDateField, plain, validate
 from empora.db.models import (
-    Employee, EmployeeAssignment, EmployeeDocument, EmployeeEducation, EmployeeEmergencyContact, EmployeeExit,
-    EmployeeFamily, OrgUnit,
+    DocumentCategory, Employee, EmployeeAssignment, EmployeeDocument, EmployeeEducation, EmployeeEmergencyContact,
+    EmployeeExit, EmployeeFamily, OrgUnit, WorkerCategory,
 )
+from empora.people import completeness as record_checks
+from empora.people import reminders
 
 from .csv import Table, to_fixed, cols
 
 PEOPLE_REPORTS = ('headcount-on-date', 'statistics', 'joiners-leavers', 'birthdays-anniversaries', 'nominees',
-                  'emergency-contacts', 'addresses', 'education', 'licence-register', 'record-completeness')
+                  'emergency-contacts', 'addresses', 'education', 'licence-register', 'record-completeness',
+                  'document-checklist')
 # Reports a manager may run for their own team; the rest hold personal data and are HR only.
 MANAGER_REPORTS = frozenset({'headcount-on-date', 'joiners-leavers'})
+
+
+def _many(child) -> serializers.ListField:
+    return serializers.ListField(child=child, required=False, max_length=100)
 
 
 class Filters(serializers.Serializer):
@@ -41,6 +47,34 @@ class Filters(serializers.Serializer):
     branchId = serializers.UUIDField(required=False)
     orgUnitId = serializers.UUIDField(required=False)
     status = serializers.ChoiceField(('active', 'exited', 'all'), default='active')
+    # RigoHR's filter bar: level, job title, unit and job status, each any of several values.
+    jobLevel = _many(serializers.CharField(max_length=120))
+    designation = _many(serializers.CharField(max_length=200))
+    businessUnit = _many(serializers.CharField(max_length=120))
+    workerCategoryId = _many(serializers.UUIDField())
+
+
+#: The filters that may repeat in a query string (?jobLevel=A&jobLevel=B).
+REPEATABLE = ('jobLevel', 'designation', 'businessUnit', 'workerCategoryId')
+
+
+def people_filter_options(user: AuthUser) -> dict:
+    """The choices of the filter bar: levels, job titles and units the company's people have, and its job statuses."""
+    if not has_role(user, 'hr', 'manager'):
+        raise ForbiddenError('requires role hr or manager')
+    cid = company_id_of(user)
+    people = Employee.objects.for_company(cid)
+
+    def distinct(name):
+        return sorted({v for v in people.exclude(**{f'{name}__isnull': True}).values_list(name, flat=True).distinct() if v},
+                      key=str.lower)
+    return {'levels': distinct('job_level'), 'designations': distinct('designation'), 'units': distinct('business_unit'),
+            'jobStatuses': [{'id': str(i), 'name': n} for i, n in WorkerCategory.objects.for_company(cid)
+                            .filter(active=True).order_by('name_en').values_list('id', 'name_en')]}
+
+
+#: A nominee's address parts (the keys of the stored address) and the report's columns for them.
+ADDRESS_PARTS = {'province': 'province', 'district': 'district', 'municipality': 'local_body', 'ward': 'ward', 'street': 'locality'}
 
 
 def _query(name: str, fields: dict) -> type[serializers.Serializer]:
@@ -85,6 +119,11 @@ def people_in_scope(user: AuthUser, f: dict, as_of, *, dated: bool = False):
         qs = qs.filter(Exists(placed.filter(branch_id=f['branchId'])))
     if f.get('orgUnitId'):
         qs = qs.filter(Exists(placed.filter(org_unit_id__in=_subtree(cid, f['orgUnitId']))))
+    for key, name in (('jobLevel', 'job_level'), ('designation', 'designation'), ('businessUnit', 'business_unit')):
+        if f.get(key):
+            qs = qs.filter(**{f'{name}__in': f[key]})
+    if f.get('workerCategoryId'):   # the job status of the placement on the report's date, as the branch is
+        qs = qs.filter(Exists(placed.filter(worker_category_id__in=f['workerCategoryId'])))
     if not has_role(user, 'hr'):
         if not user.employee_id:
             return qs.none()    # manager_id = NULL would match everyone without a line manager (SEC-A-17)
@@ -155,17 +194,12 @@ _MARITAL = {'single': ('Single', 1), 'married': ('Married', 2), 'divorced': ('Di
             'widower': ('Widower', 5)}
 
 
-def _jsonb_key(k: str):
-    """The order jsonb keeps object keys in (shorter first, then by bytes), which the completeness list follows."""
-    b = k.encode()
-    return (len(b), b)
-
-
 def people_report(user: AuthUser, name: str, query: dict) -> Table:
     _check_access(user, name)
     today = npt_today()
     cid = company_id_of(user)
-    f = plain(validate(Filters, _pick(query, 'format', 'branchId', 'orgUnitId', 'status')))
+    picked = _pick(query, 'format', 'branchId', 'orgUnitId', 'status', *REPEATABLE)
+    f = plain(validate(Filters, {k: [v] if k in REPEATABLE and isinstance(v, str) else v for k, v in picked.items()}))
 
     def base(as_of=today, **kw):
         return people_in_scope(user, f, as_of, **kw).annotate(**placement(as_of))
@@ -227,7 +261,8 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
         left_how = (EmployeeExit.objects.filter(employee=OuterRef('pk'),
                                                 status__in=(EmployeeExit.Status.ACCEPTED, EmployeeExit.Status.COMPLETED))
                     .order_by('-created_at').values('kind')[:1])
-        fields = ('movement', 'when', 'emp_code', 'name', 'designation', 'branch', 'department', 'employment_type', 'exit_kind')
+        fields = ('movement', 'when', 'id', 'emp_code', 'name', 'designation', 'branch', 'department', 'employment_type',
+                  'exit_kind')
 
         def moves(label, column, exit_kind):
             return (everyone.filter(**{f'{column}__range': (q['from'], q['to'])})
@@ -237,7 +272,8 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
         found = (moves('Joined', 'join_date', Value(None, output_field=TextField()))
                  .union(moves('Left', 'exit_date', Subquery(left_how, output_field=TextField())), all=True)
                  .order_by('when', 'emp_code'))
-        out = [{'movement': x['movement'], 'date': x['when'], 'emp_code': x['emp_code'], 'name': x['name'],
+        out = [{'movement': x['movement'], 'date': x['when'], 'employee_id': str(x['id']), 'emp_code': x['emp_code'],
+                'name': x['name'],
                 'designation': x['designation'], 'branch': x['branch'], 'department': x['department'],
                 'employment_type': x['employment_type'],
                 'exit_kind': str(x['exit_kind']).replace('_', ' ', 1) if x['exit_kind'] else ''} for x in found]
@@ -255,21 +291,38 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
                 .annotate(**placement(today, 'employee_id'), e_code=F('employee__emp_code'), e_name=F('employee__name_en')))
 
     if name == 'nominees':
-        found = (of_people(EmployeeFamily, is_nominee=True)
-                 .annotate(n_relation=Replace('relation', Value('_'), Value(' '), output_field=TextField()), n_share=Cast('nominee_share', TextField()))
-                 .order_by('employee__emp_code', 'sort', 'name')
-                 .values('e_code', 'e_name', 'p_department', 'name', 'n_relation', 'dob', 'n_share', 'phone'))
-        out = [{'emp_code': x['e_code'], 'employee': x['e_name'], 'department': x['p_department'], 'nominee': x['name'],
-                'relation': x['n_relation'], 'dob': x['dob'], 'share': x['n_share'], 'phone': x['phone']} for x in found]
+        # RigoHR's Nominee report: Added (the nominees), Not added (the people in scope with none, one row each), All.
+        q = validate(_query('NomineeQuery', {'nominee': serializers.ChoiceField(('added', 'missing', 'all'), default='added')}),
+                     _pick(query, 'nominee'))
+        out = []
+        if q['nominee'] in ('added', 'all'):
+            found = (of_people(EmployeeFamily, is_nominee=True)
+                     .annotate(n_relation=Replace('relation', Value('_'), Value(' '), output_field=TextField()), n_share=Cast('nominee_share', TextField()),
+                               **{f'a_{k}': KT(f'nominee_address__{k}') for k in ADDRESS_PARTS})
+                     .order_by('employee__emp_code', 'sort', 'name')
+                     .values('employee_id', 'e_code', 'e_name', 'p_department', 'name', 'n_relation', 'dob', 'n_share', 'phone',
+                             *(f'a_{k}' for k in ADDRESS_PARTS)))
+            out += [{'employee_id': str(x['employee_id']), 'emp_code': x['e_code'], 'employee': x['e_name'], 'department': x['p_department'], 'nominee': x['name'],
+                     'relation': x['n_relation'], 'dob': x['dob'], 'share': x['n_share'], 'phone': x['phone'],
+                     **{col: x[f'a_{k}'] for k, col in ADDRESS_PARTS.items()}} for x in found]
+        if q['nominee'] in ('missing', 'all'):
+            without = (base().exclude(Exists(EmployeeFamily.objects.for_company(cid).filter(employee=OuterRef('pk'), is_nominee=True)))
+                       .order_by('emp_code').values('id', 'emp_code', 'name_en', 'p_department'))
+            out += [{'employee_id': str(x['id']), 'emp_code': x['emp_code'], 'employee': x['name_en'], 'department': x['p_department'],
+                     'nominee': None} for x in without]
+            out.sort(key=lambda r: collate_key(r['emp_code'] or ''))
         return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'), ('nominee', 'Nominee'),
-                          ('relation', 'Relation'), ('dob', 'Date of birth', 'date'), ('share', 'Share (%)'), ('phone', 'Phone')),
+                          ('relation', 'Relation'), ('dob', 'Date of birth', 'date'), ('share', 'Share (%)'), ('phone', 'Phone'),
+                          ('province', 'Province'), ('district', 'District'), ('local_body', 'Local body'), ('ward', 'Ward'),
+                          ('locality', 'House and locality')),
                      out, 'nominees')
 
     if name == 'emergency-contacts':
         found = (of_people(EmployeeEmergencyContact).annotate(blood=F('employee__blood_group'))
                  .order_by('employee__emp_code', 'sort', 'name')
-                 .values('e_code', 'e_name', 'p_department', 'blood', 'name', 'relation', 'phone', 'alt_phone', 'address'))
-        out = [{'emp_code': x['e_code'], 'employee': x['e_name'], 'department': x['p_department'], 'blood_group': x['blood'],
+                 .values('employee_id', 'e_code', 'e_name', 'p_department', 'blood', 'name', 'relation', 'phone', 'alt_phone',
+                         'address'))
+        out = [{'employee_id': str(x['employee_id']), 'emp_code': x['e_code'], 'employee': x['e_name'], 'department': x['p_department'], 'blood_group': x['blood'],
                 'contact': x['name'], 'relation': x['relation'], 'phone': x['phone'], 'alt_phone': x['alt_phone'],
                 'address': x['address']} for x in found]
         return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'),
@@ -279,9 +332,9 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'addresses':
         found = (base().annotate(province=KT('permanent_address__province'), district=KT('permanent_address__district'))
                  .order_by('emp_code')
-                 .values('emp_code', 'name_en', 'p_department', 'p_branch', 'province', 'district', 'permanent_address',
+                 .values('id', 'emp_code', 'name_en', 'p_department', 'p_branch', 'province', 'district', 'permanent_address',
                          'temporary_address'))
-        out = [{'emp_code': x['emp_code'], 'employee': x['name_en'], 'department': x['p_department'], 'branch': x['p_branch'],
+        out = [{'employee_id': str(x['id']), 'emp_code': x['emp_code'], 'employee': x['name_en'], 'department': x['p_department'], 'branch': x['p_branch'],
                 'province': x['province'], 'district': x['district'], 'permanent_address': _address(x['permanent_address']),
                 'temporary_address': _address(x['temporary_address'])} for x in found]
         return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'), ('branch', 'Branch'),
@@ -291,12 +344,12 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'education':
         found = (of_people(EmployeeEducation)
                  .order_by('employee__emp_code', F('end_year').desc(nulls_last=True), 'sort')
-                 .values('e_code', 'e_name', 'p_department', 'level', 'degree', 'field', 'institution', 'board', 'start_year',
-                         'end_year', 'result'))
+                 .values('employee_id', 'e_code', 'e_name', 'p_department', 'level', 'degree', 'field', 'institution', 'board',
+                         'start_year', 'end_year', 'result'))
         level = {'see': 'SEE', 'plus_two': '+2', 'diploma': 'Diploma', 'bachelor': 'Bachelor', 'master': 'Master',
                  'mphil': 'MPhil', 'phd': 'PhD', 'other': 'Other'}
-        out = [{'emp_code': x['e_code'], 'employee': x['e_name'], 'department': x['p_department'],
-                'level': level.get(str(x['level']), x['level']), **{k: x[k] for k in ('degree', 'field', 'institution', 'board',
+        out = [{'employee_id': str(x['employee_id']), 'emp_code': x['e_code'], 'employee': x['e_name'],
+                'department': x['p_department'], 'level': level.get(str(x['level']), x['level']), **{k: x[k] for k in ('degree', 'field', 'institution', 'board',
                                                                                        'start_year', 'end_year', 'result')}}
                for x in found]
         return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'), ('level', 'Level'),
@@ -310,12 +363,13 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
         on_file = lambda col: ExpressionWrapper(Q(**{f'{col}__isnull': False}), output_field=BooleanField())  # noqa: E731
         people = (base().annotate(has_passport=on_file('passport_no_enc'), has_licence=on_file('licence_no_enc'),
                                   has_citizenship=on_file('citizenship_no_enc'))
-                  .values('emp_code', 'name_en', 'p_department', 'has_passport', 'passport_expiry', 'has_licence',
+                  .values('id', 'emp_code', 'name_en', 'p_department', 'has_passport', 'passport_expiry', 'has_licence',
                           'licence_expiry', 'has_citizenship', 'citizenship_district', 'citizenship_issued_on'))
         # ID numbers are encrypted; the register shows only whether one is on file, never the number.
         found = []
         for e in people:
-            who = {'emp_code': e['emp_code'], 'employee': e['name_en'], 'department': e['p_department']}
+            who = {'employee_id': str(e['id']), 'emp_code': e['emp_code'], 'employee': e['name_en'],
+                   'department': e['p_department']}
             if e['has_passport'] or e['passport_expiry']:
                 found.append({**who, 'document': 'Passport', 'on_file': e['has_passport'], 'expiry': e['passport_expiry'],
                               'detail': None})
@@ -331,9 +385,11 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
                   .filter(employee__in=people_in_scope(user, f, today), is_current=True, deleted_at__isnull=True,
                           expiry_date__isnull=False)
                   .annotate(**placement(today, 'employee_id'))
-                  .values('employee__emp_code', 'employee__name_en', 'p_department', 'category__name', 'title', 'expiry_date',
+                  .values('employee_id', 'employee__emp_code', 'employee__name_en', 'p_department', 'category__name', 'title',
+                          'expiry_date',
                           'status')):
-            found.append({'emp_code': d['employee__emp_code'], 'employee': d['employee__name_en'],
+            found.append({'employee_id': str(d['employee_id']), 'emp_code': d['employee__emp_code'],
+                          'employee': d['employee__name_en'],
                           'department': d['p_department'], 'document': f"{d['category__name']}: {d['title']}",
                           'on_file': True, 'expiry': d['expiry_date'], 'detail': state_word.get(d['status'], 'Rejected')})
         found.sort(key=lambda r: (r['expiry'] is None, r['expiry'] or date.min, collate_key(r['emp_code'])))
@@ -348,38 +404,32 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
                           ('document', 'Document'), ('on_file', 'Number'), ('detail', 'Detail'), ('expiry', 'Expires', 'date'),
                           ('state', 'State')), out, 'licence-register')
 
-    # record-completeness
-    has = lambda model: Exists(model.objects.filter(employee=OuterRef('pk')))  # noqa: E731
-    is_set = lambda col: ExpressionWrapper(Q(**{f'{col}__isnull': False}), output_field=BooleanField())  # noqa: E731
-    people = (base().annotate(c_citizenship=is_set('citizenship_no_enc'), c_pan=is_set('pan_enc'),
-                              c_bank=is_set('bank_account_enc'), district=KT('permanent_address__district'),
-                              c_contact=has(EmployeeEmergencyContact), c_family=has(EmployeeFamily),
-                              c_education=has(EmployeeEducation))
-              .order_by('emp_code')
-              .values('emp_code', 'name_en', 'p_department', 'dob', 'gender', 'marital_status', 'phone', 'personal_phone',
-                      'personal_email', 'district', 'c_citizenship', 'c_pan', 'c_bank', 'regime', 'ssf_id', 'designation',
-                      'p_unit_id', 'p_manager_id', 'c_contact', 'c_family', 'c_education', 'avatar_file_id'))
+    if name == 'document-checklist':
+        return _document_checklist(base(), cid, today, query)
+
+    # record-completeness: RigoHR's Personal Records, a column per check (empora.people.completeness, which Know Your
+    # Employee uses too), with "missing <check>" and "joined in the last N days".
+    q = validate(_query('RecordQuery', {
+        'missing': serializers.ChoiceField(tuple(record_checks.BY_KEY), required=False),
+        'joinedWithinDays': serializers.IntegerField(min_value=1, max_value=3650, required=False)}),
+        _pick(query, 'missing', 'joinedWithinDays'))
+    people = record_checks.annotate(base(), cid, today)
+    if q.get('missing'):
+        people = record_checks.missing_filter(people, [q['missing']])
+    if q.get('joinedWithinDays'):
+        people = people.filter(join_date__gt=today - timedelta(days=q['joinedWithinDays']), join_date__lte=today)
     out = []
-    for x in people:
-        checks = {
-            'Date of birth': x['dob'] is not None, 'Gender': x['gender'] is not None,
-            'Marital status': x['marital_status'] is not None,
-            'Phone': (x['phone'] if x['phone'] is not None else x['personal_phone']) is not None,
-            'Personal email': x['personal_email'] is not None, 'Permanent address': bool(x['district']),
-            'Citizenship': x['c_citizenship'], 'PAN': x['c_pan'], 'Bank account': x['c_bank'],
-            'SSF ID': x['regime'] != Employee.Regime.SSF or bool(x['ssf_id']), 'Designation': bool(x['designation']),
-            'Department': x['p_unit_id'] is not None, 'Manager': x['p_manager_id'] is not None,
-            'Emergency contact': x['c_contact'], 'Family': x['c_family'], 'Education': x['c_education'],
-            'Photo': x['avatar_file_id'] is not None,
-        }
-        keys = sorted(checks, key=_jsonb_key)
-        done = sum(1 for v in checks.values() if v)
-        out.append({'emp_code': x['emp_code'], 'employee': x['name_en'], 'department': x['p_department'],
-                    'complete': math.floor(done / len(checks) * 100 + 0.5),
-                    'missing': ', '.join(k for k in keys if not checks[k])})
+    for x in people.order_by('emp_code').values('id', 'emp_code', 'name_en', 'p_department', *record_checks.values()):
+        f = record_checks.flags(x)
+        out.append({'employee_id': str(x['id']), 'emp_code': x['emp_code'], 'employee': x['name_en'],
+                    'department': x['p_department'], **{f'c_{k}': 'Yes' if v else MISSING for k, v in f.items()},
+                    'complete': record_checks.percent(f), 'missing': ', '.join(c.label for c in record_checks.missing(f))})
     out.sort(key=lambda r: (r['complete'], str(r['emp_code'])))
     return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'),
-                      ('complete', 'Complete (%)', 'number'), ('missing', 'Missing')), out, 'record-completeness')
+                      *[(f'c_{c.key}', c.label, 'check') for c in record_checks.CHECKS],
+                      ('complete', 'Complete (%)', 'number'), ('missing', 'Missing')), out, 'record-completeness',
+                 extra={'checks': [{'key': f'c_{c.key}', 'id': c.key, 'label': c.label, 'counted': c.counted}
+                                   for c in record_checks.CHECKS]})
 
 
 # ---------------------------------------------------------------- birthdays and work anniversaries (RP-7)
@@ -453,11 +503,13 @@ def _birthdays_anniversaries(user: AuthUser, f: dict, query: dict, today: date) 
         if b and md not in window:
             window[md] = (d, b.year)
     people = (people_in_scope(user, {**f, 'status': 'active'}, today).annotate(**placement(today))
-              .values('emp_code', 'name_en', 'dob', 'join_date', 'job_level', 'designation', 'p_department', 'p_branch'))
+              .values('id', 'emp_code', 'name_en', 'dob', 'join_date', 'job_level', 'designation', 'p_department',
+                      'p_branch'))
     wanted = q.get('occasion')
     found = []
     for e in people:
-        row = {'emp_code': e['emp_code'], 'name': e['name_en'], 'level': e['job_level'], 'job_title': e['designation'],
+        row = {'employee_id': str(e['id']), 'emp_code': e['emp_code'], 'name': e['name_en'], 'level': e['job_level'],
+               'job_title': e['designation'],
                'department': e['p_department'], 'branch': e['p_branch']}
         events = []
         if e['dob'] and wanted != 'anniversary':
@@ -483,3 +535,110 @@ def _birthdays_anniversaries(user: AuthUser, f: dict, query: dict, today: date) 
                       ('event_date', 'Event Date'), ('days_away', 'When'), ('milestone', 'Milestone'),
                       ('date', 'Date', 'date'), ('years', 'Years', 'number')),
                  found, f"birthdays-anniversaries-{q.get('period') or q['from']}")
+
+
+# ---------------------------------------------------------------- document checklist and reminders (RP-11)
+
+MISSING = 'Missing'
+VERIFIED, WAITING, EXPIRED = 'Verified', 'Waiting for HR', 'Expired'
+#: When a person has several current documents in a category, the best state wins.
+_RANK = {VERIFIED: 0, WAITING: 1, EXPIRED: 2, MISSING: 3}
+
+
+def _categories(company_id: str, category_id=None) -> list[dict]:
+    """The active categories, required ones first (one only, with category_id)."""
+    cats = list(DocumentCategory.objects.for_company(company_id).filter(active=True)
+                .order_by('-required', 'sort_order', 'name').values('id', 'name', 'required'))
+    if category_id:
+        cats = [c for c in cats if str(c['id']) == str(category_id)]
+        if not cats:
+            raise NotFoundError('document category not found')
+    return cats
+
+
+def _document_states(company_id: str, people, cats: list[dict], today: date) -> dict[tuple[str, str], str]:
+    """(employee, category) -> Verified, Waiting for HR or Expired, from the current documents (a rejected one counts
+    as missing: it has to be uploaded again)."""
+    out: dict[tuple[str, str], str] = {}
+    docs = (EmployeeDocument.objects.for_company(company_id)
+            .filter(employee__in=people, category_id__in=[c['id'] for c in cats], is_current=True, deleted_at__isnull=True)
+            .exclude(status=EmployeeDocument.Status.REJECTED)
+            .values('employee_id', 'category_id', 'status', 'expiry_date'))
+    for d in docs:
+        state = (EXPIRED if d['expiry_date'] and d['expiry_date'] < today
+                 else VERIFIED if d['status'] == EmployeeDocument.Status.VERIFIED else WAITING)
+        k = (str(d['employee_id']), str(d['category_id']))
+        if _RANK[state] < _RANK[out.get(k, MISSING)]:
+            out[k] = state
+    return out
+
+
+def _document_checklist(people, company_id: str, today: date, query: dict) -> Table:
+    """RigoHR's Employee Additional Documents: a row per person, a column per active category (required ones first):
+    Verified, Waiting for HR, Expired or Missing. "Missing" keeps the people with a required category (the chosen one,
+    or any when none is required) missing or expired."""
+    q = validate(_query('DocumentChecklistQuery', {'categoryId': serializers.UUIDField(required=False),
+                                                   'missing': serializers.BooleanField(required=False, default=False)}),
+                 _pick(query, 'categoryId', 'missing'))
+    cats = _categories(company_id, q.get('categoryId'))
+    states = _document_states(company_id, people.values('pk'), cats, today)
+    watch = [c for c in cats if c['required']] or cats
+    out = []
+    for x in people.order_by('emp_code').values('id', 'emp_code', 'name_en', 'p_department'):
+        eid = str(x['id'])
+        row = {f'd{i}': states.get((eid, str(c['id'])), MISSING) for i, c in enumerate(cats)}
+        gaps = [c['name'] for i, c in enumerate(cats) if c in watch and row[f'd{i}'] in (MISSING, EXPIRED)]
+        if q.get('missing') and not gaps:
+            continue
+        out.append({'employee_id': eid, 'emp_code': x['emp_code'], 'employee': x['name_en'], 'department': x['p_department'],
+                    **row, 'missing': ', '.join(gaps)})
+    return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'),
+                      *[(f'd{i}', f"{c['name']} (required)" if c['required'] else c['name'], 'check') for i, c in enumerate(cats)],
+                      ('missing', 'Missing')), out, 'document-checklist',
+                 extra={'checks': [{'key': f'd{i}', 'id': str(c['id']), 'label': c['name'], 'counted': c['required']}
+                                   for i, c in enumerate(cats)]})
+
+
+REMIND_TEMPLATES = {'records': 'reports.records.reminder', 'documents': 'reports.documents.reminder'}
+
+
+class RemindIn(serializers.Serializer):
+    employeeIds = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=500)
+    kind = serializers.ChoiceField(tuple(REMIND_TEMPLATES))
+    # Which checks (record keys) or categories (ids) to ask about; by default the counted checks or the required
+    # categories.
+    items = serializers.ListField(child=serializers.CharField(max_length=80), max_length=60, required=False)
+
+
+def remind(user: AuthUser, body: dict) -> dict:
+    """POST /reports/people/remind (HR): tell each chosen person what is missing from their record or documents
+    (people/reminders.py: in the app only, at most once per person in 20 hours, with an audit row each)."""
+    if not has_role(user, 'hr'):
+        raise ForbiddenError('this report is for HR only')
+    b = plain(validate(RemindIn, body))
+    cid = company_id_of(user)
+    today = npt_today()
+    ids = list(dict.fromkeys(str(x) for x in b['employeeIds']))
+    items = b.get('items') or []
+    people = Employee.objects.for_company(cid).filter(pk__in=ids)
+    gaps: dict[str, list[str]] = {}
+    if b['kind'] == 'records':
+        unknown = [k for k in items if k not in record_checks.BY_KEY]
+        if unknown:
+            raise BadRequestError(f'unknown record check {unknown[0]}')
+        wanted = [record_checks.BY_KEY[k] for k in items] if items else list(record_checks.COUNTED)
+        for x in record_checks.annotate(people, cid, today).values('id', *record_checks.values()):
+            f = record_checks.flags(x)
+            gaps[str(x['id'])] = [c.label for c in wanted if not f[c.key]]
+    else:
+        cats = [c for c in _categories(cid) if (str(c['id']) in items if items else c['required'])]
+        states = _document_states(cid, people.values('pk'), cats, today)
+        for eid in people.values_list('pk', flat=True):
+            gaps[str(eid)] = [c['name'] for c in cats if states.get((str(eid), str(c['id'])), MISSING) in (MISSING, EXPIRED)]
+    records = b['kind'] == 'records'
+    return reminders.send(user, cid, ids, gaps, kind=b['kind'], template=REMIND_TEMPLATES[b['kind']],
+                          title=f"Please complete your {'record' if records else 'documents'}",
+                          body=lambda missing: f"HR asks you to add: {', '.join(missing)}. Open My profile to add them.",
+                          link='/me/profile' if records else '/me/profile/documents',
+                          audit_table='employee_record' if records else 'employee_document')
+

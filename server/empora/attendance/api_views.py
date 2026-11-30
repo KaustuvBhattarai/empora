@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 
 from empora.core.api import SameOriginAuthentication
 
-from . import api
+from . import api, check, overnight
 
 
 class _Api(APIView):
@@ -37,9 +37,13 @@ class RecomputeDaysView(_Api):
 
 
 class DaysView(_Api):
-    @extend_schema(operation_id='attendance_days', parameters=[api.EmployeeRangeIn], responses=OpenApiTypes.OBJECT)
+    """One employee's days with RigoHR's counts and type filter (Employee Attendance Check), or its CSV."""
+    @extend_schema(operation_id='attendance_days', parameters=[check.DaysQueryIn], responses=OpenApiTypes.OBJECT)
     def get(self, request):
-        return Response({'days': api.days(request.user, request.query_params.dict())})
+        q = request.query_params.dict()
+        if q.get('format') == 'csv':
+            return check.check_csv(request.user, q)
+        return Response(check.check(request.user, q))
 
 
 class PunchesView(_Api):
@@ -156,3 +160,18 @@ class FlexiSettlementReverseView(_Api):
     def post(self, request, settlement_id):
         from .flexi import reverse
         return Response(reverse(request.user, settlement_id, request.data))
+
+
+class OvernightView(_Api):
+    """RigoHR's Overnight Attendance Check: the punches of the day before, the day and the day after."""
+    @extend_schema(operation_id='attendance_overnight', parameters=[overnight.OvernightIn], responses=OpenApiTypes.OBJECT,
+                   summary='Overnight attendance check')
+    def get(self, request):
+        return Response(overnight.check(request.user, request.query_params.dict()))
+
+
+class MovePunchView(_Api):
+    @extend_schema(operation_id='attendance_punch_move', request=overnight.MoveIn, responses=OpenApiTypes.OBJECT,
+                   summary='Assign a punch to its day or the day before, as a check-in or a check-out')
+    def post(self, request, punch_id):
+        return Response(overnight.move(request.user, punch_id, request.data))

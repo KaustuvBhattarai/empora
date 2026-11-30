@@ -127,9 +127,10 @@ def test_change_history_of_every_employee(w):
     c = hr.get(f'{HIST}.csv', view='critical')
     assert c.status_code == 200 and 'change-history-critical' in c['Content-Disposition']
     table = list(csv.reader(io.StringIO(c.content.decode('utf-8-sig'))))
-    assert table[0] == ['Date', 'Time', 'Employee code', 'Employee', 'Section', 'Information', 'Before', 'After', 'Action',
-                        'Changed by', 'Self or Admin']
-    assert len(table) == 3 and {t[5] for t in table[1:]} == {'Bank account', 'Designation'}
+    # The date in BS and in AD, as every table download writes a date (reports/csv.py dual_dates).
+    assert table[0] == ['Date (BS)', 'Date (AD)', 'Time', 'Employee code', 'Employee', 'Section', 'Information', 'Before', 'After',
+                        'Action', 'Changed by', 'Self or Admin']
+    assert len(table) == 3 and {t[6] for t in table[1:]} == {'Bank account', 'Designation'}
     assert AuditLog.objects.filter(action='export', table_name='employee_field_history').exists()
     assert Api(w.sita).get(HIST).status_code == 403
     assert Api(w.foreign_hr).get(HIST).json()['history'] == []

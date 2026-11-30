@@ -9,7 +9,7 @@ export const QUICK_ACTIONS = [
   { id: 'qa:claim', label: 'Claim an expense', path: '/me/claims', keywords: ['reimbursement', 'receipt', 'bill'] },
   { id: 'qa:help', label: 'Ask HR a question', path: '/me/help', keywords: ['ticket', 'help desk', 'support'] },
   { id: 'qa:in', label: "See who's in today", path: '/attendance', keywords: ['present', 'late', 'absent', 'team today'] },
-  { id: 'qa:fix', label: 'Fix a missed punch', path: '/attendance/fix', keywords: ['correction', 'forgot to clock'] },
+  { id: 'qa:fix', label: 'Assign time', path: '/attendance/fix', keywords: ['correction', 'forgot to clock', 'fix a missed punch'] },
   { id: 'qa:employee', label: 'Find or add an employee', path: '/employees', keywords: ['new joiner', 'hire', 'staff list'] },
   { id: 'qa:payroll', label: 'Open pay runs', path: '/payroll', keywords: ['run payroll', 'salary sheet'] },
   { id: 'qa:report', label: 'Download a report', path: '/reports', keywords: ['csv', 'excel', 'register', 'export'] },

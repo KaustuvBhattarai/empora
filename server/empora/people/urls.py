@@ -2,10 +2,20 @@ from django.urls import path
 
 # JSON API for the React app and Bearer-token clients (TS: /api/v1/people/...). Ids are <str:...> so the service
 # answers a malformed one with the TS 400 "Invalid UUID"; the fixed paths come before /people/<id>/... .
-from . import api, heads_api, lists
+from . import api, heads_api, lists, onboarding_api
 
 P = 'api/v1/people'
 urlpatterns = [
+    # Self-onboarding: the employee's steps (open while it is pending, core/api.ONBOARDING_PREFIX) and HR's settings.
+    path(f'{P}/me/onboarding', onboarding_api.MyOnboardingView.as_view(), name='api_my_onboarding'),
+    path(f'{P}/me/onboarding/draft/<str:section>', onboarding_api.MyOnboardingStepView.as_view(), name='api_my_onboarding_step'),
+    path(f'{P}/me/onboarding/photo', onboarding_api.MyOnboardingPhotoView.as_view(), name='api_my_onboarding_photo'),
+    path(f'{P}/me/onboarding/submit', onboarding_api.MyOnboardingSubmitView.as_view(), name='api_my_onboarding_submit'),
+    path(f'{P}/onboarding/policy', onboarding_api.OnboardingPolicyView.as_view(), name='api_onboarding_policy'),
+    path(f'{P}/onboarding', onboarding_api.OnboardingListView.as_view(), name='api_onboarding_list'),
+    path(f'{P}/onboarding/remind', onboarding_api.OnboardingRemindView.as_view(), name='api_onboarding_remind'),
+    path(f'{P}/onboarding/ask', onboarding_api.OnboardingAskView.as_view(), name='api_onboarding_ask'),
+    path(f'{P}/onboarding/<str:employee_id>/waive', onboarding_api.OnboardingWaiveView.as_view(), name='api_onboarding_waive'),
     path(f'{P}/directory', api.DirectoryView.as_view(), name='api_directory'),
     path(f'{P}/my-team', api.MyTeamView.as_view(), name='api_my_team'),
     path(f'{P}/reporting', api.ReportingView.as_view(), name='api_reporting'),

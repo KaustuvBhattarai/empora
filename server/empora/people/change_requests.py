@@ -147,10 +147,11 @@ def second_approvers(company_id: str, requested_by: str, employee_id: str) -> li
 
 def create_change_request(*, company_id: str, employee_id: str, requested_by: str, section: str, value: dict,
                           reason: str | None = None, proof_file_id: str | None = None, by_hr: bool,
-                          changes: list[dict] | None = None, ref_id: str | None = None) -> dict:
+                          changes: list[dict] | None = None, ref_id: str | None = None, quiet: bool = False) -> dict:
     """A pending change and its approval. `changes` (the readable from/to lines) is worked out from the stored
     profile unless the caller gives it (HR actions). `ref_id` names the one record a request is about (a disciplinary
-    case, a review): one pending request per record instead of per employee and section."""
+    case, a review): one pending request per record instead of per employee and section. `quiet`: no push to the
+    approvers (self-onboarding sends HR one notice for all its requests)."""
     from empora.workflow.services import start_workflow
     changes = diff_section(employee_id, section, value) if changes is None else changes
     if not changes:
@@ -184,7 +185,7 @@ def create_change_request(*, company_id: str, employee_id: str, requested_by: st
     what = REQUEST_LABEL.get(object_type) or SECTION_LABEL[section]
     start_workflow(company_id=company_id, object_type=object_type, object_id=row['id'], employee_id=str(employee_id),
                    title='Second approval needed' if by_hr else 'Profile change to review',
-                   body=f"{name or 'An employee'}: {what.lower()} ({', '.join(c['label'] for c in changes)})")
+                   body=f"{name or 'An employee'}: {what.lower()} ({', '.join(c['label'] for c in changes)})", quiet=quiet)
     return row
 
 
@@ -192,9 +193,13 @@ def cancel_request(row, user_id: str) -> None:
     """Withdraw a pending request and end its approval (call inside a transaction, with the row locked)."""
     from empora.workflow.services import cancel_workflow
     get = (lambda k: row[k]) if isinstance(row, dict) else (lambda k: getattr(row, k))
-    ProfileChangeRequest.objects.filter(pk=get('id'), status=Status.PENDING).update(
-        status=Status.CANCELLED, decided_at=Now(), decided_by_id=user_id)
+    this = ProfileChangeRequest.objects.filter(pk=get('id'))      # the caller has just locked this row
+    this.filter(status=Status.PENDING).update(status=Status.CANCELLED, decided_at=Now(), decided_by_id=user_id)
     cancel_workflow(type_of(row), str(get('id')))
+    from .onboarding import request_settled
+    owner = this.values_list('company_id', 'employee_id').first()   # some callers pass only id and summary
+    if owner:
+        request_settled(str(owner[0]), str(owner[1]))
 
 
 def decided(object_id: str, state: str, ctx) -> None:
@@ -218,6 +223,8 @@ def decided(object_id: str, state: str, ctx) -> None:
         _apply(row, ctx.actor_id)
     ProfileChangeRequest.objects.filter(pk=row.pk).update(status=state, decided_by_id=ctx.actor_id, decided_at=Now(),
                                                           decision_reason=ctx.reason)
+    from .onboarding import request_settled
+    request_settled(str(row.company_id), str(row.employee_id))
     recipients = [str(row.requested_by_id)]
     emp_user = user_id_for_employee(str(row.employee_id))
     # Pay, employment and conduct changes are told to the employee by the module that applies them, never while pending.

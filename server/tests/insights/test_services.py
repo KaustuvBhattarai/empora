@@ -40,7 +40,7 @@ def test_counts_headcount_joins_and_exits_by_bs_month_and_filters_by_department(
     assert prev['joins'] == 1
     assert next(k for k in r['kpis'] if k['key'] == 'headcount')['value'] == cur['headcount']
     assert next(g for g in r['gender'] if g['label'] == 'Female')['count'] >= 1
-    assert r['attrition']['split'] is None
+    assert r['attrition']['split'] == {'voluntary': 0, 'involuntary': 0, 'other': 0, 'notRecorded': 1}
     eng = services.insights(w['hr'].user, {'orgUnitId': w['dept_a']})
     assert [d['label'] for d in eng['departments']] == ['Engineering']
     with pytest.raises(BadRequestError, match='unknown department'):

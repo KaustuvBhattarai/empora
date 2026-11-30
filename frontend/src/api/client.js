@@ -48,6 +48,14 @@ export function onTwoFactorSetupRequired(fn) {
   return () => twoFactorListeners.delete(fn);
 }
 
+export const ONBOARDING_MESSAGE = 'onboarding_required';
+const onboardingListeners = new Set();
+/** Fired when the person's self-onboarding is pending: everything but the onboarding steps answers 403 until then. */
+export function onOnboardingRequired(fn) {
+  onboardingListeners.add(fn);
+  return () => onboardingListeners.delete(fn);
+}
+
 /** The 401 a signed-in person gets for a wrong current password (password change, turning two-step sign-in off). */
 export const WRONG_PASSWORD_MESSAGE = 'current password is incorrect';
 
@@ -126,6 +134,7 @@ export async function api(method, path, body, opts = {}) {
     const err = normalizeError(res.status, data);
     if (res.status === 403 && err.message === PASSWORD_CHANGE_MESSAGE) for (const l of passwordListeners) l();
     if (res.status === 403 && err.message === TWO_FACTOR_SETUP_MESSAGE) for (const l of twoFactorListeners) l();
+    if (res.status === 403 && err.message === ONBOARDING_MESSAGE) for (const l of onboardingListeners) l();
     throw err;
   }
   return data;

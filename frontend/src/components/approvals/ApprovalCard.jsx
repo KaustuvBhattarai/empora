@@ -134,6 +134,15 @@ export function ApprovalCard({
                   ))}
                 </ul>
               ) : null}
+              {d.recorded.length ? (
+                <ul className="hj-ap-recorded" aria-label="Recorded by the device">
+                  {d.recorded.map((r, i) => (
+                    <li key={i}>
+                      <span className="hj-ap-change-label">Recorded</span> {r}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
               {d.facts.length ? <Dotted className="hj-ap-facts" items={d.facts} /> : null}
               {d.quote ? <blockquote className="hj-ap-quote">{d.quote}</blockquote> : null}
               {d.quotes.map((q) => (

@@ -41,6 +41,7 @@ class DocumentCategoryIn(serializers.Serializer):
     expiryRequired = serializers.BooleanField(default=False)
     visibleToEmployee = serializers.BooleanField(default=True)
     sortOrder = serializers.IntegerField(min_value=0, max_value=999, default=50)
+    required = serializers.BooleanField(default=False)
 
 
 class DocumentCategoryPatchIn(serializers.Serializer):
@@ -50,6 +51,7 @@ class DocumentCategoryPatchIn(serializers.Serializer):
     visibleToEmployee = serializers.BooleanField(required=False)
     sortOrder = serializers.IntegerField(min_value=0, max_value=999, required=False)
     active = serializers.BooleanField(required=False)
+    required = serializers.BooleanField(required=False)
 
 
 class DocumentIn(serializers.Serializer):
@@ -363,6 +365,7 @@ class DocumentCategoryOut(serializers.Serializer):
     visible_to_employee = serializers.BooleanField()
     sort_order = serializers.IntegerField()
     active = serializers.BooleanField()
+    required = serializers.BooleanField()
 
 
 class DocumentOut(serializers.Serializer):

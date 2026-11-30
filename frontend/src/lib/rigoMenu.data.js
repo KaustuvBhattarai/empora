@@ -931,7 +931,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Overnight Attendance Check",
-                "plan": "AT-15",
+                "to": "/attendance/overnight",
                 "desc": "Review night-shift punches across midnight and move them between days.",
                 "keywords": [
                   "night shift",
@@ -981,11 +981,12 @@ export const RIGO_MENU = [
                 "extra": true
               },
               {
-                "label": "Fix a punch",
+                "label": "Assign time",
                 "to": "/attendance/fix",
-                "desc": "Add or correct a punch for an employee.",
+                "desc": "Set an employee's missed check-in and check-out, on one or more days.",
                 "keywords": [
-                  "fix punch"
+                  "fix punch",
+                  "assign time"
                 ],
                 "extra": true
               },

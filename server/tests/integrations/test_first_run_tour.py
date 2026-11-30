@@ -110,3 +110,17 @@ def test_another_companys_account_is_unaffected(db):
     assert me(signed_in(colleague))['mustSeeTour'] is True
     seen = AppUser.objects.filter(pk__in=[mine.id, other.id, colleague.id], tour_seen_at__isnull=False)
     assert [str(pk) for pk in seen.values_list('id', flat=True)] == [mine.id]
+
+
+def test_it_waits_while_the_onboarding_steps_hold_the_person(db):
+    # The tour starts after self-onboarding is submitted, never on top of it (it points at pages the gate keeps closed).
+    from empora.db.models import EmployeeOnboarding
+    co = make_company()
+    emp = make_employee(co)
+    user = make_user(co, employee=emp)
+    row = EmployeeOnboarding.objects.create(company_id=co.id, employee_id=emp.id, status='pending')
+    u = me(signed_in(user))
+    assert u['mustCompleteOnboarding'] is True and u['mustSeeTour'] is False
+    EmployeeOnboarding.objects.filter(pk=row.pk).update(status='submitted')
+    u = me(signed_in(user))
+    assert u['mustCompleteOnboarding'] is False and u['mustSeeTour'] is True

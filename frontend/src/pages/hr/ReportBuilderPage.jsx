@@ -2,7 +2,6 @@ import {
   ActionIcon,
   Badge,
   Button,
-  Checkbox,
   Grid,
   Group,
   Loader,
@@ -10,6 +9,7 @@ import {
   Modal,
   MultiSelect,
   Paper,
+  SegmentedControl,
   Select,
   Stack,
   Switch,
@@ -35,30 +35,29 @@ import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
 import { PageHeader } from '../../components/PageHeader';
 import { ReportTable } from '../../components/ReportTable';
+import { todayNpt } from '../../lib/format';
 import { STARTERS, starterDefinition } from '../../lib/reportStarters';
 import { toast } from '../../lib/toast';
+import { groupedColumns } from './reportColumns';
+import { OP_LABEL, opsFor, valueControl, valueForOp } from './reportFilters';
+import { presetByKey } from './reportPresets';
+import { SCOPES, VIEW_BY, everyoneText, scopeHeader, scopeOf, windowOf } from './reportScope';
+import { MEASURES, withSummary } from './reportSummary';
+import { SummaryResult } from './SummaryResult';
 
-const OP_LABEL = {
-  eq: 'is',
-  neq: 'is not',
-  contains: 'contains',
-  starts: 'starts with',
-  gt: 'is more than',
-  gte: 'is at least',
-  lt: 'is less than',
-  lte: 'is at most',
-  empty: 'is empty',
-  not_empty: 'is not empty',
-};
-const OPS_FOR = {
-  text: ['eq', 'neq', 'contains', 'starts', 'empty', 'not_empty'],
-  number: ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty'],
-  date: ['eq', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty'],
-  bool: ['eq', 'neq'],
-};
 const DATE_OP_LABEL = { eq: 'is on', gt: 'is after', gte: 'is on or after', lt: 'is before', lte: 'is on or before' };
 
-const blank = (ds) => ({ dataset: ds.key, columns: ds.defaultColumns, filters: [], sort: null, includeExited: false });
+// Current people on today, as RigoHR's HR Master opens (Scope Active, Report Date today).
+// Placement periods and Transfers also take a window (Shrawan 1 to the report date) and a view by (Branch).
+const blank = (ds) => ({
+  dataset: ds.key,
+  columns: ds.defaultColumns,
+  filters: [],
+  sort: null,
+  scope: 'current',
+  asOf: null,
+  ...(ds.window ? { window: null, by: 'branch' } : {}),
+});
 
 /** Reports → Build a report: pick a dataset, columns, filters and a sort; preview 100 rows; export or save it. */
 export default function ReportBuilderPage() {
@@ -69,8 +68,11 @@ export default function ReportBuilderPage() {
   const [saved, setSaved] = useState([]);
   const [current, setCurrent] = useState(null);
   const [saveOpen, setSaveOpen] = useState(false);
+  // A starting report (?start=pay-master: Payroll > Salary assignments links here) or a starter view named after a
+  // RigoHR report (?preset=joining-records): filled in and run at once.
   const [params] = useSearchParams();
   const start = params.get('start');
+  const starter = presetByKey(params.get('preset'));
 
   const loadSaved = () =>
     catalog
@@ -82,11 +84,13 @@ export default function ReportBuilderPage() {
       .datasets()
       .then((r) => {
         setDatasets(r.datasets);
-        // ?start=pay-master opens a starting report (Payroll > Salary assignments links here).
-        const first = starterDefinition(
-          STARTERS.find((s) => s.key === start),
-          r.datasets,
-        );
+        const preset = starter?.definition(todayNpt());
+        const first =
+          (preset && r.datasets.some((d) => d.key === preset.dataset) ? preset : null) ??
+          starterDefinition(
+            STARTERS.find((s) => s.key === start),
+            r.datasets,
+          );
         if (first) {
           setDef(first);
           void run(first);
@@ -94,18 +98,38 @@ export default function ReportBuilderPage() {
       })
       .catch((e) => toast.err(e, 'Could not load the report builder'));
     void loadSaved();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- loads once; a starter link opens the page afresh
-  }, []);
+    // Once, on opening: a starter or preset in the address fills the first definition only.
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ds = useMemo(() => datasets?.find((d) => d.key === def?.dataset) ?? null, [datasets, def?.dataset]);
-  const colOptions = ds?.columns.map((c) => ({ value: c.key, label: c.label })) ?? [];
-  const colType = (k) => ds?.columns.find((c) => c.key === k)?.type ?? 'text';
+  // Grouped as RigoHR's customizer groups them (Who, Job, Placement, IDs on file, Contact, addresses, Personal).
+  const colOptions = useMemo(() => groupedColumns(ds?.columns), [ds]);
+  const colMeta = (k) => ds?.columns.find((c) => c.key === k) ?? null;
+  const numberOptions = useMemo(() => groupedColumns(ds?.columns.filter((c) => c.type === 'number')), [ds]);
+  // What a summary counts: people in the employee master, rows elsewhere (qualifications, family members...).
+  const noun = def?.dataset === 'employees' ? 'people' : 'rows';
+  const summarise = (patch) => setDef((d) => (d ? withSummary(d, patch) : d));
+  const csvName = () => `${(current?.name ?? ds?.label ?? 'report').replace(/[^a-zA-Z0-9 _-]/g, '')}.csv`;
+  // Pick lists of the filtered columns (RigoHR's filter dropdowns), loaded once per column.
+  const [picks, setPicks] = useState({});
+  const pickKey = (col) => `${def?.dataset}:${col}`;
+  const wanted = (def?.filters ?? []).map((f) => f.column).filter((k) => colMeta(k)?.options && !(pickKey(k) in picks));
+  useEffect(() => {
+    for (const col of new Set(wanted)) {
+      const k = pickKey(col);
+      setPicks((p) => ({ ...p, [k]: null }));
+      catalog
+        .options(def.dataset, col)
+        .then((r) => setPicks((p) => ({ ...p, [k]: r.values })))
+        .catch(() => setPicks((p) => ({ ...p, [k]: [] })));
+    }
+  }, [wanted.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (d = def) => {
     if (!d) return;
     setRunning(true);
     try {
-      setResult(await catalog.run(d));
+      setResult({ ...(await catalog.run(d)), def: d });
     } catch (e) {
       toast.err(e, 'Could not run the report');
     } finally {
@@ -137,11 +161,7 @@ export default function ReportBuilderPage() {
             <Button
               variant="default"
               leftSection={<IconDownload size={16} stroke={1.6} />}
-              onClick={() =>
-                catalog
-                  .runCsv(def, `${(current?.name ?? ds.label).replace(/[^a-zA-Z0-9 _-]/g, '')}.csv`)
-                  .catch((e) => toast.err(e, 'Export failed'))
-              }
+              onClick={() => catalog.runCsv(def, csvName()).catch((e) => toast.err(e, 'Export failed'))}
             >
               Export CSV
             </Button>
@@ -206,11 +226,106 @@ export default function ReportBuilderPage() {
                     onChange={(v) => def.sort && update({ sort: { column: def.sort.column, dir: v ?? 'asc' } })}
                   />
                 </Group>
-                <Checkbox
-                  label="Include people who have left"
-                  checked={def.includeExited}
-                  onChange={(e) => update({ includeExited: e.currentTarget.checked })}
+                {/* RigoHR's Employee Count: counts by one or two columns, split into columns by a third. */}
+                <Stack gap={6}>
+                  <Select
+                    label={`Count ${noun} by`}
+                    placeholder="Nothing: list every row"
+                    data={colOptions}
+                    value={def.summary?.rows?.[0] ?? null}
+                    clearable
+                    searchable
+                    onChange={(v) => summarise({ rows: [v, def.summary?.rows?.[1] ?? null] })}
+                  />
+                  {def.summary ? (
+                    <>
+                      <Select
+                        label="Then by"
+                        placeholder="Nothing"
+                        data={colOptions}
+                        value={def.summary.rows[1] ?? null}
+                        clearable
+                        searchable
+                        onChange={(v) => summarise({ rows: [def.summary.rows[0], v] })}
+                      />
+                      <Select
+                        label="Split columns by"
+                        placeholder="Nothing"
+                        description="At most 20 values, such as gender or job status."
+                        data={colOptions}
+                        value={def.summary.pivot ?? null}
+                        clearable
+                        searchable
+                        onChange={(v) => summarise({ pivot: v })}
+                      />
+                      <Group gap="xs" grow align="flex-start">
+                        <Select
+                          label="Show"
+                          data={MEASURES}
+                          value={def.summary.measure ?? 'count'}
+                          allowDeselect={false}
+                          onChange={(v) => summarise({ measure: v ?? 'count' })}
+                        />
+                        {def.summary.measure && def.summary.measure !== 'count' ? (
+                          <Select
+                            label="Of"
+                            placeholder="A number column"
+                            data={numberOptions}
+                            value={def.summary.of ?? null}
+                            searchable
+                            onChange={(v) => summarise({ of: v })}
+                          />
+                        ) : null}
+                      </Group>
+                    </>
+                  ) : null}
+                </Stack>
+                <Stack gap={4}>
+                  <Text size="sm" fw={500} id="report-scope">
+                    Scope
+                  </Text>
+                  <SegmentedControl
+                    fullWidth
+                    aria-labelledby="report-scope"
+                    data={SCOPES}
+                    value={scopeOf(def)}
+                    onChange={(v) => update({ scope: v, includeExited: undefined })}
+                  />
+                </Stack>
+                <DateField
+                  label="Report date"
+                  description="Who is active or has left, and their placement, age and years of service, on this day."
+                  value={def.asOf || todayNpt()}
+                  onChange={(v) => update({ asOf: v && v !== todayNpt() ? v : null })}
                 />
+                {ds.window ? (
+                  <>
+                    <Group gap="xs" grow align="flex-start">
+                      <DateField
+                        label="From"
+                        value={windowOf(def, todayNpt()).from}
+                        onChange={(v) => update({ window: { ...windowOf(def, todayNpt()), from: v || null } })}
+                      />
+                      <DateField
+                        label="To"
+                        value={windowOf(def, todayNpt()).to}
+                        onChange={(v) => update({ window: { ...windowOf(def, todayNpt()), to: v || null } })}
+                      />
+                    </Group>
+                    <Stack gap={4}>
+                      <Text size="sm" fw={500} id="report-by">
+                        View by
+                      </Text>
+                      <SegmentedControl
+                        fullWidth
+                        aria-labelledby="report-by"
+                        data={VIEW_BY}
+                        value={def.by ?? 'branch'}
+                        onChange={(v) => update({ by: v })}
+                      />
+                    </Stack>
+                  </>
+                ) : null}
               </Stack>
             </Paper>
             <Paper withBorder p="md">
@@ -234,13 +349,15 @@ export default function ReportBuilderPage() {
                 </Group>
                 {def.filters.length === 0 ? (
                   <Text size="sm" c="dimmed">
-                    No filters: every {def.includeExited ? '' : 'current '}employee is included.
+                    No filters: {everyoneText(def)} is included.
                   </Text>
                 ) : null}
                 {def.filters.map((f, i) => {
-                  const t = colType(f.column);
-                  const ops = OPS_FOR[t] ?? OPS_FOR.text;
-                  const needsValue = f.op !== 'empty' && f.op !== 'not_empty';
+                  const meta = colMeta(f.column);
+                  const t = meta?.type ?? 'text';
+                  const ops = opsFor(meta);
+                  const control = valueControl(meta, f.op);
+                  const pick = picks[pickKey(f.column)] ?? [];
                   return (
                     <Paper key={i} withBorder p="xs" radius="md">
                       <Stack gap={6}>
@@ -254,8 +371,8 @@ export default function ReportBuilderPage() {
                             style={{ flex: 1 }}
                             aria-label="Column"
                             onChange={(v) => {
-                              const nt = colType(v ?? f.column);
-                              setFilter(i, { column: v ?? f.column, op: (OPS_FOR[nt] ?? [])[0] ?? 'eq', value: nt === 'bool' ? true : '' });
+                              const nm = colMeta(v ?? f.column);
+                              setFilter(i, { column: v ?? f.column, op: opsFor(nm)[0] ?? 'eq', value: nm?.type === 'bool' ? true : '' });
                             }}
                           />
                           <ActionIcon variant="subtle" color="gray" onClick={() => setFilter(i, null)} aria-label="Remove filter">
@@ -270,9 +387,34 @@ export default function ReportBuilderPage() {
                             value={f.op}
                             allowDeselect={false}
                             aria-label="Condition"
-                            onChange={(v) => setFilter(i, { ...f, op: v ?? 'eq' })}
+                            onChange={(v) => setFilter(i, { ...f, op: v ?? 'eq', value: valueForOp(v ?? 'eq', f.value) })}
                           />
-                          {needsValue ? (
+                          {control === 'single' ? (
+                            <Select
+                              size="xs"
+                              style={{ flex: 1 }}
+                              data={pick}
+                              value={typeof f.value === 'string' && f.value ? f.value : null}
+                              searchable
+                              aria-label="Value"
+                              placeholder="Choose"
+                              nothingFoundMessage="No such value"
+                              onChange={(v) => setFilter(i, { ...f, value: v ?? '' })}
+                            />
+                          ) : control === 'multi' ? (
+                            <MultiSelect
+                              size="xs"
+                              style={{ flex: 1 }}
+                              data={pick}
+                              value={Array.isArray(f.value) ? f.value : []}
+                              searchable
+                              maxValues={200}
+                              aria-label="Values"
+                              placeholder={Array.isArray(f.value) && f.value.length ? undefined : 'Choose one or more'}
+                              nothingFoundMessage="No such value"
+                              onChange={(v) => setFilter(i, { ...f, value: v })}
+                            />
+                          ) : control !== 'none' ? (
                             t === 'date' ? (
                               <DateField
                                 value={typeof f.value === 'string' && f.value ? f.value : null}
@@ -407,8 +549,13 @@ export default function ReportBuilderPage() {
           {result ? (
             <Stack gap="xs">
               <Group gap="xs">
+                <Text size="sm" fw={500}>
+                  {scopeHeader(result.def, todayNpt())}
+                </Text>
                 <Badge variant="light" color="gray">
-                  {result.total} {result.total === 1 ? 'row' : 'rows'}
+                  {result.summary
+                    ? `${result.counted} ${result.def.dataset === 'employees' ? (result.counted === 1 ? 'person' : 'people') : result.counted === 1 ? 'row' : 'rows'}`
+                    : `${result.total} ${result.total === 1 ? 'row' : 'rows'}`}
                 </Badge>
                 {result.limited ? (
                   <Text size="xs" c="dimmed">
@@ -416,13 +563,21 @@ export default function ReportBuilderPage() {
                   </Text>
                 ) : null}
               </Group>
-              <ReportTable
-                columns={result.columns}
-                rows={result.rows}
-                loading={running}
-                emptyTitle="No employee records match these filters."
-                maxHeight={640}
-              />
+              {result.summary ? (
+                <SummaryResult
+                  result={result}
+                  noun={result.def.dataset === 'employees' ? 'people' : 'rows'}
+                  onDownload={() => catalog.runCsv(result.def, csvName()).catch((e) => toast.err(e, 'Export failed'))}
+                />
+              ) : (
+                <ReportTable
+                  columns={result.columns}
+                  rows={result.rows}
+                  loading={running}
+                  emptyTitle="No employee records match these filters."
+                  maxHeight={640}
+                />
+              )}
             </Stack>
           ) : (
             <EmptyState
@@ -437,6 +592,7 @@ export default function ReportBuilderPage() {
         opened={saveOpen}
         onClose={() => setSaveOpen(false)}
         current={current?.mine ? current : null}
+        suggestedName={current ? undefined : starter?.title}
         def={def}
         onSaved={(s) => {
           setCurrent(s);
@@ -447,14 +603,14 @@ export default function ReportBuilderPage() {
   );
 }
 
-function SaveModal({ opened, onClose, current, def, onSaved }) {
+function SaveModal({ opened, onClose, current, suggestedName, def, onSaved }) {
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
   const [shared, setShared] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (opened) {
-      setName(current?.name ?? '');
+      setName(current?.name ?? suggestedName ?? '');
       setDesc(current?.description ?? '');
       setShared(current?.shared ?? false);
     }

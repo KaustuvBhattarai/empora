@@ -29,7 +29,7 @@ def x(demo, login_as):
                   [co])['id'])
     cat = str(one("INSERT INTO worker_category (company_id, code, name_en) VALUES (%s, 'LOAD', 'Loaders') RETURNING id", [co])['id'])
     execute('UPDATE employee_assignment SET org_unit_id = %s WHERE employee_id = %s', [ops, demo['sita']])
-    execute("INSERT INTO employee (id, company_id, emp_code, name_en, gender, grade) VALUES (%s, %s, 'E004', 'Hari Karki', 'male', 'L5')",
+    execute("INSERT INTO employee (id, company_id, emp_code, name_en, gender, job_level) VALUES (%s, %s, 'E004', 'Hari Karki', 'male', 'L5')",
             [HARI, co])
     execute("INSERT INTO employee_assignment (employee_id, valid, branch_id, employment_type, worker_category_id) "
             "VALUES (%s, daterange('2026-01-01', NULL), %s, 'regular', %s)", [HARI, pkr, cat])
@@ -54,21 +54,21 @@ def test_filters_narrow_the_lists_and_the_counts(demo, x):
     hr = x['hr']
     every = get(hr, '/attendance-tools/issues', RANGE)
     assert every.status == 200 and {'E001', 'E004'} <= codes(every)
-    for f, want in (({'branch': x['pkr']}, {'E004'}), ({'level': 'l5'}, {'E004'}), ({'category': x['cat']}, {'E004'}),
-                    ({'department': x['ops']}, {'E001'}), ({'employee': demo['sita']}, {'E001'})):
+    for f, want in (({'branchId': x['pkr']}, {'E004'}), ({'level': 'l5'}, {'E004'}), ({'workerCategoryId': x['cat']}, {'E004'}),
+                    ({'orgUnitId': x['ops']}, {'E001'}), ({'employeeId': demo['sita']}, {'E001'})):
         r = get(hr, '/attendance-tools/issues', {**RANGE, **f})
         assert r.status == 200 and codes(r) == want, (f, codes(r))
         assert r.body['summary']['employees'] == len(want)
         assert r.body['remind']['absent'] == len(want)
-    only_hari = get(hr, '/attendance-tools/issues', {**RANGE, 'branch': x['pkr']}).body
+    only_hari = get(hr, '/attendance-tools/issues', {**RANGE, 'branchId': x['pkr']}).body
     assert only_hari['summary']['pendingLeave'] == 0 and only_hari['remind']['leave'] == 0
-    assert get(hr, '/attendance-tools/issues', {**RANGE, 'branch': 'nope'}).status == 400
+    assert get(hr, '/attendance-tools/issues', {**RANGE, 'branchId': 'nope'}).status == 400
 
 
 def test_waiting_approvals_show_the_step_and_the_days(demo, x):
-    r = get(x['hr'], '/attendance-tools/issues', {**RANGE, 'employee': demo['sita']})
+    r = get(x['hr'], '/attendance-tools/issues', {**RANGE, 'employeeId': demo['sita']})
     p = r.body['rows'][0]['pending'][0]
-    assert p['type'] == 'leave' and p['step'] == 1 and p['steps'] >= 1 and p['ageDays'] == 0
+    assert p['type'] == 'leave' and p['step'] == 0 and p['totalSteps'] >= 1 and p['ageDays'] == 0
     assert r.body['remind']['leave'] == 1
 
 
@@ -90,7 +90,7 @@ def test_remind_all_reminds_each_person_once_and_skips_those_reminded_today(demo
     assert again.body['sent'] == 0 and again.body['skipped'] == r.body['sent'] + r.body['skipped']
 
     # Approvers of waiting leave: Ram once, as one message; the single reminder of the same request is then refused for today.
-    a = post(hr, '/attendance-tools/issues/nudge-all', {'kind': 'leave', **RANGE, 'employee': demo['sita']})
+    a = post(hr, '/attendance-tools/issues/nudge-all', {'kind': 'leave', **RANGE, 'employeeId': demo['sita']})
     assert (a.body['sent'], a.body['skipped']) == (1, 0)
     msgs = rows("SELECT title FROM notification_outbox WHERE user_id = %s AND template = 'attendance.nudge_approver' AND channel = 'in_app'",
                 [x['ram'].user_id])

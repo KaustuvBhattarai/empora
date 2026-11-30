@@ -18,6 +18,7 @@ import { useUrlFilters } from '../../lib/useUrlFilters';
 import { employeesLink } from '../people/drilldown';
 import { PayAnalytics } from './PayAnalytics';
 import { adToBs } from '@/lib/bs-calendar';
+import { leaverClasses, splitText } from './attrition';
 
 function rangeOf(months) {
   const now = adToBs(todayNpt());
@@ -127,8 +128,9 @@ export default function InsightsPage() {
   const labels = d?.months.map((m) => m.short) ?? [];
   const money = (n) => fmtMoney(n, { decimals: 0 });
   const noCost = d ? d.cost.every((x) => !x.locked) : true;
-  // Voluntary and involuntary leavers, plus other and not recorded (B15); null when no leaver has a reason.
+  // Voluntary and involuntary leavers, plus other and not recorded when there are any (RP-8); null when nobody left.
   const split = d?.attrition.split;
+  const classes = leaverClasses(split);
   // Pay for executives (SEC-A-20): none where the company hides it from them, else nothing about fewer than five people.
   const payHidden = d?.pay === 'hidden';
   const payNote = d?.pay === 'grouped' ? '. Months and departments with fewer than five people paid are not shown' : '';
@@ -309,24 +311,10 @@ export default function InsightsPage() {
                 {...card('attrition')}
                 title="Attrition"
                 onDownload={dl('headcount')}
-                subtitle={`${d.attrition.monthlyAvgPct}% a month on average, ${d.attrition.annualisedPct}% a year${split ? ` · ${split.voluntary} voluntary, ${split.involuntary} involuntary${split.other ? `, ${split.other} other` : ''}${split.notRecorded ? `, ${split.notRecorded} not recorded` : ''}` : ''}`}
+                subtitle={`${d.attrition.monthlyAvgPct}% a month on average, ${d.attrition.annualisedPct}% a year${split ? ` · ${splitText(split)}` : ''}`}
                 table={{
-                  columns: [
-                    'Month',
-                    'Attrition %',
-                    'Left',
-                    ...(split ? ['Voluntary', 'Involuntary'] : []),
-                    ...(split?.other ? ['Other'] : []),
-                    ...(split?.notRecorded ? ['Not recorded'] : []),
-                  ],
-                  rows: d.headcount.map((h) => [
-                    h.label,
-                    h.attritionPct,
-                    h.exits,
-                    ...(split ? [h.voluntary, h.involuntary] : []),
-                    ...(split?.other ? [h.other] : []),
-                    ...(split?.notRecorded ? [h.notRecorded] : []),
-                  ]),
+                  columns: ['Month', 'Attrition %', 'Left', ...classes.map((k) => k.label)],
+                  rows: d.headcount.map((h) => [h.label, h.attritionPct, h.exits, ...classes.map((k) => h[k.key])]),
                 }}
               >
                 <LineChart
@@ -335,6 +323,20 @@ export default function InsightsPage() {
                   suffix="%"
                   series={[{ key: 'a', label: 'Attrition', values: d.headcount.map((h) => h.attritionPct) }]}
                 />
+                {classes.length ? (
+                  <ColumnChart
+                    ariaLabel="Leavers by month, voluntary and involuntary"
+                    labels={labels}
+                    height={140}
+                    stacked
+                    series={classes.map((k, i) => ({
+                      key: k.key,
+                      label: k.label,
+                      values: d.headcount.map((h) => h[k.key]),
+                      color: c.series[i],
+                    }))}
+                  />
+                ) : null}
                 {!d.exitReasonsAvailable ? (
                   <Text size="xs" c="dimmed" mt={6}>
                     Record exit reasons to see voluntary and involuntary leavers separately.

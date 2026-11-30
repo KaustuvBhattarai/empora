@@ -99,6 +99,7 @@ class AttendanceChangeRequest(models.Model):
         # Removing a wrong punch (AT-24; RigoHR's Delete attendance).
         VOID_PUNCH = 'void_punch', 'Remove punch'
         RULES_IMPORT = 'rules_import', 'Attendance rules import'
+        TIME_REQUEST = 'time_request', 'Assigned time'
 
     class Status(models.TextChoices):
         APPLIED = 'applied', 'Applied'
@@ -690,6 +691,13 @@ class RegularisationRequest(models.Model):
         REJECTED = 'rejected', 'Rejected'
         CANCELLED = 'cancelled', 'Cancelled'
 
+    class InitiatedBy(models.TextChoices):
+        """RigoHR's "Initiated By": the employee, someone filing for them through their approval chain, or HR
+        assigning it (approved without the chain)."""
+        SELF = 'self', 'Self'
+        MANAGER = 'manager', 'Manager'
+        ADMIN = 'admin', 'Admin'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='regularisation_requests')
     local_date = models.DateField()
@@ -709,6 +717,7 @@ class RegularisationRequest(models.Model):
     # weekly or monthly limit (flagged for the approver, not refused).
     remote_category = models.ForeignKey('RemoteCategory', models.DO_NOTHING, related_name='requests', blank=True, null=True)
     over_limit = models.BooleanField(db_default=False)
+    initiated_by = models.TextField(choices=InitiatedBy, db_default='self')
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -825,6 +834,32 @@ class FlexiSettlement(models.Model):
 
     def __str__(self):
         return f'FlexiSettlement {self.employee_id} {self.bs_year}-{self.bs_month}'
+
+
+class RegularisationLine(models.Model):
+    """One day of a time request (a missed-punch correction): the requested check-in and check-out (the check-out may
+    be on the next day), a note for each, what the device had recorded when it was asked, and the punches the approval
+    wrote. One line per day of a request (regularisation_line_day_key)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    request = models.ForeignKey('RegularisationRequest', models.DO_NOTHING, related_name='lines')
+    local_date = models.DateField()
+    in_time = models.DateTimeField(blank=True, null=True)
+    out_time = models.DateTimeField(blank=True, null=True)
+    in_note = models.TextField(blank=True, null=True)
+    out_note = models.TextField(blank=True, null=True)
+    device_in = models.DateTimeField(blank=True, null=True)
+    device_out = models.DateTimeField(blank=True, null=True)
+    in_punch_id = models.UUIDField(blank=True, null=True)
+    out_punch_id = models.UUIDField(blank=True, null=True)
+
+    company_scope = 'request__employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'regularisation_line'
+
+    def __str__(self):
+        return f'RegularisationLine {self.id}'
 
 
 class WorkBreak(models.Model):

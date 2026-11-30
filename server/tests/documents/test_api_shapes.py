@@ -132,7 +132,7 @@ def test_category_and_template_shapes(a):
     cats = a.hr.get('/documents/categories').json()['categories']
     for c in cats:
         assert set(c) == {'id', 'code', 'name', 'employee_can_upload', 'expiry_required', 'visible_to_employee',
-                          'sort_order', 'active'}
+                          'sort_order', 'active', 'required'}
         assert isinstance(c['sort_order'], int) and isinstance(c['active'], bool) and UUID.match(c['id'])
     # The React "add document type" body.
     r = a.hr.post('/documents/categories', {'name': 'Licence', 'code': 'licence', 'employeeCanUpload': True,

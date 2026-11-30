@@ -10,6 +10,8 @@ urlpatterns = [
     path('api/v1/attendance/days', api_views.DaysView.as_view(), name='api_days'),
     path('api/v1/attendance/punches', api_views.PunchesView.as_view(), name='api_punches'),
     path('api/v1/attendance/punches/<str:punch_id>/void', api_views.PunchVoidView.as_view(), name='api_punch_void'),
+    path('api/v1/attendance/punches/<str:punch_id>/move', api_views.MovePunchView.as_view(), name='api_punch_move'),
+    path('api/v1/attendance/overnight', api_views.OvernightView.as_view(), name='api_overnight'),
     path('api/v1/attendance/exceptions', api_views.ExceptionsView.as_view(), name='api_exceptions'),
     path('api/v1/attendance/today', api_views.TodayView.as_view(), name='api_today'),
     # Remote and hybrid work, and flexi settlement (AT-22).

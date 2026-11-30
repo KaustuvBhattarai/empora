@@ -11,8 +11,9 @@ Personal information as Rigo keeps it (docs/rigo-parity 01 CH-10).
 * Health, kept for HR only: height (feet-inch, "5-10"), weight_kg, birthmark, health_status (normal, health_issue,
   critical), health_condition, ongoing_treatment, disability_note (disability already exists).
 * ethnicity: optional, HR only. Religion is not stored.
-* employee_family: nationality, citizenship and national ID numbers (encrypted like the employee's own), insurance
-  eligibility, a note, and the nominee's address (JSON, as the employee's addresses).
+* employee_family: citizenship and national ID numbers (encrypted like the employee's own), a note, and a length check
+  on nationality. Nationality, insurance eligibility and the nominee's address come from 0075_family_details (AT/RP-12),
+  which this follows.
 * import_job takes the 'address' kind (Employee address: Rigo's Address Report columns).
 
 Add-only and reversible.
@@ -53,24 +54,14 @@ ALTER TABLE public.employee
 UPDATE public.employee SET civil_status = CASE marital_status WHEN 'couple' THEN 'married' ELSE 'single' END
  WHERE marital_status IS NOT NULL;
 
--- nationality, insurance_eligible and nominee_address may already be there (migration 0075 adds the same columns), so
--- these adds and the nationality check apply in either order.
+-- nationality, insurance_eligible and nominee_address come from 0075_family_details, which runs first; this adds the
+-- length check on nationality.
 ALTER TABLE public.employee_family
-    ADD COLUMN IF NOT EXISTS nationality text,
     ADD COLUMN citizenship_no_enc bytea,
     ADD COLUMN national_id_enc bytea,
-    ADD COLUMN IF NOT EXISTS insurance_eligible boolean DEFAULT false NOT NULL,
     ADD COLUMN note text,
-    ADD COLUMN IF NOT EXISTS nominee_address jsonb,
-    ADD CONSTRAINT employee_family_note_check CHECK (length(note) <= 240);
-DO $$
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                 WHERE conname = 'employee_family_nationality_check' AND conrelid = 'public.employee_family'::regclass) THEN
-    ALTER TABLE public.employee_family
-        ADD CONSTRAINT employee_family_nationality_check CHECK (length(nationality) <= 60);
-  END IF;
-END $$;
+    ADD CONSTRAINT employee_family_note_check CHECK (length(note) <= 240),
+    ADD CONSTRAINT employee_family_nationality_check CHECK (length(nationality) <= 60);
 
 ALTER TABLE public.import_job DROP CONSTRAINT import_job_kind_check;
 ALTER TABLE public.import_job ADD CONSTRAINT import_job_kind_check CHECK ((kind = ANY (ARRAY['basic'::text, 'accounts'::text,
@@ -86,8 +77,8 @@ ALTER TABLE public.import_job ADD CONSTRAINT import_job_kind_check CHECK ((kind 
     'grade_history'::text, 'pay_history'::text, 'family'::text, 'branch'::text, 'department'::text, 'job_title'::text,
     'level'::text])));
 ALTER TABLE public.employee_family
-    DROP COLUMN nationality, DROP COLUMN citizenship_no_enc, DROP COLUMN national_id_enc, DROP COLUMN insurance_eligible,
-    DROP COLUMN note, DROP COLUMN nominee_address;
+    DROP CONSTRAINT employee_family_nationality_check, DROP COLUMN citizenship_no_enc, DROP COLUMN national_id_enc,
+    DROP COLUMN note;
 ALTER TABLE public.employee
     DROP COLUMN civil_status, DROP COLUMN same_address, DROP COLUMN address_type, DROP COLUMN geo_location,
     DROP COLUMN correspondence_address, DROP COLUMN height, DROP COLUMN weight_kg, DROP COLUMN birthmark,
@@ -114,6 +105,7 @@ class Migration(migrations.Migration):
 
     dependencies = [
         ('empora', '0082_level_unit_location_lists'),
+        ('empora', '0075_family_details'),
     ]
 
     operations = [
@@ -133,12 +125,9 @@ class Migration(migrations.Migration):
                 migrations.AddField('employee', 'ongoing_treatment', text()),
                 migrations.AddField('employee', 'disability_note', text()),
                 migrations.AddField('employee', 'ethnicity', text()),
-                migrations.AddField('employeefamily', 'nationality', text()),
                 migrations.AddField('employeefamily', 'citizenship_no_enc', models.BinaryField(blank=True, null=True)),
                 migrations.AddField('employeefamily', 'national_id_enc', models.BinaryField(blank=True, null=True)),
-                migrations.AddField('employeefamily', 'insurance_eligible', models.BooleanField(db_default=False)),
                 migrations.AddField('employeefamily', 'note', text()),
-                migrations.AddField('employeefamily', 'nominee_address', models.JSONField(blank=True, null=True)),
                 migrations.AlterField(model_name='importjob', name='kind', field=models.TextField(choices=KIND_CHOICES)),
             ],
         ),

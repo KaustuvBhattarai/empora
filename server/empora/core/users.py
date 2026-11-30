@@ -106,9 +106,13 @@ def admin_create_user(actor: AuthUser, body: dict, pepper: str | None = None) ->
     err = password_policy_error(b['password'], context=(b['email'], b['name']))
     if err:
         raise BadRequestError(err)
-    return create_user(company_id=actor.company_id, employee_id=b.get('employeeId'), email=b['email'], name=b['name'],
+    user = create_user(company_id=actor.company_id, employee_id=b.get('employeeId'), email=b['email'], name=b['name'],
                        password=b['password'], roles=b['roles'], must_change_password=True, actor_id=actor.id,
                        pepper=pepper)
+    # A new employee's first sign-in goes through self-onboarding when the company has it on.
+    from empora.people.onboarding import start_for_new_account
+    start_for_new_account(actor.company_id, b.get('employeeId'), actor.id)
+    return user
 
 
 def _active_admins_other_than(company_id: str, user_id) -> int:

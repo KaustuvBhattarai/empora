@@ -396,7 +396,8 @@ def normalise(v: Any) -> Any:
         return [normalise(x) for x in v]
     if isinstance(v, dict):
         items = [(k, normalise(x)) for k, x in v.items()]
-        return {k: x for k, x in sorted(items) if x is not None and x is not False}
+        # An address with nothing in it is no address.
+        return {k: x for k, x in sorted(items) if x is not None and x is not False} or None
     if isinstance(v, (Decimal, float)) and not isinstance(v, bool):
         return js_num(v)
     return v
@@ -427,6 +428,12 @@ def diff_section(employee_id: str, section: str, value: dict, *, reveal: bool = 
 
 
 # ---------------------------------------------------------------- writing
+
+def _address(a: dict | None) -> dict | None:
+    """A nominee's address as stored: the parts given, or nothing."""
+    parts = {k: x for k, x in dict(a or {}).items() if x not in (None, '')}
+    return parts or None
+
 
 def apply_section(*, company_id: str, employee_id: str, section: str, value: dict, actor_id: str | None, source: str,
                   ref_id: str | None = None) -> list[dict]:
@@ -535,7 +542,7 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
             'nominee_share': m.get('nomineeShare') if m.get('isNominee') else None, 'nationality': m.get('nationality'),
             'citizenship_no_enc': fam_enc('citizenshipNo', m.get('citizenshipNo')), 'national_id_enc': fam_enc('nationalId', m.get('nationalId')),
             'insurance_eligible': m.get('insuranceEligible', False), 'note': m.get('note'),
-            'nominee_address': m.get('nomineeAddress') if m.get('isNominee') else None})
+            'nominee_address': _address(m.get('nomineeAddress')) if m.get('isNominee') else None})
     elif section == 'education':
         attach_record_files(company_id, employee_id, v['items'], actor_id)
         replace(EmployeeEducation, v['items'], lambda x: {

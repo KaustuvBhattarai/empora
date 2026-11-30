@@ -747,7 +747,8 @@ Please acknowledge receipt of this letter."""},
 
 DEFAULT_CATEGORIES: list[dict] = [
     {'code': 'contract', 'name': 'Employment contract', 'employeeCanUpload': False, 'expiryRequired': False, 'visible': True},
-    {'code': 'citizenship', 'name': 'Citizenship certificate', 'employeeCanUpload': True, 'expiryRequired': False, 'visible': True},
+    {'code': 'citizenship', 'name': 'Citizenship certificate', 'employeeCanUpload': True, 'expiryRequired': False, 'visible': True,
+     'required': True},
     {'code': 'pan_card', 'name': 'PAN card', 'employeeCanUpload': True, 'expiryRequired': False, 'visible': True},
     {'code': 'academic', 'name': 'Academic certificate', 'employeeCanUpload': True, 'expiryRequired': False, 'visible': True},
     {'code': 'experience', 'name': 'Experience letter', 'employeeCanUpload': True, 'expiryRequired': False, 'visible': True},
@@ -773,7 +774,7 @@ def seed_document_defaults(company_id: str) -> dict:
     have = set(DocumentCategory.objects.for_company(company_id).values_list('code', flat=True))
     cats = [DocumentCategory(company_id=company_id, code=c['code'], name=c['name'],
                              employee_can_upload=c['employeeCanUpload'], expiry_required=c['expiryRequired'],
-                             visible_to_employee=c['visible'], sort_order=i)
+                             visible_to_employee=c['visible'], required=c.get('required', False), sort_order=i)
             for i, c in enumerate(DEFAULT_CATEGORIES) if c['code'] not in have]
     DocumentCategory.objects.bulk_create(cats, ignore_conflicts=True)
     have = set(LetterTemplate.objects.for_company(company_id).values_list('code', flat=True))

@@ -58,6 +58,7 @@ export const sourceLabel = (s) =>
     device: 'Terminal',
     manual: 'Added by HR',
     regularisation: 'Correction',
+    moved: 'Moved by HR',
     kiosk: 'Kiosk',
     field: 'Field visit',
   })[s] ?? s;
