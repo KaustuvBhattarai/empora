@@ -2,7 +2,7 @@
 administration) for the React app and Bearer-token integrations, and password recovery (recovery_api)."""
 from django.urls import path
 
-from . import auth_api, health, recovery_api
+from . import auth_api, health, recovery_api, roles_api
 
 urlpatterns = [
     path('health', health.health, name='health'),
@@ -29,4 +29,10 @@ urlpatterns = [
     path('api/v1/auth/users/<str:user_id>', auth_api.user_detail, name='api_user'),
     path('api/v1/auth/users/<str:user_id>/2fa/reset', auth_api.user_two_factor_reset, name='api_user_2fa_reset'),
     path('api/v1/auth/users/<str:user_id>/password/reset', recovery_api.user_password_reset, name='api_user_password_reset'),
+    # Custom roles (AD-10).
+    path('api/v1/roles', roles_api.roles, name='api_roles'),
+    path('api/v1/roles/<str:role_id>', roles_api.role, name='api_role'),
+    path('api/v1/roles/<str:role_id>/rights', roles_api.role_rights, name='api_role_rights'),
+    path('api/v1/roles/<str:role_id>/assign', roles_api.role_assign, name='api_role_assign'),
+    path('api/v1/roles/<str:role_id>/unassign', roles_api.role_unassign, name='api_role_unassign'),
 ]

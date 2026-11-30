@@ -46,6 +46,8 @@ NARROWER: dict[str, frozenset[str]] = {
     # Flexi settlements (AT-22): posted once per person and month and reversed by a status change with the reason,
     # never removed (the leave and overtime they posted point back at them).
     'flexi_settlement': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
+    # Where each audit row was written from (AD-8, the change log): added with its audit row, never changed or removed.
+    'audit_context': frozenset({'SELECT', 'INSERT'}),
 }
 
 FULL_PRIVILEGES = frozenset({'SELECT', 'INSERT', 'UPDATE', 'DELETE'})
@@ -181,6 +183,12 @@ FULL: frozenset[str] = frozenset({
     'pay_matrix', 'project_allocation',
     # Replacing an approver, mass career events with their rows, and the disciplinary ladder's dated steps.
     'approver_change', 'career_batch', 'career_batch_row', 'disciplinary_step',
+}) | frozenset({
+    # Custom roles (AD-10): a company's roles, switched off rather than removed, and who holds them (an administrator
+    # removes a holder; the audit log keeps who held what).
+    'company_role', 'company_role_member',
+    # Job architecture (AD-11): job families and the levels a job title is open to, edited by HR.
+    'job_family', 'designation_level',
 })
 
 

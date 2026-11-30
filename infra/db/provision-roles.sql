@@ -108,7 +108,8 @@ BEGIN
   -- Append-only tables of the other modules: read and add rows, never change or remove one. Every table's decision is
   -- in server/empora/db/privileges.py; a table listed there as narrower gets its line here too (the run as the runtime
   -- role checks that the two agree). A table that does not exist yet is skipped.
-  FOR r IN SELECT to_regclass(v.t) AS rel FROM (VALUES ('public.salary_assignment_history'), ('public.bs_calendar_month')) AS v(t)
+  FOR r IN SELECT to_regclass(v.t) AS rel FROM (VALUES ('public.salary_assignment_history'), ('public.bs_calendar_month'),
+                                                 ('public.audit_context')) AS v(t)
            WHERE to_regclass(v.t) IS NOT NULL
   LOOP
     EXECUTE format('REVOKE UPDATE, DELETE ON %s FROM %I', r.rel, app);

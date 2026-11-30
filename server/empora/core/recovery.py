@@ -285,6 +285,12 @@ def _facts(user_ids) -> dict[str, _Target]:
     for uid, gid, roles in m.GroupMember.objects.filter(user_id__in=ids).values_list('user_id', 'group_id', 'roles'):
         if str(uid) in out and roles:
             out[str(uid)].group_roles[str(gid)] = list(roles)
+    # Rights held through a custom role (AD-10) protect the account like the built-in roles they stand for.
+    from .rights import grants_of_users
+    for uid, by_company in grants_of_users(ids).items():
+        if uid in out:
+            for cid, roles in by_company.items():
+                out[uid].roles_by_company.setdefault(cid, []).extend(roles)
     return out
 
 
