@@ -17,7 +17,9 @@ export const attendanceTools = {
   // The stored calculation of the Progressive and Direct Cut-Off policies (AT-3): Run calculation, Edit total penalty
   // days, the CSV; Send to Payroll is applyPenalties.
   penaltyReport: (q) => get('/attendance-tools/penalties', q),
-  calculatePenalties: (bsYear, bsMonth) => post('/attendance-tools/penalties/calculate', { bsYear, bsMonth }),
+  // The period is the BS month unless from and to (AD dates) say otherwise (AT-18); a recalculation keeps it.
+  calculatePenalties: (bsYear, bsMonth, period) =>
+    post('/attendance-tools/penalties/calculate', { bsYear, bsMonth, ...(period ? { from: period.from, to: period.to } : {}) }),
   editPenaltyLine: (id, overrideDays, note) => patch(`/attendance-tools/penalties/lines/${id}`, { overrideDays, note }),
   penaltyCsv: (q) =>
     download(`/attendance-tools/penalties/export${qs(q)}`, `late-penalty-${q.bsYear}-${String(q.bsMonth).padStart(2, '0')}.csv`),

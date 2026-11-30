@@ -724,6 +724,9 @@ class LatePenaltyRun(models.Model):
     bs_month = models.SmallIntegerField()
     style = models.TextField(choices=Style)
     rule = models.JSONField(db_default={})
+    # The period counted (AT-18): the BS month's days, or a custom date range HR chose for this payroll month.
+    period_from = models.DateField(blank=True, null=True)
+    period_to = models.DateField(blank=True, null=True)
     calculated_till = models.DateField()
     calculated_at = models.DateTimeField(db_default=Now())
     calculated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='calculated_by', related_name='+',

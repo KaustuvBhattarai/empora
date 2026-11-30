@@ -64,6 +64,14 @@ class MonthIn(serializers.Serializer):
     bsMonth = serializers.IntegerField(min_value=1, max_value=12)
 
 
+# `from` is a Python keyword, so this serializer is built with type() (DRF collects the fields from the dict).
+CalculateIn = type('CalculateIn', (MonthIn,), {
+    'from': serializers.DateField(required=False, input_formats=['iso-8601']),
+    'to': serializers.DateField(required=False, input_formats=['iso-8601']),
+})
+MAX_PERIOD_DAYS = 62
+
+
 class ReportIn(MonthIn):
     branchId = serializers.UUIDField(required=False)
     employeeId = serializers.UUIDField(required=False)
@@ -184,8 +192,32 @@ def _month(y: int, m: int) -> tuple[date, date]:
     return date.fromisoformat(b['startAd']), date.fromisoformat(b['endAd'])
 
 
-def calculate_month(company_id: str, y: int, m: int, actor_id: str) -> dict:
-    """Run calculation (or Recalculate) for the month up to yesterday ("calculated till")."""
+def _period_of(company_id: str, y: int, m: int, start: date | None, end: date | None) -> tuple[date, date]:
+    """The days a calculation for the payroll month counts: the dates asked for, else the period stored with the month's
+    run, else the BS month. A period is at most 62 days and never overlaps another month's, so a day counts once."""
+    run = (LatePenaltyRun.objects.for_company(company_id).filter(bs_year=y, bs_month=m)
+           .values('period_from', 'period_to').first())
+    month_start, month_end = _month(y, m)
+    if start is None and end is None and run and run['period_from'] and run['period_to']:
+        start, end = run['period_from'], run['period_to']
+    start, end = start or month_start, end or month_end
+    if start > end:
+        raise BadRequestError('the period must end on or after its first day', {'fields': {'to': 'before from'}})
+    if (end - start).days + 1 > MAX_PERIOD_DAYS:
+        raise BadRequestError(f'a period can be at most {MAX_PERIOD_DAYS} days', {'fields': {'to': 'too long'}})
+    for o in (LatePenaltyRun.objects.for_company(company_id).exclude(bs_year=y, bs_month=m)
+              .values('bs_year', 'bs_month', 'period_from', 'period_to')):
+        a, b = (o['period_from'], o['period_to']) if o['period_from'] and o['period_to'] else _month(o['bs_year'], o['bs_month'])
+        if a <= end and start <= b:
+            raise ConflictError(f"the period overlaps the one calculated for {bs_month_name(o['bs_year'], o['bs_month'])} "
+                                f'({a.isoformat()} to {b.isoformat()}); a day is counted once')
+    return start, end
+
+
+def calculate_month(company_id: str, y: int, m: int, actor_id: str, start: date | None = None,
+                    end: date | None = None) -> dict:
+    """Run calculation (or Recalculate) for the payroll month's period up to yesterday ("calculated till"). The period
+    is the BS month, or a custom date range (AT-18)."""
     rule = _policy(company_id)
     style = rule['style']
     if style not in STYLES:
@@ -195,7 +227,7 @@ def calculate_month(company_id: str, y: int, m: int, actor_id: str) -> dict:
         raise ConflictError('turn the late-arrival penalty on first')
     if _locked(company_id, y, m):
         raise ConflictError(f'{bs_month_name(y, m)} payroll is locked; penalties can no longer change')
-    start, end = _month(y, m)
+    start, end = _period_of(company_id, y, m, start, end)
     till = min(end, npt_today() - timedelta(days=1))
     if till < start:
         raise ConflictError(f'{bs_month_name(y, m)} has no finished day to calculate yet')
@@ -203,9 +235,11 @@ def calculate_month(company_id: str, y: int, m: int, actor_id: str) -> dict:
     with transaction.atomic():
         run, _ = LatePenaltyRun.objects.for_company(company_id).select_for_update().get_or_create(
             company_id=company_id, bs_year=y, bs_month=m,
-            defaults={'style': style, 'rule': block, 'calculated_till': till, 'calculated_by_id': actor_id})
+            defaults={'style': style, 'rule': block, 'calculated_till': till, 'calculated_by_id': actor_id,
+                      'period_from': start, 'period_to': end})
         LatePenaltyRun.objects.for_company(company_id).filter(pk=run.pk).update(
-            style=style, rule=block, calculated_till=till, calculated_at=Now(), calculated_by_id=actor_id)
+            style=style, rule=block, calculated_till=till, calculated_at=Now(), calculated_by_id=actor_id,
+            period_from=start, period_to=end)
         old = LatePenaltyLine.objects.for_company(company_id).filter(run_id=run.pk)
         sent = {str(e) for e in old.filter(status=Line.SENT).values_list('employee_id', flat=True)}
         kept = {str(r['employee_id']): r for r in old.filter(status=Line.NOT_SENT, override_days__isnull=False)
@@ -230,16 +264,19 @@ def calculate_month(company_id: str, y: int, m: int, actor_id: str) -> dict:
                 override_by_id=k.get('override_by_id'), override_at=k.get('override_at')))
         LatePenaltyLine.objects.bulk_create(made)
         audit('calculate_late_penalty', 'late_penalty_run', actor_id=actor_id, row_id=str(run.pk),
-              after={'bsYear': y, 'bsMonth': m, 'style': style, 'calculatedTill': till.isoformat(), 'lines': len(made),
+              after={'bsYear': y, 'bsMonth': m, 'style': style, 'from': start.isoformat(), 'to': end.isoformat(),
+                     'calculatedTill': till.isoformat(), 'lines': len(made),
                      'withPenalty': sum(1 for x in made if x.calculated_days > 0), 'keptSent': len(sent)})
-    return {'lines': len(made), 'sent': len(sent), 'calculatedTill': till.isoformat()}
+    return {'lines': len(made), 'sent': len(sent), 'calculatedTill': till.isoformat(), 'from': start.isoformat(),
+            'to': end.isoformat()}
 
 
 def calculate(user: AuthUser, body: dict) -> dict:
-    """POST /attendance-tools/penalties/calculate {bsYear, bsMonth}."""
+    """POST /attendance-tools/penalties/calculate {bsYear, bsMonth, from?, to?}: the payroll month the penalty days go
+    to, and the period counted (the BS month unless from and to say otherwise; a recalculation keeps the period)."""
     company_id = _require_hr(user)
-    q = validate(MonthIn, body)
-    return calculate_month(company_id, q['bsYear'], q['bsMonth'], user.id)
+    q = validate(CalculateIn, body)
+    return calculate_month(company_id, q['bsYear'], q['bsMonth'], user.id, q.get('from'), q.get('to'))
 
 
 # ---------------------------------------------------------------- the report
@@ -293,9 +330,11 @@ def _run_out(company_id: str, run: LatePenaltyRun | None) -> dict | None:
     if not run:
         return None
     r = (LatePenaltyRun.objects.for_company(company_id).filter(pk=run.pk)
-         .values('id', 'style', 'rule', 'calculated_till', 'calculated_at', 'sent_at',
+         .values('id', 'style', 'rule', 'calculated_till', 'calculated_at', 'sent_at', 'period_from', 'period_to',
                  calculated_by_name=F('calculated_by__name'), sent_by_name=F('sent_by__name')).get())
+    start, end = _month(run.bs_year, run.bs_month)
     return {'id': str(r['id']), 'style': r['style'], 'styleName': STYLE_NAME[r['style']], 'rule': r['rule'],
+            'from': (r['period_from'] or start).isoformat(), 'to': (r['period_to'] or end).isoformat(),
             'calculatedTill': r['calculated_till'].isoformat(), 'calculatedAt': r['calculated_at'],
             'calculatedBy': r['calculated_by_name'], 'sentAt': r['sent_at'], 'sentBy': r['sent_by_name']}
 
@@ -310,9 +349,13 @@ def _dates(start: date, till: date) -> list[dict]:
 
 def report_for(company_id: str, y: int, m: int, q: dict, manager_employee_id: str | None = None) -> dict:
     run = LatePenaltyRun.objects.for_company(company_id).filter(bs_year=y, bs_month=m).first()
-    start, end = _month(y, m)
+    month_start, month_end = _month(y, m)
+    start = (run.period_from if run and run.period_from else month_start)
+    end = (run.period_to if run and run.period_to else month_end)
     lines = _lines(company_id, run, q, manager_employee_id) if run else []
     return {'run': plain(_run_out(company_id, run)), 'lines': plain(lines),
+            'period': {'from': start.isoformat(), 'to': end.isoformat(), 'monthStart': month_start.isoformat(),
+                       'monthEnd': month_end.isoformat()},
             'dates': _dates(start, run.calculated_till if run else end),
             'totals': {'people': len(lines), 'withPenalty': sum(1 for x in lines if x['penaltyDays'] > 0),
                        'notSent': sum(1 for x in lines if x['status'] != Line.SENT and x['penaltyDays'] > 0),
