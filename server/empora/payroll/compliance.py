@@ -37,6 +37,7 @@ from empora.db.models import (Company, Employee, LeaveLedger, PayrollHold, Payro
                               PayslipLine, SalaryAssignment, SalaryComponent, TaxDeclaration)
 from empora.notifications.service import notify, user_id_for_employee
 
+from . import ssf_presentation
 from .compliance_service import OPENING_AMOUNTS, effective_cit
 from .filters import HoldFilter
 from .numbers import fx, iso
@@ -132,6 +133,8 @@ def annual_summaries(company_id: str, fiscal_year_start: int, employee_ids: list
         for k in OPENING_AMOUNTS:
             o[k] = str(o[k])
     complete_from = bs_month_bounds(fiscal_year_start + 1, 3)['startAd']
+    # The employer's SSF inside gross, as an income head, where the company's payslips show it so (PS-12).
+    shown = ssf_presentation.in_gross(company_id)
     out = []
     with localcontext(ENGINE_CONTEXT):
         for e in emps:
@@ -153,8 +156,12 @@ def annual_summaries(company_id: str, fiscal_year_start: int, employee_ids: list
                     k = _LINE_KEY.get(ln['component_code'])
                     if k:
                         add(k, ln['amount'])
-                    if ln['type'] == PayslipLine.Type.EARNING and ln['component_code'] != 'ROUNDING':
-                        h = heads.get(ln['component_code']) or {'code': ln['component_code'], 'name': ln['name_en'], 'amount': D(0),
+                    er_in_gross = shown and ln['component_code'] == 'SSF_ER' and ln['type'] == PayslipLine.Type.EMPLOYER_CONTRIBUTION
+                    if er_in_gross:
+                        add('gross', ln['amount'])
+                    if (ln['type'] == PayslipLine.Type.EARNING and ln['component_code'] != 'ROUNDING') or er_in_gross:
+                        name = ssf_presentation.EARNING_NAME if er_in_gross else ln['name_en']
+                        h = heads.get(ln['component_code']) or {'code': ln['component_code'], 'name': name, 'amount': D(0),
                                                                 'taxable': taxable_code.get(ln['component_code'], True), 'order': ln['sort_order']}
                         h['amount'] = h['amount'] + D(ln['amount'])
                         heads[ln['component_code']] = h
@@ -342,8 +349,9 @@ def salary_certificate_html(co: dict, s: dict, current: dict | None, issued_on: 
             '<div class="sign"><div>Prepared by</div><div>Authorised signatory</div></div></body></html>')
 
 
-def last_payslip(employee_id: str, published_only: bool = False) -> dict | None:
-    """The latest locked regular payslip (for the salary certificate's current salary)."""
+def last_payslip(employee_id: str, published_only: bool = False, how: str = ssf_presentation.OUTSIDE) -> dict | None:
+    """The latest locked regular payslip (for the salary certificate's current salary), its lines as the payslip shows
+    them (`how`: the company's SSF presentation, PS-12)."""
     qs = locked_payslips().filter(employee_id=employee_id, run__run_type=PayrollRun.RunType.REGULAR)
     if published_only:
         qs = qs.filter(published_at__isnull=False)
@@ -351,9 +359,11 @@ def last_payslip(employee_id: str, published_only: bool = False) -> dict | None:
           .values('id', 'gross', 'net', bs_year=F('run__period__bs_year'), bs_month=F('run__period__bs_month')).first())
     if not ps:
         return None
-    lines = (PayslipLine.objects.filter(payslip_id=ps['id'], type__in=(PayslipLine.Type.EARNING, PayslipLine.Type.DEDUCTION))
-             .exclude(component_code='ROUNDING').order_by('sort_order').values('name_en', 'amount', 'type'))
-    return {'lines': [{'name': ln['name_en'], 'amount': str(ln['amount']), 'type': ln['type']} for ln in lines], 'gross': str(ps['gross']),
+    lines = list(PayslipLine.objects.filter(payslip_id=ps['id'], type__in=PAID_LINE_TYPES).exclude(component_code='ROUNDING')
+                 .order_by('sort_order').values('component_code', 'name_en', 'amount', 'type'))
+    lines, shown = ssf_presentation.present_lines(lines, {'gross': ps['gross'], 'total_deductions': '0', 'employer_statutory': '0'}, how)
+    lines = [ln for ln in lines if ln['type'] in (PayslipLine.Type.EARNING, PayslipLine.Type.DEDUCTION)]
+    return {'lines': [{'name': ln['name_en'], 'amount': str(ln['amount']), 'type': ln['type']} for ln in lines], 'gross': str(shown['gross']),
             'net': str(ps['net']), 'label': f"{BS_MONTH_NAMES_EN[ps['bs_month'] - 1]} {ps['bs_year']}"}
 
 
@@ -661,7 +671,7 @@ def certificate(user: AuthUser, employee: str, query: dict) -> str:
         audit('certificate', 'employee', actor_id=user.id, row_id=employee_id, after={'kind': qy['kind'], 'fiscalYearStart': fy})
     if qy['kind'] == 'tax':
         return tax_certificate_html(co, s, issued_on)
-    last = last_payslip(employee_id, published_only)
+    last = last_payslip(employee_id, published_only, ssf_presentation.mode(company_id))
     current = ({'lines': [{'name': ln['name'], 'amount': ln['amount']} for ln in last['lines'] if ln['type'] == 'earning'], 'gross': last['gross'],
                 'deductions': [{'name': ln['name'], 'amount': ln['amount']} for ln in last['lines'] if ln['type'] == 'deduction'],
                 'net': last['net'], 'asOf': last['label']} if last else None)

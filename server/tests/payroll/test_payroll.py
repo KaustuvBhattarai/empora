@@ -159,6 +159,15 @@ def test_payroll_run_lifecycle_bhadra_2083(w):
     r = get(hr, f'/runs/{run_id}')
     assert sheet.body['totals']['net'] == f"{D(r.body['run']['totals']['net']):.2f}"
     assert sheet.body['totals']['gross'] == f"{D(r.body['run']['totals']['gross']):.2f}"
+    # A company that shows the employer's SSF inside gross, as Rigo does (PS-12): the run's totals and payslip list agree
+    # with the salary sheet and the payslip (Sita: 59,193.55 + SSF Contribution 7,226 = 66,419.55); net is unchanged.
+    set_policy(demo['company_id'], ssfPresentation='in_gross')
+    shown_sheet, shown_run = get(hr, f'/runs/{run_id}/salary-sheet').body, get(hr, f'/runs/{run_id}').body
+    assert shown_sheet['totals']['gross'] == f"{D(shown_run['run']['totals']['gross']):.2f}"
+    assert shown_run['run']['totals']['net'] == r.body['run']['totals']['net']
+    shown_sita = next(x for x in shown_run['payslips'] if x['employee_id'] == demo['sita'])
+    assert shown_sita['gross'] == get(hr, f"/payslips/{sita['id']}").body['payslip']['gross'] == '66419.55'
+    set_policy(demo['company_id'], ssfPresentation='employer_outside')
     csv = get(hr, f'/runs/{run_id}/salary-sheet', {'format': 'csv'})
     assert 'salary-sheet-2083-05-draft.csv' in csv.headers['Content-Disposition']
     lines = csv.text.lstrip('﻿').split('\r\n')

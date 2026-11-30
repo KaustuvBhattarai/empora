@@ -5,17 +5,25 @@ the employer's 20% as an employer contribution outside gross and deducts the emp
 taxable pay and TDS; only the presentation differs.
 
 `payroll.policy.ssfPresentation`: 'in_gross' (Rigo's; HKU's choice) or 'employer_outside' (the default, so the
-payslip's gross matches the gross every report reads). Only what is shown changes:
-the stored payslip and its lines stay as calculated, so the SSF sheet, the fund reports, the annual summaries and the
-tax figures are the same either way. The payslip, its printable page and the salary sheet follow the setting.
+payslip's gross matches the gross stored). Only what is shown changes: the stored payslip, its lines and the run's
+signed totals stay as calculated, so the SSF sheet, the fund reports and the tax figures are the same either way.
+
+What follows the setting, so every figure agrees with the payslip, as in Rigo: the payslip, its printable page, the salary
+sheet, and the reports and lists that show gross (run totals and payslip lists, My payslips, cost-centre totals, the
+dashboard and insights cost, the group pay figures, the annual tax statement's monthly gross, the salary certificate and
+the month-on-month review). In those, gross and deductions include the employer's SSF and employer contributions
+exclude it; net and total cost are unchanged.
 """
 from __future__ import annotations
 
-from decimal import localcontext
+from decimal import Decimal, localcontext
 
+from django.db.models import DecimalField, OuterRef, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
 from engines.payroll.numeric import ENGINE_CONTEXT, D, to_fixed
 
 from empora.core.settings_store import get_setting
+from empora.db.models import PayslipLine
 
 IN_GROSS, OUTSIDE = 'in_gross', 'employer_outside'
 MODES = (IN_GROSS, OUTSIDE)
@@ -93,3 +101,93 @@ def present_sheet(sheet: dict, how: str) -> dict:
             r['employerTotal'] = to_fixed(D(r['employerTotal']) - er, 2)
         sheet['ssfPresentation'] = IN_GROSS
     return sheet
+
+
+# ---------------------------------------------------------------- reports and lists
+
+MONEY = DecimalField(max_digits=16, decimal_places=2)
+
+
+def in_gross(company_id: str) -> bool:
+    return mode(company_id) == IN_GROSS
+
+
+def _er_lines(company_id: str):
+    return PayslipLine.objects.for_company(company_id).filter(component_code='SSF_ER', type='employer_contribution')
+
+
+def er_by_payslip(company_id: str, payslip_ids) -> dict[str, Decimal]:
+    """{payslip id: the employer's SSF on it}, for payslips that have some."""
+    rows = (_er_lines(company_id).filter(payslip_id__in=list(payslip_ids)).order_by().values('payslip_id')
+            .annotate(s=Sum('amount')).values_list('payslip_id', 's'))
+    return {str(pid): s for pid, s in rows if s}
+
+
+def er_of_run(company_id: str, run_id) -> Decimal:
+    return _er_lines(company_id).filter(payslip__run_id=run_id).aggregate(s=Sum('amount'))['s'] or Decimal(0)
+
+
+def er_by_month(company_id: str, payslips) -> dict[tuple[int, int], Decimal]:
+    """{(BS year, BS month): the employer's SSF} over a Payslip queryset of the company."""
+    rows = (_er_lines(company_id).filter(payslip__in=payslips.values('id')).order_by()
+            .values('payslip__run__period__bs_year', 'payslip__run__period__bs_month').annotate(s=Sum('amount'))
+            .values_list('payslip__run__period__bs_year', 'payslip__run__period__bs_month', 's'))
+    return {(y, m): s for y, m, s in rows}
+
+
+def er_expr(company_id: str):
+    """A per-payslip expression (for a Payslip queryset): the employer's SSF on it, 0 when none. Sum(er_expr(...))
+    totals it over a grouped payslip query."""
+    sub = _er_lines(company_id).filter(payslip_id=OuterRef('pk')).order_by().values('payslip_id').annotate(s=Sum('amount')).values('s')
+    return Coalesce(Subquery(sub, output_field=MONEY), Value(Decimal(0)), output_field=MONEY)
+
+
+def shift(row: dict, er, *, gross='gross', deductions='total_deductions', employer='employer_statutory') -> dict:
+    """Moves `er` (the employer's SSF) into gross and deductions and out of employer contributions, keeping each value's
+    type (Decimal, text or float). Keys missing from the row are left alone."""
+    if not er:
+        return row
+
+    def move(k, sign):
+        if k in row and row[k] is not None:
+            v = row[k]
+            if isinstance(v, str):
+                row[k] = to_fixed(D(v) + sign * D(er), 2)
+            elif isinstance(v, float):
+                row[k] = v + sign * float(er)
+            else:
+                row[k] = v + sign * Decimal(er)
+    move(gross, 1)
+    move(deductions, 1)
+    move(employer, -1)
+    return row
+
+
+def present_rows(company_id: str, rows: list[dict], *, id_key: str = 'id', **keys) -> list[dict]:
+    """Payslip rows (gross, total_deductions, employer_statutory) as shown for the company."""
+    if rows and in_gross(company_id):
+        er = er_by_payslip(company_id, [r[id_key] for r in rows])
+        for r in rows:
+            shift(r, er.get(str(r[id_key])), **keys)
+    return rows
+
+
+def _shift_totals(totals, er):
+    return shift(dict(totals), er, deductions='totalDeductions', employer='employerStatutory') if totals else totals
+
+
+def present_run_totals(company_id: str, run: dict) -> dict | None:
+    """The run's totals as shown (a copy: the stored totals are what the approval signed)."""
+    if not run.get('totals') or not in_gross(company_id):
+        return run.get('totals')
+    return _shift_totals(run['totals'], er_of_run(company_id, run['id']))
+
+
+def present_runs(company_id: str, runs: list[dict]) -> list[dict]:
+    """A list of runs (each with id and totals) with their totals as shown."""
+    if not runs or not in_gross(company_id):
+        return runs
+    er = dict(_er_lines(company_id).filter(payslip__run_id__in=[r['id'] for r in runs]).order_by()
+              .values('payslip__run_id').annotate(s=Sum('amount')).values_list('payslip__run_id', 's'))
+    er = {str(k): v for k, v in er.items()}
+    return [{**r, 'totals': _shift_totals(r.get('totals'), er.get(str(r['id'])))} for r in runs]

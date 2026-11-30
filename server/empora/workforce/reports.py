@@ -56,6 +56,7 @@ def cost_centre_totals(user: AuthUser, query: dict) -> dict:
 
     from empora.core.validation import parse_uuid
     from empora.db.models import PayrollRun, Payslip, PayslipLine
+    from empora.payroll import ssf_presentation
     from empora.payroll.services import _cid, require_payroll
     require_payroll(user)
     company_id = _cid(user)
@@ -69,6 +70,8 @@ def cost_centre_totals(user: AuthUser, query: dict) -> dict:
         raise NotFoundError('payroll run not found')
     slips = list(Payslip.objects.for_company(company_id).filter(run_id=run['id'])
                  .values('id', 'gross', 'net', 'employer_statutory', 'inputs_snapshot__placement', 'inputs_snapshot__allowances'))
+    # Gross as the payslips show it: with the employer's SSF inside gross where the company shows it so (PS-12).
+    ssf_presentation.present_rows(company_id, slips)
     ot = dict(PayslipLine.objects.for_company(company_id).filter(payslip_id__in=[s['id'] for s in slips], component_code='OT')
               .values_list('payslip_id', 'amount'))
     zero = Decimal('0')

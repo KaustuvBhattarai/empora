@@ -726,7 +726,8 @@ def list_runs(user: AuthUser) -> dict:
     cid = _cid(user)
     r = (svc.runs(cid).order_by('-created_at')
          .values(*RUN_LIST_FIELDS, 'preflight', bs_year=F('period__bs_year'), bs_month=F('period__bs_month')))
-    return {'runs': period_order.with_states(cid, [strs(x_, 'id', 'period_id', 'maker_id', 'checker_id') for x_ in r])}
+    runs = ssf_presentation.present_runs(cid, [strs(x_, 'id', 'period_id', 'maker_id', 'checker_id') for x_ in r])
+    return {'runs': period_order.with_states(cid, runs)}
 
 
 def run_pay_events(user: AuthUser, id_: str) -> dict:
@@ -825,11 +826,12 @@ def run_detail(user: AuthUser, id_: str) -> dict:
     cid = _cid(user)
     run = svc.get_run(cid, parse_uuid(id_))
     p = svc.get_period(cid, run['period_id'])
-    slips = run_payslips(run['id'])
+    # Gross, deductions and employer contributions as the payslips show them (PS-12).
+    slips = ssf_presentation.present_rows(cid, run_payslips(run['id']))
     total = ((run.get('preflight') or {}).get('info') or {}).get('employees')
     state = period_order.run_state(run, saved=len(slips), total=total if isinstance(total, int) else None,
                                    published=sum(1 for x_ in slips if x_['published_at']))
-    return {'run': {**run, 'state': state}, 'period': p, 'payslips': slips,
+    return {'run': {**run, 'state': state, 'totals': ssf_presentation.present_run_totals(cid, run)}, 'period': p, 'payslips': slips,
             'changedSinceCalculation': [] if run['locked_at'] else pay_events.changed_since_compute(cid, run)}
 
 
@@ -1202,7 +1204,7 @@ def list_payslips(user: AuthUser, query: dict) -> dict:
          .values('id', 'run_id', 'paid_days', 'lop_days', 'ot_hours', 'gross', 'tds', 'total_deductions', 'net', 'published_at',
                  run_type=F('run__run_type'), bs_year=F('run__period__bs_year'), bs_month=F('run__period__bs_month'),
                  locked_at=F('run__locked_at')))
-    return {'payslips': [strs(s, 'id', 'run_id') for s in r]}
+    return {'payslips': ssf_presentation.present_rows(_cid(user), [strs(s, 'id', 'run_id') for s in r])}
 
 
 PAYSLIP_FIELDS = ('id', 'run_id', 'employee_id', 'inputs_snapshot', 'rule_version_ids', 'bs_days_in_month', 'paid_days', 'lop_days',

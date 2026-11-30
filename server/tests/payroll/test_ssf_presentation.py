@@ -9,7 +9,7 @@ from decimal import Decimal as D
 import pytest
 from django.test import Client
 
-from .helpers import attendance_for, get, line, master_data, one, post, set_policy
+from .helpers import attendance_for, execute, get, line, master_data, one, post, set_policy
 
 
 @pytest.fixture
@@ -92,3 +92,28 @@ def test_the_setting_takes_only_the_two_choices(calculated, login_as):
     assert put({'ssfPresentation': 'employer_outside'}).status_code == 200
     v = one("SELECT value FROM company_setting WHERE company_id = %s AND key = 'payroll.policy'", [calculated['company_id']])['value']
     assert v['ssfPresentation'] == 'employer_outside'
+
+
+def test_reports_and_lists_follow_the_payslip(calculated, demo):
+    from empora.dashboard.services import _last_run
+    from empora.payroll.compliance import annual_summaries, last_payslip
+    from empora.payroll.ssf_presentation import IN_GROSS
+    hr, ps, cid = calculated['hr'], calculated['ps'], calculated['company_id']
+    shown = D(get(hr, f"/payslips/{ps['id']}").body['payslip']['gross'])
+    er = shown - ps['gross']
+    assert er == D('8000.00')
+    run = next(r for r in get(hr, '/runs').body['runs'] if r['id'] == calculated['run'])
+    assert D(run['totals']['gross']) == shown and D(run['totals']['net']) == ps['net']
+    listed = get(hr, '/payslips', {'employeeId': demo['sita']}).body['payslips'][0]
+    assert D(listed['gross']) == shown and D(listed['total_deductions']) == ps['total_deductions'] + er
+    assert D(_last_run(cid)['gross']) == shown
+    # The stored run totals (what the approval signs) are untouched.
+    stored = one('SELECT totals FROM payroll_run WHERE id = %s', [calculated['run']])['totals']
+    assert D(stored['gross']) == ps['gross']
+    # Locked: the annual statement's month and the salary certificate show the same gross, with SSF Contribution as
+    # an income head.
+    execute("UPDATE payroll_run SET status = 'locked', locked_at = now() WHERE id = %s", [calculated['run']])
+    s = annual_summaries(cid, 2083, [demo['sita']])[0]
+    assert D(s['months'][0]['gross']) == shown and D(s['totals']['gross']) == shown
+    assert any(h['name'] == 'SSF Contribution' and D(h['amount']) == er for h in s['incomeHeads'])
+    assert D(last_payslip(demo['sita'], how=IN_GROSS)['gross']) == shown
