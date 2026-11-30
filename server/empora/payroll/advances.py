@@ -43,6 +43,8 @@ ADVANCE_KINDS = (LoanScheme.Kind.ADVANCE, LoanScheme.Kind.GENERAL_ADVANCE)
 # Rigo's form for a company that has not saved one: 6 repayment months, the start put off by up to 2 months, service
 # from the date of joining, requests switched on, no category allowed yet (so nobody can request until HR sets a %).
 DEFAULT_SCHEME_CODE = 'SALA'
+# A company without its advance head (SALA or ADVAN) refuses an advance with this, never a server error.
+NO_HEAD = 'Set up the advance head first'
 
 
 class CategoryIn(serializers.Serializer):
@@ -92,6 +94,7 @@ def get_rule(user: AuthUser) -> dict:
     """GET /payroll/advance-rule: the rule, with the advance heads, income heads and statuses to choose from."""
     _require(user)
     cid = company_id_of(user)
+    loan_service.ensure_loan_defaults(cid, user.id)
     schemes = list(LoanScheme.objects.for_company(cid).filter(kind__in=ADVANCE_KINDS).order_by('sort_order', 'name')
                    .values('id', 'code', 'name', 'active'))
     heads = list(SalaryComponent.objects.for_company(cid).filter(type=SalaryComponent.Type.EARNING, active=True)
@@ -111,6 +114,8 @@ def put_rule(user: AuthUser, body: dict) -> dict:
     cid = company_id_of(user)
     if b['schemeId'] and not LoanScheme.objects.for_company(cid).filter(pk=b['schemeId'], kind__in=ADVANCE_KINDS).exists():
         raise BadRequestError('choose an advance head (Advance or General Advance)')
+    if b['requestsEnabled'] and not b['schemeId'] and not LoanScheme.objects.for_company(cid).filter(kind__in=ADVANCE_KINDS).exists():
+        raise ConflictError(NO_HEAD)
     if b['requestsEnabled'] and not b['schemeId']:
         raise BadRequestError('choose the advance head the advance is recovered on')
     codes = list(dict.fromkeys(b['baseCodes']))
@@ -193,8 +198,11 @@ def eligibility(cid: str, eid: str, today: date | None = None) -> dict:
     if not rule['requestsEnabled']:
         out['reason'] = 'Advance requests are switched off.'
         return out
-    if not scheme or not scheme['active']:
-        out['reason'] = 'Salary advances are not available: no advance head is set up.'
+    if not scheme:
+        out['reason'] = NO_HEAD
+        return out
+    if not scheme['active']:
+        out['reason'] = 'Salary advances are not available: the advance head is switched off.'
         return out
     emp = Employee.objects.for_company(cid).filter(pk=eid).values('join_date', 'status').first()
     if not emp or emp['status'] != Employee.Status.ACTIVE:
@@ -263,6 +271,7 @@ def _me(user: AuthUser) -> tuple[str, str]:
 def my_requests(user: AuthUser) -> dict:
     """GET /me/advance-requests: what the employee may request, and their requests."""
     cid, eid = _me(user)
+    loan_service.ensure_loan_defaults(cid, user.id)
     rows = AdvanceRequest.objects.for_company(cid).filter(employee_id=eid).order_by('-created_at').values(*ROW_FIELDS)[:100]
     return {'eligibility': eligibility(cid, eid), 'requests': [_row(r) for r in rows]}
 
@@ -321,7 +330,9 @@ def decided(object_id: str, state: str, ctx) -> None:
         if r.created_by_id and actor == str(r.created_by_id):
             raise ForbiddenError('someone else must approve your own advance')
         scheme = LoanScheme.objects.for_company(cid).filter(pk=r.scheme_id).values('id', 'code', 'name', 'kind', 'active').first()
-        if not scheme or not scheme['active']:
+        if not scheme:
+            raise ConflictError(NO_HEAD)
+        if not scheme['active']:
             raise ConflictError('the advance head is switched off; switch it on to approve the advance')
         p = loan_service._plan({'principal': str(r.amount), 'installments': r.installments, 'startBsYear': r.start_bs_year,
                                 'startBsMonth': r.start_bs_month, 'scheduleMode': 'fixed'})

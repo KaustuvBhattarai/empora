@@ -9,7 +9,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
 from rest_framework.response import Response
 
-from . import loans, voucher
+from . import loans, sst_split as sst, voucher
 from .api import AUTH, JSON, PAYROLL, _body, _created, _query, report_format
 from .responses import csv_download
 
@@ -112,6 +112,18 @@ def gl_account(request, id):
     if request.method == 'DELETE':
         return Response(voucher.delete_account(request.user, id))
     return Response(voucher.update_account(request.user, id, _body(request)))
+
+
+@extend_schema(methods=['GET'], responses=dict)
+@extend_schema(methods=['POST'], request=None, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def sst_split(request):
+    """SST on its own payslip line (PR-2): whether it is, and the payroll admin's opt-in (idempotent, audited)."""
+    if request.method == 'POST':
+        return Response(sst.enable_sst_split(request.user))
+    return Response(sst.sst_split(request.user))
 
 
 @extend_schema(request=None, responses=dict)

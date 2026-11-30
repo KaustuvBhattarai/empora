@@ -1,9 +1,9 @@
 """
 Per-head pay on the employee record (docs/rigo-parity/08-payroll-setup.md PS-8), as Rigo's Pay & Benefits.
 
-* pay_change_reason: a company's event reasons for a pay change, seeded for every company with Rigo's 15 at HKU, in
-  Rigo's order: Confirmation, Renewal, Promotion, Other, Re-Appointment, Salary Revised, Remanaged, Contract renewal,
-  Appointment, Transfer, Assignment, Annual Increment, Increment, Inter Dept Transfer, Extension.
+* pay_change_reason: a company's event reasons for a pay change. None is written here: a company gets Rigo's 15
+  at HKU (payroll/pay_heads.py REASONS) when it is created (payroll/seeds.py), or, for a company that has none yet,
+  the first time pay changes are opened (pay_heads.ensure_pay_change_defaults, audited).
 * salary_assignment (and its append-only history) gains the reason and note of the change that put it in force, and
   the heads disabled from its start (a disabled head is paid nothing from then on and is listed as Disabled).
 * salary_assignment_line: a head given to one person outside their salary structure (Rigo's Assign Income and
@@ -17,14 +17,7 @@ import django.db.models.deletion
 import django.db.models.functions.datetime
 from django.db import migrations, models
 
-REASONS = ("(VALUES ('CONFIRMATION', 'Confirmation', 1), ('RENEWAL', 'Renewal', 2), ('PROMOTION', 'Promotion', 3), "
-           "('OTHER', 'Other', 4), ('RE_APPOINTMENT', 'Re-Appointment', 5), ('SALARY_REVISED', 'Salary Revised', 6), "
-           "('REMANAGED', 'Remanaged', 7), ('CONTRACT_RENEWAL', 'Contract renewal', 8), ('APPOINTMENT', 'Appointment', 9), "
-           "('TRANSFER', 'Transfer', 10), ('ASSIGNMENT', 'Assignment', 11), ('ANNUAL_INCREMENT', 'Annual Increment', 12), "
-           "('INCREMENT', 'Increment', 13), ('INTER_DEPT_TRANSFER', 'Inter Dept Transfer', 14), ('EXTENSION', 'Extension', 15)) "
-           "AS r(code, name, sort)")
-
-FORWARD = f"""
+FORWARD = """
 CREATE TABLE public.pay_change_reason (
     id uuid DEFAULT uuidv7() NOT NULL,
     company_id uuid NOT NULL,
@@ -34,7 +27,7 @@ CREATE TABLE public.pay_change_reason (
     active boolean DEFAULT true NOT NULL,
     CONSTRAINT pay_change_reason_pkey PRIMARY KEY (id),
     CONSTRAINT pay_change_reason_company_code_key UNIQUE (company_id, code),
-    CONSTRAINT pay_change_reason_code_check CHECK ((code ~ '^[A-Z][A-Z0-9_]{{1,40}}$'::text)),
+    CONSTRAINT pay_change_reason_code_check CHECK ((code ~ '^[A-Z][A-Z0-9_]{1,40}$'::text)),
     CONSTRAINT pay_change_reason_name_check CHECK ((length(btrim(name)) >= 1)),
     CONSTRAINT pay_change_reason_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.company(id)
 );
@@ -42,11 +35,11 @@ CREATE TABLE public.pay_change_reason (
 ALTER TABLE public.salary_assignment
     ADD COLUMN reason_code text,
     ADD COLUMN note text,
-    ADD COLUMN disabled_codes text[] DEFAULT '{{}}'::text[] NOT NULL;
+    ADD COLUMN disabled_codes text[] DEFAULT '{}'::text[] NOT NULL;
 ALTER TABLE public.salary_assignment_history
     ADD COLUMN reason_code text,
     ADD COLUMN note text,
-    ADD COLUMN disabled_codes text[] DEFAULT '{{}}'::text[] NOT NULL;
+    ADD COLUMN disabled_codes text[] DEFAULT '{}'::text[] NOT NULL;
 
 CREATE TABLE public.salary_assignment_line (
     id uuid DEFAULT uuidv7() NOT NULL,
@@ -71,10 +64,6 @@ CREATE TABLE public.salary_assignment_line (
     CONSTRAINT salary_assignment_line_created_by_fkey FOREIGN KEY (created_by) REFERENCES public.app_user(id)
 );
 CREATE INDEX salary_assignment_line_employee_idx ON public.salary_assignment_line USING btree (employee_id, code);
-
-INSERT INTO public.pay_change_reason (company_id, code, name, sort_order)
-SELECT c.id, r.code, r.name, r.sort FROM public.company c CROSS JOIN {REASONS}
-ON CONFLICT (company_id, code) DO NOTHING;
 """
 
 REVERSE = """

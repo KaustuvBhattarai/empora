@@ -7,22 +7,18 @@ Loan and advance schemes (docs/rigo-parity/08-payroll-setup.md PS-10), as Rigo's
   taken on, how it is repaid (a fixed monthly amount, or month-wise amounts in loan_schedule), what was recovered
   before Empora (the opening balance loaded from Rigo) and Rigo's free-text "Loan account".
 * loan_schedule: the months and amounts of a month-wise plan.
-* Every company gets Rigo's three heads at HKU, with Rigo's names and short names: Salary Advance Deduction (SALA,
-  Advance), Own Your Vehicle Scheme (OYVS, Loan Repayment) and Advance (ADVAN, General Advance), each with its
-  deduction component (not taxable). A company that already has a component of that code keeps it; the scheme is
-  added only when that component is a deduction.
+* No company's data is written here. A company gets Rigo's three heads at HKU (Salary Advance Deduction SALA,
+  Own Your Vehicle Scheme OYVS, Advance ADVAN, each with its deduction component) when it is created
+  (payroll/seeds.py), or, for a company that has no head yet, the first time loans or advances are opened
+  (payroll/loans.py ensure_loan_defaults, audited).
 
-Add-only: existing loans keep no scheme and are recovered as before. Reversible (the seeded components are removed
-only where no payslip line or structure uses them).
+Add-only: existing loans keep no scheme and are recovered as before. Reversible.
 """
 import django.db.models.deletion
 import django.db.models.functions.datetime
 from django.db import migrations, models
 
-SCHEMES = "(VALUES ('SALA', 'Salary Advance Deduction', 'advance', 281), ('OYVS', 'Own Your Vehicle Scheme', 'loan', 282), " \
-          "('ADVAN', 'Advance', 'general_advance', 283)) AS s(code, name, kind, sort)"
-
-FORWARD = f"""
+FORWARD = """
 CREATE TABLE public.loan_scheme (
     id uuid DEFAULT uuidv7() NOT NULL,
     company_id uuid NOT NULL,
@@ -35,7 +31,7 @@ CREATE TABLE public.loan_scheme (
     CONSTRAINT loan_scheme_pkey PRIMARY KEY (id),
     CONSTRAINT loan_scheme_company_code_key UNIQUE (company_id, code),
     CONSTRAINT loan_scheme_kind_check CHECK ((kind = ANY (ARRAY['advance'::text, 'loan'::text, 'general_advance'::text]))),
-    CONSTRAINT loan_scheme_code_check CHECK ((code ~ '^[A-Z][A-Z0-9_]{{1,30}}$'::text)),
+    CONSTRAINT loan_scheme_code_check CHECK ((code ~ '^[A-Z][A-Z0-9_]{1,30}$'::text)),
     CONSTRAINT loan_scheme_name_check CHECK ((length(btrim(name)) >= 1)),
     CONSTRAINT loan_scheme_company_id_fkey FOREIGN KEY (company_id) REFERENCES public.company(id),
     CONSTRAINT loan_scheme_component_fkey FOREIGN KEY (company_id, code) REFERENCES public.salary_component(company_id, code)
@@ -65,21 +61,9 @@ CREATE TABLE public.loan_schedule (
     CONSTRAINT loan_schedule_amount_check CHECK ((amount >= (0)::numeric)),
     CONSTRAINT loan_schedule_loan_id_fkey FOREIGN KEY (loan_id) REFERENCES public.loan(id) ON DELETE CASCADE
 );
-
-INSERT INTO public.salary_component (company_id, code, name_en, type, depends_on_payment_days, taxable, statutory, rounding,
-                                     sort_order, active)
-SELECT c.id, s.code, s.name, 'deduction', false, false, false, 'paisa', s.sort, true
-  FROM public.company c CROSS JOIN {SCHEMES}
-ON CONFLICT (company_id, code) DO NOTHING;
-INSERT INTO public.loan_scheme (company_id, code, name, kind, sort_order)
-SELECT c.id, s.code, s.name, s.kind, s.sort
-  FROM public.company c CROSS JOIN {SCHEMES}
- WHERE EXISTS (SELECT 1 FROM public.salary_component sc
-                WHERE sc.company_id = c.id AND sc.code = s.code AND sc.type = 'deduction')
-ON CONFLICT (company_id, code) DO NOTHING;
 """
 
-REVERSE = f"""
+REVERSE = """
 DROP TABLE public.loan_schedule;
 ALTER TABLE public.loan DROP CONSTRAINT loan_opening_repaid_check, DROP CONSTRAINT loan_schedule_mode_check,
     DROP CONSTRAINT loan_scheme_id_fkey;
@@ -87,13 +71,6 @@ DROP INDEX public.loan_scheme_idx;
 ALTER TABLE public.loan DROP COLUMN account_ref, DROP COLUMN opening_repaid, DROP COLUMN schedule_mode, DROP COLUMN taken_on,
     DROP COLUMN scheme_id;
 DROP TABLE public.loan_scheme;
-DELETE FROM public.salary_component sc USING {SCHEMES}
- WHERE sc.code = s.code AND sc.name_en = s.name AND sc.type = 'deduction'
-   AND NOT EXISTS (SELECT 1 FROM public.payslip_line pl JOIN public.payslip p ON p.id = pl.payslip_id
-                     JOIN public.employee e ON e.id = p.employee_id
-                    WHERE e.company_id = sc.company_id AND pl.component_code = sc.code)
-   AND NOT EXISTS (SELECT 1 FROM public.salary_structure_version v JOIN public.salary_structure st ON st.id = v.structure_id
-                    WHERE st.company_id = sc.company_id AND v.components @> jsonb_build_array(jsonb_build_object('code', sc.code)));
 """
 
 

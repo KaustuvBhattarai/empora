@@ -19,7 +19,7 @@ import re
 from datetime import date, timedelta
 from decimal import localcontext
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.backends.postgresql.psycopg_any import DateRange
 from rest_framework import serializers
 
@@ -67,6 +67,24 @@ def seed_pay_change_reasons(company_id: str) -> dict[str, int]:
     new = [PayChangeReason(company_id=company_id, code=c, name=n, sort_order=i) for i, (c, n) in enumerate(REASONS, 1) if c not in have]
     PayChangeReason.objects.bulk_create(new, ignore_conflicts=True)
     return {'reasons': len(new)}
+
+
+def ensure_pay_change_defaults(company_id: str, actor_id: str | None = None) -> dict[str, int]:
+    """A company with no pay change reason yet (one created before PS-8) gets Rigo's 15 on first use, as a new company
+    gets them when it is created (payroll/seeds.py). Idempotent and audited; a company with any reason keeps its list."""
+    cid = str(company_id)
+    if PayChangeReason.objects.for_company(cid).exists():
+        return {'reasons': 0}
+    with transaction.atomic():
+        with connection.cursor() as cur:
+            cur.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', [f'pay-change-defaults:{cid}'])
+        if PayChangeReason.objects.for_company(cid).exists():
+            return {'reasons': 0}
+        out = seed_pay_change_reasons(cid)
+        if out['reasons']:
+            audit('seed_defaults', 'pay_change_reason', actor_id=actor_id, row_id=cid,
+                  after={'reasons': [code for code, _ in REASONS], 'added': out['reasons']})
+    return out
 
 
 # ---------------------------------------------------------------- months and the timeline
@@ -230,6 +248,7 @@ def employee_pay(user: AuthUser, employee_id: str) -> dict:
                   for c in sorted(comps.values(), key=lambda c: (c['sort_order'], c['code']))
                   if c['active'] and c['type'] in LINE_TYPES and c['code'] not in taken and c['code'] not in BUILTIN and c['code'] not in ONE_TIME
                   and c['code'] not in HIDDEN]
+    ensure_pay_change_defaults(cid, user.id)
     reasons = list(PayChangeReason.objects.for_company(cid).filter(active=True).order_by('sort_order', 'name').values('code', 'name'))
     return {'employee': {'id': eid, 'empCode': emp['emp_code'], 'name': emp['name_en']},
             'assignment': None if not cur else {

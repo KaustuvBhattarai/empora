@@ -106,6 +106,16 @@ RULES = [
 REVERSIBLE = frozenset({'ARREARS'})
 
 
+def component_row(company_id: str, c: dict) -> SalaryComponent:
+    """The salary component a company gets for one of the engine's default heads (unsaved)."""
+    return SalaryComponent(company_id=company_id, code=c['code'], name_en=c['nameEn'], name_ne=c.get('nameNe'), type=c['type'],
+                           formula=c.get('formula'), condition=c.get('condition'), depends_on_payment_days=c['dependsOnPaymentDays'],
+                           taxable=c['taxable'], statutory=bool(c.get('statutory', False)), rounding=c['rounding'],
+                           sort_order=c['sortOrder'], allow_negative=c['code'] in REVERSIBLE,
+                           tax_treatment='one_time' if c['code'] in ONE_OFF else 'regular',
+                           prorate_service=c['dependsOnPaymentDays'])
+
+
 def seed_payroll_defaults(company_id: str) -> dict[str, int]:
     """The shipped rule versions are part of the release (reviewed with the code), so they are stored approved, source
     'seed'. A version that already exists for the same rule and start date is left as it is (approved or not)."""
@@ -118,13 +128,7 @@ def seed_payroll_defaults(company_id: str) -> dict[str, int]:
                       'approval_source': RuleVersion.ApprovalSource.SEED, 'approval_note': 'Shipped with the release'})
         rules += created
     have = set(SalaryComponent.objects.for_company(company_id).values_list('code', flat=True))
-    missing = [SalaryComponent(company_id=company_id, code=c['code'], name_en=c['nameEn'], name_ne=c.get('nameNe'), type=c['type'],
-                               formula=c.get('formula'), condition=c.get('condition'), depends_on_payment_days=c['dependsOnPaymentDays'],
-                               taxable=c['taxable'], statutory=bool(c.get('statutory', False)), rounding=c['rounding'],
-                               sort_order=c['sortOrder'], allow_negative=c['code'] in REVERSIBLE,
-                               tax_treatment='one_time' if c['code'] in ONE_OFF else 'regular',
-                               prorate_service=c['dependsOnPaymentDays'])
-               for c in (*DEFAULT_COMPONENTS, SST_COMPONENT) if c['code'] not in have]
+    missing = [component_row(company_id, c) for c in (*DEFAULT_COMPONENTS, SST_COMPONENT) if c['code'] not in have]
     SalaryComponent.objects.bulk_create(missing, ignore_conflicts=True)
     structures = 0
     with transaction.atomic():
@@ -145,13 +149,6 @@ def _seed_loan_schemes(company_id):
     """Rigo's loan and advance heads (empora/payroll/loans.py, PS-10)."""
     from .loans import seed_loan_schemes
     return seed_loan_schemes(company_id)
-
-
-@company_seeder('voucher', order=12)
-def _seed_voucher(company_id):
-    """Rigo's voucher setting: its accounts and associations (empora/payroll/voucher.py, PS-11)."""
-    from .voucher import seed_rigo_voucher
-    return seed_rigo_voucher(company_id)
 
 
 @company_seeder('pay_change_reasons', order=13)

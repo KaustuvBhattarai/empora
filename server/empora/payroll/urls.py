@@ -60,6 +60,7 @@ urlpatterns = [
     path(P + 'loan-schemes/<str:id>', g.loan_scheme, name='api_loan_scheme'),
     path(P + 'gl-accounts', g.gl_accounts, name='api_gl_accounts'),
     path(P + 'gl-accounts/rigo', g.gl_rigo_setting, name='api_gl_rigo_setting'),
+    path(P + 'sst-split', g.sst_split, name='api_sst_split'),
     path(P + 'gl-accounts/<str:id>', g.gl_account, name='api_gl_account'),
     path(P + 'gl-mappings', g.gl_mappings, name='api_gl_mappings'),
     path(P + 'employee-ledger-codes', g.employee_ledger_codes, name='api_employee_ledger_codes'),

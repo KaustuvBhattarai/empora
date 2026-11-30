@@ -7,12 +7,23 @@ amount has no account.
 """
 from __future__ import annotations
 
+import pytest
+
 from engines.payroll.numeric import D
 
 from .helpers import attendance_for, delete, execute, get, one, patch, post, put
 from .test_payroll_exceptions import P5, computed, period, regular, w  # noqa: F401  (w is the fixture)
 
 Q5 = {'bsYear': P5[0], 'bsMonth': P5[1]}
+
+
+@pytest.fixture(autouse=True)
+def rigo_setting(w):
+    # Hulas's setting is company-specific: no company is given it (0111 writes none, a new company starts without
+    # accounts). HR loads it, as the lead does for HKU.
+    assert get(w['hr'], '/gl-accounts').body['accounts'] == []
+    r = post(w['hr'], '/gl-accounts/rigo')
+    assert r.status == 200 and r.body['accounts'] == 8, r
 
 
 def advance(w, code='SALA', principal='8000.00', installments=4):

@@ -378,6 +378,7 @@ def list_batches(user: AuthUser) -> dict:
              for c in sorted(pay_heads._components(cid).values(), key=lambda c: (c['sort_order'], c['code']))
              if c['active'] and not c['formula'] and c['type'] in pay_heads.LINE_TYPES and c['code'] not in pay_heads.HIDDEN
              and c['code'] not in pay_heads.ONE_TIME]
+    pay_heads.ensure_pay_change_defaults(cid, user.id)
     reasons = list(PayChangeReason.objects.for_company(cid).filter(active=True).order_by('sort_order', 'name').values('code', 'name'))
     return {'batches': batch_list(cid), 'heads': heads, 'reasons': reasons}
 

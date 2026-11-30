@@ -24,7 +24,7 @@ import re
 from collections import defaultdict
 from decimal import ROUND_CEILING, localcontext
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import F, OuterRef, Subquery
 from rest_framework import serializers
 
@@ -101,6 +101,30 @@ def seed_loan_schemes(company_id: str) -> dict[str, int]:
     return {'schemes': added}
 
 
+def _lock(key: str) -> None:
+    """Serialise two first uses of the same company (inside the caller's transaction)."""
+    with connection.cursor() as cur:
+        cur.execute('SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))', [key])
+
+
+def ensure_loan_defaults(company_id: str, actor_id: str | None = None) -> dict[str, int]:
+    """A company with no loan or advance head yet (one created before PS-10) gets Rigo's three on first use, as a new
+    company gets them when it is created (payroll/seeds.py). Idempotent and audited; a company that has any head keeps
+    what it has, so a head HR removed or renamed is never put back. One indexed read when there is nothing to do."""
+    cid = str(company_id)
+    if LoanScheme.objects.for_company(cid).exists():
+        return {'schemes': 0}
+    with transaction.atomic():
+        _lock(f'loan-defaults:{cid}')
+        if LoanScheme.objects.for_company(cid).exists():
+            return {'schemes': 0}
+        out = seed_loan_schemes(cid)
+        if out['schemes']:
+            audit('seed_defaults', 'loan_scheme', actor_id=actor_id, row_id=cid,
+                  after={'schemes': [code for code, *_ in RIGO_SCHEMES], 'added': out['schemes']})
+    return out
+
+
 SCHEME_FIELDS = ('id', 'code', 'name', 'kind', 'active', 'sort_order')
 
 
@@ -111,6 +135,7 @@ def _scheme_row(s: dict) -> dict:
 
 def list_schemes(user: AuthUser, query: dict) -> dict:
     _require(user)
+    ensure_loan_defaults(company_id_of(user), user.id)
     from django.db.models import Count
     r = (LoanScheme.objects.for_company(company_id_of(user)).annotate(n=Count('loans'))
          .order_by('sort_order', 'name').values(*SCHEME_FIELDS, 'n'))
@@ -457,6 +482,7 @@ def list_loans(user: AuthUser, query: dict) -> dict:
     months. ?schemeKind= narrows to one kind of head (Rigo's Advance Deduction lists General Advance), ?status=running
     (active or paused) or history (closed)."""
     _require(user)
+    ensure_loan_defaults(company_id_of(user), user.id)
     qy = plain(validate(LoansQueryIn, query))
     qs = _loans_qs(company_id_of(user))
     if qy.get('employeeId'):
@@ -761,6 +787,7 @@ def import_loans(user: AuthUser, text_: str | None, *, dry_run: bool = False) ->
         if need not in col:
             raise BadRequestError(f"missing column {_ALIASES[need][0]}")
     cid = company_id_of(user)
+    ensure_loan_defaults(cid, user.id)
     by_code = {c.lower(): str(i) for i, c in Employee.objects.for_company(cid).values_list('id', 'emp_code')}
     schemes = list(LoanScheme.objects.for_company(cid).values('id', 'code', 'name', 'kind', 'active'))
     scheme_by = {**{s['name'].lower(): s for s in schemes}, **{s['code'].lower(): s for s in schemes}}

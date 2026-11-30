@@ -29,6 +29,7 @@ import { SecurityPolicySettings } from '../../components/SecurityPolicySettings'
 import { addDays, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { SstSplitSettings } from './SstSplitSettings';
 import { TaxOnPaymentSettings } from './TaxOnPaymentSettings';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { TimeTrackingSettings } from '../time/TimeSettings';
@@ -774,6 +775,7 @@ export default function SettingsPage() {
               ]}
             />
           ) : null}
+          <SstSplitSettings />
           <TaxOnPaymentSettings />
         </Tabs.Panel>
         <Tabs.Panel value="time" pt="lg">
