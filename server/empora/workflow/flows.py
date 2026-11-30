@@ -117,6 +117,8 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
     RequestType('allowance_request', 'Allowance'),
     # Rigo's CIT Request (PP-18; payroll/cit_plans.py), apart from other tax savings.
     RequestType('cit_change', 'CIT'),
+    # Rigo's Insurance Record Request (PP-19; payroll/insurance.py): a new policy or a renewal.
+    RequestType('insurance_policy', 'Insurance'),
     RequestType('travel_request', 'Travel request', money=True),
     RequestType('travel_settlement', 'Travel settlement', money=True),
     RequestType('letter_request', 'Letter request'),

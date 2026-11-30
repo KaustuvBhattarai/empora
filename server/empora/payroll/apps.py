@@ -15,3 +15,6 @@ class PayrollConfig(AppConfig):
         # CIT requests (PP-18).
         from . import cit_plans
         cit_plans.register()
+        # Insurance record requests (PP-19).
+        from . import insurance
+        insurance.register()

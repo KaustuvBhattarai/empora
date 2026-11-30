@@ -65,6 +65,11 @@ def _decl(r: dict | None) -> dict | None:
     return out
 
 
+def _with_policies(company_id: str, employee_id: str, fy: int, declaration: dict) -> dict:
+    from .insurance import with_policies
+    return with_policies(company_id, employee_id, fy, declaration)
+
+
 def to_input(v: dict | None, month_index_in_fy: int | None = None) -> dict:
     v = v or {}
     return {'lifePremium': v.get('life_premium') or '0', 'healthPremium': v.get('health_premium') or '0',
@@ -231,7 +236,8 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
                 'retirementEmployee': plus(y['ee'], (ob or {}).get('retirement_employee')),
                 'retirementEmployer': plus(y['er'], (ob or {}).get('retirement_employer')),
                 'festivalPaid': bool(y['festival']) or bool((ob or {}).get('festival_paid'))},
-        'declaration': to_input(declared, month_index), 'loans': [], 'rules': rules, 'policy': policy,
+        'declaration': _with_policies(company_id, employee_id, fy.start_year, to_input(declared, month_index)),
+        'loans': [], 'rules': rules, 'policy': policy,
         'extras': {'monthsOfServiceInFy': months},
     }
     return {'input': input_, 'bsYear': bs.year, 'bsMonth': bs.month}

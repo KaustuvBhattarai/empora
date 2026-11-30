@@ -446,6 +446,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 'ytdRetirement': D(ytd['retirementEmployee']) + D(ytd['retirementEmployer']),
                 'otherRetirementAnnual': D(declaration['otherRetirementAnnual']), 'lifePremium': D(declaration['lifePremium']),
                 'healthPremium': D(declaration['healthPremium']), 'medicalCost': D(declaration['medicalCost']),
+                **({'housingPremium': D(declaration['housingPremium'])} if declaration.get('housingPremium') else {}),
                 'donation': D(nullish(declaration.get('donation'), 0)), 'monthIndexInFy': period['monthIndexInFy'],
                 'deductFullTaxNow': js_truthy(extras.get('deductFullTaxNow')),
                 'isFinalSettlement': js_truthy(extras.get('isFinalSettlement')),

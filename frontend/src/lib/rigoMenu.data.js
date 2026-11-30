@@ -1549,8 +1549,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Insurance Record Request",
-                "to": "/payroll/declarations",
-                "desc": "Employees' insurance premiums declared for tax, with proof.",
+                "to": "/approvals?view=all&type=insurance_policy",
+                "desc": "Employees' new and renewed insurance policies waiting for approval; approval adds the policy to the year.",
                 "keywords": [
                   "insurance premium"
                 ]
@@ -1581,8 +1581,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Insurance",
-                "to": "/payroll/declarations",
-                "desc": "Life and health insurance premiums per employee and year.",
+                "to": "/payroll/declarations?view=insurance",
+                "desc": "Life, health and housing insurance policies per employee and year: add, edit, renew, import; No renew lists last year's policies not renewed.",
                 "keywords": [
                   "life insurance"
                 ]

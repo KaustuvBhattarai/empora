@@ -26,6 +26,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { CitPlansView } from './CitPlansView';
+import { InsuranceView } from './InsuranceView';
 
 /** Tax declarations; payroll staff also see the CIT plans (Rigo's Monthly CIT Table, PP-18). */
 export default function DeclarationsPage() {
@@ -42,15 +43,20 @@ export default function DeclarationsPage() {
       data={[
         { value: 'declarations', label: 'Declarations' },
         { value: 'cit', label: 'CIT plan' },
+        { value: 'insurance', label: 'Insurance' },
       ]}
     />
   ) : null;
-  if (view === 'cit' && staff)
+  if ((view === 'cit' || view === 'insurance') && staff)
     return (
       <Stack gap="lg">
         <PageHeader
           title="Tax declarations"
-          subtitle="Each employee’s CIT for the year, month by month."
+          subtitle={
+            view === 'cit'
+              ? 'Each employee’s CIT for the year, month by month.'
+              : 'Each employee’s life, health and housing insurance policies for the year.'
+          }
           actions={
             <Select
               aria-label="Fiscal year"
@@ -63,7 +69,7 @@ export default function DeclarationsPage() {
           }
         />
         {toggle}
-        <CitPlansView fy={fy} />
+        {view === 'cit' ? <CitPlansView fy={fy} /> : <InsuranceView fy={fy} />}
       </Stack>
     );
   return <Declarations toggle={toggle} />;

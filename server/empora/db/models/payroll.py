@@ -517,6 +517,53 @@ class CitChangeRequest(models.Model):
         return f'CitChangeRequest {self.id}'
 
 
+class InsurancePolicy(models.Model):
+    """Rigo's Employee Insurance and Insurance Record Request (PP-19; payroll/insurance.py): a life, health or housing
+    policy for a fiscal year. HR's are Active; an employee's request is Pending until its flow approves it."""
+    class Kind(models.TextChoices):
+        LIFE = 'life', 'Life'
+        HEALTH = 'health', 'Health'
+        HOUSING = 'housing', 'Housing'
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        ACTIVE = 'active', 'Active'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='insurance_policies')
+    fiscal_year_start = models.IntegerField()
+    kind = models.TextField(choices=Kind)
+    insurer = models.TextField()
+    policy_no = models.TextField()
+    start_date = models.DateField()
+    end_date = models.DateField()
+    payment_date = models.DateField(blank=True, null=True)
+    annual_premium = models.DecimalField(max_digits=14, decimal_places=2)
+    sum_assured = models.DecimalField(max_digits=16, decimal_places=2, blank=True, null=True)
+    paid_by = models.TextField(choices=[('employee', 'Employee'), ('company', 'Company')], db_default='employee')
+    document_file_id = models.UUIDField(blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='active')
+    renewed_from = models.ForeignKey('self', models.DO_NOTHING, related_name='renewals', blank=True, null=True)
+    reason = models.TextField(blank=True, null=True)
+    workflow_instance_id = models.UUIDField(blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='created_by', related_name='+', blank=True,
+                                   null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'insurance_policy'
+
+    def __str__(self):
+        return f'InsurancePolicy {self.id}'
+
+
 class TaxDeclaration(models.Model):
     class Status(models.TextChoices):
         DRAFT = 'draft', 'Draft'

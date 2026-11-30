@@ -881,7 +881,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     from empora.ot import types as ot_types
     from empora.workforce import allowance_requests
 
-    from . import cit_plans
+    from . import cit_plans, insurance
     manual_deducted = deducted_days_by_employee(company_id, pp['bs_year'], pp['bs_month'])
 
     results: list[dict] = []
@@ -1108,6 +1108,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             }
             if wage_in:
                 input_['wage'] = wage_in
+            # The year's active insurance policies paid by the employee give that kind's premium (PP-19).
+            input_['declaration'] = insurance.with_policies(company_id, emp['id'], fy.start_year, input_['declaration'])
             if not carries_salary and run['run_type'] not in (RunType.ARREARS, RunType.BONUS) and not is_final and not inputs:
                 continue  # nothing to pay in a one-off run
             arrears = None

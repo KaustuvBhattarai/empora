@@ -59,6 +59,8 @@ class TaxDeductionRules(TypedDict):
     retirementDivisor: str
     lifePremiumCap: str
     healthPremiumCap: str
+    # Housing insurance (PP-19): no shipped rule has it; with no cap, housing premiums are not deducted.
+    housingPremiumCap: NotRequired[str]
     remoteArea: dict[str, str]
     disabilityExtraFraction: str
     medicalCreditRate: str
@@ -162,6 +164,8 @@ class DeclarationInput(TypedDict):
     # A CIT plan by percent (PP-18): the month's CIT is citRate x the month's amounts of citBaseCodes, not citMonthly.
     citRate: NotRequired[str]
     citBaseCodes: NotRequired[list[str]]
+    # The year's housing insurance premiums (PP-19), deducted only within tax.deductions.housingPremiumCap.
+    housingPremium: NotRequired[str]
 
 
 class LoanInput(TypedDict):

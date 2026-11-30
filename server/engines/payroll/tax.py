@@ -36,6 +36,7 @@ class TaxInput(TypedDict):
     otherRetirementAnnual: Decimal
     lifePremium: Decimal
     healthPremium: Decimal
+    housingPremium: NotRequired[Decimal]
     medicalCost: Decimal
     # Donations to approved organisations this fiscal year (Sec 12).
     donation: NotRequired[Decimal]
@@ -67,6 +68,8 @@ def compute_tds(t: TaxInput) -> TaxDetail:
     retirement_deduction = (ZERO if t['regime'] == 'none' and annual_retirement.is_zero()
                             else dmin(annual_retirement, D(d['retirementCap']), projected / D(d['retirementDivisor'])))
     insurance = dmin(t['lifePremium'], D(d['lifePremiumCap'])) + dmin(t['healthPremium'], D(d['healthPremiumCap']))
+    if d.get('housingPremiumCap') is not None and t.get('housingPremium'):
+        insurance = insurance + dmin(t['housingPremium'], D(d['housingPremiumCap']))
     remote = D(js_get(d['remoteArea'], t['remoteAreaClass'])) if js_truthy(t['remoteAreaClass']) else ZERO
 
     schedule_bands = t['schedule']['bands']
