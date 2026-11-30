@@ -675,8 +675,12 @@ VARIANCE_COLUMNS = [
 
 
 def pay_variance(user: AuthUser, query: dict) -> dict:
-    """Per employee: this regular run's net against the previous locked regular run, with the reasons it changed."""
+    """Per employee: this regular run's net against the previous locked regular run, with the reasons it changed. Without
+    a run (from and to instead), Rigo's Pay Variance over a range (pay_trend.variance_range)."""
+    from .pay_trend import reasons as why, variance_range
     from .runs import get_run, previous_regular_run
+    if 'runId' not in query:
+        return variance_range(user, query)
     _require_hr(user)
     qy = plain(validate(VarianceQueryIn, query))
     company_id = company_id_of(user)
@@ -707,23 +711,7 @@ def pay_variance(user: AuthUser, query: dict) -> dict:
             eid = str(c['employee_id'])
             seen.add(eid)
             p = prev.get(eid)
-            reasons: list[str] = []
-            flags = c['flags'] if isinstance(c['flags'], list) else []
-            if not p:
-                reasons.append('New in payroll')
-            else:
-                if c['basic'] != p['basic'] or 'SalaryRevised' in flags:
-                    reasons.append('Salary revision')
-                if D(c['lop_days']) != D(p['lop_days']):
-                    reasons.append(f"Unpaid days {js_str(D(p['lop_days']))} → {js_str(D(c['lop_days']))}")
-                if D(c['ot_hours']) != D(p['ot_hours']):
-                    reasons.append(f"Overtime {js_str(D(p['ot_hours']))} h → {js_str(D(c['ot_hours']))} h")
-                if c['inputs'] > 0 or p['inputs'] > 0:
-                    reasons.append('One-time pay or deductions')
-                if D(c['tds']) != D(p['tds']):
-                    reasons.append('Tax changed')
-                if 'LastMonth' in flags:
-                    reasons.append('Leaving this month')
+            reasons = why(c, p)
             diff = D(c['net']) - D(p['net']) if p else D(c['net'])
             out.append({'empCode': c['emp_code'], 'name': c['name_en'], 'previousNet': p['net'] if p else '', 'net': c['net'],
                         'difference': to_fixed(diff, 2),

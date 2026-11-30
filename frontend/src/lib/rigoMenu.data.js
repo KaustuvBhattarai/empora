@@ -1819,8 +1819,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Pay Trend Analysis",
-                "to": "/insights",
-                "desc": "Gross, net, employer cost and tax month by month.",
+                "to": "/payroll/reports#pay-trend-analysis",
+                "desc": "Up to three pay components month by month, as a chart and a table.",
                 "keywords": [
                   "pay trend"
                 ]
@@ -1836,7 +1836,7 @@ export const RIGO_MENU = [
               {
                 "label": "Pay Variance",
                 "to": "/payroll/reports#pay-variance",
-                "desc": "Changes in net pay between one run and the previous one.",
+                "desc": "How pay changed run by run over a range of months, with the reasons.",
                 "keywords": [
                   "variance"
                 ]

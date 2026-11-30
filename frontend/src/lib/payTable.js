@@ -7,6 +7,19 @@ export function arrow(v) {
   return n > 0 ? '↑ ' : '↓ ';
 }
 
+const SCOPE_NEEDS = {
+  employee: ['employeeId', 'an employee'],
+  branch: ['branchId', 'a branch'],
+  department: ['orgUnitId', 'a department'],
+  level: ['jobLevel', 'a level'],
+};
+
+/** What a report's Scope still needs from the filters ("a branch"), or null when it has it (Organization needs none). */
+export function scopeMissing(scope, filters) {
+  const need = SCOPE_NEEDS[scope];
+  return need && !filters?.[need[0]] ? need[1] : null;
+}
+
 /** Whether a pay-table column holds numbers (amounts, or the #Emp count). */
 export const isNumeric = (col) => !!col.money || col.key === 'count';
 

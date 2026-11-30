@@ -5,6 +5,7 @@ import {
   IconBuildingBank,
   IconCalendarStats,
   IconChartBar,
+  IconChartLine,
   IconFileCertificate,
   IconInfoCircle,
   IconListDetails,
@@ -41,6 +42,7 @@ import {
 import { useQuery } from '../../../lib/useQuery';
 import { useUrlFilters } from '../../../lib/useUrlFilters';
 import { RetirementStatementReport, TaxSummaryReport } from './AnnualSummaries';
+import { PayTrendReport, VarianceRangeReport } from './TrendReports';
 import { AbstractReport, ConsolidatedReport, DownloadButton, Failed, PaySummaryReport } from './PayLinesReports';
 import { PayrollReportFilters } from './PayrollReportFilters';
 import { SalarySheet } from '../SalarySheet';
@@ -59,6 +61,7 @@ const ICONS = {
   'tax-deposit': IconReceiptTax,
   'retirement-funds': IconPigMoney,
   'pay-variance': IconChartBar,
+  'pay-trend-analysis': IconChartLine,
   'backdated-changes': IconCalendarStats,
   'annual-tax': IconBuildingBank,
   'leave-liability': IconBeach,
@@ -108,7 +111,31 @@ function MonthReport({ name, ctx, note, empty, tabs, tabParam, dash = false, dow
   );
 }
 
+/** Pay Variance: Rigo's view over a range (the default), or Empora's view of each person against the previous month. */
 function VarianceReport({ ctx }) {
+  const [view, setView] = useState('range');
+  return (
+    <Stack>
+      <SegmentedControl
+        value={view}
+        onChange={setView}
+        data={[
+          { value: 'range', label: 'Over a range' },
+          { value: 'previous', label: 'Against the previous month' },
+        ]}
+        aria-label="View"
+        style={{ alignSelf: 'flex-start' }}
+      />
+      {view === 'range' ? (
+        <VarianceRangeReport ctx={ctx} />
+      ) : (
+        <PreviousVarianceReport ctx={{ ...ctx, uses: ctx.uses.filter((u) => u !== 'range') }} />
+      )}
+    </Stack>
+  );
+}
+
+function PreviousVarianceReport({ ctx }) {
   const runs = useQuery(() => payApi.runs(), []);
   const regular = (runs.data?.runs ?? []).filter((r) => r.run_type === 'regular' && r.computed_at);
   const [runId, setRunId] = useState(null);
@@ -449,6 +476,7 @@ const BODIES = {
     />
   ),
   'pay-variance': (ctx) => <VarianceReport ctx={ctx} />,
+  'pay-trend-analysis': (ctx) => <PayTrendReport ctx={ctx} />,
   'leave-liability': (ctx) => <LiabilityReport ctx={ctx} />,
   'annual-tax': (ctx) => <AnnualReport ctx={ctx} />,
   certificates: (ctx) => <Certificates ctx={ctx} />,

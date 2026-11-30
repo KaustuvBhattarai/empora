@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { arrow, isNumeric, payCell } from './payTable';
+import { arrow, isNumeric, payCell, scopeMissing } from './payTable';
 
 const money = { key: 'net', money: true };
 const count = { key: 'count' };
 const text = { key: 'group' };
+
+describe('report scopes', () => {
+  it('name what a scope still needs from the filters', () => {
+    expect(scopeMissing('employee', {})).toBe('an employee');
+    expect(scopeMissing('employee', { employeeId: 'e1' })).toBeNull();
+    expect(scopeMissing('branch', { orgUnitId: 'd1' })).toBe('a branch');
+    expect(scopeMissing('level', { jobLevel: 'L4' })).toBeNull();
+    expect(scopeMissing('organization', {})).toBeNull();
+  });
+});
 
 describe('pay table cells', () => {
   it('show amounts, a zero as a dash, and text as it is', () => {

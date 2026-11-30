@@ -8,7 +8,7 @@ service. Bodies are JSON only; rules and validation stay in the services.
 """
 from __future__ import annotations
 
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import status
 from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
 from rest_framework.negotiation import DefaultContentNegotiation
@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import backdated, compliance, deposits, pay_lines, report_scope, services, tax_savings, tax_summary, transfer
+from . import backdated, compliance, deposits, pay_lines, pay_trend, report_scope, services, tax_savings, tax_summary, transfer
 from . import serializers as s
 from .responses import csv_download, html_response, month_sheet_response, report_csv, sheet_response
 
@@ -669,16 +669,28 @@ def report_retirement_deposit(request):
     return report_response(deposits.retirement_deposit(request.user, _query(request)))
 
 
-@extend_schema(parameters=[s.VarianceQueryIn], responses=dict)
+@extend_schema(parameters=[s.VarianceRangeQueryIn, OpenApiParameter('runId', str, description='one regular run against the previous one')],
+               responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
 @report_format
 def report_pay_variance(request):
     r = compliance.pay_variance(request.user, _query(request))
+    if 'previous' not in r:
+        return report_response(r)
     if r['format'] == 'json':
         return Response({'previous': r['previous'], 'rows': r['rows']})
     return report_csv(r)
+
+
+@extend_schema(parameters=[s.PayTrendQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_pay_trend(request):
+    return report_response(pay_trend.pay_trend(request.user, _query(request)))
 
 
 @extend_schema(parameters=[s.LiabilityQueryIn], responses=dict)

@@ -393,16 +393,17 @@ class PayrollReportQuery(serializers.Serializer):
 
     def validate(self, attrs):
         if (attrs.get('bsYear') is None) != (attrs.get('bsMonth') is None):
-            raise serializers.ValidationError({'bsMonth': 'give both bsYear and bsMonth'})
+            raise serializers.ValidationError({'bsMonth': 'give both bsYear and bsMonth'}, code='custom')
         if attrs.get('from') and attrs.get('to') and attrs['from'] > attrs['to']:
-            raise serializers.ValidationError({'to': 'the range ends before it starts'})
+            raise serializers.ValidationError({'to': 'the range ends before it starts'}, code='custom')
         return attrs
 
 
-def _codes(value: str) -> list[str]:
-    codes = [c.strip().upper() for c in (value or '').split(',') if c.strip()]
+def _codes(attrs: dict, key: str) -> list[str]:
+    """A comma-separated list of pay head codes, upper-cased and without repeats (a 400 naming `key` otherwise)."""
+    codes = [c.strip().upper() for c in (attrs.get(key) or '').split(',') if c.strip()]
     if len(codes) > 80 or any(not re.fullmatch(r'[A-Z0-9_]{1,40}', c) for c in codes):
-        raise serializers.ValidationError('components must be pay head codes, separated by commas')
+        raise serializers.ValidationError({key: f'{key} must be pay head codes, separated by commas'}, code='custom')
     return list(dict.fromkeys(codes))
 
 
@@ -412,11 +413,11 @@ class _RangeQuery(PayrollReportQuery):
     def validate(self, attrs):
         attrs = super().validate(attrs)
         if not attrs.get('from') or not attrs.get('to'):
-            raise serializers.ValidationError({'from': 'give the starting and ending periods (from, to as YYYY-MM)'})
+            raise serializers.ValidationError({'from': 'give the starting and ending periods (from, to as YYYY-MM)'}, code='custom')
         fy, fm = (int(x) for x in attrs['from'].split('-'))
         ty, tm = (int(x) for x in attrs['to'].split('-'))
         if (ty - fy) * 12 + (tm - fm) >= 36:
-            raise serializers.ValidationError({'to': 'a range covers at most 36 months'})
+            raise serializers.ValidationError({'to': 'a range covers at most 36 months'}, code='custom')
         return attrs
 
 
@@ -435,20 +436,18 @@ class PaySummaryQueryIn(PayrollReportQuery):
     columns = serializers.ChoiceField(('everything', 'incomes', 'deductions', 'net', 'select'), default='everything')
     components = text(max=2000, required=False)
 
-    def validate_components(self, value):
-        return _codes(value)
-
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        attrs['components'] = _codes(attrs, 'components')
         if (attrs.get('compareYear') is None) != (attrs.get('compareMonth') is None):
-            raise serializers.ValidationError({'compareMonth': 'give both compareYear and compareMonth'})
+            raise serializers.ValidationError({'compareMonth': 'give both compareYear and compareMonth'}, code='custom')
         if attrs['groupBy'] != 'none' and attrs['groupBy'] == attrs['summarize']:
-            raise serializers.ValidationError({'groupBy': 'group by something other than what the rows summarize'})
+            raise serializers.ValidationError({'groupBy': 'group by something other than what the rows summarize'}, code='custom')
         if attrs.get('compareYear') is not None and (attrs['groupBy'] != 'none' or attrs['employees'] == 'show'):
             raise serializers.ValidationError({'compareYear': 'compare with another month only when Group by is None and '
-                                                              'employee details are hidden'})
+                                                              'employee details are hidden'}, code='custom')
         if attrs['columns'] == 'select' and not attrs.get('components'):
-            raise serializers.ValidationError({'components': 'choose the pay heads to show'})
+            raise serializers.ValidationError({'components': 'choose the pay heads to show'}, code='custom')
         return attrs
 
 
@@ -470,11 +469,50 @@ class RetirementStatementQueryIn(_RangeQuery):
     employeeId = serializers.UUIDField()
     funds = text(max=200, required=False)
 
-    def validate_funds(self, value):
-        codes = _codes(value)
-        if any(c not in ('SSF_EE', 'PF_EE', 'CIT') for c in codes):
-            raise serializers.ValidationError('funds are SSF_EE, PF_EE and CIT')
-        return codes
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        attrs['funds'] = _codes(attrs, 'funds')
+        if any(c not in ('SSF_EE', 'PF_EE', 'CIT') for c in attrs['funds']):
+            raise serializers.ValidationError({'funds': 'funds are SSF_EE, PF_EE and CIT'}, code='custom')
+        return attrs
+
+
+SCOPE_NEEDS = {'employee': ('employeeId', 'choose the employee'), 'branch': ('branchId', 'choose the branch'),
+               'department': ('orgUnitId', 'choose the department'), 'level': ('jobLevel', 'choose the level')}
+
+
+def _scope_picked(attrs):
+    need = SCOPE_NEEDS.get(attrs['scope'])
+    if need and not attrs.get(need[0]):
+        raise serializers.ValidationError({need[0]: need[1]}, code='custom')
+
+
+class VarianceRangeQueryIn(_RangeQuery):
+    """Rigo's Pay Variance: a range and a Scope (Employee, the default, Organization, Branch, Department or Level), the
+    scope's own pick being the matching report filter."""
+    scope = serializers.ChoiceField(('employee', 'organization', 'branch', 'department', 'level'), default='employee')
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        _scope_picked(attrs)
+        return attrs
+
+
+class PayTrendQueryIn(_RangeQuery):
+    """Rigo's Pay Trend Analysis: a range, a Scope (Organization, Branch, Department or Level) and up to 3 components (a
+    pay head code, GROSS, TOTAL_DEDUCTION or NET)."""
+    scope = serializers.ChoiceField(('organization', 'branch', 'department', 'level'), default='organization')
+    components = text(max=200)
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        attrs['components'] = _codes(attrs, 'components')
+        if not attrs['components']:
+            raise serializers.ValidationError({'components': 'choose a component to analyse'}, code='custom')
+        if len(attrs['components']) > 3:
+            raise serializers.ValidationError({'components': 'choose up to 3 components'}, code='custom')
+        _scope_picked(attrs)
+        return attrs
 
 
 class AbstractQueryIn(PayrollReportQuery):
