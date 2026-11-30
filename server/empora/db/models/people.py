@@ -392,6 +392,10 @@ class EmployeeExit(models.Model):
     decided_at = models.DateTimeField(blank=True, null=True)
     completed_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # RigoHR's separation flags (EV-5): "Do not process pay" and "Without settlement" (Rigo's "Record only").
+    do_not_process_pay = models.BooleanField(db_default=False)
+    without_settlement = models.BooleanField(db_default=False)
+    flags_note = models.TextField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

@@ -34,7 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, settlement
+from . import completeness, separation, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -254,6 +254,10 @@ def active_employees(company_id: str, p: dict, run: dict) -> list[dict]:
         settled = settlement.settled_employee_ids(company_id, p['start_ad'], p['end_ad'])
         if settled:
             qs = qs.exclude(pk__in=[as_uuid(i) for i in settled])
+        # RigoHR's "Do not process pay" on a separation: left out from the separation month (EV-5).
+        held = separation.not_processed(company_id, p['start_ad'], p['end_ad'])
+        if held:
+            qs = qs.exclude(pk__in=[as_uuid(i) for i in held])
     out = []
     for e in qs:
         row = {k: getattr(e, k) for k in EMPLOYEE_FIELDS}
@@ -393,6 +397,12 @@ def preflight(company_id: str, run: dict) -> dict:
             codes = list(Employee.objects.filter(pk__in=[as_uuid(i) for i in settled]).order_by('emp_code').values_list('emp_code', flat=True))
             warnings.append({'code': 'settled_leavers', 'count': len(codes), 'employees': codes,
                              'message': 'Leavers paid by their final settlement are not in this run'})
+        held = separation.not_processed(company_id, p['start_ad'], p['end_ad'])
+        if held:
+            codes = list(Employee.objects.filter(pk__in=[as_uuid(i) for i in held]).order_by('emp_code').values_list('emp_code', flat=True))
+            warnings.append({'code': 'separation_pay_not_processed', 'count': len(codes), 'employees': codes,
+                             'message': 'Separations set to "Do not process pay": these people are not in this run. Their '
+                                        'final settlement pays the month, unless the exit is without settlement'})
     if run['run_type'] == RunType.ARREARS:
         _arrears_checks(company_id, run, blockers, warnings)
     if run['run_type'] in OT_RUNS:
@@ -1506,6 +1516,7 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
         # does not pay salary a regular run locked meanwhile already paid.
         if run['run_type'] == RunType.REGULAR:
             settlement.assert_regular_run_lockable(company_id, run, p)
+            separation.assert_regular_run_lockable(company_id, run, p)
         if run['run_type'] == RunType.FINAL_SETTLEMENT:
             settlement.assert_settlement_lockable(company_id, run)
             settlement.assert_balances_unchanged(run_id)

@@ -33,6 +33,7 @@ import { Field, StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
 import { addDays, bsMonthLabel, fmtAd, fmtMoney, todayNpt } from '../../lib/format';
+import { flagChanges, payStatus, SEPARATION_FLAGS, settlementStatus } from '../../lib/separation';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -51,6 +52,17 @@ const STATUS = {
 };
 export const exitStatusBadge = (s) => <StatusPill tone={STATUS[s]?.tone}>{STATUS[s]?.label ?? s}</StatusPill>;
 const lwdOf = (x) => x.accepted_lwd ?? x.proposed_lwd;
+const NEW_EXIT = {
+  employeeId: null,
+  kind: 'resignation',
+  lwd: null,
+  voluntary: true,
+  reasonCategory: null,
+  reason: '',
+  doNotProcessPay: false,
+  withoutSettlement: false,
+  flagsNote: '',
+};
 
 /** The list's filters in the URL (audit 03 §4): which exits, and the stage a count above the list opens. */
 // `record` (an employee id) opens "Record an exit" for that person: the employee page's edit form links here.
@@ -60,6 +72,57 @@ const STAGES = {
   accepted: (r) => r.status === 'accepted',
   overdue: (r) => r.status === 'accepted' && lwdOf(r) < todayNpt(),
 };
+
+/** RigoHR's separation flags on the exit: switches while it is open, words once it is done. */
+function FlagsPanel({ x, open, onSave }) {
+  const [v, setV] = useState({});
+  useEffect(() => {
+    setV({ doNotProcessPay: x.do_not_process_pay, withoutSettlement: x.without_settlement, flagsNote: x.flags_note ?? '' });
+  }, [x.id, x.do_not_process_pay, x.without_settlement, x.flags_note]);
+  const changes = flagChanges(x, v);
+  return (
+    <Paper withBorder p="md">
+      <Text fw={600} size="sm" mb="xs">
+        Pay and settlement
+      </Text>
+      {open ? (
+        <Stack gap="sm">
+          {SEPARATION_FLAGS.map((f) => (
+            <Switch
+              key={f.key}
+              label={f.label}
+              description={f.help}
+              checked={!!v[f.key]}
+              onChange={(e) => setV({ ...v, [f.key]: e.currentTarget.checked })}
+            />
+          ))}
+          <TextInput
+            label="Note"
+            placeholder="Why, for the record"
+            value={v.flagsNote ?? ''}
+            onChange={(e) => setV({ ...v, flagsNote: e.currentTarget.value })}
+            maxLength={500}
+          />
+          <Group justify="flex-end">
+            <Button variant="default" disabled={!Object.keys(changes).length} onClick={() => onSave(changes)}>
+              Save
+            </Button>
+          </Group>
+        </Stack>
+      ) : (
+        <SimpleGrid cols={{ base: 1, sm: 2 }}>
+          <Field label="Pay">
+            <StatusPill tone={payStatus(x).tone}>{payStatus(x).label}</StatusPill>
+          </Field>
+          <Field label="Settlement processing">
+            <StatusPill tone={settlementStatus(x).tone}>{settlementStatus(x).label}</StatusPill>
+          </Field>
+          {x.flags_note ? <Field label="Note">{x.flags_note}</Field> : null}
+        </SimpleGrid>
+      )}
+    </Paper>
+  );
+}
 
 function ExitDrawer({ exitId, onClose, onChanged }) {
   const q = useQuery(() => (exitId ? lifecycle.exit(exitId) : Promise.resolve(null)), [exitId]);
@@ -154,7 +217,9 @@ function ExitDrawer({ exitId, onClose, onChanged }) {
             </Group>
           ) : null}
 
-          {s ? (
+          <FlagsPanel x={x} open={open} onSave={(b) => act(() => lifecycle.updateExit(x.id, b), 'Saved.')} />
+
+          {s && s.required !== false ? (
             <Paper withBorder p="md">
               <Group gap="xs" mb="xs">
                 <IconCash {...ICON} />
@@ -483,7 +548,7 @@ function ExitsList() {
   const [confirmRec, setConfirmRec] = useState(false);
   useEffect(() => {
     if (!f.record) return;
-    setRec({ employeeId: f.record, kind: 'resignation', lwd: null, voluntary: true, reasonCategory: null, reason: '' });
+    setRec({ ...NEW_EXIT, employeeId: f.record });
     setFilters({ record: '' });
   }, [f.record]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = q.data?.exits ?? [];
@@ -500,6 +565,9 @@ function ExitsList() {
         voluntary: rec.voluntary,
         reasonCategory: rec.reasonCategory,
         reason: rec.reason || null,
+        doNotProcessPay: rec.doNotProcessPay,
+        withoutSettlement: rec.withoutSettlement,
+        flagsNote: rec.flagsNote.trim() || null,
       });
       setRec(null);
       if (r.pending) {
@@ -555,10 +623,7 @@ function ExitsList() {
             { value: 'all', label: 'All' },
           ]}
         />
-        <Button
-          leftSection={<IconPlus {...ICON} />}
-          onClick={() => setRec({ employeeId: null, kind: 'resignation', lwd: null, voluntary: true, reasonCategory: null, reason: '' })}
-        >
+        <Button leftSection={<IconPlus {...ICON} />} onClick={() => setRec({ ...NEW_EXIT })}>
           Record an exit
         </Button>
       </Group>
@@ -634,6 +699,16 @@ function ExitsList() {
             ),
           },
           {
+            key: 'settlement',
+            header: 'Settlement',
+            render: (r) => <StatusPill tone={settlementStatus(r).tone}>{settlementStatus(r).label}</StatusPill>,
+          },
+          {
+            key: 'pay',
+            header: 'Pay',
+            render: (r) => <StatusPill tone={payStatus(r).tone}>{payStatus(r).label}</StatusPill>,
+          },
+          {
             key: 'clear',
             header: 'Clearance',
             render: (r) =>
@@ -698,6 +773,23 @@ function ExitsList() {
               autosize
               minRows={2}
             />
+            {SEPARATION_FLAGS.map((fl) => (
+              <Switch
+                key={fl.key}
+                label={fl.label}
+                description={fl.help}
+                checked={rec[fl.key]}
+                onChange={(e) => setRec({ ...rec, [fl.key]: e.currentTarget.checked })}
+              />
+            ))}
+            {rec.doNotProcessPay || rec.withoutSettlement ? (
+              <TextInput
+                label="Why"
+                value={rec.flagsNote}
+                onChange={(e) => setRec({ ...rec, flagsNote: e.currentTarget.value })}
+                maxLength={500}
+              />
+            ) : null}
             <Group justify="flex-end">
               <Button variant="default" onClick={() => setRec(null)}>
                 Cancel

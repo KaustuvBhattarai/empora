@@ -142,6 +142,10 @@ class RecordExitIn(serializers.Serializer):
     reasonCategory = nullish_text(60)
     reason = nullish_text(2000)
     templateId = _nullish_uuid()
+    # RigoHR's separation flags (EV-5).
+    doNotProcessPay = serializers.BooleanField(default=False)
+    withoutSettlement = serializers.BooleanField(default=False)
+    flagsNote = nullish_text(500)
 
 
 class UpdateExitIn(serializers.Serializer):
@@ -149,6 +153,9 @@ class UpdateExitIn(serializers.Serializer):
     voluntary = serializers.BooleanField(required=False)
     reasonCategory = nullish_text(60)
     reason = nullish_text(2000)
+    doNotProcessPay = serializers.BooleanField(required=False)
+    withoutSettlement = serializers.BooleanField(required=False)
+    flagsNote = nullish_text(500)
 
 
 class CancelExitIn(serializers.Serializer):

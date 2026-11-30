@@ -567,7 +567,8 @@ EXIT_STATUSES = (*ExitStatus.values, 'open')
 OPEN_EXIT = (ExitStatus.PENDING, ExitStatus.ACCEPTED)
 EXIT_FIELDS = ('id', 'employee_id', 'kind', 'voluntary', 'reason_category', 'reason', 'submitted_on', 'notice_days', 'proposed_lwd',
                'accepted_lwd', 'status', 'decided_at', 'completed_at', 'created_at', 'emp_code', 'name_en', 'designation', 'join_date',
-               'case_id', 'tasks_total', 'tasks_done', 'assets_held', 'interview_done')
+               'case_id', 'tasks_total', 'tasks_done', 'assets_held', 'interview_done', 'do_not_process_pay', 'without_settlement',
+               'flags_note')
 
 
 def exit_rows(qs):
@@ -671,7 +672,8 @@ def resign(user: AuthUser, body: dict) -> dict:
             'companyNoticeDays': policy['noticeDays'], 'acceptBy': accept_by and accept_by.isoformat()}
 
 
-def _exit_changes(kind: str, lwd: date, voluntary: bool, reason_category: str | None, due: dict | None = None) -> list[dict]:
+def _exit_changes(kind: str, lwd: date, voluntary: bool, reason_category: str | None, due: dict | None = None,
+                  flags: dict | None = None) -> list[dict]:
     """The lines a second HR user reads before approving an exit."""
     out = [{'field': 'kind', 'label': 'Exit', 'from': None, 'to': EXIT_KIND_LABEL.get(kind, kind.replace('_', ' ').capitalize())},
            {'field': 'lastWorkingDay', 'label': 'Last working day', 'from': None, 'to': lwd.isoformat()},
@@ -680,6 +682,12 @@ def _exit_changes(kind: str, lwd: date, voluntary: bool, reason_category: str | 
         out.append({'field': 'reasonCategory', 'label': 'Reason', 'from': None, 'to': reason_category})
     if due:
         out.append({'field': 'notice', 'label': 'Notice', 'from': None, 'to': notice_line(kind, due)})
+    flags = flags or {}
+    # RigoHR's wording (Set Separation; the Settlement Processing and Pay columns).
+    out.append({'field': 'pay', 'label': 'Pay', 'from': None,
+                'to': 'Do not process pay' if flags.get('doNotProcessPay') else 'Process pay'})
+    out.append({'field': 'settlement', 'label': 'Settlement processing', 'from': None,
+                'to': 'Record only (without settlement)' if flags.get('withoutSettlement') else 'Yes'})
     return out
 
 
@@ -702,12 +710,14 @@ def notice_line(kind: str, due: dict) -> str:
 
 
 def hr_exit(user: AuthUser, company_id: str, employee_id: str, *, kind: str, voluntary: bool, lwd: date,
-            reason_category: str | None = None, reason: str | None = None, template_id: str | None = None) -> dict:
+            reason_category: str | None = None, reason: str | None = None, template_id: str | None = None,
+            flags: dict | None = None) -> dict:
     """
     An exit recorded by HR: from Exits, or a separation in the career history while this module is on. With
     people.policy.makerChecker on it waits for a different HR user's approval (SEC-C-03): {'pending': True,
     'requestId', 'request'}. Otherwise it is accepted at once: {'id'}. Either way the last working day becomes the exit
     date only once accepted, and the employee stays active until clearance is done and the exit is completed.
+    `flags`: RigoHR's separation flags {'doNotProcessPay', 'withoutSettlement', 'flagsNote'} (EV-5).
     """
     from empora.people.change_requests import create_change_request
     from empora.people.service import people_policy
@@ -723,22 +733,25 @@ def hr_exit(user: AuthUser, company_id: str, employee_id: str, *, kind: str, vol
     # Notice by length of service (Labour Act 2074 Sec 144), counted from today, when the notice is given.
     due = labour.notice_shortfall(e['join_date'], npt_today(), lwd) if kind in NOTICE_KINDS else None
     notice_days = due['requiredDays'] if due else 0
+    flags = {'doNotProcessPay': bool((flags or {}).get('doNotProcessPay')),
+             'withoutSettlement': bool((flags or {}).get('withoutSettlement')), 'flagsNote': (flags or {}).get('flagsNote')}
     if people_policy(company_id)['makerChecker']:
         # Refused now rather than after a second HR user approves it (SEC-A-07); the approver is checked again.
         assert_may_close_account(user, company_id, employee_id, lwd)
         value = {'kind': kind, 'voluntary': voluntary, 'lastWorkingDay': lwd.isoformat(), 'reasonCategory': reason_category,
-                 'reason': reason, 'templateId': template_id, 'noticeDays': notice_days}
+                 'reason': reason, 'templateId': template_id, 'noticeDays': notice_days, **flags}
         with transaction.atomic():
             created = create_change_request(company_id=company_id, employee_id=employee_id, requested_by=user.id, section='exit',
                                             value=value, reason=reason or 'Recorded by HR', by_hr=True,
-                                            changes=_exit_changes(kind, lwd, voluntary, reason_category, due))
+                                            changes=_exit_changes(kind, lwd, voluntary, reason_category, due, flags))
             audit('create', 'profile_change_request', actor_id=user.id, row_id=created['id'],
                   after={'section': 'exit', 'kind': kind, 'lastWorkingDay': lwd.isoformat(), 'byHr': True})
         return {'pending': True, 'requestId': created['id'], 'request': created, 'notice': due}
     with transaction.atomic():
         return {'id': record_exit(company_id=company_id, employee_id=employee_id, kind=kind, voluntary=voluntary,
                                   reason_category=reason_category, reason=reason, last_working_day=lwd, actor_id=user.id,
-                                  template_id=template_id, notice_days=notice_days), 'notice': due}
+                                  template_id=template_id, notice_days=notice_days, do_not_process_pay=flags['doNotProcessPay'],
+                                  without_settlement=flags['withoutSettlement'], flags_note=flags['flagsNote']), 'notice': due}
 
 
 def create_exit(user: AuthUser, body: dict) -> dict:
@@ -748,7 +761,8 @@ def create_exit(user: AuthUser, body: dict) -> dict:
     b = plain(validate(RecordExitIn, body))
     voluntary = b['voluntary'] if 'voluntary' in b else b['kind'] in ('resignation', 'retirement')
     return hr_exit(user, company_id, b['employeeId'], kind=b['kind'], voluntary=voluntary, lwd=date.fromisoformat(b['lastWorkingDay']),
-                   reason_category=b.get('reasonCategory'), reason=b.get('reason'), template_id=b.get('templateId'))
+                   reason_category=b.get('reasonCategory'), reason=b.get('reason'), template_id=b.get('templateId'),
+                   flags={k: b.get(k) for k in ('doNotProcessPay', 'withoutSettlement', 'flagsNote')})
 
 
 def load_exit(user: AuthUser, id_: str) -> dict:
@@ -771,7 +785,8 @@ def exit_detail(user: AuthUser, id_: str) -> dict:
     x = load_exit(user, id_)
     row = _exit(exit_rows(EmployeeExit.objects.filter(pk=x['id'])).get(), _accept_within())
     return {'exit': row, 'blockers': clearance_blockers(x['id'], x['employee_id']),
-            'settlement': settlement_status(x['company_id'], x['employee_id'], x['accepted_lwd'] or x['proposed_lwd']) if _is_hr(user) else None}
+            'settlement': settlement_status(x['company_id'], x['employee_id'], x['accepted_lwd'] or x['proposed_lwd'],
+                                            without_settlement=row['without_settlement']) if _is_hr(user) else None}
 
 
 def update_exit(user: AuthUser, id_: str, body: dict) -> None:
@@ -784,6 +799,11 @@ def update_exit(user: AuthUser, id_: str, body: dict) -> None:
     sets = {col: b[k] for k, col in (('reasonCategory', 'reason_category'), ('reason', 'reason')) if k in b}
     if b.get('voluntary') is not None:
         sets['voluntary'] = b['voluntary']
+    # RigoHR's separation flags (EV-5): clearing "Do not process pay" puts the person back into the next calculation.
+    flag_cols = (('doNotProcessPay', 'do_not_process_pay'), ('withoutSettlement', 'without_settlement'), ('flagsNote', 'flags_note'))
+    flags = {col: b[k] for k, col in flag_cols if k in b and (b[k] is not None or k == 'flagsNote')}
+    before_flags = (EmployeeExit.objects.filter(pk=x['id']).values(*(col for _, col in flag_cols)).get() if flags else {})
+    sets.update(flags)
     if b.get('lastWorkingDay'):
         sets['accepted_lwd'] = b['lastWorkingDay']
         # The last working day becomes the exit date that closes the linked account (SEC-A-07).
@@ -805,6 +825,10 @@ def update_exit(user: AuthUser, id_: str, body: dict) -> None:
                 notify(company_id=x['company_id'], user_id=own, employee_id=x['employee_id'], template='lifecycle.exit.lwd_changed',
                        title='Last working day changed', body=f'Your last working day is now {bs_label(lwd)}.', payload={'exitId': x['id']})
         audit('update', 'employee_exit', actor_id=user.id, row_id=x['id'], after=b)
+        changed = {col: v for col, v in flags.items() if before_flags.get(col) != v}
+        if changed:
+            audit('set_separation_flags', 'employee_exit', actor_id=user.id, row_id=x['id'],
+                  before={col: before_flags.get(col) for col in changed}, after=changed)
 
 
 def withdraw_exit(user: AuthUser, id_: str) -> None:
