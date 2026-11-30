@@ -38,4 +38,8 @@ export const engage = {
   publicSuggestions: () => get('/engage/suggestions/public'),
   suggestions: (q) => get('/engage/suggestions', q),
   updateSuggestion: (id, b) => patch(`/engage/suggestions/${id}`, b),
+  pulseSummary: (q) => get('/engage/pulse/summary', q),
+  pulseIndex: (q) => get('/engage/pulse/index', q),
+  pulseAreas: (q) => get('/engage/pulse/areas', q),
+  pulseRedFlags: (q) => get('/engage/pulse/red-flags', q),
 };

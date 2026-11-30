@@ -448,6 +448,13 @@ export const SECTIONS = [
             keywords: ['survey', 'poll', 'enps'],
           },
           {
+            path: '/engage/pulse',
+            label: 'Pulse',
+            description: 'Engagement index, favourable score, satisfaction and red flags from the weekly pulse.',
+            rule: { roles: ['hr'], features: ['surveys'] },
+            keywords: ['pulse', 'engagement index', 'red flags', 'burnout', 'turnover risk'],
+          },
+          {
             path: '/engage/suggestions',
             label: 'Suggestions',
             description: 'Ideas and suggestions from employees.',

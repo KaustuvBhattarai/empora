@@ -17,7 +17,7 @@ from rest_framework.views import APIView
 
 from empora.core.api import FeatureEnabled, IsSignedIn, SameOriginAuthentication
 
-from . import services
+from . import pulse, services
 
 CREATED = status.HTTP_201_CREATED
 
@@ -252,6 +252,32 @@ class SurveyResultsCsvView(SurveysFeatureView):
         resp = HttpResponse(services.results_csv(request.user, id), content_type='text/csv; charset=utf-8')
         resp['Content-Disposition'] = 'attachment; filename="survey-results.csv"'
         return resp
+
+
+# ---------------------------------------------------------------- pulse analytics (EV-21), HR only
+
+class PulseSummaryView(SurveysFeatureView):
+    @extend_schema(operation_id='api_v1_engage_pulse_summary', responses=dict)
+    def get(self, request):
+        return Response(pulse.summary(request.user, _query(request)))
+
+
+class PulseIndexView(SurveysFeatureView):
+    @extend_schema(operation_id='api_v1_engage_pulse_index', responses=dict)
+    def get(self, request):
+        return Response(pulse.index(request.user, _query(request)))
+
+
+class PulseAreasView(SurveysFeatureView):
+    @extend_schema(operation_id='api_v1_engage_pulse_areas', responses=dict)
+    def get(self, request):
+        return Response(pulse.areas(request.user, _query(request)))
+
+
+class PulseRedFlagsView(SurveysFeatureView):
+    @extend_schema(operation_id='api_v1_engage_pulse_red_flags', responses=dict)
+    def get(self, request):
+        return Response(pulse.red_flags(request.user, _query(request)))
 
 
 # ---------------------------------------------------------------- anonymous suggestion box

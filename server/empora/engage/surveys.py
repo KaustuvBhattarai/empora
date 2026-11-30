@@ -83,7 +83,7 @@ def new_survey_key_version() -> int:
 
 def questions_of(survey_id: str) -> list[dict]:
     out = list(SurveyQuestion.objects.filter(survey_id=survey_id).order_by('position')
-               .values('id', 'survey_id', 'position', 'kind', 'prompt', 'options', 'required'))
+               .values('id', 'survey_id', 'position', 'kind', 'prompt', 'options', 'required', 'area'))
     for q in out:
         q['id'] = str(q['id'])
         q['survey_id'] = str(q['survey_id'])
@@ -191,7 +191,7 @@ def survey_results(s: Survey, audience_size: int) -> dict:
     if s.anonymous and n < mg:
         return {'responses': n, 'audience': audience_size, 'hidden': True, 'minGroup': mg, 'questions': []}
     # Live results of an open anonymous survey would let HR see how one person answered by comparing before and after.
-    if s.anonymous and s.kind == Survey.Kind.SURVEY and s.status != Survey.Status.CLOSED:
+    if s.anonymous and s.kind != Survey.Kind.POLL and s.status != Survey.Status.CLOSED:
         return {'responses': n, 'audience': audience_size, 'hidden': True, 'hiddenUntilClose': True, 'minGroup': mg,
                 'questions': []}
     ans = list(SurveyAnswer.objects.filter(response__survey_id=sid)
@@ -272,7 +272,8 @@ def notify_opened(s: Survey) -> int:
         if not m['user_id']:
             continue
         notify(company_id=str(s.company_id), user_id=m['user_id'], employee_id=m['employee_id'],
-               template='engage.survey_open', title='New poll' if s.kind == Survey.Kind.POLL else 'New survey',
+               template='engage.survey_open',
+               title={Survey.Kind.POLL: 'New poll', Survey.Kind.PULSE: 'Pulse check'}.get(s.kind, 'New survey'),
                body=f"{s.title}{' (anonymous)' if s.anonymous else ''}. Open until {bs_label(s.closes_on)}.",
                payload={'surveyId': str(s.id)})
     Survey.objects.filter(pk=s.pk).update(opened_notified_at=Now())
@@ -287,14 +288,25 @@ def _next_round(s: Survey, today: str) -> None:
     opens = add_ad(iso(s.opens_on), step)
     while add_ad(opens, length) < today:
         opens = add_ad(opens, step)
+    if s.kind == Survey.Kind.PULSE:
+        # A pulse opens on the company's pulse day, which HR may have changed since the last round.
+        from .pulse import snap_to_weekday
+        opens = snap_to_weekday(opens, pulse_weekday_of(str(s.company_id)))
     nxt = Survey.objects.create(
         company_id=s.company_id, kind=s.kind, title=s.title, description=s.description, anonymous=s.anonymous,
         min_group=s.min_group, audience_kind=s.audience_kind, audience_id=s.audience_id, status=Survey.Status.PUBLISHED,
         opens_on=opens, closes_on=add_ad(opens, length), recurrence=s.recurrence, series_id=s.series_id or s.id,
         created_by_id=s.created_by_id, published_at=Now(), respondent_key_version=new_survey_key_version())
     SurveyQuestion.objects.bulk_create([
-        SurveyQuestion(survey=nxt, position=q.position, kind=q.kind, prompt=q.prompt, options=q.options, required=q.required)
+        SurveyQuestion(survey=nxt, position=q.position, kind=q.kind, prompt=q.prompt, options=q.options, required=q.required,
+                       area=q.area)
         for q in SurveyQuestion.objects.filter(survey_id=s.pk).order_by('position')])
+
+
+def pulse_weekday_of(company_id: str) -> int:
+    """The ISO weekday pulse rounds open on (Monday unless HR changed it)."""
+    from empora.db.models import EngageSetting
+    return EngageSetting.objects.for_company(company_id).values_list('pulse_weekday', flat=True).first() or 1
 
 
 def run_survey_jobs(today: str, cipher: Keyring | None = None) -> dict:

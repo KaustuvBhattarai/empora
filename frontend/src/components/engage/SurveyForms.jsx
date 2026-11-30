@@ -385,7 +385,38 @@ const blankQuestion = (kind = 'rating') => ({
   required: kind !== 'text',
 });
 
+/** Pulse areas (EV-21, Rigo's Pulse Survey): each rating question of a pulse scores one. */
+export const PULSE_AREAS = [
+  { value: 'happiness', label: 'Happiness' },
+  { value: 'satisfaction', label: 'Satisfaction' },
+  { value: 'wellness', label: 'Wellness' },
+  { value: 'manager', label: 'Relationship with manager' },
+  { value: 'peers', label: 'Relationship with peers' },
+  { value: 'recognition', label: 'Recognition' },
+  { value: 'growth', label: 'Personal growth' },
+  { value: 'alignment', label: 'Alignment' },
+  { value: 'feedback', label: 'Feedback' },
+  { value: 'ambassadorship', label: 'Ambassadorship' },
+];
+export const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const rated = (area, prompt) => ({ kind: 'rating', prompt, options: [], required: true, area });
+
 const TEMPLATES = {
+  weekly: {
+    title: 'Weekly pulse',
+    kind: 'pulse',
+    recurrence: 'weekly',
+    questions: [
+      rated('happiness', 'How happy were you at work this week?'),
+      rated('wellness', 'My workload this week was manageable.'),
+      rated('manager', 'My manager listens when I raise something.'),
+      rated('peers', 'I can count on my colleagues.'),
+      rated('recognition', 'I feel recognised for the work I do.'),
+      rated('growth', 'I am learning and growing here.'),
+      rated('satisfaction', 'I am satisfied with my job.'),
+      { kind: 'text', prompt: 'Anything you would like to add?', options: [], required: false },
+    ],
+  },
   pulse: {
     title: 'Monthly pulse',
     kind: 'survey',
@@ -423,12 +454,17 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
     questions: [blankQuestion()],
   }));
   const [opts, setOpts] = useState({ branches: [], orgUnits: [] });
+  const [pulseDay, setPulseDay] = useState(1);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!opened) return;
     insights
       .filters()
       .then(setOpts)
+      .catch(() => undefined);
+    engage
+      .values()
+      .then((r) => setPulseDay(r.pulseWeekday ?? 1))
       .catch(() => undefined);
     if (editing) {
       engage
@@ -445,7 +481,13 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
             opensOn: r.survey.opensOn,
             closesOn: r.survey.closesOn,
             recurrence: r.survey.recurrence,
-            questions: r.questions.map((q) => ({ kind: q.kind, prompt: q.prompt, options: q.options, required: q.required })),
+            questions: r.questions.map((q) => ({
+              kind: q.kind,
+              prompt: q.prompt,
+              options: q.options,
+              required: q.required,
+              area: q.area ?? null,
+            })),
           }),
         )
         .catch((e) => toast.err(e));
@@ -461,10 +503,12 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
       title: tpl.title,
       kind: tpl.kind,
       recurrence: tpl.recurrence,
-      anonymous: tpl.kind === 'survey' ? true : f.anonymous,
+      anonymous: tpl.kind === 'poll' ? f.anonymous : true,
+      closesOn: tpl.kind === 'pulse' ? addDays(f.opensOn, 4) : f.closesOn,
       questions: tpl.questions.map((q) => ({ ...q, prompt: q.prompt.replace('{employer}', employer), options: [...q.options] })),
     }));
   };
+  const pulse = form.kind === 'pulse';
   const setQ = (i, patch) => setForm((f) => ({ ...f, questions: f.questions.map((q, j) => (j === i ? { ...q, ...patch } : q)) }));
   const valid =
     form.title.trim() &&
@@ -473,6 +517,7 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
       (q) => q.prompt.trim() && ((q.kind !== 'single' && q.kind !== 'multi') || q.options.filter((o) => o.trim()).length >= 2),
     ) &&
     form.closesOn >= form.opensOn &&
+    (!pulse || (form.closesOn <= addDays(form.opensOn, 6) && form.questions.some((q) => q.kind === 'rating' && q.area))) &&
     (form.audienceKind === 'all' || form.audienceId);
   return (
     <Modal opened={opened} onClose={onClose} title={editing ? 'Edit draft' : 'New survey or poll'} centered size="xl">
@@ -482,6 +527,9 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
             <Text size="sm" c="dimmed">
               Start from
             </Text>
+            <Button size="compact-sm" variant="default" onClick={() => applyTemplate('weekly')}>
+              Weekly pulse by area
+            </Button>
             <Button size="compact-sm" variant="default" onClick={() => applyTemplate('pulse')}>
               Monthly pulse with eNPS
             </Button>
@@ -499,6 +547,7 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
             setForm((f) => ({
               ...f,
               kind: v,
+              ...(v === 'pulse' ? { recurrence: 'weekly', closesOn: addDays(f.opensOn, 4) } : {}),
               ...(v === 'poll'
                 ? { questions: [f.questions.find((q) => q.kind === 'single' || q.kind === 'multi') ?? blankQuestion('single')] }
                 : {}),
@@ -506,6 +555,7 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
           }
           data={[
             { value: 'survey', label: 'Survey' },
+            { value: 'pulse', label: 'Pulse (weekly, by area)' },
             { value: 'poll', label: 'Poll (one question, results after voting)' },
           ]}
         />
@@ -565,6 +615,10 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
               onChange={(v) => setForm((f) => ({ ...f, audienceId: v }))}
               data={(form.audienceKind === 'branch' ? opts.branches : opts.orgUnits).map((o) => ({ value: o.id, label: o.name }))}
             />
+          ) : pulse ? (
+            <Text size="sm" c="dimmed" mt="lg">
+              {`Repeats every week, opening on ${WEEKDAYS[pulseDay - 1]} (the pulse day in the engagement settings). A round lasts at most 7 days.`}
+            </Text>
           ) : (
             <Select
               label="Repeat"
@@ -622,14 +676,29 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
                   allowDeselect={false}
                   value={q.kind}
                   data={Object.keys(KIND_LABEL)
-                    .filter((k) => form.kind === 'survey' || k === 'single' || k === 'multi')
+                    .filter((k) => form.kind !== 'poll' || k === 'single' || k === 'multi')
                     .map((k) => ({ value: k, label: KIND_LABEL[k] }))}
                   onChange={(v) => {
                     const k = v ?? 'rating';
-                    setQ(i, { kind: k, options: k === 'single' || k === 'multi' ? (q.options.length >= 2 ? q.options : ['', '']) : [] });
+                    setQ(i, {
+                      kind: k,
+                      options: k === 'single' || k === 'multi' ? (q.options.length >= 2 ? q.options : ['', '']) : [],
+                      area: k === 'rating' ? (q.area ?? null) : null,
+                    });
                   }}
                 />
-                {form.kind === 'survey' && form.questions.length > 1 ? (
+                {pulse && q.kind === 'rating' ? (
+                  <Select
+                    w={210}
+                    label="Area"
+                    placeholder="Pick an area"
+                    clearable
+                    value={q.area ?? null}
+                    data={PULSE_AREAS}
+                    onChange={(v) => setQ(i, { area: v })}
+                  />
+                ) : null}
+                {form.kind !== 'poll' && form.questions.length > 1 ? (
                   <ActionIcon
                     variant="subtle"
                     color="gray"
@@ -682,7 +751,7 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
                   ) : null}
                 </Stack>
               ) : null}
-              {form.kind === 'survey' ? (
+              {form.kind !== 'poll' ? (
                 <Checkbox
                   size="xs"
                   label="Answer required"
@@ -693,7 +762,7 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
             </Stack>
           </Paper>
         ))}
-        {form.kind === 'survey' && form.questions.length < 30 ? (
+        {form.kind !== 'poll' && form.questions.length < 30 ? (
           <Button
             variant="default"
             w="fit-content"
@@ -720,6 +789,7 @@ export function SurveyBuilder({ opened, onClose, onSaved, editing }) {
                   ...q,
                   prompt: q.prompt.trim(),
                   options: q.options.map((o) => o.trim()).filter(Boolean),
+                  area: pulse && q.kind === 'rating' ? (q.area ?? null) : null,
                 })),
               };
               try {

@@ -151,6 +151,8 @@ class EngageSetting(models.Model):
     kudos_monthly_limit = models.SmallIntegerField(blank=True, null=True)
     # Employees may send a suggestion with their name (EV-23); off until HR switches it on.
     named_suggestions = models.BooleanField(db_default=False)
+    # The weekday pulse rounds open on (ISO: 1 Monday to 7 Sunday; Rigo's Pulse Survey Options, Monday by default).
+    pulse_weekday = models.SmallIntegerField(db_default=1)
     updated_at = models.DateTimeField(db_default=Now())
 
     company_scope = 'company'
@@ -266,6 +268,8 @@ class Survey(models.Model):
     class Kind(models.TextChoices):
         SURVEY = 'survey', 'Survey'
         POLL = 'poll', 'Poll'
+        # Weekly prompts on the company's pulse day, rating questions tagged by area (EV-21).
+        PULSE = 'pulse', 'Pulse'
 
     class Recurrence(models.TextChoices):
         NONE = 'none', 'None'
@@ -343,6 +347,9 @@ class SurveyQuestion(models.Model):
     prompt = models.TextField()
     options = models.JSONField(db_default=[])
     required = models.BooleanField(db_default=True)
+    # A pulse question's area (EV-21): happiness, satisfaction, wellness, manager, peers, recognition, growth, alignment,
+    # feedback or ambassadorship. Null on other surveys.
+    area = models.TextField(blank=True, null=True)
 
     company_scope = 'survey__company'
     objects = CompanyQuerySet.as_manager()

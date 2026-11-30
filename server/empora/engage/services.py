@@ -41,8 +41,10 @@ from . import serializers as ser
 from .filters import SuggestionFilter
 from .audience import (Placement, accounts_of, audience_members, audience_q,  # noqa: F401
                        audience_target_exists, current_assignments, is_hr, placement_of)
-from .surveys import (check_answers, is_open, iso, members_of, new_survey_key_version, notify_opened, participants,
-                      question_issues, questions_of, raise_issues, record_participation, respondent_key, survey_results)
+from .pulse import snap_to_weekday
+from .surveys import (add_ad, check_answers, days_between, is_open, iso, members_of, new_survey_key_version,
+                      notify_opened, participants, pulse_weekday_of, question_issues, questions_of, raise_issues,
+                      record_participation, respondent_key, survey_results)
 
 REACTIONS = ser.REACTIONS
 TARGET_TYPES = ser.TARGET_TYPES
@@ -459,7 +461,8 @@ def list_values(user: AuthUser) -> dict:
                 .values('id', 'name', 'description', 'emoji', 'active', sortOrder=F('sort_order')))
     for v in vals:
         v['id'] = str(v['id'])
-    return {'values': vals, 'kudosMonthlyLimit': _kudos_limit(company), 'namedSuggestions': named_suggestions_on(company)}
+    return {'values': vals, 'kudosMonthlyLimit': _kudos_limit(company), 'namedSuggestions': named_suggestions_on(company),
+            'pulseWeekday': pulse_weekday_of(company)}
 
 
 def _require_hr(user: AuthUser) -> None:
@@ -497,8 +500,8 @@ def save_settings(user: AuthUser, body: dict) -> dict:
     _require_hr(user)
     b = validate(ser.SettingsIn, body)
     company = company_id_of(user)
-    cols = {col: b[key] for key, col in (('kudosMonthlyLimit', 'kudos_monthly_limit'), ('namedSuggestions', 'named_suggestions'))
-            if key in b}
+    cols = {col: b[key] for key, col in (('kudosMonthlyLimit', 'kudos_monthly_limit'), ('namedSuggestions', 'named_suggestions'),
+                                         ('pulseWeekday', 'pulse_weekday')) if key in b}
     if not cols:
         raise BadRequestError('nothing to save')
     with transaction.atomic():
@@ -771,7 +774,7 @@ def get_survey(user: AuthUser, id_: str) -> dict:
         raise NotFoundError('survey not found')
     return {'survey': public_survey(s), 'answered': has_answered(s, user.id),
             'questions': [{'id': q['id'], 'kind': q['kind'], 'prompt': q['prompt'], 'options': q['options'],
-                           'required': q['required']} for q in questions_of(id_)]}
+                           'required': q['required'], 'area': q['area']} for q in questions_of(id_)]}
 
 
 def parse_survey_body(body: Any) -> dict:
@@ -786,14 +789,36 @@ def parse_survey_body(body: Any) -> dict:
         issues.append((['closesOn'], 'the closing day must be on or after the opening day'))
     if b['kind'] == Survey.Kind.POLL and (len(b['questions']) != 1 or b['questions'][0]['kind'] not in ('single', 'multi')):
         issues.append((['questions'], 'a poll has exactly one choice question'))
+    if b['kind'] == Survey.Kind.PULSE:
+        # A pulse (EV-21) repeats weekly, each round closing before the next opens, and scores rating questions by area.
+        b['recurrence'] = Survey.Recurrence.WEEKLY
+        if b['closesOn'] > add_ad(b['opensOn'], 6):
+            issues.append((['closesOn'], 'a pulse round lasts at most 7 days, so it closes before the next one opens'))
+        if not any(q['kind'] == 'rating' and q.get('area') for q in b['questions']):
+            issues.append((['questions'], 'a pulse needs at least one rating question with an area'))
+        for i, q in enumerate(b['questions']):
+            if q.get('area') and q['kind'] != 'rating':
+                issues.append((['questions', i, 'area'], 'only a rating question has an area'))
+    else:
+        for q in b['questions']:
+            q['area'] = None
     raise_issues(issues)
     return b
+
+
+def _on_pulse_day(company_id: str, b: dict) -> dict:
+    """A pulse opens on the company's pulse day: the first one on or after the day HR picked, same length."""
+    if b['kind'] != Survey.Kind.PULSE:
+        return b
+    opens = snap_to_weekday(b['opensOn'], pulse_weekday_of(company_id))
+    shift = days_between(b['opensOn'], opens)
+    return {**b, 'opensOn': opens, 'closesOn': add_ad(b['closesOn'], shift)}
 
 
 def _write_questions(survey_id: str, questions: list[dict]) -> None:
     SurveyQuestion.objects.bulk_create([
         SurveyQuestion(survey_id=survey_id, position=i + 1, kind=q['kind'], prompt=q['prompt'], required=q['required'],
-                       options=list(q['options']) if q['kind'] in ('single', 'multi') else [])
+                       options=list(q['options']) if q['kind'] in ('single', 'multi') else [], area=q.get('area'))
         for i, q in enumerate(questions)])
 
 
@@ -806,8 +831,8 @@ def _survey_fields(b: dict) -> dict:
 
 def create_survey(user: AuthUser, body: dict) -> dict:
     _require_hr(user)
-    b = parse_survey_body(body)
     company = company_id_of(user)
+    b = _on_pulse_day(company, parse_survey_body(body))
     if not audience_target_exists(company, b['audienceKind'], b.get('audienceId')):
         raise BadRequestError('pick the branch or department this is for')
     with transaction.atomic():
@@ -836,7 +861,7 @@ def update_survey(user: AuthUser, id_: str, body: dict) -> dict:
             Survey.objects.filter(pk=id_).update(closes_on=b['closesOn'], reminded_at=None)
             audit('update', 'survey', actor_id=user.id, row_id=id_, after=b)
         return {'ok': True}
-    b = parse_survey_body(body)
+    b = _on_pulse_day(company, parse_survey_body(body))
     if not audience_target_exists(company, b['audienceKind'], b.get('audienceId')):
         raise BadRequestError('pick the branch or department this is for')
     with transaction.atomic():

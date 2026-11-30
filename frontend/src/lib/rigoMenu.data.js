@@ -205,7 +205,7 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Employee Engagement Summary",
-                "plan": "EV-21",
+                "to": "/engage/pulse",
                 "desc": "Engagement index, favourable score and satisfaction from pulse answers.",
                 "keywords": [
                   "engagement",
@@ -214,7 +214,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Engagement Index",
-                "plan": "EV-21",
+                "to": "/engage/pulse",
                 "desc": "Each employee's pulse prompts, responses and skips.",
                 "keywords": [
                   "engagement index"
@@ -222,15 +222,15 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Survey Response",
-                "to": "/engage/surveys",
-                "desc": "Survey results by question with a department breakdown.",
+                "to": "/engage/pulse",
+                "desc": "Pulse results by area: responses, average score and index.",
                 "keywords": [
                   "survey results"
                 ]
               },
               {
                 "label": "Red Flag",
-                "plan": "EV-21",
+                "to": "/engage/pulse",
                 "desc": "Employees at risk of turnover, burnout or isolation from pulse answers.",
                 "keywords": [
                   "risk",
