@@ -49,8 +49,9 @@ import { EmptyState } from '../../components/EmptyState';
 import { StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
-import { StatusBadge } from '../../components/StatusBadge';
+import { StatusBadge, StatusPill } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
+import { payslipsText, runStateText, runStateTone } from '../../lib/payRuns';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { SalarySheet } from './SalarySheet';
@@ -341,7 +342,12 @@ export default function RunWizardPage() {
       subtitle={`${RUN_TYPE_LABEL[run.run_type] ?? run.run_type.replace(/_/g, ' ')}, ${fmtAd(period.start_ad)} to ${fmtAd(period.end_ad)} (${period.days} days)`}
       actions={
         <Group gap="xs">
-          <StatusBadge status={run.status} />
+          {run.state ? (
+            <StatusPill tone={runStateTone(run.state)}>{runStateText(run.state)}</StatusPill>
+          ) : (
+            <StatusBadge status={run.status} />
+          )}
+          {payslipsText(run.state) ? <StatusPill tone="neutral">{`Payslips: ${payslipsText(run.state).toLowerCase()}`}</StatusPill> : null}
           {canCancel ? (
             <Button variant="subtle" color="red" size="xs" leftSection={<IconBan {...ICON} />} onClick={() => setAction('cancel')}>
               Cancel run

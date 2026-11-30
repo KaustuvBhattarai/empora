@@ -27,7 +27,7 @@ from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Employee, Loan, LoanInstallment, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
-from . import completeness, salary_history, settlement
+from . import completeness, period_order, salary_history, settlement
 from . import runs as svc
 from .filters import AssignmentFilter, LoanFilter
 from .numbers import column_row, range_text, strs
@@ -719,10 +719,20 @@ RUN_LIST_FIELDS = ('id', 'period_id', 'run_type', 'status', 'totals', 'maker_id'
 
 
 def list_runs(user: AuthUser) -> dict:
+    """The runs, newest first, each with its state in Rigo's words (period_order.run_state)."""
     require_payroll(user)
-    r = (svc.runs(_cid(user)).order_by('-created_at')
-         .values(*RUN_LIST_FIELDS, bs_year=F('period__bs_year'), bs_month=F('period__bs_month')))
-    return {'runs': [strs(x_, 'id', 'period_id', 'maker_id', 'checker_id') for x_ in r]}
+    cid = _cid(user)
+    r = (svc.runs(cid).order_by('-created_at')
+         .values(*RUN_LIST_FIELDS, 'preflight', bs_year=F('period__bs_year'), bs_month=F('period__bs_month')))
+    return {'runs': period_order.with_states(cid, [strs(x_, 'id', 'period_id', 'maker_id', 'checker_id') for x_ in r])}
+
+
+def next_period(user: AuthUser) -> dict:
+    """GET /payroll/periods/next: the month "Start next month" opens, and whether it can be started now."""
+    from empora.core.clock import npt_today
+    require_payroll(user)
+    bs = ad_to_bs(npt_today().isoformat())
+    return period_order.next_period(_cid(user), (bs.year, bs.month))
 
 
 @transaction.atomic
@@ -739,6 +749,8 @@ def create_run(user: AuthUser, body: dict) -> dict:
         if dup:
             raise ConflictError('a locked regular run already exists for this period; use a supplementary or arrears run' if dup['locked_at']
                                 else f"a regular run already exists for this period ({dup['id']}); continue that run instead")
+        # Periods in order, one open at a time (PP-2); supplementary, arrears and other runs are never blocked by it.
+        period_order.check_new_regular(cid, p['bs_year'], p['bs_month'])
     refs = [str(r) for r in (b.get('referencesRunIds') or ([b['referencesRunId']] if b.get('referencesRunId') else []))]
     if b['runType'] == RunType.ARREARS and not refs:
         raise BadRequestError('arrears runs need referencesRunId')
@@ -802,7 +814,11 @@ def run_detail(user: AuthUser, id_: str) -> dict:
     cid = _cid(user)
     run = svc.get_run(cid, parse_uuid(id_))
     p = svc.get_period(cid, run['period_id'])
-    return {'run': run, 'period': p, 'payslips': run_payslips(run['id'])}
+    slips = run_payslips(run['id'])
+    total = ((run.get('preflight') or {}).get('info') or {}).get('employees')
+    state = period_order.run_state(run, saved=len(slips), total=total if isinstance(total, int) else None,
+                                   published=sum(1 for x_ in slips if x_['published_at']))
+    return {'run': {**run, 'state': state}, 'period': p, 'payslips': slips}
 
 
 def run_preflight(user: AuthUser, id_: str) -> dict:
