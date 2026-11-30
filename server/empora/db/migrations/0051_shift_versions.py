@@ -81,7 +81,7 @@ ALTER TABLE public.shift DROP COLUMN kind;
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('empora', '0050_shift_half_day_cutoff'),
+        ('empora', '0048_employee_tax_mode'),
     ]
 
     operations = [
