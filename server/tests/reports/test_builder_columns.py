@@ -6,7 +6,7 @@ from empora.reports import service
 from tests.reports.test_reports import p  # noqa: F401 - the fixture
 from tests.support.sql import execute, one
 
-GROUPS = {'Who', 'Job', 'Placement', 'IDs on file', 'Contact', 'Permanent address', 'Temporary address', 'Personal'}
+GROUPS = {'Who', 'Job', 'Placement', 'IDs on file', 'Contact', 'Permanent address', 'Temporary address', 'Personal', 'Career'}
 
 
 def rows(user, *columns, **d):

@@ -56,11 +56,13 @@ class Placement:
     job_status: str | None
 
 
-def placements(company_id: str, employee_ids: Iterable[str]) -> dict[str, list[Placement]]:
-    """Each person's placement periods, oldest first."""
+def placements(company_id: str, employee_ids: Iterable[str] | None) -> dict[str, list[Placement]]:
+    """Each person's placement periods, oldest first (everyone in the company with None)."""
     units = department_rollup(company_id)
-    rows = list(EmployeeAssignment.objects.for_company(company_id).filter(employee_id__in=list(employee_ids))
-                .order_by('employee_id', 'valid')
+    qs = EmployeeAssignment.objects.for_company(company_id)
+    if employee_ids is not None:
+        qs = qs.filter(employee_id__in=list(employee_ids))
+    rows = list(qs.order_by('employee_id', 'valid')
                 .values('employee_id', 'valid', 'branch__name_en', 'org_unit_id', 'worker_category__name_en')[:MAX_PERIODS + 1])
     if len(rows) > MAX_PERIODS:
         raise BadRequestError('more than 10,000 placement periods: narrow the report with filters or a scope')
@@ -108,6 +110,26 @@ def ymd(start: date, end: date) -> str:
     if m < 0:
         y, m = y - 1, m + 12
     return f'{y}y {m}m {d}d'
+
+
+def career_facts(company_id: str, on: date) -> dict[str, dict]:
+    """What the career columns read from each person's merged stretches, on a date: branch transfers since joining
+    (RigoHR's count), the first day of the unbroken run in the job status held on the date, and the branch, department
+    and job status the person joined in."""
+    out = {}
+    for eid, periods in placements(company_id, None).items():
+        upto = [p for p in periods if p.start <= on]
+        if not upto:
+            continue
+        first = upto[0]
+        by_status = stretches(upto, 'job_status')
+        now = next((s for s in by_status if s.start <= on and (s.end is None or s.end >= on)), None)
+        out[eid] = {
+            'branch_transfers': sum(1 for t in transfers(stretches(upto, 'branch')) if t.on <= on),
+            'job_status_since': now.start.isoformat() if now and now.value else None,
+            'joined_branch': first.branch, 'joined_department': first.department, 'joined_job_status': first.job_status,
+        }
+    return out
 
 
 @dataclass

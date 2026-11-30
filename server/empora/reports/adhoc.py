@@ -5,6 +5,7 @@ each column is an ORM expression, and every value is a bound parameter. A query 
 """
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -14,7 +15,7 @@ from typing import Any, Callable
 
 from django.db import models
 from django.db.models import BooleanField, Case, DecimalField, ExpressionWrapper, F, Func, IntegerField, OuterRef, Q
-from django.db.models import Subquery, Sum, TextField, Value, When
+from django.db.models import Count, Subquery, Sum, TextField, Value, When
 from django.db.models.fields.json import KT
 from django.db.models.functions import Cast, Coalesce, Lower, Replace, Upper
 from django.db.models.lookups import Exact, GreaterThan, GreaterThanOrEqual, LessThan, LessThanOrEqual
@@ -27,7 +28,7 @@ from empora.core.errors import BadRequestError
 from empora.core.validation import IsoDateField, validate
 from empora.db.models import (
     Branch, CareerEvent, CostCentre, Designation, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience,
-    EmployeeFamily, LeaveLedger, WorkerCategory,
+    EmployeeFamily, LeaveLedger, PerfReview, WorkerCategory,
 )
 
 from engines.bs_calendar import ad_to_bs, fiscal_year_of
@@ -51,6 +52,11 @@ class Ctx:
     def units(self) -> dict[str, tuple[str, str | None]]:
         """Each org unit's (department, sub-department), RigoHR's roll-up (periods.department_rollup)."""
         return P.department_rollup(self.company_id)
+
+    @cached_property
+    def career_facts(self) -> dict[str, dict]:
+        """Facts read from each person's merged placement stretches on the report date (periods.career_facts)."""
+        return P.career_facts(self.company_id, self.today)
 
     @cached_property
     def retirement_age(self) -> int:
@@ -157,6 +163,99 @@ def years_between(start: Expr, end: Expr | None = None) -> Expr:
         stop = end(c) if end else c.today_value()
         return Func(stop, start(c), template='round(((%(expressions)s) / 365.25)::numeric, 1)', arg_joiner=' - ',
                     output_field=DecimalField())
+    return build
+
+
+# ---------------------------------------------------------------- career summary (RP-10)
+
+def ymd_since(start: Expr) -> Expr:
+    """From a date to the report date as years, months and days, "7y 10m 10d" (PostgreSQL age()); empty without it."""
+    return lambda c: Func(c.today_value(), start(c), arg_joiner=', ', output_field=TextField(), template=(
+        "(SELECT concat(extract(year FROM x)::int, 'y ', extract(month FROM x)::int, 'm ', extract(day FROM x)::int, 'd') "
+        "FROM (SELECT age(%(expressions)s) AS x) s WHERE x IS NOT NULL)"))
+
+
+APPLIED = CareerEvent.Status.APPLIED
+K = CareerEvent.Kind
+
+
+def _events(c: Ctx, *kinds: str):
+    """The person's applied career events on or before the report date (cancelled and scheduled ones do not count)."""
+    rows = CareerEvent.objects.for_company(c.company_id).filter(employee=c.employee_ref, status=APPLIED, effective_date__lte=c.today)
+    return rows.filter(kind__in=kinds) if kinds else rows
+
+
+def last_event_date(*kinds: str) -> Expr:
+    return lambda c: Subquery(_events(c, *kinds).order_by('-effective_date', '-created_at').values('effective_date')[:1])
+
+
+def event_count(*kinds: str) -> Expr:
+    return lambda c: Coalesce(Subquery(_events(c, *kinds).values('employee').annotate(n=Count('pk')).values('n')[:1]),
+                              Value(0), output_field=IntegerField())
+
+
+def designation_since(c: Ctx):
+    """The latest promotion or designation change on or before the report date, else the join date."""
+    return Coalesce(last_event_date(K.PROMOTION, K.DESIGNATION_CHANGE)(c), c.f('join_date'), output_field=models.DateField())
+
+
+KIND_LABEL = {k: str(v) for k, v in K.choices}
+
+
+def last_event(c: Ctx):
+    rows = _events(c).exclude(kind=K.NOTE).order_by('-effective_date', '-created_at')
+    return Subquery(rows.annotate(v=Case(*[When(kind=k, then=Value(v)) for k, v in KIND_LABEL.items()],
+                                         default=F('kind'), output_field=TextField())).values('v')[:1])
+
+
+def joined_designation(c: Ctx):
+    """The designation at joining: the hire event's, else the one before the first designation change or promotion,
+    else today's."""
+    hire = CareerEvent.objects.for_company(c.company_id).filter(employee=c.employee_ref, kind=K.HIRE).exclude(status=CareerEvent.Status.CANCELLED)
+    first_change = (CareerEvent.objects.for_company(c.company_id).filter(employee=c.employee_ref, kind__in=(K.PROMOTION, K.DESIGNATION_CHANGE),
+                                               status=APPLIED).order_by('effective_date', 'created_at'))
+    return Coalesce(Subquery(hire.annotate(v=KT('details__designation')).values('v')[:1]),
+                    Subquery(first_change.annotate(v=KT('before__designation')).values('v')[:1]),
+                    c.f('designation'), output_field=TextField())
+
+
+def from_facts(key: str, output, default=None) -> Expr:
+    """A fact computed in Python per person (Ctx.career_facts), looked up by the row's employee in one bound JSON map."""
+    def build(c: Ctx):
+        facts = {eid: f[key] for eid, f in c.career_facts.items() if f.get(key) is not None}
+        found = (Cast(Func(Value(json.dumps(facts)), Cast(c.f('id'), TextField()), arg_joiner='::jsonb ->> ',
+                           template='(%(expressions)s)', output_field=TextField()), output) if facts
+                 else Value(None, output_field=output))
+        return Coalesce(found, Value(default), output_field=output) if default is not None else found
+    return build
+
+
+EDUCATION_ORDER = ('other', 'see', 'plus_two', 'diploma', 'bachelor', 'master', 'mphil', 'phd')
+EDUCATION_LABEL = {'see': 'SEE', 'plus_two': '+2', 'diploma': 'Diploma', 'bachelor': 'Bachelor', 'master': 'Master',
+                   'mphil': 'MPhil', 'phd': 'PhD', 'other': 'Other'}
+
+
+def highest_education(path: str) -> Expr:
+    """Of the highest qualification (in the order SEE, +2, diploma, bachelor, master, MPhil, PhD): its level, degree or
+    year."""
+    def build(c: Ctx):
+        rows = (EmployeeEducation.objects.for_company(c.company_id).filter(employee=c.employee_ref)
+                .annotate(rank=Case(*[When(level=lv, then=Value(i)) for i, lv in enumerate(EDUCATION_ORDER)], default=Value(-1),
+                                    output_field=IntegerField()),
+                          label=Case(*[When(level=k, then=Value(v)) for k, v in EDUCATION_LABEL.items()], default=F('level'),
+                                     output_field=TextField()))
+                .order_by('-rank', F('end_year').desc(nulls_last=True)))
+        return Subquery(rows.values(path)[:1])
+    return build
+
+
+def last_review(path: str) -> Expr:
+    """Of the latest review with a final rating, in a released or closed cycle."""
+    def build(c: Ctx):
+        rows = (PerfReview.objects.for_company(c.company_id).filter(employee=c.employee_ref, final_rating__isnull=False,
+                                          cycle__status__in=('released', 'closed'), cycle__period_end__lte=c.today)
+                .order_by('-cycle__period_end', '-created_at'))
+        return Subquery(rows.values(path)[:1])
     return build
 
 
@@ -317,6 +416,32 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'disability': C('Disability', field('disability'), 'bool', 'Personal'),
             'skills': C('Skills', lambda c: Func(F('skills'), Value(', '), function='array_to_string',
                                                  output_field=TextField()), 'text', 'Personal'),
+            # Career, on the report date (RigoHR's Promotion Evaluation, Current Status and Service HR Master)
+            'service_period': C('Service period', ymd_since(field('join_date')), 'text', 'Career'),
+            'age_ymd': C('Age in years, months and days', ymd_since(field('dob')), 'text', 'Career'),
+            'time_in_level': C('Time in level', ymd_since(field('job_level_since')), 'text', 'Career'),
+            'designation_since': C('Designation since', designation_since, 'date', 'Career'),
+            'time_in_designation': C('Time in designation', ymd_since(designation_since), 'text', 'Career'),
+            'last_promotion': C('Last promotion', last_event_date(K.PROMOTION), 'date', 'Career'),
+            'promotions': C('Promotions', event_count(K.PROMOTION), 'number', 'Career'),
+            'transfers': C('Transfers', event_count(K.TRANSFER), 'number', 'Career'),
+            'designation_changes': C('Designation changes', event_count(K.DESIGNATION_CHANGE), 'number', 'Career'),
+            'branch_transfers': C('Branch transfers since joining', from_facts('branch_transfers', IntegerField(), 0),
+                                  'number', 'Career'),
+            'last_event': C('Last event', last_event, 'text', 'Career'),
+            'last_event_date': C('Last event date', last_event_date(), 'date', 'Career'),
+            'job_status_since': C('Job status since', from_facts('job_status_since', models.DateField()), 'date', 'Career'),
+            'job_status_until': C('Job status until', field('contract_end'), 'date', 'Career'),
+            'joined_branch': C('Joined in branch', from_facts('joined_branch', TextField()), 'text', 'Career'),
+            'joined_department': C('Joined in department', from_facts('joined_department', TextField()), 'text', 'Career'),
+            'joined_job_status': C('Joined as job status', from_facts('joined_job_status', TextField()), 'text', 'Career'),
+            'joined_designation': C('Joined as designation', joined_designation, 'text', 'Career'),
+            'highest_education': C('Highest education', highest_education('label'), 'text', 'Career'),
+            'highest_degree': C('Highest degree', highest_education('degree'), 'text', 'Career'),
+            'highest_education_year': C('Highest education year', highest_education('end_year'), 'number', 'Career'),
+            'last_review_rating': C('Last review rating', last_review('final_rating'), 'number', 'Career'),
+            'last_review_score': C("Last review manager's score", last_review('manager_score'), 'number', 'Career'),
+            'last_review_cycle': C('Last review cycle', last_review('cycle__name'), 'text', 'Career'),
         },
     ),
     'education': Dataset(
