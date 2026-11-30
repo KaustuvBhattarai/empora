@@ -20,7 +20,15 @@ export default function DeclarationsPage() {
   const [fy, setFy] = useState(currentFy);
   const [employeeId, setEmployeeId] = useState(user?.employeeId ?? null);
   const q = useQuery(() => payApi.declaration(Number(fy), employeeId ?? undefined), [fy, employeeId], { enabled: !!employeeId });
-  const [f, setF] = useState({ lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0 });
+  const [f, setF] = useState({
+    lifePremium: 0,
+    healthPremium: 0,
+    citMonthly: 0,
+    medicalCost: 0,
+    otherRetirementAnnual: 0,
+    donation: 0,
+    externalCit: 0,
+  });
   // A request waiting for HR is shown instead of the verified figures, so HR checks exactly what was asked for.
   const pending = q.data?.pending ?? null;
   useEffect(() => {
@@ -33,8 +41,9 @@ export default function DeclarationsPage() {
         medicalCost: Number(d.medical_cost),
         otherRetirementAnnual: Number(d.other_retirement_annual),
         donation: Number(d.donation ?? 0),
+        externalCit: Number(q.data?.declaration?.external_cit ?? 0),
       });
-    else setF({ lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0 });
+    else setF({ lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0, externalCit: 0 });
   }, [q.data]);
   const [busy, setBusy] = useState(false);
   const isVerifier = hasRole('hr');
@@ -73,6 +82,7 @@ export default function DeclarationsPage() {
         medicalCost: f.medicalCost.toFixed(2),
         otherRetirementAnnual: f.otherRetirementAnnual.toFixed(2),
         donation: f.donation.toFixed(2),
+        ...(employeeId !== user?.employeeId ? { externalCit: (f.externalCit ?? 0).toFixed(2) } : {}),
         submit: true,
       });
       toast.ok(
@@ -148,6 +158,9 @@ export default function DeclarationsPage() {
               'Counts toward the retirement limit: the lower of one third of income or NPR 500,000',
             )}
             {n('otherRetirementAnnual', 'Other approved retirement fund', 'Shares the CIT retirement limit')}
+            {forSomeoneElse
+              ? n('externalCit', 'External CIT (yearly)', 'CIT paid outside payroll this year; shares the retirement limit')
+              : null}
             {n('medicalCost', 'Approved medical costs', '15% tax credit, up to NPR 1,500')}
             {n(
               'donation',

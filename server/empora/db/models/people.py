@@ -176,6 +176,12 @@ class Employee(models.Model):
     # Income tax (PS-6, Rigo's Accounts & Tax): on the slabs, a fixed flat rate of the month's taxable pay, or none.
     tax_mode = models.TextField(choices=[('slab', 'Slabs'), ('flat', 'Flat rate'), ('none', 'Not calculated')], db_default='slab')
     flat_tax_rate = models.DecimalField(max_digits=6, decimal_places=4, blank=True, null=True)
+    # Retirement fund options (PS-17, Rigo's Retirement Fund and PF Deduction Options).
+    ssf_pay_to_employee = models.BooleanField(db_default=False)
+    pf_method = models.TextField(choices=[('default', 'Default PF'), ('fixed', 'Fixed amount'), ('percent', 'Fixed percentage')],
+                                 db_default='default')
+    pf_value = models.DecimalField(max_digits=12, decimal_places=4, blank=True, null=True)
+    pf_base_codes = ArrayField(models.TextField(), db_default=['BASIC'])
     festival_month = models.SmallIntegerField(blank=True, null=True)
     probation_end = models.DateField(blank=True, null=True)
     work_from_home = models.BooleanField(db_default=False)

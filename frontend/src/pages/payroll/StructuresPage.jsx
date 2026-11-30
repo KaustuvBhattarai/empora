@@ -61,6 +61,7 @@ export default function StructuresPage() {
       const { isNew, statutory: _s, ...b } = edit;
       // Only a taxable earning has a tax timing; a new head of another kind is sent with the defaults.
       if (isNew && !(b.type === 'earning' && b.taxable)) Object.assign(b, { taxTreatment: 'regular', taxOnPayment: false });
+      if (b.type !== 'deduction') b.retirementFund = false;
       let r;
       if (isNew) r = await payApi.createComponent(b);
       else {
@@ -157,6 +158,7 @@ export default function StructuresPage() {
                     active: true,
                     taxTreatment: 'regular',
                     taxOnPayment: false,
+                    retirementFund: false,
                   })
                 }
               >
@@ -190,6 +192,7 @@ export default function StructuresPage() {
                 active: c.active,
                 taxTreatment: c.tax_treatment,
                 taxOnPayment: c.tax_on_payment,
+                retirementFund: c.retirement_fund,
               })
             }
             columns={[
@@ -466,6 +469,14 @@ export default function StructuresPage() {
                   onChange={(e) => set('taxOnPayment', e.currentTarget.checked)}
                 />
               </Stack>
+            ) : null}
+            {edit.type === 'deduction' && !edit.statutory ? (
+              <Switch
+                label="Retirement fund (other fund)"
+                description="Counts toward the retirement deduction with SSF, PF and CIT, within the same limit."
+                checked={!!edit.retirementFund}
+                onChange={(e) => set('retirementFund', e.currentTarget.checked)}
+              />
             ) : null}
             <Group justify="flex-end" mt="xs">
               <Button variant="default" onClick={() => setEdit(null)}>

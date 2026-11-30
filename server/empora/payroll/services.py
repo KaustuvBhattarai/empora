@@ -201,9 +201,10 @@ def _notify_platform_admins(rid: str, rule_key: str, valid_from, exclude: str | 
 
 COMPONENT_FIELDS = ('code', 'company_id', 'name_en', 'name_ne', 'type', 'formula', 'condition', 'depends_on_payment_days', 'taxable',
                     'statutory', 'rounding', 'sort_order', 'active', 'allow_negative', 'tax_treatment', 'tax_on_payment',
-                    'prorate_service')
+                    'prorate_service', 'retirement_fund')
 NEGATIVE_ONLY_EARNINGS = 'only earnings can allow negative one-time amounts (a reversal or recovery line)'
 TAX_TIMING_EARNINGS = 'only taxable earnings have a tax treatment (One time) or recover their tax in the month paid'
+FUND_DEDUCTIONS = 'only a deduction that is not a statutory line can count toward the retirement deduction (an other fund)'
 
 
 def components(company_id: str):
@@ -296,11 +297,13 @@ def create_component(user: AuthUser, body: dict) -> dict:
     treatment = b.get('taxTreatment') or ('one_time' if b['code'] in ONE_OFF else 'regular')
     if (b.get('taxTreatment') == 'one_time' or b.get('taxOnPayment')) and not (b['type'] == SalaryComponent.Type.EARNING and b['taxable']):
         raise BadRequestError(TAX_TIMING_EARNINGS)
+    if b.get('retirementFund') and b['type'] != SalaryComponent.Type.DEDUCTION:
+        raise BadRequestError(FUND_DEDUCTIONS)
     SalaryComponent.objects.create(
         company_id=cid, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'), type=b['type'], formula=b.get('formula'),
         condition=b.get('condition'), depends_on_payment_days=b['dependsOnPaymentDays'], taxable=b['taxable'], rounding=b['rounding'],
         sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')), tax_treatment=treatment,
-        tax_on_payment=bool(b.get('taxOnPayment')),
+        tax_on_payment=bool(b.get('taxOnPayment')), retirement_fund=bool(b.get('retirementFund')),
         prorate_service=b['prorateService'] if b.get('prorateService') is not None else b['dependsOnPaymentDays'])
     audit('create', 'salary_component', actor_id=user.id, row_id=b['code'], after=b)
     warnings = proration_warnings(cid, b['code'])
@@ -330,10 +333,13 @@ def update_component(user: AuthUser, code: str, body: dict) -> dict:
     if (((b.get('taxTreatment') == 'one_time' and cur['tax_treatment'] != 'one_time') or (b.get('taxOnPayment') and not cur['tax_on_payment']))
             and (cur['statutory'] or cur['type'] != SalaryComponent.Type.EARNING or not taxable)):
         raise BadRequestError(TAX_TIMING_EARNINGS)
+    if b.get('retirementFund') and not cur['retirement_fund'] and (cur['statutory'] or cur['type'] != SalaryComponent.Type.DEDUCTION):
+        raise BadRequestError(FUND_DEDUCTIONS)
     changes = {col: b[key] for key, col in (('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('dependsOnPaymentDays', 'depends_on_payment_days'),
                                             ('taxable', 'taxable'), ('rounding', 'rounding'), ('sortOrder', 'sort_order'), ('active', 'active'),
                                             ('allowNegative', 'allow_negative'), ('taxTreatment', 'tax_treatment'),
-                                            ('taxOnPayment', 'tax_on_payment'), ('prorateService', 'prorate_service'))
+                                            ('taxOnPayment', 'tax_on_payment'), ('prorateService', 'prorate_service'),
+                                            ('retirementFund', 'retirement_fund'))
                if b.get(key) is not None}
     # formula and condition may be cleared (null); the others keep their value when left out.
     changes.update({k: b[k] for k in ('formula', 'condition') if k in b})
@@ -542,14 +548,15 @@ def apply_salary_request(*, company_id: str, employee_id: str, value: dict, acto
 
 DECL_ROW_FIELDS = ('id', 'employee_id', 'fiscal_year_start', 'life_premium', 'health_premium', 'cit_monthly', 'medical_cost',
                    'other_retirement_annual', 'status', 'verified_by_id', 'verified_at', 'updated_at', 'donation', 'cit_from_month',
-                   'cit_prev_monthly')
+                   'cit_prev_monthly', 'external_cit')
 
 
 def _decl_row(r: dict | None) -> dict | None:
     if not r:
         return None
     r = strs(column_row(TaxDeclaration, r), 'id', 'employee_id', 'verified_by')
-    for k in ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly'):
+    for k in ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly',
+              'external_cit'):
         if r.get(k) is not None:
             r[k] = str(r[k])
     return r
@@ -595,6 +602,8 @@ def put_declaration(user: AuthUser, body: dict) -> dict:
             req = submit_tax_savings(user, cid, employee_id, fy, values)
         return {'ok': True, 'requestId': req['id'], 'status': 'pending'}
     columns = {DECL_COLUMNS[k]: v for k, v in values.items()}
+    if b.get('externalCit') is not None:
+        columns['external_cit'] = b['externalCit']
     with transaction.atomic():
         if b['submit']:
             verify(employee_id, fy, columns, user.id)

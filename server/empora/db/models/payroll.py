@@ -415,6 +415,8 @@ class SalaryComponent(models.Model):
     tax_on_payment = models.BooleanField(db_default=False)
     # Prorate for days employed (joiners and leavers; PS-2). depends_on_payment_days is "Deduct unpaid leave".
     prorate_service = models.BooleanField(db_default=True)
+    # Counts toward the retirement deduction (PS-17: an other fund, Rigo's Retirement Benefit heads).
+    retirement_fund = models.BooleanField(db_default=False)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -485,6 +487,8 @@ class TaxDeclaration(models.Model):
     donation = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
     cit_from_month = models.SmallIntegerField(blank=True, null=True)
     cit_prev_monthly = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    # CIT paid outside payroll this year (PS-17, Rigo's External CIT): counts toward the retirement deduction.
+    external_cit = models.DecimalField(max_digits=12, decimal_places=2, db_default=0)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()

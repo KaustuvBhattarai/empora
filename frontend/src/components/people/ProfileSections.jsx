@@ -37,6 +37,13 @@ const TAX_MODES = [
   { value: 'none', label: 'Do not calculate tax' },
 ];
 const taxModeLabel = (m) => TAX_MODES.find((x) => x.value === m)?.label ?? 'Tax slabs';
+const PF_METHODS = [
+  { value: 'default', label: 'Default PF' },
+  { value: 'fixed', label: 'Fixed amount' },
+  { value: 'percent', label: 'Fixed percentage' },
+];
+const onOff = (on) => (on ? 'On' : 'Off');
+const num = (v) => Number(v ?? 0);
 const pctText = (r) => (r == null || r === '' ? '' : `${Number((Number(r) * 100).toFixed(2))}%`);
 const SECRET = new Set(['pan', 'bankAccount', 'citizenshipNo', 'passportNo', 'licenceNo', 'nationalId']);
 
@@ -87,7 +94,32 @@ function addressText(a) {
 }
 
 /** Read-only view of one section. */
-function SectionView({ section, p }) {
+/** Rigo's Retirement Fund block (PS-17): each fund with an On or Off word, then what each one is. */
+function RetirementView({ r, status }) {
+  const regime = status?.regime;
+  const ownPf = r.pfMethod !== 'default';
+  const pfText = ownPf
+    ? r.pfMethod === 'fixed'
+      ? `Fixed amount ${num(r.pfValue).toLocaleString('en-IN')}`
+      : `${num(r.pfValue)}% of ${(r.pfBaseCodes ?? ['BASIC']).join(' + ')}`
+    : 'Default PF';
+  return (
+    <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} spacing="md">
+      <Field label="SSF">{onOff(regime === 'ssf' && !r.ssfPayToEmployee)}</Field>
+      <Field label="Pay SSF to employee">{onOff(r.ssfPayToEmployee)}</Field>
+      <Field label="PF">{regime === 'pf' || ownPf ? `On, ${pfText}` : 'Off'}</Field>
+      <Field label="Other fund">
+        {num(status?.otherFundAnnual) > 0 ? `On, ${num(status.otherFundAnnual).toLocaleString('en-IN')} a year` : 'Off'}
+      </Field>
+      <Field label="CIT">{num(status?.citMonthly) > 0 ? `On, ${num(status.citMonthly).toLocaleString('en-IN')} a month` : 'Off'}</Field>
+      <Field label="External CIT">
+        {num(status?.externalCit) > 0 ? `On, ${num(status.externalCit).toLocaleString('en-IN')} a year` : 'Off'}
+      </Field>
+    </SimpleGrid>
+  );
+}
+
+function SectionView({ section, p, status }) {
   switch (section) {
     case 'personal':
       return (
@@ -109,6 +141,8 @@ function SectionView({ section, p }) {
           <Field label="Temporary address">{addressText(p.contact.temporaryAddress)}</Field>
         </SimpleGrid>
       );
+    case 'retirement':
+      return <RetirementView r={p.retirement} status={status} />;
     case 'tax':
       return (
         <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} spacing="md">
@@ -354,6 +388,48 @@ function SectionForm({ section, value, onChange, masked }) {
   const s = (k) => value[k] ?? '';
   const keep = (k, current) => (current ? `Leave blank to keep ${current}` : undefined);
   switch (section) {
+    case 'retirement':
+      return (
+        <Stack gap="sm">
+          <Checkbox
+            label="Pay SSF to employee"
+            description="The employer's SSF share is paid with the salary as taxable pay; nothing is deducted or deposited."
+            checked={!!value.ssfPayToEmployee}
+            onChange={(e) => set('ssfPayToEmployee', e.currentTarget.checked)}
+          />
+          <Select
+            label="PF deduction"
+            data={PF_METHODS}
+            allowDeselect={false}
+            value={s('pfMethod') || 'default'}
+            onChange={(x) => onChange({ ...value, pfMethod: x || 'default', pfValue: x === 'default' ? null : value.pfValue })}
+          />
+          {value.pfMethod === 'fixed' || value.pfMethod === 'percent' ? (
+            <NumberInput
+              label={value.pfMethod === 'fixed' ? 'Amount a month' : 'Percentage'}
+              description="Deducted as provident fund, beside the SSF if the employee contributes to it."
+              min={0.01}
+              max={value.pfMethod === 'percent' ? 100 : undefined}
+              decimalScale={2}
+              value={value.pfValue == null || value.pfValue === '' ? '' : Number(value.pfValue)}
+              onChange={(x) => set('pfValue', x === '' ? null : String(x))}
+              required
+            />
+          ) : null}
+          {value.pfMethod === 'percent' ? (
+            <TagsInput
+              label="Of these heads"
+              description="Head codes, for example BASIC and DA."
+              value={value.pfBaseCodes ?? ['BASIC']}
+              onChange={(x) => set('pfBaseCodes', x.map((c) => c.trim().toUpperCase()).filter(Boolean))}
+            />
+          ) : null}
+          <Text size="sm" c="dimmed" className="hj-note">
+            CIT, other funds and external CIT are on the employee's tax declaration. The change needs a second HR approval when that
+            safeguard is on.
+          </Text>
+        </Stack>
+      );
     case 'tax':
       return (
         <Stack gap="sm">
@@ -794,7 +870,7 @@ export function ProfileSections({ employeeId, mode, onRequested }) {
         </Group>
       ) : null}
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
-        {[...ORDER, ...(mode === 'hr' ? ['tax'] : [])].map((section) => (
+        {[...ORDER, ...(mode === 'hr' ? ['tax', 'retirement'] : [])].map((section) => (
           <Paper key={section} withBorder p="lg">
             <Group justify="space-between" mb="md" wrap="wrap" gap="xs" align="flex-start">
               <Group gap="xs" style={{ minWidth: 0 }}>
@@ -819,7 +895,7 @@ export function ProfileSections({ employeeId, mode, onRequested }) {
                 {mode === 'hr' ? 'Edit' : 'Request a change'}
               </Button>
             </Group>
-            <SectionView section={section} p={p} />
+            <SectionView section={section} p={p} status={q.data?.retirementStatus} />
           </Paper>
         ))}
       </SimpleGrid>

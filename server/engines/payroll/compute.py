@@ -113,7 +113,9 @@ def payable_fraction(paid_days: Decimal, days_in_month: int, basis: ProrationBas
 def _phase_of(c: ComponentDef) -> int:
     if c['type'] == 'earning':
         return 1
-    if c['code'] in STATUTORY_PHASE or c['type'] == 'employer_contribution':
+    # An other-fund deduction (PS-17) is withheld with the statutory shares, before the tax that it reduces.
+    if c['code'] in STATUTORY_PHASE or c['type'] == 'employer_contribution' or (
+            c['type'] == 'deduction' and js_truthy(c.get('retirementFund'))):
         return 2
     if c['type'] == 'statistical':
         return 3
@@ -298,6 +300,8 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         set_var(c['code'], amount)
         if amount.is_zero() and c['type'] != 'statistical':
             return
+        if js_truthy(c.get('retirementFund')) and c['code'] not in RETIREMENT_CODES:
+            basis = {**basis, 'retirementFund': True}
         lines.append({'code': c['code'], 'type': c['type'], 'nameEn': c['nameEn'], 'nameNe': nullish(c.get('nameNe'), None),
                       'amount': _fx(amount), 'taxable': c['taxable'], 'basis': basis, 'sortOrder': c['sortOrder']})
         if text:
@@ -305,6 +309,17 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
 
     ssf = rules['ssf.rates']
     pf = rules['pf.rates']
+    # Retirement fund options (PS-17; service inputs absent in the recorded cases).
+    pay_ssf = js_truthy(employee.get('ssfPayToEmployee'))
+    pf_own = None
+    if employee.get('pfMethod') in ('fixed', 'percent') and employee.get('pfValue') not in (None, ''):
+        if employee['pfMethod'] == 'fixed':
+            pf_own = (paisa(D(employee['pfValue'])), f"provident fund, fixed amount {_fx(D(employee['pfValue']))}")
+        else:
+            heads = employee.get('pfBaseCodes') or ['BASIC']
+            pf_base = dsum(base(h) for h in heads)
+            pf_own = (paisa(pf_base * D(employee['pfValue']) / 100),
+                      f"provident fund, {js_num_str(D(employee['pfValue']))}% of {' + '.join(heads)} {_fx(pf_base)}")
     festival_month = nullish(employee['festivalMonth'], rules['festival.allowance']['defaultBsMonth'])
 
     def month_index_of(bs_month: int) -> int:
@@ -363,8 +378,18 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         retirement = ZERO
         for k in RETIREMENT_CODES:
             retirement = retirement + amounts.get(k, ZERO)
+        # PS-17 (service inputs): other-fund heads, a PF of its own and the SSF paid to the employee.
+        fund_heads = [k for k in input['components'] if js_truthy(k.get('retirementFund')) and k['code'] not in RETIREMENT_CODES]
+        fund_monthly = ZERO
+        for k in fund_heads:
+            retirement = retirement + amounts.get(k['code'], ZERO)
+            fund_monthly = fund_monthly + max0(unprorated.get(k['code'], ZERO) - inputs_for(k['code']))
+        if pf_own is not None:
+            employee_recurring = employee_recurring + pf_own[0]
+        if pay_ssf and not js_truthy(override):
+            recurring = recurring + basic_full * D(ssf['employer'])
         recurring_retirement = (D(override['retirement']) if js_truthy(override)
-                                else employee_recurring + employer_recurring + D(declaration['citMonthly']))
+                                else employee_recurring + employer_recurring + D(declaration['citMonthly']) + fund_monthly)
         festival_later = (basic_full * D(rules['festival.allowance']['months'])
                           if not ytd['festivalPaid'] and not amounts.get('FESTIVAL', ZERO) > 0
                           and month_index_of(festival_month) > period['monthIndexInFy']
@@ -533,9 +558,17 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         if code == 'SSF_EE':
             return (basic * D(ssf['employee']), {'basic': _fx(basic), 'rate': ssf['employee']},
                     f"{pct(ssf['employee'])}% of basic {_fx(basic)} (CBSS Act Sec 4)") if employee['regime'] == 'ssf' else None
+        if code == 'SSF_ER' and pay_ssf:
+            return (basic * D(ssf['employer']), {'basic': _fx(basic), 'rate': ssf['employer'], 'paidToEmployee': True},
+                    f"{pct(ssf['employer'])}% of basic {_fx(basic)}, the SSF paid to the employee (Pay SSF to employee): "
+                    'taxable pay, nothing deducted')
         if code == 'SSF_ER':
             return (basic * D(ssf['employer']), {'basic': _fx(basic), 'rate': ssf['employer']},
                     f"{pct(ssf['employer'])}% of basic {_fx(basic)} employer share (CBSS Act Sec 4)") if employee['regime'] == 'ssf' else None
+        if code == 'PF_EE' and pf_own is not None:
+            # Rigo's PF Deduction Options (PS-17): a fixed amount, or a percentage of chosen heads; beside the SSF too.
+            amt, how = pf_own
+            return (amt, {'pfMethod': employee['pfMethod'], 'pfValue': employee.get('pfValue')}, how) if amt > 0 else None
         if code == 'PF_EE':
             return (basic * D(pf['employee']), {'basic': _fx(basic), 'rate': pf['employee']},
                     f"{pct(pf['employee'])}% of basic (Labour Act Sec 52(1))") if employee['regime'] == 'pf' else None
@@ -634,6 +667,9 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         phases.setdefault(_phase_of(c), []).append(c)
     for p in (1, 2, 3, 4, 5, 6):
         for c in _order(phases.get(p, [])):
+            if pay_ssf and c['code'] == 'SSF_ER':
+                c = {**c, 'type': 'earning', 'taxable': True, 'statutory': False, 'nameEn': 'SSF paid to employee',
+                     'nameNe': 'कर्मचारीलाई भुक्तानी सामाजिक सुरक्षा कोष'}
             code = c['code']
             if js_truthy(c.get('condition')):
                 ok = evaluate_formula(c['condition'], env)  # type: ignore[arg-type]
@@ -723,6 +759,10 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                     flags.append('TdsCapped' if code in ('TDS', 'SST') else f'DeductionCapped:{code}')
                     basis = {**basis, 'capped': {'requested': _fx(amount), 'available': _fx(available)}}
                     amount = available
+            if pay_ssf and code == 'SSF_ER':
+                # Paid in cash with the salary, so not an SSF deposit or an employer contribution.
+                set_var(code, ZERO)
+                c = {**c, 'code': 'SSF_PAID'}
             push(c, amount, basis, text)
 
     # Totals (plan §11.7): gross and total deductions exclude the rounding adjustment; the ROUNDING line only exists so

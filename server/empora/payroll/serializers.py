@@ -132,6 +132,9 @@ class ComponentIn(serializers.Serializer):
     # Prorate for days employed (PS-2), apart from dependsOnPaymentDays ("Deduct unpaid leave"). Left out: a new head
     # follows dependsOnPaymentDays (as before the switch existed); an edit keeps the current value.
     prorateService = serializers.BooleanField(required=False)
+    # A deduction that counts toward the retirement deduction (PS-17: an other fund withheld monthly). Left out: off
+    # for a new head; an edit keeps the current value.
+    retirementFund = serializers.BooleanField(required=False)
 
 
 class ComponentPatchIn(ComponentIn):
@@ -202,6 +205,8 @@ class DeclarationQueryIn(serializers.Serializer):
 
 class DeclarationIn(DeclarationAmountsIn):
     employeeId = serializers.UUIDField(required=False)
+    # CIT paid outside payroll this year (PS-17); HR only, kept as it is when left out.
+    externalCit = amount(required=False)
     fiscalYearStart = serializers.IntegerField()
     submit = serializers.BooleanField(default=True)
 

@@ -69,7 +69,8 @@ def to_input(v: dict | None, month_index_in_fy: int | None = None) -> dict:
     v = v or {}
     return {'lifePremium': v.get('life_premium') or '0', 'healthPremium': v.get('health_premium') or '0',
             'citMonthly': effective_cit(v or None, month_index_in_fy) if month_index_in_fy else (v.get('cit_monthly') or '0'),
-            'medicalCost': v.get('medical_cost') or '0', 'otherRetirementAnnual': v.get('other_retirement_annual') or '0',
+            'medicalCost': v.get('medical_cost') or '0',
+            'otherRetirementAnnual': fx(D(v.get('other_retirement_annual') or 0) + D(v.get('external_cit') or 0)),
             'donation': v.get('donation') or '0'}
 
 
@@ -193,7 +194,7 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
     The payroll engine input for this month's payslip of one employee, as a real run would build it, with full
     attendance, no one-offs and the verified declaration. Returns {input, bsYear, bsMonth} or {reason}.
     """
-    from .runs import active_employees, components_for, payroll_policy, year_to_date
+    from .runs import active_employees, components_for, payroll_policy, retirement_options, with_pf_component, year_to_date
     today = npt_today().isoformat()
     bs = ad_to_bs(today)
     fy = fiscal_year_of(bs)
@@ -207,11 +208,13 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
     if not emp or not emp['assignment']:
         return {'reason': 'The salary is not set up in Empora yet, so tax cannot be estimated.'}
     components = components_for(company_id, str(emp['assignment']['structure_version_id']))
+    if 'pfMethod' in retirement_options(emp):
+        components = with_pf_component(company_id, components)
     policy = payroll_policy(company_id)
     rules, _ = resolve_rules(p['end_ad'])
     y = year_to_date(employee_id, fy.start_ad, p['start_ad'], inclusive=False)
     ob = opening_balance(employee_id, fy.start_year)
-    declared = verified(employee_id, fiscal_year_start, *DECL_COLUMNS.values(), 'cit_from_month', 'cit_prev_monthly')
+    declared = verified(employee_id, fiscal_year_start, *DECL_COLUMNS.values(), 'cit_from_month', 'cit_prev_monthly', 'external_cit')
     month_index = ((p['bs_month'] - 4 + 12) % 12) + 1
     service_from = emp['join_date'] if emp['join_date'] and emp['join_date'] > fy.start_ad else fy.start_ad
     months = 12 if service_from == fy.start_ad else min(12, max(1, round_half_up(
@@ -224,7 +227,8 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
                      'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
                      'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
                      'festivalMonth': emp['festival_month'], 'taxMode': emp.get('tax_mode') or 'slab',
-                     'flatTaxRate': None if emp.get('flat_tax_rate') is None else str(emp['flat_tax_rate'])},
+                     'flatTaxRate': None if emp.get('flat_tax_rate') is None else str(emp['flat_tax_rate']),
+                     **retirement_options(emp)},
         'period': {'bsYear': p['bs_year'], 'bsMonth': p['bs_month'], 'daysInMonth': p['days'], 'fiscalYearStart': fy.start_year,
                    'monthIndexInFy': month_index},
         'components': components, 'baseAmounts': emp['assignment']['base_amounts'], 'inputs': [],
