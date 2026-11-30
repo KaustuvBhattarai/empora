@@ -49,6 +49,13 @@ export function tenure(fromAd, toAd) {
 
 const unit = (n, one) => `${n} ${n === 1 ? one : `${one}s`}`;
 
+/** The record's service period ({ years, months, days } from the server, CH-5) in words: "7 years 10 months 10 days". */
+export function servicePeriodText(p) {
+  if (!p) return null;
+  const parts = [p.years ? unit(p.years, 'year') : null, p.months ? unit(p.months, 'month') : null, p.days ? unit(p.days, 'day') : null];
+  return parts.filter(Boolean).join(' ') || 'Joined today';
+}
+
 /**
  * A tenure as figures and units, for a figure drawn large with its units small: [{ value: 3, unit: 'years' },
  * { value: 2, unit: 'months' }], or days under a month. Empty for no tenure.

@@ -349,7 +349,38 @@ def get_employee(user: AuthUser, id_: str) -> dict:
     emp = _public(id_, user.company_id)
     if not emp:
         raise NotFoundError('employee not found')
-    return {**shaped(user, emp), **placement_names(user.company_id, emp)}
+    return {**shaped(user, emp), **placement_names(user.company_id, emp), **record_facts(user.company_id, emp)}
+
+
+def record_facts(company_id: str, emp: dict) -> dict:
+    """What the record's header and Job card show beyond the row (CH-5): the service period (to today, or to the exit
+    date of someone who has left), the job status (the worker category, else Probation while probation runs), the
+    department and sub-department, the branch's province (the region) and how many people report to them."""
+    from empora.core.bsdate import service_period
+    today = npt_today()
+    left = emp['exit_date'] and (emp['status'] == Status.EXITED or emp['exit_date'] < today)
+    joined = emp['join_date']
+    period = service_period(joined, emp['exit_date'] if left else today) if joined else None
+    category = (WorkerCategory.objects.for_company(company_id).filter(pk=emp['worker_category_id']).values_list('name_en', flat=True)
+                .first() if emp.get('worker_category_id') else None)
+    on_probation = bool(emp['probation_end'] and emp['probation_end'] >= today)
+    units = {str(r['id']): r for r in OrgUnit.objects.for_company(company_id).values('id', 'name_en', 'kind', 'parent_id')}
+    dept = sub = None
+    unit = units.get(emp['org_unit_id'] or '')
+    if unit:
+        # The nearest department above (or the unit itself): a team or section under it is the sub-department.
+        cur, seen = unit, set()
+        while cur and cur['kind'] != 'department' and cur['parent_id'] and str(cur['id']) not in seen:
+            seen.add(str(cur['id']))
+            cur = units.get(str(cur['parent_id']))
+        dept = cur['name_en'] if cur and cur['kind'] == 'department' else unit['name_en']
+        sub = unit['name_en'] if dept != unit['name_en'] else None
+    province = (Branch.objects.for_company(company_id).filter(pk=emp['branch_id']).values_list('province', flat=True).first()
+                if emp.get('branch_id') else None)
+    reports = (EmployeeAssignment.objects.for_company(company_id)
+               .filter(manager_id=emp['id'], valid__contains=today, employee__status=Status.ACTIVE).count())
+    return {'service_period': period, 'job_status': category or ('Probation' if on_probation else None),
+            'department_name': dept, 'sub_department_name': sub, 'branch_province': province, 'direct_reports': reports}
 
 
 def placement_names(company_id: str, emp: dict) -> dict:

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { servicePeriodText } from './profileData';
 import {
   attendanceSummary,
   buildCareer,
@@ -301,5 +302,14 @@ describe('attendanceSummary', () => {
   it('has no rate before the first working day', () => {
     expect(attendanceSummary([{ local_date: TODAY, status: 'Present' }], TODAY)).toMatchObject({ working: 0, rate: null });
     expect(attendanceSummary(null, TODAY).rate).toBeNull();
+  });
+});
+
+describe('service period (CH-5)', () => {
+  it('writes years, months and days, leaving out the ones at zero', () => {
+    expect(servicePeriodText({ years: 7, months: 10, days: 10 })).toBe('7 years 10 months 10 days');
+    expect(servicePeriodText({ years: 1, months: 0, days: 1 })).toBe('1 year 1 day');
+    expect(servicePeriodText({ years: 0, months: 0, days: 0 })).toBe('Joined today');
+    expect(servicePeriodText(null)).toBeNull();
   });
 });

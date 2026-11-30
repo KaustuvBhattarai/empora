@@ -153,6 +153,31 @@ def summary(user: AuthUser) -> dict:
             'byUnit': by_unit, 'byBranch': by_branch}
 
 
+def org_chart_around(user: AuthUser, root_id: str) -> dict:
+    """One level of the reporting tree around a person (CH-5's org-tree overlay): their manager, them, and the people
+    who report to them, each with how many report to them in turn."""
+    company_id = company_id_of(user)
+    root_id = parse_uuid(str(root_id))
+    base = with_current_assignment(Employee.objects.for_company(company_id))
+    reports_of = (EmployeeAssignment.objects.for_company(company_id)
+                  .filter(manager_id=OuterRef('pk'), valid__contains=npt_today(), employee__status=ACTIVE)
+                  .values('manager_id').annotate(n=Count('employee_id')).values('n')[:1])
+    cols = ('id', 'name_en', 'designation', 'has_avatar', 'unit_name', 'manager_id', 'reports', 'status')
+
+    def nodes(qs):
+        return [_sid(r, 'id', 'manager_id') for r in
+                qs.annotate(has_avatar=_flag(Q(avatar_file__isnull=False)), unit_name=F('a__org_unit__name_en'),
+                            manager_id=F('a__manager_id'), reports=Coalesce(Subquery(reports_of), 0))
+                .order_by('name_en').values(*cols)]
+    me = nodes(base.filter(pk=root_id))
+    if not me:
+        raise NotFoundError('employee not found')
+    person = me[0]
+    manager = nodes(base.filter(pk=person['manager_id'])) if person['manager_id'] else []
+    return {'person': person, 'manager': manager[0] if manager else None,
+            'reports': nodes(base.filter(status=ACTIVE, a__manager_id=root_id))}
+
+
 def org_chart(user: AuthUser) -> list[dict]:
     qs = (with_current_assignment(Employee.objects.for_company(company_id_of(user)).filter(status=ACTIVE))
           .annotate(has_avatar=_flag(Q(avatar_file__isnull=False)), unit_name=F('a__org_unit__name_en'),

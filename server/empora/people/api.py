@@ -51,6 +51,9 @@ class SummaryView(ApiView):
 class OrgChartView(ApiView):
     @extend_schema(operation_id='people_org_chart', responses=dict)
     def get(self, request):
+        # ?rootId= gives one level around that person (the record's org-tree overlay, CH-5).
+        if request.query_params.get('rootId'):
+            return Response(svc.org_chart_around(request.user, request.query_params['rootId']))
         return Response({'nodes': svc.org_chart(request.user)})
 
 

@@ -23,6 +23,7 @@ export const people = {
   directory: (q = {}) => get('/people/directory', q),
   summary: () => get('/people/summary'),
   orgChart: () => get('/people/org-chart'),
+  orgChartAround: (id) => get(`/people/org-chart?rootId=${encodeURIComponent(id)}`),
   card: (id) => get(`/people/${id}/card`),
 
   structure: () => get('/people/structure'),
