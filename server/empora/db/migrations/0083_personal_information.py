@@ -53,15 +53,24 @@ ALTER TABLE public.employee
 UPDATE public.employee SET civil_status = CASE marital_status WHEN 'couple' THEN 'married' ELSE 'single' END
  WHERE marital_status IS NOT NULL;
 
+-- nationality, insurance_eligible and nominee_address may already be there (migration 0075 adds the same columns), so
+-- these adds and the nationality check apply in either order.
 ALTER TABLE public.employee_family
-    ADD COLUMN nationality text,
+    ADD COLUMN IF NOT EXISTS nationality text,
     ADD COLUMN citizenship_no_enc bytea,
     ADD COLUMN national_id_enc bytea,
-    ADD COLUMN insurance_eligible boolean DEFAULT false NOT NULL,
+    ADD COLUMN IF NOT EXISTS insurance_eligible boolean DEFAULT false NOT NULL,
     ADD COLUMN note text,
-    ADD COLUMN nominee_address jsonb,
-    ADD CONSTRAINT employee_family_nationality_check CHECK (length(nationality) <= 60),
+    ADD COLUMN IF NOT EXISTS nominee_address jsonb,
     ADD CONSTRAINT employee_family_note_check CHECK (length(note) <= 240);
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                 WHERE conname = 'employee_family_nationality_check' AND conrelid = 'public.employee_family'::regclass) THEN
+    ALTER TABLE public.employee_family
+        ADD CONSTRAINT employee_family_nationality_check CHECK (length(nationality) <= 60);
+  END IF;
+END $$;
 
 ALTER TABLE public.import_job DROP CONSTRAINT import_job_kind_check;
 ALTER TABLE public.import_job ADD CONSTRAINT import_job_kind_check CHECK ((kind = ANY (ARRAY['basic'::text, 'accounts'::text,
