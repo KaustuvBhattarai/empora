@@ -1,7 +1,9 @@
 """
 Encrypted file store (port of apps/api/src/modules/files/store.ts). Files live in stored_file.data_enc, encrypted with
 the field cipher (AAD `stored_file:<company>:<id>`, base64 of the bytes as plaintext, so either stack reads the other's
-files). Only real PDFs and images are accepted: the declared type must match the file's magic bytes.
+files). Only real PDFs, images and Word documents are accepted: the declared type must match the file's magic bytes.
+Word files (DOC, DOCX, as Rigo takes them: CH-24) must be what they say and carry no macros, embedded files or remote
+content (office_scan).
 
 Before a file is stored (save_file, WP6 part 1): an image is drawn again without its metadata (EXIF GPS position,
 camera, hidden trailing bytes; core.images.strip_metadata); a PDF must be complete (%%EOF at its end) and free of
@@ -30,12 +32,16 @@ from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError
 from empora.core.scoping import as_uuid
 from empora.db.models import StoredFile
 
+from .office_scan import DOC, DOCX, OLE_MAGIC, doc_problem, docx_problem
+
 FILE_MAX_BYTES = 4 * 1024 * 1024
-DOCUMENT_MIMES = ('application/pdf', 'image/jpeg', 'image/png', 'image/webp')
-IMAGE_MIMES = ('image/jpeg', 'image/png', 'image/webp')
+IMAGE_MIMES = ('image/jpeg', 'image/png', 'image/webp', 'image/gif')
+DOCUMENT_MIMES = ('application/pdf', *IMAGE_MIMES, DOCX, DOC)
+#: Types a browser shows itself; anything else (Word) is always sent as a download.
+INLINE_MIMES = ('application/pdf', *IMAGE_MIMES)
 #: The extension a stored file's name ends in, by its real type (the first one is added when the name has none of them).
 EXTENSIONS = {'application/pdf': ('.pdf',), 'image/jpeg': ('.jpg', '.jpeg'), 'image/png': ('.png',),
-              'image/webp': ('.webp',)}
+              'image/webp': ('.webp',), 'image/gif': ('.gif',), DOCX: ('.docx',), DOC: ('.doc',)}
 INCOMPLETE_PDF = 'This PDF is incomplete or damaged. Save or print it again and attach that.'
 
 _SIGNATURES = {
@@ -43,7 +49,12 @@ _SIGNATURES = {
     'image/jpeg': lambda b: len(b) > 3 and b[0] == 0xFF and b[1] == 0xD8 and b[2] == 0xFF,
     'image/png': lambda b: len(b) > 8 and b[:8] == b'\x89PNG\r\n\x1a\n',
     'image/webp': lambda b: len(b) > 12 and b[:4] == b'RIFF' and b[8:12] == b'WEBP',
+    'image/gif': lambda b: len(b) > 6 and b[:6] in (b'GIF87a', b'GIF89a'),
+    DOCX: lambda b: len(b) > 4 and b[:4] == b'PK\x03\x04',
+    DOC: lambda b: len(b) > 8 and b[:8] == OLE_MAGIC,
 }
+# What else a Word file must pass once its signature matches (the reason to show, or None).
+_STRUCTURE = {DOCX: docx_problem, DOC: doc_problem}
 
 
 
@@ -63,8 +74,11 @@ class ParsedFile:
     data: bytes
 
 
+_TYPE_NAME = {'application/pdf': 'a PDF', DOCX: 'DOCX', DOC: 'DOC'}
+
+
 def _allowed_text(allowed) -> str:
-    return ', '.join('a PDF' if a == 'application/pdf' else a.replace('image/', '').upper() for a in allowed)
+    return ', '.join(_TYPE_NAME.get(a) or a.replace('image/', '').upper() for a in allowed)
 
 
 def check_file(mime: str, data: bytes, *, allowed=DOCUMENT_MIMES, max_bytes: int | None = None) -> ParsedFile:
@@ -79,6 +93,9 @@ def check_file(mime: str, data: bytes, *, allowed=DOCUMENT_MIMES, max_bytes: int
         raise BadRequestError(f'The file is too large (max {mb:g} MB).')
     if not _SIGNATURES[mime](data):
         raise BadRequestError('The file could not be read. Check that it is not damaged.')
+    problem = _STRUCTURE[mime](data) if mime in _STRUCTURE else None
+    if problem:
+        raise BadRequestError(problem)
     return ParsedFile(mime, data)
 
 
@@ -217,7 +234,8 @@ def stored_file_response(f: dict, *, download: bool = False) -> HttpResponse:
     res['X-Content-Type-Options'] = 'nosniff'
     res['Cache-Control'] = 'private, no-store'
     res['Content-Security-Policy'] = "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox"
-    res['Content-Disposition'] = (f'{"attachment" if download else "inline"}; filename="{ascii_name}"; '
+    inline = not download and f['mime'] in INLINE_MIMES
+    res['Content-Disposition'] = (f'{"inline" if inline else "attachment"}; filename="{ascii_name}"; '
                                   f"filename*=UTF-8''{quote(name, safe="-_.!~*'()")}")
     return res
 

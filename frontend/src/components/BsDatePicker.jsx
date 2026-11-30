@@ -5,6 +5,7 @@ import {
   Group,
   InputBase,
   Popover,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Text,
@@ -16,7 +17,7 @@ import { useDisclosure } from '@mantine/hooks';
 import { IconCalendar, IconChevronLeft, IconChevronRight, IconX } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BS_MONTH_NAMES_EN, formatBs, isProjectedBsMonth, supportedBsYears } from '@/lib/bs-calendar';
-import { adMonthGrid, adNextMonth, adPrevMonth, bsMonthGrid, nextMonth, parseTyped, prevMonth, safe, shiftAd } from '../lib/bs';
+import { adMonthGrid, adNextMonth, adPrevMonth, bsMonthGrid, nextMonth, parseTypedAny, prevMonth, safe, shiftAd } from '../lib/bs';
 import { fmtAd, fmtDateLong, fmtGregorian, todayNpt } from '../lib/format';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -69,6 +70,12 @@ function shown(value, calendar, display) {
   return calendar === 'ad' ? fmtGregorian(value) : fmtAd(value);
 }
 
+/** The field's text: the date in the calendar shown, then (in the long form) the same day in the other (CH-24). */
+export function fieldText(value, calendar, display) {
+  if (display === 'iso') return shown(value, calendar, display);
+  return `${shown(value, calendar, display)} · ${shown(value, calendar === 'ad' ? 'bs' : 'ad', display)}`;
+}
+
 /** "Sep–Oct 2026" for the Gregorian span of a BS month. */
 export function adSpanLabel(firstAd, lastAd) {
   const am = AD_MONTHS[Number(firstAd.slice(5, 7)) - 1];
@@ -83,7 +90,11 @@ export function adSpanLabel(firstAd, lastAd) {
  * Gregorian day in the corner. Gregorian (`calendar="ad"`): a Gregorian month with the BS day in the corner. Saturdays
  * (the weekly off) are tinted and public holidays dotted in both. A date can also be typed as yyyy-mm-dd in the
  * calendar shown. `display="iso"` shows the chosen date as yyyy-mm-dd in that calendar (the filter bars), otherwise the
- * long form ("28 Ashwin 2083"). Values stay ISO (AD) dates because that is what the API stores.
+ * long form in both calendars ("28 Ashwin 2083 · 14 Oct 2026"). Values stay ISO (AD) dates because that is what the API
+ * stores.
+ *
+ * As in Rigo (docs/rigo-parity CH-24), the open picker has a BS/AD switch: `calendar` is where it starts. A typed date
+ * may end in AD or BS to say which it is; otherwise it is read in the calendar shown, then in the other.
  */
 export function DateField({
   value,
@@ -105,7 +116,9 @@ export function DateField({
 }) {
   const [opened, { open, close, toggle }] = useDisclosure(false);
   const today = todayNpt();
-  const ad = calendar === 'ad';
+  const [cal, setCal] = useState(calendar);
+  useEffect(() => setCal(calendar), [calendar]);
+  const ad = cal === 'ad';
   const selBs = value ? safe(value) : null;
   const viewOf = (iso) => (ad ? { year: Number(iso.slice(0, 4)), month: Number(iso.slice(5, 7)) } : safe(iso));
   const start = (value ? viewOf(value) : null) ?? viewOf(today) ?? { year: supportedBsYears().min, month: 1, day: 1 };
@@ -125,7 +138,7 @@ export function DateField({
     setFocus(value ?? today);
     setTyped(value ? (ad ? value : selBs ? formatBs(selBs) : '') : '');
     setTypedErr(null);
-  }, [opened, calendar]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [opened, cal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cells = useMemo(() => {
     try {
@@ -186,10 +199,12 @@ export function DateField({
       if (fromEnter) close();
       return;
     }
-    const iso = parseTyped(typed, calendar);
+    const iso = parseTypedAny(typed, cal)?.iso;
     if (!iso) {
       setTypedErr(
-        ad ? 'Use the English date as YYYY-MM-DD, for example 2026-10-14' : 'Use the Nepali date as YYYY-MM-DD, for example 2083-06-28',
+        ad
+          ? 'Use YYYY-MM-DD, for example 2026-10-14, or add BS for a Nepali date'
+          : 'Use YYYY-MM-DD, for example 2083-06-28, or add AD for an English date',
       );
       return;
     }
@@ -223,7 +238,7 @@ export function DateField({
   const title = `${monthNames[view.month - 1]} ${view.year}`;
   // The field's name says what it is and what it holds, beginning with the visible label (WCAG 2.5.3): a button named
   // only "From" hid the chosen date from screen readers.
-  const valueText = value ? shown(value, calendar, display) : (placeholder ?? 'Pick a date');
+  const valueText = value ? fieldText(value, cal, display) : (placeholder ?? 'Pick a date');
   const fieldName = typeof label === 'string' && label ? label : ariaLabel;
   const name = fieldName ? `${fieldName}, ${valueText}` : undefined;
   const canClear = !!value && !required && !disabled;
@@ -283,7 +298,7 @@ export function DateField({
             styles={{ input: { textAlign: 'left', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }}
           >
             {value ? (
-              shown(value, calendar, display)
+              fieldText(value, cal, display)
             ) : (
               <Text span c="dimmed" size="sm">
                 {placeholder ?? 'Pick a date'}
@@ -292,6 +307,19 @@ export function DateField({
           </InputBase>
         </Popover.Target>
         <Popover.Dropdown p={12} w={316} style={{ background: 'var(--hj-surface)' }}>
+          <SegmentedControl
+            size="xs"
+            fullWidth
+            mb={8}
+            value={cal}
+            onChange={setCal}
+            data={[
+              { value: 'bs', label: 'BS (Nepali)' },
+              { value: 'ad', label: 'AD (English)' },
+            ]}
+            aria-label="Calendar"
+            {...OWN_ESCAPE}
+          />
           <Group justify="space-between" mb={8} wrap="nowrap">
             <ActionIcon variant="subtle" color="gray" aria-label="Previous month" onClick={prev} {...OWN_ESCAPE}>
               <IconChevronLeft size={18} />
@@ -482,7 +510,7 @@ export function DateField({
           <TextInput
             mt={10}
             size="xs"
-            placeholder={ad ? 'Type an English date, e.g. 2026-10-14' : 'Type a Nepali date, e.g. 2083-06-28'}
+            placeholder={ad ? 'Type a date, e.g. 2026-10-14 (or 2083-06-28 BS)' : 'Type a date, e.g. 2083-06-28 (or 2026-10-14 AD)'}
             value={typed}
             error={typedErr}
             onChange={(e) => {
@@ -498,7 +526,7 @@ export function DateField({
             onBlur={() => {
               if (opened) commitTyped();
             }}
-            aria-label={ad ? 'Type an English date' : 'Type a Nepali date'}
+            aria-label={ad ? 'Type a date (English, or add BS)' : 'Type a date (Nepali, or add AD)'}
             classNames={{ input: 'mono' }}
             {...OWN_ESCAPE}
           />

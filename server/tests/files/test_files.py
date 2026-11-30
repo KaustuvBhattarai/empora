@@ -57,8 +57,8 @@ def test_parse_upload_limits_and_filenames():
     big = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-' + b'0' * (4 * 1024 * 1024)).decode()
     with pytest.raises(BadRequestError, match=r'too large \(max 4 MB\)'):
         parse_upload(big)
-    with pytest.raises(BadRequestError, match='must be a PDF, JPEG, PNG, WEBP'):
-        parse_upload('data:image/gif;base64,R0lGODlh')
+    with pytest.raises(BadRequestError, match='must be a PDF, JPEG, PNG, WEBP, GIF, DOCX, DOC'):
+        parse_upload('data:image/bmp;base64,Qk0=')
     assert clean_filename('  a/b\\c<d>.pdf \n') == 'a_b_c_d_.pdf _'  # control characters become _ before trimming
     assert clean_filename(' x\ty .pdf ') == 'x_y .pdf'
     assert clean_filename('') == 'file'

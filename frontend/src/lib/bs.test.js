@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { supportedBsYears } from '@/lib/bs-calendar';
-import { bsMonthGrid, holidayMap, nextMonth, parseTyped, prevMonth } from './bs';
+import { bsMonthGrid, holidayMap, nextMonth, parseTyped, parseTypedAny, prevMonth } from './bs';
 
 describe('BS month grid', () => {
   it('starts on Sunday, contains every day of Bhadra 2083 and marks Saturdays', () => {
@@ -28,6 +28,17 @@ describe('BS month grid', () => {
     expect(parseTyped('2083-13-01', 'bs')).toBeNull();
     expect(parseTyped('2026-02-30', 'ad')).toBeNull();
     expect(parseTyped('nope', 'ad')).toBeNull();
+  });
+  it('a typed date says its calendar, or is read in the one shown and then the other (CH-24)', () => {
+    expect(parseTypedAny('2026-08-28 AD', 'bs')).toEqual({ iso: '2026-08-28', calendar: 'ad' });
+    expect(parseTypedAny('2083-05-12 bs', 'ad')).toEqual({ iso: '2026-08-28', calendar: 'bs' });
+    expect(parseTypedAny('2083-05-12', 'bs')).toEqual({ iso: '2026-08-28', calendar: 'bs' });
+    expect(parseTypedAny('2026-08-28', 'ad')).toEqual({ iso: '2026-08-28', calendar: 'ad' });
+    // Not a date in the calendar shown (AD February has no 30th): read in the other.
+    expect(parseTypedAny('2081-02-30', 'ad')).toEqual({ iso: parseTyped('2081-02-30', 'bs'), calendar: 'bs' });
+    expect(parseTyped('2081-02-30', 'bs')).not.toBeNull();
+    expect(parseTypedAny('2026-02-30 AD', 'bs')).toBeNull();
+    expect(parseTypedAny('', 'bs')).toBeNull();
   });
 });
 

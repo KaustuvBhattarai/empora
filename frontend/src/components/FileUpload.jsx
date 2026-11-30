@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { FILE_ACCEPT, uploadFile } from '../api/files';
 import { toast } from '../lib/toast';
 
-/** Pick a PDF or image, upload it straight away, and hand the stored file back to the form. */
+/** Pick a PDF, image or Word file, upload it straight away, and hand the stored file back to the form. */
 export function FileUpload({ purpose, value, onChange, label = 'Attach file', accept = FILE_ACCEPT }) {
   const [busy, setBusy] = useState(false);
   if (value) {

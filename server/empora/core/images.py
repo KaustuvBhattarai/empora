@@ -53,7 +53,8 @@ def image_size(data: bytes) -> tuple[int, int] | None:
         return None
 
 
-_FORMATS = {'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/webp': 'WEBP'}
+# A GIF is drawn again as its first frame (Rigo takes GIF uploads: docs/rigo-parity CH-24).
+_FORMATS = {'image/jpeg': 'JPEG', 'image/png': 'PNG', 'image/webp': 'WEBP', 'image/gif': 'GIF'}
 
 
 def strip_metadata(data: bytes, mime: str, quality: int = 90) -> bytes:
