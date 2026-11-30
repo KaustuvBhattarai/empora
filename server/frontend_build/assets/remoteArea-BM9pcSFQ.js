@@ -1,0 +1,1 @@
+var e=[{value:`A`,label:`A (Ka)`},{value:`B`,label:`B (Kha)`},{value:`C`,label:`C (Ga)`},{value:`D`,label:`D (Gha)`},{value:`E`,label:`E (Nga)`}],t=Object.fromEntries(e.map(e=>[e.value,e.label])),n=e=>e?`Class ${t[e]??e}`:`None`;export{n,e as t};
