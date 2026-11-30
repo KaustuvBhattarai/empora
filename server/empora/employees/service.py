@@ -209,6 +209,10 @@ def employees_queryset(user: AuthUser, query: dict | None = None):
     for key, col in (('workerCategoryId', 'worker_category_id'), ('contractorId', 'contractor_id')):
         if q.get(key):
             qs = qs.annotate(**{f'placed_{col}': Subquery(placement.values(col)[:1])}).filter(**{f'placed_{col}': q[key]})
+    if q.get('jobStatus'):
+        running = Q(probation_end__gte=npt_today())
+        qs = (qs.annotate(placed_category=Subquery(placement.values('worker_category_id')[:1]))
+              .filter(Q(placed_category__isnull=True) & (running if q['jobStatus'] == 'probation' else ~running)))
     if q.get('province'):
         qs = qs.filter(placed_branch__in=Branch.objects.for_company(company_id).filter(province__iexact=q['province']).values('id'))
     rows = public_rows(qs).annotate(retired=retired_expr(company_id))

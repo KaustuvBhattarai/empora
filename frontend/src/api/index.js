@@ -213,6 +213,8 @@ export const notifications = {
 
 export const dashboard = {
   executive: () => get('/dashboard/executive'),
+  // Rigo's Core HR dashboard (CH-21): scope 'company' or 'group'.
+  workforce: (scope) => get('/dashboard/workforce', { scope }),
   me: () => get('/dashboard/me'),
 };
 

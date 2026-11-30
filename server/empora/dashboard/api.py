@@ -28,5 +28,13 @@ def executive(request):
 @extend_schema(responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)
+def workforce(request):
+    """Rigo's Core HR dashboard figures (CH-21) for the company or, with ?scope=group, the group."""
+    return Response(services.workforce_for(request.user, request.query_params.dict()))
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
 def me(request):
     return Response(services.me(request.user))

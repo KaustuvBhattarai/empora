@@ -29,6 +29,18 @@ import { StatTile } from '../overview/StatTile';
 import { CornerLink, Tile, TileHead } from '../overview/Tile';
 import { PersonAvatar } from '../people/PersonAvatar';
 import { CountUp } from '../visual/CountUp';
+import {
+  MARITAL,
+  celebrationsIn,
+  contractsEndingPath,
+  countShare,
+  genderPath,
+  jobStatusPath,
+  maritalPath,
+  movesPath,
+  requestPath,
+  sharePct,
+} from '../../lib/workforceLinks';
 
 const ICON = { size: 16, stroke: 1.7, 'aria-hidden': true };
 const pct = (n, total) => (total ? Math.round((n / total) * 100) : 0);
@@ -47,20 +59,32 @@ function SplitBar({ label, parts }) {
     <div className="hj-ov-split">
       <div className="hj-ov-split-label">{label}</div>
       <div className="hj-ov-split-figures">
-        {shown.map((p) => (
-          <div key={p.label} className="hj-ov-split-figure" data-quiet={p.quiet || undefined}>
-            <span className="hj-ov-split-name">
-              <span className="hj-ov-swatch" style={{ background: colour(p, parts.indexOf(p)) }} aria-hidden />
-              {p.label}
-            </span>
-            <span className="hj-ov-split-value">
-              <b>
-                <CountUp value={p.count} />
-              </b>
-              <span className="num">{pct(p.count, total)}%</span>
-            </span>
-          </div>
-        ))}
+        {shown.map((p) => {
+          const inner = (
+            <>
+              <span className="hj-ov-split-name">
+                <span className="hj-ov-swatch" style={{ background: colour(p, parts.indexOf(p)) }} aria-hidden />
+                {p.label}
+              </span>
+              <span className="hj-ov-split-value">
+                <b>
+                  <CountUp value={p.count} />
+                </b>
+                <span className="num">({sharePct(p.count, total)}%)</span>
+              </span>
+            </>
+          );
+          // A part with people behind it opens them; a zero stays static (CH-21).
+          return p.to && p.count > 0 ? (
+            <Link key={p.label} to={p.to} className="hj-ov-split-figure" aria-label={`${p.label}: ${countShare(p.count, total)}`}>
+              {inner}
+            </Link>
+          ) : (
+            <div key={p.label} className="hj-ov-split-figure" data-quiet={p.quiet || undefined}>
+              {inner}
+            </div>
+          );
+        })}
       </div>
       <div
         className="hj-ov-bar"
@@ -108,27 +132,17 @@ function Figure({ icon: Icon, label, value, hint, to, tone }) {
 
 const REQUEST_ICON = {
   leave: IconBeach,
+  allowance: IconCash,
   overtime: IconClockPlus,
   time: IconFileTime,
   advance: IconCash,
   dataChange: IconUserEdit,
+  criticalDataChange: IconUserEdit,
   travelRequest: IconLuggage,
   travelSettlement: IconReceiptRefund,
   expense: IconReceipt,
   letter: IconMail,
   grievance: IconMessageReport,
-};
-// Where each row's requests are listed (the Approvals list opens one type with ?kind=).
-const REQUEST_KIND = {
-  leave: 'leave_request',
-  overtime: 'ot_request',
-  time: 'regularisation_request',
-  advance: 'advance',
-  dataChange: 'profile_change',
-  travelRequest: 'travel_request',
-  travelSettlement: 'travel_settlement',
-  expense: 'expense_claim',
-  letter: 'letter_request',
 };
 
 /** A list of kinds with how many of each wait; the count is a filled circle when there are some, a quiet 0 when not. */
@@ -169,7 +183,9 @@ function whenLabel(p) {
 /** Birthdays and work anniversaries: today, tomorrow and the week as three figures, then the people, soonest first. */
 function Celebrations({ birthdays, anniversaries, to }) {
   const [tab, setTab] = useState(birthdays.week || !anniversaries.week ? 'birthdays' : 'anniversaries');
+  const [when, setWhen] = useState('week');
   const d = tab === 'birthdays' ? birthdays : anniversaries;
+  const people = celebrationsIn(d.people, when);
   return (
     <Tile>
       <TileHead
@@ -189,21 +205,23 @@ function Celebrations({ birthdays, anniversaries, to }) {
         ]}
         aria-label="Show birthdays or work anniversaries"
       />
-      <div className="hj-ov-when">
-        {[
-          ['Today', d.today],
-          ['Tomorrow', d.tomorrow],
-          ['Next 7 days', d.week],
-        ].map(([label, n]) => (
-          <div key={label}>
-            <b>{fmt(n)}</b>
-            <span>{label}</span>
-          </div>
-        ))}
-      </div>
-      {d.people.length ? (
+      <SegmentedControl
+        fullWidth
+        size="xs"
+        radius="md"
+        value={when}
+        onChange={setWhen}
+        data={[
+          { value: 'today', label: `Today ${fmt(d.today)}` },
+          { value: 'tomorrow', label: `Tomorrow ${fmt(d.tomorrow)}` },
+          { value: 'week', label: `Next 7 days ${fmt(d.week)}` },
+          { value: 'all', label: `All ${fmt(d.all ?? d.people.length)}` },
+        ]}
+        aria-label="When"
+      />
+      {people.length ? (
         <ul className="hj-ov-people">
-          {d.people.slice(0, 5).map((p) => (
+          {people.slice(0, 8).map((p) => (
             <li key={`${p.employeeId}-${p.date}`}>
               <PersonAvatar id={p.employeeId} name={p.name} size={32} />
               <div className="hj-ov-people-who">
@@ -219,7 +237,7 @@ function Celebrations({ birthdays, anniversaries, to }) {
           ))}
         </ul>
       ) : (
-        <p className="hj-ov-empty">{tab === 'birthdays' ? 'No birthdays this week.' : 'No work anniversaries this week.'}</p>
+        <p className="hj-ov-empty">{tab === 'birthdays' ? 'No birthdays in this period.' : 'No work anniversaries in this period.'}</p>
       )}
     </Tile>
   );
@@ -231,15 +249,16 @@ function Celebrations({ birthdays, anniversaries, to }) {
  * leavers), how they are employed and what they celebrate, and what waits for a decision. Every number with records
  * behind it opens them.
  */
-export function Workforce({ w, canOpen }) {
-  const link = (path) => (canOpen(path.split(/[?#]/)[0]) ? path : undefined);
+export function Workforce({ w, canOpen, group = false }) {
+  // The group's figures add up several companies, so they open nothing: each list is one company's.
+  const link = (path) => (!group && path && canOpen(path.split(/[?#]/)[0]) ? path : undefined);
   const { org, gender, marital, last30, next30 } = w;
-  const requests = w.requests.map((r) => ({
-    ...r,
-    icon: REQUEST_ICON[r.key] ?? IconFileTime,
-    to: r.key === 'grievance' ? link('/relations') : REQUEST_KIND[r.key] ? link(`/approvals?kind=${REQUEST_KIND[r.key]}`) : undefined,
-  }));
-  const waiting = w.requests.reduce((s, r) => s + r.count, 0);
+  // A request count shows only to people who may open its list; Rigo's words without a request type stay as a 0.
+  const requests = w.requests
+    .map((r) => ({ ...r, icon: REQUEST_ICON[r.key] ?? IconFileTime, target: requestPath(r), to: link(requestPath(r)) }))
+    .filter((r) => group || !r.target || r.to)
+    .filter((r) => r.key !== 'other' || r.count > 0);
+  const waiting = requests.reduce((s, r) => s + r.count, 0);
   const net = last30.hires - last30.separated;
   const quarter = { lg: 3, md: 1 };
 
@@ -270,7 +289,14 @@ export function Workforce({ w, canOpen }) {
           to={link('/employees/structure')}
           span={quarter}
         />
-        <StatTile icon={IconBuildingCommunity} label="Units" value={org.units} hint="business units people work in" span={quarter} />
+        <StatTile
+          icon={IconBuildingCommunity}
+          label="Units"
+          value={org.units}
+          hint="units in the company's list"
+          to={link('/employees/structure')}
+          span={quarter}
+        />
       </div>
 
       <div className="hj-ov-cols">
@@ -280,17 +306,20 @@ export function Workforce({ w, canOpen }) {
             <SplitBar
               label="Gender"
               parts={[
-                { label: 'Female', count: gender.female },
-                { label: 'Male', count: gender.male },
-                ...(gender.other ? [{ label: 'Other', count: gender.other }] : []),
+                { label: 'Female', count: gender.female, to: link(genderPath('female')) },
+                { label: 'Male', count: gender.male, to: link(genderPath('male')) },
+                ...(gender.other ? [{ label: 'Other', count: gender.other, to: link(genderPath('other')) }] : []),
                 { label: 'Not recorded', count: gender.unknown, quiet: true },
               ]}
             />
             <SplitBar
               label="Marital status"
               parts={[
-                { label: 'Single', count: marital.single },
-                { label: 'Married', count: marital.married },
+                ...MARITAL.filter(([k]) => k === 'single' || k === 'married' || marital[k]).map(([k, label]) => ({
+                  label,
+                  count: marital[k] ?? 0,
+                  to: link(maritalPath(k)),
+                })),
                 { label: 'Not recorded', count: marital.unknown, quiet: true },
               ]}
             />
@@ -312,14 +341,14 @@ export function Workforce({ w, canOpen }) {
                 label="New hires"
                 value={last30.hires}
                 hint="joined in the last 30 days"
-                to={link('/employees/onboarding')}
+                to={link(movesPath('hires', last30))}
               />
               <Figure
                 icon={IconUserMinus}
                 label="Separated"
                 value={last30.separated}
                 hint="left in the last 30 days"
-                to={link('/employees/exits')}
+                to={link(movesPath('separated', last30))}
               />
             </div>
             <div className="hj-ov-period">Next 30 days</div>
@@ -330,7 +359,7 @@ export function Workforce({ w, canOpen }) {
                 value={next30.contractsExpiring}
                 hint="contracts that end within 30 days"
                 tone="warn"
-                to={link('/employees')}
+                to={link(contractsEndingPath())}
               />
               <Figure
                 icon={IconDoorExit}
@@ -358,12 +387,24 @@ export function Workforce({ w, canOpen }) {
               }
             >
               {w.jobStatus.length ? (
-                <Donut
-                  data={w.jobStatus.map((j) => ({ label: j.label, count: j.count }))}
-                  size={168}
-                  centerLabel="employees"
-                  ariaLabel={`Job status: ${w.jobStatus.map((j) => `${j.label} ${j.count}`).join(', ')}`}
-                />
+                <>
+                  <Donut
+                    data={w.jobStatus.map((j) => ({ label: j.label, count: j.count }))}
+                    size={168}
+                    centerLabel="employees"
+                    ariaLabel={`Job status: ${w.jobStatus.map((j) => `${j.label} ${j.count}`).join(', ')}`}
+                  />
+                  {/* Each slice opens its people (CH-21). */}
+                  <CountList
+                    rows={w.jobStatus.map((j) => ({
+                      key: j.key,
+                      label: `${j.label} · ${countShare(j.count, org.employees)}`,
+                      count: j.count,
+                      icon: IconUsers,
+                      to: link(jobStatusPath(j)),
+                    }))}
+                  />
+                </>
               ) : (
                 <p className="hj-ov-empty">No active employees yet.</p>
               )}
@@ -376,8 +417,12 @@ export function Workforce({ w, canOpen }) {
           <Tile className="hj-ov-flush">
             <TileHead
               title="Employee requests"
-              subtitle={waiting ? `${fmt(waiting)} waiting for a decision in the company` : 'Nothing is waiting for a decision'}
-              action={<CornerLink to={link('/approvals')}>Approvals</CornerLink>}
+              subtitle={
+                waiting
+                  ? `${fmt(waiting)} waiting for a decision in the ${group ? 'group' : 'company'}`
+                  : 'Nothing is waiting for a decision'
+              }
+              action={link('/approvals') ? <CornerLink to={link('/approvals')}>Approvals</CornerLink> : null}
             />
             <CountList rows={requests} />
           </Tile>
@@ -385,10 +430,10 @@ export function Workforce({ w, canOpen }) {
             <TileHead title="Employee events" subtitle="Changes HR has set in motion" />
             <CountList
               rows={[
-                { key: 'scheduled', label: 'Scheduled changes', count: w.events.scheduled, icon: IconTimelineEvent },
+                { key: 'scheduled', label: 'Employee events', count: w.events.scheduled, icon: IconTimelineEvent },
                 {
                   key: 'separation',
-                  label: 'Separation requests',
+                  label: 'Employee set for separation',
                   count: w.events.separationRequests,
                   icon: IconDoorExit,
                   to: link('/employees/exits'),

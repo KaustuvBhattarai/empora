@@ -102,6 +102,8 @@ class EmployeeListQuery(serializers.Serializer):
     jobLevel = _opt(120)
     designation = _opt(120)
     workerCategoryId = serializers.UUIDField(required=False)
+    # The job statuses that are not a worker category (CH-21): no category and the probation period running, or neither.
+    jobStatus = serializers.ChoiceField(('probation', 'unset'), required=False)
     businessUnit = _opt(120)
     workLocation = _opt(120)
     province = _opt(40)

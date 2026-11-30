@@ -895,6 +895,22 @@ a.hj-ov-tile:hover .hj-ov-go {
 .hj-ov-split-figure[data-quiet] .hj-ov-split-value > b {
   color: var(--hj-muted);
 }
+/* A part with people behind it opens them (CH-21). */
+a.hj-ov-split-figure {
+  color: inherit;
+  text-decoration: none;
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border-radius: var(--mantine-radius-sm);
+  transition: background-color 160ms var(--hj-ease);
+}
+a.hj-ov-split-figure:hover {
+  background: var(--hj-fill-soft);
+}
+a.hj-ov-split-figure:focus-visible {
+  outline: 2px solid var(--hj-accent);
+  outline-offset: 0;
+}
 .hj-ov-swatch {
   flex: none;
   width: 8px;

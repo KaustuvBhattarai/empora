@@ -14,6 +14,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import {
   DEFAULTS,
   EXTRA_FILTERS,
+  JOB_STATUS_EXTRA,
   PROVINCES,
   SORTS,
   STATUSES,
@@ -91,7 +92,7 @@ export default function EmployeesPage() {
     businessUnit: listOptions(bizUnits.data?.items, f.businessUnit),
     workLocation: listOptions(locations.data?.items, f.workLocation),
     designation: [...(f.designation && !designations.includes(f.designation) ? [f.designation] : []), ...designations],
-    workerCategoryId: (categories.data?.categories ?? []).map((c) => ({ value: c.id, label: c.name_en })),
+    workerCategoryId: [...(categories.data?.categories ?? []).map((c) => ({ value: c.id, label: c.name_en })), ...JOB_STATUS_EXTRA],
     contractorId: (suppliers.data?.contractors ?? []).map((c) => ({ value: c.id, label: c.name })),
     province: PROVINCES,
     gender: GENDERS,

@@ -39,6 +39,11 @@ export const DEFAULTS = {
   page: 1,
 };
 export const STATUSES = ['active', 'retired', 'exited', 'all'];
+// The job statuses that are not a worker category (CH-21): they go to the API as jobStatus.
+export const JOB_STATUS_EXTRA = [
+  { value: 'probation', label: 'Probation' },
+  { value: 'unset', label: 'Not set' },
+];
 export const SORTS = { name: 'name', code: 'code', join: 'joined', left: 'left', status: 'status' };
 export const PROVINCES = ['Koshi', 'Madhesh', 'Bagmati', 'Gandaki', 'Lumbini', 'Karnali', 'Sudurpashchim'];
 
@@ -64,6 +69,10 @@ export function listParams(f, search, pageSize) {
   for (const { key } of EXTRA_FILTERS) {
     const v = String(f[key] ?? '').trim();
     if (v) p[key] = v;
+  }
+  if (JOB_STATUS_EXTRA.some((x) => x.value === p.workerCategoryId)) {
+    p.jobStatus = p.workerCategoryId;
+    delete p.workerCategoryId;
   }
   return p;
 }
