@@ -3,9 +3,18 @@ them, and a pay run that pays the estimate on its own, as HKU paid its Dashain b
 
 The amount is the sum of the rule's base heads (full monthly amounts of the salary in force on the eligibility date,
 not prorated) x rate x the service fraction. Counting 'service_days' (Rigo's way, HKU's setting): days from joining to
-the eligibility date, less unpaid days when the rule deducts them; full from `full_after_days`, else days /
+the eligibility date (at most `full_after_days` of them), less the days the rule deducts (Rigo's "Days to deduct for
+Workdays calculation"): unpaid leave days, absent days and stop payment days; full from `full_after_days`, else days /
 `divisor_days`; nothing under `min_days`. Counting 'fy_months' (Labour Act s.37(3), Empora's count before rules):
-months of service in the fiscal year / 12.
+months of service in the fiscal year / 12, with no days deducted.
+
+The deductions over the days counted:
+- unpaid: unpaid leave (whole, half and by the hour) and unpaid days off, as a pay run counts them;
+- absent: Absent and Half Day days (what a pay run deducts beyond unpaid leave). A rule saved before this choice
+  existed has none stored and deducts absent days together with unpaid days, as it always did;
+- stop pay: days of a stop in force (PP-5), whether or not the stop deducts service. Attendance on stopped days is
+  then not counted again.
+HKU's Dashain allowance in Rigo deducts none of them.
 """
 from __future__ import annotations
 
@@ -26,14 +35,17 @@ from empora.core.errors import BadRequestError, ConflictError, NotFoundError
 from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import Employee, EmployeeAssignment, FestivalRule, SalaryAssignment
 
+from . import pay_stops
 from .serializers import CODE_RE, TAX_RECOVERIES, fiscal_year as fy_field, text
 
 RULE_FIELDS = ('id', 'code', 'name', 'base_codes', 'rate', 'bs_month', 'eligibility_day', 'counting', 'full_after_days',
-               'divisor_days', 'min_days', 'deduct_unpaid', 'exclude_leaving_before', 'category_ids', 'pay_mode', 'active')
+               'divisor_days', 'min_days', 'deduct_unpaid', 'deduct_absent', 'deduct_stop_pay', 'exclude_leaving_before',
+               'category_ids', 'pay_mode', 'active')
 KEYS = {'code': 'code', 'name': 'name', 'baseCodes': 'base_codes', 'rate': 'rate', 'bsMonth': 'bs_month',
         'eligibilityDay': 'eligibility_day', 'counting': 'counting', 'fullAfterDays': 'full_after_days',
-        'divisorDays': 'divisor_days', 'minDays': 'min_days', 'deductUnpaid': 'deduct_unpaid',
-        'excludeLeavingBefore': 'exclude_leaving_before', 'categoryIds': 'category_ids', 'payMode': 'pay_mode', 'active': 'active'}
+        'divisorDays': 'divisor_days', 'minDays': 'min_days', 'deductUnpaid': 'deduct_unpaid', 'deductAbsent': 'deduct_absent',
+        'deductStopPay': 'deduct_stop_pay', 'excludeLeavingBefore': 'exclude_leaving_before', 'categoryIds': 'category_ids',
+        'payMode': 'pay_mode', 'active': 'active'}
 
 
 class FestivalRuleIn(serializers.Serializer):
@@ -48,6 +60,8 @@ class FestivalRuleIn(serializers.Serializer):
     divisorDays = serializers.IntegerField(min_value=1, max_value=3660, default=365)
     minDays = serializers.IntegerField(min_value=0, max_value=3660, default=0)
     deductUnpaid = serializers.BooleanField(default=False)
+    deductAbsent = serializers.BooleanField(default=False)
+    deductStopPay = serializers.BooleanField(default=False)
     excludeLeavingBefore = serializers.BooleanField(default=True)
     categoryIds = serializers.ListField(child=serializers.UUIDField(), max_length=50, default=list)
     payMode = serializers.ChoiceField(('with_salary', 'separate'), default='separate')
@@ -82,9 +96,14 @@ def _rules(company_id: str):
     return FestivalRule.objects.for_company(company_id)
 
 
+def deducts_absent(r: dict) -> bool:
+    """Whether a rule deducts absent days; a rule saved before the choice existed does so with its unpaid days."""
+    return bool(r['deduct_unpaid'] if r.get('deduct_absent') is None else r['deduct_absent'])
+
+
 def _rule_out(r: dict) -> dict:
     return {**{k: r[col] for k, col in KEYS.items()}, 'id': str(r['id']), 'rate': to_fixed(D(r['rate']), 4),
-            'categoryIds': [str(c) for c in r['category_ids']]}
+            'deductAbsent': deducts_absent(r), 'categoryIds': [str(c) for c in r['category_ids']]}
 
 
 def _require(user: AuthUser) -> None:
@@ -118,6 +137,9 @@ def update_rule(user: AuthUser, id_: str, body: dict) -> dict:
     if not before:
         raise NotFoundError('festival rule not found')
     changes = {col: b[k] for k, col in KEYS.items() if k in b}
+    if changes and before['deduct_absent'] is None and 'deduct_absent' not in changes:
+        # Saved before the absent choice existed: it keeps deducting absent days as it did, now stored.
+        changes['deduct_absent'] = before['deduct_unpaid']
     if changes:
         found.update(**changes)
     audit('update', 'festival_rule', actor_id=user.id, row_id=id_, before=_rule_out(before), after=b)
@@ -149,9 +171,30 @@ def _latest(rows: list[dict], on: date) -> dict | None:
     return max(before, key=lambda r: r['valid'].lower) if before else None
 
 
+def _deducted(rule: dict, employee_id: str, start: date, end: date, stops) -> tuple[D, D, D]:
+    """(unpaid, absent, stop pay) days the rule deducts from the days counted, [start, end]. With stop pay deducted,
+    attendance on the stopped days is not counted again."""
+    from .runs import _attendance_in
+    unpaid = absent = stopped = D(0)
+    windows = [(start.isoformat(), end.isoformat())]
+    if rule['deduct_stop_pay'] and stops:
+        windows = pay_stops.paid_windows(start.isoformat(), end.isoformat(), stops)
+        counted = sum(((date.fromisoformat(b) - date.fromisoformat(a)).days + 1 for a, b in windows), 0)
+        stopped = D((end - start).days + 1 - counted)
+    with_absent = deducts_absent(rule)
+    if (rule['deduct_unpaid'] or with_absent) and windows:
+        # A pay run's loss of pay without its absent part is the unpaid leave; the rest is absence.
+        leave = D(_attendance_in(employee_id, windows, no_absent_deduction=True)['lop'])
+        if rule['deduct_unpaid']:
+            unpaid = leave
+        if with_absent:
+            absent = D(_attendance_in(employee_id, windows)['lop']) - leave
+    return unpaid, absent, stopped
+
+
 def estimate_rows(company_id: str, rule: dict, fy_start: int, *, search: str | None = None,
                   employee_ids: list[str] | None = None) -> list[dict]:
-    from .runs import _attendance, months_between
+    from .runs import months_between
     fy = fiscal_year(fy_start)
     fy_from, fy_to = date.fromisoformat(fy.start_ad), date.fromisoformat(fy.end_ad)
     on = eligibility_date(rule, fy_start)
@@ -171,6 +214,8 @@ def estimate_rows(company_id: str, rule: dict, fy_start: int, *, search: str | N
     for s in SalaryAssignment.objects.for_company(company_id).filter(employee_id__in=ids).values('employee_id', 'valid', 'base_amounts'):
         salaries.setdefault(str(s['employee_id']), []).append(s)
     categories = {str(c) for c in rule['category_ids']}
+    stops = (pay_stops.stopped_ranges(company_id, ids, on - timedelta(days=rule['full_after_days'] - 1), on)
+             if rule['deduct_stop_pay'] and rule['counting'] == 'service_days' else {})
     out = []
     with localcontext(ENGINE_CONTEXT):
         for e in emps:
@@ -183,7 +228,8 @@ def estimate_rows(company_id: str, rule: dict, fy_start: int, *, search: str | N
                 base = base + D(((sal or {}).get('base_amounts') or {}).get(code) or 0)
             row = {'employeeId': eid, 'empCode': e['emp_code'], 'name': e['name_en'], 'branch': place.get('branch__name_en') or '',
                    'department': place.get('org_unit__name_en') or '', 'joinDate': joined.isoformat() if joined else '',
-                   'exitDate': leaves.isoformat() if leaves else '', 'fullDays': 0, 'unpaidDays': '0.00', 'eligibleDays': '0.00',
+                   'exitDate': leaves.isoformat() if leaves else '', 'fullDays': 0, 'unpaidDays': '0.00', 'absentDays': '0.00',
+                   'stopPayDays': '0.00', 'eligibleDays': '0.00',
                    'base': to_fixed(base, 2), 'remark': 'Excluded', 'reason': '', 'amount': '0.00'}
             out.append(row)
             start = joined or fy_from
@@ -205,10 +251,10 @@ def estimate_rows(company_id: str, rule: dict, fy_start: int, *, search: str | N
             else:
                 days = (on - start).days + 1
                 window = min(days, rule['full_after_days'])
-                unpaid = (D(_attendance(eid, (on - timedelta(days=window - 1)).isoformat(), on.isoformat())['lop'])
-                          if rule['deduct_unpaid'] else D(0))
-                eligible = D(window) - unpaid
-                row['fullDays'], row['unpaidDays'], row['eligibleDays'] = days, to_fixed(unpaid, 2), to_fixed(eligible, 2)
+                unpaid, absent, stopped = _deducted(rule, eid, on - timedelta(days=window - 1), on, stops.get(eid))
+                eligible = D(window) - unpaid - absent - stopped
+                row.update(fullDays=days, unpaidDays=to_fixed(unpaid, 2), absentDays=to_fixed(absent, 2),
+                           stopPayDays=to_fixed(stopped, 2), eligibleDays=to_fixed(eligible, 2))
                 if eligible < rule['min_days']:
                     row['reason'] = f"under {rule['min_days']} days of service"
                     continue
@@ -240,7 +286,8 @@ def for_run(company_id: str, fy_start: int, employee_ids: list[str]) -> dict[str
 
 ESTIMATE_COLUMNS = [{'key': k, 'header': h} for k, h in (
     ('empCode', 'Code'), ('name', 'Name'), ('branch', 'Branch'), ('department', 'Department'), ('joinDate', 'Joined'),
-    ('exitDate', 'Leaves'), ('fullDays', 'Days of service'), ('unpaidDays', 'Unpaid days'), ('eligibleDays', 'Eligible days'),
+    ('exitDate', 'Leaves'), ('fullDays', 'Days of service'), ('unpaidDays', 'Unpaid days'), ('absentDays', 'Absent days'),
+    ('stopPayDays', 'Stop pay days'), ('eligibleDays', 'Eligible days'),
     ('base', 'Base'), ('remark', 'Remark'), ('reason', 'Why excluded'), ('amount', 'Amount'))]
 
 

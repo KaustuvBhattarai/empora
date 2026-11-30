@@ -11,6 +11,7 @@ import { BsMonthPicker } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
+import { deductedSentence } from '../../lib/festivalRule';
 import { fmtAd, fmtMoney, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -27,6 +28,8 @@ const EMPTY = {
   divisorDays: 365,
   minDays: 0,
   deductUnpaid: false,
+  deductAbsent: false,
+  deductStopPay: false,
   excludeLeavingBefore: true,
   categoryIds: [],
   payMode: 'separate',
@@ -50,7 +53,7 @@ function sentences(r) {
       `Counts days of service up to ${r.eligibilityDay} ${month}: in full from ${r.fullAfterDays} days, otherwise days ÷ ${r.divisorDays}.`,
     );
     if (r.minDays > 0) out.push(`Nobody with fewer than ${r.minDays} days gets it.`);
-    out.push(r.deductUnpaid ? 'Unpaid leave and absent days are not counted.' : 'Unpaid days still count.');
+    out.push(deductedSentence(r));
   } else {
     out.push('Counts months of service in the fiscal year ÷ 12 (Labour Act s.37(3)).');
   }
@@ -77,6 +80,8 @@ function RuleDrawer({ rule, onClose, onSaved, categories }) {
         divisorDays: Number(f.divisorDays),
         minDays: Number(f.minDays),
         deductUnpaid: f.deductUnpaid,
+        deductAbsent: f.deductAbsent,
+        deductStopPay: f.deductStopPay,
         excludeLeavingBefore: f.excludeLeavingBefore,
         categoryIds: f.categoryIds,
         payMode: f.payMode,
@@ -136,11 +141,14 @@ function RuleDrawer({ rule, onClose, onSaved, categories }) {
           </Group>
         ) : null}
         {f.counting === 'service_days' ? (
-          <Switch
-            label="Deduct unpaid leave and absent days"
-            checked={f.deductUnpaid}
-            onChange={(e) => set('deductUnpaid')(e.currentTarget.checked)}
-          />
+          <Stack gap={6}>
+            <Text size="sm" fw={500}>
+              Days to deduct from the days counted
+            </Text>
+            <Switch label="Unpaid leave days" checked={f.deductUnpaid} onChange={(e) => set('deductUnpaid')(e.currentTarget.checked)} />
+            <Switch label="Absent days" checked={f.deductAbsent} onChange={(e) => set('deductAbsent')(e.currentTarget.checked)} />
+            <Switch label="Stop payment days" checked={f.deductStopPay} onChange={(e) => set('deductStopPay')(e.currentTarget.checked)} />
+          </Stack>
         ) : null}
         <Switch
           label="Exclude people leaving before the eligibility date"
@@ -238,6 +246,13 @@ function Estimate({ rule, fy }) {
           { key: 'exitDate', header: 'Leaves', render: (r) => (r.exitDate ? fmtAd(r.exitDate) : '—') },
           { key: 'fullDays', header: 'Days of service', align: 'right', render: (r) => <span className="num">{r.fullDays}</span> },
           { key: 'unpaidDays', header: 'Unpaid', align: 'right', render: (r) => <span className="num">{Number(r.unpaidDays)}</span> },
+          { key: 'absentDays', header: 'Absent', align: 'right', render: (r) => <span className="num">{Number(r.absentDays)}</span> },
+          {
+            key: 'stopPayDays',
+            header: 'Stop pay',
+            align: 'right',
+            render: (r) => <span className="num">{Number(r.stopPayDays)}</span>,
+          },
           { key: 'eligibleDays', header: 'Eligible', align: 'right', render: (r) => <span className="num">{Number(r.eligibleDays)}</span> },
           {
             key: 'remark',

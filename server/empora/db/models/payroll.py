@@ -1263,6 +1263,10 @@ class FestivalRule(models.Model):
     divisor_days = models.IntegerField(db_default=365)
     min_days = models.IntegerField(db_default=0)
     deduct_unpaid = models.BooleanField(db_default=False)
+    # Absent days deducted (Rigo's "Absent days"); NULL on rules saved before the choice existed: as deduct_unpaid.
+    deduct_absent = models.BooleanField(blank=True, null=True)
+    # Stop Payment days deducted (PP-5's stops in force inside the days counted).
+    deduct_stop_pay = models.BooleanField(db_default=False)
     exclude_leaving_before = models.BooleanField(db_default=True)
     category_ids = ArrayField(models.UUIDField(), db_default=[])
     pay_mode = models.TextField(choices=[('with_salary', 'With the salary'), ('separate', 'Paid separately')], db_default='separate')
