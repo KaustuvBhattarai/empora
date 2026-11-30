@@ -2,7 +2,8 @@
 My team (CH-16, RigoHR Team Directory and My Team): the people the signed-in person manages, by the same rules as
 `hj_manages` (core.auth.manages): their direct reports, everyone in a branch they head, and everyone in a department
 they head (with the departments below it), plus their own manager's card. A person without the manager role (a
-head has it automatically) has no team.
+head has it automatically) has no team of their own. A named proxy (Access authority, CH-15) also sees the people they
+file requests for (the 'proxied' view), with what they may file for each.
 """
 from __future__ import annotations
 
@@ -17,7 +18,7 @@ from empora.db.models import AttendanceDay, Branch, Employee, OrgUnit
 from .serializers import MyTeamQuery
 from .service import ACTIVE, _DIR_IDS, _sid, directory_rows
 
-VIEWS = ('direct', 'branch', 'department')
+VIEWS = ('direct', 'branch', 'department', 'proxied')
 
 
 def _unit_subtree(company_id: str, heads: list[str]) -> list[str]:
@@ -61,8 +62,11 @@ def _manager_card(company_id: str, employee_id: str) -> dict | None:
 
 
 def my_team(user: AuthUser, query: dict | None = None) -> dict:
-    """GET /people/my-team?view=direct|branch|department&q= -> {view, counts, manager, people}. `counts` gives the
-    number in each view (0: the person heads no branch or department), `manager` their own manager's card."""
+    """GET /people/my-team?view=direct|branch|department|proxied&q= -> {view, counts, manager, people}. `counts` gives
+    the number in each view (0: the person heads no branch or department, or files for no one), `manager` their own
+    manager's card. Without `view`, the first view with anyone in it. Rows of the proxied view carry `scopes` (what
+    may be filed for that person: leave, attendance, overtime)."""
+    from .proxies import proxied_scopes
     q = plain(validate(MyTeamQuery, query or {}))
     if not user.employee_id:
         raise ForbiddenError('My team needs an employee record')
@@ -70,9 +74,11 @@ def my_team(user: AuthUser, query: dict | None = None) -> dict:
     me = str(user.employee_id)
     today = npt_today()
     base = directory_rows(company_id).filter(status=ACTIVE).exclude(pk=me)
-    filters = scopes(company_id, me) if has_role(user, 'manager') else dict.fromkeys(VIEWS)
+    filters = scopes(company_id, me) if has_role(user, 'manager') else dict.fromkeys(VIEWS[:3])
+    acting = proxied_scopes(company_id, me)
+    filters['proxied'] = Q(pk__in=list(acting)) if acting else None
     counts = {v: (base.filter(f).count() if f is not None else 0) for v, f in filters.items()}
-    view = q.get('view') or 'direct'
+    view = q.get('view') or next((v for v in VIEWS if counts[v]), 'direct')
     people: list[dict] = []
     if filters.get(view) is not None:
         rows = base.filter(filters[view])
@@ -81,4 +87,7 @@ def my_team(user: AuthUser, query: dict | None = None) -> dict:
             rows = rows.filter(Q(name_en__icontains=s) | Q(emp_code__icontains=s) | Q(designation__icontains=s))
         rows = rows.annotate(**_today_status(company_id, today))
         people = [_sid(r, *_DIR_IDS) for r in rows.order_by('name_en', 'id')]
+        if view == 'proxied':
+            for p in people:
+                p['scopes'] = acting.get(p['id'], [])
     return {'view': view, 'date': today.isoformat(), 'counts': counts, 'manager': _manager_card(company_id, me), 'people': people}

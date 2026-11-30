@@ -1,19 +1,35 @@
 /**
- * My team (CH-16): the views of GET /people/my-team and the tree of the people listed, by who reports to whom.
+ * My team (CH-16): the views of GET /people/my-team and the tree of the people listed, by who reports to whom. A
+ * named proxy (CH-15) also has "People I file for".
  */
 
 export const TEAM_VIEWS = [
   { value: 'direct', label: 'Direct reports' },
   { value: 'branch', label: 'My branch' },
   { value: 'department', label: 'My department' },
+  { value: 'proxied', label: 'People I file for' },
 ];
 
-/** The views to offer: Direct reports always; My branch and My department only for a head (a non-zero count). */
+/**
+ * The views to offer: Direct reports (left out only for someone who reports nobody and files for people as a proxy);
+ * My branch, My department and People I file for only when there is someone in them.
+ */
 export function teamViews(counts = {}) {
-  return TEAM_VIEWS.filter((v) => v.value === 'direct' || (counts[v.value] ?? 0) > 0).map((v) => ({
+  const n = (v) => counts[v] ?? 0;
+  const direct = n('direct') > 0 || n('proxied') === 0;
+  return TEAM_VIEWS.filter((v) => (v.value === 'direct' ? direct : n(v.value) > 0)).map((v) => ({
     value: v.value,
-    label: `${v.label} ${counts[v.value] ?? 0}`,
+    label: `${v.label} ${n(v.value)}`,
   }));
+}
+
+/** What a proxy may file for each kind of "Request for…" (scopes of GET /people/my-team?view=proxied). */
+export const KIND_SCOPE = { leave: 'leave', time: 'attendance', ot: 'overtime' };
+
+/** The request kinds to offer for a person: all of them, or for a proxy's row only those within its scopes. */
+export function requestKinds(kinds, scopes) {
+  if (!Array.isArray(scopes)) return kinds;
+  return kinds.filter((k) => scopes.includes(KIND_SCOPE[k.value]));
 }
 
 /**

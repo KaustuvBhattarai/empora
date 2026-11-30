@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { teamTree, teamViews } from './myTeam';
+import { requestKinds, teamTree, teamViews } from './myTeam';
 
 const p = (id, name, manager_id = null) => ({ id, name_en: name, manager_id });
 
@@ -8,6 +8,19 @@ describe('teamViews', () => {
     expect(teamViews({ direct: 2, branch: 0, department: 0 })).toEqual([{ value: 'direct', label: 'Direct reports 2' }]);
     expect(teamViews({ direct: 0, branch: 14, department: 3 }).map((v) => v.value)).toEqual(['direct', 'branch', 'department']);
     expect(teamViews()).toEqual([{ value: 'direct', label: 'Direct reports 0' }]);
+  });
+  it('offers a proxy the people they file for, and direct reports only when they have some', () => {
+    expect(teamViews({ direct: 0, branch: 0, department: 0, proxied: 3 })).toEqual([{ value: 'proxied', label: 'People I file for 3' }]);
+    expect(teamViews({ direct: 1, proxied: 2 }).map((v) => v.value)).toEqual(['direct', 'proxied']);
+  });
+});
+
+describe('requestKinds', () => {
+  const kinds = [{ value: 'leave' }, { value: 'time' }, { value: 'ot' }];
+  it('limits a proxy to the scopes HR gave them', () => {
+    expect(requestKinds(kinds, undefined)).toBe(kinds);
+    expect(requestKinds(kinds, ['leave', 'attendance']).map((k) => k.value)).toEqual(['leave', 'time']);
+    expect(requestKinds(kinds, ['overtime']).map((k) => k.value)).toEqual(['ot']);
   });
 });
 

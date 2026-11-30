@@ -23,7 +23,7 @@ from engines.attendance import NPT_OFFSET_MIN
 
 from empora.core import clock
 from empora.core.audit import audit
-from empora.core.auth import MODULE_ROLES, AuthUser, company_id_of, has_module, has_role, manages
+from empora.core.auth import MODULE_ROLES, AuthUser, company_id_of, has_module, has_role, manages, via_proxy
 from empora.core.bsdate import bs_label
 from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from empora.core.scoping import is_uuid
@@ -186,7 +186,7 @@ def create_request(user: AuthUser, body: dict) -> dict:
     company_id = company_id_of(user)
     assert_employee(user, employee_id)
     if on_behalf:
-        assert_manages(user, employee_id, 'attendance')
+        assert_manages(user, employee_id, 'attendance', scope='attendance')
     kind = b['kind']
     if kind == Kind.MISSED_PUNCH and (not b.get('punchTime') or not b.get('punchDirection')):
         raise BadRequestError('punchTime and punchDirection are required for a missed punch')
@@ -249,7 +249,8 @@ def create_request(user: AuthUser, body: dict) -> dict:
                                    + (' (over the remote work limit)' if over_limit else ''))
         RegularisationRequest.objects.filter(pk=rr.pk).update(workflow_instance_id=inst['id'])
         audit('create', 'regularisation_request', actor_id=user.id, row_id=rid,
-              after={**b, 'employeeId': employee_id, 'onBehalf': on_behalf})
+              after={**b, 'employeeId': employee_id, 'onBehalf': on_behalf,
+                     **({'asProxy': True} if on_behalf and via_proxy(user, employee_id, 'attendance') else {})})
         # HR fixing a punch on behalf of a worker is approved immediately but still leaves a signed action (plan §3 "Fix punch (audited)").
         if is_hr and on_behalf and kind == Kind.MISSED_PUNCH:
             state = act(instance_id=inst['id'], user=user, decision='approve', reason='fixed by HR on behalf of the employee')

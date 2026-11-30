@@ -22,7 +22,7 @@ def test_direct_reports_manager_card_and_nobody_for_a_non_manager(world):
     ram, sita = Api(world.ram), Api(world.sita)
     d = _team(ram)
     assert d['view'] == 'direct' and _names(d) == ['Sita Sharma']
-    assert d['counts'] == {'direct': 1, 'branch': 0, 'department': 0}
+    assert d['counts'] == {'direct': 1, 'branch': 0, 'department': 0, 'proxied': 0}
     assert d['manager'] is None
     row = d['people'][0]
     for key in ('id', 'emp_code', 'designation', 'branch_name', 'unit_name', 'work_email', 'work_phone', 'manager_name',
@@ -32,7 +32,7 @@ def test_direct_reports_manager_card_and_nobody_for_a_non_manager(world):
 
     # Sita manages no one: every view is empty, even when asked for; her manager's card is Ram.
     s = _team(sita, view='branch')
-    assert s['counts'] == {'direct': 0, 'branch': 0, 'department': 0} and s['people'] == []
+    assert s['counts'] == {'direct': 0, 'branch': 0, 'department': 0, 'proxied': 0} and s['people'] == []
     assert s['manager']['id'] == world.ram_id and s['manager']['name_en'] == 'Ram Bahadur'
     assert sita.get('/people/my-team', view='everyone').status_code == 400
 
@@ -53,7 +53,7 @@ def test_a_branch_head_sees_the_whole_branch_and_a_department_head_the_units_bel
     worker = make_employee(world.company, code='E500', name='Hari Floor', branch=world.branch_id, org_unit=team)
     make_employee(world.company, code='E501', name='Gone Person', org_unit=team, status='exited')
     r = _team(Api(world.ram), view='department')
-    assert _names(r) == ['Hari Floor'] and r['counts'] == {'direct': 1, 'branch': 0, 'department': 1}
+    assert _names(r) == ['Hari Floor'] and r['counts'] == {'direct': 1, 'branch': 0, 'department': 1, 'proxied': 0}
     assert r['people'][0]['id'] == str(worker.id) and r['people'][0]['unit_name'] == 'Floor'
     # The branch head now has Hari too: the branch view follows the assignment's branch.
     assert 'Hari Floor' in _names(_team(head, view='branch'))

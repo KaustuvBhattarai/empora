@@ -637,3 +637,35 @@ class ProfileChangeRequest(models.Model):
 
     def __str__(self):
         return f'ProfileChangeRequest {self.id}'
+
+
+class EmployeeProxy(models.Model):
+    """Who may file requests for an employee (RigoHR's Access Authority, CH-15): a named colleague (a time-office clerk)
+    files leave, attendance corrections or overtime for them, within the scopes and dates given. Migration 0057."""
+    class Scope(models.TextChoices):
+        LEAVE = 'leave', 'Leave'
+        ATTENDANCE = 'attendance', 'Attendance'
+        OVERTIME = 'overtime', 'Overtime'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='employee_proxies')
+    employee = models.ForeignKey(Employee, models.DO_NOTHING, related_name='proxies')
+    proxy_employee = models.ForeignKey(Employee, models.DO_NOTHING, related_name='proxy_for')
+    scopes = ArrayField(models.TextField(choices=Scope), db_default=['leave', 'attendance', 'overtime'])
+    valid = DateRangeField()
+    added_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='employee_proxies_added', db_column='added_by',
+                                 blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    # Removed by HR: access stops at once; the row stays so the proxy still never decides what they filed.
+    removed_at = models.DateTimeField(blank=True, null=True)
+    removed_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='employee_proxies_removed', db_column='removed_by',
+                                   blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_proxy'
+
+    def __str__(self):
+        return f'EmployeeProxy {self.proxy_employee_id} for {self.employee_id}'

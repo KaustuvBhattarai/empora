@@ -116,7 +116,11 @@ describe('visibleNav per role', () => {
     // My team (CH-16): managers and heads with an employee record; HR without one and plain employees do not see it.
     expect(m['my-team']).toEqual(['/me/team']);
     expect(menu(ROLE.hr)['my-team']).toBeUndefined();
-    expect(guardFor('/me/team')).toEqual({ roles: ['manager'], employee: true });
+    expect(guardFor('/me/team')).toEqual({ team: true });
+    // A named proxy (CH-15) without the manager role files requests for their people there too.
+    const proxy = accessContext({ id: 'u', roles: ['employee'], employeeId: 'e1', actsFor: true }, allOn, {});
+    expect(menu(proxy)['my-team']).toEqual(['/me/team']);
+    expect(allows({ team: true }, ROLE.employee)).toBe(false);
     // Overtime: a line manager decides their team's pre-approvals and overtime slips.
     expect(m.attendance).toEqual([
       '/attendance',

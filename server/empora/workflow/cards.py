@@ -220,6 +220,9 @@ def card(item: dict) -> dict:
     else:
         import json
         main = format_html('<span class="hj-muted">{}</span>', json.dumps(s, default=str))
+    if s.get('filedBy') and t in ('leave_request', 'regularisation_request', 'ot_request'):
+        # Filed for the person by someone else: their manager, HR or a named proxy (CH-15, CH-16).
+        extra.append(f"Filed by {s['filedBy']}")
     if item.get('routing'):
         extra.append(('. '.join(item['routing']), 'warn'))
     out_extra = [x if isinstance(x, tuple) else (x, None) for x in extra]

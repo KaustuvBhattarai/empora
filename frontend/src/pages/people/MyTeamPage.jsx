@@ -37,12 +37,14 @@ function ManagerCard({ m, onOpen }) {
 
 /**
  * Rigo's My Team (CH-16): the manager card, Direct reports, My branch and My department (for a head), search, a table
- * or a tree, and "Request for…" to file leave, a time request or overtime for one person. URL: view, q, layout.
+ * or a tree, and "Request for…" to file leave, a time request or overtime for one person. A named proxy (CH-15) has
+ * "People I file for", with only what HR let them file. Without a view in the URL the server picks the first with anyone
+ * in it. URL: view, q, layout.
  */
 export default function MyTeamPage() {
-  const [f, setF] = useUrlFilters({ view: 'direct', q: '', layout: 'table' });
+  const [f, setF] = useUrlFilters({ view: '', q: '', layout: 'table' });
   const [q] = useDebouncedValue(f.q, 250);
-  const team = useQuery(() => peopleApi.myTeam({ view: f.view, ...(q.trim() ? { q: q.trim() } : {}) }), [f.view, q]);
+  const team = useQuery(() => peopleApi.myTeam({ ...(f.view ? { view: f.view } : {}), ...(q.trim() ? { q: q.trim() } : {}) }), [f.view, q]);
   const [open, setOpen] = useState(null);
   const [target, setTarget] = useState(null);
   const d = team.data;
@@ -51,6 +53,7 @@ export default function MyTeamPage() {
   const depth = new Map((tree ?? []).map((x) => [x.person.id, x.depth]));
   const ordered = tree ? tree.map((x) => x.person) : rows;
   const views = teamViews(d?.counts);
+  const view = f.view || d?.view || 'direct';
   return (
     <Stack gap="lg">
       <PageHeader title="My team" subtitle="The people you manage, how they are today, and requests you file for them." />
@@ -64,7 +67,7 @@ export default function MyTeamPage() {
           {views.length > 1 ? (
             <SegmentedControl
               data={views}
-              value={views.some((v) => v.value === f.view) ? f.view : 'direct'}
+              value={views.some((v) => v.value === view) ? view : views[0]?.value}
               onChange={(v) => setF({ view: v })}
             />
           ) : null}
@@ -87,7 +90,7 @@ export default function MyTeamPage() {
           onChange={(v) => setF({ layout: v })}
         />
       </Group>
-      <SectionTitle>{views.find((v) => v.value === f.view)?.label.replace(/ \d+$/, '') ?? 'Direct reports'}</SectionTitle>
+      <SectionTitle>{views.find((v) => v.value === view)?.label.replace(/ \d+$/, '') ?? 'Direct reports'}</SectionTitle>
       <DataTable
         rows={ordered}
         rowKey={(p) => p.id}
@@ -95,7 +98,13 @@ export default function MyTeamPage() {
         error={team.error}
         onRetry={team.reload}
         emptyTitle={f.q.trim() ? 'Nobody matches that search' : 'Nobody here'}
-        emptyHint={f.q.trim() ? 'Try a shorter name.' : 'People appear here when their current assignment puts them in your team.'}
+        emptyHint={
+          f.q.trim()
+            ? 'Try a shorter name.'
+            : view === 'proxied'
+              ? 'HR names the people you file requests for, on their Workforce tab.'
+              : 'People appear here when their current assignment puts them in your team.'
+        }
         columns={[
           {
             key: 'name',

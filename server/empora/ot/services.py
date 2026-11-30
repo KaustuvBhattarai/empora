@@ -19,7 +19,7 @@ from django.db.models.functions import Cast, Coalesce, Now
 
 from empora.attendance.service import enqueue_recompute, policy_from_settings
 from empora.core.audit import audit
-from empora.core.auth import MODULE_ROLES, AuthUser, company_id_of, has_module, has_role, manages
+from empora.core.auth import MODULE_ROLES, AuthUser, company_id_of, has_module, has_role, manages, via_proxy
 from empora.core.bsdate import bs_label, bs_month_name
 from empora.core.clock import npt_today
 from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
@@ -209,7 +209,7 @@ def _create_one(user: AuthUser, company_id: str, employee_id: str, local_date: s
                 reason: str | None, policy: dict, audited: dict) -> str:
     emp = get_or_404(Employee.objects.only('id', 'ot_eligible'), company_id, 'employee not found', pk=employee_id)
     if employee_id != user.employee_id:
-        assert_manages(user, employee_id, 'attendance')
+        assert_manages(user, employee_id, 'attendance', scope='overtime')
     if not emp.ot_eligible:
         raise BadRequestError('employee grade is not overtime-eligible (Sec 31(2) basis must be documented)')
     _check_request(user, company_id, employee_id, local_date, requested_min, policy)
@@ -223,7 +223,8 @@ def _create_one(user: AuthUser, company_id: str, employee_id: str, local_date: s
                               title='Overtime pre-approval',
                               body=f"{requested_min} minutes on {local_date}{f': {reason}' if reason else ''}")
         OtRequest.objects.filter(pk=req.pk).update(workflow_instance_id=inst['id'])
-        audit('create', 'ot_request', actor_id=user.id, row_id=rid, after={**audited, 'employeeId': employee_id})
+        audit('create', 'ot_request', actor_id=user.id, row_id=rid,
+              after={**audited, 'employeeId': employee_id, **({'asProxy': True} if via_proxy(user, employee_id, 'overtime') else {})})
     return rid
 
 

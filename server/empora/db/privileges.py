@@ -110,6 +110,8 @@ FULL: frozenset[str] = frozenset({
     'shift_version', 'attendance_carry', 'attendance_reopen',
     # Remote work (AT-22): categories (an unused one may be removed) and who is in which, dated.
     'remote_category', 'remote_assignment',
+    # Access authority (CH-15): a proxy that has not started yet is deleted when removed; a running one is ended.
+    'employee_proxy',
 })
 
 

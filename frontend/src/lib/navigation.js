@@ -24,8 +24,8 @@ const EMPLOYEE = { employee: true };
 const ATTENDANCE_TEAM = { roles: ['manager', ...AREA.attendance] };
 const ATTENDANCE_ADMIN = { roles: AREA.attendance };
 const MANAGER_OR_HR = { roles: ['manager', 'hr'] };
-// My team (CH-16): managers and heads (a head holds the manager role) with an employee record.
-const TEAM = { roles: ['manager'], employee: true };
+// My team (CH-16): managers and heads (a head holds the manager role) with an employee record, and named proxies (CH-15).
+const TEAM = { team: true };
 const HIRING_TEAM = { roles: ['manager', ...AREA.hiring] };
 const INSIGHTS = { roles: AREA.insights };
 const HR = { roles: ['hr'] };
@@ -1282,6 +1282,8 @@ export function accessContext(user, featureOn, group) {
   return {
     roles: user?.roles ?? [],
     employee: !!user?.employeeId,
+    // A named proxy today (CH-15): files requests for someone through My team.
+    actsFor: !!user?.actsFor,
     featureOn: featureOn ?? (() => true),
     group: group ?? {},
   };
@@ -1305,6 +1307,8 @@ export function allows(rule, ctx) {
   if (rule.employee && !ctx.employee) return false;
   if (rule.features && rule.features.length && !rule.features.some((f) => ctx.featureOn(f))) return false;
   if (rule.group && !groupAllows(ctx.group, rule.group)) return false;
+  // My team: a manager or head, or a named proxy, with an employee record.
+  if (rule.team && !(ctx.employee && (hasAnyRole(ctx.roles, ['manager']) || ctx.actsFor))) return false;
   return true;
 }
 

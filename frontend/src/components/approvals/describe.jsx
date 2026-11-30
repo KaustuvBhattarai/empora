@@ -261,6 +261,9 @@ export function describe(item) {
       else d.facts.push('Open Details to see the request.');
     }
   }
+  // Filed for the person by someone else: their manager, HR or a named proxy (CH-15, CH-16).
+  if (s.filedBy && ['leave_request', 'regularisation_request', 'ot_request'].includes(item.objectType))
+    d.facts.push(`Filed by ${str(s.filedBy)}`);
   return d;
 }
 

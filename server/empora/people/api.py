@@ -223,6 +223,39 @@ class ChangeRequestProofView(ApiView):
         return stored_file_response(svc.request_proof(request.user, id), download=request.query_params.get('download') == '1')
 
 
+# ---------------------------------------------------------------- access authority (CH-15)
+
+class ProxiesView(ApiView):
+    @extend_schema(operation_id='people_proxies', responses=dict)
+    def get(self, request, id):
+        """Who can file requests for this person (HR)."""
+        from .proxies import list_proxies
+        return Response(list_proxies(request.user, id))
+
+    @extend_schema(operation_id='people_proxy_add', request=dict, responses=dict)
+    def post(self, request, id):
+        """{proxyEmployeeId, scopes, fromDate, toDate}."""
+        from .proxies import add_proxy
+        return _created(add_proxy(request.user, id, request.data))
+
+
+class ProxyView(ApiView):
+    @extend_schema(operation_id='people_proxy_remove', responses=dict)
+    def delete(self, request, id, proxy_id):
+        """Access stops at once."""
+        from .proxies import remove_proxy
+        remove_proxy(request.user, id, proxy_id)
+        return Response(OK)
+
+
+class MyProxiedView(ApiView):
+    @extend_schema(operation_id='me_proxied', responses=dict)
+    def get(self, request):
+        """The people the signed-in person may file requests for today, with what they may file."""
+        from .proxies import proxied
+        return Response(proxied(request.user))
+
+
 # ---------------------------------------------------------------- one person
 
 class CardView(ApiView):

@@ -3,6 +3,7 @@ import { IconChevronDown } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { DateField } from '../BsDatePicker';
 import { addDays, todayNpt } from '../../lib/format';
+import { requestKinds } from '../../lib/myTeam';
 import { LeaveApplyForm } from '../../pages/employee/LeavePage';
 import { CorrectionForm } from '../../pages/employee/MyAttendancePage';
 import { OtRequestModal, useOtPolicy } from '../../pages/hr/otParts';
@@ -13,7 +14,10 @@ export const REQUEST_KINDS = [
   { value: 'ot', label: 'Overtime' },
 ];
 
-/** Rigo's "+ Assign request" on one row (CH-16): pick the kind; `onPick(person, kind)` opens it (RequestForWindows). */
+/**
+ * Rigo's "+ Assign request" on one row (CH-16): pick the kind; `onPick(person, kind)` opens it (RequestForWindows). A
+ * proxy's row (CH-15) carries `scopes`: only those kinds are offered.
+ */
 export function RequestForMenu({ person, onPick, size = 'xs' }) {
   return (
     <Menu position="bottom-end" withinPortal>
@@ -28,7 +32,7 @@ export function RequestForMenu({ person, onPick, size = 'xs' }) {
         </Button>
       </Menu.Target>
       <Menu.Dropdown>
-        {REQUEST_KINDS.map((k) => (
+        {requestKinds(REQUEST_KINDS, person.scopes).map((k) => (
           <Menu.Item key={k.value} onClick={() => onPick(person, k.value)}>
             {k.label}
           </Menu.Item>

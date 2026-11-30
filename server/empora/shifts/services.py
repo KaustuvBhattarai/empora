@@ -201,7 +201,7 @@ def calendar(user: AuthUser, query: dict) -> dict:
         emp = Employee.objects.for_company(user.company_id).filter(pk=q['employeeId']).values('weekly_off_days', 'gender').first()
         if not emp:
             raise NotFoundError('employee not found')
-        assert_manages(user, q['employeeId'], 'attendance')  # self, their manager or HR only
+        assert_manages(user, q['employeeId'], 'attendance', scope=('leave', 'attendance', 'overtime'))  # self, manager, HR, proxy
         weekly_off_days = sorted(emp['weekly_off_days'] or [])
         # One person's days off follow their roster first, then their weekly-off weekdays (attendance/weekly_off.py).
         off = weekly_offs([q['employeeId']], dates, weekly_off_days={q['employeeId']: weekly_off_days})
