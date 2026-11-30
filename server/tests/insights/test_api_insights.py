@@ -43,7 +43,7 @@ def test_counts_headcount_joins_and_exits_by_bs_month_and_filters_by_department(
     assert prev['joins'] == 1
     assert next(k for k in body['kpis'] if k['key'] == 'headcount')['value'] == cur['headcount']
     assert next(g for g in body['gender'] if g['label'] == 'Female')['count'] >= 1
-    assert body['attrition']['split'] is None
+    assert body['attrition']['split'] == {'voluntary': 0, 'involuntary': 0, 'other': 0, 'notRecorded': 1}
     # Every key the Insights page reads.
     for key in ('months', 'asOf', 'kpis', 'headcount', 'attrition', 'tenure', 'age', 'gender', 'departments', 'branches',
                 'cost', 'costByDepartment', 'overtime', 'leave', 'leaveMonthly', 'attendance', 'exitReasonsAvailable'):
