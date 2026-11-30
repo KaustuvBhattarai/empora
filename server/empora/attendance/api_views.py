@@ -8,7 +8,7 @@ from rest_framework.views import APIView
 
 from empora.core.api import SameOriginAuthentication
 
-from . import api
+from . import api, check
 
 
 class _Api(APIView):
@@ -37,9 +37,13 @@ class RecomputeDaysView(_Api):
 
 
 class DaysView(_Api):
-    @extend_schema(operation_id='attendance_days', parameters=[api.EmployeeRangeIn], responses=OpenApiTypes.OBJECT)
+    """One employee's days with RigoHR's counts and type filter (Employee Attendance Check), or its CSV."""
+    @extend_schema(operation_id='attendance_days', parameters=[check.DaysQueryIn], responses=OpenApiTypes.OBJECT)
     def get(self, request):
-        return Response({'days': api.days(request.user, request.query_params.dict())})
+        q = request.query_params.dict()
+        if q.get('format') == 'csv':
+            return check.check_csv(request.user, q)
+        return Response(check.check(request.user, q))
 
 
 class PunchesView(_Api):

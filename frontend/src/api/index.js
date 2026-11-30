@@ -32,6 +32,9 @@ export const employees = {
 
 export const attendance = {
   days: (employeeId, from, to) => get('/attendance/days', { employeeId, from, to }),
+  // Employee Attendance Check: {days, summary} with an optional type (absent, time_issue, leave, present, late, early_out).
+  check: (q) => get('/attendance/days', q),
+  checkCsv: (q, filename) => download(`/attendance/days${qs({ ...q, format: 'csv' })}`, filename),
   punches: (employeeId, from, to) => get('/attendance/punches', { employeeId, from, to }),
   recompute: (employeeId, localDate) => post('/attendance/recompute', { employeeId, localDate }),
   recomputeRange: (employeeIds, from, to) => post('/attendance/recompute-range', { employeeIds, from, to }),

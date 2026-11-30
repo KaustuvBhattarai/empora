@@ -91,12 +91,20 @@ function spanDays(from, to) {
  * window), Leave type (with the days left), Whole Day / First Half / Second Half / Hours for a single day (Hours as
  * "from … for … hour … minutes"), Reason, Substitute in my absence, Upload Documents and the approval chain.
  */
-export function LeaveApplyForm({ employeeId, onDone, onCancel, initialTypeId = null, submitLabel = 'Send request', onPopup }) {
+export function LeaveApplyForm({
+  employeeId,
+  onDone,
+  onCancel,
+  initialTypeId = null,
+  initialDate = null,
+  submitLabel = 'Send request',
+  onPopup,
+}) {
   const types = useQuery(() => leaveApi.types(), []);
   const balances = useQuery(() => leaveApi.balances(employeeId), [employeeId]);
   const [typeId, setTypeId] = useState(initialTypeId);
-  const [from, setFrom] = useState(todayNpt());
-  const [to, setTo] = useState(todayNpt());
+  const [from, setFrom] = useState(initialDate ?? todayNpt());
+  const [to, setTo] = useState(initialDate ?? todayNpt());
   const [calendar, setCalendarState] = useState(readCalendar);
   const [duration, setDuration] = useState('full');
   const [fromTime, setFromTime] = useState('10:00');

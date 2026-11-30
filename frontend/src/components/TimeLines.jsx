@@ -146,11 +146,12 @@ export function TimeLinesFields({ employeeId, lines, onChange, errors = {}, onCl
  * is approved at once, without the approval chain, and listed with "Admin"; "Send for approval instead" files it for
  * the employee through their chain. A manager always sends it for approval.
  */
-export function AssignTimeForm({ onDone, onCancel, initialDate }) {
+export function AssignTimeForm({ onDone, onCancel, initialDate, initialEmployeeId = null, initialLine = null }) {
   const { hasRole } = useAuth();
   const isHr = hasRole('hr');
-  const [employeeId, setEmployeeId] = useState(null);
-  const [lines, setLines] = useState(() => [newLine(initialDate ?? todayNpt())]);
+  const [employeeId, setEmployeeId] = useState(initialEmployeeId);
+  // Opened from a day (an employee's Attendance tab): that day, with what the device recorded already in the times.
+  const [lines, setLines] = useState(() => [{ ...newLine(initialDate ?? todayNpt()), ...(initialLine ?? {}) }]);
   const [viaChain, setViaChain] = useState(!isHr);
   const fb = useFormFeedback();
   const assign = isHr && !viaChain;
