@@ -41,6 +41,7 @@ from . import serializers as ser
 from .filters import SuggestionFilter
 from .audience import (Placement, accounts_of, audience_members, audience_q,  # noqa: F401
                        audience_target_exists, current_assignments, is_hr, placement_of)
+from . import vibes
 from .pulse import snap_to_weekday
 from .surveys import (add_ad, check_answers, days_between, is_open, iso, members_of, new_survey_key_version,
                       notify_opened, participants, pulse_weekday_of, question_issues, questions_of, raise_issues,
@@ -217,7 +218,7 @@ def can_see_target(user: AuthUser, type_: str, id_: str) -> bool:
         return False
     pk = as_uuid(id_)
     if type_ == Target.KUDOS:
-        return Kudos.objects.for_company(company).filter(pk=pk, deleted_at__isnull=True).exists()
+        return vibes.published(company).filter(pk=pk).exists()
     return visible_announcement(user, pk) is not None
 
 
@@ -461,8 +462,10 @@ def list_values(user: AuthUser) -> dict:
                 .values('id', 'name', 'description', 'emoji', 'active', sortOrder=F('sort_order')))
     for v in vals:
         v['id'] = str(v['id'])
+    s = EngageSetting.objects.for_company(company).values('review_custom_kudos', 'kudos_presets').first() or {}
     return {'values': vals, 'kudosMonthlyLimit': _kudos_limit(company), 'namedSuggestions': named_suggestions_on(company),
-            'pulseWeekday': pulse_weekday_of(company)}
+            'pulseWeekday': pulse_weekday_of(company), 'reviewCustomKudos': bool(s.get('review_custom_kudos')),
+            'kudosPresets': list(s.get('kudos_presets') or [])}
 
 
 def _require_hr(user: AuthUser) -> None:
@@ -501,7 +504,10 @@ def save_settings(user: AuthUser, body: dict) -> dict:
     b = validate(ser.SettingsIn, body)
     company = company_id_of(user)
     cols = {col: b[key] for key, col in (('kudosMonthlyLimit', 'kudos_monthly_limit'), ('namedSuggestions', 'named_suggestions'),
-                                         ('pulseWeekday', 'pulse_weekday')) if key in b}
+                                         ('pulseWeekday', 'pulse_weekday'), ('reviewCustomKudos', 'review_custom_kudos'),
+                                         ('kudosPresets', 'kudos_presets')) if key in b}
+    if 'kudos_presets' in cols:
+        cols['kudos_presets'] = list(dict.fromkeys(p.strip() for p in cols['kudos_presets'] if p.strip()))
     if not cols:
         raise BadRequestError('nothing to save')
     with transaction.atomic():
@@ -523,9 +529,35 @@ def colleagues(user: AuthUser) -> list[dict]:
     return out
 
 
-def kudos_items(user: AuthUser, *, before: datetime, limit: int, employee_id: str | None = None) -> list[dict]:
+def _kudos_filters(user: AuthUser, qs, f: dict):
+    """Appreciation Feeds (EV-22): published kudos and my own pending ones; HR's filters; 'pending' for HR only."""
+    if f.get('status') == 'pending':
+        if not is_hr(user):
+            raise ForbiddenError('requires role hr')
+        qs = qs.filter(status=Kudos.Status.PENDING)
+    else:
+        qs = qs.filter(Q(status=Kudos.Status.PUBLISHED) | Q(giver_id=user.id))
+    if f.get('from'):
+        qs = qs.filter(_nepal_days(f['from'], f.get('to') or '9999-12-30'))
+    elif f.get('to'):
+        qs = qs.filter(_nepal_days('1900-01-01', f['to']))
+    if f.get('valueId'):
+        qs = qs.filter(value_id=f['valueId'])
+    if f.get('senderId'):
+        qs = qs.filter(giver_employee_id=f['senderId'])
+    if f.get('receiverId'):
+        qs = qs.filter(Exists(KudosRecipient.objects.filter(kudos=OuterRef('pk'), employee_id=f['receiverId'])))
+    here = vibes._sitting(f)
+    if here is not None:
+        qs = qs.filter(Exists(KudosRecipient.objects.filter(kudos=OuterRef('pk'), employee_id__in=here)))
+    return qs
+
+
+def kudos_items(user: AuthUser, *, before: datetime, limit: int, employee_id: str | None = None,
+                filters: dict | None = None) -> list[dict]:
     company = company_id_of(user)
-    qs = Kudos.objects.for_company(company).filter(deleted_at__isnull=True, created_at__lt=before)
+    qs = _kudos_filters(user, Kudos.objects.for_company(company).filter(deleted_at__isnull=True, created_at__lt=before),
+                        filters or {})
     if employee_id:
         qs = qs.filter(Q(giver_employee_id=employee_id)
                        | Exists(KudosRecipient.objects.filter(kudos=OuterRef('pk'), employee_id=employee_id)))
@@ -537,6 +569,7 @@ def kudos_items(user: AuthUser, *, before: datetime, limit: int, employee_id: st
     counts, mine, comments = reaction_summary(company, user.id, Target.KUDOS, ids)
     hr = is_hr(user)
     return [{
+        **({'pending': True} if k.status == Kudos.Status.PENDING else {}),
         'type': 'kudos', 'id': str(k.id), 'createdAt': k.created_at, 'message': k.message,
         'giver': {'employeeId': str(k.giver_employee_id), 'name': k.giver_employee.name_en,
                   'designation': k.giver_employee.designation},
@@ -550,7 +583,7 @@ def kudos_items(user: AuthUser, *, before: datetime, limit: int, employee_id: st
 
 def list_kudos(user: AuthUser, query: dict | None = None) -> list[dict]:
     q = plain(validate(ser.KudosQuery, query or {}))
-    return kudos_items(user, before=_before(q.get('before')), limit=q['limit'], employee_id=q.get('employeeId'))
+    return kudos_items(user, before=_before(q.get('before')), limit=q['limit'], employee_id=q.get('employeeId'), filters=q)
 
 
 def give_kudos(user: AuthUser, body: dict) -> dict:
@@ -577,10 +610,14 @@ def give_kudos(user: AuthUser, body: dict) -> dict:
                     .filter(_nepal_days(m['startAd'], m['endAd'])).count())
             if used >= limit:
                 raise ConflictError(f'You have given all {limit} kudos for this month. You can give more next month.')
+        # With "review custom kudos" on, a message of the giver's own waits for HR, and no one hears of it yet (EV-22).
+        pending = vibes.needs_review(company, b['message'])
         k = Kudos.objects.create(company_id=company, giver_id=user.id, giver_employee_id=giver, value_id=b.get('valueId'),
-                                 message=b['message'])
+                                 message=b['message'], status=Kudos.Status.PENDING if pending else Kudos.Status.PUBLISHED)
         kid = str(k.id)
         KudosRecipient.objects.bulk_create([KudosRecipient(kudos_id=kid, employee_id=e) for e in recipients])
+        if pending:
+            return {'id': kid, 'pending': True}
         for e, uid in accounts_of(recipients).items():
             _notify(company_id=company, user_id=uid, employee_id=e, template='engage.kudos',
                     title=f'{user.name} gave you kudos', body=b['message'][:200], payload={'kudosId': kid}, channels=('push',))
@@ -611,8 +648,7 @@ def leaderboard(user: AuthUser, query: dict | None = None) -> dict:
         bounds = bs_month_bounds(year, month)
     except (BsRangeError, ValueError, KeyError):
         raise BadRequestError('that month is outside the supported calendar')
-    in_month = Kudos.objects.for_company(company).filter(deleted_at__isnull=True).filter(
-        _nepal_days(bounds['startAd'], bounds['endAd']))
+    in_month = vibes.published(company).filter(_nepal_days(bounds['startAd'], bounds['endAd']))
 
     def people(qs, prefix):
         return [{'employeeId': str(x['eid']), 'name': x['name'], 'designation': x['designation'], 'count': x['count']}

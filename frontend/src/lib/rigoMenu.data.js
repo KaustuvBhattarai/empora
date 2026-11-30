@@ -360,8 +360,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Appreciations (Vibes)",
-                "to": "/engage?filter=kudos",
-                "desc": "Appreciations employees give each other, with a monthly leaderboard.",
+                "to": "/engage/recognition",
+                "desc": "Top rank of appreciations by period and value, trending, legends and each person's view.",
                 "keywords": [
                   "kudos",
                   "appreciation"
@@ -369,8 +369,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Appreciation Feeds",
-                "to": "/engage?filter=kudos",
-                "desc": "The feed of appreciations posted in the company.",
+                "to": "/engage/recognition?tab=feed",
+                "desc": "The feed of appreciations with filters, and custom kudos pending review.",
                 "keywords": [
                   "kudos feed"
                 ]

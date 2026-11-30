@@ -139,6 +139,9 @@ class SettingsIn(serializers.Serializer):
     namedSuggestions = serializers.BooleanField(required=False)
     # The weekday pulse rounds open on, ISO 1 (Monday) to 7 (Sunday) (EV-21).
     pulseWeekday = serializers.IntegerField(min_value=1, max_value=7, required=False)
+    # Kudos whose message is not a preset wait for HR (EV-22), and the preset messages.
+    reviewCustomKudos = serializers.BooleanField(required=False)
+    kudosPresets = serializers.ListField(child=text(max_length=300), max_length=50, required=False)
 
 
 # ---------------------------------------------------------------- kudos
@@ -153,6 +156,26 @@ class KudosQuery(serializers.Serializer):
     before = _before()
     limit = _limit()
     employeeId = _uuid(required=False)
+    # Appreciation Feeds filters (EV-22): the day, the value, who received and who gave it, the receiver's branch and
+    # department; 'pending' (HR only) lists the custom kudos waiting for review.
+    valueId = _uuid(required=False)
+    receiverId = _uuid(required=False)
+    senderId = _uuid(required=False)
+    branchId = _uuid(required=False)
+    orgUnitId = _uuid(required=False)
+    status = serializers.ChoiceField(('pending',), required=False)
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.fields['from'] = IsoDateField(required=False)
+        self.fields['to'] = IsoDateField(required=False)
+
+
+class VibesQuery(serializers.Serializer):
+    """Rigo's Top Rank periods (EV-22), with the branch and department people sit in today."""
+    period = serializers.ChoiceField(('7d', 'week', 'month', 'year', 'lastyear'), required=False)
+    branchId = _uuid(required=False)
+    orgUnitId = _uuid(required=False)
 
 
 class LeaderboardQuery(serializers.Serializer):

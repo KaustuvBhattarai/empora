@@ -455,6 +455,13 @@ export const SECTIONS = [
             keywords: ['pulse', 'engagement index', 'red flags', 'burnout', 'turnover risk'],
           },
           {
+            path: '/engage/recognition',
+            label: 'Recognition',
+            description: 'Top rank of appreciations by value and period, and kudos waiting for review.',
+            rule: { roles: ['hr'], features: ['kudos'] },
+            keywords: ['vibes', 'appreciation', 'kudos', 'leaderboard', 'top rank'],
+          },
+          {
             path: '/engage/suggestions',
             label: 'Suggestions',
             description: 'Ideas and suggestions from employees.',

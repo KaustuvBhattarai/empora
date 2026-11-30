@@ -33,6 +33,7 @@ export function KudosCard({ k, onRemoved }) {
             </Text>
             <Text size="xs" c="dimmed">
               {relativeTime(k.createdAt)}
+              {k.pending ? ' · waiting for HR to publish it' : ''}
             </Text>
           </div>
         </Group>

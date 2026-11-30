@@ -31,6 +31,8 @@ export function KudosComposer({ opened, onClose, onDone, preset }) {
   const [to, setTo] = useState(preset ?? []);
   const [valueId, setValueId] = useState(null);
   const [message, setMessage] = useState('');
+  const [presets, setPresets] = useState([]);
+  const [review, setReview] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (!opened) return;
@@ -43,9 +45,14 @@ export function KudosComposer({ opened, onClose, onDone, preset }) {
       .catch(() => setPeople([]));
     engage
       .values()
-      .then((r) => setValues(r.values.filter((v) => v.active)))
+      .then((r) => {
+        setValues(r.values.filter((v) => v.active));
+        setPresets(r.kudosPresets ?? []);
+        setReview(!!r.reviewCustomKudos);
+      })
       .catch(() => setValues([]));
   }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
+  const custom = review && !presets.some((p) => p.trim().toLowerCase() === message.trim().toLowerCase());
   return (
     <Modal opened={opened} onClose={onClose} title="Give kudos" centered size="lg">
       <Stack>
@@ -85,9 +92,20 @@ export function KudosComposer({ opened, onClose, onDone, preset }) {
             </Group>
           </div>
         ) : null}
+        {presets.length ? (
+          <Select
+            label="Pick a message"
+            placeholder="Or write your own below"
+            clearable
+            data={presets}
+            value={presets.includes(message) ? message : null}
+            onChange={(v) => setMessage(v ?? '')}
+          />
+        ) : null}
         <Textarea
           label="Message"
           placeholder="Say what they did and why it mattered"
+          description={custom && message.trim() ? 'A message of your own shows once HR has checked it.' : undefined}
           autosize
           minRows={3}
           maxLength={1000}
@@ -105,8 +123,8 @@ export function KudosComposer({ opened, onClose, onDone, preset }) {
             onClick={async () => {
               setBusy(true);
               try {
-                await engage.giveKudos({ recipientIds: to, valueId, message: message.trim() });
-                toast.ok('Kudos sent. They have been notified.');
+                const r = await engage.giveKudos({ recipientIds: to, valueId, message: message.trim() });
+                toast.ok(r.pending ? 'Kudos sent to HR to check. It shows once they publish it.' : 'Kudos sent. They have been notified.');
                 onDone();
                 onClose();
               } catch (e) {
@@ -278,6 +296,8 @@ export function AnnouncementComposer({ opened, onClose, onDone }) {
 export function ValuesManager({ opened, onClose }) {
   const [values, setValues] = useState([]);
   const [limit, setLimit] = useState('');
+  const [review, setReview] = useState(false);
+  const [presets, setPresets] = useState('');
   const [name, setName] = useState('');
   const [emoji, setEmoji] = useState('⭐');
   const [desc, setDesc] = useState('');
@@ -285,6 +305,8 @@ export function ValuesManager({ opened, onClose }) {
     const r = await engage.values();
     setValues(r.values);
     setLimit(r.kudosMonthlyLimit ?? '');
+    setReview(!!r.reviewCustomKudos);
+    setPresets((r.kudosPresets ?? []).join('\n'));
   };
   useEffect(() => {
     if (opened) void load().catch((e) => toast.err(e));
@@ -381,6 +403,42 @@ export function ValuesManager({ opened, onClose }) {
             }}
           >
             Save limit
+          </Button>
+        </Group>
+        <Textarea
+          label="Preset messages"
+          description="One per line. People can pick one when they give kudos."
+          autosize
+          minRows={3}
+          maxRows={10}
+          value={presets}
+          onChange={(e) => setPresets(e.currentTarget.value)}
+        />
+        <Group justify="space-between" align="flex-end">
+          <Switch
+            label="Review custom kudos"
+            description="A message that is not a preset waits until HR publishes it."
+            checked={review}
+            onChange={(e) => setReview(e.currentTarget.checked)}
+          />
+          <Button
+            variant="default"
+            onClick={async () => {
+              try {
+                await engage.saveSettings({
+                  reviewCustomKudos: review,
+                  kudosPresets: presets
+                    .split('\n')
+                    .map((p) => p.trim())
+                    .filter(Boolean),
+                });
+                toast.ok('Saved.');
+              } catch (e) {
+                toast.err(e);
+              }
+            }}
+          >
+            Save review settings
           </Button>
         </Group>
       </Stack>

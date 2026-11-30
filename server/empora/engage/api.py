@@ -17,7 +17,7 @@ from rest_framework.views import APIView
 
 from empora.core.api import FeatureEnabled, IsSignedIn, SameOriginAuthentication
 
-from . import pulse, services
+from . import pulse, services, vibes
 
 CREATED = status.HTTP_201_CREATED
 
@@ -152,6 +152,25 @@ class KudosView(KudosFeatureView):
     @extend_schema(responses=dict)
     def delete(self, request, id):
         return Response(services.delete_kudos(request.user, id))
+
+
+class KudosLeaderboardView(KudosFeatureView):
+    """Rigo's Top Rank, Trending and Legends (EV-22)."""
+    @extend_schema(operation_id='api_v1_engage_kudos_leaderboard', responses=dict)
+    def get(self, request):
+        return Response(vibes.leaderboard(request.user, _query(request)))
+
+
+class KudosPersonView(KudosFeatureView):
+    @extend_schema(operation_id='api_v1_engage_kudos_person', responses=dict)
+    def get(self, request, employee_id):
+        return Response(vibes.person(request.user, employee_id, _query(request)))
+
+
+class KudosPublishView(KudosFeatureView):
+    @extend_schema(request=None, responses=dict)
+    def post(self, request, id):
+        return Response(vibes.publish(request.user, id))
 
 
 class LeaderboardView(KudosFeatureView):

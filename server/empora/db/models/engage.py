@@ -153,6 +153,9 @@ class EngageSetting(models.Model):
     named_suggestions = models.BooleanField(db_default=False)
     # The weekday pulse rounds open on (ISO: 1 Monday to 7 Sunday; Rigo's Pulse Survey Options, Monday by default).
     pulse_weekday = models.SmallIntegerField(db_default=1)
+    # Kudos whose message is not a preset wait for HR (EV-22, Rigo's Pending Review); off until HR switches it on.
+    review_custom_kudos = models.BooleanField(db_default=False)
+    kudos_presets = ArrayField(models.TextField(), db_default=[])
     updated_at = models.DateTimeField(db_default=Now())
 
     company_scope = 'company'
@@ -187,6 +190,11 @@ class EngageValue(models.Model):
 
 
 class Kudos(models.Model):
+    class Status(models.TextChoices):
+        PUBLISHED = 'published', 'Published'
+        # A custom message waiting for HR while "review custom kudos" is on (EV-22).
+        PENDING = 'pending', 'Pending'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='kudoses')
     giver = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='kudoses_as_giver')
@@ -195,6 +203,9 @@ class Kudos(models.Model):
     message = models.TextField()
     created_at = models.DateTimeField(db_default=Now())
     deleted_at = models.DateTimeField(blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='published')
+    published_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='published_by', blank=True, null=True)
+    published_at = models.DateTimeField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
