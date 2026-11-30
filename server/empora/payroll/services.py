@@ -27,7 +27,7 @@ from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Employee, Loan, LoanInstallment, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
-from . import completeness, period_order, salary_history, settlement
+from . import completeness, period_order, salary_history, settlement, ssf_presentation
 from . import runs as svc
 from .filters import AssignmentFilter, LoanFilter
 from .numbers import column_row, range_text, strs
@@ -1134,6 +1134,8 @@ def salary_sheet_for(user: AuthUser, id_: str, query: dict) -> tuple[str, dict]:
     sheet = salary_sheet(_cid(user), parse_uuid(id_))
     if not sheet:
         raise NotFoundError('payroll run not found')
+    # The employer's SSF inside gross, as Rigo shows it, unless the company chose otherwise (PS-12).
+    sheet = ssf_presentation.present_sheet(sheet, ssf_presentation.mode(_cid(user)))
     if not sheet['rows'] and fmt != 'json':
         raise ConflictError('this run has no payslips yet; calculate it first')
     audit('salary_sheet', 'payroll_run', actor_id=user.id, row_id=sheet['run']['id'], after={'format': fmt})
@@ -1202,6 +1204,10 @@ def load_payslip(user: AuthUser, id_: str) -> tuple[dict, list[dict]]:
                                        status__in=(PayrollHold.Status.HELD, PayrollHold.Status.RELEASING))
             .values('status', 'reason').first())
     row['held'] = {'status': hold['status'], 'reason': hold['reason'] if has_module(user, 'payroll') else None} if hold else None
+    # The employer's SSF inside gross, as Rigo shows it, unless the company chose otherwise (PS-12): shown only.
+    lines, shown = ssf_presentation.present_lines(
+        lines, {k: row[k] for k in ('gross', 'total_deductions', 'employer_statutory')}, ssf_presentation.mode(row['company_id']))
+    row.update(shown)
     return row, lines
 
 

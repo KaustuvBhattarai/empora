@@ -656,6 +656,17 @@ export default function SettingsPage() {
                   hint: 'Otherwise HR publishes them from the pay run when ready.',
                 },
                 {
+                  key: 'ssfPresentation',
+                  label: "Employer's SSF on payslips",
+                  type: 'select',
+                  default: 'employer_outside',
+                  hint: 'Only how payslips and the salary sheet show it. Net pay, taxable pay, tax and the SSF sheet are the same either way.',
+                  options: [
+                    { value: 'in_gross', label: 'In gross pay, with a 31% SSF deduction' },
+                    { value: 'employer_outside', label: 'Outside gross, as an employer contribution' },
+                  ],
+                },
+                {
                   key: 'encashmentDivisor',
                   label: 'Leave encashment divisor',
                   type: 'select',
