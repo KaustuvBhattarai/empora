@@ -49,6 +49,10 @@ class AttendancePolicyIn(serializers.Serializer):
     wfhPhotoRequired = JsonBool(default=True)
     wfhPhotoRetentionDays = _int(min_value=7, max_value=365, default=90)
     latePenalty = LatePenaltyIn(default=lambda: dict(_LATE_PENALTY_DEFAULT))
+    # Check-in channels for the company (AD-6; Rigo's Company Setup > Time & Attendance > Check-In): a punch from the app
+    # on a phone ('mobile') and from a web browser ('web'). A branch or a person can set its own (attendance_tools/rules.py).
+    webClockIn = JsonBool(default=True)
+    mobileClockIn = JsonBool(default=True)
 
 
 class LeavePolicyIn(serializers.Serializer):
@@ -166,6 +170,40 @@ class CompanyProfileIn(serializers.Serializer):
     # The circle the company switcher shows, cropped from the logo when it was added (Group > Companies). Declared here
     # so that saving this setting from the Settings page keeps it.
     logoCircleDataUrl = _nullish(200_000, pattern=r'^data:image/(png|jpeg);base64,')
+    # Rigo's Name & Address (AD-26). The registration number, the structured address, phone, e-mail, website and tax
+    # office appear on payslips and statutory reports; the short name is for headers and lists.
+    shortName = _nullish(40)
+    registrationNo = _nullish(40)
+    province = _nullish(80)
+    district = _nullish(80)
+    city = _nullish(120)
+    addressLine2 = _nullish(200)
+    phone = _nullish(30)
+    email = _nullish(120)
+    website = _nullish(200)
+    taxOffice = _nullish(120)
+    # Employee-code numbering: a new employee is offered empCodePrefix + the next number, padded with zeros to
+    # empCodePad digits. The next number moves on when someone is added with a code of that form.
+    empCodePrefix = _nullish(12)
+    empCodeNext = _int(min_value=1, max_value=99_999_999, required=False, allow_null=True)
+    empCodePad = _int(min_value=0, max_value=8, required=False, allow_null=True)
+
+
+_UUID_RE = r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+DIRECTORY_FIELDS = ('photo', 'name', 'department', 'branch', 'title', 'phone', 'email', 'functionalTitle')
+
+
+class DirectoryPolicyIn(serializers.Serializer):
+    """Rigo's Company Setup > Team Directory (AD-12): the fields the directory shows, whose colleagues a person sees, the
+    people and job levels who see everyone, and people left out. The default is today's behaviour: everything shown,
+    everyone visible."""
+    enabled = JsonBool(default=True)
+    fields = serializers.ListField(child=serializers.ChoiceField(DIRECTORY_FIELDS), max_length=len(DIRECTORY_FIELDS),
+                                   default=lambda: list(DIRECTORY_FIELDS))
+    visibility = serializers.ChoiceField(('company', 'branch', 'department'), default='company')
+    seeAllLevelIds = serializers.ListField(child=serializers.RegexField(_UUID_RE), max_length=50, default=list)
+    seeAllEmployeeIds = serializers.ListField(child=serializers.RegexField(_UUID_RE), max_length=200, default=list)
+    hiddenEmployeeIds = serializers.ListField(child=serializers.RegexField(_UUID_RE), max_length=500, default=list)
 
 
 class SecurityPolicyIn(serializers.Serializer):
@@ -184,6 +222,7 @@ SETTING_SCHEMAS: dict[str, type[serializers.Serializer]] = {
     'payslip.policy': PayslipPolicyIn,
     'notifications.policy': NotificationsPolicyIn,
     'company.profile': CompanyProfileIn,
+    'people.directory': DirectoryPolicyIn,
     'security.policy': SecurityPolicyIn,
     'workforce.working_time': WorkingTimePolicyIn,
 }
@@ -196,6 +235,7 @@ SETTING_DESCRIPTIONS = {
     'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid, whether the employer SSF share is shown inside gross, whether stopped days are paid back on resume, the salary sheet footer lines, how add-on runs recover their income tax.',
     'payslip.policy': 'Payslip numerals (Latin or Devanagari).',
     'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time, late check-in reminder.',
+    'people.directory': 'Team directory: which fields show, whose colleagues a person sees (branch, department or everyone), the job levels and people who see everyone, and people left out of it.',
     'company.profile': 'Company name, address, PAN, SSF employer ID and logo shown on payslips and the app header.',
     'security.policy': 'Roles that must use two-step sign-in (an authenticator app code after the password).',
     'workforce.working_time': 'Roster working-time warnings: minimum rest between shifts, most days in a row, and the evening and morning times for the Sec 33 night-transport check. Warnings only.',
@@ -233,6 +273,7 @@ def policy_version(value: dict) -> str:
     """Deterministic version tag so a recompute notices a policy edit (inputs_hash includes the policy version)."""
     # otPastDatedDays only limits how far back a request may be filed and never changes a day's result, so it stays out:
     # adding it (B12) must not change the version of a stored policy and recompute every unlocked day.
+    # webClockIn and mobileClockIn (AD-6) only decide whether a punch is accepted, never what a day comes to.
     # automaticOvertime reaches a day only through the rule it applies (DayContext.ot_after_min, in the hash when set).
-    rest = {k: v for k, v in value.items() if k not in ('version', 'otPastDatedDays', 'automaticOvertime')}
+    rest = {k: v for k, v in value.items() if k not in ('version', 'otPastDatedDays', 'automaticOvertime', 'webClockIn', 'mobileClockIn')}
     return 'v-' + hashlib.sha256(_js_stringify_top_sorted(rest).encode('utf-8')).hexdigest()[:12]

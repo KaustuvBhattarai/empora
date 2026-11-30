@@ -97,6 +97,9 @@ export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
   };
 
   const k = form?.kind;
+  // The reasons the catalogue offers for this event (AD-13); without any, the reason is typed.
+  const reasons = useQuery(() => people.eventReasons({ kind: k }), [k], { enabled: !!k });
+  const reasonOptions = (reasons.data?.reasons ?? []).map((r) => ({ value: r.id, label: r.text }));
   // A separation with the lifecycle module on is an exit, which takes no document here.
   const asExit = k === 'separation' && exitsOn;
   const chain = form ? approvalTypeFor(k, form.details, policy.data?.policy?.makerChecker) : null;
@@ -211,7 +214,15 @@ export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
               onChange={(v) => setD('separationType', v)}
             />
           ) : null}
-          {k !== 'note' ? (
+          {k !== 'note' && reasonOptions.length ? (
+            <Select
+              label="Reason"
+              clearable
+              data={reasonOptions}
+              value={form.details.reasonId ?? null}
+              onChange={(v) => setD('reasonId', v)}
+            />
+          ) : k !== 'note' ? (
             <TextInput
               label="Reason"
               value={form.details.reason ?? ''}

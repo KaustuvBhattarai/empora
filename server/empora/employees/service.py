@@ -448,12 +448,28 @@ def create_employee(user: AuthUser, body: dict) -> str:
         assert_pan_free(company_id, b['pan'])
     with transaction.atomic():
         id_ = insert_employee(company_id, b, actor_id=user.id)
+        from empora.company_settings.numbering import note_code_used
+        note_code_used(company_id, b['empCode'])
         audit('create', 'employee', actor_id=user.id, row_id=id_, after=_audit_fields(b))
         if b.get('photoFileId'):
             from empora.people.service import set_avatar
             set_avatar(user, id_, b['photoFileId'])
         auto_start_onboarding(company_id, id_, b.get('joinDate') or npt_today().isoformat(), user.id)
     return id_
+
+
+def next_employee_code(user: AuthUser) -> dict:
+    """GET /employees/next-code (HR): the code the company's numbering offers for a new employee."""
+    _require_hr(user)
+    from empora.company_settings.numbering import next_code
+    return next_code(company_id_of(user))
+
+
+def next_employee_code(user: AuthUser) -> dict:
+    """GET /employees/next-code (HR): the code the company's numbering offers for a new employee."""
+    _require_hr(user)
+    from empora.company_settings.numbering import next_code
+    return next_code(company_id_of(user))
 
 
 def _require_gender_and_dob(b: dict) -> None:

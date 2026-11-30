@@ -2644,7 +2644,7 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Events and Event Reasons",
-                "plan": "AD-13",
+                "to": "/employees/structure",
                 "desc": "The catalogue of employee events and the reasons for each.",
                 "keywords": [
                   "event reasons"
@@ -2729,7 +2729,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "HR Configuration Check",
-                "to": "/settings/setup",
+                "to": "/settings?tab=summary",
                 "desc": "Read-only summary of the key HR settings.",
                 "keywords": [
                   "configuration"

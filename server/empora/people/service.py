@@ -30,6 +30,7 @@ from empora.db.models import (Branch, CareerEvent, CostCentre, Designation, Empl
 from . import career as career_mod
 from .change_requests import (HR_ONLY_SECTIONS, REQ_COLS, cancel_request, create_change_request, decrypt_payload, req_row,
                               req_values)
+from .directory_policy import blank_fields, restrict, viewer_for
 from .filters import DirectoryFilter
 from .profile import (FAMILY_SECRET_COLS, HR_ONLY_PROFILE_SECTIONS, SECRET_FIELDS, SECTION_LABEL, SENSITIVE_SECTIONS, apply_section,
                       diff_section, field_label, hr_only_removed, parse_section, read_profile)
@@ -111,17 +112,21 @@ def directory_rows(company_id: str, *extra: str):
                       manager_id=F('a__manager_id'), manager_name=F('a__manager__name_en'), temp_assignment=_temp_assignment(today),
                       skills_text=Func(F('skills'), Value(' '), function='array_to_string', output_field=TextField()))
             .values('id', 'emp_code', 'name_en', 'designation', 'work_email', 'work_phone', 'join_date', 'has_avatar', 'branch_id',
-                    'branch_name', 'org_unit_id', 'unit_name', 'manager_id', 'manager_name', 'temp_assignment', *extra))
+                    'branch_name', 'org_unit_id', 'unit_name', 'manager_id', 'manager_name', 'temp_assignment', 'functional_title', *extra))
 
 
 def directory_page(user: AuthUser, query: dict | None = None) -> dict:
     """One page of active people (?limit=&offset=, at most 1,000 a page) with the true number that match, so a
     screen never presents a cut list as the whole company (audit 04 §13 E21)."""
     q = plain(validate(DirectoryQuery, query or {}))
-    qs = directory_rows(company_id_of(user)).filter(status=ACTIVE)
-    qs = DirectoryFilter({k: v for k, v in q.items() if k not in ('limit', 'offset')}, queryset=qs).qs.order_by('name_en', 'id')
+    company_id = company_id_of(user)
+    viewer = viewer_for(user, company_id)
     limit, offset = q.get('limit') or 1000, q.get('offset') or 0
-    rows = [_sid(r, *_DIR_IDS) for r in qs[offset:offset + limit]]
+    if not viewer.enabled:
+        return {'people': [], 'total': 0, 'limit': limit, 'offset': offset, 'more': False, 'disabled': True}
+    qs = restrict(directory_rows(company_id).filter(status=ACTIVE), viewer)
+    qs = DirectoryFilter({k: v for k, v in q.items() if k not in ('limit', 'offset')}, queryset=qs).qs.order_by('name_en', 'id')
+    rows = [blank_fields(_sid(r, *_DIR_IDS), viewer) for r in qs[offset:offset + limit]]
     total = qs.count() if (offset or len(rows) == limit) else offset + len(rows)
     return {'people': rows, 'total': total, 'limit': limit, 'offset': offset, 'more': offset + len(rows) < total}
 
@@ -237,7 +242,7 @@ def structure(user: AuthUser) -> dict:
     branches = [_sid(r, 'id', 'head_employee_id') for r in Branch.objects.for_company(company_id)
                 .annotate(head_name=F('head_employee__name_en'), headcount=_headcount('employee_assignments', today))
                 .order_by('code').values('id', 'code', 'name_en', 'address', 'phone', 'head_employee_id', 'head_name', 'headcount',
-                                         'province', 'district', 'municipality')]
+                                         'province', 'district', 'municipality', 'web_clock_in', 'mobile_clock_in')]
     units = [_sid(r, 'id', 'parent_id', 'branch_id', 'head_employee_id', 'cost_centre_id') for r in OrgUnit.objects.for_company(company_id)
              .annotate(head_name=F('head_employee__name_en'), headcount=_headcount('employee_assignments', today))
              .order_by('name_en').values('id', 'code', 'name_en', 'kind', 'parent_id', 'branch_id', 'description', 'head_employee_id',
@@ -273,7 +278,8 @@ def _fields(b: dict, mapping: dict[str, str]) -> dict:
 
 
 BRANCH_FIELDS = {'code': 'code', 'nameEn': 'name_en', 'address': 'address', 'phone': 'phone', 'headEmployeeId': 'head_employee_id',
-                 'province': 'province', 'district': 'district', 'municipality': 'municipality'}
+                 'province': 'province', 'district': 'district', 'municipality': 'municipality',
+                 'webClockIn': 'web_clock_in', 'mobileClockIn': 'mobile_clock_in'}
 BRANCH_PLACE = ('province', 'district', 'municipality')
 UNIT_FIELDS = {'kind': 'kind', 'code': 'code', 'nameEn': 'name_en', 'parentId': 'parent_id', 'branchId': 'branch_id',
                'headEmployeeId': 'head_employee_id', 'description': 'description', 'costCentreId': 'cost_centre_id'}
@@ -688,18 +694,29 @@ def record_file(user: AuthUser, id_: str, file_id: str) -> dict:
 
 # ---------------------------------------------------------------- one person
 
+def _manager_of(company_id: str, employee_id: str):
+    return directory_rows(company_id).filter(pk=employee_id).values_list('manager_id', flat=True).first()
+
+
 def card(user: AuthUser, id_: str) -> dict:
     company_id = company_id_of(user)
     id_ = parse_uuid(str(id_))
+    viewer = viewer_for(user, company_id)
     p = directory_rows(company_id, 'skills', 'languages', 'status').filter(pk=id_).first()
     if not p:
+        raise NotFoundError('person not found')
+    # Under the directory's rules (AD-12) a card is closed to someone the viewer may not see, unless it is their own,
+    # their manager's or one of their reports'.
+    mine = user.employee_id and user.employee_id in (str(id_), str(p['manager_id'] or ''))
+    my_manager = user.employee_id and str(id_) == str(_manager_of(company_id, user.employee_id) or '')
+    if not (mine or my_manager) and (not viewer.enabled or not restrict(directory_rows(company_id).filter(pk=id_), viewer).exists()):
         raise NotFoundError('person not found')
     today = npt_today()
     reports = [_sid(r, 'id') for r in Employee.objects.for_company(company_id)
                .filter(status=ACTIVE, employee_assignments__manager_id=id_, employee_assignments__valid__contains=today)
                .annotate(has_avatar=_flag(Q(avatar_file__isnull=False)))
                .order_by('name_en').values('id', 'name_en', 'designation', 'has_avatar')]
-    p = _sid(p, *_DIR_IDS)
+    p = blank_fields(_sid(p, *_DIR_IDS), viewer)
     p.pop('skills_text', None)
     p['skills'] = list(p['skills'] or [])
     p['languages'] = list(p['languages'] or [])
@@ -867,6 +884,12 @@ def career(user: AuthUser, id_: str, query: dict | None = None) -> list[dict]:
                    'file_id', 'file_name'))
     if category:
         evs = evs.filter(kind__in=CAREER_CATEGORIES[category][1])
+    if not has_role(user, 'hr'):
+        # An event set to "not shown" in the catalogue (AD-13) leaves the employee's own and their manager's timeline.
+        from .event_catalogue import hidden_kinds
+        hidden = hidden_kinds(company_id)
+        if hidden:
+            evs = evs.exclude(kind__in=hidden)
     names: dict[str, str] = {}
 
     def lookup(key: str, id_value) -> str | None:
@@ -972,6 +995,10 @@ def record_career(user: AuthUser, id_: str, body: dict) -> dict:
     id_ = parse_uuid(str(id_))
     assert_not_self(user, id_, 'another HR user must record events in your own career history')
     b = career_mod.parse_career(body)
+    if b['details'].get('reasonId'):
+        # A reason chosen from the catalogue is kept as its text (AD-13).
+        from .event_catalogue import resolve_reason
+        b['details']['reason'] = resolve_reason(company_id, b['kind'], str(b['details'].pop('reasonId')))
     if b['kind'] == career_mod.Kind.SEPARATION and feature_on(company_id, 'lifecycle'):
         from empora.lifecycle.api import hr_exit
         if b.get('fileId'):

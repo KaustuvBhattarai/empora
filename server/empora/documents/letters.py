@@ -382,7 +382,8 @@ def company_head(company_id: str) -> dict:
     name = Company.objects.for_company(company_id).values_list('name_en', flat=True).first()
     p = get_setting(company_id, 'company.profile')
     p = p if isinstance(p, dict) else {}
-    return {'name': p.get('nameEn') or name or 'Company', 'address': p.get('address'), 'pan': p.get('pan'),
+    from empora.company_settings.address import full_address
+    return {'name': p.get('nameEn') or name or 'Company', 'address': full_address(p), 'pan': p.get('pan'),
             'logoDataUrl': p.get('logoDataUrl')}
 
 

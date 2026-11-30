@@ -44,7 +44,7 @@ from empora.core.clock import npt_today
 from empora.core.collation import collate_key
 from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from empora.core.validation import parse_uuid, plain, validate
-from empora.db.models import BranchDeviceUser, Employee, EmployeeAssignment, EmployeeAttendanceRule
+from empora.db.models import Branch, BranchDeviceUser, Employee, EmployeeAssignment, EmployeeAttendanceRule
 
 # ---------------------------------------------------------------- the rule
 
@@ -69,6 +69,8 @@ RULE_FIELDS = (
 KEY_TO_COLUMN = {k: c for k, c, _ in RULE_FIELDS}
 COLUMNS = tuple(c for _, c, _ in RULE_FIELDS)
 CHANNELS = {'web': 'webClockIn', 'mobile': 'mobileClockIn', 'field': 'fieldClockIn'}
+CHANNEL_OFF_MESSAGE = {'web': 'Clocking in from a browser is off for you. Use the Empora app on your phone, or ask HR.',
+                       'mobile': 'Clocking in from the app on a phone is off for you. Ask HR.'}
 CHANNEL_NAME = {'web': 'Web check-in', 'mobile': 'Mobile check-in', 'field': 'Field check-in'}
 NULLABLE = {'webClockIn', 'mobileClockIn', 'fieldClockIn', 'dayGraceInMin', 'dayGraceOutMin', 'monthGraceInMin',
             'monthGraceOutMin', 'otPolicy'}
@@ -163,10 +165,30 @@ def rules_by_employee(company_id: str, employee_ids) -> dict[str, dict]:
     return {i: found.get(i) or empty_rule() for i in ids}
 
 
-def effective(company_id: str, employee_id: str) -> dict:
-    """One employee's rule with the company defaults filled in (channels allowed when not set)."""
+def _channel_defaults(company_id: str, branch_id: str | None) -> dict:
+    """The channels a person without their own switch gets: the branch's switch, else the company's attendance policy
+    (AD-6; a company that never saved the policy allows both)."""
+    from empora.attendance.repo import attendance_policy
+    policy = attendance_policy(company_id)
+    out = {'webClockIn': policy.get('webClockIn') is not False, 'mobileClockIn': policy.get('mobileClockIn') is not False,
+           'fieldClockIn': True}
+    if branch_id:
+        row = Branch.objects.for_company(company_id).filter(pk=branch_id).values('web_clock_in', 'mobile_clock_in').first()
+        if row:
+            for key, col in (('webClockIn', 'web_clock_in'), ('mobileClockIn', 'mobile_clock_in')):
+                if row[col] is not None:
+                    out[key] = row[col]
+    return out
+
+
+def _fill(rule: dict, defaults: dict) -> dict:
+    return {**rule, **{k: defaults[k] for k in CHANNELS.values() if rule[k] is None}}
+
+
+def effective(company_id: str, employee_id: str, branch_id: str | None = None) -> dict:
+    """One employee's rule with the defaults filled in: the person's own switch, else their branch's, else the company's."""
     r = rules_by_employee(company_id, [employee_id])[str(employee_id)]
-    return {**r, **{k: True for k in CHANNELS.values() if r[k] is None}}
+    return _fill(r, _channel_defaults(company_id, branch_id))
 
 
 def ids_with(company_id: str, field: str) -> set[str]:
@@ -182,10 +204,13 @@ def no_late_reminder_ids(company_id: str) -> set[str]:
     return ids_with(company_id, 'no_late_reminder')
 
 
-def assert_channel_allowed(company_id: str, employee_id: str, channel: str) -> dict:
-    """Refuse a punch through a channel switched off for the person ('web', 'mobile' or 'field'); returns their rule."""
-    r = effective(company_id, employee_id)
+def assert_channel_allowed(company_id: str, employee_id: str, channel: str, branch_id: str | None = None) -> dict:
+    """Refuse a punch through a channel switched off for the person, their branch or the company ('web', 'mobile' or
+    'field'); returns their rule."""
+    r = effective(company_id, employee_id, branch_id)
     if not r[CHANNELS[channel]]:
+        if channel in ('web', 'mobile'):
+            raise ForbiddenError(CHANNEL_OFF_MESSAGE[channel], {'code': 'channel_off', 'channel': channel})
         raise ForbiddenError(f'{CHANNEL_NAME[channel]} is not allowed for you. Use the attendance terminal, or ask HR.',
                              {'code': 'channel_off', 'channel': channel})
     return r
@@ -229,15 +254,18 @@ TAB_TEST = {
 def _rows(company_id: str, people: list[dict]) -> list[dict]:
     rules = rules_by_employee(company_id, [e['id'] for e in people])
     pins = _device_pins(company_id, [e['id'] for e in people])
+    defaults: dict = {}
     out = []
     for e in people:
         eid = str(e['id'])
         r = rules[eid]
         branch = str(e['branch_id']) if e['branch_id'] else None
+        if branch not in defaults:
+            defaults[branch] = _channel_defaults(company_id, branch)
         out.append({'employeeId': eid, 'empCode': e['emp_code'], 'name': e['name_en'], 'branchId': branch,
                     'branch': e['branch_name'], 'department': e['unit_name'],
                     'deviceId': pins.get((eid, branch)) if branch else None,
-                    'rule': r, 'effective': {**r, **{k: True for k in CHANNELS.values() if r[k] is None}}})
+                    'rule': r, 'effective': _fill(r, defaults[branch])})
     return out
 
 

@@ -132,6 +132,9 @@ class BranchIn(StrictSerializer):
     province = nullish_text(80)
     district = nullish_text(80)
     municipality = nullish_text(120)
+    # Check-in channels for the branch (AD-6): null follows the company's attendance policy.
+    webClockIn = nullish(serializers.BooleanField)
+    mobileClockIn = nullish(serializers.BooleanField)
 
 
 class UnitIn(StrictSerializer):
@@ -230,6 +233,8 @@ class CareerDetailsIn(StrictSerializer):
     separationType = choice(SEPARATION_TYPES, required=False)
     revisionPercent = NumberField(min_value=-100, max_value=1000, required=False)
     reason = opt_text(500)
+    # A reason chosen from the catalogue (AD-13): replaced by its text when the event is recorded.
+    reasonId = serializers.UUIDField(required=False)
     endDate = iso_date(required=False)
     # RigoHR's Job Placement fields (Re-Hire, EV-11): level, job status (the worker category) and location; the
     # appointment letter's number and date.
@@ -247,6 +252,19 @@ class CareerIn(serializers.Serializer):
     note = opt_text(1000)
     # RigoHR's event document (EV-9): an upload with purpose career_event.
     fileId = nullish(serializers.UUIDField)
+
+
+class EventTypeIn(StrictSerializer):
+    label = text(80, required=False)
+    showInHistory = serializers.BooleanField(required=False)
+    active = serializers.BooleanField(required=False)
+
+
+class EventReasonIn(StrictSerializer):
+    kind = choice(CareerEvent.Kind.values)
+    text = text(200)
+    sortOrder = serializers.IntegerField(required=False, min_value=0, max_value=32000)
+    active = serializers.BooleanField(required=False)
 
 
 EVENT_STATES = ('waiting', 'scheduled', 'applied', 'declined', 'cancelled')

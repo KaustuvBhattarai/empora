@@ -8,6 +8,8 @@ from . import api
 
 urlpatterns = [
     path('api/v1/employees', api.EmployeesView.as_view(), name='api_list'),
+    path('api/v1/employees/next-code', api.NextCodeView.as_view(), name='api_next_code'),
+    path('api/v1/employees/next-code', api.NextCodeView.as_view(), name='api_next_code'),
     path('api/v1/employees/import', api.ImportView.as_view(), name='api_import'),
     path('api/v1/employees/<str:id>', api.EmployeeView.as_view(), name='api_detail'),
     path('api/v1/employees/<str:id>/sensitive', api.SensitiveView.as_view(), name='api_sensitive'),

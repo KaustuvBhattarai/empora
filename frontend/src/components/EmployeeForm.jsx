@@ -15,7 +15,7 @@ import {
 } from '@mantine/core';
 import { IconDoorExit, IconLock, IconTimelineEvent } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
-import { settings as settingsApi, shifts as shiftApi } from '../api';
+import { employees, settings as settingsApi, shifts as shiftApi } from '../api';
 import { people } from '../api/people';
 import { workforce } from '../api/workforce';
 import {
@@ -155,6 +155,19 @@ export function EmployeeForm({
   const [shifts, setShifts] = useState([]);
   const [units, setUnits] = useState([]);
   const [categories, setCategories] = useState([]);
+  // The code the company's numbering offers for a new employee (AD-26); HR can type another.
+  const [suggestedCode, setSuggestedCode] = useState('');
+  useEffect(() => {
+    if (initial) return;
+    employees
+      .nextCode()
+      .then((r) => {
+        if (!r.code) return;
+        setSuggestedCode(r.code);
+        setD((p) => (p.empCode ? p : { ...p, empCode: r.code }));
+      })
+      .catch(() => undefined);
+  }, [initial]);
   useEffect(() => {
     settingsApi
       .branches()
@@ -192,7 +205,7 @@ export function EmployeeForm({
     fb.clear(k);
   };
   const str = (k) => d[k] ?? '';
-  const dirty = JSON.stringify(d) !== JSON.stringify(base ?? NEW_EMPLOYEE);
+  const dirty = JSON.stringify(d) !== JSON.stringify(base ?? { ...NEW_EMPLOYEE, empCode: suggestedCode || NEW_EMPLOYEE.empCode });
   // The form's own checks (UX-005); the server's (a code already in use, a bad PAN) come back to the same fields.
   const validate = () => ({
     nameEn: str('nameEn').trim() ? null : 'Enter the full name',

@@ -28,6 +28,19 @@ class SettingsView(_Api):
         return Response(service.list_settings(request.user))
 
 
+class SummaryView(_Api):
+    @extend_schema(operation_id='settings_summary', responses=OpenApiTypes.OBJECT,
+                   summary='Configuration summary: what the company has set, in sections (HR); ?format=csv downloads it')
+    def get(self, request):
+        from empora.web.csv import csv_response
+        from . import summary
+        if request.query_params.get('format') == 'csv':
+            header, rows = summary.summary_csv(request.user)
+            return csv_response('configuration-summary', [{'key': str(i), 'header': h} for i, h in enumerate(header)],
+                                [{str(i): v for i, v in enumerate(r)} for r in rows])
+        return Response(summary.summary(request.user))
+
+
 class SettingView(_Api):
     @extend_schema(operation_id='settings_put', request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT, summary='Save one setting (HR)')
     def put(self, request, key):
