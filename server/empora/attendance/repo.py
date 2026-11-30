@@ -18,7 +18,7 @@ from engines.attendance import DAY_MIN, MIN_MS, Punch, Shift, ShortLeaveWindow, 
 from empora.core.settings_store import get_setting
 from empora.db.models import (
     AttendanceDay, BsCalendar, Employee, EmployeeAssignment, LeaveRequest, OtRequest, PunchEvent, RegularisationRequest,
-    Roster, Shift as ShiftRow, ShiftAssignment,
+    Roster, Shift as ShiftRow, ShiftAssignment, ShiftVersion,
 )
 from empora.shifts.holiday_rules import holiday_map, is_holiday_for
 
@@ -114,8 +114,24 @@ def to_shift(r: dict) -> Shift:
         pairing_mode=r['pairing_mode'], rounding_min=r['rounding_min'], rounding_direction=r['rounding_direction'])
 
 
-def get_shift(shift_id: str) -> Shift | None:
-    s = ShiftRow.objects.filter(pk=shift_id).values(*SHIFT_FIELDS).first()
+# The columns a shift version holds for the engine (AT-12): every SHIFT_FIELDS column but the shift's id and code.
+VERSION_FIELDS = tuple(f for f in SHIFT_FIELDS if f not in ('id', 'code'))
+
+
+def _hours_on(shift_id: str, local_date: str | None) -> dict | None:
+    """The shift's engine columns and half-day leave cut-off valid on the date: the office time version covering it,
+    else (a shift without versions, or no date) the shift row. Tenancy: a shift the caller resolved for the employee."""
+    if local_date is not None:
+        v = (ShiftVersion.objects.filter(shift_id=shift_id, valid__contains=date.fromisoformat(local_date))
+             .values(*VERSION_FIELDS, 'half_day_cutoff', 'shift__code').first())
+        if v is not None:
+            return {**v, 'id': shift_id, 'code': v.pop('shift__code')}
+    return ShiftRow.objects.filter(pk=shift_id).values(*SHIFT_FIELDS, 'half_day_cutoff').first()
+
+
+def get_shift(shift_id: str, local_date: str | None = None) -> Shift | None:
+    """The engine's Shift with the hours valid on `local_date` (AT-12); without a date, the shift row's (today's)."""
+    s = _hours_on(shift_id, local_date)
     return to_shift(s) if s else None
 
 
@@ -135,10 +151,11 @@ def cutoff_or_middle(cutoff, shift: Shift) -> str:
     return _hm(cutoff) if isinstance(cutoff, time) else str(cutoff)[:5]
 
 
-def half_day_cutoff(shift: Shift) -> str:
-    """Where a half-day leave splits this shift ('HH:MM'). Tenancy: the shift the recompute resolved for the employee."""
-    cutoff = ShiftRow.objects.filter(pk=shift.id).values_list('half_day_cutoff', flat=True).first() if shift.id else None
-    return cutoff_or_middle(cutoff, shift)
+def half_day_cutoff(shift: Shift, local_date: str | None = None) -> str:
+    """Where a half-day leave splits this shift on the date ('HH:MM'). Tenancy: the shift the recompute resolved for
+    the employee."""
+    hours = _hours_on(shift.id, local_date) if shift.id else None
+    return cutoff_or_middle(hours['half_day_cutoff'] if hours else None, shift)
 
 
 def resolve_shift(employee_id: str, local_date: str) -> Shift | None:
@@ -155,7 +172,7 @@ def resolve_shift(employee_id: str, local_date: str) -> Shift | None:
         else:
             shift_id = (ShiftAssignment.objects.filter(employee_id=employee_id, valid__contains=d)
                         .values_list('shift_id', flat=True).first())
-    return get_shift(str(shift_id)) if shift_id else None
+    return get_shift(str(shift_id), local_date) if shift_id else None
 
 
 def has_schedule(employee_id: str, local_date: str) -> bool:
@@ -172,7 +189,7 @@ def regular_shift(employee_id: str, local_date: str) -> Shift | None:
     "Off" day is measured with, so work on it counts as off-day work."""
     shift_id = (ShiftAssignment.objects.filter(employee_id=employee_id, valid__contains=date.fromisoformat(local_date))
                 .values_list('shift_id', flat=True).first())
-    return get_shift(str(shift_id)) if shift_id else None
+    return get_shift(str(shift_id), local_date) if shift_id else None
 
 
 def _punch(p: dict) -> Punch:
@@ -343,6 +360,20 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
     shift_rows = list(ShiftRow.objects.filter(pk__in=shift_ids).values(*SHIFT_FIELDS, 'half_day_cutoff'))
     shifts = {str(r['id']): to_shift(r) for r in shift_rows}
     cutoffs = {str(r['id']): r['half_day_cutoff'] for r in shift_rows}
+    codes = {str(r['id']): r['code'] for r in shift_rows}
+    # Office time versions (AT-12): a day is measured with the version valid on it.
+    versions: dict[str, list[tuple]] = {}
+    for v in (ShiftVersion.objects.filter(shift_id__in=shift_ids, valid__overlap=span)
+              .values('shift_id', 'valid', *VERSION_FIELDS, 'half_day_cutoff')):
+        sid = str(v['shift_id'])
+        row = {**v, 'id': sid, 'code': codes.get(sid)}
+        versions.setdefault(sid, []).append((v['valid'], to_shift(row), v['half_day_cutoff']))
+
+    def shift_on(sid, d) -> tuple[Shift | None, object]:
+        for rng, sh, cut in versions.get(sid, ()):
+            if _in_range(rng, d):
+                return sh, cut
+        return shifts.get(sid), cutoffs.get(sid)
 
     def key(e, d):
         return f'{e}|{d}'
@@ -393,7 +424,7 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
                     week += (stored_by.get(key(eid, wd)) or {}).get('ot_min') or 0
             lo_ms = local_midnight_ms(d) - DAY_MIN * MIN_MS
             hi_ms = local_midnight_ms(d) + 3 * DAY_MIN * MIN_MS
-            shift = shifts.get(str(shift_id)) if shift_id else None
+            shift, cutoff = shift_on(str(shift_id), d) if shift_id else (None, None)
             out[k] = DayInputs(
                 shift=shift,
                 punches=[p for p in allp if lo_ms <= p.at < hi_ms],
@@ -401,6 +432,6 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
                 leave=cover, wfh=k in wfh_reg, ot_preapproved_min=(ot_by.get(k) or {}).get('approved_min'),
                 ot_minutes_this_week=week, stored=stored_by.get(k), short_leave=short,
                 weekly_off=is_weekly_off(d, e.get('weekly_off_days'), cell), rest_day=cell is None and not shift_id,
-                half_day_cutoff=(cutoff_or_middle(cutoffs.get(str(shift_id)), shift)
+                half_day_cutoff=(cutoff_or_middle(cutoff, shift)
                                  if shift and cover in ('first_half', 'second_half') else None))
     return out

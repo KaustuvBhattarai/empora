@@ -1,6 +1,21 @@
-import { ActionIcon, Button, Group, Menu, Modal, NumberInput, Select, SimpleGrid, Stack, Tabs, Text, TextInput } from '@mantine/core';
+import {
+  ActionIcon,
+  Button,
+  Group,
+  Menu,
+  Modal,
+  NumberInput,
+  SegmentedControl,
+  Select,
+  SimpleGrid,
+  Stack,
+  Switch,
+  Tabs,
+  Text,
+  TextInput,
+} from '@mantine/core';
 import { Drawer } from '@/components/Panel';
-import { IconDots, IconPencil, IconPlus, IconTrash, IconUserPlus } from '@tabler/icons-react';
+import { IconArchive, IconArchiveOff, IconDots, IconHistory, IconPencil, IconPlus, IconTrash, IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { shifts as shiftApi } from '../../api';
 import { DateField } from '../../components/BsDatePicker';
@@ -8,8 +23,10 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
-import { minutesToHm, todayNpt } from '../../lib/format';
-import { cutoffInsideShift, middleOfShift } from '../../lib/shiftHours';
+import { StatusPill } from '../../components/StatusBadge';
+import { dualDate, minutesToHm, todayNpt } from '../../lib/format';
+import { SHIFT_KINDS, breakTimesPaired, cutoffInsideShift, kindForHours, middleOfShift, shiftSavedMessage } from '../../lib/shiftHours';
+import { periodLabel } from '../../lib/workCategory';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -34,7 +51,14 @@ const blank = {
   roundingMin: 0,
   roundingDirection: 'nearest',
   halfDayCutoff: '',
+  breakStart: '',
+  breakEnd: '',
+  kind: 'regular',
+  isDefault: false,
 };
+
+const KIND_LABEL = Object.fromEntries(SHIFT_KINDS.map((k) => [k.value, k.label]));
+const bsLong = (d) => dualDate(d).bsLong;
 
 const toForm = (s) => ({
   id: s.id,
@@ -54,34 +78,71 @@ const toForm = (s) => ({
   roundingMin: s.rounding_min,
   roundingDirection: s.rounding_direction,
   halfDayCutoff: s.half_day_cutoff ?? '',
+  breakStart: s.break_start ?? '',
+  breakEnd: s.break_end ?? '',
+  kind: s.kind ?? 'regular',
+  isDefault: !!s.is_default,
+  archived: !!s.archived_at,
+  // New hours and rules apply from this date (RigoHR Office Time "Starting from"); earlier days keep theirs.
+  from: todayNpt(),
 });
 
 export default function ShiftsPage() {
-  const q = useQuery(() => shiftApi.list(), []);
-  const [view, setView] = useUrlFilters({ tab: 'shifts' });
+  const [view, setView] = useUrlFilters({ tab: 'shifts', archived: '' });
+  const showArchived = view.archived === 'true';
+  const q = useQuery(() => shiftApi.list(showArchived ? { archived: 'true' } : undefined), [showArchived]);
+  const live = (q.data?.shifts ?? []).filter((s) => !s.archived_at);
   const [edit, setEdit] = useState(null);
+  const [historyOf, setHistoryOf] = useState(null);
+  const history = useQuery(() => (historyOf ? shiftApi.versions(historyOf.id) : Promise.resolve(null)), [historyOf?.id]);
   const [del, setDel] = useState(null);
   const [assign, setAssign] = useState(null);
   const [assignEmp, setAssignEmp] = useState(null);
   const [assignFrom, setAssignFrom] = useState(todayNpt());
   const [busy, setBusy] = useState(false);
   const n = (k) => ({ value: edit?.[k], onChange: (v) => setEdit((e) => e && { ...e, [k]: Number(v) }), min: 0, suffix: ' min' });
+  // Regular and Overnight follow the hours; Flexi stays.
+  const setTimes = (patch) =>
+    setEdit((e) => {
+      if (!e) return e;
+      const next = { ...e, ...patch };
+      return { ...next, kind: kindForHours(next.start, next.end, next.kind) };
+    });
   const save = async () => {
     if (!edit) return;
     setBusy(true);
     try {
-      const { id, ...form } = edit;
-      // An empty cut-off means the middle of the shift.
-      const body = { ...form, halfDayCutoff: form.halfDayCutoff || null };
-      if (id) await shiftApi.update(id, body);
-      else await shiftApi.create(body);
-      toast.ok('Shift saved.');
+      const { id, from, archived, ...form } = edit;
+      // An empty cut-off means the middle of the shift; empty break times mean no set break.
+      const body = {
+        ...form,
+        halfDayCutoff: form.halfDayCutoff || null,
+        breakStart: form.breakStart || null,
+        breakEnd: form.breakEnd || null,
+      };
+      if (archived) delete body.isDefault;
+      if (id) {
+        const r = await shiftApi.update(id, { ...body, from });
+        toast.ok(shiftSavedMessage(r, bsLong));
+      } else {
+        await shiftApi.create(body);
+        toast.ok('Shift saved.');
+      }
       setEdit(null);
       await q.reload();
     } catch (e) {
       toast.err(e);
     } finally {
       setBusy(false);
+    }
+  };
+  const setArchived = async (s, on) => {
+    try {
+      await shiftApi.update(s.id, { archived: on });
+      toast.ok(on ? `${s.name_en} archived.` : `${s.name_en} restored.`);
+      await q.reload();
+    } catch (e) {
+      toast.err(e);
     }
   };
   return (
@@ -101,7 +162,16 @@ export default function ShiftsPage() {
           <Tabs.Tab value="work-category">Employee work category</Tabs.Tab>
         </Tabs.List>
       </Tabs>
-      {view.tab === 'work-category' ? <WorkCategoryPanel shifts={q.data?.shifts ?? []} onChanged={q.reload} /> : null}
+      {view.tab === 'work-category' ? <WorkCategoryPanel shifts={live} onChanged={q.reload} /> : null}
+      {view.tab === 'work-category' ? null : (
+        <Group justify="flex-end">
+          <Switch
+            label="Show archived"
+            checked={showArchived}
+            onChange={(e) => setView({ archived: e.currentTarget.checked ? 'true' : '' })}
+          />
+        </Group>
+      )}
       {view.tab === 'work-category' ? null : (
         <DataTable
           rows={q.data?.shifts ?? []}
@@ -120,9 +190,18 @@ export default function ShiftsPage() {
                   <Text size="sm" fw={500}>
                     {s.name_en}
                   </Text>
-                  <Text size="xs" c="dimmed" ff="monospace">
-                    {s.code}
+                  <Text size="xs" c="dimmed">
+                    <Text span ff="monospace" inherit>
+                      {s.code}
+                    </Text>
+                    {` · ${KIND_LABEL[s.kind] ?? 'Regular'}`}
+                    {s.is_default ? ' · Default shift' : ''}
                   </Text>
+                  {s.archived_at ? (
+                    <StatusPill tone="neutral" size="sm">
+                      Archived
+                    </StatusPill>
+                  ) : null}
                 </>
               ),
             },
@@ -142,6 +221,7 @@ export default function ShiftsPage() {
                   </Text>
                   <Text size="xs" c="dimmed">
                     {s.grace_in_min} min grace{s.break_minutes > 0 ? `, ${s.break_minutes} min break` : ''}
+                    {s.break_start ? ` (${s.break_start} – ${s.break_end})` : ''}
                   </Text>
                 </>
               ),
@@ -183,9 +263,23 @@ export default function ShiftsPage() {
                       <Menu.Item leftSection={<IconPencil {...ICON} />} onClick={() => setEdit(toForm(s))}>
                         Edit shift
                       </Menu.Item>
-                      <Menu.Item leftSection={<IconUserPlus {...ICON} />} onClick={() => setAssign(s)}>
-                        Assign to employee
+                      <Menu.Item leftSection={<IconHistory {...ICON} />} onClick={() => setHistoryOf(s)}>
+                        Hours history
                       </Menu.Item>
+                      {s.archived_at ? (
+                        <Menu.Item leftSection={<IconArchiveOff {...ICON} />} onClick={() => setArchived(s, false)}>
+                          Restore shift
+                        </Menu.Item>
+                      ) : (
+                        <>
+                          <Menu.Item leftSection={<IconUserPlus {...ICON} />} onClick={() => setAssign(s)}>
+                            Assign to employee
+                          </Menu.Item>
+                          <Menu.Item leftSection={<IconArchive {...ICON} />} onClick={() => setArchived(s, true)}>
+                            Archive shift
+                          </Menu.Item>
+                        </>
+                      )}
                       <Menu.Divider />
                       <Menu.Item color="red" leftSection={<IconTrash {...ICON} />} onClick={() => setDel(s)}>
                         Delete shift
@@ -226,17 +320,50 @@ export default function ShiftsPage() {
                   label="Starts at"
                   placeholder="HH:MM"
                   value={edit.start}
-                  onChange={(e) => setEdit({ ...edit, start: e.currentTarget.value })}
+                  onChange={(e) => setTimes({ start: e.currentTarget.value })}
                 />
                 <TextInput
                   label="Ends at"
                   placeholder="HH:MM"
-                  description="Earlier than the start means a night shift"
+                  description="Earlier than the start means an overnight shift"
                   value={edit.end}
-                  onChange={(e) => setEdit({ ...edit, end: e.currentTarget.value })}
+                  onChange={(e) => setTimes({ end: e.currentTarget.value })}
                 />
               </SimpleGrid>
+              <Stack gap={4} mt="md">
+                <Text size="sm" fw={500}>
+                  Shift type
+                </Text>
+                <SegmentedControl
+                  data={SHIFT_KINDS}
+                  value={edit.kind}
+                  onChange={(v) => setEdit({ ...edit, kind: v === 'flexi' ? 'flexi' : kindForHours(edit.start, edit.end, v) })}
+                />
+                <Text size="xs" c="dimmed">
+                  Regular and Overnight follow the hours.
+                </Text>
+              </Stack>
+              <Switch
+                mt="md"
+                label="Default shift"
+                description="Given to new employees who are added without a shift."
+                checked={edit.isDefault}
+                disabled={edit.archived}
+                onChange={(e) => setEdit({ ...edit, isDefault: e.currentTarget.checked })}
+              />
             </div>
+            {edit.id ? (
+              <div>
+                <SectionTitle>Applies from</SectionTitle>
+                <DateField
+                  label="New hours and rules from"
+                  description="Days before this date keep the hours they were measured with."
+                  value={edit.from}
+                  onChange={(v) => setEdit({ ...edit, from: v || todayNpt() })}
+                  required
+                />
+              </div>
+            ) : null}
             <div>
               <SectionTitle>Grace and windows</SectionTitle>
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -248,6 +375,22 @@ export default function ShiftsPage() {
                   label="Fixed break"
                   description="30 min after 5 h (Sec 28(2)); 0 measures it from punches"
                   {...n('breakMinutes')}
+                />
+                <div />
+                <TextInput
+                  label="Break starts"
+                  placeholder="HH:MM"
+                  description="Optional"
+                  value={edit.breakStart}
+                  error={breakTimesPaired(edit.breakStart, edit.breakEnd) ? null : 'Give both break times or neither'}
+                  onChange={(e) => setEdit({ ...edit, breakStart: e.currentTarget.value })}
+                />
+                <TextInput
+                  label="Break ends"
+                  placeholder="HH:MM"
+                  description="Optional"
+                  value={edit.breakEnd}
+                  onChange={(e) => setEdit({ ...edit, breakEnd: e.currentTarget.value })}
                 />
               </SimpleGrid>
             </div>
@@ -305,6 +448,50 @@ export default function ShiftsPage() {
             </Group>
           </Stack>
         ) : null}
+      </Drawer>
+
+      <Drawer
+        opened={!!historyOf}
+        onClose={() => setHistoryOf(null)}
+        size="lg"
+        title={<Text fw={600}>{historyOf ? `Hours history of ${historyOf.name_en}` : 'Hours history'}</Text>}
+      >
+        <DataTable
+          rows={history.data?.versions ?? []}
+          rowKey={(v) => v.id ?? 'always'}
+          loading={history.loading}
+          error={history.error}
+          emptyTitle="No hours yet"
+          emptyHint="The shift's hours appear here."
+          columns={[
+            { key: 'period', header: 'Period', render: (v) => periodLabel(v.from, v.to) },
+            {
+              key: 'hours',
+              header: 'Hours',
+              render: (v) => (
+                <span className="num">
+                  {v.start_time} – {v.end_time}
+                </span>
+              ),
+            },
+            { key: 'grace', header: 'Grace', render: (v) => `${v.grace_in_min} min` },
+            {
+              key: 'cut',
+              header: 'Half-day leave cut-off',
+              render: (v) => v.half_day_cutoff ?? `${middleOfShift(v.start_time, v.end_time) ?? '—'} (middle)`,
+            },
+            {
+              key: 'now',
+              header: '',
+              render: (v) =>
+                v.current ? (
+                  <StatusPill tone="success" size="sm">
+                    Current
+                  </StatusPill>
+                ) : null,
+            },
+          ]}
+        />
       </Drawer>
 
       <Modal opened={!!assign} onClose={() => setAssign(null)} title={`Assign ${assign?.name_en ?? ''}`} centered>

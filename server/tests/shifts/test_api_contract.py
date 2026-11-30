@@ -332,7 +332,8 @@ def test_the_react_app_cookie_session_reaches_every_route(demo, login_as):
     call = _caller(c, {})
     assert call('get', '').status_code == 200
     sid = call('post', '', {'code': 'CK', 'nameEn': 'Cookie', 'start': '09:00', 'end': '17:00'}).json()['id']
-    assert call('patch', f'/{sid}', {'nameEn': 'Cookie 2'}).json() == {'ok': True, 'recomputeQueued': 0}
+    assert call('patch', f'/{sid}', {'nameEn': 'Cookie 2'}).json() == {'ok': True, 'recomputeQueued': 0, 'recalculated': 0,
+                                                                     'locked': 0, 'version': None}
     assert call('get', f'/{sid}').json()['shift']['name_en'] == 'Cookie 2'
     assert call('post', '/assign', {'employeeId': demo['sita'], 'shiftId': sid, 'from': '2027-01-01'}).status_code == 201
     assert call('get', '/holidays').status_code == 200

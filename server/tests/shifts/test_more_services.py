@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from empora.core.clock import npt_today
 from tests.support.sql import execute, one, rows
 from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from empora.shifts import services as svc
@@ -20,15 +21,16 @@ def _queue(emp=None):
     return rows(q, [emp] if emp else [])
 
 
-def test_shift_patch_changes_only_given_fields_and_recomputes_this_month(demo, hr):
+def test_shift_patch_changes_only_given_fields_and_recomputes_from_today(demo, hr):
+    # New rules apply from today (AT-12, B5): today is recalculated, the earlier days of the month are not.
     execute('DELETE FROM recompute_queue')
     r = svc.update_shift(hr, demo['shift_id'], {'graceInMin': 5})
-    assert r == {'ok': True, 'recomputeQueued': 2}
+    assert (r['ok'], r['recomputeQueued'], r['recalculated'], r['locked']) == (True, 2, 2, 0)
     s = svc.get_shift(hr, demo['shift_id'])
     assert s['grace_in_min'] == 5 and s['early_in_window_min'] == 60 and s['late_out_window_min'] == 120  # no defaults applied
     q = _queue(demo['sita'])
-    assert q and all(x['reason'] == 'shift_rules_changed' for x in q)
-    assert q[0]['d'].endswith('-01')
+    assert [x['d'] for x in q] == [npt_today().isoformat()]
+    assert all(x['reason'] == 'shift_rules_changed' for x in q)
     assert 'update' in audit_actions(demo['shift_id'])
     before = one("SELECT before FROM audit_log WHERE row_id = %s AND action = 'update'", [demo['shift_id']])['before']
     assert before['grace_in_min'] == 15 and before['code'] == 'GEN'

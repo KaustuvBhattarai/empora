@@ -23,7 +23,7 @@ from django.db.backends.postgresql.psycopg_any import DateRange
 from django.db.models import (
     BooleanField, Count, DateField, Exists, ExpressionWrapper, F, Func, OuterRef, Q, Subquery, TextField, Value,
 )
-from django.db.models.functions import Cast
+from django.db.models.functions import Cast, Now
 
 from engines.bs_calendar import weekday_of
 
@@ -45,9 +45,10 @@ from empora.workflow.service import assert_manages
 
 from . import holidays as holiday_admin
 from .holiday_rules import candidate_holidays, holiday_map
+from . import versions
 from .serializers import (
     AssignIn, CalendarQueryIn, CopyWeekIn, LocationIn, PublishIn, RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
-    WorkCategoryQueryIn,
+    ShiftPatchIn, ShiftVersionIn, WorkCategoryQueryIn,
 )
 
 ACTIVE = Employee.Status.ACTIVE
@@ -421,8 +422,11 @@ def assign_shift(user: AuthUser, body: dict) -> dict:
     assert_not_self(user, b['employeeId'], 'someone else must change your own shift')
     cid = user.company_id
     emp = Employee.objects.for_company(cid).filter(pk=b['employeeId']).values('join_date').first()
-    if not (emp and Shift.objects.for_company(cid).filter(pk=b['shiftId']).exists()):
+    shift = Shift.objects.for_company(cid).filter(pk=b['shiftId']).values('archived_at').first()
+    if not (emp and shift):
         raise NotFoundError('employee or shift not found')
+    if shift['archived_at']:
+        raise ConflictError('this shift is archived; restore it before assigning it')
     frm = date.fromisoformat(b['from'])
     with transaction.atomic():
         mine = ShiftAssignment.objects.for_company(cid).filter(employee_id=b['employeeId'])
@@ -525,45 +529,52 @@ def work_category(user: AuthUser, query: dict | None = None):
 
 SHIFT_VALUES = ('id', 'code', 'name_en', 'name_ne', 'start', 'end', 'grace_in_min', 'grace_out_min', 'early_in_window_min',
                 'late_out_window_min', 'break_minutes', 'half_day_threshold_min', 'absent_threshold_min', 'pairing_mode',
-                'rounding_min', 'rounding_direction', 'crosses_midnight', 'assigned_employees', 'cutoff')
+                'rounding_min', 'rounding_direction', 'crosses_midnight', 'assigned_employees', 'cutoff', 'kind', 'is_default',
+                'archived_at', 'break_from', 'break_to')
 
-_COLUMN_OF = [('code', 'code'), ('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('start', 'start_time'), ('end', 'end_time'),
-              ('graceInMin', 'grace_in_min'), ('graceOutMin', 'grace_out_min'), ('earlyInWindowMin', 'early_in_window_min'),
-              ('lateOutWindowMin', 'late_out_window_min'), ('breakMinutes', 'break_minutes'),
-              ('halfDayThresholdMin', 'half_day_threshold_min'), ('absentThresholdMin', 'absent_threshold_min'),
-              ('pairingMode', 'pairing_mode'), ('roundingMin', 'rounding_min'), ('roundingDirection', 'rounding_direction'),
-              ('halfDayCutoff', 'half_day_cutoff')]
+# Changed in place (not dated): the shift's name, code and type.
+_IN_PLACE = [('code', 'code'), ('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('kind', 'kind')]
+# The dated hours and rules (an office time version): the body key and the column.
+_HOURS = list(versions.HOUR_KEYS)
+_COLUMN_OF = _IN_PLACE + _HOURS
 # Sent as null, these clear the column (the others keep it).
-_NULLABLE = ('nameNe', 'halfDayCutoff')
+_NULLABLE = ('nameNe', 'halfDayCutoff', 'breakStart', 'breakEnd')
 
 
-def _shift_rows(company_id: str | None):
+def _shift_rows(company_id: str | None, include_archived: bool = True):
     """The company's shifts in the TS row shape: start/end as 'HH:MM:SS' text, whether the shift runs past midnight
-    and how many people are on it today."""
-    return (Shift.objects.for_company(company_id)
-            .annotate(start=Cast('start_time', TextField()), end=Cast('end_time', TextField()),
-                      cutoff=Cast('half_day_cutoff', TextField()),
-                      crosses_midnight=ExpressionWrapper(Q(end_time__lte=F('start_time')), output_field=BooleanField()),
-                      assigned_employees=Count('shift_assignments', filter=Q(shift_assignments__valid__contains=npt_today())))
+    and how many people are on it today. The hour columns are the ones in force today (shifts/versions.py)."""
+    qs = Shift.objects.for_company(company_id)
+    if not include_archived:
+        qs = qs.filter(archived_at__isnull=True)
+    return (qs.annotate(start=Cast('start_time', TextField()), end=Cast('end_time', TextField()),
+                        cutoff=Cast('half_day_cutoff', TextField()), break_from=Cast('break_start', TextField()),
+                        break_to=Cast('break_end', TextField()),
+                        crosses_midnight=ExpressionWrapper(Q(end_time__lte=F('start_time')), output_field=BooleanField()),
+                        assigned_employees=Count('shift_assignments', filter=Q(shift_assignments__valid__contains=npt_today())))
             .values(*SHIFT_VALUES))
+
+
+def _hm5(v) -> str | None:
+    return str(v)[:5] if v else None
 
 
 def _shift_row(r: dict) -> dict:
     """The row with the half-day leave cut-off as set (`half_day_cutoff`, 'HH:MM' or null for the middle of the shift)
-    and as used (`half_day_cutoff_in_use`)."""
+    and as used (`half_day_cutoff_in_use`), the break times, the type, the default flag and when it was archived."""
     r['id'] = str(r['id'])
-    cutoff = r.pop('cutoff', None)
-    r['half_day_cutoff'] = cutoff[:5] if cutoff else None
+    r['half_day_cutoff'] = _hm5(r.pop('cutoff', None))
     r['half_day_cutoff_in_use'] = r['half_day_cutoff'] or middle_of_shift(r['start'][:5], r['end'][:5])
+    r['break_start'], r['break_end'] = _hm5(r.pop('break_from', None)), _hm5(r.pop('break_to', None))
     return r
 
 
-def _minute(hhmm: str) -> int:
-    h, m = hhmm[:5].split(':')
+def _minute(hhmm) -> int:
+    h, m = str(hhmm)[:5].split(':')
     return int(h) * 60 + int(m)
 
 
-def check_cutoff(start: str, end: str, cutoff: str | None) -> None:
+def check_cutoff(start, end, cutoff) -> None:
     """A half-day leave cut-off must fall strictly inside the shift (after its start, before its end; a shift whose end
     is not after its start runs past midnight)."""
     if cutoff is None:
@@ -571,16 +582,39 @@ def check_cutoff(start: str, end: str, cutoff: str | None) -> None:
     a, b, c = _minute(start), _minute(end), _minute(cutoff)
     span = b - a if b > a else b + 1440 - a
     if not 0 < (c - a) % 1440 < span:
-        raise BadRequestError(f'the half-day leave cut-off {cutoff[:5]} must fall inside the shift ({start[:5]} to {end[:5]})')
+        raise BadRequestError(f'the half-day leave cut-off {str(cutoff)[:5]} must fall inside the shift '
+                              f'({str(start)[:5]} to {str(end)[:5]})')
 
 
-def list_shifts(company_id: str | None) -> list[dict]:
-    return [_shift_row(r) for r in _shift_rows(company_id).order_by('code')]
+def _kind_for(start, end, kind: str | None) -> str:
+    """RigoHR's shift type for the hours: Overnight ends at or before its start, Regular after it; Flexi is kept. A
+    type that contradicts the hours is refused."""
+    overnight = _minute(end) <= _minute(start)
+    if kind in (None, Shift.Kind.REGULAR, Shift.Kind.OVERNIGHT):
+        derived = Shift.Kind.OVERNIGHT if overnight else Shift.Kind.REGULAR
+        if kind is not None and kind != derived:
+            raise BadRequestError('an Overnight shift ends at or before it starts' if kind == Shift.Kind.OVERNIGHT
+                                  else 'a Regular shift ends after it starts; one that ends the next day is Overnight')
+        return derived
+    return kind
 
 
-def shifts(user: AuthUser) -> list[dict]:
-    """GET /shifts: every signed-in user of the company (home page, correction forms)."""
-    return list_shifts(user.company_id)
+def _check_hours(h: dict) -> None:
+    """Hours as a version holds them (columns): the cut-off inside the shift, the break times both or neither."""
+    check_cutoff(h['start_time'], h['end_time'], h.get('half_day_cutoff'))
+    if (h.get('break_start') is None) != (h.get('break_end') is None):
+        raise BadRequestError('give the break start and end, or neither')
+
+
+def list_shifts(company_id: str | None, include_archived: bool = False) -> list[dict]:
+    """The company's shifts; archived ones only when asked (pickers never offer them)."""
+    return [_shift_row(r) for r in _shift_rows(company_id, include_archived).order_by('code')]
+
+
+def shifts(user: AuthUser, include_archived: bool = False) -> list[dict]:
+    """GET /shifts: every signed-in user of the company (home page, correction forms); ?archived=true adds archived
+    shifts (the Shifts page)."""
+    return list_shifts(user.company_id, include_archived)
 
 
 def get_shift(user: AuthUser, shift_id: str) -> dict:
@@ -591,37 +625,134 @@ def get_shift(user: AuthUser, shift_id: str) -> dict:
     return _shift_row(r)
 
 
+def default_shift_id(company_id) -> str | None:
+    """The company's default shift (RigoHR "Default Shift"), for a new employee created without one."""
+    sid = (Shift.objects.for_company(company_id).filter(is_default=True, archived_at__isnull=True)
+           .values_list('id', flat=True).first())
+    return str(sid) if sid else None
+
+
+def _set_default(company_id, sid, on: bool) -> None:
+    mine = Shift.objects.for_company(company_id)
+    if on:
+        mine.filter(is_default=True).exclude(pk=sid).update(is_default=False)
+    mine.filter(pk=sid).update(is_default=on)
+
+
 def create_shift(user: AuthUser, body: dict) -> dict:
     _require_module(user, 'attendance')
     b = plain(validate(ShiftIn, body))
-    check_cutoff(b['start'], b['end'], b.get('halfDayCutoff'))
+    hours = {col: b.get(k) for k, col in _HOURS}
+    _check_hours(hours)
+    kind = _kind_for(b['start'], b['end'], b.get('kind'))
     with transaction.atomic():
-        s = Shift.objects.create(company_id=user.company_id, **{col: b.get(k) for k, col in _COLUMN_OF if k in _NULLABLE},
-                                 **{col: b[k] for k, col in _COLUMN_OF if k not in _NULLABLE})
+        s = Shift.objects.create(company_id=user.company_id, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'),
+                                 kind=kind, **hours)
+        if b.get('isDefault'):
+            _set_default(user.company_id, s.id, True)
         audit('create', 'shift', actor_id=user.id, row_id=s.id, after=b)
     return {'id': str(s.id)}
 
 
+def _queue_from(company_id, sid, frm: date, until: date | None) -> dict:
+    """Recalculate the days measured with a shift from `frm` to today (or the day the new hours end): payroll-locked
+    days are left as they are and counted."""
+    today = npt_today()
+    hi = min(today, until) if until else today
+    days, locked = versions.days_on_shift(company_id, sid, frm, hi)
+    enqueue_recompute(days, 'shift_rules_changed')
+    return {'recalculated': len(days), 'locked': locked, 'recomputeQueued': len({e for e, _ in days})}
+
+
 def update_shift(user: AuthUser, shift_id: str, body: dict) -> dict:
-    """Rule changes apply going forward: unlocked days of this month are recomputed for the people on the shift."""
+    """The name, code, type, default flag and archive change in place. New hours and rules apply from `from` (today
+    when left out) as a new office time version: the days before keep the hours they were measured with, and the
+    unlocked days from `from` to today are recalculated (B5)."""
     _require_module(user, 'attendance')
     sid = parse_uuid(shift_id)
-    b = plain(validate(ShiftIn, body, partial=True))
+    b = plain(validate(ShiftPatchIn, body, partial=True))
+    cid = user.company_id
+    out = {'ok': True, 'recomputeQueued': 0, 'recalculated': 0, 'locked': 0, 'version': None}
     with transaction.atomic():
-        before = _shift_rows(user.company_id).filter(pk=sid).first()
+        before = _shift_rows(cid).filter(pk=sid).first()
         if not before:
             raise NotFoundError('shift not found')
-        cutoff = b['halfDayCutoff'] if 'halfDayCutoff' in b else (before['cutoff'] or None)
-        check_cutoff(b.get('start') or before['start'], b.get('end') or before['end'], cutoff)
-        changes = _changes(b, _COLUMN_OF, _NULLABLE)
+        frm = date.fromisoformat(b['from']) if b.get('from') else npt_today()
+        changes = _changes(b, _HOURS, _NULLABLE)
+        # The hours the type is checked against: the ones being written, else today's.
+        hours = Shift.objects.for_company(cid).filter(pk=sid).values('start_time', 'end_time', 'kind').get()
         if changes:
-            Shift.objects.filter(pk=sid).update(**changes)
-        emps = list(ShiftAssignment.objects.for_company(user.company_id).filter(shift_id=sid, valid__contains=npt_today()).values_list('employee_id', flat=True))
-        today = _today()
-        month_start = f'{today[:8]}01'
-        enqueue_recompute([(e, d) for e in emps for d in date_range(month_start, today)], 'shift_rules_changed')
+            on = versions.version_on(sid, frm)
+            merged = {**on, **{c: versions.as_time(v) if c in versions.TIME_COLUMNS else v for c, v in changes.items()}}
+            _check_hours(merged)
+            hours = {**hours, 'start_time': merged['start_time'], 'end_time': merged['end_time']}
+            made = versions.put_hours(sid, frm, changes, actor_id=user.id)
+            if made:
+                out.update(_queue_from(cid, sid, frm, made['until']))
+                out['version'] = {'id': made['id'], 'from': made['from'].isoformat(),
+                                  'until': made['until'].isoformat() if made['until'] else None}
+        in_place = _changes(b, _IN_PLACE, ('nameNe',))
+        if 'kind' in in_place or changes:
+            keep = hours['kind'] if hours['kind'] == Shift.Kind.FLEXI else None
+            in_place['kind'] = _kind_for(hours['start_time'], hours['end_time'], in_place.get('kind') or keep)
+        if in_place:
+            Shift.objects.for_company(cid).filter(pk=sid).update(**in_place)
+        if 'archived' in b:
+            _archive(cid, sid, b['archived'], before)
+        if 'isDefault' in b:
+            archived = b['archived'] if 'archived' in b else before['archived_at'] is not None
+            if b['isDefault'] and archived:
+                raise ConflictError('an archived shift cannot be the default shift')
+            _set_default(cid, sid, b['isDefault'])
         audit('update', 'shift', actor_id=user.id, row_id=sid, before=_shift_row(before), after=b)
-    return {'ok': True, 'recomputeQueued': len(emps)}
+    return out
+
+
+def _archive(company_id, sid, on: bool, before: dict) -> None:
+    """Archive (hidden from pickers, cannot be assigned, stays on the days it measured) or restore. Nobody may be on
+    the shift from today on, and the default shift is never archived."""
+    mine = Shift.objects.for_company(company_id).filter(pk=sid)
+    if not on:
+        mine.update(archived_at=None)
+        return
+    if before['is_default']:
+        raise ConflictError('the default shift cannot be archived; make another shift the default first')
+    today = npt_today()
+    people = (ShiftAssignment.objects.for_company(company_id).filter(shift_id=sid)
+              .filter(Q(valid__upper_inf=True) | Q(valid__endswith__gt=today)).values('employee_id').distinct().count())
+    future = Roster.objects.for_company(company_id).filter(shift_id=sid, local_date__gte=today).count()
+    if people or future:
+        raise ConflictError(f'{people} employee(s) and {future} roster day(s) are on this shift from today on; move them first')
+    mine.filter(archived_at__isnull=True).update(archived_at=Now())
+
+
+def shift_versions(user: AuthUser, shift_id: str) -> dict:
+    """GET /shifts/<id>/versions: the office time history (RigoHR Office Time, Current and History), oldest first."""
+    _require_module(user, 'attendance')
+    sid = parse_uuid(shift_id)
+    if not Shift.objects.for_company(user.company_id).filter(pk=sid).exists():
+        raise NotFoundError('shift not found')
+    today = npt_today()
+    out = []
+    for v in versions.history(sid):
+        row = {k: (_hm5(v[k]) if k in versions.TIME_COLUMNS else v[k]) for k in versions.HOUR_COLUMNS}
+        out.append({'id': v['id'], 'from': v['from'].isoformat() if v['from'] else None,
+                    'to': v['to'].isoformat() if v['to'] else None,
+                    'current': (v['from'] is None or v['from'] <= today) and (v['to'] is None or v['to'] >= today),
+                    'created_at': v['created_at'], **row})
+    return {'versions': out}
+
+
+def add_shift_version(user: AuthUser, shift_id: str, body: dict) -> dict:
+    """POST /shifts/<id>/versions {from, ...}: new hours from a date (RigoHR Office Time "Starting from"); fields left
+    out carry over. The days from `from` to today are recalculated, except days payroll has locked."""
+    b = plain(validate(ShiftVersionIn, body, partial=True))
+    if not b.get('from'):
+        raise BadRequestError('from: give the date the new hours start')
+    hours = {k: v for k, v in b.items() if k != 'from'}
+    if not hours:
+        raise BadRequestError('give at least one of the hours or rules to change')
+    return update_shift(user, shift_id, {**hours, 'from': b['from']})
 
 
 def delete_shift(user: AuthUser, shift_id: str) -> dict:

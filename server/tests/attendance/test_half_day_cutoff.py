@@ -41,14 +41,14 @@ def test_first_half_leave_is_late_only_after_the_cutoff(demo, hr):
     assert day['lateMin'] == 0
     assert _attendance(demo['sita'], D, D)['lop'] == 0
 
-    shifts.update_shift(hr, demo['shift_id'], {'halfDayCutoff': '13:00'})
+    shifts.update_shift(hr, demo['shift_id'], {'halfDayCutoff': '13:00', 'from': D})
     day = recompute(hr, demo['sita'])
     assert day['lateMin'] == 55  # 14:10 - (13:00 + 15 min)
     assert day['status'] == 'HalfDayLeave'
 
 
 def test_second_half_leave_leaving_at_the_cutoff_is_not_early(demo, hr):
-    shifts.update_shift(hr, demo['shift_id'], {'halfDayCutoff': '13:00'})
+    shifts.update_shift(hr, demo['shift_id'], {'halfDayCutoff': '13:00', 'from': D})
     _half_day_leave(demo, 'second_half')
     insert_punch(demo['sita'], D, '10:00')
     insert_punch(demo['sita'], D, '13:00')
@@ -70,7 +70,7 @@ def test_other_days_keep_their_inputs_hash(demo, hr):
     insert_punch(demo['sita'], D, '10:00')
     insert_punch(demo['sita'], D, '18:00')
     before = recompute(hr, demo['sita'])
-    shifts.update_shift(hr, demo['shift_id'], {'halfDayCutoff': '13:00'})
+    shifts.update_shift(hr, demo['shift_id'], {'halfDayCutoff': '13:00', 'from': D})
     assert recompute(hr, demo['sita'])['inputsHash'] == before['inputsHash']
 
 

@@ -402,6 +402,12 @@ class Shift(models.Model):
         DOWN = 'down', 'Down'
         UP = 'up', 'Up'
 
+    class Kind(models.TextChoices):
+        """RigoHR's shift type."""
+        REGULAR = 'regular', 'Regular'
+        OVERNIGHT = 'overnight', 'Overnight'
+        FLEXI = 'flexi', 'Flexi'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='shifts')
     code = models.TextField()
@@ -421,6 +427,15 @@ class Shift(models.Model):
     rounding_direction = models.TextField(choices=RoundingDirection, db_default='nearest')
     # RigoHR's "Half day leave cut-off": where a half-day leave splits the shift (AT-2). NULL = the middle of the shift.
     half_day_cutoff = models.TimeField(blank=True, null=True)
+    # RigoHR "Regular break" times; break_minutes stays the deduction.
+    break_start = models.TimeField(blank=True, null=True)
+    break_end = models.TimeField(blank=True, null=True)
+    # The hour columns above mirror the version in force today (ShiftVersion, AT-12); days use their own version.
+    kind = models.TextField(choices=Kind, db_default='regular')
+    # RigoHR's "Default Shift": given to a new employee created without a shift. One per company.
+    is_default = models.BooleanField(db_default=False)
+    # Archived: hidden from pickers, cannot be assigned, stays on the days it measured.
+    archived_at = models.DateTimeField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -431,6 +446,44 @@ class Shift(models.Model):
 
     def __str__(self):
         return str(self.name_en)
+
+
+class ShiftVersion(models.Model):
+    """
+    A shift's hours and rules from a date: RigoHR's Office Time "Starting from" (AT-12; shifts/versions.py). A day is
+    measured with the version valid on it; versions of one shift never overlap. A shift without versions is measured
+    with its own columns.
+    """
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    shift = models.ForeignKey(Shift, models.DO_NOTHING, related_name='versions')
+    valid = DateRangeField()
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    break_start = models.TimeField(blank=True, null=True)
+    break_end = models.TimeField(blank=True, null=True)
+    break_minutes = models.SmallIntegerField()
+    grace_in_min = models.SmallIntegerField()
+    grace_out_min = models.SmallIntegerField()
+    early_in_window_min = models.SmallIntegerField()
+    late_out_window_min = models.SmallIntegerField()
+    half_day_threshold_min = models.SmallIntegerField()
+    absent_threshold_min = models.SmallIntegerField()
+    pairing_mode = models.TextField(choices=Shift.PairingMode)
+    rounding_min = models.SmallIntegerField()
+    rounding_direction = models.TextField(choices=Shift.RoundingDirection)
+    half_day_cutoff = models.TimeField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='shift_versions_as_created_by',
+                                   db_column='created_by', blank=True, null=True)
+
+    company_scope = 'shift__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'shift_version'
+
+    def __str__(self):
+        return f'ShiftVersion {self.shift_id} {self.valid}'
 
 
 class ShiftAssignment(models.Model):

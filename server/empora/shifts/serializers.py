@@ -71,6 +71,13 @@ class ShiftIn(serializers.Serializer):
     roundingDirection = serializers.ChoiceField(Shift.RoundingDirection.values, default=Shift.RoundingDirection.NEAREST)
     # RigoHR "Half day leave cut-off": where a half-day leave splits the shift; null = the middle of the shift (AT-2).
     halfDayCutoff = HhmmField(required=False, allow_null=True)
+    # RigoHR "Regular break" times (optional); breakMinutes stays the deduction.
+    breakStart = HhmmField(required=False, allow_null=True)
+    breakEnd = HhmmField(required=False, allow_null=True)
+    # RigoHR's shift type (AT-12). Left out: Overnight when the end is not after the start, else Regular.
+    kind = serializers.ChoiceField(Shift.Kind.values, required=False)
+    # RigoHR "Default Shift": given to new employees created without a shift.
+    isDefault = StrictBooleanField(required=False)
 
 
 class _KeywordFields(serializers.Serializer):
@@ -82,6 +89,34 @@ class _KeywordFields(serializers.Serializer):
         for name, make in self.keyword_fields.items():
             fields[name] = make()
         return fields
+
+
+class ShiftPatchIn(ShiftIn, _KeywordFields):
+    """PATCH /shifts/<id>: the name, code, type, default and archive change in place; new hours and rules apply from
+    `from` (default today) as a new office time version, never to the days before it (AT-12)."""
+    archived = StrictBooleanField(required=False)
+    keyword_fields = {'from': lambda: IsoDateField(required=False)}
+
+
+class ShiftVersionIn(_KeywordFields):
+    """POST /shifts/<id>/versions: new hours from a date (RigoHR Office Time "Starting from"); the fields left out
+    carry over from the hours valid on that date."""
+    start = HhmmField(required=False)
+    end = HhmmField(required=False)
+    graceInMin = _minutes(240, 0)
+    graceOutMin = _minutes(240, 0)
+    earlyInWindowMin = _minutes(720, 60)
+    lateOutWindowMin = _minutes(720, 360)
+    breakMinutes = _minutes(240, 0)
+    halfDayThresholdMin = _minutes(720, 240)
+    absentThresholdMin = _minutes(720, 120)
+    pairingMode = serializers.ChoiceField(Shift.PairingMode.values, required=False)
+    roundingMin = _minutes(60, 0)
+    roundingDirection = serializers.ChoiceField(Shift.RoundingDirection.values, required=False)
+    halfDayCutoff = HhmmField(required=False, allow_null=True)
+    breakStart = HhmmField(required=False, allow_null=True)
+    breakEnd = HhmmField(required=False, allow_null=True)
+    keyword_fields = {'from': IsoDateField}
 
 
 class WorkCategoryQueryIn(serializers.Serializer):

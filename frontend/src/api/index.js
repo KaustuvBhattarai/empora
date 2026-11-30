@@ -120,9 +120,10 @@ export const ot = {
 };
 
 export const shifts = {
-  list: () => get('/shifts'),
+  list: (q) => get('/shifts', q),
   create: (b) => post('/shifts', b),
   update: (id, b) => patch(`/shifts/${id}`, b),
+  versions: (id) => get(`/shifts/${id}/versions`),
   remove: (id) => del(`/shifts/${id}`),
   assign: (employeeId, shiftId, from) => post('/shifts/assign', { employeeId, shiftId, from }),
   workCategory: (q) => get('/shifts/assignments', q),

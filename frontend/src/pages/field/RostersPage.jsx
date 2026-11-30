@@ -161,14 +161,16 @@ export default function RostersPage() {
   const [weekStart, setWeekStart] = useState(sundayOf(todayNpt()));
   const weekEnd = addDays(weekStart, 6);
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
-  const shifts = useQuery(() => shiftApi.list(), []);
+  // Archived shifts still label the days they were on; only the others are offered.
+  const shifts = useQuery(() => shiftApi.list({ archived: 'true' }), []);
   const roster = useQuery(() => shiftApi.roster(weekStart, weekEnd), [weekStart]);
   const swaps = useQuery(() => fieldApi.swaps({ scope: 'team', from: weekStart, to: addDays(weekStart, 34) }), [weekStart]);
   const [saving, setSaving] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [bulk, setBulk] = useState(false);
-  const shiftList = shifts.data?.shifts ?? [];
-  const byId = new Map(shiftList.map((s) => [s.id, s]));
+  const allShifts = shifts.data?.shifts ?? [];
+  const shiftList = allShifts.filter((s) => !s.archived_at);
+  const byId = new Map(allShifts.map((s) => [s.id, s]));
   const cells = new Map((roster.data?.roster ?? []).map((r) => [`${r.employee_id}|${r.local_date.slice(0, 10)}`, r.shift_id]));
 
   const setCell = async (employeeId, date, value) => {
@@ -275,7 +277,9 @@ export default function RostersPage() {
                               data={[
                                 { value: '', label: normal },
                                 { value: 'off', label: 'Off' },
-                                ...shiftList.map((s) => ({ value: s.id, label: `${s.code} ${s.start.slice(0, 5)}–${s.end.slice(0, 5)}` })),
+                                ...shiftList
+                                  .concat(byId.get(v)?.archived_at ? [byId.get(v)] : [])
+                                  .map((s) => ({ value: s.id, label: `${s.code} ${s.start.slice(0, 5)}–${s.end.slice(0, 5)}` })),
                               ]}
                             />
                           </Table.Td>

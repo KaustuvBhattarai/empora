@@ -369,7 +369,8 @@ def flush_offline_punch(user: AuthUser, body: dict) -> dict:
 # ---------------------------------------------------------------- helpers for the pages
 
 def shift_options(company_id: str) -> list[dict]:
-    """Shifts of the company for the 'Shift worked' select: '<name or code>, HH:MM to HH:MM'."""
+    """Shifts of the company for the 'Shift worked' select: '<name or code>, HH:MM to HH:MM'. Archived shifts are left
+    out (AT-12)."""
     return [{'id': str(s['id']), 'label': f"{s['name_en'] or s['code']}, {s['start_time']:%H:%M} to {s['end_time']:%H:%M}"}
-            for s in Shift.objects.for_company(company_id).order_by('code').values('id', 'code', 'name_en', 'start_time',
-                                                                                  'end_time')]
+            for s in Shift.objects.for_company(company_id).filter(archived_at__isnull=True).order_by('code')
+            .values('id', 'code', 'name_en', 'start_time', 'end_time')]
