@@ -28,6 +28,11 @@ def test_cards_for_every_built_in_type():
     assert c['label'] == 'Work from home' and c['main'].startswith('Working from home on ')
     assert 'clock-in at' in card(_item('regularisation_request', {'kind': 'missed_punch', 'local_date': '2026-11-02',
                                                                     'punch_time': '2026-11-02T04:15:00Z', 'punch_direction': 'IN'}))['main']
+    both = {'inTime': '2026-11-02T03:35:00Z', 'outTime': '2026-11-02T11:55:00Z', 'outNextDay': False}
+    assert 'check-in 09:20, check-out 17:40' in card(_item('regularisation_request', {
+        'kind': 'missed_punch', 'local_date': '2026-11-02', 'lines': [{'localDate': '2026-11-02', **both}]}))['main']
+    assert 'and 2 more days' in card(_item('regularisation_request', {
+        'kind': 'missed_punch', 'local_date': '2026-11-02', 'lines': [{'localDate': '2026-11-02', **both}] * 3}))['main']
     assert card(_item('ot_request', {'requested_min': 90, 'local_date': '2026-11-02'}))['main'].startswith('1 h 30 m overtime on')
     assert 'Monthly run for' in card(_item('payroll_run', {'run_type': 'monthly', 'bs_year': 2083, 'bs_month': 7, 'payslips': 3, 'total_net': '1000'}))['main']
     assert card(_item('letter_request', {'letter': 'Salary certificate', 'purpose': 'visa'}))['extra'] == [('For visa', None)]

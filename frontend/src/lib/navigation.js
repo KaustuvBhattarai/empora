@@ -609,9 +609,9 @@ export const SECTIONS = [
           {
             path: '/attendance/time-requests',
             label: 'Time requests',
-            description: 'Every attendance correction and overtime request, with its status.',
+            description: 'Time requests and other attendance corrections by approval stage, with the device record; assign time.',
             rule: ATTENDANCE_ADMIN,
-            keywords: ['correction requests', 'missed punch', 'regularisation', 'time request'],
+            keywords: ['correction requests', 'missed punch', 'regularisation', 'time request', 'assign time', 'initiated by'],
           },
           {
             path: '/attendance/issues',
@@ -622,9 +622,9 @@ export const SECTIONS = [
           },
           {
             path: '/attendance/fix',
-            label: 'Fix a punch',
-            description: 'Add or correct a clock-in or clock-out for someone.',
-            keywords: ['manual punch', 'correction', 'missed punch', 'regularise'],
+            label: 'Assign time',
+            description: "Set someone's missed check-in and check-out, on one or more days.",
+            keywords: ['assign time', 'fix a punch', 'manual punch', 'correction', 'missed punch', 'regularise', 'time request'],
           },
           {
             path: '/attendance/quarantine',

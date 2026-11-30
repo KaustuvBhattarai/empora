@@ -91,7 +91,14 @@ export const workflow = {
 export const regularisation = {
   create: (b) => post('/regularisation', b),
   list: (q) => get('/regularisation', q),
+  // HR's Time Requests: one tab and page at a time, and its CSV (every row of the tab and filters).
+  page: (q) => get('/regularisation', { page: 1, ...q }),
+  csv: (q, filename) => download(`/regularisation${qs({ ...q, page: undefined, pageSize: undefined, format: 'csv' })}`, filename),
   cancel: (id) => post(`/regularisation/${id}/cancel`),
+  // HR's Assign Time: approved at once (202 {pending, message} past the day's limits for hand-entered attendance).
+  assign: (b) => post('/regularisation/assign', b),
+  // What the device recorded on each day from `from` to `to`, for one employee.
+  recorded: (q) => get('/regularisation/recorded', q),
 };
 
 // `expectedStatus` is the slip status the reviewer saw: a slip someone else decided meanwhile answers 409 (SEC-A-22).

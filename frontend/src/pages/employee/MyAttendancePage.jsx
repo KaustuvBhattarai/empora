@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Modal, Paper, Select, SimpleGrid, Stack, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Button, Group, Modal, Paper, Select, SimpleGrid, Stack, Text, Textarea, Tooltip } from '@mantine/core';
 import { IconAlertTriangle, IconCalendarEvent, IconChevronLeft, IconChevronRight, IconClockEdit, IconLock } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -11,7 +11,7 @@ import { liveStatus, StatusBadge, statusLabel, toneColor } from '../../component
 import { useI18n } from '../../i18n';
 import { bsMonthGrid, holidayMap, nextMonth, prevMonth, safe } from '../../lib/bs';
 import { adSpanLabel } from '../../components/BsDatePicker';
-import { bsMonthLabel, fmtDateLong, fmtTime, minutesToHm, nptInstant, todayNpt } from '../../lib/format';
+import { bsMonthLabel, fmtDateLong, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -20,45 +20,50 @@ import { describeFlag, sourceLabel } from './HomePage';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
 import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from '../../components/form';
 import { LatePenaltyNote } from '../attendance-tools/HomeAttendanceExtras';
+import { lineProblems, TimeLinesFields } from '../../components/TimeLines';
+import { linesPayload, linesText, newLine } from '../../lib/timeRequests';
 
 export function CorrectionForm({ employeeId, date, onDone }) {
   const { t } = useI18n();
   const [kind, setKind] = useState('missed_punch');
-  const [time, setTime] = useState('18:00');
-  const [direction, setDirection] = useState('out');
+  // A time request (RigoHR's): the day's check-in and check-out with a note for each, and more days with + Next day.
+  const [lines, setLines] = useState(() => [newLine(date)]);
   const [reason, setReason] = useState('');
   const [shiftId, setShiftId] = useState(null);
   const shifts = useQuery(() => shiftApi.list(), []);
   const [busy, setBusy] = useState(false);
   const fb = useFormFeedback();
-  const timeOk = /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+  const timeRequest = kind === 'missed_punch';
   // The form's own checks (UX-005), keyed like the server's fields.
-  const validate = () => ({
-    punchTime: kind === 'missed_punch' && !timeOk ? 'Use HH:MM, for example 09:30' : null,
-    shiftId: kind === 'shift_change' && !shiftId ? 'Choose the shift you worked' : null,
-    reason: reason.trim().length >= 3 ? null : 'Give a reason of at least 3 characters',
-  });
+  const validate = () =>
+    timeRequest
+      ? lineProblems(lines)
+      : {
+          shiftId: kind === 'shift_change' && !shiftId ? 'Choose the shift you worked' : null,
+          reason: reason.trim().length >= 3 ? null : 'Give a reason of at least 3 characters',
+        };
   const submit = async () => {
     setBusy(true);
     try {
-      const punchTime = nptInstant(date, time);
-      await regApi.create({
-        employeeId,
-        localDate: date,
-        kind,
-        reason,
-        ...(kind === 'missed_punch' ? { punchTime, punchDirection: direction } : {}),
-        ...(kind === 'shift_change' && shiftId ? { shiftId } : {}),
-      });
+      if (timeRequest) await regApi.create({ employeeId, lines: linesPayload(lines) });
+      else
+        await regApi.create({
+          employeeId,
+          localDate: date,
+          kind,
+          reason,
+          ...(kind === 'shift_change' && shiftId ? { shiftId } : {}),
+        });
       toast.ok('Correction request sent. Your manager will see it in their inbox.');
       onDone();
     } finally {
       setBusy(false);
     }
   };
+  const dirty = timeRequest ? lines.some((l) => l.inTime || l.outTime || l.inNote || l.outNote) : !!reason.trim();
   return (
     <FormShell feedback={fb} validate={validate} onSubmit={submit} gap="md" aria-label="Attendance correction">
-      <UnsavedChangesGuard when={!!reason.trim() && !fb.submitting} message="Your correction request has not been sent." />
+      <UnsavedChangesGuard when={dirty && !fb.submitting} message="Your correction request has not been sent." />
       <Select
         label="What needs correcting?"
         value={kind}
@@ -72,30 +77,8 @@ export function CorrectionForm({ employeeId, date, onDone }) {
           { value: 'shift_change', label: 'I worked a different shift' },
         ]}
       />
-      {kind === 'missed_punch' ? (
-        <SimpleGrid cols={{ base: 1, sm: 2 }}>
-          <Select
-            label="Missing entry"
-            value={direction}
-            onChange={(v) => v && setDirection(v)}
-            allowDeselect={false}
-            data={[
-              { value: 'in', label: 'Clock-in' },
-              { value: 'out', label: 'Clock-out' },
-            ]}
-          />
-          <TextInput
-            label="Time"
-            value={time}
-            onChange={(e) => {
-              setTime(e.currentTarget.value);
-              fb.clear('punchTime');
-            }}
-            placeholder="HH:MM"
-            required
-            error={(time && !timeOk ? 'Use HH:MM, for example 09:30' : undefined) ?? fb.errors.punchTime}
-          />
-        </SimpleGrid>
+      {timeRequest ? (
+        <TimeLinesFields employeeId={employeeId} lines={lines} onChange={setLines} errors={fb.errors} onClear={fb.clear} />
       ) : null}
       {kind === 'shift_change' ? (
         <Select
@@ -111,19 +94,21 @@ export function CorrectionForm({ employeeId, date, onDone }) {
           data={(shifts.data?.shifts ?? []).map((s) => ({ value: s.id, label: `${s.name_en || s.code}, ${s.start} to ${s.end}` }))}
         />
       ) : null}
-      <Textarea
-        label={t('reason')}
-        required
-        value={reason}
-        onChange={(e) => {
-          setReason(e.currentTarget.value);
-          fb.clear('reason');
-        }}
-        error={fb.errors.reason}
-        autosize
-        minRows={2}
-        description="Your manager sees this when reviewing the request."
-      />
+      {timeRequest ? null : (
+        <Textarea
+          label={t('reason')}
+          required
+          value={reason}
+          onChange={(e) => {
+            setReason(e.currentTarget.value);
+            fb.clear('reason');
+          }}
+          error={fb.errors.reason}
+          autosize
+          minRows={2}
+          description="Your manager sees this when reviewing the request."
+        />
+      )}
       <ApprovalChainPreview objectType="regularisation_request" employeeId={employeeId} />
       <FormError feedback={fb} title="Request not sent" />
       <Group justify="flex-end">
@@ -137,13 +122,14 @@ export function CorrectionForm({ employeeId, date, onDone }) {
 
 const CORRECTION_KIND = {
   wfh: 'Work from home',
-  missed_punch: 'Missed punch',
+  missed_punch: 'Time request',
   on_duty: 'On duty elsewhere',
   half_day: 'Half day',
   shift_change: 'Shift change',
 };
 const correctionLabel = (r) => {
   const base = CORRECTION_KIND[r.kind] ?? r.kind.replace(/_/g, ' ');
+  if (r.lines?.length) return `${base}, ${linesText(r.lines)}`;
   if (!r.punch_time) return base;
   const dir = r.punch_direction === 'in' ? 'clock-in' : r.punch_direction ? 'clock-out' : '';
   return `${base}, ${dir ? `${dir} ` : ''}at ${fmtTime(r.punch_time)}`;
@@ -254,7 +240,9 @@ export default function MyAttendancePage() {
     ...extra,
   });
   const corrections = regs.data?.requests ?? [];
-  const dayCorrections = selected ? corrections.filter((r) => r.local_date === selected) : [];
+  const dayCorrections = selected
+    ? corrections.filter((r) => r.local_date === selected || (r.lines ?? []).some((l) => l.local_date === selected))
+    : [];
 
   return (
     <Stack gap="lg">

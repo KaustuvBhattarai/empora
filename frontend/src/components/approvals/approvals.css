@@ -199,6 +199,19 @@
   font-size: 13px;
   line-height: 1.45;
 }
+/* What the device recorded on the days of a time request (SS-17); long lines wrap, never clip, on a phone. */
+.hj-ap-recorded {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--hj-text-2);
+  overflow-wrap: anywhere;
+}
+.hj-ap-changes li {
+  overflow-wrap: anywhere;
+}
 .hj-ap-change-label,
 .hj-ap-change-from {
   color: var(--hj-muted);

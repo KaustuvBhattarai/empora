@@ -19,7 +19,7 @@ from .test_regularisation import URL, npt, workday_ago
 
 ROW_KEYS = {'id', 'employee_id', 'emp_code', 'name_en', 'local_date', 'kind', 'punch_time', 'punch_direction', 'shift_id',
             'reason', 'attachment_key', 'status', 'workflow_instance_id', 'resulting_punch_id', 'created_by', 'created_at',
-            'decided_at'}
+            'decided_at', 'initiated_by', 'lines'}
 ISO_MS = re.compile(r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$')
 
 

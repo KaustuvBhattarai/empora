@@ -90,8 +90,11 @@ def test_inbox_correction_and_overtime_cards(world):
     ri = _start(world, 'regularisation_request', reg.pk, sita)
     oi = _start(world, 'ot_request', ot.pk, sita)
     rs = _item(world['ram'], ri['id'])['summary']
+    # A correction filed before time requests had days: no lines, and the day's device record (nothing) beside it.
     assert rs == {'local_date': '2026-11-02', 'kind': 'missed_punch', 'punch_time': '2026-11-02T03:15:00.000Z',
-                  'punch_direction': 'in', 'shift_id': None, 'reason': 'forgot'}
+                  'punch_direction': 'in', 'shift_id': None, 'reason': 'forgot', 'to_date': '2026-11-02',
+                  'initiatedBy': 'self', 'filedBy': None, 'lines': [],
+                  'recorded': [{'localDate': '2026-11-02', 'status': None, 'firstIn': None, 'lastOut': None, 'punches': []}]}
     os_ = _item(world['ram'], oi['id'])['summary']
     assert os_ == {'local_date': '2026-11-03', 'requested_min': 90, 'reason': 'release'}
     # the detail view summarises the same way as the inbox

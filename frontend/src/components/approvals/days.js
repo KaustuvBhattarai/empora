@@ -33,12 +33,14 @@ export function requestDays(item) {
     case 'travel_request':
       return range(s.from, s.to);
     case 'regularisation_request':
+      return range(s.local_date, s.to_date ?? s.local_date);
     case 'ot_request':
     case 'shift_swap':
       return range(s.local_date, s.local_date);
     case 'timesheet':
       return range(s.weekStart, s.weekEnd);
     case 'attendance_change_request':
+      if (s.kind === 'time_request') return range(s.from, s.to);
       return s.kind === 'manual_punch' ? range(s.localDate, s.localDate) : null;
     default:
       return null;

@@ -97,7 +97,14 @@ def card(item: dict) -> dict:
     elif t == 'regularisation_request':
         kind = REG_KIND.get(str(s.get('kind')), str(s.get('kind') or '').replace('_', ' '))
         punch = ''
-        if s.get('punch_time'):
+        lines = s.get('lines') or []
+        if len(lines) == 1 and lines[0].get('inTime') and lines[0].get('outTime'):
+            x = lines[0]
+            punch = (f", check-in {fmt_time(x['inTime'])}, check-out {fmt_time(x['outTime'])}"
+                     f"{' (next day)' if x.get('outNextDay') else ''}")
+        elif len(lines) > 1:
+            punch = f" and {len(lines) - 1} more {'day' if len(lines) == 2 else 'days'}"
+        elif s.get('punch_time'):
             d = 'clock-in' if str(s.get('punch_direction') or '').lower() == 'in' else 'clock-out'
             punch = f", {d} at {fmt_time(s['punch_time'])}"
         main = f"{_cap(kind)} on {fmt_date_short(s.get('local_date'))}{punch}"

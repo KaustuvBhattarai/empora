@@ -94,6 +94,7 @@ class AttendanceChangeRequest(models.Model):
     class Kind(models.TextChoices):
         MANUAL_PUNCH = 'manual_punch', 'Manual punch'
         UPLOAD = 'upload', 'Attendance upload'
+        TIME_REQUEST = 'time_request', 'Assigned time'
 
     class Status(models.TextChoices):
         APPLIED = 'applied', 'Applied'
@@ -605,6 +606,13 @@ class RegularisationRequest(models.Model):
         REJECTED = 'rejected', 'Rejected'
         CANCELLED = 'cancelled', 'Cancelled'
 
+    class InitiatedBy(models.TextChoices):
+        """RigoHR's "Initiated By": the employee, someone filing for them through their approval chain, or HR
+        assigning it (approved without the chain)."""
+        SELF = 'self', 'Self'
+        MANAGER = 'manager', 'Manager'
+        ADMIN = 'admin', 'Admin'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='regularisation_requests')
     local_date = models.DateField()
@@ -620,6 +628,7 @@ class RegularisationRequest(models.Model):
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='regularisation_requests_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     decided_at = models.DateTimeField(blank=True, null=True)
+    initiated_by = models.TextField(choices=InitiatedBy, db_default='self')
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -629,6 +638,32 @@ class RegularisationRequest(models.Model):
 
     def __str__(self):
         return f'RegularisationRequest {self.id}'
+
+
+class RegularisationLine(models.Model):
+    """One day of a time request (a missed-punch correction): the requested check-in and check-out (the check-out may
+    be on the next day), a note for each, what the device had recorded when it was asked, and the punches the approval
+    wrote. One line per day of a request (regularisation_line_day_key)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    request = models.ForeignKey('RegularisationRequest', models.DO_NOTHING, related_name='lines')
+    local_date = models.DateField()
+    in_time = models.DateTimeField(blank=True, null=True)
+    out_time = models.DateTimeField(blank=True, null=True)
+    in_note = models.TextField(blank=True, null=True)
+    out_note = models.TextField(blank=True, null=True)
+    device_in = models.DateTimeField(blank=True, null=True)
+    device_out = models.DateTimeField(blank=True, null=True)
+    in_punch_id = models.UUIDField(blank=True, null=True)
+    out_punch_id = models.UUIDField(blank=True, null=True)
+
+    company_scope = 'request__employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'regularisation_line'
+
+    def __str__(self):
+        return f'RegularisationLine {self.id}'
 
 
 class WorkBreak(models.Model):

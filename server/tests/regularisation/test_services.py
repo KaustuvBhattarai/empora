@@ -281,14 +281,16 @@ def test_a_rejected_request_queues_no_recompute_and_makes_no_punch(demo, reg):
     assert one("SELECT 1 AS x FROM punch_event WHERE employee_id = %s AND source = 'regularisation'", [demo['sita']]) is None
 
 
-def test_hr_on_behalf_missed_punch_is_recomputed_at_once(demo, reg):
-    """recomputeQueuedFor after an HR fix: the queue for that employee is drained and the day reflects the punch."""
+def test_hr_assigned_time_is_recomputed_at_once(demo, reg):
+    """recomputeQueuedFor after HR assigns time: the queue for that employee is drained and the day reflects the punch."""
     d = workday_ago(4)
-    out = services.create_request(reg['hr'].user, {'employeeId': demo['sita'], 'localDate': d, 'kind': 'missed_punch',
-                                                   'punchTime': npt(d, '10:00'), 'punchDirection': 'in', 'reason': 'device offline'})
-    assert out['status'] == 'approved'
+    code, out = services.assign_time(reg['hr'].user, {'employeeId': demo['sita'], 'reason': 'device offline',
+                                                      'lines': [{'localDate': d, 'inTime': '10:00'}]})
+    assert (code, out['status']) == (201, 'approved')
     assert one('SELECT 1 AS x FROM recompute_queue WHERE employee_id = %s AND local_date = %s', [demo['sita'], d]) is None
     day = one('SELECT status FROM attendance_day WHERE employee_id = %s AND local_date = %s', [demo['sita'], d])
     assert day is not None and day['status'] == 'Incomplete'
-    after = one("SELECT after FROM audit_log WHERE row_id = %s AND action = 'create'", [out['id']])['after']
-    assert after['onBehalf'] is True and after['employeeId'] == demo['sita']
+    after = one("SELECT after FROM audit_log WHERE row_id = %s AND action = 'assign'", [out['id']])['after']
+    assert after['initiatedBy'] == 'admin' and after['employeeId'] == demo['sita']
+    assert after['lines'] == [{'localDate': d, 'inTime': '10:00', 'outTime': '', 'outNextDay': False, 'inNote': None,
+                               'outNote': None}]

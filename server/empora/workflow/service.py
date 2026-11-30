@@ -40,7 +40,7 @@ from empora.core.clock import npt_today as _npt_today
 from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from empora.core.scoping import as_uuid, is_uuid
 from empora.db.models import (ApprovalAction, Employee, LeaveLedger, LeaveRequest, LetterRequest, LrnEnrollment, OtRequest, PayrollRun,
-                              RegularisationRequest, WorkflowInstance)
+                              WorkflowInstance)
 from empora.notifications.service import notify, user_ids_with_role
 
 from .flows import (choose_flow, employee_users, fell_back_to_hr, kind_of, resolve_step, step_label, steps_for_amount,
@@ -712,7 +712,6 @@ def _leave_summary(company_id: str, oid: str) -> dict:
     return _leave_summaries(company_id, [oid]).get(str(oid), {})
 
 
-_REG_FIELDS = ('local_date', 'kind', 'punch_time', 'punch_direction', 'shift_id', 'reason')
 _OT_FIELDS = ('local_date', 'requested_min', 'reason')
 
 
@@ -723,6 +722,12 @@ def _rows_by_id(model, company_id: str, ids, fields) -> dict[str, dict]:
             .values('pk', *fields)}
 
 
+def _reg_summaries(company_id: str, ids) -> dict[str, dict]:
+    """Correction cards: the request, its days with the times asked, and what was recorded on them (SS-17)."""
+    from empora.regularisation.services import card_summaries
+    return card_summaries(company_id, ids)
+
+
 def summaries(insts: list[dict]) -> dict[str, dict]:
     """summarise() for many instances of one company ({instance id: summary}), with the built-in leave, correction and
     overtime cards read in one query per type instead of one per card."""
@@ -731,7 +736,7 @@ def summaries(insts: list[dict]) -> dict[str, dict]:
     cid = insts[0]['company_id']
     of = lambda t: [i['object_id'] for i in insts if i['object_type'] == t]  # noqa: E731
     batched = {'leave_request': _leave_summaries(cid, of('leave_request')),
-               'regularisation_request': _rows_by_id(RegularisationRequest, cid, of('regularisation_request'), _REG_FIELDS),
+               'regularisation_request': _reg_summaries(cid, of('regularisation_request')),
                'ot_request': _rows_by_id(OtRequest, cid, of('ot_request'), _OT_FIELDS)}
     out = {}
     for i in insts:
@@ -769,7 +774,7 @@ def summarise(inst: dict) -> dict:
     if t == 'leave_request':
         return _leave_summary(cid, oid)
     if t == 'regularisation_request':
-        return RegularisationRequest.objects.for_company(cid).filter(pk=oid).values(*_REG_FIELDS).first() or {}
+        return _reg_summaries(cid, [oid]).get(str(oid), {})
     if t == 'ot_request':
         return OtRequest.objects.for_company(cid).filter(pk=oid).values(*_OT_FIELDS).first() or {}
     if t == 'payroll_run':

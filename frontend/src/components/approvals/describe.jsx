@@ -2,7 +2,8 @@ import { Anchor } from '@mantine/core';
 import { IconArrowNarrowRight, IconPaperclip } from '@tabler/icons-react';
 import { leave as leaveApi } from '../../api';
 import { HR_ACTION_LABEL, humanize, isHrAction, summaryFields } from '../../lib/approvals';
-import { bsMonthLabel, fmtDateShort, fmtMoney, fmtTime, minutesToHm, plural } from '../../lib/format';
+import { bsMonthLabel, fmtDateShort, fmtMoney, fmtTime, minutesToHm, nptDateOf, plural } from '../../lib/format';
+import { clockText, initiatedLabel, lineClock, recordedText } from '../../lib/timeRequests';
 import { EXPENSE_TYPE_LABEL, expenseSummary } from '../../pages/expenses/approvalSummary';
 import { spanLabel } from './days';
 
@@ -79,6 +80,42 @@ function profileChange(d, s) {
 }
 
 /**
+ * A time request (RigoHR's Time Review): each time asked against what the device recorded that day, as from → to lines
+ * ("Check-in: 09:12 → 09:00"), and the day's recorded punches in words under them (SS-17). Days past the fourth are
+ * counted, not listed.
+ */
+function timeRequest(d, s) {
+  const lines = Array.isArray(s.lines) ? s.lines : [];
+  const recorded = Object.fromEntries((Array.isArray(s.recorded) ? s.recorded : []).map((r) => [r.localDate, r]));
+  const several = lines.length > 1;
+  d.title = 'Time request';
+  d.when = dateRange(s.local_date, s.to_date ?? s.local_date);
+  if (several) d.amount = `${lines.length} days`;
+  const shown = lines.slice(0, 4);
+  for (const l of shown) {
+    const day = recorded[l.localDate];
+    const prefix = several ? `${fmtDateShort(l.localDate)} ` : '';
+    if (l.inTime)
+      d.changes.push({
+        label: `${prefix}${several ? 'check-in' : 'Check-in'}`,
+        from: day?.firstIn ? clockText(day.firstIn) : 'none',
+        to: lineClock(l, 'in'),
+      });
+    if (l.outTime)
+      d.changes.push({
+        label: `${prefix}${several ? 'check-out' : 'Check-out'}`,
+        from: day?.lastOut ? clockText(day.lastOut, nptDateOf(day.lastOut) > l.localDate) : 'none',
+        to: lineClock(l, 'out'),
+      });
+    if (day) d.recorded.push(`${several ? `${fmtDateShort(l.localDate)}: ` : ''}${recordedText(day)}`);
+  }
+  if (lines.length > 4) d.facts.push(`and ${lines.length - 4} more ${lines.length - 4 === 1 ? 'day' : 'days'}`);
+  if (s.initiatedBy && s.initiatedBy !== 'self')
+    d.facts.push(`Filed by ${str(s.filedBy) || initiatedLabel(s.initiatedBy).toLowerCase()} for them`);
+  if (s.reason) d.quote = str(s.reason);
+}
+
+/**
  * What a request asks, in the parts a card lays out: `title` (what is asked, in a few words), `when` (its days or
  * time) and `amount` (how much: days, hours, money), `facts` (quiet details), `changes` (from → to lines), `quote`
  * (the person's own words) and `quotes` (someone else's, with their name), `notes` (what to look at before deciding,
@@ -86,7 +123,7 @@ function profileChange(d, s) {
  */
 export function describe(item) {
   const s = item.summary ?? {};
-  const d = { title: null, when: null, amount: null, facts: [], changes: [], quote: null, quotes: [], notes: [], links: [] };
+  const d = { title: null, when: null, amount: null, facts: [], changes: [], recorded: [], quote: null, quotes: [], notes: [], links: [] };
   switch (item.objectType) {
     case 'leave_request': {
       const days = Number(s.days);
@@ -115,6 +152,10 @@ export function describe(item) {
       break;
     }
     case 'regularisation_request': {
+      if (s.kind === 'missed_punch' && Array.isArray(s.lines) && s.lines.length) {
+        timeRequest(d, s);
+        break;
+      }
       const KIND = {
         wfh: 'Working from home',
         missed_punch: 'Missed punch',
@@ -217,6 +258,19 @@ export function describe(item) {
       if (s.kind === 'manual_punch') {
         d.title = `Manual ${str(s.direction).toLowerCase() === 'in' ? 'clock-in' : 'clock-out'} for ${str(s.employeeName ?? 'an employee')}`;
         d.when = `${fmtDateShort(s.localDate)} at ${str(s.time ?? '')}`;
+      } else if (s.kind === 'time_request') {
+        // HR's Assign Time past the day's limits: each day's times as entered.
+        d.title = `Assigned time for ${str(s.employeeName ?? 'an employee')}`;
+        d.when = dateRange(s.from, s.to);
+        const lines = Array.isArray(s.lines) ? s.lines : [];
+        d.changes = lines.slice(0, 4).map((l) => ({
+          label: fmtDateShort(l.localDate),
+          from: null,
+          to: [l.inTime && `in ${l.inTime}`, l.outTime && `out ${l.outTime}${l.outNextDay ? ' (next day)' : ''}`]
+            .filter(Boolean)
+            .join(', '),
+        }));
+        if (lines.length > 4) d.facts.push(`and ${lines.length - 4} more`);
       } else d.title = `Attendance upload${s.filename ? ` ${str(s.filename)}` : ''}`;
       d.facts.push(
         `${Number(s.rows ?? 0)} rows, ${Number(s.employees ?? 0)} people, ${Number(s.days ?? 0)} dates, entered by ${str(s.requestedBy ?? 'HR')}`,
