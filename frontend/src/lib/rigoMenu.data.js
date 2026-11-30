@@ -1325,8 +1325,8 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Dashboard",
-                "to": "/payroll",
-                "desc": "Pay runs by period and their state.",
+                "to": "/payroll/overview",
+                "desc": "This period at a glance: the run, add-on pay, attendance, changes, alerts and waiting requests.",
                 "keywords": [
                   "payroll dashboard"
                 ]
@@ -1379,8 +1379,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Pay Changes",
-                "to": "/payroll/assignments",
-                "desc": "Salary changes for each employee with their history.",
+                "to": "/payroll/pay-changes",
+                "desc": "Every change of pay by state, with its posting and arrears months.",
                 "keywords": [
                   "increment",
                   "salary revision"
@@ -2029,7 +2029,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Salary Advance Rule",
-                "plan": "PS-19",
+                "to": "/payroll/options",
                 "desc": "How much advance employees may take and over how many months it is repaid.",
                 "keywords": [
                   "advance rule"
@@ -2070,7 +2070,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Reset Income Rule",
-                "plan": "PS-26",
+                "to": "/payroll/options",
                 "desc": "Incomes that reset when an employee is transferred.",
                 "keywords": [
                   "reset income"
