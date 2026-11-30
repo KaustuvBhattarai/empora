@@ -15,3 +15,5 @@ class PayrollConfig(AppConfig):
         # Rigo's Stop Payment waits for approval with four-eyes on (PP-5).
         from .pay_stops import register as register_pay_stops
         register_pay_stops()
+        from .pay_batches import register as register_pay_batches
+        register_pay_batches()

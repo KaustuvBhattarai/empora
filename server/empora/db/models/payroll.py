@@ -746,3 +746,58 @@ class PayStop(models.Model):
 
     def __str__(self):
         return f'{self.employee_id} {self.from_date}'
+
+
+class PayChangeBatch(models.Model):
+    """Pay changes for many employees under one approval (PS-9 assign to similar employees, PP-14 mass increment;
+    migration 0115)."""
+    class Kind(models.TextChoices):
+        ASSIGN = 'assign', 'Assign to similar employees'
+        INCREMENT = 'increment', 'Mass increment'
+
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        PENDING = 'pending', 'Waiting'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='pay_change_batches')
+    kind = models.TextField(choices=Kind)
+    codes = ArrayField(models.TextField())
+    linked_mode = models.TextField(choices=[('recalculate', 'Recalculate'), ('keep', 'Keep')], blank=True, null=True)
+    effective = models.DateField(blank=True, null=True)
+    reason_code = models.TextField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    filters = models.JSONField(db_default={})
+    step = models.SmallIntegerField(db_default=1)
+    status = models.TextField(choices=Status, db_default='draft')
+    workflow_instance = models.ForeignKey('empora.WorkflowInstance', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+    decided_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='decided_by', blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_reason = models.TextField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'pay_change_batch'
+
+
+class PayChangeBatchRow(models.Model):
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    batch = models.ForeignKey(PayChangeBatch, models.CASCADE, related_name='rows')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='+')
+    before = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    after = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+
+    company_scope = 'batch__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'pay_change_batch_row'
+        unique_together = (('batch', 'employee'),)

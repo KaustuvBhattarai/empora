@@ -641,6 +641,11 @@ def with_lines(company_id: str, components: list[dict], base: dict, lines: list[
     have = {c['code'] for c in components}
     extra = [ln['code'] for ln in lines if ln['code'] not in have]
     comps = [*components, *component_rows(company_id, extra)] if extra else components
+    # A head worked out by formula that the person is given a fixed amount of (a mass increment's "Keep" for linked
+    # heads, PP-14) is paid that amount instead of the formula.
+    fixed = {ln['code'] for ln in lines if ln['amount'] is not None}
+    if any(c['code'] in fixed and c.get('formula') for c in comps):
+        comps = [{**c, 'formula': None} if c['code'] in fixed and c.get('formula') else c for c in comps]
     out = dict(base)
     for ln in lines:
         if ln['amount'] is not None:

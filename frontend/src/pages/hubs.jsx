@@ -33,6 +33,7 @@ const OpeningBalancesPage = lazy(() => import('./payroll/compliance/OpeningBalan
 const HeldPayPage = lazy(() => import('./payroll/compliance/HeldPayPage'));
 const PayrollOverviewPage = lazy(() => import('./payroll/PayrollOverviewPage'));
 const PayChangesPage = lazy(() => import('./payroll/PayChangesPage'));
+const MassIncrementPage = lazy(() => import('./payroll/MassIncrementPage'));
 const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
 const SettingsPage = lazy(() => import('./hr/SettingsPage'));
 const ShiftsPage = lazy(() => import('./hr/ShiftsPage'));
@@ -198,6 +199,8 @@ export function PayrollHub() {
         { path: '/payroll/structures', element: <StructuresPage /> },
         { path: '/payroll/assignments', element: <AssignmentsPage /> },
         { path: '/payroll/pay-changes', element: <PayChangesPage /> },
+        { path: '/payroll/pay-changes/mass/new', element: <MassIncrementPage /> },
+        { path: '/payroll/pay-changes/mass/:id', element: <MassIncrementPage /> },
         { path: '/payroll/allowances', element: <AllowanceRulesPage /> },
         { path: '/payroll/cost-centres', element: <CostCentreTotalsPage /> },
         { path: '/payroll/declarations', element: <DeclarationsPage /> },

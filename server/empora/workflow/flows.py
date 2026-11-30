@@ -144,6 +144,8 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
     RequestType('contractor_payment', 'Contractor payment', subject='requester', money=True),
     # Rigo's Stop Payment (empora/payroll/pay_stops.py, PP-5): HR's alone, HR by default.
     RequestType('pay_stop', 'Stop payment'),
+    # Pay changes for many employees under one approval (empora/payroll/pay_batches.py, PS-9 and PP-14): HR by default.
+    RequestType('pay_change_batch', 'Mass increment', subject='requester'),
 )
 REQUEST_TYPE_SET = frozenset(t.type for t in REQUEST_TYPES)
 REQUEST_TYPE_BY_KEY = {t.type: t for t in REQUEST_TYPES}

@@ -1,4 +1,4 @@
-import { download, get, post, qs } from './client';
+import { download, get, patch, post, qs } from './client';
 
 /** Pay on the employee record (PS-8) and standing stops of pay (PP-5). */
 export const pay = {
@@ -7,6 +7,9 @@ export const pay = {
   revise: (id, b) => post(`/payroll/employees/${id}/pay/revise`, b),
   /** `b`: { codes, fromBsYear, fromBsMonth }. */
   assign: (id, b) => post(`/payroll/employees/${id}/pay/assign`, b),
+  // Rigo's "Assign this income to similar other employees, too" (PS-9): the choices, then Check (dryRun) or save.
+  similarOptions: () => get('/payroll/pay/assign-bulk'),
+  assignBulk: (b) => post('/payroll/pay/assign-bulk', b),
   /** `b`: { code, fromBsYear, fromBsMonth, reasonCode, note }. */
   disable: (id, b) => post(`/payroll/employees/${id}/pay/disable`, b),
   remove: (id, code) => post(`/payroll/employees/${id}/pay/remove`, { code }),
@@ -19,6 +22,17 @@ export const pay = {
   payChangesCsv: (q) => download(`/payroll/pay-changes${qs({ ...q, format: 'csv' })}`, `pay-changes-${q.state ?? 'approved'}.csv`),
   payChange: (id) => get(`/payroll/pay-changes/${encodeURIComponent(id)}`),
   cancelPayChange: (id, reason) => post(`/payroll/pay-changes/${encodeURIComponent(id)}/cancel`, { reason }),
+  // Mass increment (PP-14): drafts, Find, the After column, Upload and Download, one approval.
+  massIncrements: () => get('/payroll/pay-change-batches'),
+  massIncrement: (id) => get(`/payroll/pay-change-batches/${id}`),
+  createMassIncrement: (b) => post('/payroll/pay-change-batches', b),
+  saveMassIncrement: (id, b) => patch(`/payroll/pay-change-batches/${id}`, b),
+  findMassIncrement: (id, b) => post(`/payroll/pay-change-batches/${id}/find`, b),
+  importMassIncrement: (id, csv) => post(`/payroll/pay-change-batches/${id}/rows/import`, { csv }),
+  massIncrementCsv: (id, code) =>
+    download(`/payroll/pay-change-batches/${id}?format=csv`, `mass-increment-${String(code).toLowerCase()}.csv`),
+  submitMassIncrement: (id) => post(`/payroll/pay-change-batches/${id}/submit`),
+  cancelMassIncrement: (id) => post(`/payroll/pay-change-batches/${id}/cancel`),
   stops: (q) => get('/payroll/pay-stops', q),
   /** `b`: { employeeId, category, reason, from, deductService, note, careerEventId }. */
   stop: (b) => post('/payroll/pay-stops', b),

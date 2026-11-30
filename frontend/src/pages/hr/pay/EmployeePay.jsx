@@ -1,4 +1,19 @@
-import { Alert, Button, Checkbox, Group, Menu, Modal, NumberInput, Paper, Select, Stack, Text, Textarea } from '@mantine/core';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Group,
+  Menu,
+  Modal,
+  MultiSelect,
+  NumberInput,
+  Paper,
+  Select,
+  Stack,
+  Switch,
+  Text,
+  Textarea,
+} from '@mantine/core';
 import { IconDots } from '@tabler/icons-react';
 import { useState } from 'react';
 import { pay as payApi } from '../../../api/pay';
@@ -269,18 +284,90 @@ function HistoryModal({ employeeId, row, onClose }) {
 }
 
 /** Rigo's Assign Income or Assign Deduction: a checklist of "<Head> - <Method>", given with no amount. */
+function SimilarPicker({ value, onChange, check }) {
+  const opts = useQuery(() => payApi.similarOptions(), []);
+  return (
+    <Stack gap="xs">
+      <Group grow align="flex-end">
+        <MultiSelect
+          label="Status"
+          placeholder="All"
+          data={(opts.data?.categories ?? []).map((c) => ({ value: c.id, label: c.name }))}
+          value={value.categoryIds}
+          onChange={(v) => onChange({ ...value, categoryIds: v })}
+          clearable
+        />
+        <MultiSelect
+          label="Level"
+          placeholder="All"
+          data={opts.data?.levels ?? []}
+          value={value.levels}
+          onChange={(v) => onChange({ ...value, levels: v })}
+          clearable
+          searchable
+        />
+      </Group>
+      {check ? (
+        <Paper withBorder radius="md" p="sm">
+          <Text size="sm" fw={500}>
+            {check.count === 0
+              ? 'Nobody else in this group is without these heads.'
+              : `${check.count} ${check.count === 1 ? 'employee' : 'employees'} will get ${check.count === 1 ? 'it' : 'them'}`}
+            {check.skipped ? ` · ${check.skipped} already ${check.skipped === 1 ? 'has' : 'have'} them` : ''}
+          </Text>
+          {check.people.length ? (
+            <Text size="xs" c="dimmed" mt={4}>
+              {check.people
+                .slice(0, 30)
+                .map((x) => `${x.name} (${x.empCode})`)
+                .join(', ')}
+              {check.people.length > 30 ? ` and ${check.people.length - 30} more` : ''}
+            </Text>
+          ) : null}
+        </Paper>
+      ) : null}
+    </Stack>
+  );
+}
+
 function AssignSheet({ employeeId, kind, heads, onClose, onSaved }) {
   const [picked, setPicked] = useState([]);
   const [month, setMonth] = useState(thisMonth);
   const [busy, setBusy] = useState(false);
+  const [similar, setSimilar] = useState(false);
+  const [group, setGroup] = useState({ categoryIds: [], levels: [] });
+  const [check, setCheck] = useState(null);
   const list = (heads ?? []).filter((h) => h.kind === kind);
+  const bulkBody = (dryRun) => ({
+    codes: picked,
+    categoryIds: group.categoryIds,
+    levels: group.levels,
+    include: [employeeId],
+    fromBsYear: month.year,
+    fromBsMonth: month.month,
+    dryRun,
+  });
+  const runCheck = async () => {
+    if (!picked.length) return toast.err('Choose at least one head.');
+    try {
+      setCheck(await payApi.assignBulk(bulkBody(true)));
+    } catch (e) {
+      toast.err(e);
+    }
+  };
   const save = async () => {
     if (!picked.length) return toast.err('Choose at least one head.');
     setBusy(true);
     try {
-      await payApi.assign(employeeId, { codes: picked, fromBsYear: month.year, fromBsMonth: month.month });
-      toast.ok('Assigned. Set each amount with Edit pay.');
+      if (similar) {
+        const r = await payApi.assignBulk(bulkBody(false));
+        toast.ok(`Assigned to ${r.assigned} ${r.assigned === 1 ? 'employee' : 'employees'}. Set each amount with Edit pay.`);
+      } else {
+        await payApi.assign(employeeId, { codes: picked, fromBsYear: month.year, fromBsMonth: month.month });
+        toast.ok('Assigned. Set each amount with Edit pay.');
+      }
       setPicked([]);
+      setCheck(null);
       onSaved();
       onClose();
     } catch (e) {
@@ -293,7 +380,13 @@ function AssignSheet({ employeeId, kind, heads, onClose, onSaved }) {
     <Modal opened={!!kind} onClose={onClose} title={kind === 'income' ? 'Assign income' : 'Assign deduction'} centered>
       <Stack>
         {list.length ? (
-          <Checkbox.Group value={picked} onChange={setPicked}>
+          <Checkbox.Group
+            value={picked}
+            onChange={(v) => {
+              setPicked(v);
+              setCheck(null);
+            }}
+          >
             <Stack gap="xs">
               {list.map((h) => (
                 <Checkbox key={h.code} value={h.code} label={`${h.name} - ${h.method}`} />
@@ -305,12 +398,42 @@ function AssignSheet({ employeeId, kind, heads, onClose, onSaved }) {
             Every {kind} head is already given to this employee.
           </Text>
         )}
-        <BsMonthPicker label="From" value={month} onChange={setMonth} />
+        <BsMonthPicker
+          label="From"
+          value={month}
+          onChange={(v) => {
+            setMonth(v);
+            setCheck(null);
+          }}
+        />
+        <Switch
+          label={`Assign this ${kind} to similar other employees, too`}
+          checked={similar}
+          onChange={(e) => {
+            setSimilar(e.currentTarget.checked);
+            setCheck(null);
+          }}
+        />
+        {similar ? (
+          <SimilarPicker
+            value={group}
+            onChange={(v) => {
+              setGroup(v);
+              setCheck(null);
+            }}
+            check={check}
+          />
+        ) : null}
         <Group justify="flex-end">
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
-          <Button onClick={save} loading={busy} disabled={!list.length}>
+          {similar ? (
+            <Button variant="default" onClick={() => void runCheck()} disabled={!list.length}>
+              Check
+            </Button>
+          ) : null}
+          <Button onClick={save} loading={busy} disabled={!list.length || (similar && !check)}>
             Assign
           </Button>
         </Group>

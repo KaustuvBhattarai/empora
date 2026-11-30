@@ -266,7 +266,9 @@ def list_changes(user: AuthUser, query: dict) -> dict:
     if q['state'] == 'approved':
         rows = approved_rows(cid, from_=from_, to=to, employee_ids=who, code=q.get('code'))
     elif q['state'] == 'mass':
-        rows = []  # mass increments in progress (PP-14)
+        from .pay_batches import batch_list
+        batches = batch_list(cid)
+        rows = []
     else:
         statuses = {'requested': ['pending'], 'pending': ['pending'], 'rejected': ['rejected']}[q['state']]
         rows = request_rows(cid, statuses, requested_by=user.id if q['state'] == 'requested' else None)

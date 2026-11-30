@@ -8,7 +8,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
 from rest_framework.response import Response
 
-from . import overview, pay_changes, pay_heads, pay_stops
+from . import overview, pay_batches, pay_changes, pay_heads, pay_stops
 from .api import AUTH, JSON, PAYROLL, _body, _query, report_format, report_response
 
 
@@ -150,3 +150,88 @@ def pay_change_detail(request, id):
 def pay_change_cancel(request, id):
     """Pay Change - Cancellation: withdraw an approved change whose month is not locked."""
     return _done(pay_changes.cancel_change(request.user, id, _body(request)))
+
+
+@extend_schema(methods=['GET'], responses=dict)
+@extend_schema(methods=['POST'], request=pay_batches.AssignBulkIn, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def pay_assign_bulk(request):
+    """Rigo's "Assign this income to similar other employees, too" (PS-9): GET the choices, POST to Check (dryRun) or save."""
+    if request.method == 'GET':
+        return Response(pay_batches.similar_options(request.user))
+    return _done(pay_batches.assign_bulk(request.user, _body(request)))
+
+
+# ---------------------------------------------------------------- mass increment (PP-14)
+
+@extend_schema(methods=['GET'], responses=dict)
+@extend_schema(methods=['POST'], request=pay_batches.BatchIn, responses={201: dict})
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def pay_change_batches(request):
+    """Mass increments in progress (drafts and waiting), or a new draft."""
+    if request.method == 'GET':
+        return Response(pay_batches.list_batches(request.user))
+    return Response(pay_batches.create_batch(request.user, _body(request)), status=201)
+
+
+@extend_schema(methods=['GET'], responses=dict)
+@extend_schema(methods=['PATCH'], request=pay_batches.BatchIn, responses=dict)
+@api_view(['GET', 'PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+@report_format
+def pay_change_batch(request, id):
+    """A mass increment (format=csv downloads its rows), or Save draft."""
+    if request.method == 'PATCH':
+        return Response(pay_batches.update_batch(request.user, str(id), _body(request)))
+    if request.query_params.get('format') == 'csv':
+        return report_response(pay_batches.rows_csv(request.user, str(id)))
+    return Response(pay_batches.get_batch(request.user, str(id)))
+
+
+@extend_schema(request=pay_batches.BatchIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def pay_change_batch_find(request, id):
+    return Response(pay_batches.find_rows(request.user, str(id), _body(request)))
+
+
+@extend_schema(request={'text/csv': str, 'application/json': dict}, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def pay_change_batch_import(request, id):
+    """The downloaded file with After filled: a text/csv body, or JSON {"csv": "..."}."""
+    if (request.content_type or '').split(';')[0].strip() in ('text/csv', 'text/plain'):
+        text = request.body.decode('utf-8', errors='replace')
+    else:
+        b = _body(request)
+        text = b.get('csv') if isinstance(b, dict) and isinstance(b.get('csv'), str) else None
+    r = pay_batches.import_rows(request.user, str(id), text)
+    return Response(r, status=200 if r['ok'] else 422)
+
+
+@extend_schema(request=None, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def pay_change_batch_submit(request, id):
+    return _done(pay_batches.submit_batch(request.user, str(id)))
+
+
+@extend_schema(request=None, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def pay_change_batch_cancel(request, id):
+    return Response(pay_batches.cancel_batch(request.user, str(id)))

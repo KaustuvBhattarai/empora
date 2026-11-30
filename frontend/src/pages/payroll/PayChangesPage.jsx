@@ -145,13 +145,18 @@ export default function PayChangesPage() {
         title="Pay changes"
         subtitle="Every change of pay, one row per head, with its posting month and the arrears it causes."
         actions={
-          <Button
-            variant="default"
-            leftSection={<IconDownload size={16} stroke={1.6} />}
-            onClick={() => pay.payChangesCsv(query).catch((e) => toast.err(e))}
-          >
-            Download CSV
-          </Button>
+          <Group gap="xs">
+            <Button
+              variant="default"
+              leftSection={<IconDownload size={16} stroke={1.6} />}
+              onClick={() => pay.payChangesCsv(query).catch((e) => toast.err(e))}
+            >
+              Download CSV
+            </Button>
+            <Button component={Link} to="/payroll/pay-changes/mass/new">
+              New mass increment
+            </Button>
+          </Group>
         }
       />
       <SegmentedControl value={f.state} onChange={(v) => setF({ state: v })} data={STATES} />
@@ -220,10 +225,12 @@ export default function PayChangesPage() {
           loading={q.loading}
           error={q.error}
           emptyTitle="No mass increments in progress"
+          rowHref={(b) => (b.kind === 'increment' ? `/payroll/pay-changes/mass/${b.id}` : '/approvals?kind=pay_change_batch')}
           columns={[
             { key: 'head', header: 'Head', render: (b) => b.head },
             { key: 'effective', header: 'Effective', render: (b) => (b.effective ? fmtAd(b.effective) : '—') },
             { key: 'rows', header: 'Employees', align: 'right', render: (b) => b.rows },
+            { key: 'by', header: 'By', render: (b) => b.by ?? '—' },
             {
               key: 'status',
               header: 'State',
