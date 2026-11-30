@@ -96,6 +96,8 @@ class PayrollPolicyIn(serializers.Serializer):
 
     def validate_sheetFooter(self, value):
         return [x for x in value if x]
+    # Each pay run step (pre-flight, inputs, calculate and review) is signed off before Mark reviewed (PP-22).
+    stepSignOff = JsonBool(default=False)
     # Income tax on an add-on run (bonus, arrears, off-cycle, supplementary; PS-1): the tax its pay causes is recovered
     # now and over the remaining months ('distribute', Rigo's "Distribute now and remaining months") or all now.
     addOnTaxRecovery = serializers.ChoiceField(('distribute', 'full'), default='distribute')

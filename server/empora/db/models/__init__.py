@@ -11,6 +11,7 @@ from .hiring import *  # noqa: F401,F403
 from .leave import *  # noqa: F401,F403
 from .lifecycle import *  # noqa: F401,F403
 from .payroll import *  # noqa: F401,F403
+from .pay_extras import *  # noqa: F401,F403
 from .people import *  # noqa: F401,F403
 from .performance import *  # noqa: F401,F403
 from .platform import *  # noqa: F401,F403

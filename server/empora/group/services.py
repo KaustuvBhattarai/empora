@@ -48,6 +48,7 @@ from empora.db.models import (
     OtSlip, PayrollRun, Payslip, WorkflowInstance,
 )
 from empora.devices.constants import PSEUDO_VENDORS
+from empora.payroll import ssf_presentation
 from empora.devices.services import offline_q
 from empora.reports.csv import Column, Table
 
@@ -418,9 +419,10 @@ def figures(ids: list[str], today: date) -> dict:
                            run_status=Subquery(final.values('status')[:1]),
                            gross=slip_sum('gross'), net=slip_sum('net'), employer=slip_sum('employer_statutory'),
                            slips=Subquery(slips.annotate(n=Count('id')).values('n'), output_field=IntegerField()),
-                           prev_run=Exists(last_month_run))
+                           prev_run=Exists(last_month_run),
+                           ssf_mode=setting_subquery('payroll.policy', 'ssfPresentation', company_ref=OuterRef('pk')))
                  .values('id', 'code', 'name_en', 'run_id', 'run_year', 'run_month', 'run_status', 'gross', 'net',
-                         'employer', 'slips', 'prev_run'))
+                         'employer', 'slips', 'prev_run', 'ssf_mode'))
 
     rows = []
     for c in companies:
@@ -429,6 +431,9 @@ def figures(ids: list[str], today: date) -> dict:
         payroll = None
         if c['run_id']:
             gross, employer = c['gross'] or Decimal(0), c['employer'] or Decimal(0)
+            if c['ssf_mode'] == ssf_presentation.IN_GROSS:     # gross as its payslips show it (PS-12); cost unchanged
+                er = ssf_presentation.er_of_run(cid, c['run_id'])
+                gross, employer = gross + er, employer - er
             payroll = {'runId': str(c['run_id']), 'bsYear': c['run_year'], 'bsMonth': c['run_month'],
                        'status': c['run_status'], 'payslips': c['slips'] or 0, 'gross': _money(gross),
                        'net': _money(c['net'] or 0), 'employer': _money(employer), 'cost': _money(gross + employer)}
@@ -775,6 +780,14 @@ def _payroll(scope: GroupScope, ids: list[str], p: Period) -> Table:
          .annotate(payslips=Count('id'), gross=Sum('gross'), ssf_employee=Sum('employee_statutory'),
                    ssf_employer=Sum('employer_statutory'), tds=Sum('tds'), net=Sum('net'))) if shown else []
     data = {(str(r['run__company_id']), f"{r['run__period__bs_year']}-{r['run__period__bs_month']:02d}"): r for r in q}
+    # Gross as each company's payslips show it: with the employer's SSF inside gross and in the SSF deduction where the
+    # company shows it so (PS-12); net and cost are unchanged.
+    for cid in [c for c in shown if ssf_presentation.in_gross(c)]:
+        mine = Payslip.objects.for_company(cid).filter(run__status__in=PAY_FINAL).filter(in_period)
+        for (y, m), er in ssf_presentation.er_by_month(cid, mine).items():
+            r = data.get((cid, f'{y}-{m:02d}'))
+            if r:
+                ssf_presentation.shift(r, er, deductions='ssf_employee', employer='ssf_employer')
 
     def finish(row):
         for k in keys[1:]:

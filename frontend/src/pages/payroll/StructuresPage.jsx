@@ -1,5 +1,4 @@
 import {
-  Badge,
   Button,
   Group,
   Modal,
@@ -14,10 +13,23 @@ import {
   Text,
   TextInput,
 } from '@mantine/core';
-import { IconLock, IconPlus } from '@tabler/icons-react';
+import { IconLock, IconPlus, IconSearch } from '@tabler/icons-react';
 import { useState } from 'react';
 import { payroll as payApi } from '../../api';
 import { DataTable } from '../../components/DataTable';
+import {
+  KINDS,
+  STATES,
+  filterHeads,
+  methodOptions,
+  methodText,
+  stateText,
+  taxPaymentText,
+  taxText,
+  treatmentText,
+  unpaidLeaveText,
+} from '../../components/pay/headCatalogue';
+import { RATE_BASES, rateBasisValue, unitsSource } from '../../components/pay/rateHeads';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -30,23 +42,12 @@ const TYPES = [
   { value: 'deemed', label: 'Deemed income (non-cash, taxable)' },
 ];
 const typeLabel = (t) => TYPES.find((x) => x.value === t)?.label ?? t;
-// Rigo's Treatment and Tax Payment columns, in words: a taxable earning is Regular or One time, and may recover its tax
-// in the month it is paid.
-// Which proration a head has (PS-2): days employed, unpaid leave, or both (the days paid).
-const prorationLabel = (c) =>
-  c.depends_on_payment_days && c.prorate_service ? 'Prorated' : c.prorate_service ? 'Prorated for days employed' : 'Unpaid leave deducted';
 // Heads a formula refers to that are prorated already (a formula sees their prorated amount).
 const proratedRefs = (formula, comps, code) => {
   const byCode = new Map(comps.map((c) => [c.code, c]));
   const refs = [...new Set(String(formula ?? '').match(/[A-Z][A-Z0-9_]*/g) ?? [])];
   return refs.filter((r) => r !== code && (byCode.get(r)?.depends_on_payment_days || byCode.get(r)?.prorate_service));
 };
-const taxLabel = (c) =>
-  c.type !== 'earning'
-    ? '—'
-    : !c.taxable
-      ? 'Not taxable'
-      : `${c.tax_treatment === 'one_time' ? 'One time' : 'Regular'}${c.tax_on_payment ? ', on payment' : ''}`;
 
 export default function StructuresPage() {
   const comps = useQuery(() => payApi.components(), []);
@@ -54,12 +55,18 @@ export default function StructuresPage() {
   const [edit, setEdit] = useState(null);
   const [busy, setBusy] = useState(false);
   const [newS, setNewS] = useState(null);
+  // Rigo's Incomes and Deductions list (PS-16).
+  const [view, setView] = useState({ kind: 'incomes', state: 'active', method: null, q: '' });
+  const setV = (k, v) => setView((x) => ({ ...x, [k]: v }));
+  const heads = filterHeads(comps.data?.components, view);
   const set = (k, v) => setEdit((e) => e && { ...e, [k]: v });
   const save = async () => {
     if (!edit) return;
     setBusy(true);
     try {
-      const { isNew, statutory: _s, ...b } = edit;
+      const { isNew, statutory: _s, rateBasis, ...rest0 } = edit;
+      // Only an earning paid by an amount can be a rate head (PS-21).
+      const b = { ...rest0, rateBasis: rest0.type === 'earning' && !rest0.formula ? rateBasisValue(rateBasis) : null };
       // Only a taxable earning has a tax timing; a new head of another kind is sent with the defaults.
       if (isNew && !(b.type === 'earning' && b.taxable)) Object.assign(b, { taxTreatment: 'regular', taxOnPayment: false });
       if (b.type !== 'deduction') b.retirementFund = false;
@@ -162,6 +169,7 @@ export default function StructuresPage() {
                     taxOnPayment: false,
                     retirementFund: false,
                     certificateGroup: '',
+                    rateBasis: 'none',
                   })
                 }
               >
@@ -171,13 +179,40 @@ export default function StructuresPage() {
           >
             Components
           </SectionTitle>
+          <Group gap="sm" mb="md" wrap="wrap">
+            <SegmentedControl size="sm" data={KINDS} value={view.kind} onChange={(v) => setV('kind', v)} />
+            <SegmentedControl size="sm" data={STATES} value={view.state} onChange={(v) => setV('state', v)} />
+            <TextInput
+              size="sm"
+              placeholder="Search name or code"
+              aria-label="Search heads"
+              leftSection={<IconSearch size={16} stroke={1.6} />}
+              value={view.q}
+              onChange={(e) => setV('q', e.currentTarget.value)}
+              w={220}
+            />
+            <Select
+              size="sm"
+              placeholder="Any method"
+              aria-label="Method"
+              clearable
+              data={methodOptions(comps.data?.components)}
+              value={view.method}
+              onChange={(v) => setV('method', v)}
+              w={170}
+            />
+          </Group>
           <DataTable
-            rows={comps.data?.components ?? []}
+            rows={heads}
             rowKey={(c) => c.code}
             loading={comps.loading}
             error={comps.error}
-            emptyTitle="No components yet"
-            emptyHint="Load the defaults from Setup, or add your first component."
+            emptyTitle={comps.data?.components?.length ? 'No heads match' : 'No components yet'}
+            emptyHint={
+              comps.data?.components?.length
+                ? 'Try another tab, state or search.'
+                : 'Load the defaults from Setup, or add your first component.'
+            }
             onRowClick={(c) =>
               setEdit({
                 code: c.code,
@@ -197,68 +232,72 @@ export default function StructuresPage() {
                 taxOnPayment: c.tax_on_payment,
                 retirementFund: c.retirement_fund,
                 certificateGroup: c.certificate_group ?? '',
+                rateBasis: c.rate_basis ?? 'none',
               })
             }
             columns={[
+              { key: 'order', header: 'Order', render: (c) => c.sort_order },
               {
-                key: 'code',
-                header: 'Component',
+                key: 'name',
+                header: 'Name',
                 render: (c) => (
                   <div>
-                    <Group gap={6} wrap="nowrap">
-                      <Text size="sm" fw={500} ff="monospace">
-                        {c.code}
-                      </Text>
-                      {c.statutory ? <IconLock size={14} stroke={1.6} color="var(--hj-muted)" aria-label="Statutory" /> : null}
-                      {!c.active ? (
-                        <Badge size="sm" variant="light" color="gray">
-                          Inactive
-                        </Badge>
-                      ) : null}
-                    </Group>
-                    <Text size="xs" c="dimmed">
+                    <Text size="sm" fw={500}>
                       {c.name_en}
                     </Text>
+                    {view.kind === 'other' ? (
+                      <Text size="xs" c="dimmed">
+                        {typeLabel(c.type)}
+                      </Text>
+                    ) : null}
                   </div>
                 ),
               },
-              { key: 'type', header: 'Type', render: (c) => typeLabel(c.type) },
-              { key: 'tax', header: 'Tax', render: (c) => taxLabel(c) },
               {
-                key: 'formula',
-                header: 'Formula',
-                render: (c) =>
-                  c.formula ? (
-                    <Text size="xs" ff="monospace">
-                      {c.formula}
+                key: 'code',
+                header: 'Code',
+                render: (c) => (
+                  <Group gap={6} wrap="nowrap">
+                    <Text size="sm" ff="monospace">
+                      {c.code}
                     </Text>
-                  ) : (
-                    <Text size="xs" c="dimmed">
-                      Amount from assignment or input
-                    </Text>
-                  ),
+                    {c.statutory ? <IconLock size={14} stroke={1.6} color="var(--hj-muted)" aria-label="Statutory" /> : null}
+                  </Group>
+                ),
               },
               {
-                key: 'flags',
-                header: '',
+                key: 'method',
+                header: 'Method',
+                render: (c) =>
+                  c.formula ? (
+                    <div>
+                      <Text size="sm">{methodText(c.method)}</Text>
+                      <Text size="xs" c="dimmed" ff="monospace">
+                        {c.formula}
+                      </Text>
+                    </div>
+                  ) : (
+                    methodText(c.method)
+                  ),
+              },
+              { key: 'tax', header: 'Tax', render: (c) => taxText(c) },
+              { key: 'leave', header: 'Unpaid leave', render: (c) => unpaidLeaveText(c) },
+              { key: 'treatment', header: 'Treatment', render: (c) => treatmentText(c) },
+              { key: 'taxPayment', header: 'Tax payment', render: (c) => taxPaymentText(c) },
+              {
+                key: 'state',
+                header: 'State',
                 render: (c) => (
-                  <Group gap={4} wrap="nowrap">
-                    {c.taxable ? (
-                      <Badge size="sm" variant="light" color="gray">
-                        Taxable
-                      </Badge>
-                    ) : null}
-                    {c.depends_on_payment_days || c.prorate_service ? (
-                      <Badge size="sm" variant="light" color="gray">
-                        {prorationLabel(c)}
-                      </Badge>
-                    ) : null}
+                  <div>
+                    <Text size="sm" c={c.active ? undefined : 'dimmed'}>
+                      {stateText(c)}
+                    </Text>
                     {c.retirement_fund ? (
-                      <Badge size="sm" variant="light" color="gray">
+                      <Text size="xs" c="dimmed">
                         Retirement fund
-                      </Badge>
+                      </Text>
                     ) : null}
-                  </Group>
+                  </div>
                 ),
               },
             ]}
@@ -424,9 +463,25 @@ export default function StructuresPage() {
                 both proration switches below, or refer to a head that is not prorated.
               </Text>
             ) : null}
+            {edit.type === 'earning' && !edit.statutory && !edit.formula ? (
+              <Select
+                label="Paid as"
+                description={
+                  rateBasisValue(edit.rateBasis)
+                    ? `The amount on each salary is the rate; a pay run pays rate × units. ${unitsSource(edit.rateBasis)} A half day counts 0.5.`
+                    : 'The amount on each salary, or a one-time input in a pay run.'
+                }
+                data={RATE_BASES}
+                value={edit.rateBasis ?? 'none'}
+                onChange={(v) => set('rateBasis', v ?? 'none')}
+                allowDeselect={false}
+              />
+            ) : null}
             <TextInput
               label="Condition"
-              description={'Optional. Applies the component only when true, for example regime == "ssf".'}
+              description={
+                'Optional. Applies the component only when true, for example regime == "ssf" or worker_category == "Permanent" (also level and employment_type).'
+              }
               value={String(edit.condition ?? '')}
               onChange={(e) => set('condition', e.currentTarget.value)}
               ff="monospace"

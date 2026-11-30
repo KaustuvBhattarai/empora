@@ -300,6 +300,58 @@ export const payroll = {
   loans: (employeeId) => get('/payroll/loans', { employeeId }),
   createLoan: (b) => post('/payroll/loans', b),
   updateLoan: (id, b) => patch(`/payroll/loans/${id}`, b),
+  /** Rigo's Accounts & Tax of an employee (PS-13); blank flags are null. */
+  accountsTax: (employeeId) => get(`/payroll/employees/${employeeId}/accounts-tax`),
+  saveAccountsTax: (employeeId, b) => put(`/payroll/employees/${employeeId}/accounts-tax`, b),
+  /** Children's education fees (PP-4): entries (Rigo's states), summary with the eligible deduction, children. */
+  educationFees: (params) => get('/payroll/education-fees', params),
+  educationFeeSummary: (fy) => get('/payroll/education-fees/summary', { fy }),
+  educationFeeChildren: (employeeId) => get('/payroll/education-fees/children', { employeeId }),
+  assignEducationFee: (b) => post('/payroll/education-fees', b),
+  updateEducationFee: (id, b) => patch(`/payroll/education-fees/${id}`, b),
+  cancelEducationFee: (id) => del(`/payroll/education-fees/${id}`),
+  myEducationFees: (fy) => get('/me/education-fees', { fy }),
+  submitEducationFee: (b) => post('/me/education-fees', b),
+  cancelMyEducationFee: (id) => del(`/me/education-fees/${id}`),
+  /** Additional SSF (PP-3): SSF contributors with Basic, 11%, additional amount and total; has 'yes' | 'no'. */
+  ssfAdditional: (params) => get('/payroll/ssf-additional', params),
+  setSsfAdditional: (b) => post('/payroll/ssf-additional', b),
+  updateSsfAdditional: (id, b) => patch(`/payroll/ssf-additional/${id}`, b),
+  stopSsfAdditional: (id) => del(`/payroll/ssf-additional/${id}`),
+  ssfAdditionalCsv: (params) => download(`/payroll/ssf-additional.csv${qs(params ?? {})}`, 'additional-ssf.csv'),
+  runReview: (id, params) => get(`/payroll/runs/${id}/payslips`, params),
+  runReviewCsv: (id, params, filename) => download(`/payroll/runs/${id}/payslips${qs({ ...params, format: 'csv' })}`, filename),
+  runCalculation: (id, payslipId) => get(`/payroll/runs/${id}/payslips/${payslipId}/calculation`),
+  inputsGrid: (id, codes) => get(`/payroll/runs/${id}/inputs/grid`, codes ? { codes } : undefined),
+  setInputCells: (id, cells) => put(`/payroll/runs/${id}/inputs/cells`, { cells }),
+  importInputs: (id, file, dryRun) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('dryRun', dryRun ? 'true' : 'false');
+    return post(`/payroll/runs/${id}/inputs/import`, form);
+  },
+  inputsTemplate: (id, codes) => download(`/payroll/runs/${id}/inputs/template${qs({ codes })}`, 'pay-run-inputs.csv'),
+  clearInputHead: (id, code) => del(`/payroll/runs/${id}/inputs${qs({ code })}`),
+  runAbsence: (id, state) => get(`/payroll/runs/${id}/absence`, { state }),
+  runAbsenceDays: (id, employeeId) => get(`/payroll/runs/${id}/absence/${employeeId}`),
+  runOvertime: (id, state) => get(`/payroll/runs/${id}/overtime`, { state }),
+  runSummary: (id) => get(`/payroll/runs/${id}/summary`),
+  runSteps: (id) => get(`/payroll/runs/${id}/steps`),
+  signRunStep: (id, step) => post(`/payroll/runs/${id}/steps/${step}/done`),
+  reopenRunStep: (id, step) => del(`/payroll/runs/${id}/steps/${step}/done`),
+  unpublishRun: (id, reason) => post(`/payroll/runs/${id}/unpublish`, { reason }),
+  /** An add-on's name, note, "Show this add-on in payslip" and tax choice, before lock (PP-15). */
+  updateAddOn: (id, b) => patch(`/payroll/runs/${id}/add-on`, b),
+  childEducation: () => get('/payroll/child-education'),
+  saveChildEducation: (b) => put('/payroll/child-education', b),
+  childEducationEligible: (fy) => get('/payroll/child-education/eligible', fy ? { fy } : {}),
+  runPayslipsMail: (id, params) => get(`/payroll/runs/${id}/payslips/email`, params),
+  emailPayslips: (id, body) => post(`/payroll/runs/${id}/payslips/email`, body),
+  runPayslipsFile: (id, params) => download(`/payroll/runs/${id}/payslips.html${qs(params ?? {})}`, 'payslips.html'),
+  importSsfAdditional: (csv) => post('/payroll/ssf-additional/import', { csv }),
+  /** The signed-in employee's additional SSF and requests; a request starts, changes or stops it (amount 0). */
+  mySsfRequests: () => get('/me/ssf-requests'),
+  requestSsfAdditional: (b) => post('/me/ssf-requests', b),
   periods: () => get('/payroll/periods'),
   /** A projected BS month needs projectedOverride {reason} (audited); without it the server answers 409. */
   createPeriod: (bsYear, bsMonth, projectedOverride) =>
@@ -311,6 +363,8 @@ export const payroll = {
   bonusRun: (b) => post('/payroll/runs/bonus', b),
   run: (id) => get(`/payroll/runs/${id}`),
   preflight: (id) => post(`/payroll/runs/${id}/preflight`),
+  /** The period's pay changes: {approved, pending, changedSinceCalculation} (Rigo's "Pay Change" step). */
+  payEvents: (id) => get(`/payroll/runs/${id}/pay-events`),
   // cutoff: RigoHR's "Check for ABS / UPL till" (AT-4); without it the whole period locks.
   lockAttendance: (id, cutoff) => post(`/payroll/runs/${id}/lock-attendance`, cutoff ? { cutoff } : undefined),
   attendanceGrid: (id, q) => get(`/payroll/runs/${id}/attendance-grid`, q),

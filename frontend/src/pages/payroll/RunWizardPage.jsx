@@ -2,17 +2,15 @@ import { PayrollAttendanceCheck } from '../attendance-tools/PayrollAttendanceChe
 import {
   Alert,
   Anchor,
-  Badge,
   Button,
   Group,
   Modal,
   Paper,
-  ScrollArea,
+  SegmentedControl,
   Select,
   SimpleGrid,
   Stack,
   Stepper,
-  Table,
   Text,
   TextInput,
   Textarea,
@@ -57,6 +55,16 @@ import { StatusBadge, StatusPill } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
 import { payslipsText, runStateText, runStateTone } from '../../lib/payRuns';
 import { paidReference } from '../../lib/payrollReports';
+import { AddOnCard } from '../../components/pay/AddOnCard';
+import { inputValueText, unitsOk, unitsSource, unitsWord } from '../../components/pay/rateHeads';
+import { PayChangesCard } from '../../components/pay/PayChangesCard';
+import { RunReview } from '../../components/pay/RunReview';
+import { RunInputsGrid } from '../../components/pay/RunInputsGrid';
+import { RunAttendanceLists } from '../../components/pay/RunAttendanceLists';
+import { RunSummary } from '../../components/pay/RunSummary';
+import { StepSignOff } from '../../components/pay/StepSignOff';
+import { RunPayslipsCard } from '../../components/pay/RunPayslipsCard';
+import { signOffText, stepsMissing } from '../../components/pay/stepSignOff';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { CalculationErrors } from './CalculationErrors';
@@ -226,6 +234,16 @@ const ACTIONS = {
     call: (id, t) => payApi.reopen(id, t),
     ok: 'Run reopened.',
   },
+  unpublish: {
+    ...REASON,
+    title: 'Unpublish the payslips',
+    message:
+      'Employees stop seeing this run’s payslips at once. Publishing again notifies them once more. The payslips themselves do not change.',
+    confirm: 'Unpublish',
+    color: 'orange',
+    call: (id, t) => payApi.unpublishRun(id, t),
+    ok: 'Payslips unpublished.',
+  },
   cancel: {
     ...REASON,
     title: 'Cancel this run',
@@ -267,6 +285,9 @@ export default function RunWizardPage() {
   const { hasRole } = useAuth();
   const q = useQuery(() => payApi.run(id), [id]);
   const inputs = useQuery(() => payApi.inputs(id), [id]);
+  // Per-step sign-off (PP-22): read again whenever the run or its inputs change, as both can clear sign-offs.
+  const steps = useQuery(() => payApi.runSteps(id), [id, q.data, inputs.data]);
+  const [inputsView, setInputsView] = useState('grid');
   const [step, setStep] = useState(0);
   // The salary sheet opens sorted by the total clicked; the payslip table can show only flagged rows (audit 03 §4.2 #22).
   const [sheetSort, setSheetSort] = useState('n');
@@ -353,11 +374,14 @@ export default function RunWizardPage() {
   const inputsOpen = !locked && INPUT_STATUSES.includes(run.status);
   const compOf = (code) => (comps.data?.components ?? []).find((c) => c.code === code);
   const amountOk = (code, v) => (compOf(code)?.allow_negative ? SIGNED_AMOUNT : AMOUNT).test(v) && Number(v) !== 0;
+  // A rate head (PS-21) takes units (days, hours or units) in place of an amount.
+  const rateOf = (code) => compOf(code)?.rate_basis ?? null;
+  const inOk = (code, v) => (rateOf(code) ? unitsOk(v) : amountOk(code, v));
   const rejection = run.status === 'computed' ? run.params?.rejection : null;
   const header = (
     <PageHeader
       back={{ to: '/payroll', label: 'Pay runs' }}
-      title={bsMonthLabel(period.bs_year, period.bs_month)}
+      title={run.name ? `${run.name}, ${bsMonthLabel(period.bs_year, period.bs_month)}` : bsMonthLabel(period.bs_year, period.bs_month)}
       subtitle={`${RUN_TYPE_LABEL[run.run_type] ?? run.run_type.replace(/_/g, ' ')}, ${fmtAd(period.start_ad)} to ${fmtAd(period.end_ad)} (${period.days} days)`}
       actions={
         <Group gap="xs">
@@ -474,9 +498,16 @@ export default function RunWizardPage() {
   return (
     <Stack gap="lg">
       {header}
+      <AddOnCard run={run} addOn={q.data?.addOn} onChanged={q.reload} />
       {rejection ? (
         <Alert variant="light" color="orange" icon={<IconArrowBackUp {...ICON} />} title="Sent back by the approver">
           {stamp(rejection.at)}: {rejection.reason}
+        </Alert>
+      ) : null}
+
+      {!locked && q.data?.changedSinceCalculation?.length ? (
+        <Alert color="orange" variant="light" title="Pay changed after this run was calculated">
+          <Text size="sm">{`Calculate the run again before locking it: ${q.data.changedSinceCalculation.join('; ')}.`}</Text>
         </Alert>
       ) : null}
 
@@ -564,8 +595,11 @@ export default function RunWizardPage() {
             />
           )}
           {pf?.yearEnd ? <YearEndChecks yearEnd={pf.yearEnd} /> : null}
+          {['regular', 'final_settlement'].includes(run.run_type) ? <PayChangesCard runId={id} refreshKey={pf} /> : null}
+          {['regular', 'final_settlement'].includes(run.run_type) ? <RunAttendanceLists runId={id} refreshKey={pf} /> : null}
           {run.run_type === 'regular' ? <PayrollAttendanceCheck bsYear={period.bs_year} bsMonth={period.bs_month} /> : null}
           <StepNav>
+            <StepSignOff runId={id} step="preflight" steps={steps.data} open={inputsOpen} onChange={steps.setData} />
             {pf && !pf.ok && hasRole('hr') && canCompute ? (
               <Button variant="default" color="orange" leftSection={<IconAlertTriangle {...ICON} />} onClick={() => setOverride(true)}>
                 Calculate anyway
@@ -619,79 +653,106 @@ export default function RunWizardPage() {
               q.reload();
             }}
           />
-          <DataTable
-            rows={inputs.data?.inputs ?? []}
-            rowKey={(i) => i.id}
-            loading={inputs.loading}
-            emptyTitle="No one-time inputs"
-            emptyHint="Nothing extra this month. Add an earning or deduction if someone needs one, or continue."
-            columns={[
-              {
-                key: 'emp_code',
-                header: 'Employee code',
-                render: (i) => (
-                  <Text size="sm" fw={500}>
-                    {i.emp_code}
-                  </Text>
-                ),
-              },
-              { key: 'component_code', header: 'Component' },
-              { key: 'amount', header: 'Amount', align: 'right', render: (i) => <span className="num">{fmtMoney(i.amount)}</span> },
-              {
-                key: 'added_by',
-                header: 'Added by',
-                render: (i) => (
-                  <Text size="sm" c="dimmed">
-                    {i.added_by ?? ''}
-                  </Text>
-                ),
-              },
-              {
-                key: 'note',
-                header: 'Note',
-                render: (i) => (
-                  <Text size="sm" c="dimmed">
-                    {i.note ?? ''}
-                  </Text>
-                ),
-              },
-              ...(inputsOpen
-                ? [
-                    {
-                      key: 'act',
-                      header: '',
-                      align: 'right',
-                      render: (i) => (
-                        <Group gap={4} justify="flex-end" wrap="nowrap">
-                          <Button
-                            size="compact-xs"
-                            variant="subtle"
-                            leftSection={<IconPencil size={14} stroke={1.6} />}
-                            onClick={() => {
-                              setEditing(i);
-                              setEditAmt(String(i.amount));
-                              setEditNote(i.note ?? '');
-                            }}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            size="compact-xs"
-                            variant="subtle"
-                            color="red"
-                            leftSection={<IconTrash size={14} stroke={1.6} />}
-                            onClick={() => setRemoving(i)}
-                          >
-                            Remove
-                          </Button>
-                        </Group>
-                      ),
-                    },
-                  ]
-                : []),
+          <SegmentedControl
+            w="fit-content"
+            value={inputsView}
+            onChange={setInputsView}
+            data={[
+              { value: 'grid', label: 'By head' },
+              { value: 'list', label: 'One by one' },
             ]}
           />
+          {inputsView === 'grid' ? (
+            <RunInputsGrid
+              runId={id}
+              open={inputsOpen}
+              onChanged={() => {
+                inputs.reload();
+                q.reload();
+              }}
+            />
+          ) : (
+            <DataTable
+              rows={inputs.data?.inputs ?? []}
+              rowKey={(i) => i.id}
+              loading={inputs.loading}
+              emptyTitle="No one-time inputs"
+              emptyHint="Nothing extra this month. Add an earning or deduction if someone needs one, or continue."
+              columns={[
+                {
+                  key: 'emp_code',
+                  header: 'Employee code',
+                  render: (i) => (
+                    <Text size="sm" fw={500}>
+                      {i.emp_code}
+                    </Text>
+                  ),
+                },
+                { key: 'component_code', header: 'Component' },
+                {
+                  key: 'amount',
+                  header: 'Amount',
+                  align: 'right',
+                  render: (i) => <span className="num">{inputValueText(i, rateOf(i.component_code), fmtMoney)}</span>,
+                },
+                {
+                  key: 'added_by',
+                  header: 'Added by',
+                  render: (i) => (
+                    <Text size="sm" c="dimmed">
+                      {i.added_by ?? ''}
+                    </Text>
+                  ),
+                },
+                {
+                  key: 'note',
+                  header: 'Note',
+                  render: (i) => (
+                    <Text size="sm" c="dimmed">
+                      {i.note ?? ''}
+                    </Text>
+                  ),
+                },
+                ...(inputsOpen
+                  ? [
+                      {
+                        key: 'act',
+                        header: '',
+                        align: 'right',
+                        render: (i) => (
+                          <Group gap={4} justify="flex-end" wrap="nowrap">
+                            <Button
+                              size="compact-xs"
+                              variant="subtle"
+                              hidden={i.units != null}
+                              leftSection={<IconPencil size={14} stroke={1.6} />}
+                              onClick={() => {
+                                setEditing(i);
+                                setEditAmt(String(i.amount));
+                                setEditNote(i.note ?? '');
+                              }}
+                            >
+                              Edit
+                            </Button>
+                            <Button
+                              size="compact-xs"
+                              variant="subtle"
+                              color="red"
+                              leftSection={<IconTrash size={14} stroke={1.6} />}
+                              onClick={() => setRemoving(i)}
+                            >
+                              Remove
+                            </Button>
+                          </Group>
+                        ),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          )}
           <StepNav onBack={() => setStep(0)}>
+            <StepSignOff runId={id} step="inputs" steps={steps.data} open={inputsOpen} onChange={steps.setData} />
             <Button onClick={() => setStep(2)}>Continue to review</Button>
           </StepNav>
         </Stack>
@@ -770,108 +831,7 @@ export default function RunWizardPage() {
               hint="Payslips appear here after you calculate."
             />
           ) : (
-            <Paper withBorder style={{ overflow: 'hidden' }}>
-              <ScrollArea.Autosize mah="70vh" type="auto">
-                <Table stickyHeader miw={820}>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>Employee</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>Paid days</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>Unpaid days</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>Gross</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>TDS</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>Net</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>vs last run</Table.Th>
-                      <Table.Th>Flags</Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {slips
-                      .filter((x) => !flaggedOnly || (x.flags?.length ?? 0) > 0)
-                      .map((s) => {
-                        const flagged = (s.flags?.length ?? 0) > 0;
-                        const v = varianceRows.find((x) => x.employeeId === s.employee_id);
-                        let delta;
-                        if (!v || v.previousNet === null)
-                          delta = (
-                            <Text size="xs" c="dimmed">
-                              New
-                            </Text>
-                          );
-                        else {
-                          const d = Number(v.net) - Number(v.previousNet);
-                          const p = Number(v.previousNet) ? Math.round((d / Number(v.previousNet)) * 100) : 0;
-                          delta = (
-                            <Text size="xs" className="num" c={Math.abs(p) > 10 ? 'orange' : 'dimmed'}>
-                              {d >= 0 ? '+' : '−'}
-                              {Math.abs(p)}%
-                            </Text>
-                          );
-                        }
-                        return (
-                          <Table.Tr
-                            key={s.id}
-                            onClick={() => window.open(`/me/payslips/${s.id}`, '_blank')}
-                            style={{ cursor: 'pointer', background: flagged ? 'var(--mantine-color-yellow-light)' : undefined }}
-                          >
-                            <Table.Td>
-                              <Text size="sm" fw={500}>
-                                {s.name_en}
-                              </Text>
-                              <Text size="xs" c="dimmed">
-                                {s.emp_code}
-                              </Text>
-                            </Table.Td>
-                            <Table.Td ta="right" className="num">
-                              {s.paid_days}
-                            </Table.Td>
-                            <Table.Td ta="right" className="num">
-                              {s.lop_days}
-                            </Table.Td>
-                            <Table.Td ta="right" className="num">
-                              {fmtMoney(s.gross, { currency: false })}
-                            </Table.Td>
-                            <Table.Td ta="right" className="num">
-                              {fmtMoney(s.tds, { currency: false })}
-                            </Table.Td>
-                            <Table.Td ta="right" className="num" fw={600}>
-                              {fmtMoney(s.net, { currency: false })}
-                            </Table.Td>
-                            <Table.Td ta="right">{delta}</Table.Td>
-                            <Table.Td>
-                              <Group gap={4}>
-                                {(s.flags ?? []).map((f) => (
-                                  <Badge key={f} size="sm" variant="light" color="orange">
-                                    {f}
-                                  </Badge>
-                                ))}
-                              </Group>
-                            </Table.Td>
-                          </Table.Tr>
-                        );
-                      })}
-                  </Table.Tbody>
-                  <Table.Tfoot style={{ borderTop: '1px solid var(--hj-line)' }}>
-                    <Table.Tr>
-                      <Table.Th>Total ({headcount})</Table.Th>
-                      <Table.Th />
-                      <Table.Th />
-                      <Table.Th ta="right" className="num">
-                        {fmtMoney(totalGross, { currency: false })}
-                      </Table.Th>
-                      <Table.Th ta="right" className="num">
-                        {fmtMoney(totalTds, { currency: false })}
-                      </Table.Th>
-                      <Table.Th ta="right" className="num">
-                        {fmtMoney(totalNet, { currency: false })}
-                      </Table.Th>
-                      <Table.Th />
-                      <Table.Th />
-                    </Table.Tr>
-                  </Table.Tfoot>
-                </Table>
-              </ScrollArea.Autosize>
-            </Paper>
+            <RunReview runId={id} varianceRows={varianceRows} flaggedOnly={flaggedOnly} />
           )}
           {run.computed_at ? (
             <RunTaxPanel
@@ -899,7 +859,18 @@ export default function RunWizardPage() {
             minRows={2}
             readOnly={run.status !== 'computed'}
           />
+          {run.status === 'computed' && stepsMissing(steps.data).length ? (
+            <Text size="sm" c="dimmed">{`Before marking the run reviewed, sign off: ${stepsMissing(steps.data).join(', ')}.`}</Text>
+          ) : null}
           <StepNav onBack={() => setStep(1)}>
+            <StepSignOff
+              runId={id}
+              step="review"
+              steps={steps.data}
+              open={inputsOpen}
+              disabled={!run.computed_at}
+              onChange={steps.setData}
+            />
             {run.computed_at ? (
               <Button variant="default" onClick={() => setStep(4)}>
                 Preview salary sheet
@@ -921,6 +892,12 @@ export default function RunWizardPage() {
           <SectionTitle hint="HR signs off the totals, then locks the run. Locking freezes the payslips and makes attendance for the period read-only; later corrections go in a supplementary run.">
             Approve and lock
           </SectionTitle>
+          {run.computed_at ? <RunSummary runId={id} refreshKey={run.computed_at} /> : null}
+          {steps.data?.steps?.review ? (
+            <Text size="sm" c="dimmed">
+              {`Calculate & review: ${signOffText(steps.data.steps.review)}`}
+            </Text>
+          ) : null}
           <StatStrip stats={summary} />
           {run.preflight?.yearEnd ? <YearEndChecks yearEnd={run.preflight.yearEnd} /> : null}
           {run.approved_at ? (
@@ -1026,6 +1003,11 @@ export default function RunWizardPage() {
                 >
                   Voucher
                 </Button>
+                {published ? (
+                  <Button variant="default" color="orange" onClick={() => setAction('unpublish')}>
+                    Unpublish
+                  </Button>
+                ) : null}
                 <Button
                   leftSection={<IconSend {...ICON} />}
                   disabled={!locked || published}
@@ -1037,6 +1019,7 @@ export default function RunWizardPage() {
               </Group>
             </Group>
           </Paper>
+          <RunPayslipsCard runId={id} locked={locked} published={published} />
           {locked ? (
             <Paper withBorder p="md">
               <Stack>
@@ -1143,9 +1126,13 @@ export default function RunWizardPage() {
           />
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <TextInput
-              label="Amount (NPR)"
+              label={rateOf(inCode) ? `${unitsWord(rateOf(inCode))[0].toUpperCase()}${unitsWord(rateOf(inCode)).slice(1)}` : 'Amount (NPR)'}
               description={
-                compOf(inCode)?.allow_negative ? 'Up to 2 decimals. A negative amount recovers an overpayment.' : 'Up to 2 decimals.'
+                rateOf(inCode)
+                  ? `Paid at the rate on the salary. ${unitsSource(rateOf(inCode))}`
+                  : compOf(inCode)?.allow_negative
+                    ? 'Up to 2 decimals. A negative amount recovers an overpayment.'
+                    : 'Up to 2 decimals.'
               }
               value={inAmt}
               onChange={(e) => setInAmt(e.currentTarget.value)}
@@ -1173,12 +1160,17 @@ export default function RunWizardPage() {
               Cancel
             </Button>
             <Button
-              disabled={!inEmp || !amountOk(inCode, inAmt) || (allowed && !allowed.has(inCode))}
+              disabled={!inEmp || !inOk(inCode, inAmt) || (allowed && !allowed.has(inCode))}
               onClick={async () => {
                 setRefused([]);
                 try {
                   await payApi.addInputs(id, [
-                    { employeeId: inEmp, componentCode: inCode, amount: inAmt, ...(inNote ? { note: inNote } : {}) },
+                    {
+                      employeeId: inEmp,
+                      componentCode: inCode,
+                      ...(rateOf(inCode) ? { units: inAmt.trim() } : { amount: inAmt }),
+                      ...(inNote ? { note: inNote } : {}),
+                    },
                   ]);
                   setAddInput(false);
                   setInAmt('');

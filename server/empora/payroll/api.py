@@ -102,7 +102,7 @@ def rule_approve(request, id):
 def components(request):
     if request.method == 'POST':
         return _created(services.create_component(request.user, _body(request)))
-    return Response(services.list_components(request.user))
+    return Response(services.list_components(request.user, _query(request)))
 
 
 @extend_schema(request=s.ComponentPatchIn, responses=dict)
@@ -276,6 +276,15 @@ def period_next(request):
     return Response(services.next_period(request.user))
 
 
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_pay_events(request, id):
+    # The period's pay changes, Approved and Pending (PP-1).
+    return Response(services.run_pay_events(request.user, id))
+
+
 @extend_schema(methods=['POST'], request=s.RunIn, responses={201: dict})
 @extend_schema(methods=['GET'], responses=dict, operation_id='api_v1_payroll_runs_list')
 @api_view(['GET', 'POST'])
@@ -397,14 +406,17 @@ def run_missing_days(request, id):
 
 
 @extend_schema(methods=['POST'], request=s.InputsIn, responses={201: dict})
-@extend_schema(methods=['GET'], responses=dict)
-@api_view(['GET', 'POST'])
+@extend_schema(methods=['GET', 'DELETE'], responses=dict)
+@api_view(['GET', 'POST', 'DELETE'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
 @parser_classes(JSON)
 def run_inputs(request, id):
     if request.method == 'POST':
         return _created(services.add_inputs(request.user, id, _body(request)))
+    if request.method == 'DELETE':       # ?code=: every input on one head (PP-8, Rigo's Delete Adjustments)
+        from .input_grid import clear_head
+        return Response(clear_head(request.user, id, str(_query(request).get('code') or '').upper()))
     return Response(services.list_inputs(request.user, id))
 
 

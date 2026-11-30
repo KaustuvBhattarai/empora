@@ -34,6 +34,8 @@ STATUTORY_PHASE = frozenset({'SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', '
 # Built-in earnings that HR may also pay or correct with a one-time input (added to the computed amount).
 ONE_TIME_BUILTIN = frozenset({'OT', 'FESTIVAL', 'LEAVE_ENCASH'})
 RETIREMENT_CODES = ('SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT')
+# What a rate head's units are (PS-21).
+RATE_UNIT = {'unit': 'units', 'day': 'days', 'hour': 'h'}
 
 
 class PayrollError(Exception):
@@ -271,6 +273,9 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         'months_in_service': D(nullish(months_of_service, 12)), 'is_female': employee['gender'] == 'female',
         'regime': employee['regime'], 'bs_month': D(period['bsMonth']), 'fiscal_year': D(period['fiscalYearStart']),
         'wage_rate': wage_rate, 'wage_units': wage_units,
+        # Eligible statuses (PS-16): a condition may test the worker category, the level and the employment type.
+        'worker_category': employee.get('workerCategory') or '', 'level': employee.get('level') or '',
+        'employment_type': employee.get('employmentType') or '',
     }
 
     def set_var(code: str, v: Decimal) -> None:
@@ -442,6 +447,8 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             **({'medicalCreditOpening': D(declaration['medicalCreditOpening'])} if 'medicalCreditOpening' in declaration else {}),
             'donation': D(nullish(declaration.get('donation'), 0)), 'monthIndexInFy': period['monthIndexInFy'],
             **({'donationUncapped': D(declaration['donationUncapped'])} if 'donationUncapped' in declaration else {}),
+            'housingPremium': D(nullish(declaration.get('housingPremium'), 0)),
+            'educationFee': D(nullish(declaration.get('educationFee'), 0)),
             'deductFullTaxNow': js_truthy(extras.get('deductFullTaxNow')),
             'isFinalSettlement': js_truthy(extras.get('isFinalSettlement')),
             'sstExemption': rules.get('tax.sst_exemptions'), **service,
@@ -610,6 +617,13 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         if code in ('TDS', 'SST'):
             if tax is None:
                 tax = tax_of_month()
+            if extras.get('addOnTaxRecovery') == 'defer':
+                # An add-on whose tax is recovered in later months (PP-15; a service input): nothing is withheld now.
+                # Its pay enters the year-to-date, so the following regular runs withhold its tax with the rest.
+                if code == 'TDS':
+                    explain.append({'code': 'TDS', 'text': f"no tax withheld on this payment: its tax ({tax.get('onPaymentTax', '0.00')}) "
+                                                           'is recovered in later months'})
+                return None
             if code == 'SST':
                 if 'sstThisMonth' not in tax or D(tax['sstThisMonth']).is_zero():
                     return None
@@ -636,6 +650,8 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                         f"fixed flat tax rate {js_str(D(tax['flatTaxRate']) * 100)}% of this month's taxable pay "
                         f"{tax['monthTaxable']} = {_fx(amt)} (employee record)")
             text = (f"annual tax {tax['annualTax']} on projected taxable {tax['taxableAfterDeductions']} "
+                    + (f"(after an education fee deduction of {tax['educationFeeDeduction']}) "
+                       if D(tax.get('educationFeeDeduction') or 0) > 0 else '') +
                     f"(FY {fy}/{str(fy + 1)[-2:]}), less YTD TDS {tax['ytdTdsPaid']}, over {tax['remainingMonths']} "
                     f'month(s) (Income Tax Act Sec 87)')
             if 'onPaymentTax' in tax:
@@ -715,6 +731,18 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                     amounts[code] = ZERO
                     continue
                 amount, basis, text = b
+            elif c.get('rateBasis'):
+                # A rate head (PS-21): the salary amount is the rate; units from run inputs, else from attendance.
+                rate = base(code)
+                given = [D(i['units']) for i in input['inputs'] if i['code'] == code and i.get('units') is not None]
+                units = dsum(given) if given else D((input.get('rateUnits') or {}).get(code) or 0)
+                iv = inputs_for(code)
+                amount = rate * units + iv
+                word = RATE_UNIT[c['rateBasis']]
+                basis = {'rateBasis': c['rateBasis'], 'rate': _fx(rate), 'units': _fx(units), 'unitsFrom': 'inputs' if given
+                         else 'attendance', 'inputs': _fx(iv)}
+                text = (f'{_fx(units)} {word} × rate {_fx(rate)} = {_fx(paisa(rate * units))}'
+                        + ('' if iv.is_zero() else f' + one-time {_fx(iv)}'))
             elif code == 'BASIC' and wage:
                 iv = inputs_for(code)
                 amount = wage_rate * wage_units + iv
@@ -732,7 +760,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             if (c.get('taxTreatment') == 'one_time' and code not in ONE_OFF and c['type'] == 'earning' and c['taxable']
                     and text):
                 text = f'{text} (one-time: not projected over the remaining months for tax)'
-            from_wage = bool(wage) and code == 'BASIC' and not js_truthy(c.get('formula'))
+            from_wage = (bool(wage) and code == 'BASIC' and not js_truthy(c.get('formula'))) or bool(c.get('rateBasis'))
             hf = head_fraction(c)
             if hf is not None and hf[1] != 'paid' and not hf[0] == 1 and not from_wage:
                 before = amount

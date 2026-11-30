@@ -38,6 +38,11 @@ const HeldPayPage = lazy(() => import('./payroll/compliance/HeldPayPage'));
 const PayrollOverviewPage = lazy(() => import('./payroll/PayrollOverviewPage'));
 const PayChangesPage = lazy(() => import('./payroll/PayChangesPage'));
 const BankTransfersPage = lazy(() => import('./payroll/compliance/BankTransfersPage'));
+const AdditionalSsfPage = lazy(() => import('./payroll/AdditionalSsfPage'));
+const EducationFeesPage = lazy(() => import('./payroll/EducationFeesPage'));
+const ChildEducationPage = lazy(() => import('./payroll/ChildEducationPage'));
+const PayMatrixPage = lazy(() => import('./payroll/PayMatrixPage'));
+const ProjectPayPage = lazy(() => import('./payroll/ProjectPayPage'));
 const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
 const SalaryAttendancePage = lazy(() => import('./payroll/SalaryAttendancePage'));
 const LeaveTimeDashboardPage = lazy(() => import('./attendance/LeaveTimeDashboardPage'));
@@ -225,6 +230,11 @@ export function PayrollHub() {
         { path: '/payroll/optimum-cit', element: <OptimumCitPage /> },
         { path: '/payroll/held-pay', element: <HeldPayPage /> },
         { path: '/payroll/bank-transfers', element: <BankTransfersPage /> },
+        { path: '/payroll/ssf-additional', element: <AdditionalSsfPage /> },
+        { path: '/payroll/education-fees', element: <EducationFeesPage /> },
+        { path: '/payroll/child-education', element: <ChildEducationPage /> },
+        { path: '/payroll/pay-matrix', element: <PayMatrixPage /> },
+        { path: '/payroll/project-pay', element: <ProjectPayPage /> },
         { path: '/payroll/no-shift', element: <NoShiftReportPage /> },
         { path: '/payroll/salary-attendance', element: <SalaryAttendancePage /> },
         { path: '/payroll/opening-balances', element: <OpeningBalancesPage /> },

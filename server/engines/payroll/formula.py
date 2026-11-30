@@ -439,7 +439,7 @@ def formula_references(src: str) -> dict[str, None]:
 # Built-in variables every formula may use (plan §11.2).
 BUILTIN_VARS = (
     'days_in_bs_month', 'paid_days', 'lop_days', 'hourly_divisor', 'ot_hours', 'months_in_service', 'is_female',
-    'regime', 'bs_month', 'fiscal_year',
+    'regime', 'bs_month', 'fiscal_year', 'worker_category', 'level', 'employment_type',
 )
 
 

@@ -218,6 +218,14 @@ def test_a_run_pays_the_allowances_keeps_the_placement_and_totals_cost_centres(p
     assert plant['headcount'] == 1 and plant['allowances'] == '3375.00' and plant['gross'] == s['payslip']['gross']
     assert Decimal(plant['labourCost']) == Decimal(plant['gross']) + Decimal(plant['employerContributions'])
     assert totals['total']['headcount'] == 2
+    # A company that shows the employer's SSF inside gross, as Rigo does (PS-12): the totals follow the payslip's gross;
+    # labour cost is unchanged.
+    set_policy(pay['demo']['company_id'], ssfPresentation='in_gross')
+    shown = get(hr, f"/payslips/{s['payslip']['id']}").body
+    plant_in = {r['costCentre']: r for r in wf(hr, 'get', f'cost-centre-totals?runId={run_id}').json()['costCentres']}['PLANT-1 Plant one']
+    assert plant_in['gross'] == shown['payslip']['gross'] and Decimal(plant_in['gross']) > Decimal(plant['gross'])
+    assert plant_in['labourCost'] == plant['labourCost'] and plant_in['net'] == plant['net']
+    set_policy(pay['demo']['company_id'], ssfPresentation='employer_outside')
     # A rule that paid someone is ended, not deleted.
     rid = next(r['id'] for r in wf(hr, 'get', 'allowance-rules').json()['rules'] if r['code'] == 'NIGHT_ALW')
     assert wf(hr, 'delete', f'allowance-rules/{rid}').status_code == 409

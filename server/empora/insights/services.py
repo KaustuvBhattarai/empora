@@ -427,10 +427,17 @@ def compute_insights(f: dict) -> dict:
                 .annotate(days=Sum('delta_days'))}
 
     slips = _final_payslips(c, people, months)
+    # Gross as the payslips show it: with the employer's SSF inside gross (and out of employer contributions) where the
+    # company shows it so (PS-12); total cost is the same either way.
+    from empora.payroll import ssf_presentation
+    shown = ssf_presentation.in_gross(c)
     cost_by = {f"{r['run__period__bs_year']}-{r['run__period__bs_month']:02d}": r for r in
                slips.order_by().values('run__period__bs_year', 'run__period__bs_month')
                .annotate(gross=Sum('gross'), employer=Sum('employer_statutory'), net=Sum('net'), tds=Sum('tds'),
-                         people=Count('employee_id', distinct=True))}
+                         people=Count('employee_id', distinct=True),
+                         **({'er': Sum(ssf_presentation.er_expr(c))} if shown else {}))}
+    for r in cost_by.values():
+        ssf_presentation.shift(r, r.pop('er', None), employer='employer')
     cost = []
     for m in months:
         r = cost_by.get(m['key'])

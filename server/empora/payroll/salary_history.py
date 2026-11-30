@@ -107,7 +107,8 @@ def write_assignment(b: dict, actor_id: str, extra_audit: dict | None = None) ->
     SalaryAssignment.objects.create(employee_id=employee_id, structure_version_id=b['structureVersionId'],
                                     valid=DateRange(start, None), base_amounts=b['baseAmounts'], created_by_id=actor_id,
                                     wage_basis=basis, wage_rate=rate, reason_code=b.get('reasonCode') or None,
-                                    note=(b.get('note') or '').strip() or None, disabled_codes=list(b.get('disabledCodes') or []))
+                                    note=(b.get('note') or '').strip() or None, disabled_codes=list(b.get('disabledCodes') or []),
+                                    matrix_codes=b.get('matrixCodes') or [])
     (SalaryStructureVersion.objects.filter(pk=b['structureVersionId'])
      .update(frozen_at=Coalesce(F('frozen_at'), Now())))
     replaced = [{'change': h.change, 'from': _iso(h.valid.lower), 'to': _last_day(h.valid),

@@ -21,7 +21,7 @@ ALTER TABLE public.salary_component DROP COLUMN tax_on_payment, DROP COLUMN tax_
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('empora', '0048_employee_tax_mode'),
+        ('empora', '0104_payslip_mail'),
     ]
 
     operations = [

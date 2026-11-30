@@ -3,6 +3,9 @@ from django.urls import path
 from . import api as a
 from . import api_ledger as g
 from . import api_pay as y
+from . import api_extras as x
+from . import api_run as r
+from . import api_setup as st
 
 P = 'api/v1/payroll/'
 
@@ -69,6 +72,7 @@ urlpatterns = [
     path(P + 'runs/bonus', a.bonus_run, name='api_bonus_run'),
     path(P + 'runs/<str:id>', a.run, name='api_run'),
     path(P + 'runs/<str:id>/preflight', a.run_preflight, name='api_run_preflight'),
+    path(P + 'runs/<str:id>/pay-events', a.run_pay_events, name='api_run_pay_events'),
     path(P + 'runs/<str:id>/lock-attendance', a.run_lock_attendance, name='api_run_lock_attendance'),
     path(P + 'runs/<str:id>/attendance-grid', a.run_attendance_grid, name='api_run_attendance_grid'),
     path(P + 'runs/<str:id>/attendance/<str:employee_id>/reopen', a.run_reopen_attendance, name='api_run_reopen_attendance'),
@@ -78,12 +82,20 @@ urlpatterns = [
     path(P + 'runs/<str:id>/input-heads', a.run_input_heads, name='api_run_input_heads'),
     path(P + 'runs/<str:id>/tax', a.run_tax, name='api_run_tax'),
     path(P + 'runs/<str:id>/tax-adjustments', a.run_tax_adjustments, name='api_run_tax_adjustments'),
+    path(P + 'runs/<str:id>/inputs/grid', r.run_inputs_grid, name='api_run_inputs_grid'),
+    path(P + 'runs/<str:id>/inputs/cells', r.run_inputs_cells, name='api_run_inputs_cells'),
+    path(P + 'runs/<str:id>/inputs/import', r.run_inputs_import, name='api_run_inputs_import'),
+    path(P + 'runs/<str:id>/inputs/template', r.run_inputs_template, name='api_run_inputs_template'),
     path(P + 'runs/<str:id>/inputs/<str:input_id>', a.run_input, name='api_run_input'),
     path(P + 'runs/<str:id>/compute', a.run_compute, name='api_run_compute'),
     path(P + 'runs/<str:id>/review', a.run_review, name='api_run_review'),
     path(P + 'runs/<str:id>/approve', a.run_approve, name='api_run_approve'),
     path(P + 'runs/<str:id>/lock', a.run_lock, name='api_run_lock'),
     path(P + 'runs/<str:id>/publish', a.run_publish, name='api_run_publish'),
+    path(P + 'runs/<str:id>/unpublish', r.run_unpublish, name='api_run_unpublish'),
+    path(P + 'runs/<str:id>/add-on', r.run_add_on, name='api_run_add_on'),
+    path(P + 'runs/<str:id>/payslips.html', r.run_payslips_file, name='api_run_payslips_file'),
+    path(P + 'runs/<str:id>/payslips/email', r.run_payslips_email, name='api_run_payslips_email'),
     path(P + 'runs/<str:id>/reject', a.run_reject, name='api_run_reject'),
     path(P + 'runs/<str:id>/reopen', a.run_reopen, name='api_run_reopen'),
     path(P + 'runs/<str:id>/cancel', a.run_cancel, name='api_run_cancel'),
@@ -97,6 +109,14 @@ urlpatterns = [
     path(P + 'runs/<str:id>/bank-files', a.run_bank_files, name='api_run_bank_files'),
     path(P + 'bank-files', a.bank_files, name='api_bank_files'),
     path(P + 'bank-files/<str:id>', a.bank_file, name='api_bank_file'),
+    path(P + 'runs/<str:id>/payslips', r.run_review, name='api_run_review'),
+    path(P + 'runs/<str:id>/absence', r.run_absence, name='api_run_absence'),
+    path(P + 'runs/<str:id>/absence/<str:employee_id>', r.run_absence_days, name='api_run_absence_days'),
+    path(P + 'runs/<str:id>/overtime', r.run_overtime, name='api_run_overtime'),
+    path(P + 'runs/<str:id>/summary', r.run_summary_view, name='api_run_summary'),
+    path(P + 'runs/<str:id>/steps', r.run_steps_view, name='api_run_steps'),
+    path(P + 'runs/<str:id>/steps/<str:step>/done', r.run_step_done, name='api_run_step_done'),
+    path(P + 'runs/<str:id>/payslips/<str:payslip_id>/calculation', r.run_calculation, name='api_run_calculation'),
     path(P + 'payslips', a.payslips, name='api_payslips'),
     path(P + 'payslips/<str:id>', a.payslip, name='api_payslip'),
     path(P + 'payslips/<str:id>/html', a.payslip_html, name='api_payslip_html'),
@@ -151,4 +171,24 @@ urlpatterns = [
     path(P + 'reports/backdated-changes', a.report_backdated_changes, name='api_report_backdated_changes'),
     path(P + 'reports/journal', g.report_journal, name='api_report_journal'),
     path(P + 'compliance/years', a.compliance_years, name='api_compliance_years'),
+    # Additional SSF (PP-3): HR's list and edits, and the employee's own requests.
+    path(P + 'ssf-additional', x.ssf_additional_root, name='api_ssf_additional'),
+    path(P + 'ssf-additional.csv', x.ssf_additional_csv, name='api_ssf_additional_csv'),
+    path(P + 'ssf-additional/import', x.ssf_additional_import, name='api_ssf_additional_import'),
+    path(P + 'ssf-additional/<str:id>', x.ssf_additional_item, name='api_ssf_additional_item'),
+    path('api/v1/me/ssf-requests', x.my_ssf_requests, name='api_my_ssf_requests'),
+    # Accounts & Tax of an employee (PS-13).
+    path(P + 'employees/<str:id>/accounts-tax', x.accounts_tax, name='api_accounts_tax'),
+    # Children's education fees (PP-4).
+    path(P + 'child-education', st.child_education_rule, name='api_child_education'),
+    path(P + 'child-education/eligible', st.child_education_eligible, name='api_child_education_eligible'),
+    path(P + 'pay-matrix', st.pay_matrix_root, name='api_pay_matrix'),
+    path(P + 'project-allocations', st.project_allocations, name='api_project_allocations'),
+    path(P + 'reports/project-pay', st.project_pay_report, name='api_project_pay_report'),
+    path(P + 'education-fees', x.education_fees_root, name='api_education_fees'),
+    path(P + 'education-fees/summary', x.education_fees_summary, name='api_education_fees_summary'),
+    path(P + 'education-fees/children', x.education_fee_children, name='api_education_fee_children'),
+    path(P + 'education-fees/<str:id>', x.education_fee_item, name='api_education_fee_item'),
+    path('api/v1/me/education-fees', x.my_education_fees, name='api_my_education_fees'),
+    path('api/v1/me/education-fees/<str:id>', x.my_education_fee_item, name='api_my_education_fee_item'),
 ]

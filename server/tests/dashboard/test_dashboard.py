@@ -196,6 +196,22 @@ def test_workforce_counts_people_movements_requests_and_job_status_as_rigos_hr_d
     assert isinstance(date.fromisoformat(t), date)
 
 
+def test_pending_additional_ssf_and_education_fee_are_counted_by_type(demo, hr):
+    # Rigo's dashboard counts pending "Additional SSF Change" and "Children Education Fee" requests (PP-3, PP-4).
+    import uuid
+
+    from django.db import transaction
+
+    from empora.workflow.service import start_workflow
+    with transaction.atomic():
+        for kind in ('ssf_additional', 'education_fee', 'education_fee'):
+            start_workflow(company_id=demo['company_id'], object_type=kind, object_id=str(uuid.uuid4()), employee_id=demo['sita'],
+                           title='Request', body='Waiting')
+    rows = {r['key']: r for r in dash.executive(hr.user, dash.npt_today().isoformat())['workforce']['requests']}
+    assert rows['additionalSsf']['count'] == 1 and rows['additionalSsf']['label'] == 'Additional SSF change'
+    assert rows['educationFee']['count'] == 2 and rows['educationFee']['label'] == 'Children education fee'
+
+
 def test_workforce_job_status_puts_people_on_probation_first(demo, hr):
     from datetime import timedelta
     today = dash.npt_today()

@@ -40,6 +40,7 @@ import { LeaveRings } from '../../components/profile/LeaveRings';
 import { LeaveBalanceActions } from '../../components/leave/LeaveBalanceActions';
 import { ProfileHero, ProfileHeroSkeleton, useRecordCrumbs } from '../../components/profile/ProfileHero';
 import { ProfilePhoto } from '../../components/profile/ProfilePhoto';
+import { AccountsTaxCard } from '../../components/pay/AccountsTaxCard';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const EMPLOYMENT = { regular: 'Regular', work_based: 'Work-based', time_based: 'Time-based', casual: 'Casual', part_time: 'Part-time' };
@@ -443,6 +444,7 @@ export default function EmployeeDetailPage() {
 
         <Tabs.Panel value="pay" pt="lg">
           <Stack gap="md">
+            {canOpen('/payroll/assignments') ? <AccountsTaxCard employeeId={id} /> : null}
             <Group gap="xs">
               {canOpen('/payroll/assignments') ? (
                 <Button component={Link} to={`/payroll/assignments?employeeId=${id}`} variant="default">

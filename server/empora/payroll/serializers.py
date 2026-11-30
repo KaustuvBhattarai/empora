@@ -5,6 +5,7 @@ same shape; `empora.core.validation.validate` reports problems in the TS issue l
 """
 from __future__ import annotations
 
+from decimal import Decimal
 from urllib.parse import urlsplit
 import re
 
@@ -17,13 +18,16 @@ from empora.db.models import PayrollHold, PayrollOpeningBalance, PayrollRun, Sal
 CODE_RE = r'^[A-Z][A-Z0-9_]{1,30}$'
 RUN_TYPES = tuple(t for t in PayrollRun.RunType.values if t != PayrollRun.RunType.BONUS)   # bonus runs have their own route
 COMPONENT_TYPES = tuple(SalaryComponent.Type.values)
+RATE_BASES = ('unit', 'day', 'hour')
 ROUNDINGS = tuple(SalaryComponent.Rounding.values)
 TAX_TREATMENTS = ('regular', 'one_time')
-TAX_RECOVERIES = ('distribute', 'full')
+# Rigo's add-on "Additional tax recovery": distribute now and over the remaining months, in full now, or (PP-15) none
+# now, the following regular runs recovering it.
+TAX_RECOVERIES = ('distribute', 'full', 'defer')
 HOLD_FILTERS = (*PayrollHold.Status.values, 'open')
 RELEASE_MODES = tuple(PayrollHold.ReleaseMode.values)
 OPENING_SOURCES = tuple(PayrollOpeningBalance.Source.values)
-DECL_FIELDS = ('lifePremium', 'healthPremium', 'citMonthly', 'medicalCost', 'otherRetirementAnnual', 'donation')
+DECL_FIELDS = ('lifePremium', 'healthPremium', 'citMonthly', 'medicalCost', 'otherRetirementAnnual', 'donation', 'housingPremium')
 OPENING_REFINE = 'taxable income cannot be more than gross plus the employer contribution'
 
 
@@ -89,6 +93,13 @@ def is_url(v: str) -> bool:
 
 # ---------------------------------------------------------------- rules, components, structures, assignments
 
+class ComponentsQueryIn(serializers.Serializer):
+    """Rigo's Incomes and Deductions list (PS-16): by type, Active or Archived, and a search over code and name."""
+    type = serializers.ChoiceField(COMPONENT_TYPES, required=False)
+    active = serializers.BooleanField(required=False, allow_null=True, default=None)
+    q = text(max=60, trim=True, required=False)
+
+
 class RulesQueryIn(serializers.Serializer):
     key = text(required=False)
     asOf = IsoDateField(required=False)
@@ -137,6 +148,8 @@ class ComponentIn(serializers.Serializer):
     retirementFund = serializers.BooleanField(required=False)
     # Rigo's Tax Certificate Income Groups (PS-22): heads with the same group print as one line; null clears it.
     certificateGroup = text(max=80, trim=True, required=False, null=True)
+    # A rate head (PS-21): paid at the salary amount per unit, day or hour. null: an amount, as before.
+    rateBasis = serializers.ChoiceField(RATE_BASES, required=False, allow_null=True)
 
 
 class ComponentPatchIn(ComponentIn):
@@ -194,6 +207,8 @@ class AssignmentIn(serializers.Serializer):
     reasonCode = text(max=60, required=False, null=True)
     note = text(max=1000, required=False, null=True)
     disabledCodes = serializers.ListField(child=text(min=1, max=60), required=False, max_length=200)
+    # Heads paid from the defined pay matrix (PS-25), with no amount here.
+    matrixCodes = serializers.ListField(child=text(regex=CODE_RE), required=False, max_length=20)
 
     def get_fields(self):
         fields = super().get_fields()
@@ -210,6 +225,8 @@ class DeclarationAmountsIn(serializers.Serializer):
     medicalCost = amount(default='0')
     otherRetirementAnnual = amount(default='0')
     donation = amount(default='0')
+    # Private building (housing) insurance premium of the year (PR-9).
+    housingPremium = amount(default='0')
 
 
 class DeclarationQueryIn(serializers.Serializer):
@@ -267,6 +284,11 @@ class RunIn(serializers.Serializer):
     # How an add-on run (bonus, arrears, off-cycle, supplementary) recovers the tax its pay causes (PS-1): 'distribute'
     # now and over the remaining months (Rigo's default), or 'full' now. Left out: the payroll policy's choice.
     taxRecovery = serializers.ChoiceField(TAX_RECOVERIES, required=False)
+    # Add-on pay (PP-15): the run's name, whether its payslips are shown to employees, and a festival rule whose
+    # estimate the (off-cycle) run pays as the festival allowance.
+    name = text(min=1, max=120, trim=True, required=False)
+    showOnPayslip = serializers.BooleanField(default=True)
+    festivalRuleId = serializers.UUIDField(required=False)
 
 
 class BonusRunIn(serializers.Serializer):
@@ -280,10 +302,18 @@ class BonusRunIn(serializers.Serializer):
 
 
 class InputLineIn(serializers.Serializer):
+    """A one-time amount, or the units (days, hours or units) of a rate head (PS-21)."""
     employeeId = serializers.UUIDField()
     componentCode = text(regex=CODE_RE)
-    amount = money()
+    amount = money(required=False)
+    units = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.01'), required=False,
+                                     coerce_to_string=True)
     note = text(max=200, required=False)
+
+    def validate(self, attrs):
+        if ('amount' in attrs) == ('units' in attrs):
+            raise serializers.ValidationError('give an amount or units, not both')
+        return attrs
 
 
 class InputsIn(serializers.Serializer):

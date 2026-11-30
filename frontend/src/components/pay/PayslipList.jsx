@@ -31,7 +31,7 @@ export function PayslipList({ rows, currentId, title }) {
         <ul>
           {rows.map((r) => {
             const month = bsMonthLabel(r.bs_year ?? 0, r.bs_month ?? 1);
-            const run = runTypeLabel(r.run_type);
+            const run = runTypeLabel(r.run_type, r.run_name);
             const unpaid = Number(r.lop_days) > 0;
             return (
               <li key={r.id}>

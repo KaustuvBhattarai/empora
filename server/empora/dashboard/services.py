@@ -63,9 +63,12 @@ def _last_run(cid: str, *, final_only: bool = False):
     def total(field):
         sub = slips.order_by().values('run').annotate(s=Sum(field)).values('s')
         return Cast(Coalesce(Subquery(sub), 0, output_field=DecimalField()), TextField())
+    # Gross as the payslips show it: with the employer's SSF inside gross where the company shows it so (PS-12).
+    from empora.payroll import ssf_presentation
+    gross = F('gross') + ssf_presentation.er_expr(cid) if ssf_presentation.in_gross(cid) else 'gross'
     return (runs.order_by('-created_at')
             .values('id', 'status', 'run_type', bs_year=F('period__bs_year'), bs_month=F('period__bs_month'),
-                    headcount=count_of(slips, 'run'), net=total('net'), gross=total('gross'))
+                    headcount=count_of(slips, 'run'), net=total('net'), gross=total(gross))
             .first())
 
 
@@ -166,6 +169,9 @@ REQUEST_ROWS = (
     ('travelSettlement', 'Travel settlement', ('travel_settlement',)),
     ('expense', 'Expense claim', ('expense_claim',)),
     ('letter', 'Letter request', ('letter_request',)),
+    # Rigo's pending "Additional SSF Change" and "Children Education Fee" (PP-3, PP-4).
+    ('additionalSsf', 'Additional SSF change', ('ssf_additional',)),
+    ('educationFee', 'Children education fee', ('education_fee',)),
 )
 GRIEVANCE_OPEN = ('submitted', 'under_review', 'hearing_scheduled', 'appealed')
 

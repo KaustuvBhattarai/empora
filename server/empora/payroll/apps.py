@@ -25,3 +25,11 @@ class PayrollConfig(AppConfig):
         register_handler('donation_entry', apply_donation_decision)
         register_summariser('donation_entry', donation_summary)
         register_card('donation_entry', donation_card)
+
+        # Additional SSF requests (PP-3): an approval starts the amount from the requested month.
+        from . import ssf_additional
+        register_handler('ssf_additional', ssf_additional.apply_decision)
+        register_summariser('ssf_additional', ssf_additional.summary)
+        from . import education_fee
+        register_handler('education_fee', education_fee.apply_decision)
+        register_summariser('education_fee', education_fee.summary)

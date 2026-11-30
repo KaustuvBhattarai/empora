@@ -1429,7 +1429,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Children Education Allowance",
-                "plan": "PS-24",
+                "to": "/payroll/child-education",
                 "desc": "Education allowance paid for employees' children.",
                 "keywords": [
                   "education allowance"
@@ -1462,7 +1462,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Unit and Daily Allowance Rates",
-                "plan": "PS-21",
+                "to": "/payroll/assignments",
                 "desc": "Rates paid per unit or per day for allowances.",
                 "keywords": [
                   "rate"
@@ -1470,7 +1470,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Hours Input for Hourly Income",
-                "plan": "PS-21",
+                "to": "/payroll",
                 "desc": "Hours entered each month for incomes paid by the hour.",
                 "keywords": [
                   "hourly pay"
@@ -1589,7 +1589,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Pay Scale Changes",
-                "plan": "PS-25",
+                "to": "/payroll/pay-matrix",
                 "desc": "Salary and grade changes based on level and pay scale.",
                 "keywords": [
                   "pay scale"
@@ -1597,7 +1597,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Defined Pay Matrix Changes",
-                "plan": "PS-25",
+                "to": "/payroll/pay-matrix",
                 "desc": "Changes to amounts in the pay matrix by level and grade.",
                 "keywords": [
                   "pay matrix"
@@ -1648,7 +1648,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Additional SSF",
-                "plan": "PP-3",
+                "to": "/payroll/ssf-additional",
                 "desc": "Extra SSF contributions employees choose above the standard rate.",
                 "keywords": [
                   "ssf"
@@ -1656,7 +1656,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Children Education Fee",
-                "plan": "PP-4",
+                "to": "/payroll/education-fees",
                 "desc": "Children's education fees recorded for the tax deduction.",
                 "keywords": [
                   "education fee"
@@ -1664,7 +1664,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Children Education Fee Summary",
-                "plan": "PP-4",
+                "to": "/payroll/education-fees?view=summary",
                 "desc": "Education fee entries, amounts paid and eligible deduction per employee.",
                 "keywords": [
                   "education fee summary"
@@ -1672,7 +1672,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "SSF Requests",
-                "plan": "PP-3",
+                "to": "/approvals",
                 "desc": "Employees' requests for additional SSF, approved through a flow.",
                 "keywords": [
                   "ssf request"
@@ -1928,7 +1928,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Project Pay Distribution",
-                "plan": "PR-26",
+                "to": "/payroll/project-pay",
                 "desc": "Pay cost split across projects.",
                 "keywords": [
                   "project cost"
@@ -2050,7 +2050,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Children Education Allowance Rules",
-                "plan": "PS-24",
+                "to": "/payroll/child-education",
                 "desc": "Eligibility and amounts for the children's education allowance.",
                 "keywords": [
                   "education allowance rule"
@@ -2058,7 +2058,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Defined Pay Matrix",
-                "plan": "PS-25",
+                "to": "/payroll/pay-matrix",
                 "desc": "Income amounts by level and grade.",
                 "keywords": [
                   "pay matrix"

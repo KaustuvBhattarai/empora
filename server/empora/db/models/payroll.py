@@ -199,6 +199,8 @@ class PayrollInput(models.Model):
     employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='payroll_inputs')
     component_code = models.TextField()
     amount = models.DecimalField(max_digits=14, decimal_places=2)
+    # Units of a rate head (PS-21: days, hours or units) in place of an amount, which is then 0.
+    units = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
     note = models.TextField(blank=True, null=True)
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='payroll_inputs_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
@@ -322,6 +324,10 @@ class PayrollRun(models.Model):
     created_at = models.DateTimeField(db_default=Now())
     params = models.JSONField(db_default={})
     totals = models.JSONField(blank=True, null=True)
+    # Add-on pay (PP-15): the run's own name ("Dashain Bonus"), and whether its payslips are shown to employees (Rigo's
+    # "Show this add-on in payslip"; not shown, they are never published but still count in tax and certificates).
+    name = models.TextField(blank=True, null=True)
+    show_on_payslip = models.BooleanField(db_default=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -355,6 +361,9 @@ class Payslip(models.Model):
     flags = models.JSONField(db_default=[])
     published_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # PP-16: when HR's Send queued the payslip e-mail, and why it was not sent (migration 0104).
+    emailed_at = models.DateTimeField(blank=True, null=True)
+    email_error = models.TextField(blank=True, null=True)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -414,6 +423,8 @@ class SalaryAssignment(models.Model):
     reason_code = models.TextField(blank=True, null=True)
     note = models.TextField(blank=True, null=True)
     disabled_codes = ArrayField(models.TextField(), db_default=[])
+    # Heads paid from the defined pay matrix (PS-25): the cell for the employee's level and grade.
+    matrix_codes = ArrayField(models.TextField(), db_default=[])
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -509,6 +520,8 @@ class SalaryComponent(models.Model):
     # A retirement fund other than SSF, PF and CIT (PS-17, PR-22; Rigo's Retirement Benefit heads): a deduction that
     # counts toward the retirement deduction, shown on Custom Retirement Fund and the Other Fund sheet.
     retirement_fund = models.BooleanField(db_default=False)
+    # A rate head (PS-21): the salary amount is a rate per unit, day or hour, and a run pays rate × units.
+    rate_basis = models.TextField(blank=True, null=True, choices=[('unit', 'Per unit'), ('day', 'Per day'), ('hour', 'Per hour')])
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -581,6 +594,8 @@ class TaxDeclaration(models.Model):
     cit_prev_monthly = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
     # CIT paid outside payroll this year (PS-17, Rigo's External CIT): counts toward the retirement deduction.
     external_cit = models.DecimalField(max_digits=12, decimal_places=2, db_default=0)
+    # Private building (housing) insurance premium of the year (Sch. 1 s.1(16A); PR-9).
+    housing_premium = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -619,6 +634,7 @@ class TaxDeclarationRequest(models.Model):
     decided_at = models.DateTimeField(blank=True, null=True)
     decision_note = models.TextField(blank=True, null=True)
     donation = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    housing_premium = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -1145,3 +1161,49 @@ class FestivalRule(models.Model):
 
     def __str__(self):
         return f'FestivalRule {self.code}'
+
+
+class PayMatrixCell(models.Model):
+    """One cell of the defined pay matrix (PS-25): a head's amount for a level and grade, in the version from valid_from."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='pay_matrix_cells')
+    component_code = models.TextField()
+    level = models.TextField()
+    grade = models.TextField()
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    valid_from = models.DateField()
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='pay_matrix_cells_as_created_by',
+                                   db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'pay_matrix'
+        unique_together = (('company', 'component_code', 'valid_from', 'level', 'grade'),)
+
+    def __str__(self):
+        return f'PayMatrixCell {self.component_code} {self.level}/{self.grade}'
+
+
+class ProjectAllocation(models.Model):
+    """Project pay distribution (PR-26): a share of an employee's pay to a project from a BS month. A row with no project
+    (share 0) leaves the pay unallocated from that month."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='project_allocations')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='project_allocations')
+    from_bs_year = models.SmallIntegerField()
+    from_bs_month = models.SmallIntegerField()
+    project = models.ForeignKey('empora.TimeProject', models.DO_NOTHING, related_name='pay_allocations', blank=True, null=True)
+    share = models.DecimalField(max_digits=5, decimal_places=2)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'project_allocation'
+
+    def __str__(self):
+        return f'ProjectAllocation {self.id}'

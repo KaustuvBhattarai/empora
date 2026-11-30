@@ -50,6 +50,9 @@ class TaxInput(TypedDict):
     # Donations to the Prime Minister's Disaster Relief Fund, deducted in full (PP-20, Rigo's rule; residents only). A
     # service input, absent in the recorded cases.
     donationUncapped: NotRequired[Decimal]
+    # Housing insurance premium and children's education fees paid this fiscal year (Sch. 1 s.1(16A), s.1(16B)).
+    housingPremium: NotRequired[Decimal]
+    educationFee: NotRequired[Decimal]
     # The tax.sst_exemptions rule: {'regimes': [...], 'retirementContributors': bool}. A service input, absent in the
     # recorded cases, which keep the waiver they were recorded with (docs/payroll-corrections.md §4.1).
     sstExemption: NotRequired[dict | None]
@@ -132,7 +135,13 @@ def _annual(t: TaxInput, month_taxable: Decimal, month_retirement: Decimal) -> d
     first_ceiling = D(first_up_to) if js_truthy(first_up_to) else ZERO
     disability = first_ceiling * D(d['disabilityExtraFraction']) if t['disability'] else ZERO
 
-    adjusted = max0(projected - retirement_deduction - insurance - remote - disability)
+    # Housing insurance and children's education fees: only under a rule that has them (FY 2083/84 on), residents only.
+    housing_cap, fee_rule = d.get('housingInsuranceCap'), d.get('educationFee')
+    housing = (dmin(t.get('housingPremium') or ZERO, D(housing_cap))
+               if housing_cap is not None and t['isResident'] else ZERO)
+    education = (dmin((t.get('educationFee') or ZERO) * D(fee_rule['rate']), D(fee_rule['cap']))
+                 if fee_rule and t['isResident'] else ZERO)
+    adjusted = max0(projected - retirement_deduction - insurance - remote - disability - housing - education)
     # Sec 12: approved donations up to the lower of the cap (Rs 1,00,000) and 5% of the adjusted taxable income.
     gift = t.get('donation')
     donation = (dmin(gift, D(nullish(d.get('donationCap'), '100000')), adjusted * D(nullish(d.get('donationFraction'), '0.05')))
@@ -195,6 +204,7 @@ def _annual(t: TaxInput, month_taxable: Decimal, month_retirement: Decimal) -> d
             'insurance': insurance, 'remote': remote, 'disability': disability, 'donation': donation, 'relief': relief,
             'taxableAfter': taxable_after, 'bands': applied, 'gross': gross, 'femaleRebate': female_rebate,
             'medicalCredit': medical_credit, 'annualTax': annual_tax,
+            'housing': housing, 'housingCap': housing_cap, 'education': education, 'feeRule': fee_rule,
             # The SST part of the year's tax (PR-2): the 1% band's share of the tax before the female rebate and the
             # medical credit, applied to the tax after them (both taxes get the same rebate), never more than the tax.
             # Without a rebate or credit it is the 1% band's tax exactly; 0 when waived.
@@ -238,6 +248,8 @@ def compute_tds(t: TaxInput) -> TaxDetail:
         'insuranceDeduction': _fx(paisa(a['insurance'])), 'remoteAreaDeduction': _fx(a['remote']),
         'disabilityDeduction': _fx(paisa(a['disability'])), 'donationDeduction': _fx(paisa(a['donation'])),
         **({'pmReliefFundDeduction': _fx(paisa(a['relief']))} if 'donationUncapped' in t else {}),
+        **({'housingInsuranceDeduction': _fx(paisa(a['housing']))} if a['housingCap'] is not None else {}),
+        **({'educationFeeDeduction': _fx(paisa(a['education']))} if a['feeRule'] else {}),
         'taxableAfterDeductions': _fx(paisa(a['taxableAfter'])), 'bands': a['bands'], 'grossTax': _fx(paisa(a['gross'])),
         'femaleRebate': _fx(paisa(a['femaleRebate'])), 'medicalCredit': _fx(paisa(a['medicalCredit'])),
         'annualTax': _fx(paisa(a['annualTax'])), 'ytdTdsPaid': _fx(paisa(t['ytdTdsPaid'])),

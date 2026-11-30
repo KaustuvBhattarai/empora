@@ -146,6 +146,12 @@ FULL: frozenset[str] = frozenset({
     # Job descriptions by version and additional responsibilities (CH-19). A published JD is kept as history by the
     # service; drafts and draft responsibilities are deleted.
     'job_description', 'additional_responsibility',
+    # Additional SSF (docs/rigo-parity PP-3): HR edits and removes amounts; requests are decided and kept.
+    'ssf_additional', 'ssf_additional_request',
+    # Accounts & Tax (docs/rigo-parity PS-13): one row per employee, edited by payroll.
+    'employee_pay_profile',
+    # Children's education fees (docs/rigo-parity PP-4): requests are decided and kept; HR removes payment lines.
+    'education_fee_entry', 'education_fee_payment',
 })
 
 

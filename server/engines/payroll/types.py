@@ -40,6 +40,8 @@ class ComponentDef(TypedDict):
     # Prorate for days employed (joiners and leavers), apart from deducting unpaid leave (dependsOnPaymentDays; PS-2, a
     # service input). Absent: dependsOnPaymentDays alone decides, by days paid, as recorded.
     prorateService: NotRequired[bool]
+    # A rate head (PS-21; service input): the base amount is a rate per unit, day or hour, paid × units.
+    rateBasis: NotRequired[Literal['unit', 'day', 'hour']]
 
 
 class TaxBand(TypedDict):
@@ -79,6 +81,10 @@ class TaxDeductionRules(TypedDict):
     # adjusted taxable income.
     donationCap: NotRequired[str]
     donationFraction: NotRequired[str]
+    # Sch. 1 s.1(16A): private building (housing) insurance premium, up to the cap. Absent: no such deduction.
+    housingInsuranceCap: NotRequired[str]
+    # Sch. 1 s.1(16B): children's education fees, rate x fees paid in the year, up to the cap. Absent: no deduction.
+    educationFee: NotRequired[dict[str, str]]
 
 
 # Rules resolved by the caller as of the pay period (plan §6.13). Keys mirror rule_version.rule_key; extra keys are
@@ -125,6 +131,11 @@ class EmployeeInput(TypedDict):
     # Income tax (PS-6; service inputs): 'slab' (default), 'flat' at flatTaxRate of the month's taxable pay, or 'none'.
     taxMode: NotRequired[Literal['slab', 'flat', 'none']]
     flatTaxRate: NotRequired[str | None]
+    # Eligible statuses (PS-16; service inputs): the worker category's name, the level's name and the employment type,
+    # for conditions such as worker_category == 'Permanent'.
+    workerCategory: NotRequired[str | None]
+    level: NotRequired[str | None]
+    employmentType: NotRequired[str | None]
 
 
 class PeriodInput(TypedDict):
@@ -175,6 +186,9 @@ class DeclarationInput(TypedDict):
     otherRetirementAnnual: str
     # Donations to approved organisations in the fiscal year (Sec 12); 0 when absent.
     donation: NotRequired[str]
+    # Housing insurance premium declared for the year, and children's education fees approved for it; 0 when absent.
+    housingPremium: NotRequired[str]
+    educationFee: NotRequired[str]
 
 
 class LoanInput(TypedDict):
@@ -216,8 +230,8 @@ class ExtrasInput(TypedDict, total=False):
     # allowance and leave encashment are worked out on this monthly basic.
     settlementBasic: str
     # An add-on payment (bonus, arrears, off-cycle, supplementary; PS-1): it withholds only the tax it causes,
-    # recovered 'distribute' (now and over the remaining months, Rigo's default) or 'full' (now).
-    addOnTaxRecovery: Literal['full', 'distribute']
+    # recovered 'distribute' (now and over the remaining months, Rigo's default), 'full' (now) or 'defer' (none now, PP-15).
+    addOnTaxRecovery: Literal['full', 'distribute', 'defer']
     # The add-on is paid before the month's regular payslip is locked: project this month's recurring pay too.
     projectCurrentMonth: bool
     # Rigo's "Female rebate for all female employees" (couple filers too).
@@ -227,6 +241,8 @@ class ExtrasInput(TypedDict, total=False):
 class OneTimeInput(TypedDict):
     code: str
     amount: str
+    # The units of a rate head (PS-21) in place of an amount (then '0').
+    units: NotRequired[str]
     note: NotRequired[str]
 
 
@@ -252,6 +268,8 @@ class PayrollInput(TypedDict):
     policy: PayrollPolicy
     extras: NotRequired[ExtrasInput]
     wage: NotRequired[WageInput]
+    # Rate heads' days or hours from attendance (PS-21), where no input gives their units: {code: units}.
+    rateUnits: NotRequired[dict[str, str]]
 
 
 class Line(TypedDict):
@@ -285,6 +303,9 @@ class TaxDetail(TypedDict):
     remoteAreaDeduction: str
     disabilityDeduction: str
     donationDeduction: NotRequired[str]
+    # Only under a tax.deductions rule that has housingInsuranceCap or educationFee.
+    housingInsuranceDeduction: NotRequired[str]
+    educationFeeDeduction: NotRequired[str]
     taxableAfterDeductions: str
     bands: list[AppliedBand]
     grossTax: str

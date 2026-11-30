@@ -4,6 +4,7 @@ import {
   Button,
   Group,
   Modal,
+  MultiSelect,
   NumberInput,
   Paper,
   SegmentedControl,
@@ -21,6 +22,7 @@ import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { PageHeader } from '../../components/PageHeader';
+import { amountLabel } from '../../components/pay/rateHeads';
 import { NPT_OFFSET_MIN, addDays, fmtAd, fmtMoney, fmtTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -180,14 +182,24 @@ export default function AssignmentsPage() {
     (s.versions ?? []).map((v) => ({ value: v.id, label: `${s.code} v${v.version}`, codes: v.components.map((c) => c.code) })),
   );
   const allCodes = versions.find((v) => v.value === ver)?.codes ?? [];
+  // Rate heads (PS-21): the amount is a rate per day, hour or unit.
+  const comps = useQuery(() => payApi.components(), []);
+  const rateOf = (code) => (comps.data?.components ?? []).find((c) => c.code === code)?.rate_basis ?? null;
   const codes = basis === 'monthly' ? allCodes : allCodes.filter((c) => c !== 'BASIC');
+  // Heads from the defined pay matrix (PS-25): paid the cell for the employee's level and grade, with no amount here.
+  const [matrixCodes, setMatrixCodes] = useState([]);
+  const matrixable = codes.filter((c) => {
+    const h = (comps.data?.components ?? []).find((x) => x.code === c);
+    return h && h.type === 'earning' && !h.formula && !h.statutory;
+  });
   const lockedThrough = q.data?.lockedThrough;
   const backdated = !!(lockedThrough && from && from <= lockedThrough);
   const save = async () => {
     setBusy(true);
     try {
       const base = {};
-      for (const [k, v] of Object.entries(amounts)) if (codes.includes(k) && /^\d+(\.\d{1,2})?$/.test(v)) base[k] = v;
+      for (const [k, v] of Object.entries(amounts))
+        if (codes.includes(k) && !matrixCodes.includes(k) && /^\d+(\.\d{1,2})?$/.test(v)) base[k] = v;
       const r = await payApi.assign({
         employeeId: emp,
         structureVersionId: ver,
@@ -195,6 +207,7 @@ export default function AssignmentsPage() {
         baseAmounts: base,
         wageBasis: basis,
         wageRate: basis === 'monthly' ? null : String(rate),
+        ...(matrixCodes.length ? { matrixCodes: matrixCodes.filter((c) => codes.includes(c)) } : {}),
       });
       toast.ok(
         r?.backdated
@@ -357,14 +370,25 @@ export default function AssignmentsPage() {
                   basic plus DA, below the minimum wage in force (Payroll rules) is flagged when the payroll is calculated.
                 </Text>
               </div>
+              {matrixable.length ? (
+                <MultiSelect
+                  label="Paid from the pay matrix"
+                  description="The cell for the employee's level and grade, in the version in force each month."
+                  data={matrixable}
+                  value={matrixCodes}
+                  onChange={setMatrixCodes}
+                  clearable
+                />
+              ) : null}
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 {codes.map((c) => (
                   <NumberInput
                     key={c}
-                    label={c}
+                    disabled={matrixCodes.includes(c)}
+                    placeholder={matrixCodes.includes(c) ? 'From the pay matrix' : 'e.g. 40,000.00'}
+                    label={amountLabel(c, rateOf(c))}
                     value={amounts[c] ?? ''}
                     onChange={(v) => setAmounts({ ...amounts, [c]: v === '' ? '' : String(v) })}
-                    placeholder="e.g. 40,000.00"
                     min={0}
                     decimalScale={2}
                     allowNegative={false}

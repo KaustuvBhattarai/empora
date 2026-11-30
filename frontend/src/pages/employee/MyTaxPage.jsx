@@ -11,12 +11,14 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, NPT_OFFSET_MIN, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
-import { donationHint, medicalHint } from '../../lib/taxHints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { AdditionalSsfCard } from '../../components/pay/AdditionalSsfCard';
+import { MyEducationFeesCard } from '../../components/pay/MyEducationFeesCard';
+import { capHints } from '../../lib/taxCaps';
 import { OptimumCitCard } from '../payroll/compliance/OptimumCitCard';
 import { MyDonations } from './MyDonations';
 
-const EMPTY = { lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0 };
+const EMPTY = { lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0, housingPremium: 0 };
 const toValues = (f) => ({
   lifePremium: f.lifePremium.toFixed(2),
   healthPremium: f.healthPremium.toFixed(2),
@@ -24,6 +26,7 @@ const toValues = (f) => ({
   medicalCost: f.medicalCost.toFixed(2),
   otherRetirementAnnual: f.otherRetirementAnnual.toFixed(2),
   donation: f.donation.toFixed(2),
+  housingPremium: f.housingPremium.toFixed(2),
 });
 const fromRow = (d) => ({
   lifePremium: Number(d.life_premium),
@@ -32,6 +35,7 @@ const fromRow = (d) => ({
   medicalCost: Number(d.medical_cost),
   otherRetirementAnnual: Number(d.other_retirement_annual),
   donation: Number(d.donation ?? 0),
+  housingPremium: Number(d.housing_premium ?? 0),
 });
 const day = (iso) => fmtAd(new Date(Date.parse(iso) + NPT_OFFSET_MIN * 60_000).toISOString().slice(0, 10));
 const money = (v) => fmtMoney(v, { decimals: 0 });
@@ -50,6 +54,8 @@ export default function MyTaxPage() {
   const [proofs, setProofs] = useState([]);
   const [busy, setBusy] = useState(false);
   const [estimate, setEstimate] = useState(null);
+  // Caps of the tax rules in force for the year (B26: the hints followed old figures).
+  const hints = capHints(q.data?.caps);
 
   useEffect(() => {
     const d = q.data?.pending ?? q.data?.declaration;
@@ -219,6 +225,8 @@ export default function MyTaxPage() {
         </div>
       ) : null}
       {fy === currentFy ? <OptimumCitCard onUse={(monthly) => setF((x) => ({ ...x, citMonthly: monthly }))} /> : null}
+      {fy === currentFy ? <AdditionalSsfCard /> : null}
+      {fy === currentFy || fy === currentFy - 1 ? <MyEducationFeesCard fy={fy} /> : null}
 
       <Paper withBorder p="lg">
         <SectionTitle
@@ -242,12 +250,13 @@ export default function MyTaxPage() {
           Your declaration
         </SectionTitle>
         <SimpleGrid cols={{ base: 1, sm: 2 }} mt="sm">
-          {n('lifePremium', 'Life insurance premium', 'Deductible up to NPR 40,000 a year')}
-          {n('healthPremium', 'Health insurance premium', 'Deductible up to NPR 20,000 a year')}
+          {n('lifePremium', 'Life insurance premium', hints.lifePremium)}
+          {n('healthPremium', 'Health insurance premium', hints.healthPremium)}
+          {n('housingPremium', 'Housing insurance premium', hints.housingPremium)}
           {n('citMonthly', 'Extra CIT contribution (monthly)', 'Counts toward the retirement limit with SSF/PF')}
           {n('otherRetirementAnnual', 'Other approved retirement fund (yearly)', 'Shares the retirement limit')}
-          {n('medicalCost', 'Medical costs (yearly)', medicalHint(q.data?.limits))}
-          {n('donation', 'Donations (yearly)', `To organisations approved by the tax office. ${donationHint(q.data?.limits)}`)}
+          {n('medicalCost', 'Medical costs (yearly)', hints.medicalCost)}
+          {n('donation', 'Donations (yearly)', hints.donation)}
         </SimpleGrid>
         {prop && changed ? (
           <Text size="sm" mt="md">

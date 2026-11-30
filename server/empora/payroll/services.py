@@ -28,7 +28,7 @@ from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Employee, PayChangeReason, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
-from . import completeness, period_order, salary_attendance, salary_history, settlement, ssf_presentation
+from . import addon, completeness, pay_events, period_order, run_steps, salary_attendance, salary_history, settlement, ssf_presentation
 from . import runs as svc
 from .filters import AssignmentFilter
 from .numbers import column_row, iso_ms, range_text, strs
@@ -36,9 +36,9 @@ from .payslip_html import render_payslip_html
 from .queries import department_on, sum_of
 from .rules import STATUTORY_KEYS, rules_in_force
 from .salary_sheet import salary_sheet, ssf_sheet_csv
-from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, AttendanceGridIn, BonusRunIn, ComponentIn, ComponentPatchIn, ComputeIn,
-                          DeclarationIn, DeclarationQueryIn, DeclarationVerifyIn, EmployeeQueryIn, InputPatchIn, InputsIn,
-                          MarkIn, NoShiftQueryIn, PayslipsQueryIn, PeriodIn, ReasonIn, ReviewIn, RuleIn, RulesQueryIn, RunIn,
+from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, AttendanceGridIn, BonusRunIn, ComponentIn, ComponentPatchIn,
+                          ComponentsQueryIn, ComputeIn, DeclarationIn, DeclarationQueryIn, DeclarationVerifyIn, EmployeeQueryIn, InputPatchIn,
+                          InputsIn, MarkIn, NoShiftQueryIn, PayslipsQueryIn, PeriodIn, ReasonIn, ReviewIn, RuleIn, RulesQueryIn, RunIn,
                           SheetQueryIn, StructureIn, StructurePatchIn, StructureVersionIn)
 from .tax_savings import DECL_COLUMNS, decide_tax_savings, lock_employee, pending_tax_savings, submit_tax_savings, verify
 
@@ -202,7 +202,7 @@ def _notify_platform_admins(rid: str, rule_key: str, valid_from, exclude: str | 
 
 COMPONENT_FIELDS = ('code', 'company_id', 'name_en', 'name_ne', 'type', 'formula', 'condition', 'depends_on_payment_days', 'taxable',
                     'statutory', 'rounding', 'sort_order', 'active', 'allow_negative', 'tax_treatment', 'tax_on_payment',
-                    'prorate_service', 'retirement_fund', 'certificate_group')
+                    'prorate_service', 'retirement_fund', 'certificate_group', 'rate_basis')
 NEGATIVE_ONLY_EARNINGS = 'only earnings can allow negative one-time amounts (a reversal or recovery line)'
 TAX_TIMING_EARNINGS = 'only taxable earnings have a tax treatment (One time) or recover their tax in the month paid'
 FUND_DEDUCTIONS = 'only a deduction that is not a statutory line can count toward the retirement deduction (an other fund)'
@@ -212,10 +212,51 @@ def components(company_id: str):
     return SalaryComponent.objects.for_company(company_id)
 
 
-def list_components(user: AuthUser) -> dict:
+# How a head is paid, as Rigo's list names it (PS-16): the engine's own heads are calculated; FESTIVAL follows the
+# festival rules; loan and advance recovery come from loans; a formula head is a percent head; heads paid by a one-time
+# input are variable; the rest are a fixed amount on the employee's salary.
+LOAN_CODES = frozenset({'LOAN', 'ADVANCE'})
+RATE_METHOD = {'unit': 'unit_rate', 'day': 'daily_rate', 'hour': 'hourly_rate'}
+RATE_HEADS_EARNINGS = 'only earnings paid by an amount can be rate heads (not formula, built-in or statutory heads)'
+
+
+def _check_rate_basis(basis, type_, code: str, formula, statutory: bool) -> None:
+    """A rate head (PS-21) is an earning paid by its salary amount: no formula, not built in, not statutory."""
+    if basis and (type_ != SalaryComponent.Type.EARNING or formula or statutory or code in BUILTIN or code == 'BASIC'):
+        raise BadRequestError(RATE_HEADS_EARNINGS)
+
+
+def component_method(c: dict) -> str:
+    code = c['code']
+    if code == 'FESTIVAL':
+        return 'festival'
+    if code in LOAN_CODES:
+        return 'loan'
+    if c.get('statutory') or (code in BUILTIN and code not in ONE_TIME_BUILTIN) or c['type'] == 'statistical':
+        return 'calculated'
+    if c.get('formula'):
+        return 'percent'
+    if c.get('rate_basis'):
+        return RATE_METHOD[c['rate_basis']]
+    if code in ONE_OFF or code in ONE_TIME_BUILTIN or c.get('tax_treatment') == 'one_time':
+        return 'variable'
+    return 'fixed'
+
+
+def list_components(user: AuthUser, query: dict | None = None) -> dict:
+    """Every head, or with `type`, `active` (true: Active, false: Archived) and `q` (code or name), Rigo's filtered list.
+    Each head carries its display method."""
     require_payroll(user)
-    r = components(_cid(user)).order_by('sort_order', 'code').values(*COMPONENT_FIELDS)
-    return {'components': [strs(c, 'company_id') for c in r]}
+    q = plain(validate(ComponentsQueryIn, query or {}))
+    qs = components(_cid(user))
+    if q.get('type'):
+        qs = qs.filter(type=q['type'])
+    if q.get('active') is not None:
+        qs = qs.filter(active=q['active'])
+    if q.get('q'):
+        qs = qs.filter(Q(code__icontains=q['q']) | Q(name_en__icontains=q['q']) | Q(name_ne__icontains=q['q']))
+    r = qs.order_by('sort_order', 'code').values(*COMPONENT_FIELDS)
+    return {'components': [{**strs(c, 'company_id'), 'method': component_method(c)} for c in r]}
 
 
 _MISSING = object()
@@ -302,7 +343,8 @@ def create_component(user: AuthUser, body: dict) -> dict:
         raise BadRequestError(FUND_DEDUCTIONS)
     if b['type'] == SalaryComponent.Type.DEEMED:
         b['taxable'] = True  # deemed income is always taxable (PS-20)
-    SalaryComponent.objects.create(
+    _check_rate_basis(b.get('rateBasis'), b['type'], b['code'], b.get('formula'), False)
+    SalaryComponent.objects.create(rate_basis=b.get('rateBasis'),
         company_id=cid, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'), type=b['type'], formula=b.get('formula'),
         condition=b.get('condition'), depends_on_payment_days=b['dependsOnPaymentDays'], taxable=b['taxable'], rounding=b['rounding'],
         sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')), tax_treatment=treatment,
@@ -341,6 +383,11 @@ def update_component(user: AuthUser, code: str, body: dict) -> dict:
         raise BadRequestError(FUND_DEDUCTIONS)
     if (b.get('type') or cur['type']) == SalaryComponent.Type.DEEMED:
         b['taxable'] = True  # deemed income is always taxable (PS-20)
+    if b.get('rateBasis'):
+        _check_rate_basis(b['rateBasis'], b.get('type') or cur['type'], code,
+                          b['formula'] if 'formula' in b else cur['formula'], cur['statutory'])
+    elif 'formula' in b and b['formula'] and cur['rate_basis'] and 'rateBasis' not in b:
+        raise BadRequestError(RATE_HEADS_EARNINGS)
     changes = {col: b[key] for key, col in (('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('dependsOnPaymentDays', 'depends_on_payment_days'),
                                             ('taxable', 'taxable'), ('rounding', 'rounding'), ('sortOrder', 'sort_order'), ('active', 'active'),
                                             ('allowNegative', 'allow_negative'), ('taxTreatment', 'tax_treatment'),
@@ -349,8 +396,10 @@ def update_component(user: AuthUser, code: str, body: dict) -> dict:
                if b.get(key) is not None}
     if 'certificateGroup' in b:
         changes['certificate_group'] = (b['certificateGroup'] or '').strip() or None
-    # formula and condition may be cleared (null); the others keep their value when left out.
+    # formula, condition and the rate basis may be cleared (null); the others keep their value when left out.
     changes.update({k: b[k] for k in ('formula', 'condition') if k in b})
+    if 'rateBasis' in b:
+        changes['rate_basis'] = b['rateBasis']
     if changes:
         found.update(**changes)
     audit('update', 'salary_component', actor_id=user.id, row_id=code, before=strs(dict(cur), 'company_id'), after=b)
@@ -450,6 +499,25 @@ def assignment_history(user: AuthUser, query: dict) -> dict:
     return out
 
 
+def _check_matrix_codes(cid: str, b: dict, in_structure: set) -> None:
+    """Heads from the pay matrix (PS-25): earnings of the structure paid by an amount, given no amount here."""
+    codes = b.get('matrixCodes') or []
+    if not codes:
+        return
+    if len(set(codes)) != len(codes):
+        raise BadRequestError('each pay matrix head once')
+    if b.get('wageBasis') not in (None, 'monthly') and 'BASIC' in codes:
+        raise BadRequestError('a daily or hourly wage pays BASIC from its rate, not the pay matrix')
+    ok = set(SalaryComponent.objects.for_company(cid).filter(code__in=codes, type=SalaryComponent.Type.EARNING, statutory=False,
+                                                             formula__isnull=True).values_list('code', flat=True))
+    bad = [c for c in codes if c not in in_structure or c not in ok]
+    if bad:
+        raise BadRequestError(f"not earnings of this salary structure paid by an amount: {', '.join(bad)}")
+    both = [c for c in codes if c in b['baseAmounts']]
+    if both:
+        raise BadRequestError(f"{', '.join(both)} come from the pay matrix; leave their amounts out")
+
+
 def _checked_assignment(cid: str, b: dict) -> list[dict]:
     """The structure version's components once the assignment is known to be valid (employee, structure, amounts)."""
     if not _employee_in(cid, b['employeeId']):
@@ -467,11 +535,12 @@ def _checked_assignment(cid: str, b: dict) -> list[dict]:
         raise BadRequestError(f"these heads cannot be disabled here: {', '.join(off)}")
     if b.get('reasonCode') and not PayChangeReason.objects.for_company(cid).filter(code=b['reasonCode']).exists():
         raise BadRequestError(f"{b['reasonCode']} is not an event reason of this company")
+    _check_matrix_codes(cid, b, in_structure)
     basis = b.get('wageBasis') or 'monthly'
     if basis == 'monthly':
         if b.get('wageRate') is not None:
             raise BadRequestError('a monthly salary has no wage rate: give its amounts')
-        if not b['baseAmounts']:
+        if not b['baseAmounts'] and not b.get('matrixCodes'):
             raise BadRequestError('baseAmounts needs at least one component amount')
         return sv
     # A daily or hourly wage pays BASIC from the rate (docs/industrial-baseline.md §6).
@@ -579,7 +648,7 @@ def apply_salary_request(*, company_id: str, employee_id: str, value: dict, acto
 
 DECL_ROW_FIELDS = ('id', 'employee_id', 'fiscal_year_start', 'life_premium', 'health_premium', 'cit_monthly', 'medical_cost',
                    'other_retirement_annual', 'status', 'verified_by_id', 'verified_at', 'updated_at', 'donation', 'cit_from_month',
-                   'cit_prev_monthly', 'external_cit')
+                   'cit_prev_monthly', 'external_cit', 'housing_premium')
 
 
 def _decl_row(r: dict | None) -> dict | None:
@@ -587,7 +656,7 @@ def _decl_row(r: dict | None) -> dict | None:
         return None
     r = strs(column_row(TaxDeclaration, r), 'id', 'employee_id', 'verified_by')
     for k in ('life_premium', 'health_premium', 'cit_monthly', 'medical_cost', 'other_retirement_annual', 'donation', 'cit_prev_monthly',
-              'external_cit'):
+              'external_cit', 'housing_premium'):
         if r.get(k) is not None:
             r[k] = str(r[k])
     return r
@@ -611,7 +680,8 @@ def get_declaration(user: AuthUser, query: dict) -> dict:
                   .values(*DECL_ROW_FIELDS).first())
     pending = pending_tax_savings(employee_id, qy['fiscalYearStart']) if d or _employee_in(cid, employee_id) else None
     from .donations import limits
-    return {'declaration': d, 'pending': pending, 'limits': limits(qy['fiscalYearStart'])}
+    from .tax_savings import deduction_caps
+    return {'declaration': d, 'pending': pending, 'limits': limits(qy['fiscalYearStart']), 'caps': deduction_caps(qy['fiscalYearStart'])}
 
 
 def put_declaration(user: AuthUser, body: dict) -> dict:
@@ -724,7 +794,7 @@ def create_period(user: AuthUser, body: dict) -> dict:
 
 
 RUN_LIST_FIELDS = ('id', 'period_id', 'run_type', 'status', 'totals', 'maker_id', 'checker_id', 'computed_at', 'approved_at', 'locked_at',
-                   'disbursed_at', 'filed_at', 'created_at')
+                   'disbursed_at', 'filed_at', 'created_at', 'name', 'show_on_payslip')
 
 
 def list_runs(user: AuthUser) -> dict:
@@ -733,7 +803,20 @@ def list_runs(user: AuthUser) -> dict:
     cid = _cid(user)
     r = (svc.runs(cid).order_by('-created_at')
          .values(*RUN_LIST_FIELDS, 'preflight', bs_year=F('period__bs_year'), bs_month=F('period__bs_month')))
-    return {'runs': period_order.with_states(cid, [strs(x_, 'id', 'period_id', 'maker_id', 'checker_id') for x_ in r])}
+    runs = ssf_presentation.present_runs(cid, [strs(x_, 'id', 'period_id', 'maker_id', 'checker_id') for x_ in r])
+    for x_ in runs:
+        # The add-on's own name ("Dashain Bonus"), else the type and month (PP-15).
+        x_['label'] = addon.run_label(x_, x_['bs_year'], x_['bs_month'])
+    return {'runs': period_order.with_states(cid, runs)}
+
+
+def run_pay_events(user: AuthUser, id_: str) -> dict:
+    """GET /payroll/runs/:id/pay-events: the period's pay changes, Approved and Pending (Rigo's first step, PP-1), and
+    the people whose pay changed after the run was calculated."""
+    require_payroll(user)
+    cid = _cid(user)
+    run = svc.get_run(cid, parse_uuid(id_))
+    return {**pay_events.pay_events(cid, run), 'changedSinceCalculation': pay_events.changed_since_compute(cid, run)}
 
 
 def next_period(user: AuthUser) -> dict:
@@ -764,6 +847,14 @@ def create_run(user: AuthUser, body: dict) -> dict:
     if b['runType'] == RunType.ARREARS and not refs:
         raise BadRequestError('arrears runs need referencesRunId')
     emp_ids = b.get('employeeIds')
+    fest = None
+    if b.get('festivalRuleId'):
+        # Add-on pay (PP-15): the festival allowance calculated from a festival rule (PS-4), paid by an off-cycle run.
+        if b['runType'] != RunType.OFF_CYCLE:
+            raise BadRequestError('a festival rule is paid by an add-on (off-cycle) run')
+        fest = addon.festival_payees(cid, b['festivalRuleId'], p)
+        if emp_ids is None:
+            emp_ids = [r['employeeId'] for r in fest['rows']]
     if b['runType'] == RunType.FINAL_SETTLEMENT:
         if not (emp_ids and len(emp_ids) == 1):
             raise BadRequestError('final settlement runs need exactly one employeeId')
@@ -788,9 +879,21 @@ def create_run(user: AuthUser, body: dict) -> dict:
     params = {**({'employeeIds': emp_ids} if emp_ids is not None else {}), **({'noticePay': b['noticePay']} if b.get('noticePay') else {}),
               **({'referencesRunIds': list(dict.fromkeys(refs))} if b.get('referencesRunIds') else {}),
               **({'taxRecovery': b['taxRecovery']} if b.get('taxRecovery') else {})}
-    r = PayrollRun.objects.create(company_id=cid, period_id=p['id'], run_type=b['runType'], references_run_id=refs[0] if refs else None,
-                                  params=params, notes=b.get('notes'), maker_id=user.id)
-    audit('create', 'payroll_run', actor_id=user.id, row_id=str(r.pk), after=b)
+    if b['runType'] not in (RunType.REGULAR, RunType.FINAL_SETTLEMENT):
+        # Rigo's Timing: made before or after the month's regular payroll was saved.
+        params['timing'] = addon.timing(cid, p['id'])
+    if fest:
+        params['festivalRule'] = {'id': str(fest['rule']['id']), 'code': fest['rule']['code'], 'name': fest['rule']['name'],
+                                  'fiscalYearStart': fest['fiscalYearStart']}
+    with transaction.atomic():
+        r = PayrollRun.objects.create(company_id=cid, period_id=p['id'], run_type=b['runType'], references_run_id=refs[0] if refs else None,
+                                      params=params, notes=b.get('notes'), maker_id=user.id, name=b.get('name') or None,
+                                      show_on_payslip=b['showOnPayslip'])
+        audit('create', 'payroll_run', actor_id=user.id, row_id=str(r.pk), after=b)
+        if fest:
+            lines = addon.festival_inputs(fest, emp_ids)
+            if lines:
+                add_inputs(user, str(r.pk), {'inputs': lines})
     return {'id': str(r.pk)}
 
 
@@ -825,11 +928,14 @@ def run_detail(user: AuthUser, id_: str) -> dict:
     cid = _cid(user)
     run = svc.get_run(cid, parse_uuid(id_))
     p = svc.get_period(cid, run['period_id'])
-    slips = run_payslips(run['id'])
+    # Gross, deductions and employer contributions as the payslips show them (PS-12).
+    slips = ssf_presentation.present_rows(cid, run_payslips(run['id']))
     total = ((run.get('preflight') or {}).get('info') or {}).get('employees')
     state = period_order.run_state(run, saved=len(slips), total=total if isinstance(total, int) else None,
                                    published=sum(1 for x_ in slips if x_['published_at']))
-    return {'run': {**run, 'state': state}, 'period': p, 'payslips': slips}
+    return {'run': {**run, 'state': state, 'totals': ssf_presentation.present_run_totals(cid, run)}, 'period': p, 'payslips': slips,
+            'addOn': addon.describe(run, p['bs_year'], p['bs_month']),
+            'changedSinceCalculation': [] if run['locked_at'] else pay_events.changed_since_compute(cid, run)}
 
 
 def run_preflight(user: AuthUser, id_: str) -> dict:
@@ -995,16 +1101,18 @@ def add_inputs(user: AuthUser, id_: str, body: dict) -> dict:
         # After the scope and company checks, so those keep their own answers (B20).
         _check_input_heads(cid, run, b['inputs'])
     with transaction.atomic():
-        rows = [PayrollInput(run_id=run['id'], employee_id=i['employeeId'], component_code=i['componentCode'], amount=i['amount'],
-                             note=i.get('note'), created_by_id=user.id) for i in b['inputs'] if i['employeeId'] in mine]
+        rows = [PayrollInput(run_id=run['id'], employee_id=i['employeeId'], component_code=i['componentCode'],
+                             amount=i.get('amount') or '0', units=i.get('units'), note=i.get('note'), created_by_id=user.id)
+                for i in b['inputs'] if i['employeeId'] in mine]
         if len(rows) != len(b['inputs']):
             raise NotFoundError('one or more employees do not belong to this company')
         PayrollInput.objects.bulk_create(rows)
         added = len(rows)
+        run_steps.clear(cid, run['id'], 'inputs')   # PP-22: an input changed, so Inputs and Review are signed off again
         # New inputs invalidate a maker review; the run must be recomputed and reviewed again.
         if run['status'] == RunStatus.REVIEWED:
             svc.runs(cid).filter(pk=run['id']).update(status=RunStatus.COMPUTED, reviewed_at=None)
-        negative = sum(1 for i in b['inputs'] if i['componentCode'] in reversible and i['amount'].startswith('-'))
+        negative = sum(1 for i in b['inputs'] if i['componentCode'] in reversible and (i.get('amount') or '').startswith('-'))
         audit('inputs', 'payroll_run', actor_id=user.id, row_id=run['id'], after={'count': added, **({'negative': negative} if negative else {})})
     return {'added': added}
 
@@ -1025,6 +1133,8 @@ def _check_input_amounts(cid: str, lines: list[dict]) -> set[str]:
         raise BadRequestError(f"unknown or inactive component code(s): {', '.join(unknown)}")
     with localcontext(ENGINE_CONTEXT):
         for i in lines:
+            if i.get('units') is not None:
+                continue   # the units of a rate head (PS-21), checked against the head below
             v = D(i['amount'])
             if v.is_zero():
                 raise BadRequestError('input amounts must be positive')
@@ -1067,6 +1177,8 @@ def _check_input_heads(cid: str, run: dict, lines: list[dict]) -> None:
                 pass
             elif head is None:
                 reason = "not in this employee's salary structure"
+            elif i.get('units') is not None and not head.get('rateBasis'):
+                reason = 'not a rate head, so it takes an amount, not units'
             elif head['formula']:
                 reason = 'worked out by a formula, so a one-time amount would be ignored'
             elif code in IGNORES_INPUTS or code in loan_heads:
@@ -1100,7 +1212,7 @@ def input_heads(user: AuthUser, id_: str, employee_id: str | None) -> dict:
     return {'codes': [*codes, *TAX_ADJUSTMENTS], 'reason': None}
 
 
-INPUT_FIELDS = ('id', 'employee_id', 'component_code', 'amount', 'note')
+INPUT_FIELDS = ('id', 'employee_id', 'component_code', 'amount', 'units', 'note')
 
 
 def _input_row(run: dict, input_id: str):
@@ -1112,7 +1224,9 @@ def _input_row(run: dict, input_id: str):
 
 
 def _inputs_changed(cid: str, run: dict) -> None:
-    """A changed input invalidates the maker review: the run is recalculated and reviewed again."""
+    """A changed input invalidates the maker review: the run is recalculated and reviewed again, and the Inputs and
+    Review steps are signed off again (PP-22)."""
+    run_steps.clear(cid, run['id'], 'inputs')
     if run['status'] == RunStatus.REVIEWED:
         svc.runs(cid).filter(pk=run['id'], status=RunStatus.REVIEWED).update(status=RunStatus.COMPUTED, reviewed_at=None)
 
@@ -1200,7 +1314,7 @@ def remove_tax_adjustments(user: AuthUser, id_: str) -> dict:
 def list_inputs(user: AuthUser, id_: str) -> dict:
     run = get_input_run(user, id_)
     r = (PayrollInput.objects.filter(run_id=run['id']).order_by('employee__emp_code')
-         .values('id', 'employee_id', 'component_code', 'amount', 'note', 'created_at', emp_code=F('employee__emp_code'),
+         .values('id', 'employee_id', 'component_code', 'amount', 'units', 'note', 'created_at', emp_code=F('employee__emp_code'),
                  added_by=F('created_by__name')))
     return {'inputs': [{**strs(i, 'id', 'employee_id'), 'created_at': iso_ms(i['created_at'])} for i in r]}
 
@@ -1323,9 +1437,9 @@ def list_payslips(user: AuthUser, query: dict) -> dict:
         qs = qs.filter(Q(run__period__bs_month__gte=4, run__period__bs_year=fy) | Q(run__period__bs_month__lt=4, run__period__bs_year=fy + 1))
     r = (qs.order_by('-run__period__bs_year', '-run__period__bs_month', '-created_at')
          .values('id', 'run_id', 'paid_days', 'lop_days', 'ot_hours', 'gross', 'tds', 'total_deductions', 'net', 'published_at',
-                 run_type=F('run__run_type'), bs_year=F('run__period__bs_year'), bs_month=F('run__period__bs_month'),
+                 run_type=F('run__run_type'), run_name=F('run__name'), bs_year=F('run__period__bs_year'), bs_month=F('run__period__bs_month'),
                  locked_at=F('run__locked_at')))
-    return {'payslips': [strs(s, 'id', 'run_id') for s in r]}
+    return {'payslips': ssf_presentation.present_rows(_cid(user), [strs(s, 'id', 'run_id') for s in r])}
 
 
 PAYSLIP_FIELDS = ('id', 'run_id', 'employee_id', 'inputs_snapshot', 'rule_version_ids', 'bs_days_in_month', 'paid_days', 'lop_days',
@@ -1342,7 +1456,7 @@ def load_payslip(user: AuthUser, id_: str) -> tuple[dict, list[dict]]:
                    bank_account_last4=F('employee__bank_account_last4'), pan_enc=F('employee__pan_enc'),
                    company_en=F('run__company__name_en'), company_ne=F('run__company__name_ne'), bs_year=F('run__period__bs_year'),
                    bs_month=F('run__period__bs_month'), start_ad=F('run__period__start_ad'), end_ad=F('run__period__end_ad'),
-                   locked_at=F('run__locked_at'), company_id=F('run__company_id'))
+                   locked_at=F('run__locked_at'), company_id=F('run__company_id'), run_type=F('run__run_type'), run_name=F('run__name'))
            .first())
     if not row:
         raise NotFoundError('payslip not found')

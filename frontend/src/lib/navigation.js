@@ -895,6 +895,18 @@ export const SECTIONS = [
             keywords: ['tax', 'declaration', 'insurance', 'cit'],
           },
           {
+            path: '/payroll/education-fees',
+            label: 'Education fees',
+            description: "Children's education fees for the tax deduction, and their summary.",
+            keywords: ['education fee', 'school fee', 'children', 'tuition', 'tax'],
+          },
+          {
+            path: '/payroll/project-pay',
+            label: 'Project pay distribution',
+            description: "Each person's pay shared between projects, and the pay by project.",
+            keywords: ['project pay', 'project allocation', 'donor', 'project cost'],
+          },
+          {
             path: '/payroll/loans',
             label: 'Loans & advances',
             description: 'Salary advances and loans, their repayment schedules, and the balances brought over from Rigo.',
@@ -911,6 +923,12 @@ export const SECTIONS = [
             label: 'Bank transfers',
             description: 'Bank transfer batches made from pay runs, and what the bank reported.',
             keywords: ['bank', 'transfer', 'batch', 'fund transfer history'],
+          },
+          {
+            path: '/payroll/ssf-additional',
+            label: 'Additional SSF',
+            description: 'Voluntary SSF on top of the 11% of Basic, from a month.',
+            keywords: ['ssf', 'additional ssf', 'voluntary', 'ssf request'],
           },
           {
             path: '/payroll/no-shift',
@@ -960,6 +978,18 @@ export const SECTIONS = [
             label: 'Festival allowance',
             description: 'How the Dashain or other festival allowance is worked out, with its estimate per person.',
             keywords: ['dashain', 'festival', 'bonus', 'estimate', 'tihar'],
+          },
+          {
+            path: '/payroll/child-education',
+            label: 'Children education allowance',
+            description: 'An amount a month for each eligible child, paid with the salary.',
+            keywords: ['children education allowance', 'child allowance', 'school allowance'],
+          },
+          {
+            path: '/payroll/pay-matrix',
+            label: 'Defined pay matrix',
+            description: "A head's amount for each level and grade, in versions from a date.",
+            keywords: ['pay matrix', 'pay scale', 'grade', 'level', 'salary scale'],
           },
           {
             path: '/payroll/allowances',

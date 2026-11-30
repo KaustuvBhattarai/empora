@@ -228,6 +228,15 @@ def test_arrears_follow_the_effective_date_go_negative_and_carry_contributions(w
     assert line(sita['lines'], 'SSF_EE') == '284.00'      # 11% of the basic inside the arrears
     assert line(sita['lines'], 'SSF_ER') == '516.00'      # 20%
     assert any(e['code'] == 'ARREARS' and 'Bhadra 2083' in e['text'] for e in sita['payslip']['explain'])
+    # A company that shows the employer's SSF inside gross, as Rigo does (PS-12): SSF Contribution 516 is an earning,
+    # the SSF Deduction is 31% (800), and the run's list shows the payslip's gross; net is unchanged.
+    set_policy(demo['company_id'], ssfPresentation='in_gross')
+    shown = slip(w, ar, demo['sita'])
+    assert [(ln['type'], ln['amount']) for ln in shown['lines'] if ln['code'] == 'SSF_ER'] == [('earning', '516.00')]
+    assert [ln['amount'] for ln in shown['lines'] if ln['code'] == 'SSF_EE'] == ['800.00']
+    listed = next(x for x in get(w['hr'], f'/runs/{ar}').body['payslips'] if x['employee_id'] == demo['sita'])
+    assert listed['gross'] == shown['payslip']['gross'] and shown['payslip']['net'] == sita['payslip']['net']
+    set_policy(demo['company_id'], ssfPresentation='employer_outside')
     ram = slip(w, ar, demo['ram'])
     # 3,000 less for 16 days: -1,548.39 recovered, and taxable pay goes down by as much.
     assert line(ram['lines'], 'ARREARS') == '-1548.39'

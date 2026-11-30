@@ -166,7 +166,7 @@ def _sheet_body(company_id: str, slips_qs, *, reveal: bool = False) -> tuple[dic
 
 def salary_sheet(company_id: str, run_id: str, *, reveal: bool = False) -> dict | None:
     h = (PayrollRun.objects.for_company(company_id).filter(pk=run_id)
-         .values('id', 'run_type', 'status', 'locked_at', 'approved_at', 'period__bs_year', 'period__bs_month', 'period__start_ad',
+         .values('id', 'run_type', 'name', 'status', 'locked_at', 'approved_at', 'period__bs_year', 'period__bs_month', 'period__start_ad',
                  'period__end_ad', 'period__days', company_name=F('company__name_en'), maker_name=F('maker__name'),
                  checker_name=F('checker__name'))
          .first())
@@ -178,7 +178,7 @@ def salary_sheet(company_id: str, run_id: str, *, reveal: bool = False) -> dict 
         'period': {'label': bs_month_name(h['period__bs_year'], h['period__bs_month']), 'bsYear': h['period__bs_year'],
                    'bsMonth': h['period__bs_month'], 'from': iso(h['period__start_ad']), 'to': iso(h['period__end_ad']),
                    'days': h['period__days']},
-        'run': {'id': str(h['id']), 'type': h['run_type'], 'status': h['status'], 'final': h['locked_at'] is not None,
+        'run': {'id': str(h['id']), 'type': h['run_type'], 'name': h['name'], 'status': h['status'], 'final': h['locked_at'] is not None,
                 'preparedBy': h['maker_name'], 'approvedBy': h['checker_name'], 'approvedAt': iso_ms(h['approved_at']),
                 'lockedAt': iso_ms(h['locked_at'])},
         'columns': columns, 'rows': out_rows, 'totals': totals, 'footer': sheet_footer(company_id),
@@ -314,7 +314,9 @@ def salary_sheet_html(s: dict) -> str:
             + f"<td class=\"amt strong\">{n(t['gross'])}</td>" + ''.join(f"<td class=\"amt\">{n(t['deductions'].get(c['code']))}</td>" for c in ded)
             + f"<td class=\"amt strong\">{n(t['totalDeductions'])}</td>{rnd(t['rounding'])}<td class=\"amt net\">{n(t['net'])}</td>"
             f"<td class=\"amt\">{n(t['employerTotal'])}</td><td></td><td></td></tr>")
-    kind = 'All runs of the month' if s['run']['type'] == 'month' else f"{RUN_TYPE.get(s['run']['type'], s['run']['type'])} run"
+    # A run's own name (PP-16) where it has one.
+    kind = ('All runs of the month' if s['run']['type'] == 'month'
+            else s['run'].get('name') or f"{RUN_TYPE.get(s['run']['type'], s['run']['type'])} run")
     p = s['period']
     final = s['run']['final']
     if final:
@@ -347,22 +349,26 @@ def footer_html(s: dict) -> str:
 
 
 def ssf_sheet_csv(run_id: str, employer_ssf_id: str | None = None) -> str:
-    """SSF monthly contribution sheet (plan §11.5, §11.10): per contributor basic, 11%, 20%, scheme allocation, 31% total,
+    """SSF monthly contribution sheet (plan §11.5, §11.10): per contributor basic, 11%, 20%, scheme allocation, the
+    voluntary additional SSF (PP-3), 31% total,
     with the company's SSF employer registration number (Settings > Company) on every row, last so the other columns
     keep their places (audit 05 §6.1 #3)."""
-    basic = PayslipLine.objects.filter(payslip_id=OuterRef('pk'), component_code='BASIC')
+    lines = PayslipLine.objects.filter(payslip_id=OuterRef('pk'))
+    basic = lines.filter(component_code='BASIC')
+    extra = lines.filter(component_code='SSF_ADD', type=PayslipLine.Type.DEDUCTION)
     from .queries import sum_of
     r = (Payslip.objects.filter(run_id=run_id, employee__regime=Employee.Regime.SSF).order_by('employee__emp_code')
-         .annotate(basic=sum_of(basic, 'amount', group='payslip_id'))
-         .values('basic', 'employee_statutory', 'employer_statutory', emp_code=F('employee__emp_code'), name_en=F('employee__name_en'),
+         .annotate(basic=sum_of(basic, 'amount', group='payslip_id'), additional=sum_of(extra, 'amount', group='payslip_id'))
+         .values('basic', 'additional', 'employee_statutory', 'employer_statutory', emp_code=F('employee__emp_code'), name_en=F('employee__name_en'),
                  ssf_id=F('employee__ssf_id'), alloc=F('inputs_snapshot__result__ssfAllocation')))
     rows = [['emp_code', 'ssf_id', 'name', 'basic', 'employee_11pct', 'employer_20pct', 'medical_1pct', 'accident_1_40pct', 'dependent_0_27pct',
-             'old_age_28_33pct', 'total_31pct', 'employer_ssf_id']]
+             'old_age_28_33pct', 'additional_ssf', 'total_31pct', 'employer_ssf_id']]
     with localcontext(ENGINE_CONTEXT):
         for x in r:
             a = x['alloc'] or {}
             ee, er = D(x['employee_statutory']), D(x['employer_statutory'])
             rows.append([x['emp_code'], x['ssf_id'] or '', x['name_en'], to_fixed(D(x['basic']), 2), to_fixed(ee, 2), to_fixed(er, 2),
-                         a.get('medical', ''), a.get('accident', ''), a.get('dependent', ''), a.get('old_age', ''), to_fixed(ee + er, 2),
+                         a.get('medical', ''), a.get('accident', ''), a.get('dependent', ''), a.get('old_age', ''),
+                         to_fixed(D(x['additional'] or 0), 2), to_fixed(ee + er, 2),
                          employer_ssf_id or ''])
     return csv_text(rows)
