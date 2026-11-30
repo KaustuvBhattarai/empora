@@ -38,7 +38,8 @@ export const attendance = {
   exceptions: (from, to, status, filter) => get('/attendance/exceptions', { from, to, status, filter }),
   // Recalculate chosen (employee, day) pairs in one request: [{ employeeId, localDate }].
   recomputeDays: (days) => post('/attendance/recompute-days', { days }),
-  today: (date, opts) => get('/attendance/today', { date }, opts),
+  // filters: { branchId, orgUnitId, employeeId, source } (RigoHR Daily Attendance, AT-7).
+  today: (date, opts, filters) => get('/attendance/today', { date, ...filters }, opts),
 };
 
 export const punch = {

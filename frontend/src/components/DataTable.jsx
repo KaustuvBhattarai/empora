@@ -50,16 +50,18 @@ function csvValue(c, r) {
   return plainValue(r[c.key]);
 }
 
-/** The columns someone hid on this table, kept in this browser (`columnsId` names the table). */
-function useHiddenColumns(id) {
+/** The columns someone hid on this table, kept in this browser (`columnsId` names the table); `initial` are the
+ * columns hidden until someone chooses. */
+function useHiddenColumns(id, initial) {
   const key = id ? `hj-table-columns:${id}` : null;
   const [hidden, setHidden] = useState(() => {
     if (!key) return new Set();
     try {
-      const saved = JSON.parse(window.localStorage.getItem(key) ?? '[]');
+      const raw = window.localStorage.getItem(key);
+      const saved = raw === null ? (initial ?? []) : JSON.parse(raw);
       return new Set(Array.isArray(saved) ? saved : []);
     } catch {
-      return new Set();
+      return new Set(initial ?? []);
     }
   });
   const update = (next) => {
@@ -173,7 +175,8 @@ function Pager({ page, size, total, sizes, onChange, label }) {
  *   with `sort` and `onSortChange` the page sorts instead (on the server), and `sortable: true` marks its columns.
  *   The sorted header carries aria-sort; on a phone a "Sort by" menu does the same.
  * - Paging: `pageSize` pages the rows here; `pagination: { page, pageSize, total, onChange }` shows the server's pages.
- * - `columnsId` adds a "Columns" chooser, remembered in this browser. `exportCsv: { filename }` adds "Download CSV" of
+ * - `columnsId` adds a "Columns" chooser, remembered in this browser (`defaultHidden`: column keys hidden until
+ *   someone chooses). `exportCsv: { filename }` adds "Download CSV" of
  *   every row in the current order and the shown columns (`csv(row)` or the sort value); `exportCsv.onExport` lets
  *   the server write it instead.
  */
@@ -205,13 +208,14 @@ export function DataTable({
   pageSize,
   pageSizes = SIZES,
   columnsId,
+  defaultHidden,
   exportCsv,
 }) {
   const phone = useMediaQuery('(max-width: 48em)', false, { getInitialValueInEffect: false });
   const navigate = useNavigate();
   const scrollRef = useRef(null);
   const topRef = useRef(null);
-  const [hidden, setHidden] = useHiddenColumns(columnsId);
+  const [hidden, setHidden] = useHiddenColumns(columnsId, defaultHidden);
   const columns = columnsId ? allColumns.filter((c, i) => i === 0 || !hidden.has(c.key)) : allColumns;
 
   const controlled = typeof onSortChange === 'function';
