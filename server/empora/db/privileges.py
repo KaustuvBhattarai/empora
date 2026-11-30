@@ -101,6 +101,12 @@ FULL: frozenset[str] = frozenset({
     # Contractor payments (empora/contractors): agreed rates, bills and wage sheets and their lines. A payment is
     # cancelled or rejected by a status change and kept; only a draft's lines are replaced.
     'contract_rate', 'contractor_payment', 'contractor_payment_line',
+}) | frozenset({
+    # Rigo's managed lists of Core HR (docs/rigo-parity CH-3): levels, business units and work locations, edited and
+    # switched off like branches and designations.
+    'business_unit', 'job_level', 'work_location',
+    # HR data imports (docs/rigo-parity EV-1 to EV-3): a checked upload and its rows.
+    'import_job', 'import_row',
 })
 
 
