@@ -443,6 +443,13 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             due = js_truthy(extras.get('forceFestivalAllowance')) or (period['bsMonth'] == festival_month and not ytd['festivalPaid'])
             if not due:
                 return None
+            rule = extras.get('festivalRule')
+            if rule:
+                # A festival rule (PS-4): its estimate; nothing here when the rule pays it in a run of its own.
+                amt = paisa(D(rule['amount']))
+                if rule.get('separate') or not amt > 0:
+                    return None
+                return (amt, {'rule': rule['rule']}, rule['text'])
             if wage:
                 flags.append('FestivalNotDerived')
                 explain.append({'code': 'FESTIVAL', 'text': f"festival allowance not worked out for a {wage['basis']} wage "

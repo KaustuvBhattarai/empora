@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import compliance, services, tax_savings
+from . import compliance, festival, services, tax_savings
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -283,6 +283,48 @@ def runs(request):
 @parser_classes(JSON)
 def bonus_run(request):
     return _created(services.create_bonus_run(request.user, _body(request)))
+
+
+# ---------------------------------------------------------------- festival allowance rules (PS-4)
+
+@extend_schema(methods=['GET'], responses=dict, operation_id='api_v1_payroll_festival_rules_list')
+@extend_schema(methods=['POST'], request=festival.FestivalRuleIn, responses={201: dict})
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def festival_rules(request):
+    if request.method == 'POST':
+        return _created(festival.create_rule(request.user, _body(request)))
+    return Response(festival.list_rules(request.user))
+
+
+@extend_schema(request=festival.FestivalRulePatchIn, responses=dict)
+@api_view(['PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def festival_rule(request, id):
+    return Response(festival.update_rule(request.user, id, _body(request)))
+
+
+@extend_schema(parameters=[festival.EstimateQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def festival_estimate(request, id):
+    r = festival.estimate(request.user, id, _query(request))
+    return report_csv(r) if r['format'] == 'csv' else Response(r)
+
+
+@extend_schema(request=festival.FestivalRunIn, responses={201: dict})
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def festival_run(request, id):
+    return _created(festival.create_festival_run(request.user, id, _body(request)))
 
 
 @extend_schema(responses=dict)

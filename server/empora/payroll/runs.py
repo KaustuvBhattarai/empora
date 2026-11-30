@@ -852,6 +852,10 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                  if run['run_type'] in OT_RUNS else [])
     placed = run_placements(company_id, emps, pp['end_ad'])
     prev = previous_nets(company_id, run)
+    # Festival allowance rules (PS-4): each employee's amount under the rule that covers them, for the salary runs.
+    from . import festival
+    fest = (festival.for_run(company_id, fy.start_year, [str(e['id']) for e in emps])
+            if run['run_type'] == RunType.REGULAR else {})
 
     results: list[dict] = []
     cache: dict[str, list[dict]] = {}
@@ -1002,10 +1006,16 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 if alw:
                     inputs.extend(alw['inputs'])
                     components = alw['components']
+            fr = fest.get(str(emp['id']))
+            if fr and carries_salary and not is_final:
+                extras['festivalRule'] = fr
+                # Its estimate is projected in the year's tax from the start of the year until it is paid.
+                extras['festivalLater'] = fr['amount']
             employee = {'id': emp['id'], 'code': emp['emp_code'], 'nameEn': emp['name_en'], 'nameNe': emp['name_ne'], 'gender': emp['gender'],
                         'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
                         'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
-                        'festivalMonth': emp['festival_month'], 'taxMode': emp.get('tax_mode') or 'slab',
+                        'festivalMonth': fr['month'] if fr and carries_salary and not is_final else emp['festival_month'],
+                        'taxMode': emp.get('tax_mode') or 'slab',
                         'flatTaxRate': None if emp.get('flat_tax_rate') is None else str(emp['flat_tax_rate'])}
             ot_text = to_fixed(ot_hours, 2) if run['run_type'] in OT_RUNS else '0'
             if carries_salary:

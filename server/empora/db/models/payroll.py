@@ -533,3 +533,36 @@ class TaxDeclarationRequest(models.Model):
 
     def __str__(self):
         return f'TaxDeclarationRequest {self.id}'
+
+
+class FestivalRule(models.Model):
+    """A festival allowance rule (PS-4), as Rigo's Festival income form has it."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='festival_rules')
+    code = models.TextField()
+    name = models.TextField()
+    base_codes = ArrayField(models.TextField(), db_default=['BASIC'])
+    rate = models.DecimalField(max_digits=7, decimal_places=4, db_default=1)
+    bs_month = models.SmallIntegerField()
+    eligibility_day = models.SmallIntegerField(db_default=1)
+    counting = models.TextField(choices=[('service_days', 'Days of service'), ('fy_months', 'Months in the fiscal year')],
+                                db_default='service_days')
+    full_after_days = models.IntegerField(db_default=365)
+    divisor_days = models.IntegerField(db_default=365)
+    min_days = models.IntegerField(db_default=0)
+    deduct_unpaid = models.BooleanField(db_default=False)
+    exclude_leaving_before = models.BooleanField(db_default=True)
+    category_ids = ArrayField(models.UUIDField(), db_default=[])
+    pay_mode = models.TextField(choices=[('with_salary', 'With the salary'), ('separate', 'Paid separately')], db_default='separate')
+    active = models.BooleanField(db_default=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'festival_rule'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return f'FestivalRule {self.code}'
