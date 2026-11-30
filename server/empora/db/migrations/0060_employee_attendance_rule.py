@@ -62,7 +62,7 @@ NOW = django.db.models.functions.datetime.Now
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('empora', '0046_placeholder_sign_in_domain'),
+        ('empora', '0048_employee_tax_mode'),
     ]
 
     operations = [
