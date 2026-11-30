@@ -6,7 +6,8 @@ Leave encashment reports (PR-6), as RigoHR's Annual Pay Reports have them:
   final settlement, this report and the HR leave-balances report agree to the paisa (B23). Overdrawn balances stay as
   negative rows and count in the totals, as in RigoHR. A type never paid out at year end shows no year-end figures.
 - Leave encashed: every leave type a locked settlement paid, from the encashment rows posted to the leave ledger at
-  lock, with the salary, divisor and amount of the payslip's LEAVE_ENCASH line.
+  lock, and the year-end encashment a locked run paid (its leave_encashment lines, LV-3), with the salary, divisor and
+  amount of the payslip's LEAVE_ENCASH line.
 
 Both take the report filters of report_scope.py (branch and department now; PR-11 later).
 """
@@ -27,7 +28,7 @@ from engines.payroll.numeric import to_fixed
 from empora.core.auth import AuthUser, company_id_of
 from empora.core.clock import npt_today
 from empora.core.validation import IsoDateField, validate
-from empora.db.models import Employee, LeaveLedger, LeaveType, PayslipLine, SalaryAssignment
+from empora.db.models import Employee, LeaveEncashment, LeaveLedger, LeaveType, PayslipLine, SalaryAssignment
 from empora.leave.encashment import CAP_FIELDS, caps, exit_days, year_end_days
 
 from .report_scope import ScopeIn, beyond_placement, people_on, scope_filter
@@ -159,7 +160,7 @@ def leave_liability(user: AuthUser, query: dict) -> dict:
 
 ENCASHED_COLUMNS = [
     {'key': 'name', 'header': 'Name'}, {'key': 'empCode', 'header': 'Code'}, {'key': 'leaveType', 'header': 'Leave'},
-    {'key': 'paymentMonth', 'header': 'Payment month'}, {'key': 'salary', 'header': 'Salary for leave encashment'},
+    {'key': 'paidFor', 'header': 'Paid for'}, {'key': 'paymentMonth', 'header': 'Payment month'}, {'key': 'salary', 'header': 'Salary for leave encashment'},
     {'key': 'leaveDays', 'header': 'Leave days'}, {'key': 'encashedDays', 'header': 'Encashed days'},
     {'key': 'amount', 'header': 'Amount'},
 ]
@@ -176,20 +177,24 @@ def _month_window(qy: dict) -> tuple[str, str, str]:
 
 
 def encashed_rows(company_id: str, start_ad: str, end_ad: str, q: dict | None = None) -> list[dict]:
-    """Leave paid by locked settlements whose run period starts in [start_ad, end_ad]: one row per payslip and type.
-    The amounts add up to the payslip's LEAVE_ENCASH line (each type's share by its days, any rounding left on the last)."""
+    """Leave paid by locked runs whose period starts in [start_ad, end_ad]: settlements (the encashment rows their lock
+    posted) and year-end encashment (the lines a run paid, LV-3); one row per payslip, type and source. The amounts add
+    up to the payslip's LEAVE_ENCASH line (each item's share by its days, any rounding left on the last), and are
+    shared out before the leave type filter, so a filtered row keeps its own share."""
     from empora.db.models import Payslip
     from .settlement import ENCASHMENT_REF
     q = q or {}
-    qs = (LeaveLedger.objects.for_company(company_id)
-          .filter(reason=LeaveLedger.Reason.ENCASHMENT, ref_type=ENCASHMENT_REF))
-    if q.get('leaveTypeId'):
-        qs = qs.filter(leave_type_id=q['leaveTypeId'])
-    ledger = list(qs.values('ref_id', 'leave_type_id', 'delta_days', leave_name=F('leave_type__name_en'),
-                            leave_order=F('leave_type__sort_order')))
+    ledger = list(LeaveLedger.objects.for_company(company_id)
+                  .filter(reason=LeaveLedger.Reason.ENCASHMENT, ref_type=ENCASHMENT_REF)
+                  .values('ref_id', 'leave_type_id', 'delta_days', leave_name=F('leave_type__name_en'),
+                          leave_order=F('leave_type__sort_order')))
     by_slip: dict[str, list[dict]] = defaultdict(list)
     for r in ledger:
-        by_slip[str(r['ref_id'])].append(r)
+        by_slip[str(r['ref_id'])].append({**r, 'days': -Decimal(r['delta_days']), 'yearEnd': None})
+    for r in (LeaveEncashment.objects.for_company(company_id).filter(status=LeaveEncashment.Status.PAID, payslip__isnull=False)
+              .values('payslip_id', 'leave_type_id', 'days', 'balance', 'year_end', leave_name=F('leave_type__name_en'),
+                      leave_order=F('leave_type__sort_order'))):
+        by_slip[str(r['payslip_id'])].append({**r, 'yearEnd': r['year_end']})
     if not by_slip:
         return []
     slips = (beyond_placement(company_id, Payslip.objects.for_company(company_id)
@@ -209,20 +214,25 @@ def encashed_rows(company_id: str, start_ad: str, end_ad: str, q: dict | None = 
         basis = basis or {}
         salary, divisor = basis.get('lastBasic'), basis.get('divisor')
         balances = {i['leaveTypeId']: i.get('balance', i.get('days')) for i in (s['inputs_snapshot'] or {}).get('encashment') or []}
-        items = sorted(by_slip[pid], key=lambda r: (r['leave_order'], r['leave_name']))
+        items = sorted(by_slip[pid], key=lambda r: (r['yearEnd'] is None, r['leave_order'], r['leave_name']))
         paid = Decimal(0)
         for i, r in enumerate(items):
-            days = -Decimal(r['delta_days'])
+            days = Decimal(r['days'])
             if i == len(items) - 1:
                 share = Decimal(amount) - paid
             else:
                 share = encashment_amount(days, salary, divisor) if salary and divisor else Decimal(0)
                 paid += share
+            if q.get('leaveTypeId') and str(r['leave_type_id']) != str(q['leaveTypeId']):
+                continue
+            leave_days = r['balance'] if r['yearEnd'] else balances.get(str(r['leave_type_id']), days)
             out.append({'employeeId': str(s['employee_id']), 'payslipId': pid, 'name': s['name_en'], 'empCode': s['emp_code'],
                         'leaveType': r['leave_name'], 'paymentMonth': f"{BS_MONTH_NAMES_EN[s['bs_month'] - 1]} {s['bs_year']}",
                         'bsYear': s['bs_year'], 'bsMonth': s['bs_month'],
+                        'kind': 'year_end' if r['yearEnd'] else 'separation', 'paidFor': 'Year end' if r['yearEnd'] else 'Leaving',
+                        'yearEnd': r['yearEnd'].isoformat() if r['yearEnd'] else None,
                         'salary': _money(Decimal(salary)) if salary else '', 'divisor': divisor,
-                        'leaveDays': _days(balances.get(str(r['leave_type_id']), days)), 'encashedDays': _days(days),
+                        'leaveDays': _days(leave_days), 'encashedDays': _days(days),
                         'amount': _money(share)})
     return out
 

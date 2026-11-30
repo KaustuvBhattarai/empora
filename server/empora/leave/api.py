@@ -7,17 +7,20 @@ from __future__ import annotations
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from empora.core.api import HasModule, HasRole, IsSignedIn
 from empora.core.api import exception_handler as default_handler
+from empora.core.errors import BadRequestError
 from empora.core.validation import parse_uuid, plain, validate
 from empora.files.store import stored_file_response
 
-from . import services
+from . import encashment_lines, month_end, sandwich_exceptions, services
 from .serializers import (
-    AdjustIn, BalancesQueryIn, CancelIn, LedgerQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn,
+    AdjustIn, BalancesQueryIn, CancelIn, EncashmentCancelIn, EncashmentQueryIn, LedgerQueryIn, MonthEndQueryIn, MonthEndSetIn,
+    OrderIn, PreviewQueryIn, RequestIn, SandwichExceptionIn, SandwichExceptionQueryIn, TeamCalendarQueryIn, TypeIn,
     YearEndApplyIn, YearEndQueryIn,
 )
 
@@ -157,6 +160,77 @@ class LedgerView(LeaveApiView):
     def get(self, request):
         q = plain(validate(LedgerQueryIn, _query(request)))
         return Response({'ledger': services.ledger(request.user, q.get('employeeId'), q.get('leaveTypeId'))})
+
+
+class SandwichExceptionsView(LeaveApiView):
+    """/api/v1/leave/sandwich-exceptions (LV-1): GET the list, POST one (attendance area)."""
+    permission_classes = [HasModule('attendance')]
+
+    @extend_schema(parameters=[SandwichExceptionQueryIn], responses=dict)
+    def get(self, request):
+        return Response(sandwich_exceptions.list_exceptions(request.user, _query(request)))
+
+    @extend_schema(request=SandwichExceptionIn, responses={201: dict})
+    def post(self, request):
+        return Response(sandwich_exceptions.create_exception(request.user, request.data), status=status.HTTP_201_CREATED)
+
+
+class SandwichExceptionView(LeaveApiView):
+    permission_classes = [HasModule('attendance')]
+
+    @extend_schema(responses=dict)
+    def delete(self, request, id):
+        sandwich_exceptions.delete_exception(request.user, parse_uuid(id))
+        return Response({'ok': True})
+
+
+class EncashmentsView(LeaveApiView):
+    """/api/v1/leave/encashments (LV-3): the year-end encashment lines (attendance area)."""
+    permission_classes = [HasModule('attendance')]
+
+    @extend_schema(parameters=[EncashmentQueryIn], responses=dict)
+    def get(self, request):
+        return Response(encashment_lines.list_lines(request.user, _query(request)))
+
+
+class EncashmentCancelView(LeaveApiView):
+    permission_classes = [HasModule('attendance')]
+
+    @extend_schema(request=EncashmentCancelIn, responses=dict)
+    def post(self, request, id):
+        return Response(encashment_lines.cancel_line(request.user, parse_uuid(id), request.data))
+
+
+class MonthEndView(LeaveApiView):
+    """/api/v1/leave/adjustments (LV-6): GET the month-end grid (or ?format=csv), POST new closing balances."""
+    permission_classes = [HasModule('attendance')]
+
+    @extend_schema(parameters=[MonthEndQueryIn], responses=dict)
+    def get(self, request):
+        r = month_end.month_end_grid(request.user, _query(request))
+        if r['format'] == 'csv':
+            from empora.reports.csv import csv_response
+            return csv_response(r['filename'], r['columns'], r['rows'])
+        return Response(r)
+
+    @extend_schema(request=MonthEndSetIn, responses=dict)
+    def post(self, request):
+        return Response(month_end.set_closing_balances(request.user, request.data))
+
+
+class BalanceImportView(LeaveApiView):
+    """POST /api/v1/leave/adjustments/import (multipart: file, dryRun, reason): balances as of a date from a file."""
+    permission_classes = [HasModule('attendance')]
+    parser_classes = [MultiPartParser]
+
+    @extend_schema(request={'multipart/form-data': dict}, responses=dict)
+    def post(self, request):
+        f = request.FILES.get('file')
+        if f is None:
+            raise BadRequestError('attach the .xlsx or .csv file as "file"')
+        dry = str(request.data.get('dryRun') or request.query_params.get('dryRun') or '').lower() in ('1', 'true', 'yes')
+        return Response(month_end.import_balances(request.user, f.name, f.read(), dry_run=dry,
+                                                  default_reason=str(request.data.get('reason') or '')))
 
 
 class TeamCalendarView(LeaveApiView):

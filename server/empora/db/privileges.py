@@ -46,6 +46,9 @@ NARROWER: dict[str, frozenset[str]] = {
     # Flexi settlements (AT-22): posted once per person and month and reversed by a status change with the reason,
     # never removed (the leave and overtime they posted point back at them).
     'flexi_settlement': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
+    # Year-end leave encashment lines (LV-3): claimed and paid by pay runs, or cancelled with a reason by a status
+    # change, never removed (the ledger rows and payslips they paid point at them).
+    'leave_encashment': frozenset({'SELECT', 'INSERT', 'UPDATE'}),
 }
 
 FULL_PRIVILEGES = frozenset({'SELECT', 'INSERT', 'UPDATE', 'DELETE'})
@@ -181,6 +184,9 @@ FULL: frozenset[str] = frozenset({
     'pay_matrix', 'project_allocation',
     # Replacing an approver, mass career events with their rows, and the disciplinary ladder's dated steps.
     'approver_change', 'career_batch', 'career_batch_row', 'disciplinary_step',
+}) | frozenset({
+    # Sandwich leave exception dates (LV-1): HR adds them and removes one entered by mistake, as in Rigo.
+    'leave_sandwich_exception',
 })
 
 

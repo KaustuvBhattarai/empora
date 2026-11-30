@@ -118,7 +118,8 @@ BEGIN
   FOR r IN SELECT to_regclass(v.t) AS rel
              FROM (VALUES ('public.holiday_calendar'), ('public.holiday_adjustment'),
                           ('public.bs_calendar_correction'), ('public.password_reset_token'),
-                          ('public.flexi_settlement')) AS v(t)
+                          ('public.flexi_settlement'),
+                          ('public.leave_encashment')) AS v(t)
            WHERE to_regclass(v.t) IS NOT NULL
   LOOP
     EXECUTE format('REVOKE DELETE ON %s FROM %I', r.rel, app);

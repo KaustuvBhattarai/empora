@@ -638,6 +638,11 @@ def preflight(company_id: str, run: dict) -> dict:
             if due:
                 warnings.append({'code': 'late_penalties_pending', 'message': 'Late-arrival penalties for this month have not been applied yet',
                                  'count': len(due), 'employees': [f"{ln['empCode']}: {ln['lateDays']} late days" for ln in due]})
+    # Year-end leave encashment waiting for these people (LV-3): paid here, or to be included on the Inputs step.
+    from empora.leave import encashment_lines
+    leave_encash = encashment_lines.preflight_warning(company_id, run, assigned)
+    if leave_encash:
+        warnings.append(leave_encash)
     warnings.extend(hold_preflight(company_id, run, assigned))
     # A statutory version that would apply to this period but is not approved is ignored by compute (SEC-A-01).
     pending_rules = pending_in_force(p['end_ad'])
@@ -996,6 +1001,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     from empora.attendance_tools.rules import ids_with
     from empora.attendance_tools.services import penalty_unpaid_days
     from empora.expenses.payroll import claim_payouts, release_run_payouts, with_payout_components
+    from empora.leave import encashment_lines
 
     run_id = run['id']
     p = get_period(company_id, run['period_id'])
@@ -1071,6 +1077,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     Payslip.objects.filter(run_id=run_id).delete()
     release_run_payouts(run_id)
     release_run_claims(run_id)
+    encashment_lines.release_run(company_id, run_id)
     with localcontext(ENGINE_CONTEXT):
         for emp in emps:
             if not emp['assignment']:
@@ -1202,6 +1209,12 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             base = {**emp['assignment']['base_amounts'], **{c: mx[c] for c in emp['assignment'].get('matrix_codes') or [] if c in mx}}
             balances: list[dict] = []
             review = None
+            # Year-end leave encashment waiting for this person (LV-3): a final settlement always pays it, a regular
+            # run when HR included it; the lock marks exactly these lines paid (their days left the ledger at year end).
+            ye_lines = encashment_lines.claim(company_id, run, emp['id'])
+            ye_days = D(0)
+            for x in ye_lines:
+                ye_days = ye_days + D(x['days'])
             if is_final:
                 # The exit's settlement review (EV-6): the leave days, loan recoveries, other recoveries and head
                 # amounts HR decided; without one, all encashable leave is paid and every loan recovered in full.
@@ -1223,7 +1236,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 extras['isFinalSettlement'] = True
                 extras['recoverLoansInFull'] = True
                 extras['deductFullTaxNow'] = True
-                extras['leaveEncashDays'] = fx(enc)
+                extras['leaveEncashDays'] = fx(enc + ye_days)
                 # One rule for the divisor (PR-6, B22): 'fixed_30' divides by 30 in any month.
                 extras['leaveEncashDivisor'] = encashment_divisor(policy['encashmentDivisor'], pp['days'])
                 festival_paid = bool(y['festival'])
@@ -1237,6 +1250,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 if isinstance(notice, str) and not D(notice).is_zero():
                     inputs.append({'code': 'NOTICE_PAY', 'amount': fx(notice)} if D(notice) > 0
                                   else {'code': 'NOTICE_DEDUCTION', 'amount': fx(abs(D(notice)))})
+            if ye_lines and not is_final:
+                extras['leaveEncashDays'] = fx(ye_days)
+                extras['leaveEncashDivisor'] = encashment_divisor(policy['encashmentDivisor'], pp['days'])
+            if ye_lines and not any(c['code'] == 'LEAVE_ENCASH' for c in components):
+                components = [*components, *component_rows(company_id, ['LEAVE_ENCASH'])]
             # Segments are clipped to the employment window so a joiner's single assignment is not diluted.
             segs = []
             for sg in emp['segments'] or []:
@@ -1518,6 +1536,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 snapshot['encashment'] = balances
                 if review:
                     snapshot['settlementReview'] = {'id': review['id'], 'revision': review['revision']}
+            if ye_lines:
+                snapshot[encashment_lines.SNAPSHOT] = ye_lines
             if arrears:
                 snapshot['arrears'] = [{k: v for k, v in d_.items() if k != 'text'} for d_ in arrears['detail']]
             if carried_in or lop_to < to:
@@ -1881,6 +1901,7 @@ def cancel_run(company_id: str, run_id: str, actor_id: str, roles, reason: str) 
     go back to the queue, holds placed in it are cancelled. A locked run cannot be cancelled."""
     from empora.db.models import PayrollHold
     from empora.expenses.payroll import release_run_payouts
+    from empora.leave import encashment_lines
     _require_hr(roles, 'cancelling a pay run')
     run = _locked_row(company_id, run_id)
     if run['locked_at'] or run['status'] not in CANCELLABLE:
@@ -1891,6 +1912,7 @@ def cancel_run(company_id: str, run_id: str, actor_id: str, roles, reason: str) 
     Payslip.objects.filter(run_id=run['id']).delete()
     release_run_payouts(run['id'])
     release_run_claims(run['id'])
+    encashment_lines.release_run(company_id, run['id'])
     deferrals.back_to_deferral(company_id, run['id'])
     PayrollHold.objects.filter(run_id=run['id'], status=PayrollHold.Status.HELD).update(
         status=PayrollHold.Status.CANCELLED, release_note='pay run cancelled')
@@ -1961,6 +1983,7 @@ def _post_overtime(run: dict, pp: dict) -> int:
 def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
     from empora.attendance.service import lock_attendance
     from empora.expenses.payroll import settle_run_payouts
+    from empora.leave import encashment_lines
     from empora.workforce import allowance_requests
 
     run = get_run(company_id, run_id)
@@ -1983,6 +2006,7 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
             settlement_review.assert_unchanged(company_id, run_id)
         _assert_overtime_unchanged(run_id)
         allowance_requests.assert_unchanged(company_id, run_id)
+        encashment_lines.assert_unchanged(company_id, run)
         # New blocking events since the calculation: someone's pay changed (PP-1), or another run of the month was
         # locked and this run's tax did not count it (PP-2).
         pay_events.assert_unchanged(company_id, run)
@@ -2017,6 +2041,8 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
             Loan.objects.filter(pk__in=loan_ids, principal__lte=repaid + F('opening_repaid')).update(status=Loan.Status.CLOSED)
         settle_run_payouts(run_id)
         settle_run_releases(run_id, actor_id)
+        # Year-end leave encashment this run paid (LV-3): its lines are paid, once.
+        year_end_paid = encashment_lines.settle_run(company_id, run_id)
         # Leave paid out by a final settlement leaves the ledger (once per payslip and leave type).
         encashed = settlement.debit_encashment(run_id, actor_id) if run['run_type'] == RunType.FINAL_SETTLEMENT else 0
         # The exit settlement reviews it paid are frozen; loans recovered outside payroll close (EV-6).
@@ -2026,7 +2052,8 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
         audit('lock', 'payroll_run', actor_id=actor_id, row_id=run_id,
               after={'attendanceLocked': n, **({'overtimePosted': posted} if posted else {}),
                      **({'allowanceRequestsPaid': allowances_paid} if allowances_paid else {}),
-                     **({'leaveEncashmentRows': encashed} if encashed else {})})
+                     **({'leaveEncashmentRows': encashed} if encashed else {}),
+                     **({'yearEndEncashmentLines': year_end_paid} if year_end_paid else {})})
     # Company setting: payslips go to employees as soon as the run is locked (otherwise HR publishes them); never an
     # add-on whose payslips are not shown (PP-15).
     shown = run.get('show_on_payslip', True) is not False

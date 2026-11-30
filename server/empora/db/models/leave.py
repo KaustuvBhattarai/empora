@@ -181,3 +181,59 @@ class LeaveAdjustmentRequest(models.Model):
 
     class Meta:
         db_table = 'leave_adjustment_request'
+
+
+class LeaveSandwichException(models.Model):
+    """Dates on which the sandwich policy is skipped, for everyone (employee None) or one person (LV-1, migration 0200)."""
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    from_date = models.DateField()
+    to_date = models.DateField()
+    note = models.TextField()
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True,
+                                   null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'leave_sandwich_exception'
+
+
+class LeaveEncashment(models.Model):
+    """Days a leave year-end pays out, waiting for (then paid by) a pay run (LV-3, migration 0201)."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        PAID = 'paid', 'Paid'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='+')
+    leave_type = models.ForeignKey(LeaveType, models.DO_NOTHING, related_name='+')
+    year_end = models.DateField()
+    kind = models.TextField(choices=[('year_end', 'Year end')], db_default='year_end')
+    balance = models.DecimalField(max_digits=9, decimal_places=3)
+    days = models.DecimalField(max_digits=9, decimal_places=3)
+    status = models.TextField(choices=Status, db_default='pending')
+    ledger = models.ForeignKey(LeaveLedger, models.DO_NOTHING, related_name='+', blank=True, null=True)
+    pay_run = models.ForeignKey('empora.PayrollRun', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    payslip = models.ForeignKey('empora.Payslip', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    paid_at = models.DateTimeField(blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True,
+                                   null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    cancelled_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='cancelled_by',
+                                     blank=True, null=True)
+    cancelled_at = models.DateTimeField(blank=True, null=True)
+    cancel_reason = models.TextField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'leave_encashment'

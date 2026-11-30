@@ -213,7 +213,8 @@ def _full_day_leave_on(employee_id: str, d: str, exclude_id: str | None = None) 
                                                  to_date__gte=x).exists()
 
 
-def _clubbing(cal: dict, dates: list[str], charged: set[str], record_working: str) -> list[dict]:
+def _clubbing(cal: dict, dates: list[str], charged: set[str], record_working: str,
+              excepted: set[str] | frozenset = frozenset()) -> list[dict]:
     """The Leave Clubbing tab of the Sandwich Policy popup: Date | Day | Day type | Record."""
     rows = []
     for d in dates:
@@ -221,7 +222,8 @@ def _clubbing(cal: dict, dates: list[str], charged: set[str], record_working: st
         kind = c['kind']
         day_type = 'Working day' if kind is None else (
             'Weekly off' if kind == 'weeklyOff' else f"{sandwich.KIND_LABEL[kind]}: {c['label']}")
-        record = record_working if kind is None else ('Leave (sandwich)' if d in charged else 'Day off')
+        record = record_working if kind is None else ('Leave (sandwich)' if d in charged else
+                                                      'Day off (sandwich exception)' if d in excepted else 'Day off')
         rows.append({'date': d, 'day': sandwich.weekday(d), 'kind': kind or 'working', 'dayType': day_type,
                      'record': record, 'charged': kind is None or d in charged})
     return rows
@@ -233,7 +235,9 @@ def compute_leave_days(emp: dict, t: dict, from_: str, to: str, half_day: str | 
     Days deducted for a request (plan §10.6, LV-1): the working days, plus the days off in and around the range that the
     type's sandwich policy charges (leave/sandwich.py). Half-day requests are a single date worth 0.5; event-based
     statutory leave (maternity, mourning) runs in calendar days, plus any days off around it its policy charges.
-    The result lists each charged day off (chargedOffDays) and the calendar around the request (clubbing).
+    A day off on a sandwich exception date (LV-1) is never charged, inside the dates or next to them.
+    The result lists each charged day off (chargedOffDays), the days off an exception left uncharged (exceptionDays)
+    and the calendar around the request (clubbing).
     """
     policy = sandwich.policy_of(group_head(t), sandwich_policy)
     rules = sandwich.rule_tables(policy)
@@ -252,6 +256,7 @@ def compute_leave_days(emp: dict, t: dict, from_: str, to: str, half_day: str | 
     rng = date_range(from_, to)                     # refuses a range too long to be a leave
     lo, hi = sandwich.shift(from_, -sandwich.SPAN), sandwich.shift(to, sandwich.SPAN)
     cal = sandwich.classify(emp, lo, hi)
+    skip = sandwich.exception_dates(emp['company_id'], emp['id'], lo, hi)
     event = t['event_days'] is not None
     working = [d for d in rng if cal[d]['kind'] is None]
     non_working = [d for d in rng if cal[d]['kind'] is not None]
@@ -260,12 +265,12 @@ def compute_leave_days(emp: dict, t: dict, from_: str, to: str, half_day: str | 
     block = len(rng) if event else len(working)
     inside: list[str] = []
     if event:
-        inside = list(non_working)
+        inside = [d for d in non_working if d not in skip]
     else:
         first, last = working[0], working[-1]
         for d in non_working:
             pos = 'between' if first < d < last else ('before' if d < first else 'after')
-            if sandwich.charges(policy, cal[d]['kind'], pos, block):
+            if d not in skip and sandwich.charges(policy, cal[d]['kind'], pos, block):
                 inside.append(d)
     # Days off just before and just after the request. A run that reaches another full-day leave is the gap between two
     # leaves, which bridge_across charges (once); a day another request already holds is never charged twice.
@@ -276,17 +281,22 @@ def compute_leave_days(emp: dict, t: dict, from_: str, to: str, half_day: str | 
     for run, pos, step in ((before, 'before', -1), (after, 'after', 1)):
         if not run or _full_day_leave_on(emp['id'], sandwich.shift(run[-1], step), exclude_id):
             continue
-        outside += [d for d in run if d not in taken and sandwich.charges(policy, cal[d]['kind'], pos, block)]
+        outside += [d for d in run if d not in taken and d not in skip
+                    and sandwich.charges(policy, cal[d]['kind'], pos, block)]
     charged = sorted(inside + outside)
     shown = sorted(before) + rng + after
-    clubbing = _clubbing(cal, shown, set(charged), 'Leave')
+    excepted = sorted(d for d in shown if d in skip and cal[d]['kind'] is not None)
+    clubbing = _clubbing(cal, shown, set(charged), 'Leave', set(excepted))
     excluded = [d for d in non_working if d not in inside]
     if event:
-        days = len(rng) + len(outside)
+        kept = [d for d in non_working if d in skip]
+        days = len(rng) - len(kept) + len(outside)
         extra = f' and {len(outside)} day(s) off next to it (sandwich policy)' if outside else ''
-        return {'days': days, 'workingDays': rng, 'excludedDays': [], 'chargedOffDays': charged,
-                'sandwichApplied': bool(outside), 'clubbing': clubbing, 'rules': rules,
-                'explanation': f"{len(rng)} calendar day(s) of {t['name_en']}{extra}"}
+        extra += f'; {len(kept)} day(s) off on sandwich exception dates not counted' if kept else ''
+        return {'days': days, 'workingDays': [d for d in rng if d not in kept], 'excludedDays': kept,
+                'chargedOffDays': charged, 'exceptionDays': excepted, 'sandwichApplied': bool(outside),
+                'clubbing': clubbing, 'rules': rules,
+                'explanation': f"{len(rng) - len(kept)} calendar day(s) of {t['name_en']}{extra}"}
     days = len(working) + len(inside) + len(outside)
     if charged:
         explanation = (f'{days} day(s) will be deducted: {len(working)} working day(s) and {len(charged)} weekly-off/holiday '
@@ -297,8 +307,11 @@ def compute_leave_days(emp: dict, t: dict, from_: str, to: str, half_day: str | 
         explanation = f'{len(working)} working day(s) will be deducted; {len(excluded)} weekly-off/holiday day(s) excluded'
     else:
         explanation = f'{len(working)} working day(s) will be deducted'
+    if excepted:
+        explanation += f'; {len(excepted)} day(s) off on sandwich exception dates not charged'
     return {'days': days, 'workingDays': working, 'excludedDays': excluded, 'chargedOffDays': charged,
-            'sandwichApplied': bool(charged), 'clubbing': clubbing, 'rules': rules, 'explanation': explanation}
+            'exceptionDays': excepted, 'sandwichApplied': bool(charged), 'clubbing': clubbing, 'rules': rules,
+            'explanation': explanation}
 
 
 HOURLY_MIN_MINUTES = 30
@@ -441,6 +454,9 @@ def bridge_across(emp: dict, t: dict, from_: str, to: str, sandwich_policy: bool
         cal = sandwich.classify(emp, gap_from, gap_to)
         gap = sorted(cal)
         if any(cal[d]['kind'] is None for d in gap):
+            continue
+        # A gap holding a sandwich exception date is not charged: not every day of it may be (LV-1).
+        if sandwich.exception_dates(emp['company_id'], emp['id'], gap_from, gap_to):
             continue
         gf, gt = day(gap_from), day(gap_to)
         taken = held.filter(Q(bridge_days__gt=0, bridge_from__lte=gt, bridge_to__gte=gf)
