@@ -94,6 +94,7 @@ class AttendanceChangeRequest(models.Model):
     class Kind(models.TextChoices):
         MANUAL_PUNCH = 'manual_punch', 'Manual punch'
         UPLOAD = 'upload', 'Attendance upload'
+        RULES_IMPORT = 'rules_import', 'Attendance rules import'
 
     class Status(models.TextChoices):
         APPLIED = 'applied', 'Applied'
@@ -666,3 +667,43 @@ class WorkBreak(models.Model):
 
     def __str__(self):
         return f'WorkBreak {self.id}'
+
+
+class EmployeeAttendanceRule(models.Model):
+    """
+    One employee's attendance rules, as Rigo's Attendance Permission and Rules (AT-10). Check-in channels and grace
+    minutes left NULL follow the company default (every channel allowed; the late penalty policy's grace). The other
+    switches are off unless set.
+    """
+    class Mode(models.TextChoices):
+        AUTO = 'auto', 'Auto'
+        MANUAL = 'manual', 'Manual'
+
+    employee = models.OneToOneField('Employee', models.DO_NOTHING, primary_key=True, related_name='attendance_rule')
+    attendance_mode = models.TextField(choices=Mode, db_default='auto')
+    web_clock_in = models.BooleanField(blank=True, null=True)
+    mobile_clock_in = models.BooleanField(blank=True, null=True)
+    field_clock_in = models.BooleanField(blank=True, null=True)
+    force_geofence = models.BooleanField(db_default=False)
+    save_location = models.BooleanField(db_default=False)
+    no_late_reminder = models.BooleanField(db_default=False)
+    skip_in_reports = models.BooleanField(db_default=False)
+    no_absent_deduction = models.BooleanField(db_default=False)
+    skip_late_penalty = models.BooleanField(db_default=False)
+    day_grace_in_min = models.SmallIntegerField(blank=True, null=True)
+    day_grace_out_min = models.SmallIntegerField(blank=True, null=True)
+    month_grace_in_min = models.SmallIntegerField(blank=True, null=True)
+    month_grace_out_min = models.SmallIntegerField(blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+    updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='updated_by', related_name='+',
+                                   blank=True, null=True)
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_attendance_rule'
+
+    def __str__(self):
+        return f'EmployeeAttendanceRule {self.pk}'
+

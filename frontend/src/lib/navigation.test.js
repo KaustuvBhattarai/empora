@@ -145,6 +145,7 @@ describe('visibleNav per role', () => {
       '/relations/devices',
       '/attendance/kiosks',
       '/settings/locations',
+      '/attendance/rules',
       '/attendance/penalties',
       '/attendance/upload',
     ]);
@@ -169,7 +170,7 @@ describe('visibleNav per role', () => {
     expect(a.leave).toEqual(['/leave', '/leave/history', '/leave/balances', '/leave/policies', '/leave/year-end']);
     expect(a.schedules).toEqual(['/attendance/rosters', '/attendance/rotations', '/attendance/timesheets', '/attendance/projects']);
     // Shifts, terminals, phones and locations are HR-only routes (/settings, /relations): not offered.
-    expect(a['attendance-setup']).toEqual(['/attendance/kiosks', '/attendance/penalties', '/attendance/upload']);
+    expect(a['attendance-setup']).toEqual(['/attendance/kiosks', '/attendance/rules', '/attendance/penalties', '/attendance/upload']);
     expect(a.payroll).toBeUndefined();
 
     expect(Object.keys(menu(ROLE.recruiter))).toContain('hiring');

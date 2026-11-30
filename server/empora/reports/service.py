@@ -111,6 +111,13 @@ def _flag(kind: str) -> Q:
     return Q(flags__contains=[{'kind': kind}])
 
 
+def _skipped_in_reports(cid: str) -> list[str]:
+    """People whose attendance rules say Skip in Att Report (attendance_tools/rules.py): left out of the daily, late and
+    early (Rigo's Periodic Attendance Summary) and exceptions reports; the register and payroll still count them."""
+    from empora.attendance_tools.rules import ids_with
+    return sorted(ids_with(cid, 'skip_in_reports'))
+
+
 def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
     _require(user, 'hr', 'manager')
     cid = company_id_of(user)
@@ -121,6 +128,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
         q = _q(DateQuery, query)
         d = q['date']
         people = (Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE).filter(team(user, 'id'))
+                  .exclude(pk__in=_skipped_in_reports(cid))
                   .filter(placed_in(cid, q, ref='pk', on=d))
                   .annotate(branch_name=placement(d, 'branch__name_en')).order_by('emp_code')
                   .values('id', 'emp_code', 'name_en', 'name_ne', 'branch_name'))
@@ -193,6 +201,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'late-early':
         q = _q(RangeQuery, query)
         found = list(days.filter(local_date__range=(q['from'], q['to'])).filter(team(user))
+                     .exclude(employee_id__in=_skipped_in_reports(cid))
                      .filter(placed_in(cid, q, on_ref='local_date'))
                      .values('employee_id').annotate(
                          emp_code=F('employee__emp_code'), name_en=F('employee__name_en'),
@@ -253,6 +262,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'exceptions-summary':
         q = _q(RangeQuery, query)
         found = list(days.filter(local_date__range=(q['from'], q['to'])).filter(team(user))
+                     .exclude(employee_id__in=_skipped_in_reports(cid))
                      .filter(placed_in(cid, q, on_ref='local_date'))
                      .values('local_date').annotate(
                          incomplete=Count('id', filter=Q(status=AttendanceDay.Status.INCOMPLETE)),

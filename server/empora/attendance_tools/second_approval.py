@@ -34,7 +34,7 @@ OBJECT_TYPE = 'attendance_change_request'
 LABEL = 'Second person for bulk and manual attendance changes'
 LIMIT_FIELDS = ('rows', 'employees', 'days')
 FIELD_LABEL = {'enabled': 'on', 'rows': 'rows a day', 'employees': 'people a day', 'days': 'attendance dates a day'}
-KIND_LABEL = {'manual_punch': 'Manual punch', 'upload': 'Attendance upload'}
+KIND_LABEL = {'manual_punch': 'Manual punch', 'upload': 'Attendance upload', 'rules_import': 'Attendance rules import'}
 Kind = AttendanceChangeRequest.Kind
 Status = AttendanceChangeRequest.Status
 
@@ -127,7 +127,7 @@ def request(*, user: AuthUser, company_id: str, kind: str, payload: dict, reason
     audit('request', OBJECT_TYPE, actor_id=user.id, row_id=str(r.id),
           after={'kind': kind, 'rows': rows, 'employees': len(summary['employeeIds']), 'days': len(summary['dates']),
                  'over': over, 'reason': reason})
-    what = 'This punch' if kind == Kind.MANUAL_PUNCH else 'This upload'
+    what = {Kind.MANUAL_PUNCH: 'This punch', Kind.RULES_IMPORT: 'This rules import'}.get(kind, 'This upload')
     return {'pending': True, 'requestId': str(r.id),
             'message': (f'{what} would bring the attendance you entered by hand today to {describe(over, lim)}, so it '
                         'waits for a second HR user to approve it in Approvals. Nothing changes until then.')}
@@ -173,6 +173,9 @@ def _apply(r: AttendanceChangeRequest, approver: str) -> dict:
     if r.kind == Kind.MANUAL_PUNCH:
         from empora.punch.services import apply_manual_punch
         return apply_manual_punch(body=r.payload, **common)
+    if r.kind == Kind.RULES_IMPORT:
+        from .rules import apply_rules_import
+        return apply_rules_import(payload=r.payload, **common)
     from .services import apply_upload
     return apply_upload(payload=r.payload, **common)
 

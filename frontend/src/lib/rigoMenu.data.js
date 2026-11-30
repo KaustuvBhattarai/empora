@@ -894,7 +894,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Attendance Permission and Rules",
-                "plan": "AT-10",
+                "to": "/attendance/rules",
                 "desc": "Per-employee attendance rules: device id, check-in channels, grace and exemptions.",
                 "keywords": [
                   "attendance rules",
@@ -1043,7 +1043,7 @@ export const RIGO_MENU = [
               {
                 "label": "Late Attendance Penalty",
                 "to": "/attendance/penalties",
-                "desc": "Late days per employee and the leave or pay deducted for them.",
+                "desc": "Each person's late and early minutes, the penalty days and Send to Payroll.",
                 "keywords": [
                   "late penalty"
                 ]
@@ -1261,7 +1261,7 @@ export const RIGO_MENU = [
               {
                 "label": "Attendance Late Penalties",
                 "to": "/attendance/penalties",
-                "desc": "The rule that turns late days into leave or pay deductions.",
+                "desc": "The Direct Cut-Off or Progressive penalty policy.",
                 "keywords": [
                   "late rule"
                 ]

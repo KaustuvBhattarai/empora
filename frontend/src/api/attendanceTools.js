@@ -1,4 +1,4 @@
-import { get, post, put } from './client';
+import { download, get, post, put } from './client';
 
 export const OUT_LABEL = { leave: 'On leave', travel: 'Travelling', wfh: 'From home', field: 'In the field' };
 export const OUT_COLOR = { leave: 'blue', travel: 'grape', wfh: 'teal', field: 'orange' };
@@ -14,6 +14,13 @@ export const attendanceTools = {
   applyPenalties: (bsYear, bsMonth, employeeIds) =>
     post('/attendance-tools/penalties/apply', { bsYear, bsMonth, ...(employeeIds ? { employeeIds } : {}) }),
   reversePenalty: (id, reason) => post(`/attendance-tools/penalties/${id}/reverse`, { reason }),
+  // Each person's attendance rules (AT-10, Rigo's Attendance Permission and Rules).
+  rules: (q) => get('/attendance-tools/rules', q),
+  rule: (employeeId) => get(`/attendance-tools/rules/${employeeId}`),
+  saveRule: (employeeId, rule) => put(`/attendance-tools/rules/${employeeId}`, rule),
+  rulesTemplate: () => download('/attendance-tools/rules/template', 'attendance-rules-template.csv'),
+  checkRules: (csv, filename) => post('/attendance-tools/rules/check', { csv, ...(filename ? { filename } : {}) }),
+  importRules: (csv, reason, filename) => post('/attendance-tools/rules/import', { csv, reason, ...(filename ? { filename } : {}) }),
   issues: (from, to) => get('/attendance-tools/issues', { from, to }),
   issueSummary: (bsYear, bsMonth) => get('/attendance-tools/issues/summary', { bsYear, bsMonth }),
   nudgeEmployee: (employeeId, from, to) => post('/attendance-tools/issues/nudge', { target: 'employee', employeeId, from, to }),

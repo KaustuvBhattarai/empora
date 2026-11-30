@@ -631,6 +631,15 @@ LOSS_OF_PAY = Coalesce(Sum(Case(
     When(status=Day.HALF_DAY_LEAVE, flags__contains=_UNPAID, then=_HALF),
     When(status__in=(Day.WEEKLY_OFF, Day.HOLIDAY), flags__contains=_UNPAID_DAY_OFF, then=_ONE),
     default=Value(Decimal('0')), output_field=DecimalField())), Value(Decimal('0')), output_field=DecimalField())
+# The same for someone whose attendance rules say No Absent Deduction (attendance_tools/rules.py, Rigo's Attendance
+# Permission and Rules): Absent and HalfDay days cost nothing; unpaid leave still does.
+LOSS_OF_PAY_NO_ABSENT = Coalesce(Sum(Case(
+    When(Q(status=Day.ABSENT) & Q(flags__contains=_HALF_LEAVE) & Q(flags__contains=_UNPAID), then=_HALF),
+    When(status__in=(Day.ABSENT, Day.HALF_DAY), then=Value(Decimal('0'))),
+    When(status=Day.ON_LEAVE, flags__contains=_UNPAID, then=_ONE),
+    When(status=Day.HALF_DAY_LEAVE, flags__contains=_UNPAID, then=_HALF),
+    When(status__in=(Day.WEEKLY_OFF, Day.HOLIDAY), flags__contains=_UNPAID_DAY_OFF, then=_ONE),
+    default=Value(Decimal('0')), output_field=DecimalField())), Value(Decimal('0')), output_field=DecimalField())
 
 
 def _zero_money():
@@ -666,11 +675,12 @@ def verified_declaration(employee_id: str, fiscal_year_start: int) -> dict | Non
 OT_RUNS = (RunType.REGULAR, RunType.FINAL_SETTLEMENT)
 
 
-def _attendance(employee_id: str, from_: str, to: str) -> dict:
+def _attendance(employee_id: str, from_: str, to: str, no_absent_deduction: bool = False) -> dict:
     """Loss-of-pay days, Unscheduled days, and days up to today with no attendance record, in [from, to]."""
     now = completeness.today()
     a = latest_days().filter(employee_id=employee_id, local_date__range=(from_, to)).aggregate(
-        lop=LOSS_OF_PAY, unscheduled=Count('id', filter=Q(status=Day.UNSCHEDULED)), rows=Count('id', filter=Q(local_date__lte=now)))
+        lop=LOSS_OF_PAY_NO_ABSENT if no_absent_deduction else LOSS_OF_PAY,
+        unscheduled=Count('id', filter=Q(status=Day.UNSCHEDULED)), rows=Count('id', filter=Q(local_date__lte=now)))
     past = _days_between(from_, min(to, now)) + 1 if from_ <= now else 0
     # Unpaid leave taken by the hour (LV-5): its fraction of a day (hours / hours in a leave day) is loss of pay too.
     # Tenancy: one employee of active_employees(company_id).
@@ -813,6 +823,7 @@ def _festival_context(emp: dict, run_fy, settled_fy, run_id: str, settled_start:
 
 
 def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
+    from empora.attendance_tools.rules import ids_with
     from empora.attendance_tools.services import penalty_unpaid_days
     from empora.expenses.payroll import claim_payouts, release_run_payouts, with_payout_components
 
@@ -835,6 +846,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                  if run['run_type'] in OT_RUNS else [])
     placed = run_placements(company_id, emps, pp['end_ad'])
     prev = previous_nets(company_id, run)
+    no_absent = ids_with(company_id, 'no_absent_deduction')
 
     results: list[dict] = []
     cache: dict[str, list[dict]] = {}
@@ -862,7 +874,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             # so the same days are never paid twice (audit 05 §4.1).
             paid_by = settlement.regular_payslip(company_id, emp['id'], pp['id']) if is_final else None
             carries_salary = run['run_type'] == RunType.REGULAR or (is_final and not paid_by)
-            att = _attendance(emp['id'], from_, to)
+            att = _attendance(emp['id'], from_, to, str(emp['id']) in no_absent)
             # Unpaid days from an applied late-arrival penalty for this BS month count as loss of pay on the salary run.
             penalty = D(str(penalty_unpaid_days(emp['id'], pp['bs_year'], pp['bs_month']))) if carries_salary else D(0)
             # Working days nothing scheduled are unpaid only where the company decided so (SEC-C-05); 'paid', and an
