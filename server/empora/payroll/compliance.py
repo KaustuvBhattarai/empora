@@ -33,8 +33,8 @@ from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, N
 from empora.core.scoping import as_uuid
 from empora.core.settings_store import get_setting
 from empora.core.validation import parse_uuid, plain, validate
-from empora.db.models import (Company, Employee, LeaveLedger, PayrollHold, PayrollOpeningBalance, PayrollPeriod, PayrollRun, Payslip,
-                              PayslipLine, SalaryAssignment, SalaryComponent, TaxDeclaration)
+from empora.db.models import (Company, Employee, EmployeeAssignment, LeaveLedger, PayrollHold, PayrollOpeningBalance, PayrollPeriod,
+                              PayrollRun, Payslip, PayslipLine, SalaryAssignment, SalaryComponent, TaxDeclaration)
 from empora.notifications.service import notify, user_id_for_employee
 
 from .compliance_service import OPENING_AMOUNTS, effective_cit
@@ -180,7 +180,8 @@ def annual_summaries(company_id: str, fiscal_year_start: int, employee_ids: list
                        'taxableAfterDeductions': g('taxableAfterDeductions'), 'grossTax': g('grossTax'), 'femaleRebate': g('femaleRebate'),
                        'medicalCredit': g('medicalCredit'), 'annualTax': g('annualTax')}
             obv = lambda k: D(ob[k]) if ob else D(0)  # noqa: E731
-            tds_total = total('tds') + obv('tds_paid')
+            # Tax paid before Empora: the TDS and the SST (PS-5); Empora's payslip TDS already includes its SST.
+            tds_total = total('tds') + obv('tds_paid') + obv('sst_paid')
             pan = None
             if e['pan_enc'] is not None:
                 full = _decrypt_pan(e['pan_enc'], eid)
@@ -353,8 +354,19 @@ def last_payslip(employee_id: str, published_only: bool = False) -> dict | None:
 
 # ---------------------------------------------------------------- opening balances
 
-def parse_opening(body: dict) -> dict:
-    return plain(validate(OpeningIn, body))
+def parse_opening(body: dict, company_id: str | None = None) -> dict:
+    b = plain(validate(OpeningIn, body))
+    if b.get('taxable') is None:
+        # PS-5: the taxable income from the gross. A gross with the employer's contributions in it counts them once.
+        from .runs import payroll_policy
+        include = payroll_policy(company_id)['includeEmployerContributionInIncome'] if company_id else True
+        gross, employer = D(b['gross']), D(b['retirementEmployer'])
+        if b['grossIncludesEmployer']:
+            taxable = gross if include else max(D(0), gross - employer)
+        else:
+            taxable = gross + employer if include else gross
+        b['taxable'] = to_fixed(taxable, 2)
+    return b
 
 
 def save_opening(company_id: str, actor_id: str, b: dict) -> None:
@@ -362,10 +374,14 @@ def save_opening(company_id: str, actor_id: str, b: dict) -> None:
         employee_id=b['employeeId'], fiscal_year_start=b['fiscalYearStart'],
         defaults={'company_id': company_id, 'gross': b['gross'], 'taxable': b['taxable'], 'tds_paid': b['tdsPaid'],
                   'retirement_employee': b['retirementEmployee'], 'retirement_employer': b['retirementEmployer'],
+                  'ssf_deduction': b['ssfDeduction'], 'pf_deduction': b['pfDeduction'], 'cit_deduction': b['citDeduction'],
+                  'other_rf_deduction': b['otherRfDeduction'], 'remote_area_deduction': b['remoteAreaDeduction'],
+                  'sst_paid': b['sstPaid'], 'gross_includes_employer': b['grossIncludesEmployer'],
                   'festival_paid': b['festivalPaid'], 'months': b['months'], 'source': b['source'], 'note': b.get('note'),
                   'updated_by_id': actor_id, 'updated_at': Now()})
     audit('upsert', 'payroll_opening_balance', actor_id=actor_id, row_id=b['employeeId'],
-          after={'fiscalYearStart': b['fiscalYearStart'], 'gross': b['gross'], 'taxable': b['taxable'], 'tdsPaid': b['tdsPaid']})
+          after={'fiscalYearStart': b['fiscalYearStart'], 'gross': b['gross'], 'taxable': b['taxable'], 'tdsPaid': b['tdsPaid'],
+                 'sstPaid': b['sstPaid']})
 
 
 def _require_hr(user: AuthUser) -> None:
@@ -377,21 +393,56 @@ def list_openings(user: AuthUser, query: dict) -> dict:
     _require_hr(user)
     qy = validate(OpeningsQueryIn, query)
     fy = qy.get('fiscalYearStart') or current_fiscal_year_start()
-    r = list(PayrollOpeningBalance.objects.for_company(company_id_of(user)).filter(fiscal_year_start=fy).order_by('employee__emp_code')
-             .values('id', 'employee_id', 'fiscal_year_start', *OPENING_AMOUNTS, 'festival_paid', 'months', 'source', 'note', 'updated_at',
-                     emp_code=F('employee__emp_code'), name_en=F('employee__name_en'), updated_by_name=F('updated_by__name')))
+    r = _openings(company_id_of(user), fy, qy)
+    if qy.get('format') == 'csv':
+        audit('export', 'payroll_opening_balance', actor_id=user.id, after={'fiscalYearStart': fy, 'rows': len(r)})
+        return {'format': 'csv', 'filename': f'opening-balances-{fy}', 'columns': OPENING_CSV_COLUMNS,
+                'rows': [{**o, 'fiscal_year_start': fy, 'gross_includes_employer': 'yes' if o['gross_includes_employer'] else 'no',
+                          'festival_paid': 'yes' if o['festival_paid'] else 'no', 'note': o['note'] or ''} for o in r]}
+    return {'fiscalYearStart': fy, 'balances': r}
+
+
+# Download gives back what Upload takes (PS-5): Rigo's columns, then Empora's.
+OPENING_CSV_COLUMNS = [
+    {'key': 'emp_code', 'header': 'emp_code'}, {'key': 'name_en', 'header': 'name'}, {'key': 'fiscal_year_start', 'header': 'fiscal_year_start'},
+    {'key': 'gross', 'header': 'gross'}, {'key': 'gross_includes_employer', 'header': 'gross_includes_employer'},
+    {'key': 'ssf_deduction', 'header': 'ssf'}, {'key': 'pf_deduction', 'header': 'pf'}, {'key': 'cit_deduction', 'header': 'cit'},
+    {'key': 'other_rf_deduction', 'header': 'other_rf'}, {'key': 'remote_area_deduction', 'header': 'remote_area'},
+    {'key': 'sst_paid', 'header': 'sst_paid'}, {'key': 'tds_paid', 'header': 'tds_paid'}, {'key': 'taxable', 'header': 'taxable'},
+    {'key': 'retirement_employee', 'header': 'retirement_employee'}, {'key': 'retirement_employer', 'header': 'retirement_employer'},
+    {'key': 'festival_paid', 'header': 'festival_paid'}, {'key': 'months', 'header': 'months'}, {'key': 'source', 'header': 'source'},
+    {'key': 'note', 'header': 'note'},
+]
+
+
+def _openings(company_id: str, fy: int, qy: dict) -> list[dict]:
+    qs = PayrollOpeningBalance.objects.for_company(company_id).filter(fiscal_year_start=fy)
+    if qy.get('search'):
+        s = qy['search']
+        qs = qs.filter(Q(employee__emp_code__icontains=s) | Q(employee__name_en__icontains=s))
+    newest = EmployeeAssignment.objects.for_company(company_id).filter(employee_id=OuterRef('employee_id')).order_by('-valid__startswith')
+    qs = qs.annotate(branch_id=Subquery(newest.values('branch_id')[:1]), unit_id=Subquery(newest.values('org_unit_id')[:1]),
+                     branch=Subquery(newest.values('branch__name_en')[:1]), department=Subquery(newest.values('org_unit__name_en')[:1]))
+    if qy.get('branchId'):
+        qs = qs.filter(branch_id=qy['branchId'])
+    if qy.get('unitId'):
+        qs = qs.filter(unit_id=qy['unitId'])
+    r = list(qs.order_by('employee__emp_code')
+             .values('id', 'employee_id', 'fiscal_year_start', *OPENING_AMOUNTS, 'gross_includes_employer', 'festival_paid', 'months',
+                     'source', 'note', 'updated_at', 'branch', 'department', emp_code=F('employee__emp_code'),
+                     name_en=F('employee__name_en'), updated_by_name=F('updated_by__name')))
     for o in r:
         o['id'], o['employee_id'] = str(o['id']), str(o['employee_id'])
         for k in OPENING_AMOUNTS:
             o[k] = str(o[k])
-    return {'fiscalYearStart': fy, 'balances': r}
+    return r
 
 
 @transaction.atomic
 def put_opening(user: AuthUser, body: dict) -> dict:
     _require_hr(user)
-    b = parse_opening(body)
     company_id = company_id_of(user)
+    b = parse_opening(body, company_id)
     assert_employee(company_id, b['employeeId'])
     assert_not_self(user, b['employeeId'], 'another HR user must record your own opening balances')
     save_opening(company_id, user.id, b)
@@ -413,7 +464,31 @@ def delete_opening(user: AuthUser, id_: str) -> dict:
     return {'ok': True}
 
 
-def import_openings(user: AuthUser, text: str | None) -> dict:
+# Column headings the import understands (PS-5): Empora's, and Rigo's Opening Incomes and Taxes Paid screen.
+_OPENING_ALIASES = {
+    'emp_code': ('empcode', 'ein', 'employeecode', 'code', 'eid'),
+    'fiscal_year_start': ('fiscalyearstart', 'fiscalyear', 'fy'),
+    'gross': ('gross', 'grossincome', 'grosspay'),
+    'gross_includes_employer': ('grossincludesemployer', 'includeallincomesincludingssfpforotherrfingrossincome'),
+    'ssf': ('ssf', 'ssfdeduction'), 'pf': ('pf', 'pfdeduction'), 'cit': ('cit', 'citdeduction'),
+    'other_rf': ('otherrf', 'otherrfdeduction', 'otherretirementfund'),
+    'remote_area': ('remotearea', 'remoteareadeduction'), 'sst_paid': ('sstpaid', 'sst'), 'tds_paid': ('tdspaid', 'tds'),
+}
+_OPENING_ALIAS = {a: k for k, al in _OPENING_ALIASES.items() for a in al}
+
+
+def opening_column(heading: str) -> str:
+    """An import heading as Empora's column key: Rigo's headings ('Gross incl. SSF, PF, RF', 'SST Paid') map by their
+    letters and digits; any other heading is kept, lower case."""
+    h = heading.strip().lower()
+    key = re.sub(r'[^a-z0-9]', '', h)
+    # Rigo's 'Gross incl. SSF, PF, RF': a gross with the employer's contributions in it.
+    if key not in _OPENING_ALIAS and key.startswith('grossincl'):
+        return 'gross_incl'
+    return _OPENING_ALIAS.get(key, h)
+
+
+def import_openings(user: AuthUser, text: str | None, fiscal_year_start: int | None = None) -> dict:
     """CSV: emp_code, fiscal_year_start, gross, taxable, tds_paid, ... All rows or none. Raises BadRequestError with
     details {errors: [{row, message}]} when any row is wrong."""
     from empora.core.errors import ValidationError
@@ -425,9 +500,9 @@ def import_openings(user: AuthUser, text: str | None) -> dict:
         raise BadRequestError('CSV needs a header row and at least one data row')
     if len(rws) > 5001:
         raise BadRequestError('CSV has more than 5,000 data rows; split the file')
-    header = [h.strip().lower() for h in rws[0]]
+    header = [opening_column(h) for h in rws[0]]
     for h in ('emp_code', 'fiscal_year_start'):
-        if h not in header:
+        if h not in header and not (h == 'fiscal_year_start' and fiscal_year_start):
             raise BadRequestError(f'missing column {h}')
     company_id = company_id_of(user)
     by_code = {code.lower(): str(eid) for eid, code in Employee.objects.for_company(company_id).values_list('id', 'emp_code')}
@@ -447,15 +522,24 @@ def import_openings(user: AuthUser, text: str | None) -> dict:
 
         def num(k):
             return str(rec[k]).replace(',', '') if rec.get(k) else '0'
-        candidate = {'employeeId': employee_id, 'fiscalYearStart': rec.get('fiscal_year_start'), 'gross': num('gross'), 'taxable': num('taxable'),
-                     'tdsPaid': num('tds_paid'), 'retirementEmployee': num('retirement_employee'), 'retirementEmployer': num('retirement_employer'),
-                     'festivalPaid': str(rec.get('festival_paid') or '').lower() in ('true', '1', 'yes'), 'months': rec.get('months') or 0}
+        yes = lambda k: str(rec.get(k) or '').lower() in ('true', '1', 'yes', 'y')  # noqa: E731
+        incl = 'gross_incl' in rec
+        candidate = {'employeeId': employee_id, 'fiscalYearStart': rec.get('fiscal_year_start') or fiscal_year_start,
+                     'gross': num('gross_incl' if incl else 'gross'), 'tdsPaid': num('tds_paid'),
+                     'retirementEmployee': num('retirement_employee'),
+                     'retirementEmployer': num('retirement_employer'), 'ssfDeduction': num('ssf'), 'pfDeduction': num('pf'),
+                     'citDeduction': num('cit'), 'otherRfDeduction': num('other_rf'), 'remoteAreaDeduction': num('remote_area'),
+                     'sstPaid': num('sst_paid'),
+                     'grossIncludesEmployer': yes('gross_includes_employer') or (incl and not rec.get('gross_includes_employer')),
+                     'festivalPaid': yes('festival_paid'), 'months': rec.get('months') or 0}
+        if rec.get('taxable'):
+            candidate['taxable'] = num('taxable')
         if rec.get('source'):
             candidate['source'] = rec['source']
         if rec.get('note'):
             candidate['note'] = rec['note']
         try:
-            valid.append(parse_opening(candidate))
+            valid.append(parse_opening(candidate, company_id))
         except ValidationError as e:
             for iss in e.issues:
                 errors.append({'row': i + 1, 'message': f"{iss.get('path') or 'row'}: {iss.get('message')}"})
@@ -831,7 +915,6 @@ FIXED_TAX_COLUMNS = [
 def fixed_tax(user: AuthUser, query: dict) -> dict:
     """Fixed Tax Employees (PS-6, Rigo's Payroll > Fixed Tax Employees): everyone whose income tax is not worked out on
     the slabs, at a fixed flat rate or not calculated at all, with where they work."""
-    from empora.db.models import EmployeeAssignment
     from empora.people.profile import TAX_MODE_LABEL
     _require_hr(user)
     qy = validate(AnnualQueryIn, query)

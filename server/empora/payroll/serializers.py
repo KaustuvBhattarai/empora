@@ -322,16 +322,32 @@ class PayslipsQueryIn(serializers.Serializer):
 
 class OpeningsQueryIn(serializers.Serializer):
     fiscalYearStart = fiscal_year(required=False)
+    # Rigo's filters (PS-5): employee code or name, branch, unit (department); and the CSV download.
+    search = text(max=100, required=False)
+    branchId = serializers.UUIDField(required=False)
+    unitId = serializers.UUIDField(required=False)
+    format = serializers.ChoiceField(('json', 'csv'), default='json')
 
 
 class OpeningIn(serializers.Serializer):
     employeeId = serializers.UUIDField()
     fiscalYearStart = fiscal_year()
     gross = amount(default='0')
-    taxable = amount(default='0')
+    # Left out (or null): worked out from the gross (PS-5): the gross, plus the employer's contributions when the gross
+    # leaves them out and the payroll policy counts them as income.
+    taxable = amount(required=False, allow_null=True)
     tdsPaid = amount(default='0')
     retirementEmployee = amount(default='0')
     retirementEmployer = amount(default='0')
+    # Rigo's columns (PS-5): the deductions by fund (their sum is retirementEmployee when any is given), the remote area
+    # deduction, the SST paid (tax paid with the TDS) and whether the gross includes the employer's contributions.
+    ssfDeduction = amount(default='0')
+    pfDeduction = amount(default='0')
+    citDeduction = amount(default='0')
+    otherRfDeduction = amount(default='0')
+    remoteAreaDeduction = amount(default='0')
+    sstPaid = amount(default='0')
+    grossIncludesEmployer = serializers.BooleanField(default=False)
     festivalPaid = serializers.BooleanField(default=False)
     months = serializers.IntegerField(min_value=0, max_value=12, default=0)
     source = serializers.ChoiceField(OPENING_SOURCES, default=PayrollOpeningBalance.Source.PREVIOUS_EMPLOYER)
@@ -342,7 +358,11 @@ class OpeningIn(serializers.Serializer):
 
         from engines.payroll.numeric import ENGINE_CONTEXT, D
         with localcontext(ENGINE_CONTEXT):
-            if not D(attrs['taxable']) <= D(attrs['gross']) + D(attrs['retirementEmployer']):
+            split = sum(D(attrs[k]) for k in ('ssfDeduction', 'pfDeduction', 'citDeduction', 'otherRfDeduction'))
+            if split > 0:
+                attrs['retirementEmployee'] = f'{split:.2f}'
+            employer = D(0) if attrs['grossIncludesEmployer'] else D(attrs['retirementEmployer'])
+            if attrs.get('taxable') is not None and not D(attrs['taxable']) <= D(attrs['gross']) + employer:
                 raise serializers.ValidationError({'taxable': OPENING_REFINE})
         return attrs
 

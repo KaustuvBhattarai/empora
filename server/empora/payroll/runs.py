@@ -890,7 +890,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             ob = opening_balance(emp['id'], fy.start_year)
             if ob:
                 y['taxable'] = fx(D(y['taxable']) + D(ob['taxable']))
-                y['tds'] = fx(D(y['tds']) + D(ob['tds_paid']))
+                y['tds'] = fx(D(y['tds']) + D(ob['tds_paid']) + D(ob['sst_paid']))
                 y['gross'] = fx(D(y['gross']) + D(ob['gross']))
                 y['ee'] = fx(D(y['ee']) + D(ob['retirement_employee']))
                 y['er'] = fx(D(y['er']) + D(ob['retirement_employer']))

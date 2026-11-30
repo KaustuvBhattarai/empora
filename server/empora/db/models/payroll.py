@@ -154,6 +154,16 @@ class PayrollOpeningBalance(models.Model):
     retirement_employer = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
     festival_paid = models.BooleanField(db_default=False)
     months = models.SmallIntegerField(db_default=0)
+    # Rigo's Opening Incomes and Taxes Paid (PS-5): the retirement deductions by fund (retirement_employee is their
+    # sum when any is given), the remote area deduction, the SST paid apart from the TDS, and whether the gross
+    # includes the employer's contributions.
+    ssf_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    pf_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    cit_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    other_rf_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    remote_area_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    sst_paid = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    gross_includes_employer = models.BooleanField(db_default=False)
     source = models.TextField(choices=Source, db_default='previous_employer')
     note = models.TextField(blank=True, null=True)
     updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='payroll_opening_balances_as_updated_by', db_column='updated_by', blank=True, null=True)

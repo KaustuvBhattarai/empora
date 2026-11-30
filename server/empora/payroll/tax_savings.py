@@ -227,7 +227,7 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
                    'monthIndexInFy': month_index},
         'components': components, 'baseAmounts': emp['assignment']['base_amounts'], 'inputs': [],
         'attendance': {'paidDays': str(p['days']), 'lopDays': '0', 'otHours': '0'},
-        'ytd': {'taxable': plus(y['taxable'], (ob or {}).get('taxable')), 'tdsPaid': plus(y['tds'], (ob or {}).get('tds_paid')),
+        'ytd': {'taxable': plus(y['taxable'], (ob or {}).get('taxable')), 'tdsPaid': plus(plus(y['tds'], (ob or {}).get('tds_paid')), (ob or {}).get('sst_paid')),
                 'retirementEmployee': plus(y['ee'], (ob or {}).get('retirement_employee')),
                 'retirementEmployer': plus(y['er'], (ob or {}).get('retirement_employer')),
                 'festivalPaid': bool(y['festival']) or bool((ob or {}).get('festival_paid'))},

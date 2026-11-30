@@ -12,10 +12,12 @@ export const compliance = {
   optimumAll: () => get('/payroll/optimum-cit'),
   applyCit: (b) => post('/payroll/optimum-cit/apply', b),
 
-  openings: (fiscalYearStart) => get('/payroll/opening-balances', { fiscalYearStart }),
+  openings: (fiscalYearStart, search) => get('/payroll/opening-balances', { fiscalYearStart, ...(search ? { search } : {}) }),
+  openingsCsv: (fiscalYearStart) =>
+    download(`/payroll/opening-balances${qs({ fiscalYearStart, format: 'csv' })}`, `opening-balances-${fiscalYearStart}.csv`),
   saveOpening: (b) => put('/payroll/opening-balances', b),
   deleteOpening: (id) => del(`/payroll/opening-balances/${id}`),
-  importOpenings: (csv) => post('/payroll/opening-balances/import', { csv }),
+  importOpenings: (csv, fiscalYearStart) => post(`/payroll/opening-balances/import${qs({ fiscalYearStart })}`, { csv }),
 
   holds: (status = 'open') => get('/payroll/holds', { status }),
   hold: (runId, employeeId, reason) => post(`/payroll/runs/${runId}/holds`, { employeeId, reason }),

@@ -504,10 +504,13 @@ def payslip_html(request, id):
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
 @parser_classes(JSON)
+@report_format
 def opening_balances(request):
     if request.method == 'PUT':
         return Response(compliance.put_opening(request.user, _body(request)))
-    return Response(compliance.list_openings(request.user, _query(request)))
+    r = compliance.list_openings(request.user, _query(request))
+    # ?format=csv: the download, in the columns the import takes (PS-5).
+    return report_csv(r) if r.get('format') == 'csv' else Response(r)
 
 
 @extend_schema(request=None, responses=dict)
@@ -531,7 +534,9 @@ def opening_import(request):
         b = _body(request)
         text = b.get('csv') if isinstance(b, dict) else None   # a JSON list or string is "no CSV", not a crash
         text = text if isinstance(text, str) else None
-    return Response(compliance.import_openings(request.user, text))
+    # Rigo's file has no fiscal year column: ?fiscalYearStart= gives it.
+    fy = str(_query(request).get('fiscalYearStart') or '')
+    return Response(compliance.import_openings(request.user, text, int(fy) if fy.isdigit() else None))
 
 
 @extend_schema(responses=dict)
