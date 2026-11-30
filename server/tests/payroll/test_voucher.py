@@ -88,8 +88,9 @@ def test_sst_and_tds_go_to_their_own_accounts(w):
     regular(w, P5)
     j = journal(w)
     assert j['totals']['difference'] == '0.00'
-    tds = D(one("""SELECT l.amount FROM payslip_line l JOIN payslip p ON p.id = l.payslip_id
-                   WHERE p.employee_id = %s AND l.component_code = 'TDS'""", [sita])['amount'])
+    # Her tax lines: TDS alone, or TDS and SST where the company shows SST as its own deduction.
+    tds = D(one("""SELECT sum(l.amount) AS amount FROM payslip_line l JOIN payslip p ON p.id = l.payslip_id
+                   WHERE p.employee_id = %s AND l.component_code IN ('TDS', 'SST')""", [sita])['amount'])
     sst = [D(x['amount']) for x in lines_of(j, 'LA2061104') if x['employeeId'] == sita]
     rest = [D(x['amount']) for x in lines_of(j, 'CLI141313') if x['employeeId'] == sita]
     assert tds > 0 and len(sst) == 1 and len(rest) == 1

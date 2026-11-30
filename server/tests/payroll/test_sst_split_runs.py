@@ -24,8 +24,12 @@ def test_sst_is_withheld_on_its_own_line_and_the_deposit_and_the_next_month_read
     assert _amount(s, 'TDS') == 0
     sita_slip = slip(w, p5, sita)
     assert _amount(sita_slip, 'SST') == 0 and not any(ln['code'] == 'SST' for ln in sita_slip['lines'])
-    rows = {r['empCode']: r for r in get(w['hr'], '/reports/tax-deposit', {'bsYear': 2083, 'bsMonth': 5}).body['rows']}
-    assert Decimal(rows['E002']['sst']) == sst and Decimal(rows['E002']['incomeTax']) == 0
-    assert Decimal(rows['E001']['sst']) == 0
+    # The tax deposit's SST sheet (e-TDS type 33) has Ram's SST; his income tax is nil, so the TDS sheet leaves him out.
+    def sheet(name):
+        res = get(w['hr'], '/reports/tax-deposit', {'bsYear': 2083, 'bsMonth': 5, 'sheet': name})
+        return {r['empCode']: r for r in res.body['rows']}
+    sst_sheet, tds_sheet = sheet('sst'), sheet('tds')
+    assert Decimal(sst_sheet['E002']['tdsAmount']) == sst and 'E002' not in tds_sheet
+    assert Decimal(sst_sheet['E001']['tdsAmount']) == 0
     # The next month counts the SST withheld so far.
     assert Decimal(slip(w, regular(w, P6), ram)['tax']['ytdSstPaid']) == sst

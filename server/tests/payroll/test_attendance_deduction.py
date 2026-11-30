@@ -8,7 +8,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 from .helpers import attendance_for, post
-from .test_salary_attendance import CUTOFF, P6, _slip, w  # noqa: F401  (w is the fixture)
+from .test_salary_attendance import CUTOFF, P6, _slip, close, w  # noqa: F401  (w is the fixture)
 
 
 def test_the_attendance_deduction_report_splits_this_and_the_previous_month(w, login_as):  # noqa: F811
@@ -24,6 +24,7 @@ def test_the_attendance_deduction_report_splits_this_and_the_previous_month(w, l
     for code, emp in (('E001', demo['sita']), ('E002', demo['ram'])):
         assert Decimal(may[code]['total_days']) == Decimal(_slip(w, w['run'], emp)['lop_days'])
 
+    close(w, w['run'])                       # months close in order (PP-2)
     pid6 = post(w['hr'], '/periods', {'bsYear': P6[0], 'bsMonth': P6[1]}).body['period']['id']
     attendance_for(demo['sita'], P6[2], P6[3], locked=False)
     attendance_for(demo['ram'], P6[2], P6[3], absent=('2026-09-22',), locked=False)

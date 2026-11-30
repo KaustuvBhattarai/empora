@@ -35,6 +35,16 @@ def w(demo, login_as):
     return {'demo': demo, 'hr': hr.token, 'pid': pid, 'run': run}
 
 
+def close(w, run_id):
+    """Compute (when not yet), review, approve and lock a run: months close in order (PP-2), so the next month's
+    regular run starts once this one is locked."""
+    if not one('SELECT computed_at FROM payroll_run WHERE id = %s', [run_id])['computed_at']:
+        assert post(w['hr'], f'/runs/{run_id}/compute').status == 200
+    assert post(w['hr'], f'/runs/{run_id}/review', {}).status == 200
+    assert post(w['hr'], f'/runs/{run_id}/approve').status == 200
+    assert post(w['hr'], f'/runs/{run_id}/lock').status == 200
+
+
 def _locked(emp, d):
     return one('SELECT locked_at FROM attendance_day WHERE employee_id = %s AND local_date = %s ORDER BY version DESC LIMIT 1',
                [emp, d])['locked_at'] is not None
@@ -84,6 +94,7 @@ def test_the_cut_off_locks_up_to_it_and_carries_the_rest(w):
 def test_an_absence_after_the_cut_off_is_deducted_by_the_next_run(w):
     demo = w['demo']
     assert post(w['hr'], f"/runs/{w['run']}/lock-attendance", {'cutoff': CUTOFF}).status == 200
+    close(w, w['run'])
     pid6 = post(w['hr'], '/periods', {'bsYear': P6[0], 'bsMonth': P6[1]}).body['period']['id']
     attendance_for(demo['sita'], P6[2], P6[3], locked=False)
     attendance_for(demo['ram'], P6[2], P6[3], locked=False)

@@ -113,4 +113,4 @@ def test_a_run_uses_the_mode_and_the_report_lists_who_is_not_on_slabs(w):
     annual = get(w['hr'], '/reports/annual-tax', {'fiscalYearStart': 2083})
     assert annual.status == 200
     by = {r_['empCode']: r_ for r_ in annual.body['rows']}
-    assert by['E002']['tds'] == ram['payslip']['tds']
+    assert Decimal(by['E002']['sstPaid']) + Decimal(by['E002']['tdsPaid']) == Decimal(ram['payslip']['tds'])

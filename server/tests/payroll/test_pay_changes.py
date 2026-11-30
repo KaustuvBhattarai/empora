@@ -96,7 +96,10 @@ def test_a_waiting_change_shows_its_approver_and_the_payslip_lists_the_months_ch
         attendance_for(emp, P7[2], P7[3])
     pid = post(w['hr'], '/periods', {'bsYear': P7[0], 'bsMonth': P7[1]}).body['period']['id']
     rid = post(w['hr'], '/runs', {'periodId': pid}).body['id']
-    assert post(w['hr'], f'/runs/{rid}/compute').status == 200
+    # Ram's change still waits and covers Kartik too: a pre-flight blocker until decided, or overridden with a reason.
+    blocked = post(w['hr'], f'/runs/{rid}/compute')
+    assert blocked.status == 409 and 'pay_changes_pending' in str(blocked.body)
+    assert post(w['hr'], f'/runs/{rid}/compute', {'overrideReason': "Ram's review is decided next month"}).status == 200
     slip = next(s for s in get(w['hr'], f'/runs/{rid}').body['payslips'] if s['employee_id'] == w['sita'])
     d = get(w['hr'], f"/payslips/{slip['id']}").body
     assert [(c['code'], c['before'], c['after']) for c in d['payChanges']] == [('BASIC', '40000.00', '41000.00')]
