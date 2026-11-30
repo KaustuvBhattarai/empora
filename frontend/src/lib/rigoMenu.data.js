@@ -263,8 +263,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Approval Tracker",
-                "to": "/approvals",
-                "desc": "Requests waiting for approval and who they are waiting on.",
+                "to": "/approvals?view=tracker",
+                "desc": "Every request of every employee by state, who it waits on, and HR's overrides.",
                 "keywords": [
                   "pending approvals"
                 ]

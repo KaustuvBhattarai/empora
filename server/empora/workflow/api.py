@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from empora.core.validation import parse_uuid, plain, validate
 
-from . import flow_admin, service
+from . import flow_admin, service, tracker
 from .serializers import (BulkApproveIn, BulkOut, DecisionIn, DefaultStepsIn, DelegateIn, FlowIn, FlowPatchIn, GroupIn,
                           GroupPatchIn, InboxOut, PreviewQueryIn, StateOut)
 
@@ -20,6 +20,48 @@ from .serializers import (BulkApproveIn, BulkOut, DecisionIn, DefaultStepsIn, De
 def _body(request):
     """The JSON body as the services take it (TS `req.body`, {} when absent)."""
     return request.data if request.data is not None else {}
+
+
+def _query(request) -> dict:
+    return {k: v for k, v in request.query_params.dict().items() if v != ''}
+
+
+class TrackerView(APIView):
+    """GET /api/v1/workflow/tracker: every request of every employee, by state (HR and admin; EV-7)."""
+
+    @extend_schema(operation_id='workflow_tracker', parameters=[tracker.TrackerQueryIn], responses=dict)
+    def get(self, request):
+        return Response(tracker.tracker(request.user, _query(request)))
+
+
+class TrackerCsvView(APIView):
+    @extend_schema(operation_id='workflow_tracker_csv', parameters=[tracker.TrackerQueryIn], responses={(200, 'text/csv'): str})
+    def get(self, request):
+        return tracker.tracker_csv(request.user, _query(request))
+
+
+class ForceApproveView(APIView):
+    """POST /api/v1/workflow/<id>/force-approve {note}: HR approves the pending level for an approver who cannot."""
+
+    @extend_schema(operation_id='workflow_force_approve', request=tracker.NoteIn, responses=dict)
+    def post(self, request, id):
+        return Response(tracker.force_approve(request.user, id, request.data))
+
+
+class ReassignView(APIView):
+    """POST /api/v1/workflow/<id>/reassign {userId, note}: the pending level goes to another person."""
+
+    @extend_schema(operation_id='workflow_reassign', request=tracker.ReassignIn, responses=dict)
+    def post(self, request, id):
+        return Response(tracker.reassign(request.user, id, request.data))
+
+
+class TrackerCancelView(APIView):
+    """POST /api/v1/workflow/<id>/cancel {note}: HR cancels the request through its own module."""
+
+    @extend_schema(operation_id='workflow_cancel', request=tracker.NoteIn, responses=dict)
+    def post(self, request, id):
+        return Response(tracker.cancel(request.user, id, request.data))
 
 
 class InboxView(APIView):

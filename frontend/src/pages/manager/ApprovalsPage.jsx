@@ -1,4 +1,4 @@
-import { Button, Chip, Group, List, Modal, Stack, Text, Textarea, Timeline } from '@mantine/core';
+import { Button, Chip, Group, List, Modal, SegmentedControl, Stack, Text, Textarea, Timeline } from '@mantine/core';
 import { IconCheck, IconChecks, IconX } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { leave as leaveApi, shifts as shiftsApi, workflow as wfApi } from '../../api';
@@ -6,6 +6,7 @@ import { people as peopleApi } from '../../api/people';
 import { useAuth } from '../../auth/AuthProvider';
 import { AllDone } from '../../components/approvals/AllDone';
 import { ApprovalCard } from '../../components/approvals/ApprovalCard';
+import { ApprovalTracker } from '../../components/approvals/ApprovalTracker';
 import { CardSkeleton } from '../../components/approvals/CardSkeleton';
 import { clashSentence, teamClash, teamOf } from '../../components/approvals/clash';
 import { ConfirmApprove } from '../../components/approvals/ConfirmApprove';
@@ -20,6 +21,7 @@ import { FormError, FormShell, useFormFeedback } from '../../components/form';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
 import { approveInBatches, inBulk, NOT_IN_BULK } from '../../lib/approvals';
+import { TRACKER_FILTERS } from '../../lib/approvalTracker';
 import { fmtDateShort, fmtTime, plural } from '../../lib/format';
 import { landingPath } from '../../lib/navigation';
 import { toast } from '../../lib/toast';
@@ -31,7 +33,7 @@ import { useUrlFilters } from '../../lib/useUrlFilters';
 const LEAVE_MS = 300;
 const pause = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
-export default function ApprovalsPage() {
+function MyApprovals({ viewSwitch }) {
   const q = useQuery(() => wfApi.inbox(), []);
   const canOpen = useCanOpen();
   const { user } = useAuth();
@@ -283,6 +285,7 @@ export default function ApprovalsPage() {
           </>
         }
       />
+      {viewSwitch}
 
       {kinds.length > 1 || kind !== 'all' ? (
         <Chip.Group multiple={false} value={kind} onChange={(v) => setFilters({ kind: v })}>
@@ -535,6 +538,37 @@ export default function ApprovalsPage() {
           </Stack>
         ) : null}
       </Modal>
+    </Stack>
+  );
+}
+
+/**
+ * Approvals: what waits for you and, for HR and administrators, the Tracker (EV-7, RigoHR's Approval Tracker) with
+ * every request of every employee by state. Managers see only their own inbox.
+ */
+export default function ApprovalsPage() {
+  const { hasRole } = useAuth();
+  const [view, setView] = useUrlFilters({ view: 'mine' });
+  const isHr = hasRole('hr');
+  const tracker = isHr && view.view === 'tracker';
+  const viewSwitch = isHr ? (
+    <SegmentedControl
+      value={tracker ? 'tracker' : 'mine'}
+      onChange={(v) => setView({ view: v, kind: '', state: '', page: '', ...TRACKER_FILTERS })}
+      style={{ alignSelf: 'flex-start' }}
+      aria-label="Whose requests"
+      data={[
+        { value: 'mine', label: 'Waiting for you' },
+        { value: 'tracker', label: 'Tracker' },
+      ]}
+    />
+  ) : null;
+  if (!tracker) return <MyApprovals viewSwitch={viewSwitch} />;
+  return (
+    <Stack gap="md">
+      <PageHeader title="Approvals" subtitle="Every request of every employee, where it waits and who it waits on." />
+      {viewSwitch}
+      <ApprovalTracker />
     </Stack>
   );
 }

@@ -5,6 +5,8 @@ from . import api
 urlpatterns = [
     # JSON for the React app and Bearer clients (TS paths; DRF views in api.py); fixed names before /<id>
     path('api/v1/workflow/inbox', api.InboxView.as_view(), name='api_inbox'),
+    path('api/v1/workflow/tracker', api.TrackerView.as_view(), name='api_workflow_tracker'),
+    path('api/v1/workflow/tracker.csv', api.TrackerCsvView.as_view(), name='api_workflow_tracker_csv'),
     path('api/v1/workflow/inbox/count', api.InboxCountView.as_view(), name='api_inbox_count'),
     path('api/v1/workflow/preview', api.PreviewView.as_view(), name='api_preview'),
     path('api/v1/workflow/bulk-approve', api.BulkApproveView.as_view(), name='api_bulk_approve'),
@@ -21,4 +23,7 @@ urlpatterns = [
     path('api/v1/workflow/<str:id>', api.DetailView.as_view(), name='api_detail'),
     path('api/v1/workflow/<str:id>/approve', api.ApproveView.as_view(), name='api_approve'),
     path('api/v1/workflow/<str:id>/reject', api.RejectView.as_view(), name='api_reject'),
+    path('api/v1/workflow/<str:id>/force-approve', api.ForceApproveView.as_view(), name='api_force_approve'),
+    path('api/v1/workflow/<str:id>/reassign', api.ReassignView.as_view(), name='api_reassign'),
+    path('api/v1/workflow/<str:id>/cancel', api.TrackerCancelView.as_view(), name='api_workflow_cancel'),
 ]
