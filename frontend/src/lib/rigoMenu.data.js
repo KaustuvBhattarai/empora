@@ -830,8 +830,8 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Dashboard",
-                "to": "/attendance",
-                "desc": "Who is in today, late, absent or on leave.",
+                "to": "/attendance/dashboard",
+                "desc": "At work, on leave, absent, on travel and on holiday for today, yesterday or the day before.",
                 "keywords": [
                   "leave and time dashboard",
                   "today"

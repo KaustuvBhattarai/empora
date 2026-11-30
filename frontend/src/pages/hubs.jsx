@@ -32,6 +32,7 @@ const OpeningBalancesPage = lazy(() => import('./payroll/compliance/OpeningBalan
 const HeldPayPage = lazy(() => import('./payroll/compliance/HeldPayPage'));
 const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
 const SalaryAttendancePage = lazy(() => import('./payroll/SalaryAttendancePage'));
+const LeaveTimeDashboardPage = lazy(() => import('./attendance/LeaveTimeDashboardPage'));
 const SettingsPage = lazy(() => import('./hr/SettingsPage'));
 const ShiftsPage = lazy(() => import('./hr/ShiftsPage'));
 const HolidaysPage = lazy(() => import('./hr/HolidaysPage'));
@@ -154,6 +155,7 @@ export function AttendanceHub() {
       pages={[
         { path: '/attendance', element: <TeamTodayPage /> },
         { path: '/attendance/summary', element: <AttendanceSummaryPage /> },
+        { path: '/attendance/dashboard', element: <LeaveTimeDashboardPage /> },
         { path: '/attendance/from-home', element: <RemoteCheckinsPage /> },
         { path: '/attendance/exceptions', element: <ExceptionsPage /> },
         { path: '/attendance/time-requests', element: <TimeRequestsPage /> },

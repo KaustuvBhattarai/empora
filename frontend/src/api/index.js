@@ -217,6 +217,9 @@ export const notifications = {
 
 export const dashboard = {
   executive: () => get('/dashboard/executive'),
+  // RigoHR's Leave & Time dashboard (AT-16): date is today, yesterday or the day before.
+  leaveTime: (date) => get('/dashboard/leave-time', date ? { date } : undefined),
+  whereabout: (employeeId) => get('/dashboard/whereabout', { employeeId }),
   me: () => get('/dashboard/me'),
 };
 

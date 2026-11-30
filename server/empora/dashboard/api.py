@@ -30,3 +30,17 @@ def executive(request):
 @authentication_classes(AUTH)
 def me(request):
     return Response(services.me(request.user))
+
+
+@extend_schema(responses=dict, summary="Leave & Time dashboard (RigoHR): today, yesterday or the day before")
+@api_view(['GET'])
+@authentication_classes(AUTH)
+def leave_time(request):
+    return Response(services.leave_time(request.user, request.query_params.get('date') or None))
+
+
+@extend_schema(responses=dict, summary="Whereabout (RigoHR): one person today and the next 7 days")
+@api_view(['GET'])
+@authentication_classes(AUTH)
+def whereabout(request):
+    return Response(services.whereabout(request.user, request.query_params.get('employeeId') or ''))

@@ -586,6 +586,14 @@ export const SECTIONS = [
             keywords: ["who's in", 'today', 'present', 'absent', 'late', 'team'],
           },
           {
+            path: '/attendance/dashboard',
+            label: 'Dashboard',
+            title: 'Leave & time dashboard',
+            description: 'At work, on leave, absent, on travel and on holiday for today, yesterday or the day before.',
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['leave and time dashboard', 'on travel', 'on holiday', 'whereabout', 'where is', 'last synced'],
+          },
+          {
             path: '/attendance/summary',
             label: 'Summary',
             title: 'Attendance summary',
