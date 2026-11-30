@@ -34,7 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, settlement
+from . import completeness, period_order, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -127,7 +127,7 @@ def payroll_policy(company_id: str) -> dict:
 # ---------------------------------------------------------------- pre-flight (plan §13.6 step 1)
 
 EMPLOYEE_FIELDS = ('id', 'emp_code', 'name_en', 'name_ne', 'gender', 'marital_status', 'is_resident', 'regime', 'remote_area_class',
-                   'disability', 'ot_eligible', 'festival_month', 'join_date', 'exit_date')
+                   'disability', 'ot_eligible', 'festival_month', 'join_date', 'exit_date', 'tax_mode', 'flat_tax_rate')
 
 
 def _window_segments(assignments, start: date, end: date) -> tuple[dict | None, list[dict] | None]:
@@ -221,6 +221,10 @@ def run_placements(company_id: str, emps: list[dict], end_ad: str) -> dict[str, 
     cc = names(CostCentre, 'name_en', {p['cost_centre_id'] for p in found.values() if p['cost_centre_id']})
     cat = names(WorkerCategory, 'name_en', {p['worker_category_id'] for p in found.values() if p['worker_category_id']})
     sup = names(Contractor, 'name', {p['contractor_id'] for p in found.values() if p['contractor_id']})
+    # The designation and level the person was paid under, kept with the payslip like the rest of the placement, so a
+    # report printed after a promotion still shows them as they were (docs/rigo-parity/09-payroll-reports.md PR-12).
+    job = {str(i): (d, lvl) for i, d, lvl in Employee.objects.for_company(company_id).filter(pk__in=[e['id'] for e in emps])
+           .values_list('id', 'designation', 'job_level')}
     out = {}
     for day, ids in by_day.items():
         for eid in ids:
@@ -233,7 +237,8 @@ def run_placements(company_id: str, emps: list[dict], end_ad: str) -> dict[str, 
                     'costCentreId': p['cost_centre_id'], 'costCentreCode': c[0] if c else None, 'costCentreName': c[1] if c else None,
                     'costCentreSource': p['cost_centre_source'], 'workerCategoryId': p['worker_category_id'],
                     'workerCategory': k[1] if k else None, 'engagementType': p['engagement_type'],
-                    'contractorId': p['contractor_id'], 'contractor': s[1] if s else None}
+                    'contractorId': p['contractor_id'], 'contractor': s[1] if s else None,
+                    'designation': job.get(eid, (None, None))[0], 'jobLevel': job.get(eid, (None, None))[1]}
     return out
 
 
@@ -413,6 +418,10 @@ def preflight(company_id: str, run: dict) -> dict:
         warnings.append({'code': 'not_paid_through_payroll', 'count': len(left_out),
                          'employees': [f'{code}: {why}' for code, why in sorted(left_out.items())],
                          'message': 'Contract labour, contract workers and worker categories not paid through payroll are not in this run'})
+    # Two runs of one month count each other's tax only once one of them is locked (PP-2).
+    open_other = period_order.open_runs_warning(company_id, run)
+    if open_other:
+        warnings.append(open_other)
 
     unlocked = days.filter(locked_at__isnull=True).count()
     if unlocked > 0 and run['run_type'] == RunType.REGULAR:
@@ -1003,7 +1012,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             employee = {'id': emp['id'], 'code': emp['emp_code'], 'nameEn': emp['name_en'], 'nameNe': emp['name_ne'], 'gender': emp['gender'],
                         'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
                         'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
-                        'festivalMonth': emp['festival_month']}
+                        'festivalMonth': emp['festival_month'], 'taxMode': emp.get('tax_mode') or 'slab',
+                        'flatTaxRate': None if emp.get('flat_tax_rate') is None else str(emp['flat_tax_rate'])}
             ot_text = to_fixed(ot_hours, 2) if run['run_type'] in OT_RUNS else '0'
             if carries_salary:
                 # employedDays lets the engine prorate a joiner's or leaver's month correctly on the 26-day basis
@@ -1539,6 +1549,8 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
             settlement.assert_settlement_lockable(company_id, run)
             settlement.assert_balances_unchanged(run_id)
         _assert_overtime_unchanged(run_id)
+        # Another run of the month locked since this one was calculated: its tax did not count that run (PP-2).
+        period_order.assert_no_later_lock(company_id, run)
         # Conditional: two people locking (or one locking while another reopens) cannot both act (SEC-A-22).
         if not runs(company_id).filter(pk=run_id, status=RunStatus.APPROVED).update(status=RunStatus.LOCKED, locked_at=Now()):
             raise ConflictError('the run changed meanwhile; reload it')

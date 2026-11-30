@@ -105,6 +105,18 @@ def photo_world(demo, login_as):
     return {'hr': hr, 'sita': sita, 'ram': ram, 'peer': peer, 'foreign': foreign}
 
 
+def test_a_coarse_browser_location_is_kept_and_does_not_widen_the_fence(demo, login_as):
+    # A laptop browser without GPS reports where the network places it, e.g. "within 25 km": the clock-in is saved with
+    # that accuracy, and the fence still widens by 100 m at most, so a point 1 km away stays outside.
+    sita = login_as(['employee'], demo['sita']).token
+    execute(HQ, [demo['company_id']])
+    r = punch(sita, {'lat': 27.7262, 'lng': 85.3240, 'accuracyM': 25_000, 'source': 'web', 'reason': 'At a client'})
+    assert r.status == 201, r.body
+    assert r.body['location']['inside'] is False
+    raw = one('SELECT raw FROM punch_event WHERE employee_id = %s ORDER BY punched_at DESC LIMIT 1', [demo['sita']])['raw']
+    assert raw['accuracyM'] == 25_000
+
+
 def test_clock_in_from_home_with_a_photo(demo, photo_world):
     w = photo_world
     hr, sita, ram, peer, foreign_hr = w['hr'], w['sita'], w['ram'], w['peer'], w['foreign']

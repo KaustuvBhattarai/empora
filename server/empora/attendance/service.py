@@ -115,7 +115,9 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
         # Only present when there is hourly leave, so days without it keep their existing inputs hash.
         short_leave=tuple(short_leave) if short_leave else None, unscheduled=True if unscheduled else None,
         # Only on a roster "Off" day with no shift at all to measure it (other days keep their inputs hash).
-        rest_day=True if cell is None and shift is None and employed else None)
+        rest_day=True if cell is None and shift is None and employed else None,
+        # Only on a half-day leave day: where the leave splits the shift (AT-2), so other days keep their inputs hash.
+        half_day_cutoff=repo.half_day_cutoff(shift) if shift and leave.cover in ('first_half', 'second_half') else None)
     policy = policy_from_settings(policy_raw)
     day = compute_day(ComputeDayInput(employee_id=employee_id, local_date=local_date, shift=shift,
                                       punches=tuple(punches), ctx=ctx, policy=policy))

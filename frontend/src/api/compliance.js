@@ -25,18 +25,14 @@ export const compliance = {
   certificateUrl: (employeeId, kind, fiscalYearStart, purpose) =>
     `/api/v1/payroll/certificates/${employeeId}${qs({ kind, fiscalYearStart, purpose })}`,
 
-  annualTax: (fiscalYearStart) => get('/payroll/reports/annual-tax', { fiscalYearStart }),
-  annualTaxCsv: (fiscalYearStart) =>
-    download(`/payroll/reports/annual-tax${qs({ fiscalYearStart, format: 'csv' })}`, `annual-tax-${fiscalYearStart}.csv`),
-  taxDeposit: (bsYear, bsMonth) => get('/payroll/reports/tax-deposit', { bsYear, bsMonth }),
-  retirementDeposit: (bsYear, bsMonth) => get('/payroll/reports/retirement-deposit', { bsYear, bsMonth }),
-  monthCsv: (report, bsYear, bsMonth) =>
-    download(
-      `/payroll/reports/${report}${qs({ bsYear, bsMonth, format: 'csv' })}`,
-      `${report}-${bsYear}-${String(bsMonth).padStart(2, '0')}.csv`,
-    ),
-  variance: (runId) => get('/payroll/reports/pay-variance', { runId }),
-  varianceCsv: (runId) => download(`/payroll/reports/pay-variance${qs({ runId, format: 'csv' })}`, 'pay-variance.csv'),
-  leaveLiability: (asOf) => get('/payroll/reports/leave-liability', asOf ? { asOf } : undefined),
-  leaveLiabilityCsv: (asOf) => download(`/payroll/reports/leave-liability${qs({ asOf, format: 'csv' })}`, `leave-liability-${asOf}.csv`),
+  // Payroll reports (PR-11): every report takes the shared filters as query parameters; the download is the same
+  // query with format=csv.
+  periods: () => get('/payroll/reports/periods'),
+  filterOptions: () => get('/payroll/reports/filter-options'),
+  report: (report, params) => get(`/payroll/reports/${report}`, params),
+  reportCsv: (report, params, filename) => download(`/payroll/reports/${report}${qs({ ...params, format: 'csv' })}`, filename),
+  variance: (params) => get('/payroll/reports/pay-variance', params),
+  leaveLiability: (params) => get('/payroll/reports/leave-liability', params),
+  fixedTax: () => get('/payroll/reports/fixed-tax'),
+  fixedTaxCsv: () => download(`/payroll/reports/fixed-tax${qs({ format: 'csv' })}`, 'fixed-tax-employees.csv'),
 };

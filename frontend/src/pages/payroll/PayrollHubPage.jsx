@@ -1,5 +1,19 @@
-import { Alert, Button, Group, Modal, NumberInput, Select, SimpleGrid, Stack, Text, Textarea, TextInput } from '@mantine/core';
-import { IconCoins, IconPlus, IconReceipt2 } from '@tabler/icons-react';
+import {
+  Alert,
+  Anchor,
+  Button,
+  Card,
+  Group,
+  Modal,
+  NumberInput,
+  Select,
+  SimpleGrid,
+  Stack,
+  Text,
+  Textarea,
+  TextInput,
+} from '@mantine/core';
+import { IconCoins, IconPlayerPlay, IconPlus, IconReceipt2 } from '@tabler/icons-react';
 import { isProjectedBsMonth } from '@/lib/bs-calendar';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -7,10 +21,12 @@ import { payroll as payApi } from '../../api';
 import { BsMonthPicker } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
+import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
 import { PageHeader } from '../../components/PageHeader';
-import { StatusBadge } from '../../components/StatusBadge';
+import { StatusBadge, StatusPill } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, safeAdToBs, todayNpt } from '../../lib/format';
+import { payslipsText, periodRefusal, runStateText, runStateTone } from '../../lib/payRuns';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
@@ -58,6 +74,9 @@ export default function PayrollHubPage() {
   const nav = useNavigate();
   const periods = useQuery(() => payApi.periods(), []);
   const runs = useQuery(() => payApi.runs(), []);
+  const next = useQuery(() => payApi.nextPeriod(), []);
+  const [startOpen, setStartOpen] = useState(false);
+  const [refusal, setRefusal] = useState(null);
   const bs = safeAdToBs(todayNpt());
   const [ym, setYm] = useState({ year: bs?.year ?? 2083, month: bs?.month ?? 1 });
   const [open, setOpen] = useState(false);
@@ -91,10 +110,30 @@ export default function PayrollHubPage() {
       setOpen(false);
       nav(`/payroll/runs/${r.id}`);
     } catch (e) {
-      toast.err(e);
+      const why = periodRefusal(e);
+      if (why) setRefusal(why);
+      else toast.err(e);
     } finally {
       setBusy(false);
     }
+  };
+  // Rigo's "Start New Period": the next month's regular run, once the month before it is closed.
+  const startNext = async () => {
+    const n = next.data;
+    try {
+      const p = await payApi.createPeriod(n.bsYear, n.bsMonth);
+      const r = await payApi.createRun({ periodId: p.period.id, runType: 'regular' });
+      toast.ok(`${n.label} started. Begin with the pre-flight checks.`);
+      nav(`/payroll/runs/${r.id}`);
+    } catch (e) {
+      toast.err(e);
+      next.reload();
+    }
+  };
+  const openNew = () => {
+    if (next.data) setYm({ year: next.data.bsYear, month: next.data.bsMonth });
+    setRefusal(null);
+    setOpen(true);
   };
   const createBonus = async () => {
     setBusy(true);
@@ -128,19 +167,41 @@ export default function PayrollHubPage() {
             <Button variant="default" leftSection={<IconCoins size={16} stroke={1.6} />} onClick={() => setBonus(true)}>
               Bonus run
             </Button>
-            <Button leftSection={<IconPlus size={16} stroke={1.6} />} onClick={() => setOpen(true)}>
+            <Button variant={next.data?.ready ? 'default' : 'filled'} leftSection={<IconPlus size={16} stroke={1.6} />} onClick={openNew}>
               New pay run
             </Button>
           </>
         }
       />
 
+      {next.data ? (
+        <Card withBorder padding="md">
+          <Group justify="space-between" wrap="wrap" gap="sm">
+            <Stack gap={2}>
+              <Text fw={600}>{next.data.ready ? `Next: ${next.data.label}` : `Open period: ${next.data.label}`}</Text>
+              <Text size="sm" c="dimmed">
+                {next.data.reason}
+              </Text>
+            </Stack>
+            {next.data.ready ? (
+              <Button leftSection={<IconPlayerPlay size={16} stroke={1.6} />} onClick={() => setStartOpen(true)}>
+                Start {next.data.label}
+              </Button>
+            ) : next.data.runId ? (
+              <Button variant="default" onClick={() => nav(`/payroll/runs/${next.data.runId}`)}>
+                Open {next.data.label}
+              </Button>
+            ) : null}
+          </Group>
+        </Card>
+      ) : null}
+
       {empty ? (
         <EmptyState
           icon={<IconReceipt2 size={20} stroke={1.6} />}
           title="No pay runs yet"
           hint="A pay run calculates every employee's payslip for one month from their salary structure and locked attendance. Once approved and locked, it produces the salary sheet and the SSF sheet, and employees can see their payslips."
-          action={{ label: 'Create your first pay run', onClick: () => setOpen(true) }}
+          action={{ label: 'Create your first pay run', onClick: openNew }}
         />
       ) : (
         <DataTable
@@ -168,7 +229,21 @@ export default function PayrollHubPage() {
                 </Text>
               ),
             },
-            { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+            {
+              key: 'status',
+              header: 'Status',
+              render: (r) =>
+                r.state ? <StatusPill tone={runStateTone(r.state)}>{runStateText(r.state)}</StatusPill> : <StatusBadge status={r.status} />,
+            },
+            {
+              key: 'payslips',
+              header: 'Payslips',
+              render: (r) => (
+                <Text size="sm" c="dimmed">
+                  {payslipsText(r.state) ?? '—'}
+                </Text>
+              ),
+            },
             { key: 'n', header: 'Headcount', align: 'right', render: (r) => <span className="num">{r.totals?.headcount ?? '—'}</span> },
             {
               key: 'gross',
@@ -206,8 +281,27 @@ export default function PayrollHubPage() {
 
       <Modal opened={open} onClose={() => setOpen(false)} title="New pay run" centered>
         <Stack>
-          <BsMonthPicker label="Pay period" value={ym} onChange={setYm} />
+          <BsMonthPicker
+            label="Pay period"
+            value={ym}
+            onChange={(v) => {
+              setYm(v);
+              setRefusal(null);
+            }}
+          />
           <ProjectedMonthReason ym={ym} reason={projectedWhy} onReason={setProjectedWhy} />
+          {refusal ? (
+            <Alert color="orange" variant="light" title="This month cannot be started yet">
+              <Stack gap={4}>
+                <Text size="sm">{refusal.message}</Text>
+                {refusal.runId ? (
+                  <Anchor size="sm" onClick={() => nav(`/payroll/runs/${refusal.runId}`)}>
+                    Open {bsMonthLabel(refusal.bsYear, refusal.bsMonth)}
+                  </Anchor>
+                ) : null}
+              </Stack>
+            </Alert>
+          ) : null}
           <Select
             label="Run type"
             value={runType}
@@ -256,6 +350,20 @@ export default function PayrollHubPage() {
           </Group>
         </Stack>
       </Modal>
+
+      <ConfirmDialog
+        opened={startOpen}
+        title={next.data ? `Start ${next.data.label}` : 'Start the next month'}
+        message={
+          next.data
+            ? `This opens ${next.data.label} and creates its regular pay run. You then check the pre-flight, enter the month's inputs and calculate.`
+            : ''
+        }
+        confirmLabel="Start"
+        color="blue"
+        onConfirm={startNext}
+        onClose={() => setStartOpen(false)}
+      />
 
       <Modal opened={bonus} onClose={() => setBonus(false)} title="Bonus run" centered>
         <Stack>

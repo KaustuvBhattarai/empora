@@ -336,7 +336,84 @@ def test_birthdays_and_anniversaries_follow_the_bs_calendar_like_the_celebration
     rows = people_report(p['hr'], 'birthdays-anniversaries', {'from': str(this_year), 'days': '3'}).rows
     mine = [(r['occasion'], str(r['date']), r['years']) for r in rows if r['emp_code'] == 'E001']
     nxt = str(bs_to_ad(BsDate(2083, 8, 12)))
-    assert mine == [('Birthday', str(this_year), 32), ('Work anniversary', nxt, 3)]
+    assert mine == [('Birthday', str(this_year), 32), ('Work Anniversary', nxt, 3)]
     assert not [r for r in rows if r['emp_code'] == 'E002']
     feed = {(c['kind'], c['date']) for c in celebrations(p['company_id'], str(this_year), 3) if c['employeeId'] == p['sita']}
     assert feed == {('birthday', str(this_year)), ('anniversary', nxt)}
+
+
+# ---------------------------------------------------------------- RP-7: periods, event filter and RigoHR's columns
+
+def test_birthday_periods_cover_rigos_choices():
+    from datetime import date, timedelta
+    from engines.bs_calendar import BsDate, bs_to_ad, days_in_bs_month
+    from empora.reports.people import birthday_days
+    today = date.fromisoformat(bs_to_ad(BsDate(2083, 8, 14)))        # 14 Mangsir 2083
+    assert birthday_days({'period': 'today'}, today) == [today]
+    assert birthday_days({'period': 'tomorrow'}, today) == [today + timedelta(days=1)]
+    # Next 7 days from D lists exactly the days D … D+6.
+    assert birthday_days({'period': 'next7'}, today) == [today + timedelta(days=i) for i in range(7)]
+    assert len(birthday_days({'period': 'next30'}, today)) == 30
+    year = birthday_days({'period': 'year'}, today)
+    assert year[0] == date.fromisoformat(bs_to_ad(BsDate(2083, 1, 1)))
+    assert year[-1] == date.fromisoformat(bs_to_ad(BsDate(2083, 12, days_in_bs_month(2083, 12))))
+    assert len(year) == len(set(year)) == sum(days_in_bs_month(2083, m) for m in range(1, 13))
+    poush = birthday_days({'period': 'month', 'month': 9}, today)
+    assert poush[0] == date.fromisoformat(bs_to_ad(BsDate(2083, 9, 1))) and len(poush) == days_in_bs_month(2083, 9)
+    # The older window stays accepted.
+    assert birthday_days({'from': '2026-11-01', 'days': 3}, today) == [date(2026, 11, 1), date(2026, 11, 2), date(2026, 11, 3)]
+
+
+def test_ordinals_and_days_away():
+    from datetime import date
+    from empora.reports.people import days_away, ordinal
+    assert [ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 101, 111, 112)] == [
+        '1st', '2nd', '3rd', '4th', '11th', '12th', '13th', '21st', '22nd', '23rd', '101st', '111th', '112th']
+    d = date(2026, 11, 30)
+    assert [days_away(x, d) for x in (d, date(2026, 12, 1), date(2026, 12, 12), date(2026, 11, 29), date(2026, 11, 27))] == [
+        'Today', 'Tomorrow', '12 days later', '1 day ago', '3 days ago']
+
+
+def test_birthdays_report_periods_event_filter_and_columns(p, monkeypatch):
+    from datetime import date
+    from engines.bs_calendar import BsDate, bs_to_ad
+    import empora.reports.people as people
+    today = bs_to_ad(BsDate(2083, 8, 14))                            # 14 Mangsir 2083
+    monkeypatch.setattr(people, 'npt_today', lambda: date.fromisoformat(today))
+    execute("UPDATE employee SET dob = %s, join_date = %s, job_level = 'L5', designation = 'Accountant' WHERE id = %s",
+            [bs_to_ad(BsDate(2056, 8, 20)), bs_to_ad(BsDate(2082, 9, 3)), p['sita']])     # 20 Mangsir; joined 3 Poush 2082
+    execute('UPDATE employee SET dob = %s, join_date = %s WHERE id = %s',
+            [bs_to_ad(BsDate(2050, 9, 1)), bs_to_ad(BsDate(2083, 9, 5)), p['ram']])       # 1 Poush; joined this BS year
+
+    def run(**q):
+        t = people_report(p['hr'], 'birthdays-anniversaries', q)
+        t.rows = [r for r in t.rows if r['emp_code'] in ('E001', 'E002')]
+        return t
+
+    rows = [r for r in run(period='next7').rows if r['emp_code'] == 'E001']
+    assert len(rows) == 1
+    assert {k: rows[0][k] for k in ('occasion', 'date', 'name', 'level', 'job_title', 'years', 'event_date', 'days_away',
+                                    'milestone')} == {
+        'occasion': 'Birthday', 'date': date.fromisoformat(bs_to_ad(BsDate(2083, 8, 20))), 'name': 'Sita Sharma',
+        'level': 'L5', 'job_title': 'Accountant', 'years': 27, 'event_date': 'Mangsir 20', 'days_away': '6 days later',
+        'milestone': '27th Birthday'}
+    assert run(period='today').rows == [] and run(period='tomorrow').rows == []
+    # Month Poush lists every birthday and anniversary in Poush this BS year, in day order; Ram joined this BS year, so
+    # he has no anniversary row.
+    poush = [(r['emp_code'], r['occasion'], r['event_date'], r['milestone']) for r in run(period='month', month='9').rows]
+    assert poush == [('E002', 'Birthday', 'Poush 1', '33rd Birthday'),
+                     ('E001', 'Work Anniversary', 'Poush 3', '1st Work Anniversary')]
+    assert len(run(period='month', month='9', occasion='all').rows) == 2
+    assert [r['occasion'] for r in run(period='month', month='9', occasion='birthday').rows] == ['Birthday']
+    assert [r['emp_code'] for r in run(period='month', month='9', occasion='anniversary').rows] == ['E001']
+    year = run(period='year')
+    assert {(r['emp_code'], r['occasion']) for r in year.rows} >= {('E001', 'Birthday'), ('E001', 'Work Anniversary'),
+                                                                  ('E002', 'Birthday')}
+    assert [c.key for c in year.columns][:10] == ['name', 'emp_code', 'occasion', 'level', 'job_title', 'branch',
+                                                  'department', 'event_date', 'days_away', 'milestone']
+    with pytest.raises(BadRequestError, match='choose the month'):
+        run(period='month')
+    with pytest.raises(ValidationError):
+        run(period='decade')
+    with pytest.raises(ValidationError):
+        run(occasion='wedding')

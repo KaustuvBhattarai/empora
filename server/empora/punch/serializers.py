@@ -27,7 +27,10 @@ def lng_field(**kw) -> serializers.FloatField:
 
 
 def accuracy_field(**kw) -> serializers.FloatField:
-    return serializers.FloatField(min_value=0, max_value=10_000, **kw)
+    """Reported accuracy in metres. A laptop without GPS places itself by Wi-Fi or network address and can report tens
+    of kilometres; that punch is kept and the coarse accuracy recorded (the geofence widens by at most 100 m, so a
+    coarse reading never places anyone inside). The cap only refuses values larger than the Earth."""
+    return serializers.FloatField(min_value=0, max_value=20_000_000, **kw)
 
 
 def photo_field() -> serializers.CharField:

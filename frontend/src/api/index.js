@@ -125,6 +125,8 @@ export const shifts = {
   update: (id, b) => patch(`/shifts/${id}`, b),
   remove: (id) => del(`/shifts/${id}`),
   assign: (employeeId, shiftId, from) => post('/shifts/assign', { employeeId, shiftId, from }),
+  workCategory: (q) => get('/shifts/assignments', q),
+  workCategoryCsv: (q, filename) => download(`/shifts/assignments${qs({ ...q, format: 'csv' })}`, filename),
   holidays: (q) => get('/shifts/holidays', q),
   createHoliday: (b) => post('/shifts/holidays', b),
   updateHoliday: (id, b) => patch(`/shifts/holidays/${id}`, b),
@@ -265,6 +267,8 @@ export const payroll = {
   /** A projected BS month needs projectedOverride {reason} (audited); without it the server answers 409. */
   createPeriod: (bsYear, bsMonth, projectedOverride) =>
     post('/payroll/periods', projectedOverride ? { bsYear, bsMonth, projectedOverride } : { bsYear, bsMonth }),
+  /** The month "Start next month" opens: {bsYear, bsMonth, label, ready, reason, runId?, first?}. */
+  nextPeriod: () => get('/payroll/periods/next'),
   runs: () => get('/payroll/runs'),
   createRun: (b) => post('/payroll/runs', b),
   bonusRun: (b) => post('/payroll/runs/bonus', b),
@@ -274,6 +278,7 @@ export const payroll = {
   missingDays: (id) => post(`/payroll/runs/${id}/missing-days`),
   inputs: (id) => get(`/payroll/runs/${id}/inputs`),
   addInputs: (id, inputs) => post(`/payroll/runs/${id}/inputs`, { inputs }),
+  inputHeads: (id, employeeId) => get(`/payroll/runs/${id}/input-heads`, { employeeId }),
   updateInput: (id, inputId, b) => patch(`/payroll/runs/${id}/inputs/${inputId}`, b),
   deleteInput: (id, inputId) => del(`/payroll/runs/${id}/inputs/${inputId}`),
   reject: (id, reason) => post(`/payroll/runs/${id}/reject`, { reason }),

@@ -79,6 +79,9 @@ class PayrollPolicyIn(serializers.Serializer):
     # Defaults for the company to confirm.
     dailyWageDays = serializers.ChoiceField(('paid_days', 'worked_days'), default='paid_days')
     dailyWageHours = _int(min_value=1, max_value=24, default=8)
+    # The employer's SSF share on payslips and the salary sheet (payroll/ssf_presentation.py, PS-12): inside gross with
+    # a 31% SSF deduction, as Rigo shows it, or outside gross as an employer contribution. Only the presentation changes.
+    ssfPresentation = serializers.ChoiceField(('in_gross', 'employer_outside'), default='employer_outside')
 
 
 class PayslipPolicyIn(serializers.Serializer):
@@ -165,7 +168,7 @@ SETTING_KEYS: tuple[str, ...] = tuple(SETTING_SCHEMAS)
 SETTING_DESCRIPTIONS = {
     'attendance.policy': 'Overtime threshold/rounding/approval, holiday work, night premium, auto clock-out, regularisation limits. Statutory OT caps (4 h/day, 24 h/week) cannot be raised.',
     'leave.policy': 'Leave year, sandwich rule, probation restriction, maximum continuous days, hourly leave (hours in a leave day, longest and shortest hourly leave, minute steps, rostered shifts).',
-    'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid.',
+    'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid, whether the employer SSF share is shown inside gross.',
     'payslip.policy': 'Payslip numerals (Latin or Devanagari).',
     'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time, late check-in reminder.',
     'company.profile': 'Company name, address, PAN, SSF employer ID and logo shown on payslips and the app header.',

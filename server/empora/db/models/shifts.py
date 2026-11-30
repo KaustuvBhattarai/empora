@@ -419,6 +419,8 @@ class Shift(models.Model):
     pairing_mode = models.TextField(choices=PairingMode, db_default='alternating')
     rounding_min = models.SmallIntegerField(db_default=0)
     rounding_direction = models.TextField(choices=RoundingDirection, db_default='nearest')
+    # RigoHR's "Half day leave cut-off": where a half-day leave splits the shift (AT-2). NULL = the middle of the shift.
+    half_day_cutoff = models.TimeField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
