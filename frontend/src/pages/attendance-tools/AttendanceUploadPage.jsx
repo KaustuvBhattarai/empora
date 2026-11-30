@@ -1,4 +1,4 @@
-import { Alert, Badge, Button, FileButton, Group, Paper, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Badge, Button, FileButton, Group, Paper, Stack, Tabs, Text, TextInput } from '@mantine/core';
 import { IconDownload, IconFileUpload, IconUpload } from '@tabler/icons-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -11,12 +11,33 @@ import { SectionTitle } from '../../components/PageHeader';
 import { fmtDateShort, relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
+import { ManualMonthPanel } from './ManualMonthPanel';
 
 /**
- * HR: upload attendance from a spreadsheet (for example when a device was offline). Every row is checked first; nothing is
- * saved until all rows are clean. Re-uploading the same rows adds nothing.
+ * HR: Upload attendance. Punches: attendance from a spreadsheet (for example when a device was offline). Monthly days:
+ * the month-level record of the people on manual attendance (AT-21).
  */
 export default function AttendanceUploadPage() {
+  const [f, setF] = useUrlFilters({ tab: 'punches' });
+  return (
+    <Stack gap="lg">
+      <Tabs value={f.tab} onChange={(v) => v && setF({ tab: v })}>
+        <Tabs.List>
+          <Tabs.Tab value="punches">Punches</Tabs.Tab>
+          <Tabs.Tab value="monthly">Monthly days</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+      {f.tab === 'monthly' ? <ManualMonthPanel /> : <PunchUpload />}
+    </Stack>
+  );
+}
+
+/**
+ * Punches from a spreadsheet. Every row is checked first; nothing is saved until all rows are clean. Re-uploading the
+ * same rows adds nothing.
+ */
+function PunchUpload() {
   const [file, setFile] = useState(null);
   const [check, setCheck] = useState(null);
   const [reason, setReason] = useState('');

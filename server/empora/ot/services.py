@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import Case, Exists, F, FloatField, OuterRef, Q, Subquery, Sum, When
+from django.db.models import Case, Exists, F, FloatField, OuterRef, Q, Subquery, Sum, TextField, UUIDField, When
 from django.db.models.fields.json import KT
 from django.db.models.functions import Cast, Coalesce, Now
 
@@ -33,7 +33,7 @@ from empora.workflow.service import (DecisionContext, assert_manages, can_act, c
                                      register_handler, start_workflow)
 
 from .filters import OtRequestFilter, OtSlipFilter
-from .serializers import (CAP_DAY_MIN, CAP_WEEK_MIN, OtApproveSlipIn, OtBulkApproveSlipsIn, OtBulkRequestIn,
+from .serializers import (CAP_DAY_MIN, CAP_WEEK_MIN, OtApproveSlipIn, OtAssignIn, OtBulkApproveSlipsIn, OtBulkRequestIn,
                           OtCompOffIn, OtRegisterQueryIn, OtRejectSlipIn, OtRequestIn, OtRequestPatchIn,
                           OtRequestsQueryIn, OtSlipsQueryIn, OtUnapprovedQueryIn)
 
@@ -41,7 +41,7 @@ __all__ = ['CAP_DAY_MIN', 'CAP_WEEK_MIN', 'SLIP_REVIEWERS', 'REGISTER_COLUMNS', 
            'past_window_days', 'ot_policy', 'get_policy', 'create_request', 'create_requests', 'update_request',
            'requests_queryset', 'list_requests', 'cancel_request', 'unapproved', 'slips_queryset', 'list_slips',
            'slip_for', 'approve_slip', 'bulk_approve_slips', 'reject_slip', 'comp_off_days', 'comp_off_slip',
-           'choose_substitute_leave',
+           'choose_substitute_leave', 'assign_requests',
            'late_pay_note', 'register', 'register_csv']
 
 ReqStatus = OtRequest.Status
@@ -51,12 +51,13 @@ SLIP_REVIEWERS = (*MODULE_ROLES['attendance'], 'manager')
 REGISTER_COLUMNS = ('emp_code', 'name_en', 'local_date', 'bs_date', 'day_type', 'detected_min', 'approved_min',
                     'multiplier', 'status')
 REQUEST_FIELDS = ('id', 'employee_id', 'emp_code', 'name_en', 'local_date', 'requested_min', 'approved_min', 'reason',
-                  'status', 'workflow_instance_id', 'created_at', 'decided_at')
+                  'status', 'workflow_instance_id', 'created_at', 'decided_at', 'ot_type_id', 'start_time', 'end_time',
+                  'assigned')
 SLIP_FIELDS = ('id', 'employee_id', 'emp_code', 'name_en', 'local_date', 'detected_min', 'approved_min', 'multiplier',
                'day_type', 'status', 'posted_payslip_id', 'reviewed_by', 'reviewed_at', 'created_at')
 # Added to the rows: the overtime found on the request's day, and the pre-approval and pay-run state of a slip's day.
-REQUEST_LINKS = ('slip_id', 'slip_status', 'detected_min', 'day_ot_min')
-SLIP_LINKS = ('request_id', 'request_status', 'preapproved_min', 'pay_run_status')
+REQUEST_LINKS = ('slip_id', 'slip_status', 'detected_min', 'day_ot_min', 'ot_type_name')
+SLIP_LINKS = ('request_id', 'request_status', 'preapproved_min', 'ot_type_id', 'ot_type_name', 'pay_run_status')
 # Pre-approvals that hold minutes of the weekly cap and block a second request for the same day.
 OPEN_REQUEST = (ReqStatus.PENDING, ReqStatus.APPROVED)
 
@@ -199,6 +200,51 @@ def _check_request(user: AuthUser, company_id: str, employee_id: str, local_date
         raise ConflictError('an overtime request already exists for that day')
 
 
+def _typed(company_id: str, b: dict) -> dict:
+    """The overtime type and the start and end time of a request (AT-17), as ot_request columns."""
+    from .types import active_type
+    out = {}
+    if b.get('otTypeId'):
+        out['ot_type_id'] = active_type(company_id, b['otTypeId'])['id']
+    if b.get('startTime'):
+        out['start_time'], out['end_time'] = b['startTime'], b['endTime']
+    return out
+
+
+def _typed_text(company_id: str, typed: dict) -> str:
+    """' (Festival Overtime, 18:00 to 20:00)' for the approver's inbox and the notification."""
+    from .types import types_by_id
+    parts = []
+    if typed.get('ot_type_id'):
+        parts.append(types_by_id(company_id, [typed['ot_type_id']])[str(typed['ot_type_id'])]['name'])
+    if typed.get('start_time'):
+        parts.append(f"{typed['start_time']} to {typed['end_time']}")
+    return f" ({', '.join(parts)})" if parts else ''
+
+
+def _type_rules(company_id: str, employee_id: str, local_date: str, minutes: int, typed: dict | None) -> int:
+    """A typed request or assignment held to its type's Eligibility and Constraints (PS-18); the minutes that count."""
+    if not (typed or {}).get('ot_type_id'):
+        return minutes
+    from .types import active_type, check_request
+    return check_request(company_id, active_type(company_id, typed['ot_type_id']), employee_id, local_date, minutes,
+                         typed.get('start_time'), typed.get('end_time'))
+
+
+def _placed_in(company_id: str, q: dict, qs):
+    """Only the employees placed in the branch or department (with its sub-units) the filter names."""
+    if not (q.get('branchId') or q.get('orgUnitId')):
+        return qs
+    from empora.attendance_tools.rules import _people
+    people = _people(company_id)
+    if q.get('branchId'):
+        people = people.filter(branch_id=q['branchId'])
+    if q.get('orgUnitId'):
+        from empora.reports.people import _subtree
+        people = people.filter(org_unit_id__in=_subtree(company_id, q['orgUnitId']))
+    return qs.filter(employee_id__in=people.values('id'))
+
+
 def _lock_employee(employee_id: str) -> None:
     """Serialise one employee's requests (a lock on the employee row), so two at once cannot both pass the
     one-per-day and weekly-cap checks."""
@@ -206,22 +252,24 @@ def _lock_employee(employee_id: str) -> None:
 
 
 def _create_one(user: AuthUser, company_id: str, employee_id: str, local_date: str, requested_min: int,
-                reason: str | None, policy: dict, audited: dict) -> str:
+                reason: str | None, policy: dict, audited: dict, typed: dict | None = None) -> str:
     emp = get_or_404(Employee.objects.only('id', 'ot_eligible'), company_id, 'employee not found', pk=employee_id)
     if employee_id != user.employee_id:
         assert_manages(user, employee_id, 'attendance', scope='overtime')
     if not emp.ot_eligible:
         raise BadRequestError('employee grade is not overtime-eligible (Sec 31(2) basis must be documented)')
+    requested_min = _type_rules(company_id, employee_id, local_date, requested_min, typed)
     _check_request(user, company_id, employee_id, local_date, requested_min, policy)
     with transaction.atomic():
         _lock_employee(employee_id)
         _check_request(user, company_id, employee_id, local_date, requested_min, policy)
         req = OtRequest.objects.create(employee_id=employee_id, local_date=local_date, requested_min=requested_min,
-                                       reason=reason, created_by_id=user.id)
+                                       reason=reason, created_by_id=user.id, **(typed or {}))
         rid = str(req.id)
         inst = start_workflow(company_id=company_id, object_type='ot_request', object_id=rid, employee_id=employee_id,
                               title='Overtime pre-approval',
-                              body=f"{requested_min} minutes on {local_date}{f': {reason}' if reason else ''}")
+                              body=f"{requested_min} minutes on {local_date}{_typed_text(company_id, typed or {})}"
+                                   f"{f': {reason}' if reason else ''}")
         OtRequest.objects.filter(pk=req.pk).update(workflow_instance_id=inst['id'])
         audit('create', 'ot_request', actor_id=user.id, row_id=rid,
               after={**audited, 'employeeId': employee_id, **({'asProxy': True} if via_proxy(user, employee_id, 'overtime') else {})})
@@ -235,7 +283,8 @@ def create_request(user: AuthUser, body: dict) -> dict:
     employee_id = b.get('employeeId') or user.employee_id
     if not employee_id:
         raise BadRequestError('employeeId required')
-    return {'id': _create_one(user, cid, employee_id, b['localDate'], b['requestedMin'], b.get('reason'), ot_policy(cid), b)}
+    return {'id': _create_one(user, cid, employee_id, b['localDate'], b['requestedMin'], b.get('reason'), ot_policy(cid), b,
+                              _typed(cid, b))}
 
 
 def create_requests(user: AuthUser, body: dict) -> dict:
@@ -245,12 +294,65 @@ def create_requests(user: AuthUser, body: dict) -> dict:
     b = plain(validate(OtBulkRequestIn, body))
     cid = company_id_of(user)
     policy = ot_policy(cid)
-    audited = {k: b[k] for k in ('localDate', 'requestedMin', 'reason') if b.get(k) is not None}
+    audited = {k: b[k] for k in ('localDate', 'requestedMin', 'reason', 'otTypeId', 'startTime', 'endTime')
+               if b.get(k) is not None}
+    typed = _typed(cid, b)
     results = []
     for eid in dict.fromkeys(b['employeeIds']):
         try:
             rid = _create_one(user, cid, eid, b['localDate'], b['requestedMin'], b.get('reason'), policy,
-                              {**audited, 'bulk': True})
+                              {**audited, 'bulk': True}, typed)
+        except (BadRequestError, ConflictError, ForbiddenError, NotFoundError) as e:
+            results.append({'employeeId': eid, 'error': e.message})
+            continue
+        results.append({'employeeId': eid, 'id': rid})
+    return {'results': results}
+
+
+def _assign_one(user: AuthUser, company_id: str, employee_id: str, b: dict, policy: dict, typed: dict,
+                audited: dict) -> str:
+    emp = get_or_404(Employee, company_id, 'employee not found', pk=employee_id)
+    if str(emp.pk) == str(user.employee_id):
+        raise ForbiddenError('nobody assigns overtime to themselves')
+    if not emp.ot_eligible:
+        raise BadRequestError('employee grade is not overtime-eligible (Sec 31(2) basis must be documented)')
+    minutes = _type_rules(company_id, employee_id, b['localDate'], b['requestedMin'], typed)
+    _check_request(user, company_id, employee_id, b['localDate'], minutes, policy)
+    with transaction.atomic():
+        _lock_employee(employee_id)
+        _check_request(user, company_id, employee_id, b['localDate'], minutes, policy)
+        req = OtRequest.objects.create(employee_id=employee_id, local_date=b['localDate'], requested_min=minutes,
+                                       approved_min=minutes, reason=b.get('reason'), status=ReqStatus.APPROVED,
+                                       assigned=True, decided_at=Now(), created_by_id=user.id, **typed)
+        rid = str(req.id)
+        audit('assign', 'ot_request', actor_id=user.id, row_id=rid, after={**audited, 'employeeId': employee_id})
+        enqueue_recompute([(employee_id, b['localDate'])], 'ot_preapproved')
+    why = f" ({b['reason']})" if b.get('reason') else ''
+    notify(company_id=company_id, user_id=user_id_for_employee(employee_id), employee_id=employee_id,
+           template='ot.approved', title='Overtime assigned',
+           body=f"Overtime on {bs_label(date.fromisoformat(b['localDate']))}: {minutes} minutes"
+                f"{_typed_text(company_id, typed)}{why}.",
+           payload={'requestId': rid}, channels=['push'])
+    return rid
+
+
+def assign_requests(user: AuthUser, body: dict) -> dict:
+    """POST /ot/requests/assign {employeeIds, localDate, otTypeId?, startTime?, endTime?, requestedMin?, reason?} ->
+    {'results': [{'employeeId', 'id'} | {'employeeId', 'error'}]}: Rigo's Assign Overtime. HR gives the overtime and it
+    is approved at once, without the approval chain (the list shows it as "Admin"), within the same caps as a request;
+    each person is filed or refused on their own."""
+    if not has_module(user, 'attendance'):
+        raise ForbiddenError('requires role hr or attendance_admin')
+    b = plain(validate(OtAssignIn, body))
+    cid = company_id_of(user)
+    policy = ot_policy(cid)
+    typed = _typed(cid, b)
+    audited = {k: b[k] for k in ('localDate', 'requestedMin', 'reason', 'otTypeId', 'startTime', 'endTime')
+               if b.get(k) is not None}
+    results = []
+    for eid in dict.fromkeys(b['employeeIds']):
+        try:
+            rid = _assign_one(user, cid, eid, b, policy, typed, audited)
         except (BadRequestError, ConflictError, ForbiddenError, NotFoundError) as e:
             results.append({'employeeId': eid, 'error': e.message})
             continue
@@ -280,6 +382,10 @@ def update_request(user: AuthUser, request_id: str, body: dict) -> dict:
         after = {**before, **b}
         if after != before:
             _lock_employee(employee_id)
+            if o.ot_type_id:
+                after['requestedMin'] = _type_rules(cid, employee_id, after['localDate'], after['requestedMin'],
+                                                    {'ot_type_id': o.ot_type_id, 'start_time': o.start_time,
+                                                     'end_time': o.end_time})
             _check_request(user, cid, employee_id, after['localDate'], after['requestedMin'], ot_policy(cid), exclude_id=rid)
             OtRequest.objects.filter(pk=rid).update(local_date=after['localDate'], requested_min=after['requestedMin'],
                                                     reason=after['reason'])
@@ -312,14 +418,15 @@ def requests_queryset(user: AuthUser, query: dict):
     if q.get('employeeId'):
         _assert_in_company(cid, q['employeeId'])
         assert_manages(user, q['employeeId'], 'attendance')
-    qs = OtRequestFilter(q, queryset=OtRequest.objects.for_company(cid)).qs
+    qs = _placed_in(cid, q, OtRequestFilter(q, queryset=OtRequest.objects.for_company(cid)).qs)
     me = user.employee_id
     if scope == 'own':
         qs = qs.filter(employee_id=me) if me else qs.none()
     elif scope == 'team':
         qs = qs.filter(Q(manages(me, F('employee_id'))) | Q(employee_id=me)) if me else qs.none()
     return (_with_employee(qs).annotate(slip_id=_slip_value('id'), slip_status=_slip_value('status'),
-                                        detected_min=_slip_value('detected_min'), day_ot_min=_day_value('rawMinutes'))
+                                        detected_min=_slip_value('detected_min'), day_ot_min=_day_value('rawMinutes'),
+                                        ot_type_name=F('ot_type__name'))
             .order_by('-local_date', '-id').values(*REQUEST_FIELDS, *REQUEST_LINKS))
 
 
@@ -435,7 +542,7 @@ def slips_queryset(user: AuthUser, query: dict):
     cid = company_id_of(user)
     if q.get('employeeId'):
         _assert_in_company(cid, q['employeeId'])
-    qs = OtSlipFilter(q, queryset=OtSlip.objects.for_company(cid)).qs
+    qs = _placed_in(cid, q, OtSlipFilter(q, queryset=OtSlip.objects.for_company(cid)).qs)
     if not has_module(user, 'attendance'):
         me = user.employee_id
         qs = qs.filter(Q(manages(me, F('employee_id'))) | Q(employee_id=me)) if me else qs.none()
@@ -444,12 +551,19 @@ def slips_queryset(user: AuthUser, query: dict):
                    .order_by(Case(When(status=ReqStatus.APPROVED, then=0), default=1), '-created_at'))
     run_status = Subquery(_runs_covering(OuterRef('employee__company_id'), OuterRef('local_date'))
                           .order_by('-created_at').values('status')[:1])
-    return (_with_employee(qs)
-            .annotate(request_id=Subquery(day_request.values('id')[:1]),
-                      request_status=Subquery(day_request.values('status')[:1]),
-                      preapproved_min=Subquery(day_request.filter(status=ReqStatus.APPROVED).values('approved_min')[:1]),
-                      pay_run_status=run_status)
-            .order_by('-local_date', '-id').values(*SLIP_FIELDS, *SLIP_LINKS))
+    qs = (_with_employee(qs)
+          .annotate(request_id=Subquery(day_request.values('id')[:1]),
+                    request_status=Subquery(day_request.values('status')[:1]),
+                    preapproved_min=Subquery(day_request.filter(status=ReqStatus.APPROVED).values('approved_min')[:1]),
+                    ot_type_id=Coalesce(Subquery(day_request.values('ot_type_id')[:1]), F('auto_ot_type_id'),
+                                        output_field=UUIDField()),
+                    ot_type_name=Coalesce(Subquery(day_request.values('ot_type__name')[:1]), F('auto_ot_type__name'),
+                                          output_field=TextField()),
+                    pay_run_status=run_status))
+    if q.get('otTypeId'):
+        # A slip's type is the one of its day's pre-approval (AT-17), else its automatic overtime rule's (PS-18).
+        qs = qs.filter(ot_type_id=q['otTypeId'])
+    return qs.order_by('-local_date', '-id').values(*SLIP_FIELDS, *SLIP_LINKS)
 
 
 def list_slips(user: AuthUser, query: dict) -> list[dict]:

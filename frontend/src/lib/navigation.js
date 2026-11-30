@@ -46,6 +46,7 @@ export const ROUTE_GUARDS = [
   { path: '/me/payslips/tax', rule: EMPLOYEE, exact: true },
   { path: '/me/team', rule: TEAM, exact: true },
   { path: '/me/payslips/advance', rule: EMPLOYEE, exact: true },
+  { path: '/me/payslips/allowances', rule: EMPLOYEE, exact: true },
   { path: '/me/help', rule: { features: ['helpdesk'] } },
   // Grievances are a statutory channel, not a help desk add-on (SEC-C-06): open to every employee whatever the Help desk
   // switch says.
@@ -316,6 +317,12 @@ export const SECTIONS = [
             label: 'Salary advance',
             description: 'Request an advance on your salary, repaid from your pay.',
             keywords: ['advance', 'salary advance', 'loan', 'request an advance'],
+          },
+          {
+            path: '/me/payslips/allowances',
+            label: 'Allowances',
+            description: 'Ask for an allowance your company offers, and follow the decision and payment.',
+            keywords: ['allowance', 'allowance request'],
           },
         ],
       },
@@ -830,10 +837,18 @@ export const SECTIONS = [
             keywords: ['remote work', 'hybrid', 'wfh limit', 'remote requests', 'flexi', 'flexi settlement'],
           },
           {
+            path: '/attendance/rules',
+            label: 'Attendance rules',
+            title: 'Attendance permission and rules',
+            description: "Each person's check-in channels, geofencing, grace and exemptions, and their terminal ID.",
+            rule: ATTENDANCE_ADMIN,
+            keywords: ['attendance rules', 'device id', 'skip penalty', 'web check in', 'mobile check in', 'geofencing', 'grace'],
+          },
+          {
             path: '/attendance/penalties',
             label: 'Late penalties',
             title: 'Late penalties and attendance rules',
-            description: 'Rules that turn repeated late arrivals into deductions, and applying them.',
+            description: 'The late penalty policy, the monthly calculation and sending penalty days to payroll.',
             rule: ATTENDANCE_ADMIN,
             keywords: ['late penalty', 'deduction', 'attendance rules'],
           },

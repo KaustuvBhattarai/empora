@@ -38,6 +38,8 @@ class AttendancePolicyIn(serializers.Serializer):
     # How many days back an employee may ask for overtime (ot/services.py past_window_days); attendance admins are not
     # limited. Without this field validate() dropped the key, so the window could never move from 7 days (B12).
     otPastDatedDays = _int(min_value=0, max_value=90, default=7)
+    # Rigo's Allowance & Overtime › Automatic Overtime (PS-18; ot/auto_rules.py): off until the company turns it on.
+    automaticOvertime = JsonBool(default=False)
     holidayWork = serializers.ChoiceField(('substitute_leave', 'pay', 'employee_choice'), default='substitute_leave')
     nightWindowEnabled = JsonBool(default=False)
     nightPremiumRate = JsonNumber(min_value=0, max_value=1, default=0)
@@ -101,6 +103,9 @@ class PayrollPolicyIn(serializers.Serializer):
     # Income tax on an add-on run (bonus, arrears, off-cycle, supplementary; PS-1): the tax its pay causes is recovered
     # now and over the remaining months ('distribute', Rigo's "Distribute now and remaining months") or all now.
     addOnTaxRecovery = serializers.ChoiceField(('distribute', 'full'), default='distribute')
+    # Request types HR posts to a payroll month before they are paid (PP-17, Rigo's Post to Pay). Empty (the default):
+    # approved requests are paid by the next run.
+    postRequests = serializers.ListField(child=serializers.ChoiceField(('allowance_request',)), max_length=5, default=list)
 
 
 class PayslipPolicyIn(serializers.Serializer):
@@ -110,12 +115,26 @@ class PayslipPolicyIn(serializers.Serializer):
     numerals = serializers.ChoiceField(('latin', 'devanagari'), default='latin')
 
 
+# Rigo's Reminders › Automation › Late check-ins (AT-14; attendance_tools/late_reminder.py): Send at, Send on weekly
+# off days, Send on public holidays, Also send by email. Off until the company turns it on.
+_LATE_REMINDER_DEFAULT = {'enabled': False, 'at': '10:30', 'onWeeklyOff': False, 'onHolidays': False, 'email': True}
+
+
+class LateReminderIn(serializers.Serializer):
+    enabled = JsonBool(default=False)
+    at = HhmmField(default='10:30')
+    onWeeklyOff = JsonBool(default=False)
+    onHolidays = JsonBool(default=False)
+    email = JsonBool(default=True)
+
+
 class NotificationsPolicyIn(serializers.Serializer):
     quietHoursStart = HhmmField(default='21:00')
     quietHoursEnd = HhmmField(default='07:00')
     slaHours = _int(min_value=1, max_value=168, default=24)
     escalationHours = _int(min_value=1, max_value=336, default=48)
     digestTime = HhmmField(default='10:45')
+    lateReminder = LateReminderIn(default=lambda: dict(_LATE_REMINDER_DEFAULT))
 
 
 class WorkingTimePolicyIn(serializers.Serializer):
@@ -175,7 +194,7 @@ SETTING_DESCRIPTIONS = {
     'leave.policy': 'Leave year, sandwich rule, probation restriction, maximum continuous days, hourly leave (hours in a leave day, longest and shortest hourly leave, minute steps, rostered shifts).',
     'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid, whether the employer SSF share is shown inside gross, whether stopped days are paid back on resume, the salary sheet footer lines, how add-on runs recover their income tax.',
     'payslip.policy': 'Payslip numerals (Latin or Devanagari).',
-    'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time.',
+    'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time, late check-in reminder.',
     'company.profile': 'Company name, address, PAN, SSF employer ID and logo shown on payslips and the app header.',
     'security.policy': 'Roles that must use two-step sign-in (an authenticator app code after the password).',
     'workforce.working_time': 'Roster working-time warnings: minimum rest between shifts, most days in a row, and the evening and morning times for the Sec 33 night-transport check. Warnings only.',
@@ -213,5 +232,6 @@ def policy_version(value: dict) -> str:
     """Deterministic version tag so a recompute notices a policy edit (inputs_hash includes the policy version)."""
     # otPastDatedDays only limits how far back a request may be filed and never changes a day's result, so it stays out:
     # adding it (B12) must not change the version of a stored policy and recompute every unlocked day.
-    rest = {k: v for k, v in value.items() if k not in ('version', 'otPastDatedDays')}
+    # automaticOvertime reaches a day only through the rule it applies (DayContext.ot_after_min, in the hash when set).
+    rest = {k: v for k, v in value.items() if k not in ('version', 'otPastDatedDays', 'automaticOvertime')}
     return 'v-' + hashlib.sha256(_js_stringify_top_sorted(rest).encode('utf-8')).hexdigest()[:12]

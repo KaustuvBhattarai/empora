@@ -25,11 +25,61 @@ import { safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { capHints } from '../../lib/taxCaps';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
+import { CitPlansView } from './CitPlansView';
 import { DonationsRegister } from './DonationsRegister';
+import { InsuranceView } from './InsuranceView';
 import { MedicalExpenses } from './MedicalExpenses';
 
-/** Self-service tax declaration with HR verification. */
+/** Tax declarations; payroll staff also see the CIT plans (Rigo's Monthly CIT Table, PP-18). */
 export default function DeclarationsPage() {
+  const { hasRole } = useAuth();
+  const staff = hasRole('hr') || hasRole('payroll_admin');
+  const [{ view }, setUrl] = useUrlFilters({ view: 'declarations' });
+  const bs = safeAdToBs(todayNpt());
+  const [fy, setFy] = useState(bs ? (bs.month >= 4 ? bs.year : bs.year - 1) : 2083);
+  const toggle = staff ? (
+    <SegmentedControl
+      value={view}
+      onChange={(v) => setUrl({ view: v })}
+      aria-label="Show"
+      data={[
+        { value: 'declarations', label: 'Declarations' },
+        { value: 'cit', label: 'CIT plan' },
+        { value: 'insurance', label: 'Insurance' },
+      ]}
+    />
+  ) : null;
+  if ((view === 'cit' || view === 'insurance') && staff)
+    return (
+      <Stack gap="lg">
+        <PageHeader
+          title="Tax declarations"
+          subtitle={
+            view === 'cit'
+              ? 'Each employee’s CIT for the year, month by month.'
+              : 'Each employee’s life, health and housing insurance policies for the year.'
+          }
+          actions={
+            <Select
+              aria-label="Fiscal year"
+              value={String(fy)}
+              onChange={(v) => v && setFy(Number(v))}
+              allowDeselect={false}
+              data={[fy - 1, fy, fy + 1].map((y) => ({ value: String(y), label: `${y}/${String(y + 1).slice(-2)}` }))}
+              w={140}
+            />
+          }
+        />
+        {toggle}
+        {view === 'cit' ? <CitPlansView fy={fy} /> : <InsuranceView fy={fy} />}
+      </Stack>
+    );
+  return <Declarations toggle={toggle} />;
+}
+
+/** Self-service tax declaration with HR verification. */
+function Declarations({ toggle }) {
   const { user, hasRole } = useAuth();
   const bs = safeAdToBs(todayNpt());
   const currentFy = bs ? (bs.month >= 4 ? bs.year : bs.year - 1) : 2083;
@@ -160,6 +210,7 @@ export default function DeclarationsPage() {
           </>
         }
       />
+      {toggle}
       {isVerifier ? (
         <SegmentedControl
           value={view}

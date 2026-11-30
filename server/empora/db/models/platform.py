@@ -447,6 +447,48 @@ class NotificationOutbox(models.Model):
         return str(self.title)
 
 
+class NotificationTemplate(models.Model):
+    """A company's own wording of an automatic message (notifications/templates.py), e.g. the late check-in reminder.
+    No row: the default wording is used."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey(Company, models.DO_NOTHING, related_name='notification_templates')
+    key = models.TextField()
+    subject = models.TextField()
+    body = models.TextField()
+    updated_at = models.DateTimeField(db_default=Now())
+    updated_by = models.ForeignKey(AppUser, models.DO_NOTHING, related_name='+', db_column='updated_by', blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'notification_template'
+        unique_together = (('company', 'key'),)
+
+    def __str__(self):
+        return str(self.key)
+
+
+class ReminderBatch(models.Model):
+    """One automatic reminder batch a company sent on a day (the late check-in reminder goes out once a day)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey(Company, models.DO_NOTHING, related_name='reminder_batches')
+    kind = models.TextField()
+    local_date = models.DateField()
+    sent = models.IntegerField(db_default=0)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'reminder_batch'
+        unique_together = (('company', 'kind', 'local_date'),)
+
+    def __str__(self):
+        return f'{self.kind} {self.local_date}'
+
+
 class PasswordResetToken(models.Model):
     """
     A password reset link (empora.core.recovery): asked for by the account holder and e-mailed ('self', 30 minutes),

@@ -186,9 +186,13 @@ class DeclarationInput(TypedDict):
     otherRetirementAnnual: str
     # Donations to approved organisations in the fiscal year (Sec 12); 0 when absent.
     donation: NotRequired[str]
-    # Housing insurance premium declared for the year, and children's education fees approved for it; 0 when absent.
+    # Housing insurance premium for the year (declared, or the year's housing policies, PP-19) and children's education
+    # fees approved for it; 0 when absent. Deducted only under tax.deductions.housingInsuranceCap / educationFee.
     housingPremium: NotRequired[str]
     educationFee: NotRequired[str]
+    # A CIT plan by percent (PP-18): the month's CIT is citRate x the month's amounts of citBaseCodes, not citMonthly.
+    citRate: NotRequired[str]
+    citBaseCodes: NotRequired[list[str]]
 
 
 class LoanInput(TypedDict):

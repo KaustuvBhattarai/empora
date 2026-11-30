@@ -1,18 +1,21 @@
 import { Alert, Button, Group, Modal, NumberInput, SegmentedControl, Select, Stack, Text, Textarea } from '@mantine/core';
-import { IconCheck, IconDownload, IconPlus, IconX } from '@tabler/icons-react';
+import { IconCheck, IconDownload, IconPlus, IconSettings, IconUserCheck, IconX } from '@tabler/icons-react';
 import { useState } from 'react';
-import { ot as otApi, workflow as wfApi } from '../../api';
+import { ot as otApi, settings as settingsApi, workflow as wfApi } from '../../api';
 import { DateField } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
+import { EmployeePicker } from '../../components/EmployeePicker';
 import { StatStrip } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
-import { StatusBadge } from '../../components/StatusBadge';
+import { CategoryBadge, StatusBadge } from '../../components/StatusBadge';
 import { addDays, fmtAd, fmtDateLong, minutesToHm, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { initiatedBy, otFilters, timeRange, typeOption } from '../../lib/otTypes';
 import { capLine, nextRunToast, OtRequestModal, useOtPolicy } from './otParts';
+import { OtTypesDrawer } from './OtTypesDrawer';
 
 const STATUS_OPTS = [
   { value: 'detected', label: 'Needs review' },
@@ -72,14 +75,37 @@ const decisionFailed = async (e, reload) => {
 
 export default function OtSlipsPage() {
   const today = todayNpt();
-  const [f, setF] = useUrlFilters({ view: 'slips', status: 'detected', requestStatus: 'pending', from: addDays(today, -30), to: today });
+  const [f, setF] = useUrlFilters({
+    view: 'slips',
+    status: 'detected',
+    requestStatus: 'pending',
+    from: addDays(today, -30),
+    to: today,
+    type: '',
+    employee: '',
+    branch: '',
+    unit: '',
+    types: '',
+  });
   const { view, status, requestStatus, from, to } = f;
   const policy = useOtPolicy();
   const cap = policy?.capDayMin ?? 240;
   const range = { from, to };
-  const slipsQ = useQuery(() => otApi.slips({ ...range, ...(status ? { status } : {}) }), [from, to, status]);
+  // Rigo's filters of both lists (AT-17): overtime type, employee, branch and department.
+  const filters = otFilters(f);
+  const fkey = JSON.stringify(filters);
+  const typesQ = useQuery(() => otApi.types(), []);
+  const branches = useQuery(() => settingsApi.branches(), []);
+  const units = useQuery(() => settingsApi.orgUnits(), []);
+  // Overtime types open from the page, or from a link (Rigo's Payroll, Options, Overtime Types).
+  const typesOpen = f.types === '1';
+  const setTypesOpen = (open) => setF({ types: open ? '1' : '' });
+  const slipsQ = useQuery(() => otApi.slips({ ...range, ...filters, ...(status ? { status } : {}) }), [from, to, status, fkey]);
   const reviewQ = useQuery(() => otApi.slips({ ...range, status: 'detected' }), [from, to]);
-  const reqQ = useQuery(() => otApi.requests({ ...range, ...(requestStatus ? { status: requestStatus } : {}) }), [from, to, requestStatus]);
+  const reqQ = useQuery(
+    () => otApi.requests({ ...range, ...filters, ...(requestStatus ? { status: requestStatus } : {}) }),
+    [from, to, requestStatus, fkey],
+  );
   const pendingQ = useQuery(() => otApi.requests({ status: 'pending' }), []);
   const unQ = useQuery(() => otApi.unapproved(range), [from, to]);
   const reloadAll = async () => {
@@ -143,10 +169,22 @@ export default function OtSlipsPage() {
     }
   };
 
+  const empCsv = (r) => `${r.emp_code} ${r.name_en}`;
+  const typeCol = {
+    key: 'type',
+    header: 'Type',
+    csv: (r) => r.ot_type_name ?? '',
+    render: (r) => (
+      <Text size="sm" c={r.ot_type_name ? undefined : 'dimmed'}>
+        {r.ot_type_name ?? '—'}
+      </Text>
+    ),
+  };
   const slipColumns = [
-    { key: 'emp', header: 'Employee', render: who },
-    { key: 'date', header: 'Date', render: when },
-    { key: 'det', header: 'Detected', align: 'right', render: (s) => hm(s.detected_min) },
+    { key: 'emp', header: 'Employee', render: who, csv: empCsv },
+    { key: 'date', header: 'Date', render: when, csv: (s) => s.local_date },
+    typeCol,
+    { key: 'det', header: 'Detected', align: 'right', render: (s) => hm(s.detected_min), csv: (s) => s.detected_min },
     {
       key: 'pre',
       header: 'Pre-approved',
@@ -160,10 +198,11 @@ export default function OtSlipsPage() {
           hm(s.preapproved_min)
         ),
     },
-    { key: 'apr', header: 'Approved', align: 'right', render: (s) => hm(s.approved_min) },
+    { key: 'apr', header: 'Approved', align: 'right', render: (s) => hm(s.approved_min), csv: (s) => s.approved_min ?? '' },
     {
       key: 'status',
       header: 'Status',
+      csv: (s) => s.status,
       render: (s) => (
         <Stack gap={2}>
           <StatusBadge status={s.status} />
@@ -223,10 +262,21 @@ export default function OtSlipsPage() {
   ];
 
   const requestColumns = [
-    { key: 'emp', header: 'Employee', render: who },
-    { key: 'date', header: 'Date', render: when },
-    { key: 'req', header: 'Asked', align: 'right', render: (r) => hm(r.requested_min) },
-    { key: 'apr', header: 'Approved', align: 'right', render: (r) => hm(r.approved_min) },
+    { key: 'emp', header: 'Employee', render: who, csv: empCsv },
+    { key: 'date', header: 'Date', render: when, csv: (r) => r.local_date },
+    typeCol,
+    {
+      key: 'time',
+      header: 'Start and end',
+      csv: (r) => timeRange(r.start_time, r.end_time),
+      render: (r) => (
+        <Text size="sm" className="num" c={r.start_time ? undefined : 'dimmed'} style={{ whiteSpace: 'nowrap' }}>
+          {timeRange(r.start_time, r.end_time) || '—'}
+        </Text>
+      ),
+    },
+    { key: 'req', header: 'Asked', align: 'right', render: (r) => hm(r.requested_min), csv: (r) => r.requested_min },
+    { key: 'apr', header: 'Approved', align: 'right', render: (r) => hm(r.approved_min), csv: (r) => r.approved_min ?? '' },
     {
       key: 'worked',
       header: 'Worked',
@@ -242,8 +292,24 @@ export default function OtSlipsPage() {
         </Stack>
       ),
     },
-    { key: 'reason', header: 'Reason', render: (r) => <Text size="sm">{r.reason || '—'}</Text>, hideOnMobile: true },
-    { key: 'status', header: 'Status', render: (r) => <StatusBadge status={r.status} /> },
+    {
+      key: 'reason',
+      header: 'Reason',
+      render: (r) => <Text size="sm">{r.reason || '—'}</Text>,
+      hideOnMobile: true,
+      csv: (r) => r.reason ?? '',
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      csv: (r) => `${r.status}${r.assigned ? ' (Admin)' : ''}`,
+      render: (r) => (
+        <Group gap={6} wrap="nowrap">
+          <StatusBadge status={r.status} />
+          {r.assigned ? <CategoryBadge size="sm">{initiatedBy(r)}</CategoryBadge> : null}
+        </Group>
+      ),
+    },
     {
       key: 'a',
       header: '',
@@ -358,8 +424,14 @@ export default function OtSlipsPage() {
         subtitle={`Only approved hours reach payroll. ${capLine(policy)} Where policy allows, convert overtime to comp-off instead of pay (Sec 42, to be used within 21 days).`}
         actions={
           <Group gap="xs">
+            <Button leftSection={<IconUserCheck size={16} stroke={1.6} />} onClick={() => setAsking({ assign: true })}>
+              Assign overtime
+            </Button>
             <Button variant="default" leftSection={<IconPlus size={16} stroke={1.6} />} onClick={() => setAsking({})}>
               Ask for overtime
+            </Button>
+            <Button variant="default" leftSection={<IconSettings size={16} stroke={1.6} />} onClick={() => setTypesOpen(true)}>
+              Overtime types
             </Button>
             <Button
               variant="default"
@@ -403,6 +475,51 @@ export default function OtSlipsPage() {
           />
         ) : null}
       </Group>
+      {view !== 'unapproved' ? (
+        <Group gap="xs" wrap="wrap" align="center">
+          <Select
+            value={f.type || null}
+            onChange={(v) => setF({ type: v ?? '' })}
+            data={(typesQ.data?.types ?? []).map(typeOption)}
+            clearable
+            placeholder="Any overtime type"
+            w={200}
+            aria-label="Filter by overtime type"
+          />
+          <EmployeePicker
+            value={f.employee || null}
+            onChange={(v) => setF({ employee: v ?? '' })}
+            label={null}
+            placeholder="Anyone"
+            status="all"
+            clearable
+            w={220}
+            aria-label="Filter by employee"
+          />
+          <Select
+            value={f.branch || null}
+            onChange={(v) => setF({ branch: v ?? '' })}
+            data={(branches.data?.branches ?? []).map((b) => ({ value: b.id, label: b.name_en }))}
+            clearable
+            placeholder="All branches"
+            w={180}
+            aria-label="Filter by branch"
+          />
+          <Select
+            value={f.unit || null}
+            onChange={(v) => setF({ unit: v ?? '' })}
+            data={(units.data?.orgUnits ?? [])
+              .filter((u) => u.kind === 'department')
+              .map((u) => ({ value: u.id, label: u.name_en }))
+              .sort((a, b) => a.label.localeCompare(b.label))}
+            clearable
+            searchable
+            placeholder="All departments"
+            w={200}
+            aria-label="Filter by department"
+          />
+        </Group>
+      ) : null}
 
       {view === 'slips' ? (
         <DataTable
@@ -419,6 +536,7 @@ export default function OtSlipsPage() {
               Approve at detected minutes
             </Button>
           }
+          exportCsv={{ filename: `overtime-worked-${from}_${to}` }}
           emptyTitle={status === 'detected' ? 'No overtime waiting for review' : 'No overtime in this range'}
           emptyHint={
             status === 'detected'
@@ -448,6 +566,7 @@ export default function OtSlipsPage() {
               Approve as asked
             </Button>
           }
+          exportCsv={{ filename: `overtime-requests-${from}_${to}` }}
           emptyTitle="No overtime requests here"
           emptyHint="Requests made before overtime is worked show up here for a decision."
           columns={requestColumns}
@@ -603,9 +722,11 @@ export default function OtSlipsPage() {
         onClose={() => setAsking(null)}
         onDone={reloadAll}
         policy={policy}
-        crew={!asking?.id}
-        preset={asking}
+        crew={!asking?.id && !asking?.assign}
+        assign={!!asking?.assign}
+        preset={asking?.assign ? null : asking}
       />
+      <OtTypesDrawer opened={typesOpen} onClose={() => setTypesOpen(false)} onChanged={() => void typesQ.reload()} />
     </Stack>
   );
 }

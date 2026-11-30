@@ -32,4 +32,11 @@ urlpatterns = [
     path(f'{P}/allowance-rules/<str:id>', api.AllowanceRuleView.as_view(), name='api_allowance_rule'),
     path(f'{P}/allowance-rules/<str:id>/end', api.AllowanceRuleEndView.as_view(), name='api_allowance_rule_end'),
     path(f'{P}/cost-centre-totals', api.CostCentreTotalsView.as_view(), name='api_cost_centre_totals'),
+    path(f'{P}/allowance-types', api.AllowanceTypesView.as_view(), name='api_allowance_types'),
+    path(f'{P}/allowance-types/<str:id>', api.AllowanceTypeView.as_view(), name='api_allowance_type'),
+    path(f'{P}/allowance-types/<str:id>/archive', api.AllowanceTypeArchiveView.as_view(), name='api_allowance_type_archive'),
+    path(f'{P}/allowance-requests', api.AllowanceRequestsView.as_view(), name='api_allowance_requests'),
+    path('api/v1/me/allowance-requests', api.MyAllowanceRequestsView.as_view(), name='api_my_allowance_requests'),
+    path('api/v1/me/allowance-requests/<str:id>/cancel', api.AllowanceRequestCancelView.as_view(),
+         name='api_allowance_request_cancel'),
 ]

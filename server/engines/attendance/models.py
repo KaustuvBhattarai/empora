@@ -157,6 +157,10 @@ class DayContext(_Json):
     # that would be Absent or Incomplete is Travel instead, and every working day of the trip carries a Travel flag.
     # None = not travelling, and the key is then left out of the hash input, so every other day keeps its inputs hash.
     on_travel: Optional[str] = _optional()
+    # An automatic overtime rule for the kind of day (PS-18, Rigo's Automatic Overtime Rules): overtime is every minute
+    # worked after this many, on any day type, without a pre-approval. None = no rule (the company's switch is off, or
+    # no rule for the day's kind): the key is left out of the hash input, so every other day keeps its inputs hash.
+    ot_after_min: Optional[Number] = _optional()
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> 'DayContext':

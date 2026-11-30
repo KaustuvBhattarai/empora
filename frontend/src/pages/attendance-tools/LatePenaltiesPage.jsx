@@ -27,8 +27,11 @@ import { StatStrip } from '../../components/Kpi';
 import { SectionTitle } from '../../components/PageHeader';
 import { bsMonthLabel, fmtDateShort, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { policyOptions } from '../../lib/attendanceRules';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { LatePenaltyCalculation } from './LatePenaltyCalculation';
+import { CutoffFields, ProgressiveFields } from './PenaltyPolicyFields';
 
 const days = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
 
@@ -41,9 +44,11 @@ const SHOW = {
 };
 
 /**
- * HR: attendance rules (late penalty, blocking late clock-ins, who's out) and the monthly late-arrival penalty run. URL
+ * HR: attendance rules (late penalty, blocking late clock-ins, who's out) and the monthly late penalty. The policy is
+ * Rigo's Direct Cut-Off or Progressive penalty policy, with its stored calculation and Send to Payroll
+ * (LatePenaltyCalculation); a company whose saved rule is the count of late days keeps it and its live list below. URL
  * filters: `month` = the BS month as YYYY-MM (default the current month) and `show` = due|applied|unpaid, set by the
- * numbers on the strip.
+ * numbers on the strip of the count rule.
  */
 export default function LatePenaltiesPage() {
   const now = adToBs(todayNpt());
@@ -56,7 +61,13 @@ export default function LatePenaltiesPage() {
   const show = SHOW[f.show] ? f.show : '';
   const policy = useQuery(() => attendanceTools.policy(), []);
   const types = useQuery(() => leaveApi.types(), []);
-  const lines = useQuery(() => attendanceTools.penalties(month.year, month.month), [month.year, month.month]);
+  // The policy as saved: the count rule lists late days live; the two Rigo policies have a stored calculation.
+  const savedStyle = policy.data?.policy?.latePenalty?.style;
+  const counting = savedStyle === 'count';
+  const lines = useQuery(
+    () => (counting ? attendanceTools.penalties(month.year, month.month) : Promise.resolve(null)),
+    [month.year, month.month, counting],
+  );
   const { hasRole } = useAuth();
   const isAdmin = hasRole('admin');
   const [draft, setDraft] = useState(null);
@@ -91,7 +102,7 @@ export default function LatePenaltiesPage() {
       policy.setData(r);
       setLimitReason('');
       toast.ok('Attendance rules saved.');
-      await lines.reload();
+      if (counting) await lines.reload();
     } catch (e) {
       toast.err(e);
     } finally {
@@ -108,7 +119,7 @@ export default function LatePenaltiesPage() {
   const shown = show ? rows.filter(SHOW[show]) : rows;
   const pick = (key) => ({ onClick: () => setF({ show: show === key ? '' : key }), active: show === key });
   const locked = !!lines.data?.locked;
-  const enabled = !!lines.data?.rule.enabled;
+  const enabled = !!lines.data?.rule?.enabled;
   const apply = async (ids) => {
     setApplying(true);
     try {
@@ -142,55 +153,75 @@ export default function LatePenaltiesPage() {
           <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xl">
             <Stack gap="sm">
               <Switch
-                label="Late-arrival penalty"
-                description="Repeated late arrivals in a month cost leave, or pay when there is no leave left"
+                label="Late penalty"
+                description={
+                  lp.style === 'count'
+                    ? 'Repeated late arrivals in a month cost leave, or pay when there is no leave left'
+                    : 'Late check-ins and early check-outs in a month become penalty days, sent to payroll by HR'
+                }
                 checked={lp.enabled}
                 onChange={(e) => setLp('enabled', e.currentTarget.checked)}
               />
-              <Group grow align="flex-start">
-                <NumberInput
-                  label="Every"
-                  suffix=" late days"
-                  min={1}
-                  max={31}
-                  value={lp.lateCount}
-                  onChange={(v) => setLp('lateCount', Number(v) || 1)}
-                  disabled={!lp.enabled}
-                />
-                <NumberInput
-                  label="Costs"
-                  suffix=" day(s)"
-                  min={0.25}
-                  max={5}
-                  step={0.25}
-                  decimalScale={2}
-                  value={lp.penaltyDays}
-                  onChange={(v) => setLp('penaltyDays', Number(v) || 0.25)}
-                  disabled={!lp.enabled}
-                />
-              </Group>
-              <NumberInput
-                label="Count a day as late when arriving at least"
-                suffix=" min after the grace time"
-                min={1}
-                max={240}
-                value={lp.minLateMinutes}
-                onChange={(v) => setLp('minLateMinutes', Number(v) || 1)}
+              <Select
+                label="Penalty policy"
+                allowDeselect={false}
+                data={policyOptions(savedStyle)}
+                value={lp.style}
+                onChange={(v) => v && setLp('style', v)}
                 disabled={!lp.enabled}
               />
-              <MultiSelect
-                label="Take the penalty from"
-                description="In this order; what these cannot cover is unpaid"
-                placeholder="Unpaid only"
-                maxValues={5}
-                data={paidTypes.map((t) => ({ value: t.id, label: t.name_en }))}
-                value={lp.leaveTypeIds}
-                onChange={(v) => setLp('leaveTypeIds', v)}
-                disabled={!lp.enabled}
-              />
+              {lp.style === 'count' ? (
+                <>
+                  <Group grow align="flex-start">
+                    <NumberInput
+                      label="Every"
+                      suffix=" late days"
+                      min={1}
+                      max={31}
+                      value={lp.lateCount}
+                      onChange={(v) => setLp('lateCount', Number(v) || 1)}
+                      disabled={!lp.enabled}
+                    />
+                    <NumberInput
+                      label="Costs"
+                      suffix=" day(s)"
+                      min={0.25}
+                      max={5}
+                      step={0.25}
+                      decimalScale={2}
+                      value={lp.penaltyDays}
+                      onChange={(v) => setLp('penaltyDays', Number(v) || 0.25)}
+                      disabled={!lp.enabled}
+                    />
+                  </Group>
+                  <NumberInput
+                    label="Count a day as late when arriving at least"
+                    suffix=" min after the grace time"
+                    min={1}
+                    max={240}
+                    value={lp.minLateMinutes}
+                    onChange={(v) => setLp('minLateMinutes', Number(v) || 1)}
+                    disabled={!lp.enabled}
+                  />
+                  <MultiSelect
+                    label="Take the penalty from"
+                    description="In this order; what these cannot cover is unpaid"
+                    placeholder="Unpaid only"
+                    maxValues={5}
+                    data={paidTypes.map((t) => ({ value: t.id, label: t.name_en }))}
+                    value={lp.leaveTypeIds}
+                    onChange={(v) => setLp('leaveTypeIds', v)}
+                    disabled={!lp.enabled}
+                  />
+                </>
+              ) : null}
               <MultiSelect
                 label="Never penalise"
-                description="Their late days still show below, with no penalty"
+                description={
+                  lp.style === 'count'
+                    ? 'Their late days still show below, with no penalty'
+                    : "No line is calculated for them. Skip penalty in a person's attendance rules does the same."
+                }
                 placeholder={(lp.exemptEmployeeIds ?? []).length ? undefined : 'Nobody is exempt'}
                 searchable
                 clearable
@@ -235,6 +266,16 @@ export default function LatePenaltiesPage() {
             Loading…
           </Text>
         )}
+        {draft && lp && lp.style !== 'count' ? (
+          <Stack gap="sm" mt="xl">
+            <Text fw={600}>{lp.style === 'cutoff' ? 'Direct cut-off penalty policy' : 'Progressive penalty policy'}</Text>
+            {lp.style === 'cutoff' ? (
+              <CutoffFields value={lp.cutoff} onChange={(v) => setLp('cutoff', v)} disabled={!lp.enabled} />
+            ) : (
+              <ProgressiveFields value={lp.progressive} onChange={(v) => setLp('progressive', v)} disabled={!lp.enabled} />
+            )}
+          </Stack>
+        ) : null}
       </Paper>
 
       {limits ? (
@@ -303,207 +344,213 @@ export default function LatePenaltiesPage() {
         </Paper>
       ) : null}
 
-      <Stack gap="md">
-        <SectionTitle
-          hint="Late days per person for the month and what the penalty would be. Apply before running payroll; unpaid days are deducted in the pay run."
-          actions={
-            <Group gap="xs" align="flex-end">
-              <BsMonthPicker value={month} onChange={setMonth} />
-              <Button
-                leftSection={<IconCheck size={16} stroke={1.6} />}
-                disabled={!enabled || locked || !due.length}
-                loading={applying}
-                onClick={() => void apply(selected.size ? [...selected] : undefined)}
-              >
-                {selected.size ? `Apply ${selected.size} selected` : `Apply all (${due.length})`}
-              </Button>
-            </Group>
-          }
-        >
-          Late-arrival penalties, {bsMonthLabel(month.year, month.month)}
-        </SectionTitle>
-        {!enabled ? (
-          <Alert variant="light" color="gray" icon={<IconAlertTriangle size={16} stroke={1.6} />}>
-            The late-arrival penalty is off. Late days are still listed so you can see who is often late.
-          </Alert>
-        ) : null}
-        {locked ? (
-          <Alert variant="light" color="gray" icon={<IconLock size={16} stroke={1.6} />}>
-            This month's payroll is locked; penalties can no longer be applied or reversed.
-          </Alert>
-        ) : null}
-        <StatStrip
-          stats={[
-            {
-              key: 'late',
-              label: 'People late',
-              value: rows.length,
-              help: 'People who arrived after their shift start and grace time at least once this month. Shows everyone.',
-              onClick: () => setF({ show: '' }),
-            },
-            {
-              key: 'due',
-              label: 'Penalties to apply',
-              value: enabled ? due.length : 0,
-              help: 'People whose late days reached the penalty count and whose penalty is not applied yet.',
-              ...pick('due'),
-              ...(due.length && enabled ? { tone: 'warn' } : {}),
-            },
-            {
-              key: 'applied',
-              label: 'Applied',
-              value: rows.filter(SHOW.applied).length,
-              help: 'People whose penalty for this month has been applied (deducted from leave or unpaid).',
-              ...pick('applied'),
-            },
-            {
-              key: 'unpaid',
-              label: 'Unpaid days',
-              value: rows.reduce((s, l) => s + unpaidOf(l), 0),
-              help: 'Penalty days not covered by paid leave, so deducted from pay. Shows the people they belong to.',
-              ...pick('unpaid'),
-            },
-          ]}
-        />
-        <DataTable
-          rows={shown}
-          rowKey={(l) => l.employeeId}
-          loading={lines.loading}
-          error={lines.error}
-          emptyTitle={show ? 'Nobody to show' : 'Nobody was late this month'}
-          emptyHint="Late days come from attendance: arrivals after the shift start and its grace time."
-          selectable={enabled && !locked}
-          selected={selected}
-          onSelect={(ids) => setSelected(new Set([...ids].filter((id) => due.some((d) => d.employeeId === id))))}
-          columns={[
-            {
-              key: 'emp',
-              header: 'Name',
-              sticky: true,
-              render: (l) => (
-                <div>
-                  <Text size="sm" fw={500}>
-                    {l.name}
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    {l.empCode}
-                  </Text>
-                </div>
-              ),
-            },
-            {
-              key: 'late',
-              header: 'Late days',
-              align: 'right',
-              render: (l) => (
-                <Tooltip multiline w={260} label={l.lateDates.map(fmtDateShort).join(', ')}>
-                  <Text size="sm" className="num">
-                    {l.lateDays}
-                  </Text>
-                </Tooltip>
-              ),
-            },
-            {
-              key: 'min',
-              header: 'Minutes late',
-              align: 'right',
-              render: (l) => (
-                <Text size="sm" c="dimmed" className="num">
-                  {l.lateMinutes}
-                </Text>
-              ),
-            },
-            {
-              key: 'pen',
-              header: 'Penalty',
-              align: 'right',
-              render: (l) =>
-                l.exempt && !l.applied ? (
-                  <Text size="sm" c="dimmed">
-                    Exempt
-                  </Text>
-                ) : l.penaltyDays ? (
-                  <Text size="sm" fw={500} className="num">
-                    {days(l.penaltyDays)}
-                  </Text>
-                ) : (
-                  <Text size="sm" c="dimmed">
-                    None
+      {savedStyle && !counting ? (
+        <LatePenaltyCalculation month={month} setMonth={setMonth} enabled={!!policy.data?.policy?.latePenalty?.enabled} />
+      ) : null}
+
+      {counting ? (
+        <Stack gap="md">
+          <SectionTitle
+            hint="Late days per person for the month and what the penalty would be. Apply before running payroll; unpaid days are deducted in the pay run."
+            actions={
+              <Group gap="xs" align="flex-end">
+                <BsMonthPicker value={month} onChange={setMonth} />
+                <Button
+                  leftSection={<IconCheck size={16} stroke={1.6} />}
+                  disabled={!enabled || locked || !due.length}
+                  loading={applying}
+                  onClick={() => void apply(selected.size ? [...selected] : undefined)}
+                >
+                  {selected.size ? `Apply ${selected.size} selected` : `Apply all (${due.length})`}
+                </Button>
+              </Group>
+            }
+          >
+            Late-arrival penalties, {bsMonthLabel(month.year, month.month)}
+          </SectionTitle>
+          {!enabled ? (
+            <Alert variant="light" color="gray" icon={<IconAlertTriangle size={16} stroke={1.6} />}>
+              The late-arrival penalty is off. Late days are still listed so you can see who is often late.
+            </Alert>
+          ) : null}
+          {locked ? (
+            <Alert variant="light" color="gray" icon={<IconLock size={16} stroke={1.6} />}>
+              This month's payroll is locked; penalties can no longer be applied or reversed.
+            </Alert>
+          ) : null}
+          <StatStrip
+            stats={[
+              {
+                key: 'late',
+                label: 'People late',
+                value: rows.length,
+                help: 'People who arrived after their shift start and grace time at least once this month. Shows everyone.',
+                onClick: () => setF({ show: '' }),
+              },
+              {
+                key: 'due',
+                label: 'Penalties to apply',
+                value: enabled ? due.length : 0,
+                help: 'People whose late days reached the penalty count and whose penalty is not applied yet.',
+                ...pick('due'),
+                ...(due.length && enabled ? { tone: 'warn' } : {}),
+              },
+              {
+                key: 'applied',
+                label: 'Applied',
+                value: rows.filter(SHOW.applied).length,
+                help: 'People whose penalty for this month has been applied (deducted from leave or unpaid).',
+                ...pick('applied'),
+              },
+              {
+                key: 'unpaid',
+                label: 'Unpaid days',
+                value: rows.reduce((s, l) => s + unpaidOf(l), 0),
+                help: 'Penalty days not covered by paid leave, so deducted from pay. Shows the people they belong to.',
+                ...pick('unpaid'),
+              },
+            ]}
+          />
+          <DataTable
+            rows={shown}
+            rowKey={(l) => l.employeeId}
+            loading={lines.loading}
+            error={lines.error}
+            emptyTitle={show ? 'Nobody to show' : 'Nobody was late this month'}
+            emptyHint="Late days come from attendance: arrivals after the shift start and its grace time."
+            selectable={enabled && !locked}
+            selected={selected}
+            onSelect={(ids) => setSelected(new Set([...ids].filter((id) => due.some((d) => d.employeeId === id))))}
+            columns={[
+              {
+                key: 'emp',
+                header: 'Name',
+                sticky: true,
+                render: (l) => (
+                  <div>
+                    <Text size="sm" fw={500}>
+                      {l.name}
+                    </Text>
+                    <Text size="xs" c="dimmed">
+                      {l.empCode}
+                    </Text>
+                  </div>
+                ),
+              },
+              {
+                key: 'late',
+                header: 'Late days',
+                align: 'right',
+                render: (l) => (
+                  <Tooltip multiline w={260} label={l.lateDates.map(fmtDateShort).join(', ')}>
+                    <Text size="sm" className="num">
+                      {l.lateDays}
+                    </Text>
+                  </Tooltip>
+                ),
+              },
+              {
+                key: 'min',
+                header: 'Minutes late',
+                align: 'right',
+                render: (l) => (
+                  <Text size="sm" c="dimmed" className="num">
+                    {l.lateMinutes}
                   </Text>
                 ),
-            },
-            {
-              key: 'split',
-              header: 'Taken from',
-              render: (l) => {
-                const a = l.applied;
-                if (!l.penaltyDays && !a)
-                  return (
-                    <Text size="sm" c="dimmed">
-                      —
-                    </Text>
-                  );
-                const leave = a ? a.leaveDays : l.allocations.reduce((s, x) => s + x.days, 0);
-                const unpaid = a ? a.unpaidDays : l.unpaidDays;
-                return (
-                  <Group gap={6}>
-                    {leave ? (
-                      <Badge variant="light" color="blue" size="sm">
-                        {days(leave)} leave{a ? '' : ` (${l.allocations.map((x) => x.code).join(', ')})`}
-                      </Badge>
-                    ) : null}
-                    {unpaid ? (
-                      <Badge variant="light" color="red" size="sm">
-                        {days(unpaid)} unpaid
-                      </Badge>
-                    ) : null}
-                  </Group>
-                );
               },
-            },
-            {
-              key: 'status',
-              header: 'Status',
-              render: (l) =>
-                l.applied ? (
-                  <Group gap={6} wrap="nowrap">
-                    <Badge color="teal" variant="light" size="sm">
-                      Applied
-                    </Badge>
-                    {!locked ? (
-                      <Button
-                        size="compact-xs"
-                        variant="subtle"
-                        color="gray"
-                        leftSection={<IconArrowBackUp size={12} />}
-                        onClick={() => {
-                          setReverse(l);
-                          setReason('');
-                        }}
-                      >
-                        Reverse
-                      </Button>
-                    ) : null}
-                  </Group>
-                ) : l.penaltyDays ? (
-                  enabled ? (
-                    <Badge color="orange" variant="light" size="sm">
-                      To apply
-                    </Badge>
+              {
+                key: 'pen',
+                header: 'Penalty',
+                align: 'right',
+                render: (l) =>
+                  l.exempt && !l.applied ? (
+                    <Text size="sm" c="dimmed">
+                      Exempt
+                    </Text>
+                  ) : l.penaltyDays ? (
+                    <Text size="sm" fw={500} className="num">
+                      {days(l.penaltyDays)}
+                    </Text>
                   ) : (
                     <Text size="sm" c="dimmed">
-                      Rule off
+                      None
                     </Text>
-                  )
-                ) : (
-                  <Text size="sm" c="dimmed">
-                    Under the limit
-                  </Text>
-                ),
-            },
-          ]}
-        />
-      </Stack>
+                  ),
+              },
+              {
+                key: 'split',
+                header: 'Taken from',
+                render: (l) => {
+                  const a = l.applied;
+                  if (!l.penaltyDays && !a)
+                    return (
+                      <Text size="sm" c="dimmed">
+                        —
+                      </Text>
+                    );
+                  const leave = a ? a.leaveDays : l.allocations.reduce((s, x) => s + x.days, 0);
+                  const unpaid = a ? a.unpaidDays : l.unpaidDays;
+                  return (
+                    <Group gap={6}>
+                      {leave ? (
+                        <Badge variant="light" color="blue" size="sm">
+                          {days(leave)} leave{a ? '' : ` (${l.allocations.map((x) => x.code).join(', ')})`}
+                        </Badge>
+                      ) : null}
+                      {unpaid ? (
+                        <Badge variant="light" color="red" size="sm">
+                          {days(unpaid)} unpaid
+                        </Badge>
+                      ) : null}
+                    </Group>
+                  );
+                },
+              },
+              {
+                key: 'status',
+                header: 'Status',
+                render: (l) =>
+                  l.applied ? (
+                    <Group gap={6} wrap="nowrap">
+                      <Badge color="teal" variant="light" size="sm">
+                        Applied
+                      </Badge>
+                      {!locked ? (
+                        <Button
+                          size="compact-xs"
+                          variant="subtle"
+                          color="gray"
+                          leftSection={<IconArrowBackUp size={12} />}
+                          onClick={() => {
+                            setReverse(l);
+                            setReason('');
+                          }}
+                        >
+                          Reverse
+                        </Button>
+                      ) : null}
+                    </Group>
+                  ) : l.penaltyDays ? (
+                    enabled ? (
+                      <Badge color="orange" variant="light" size="sm">
+                        To apply
+                      </Badge>
+                    ) : (
+                      <Text size="sm" c="dimmed">
+                        Rule off
+                      </Text>
+                    )
+                  ) : (
+                    <Text size="sm" c="dimmed">
+                      Under the limit
+                    </Text>
+                  ),
+              },
+            ]}
+          />
+        </Stack>
+      ) : null}
 
       <Modal opened={!!reverse} onClose={() => setReverse(null)} centered title={<Text fw={600}>Reverse penalty for {reverse?.name}</Text>}>
         <Stack>

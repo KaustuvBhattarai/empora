@@ -444,6 +444,7 @@ def list_breaks(user: AuthUser, query: dict):
 # ================================================================ field visits
 
 def start_visit(user: AuthUser, body: dict, ip: str | None = None, device_token: str | None = None) -> dict:
+    from empora.attendance_tools.rules import assert_channel_allowed
     from empora.attendance_tools.services import assert_clock_in_allowed
     from empora.files.store import ParsedFile, save_file
     from empora.relations.services import assert_registered_device
@@ -467,11 +468,13 @@ def start_visit(user: AuthUser, body: dict, ip: str | None = None, device_token:
     if clock_in:
         try:
             assert_registered_device(e['company_id'], e['id'], device_token)
+            # Field Check In switched off in the person's attendance rules (attendance_tools/rules.py).
+            assert_channel_allowed(e['company_id'], e['id'], 'field')
             assert_clock_in_allowed(company_id=e['company_id'], employee_id=e['id'], at_ms=to_ms(_now()),
                                     direction=PunchEvent.Direction.IN)
         except (ForbiddenError, ConflictError) as err:
             code = err.details.get('code') if isinstance(err.details, dict) else None
-            if code not in ('device_not_registered', 'late_blocked'):
+            if code not in ('device_not_registered', 'late_blocked', 'channel_off'):
                 raise
             refused, clock_in = {'code': code, 'message': err.message}, False
     with transaction.atomic():

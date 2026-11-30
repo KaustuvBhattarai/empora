@@ -30,11 +30,12 @@ from empora.core.clock import npt_today
 from empora.core.errors import ForbiddenError, NotFoundError
 from empora.core.validation import IsoDateField, parse_uuid, plain, validate
 from empora.db.models import (
-    AttendanceDay, BsCalendar, Device, Employee, EmployeeAssignment, LeaveLedger, LeaveRequest, LeaveType, OtSlip,
+    AttendanceDay, BsCalendar, Device, Employee, EmployeeAssignment, LeaveLedger, LeaveRequest, LeaveType,
     PunchEvent, SalaryAssignment, SavedReport,
 )
 
 from . import attendance_deduction, attendance_summary
+from . import overtime
 from .adhoc import AdhocDefinitionIn, build_adhoc_query, datasets as adhoc_datasets, parse_definition, plain_dict
 from .attendance_deduction import deduction_fields
 from .attendance_summary import summary_fields
@@ -121,6 +122,13 @@ def _flag(kind: str) -> Q:
     return Q(flags__contains=[{'kind': kind}])
 
 
+def _skipped_in_reports(cid: str) -> list[str]:
+    """People whose attendance rules say Skip in Att Report (attendance_tools/rules.py): left out of the daily, late and
+    early (Rigo's Periodic Attendance Summary) and exceptions reports; the register and payroll still count them."""
+    from empora.attendance_tools.rules import ids_with
+    return sorted(ids_with(cid, 'skip_in_reports'))
+
+
 def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
     _require(user, 'hr', 'manager')
     cid = company_id_of(user)
@@ -131,6 +139,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
         q = _q(DateQuery, query)
         d = q['date']
         people = list(Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE).filter(team(user, 'id'))
+                      .exclude(pk__in=_skipped_in_reports(cid))
                       .filter(placed_in(cid, q, ref='pk', on=d))
                       .annotate(branch_name=placement(d, 'branch__name_en'), department=placement(d, 'org_unit__name_en'))
                       .order_by('emp_code').values('id', 'emp_code', 'name_en', 'name_ne', 'branch_name', 'department',
@@ -209,20 +218,17 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
                           ('status', 'Status')), out, f"register-{q['bsYear']}-{q['bsMonth']:02d}")
 
     if name == 'ot':
-        q = _q(RangeQuery, query)
-        found = (OtSlip.objects.for_company(cid).filter(local_date__range=(q['from'], q['to'])).filter(team(user))
-                 .filter(placed_in(cid, q, on_ref='local_date'))
-                 .annotate(emp_code=F('employee__emp_code'), name_en=F('employee__name_en'))
-                 .order_by('local_date', 'employee__emp_code')
-                 .values('emp_code', 'name_en', 'local_date', 'day_type', 'detected_min', 'approved_min', 'multiplier', 'status'))
-        out = [{**x, 'detected_hours': hours(x['detected_min']), 'approved_hours': hours(x['approved_min'])} for x in found]
-        return Table(cols(('emp_code', 'Emp code'), ('name_en', 'Name'), ('local_date', 'Date'), ('day_type', 'Day type'),
-                          ('detected_hours', 'Detected (h)'), ('approved_hours', 'Approved (h)'), ('multiplier', 'Rate'),
-                          ('status', 'Status')), out, f"ot-{q['from']}_{q['to']}")
+        # Rigo's Overtime Details (PP-24): by OT date or payroll period, posted or not, with the amount for HR.
+        return overtime.details(user, cid, query, team(user))
+
+    if name == 'ot-summary':
+        # Rigo's Overtime Summary (PP-24): by month, branch and department.
+        return overtime.summary(user, cid, query, team(user))
 
     if name == 'late-early':
         q = _q(RangeQuery, query)
         found = list(days.filter(local_date__range=(q['from'], q['to'])).filter(team(user))
+                     .exclude(employee_id__in=_skipped_in_reports(cid))
                      .filter(placed_in(cid, q, on_ref='local_date'))
                      .values('employee_id').annotate(
                          emp_code=F('employee__emp_code'), name_en=F('employee__name_en'),
@@ -283,6 +289,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'exceptions-summary':
         q = _q(RangeQuery, query)
         found = list(days.filter(local_date__range=(q['from'], q['to'])).filter(team(user))
+                     .exclude(employee_id__in=_skipped_in_reports(cid))
                      .filter(placed_in(cid, q, on_ref='local_date'))
                      .values('local_date').annotate(
                          incomplete=Count('id', filter=Q(status=AttendanceDay.Status.INCOMPLETE)),
@@ -351,7 +358,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
     raise NotFoundError('not found')
 
 
-ATTENDANCE_REPORTS = ('daily', 'register', 'ot', 'late-early', 'leave-balances', 'headcount', 'exceptions-summary',
+ATTENDANCE_REPORTS = ('daily', 'register', 'ot', 'ot-summary', 'late-early', 'leave-balances', 'headcount', 'exceptions-summary',
                       'devices', 'punch-audit', 'attendance-matrix', 'attendance-periodic', 'attendance-deduction')
 
 

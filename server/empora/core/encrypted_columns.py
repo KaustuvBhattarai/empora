@@ -31,6 +31,11 @@ def _employee(field: str) -> Callable[[dict], str]:
     return aad
 
 
+def _cit_account(r: dict) -> str:
+    from empora.payroll.cit_plans import account_aad
+    return account_aad(str(r['id']))
+
+
 def _totp(r: dict) -> str:
     from empora.core.auth import _secret_aad
     return _secret_aad(str(r['id']))
@@ -118,6 +123,7 @@ COLUMNS: tuple[EncryptedColumn, ...] = (
     EncryptedColumn('grievance_note', 'body_enc', 'id', ('id', 'grievance_id'), _grievance_note),
     EncryptedColumn('biometric_template', 'ciphertext', 'id', ('id', 'employee_id', 'modality'), _template,
                     kind='template'),
+    EncryptedColumn('cit_plan', 'account_no_enc', 'id', ('id',), _cit_account),
 )
 
 

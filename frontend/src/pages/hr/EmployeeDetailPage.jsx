@@ -31,6 +31,7 @@ import { EmployeeRelationsSection } from '../../components/relations/EmployeeRel
 import { EmployeeProfilePanel } from '../../components/people/EmployeeProfilePanel';
 import { FieldHistory } from '../../components/people/FieldHistory';
 import { ProxyAccess } from '../../components/workforce/ProxyAccess';
+import { AttendanceRulesCard } from '../../components/workforce/AttendanceRulesCard';
 import { ShopFloorAccess } from '../../components/workforce/ShopFloorAccess';
 import { WorkforcePanel } from '../../components/workforce/WorkforcePanel';
 import { CareerStory } from '../../components/profile/CareerStory';
@@ -433,6 +434,7 @@ export default function EmployeeDetailPage() {
           <WorkforcePanel employeeId={id}>
             <ShopFloorAccess employeeId={id} />
             <ProxyAccess employeeId={id} />
+            <AttendanceRulesCard employeeId={id} />
           </WorkforcePanel>
         </Tabs.Panel>
         <Tabs.Panel value="lifecycle" pt="lg">

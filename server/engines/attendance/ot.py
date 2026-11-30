@@ -33,13 +33,18 @@ def compute_ot(inp: OtInput, flags: list[Flag]) -> OtResult:
     if not ctx.ot_eligible:
         return no_ot(day_type, multiplier)
 
-    # On an off day every worked minute is beyond schedule.
-    raw = max(0, inp.worked_min - inp.scheduled_min) if day_type == 'working' else inp.worked_min
+    automatic = ctx.ot_after_min is not None
+    if automatic:
+        # An automatic overtime rule (PS-18): every minute worked after its hours, on any kind of day.
+        raw = max(0, inp.worked_min - ctx.ot_after_min)
+    else:
+        # On an off day every worked minute is beyond schedule.
+        raw = max(0, inp.worked_min - inp.scheduled_min) if day_type == 'working' else inp.worked_min
     if raw < policy.min_threshold_min:
         return no_ot(day_type, multiplier, raw)
     raw = round_minutes(raw, policy.rounding_min, 'down')
 
-    if policy.require_preapproval:
+    if policy.require_preapproval and not automatic:
         approved = 0 if ctx.ot_preapproved_min is None else ctx.ot_preapproved_min
         if approved <= 0:
             flags.append(Flag('OTPreapprovalMissing', raw_minutes=raw))

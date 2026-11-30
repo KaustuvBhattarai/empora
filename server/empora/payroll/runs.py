@@ -517,6 +517,19 @@ def preflight(company_id: str, run: dict) -> dict:
     # days that were never calculated.
     paid_days_of = salary_day_employees(company_id, run, p, emps)
     if paid_days_of:
+        # People on manual attendance (AT-21): the month's record replaces their days; one without a record is named.
+        from empora.attendance_tools import manual_month
+        recorded = manual_month.deducted_days_by_employee(company_id, p['bs_year'], p['bs_month'])
+        no_record = set(manual_month.manual_without_record(company_id, p['bs_year'], p['bs_month'],
+                                                           [e['id'] for e in paid_days_of]))
+        if no_record:
+            codes = sorted(e['emp_code'] for e in paid_days_of if str(e['id']) in no_record)
+            warnings.append({'code': 'manual_attendance_missing', 'count': len(codes),
+                             'message': 'Employees on manual attendance have no attendance record for the month '
+                                        '(Upload attendance, Monthly days); their punches are used instead',
+                             'employees': codes})
+        paid_days_of = [e for e in paid_days_of if str(e['id']) not in recorded]
+    if paid_days_of:
         completeness.schedule_checks(paid_days_of, p, payroll_policy(company_id)['unscheduledDays'],
                                      bool(p.get('attendance_locked_at')), blockers, warnings, no_shift_link(p))
 
@@ -603,7 +616,12 @@ def preflight(company_id: str, run: dict) -> dict:
         # Late-arrival penalties of this month that HR has not applied yet (Attendance, Late penalties).
         from empora.attendance_tools.services import extras_policy, penalty_preview
         rule = extras_policy(company_id)['latePenalty']
-        if rule.get('enabled'):
+        if rule.get('enabled') and rule.get('style') != 'count':
+            # The Progressive and Direct Cut-Off calculations reach payroll only when HR sends them (Rigo "Send to
+            # Payroll"): say when the month is not calculated or its penalty days are not sent.
+            from empora.attendance_tools.late_penalty import preflight_warnings
+            warnings.extend(preflight_warnings(company_id, p['bs_year'], p['bs_month']))
+        elif rule.get('enabled'):
             due = [ln for ln in penalty_preview(company_id, p['bs_year'], p['bs_month'], rule)
                    if ln['penaltyDays'] > 0 and not ln['applied']]
             if due:
@@ -737,6 +755,15 @@ LOSS_OF_PAY = Coalesce(Sum(Case(
     When(status=Day.HALF_DAY_LEAVE, flags__contains=_UNPAID, then=_HALF),
     When(status__in=(Day.WEEKLY_OFF, Day.HOLIDAY), flags__contains=_UNPAID_DAY_OFF, then=_ONE),
     default=Value(Decimal('0')), output_field=DecimalField())), Value(Decimal('0')), output_field=DecimalField())
+# The same for someone whose attendance rules say No Absent Deduction (attendance_tools/rules.py, Rigo's Attendance
+# Permission and Rules): Absent and HalfDay days cost nothing; unpaid leave still does.
+LOSS_OF_PAY_NO_ABSENT = Coalesce(Sum(Case(
+    When(Q(status=Day.ABSENT) & Q(flags__contains=_HALF_LEAVE) & Q(flags__contains=_UNPAID), then=_HALF),
+    When(status__in=(Day.ABSENT, Day.HALF_DAY), then=Value(Decimal('0'))),
+    When(status=Day.ON_LEAVE, flags__contains=_UNPAID, then=_ONE),
+    When(status=Day.HALF_DAY_LEAVE, flags__contains=_UNPAID, then=_HALF),
+    When(status__in=(Day.WEEKLY_OFF, Day.HOLIDAY), flags__contains=_UNPAID_DAY_OFF, then=_ONE),
+    default=Value(Decimal('0')), output_field=DecimalField())), Value(Decimal('0')), output_field=DecimalField())
 
 
 def _zero_money():
@@ -777,11 +804,12 @@ def verified_declaration(employee_id: str, fiscal_year_start: int) -> dict | Non
 OT_RUNS = (RunType.REGULAR, RunType.FINAL_SETTLEMENT)
 
 
-def _attendance(employee_id: str, from_: str, to: str) -> dict:
+def _attendance(employee_id: str, from_: str, to: str, no_absent_deduction: bool = False) -> dict:
     """Loss-of-pay days, Unscheduled days, and days up to today with no attendance record, in [from, to]."""
     now = completeness.today()
     a = latest_days().filter(employee_id=employee_id, local_date__range=(from_, to)).aggregate(
-        lop=LOSS_OF_PAY, unscheduled=Count('id', filter=Q(status=Day.UNSCHEDULED)), rows=Count('id', filter=Q(local_date__lte=now)))
+        lop=LOSS_OF_PAY_NO_ABSENT if no_absent_deduction else LOSS_OF_PAY,
+        unscheduled=Count('id', filter=Q(status=Day.UNSCHEDULED)), rows=Count('id', filter=Q(local_date__lte=now)))
     past = _days_between(from_, min(to, now)) + 1 if from_ <= now else 0
     # Unpaid leave taken by the hour (LV-5): its fraction of a day (hours / hours in a leave day) is loss of pay too.
     # Tenancy: one employee of active_employees(company_id).
@@ -791,11 +819,11 @@ def _attendance(employee_id: str, from_: str, to: str) -> dict:
     return {'lop': a['lop'] + hourly, 'unscheduled': a['unscheduled'], 'missing': max(0, past - a['rows'])}
 
 
-def _attendance_in(employee_id: str, windows: list[tuple[str, str]]) -> dict:
+def _attendance_in(employee_id: str, windows: list[tuple[str, str]], no_absent_deduction: bool = False) -> dict:
     """_attendance summed over several windows (the days of a month not stopped)."""
     out = {'lop': D(0), 'unscheduled': 0, 'missing': 0}
     for a, b in windows:
-        x = _attendance(employee_id, a, b)
+        x = _attendance(employee_id, a, b, no_absent_deduction)
         out = {'lop': out['lop'] + D(x['lop'] or 0), 'unscheduled': out['unscheduled'] + x['unscheduled'],
                'missing': out['missing'] + x['missing']}
     return out
@@ -948,6 +976,8 @@ def _festival_context(emp: dict, run_fy, settled_fy, run_id: str, settled_start:
 
 
 def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
+    from empora.attendance_tools.late_penalty import payroll_penalty_days
+    from empora.attendance_tools.rules import ids_with
     from empora.attendance_tools.services import penalty_unpaid_days
     from empora.expenses.payroll import claim_payouts, release_run_payouts, with_payout_components
 
@@ -1002,6 +1032,15 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
         raise ConflictError('the pay matrix has no amount for: ' + '; '.join(matrix_problems[:5])
                             + (f' (and {len(matrix_problems) - 5} more)' if len(matrix_problems) > 5 else '')
                             + '. Add the cells on Payroll › Defined pay matrix, or correct the level or grade.')
+    no_absent = ids_with(company_id, 'no_absent_deduction')
+    # Deducted days of the people on manual attendance with a record for the month (AT-21, Rigo's Manual Attendance
+    # Record): the month's loss of pay in place of their attendance days.
+    from empora.attendance_tools.manual_month import deducted_days_by_employee, record_ot_minutes
+    from empora.ot import types as ot_types
+    from empora.workforce import allowance_requests
+
+    from . import cit_plans, insurance
+    manual_deducted = deducted_days_by_employee(company_id, pp['bs_year'], pp['bs_month'])
 
     results: list[dict] = []
     errors: list[dict] = []
@@ -1043,23 +1082,37 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             # A regular run counts loss of pay up to the attendance cut-off; later days are paid as worked and carried
             # to the next run, which deducts their loss of pay as the previous period's (AT-4).
             lop_to = min(to, salary_attendance.cutoff_of(pp)) if run['run_type'] == RunType.REGULAR else to
-            # The days paid (not stopped, PP-5) up to the cut-off.
+            # The days paid (not stopped, PP-5) up to the cut-off; absent days not deducted for some people (AT-5).
             lop_windows = [(a, min(b, lop_to)) for a, b in windows if a <= lop_to]
-            att = (_attendance(emp['id'], *lop_windows[0]) if len(lop_windows) == 1 else
-                   _attendance_in(emp['id'], lop_windows))
-            carried_in = salary_attendance.previous_lop(company_id, run, pp, emp['id']) if carries_salary else None
+            no_abs = str(emp['id']) in no_absent
+            att = (_attendance(emp['id'], *lop_windows[0], no_abs) if len(lop_windows) == 1 else
+                   _attendance_in(emp['id'], lop_windows, no_abs))
+            carried_in = salary_attendance.previous_lop(company_id, run, pp, emp['id'], no_abs) if carries_salary else None
             # Unpaid days from an applied late-arrival penalty for this BS month count as loss of pay on the salary run.
             penalty = D(str(penalty_unpaid_days(emp['id'], pp['bs_year'], pp['bs_month']))) if carries_salary else D(0)
+            # Penalty days HR sent to payroll from a Progressive or Direct Cut-Off calculation: as in Rigo's pay
+            # calculation, every income head is reduced by them pro rata (engines/payroll/compute.py), apart from the
+            # loss of pay.
+            penalty_days = (D(str(payroll_penalty_days(company_id, emp['id'], pp['bs_year'], pp['bs_month'])))
+                            if carries_salary else D(0))
             # Working days nothing scheduled are unpaid only where the company decided so (SEC-C-05); 'paid', and an
             # 'undecided' that HR overrode at pre-flight, pay them as before.
             unscheduled = att['unscheduled'] if carries_salary else 0
             missing = att['missing'] if carries_salary else 0
+            manual = manual_deducted.get(str(emp['id'])) if carries_salary else None
+            if manual is not None:
+                unscheduled = missing = 0
+                att = {**att, 'lop': min(D(manual), D(employed_days))}
             unscheduled_lop = D(unscheduled) if policy['unscheduledDays'] == 'unpaid' else D(0)
             lop = D(att['lop'] or 0) + penalty + unscheduled_lop + (D(carried_in['days']) if carried_in else D(0))
             paid_days = D(employed_days) - lop
             ot_slips = (payable_ot_slips(emp['id'], from_, to, bool(emp['ot_eligible']), night=night_on)
                         if run['run_type'] in OT_RUNS else [])
-            ot_hours = to_dp(D(sum(s['min'] for s in ot_slips)) / D(60), 2)
+            # Overtime whose day has an approved request with an overtime type is paid by its type (AT-17), the rest as
+            # before; the lock posts every slip either way.
+            ot_types.tag_slips(company_id, emp['id'], ot_slips)
+            plain_slips = [s for s in ot_slips if not s.get('otTypeId')]
+            ot_hours = to_dp(D(sum(s['min'] for s in plain_slips)) / D(60), 2)
 
             # Year-to-date from every LOCKED payslip of this fiscal year, including other runs of the same period.
             y = year_to_date(emp['id'], fy.start_ad, p['start_ad'], exclude_run=run_id)
@@ -1106,7 +1159,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 inputs.extend(extra_ssf)
                 components = ssf_additional.with_component(components)
             # For tax it is a retirement contribution: the year's total joins the declared other retirement (once a year).
-            other_retirement = D((dcl or {}).get('other_retirement_annual') or '0') + D((dcl or {}).get('external_cit') or '0')
+            other_retirement = D((dcl or {}).get('other_retirement_annual') or '0')
             if emp.get('regime') == Employee.Regime.SSF:
                 other_retirement = other_retirement + ssf_additional.fy_total(company_id, emp['id'], fy.start_year)
 
@@ -1204,6 +1257,33 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 extras['festivalRule'] = fr
                 # Its estimate is projected in the year's tax from the start of the year until it is paid.
                 extras['festivalLater'] = fr['amount']
+            # Approved allowance requests (PS-23): the next run of a period their dates have begun in, or the month HR
+            # posted them to.
+            alw_req = None
+            if run['run_type'] in OT_RUNS:
+                _, day_wage_r = wage_rates(emp['assignment'], base_amounts or base, policy)
+                alw_req = allowance_requests.for_payslip(company_id, emp['id'], pp, day=day_wage_r, components=components)
+                if alw_req:
+                    inputs.extend(alw_req['inputs'])
+                    components = alw_req['components']
+            # Overtime paid by type (AT-17): the typed slips, and a manual attendance record's overtime hours by type.
+            typed_ot = None
+            if run['run_type'] in OT_RUNS and emp['ot_eligible']:
+                by_type: dict[str, int] = {}
+                for s in ot_slips:
+                    if s.get('otTypeId'):
+                        by_type[s['otTypeId']] = by_type.get(s['otTypeId'], 0) + int(s['min'])
+                if manual is not None:
+                    for t, m in record_ot_minutes(company_id, emp['id'], pp['bs_year'], pp['bs_month']).items():
+                        by_type[t] = by_type.get(t, 0) + m
+                if by_type:
+                    hourly_wage, _ = wage_rates(emp['assignment'], base_amounts or base, policy)
+                    typed_ot = ot_types.typed_pay(company_id, by_type, hourly_wage, components)
+                    if typed_ot:
+                        inputs.extend(typed_ot['inputs'])
+                        components = typed_ot['components']
+            cit_plan = cit_plans.for_month(company_id, emp['id'], fy.start_year, month_index)
+            no_cit = is_final and not carries_salary
             employee = {'id': emp['id'], 'code': emp['emp_code'], 'nameEn': emp['name_en'], 'nameNe': emp['name_ne'], 'gender': emp['gender'],
                         'maritalStatus': tax_paid_as.get(emp['id']) or emp['marital_status'], 'isResident': emp['is_resident'],
                         'regime': emp['regime'],
@@ -1221,10 +1301,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 # employedDays lets the engine prorate a joiner's or leaver's month correctly on the 26-day basis
                 # (docs/payroll-corrections.md §3.1); payslips locked before it was passed keep their recorded input.
                 attendance = {'paidDays': to_fixed(paid_days, 2), 'lopDays': to_fixed(lop, 2), 'otHours': ot_text,
-                              'employedDays': to_fixed(D(employed_days), 2), **ot_split(ot_slips)}
+                              'employedDays': to_fixed(D(employed_days), 2), **ot_split(plain_slips),
+                              **({'penaltyDays': to_fixed(penalty_days, 2)} if penalty_days > 0 else {})}
             elif is_final:
                 # Settlement items only: no salary days (the regular run paid them), late overtime still paid.
-                attendance = {'paidDays': '0', 'lopDays': '0', 'otHours': ot_text, **ot_split(ot_slips)}
+                attendance = {'paidDays': '0', 'lopDays': '0', 'otHours': ot_text, **ot_split(plain_slips)}
             else:
                 attendance = {'paidDays': str(p['days']), 'lopDays': '0', 'otHours': '0'}
             input_: dict[str, Any] = {
@@ -1237,9 +1318,16 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                         'festivalPaid': bool(y['festival']), 'sstPaid': y['sst']},
                 'declaration': {'lifePremium': (dcl or {}).get('life_premium') or '0', 'healthPremium': (dcl or {}).get('health_premium') or '0',
                                 # CIT is a monthly contribution: a settlement after the regular run paid the month takes none.
-                                'citMonthly': '0' if is_final and not carries_salary else effective_cit(dcl, month_index),
+                                # A CIT plan (PP-18) gives the month's amount, or a rate of chosen heads; else the declaration.
+                                'citMonthly': '0' if no_cit else cit_plan['citMonthly'] if cit_plan else effective_cit(dcl, month_index),
+                                **({'citRate': cit_plan['citRate'], 'citBaseCodes': cit_plan['citBaseCodes']}
+                                   if cit_plan and 'citRate' in cit_plan and not no_cit else {}),
                                 'medicalCost': (dcl or {}).get('medical_cost') or '0',
-                                'otherRetirementAnnual': to_fixed(other_retirement, 2) if other_retirement else '0',
+                                # Other retirement contributions: the declared ones, the year's Additional SSF (PP-3)
+                                # and external CIT (paid outside payroll, never deducted from pay): the CIT plan's when
+                                # the employee has one for the year (PP-18), else the declaration's (PS-17).
+                                'otherRetirementAnnual': to_fixed(
+                                    other_retirement + D((cit_plan['external'] or 0) if cit_plan else (dcl or {}).get('external_cit') or 0), 2),
                                 'donation': (dcl or {}).get('donation') or '0',
                                 # Housing insurance (declared) and children's education fees (PR-9, PP-4).
                                 'housingPremium': (dcl or {}).get('housing_premium') or '0',
@@ -1258,6 +1346,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                       if c.get('rateBasis') in ('day', 'hour') and c['code'] not in given and c['code'] in base_amounts}
                 if ru:
                     input_['rateUnits'] = ru
+            # The year's active insurance policies paid by the employee give that kind's premium (PP-19).
+            input_['declaration'] = insurance.with_policies(company_id, emp['id'], fy.start_year, input_['declaration'])
             if not carries_salary and run['run_type'] not in (RunType.ARREARS, RunType.BONUS) and not is_final and not inputs:
                 continue  # nothing to pay in a one-off run
             arrears = None
@@ -1313,6 +1403,12 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if alw:
                 paid_as = {i['code'] for i in alw['inputs']}
                 result['explain'] = [e for e in result['explain'] if e['code'] not in paid_as] + alw['explain']
+            if typed_ot:
+                added = set(typed_ot['codesAdded'])
+                result['explain'] = [e for e in result['explain'] if e['code'] not in added] + typed_ot['explain']
+            if alw_req:
+                added = set(alw_req['codesAdded'])
+                result['explain'] = [e for e in result['explain'] if e['code'] not in added] + alw_req['explain']
             if revised:
                 parts = '; '.join(f"{', '.join(f'{c} {v}' for c, v in sg['base_amounts'].items())} for {sg['days']} days from {sg['from']}" for sg in segs)
                 result['explain'].insert(0, {'code': 'SALARY_REVISION',
@@ -1332,6 +1428,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 result['explain'].insert(0, {'code': 'UNSCHEDULED',
                                              'text': f'{completeness.plural(unscheduled, "working day")} with no shift, roster '
                                                      f'or shift assignment {how}'})
+            if carries_salary and penalty_days > 0:
+                result['explain'].insert(0, {'code': 'LATE_PENALTY',
+                                             'text': f'{to_fixed(penalty_days, 2)} penalty day(s) for late attendance in '
+                                                     f'{pp_label}, sent to payroll by HR: each income head is reduced pro '
+                                                     'rata'})
             if missing:
                 result['explain'].insert(0, {'code': 'MISSING_ATTENDANCE',
                                              'text': f'{completeness.plural(missing)} without an attendance record are paid as '
@@ -1379,6 +1480,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 snapshot['otSlips'] = ot_slips
             if alw:
                 snapshot['allowances'] = alw['detail']
+            if typed_ot:
+                snapshot['otTypes'] = typed_ot['detail']
+            if alw_req:
+                # Exactly the requests this payslip pays; the lock marks these (and only these) as Paid.
+                snapshot['allowanceRequests'] = alw_req['detail']
             if emp['id'] in placed:
                 snapshot['placement'] = placed[emp['id']]
             if is_final:
@@ -1828,6 +1934,7 @@ def _post_overtime(run: dict, pp: dict) -> int:
 def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
     from empora.attendance.service import lock_attendance
     from empora.expenses.payroll import settle_run_payouts
+    from empora.workforce import allowance_requests
 
     run = get_run(company_id, run_id)
     run_id = run['id']
@@ -1845,6 +1952,7 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
             settlement.assert_settlement_lockable(company_id, run)
             settlement.assert_balances_unchanged(run_id)
         _assert_overtime_unchanged(run_id)
+        allowance_requests.assert_unchanged(company_id, run_id)
         # New blocking events since the calculation: someone's pay changed (PP-1), or another run of the month was
         # locked and this run's tax did not count it (PP-2).
         pay_events.assert_unchanged(company_id, run)
@@ -1866,6 +1974,7 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
         salary_attendance.relock(company_id, run, p)
         salary_attendance.mark_settled(company_id, run_id)
         posted = _post_overtime(run, pp)
+        allowances_paid = allowance_requests.settle_run(company_id, run_id)
         installments = []
         for sl_id, snapshot in Payslip.objects.filter(run_id=run_id).values_list('id', 'inputs_snapshot'):
             for li in ((snapshot or {}).get('result') or {}).get('loanInstallments') or []:
@@ -1882,6 +1991,7 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
         encashed = settlement.debit_encashment(run_id, actor_id) if run['run_type'] == RunType.FINAL_SETTLEMENT else 0
         audit('lock', 'payroll_run', actor_id=actor_id, row_id=run_id,
               after={'attendanceLocked': n, **({'overtimePosted': posted} if posted else {}),
+                     **({'allowanceRequestsPaid': allowances_paid} if allowances_paid else {}),
                      **({'leaveEncashmentRows': encashed} if encashed else {})})
     # Company setting: payslips go to employees as soon as the run is locked (otherwise HR publishes them); never an
     # add-on whose payslips are not shown (PP-15).

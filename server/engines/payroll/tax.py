@@ -41,6 +41,7 @@ class TaxInput(TypedDict):
     otherRetirementAnnual: Decimal
     lifePremium: Decimal
     healthPremium: Decimal
+    housingPremium: NotRequired[Decimal]
     medicalCost: Decimal
     # Unused medical tax credit brought in from the year before (PR-21; a service input, absent in the recorded cases).
     # With it the credit is the smallest of this year's credit plus that balance, the cap and the tax.

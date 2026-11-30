@@ -96,16 +96,17 @@ def settle_carries(company_id: str, run: dict, p: dict, employee_ids) -> int:
     return len(rows)
 
 
-def previous_lop(company_id: str, run: dict, p: dict, employee_id: str) -> dict | None:
+def previous_lop(company_id: str, run: dict, p: dict, employee_id: str, no_absent_deduction: bool = False) -> dict | None:
     """The loss of pay of an employee's days carried from an earlier period, which this regular run deducts (as payroll
-    counts it: runs.LOSS_OF_PAY)."""
-    from .runs import LOSS_OF_PAY
+    counts it: runs.LOSS_OF_PAY, or LOSS_OF_PAY_NO_ABSENT for someone whose attendance rules say No Absent Deduction)."""
+    from .runs import LOSS_OF_PAY, LOSS_OF_PAY_NO_ABSENT
     if run['run_type'] != RunType.REGULAR:
         return None
     dates = sorted(_open_carries(company_id, run, p).filter(employee_id=employee_id).values_list('local_date', flat=True))
     if not dates:
         return None
-    lop = latest_days().filter(employee_id=employee_id, local_date__in=dates).aggregate(lop=LOSS_OF_PAY)['lop'] or Decimal(0)
+    lop = (latest_days().filter(employee_id=employee_id, local_date__in=dates)
+           .aggregate(lop=LOSS_OF_PAY_NO_ABSENT if no_absent_deduction else LOSS_OF_PAY)['lop'] or Decimal(0))
     return {'days': lop, 'dates': [d.isoformat() for d in dates]}
 
 

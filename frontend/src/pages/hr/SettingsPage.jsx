@@ -24,6 +24,7 @@ import { attendanceTools } from '../../api/attendanceTools';
 import { useAuth } from '../../auth/AuthProvider';
 import { DataTable } from '../../components/DataTable';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
+import { LateReminderSettings } from '../../components/LateReminderSettings';
 import { SecurityPolicySettings } from '../../components/SecurityPolicySettings';
 import { addDays, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -778,31 +779,34 @@ export default function SettingsPage() {
         </Tabs.Panel>
         <Tabs.Panel value="notify" pt="lg">
           {q.data ? (
-            <GenericSettings
-              settingKey="notifications.policy"
-              title="Notifications"
-              description="When reminders and digests go out."
-              value={val('notifications.policy')}
-              onSaved={reload}
-              fields={[
-                {
-                  key: 'quietHoursStart',
-                  label: 'Quiet hours start',
-                  type: 'text',
-                  hint: 'HH:MM. No push notifications during quiet hours.',
-                },
-                { key: 'quietHoursEnd', label: 'Quiet hours end', type: 'text', hint: 'HH:MM' },
-                {
-                  key: 'slaHours',
-                  label: 'Remind approvers after',
-                  type: 'number',
-                  hint: 'Pending requests trigger a reminder after this long.',
-                  suffix: ' h',
-                },
-                { key: 'escalationHours', label: 'Escalate to HR after', type: 'number', suffix: ' h' },
-                { key: 'digestTime', label: 'Manager digest time', type: 'text', hint: 'HH:MM. Daily summary sent to managers.' },
-              ]}
-            />
+            <Stack gap="lg">
+              <GenericSettings
+                settingKey="notifications.policy"
+                title="Notifications"
+                description="When reminders and digests go out."
+                value={val('notifications.policy')}
+                onSaved={reload}
+                fields={[
+                  {
+                    key: 'quietHoursStart',
+                    label: 'Quiet hours start',
+                    type: 'text',
+                    hint: 'HH:MM. No push notifications during quiet hours.',
+                  },
+                  { key: 'quietHoursEnd', label: 'Quiet hours end', type: 'text', hint: 'HH:MM' },
+                  {
+                    key: 'slaHours',
+                    label: 'Remind approvers after',
+                    type: 'number',
+                    hint: 'Pending requests trigger a reminder after this long.',
+                    suffix: ' h',
+                  },
+                  { key: 'escalationHours', label: 'Escalate to HR after', type: 'number', suffix: ' h' },
+                  { key: 'digestTime', label: 'Manager digest time', type: 'text', hint: 'HH:MM. Daily summary sent to managers.' },
+                ]}
+              />
+              <LateReminderSettings value={val('notifications.policy')} onSaved={reload} />
+            </Stack>
           ) : null}
         </Tabs.Panel>
         <Tabs.Panel value="company" pt="lg">

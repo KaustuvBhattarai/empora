@@ -33,3 +33,9 @@ class PayrollConfig(AppConfig):
         from . import education_fee
         register_handler('education_fee', education_fee.apply_decision)
         register_summariser('education_fee', education_fee.summary)
+        # CIT requests (PP-18).
+        from . import cit_plans
+        cit_plans.register()
+        # Insurance record requests (PP-19).
+        from . import insurance
+        insurance.register()

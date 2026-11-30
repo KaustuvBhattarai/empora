@@ -136,6 +136,7 @@ export function App() {
           <Route path="/me/payslips" element={guard('/me/payslips', <MyPayHub />)} />
           <Route path="/me/payslips/tax" element={guard('/me/payslips/tax', <MyPayHub />)} />
           <Route path="/me/payslips/advance" element={guard('/me/payslips/advance', <MyPayHub />)} />
+          <Route path="/me/payslips/allowances" element={guard('/me/payslips/allowances', <MyPayHub />)} />
           {/* Grievances are a statutory channel, not a help desk add-on (SEC-C-06): open whatever the switch says. */}
           <Route path="/me/help/grievances" element={guard('/me/help/grievances', <HelpHub />)} />
           {/* Resigning belongs to the exits module, not the help desk (audit 04 §13 B8). */}

@@ -98,6 +98,7 @@ class AttendanceChangeRequest(models.Model):
         UPLOAD = 'upload', 'Attendance upload'
         # Removing a wrong punch (AT-24; RigoHR's Delete attendance).
         VOID_PUNCH = 'void_punch', 'Remove punch'
+        RULES_IMPORT = 'rules_import', 'Attendance rules import'
 
     class Status(models.TextChoices):
         APPLIED = 'applied', 'Applied'
@@ -345,6 +346,75 @@ class LocationAssignment(models.Model):
         return f'LocationAssignment {self.pk}'
 
 
+class OtType(models.Model):
+    """An overtime type (AT-17, PS-18; Rigo's Overtime Types), paid on its earning. Calculation: a multiplier of the
+    hourly wage, or a fixed rate per hour. Constraints: minutes a day, minutes not counted before the office start and
+    after the office end, leave days. Eligibility: levels, positions, worker categories (empty = everyone)."""
+    class RateMethod(models.TextChoices):
+        MULTIPLIER = 'multiplier', 'Percentage of the hourly wage'
+        FIXED = 'fixed', 'Fixed rate per hour'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='ot_types')
+    code = models.TextField()
+    name = models.TextField()
+    rate_method = models.TextField(choices=RateMethod, db_default='multiplier')
+    multiplier = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True)
+    fixed_rate = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    min_day_min = models.IntegerField(blank=True, null=True)
+    max_day_min = models.IntegerField(blank=True, null=True)
+    exclude_before_min = models.IntegerField(db_default=0)
+    exclude_after_min = models.IntegerField(db_default=0)
+    allow_on_leave = models.BooleanField(db_default=True)
+    eligible_levels = ArrayField(models.TextField(), db_default=[])
+    eligible_designation_ids = ArrayField(models.UUIDField(), db_default=[])
+    eligible_category_ids = ArrayField(models.UUIDField(), db_default=[])
+    component_code = models.TextField()
+    active = models.BooleanField(db_default=True)
+    sort_order = models.IntegerField(db_default=0)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'ot_type'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return str(self.name)
+
+
+class OtAutoRule(models.Model):
+    """Rigo's Automatic Overtime Rules (PS-18): on a kind of day, overtime of a type after so many worked minutes.
+    Used only while the company has Automatic Overtime on (attendance.policy.automaticOvertime)."""
+    class DayKind(models.TextChoices):
+        REGULAR = 'regular', 'Regular days'
+        HOLIDAY = 'holiday', 'Holidays'
+        FESTIVAL = 'festival', 'Festival holidays'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='ot_auto_rules')
+    day_kind = models.TextField(choices=DayKind)
+    ot_type = models.ForeignKey(OtType, models.DO_NOTHING, related_name='auto_rules')
+    after_min = models.IntegerField()
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'ot_auto_rule'
+        unique_together = (('company', 'day_kind'),)
+
+    def __str__(self):
+        return f'{self.day_kind} after {self.after_min}'
+
+
 class OtRequest(models.Model):
     class Status(models.TextChoices):
         PENDING = 'pending', 'Pending'
@@ -363,6 +433,11 @@ class OtRequest(models.Model):
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='ot_requests_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     decided_at = models.DateTimeField(blank=True, null=True)
+    # AT-17: the overtime type, the start and end time, and whether HR assigned it (approved without the chain, "Admin").
+    ot_type = models.ForeignKey(OtType, models.DO_NOTHING, related_name='requests', blank=True, null=True)
+    start_time = models.TimeField(blank=True, null=True)
+    end_time = models.TimeField(blank=True, null=True)
+    assigned = models.BooleanField(db_default=False)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -398,6 +473,8 @@ class OtSlip(models.Model):
     status = models.TextField(choices=Status, db_default='detected')
     posted_payslip_id = models.UUIDField(blank=True, null=True)
     comp_off_ledger = models.ForeignKey('empora.LeaveLedger', models.DO_NOTHING, related_name='ot_slips', blank=True, null=True)
+    # The type an automatic overtime rule gave the day (PS-18; ot/auto_rules.py). A day's request type comes first.
+    auto_ot_type = models.ForeignKey(OtType, models.DO_NOTHING, related_name='auto_slips', blank=True, null=True)
     reviewed_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='ot_slips_as_reviewed_by', db_column='reviewed_by', blank=True, null=True)
     reviewed_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
@@ -785,3 +862,154 @@ class WorkBreak(models.Model):
 
     def __str__(self):
         return f'WorkBreak {self.id}'
+
+
+class EmployeeAttendanceRule(models.Model):
+    """
+    One employee's attendance rules, as Rigo's Attendance Permission and Rules (AT-10). Check-in channels and grace
+    minutes left NULL follow the company default (every channel allowed; the late penalty policy's grace). The other
+    switches are off unless set.
+    """
+    class Mode(models.TextChoices):
+        AUTO = 'auto', 'Auto'
+        MANUAL = 'manual', 'Manual'
+
+    employee = models.OneToOneField('Employee', models.DO_NOTHING, primary_key=True, related_name='attendance_rule')
+    attendance_mode = models.TextField(choices=Mode, db_default='auto')
+    web_clock_in = models.BooleanField(blank=True, null=True)
+    mobile_clock_in = models.BooleanField(blank=True, null=True)
+    field_clock_in = models.BooleanField(blank=True, null=True)
+    force_geofence = models.BooleanField(db_default=False)
+    save_location = models.BooleanField(db_default=False)
+    no_late_reminder = models.BooleanField(db_default=False)
+    skip_in_reports = models.BooleanField(db_default=False)
+    no_absent_deduction = models.BooleanField(db_default=False)
+    skip_late_penalty = models.BooleanField(db_default=False)
+    day_grace_in_min = models.SmallIntegerField(blank=True, null=True)
+    day_grace_out_min = models.SmallIntegerField(blank=True, null=True)
+    month_grace_in_min = models.SmallIntegerField(blank=True, null=True)
+    month_grace_out_min = models.SmallIntegerField(blank=True, null=True)
+    # Auto OT Rule (AT-23): the person's own overtime threshold, rounding, caps and multiplier over the company's
+    # attendance policy; null follows the company.
+    ot_policy = models.JSONField(blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+    updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='updated_by', related_name='+',
+                                   blank=True, null=True)
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_attendance_rule'
+
+    def __str__(self):
+        return f'EmployeeAttendanceRule {self.pk}'
+
+
+class LatePenaltyRun(models.Model):
+    """A stored late penalty calculation for a company's BS month under the Progressive or the Direct Cut-Off penalty
+    policy (AT-3): the policy it used, the last day it covers, who calculated it and when it was last sent to payroll."""
+    class Style(models.TextChoices):
+        PROGRESSIVE = 'progressive', 'Progressive Penalty Policy'
+        CUTOFF = 'cutoff', 'Direct Cut-Off Penalty Policy'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='late_penalty_runs')
+    bs_year = models.SmallIntegerField()
+    bs_month = models.SmallIntegerField()
+    style = models.TextField(choices=Style)
+    rule = models.JSONField(db_default={})
+    # The period counted (AT-18): the BS month's days, or a custom date range HR chose for this payroll month.
+    period_from = models.DateField(blank=True, null=True)
+    period_to = models.DateField(blank=True, null=True)
+    calculated_till = models.DateField()
+    calculated_at = models.DateTimeField(db_default=Now())
+    calculated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='calculated_by', related_name='+',
+                                      blank=True, null=True)
+    sent_at = models.DateTimeField(blank=True, null=True)
+    sent_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='sent_by', related_name='+', blank=True,
+                                null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'late_penalty_run'
+        unique_together = (('company', 'bs_year', 'bs_month'),)
+
+    def __str__(self):
+        return f'LatePenaltyRun {self.id}'
+
+
+class LatePenaltyLine(models.Model):
+    """One employee's line of a stored late penalty calculation: the minutes of each day, the totals, the penalty days
+    calculated, HR's edited total with a note, and whether it was sent to payroll (then a late_penalty row)."""
+    class Status(models.TextChoices):
+        NOT_SENT = 'not_sent', 'Not sent'
+        SENT = 'sent', 'Sent'
+        REVERSED = 'reversed', 'Reversed'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    run = models.ForeignKey(LatePenaltyRun, models.DO_NOTHING, related_name='lines')
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='late_penalty_lines')
+    day_minutes = models.JSONField(db_default=[])
+    present_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    worked_min = models.IntegerField(db_default=0)
+    expected_min = models.IntegerField(db_default=0)
+    total_late = models.IntegerField(db_default=0)
+    total_early = models.IntegerField(db_default=0)
+    grace_in = models.IntegerField(db_default=0)
+    grace_out = models.IntegerField(db_default=0)
+    net_late = models.IntegerField(db_default=0)
+    net_early = models.IntegerField(db_default=0)
+    in_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    out_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    breakdown = models.JSONField(db_default={})
+    calculated_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    override_days = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
+    override_note = models.TextField(blank=True, null=True)
+    override_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='override_by', related_name='+',
+                                    blank=True, null=True)
+    override_at = models.DateTimeField(blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='not_sent')
+    late_penalty = models.ForeignKey(LatePenalty, models.DO_NOTHING, related_name='lines', blank=True, null=True)
+    sent_at = models.DateTimeField(blank=True, null=True)
+    sent_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='sent_by', related_name='+', blank=True,
+                                null=True)
+
+    company_scope = 'run__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'late_penalty_line'
+        unique_together = (('run', 'employee'),)
+
+    def __str__(self):
+        return f'LatePenaltyLine {self.id}'
+
+
+class ManualAttendanceMonth(models.Model):
+    """A month of attendance entered by hand for someone on manual attendance (AT-21, attendance_tools/manual_month.py)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='manual_attendance_months')
+    bs_year = models.SmallIntegerField()
+    bs_month = models.SmallIntegerField()
+    deducted_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    present_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    paid_leave_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    unpaid_leave_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    absent_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    ot_minutes = models.JSONField(db_default={})
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+    updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='updated_by', blank=True, null=True)
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'manual_attendance_month'
+        unique_together = (('employee', 'bs_year', 'bs_month'),)
+
+    def __str__(self):
+        return f'ManualAttendanceMonth {self.employee_id} {self.bs_year}-{self.bs_month}'

@@ -16,6 +16,7 @@ class _OtFilter(django_filters.FilterSet):
 
 class OtRequestFilter(_OtFilter):
     status = django_filters.ChoiceFilter(choices=OtRequest.Status.choices)
+    otTypeId = django_filters.UUIDFilter(field_name='ot_type_id')
 
     class Meta:
         model = OtRequest

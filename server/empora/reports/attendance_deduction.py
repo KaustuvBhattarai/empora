@@ -6,6 +6,8 @@ days of loss of pay a regular run deducts, split as RigoHR splits them:
 - ABS PM / LWP PM: the previous month's days after its cut-off, carried to this month's run;
 - the late-arrival penalty days the penalty module stored for the month (they are loss of pay in the run too).
 
+Someone whose attendance rules say No Absent Deduction (attendance_tools/rules.py) has no ABS days, as in the run.
+
 Each column carries the BS dates ("06/05, 06/12/2"; "/2" a half day) and the total days. Half days count 0.5. The shares
 are payroll's (attendance.summary follows payroll/runs.LOSS_OF_PAY), so the total equals the run's loss of pay.
 """
@@ -38,7 +40,9 @@ def _bs_md(bs: dict, d: date, share: Decimal) -> str:
 
 
 def report(cid, user, q: dict, days, *, team, placed_in) -> Table:
+    from empora.attendance_tools.rules import ids_with
     from empora.attendance_tools.services import penalty_unpaid_days
+    no_absent = ids_with(cid, 'no_absent_deduction')
     b = bs_month_bounds(q['bsYear'], q['bsMonth'])
     start, end = date.fromisoformat(b['startAd']), date.fromisoformat(b['endAd'])
     period = (PayrollPeriod.objects.for_company(cid).filter(bs_year=q['bsYear'], bs_month=q['bsMonth'])
@@ -83,7 +87,8 @@ def report(cid, user, q: dict, days, *, team, placed_in) -> Table:
 
         def add(d, v, when):
             _, shares = day_code(v)
-            for part, share in ((f'abs_{when}', shares['absent']), (f'lwp_{when}', shares['upl'])):
+            absent = ZERO if eid in no_absent else shares['absent']
+            for part, share in ((f'abs_{when}', absent), (f'lwp_{when}', shares['upl'])):
                 if share > 0:
                     sums[part] += share
                     dates[part].append(_bs_md(bs, d, share))

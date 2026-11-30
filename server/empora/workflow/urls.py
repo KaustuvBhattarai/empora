@@ -21,4 +21,8 @@ urlpatterns = [
     path('api/v1/workflow/<str:id>', api.DetailView.as_view(), name='api_detail'),
     path('api/v1/workflow/<str:id>/approve', api.ApproveView.as_view(), name='api_approve'),
     path('api/v1/workflow/<str:id>/reject', api.RejectView.as_view(), name='api_reject'),
+    path('api/v1/requests', api.RequestListView.as_view(), name='api_requests'),
+    path('api/v1/requests/post', api.RequestPostView.as_view(), name='api_requests_post'),
+    path('api/v1/requests/<str:id>/unpost', api.RequestUnpostView.as_view(), name='api_requests_unpost'),
+    path('api/v1/requests/<str:object_type>', api.RequestAssignView.as_view(), name='api_requests_assign'),
 ]

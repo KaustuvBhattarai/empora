@@ -70,6 +70,7 @@ const KyePage = lazy(() => import('./relations/KyePage'));
 const RegisteredDevicesPage = lazy(() => import('./relations/RegisteredDevicesPage'));
 const MyAttendancePage = lazy(() => import('./employee/MyAttendancePage'));
 const MyOvertimePage = lazy(() => import('./employee/MyOvertimePage'));
+const MyAllowancesPage = lazy(() => import('./employee/MyAllowancesPage'));
 const MyOptionalHolidaysPage = lazy(() => import('./employee/MyOptionalHolidaysPage'));
 const PayslipsPage = lazy(() => import('./employee/PayslipsPage'));
 const EmployeesPage = lazy(() => import('./hr/EmployeesPage'));
@@ -119,6 +120,7 @@ const SurveysPage = lazy(() => import('./engage/SurveysPage'));
 const AttendanceIssuesPage = lazy(() => import('./attendance-tools/AttendanceIssuesPage'));
 const LatePenaltiesPage = lazy(() => import('./attendance-tools/LatePenaltiesPage'));
 const RemoteFlexiPage = lazy(() => import('./attendance/RemoteFlexiPage'));
+const AttendanceRulesPage = lazy(() => import('./attendance-tools/AttendanceRulesPage'));
 const AttendanceUploadPage = lazy(() => import('./attendance-tools/AttendanceUploadPage'));
 const PunchQuarantinePage = lazy(() => import('./attendance-tools/PunchQuarantinePage'));
 const SuggestionsPage = lazy(() => import('./engage/SuggestionsPage'));
@@ -187,6 +189,7 @@ export function AttendanceHub() {
         { path: '/attendance/issues', element: <AttendanceIssuesPage /> },
         { path: '/attendance/penalties', element: <LatePenaltiesPage /> },
         { path: '/attendance/remote', element: <RemoteFlexiPage /> },
+        { path: '/attendance/rules', element: <AttendanceRulesPage /> },
         { path: '/attendance/upload', element: <AttendanceUploadPage /> },
         { path: '/attendance/fix', element: <FixPunchPage /> },
         { path: '/attendance/quarantine', element: <PunchQuarantinePage /> },
@@ -302,6 +305,7 @@ export function MyPayHub() {
         { path: '/me/payslips', element: <PayslipsPage /> },
         { path: '/me/payslips/tax', element: <MyTaxPage /> },
         { path: '/me/payslips/advance', element: <MyAdvancePage /> },
+        { path: '/me/payslips/allowances', element: <MyAllowancesPage /> },
       ]}
     />
   );

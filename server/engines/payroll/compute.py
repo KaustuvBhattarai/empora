@@ -243,6 +243,13 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         if leave:
             return leave_fraction, 'leave'
         return None
+    # Late penalty days HR sent to payroll (service input; absent in the recorded cases). As in Rigo's pay calculation,
+    # each income head paid from the salary (its monthly amount, or the wage) loses penalty days / basis days of its
+    # monthly amount, whether or not it depends on payment days; heads worked out by a formula follow the heads they
+    # use, and one-time inputs, overtime and the other built-in heads are not touched.
+    penalty_days = D(nullish(attendance.get('penaltyDays'), 0))
+    penalty_basis = (period['daysInMonth'] if policy['prorationBasis'] == 'bs_calendar_days'
+                     else 30 if policy['prorationBasis'] == 'fixed_30' else 26)
 
     def base(code: str) -> Decimal:
         return D(nullish(js_get(input['baseAmounts'], code), 0))
@@ -402,8 +409,10 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             employee_recurring = employee_recurring + pf_own[0]
         if pay_ssf and not js_truthy(override):
             recurring = recurring + basic_full * D(ssf['employer'])
+        # A CIT plan by percent (PP-18) projects this month's CIT line; otherwise the declared monthly CIT.
+        cit_recurring = amounts.get('CIT', ZERO) if declaration.get('citRate') is not None else D(declaration['citMonthly'])
         recurring_retirement = (D(override['retirement']) if js_truthy(override)
-                                else employee_recurring + employer_recurring + D(declaration['citMonthly']) + fund_monthly)
+                                else employee_recurring + employer_recurring + cit_recurring + fund_monthly)
         festival_later = (basic_full * D(rules['festival.allowance']['months'])
                           if not ytd['festivalPaid'] and not amounts.get('FESTIVAL', ZERO) > 0
                           and month_index_of(festival_month) > period['monthIndexInFy']
@@ -598,6 +607,13 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             return (basic * D(pf['gratuity']), {'basic': _fx(basic), 'rate': pf['gratuity']},
                     f"{pct(pf['gratuity'])}% of basic gratuity accrual (Sec 53)") if employee['regime'] == 'pf' else None
         if code == 'CIT':
+            if declaration.get('citRate') is not None:
+                heads = declaration.get('citBaseCodes') or []
+                base = dsum(amounts.get(c, ZERO) for c in heads)
+                v = paisa(base * D(declaration['citRate']))
+                return None if v.is_zero() else (
+                    v, {'rate': declaration['citRate'], 'base': _fx(base)},
+                    f"{pct(declaration['citRate'])}% of {' + '.join(heads)} {_fx(base)} (CIT plan)")
             v = D(declaration['citMonthly'])
             return None if v.is_zero() else (v, {'declared': _fx(v)}, 'citizen investment trust as declared')
         if code == 'GROSS':
@@ -720,6 +736,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                     set_var(code, ZERO)
                     continue
             text: str | None
+            penalised: Decimal | None = None      # one day's worth of a salary head, for the late penalty days
             if js_truthy(c.get('formula')):
                 amount = eval_num(c['formula'], code)  # type: ignore[arg-type]
                 basis: dict[str, Any] = {'formula': c['formula']}
@@ -745,6 +762,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                         + ('' if iv.is_zero() else f' + one-time {_fx(iv)}'))
             elif code == 'BASIC' and wage:
                 iv = inputs_for(code)
+                penalised = day_wage
                 amount = wage_rate * wage_units + iv
                 unit = 'days' if wage['basis'] == 'daily' else 'h'
                 basis = {'wageBasis': wage['basis'], 'rate': _fx(wage_rate), 'units': _fx(wage_units), 'inputs': _fx(iv)}
@@ -753,6 +771,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             else:
                 bv = base(code)
                 iv = inputs_for(code)
+                penalised = bv / D(penalty_basis) if penalty_basis else ZERO
                 amount = bv + iv
                 basis = {'base': _fx(bv), 'inputs': _fx(iv)}
                 text = f"{c['nameEn']} {_fx(bv)}" if iv.is_zero() else f"{c['nameEn']} {_fx(bv)} + one-time {_fx(iv)}"
@@ -792,6 +811,11 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                     basis['prorated']['employedDays'] = _fx(employed_days)
                     text = (f'{_fx(before)} × ({_fx(employed_days)}/{period["daysInMonth"]} days employed'
                             f' − {_fx(unpaid_employed)}/26 unpaid) = {_fx(paisa(amount * 1))}')
+            if penalty_days > 0 and penalised is not None and c['type'] == 'earning' and penalised > 0:
+                cut = dmin(amount, penalised * penalty_days)
+                amount = amount - cut
+                basis = {**basis, 'penalty': {'days': _fx(penalty_days), 'basisDays': penalty_basis, 'amount': _fx(paisa(cut))}}
+                text = f"{text}; less {_fx(penalty_days)} penalty day(s) = {_fx(paisa(amount))}"
             # A reversal or recovery line (an earning whose component allows negative amounts) stays negative, so it
             # reduces gross and taxable pay; any other negative amount is a mistake and is dropped with a flag.
             if is_neg(amount) and c['type'] != 'statistical' and not (c['type'] == 'earning' and js_truthy(c.get('allowNegative'))):
@@ -899,4 +923,5 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         'net': _fx(paisa(net)), 'paidDays': _fx(paid_days), 'lopDays': _fx(lop_days), 'otHours': _fx(ot_hours),
         'payableFraction': to_fixed(fraction, 6), 'tax': tax, 'ssfAllocation': ssf_allocation,  # type: ignore[typeddict-item]
         'loanInstallments': loan_installments, 'explain': explain, 'flags': list(dict.fromkeys(flags)),
+        **({'penaltyDays': _fx(penalty_days)} if penalty_days > 0 else {}),
     }

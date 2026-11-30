@@ -21,6 +21,7 @@ from empora.core.errors import BadRequestError
 from . import (adjustments, attendance_deductions, backdated, bank_history, compliance, custom_fund, deemed_import, deferrals, deposits,
                donations, extra_hours, festival, medical, pay_lines, pay_trend, remote_area, report_scope, services, tax_savings,
                tax_summary, tax_working, transfer)
+from . import cit_plans, insurance
 from . import loans as loan_service
 from . import serializers as s
 from .responses import csv_download, html_response, month_sheet_response, report_csv, sheet_response
@@ -677,7 +678,7 @@ def optimum_me(request):
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
 def optimum_all(request):
-    return Response(compliance.optimum_all(request.user))
+    return Response(compliance.optimum_all(request.user, request.query_params.dict()))
 
 
 @extend_schema(request=s.ApplyCitIn, responses=dict)
@@ -1136,3 +1137,158 @@ def bank_file(request, id):
 def bank_files(request):
     """Bank transfer history: every transfer batch with its status (PP-26)."""
     return Response(bank_history.transfer_history(request.user, _query(request)))
+
+
+# ---------------------------------------------------------------- CIT plans and requests (PP-18)
+
+@extend_schema(parameters=[cit_plans.PlansQuery], request=cit_plans.PlanIn, responses=dict)
+@api_view(['GET', 'PUT'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def cit_plans_view(request):
+    if request.method == 'PUT':
+        return Response(cit_plans.put_plan(request.user, _body(request)))
+    q = request.query_params.dict()
+    out = cit_plans.list_plans(request.user, q)
+    if q.get('format') == 'csv':
+        from empora.reports.csv import csv_response
+        return csv_response(f"cit-plans-{out['fiscalYearStart']}", out['columns'], out['plans'])
+    return Response(out)
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def cit_plan_view(request, id):
+    return Response(cit_plans.get_plan(request.user, id))
+
+
+@extend_schema(request={'text/csv': str, 'application/json': dict}, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def cit_plans_import(request):
+    """CSV as a text/csv (or text/plain) body, or JSON {"csv": "..."}."""
+    if (request.content_type or '').split(';')[0].strip() in ('text/csv', 'text/plain'):
+        text = request.body.decode('utf-8', errors='replace')
+    else:
+        b = _body(request)
+        text = b.get('csv') if isinstance(b, dict) and isinstance(b.get('csv'), str) else ''
+    return Response(cit_plans.import_plans(request.user, text))
+
+
+@extend_schema(request=cit_plans.ApplyManyIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def optimum_apply_many(request):
+    return Response(cit_plans.apply_optimum_many(request.user, _body(request)))
+
+
+@extend_schema(request=cit_plans.RequestIn, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+@parser_classes(JSON)
+def my_cit_requests(request):
+    if request.method == 'POST':
+        return Response(cit_plans.create_request(request.user, _body(request)), status=status.HTTP_201_CREATED)
+    return Response(cit_plans.my_requests(request.user))
+
+
+@extend_schema(request=None, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+def my_cit_request_cancel(request, id):
+    return Response(cit_plans.cancel_request(request.user, id))
+
+
+# ---------------------------------------------------------------- insurance policies (PP-19)
+
+
+# ---------------------------------------------------------------- insurance policies (PP-19)
+
+def _csv_text(request) -> str:
+    if (request.content_type or '').split(';')[0].strip() in ('text/csv', 'text/plain'):
+        return request.body.decode('utf-8', errors='replace')
+    b = _body(request)
+    return b.get('csv') if isinstance(b, dict) and isinstance(b.get('csv'), str) else ''
+
+
+@extend_schema(parameters=[insurance.ListQuery], request=insurance.PolicyIn, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def insurance_policies(request):
+    if request.method == 'POST':
+        return Response(insurance.create_policy(request.user, _body(request)), status=status.HTTP_201_CREATED)
+    q = request.query_params.dict()
+    out = insurance.list_policies(request.user, q)
+    if q.get('format') == 'csv':
+        from empora.reports.csv import csv_response
+        return csv_response(f"insurance-{out['fiscalYearStart']}", out['columns'], out['policies'])
+    return Response(out)
+
+
+@extend_schema(request=insurance.PolicyIn, responses=dict)
+@api_view(['GET', 'PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def insurance_policy(request, id):
+    if request.method == 'PATCH':
+        return Response(insurance.update_policy(request.user, id, _body(request)))
+    return Response(insurance.get_policy(request.user, id))
+
+
+@extend_schema(request=insurance.RenewIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def insurance_policy_renew(request, id):
+    return Response(insurance.renew_policy(request.user, id, _body(request)), status=status.HTTP_201_CREATED)
+
+
+@extend_schema(request={'text/csv': str, 'application/json': dict}, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def insurance_policies_import(request):
+    """CSV as a text/csv (or text/plain) body, or JSON {"csv": "..."}."""
+    return Response(insurance.import_policies(request.user, _csv_text(request)))
+
+
+@extend_schema(responses={(200, 'application/octet-stream'): bytes})
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+def insurance_policy_document(request, id):
+    from empora.files.store import stored_file_response
+    return stored_file_response(insurance.document(request.user, id), download=request.GET.get('download') == '1')
+
+
+@extend_schema(request=insurance.RequestIn, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+@parser_classes(JSON)
+def my_insurance_policies(request):
+    if request.method == 'POST':
+        return Response(insurance.request_policy(request.user, _body(request)), status=status.HTTP_201_CREATED)
+    return Response(insurance.my_policies(request.user))
+
+
+@extend_schema(request=None, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+def my_insurance_policy_cancel(request, id):
+    return Response(insurance.cancel_request(request.user, id))

@@ -20,6 +20,7 @@ from engines.attendance import (
 
 from empora.core.errors import BadRequestError, NotFoundError
 from empora.db.models import AttendanceDay, Employee, OtSlip, PayrollPeriod, RecomputeQueue
+from empora.ot.auto_rules import rule_for_day
 from empora.shifts import holiday_adjustments
 
 from . import repo
@@ -71,6 +72,24 @@ def policy_from_settings(v: dict) -> AttendancePolicy:
                    cap_day_min=min(240, n('otCapDayMin', 240)), cap_week_min=min(1440, n('otCapWeekMin', 1440))))
 
 
+def with_employee_ot(policy: AttendancePolicy, rule: dict | None) -> AttendancePolicy:
+    """The person's own overtime rule (AT-23) over the company's: only the values it sets, the statutory caps never
+    raised. The policy is part of the day's inputs hash, so a changed rule recomputes the day."""
+    if not rule:
+        return policy
+
+    def n(k, d):
+        x = rule.get(k)
+        return x if isinstance(x, (int, float)) and not isinstance(x, bool) else d
+
+    ot = policy.ot
+    m = n('multiplier', None)
+    return replace(policy, ot=replace(
+        ot, min_threshold_min=n('otMinThresholdMin', ot.min_threshold_min), rounding_min=n('otRoundingMin', ot.rounding_min),
+        cap_day_min=min(240, n('otCapDayMin', ot.cap_day_min)), cap_week_min=min(1440, n('otCapWeekMin', ot.cap_week_min)),
+        **({'multiplier_working': m, 'multiplier_weekly_off': m, 'multiplier_holiday': m} if m is not None else {})))
+
+
 def recompute_day(employee_id: str, local_date: str) -> RecomputeResult:
     """Recompute one (employee, date) under an advisory lock, in its own transaction (a savepoint when nested)."""
     with transaction.atomic():
@@ -111,8 +130,11 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
     # tell it from a rostered day off (SEC-C-05). Only set then, so every other day keeps its inputs hash.
     unscheduled = employed and shift_resolved is None and not repo.has_schedule(employee_id, local_date)
 
+    weekly_off = is_weekly_off(local_date, employee['weekly_off_days'], cell)
+    # Rigo's Automatic Overtime Rules (PS-18): only while the company has the switch on and a rule for the day's kind.
+    auto_rule = rule_for_day(employee['company_id'], policy_raw, holiday, weekly_off, local_date) if employed else None
     ctx = DayContext(
-        holiday=holiday, weekly_off=is_weekly_off(local_date, employee['weekly_off_days'], cell), leave=leave.cover,
+        holiday=holiday, weekly_off=weekly_off, leave=leave.cover,
         wfh=wfh, ot_eligible=_ot_eligible(employee_id, local_date, employee['ot_eligible']), ot_preapproved_min=ot_pre,
         ot_minutes_this_week=ot_week,
         # Only present when there is hourly leave, so days without it keep their existing inputs hash.
@@ -122,8 +144,10 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
         # Only on a half-day leave day: where the leave splits the shift (AT-2), so other days keep their inputs hash.
         half_day_cutoff=repo.half_day_cutoff(shift, local_date) if shift and leave.cover in ('first_half', 'second_half') else None,
         # Only on a day of an approved trip with a shift to measure (AT-1), so other days keep their inputs hash.
-        on_travel=repo.approved_travel(employee_id, local_date) if shift else None)
-    policy = policy_from_settings(policy_raw)
+        on_travel=repo.approved_travel(employee_id, local_date) if shift else None,
+        # Only on a day an automatic overtime rule covers, so every other day keeps its inputs hash.
+        ot_after_min=auto_rule[0] if auto_rule else None)
+    policy = with_employee_ot(policy_from_settings(policy_raw), repo.employee_ot_rule(employee['company_id'], employee_id))
     day = compute_day(ComputeDayInput(employee_id=employee_id, local_date=local_date, shift=shift,
                                       punches=tuple(punches), ctx=ctx, policy=policy))
     flags = day.flags + (Flag(kind='UnpaidLeave'),) if leave.cover != 'none' and not leave.paid else day.flags
@@ -159,7 +183,7 @@ def _recompute_in_tx(employee_id: str, local_date: str) -> RecomputeResult:
     slip = OtSlip.objects.filter(employee_id=employee_id, local_date=local_date)
     if day.ot.minutes > 0:
         fields = {'attendance_day_id': row.pk, 'detected_min': day.ot.minutes, 'multiplier': day.ot.multiplier,
-                  'day_type': day.ot.day_type}
+                  'day_type': day.ot.day_type, 'auto_ot_type_id': auto_rule[1] if auto_rule else None}
         if not slip.filter(status=OtSlip.Status.DETECTED).update(**fields):
             OtSlip.objects.bulk_create([OtSlip(employee_id=employee_id, local_date=local_date, **fields)],
                                        ignore_conflicts=True)

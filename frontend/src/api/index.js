@@ -113,6 +113,15 @@ export const workflow = {
   bulkApprove: (ids) => post('/workflow/bulk-approve', { ids }).then(decided),
 };
 
+/** Every request of the company, with its state and step; HR assign and posting to a payroll month (PP-17). */
+export const requests = {
+  list: (q) => get('/requests', q),
+  csv: (q) => download(`/requests${qs({ ...q, format: 'csv' })}`, 'requests.csv'),
+  assign: (type, b) => post(`/requests/${type}`, b),
+  post: (b) => post('/requests/post', b),
+  unpost: (id) => post(`/requests/${id}/unpost`),
+};
+
 export const regularisation = {
   create: (b) => post('/regularisation', b),
   list: (q) => get('/regularisation', q),
@@ -125,6 +134,16 @@ export const ot = {
   policy: () => get('/ot/policy'),
   request: (b) => post('/ot/requests', b),
   requestMany: (b) => post('/ot/requests/bulk', b),
+  // Rigo's Assign Overtime (AT-17): approved at once without the chain, shown as "Admin".
+  assign: (b) => post('/ot/requests/assign', b),
+  // Overtime types (Rigo's Overtime Types): name, code, multiplier and the earning they post to.
+  types: (q) => get('/ot/types', q),
+  addType: (b) => post('/ot/types', b),
+  saveType: (id, b) => put(`/ot/types/${id}`, b),
+  archiveType: (id, archived) => post(`/ot/types/${id}/archive`, { archived }),
+  deleteType: (id) => del(`/ot/types/${id}`),
+  autoRules: () => get('/ot/auto-rules'),
+  saveAutoRules: (b) => put('/ot/auto-rules', b),
   updateRequest: (id, b) => patch(`/ot/requests/${id}`, b),
   requests: (q) => get('/ot/requests', q),
   cancelRequest: (id) => post(`/ot/requests/${id}/cancel`),
@@ -237,6 +256,9 @@ export const notifications = {
   list: (q, opts) => get('/notifications', q, opts),
   read: (id) => post(`/notifications/${id}/read`),
   readAll: () => post('/notifications/read-all'),
+  /** The wording of an automatic notification (HR): subject, body, placeholders and the default. */
+  template: (key) => get(`/notifications/templates/${key}`),
+  saveTemplate: (key, b) => put(`/notifications/templates/${key}`, b),
 };
 
 export const dashboard = {

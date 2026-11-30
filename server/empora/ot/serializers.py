@@ -9,8 +9,9 @@ schema said number or string); the page forms hand the services Python values, s
 from __future__ import annotations
 
 from rest_framework import serializers
+from rest_framework.exceptions import ErrorDetail
 
-from empora.core.validation import IsoDateField
+from empora.core.validation import HhmmField, IsoDateField
 from empora.db.models import OtRequest, OtSlip
 
 # Labour Act 2074 Sec 30(1): 4 h/day, 24 h/week. Never relaxed by settings.
@@ -48,20 +49,59 @@ class StrictUUIDField(serializers.UUIDField):
         return super().to_internal_value(data)
 
 
-class OtRequestIn(serializers.Serializer):
+def time_span(start: str, end: str) -> int:
+    """Minutes from start to end ('HH:MM'); an end before the start is the next morning. 0 when they are equal."""
+    a = int(start[:2]) * 60 + int(start[3:])
+    b = int(end[:2]) * 60 + int(end[3:])
+    return (b - a) % 1440
+
+
+def _required(key: str):
+    return serializers.ValidationError({key: [ErrorDetail('Required', code='required')]})
+
+
+class _Timed(serializers.Serializer):
+    """AT-17, Rigo's Overtime Request: the overtime type, and the start and end time. With both times the minutes are
+    the span between them (requestedMin may be left out, and if given must match)."""
+    otTypeId = StrictUUIDField(required=False, allow_null=True)
+    startTime = HhmmField(required=False, allow_null=True)
+    endTime = HhmmField(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        start, end = attrs.get('startTime'), attrs.get('endTime')
+        if (start is None) != (end is None):
+            raise _required('endTime' if start else 'startTime')
+        if start is not None:
+            span = time_span(start, end)
+            if not span:
+                raise serializers.ValidationError({'endTime': ['the end must differ from the start']})
+            if attrs.get('requestedMin') is None:
+                attrs['requestedMin'] = span
+            elif attrs['requestedMin'] != span:
+                raise serializers.ValidationError({'requestedMin': [f'{span} minutes from the start to the end']})
+        elif attrs.get('requestedMin') is None:
+            raise _required('requestedMin')
+        return attrs
+
+
+class OtRequestIn(_Timed):
     """POST /ot/requests."""
     employeeId = StrictUUIDField(required=False)
     localDate = IsoDateField()
-    requestedMin = StrictIntegerField(min_value=1)
+    requestedMin = StrictIntegerField(min_value=1, required=False)
     reason = StrictCharField(max_length=500, required=False, allow_blank=True, trim_whitespace=False)
 
 
-class OtBulkRequestIn(serializers.Serializer):
+class OtBulkRequestIn(_Timed):
     """POST /ot/requests/bulk: the same pre-approval for several people of a crew."""
     employeeIds = serializers.ListField(child=StrictUUIDField(), min_length=1, max_length=200)
     localDate = IsoDateField()
-    requestedMin = StrictIntegerField(min_value=1)
+    requestedMin = StrictIntegerField(min_value=1, required=False)
     reason = StrictCharField(max_length=500, required=False, allow_blank=True, trim_whitespace=False)
+
+
+class OtAssignIn(OtBulkRequestIn):
+    """POST /ot/requests/assign (Rigo's Assign Overtime): HR gives overtime, approved at once without the chain."""
 
 
 class OtRequestPatchIn(serializers.Serializer):
@@ -79,7 +119,14 @@ class _DateRange(serializers.Serializer):
         return {'from': IsoDateField(required=self.from_required), **super().get_fields()}
 
 
-class OtRequestsQueryIn(_DateRange):
+class _Placed(serializers.Serializer):
+    """AT-17 filters of both lists: the overtime type, and the branch and department the employee is placed in."""
+    otTypeId = serializers.UUIDField(required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+
+
+class OtRequestsQueryIn(_DateRange, _Placed):
     """GET /ot/requests."""
     employeeId = serializers.UUIDField(required=False)
     status = serializers.ChoiceField(OtRequest.Status.values, required=False)
@@ -87,7 +134,7 @@ class OtRequestsQueryIn(_DateRange):
     scope = serializers.ChoiceField(SCOPES, required=False)
 
 
-class OtSlipsQueryIn(_DateRange):
+class OtSlipsQueryIn(_DateRange, _Placed):
     """GET /ot/slips."""
     employeeId = serializers.UUIDField(required=False)
     to = IsoDateField(required=False)
@@ -158,6 +205,11 @@ class OtRequestOut(serializers.Serializer):
     slip_status = serializers.ChoiceField(OtSlip.Status.values, allow_null=True)
     detected_min = serializers.IntegerField(allow_null=True)
     day_ot_min = serializers.FloatField(allow_null=True)
+    ot_type_id = serializers.UUIDField(allow_null=True)
+    ot_type_name = serializers.CharField(allow_null=True)
+    start_time = serializers.TimeField(allow_null=True)
+    end_time = serializers.TimeField(allow_null=True)
+    assigned = serializers.BooleanField(help_text='HR assigned it, approved without the chain (shown as "Admin")')
     can_decide = serializers.BooleanField()
     can_edit = serializers.BooleanField()
 
@@ -180,6 +232,8 @@ class OtSlipOut(serializers.Serializer):
     request_id = serializers.UUIDField(allow_null=True)
     request_status = serializers.ChoiceField(OtRequest.Status.values, allow_null=True)
     preapproved_min = serializers.IntegerField(allow_null=True)
+    ot_type_id = serializers.UUIDField(allow_null=True)
+    ot_type_name = serializers.CharField(allow_null=True)
     pay_run = serializers.ChoiceField(('computed', 'locked'), allow_null=True)
 
 

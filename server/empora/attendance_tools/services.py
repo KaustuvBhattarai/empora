@@ -330,6 +330,9 @@ def reverse_penalty(company_id: str, penalty_id: str, reason: str, actor_id: str
         for a in (p.rule or {}).get('allocations') or []])
     LatePenalty.objects.filter(pk=p.pk).update(status=LatePenalty.Status.REVERSED, reversed_by_id=actor_id, reversed_at=Now(),
                                                reverse_reason=reason)
+    # A penalty sent from a stored calculation (late_penalty.py): its line can be recalculated and sent again.
+    from .late_penalty import mark_reversed
+    mark_reversed(company_id, penalty_id)
     audit('reverse_late_penalty', 'late_penalty', actor_id=actor_id, row_id=penalty_id, after={'reason': reason})
 
 
@@ -344,9 +347,11 @@ def penalty(user: AuthUser, penalty_id: str) -> dict:
 
 
 def penalty_unpaid_days(employee_id: str, bs_year: int, bs_month: int) -> float:
-    """Unpaid penalty days for payroll's loss of pay in a BS month (applied penalties only)."""
+    """Unpaid penalty days for payroll's loss of pay in a BS month (applied penalties of the count rule only; days sent
+    from a Progressive or Direct Cut-Off calculation are penalty days, late_penalty.payroll_penalty_days)."""
     total = (LatePenalty.objects.filter(employee_id=employee_id, bs_year=bs_year, bs_month=bs_month,
-                                        status=LatePenalty.Status.APPLIED).aggregate(d=Sum('unpaid_days'))['d'])
+                                        status=LatePenalty.Status.APPLIED).exclude(rule__contains={'payroll': 'penalty_days'})
+             .aggregate(d=Sum('unpaid_days'))['d'])
     return _num(total or 0)
 
 
@@ -728,6 +733,12 @@ def paid_leave_types(company_id: str) -> list[dict]:
                       .values('id', 'code', 'name_en')))
 
 
+def rule_of(company_id: str, employee_id: str) -> dict:
+    """The employee's attendance rules (rules.py)."""
+    from .rules import effective
+    return effective(company_id, employee_id)
+
+
 def get_policy(user: AuthUser) -> dict:
     return {'policy': extras_policy(company_id_of(user))}
 
@@ -771,6 +782,9 @@ def put_policy(user: AuthUser, body: dict) -> dict:
 def penalties(user: AuthUser, query: dict) -> dict:
     _staff(user)
     company_id = company_id_of(user)
+    if extras_policy(company_id)['latePenalty']['style'] != 'count':
+        from .late_penalty import report
+        return report(user, query)
     q = validate(MonthIn, query)
     policy = extras_policy(company_id)
     lines = penalty_preview(company_id, q['bsYear'], q['bsMonth'], policy['latePenalty'], manager_employee_id=_manager_scope(user))
@@ -785,9 +799,15 @@ def my_penalties(user: AuthUser, query: dict) -> dict:
     q = validate(MonthPartialIn, query)
     y, m = q.get('bsYear') or t.year, q.get('bsMonth') or t.month
     lp = extras_policy(company_id)['latePenalty']
+    if lp['style'] != 'count':
+        from .late_penalty import mine
+        line = mine(company_id, user.employee_id, y, m)
+        return {'bsYear': y, 'bsMonth': m, 'enabled': lp['enabled'], 'style': lp['style'], 'line': line,
+                'projectedDays': (line['penaltyDays'] if line else 0) if lp['enabled'] else 0,
+                'exempt': rule_of(company_id, user.employee_id)['skipLatePenalty']}
     lines = penalty_preview(company_id, y, m, lp, employee_id=user.employee_id)
     line = lines[0] if lines else None
-    return {'bsYear': y, 'bsMonth': m, 'enabled': lp['enabled'],
+    return {'bsYear': y, 'bsMonth': m, 'enabled': lp['enabled'], 'style': 'count',
             'rule': {'lateCount': lp['lateCount'], 'penaltyDays': lp['penaltyDays'], 'minLateMinutes': lp['minLateMinutes']},
             'lateDays': line['lateDays'] if line else 0, 'lateDates': line['lateDates'] if line else [],
             'projectedDays': (line['penaltyDays'] if line else 0) if lp['enabled'] else 0, 'applied': line['applied'] if line else None,
@@ -797,6 +817,10 @@ def my_penalties(user: AuthUser, query: dict) -> dict:
 def apply(user: AuthUser, body: dict) -> dict:
     _require_module(user, 'attendance')
     company_id = company_id_of(user)
+    if extras_policy(company_id)['latePenalty']['style'] != 'count':
+        # Rigo "Send to Payroll": the stored calculation's lines, as HR left them.
+        from .late_penalty import send
+        return send(user, body)
     b = plain(validate(ApplyPenaltiesIn, body))
     policy = extras_policy(company_id)
     if not policy['latePenalty']['enabled']:

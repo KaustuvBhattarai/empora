@@ -17,6 +17,8 @@ import { MyEducationFeesCard } from '../../components/pay/MyEducationFeesCard';
 import { capHints } from '../../lib/taxCaps';
 import { OptimumCitCard } from '../payroll/compliance/OptimumCitCard';
 import { MyDonations } from './MyDonations';
+import { CitRequestCard } from './CitRequestCard';
+import { MyPoliciesCard } from './MyPoliciesCard';
 
 const EMPTY = { lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0, housingPremium: 0 };
 const toValues = (f) => ({
@@ -227,6 +229,8 @@ export default function MyTaxPage() {
       {fy === currentFy ? <OptimumCitCard onUse={(monthly) => setF((x) => ({ ...x, citMonthly: monthly }))} /> : null}
       {fy === currentFy ? <AdditionalSsfCard /> : null}
       {fy === currentFy || fy === currentFy - 1 ? <MyEducationFeesCard fy={fy} /> : null}
+      {fy === currentFy ? <CitRequestCard /> : null}
+      {fy === currentFy ? <MyPoliciesCard /> : null}
 
       <Paper withBorder p="lg">
         <SectionTitle

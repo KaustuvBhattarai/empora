@@ -228,6 +228,7 @@ def _punch_row(p: PunchEvent) -> dict:
 
 def punch(user: AuthUser, body: dict, *, device_token: str | None = None, ip: str | None = None) -> tuple[int, dict]:
     """Browser or phone clock-in/out with location, work-from-home photo and the company's clock-in rules."""
+    from empora.attendance_tools.rules import assert_channel_allowed
     from empora.attendance_tools.services import assert_clock_in_allowed
     from empora.field.services import field_policy
     from empora.relations.services import assert_registered_device
@@ -253,9 +254,15 @@ def punch(user: AuthUser, body: dict, *, device_token: str | None = None, ip: st
     if not e:
         raise NotFoundError('employee not found')
     assert_registered_device(company_id, employee_id, device_token)
+    # The person's own attendance rules (Rigo's Attendance Permission and Rules, attendance_tools/rules.py): a channel
+    # switched off is refused; forced geofencing blocks a punch outside the location; Save Location needs the position.
+    rule = assert_channel_allowed(company_id, employee_id, b['source'])
+    if rule['saveLocation'] and (b.get('lat') is None or b.get('lng') is None):
+        raise BadRequestError('Your location is needed to clock in. Allow location access and try again.',
+                              {'code': 'location_required'})
 
     geo = dict(NO_GEO)
-    geofence_mode = field_policy(company_id)['geofenceMode']
+    geofence_mode = 'block' if rule['forceGeofence'] else field_policy(company_id)['geofenceMode']
     if geofence_mode == 'off':
         pass
     elif b.get('lat') is not None and b.get('lng') is not None:
@@ -283,7 +290,7 @@ def punch(user: AuthUser, body: dict, *, device_token: str | None = None, ip: st
         policy = attendance_policy(company_id)
         if not photo and direction == PunchEvent.Direction.IN and policy.get('wfhPhotoRequired') is not False:
             raise BadRequestError('Take a quick photo to clock in from home.', {'code': 'photo_required'})
-    elif geo['inside'] is False and e['field_work']:
+    elif geo['inside'] is False and e['field_work'] and not rule['forceGeofence']:
         flags.append('Field')
     elif geo['inside'] is False and geofence_mode == 'block':
         raise BadRequestError(

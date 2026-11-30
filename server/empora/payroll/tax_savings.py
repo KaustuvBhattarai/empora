@@ -67,6 +67,11 @@ def _decl(r: dict | None) -> dict | None:
     return out
 
 
+def _with_policies(company_id: str, employee_id: str, fy: int, declaration: dict) -> dict:
+    from .insurance import with_policies
+    return with_policies(company_id, employee_id, fy, declaration)
+
+
 def to_input(v: dict | None, month_index_in_fy: int | None = None) -> dict:
     v = v or {}
     return {'lifePremium': v.get('life_premium') or '0', 'healthPremium': v.get('health_premium') or '0',
@@ -283,11 +288,13 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
                 'retirementEmployer': plus(y['er'], (ob or {}).get('retirement_employer')),
                 'festivalPaid': bool(y['festival']) or bool((ob or {}).get('festival_paid'))},
         # Approved children's education fees of the year count as in a pay run (PP-4), and so does the year's Additional
-        # SSF, as other retirement contribution (PP-3); medical expenses and donations as their registers have them.
-        'declaration': _plus_retirement({**to_input(declared, month_index),
-                                         **medical.engine_declaration(company_id, employee_id, fy.start_year),
-                                         **donations.engine_declaration(company_id, employee_id, fy.start_year),
-                                         'educationFee': education_fee_paid(company_id, emp['id'], fy.start_year)},
+        # SSF, as other retirement contribution (PP-3); medical expenses and donations as their registers have them, and
+        # the year's insurance policies paid by the employee (PP-19).
+        'declaration': _plus_retirement(_with_policies(company_id, employee_id, fy.start_year, {
+                                            **to_input(declared, month_index),
+                                            **medical.engine_declaration(company_id, employee_id, fy.start_year),
+                                            **donations.engine_declaration(company_id, employee_id, fy.start_year),
+                                            'educationFee': education_fee_paid(company_id, emp['id'], fy.start_year)}),
                                         ssf_add := ssf_additional_paid(company_id, emp, fy.start_year)),
         'loans': [], 'rules': rules, 'policy': policy,
         'extras': {'monthsOfServiceInFy': months},

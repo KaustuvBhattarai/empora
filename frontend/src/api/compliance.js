@@ -9,8 +9,29 @@ const qs = (o) => {
 
 export const compliance = {
   optimumMine: () => get('/payroll/optimum-cit/me'),
-  optimumAll: () => get('/payroll/optimum-cit'),
+  optimumAll: (q = {}) => get(`/payroll/optimum-cit${qs(q)}`),
   applyCit: (b) => post('/payroll/optimum-cit/apply', b),
+  applyCitMany: (b) => post('/payroll/optimum-cit/apply-many', b),
+  citPlans: (q) => get(`/payroll/cit-plans${qs(q)}`),
+  citPlan: (id) => get(`/payroll/cit-plans/${id}`),
+  saveCitPlan: (b) => put('/payroll/cit-plans', b),
+  importCitPlans: (csv) => post('/payroll/cit-plans/import', { csv }),
+  citPlansCsv: (fy) => download(`/payroll/cit-plans${qs({ fy, format: 'csv' })}`, `cit-plans-${fy}.csv`),
+  myCitRequests: () => get('/me/cit-requests'),
+  requestCit: (b) => post('/me/cit-requests', b),
+  cancelCitRequest: (id) => post(`/me/cit-requests/${id}/cancel`),
+
+  // Insurance policies (PP-19).
+  policies: (q) => get(`/payroll/insurance-policies${qs(q)}`),
+  policiesCsv: (q) => download(`/payroll/insurance-policies${qs({ ...q, format: 'csv' })}`, `insurance-${q.fy}.csv`),
+  addPolicy: (b) => post('/payroll/insurance-policies', b),
+  updatePolicy: (id, b) => patch(`/payroll/insurance-policies/${id}`, b),
+  renewPolicy: (id, b) => post(`/payroll/insurance-policies/${id}/renew`, b),
+  importPolicies: (csv) => post('/payroll/insurance-policies/import', { csv }),
+  policyDocumentUrl: (id) => `/api/v1/payroll/insurance-policies/${id}/document`,
+  myPolicies: () => get('/me/insurance-policies'),
+  requestPolicy: (b) => post('/me/insurance-policies', b),
+  cancelPolicyRequest: (id) => post(`/me/insurance-policies/${id}/cancel`),
 
   openings: (fiscalYearStart, search) => get('/payroll/opening-balances', { fiscalYearStart, ...(search ? { search } : {}) }),
   openingsCsv: (fiscalYearStart) =>

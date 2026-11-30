@@ -894,7 +894,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Attendance Permission and Rules",
-                "plan": "AT-10",
+                "to": "/attendance/rules",
                 "desc": "Per-employee attendance rules: device id, check-in channels, grace and exemptions.",
                 "keywords": [
                   "attendance rules",
@@ -931,7 +931,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Manual attendance record",
-                "plan": "AT-21",
+                "to": "/attendance/upload?tab=monthly",
                 "desc": "Month-level days entered by hand for employees without punches.",
                 "keywords": [
                   "manual attendance"
@@ -1043,15 +1043,15 @@ export const RIGO_MENU = [
               {
                 "label": "Late Attendance Penalty",
                 "to": "/attendance/penalties",
-                "desc": "Late days per employee and the leave or pay deducted for them.",
+                "desc": "Each person's late and early minutes, the penalty days and Send to Payroll.",
                 "keywords": [
                   "late penalty"
                 ]
               },
               {
                 "label": "Employee Automatic Overtime Rules",
-                "plan": "AT-23",
-                "desc": "An automatic overtime rule given to each employee.",
+                "to": "/attendance/rules",
+                "desc": "Each employee's Auto OT Rule: threshold, rounding, caps and multiplier over the company's.",
                 "keywords": [
                   "auto overtime"
                 ]
@@ -1261,7 +1261,7 @@ export const RIGO_MENU = [
               {
                 "label": "Attendance Late Penalties",
                 "to": "/attendance/penalties",
-                "desc": "The rule that turns late days into leave or pay deductions.",
+                "desc": "The Direct Cut-Off or Progressive penalty policy.",
                 "keywords": [
                   "late rule"
                 ]
@@ -1292,7 +1292,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Late Check-in Notification",
-                "plan": "AT-14",
+                "to": "/settings?tab=notify",
                 "desc": "Remind late employees at a set time, by app and e-mail, with an editable message.",
                 "keywords": [
                   "late reminder"
@@ -1396,8 +1396,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Overtime Summary",
-                "to": "/reports?report=ot",
-                "desc": "Overtime hours by day and rate for a period.",
+                "to": "/reports?report=ot-summary",
+                "desc": "Overtime by month, branch and department, with the details by OT date or payroll period, posted or not.",
                 "keywords": [
                   "overtime report"
                 ]
@@ -1524,8 +1524,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Allowance Requests",
-                "plan": "PS-23",
-                "desc": "Employees ask for allowances, approved through a flow.",
+                "to": "/approvals?view=all&type=allowance_request",
+                "desc": "Every allowance request with its state and step; assign one for an employee, post approved ones to a payroll month, export.",
                 "keywords": [
                   "allowance request"
                 ]
@@ -1533,7 +1533,7 @@ export const RIGO_MENU = [
               {
                 "label": "Expense Claim",
                 "to": "/expenses",
-                "desc": "Expense claims to review and pay.",
+                "desc": "Expense claims to review and pay: assign a claim for an employee, filter by date, branch and department, waiting, approved, rejected and paid.",
                 "keywords": [
                   "claim",
                   "reimbursement"
@@ -1541,16 +1541,16 @@ export const RIGO_MENU = [
               },
               {
                 "label": "CIT Request",
-                "to": "/payroll/declarations",
-                "desc": "Employees' requests to change their CIT deduction.",
+                "to": "/approvals?view=all&type=cit_change",
+                "desc": "Employees' requests to change their monthly CIT from a month of the year; approval changes their CIT plan.",
                 "keywords": [
                   "cit"
                 ]
               },
               {
                 "label": "Insurance Record Request",
-                "to": "/payroll/declarations",
-                "desc": "Employees' insurance premiums declared for tax, with proof.",
+                "to": "/approvals?view=all&type=insurance_policy",
+                "desc": "Employees' new and renewed insurance policies waiting for approval; approval adds the policy to the year.",
                 "keywords": [
                   "insurance premium"
                 ]
@@ -1573,16 +1573,16 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Monthly CIT Table",
-                "to": "/payroll/optimum-cit",
-                "desc": "Each employee's monthly CIT amount.",
+                "to": "/payroll/declarations?view=cit",
+                "desc": "Each employee's CIT plan: Fixed, Percent or Optimum, month by month, with external CIT; import and download.",
                 "keywords": [
                   "cit table"
                 ]
               },
               {
                 "label": "Employee Insurance",
-                "to": "/payroll/declarations",
-                "desc": "Life and health insurance premiums per employee and year.",
+                "to": "/payroll/declarations?view=insurance",
+                "desc": "Life, health and housing insurance policies per employee and year: add, edit, renew, import; No renew lists last year's policies not renewed.",
                 "keywords": [
                   "life insurance"
                 ]
@@ -2010,8 +2010,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Overtime Types",
-                "to": "/settings?tab=attendance",
-                "desc": "Overtime rates and limits by day type.",
+                "to": "/attendance/overtime?types=1",
+                "desc": "Overtime types: name, multiplier and the income head each posts to.",
                 "keywords": [
                   "ot types"
                 ]
@@ -2019,7 +2019,7 @@ export const RIGO_MENU = [
               {
                 "label": "Allowance Types",
                 "to": "/payroll/allowances",
-                "desc": "Shift and night allowance rules.",
+                "desc": "Allowance types employees ask for (calculation, income head, eligibility), with the shift and night allowance rules.",
                 "keywords": [
                   "allowance"
                 ]
@@ -2115,8 +2115,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Automatic Overtime Rules",
-                "plan": "PS-18",
-                "desc": "Rules that turn worked hours into overtime by day class.",
+                "to": "/attendance/overtime?types=1",
+                "desc": "Automatic Overtime switch and rules: overtime of a type after so many hours on regular days, holidays and festival holidays.",
                 "keywords": [
                   "auto overtime"
                 ]
