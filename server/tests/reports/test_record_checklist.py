@@ -100,6 +100,8 @@ def _document(p, employee, category, status='pending', expiry=None, current=True
 
 def test_the_document_checklist(p):
     documents.list_categories(p['hr'])          # the default categories
+    # A company set up before self-onboarding: none of its categories is required (0077 changes none).
+    execute("UPDATE document_category SET required = false WHERE company_id = %s", [p['company_id']])
     cats = {c['code']: c for c in documents.list_categories(p['hr'])}
     assert documents.update_category(p['hr'], str(cats['passport']['id']), {'required': True}) == {'ok': True}
     assert next(c for c in documents.list_categories(p['hr']) if c['code'] == 'passport')['required'] is True
@@ -109,13 +111,12 @@ def test_the_document_checklist(p):
     _document(p, p['sita'], cats['citizenship']['id'], status='pending')
     _document(p, p['ram'], cats['citizenship']['id'], status='rejected')
     t = people_report(p['hr'], 'document-checklist', {})
-    # Required categories come first (the citizenship certificate is required by default).
-    assert set([c.header for c in t.columns][3:5]) == {'Passport (required)', 'Citizenship certificate (required)'}
+    # A required category is a column, and comes first.
+    assert [c.header for c in t.columns][3] == 'Passport (required)'
     key = {c.header: c.key for c in t.columns}
     sita, ram = by_code(t)['E001'], by_code(t)['E002']
     assert (sita[key['Passport (required)']], ram[key['Passport (required)']]) == ('Verified', 'Expired')
-    citizenship = key['Citizenship certificate (required)']
-    assert (sita[citizenship], ram[citizenship]) == ('Waiting for HR', 'Missing')
+    assert (sita[key['Citizenship certificate']], ram[key['Citizenship certificate']]) == ('Waiting for HR', 'Missing')
     assert sita[key['PAN card']] == 'Missing'
     # Missing: the people with a required document missing or expired.
     gaps = people_report(p['hr'], 'document-checklist', {'missing': 'true'})

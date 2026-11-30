@@ -8,8 +8,8 @@ approved them; `waived` when HR excused the whole onboarding, with a reason. The
 (field-cipher encrypted JSON: PAN, bank and ID numbers stay encrypted) until the employee submits; `waived` holds the
 single items HR excused, `request_ids` the change requests the submission made.
 
-No row is created here, so no existing account is gated. The citizenship certificate becomes a required document
-category, the default the onboarding settings start from (HR switches it off under Documents).
+No row is created here, so no existing account is gated, and no company's settings change: a company that has never
+saved the onboarding settings reads the citizenship certificate as required (people/onboarding.py), without writing it.
 
 Depends on 0048 as well, so the branch has one leaf after the integration merge.
 """
@@ -45,7 +45,6 @@ CREATE TABLE public.employee_onboarding (
     CONSTRAINT employee_onboarding_waived_by_fkey FOREIGN KEY (waived_by) REFERENCES public.app_user(id)
 );
 CREATE INDEX employee_onboarding_company_status_idx ON public.employee_onboarding USING btree (company_id, status);
-UPDATE public.document_category SET required = true WHERE code = 'citizenship';
 """
 
 REVERSE = """

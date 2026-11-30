@@ -115,9 +115,19 @@ def policy(company_id: str) -> dict:
         return plain(validate(PolicyIn, {}))
 
 
+#: Required until HR first saves the settings (document_category.required takes over from then on).
+DEFAULT_DOCUMENTS = ('citizenship',)
+
+
 def _categories(company_id: str) -> list[dict]:
-    return list(DocumentCategory.objects.for_company(company_id).filter(active=True)
+    """The active document categories, `required` as onboarding reads it: the stored flag, and, while the company
+    has never saved the onboarding settings, the default documents as well (read so, never written: 0077 changes no
+    company's categories)."""
+    cats = list(DocumentCategory.objects.for_company(company_id).filter(active=True)
                 .order_by('sort_order', 'name').values('id', 'code', 'name', 'required', 'employee_can_upload', 'expiry_required'))
+    if get_setting(company_id, POLICY_KEY) is None:
+        cats = [{**c, 'required': c['required'] or c['code'] in DEFAULT_DOCUMENTS} for c in cats]
+    return cats
 
 
 def _documents_on(company_id: str) -> bool:
@@ -143,6 +153,8 @@ def put_policy(user: AuthUser, body: dict) -> dict:
     cid = company_id_of(user)
     b = plain(validate(PolicyPutIn, body))
     ids = b.pop('requiredDocumentCategoryIds', None)
+    if ids is None and get_setting(cid, POLICY_KEY) is None:
+        ids = [c['id'] for c in _categories(cid) if c['required']]     # the first save keeps what HR was shown
     before = policy(cid)
     with transaction.atomic():
         if ids is not None:

@@ -146,6 +146,32 @@ def test_hr_chooses_what_is_required(world, joiner):
         ob.put_policy(w.hr, {'requiredDocumentCategoryIds': [str(w.company.id)]})
 
 
+def test_an_existing_company_reads_citizenship_as_required_without_writing_it(world, joiner):
+    """A company set up before self-onboarding: its citizenship certificate is not a required category. Until HR saves
+    the settings, onboarding asks for it anyway, and nothing is written; HR's first save writes it."""
+    w = world
+    execute("UPDATE document_category SET required = false WHERE company_id = %s", [w.company.id])
+    cit = citizenship_category(w)
+    assert ob.get_policy(w.hr)['policy']['requiredDocumentCategoryIds'] == [cit]
+    assert f'doc:{cit}' in items(joiner['user'])
+    assert one('SELECT required FROM document_category WHERE id = %s', [cit])['required'] is False
+    ob.put_policy(w.hr, {'photoRequired': False})            # a first save without the document list keeps the default
+    assert one('SELECT required FROM document_category WHERE id = %s', [cit])['required'] is True
+    ob.put_policy(w.hr, {'requiredDocumentCategoryIds': []})
+    assert f'doc:{cit}' not in items(joiner['user'])         # saved: the stored flags alone from now on
+
+
+def test_the_migration_leaves_every_required_flag_as_it_was(world):
+    import importlib
+    m = importlib.import_module('empora.db.migrations.0077_employee_onboarding')
+    assert 'document_category' not in m.FORWARD
+    execute("UPDATE document_category SET required = (code = 'passport') WHERE company_id = %s", [world.company.id])
+    before = rows('SELECT id, required FROM document_category ORDER BY id')
+    execute('DROP TABLE employee_onboarding')                 # rolled back with the test
+    execute(m.FORWARD)
+    assert rows('SELECT id, required FROM document_category ORDER BY id') == before
+
+
 def test_apply_to_new_employees_or_everyone(world):
     w = world
     # New employees only (the default): saving the settings asks nobody.
