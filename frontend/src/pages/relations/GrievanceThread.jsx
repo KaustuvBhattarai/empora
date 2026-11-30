@@ -12,11 +12,12 @@ import {
   Text,
   Textarea,
   TextInput,
+  UnstyledButton,
 } from '@mantine/core';
 import { IconLock, IconPaperclip } from '@tabler/icons-react';
 import { useState } from 'react';
 import { auth as authApi } from '../../api';
-import { GRIEVANCE_CATEGORY_LABEL, GRIEVANCE_STATUS_LABEL, OUTCOME_LABEL, relations } from '../../api/relations';
+import { GRIEVANCE_STATUS_LABEL, OUTCOME_LABEL, relations } from '../../api/relations';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
 import { ErrorState, LoadingState } from '../../components/feedback';
@@ -48,6 +49,10 @@ export function GrievanceThread({ id, onChanged }) {
   const q = useQuery(() => relations.grievance(id), [id]);
   const [note, setNote] = useState('');
   const [shared, setShared] = useState(false);
+  const [actionDate, setActionDate] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [reopening, setReopening] = useState(null);
+  const types = useQuery(() => relations.grievanceCategories(), []);
   const [hearing, setHearing] = useState(null);
   const [decision, setDecision] = useState(null);
   const [appeal, setAppeal] = useState(null);
@@ -58,7 +63,9 @@ export function GrievanceThread({ id, onChanged }) {
 
   if (q.error) return <ErrorState title="Could not open this grievance" error={q.error} onRetry={() => void q.reload()} />;
   if (!q.data) return <LoadingState label="Opening the grievance" lines={4} />;
-  const { grievance: g, notes, files, canAppeal, appealUntil } = q.data;
+  const { grievance: g, notes, files, canAppeal, appealUntil, canReopen } = q.data;
+  const typeOptions = (types.data?.categories ?? []).map((c) => ({ value: c.code, label: c.nameEn }));
+  if (!typeOptions.some((o) => o.value === g.category)) typeOptions.push({ value: g.category, label: g.categoryName });
   const handler = g.role !== 'complainant';
   const done = async (fn, msg) => {
     setBusy(true);
@@ -85,9 +92,16 @@ export function GrievanceThread({ id, onChanged }) {
           </Text>
           <Text fw={600}>{g.subject}</Text>
           <Text size="xs" c="dimmed">
-            {GRIEVANCE_CATEGORY_LABEL[g.category]}, filed {fmtDateLong(g.createdAt.slice(0, 10))}
-            {handler && g.employeeName ? ` by ${g.employeeName} (${g.empCode})` : ''}
+            {g.categoryName}, filed {fmtDateLong(g.createdAt.slice(0, 10))}
+            {handler && g.employeeName ? ` by ${g.employeeName}${g.empCode ? ` (${g.empCode})` : ''}` : ''}
+            {!handler && g.anonymous ? ', anonymously' : ''}
           </Text>
+          {g.incidentDate || g.repeated ? (
+            <Text size="xs" c="dimmed">
+              {g.incidentDate ? `Incident on ${fmtDateLong(g.incidentDate)}` : 'Incident'}
+              {g.repeated ? ', repeated' : ''}
+            </Text>
+          ) : null}
         </div>
         <GrievanceStatusBadge status={g.status} />
       </Group>
@@ -168,18 +182,86 @@ export function GrievanceThread({ id, onChanged }) {
             <Paper key={n.id} withBorder p="xs" style={n.shared ? undefined : { borderStyle: 'dashed' }}>
               <Group justify="space-between">
                 <Text size="xs" fw={600}>
-                  {n.mine ? 'You' : n.fromComplainant ? 'Employee' : n.authorName}
+                  {n.mine ? 'You' : n.fromComplainant ? (g.anonymous ? 'Not disclosed' : 'Employee') : n.authorName}
                 </Text>
                 <Group gap={6}>
                   {!n.shared ? <CategoryBadge size="xs">Committee only</CategoryBadge> : null}
                   <Text size="xs" c="dimmed">
-                    {relativeTime(n.createdAt)}
+                    {n.actionDate ? `Action date ${fmtAd(n.actionDate)}` : relativeTime(n.createdAt)}
+                    {n.editedAt ? ', edited' : ''}
                   </Text>
                 </Group>
               </Group>
-              <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
-                {n.body}
-              </Text>
+              {editing?.id === n.id ? (
+                <Stack gap={6} mt={4}>
+                  <Textarea
+                    aria-label="Note"
+                    value={editing.body}
+                    onChange={(e) => setEditing({ ...editing, body: e.currentTarget.value })}
+                    autosize
+                    minRows={2}
+                    maxLength={4000}
+                  />
+                  {handler ? (
+                    <Group gap="sm" align="flex-end">
+                      <DateField
+                        label="Action date"
+                        size="xs"
+                        value={editing.actionDate}
+                        onChange={(v) => setEditing({ ...editing, actionDate: v })}
+                        maxDate={todayNpt()}
+                        clearable
+                      />
+                      <Checkbox
+                        label="Notify the employee"
+                        checked={editing.shared}
+                        onChange={(e) => setEditing({ ...editing, shared: e.currentTarget.checked })}
+                      />
+                    </Group>
+                  ) : null}
+                  <Group justify="flex-end" gap="xs">
+                    <Button size="xs" variant="default" onClick={() => setEditing(null)}>
+                      Cancel
+                    </Button>
+                    <Button
+                      size="xs"
+                      loading={busy}
+                      disabled={!editing.body.trim()}
+                      onClick={async () => {
+                        const b = { body: editing.body.trim() };
+                        if (handler) Object.assign(b, { actionDate: editing.actionDate, shared: editing.shared });
+                        if (await done(() => relations.editNote(g.id, n.id, b), 'Saved.')) setEditing(null);
+                      }}
+                    >
+                      Save
+                    </Button>
+                  </Group>
+                </Stack>
+              ) : (
+                <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
+                  {n.body}
+                </Text>
+              )}
+              {n.canEdit && editing?.id !== n.id ? (
+                <Group gap="sm" mt={4}>
+                  <UnstyledButton
+                    fz="xs"
+                    c="dimmed"
+                    onClick={() => setEditing({ id: n.id, body: n.body, actionDate: n.actionDate, shared: n.shared })}
+                  >
+                    Edit
+                  </UnstyledButton>
+                  <UnstyledButton
+                    fz="xs"
+                    c="dimmed"
+                    onClick={() => {
+                      if (window.confirm('Remove this note?')) void done(() => relations.deleteNote(g.id, n.id), 'Removed.');
+                    }}
+                  >
+                    Remove
+                  </UnstyledButton>
+                </Group>
+              ) : null}
             </Paper>
           ))}
         </Stack>
@@ -198,9 +280,12 @@ export function GrievanceThread({ id, onChanged }) {
             minRows={2}
             maxLength={4000}
           />
-          <Group justify="space-between">
+          <Group justify="space-between" align="flex-end">
             {handler ? (
-              <Checkbox label="Share with the employee" checked={shared} onChange={(e) => setShared(e.currentTarget.checked)} />
+              <Group gap="sm" align="flex-end">
+                <DateField label="Action date" size="xs" value={actionDate} onChange={setActionDate} maxDate={todayNpt()} clearable />
+                <Checkbox label="Notify the employee" checked={shared} onChange={(e) => setShared(e.currentTarget.checked)} />
+              </Group>
             ) : (
               <span />
             )}
@@ -209,9 +294,10 @@ export function GrievanceThread({ id, onChanged }) {
               loading={busy}
               disabled={!note.trim()}
               onClick={async () => {
-                if (await done(() => relations.addNote(g.id, note.trim(), shared), 'Sent.')) {
+                if (await done(() => relations.addNote(g.id, note.trim(), shared, handler ? actionDate : null), 'Sent.')) {
                   setNote('');
                   setShared(false);
+                  setActionDate(null);
                 }
               }}
             >
@@ -224,6 +310,18 @@ export function GrievanceThread({ id, onChanged }) {
       {handler && OPEN.includes(g.status) ? (
         <>
           <Divider label="Committee actions" labelPosition="left" />
+          <Select
+            label="Grievance type"
+            size="xs"
+            maw={280}
+            data={typeOptions}
+            value={g.category}
+            allowDeselect={false}
+            disabled={busy}
+            onChange={(v) => {
+              if (v && v !== g.category) void done(() => relations.updateGrievance(g.id, { category: v }), 'Grievance type changed.');
+            }}
+          />
           <Group gap="xs">
             {g.status === 'submitted' ? (
               <Button
@@ -459,6 +557,44 @@ export function GrievanceThread({ id, onChanged }) {
             Close
           </Button>
         </Group>
+      ) : null}
+      {canReopen ? (
+        reopening === null ? (
+          <Group>
+            <Button size="xs" variant="default" onClick={() => setReopening('')}>
+              Revert to unresolved
+            </Button>
+          </Group>
+        ) : (
+          <Paper withBorder p="sm">
+            <Stack gap="xs">
+              <Textarea
+                label="Why is it being reopened?"
+                description="The employee sees this and is told the case is under review again."
+                value={reopening}
+                onChange={(e) => setReopening(e.currentTarget.value)}
+                autosize
+                minRows={2}
+                maxLength={1000}
+              />
+              <Group justify="flex-end">
+                <Button size="xs" variant="default" onClick={() => setReopening(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  size="xs"
+                  loading={busy}
+                  disabled={!reopening.trim()}
+                  onClick={async () => {
+                    if (await done(() => relations.reopen(g.id, reopening.trim()), 'Reopened for review.')) setReopening(null);
+                  }}
+                >
+                  Reopen
+                </Button>
+              </Group>
+            </Stack>
+          </Paper>
+        )
       ) : null}
       {appeal !== null ? (
         <Paper withBorder p="sm">

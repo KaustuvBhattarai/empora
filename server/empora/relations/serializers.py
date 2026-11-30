@@ -80,24 +80,80 @@ class CommitteeIn(serializers.Serializer):
     userIds = Uuids(max_length=20)
 
 
+CATEGORY_CODE = r'^[a-z][a-z0-9_]{1,39}$'
+#: Rigo's three tabs of Grievance Reports (EV-13) and the statuses each holds.
+GRIEVANCE_GROUPS = {
+    'new': ('submitted',),
+    'pending': ('under_review', 'hearing_scheduled', 'appealed'),
+    'resolved': ('decided', 'closed', 'withdrawn'),
+}
+
+
 class GrievanceIn(serializers.Serializer):
-    category = serializers.ChoiceField(Grievance.Category.values)
+    category = serializers.RegexField(CATEGORY_CODE, max_length=40)  # a type of the company's list, checked in services
     subject = Text(160)
     description = Text(8000)
     concerns = OptionalText(500)
     fileIds = Uuids(max_length=5, default=list)
     excludeUserIds = Uuids(max_length=10, default=list)
+    # Rigo's report (EV-13): stay anonymous ("Not disclosed" to the people who handle it), when it happened, and
+    # whether it happened more than once.
+    anonymous = serializers.BooleanField(default=False)
+    incidentDate = IsoDateField(required=False, allow_null=True)
+    repeated = serializers.BooleanField(default=False)
 
 
 class GrievanceQueryIn(serializers.Serializer):
     scope = serializers.ChoiceField(('mine', 'handle'), default='mine')
     status = serializers.CharField(max_length=40, required=False, trim_whitespace=False)
+    # The handlers' list (EV-13): Rigo's tab, words in the number, subject or name, the reporter's branch, the type,
+    # filed between two dates, and the download.
+    group = serializers.ChoiceField(tuple(GRIEVANCE_GROUPS), required=False)
+    q = serializers.CharField(max_length=100, required=False)
+    branchId = serializers.UUIDField(required=False)
+    category = serializers.RegexField(CATEGORY_CODE, max_length=40, required=False)
+    to = IsoDateField(required=False)
+    format = serializers.ChoiceField(('json', 'csv'), required=False)
+
+    def to_internal_value(self, data):
+        # `from` is a Python keyword: read it here.
+        out = super().to_internal_value(data)
+        if data.get('from'):
+            out['from'] = IsoDateField().to_internal_value(data['from'])
+        return out
 
 
 @extend_schema_serializer(component_name='RelationsNoteIn')
 class NoteIn(serializers.Serializer):
     body = Text(4000)
     shared = serializers.BooleanField(default=False)
+    actionDate = IsoDateField(required=False, allow_null=True)  # Rigo's action date (EV-13)
+
+
+class NoteEditIn(StrictSerializer):
+    """The author changes their note while the grievance is open (EV-13)."""
+    body = Text(4000, required=False)
+    shared = serializers.BooleanField(required=False)
+    actionDate = IsoDateField(required=False, allow_null=True)
+
+
+class ReopenIn(serializers.Serializer):
+    reason = Text(1000)
+
+
+class ArchiveIn(serializers.Serializer):
+    archived = serializers.BooleanField(default=True)
+
+
+class CategoryRowIn(serializers.Serializer):
+    code = serializers.RegexField(CATEGORY_CODE, max_length=40, required=False, allow_null=True)
+    nameEn = Text(80)
+    nameNe = OptionalText(80)
+    active = serializers.BooleanField(default=True)
+
+
+class CategoriesIn(serializers.Serializer):
+    categories = serializers.ListField(child=CategoryRowIn(), min_length=1, max_length=60)
 
 
 class GrievanceUpdateIn(StrictSerializer):
@@ -105,6 +161,7 @@ class GrievanceUpdateIn(StrictSerializer):
     hearingAt = IsoDateTimeField(required=False, allow_null=True)
     hearingPlace = OptionalText(200)
     excludeUserIds = Uuids(max_length=20, required=False)
+    category = serializers.RegexField(CATEGORY_CODE, max_length=40, required=False)  # Rigo's Edit Grievance Type
 
 
 class GrievanceDecisionIn(serializers.Serializer):

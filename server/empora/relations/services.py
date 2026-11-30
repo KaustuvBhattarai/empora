@@ -45,7 +45,8 @@ from empora.core.validation import choice_message, parse_uuid, plain, validate
 from empora.db.models import (
     Announcement, AnnouncementAck, AnnouncementPopupSeen, Branch, Company, Designation, DisciplinaryCase,
     DisciplinaryStage, Employee, EmployeeAssignment, EmployeeEducation, EmployeeEmergencyContact, EmployeeExperience,
-    EmployeeFamily, EmployeeTempAssignment, Grievance, GrievanceCommitteeMember, GrievanceFile, GrievanceNote,
+    EmployeeFamily, EmployeeTempAssignment, Grievance, GrievanceCategory, GrievanceCommitteeMember, GrievanceFile,
+    GrievanceNote,
     IssuedLetter, KyeCampaign, KyeResponse, OrgUnit, ProfileChangeRequest, RegisteredDevice, RelationsReminderSent, StoredFile,
 )
 from empora.notifications.service import notify, user_id_for_employee
@@ -53,10 +54,11 @@ from empora.people import labour
 
 from .filters import AssignmentFilter, CaseFilter, DeviceFilter, GrievanceFilter, apply
 from .serializers import (
-    DEVICE_ACTIONS, KYE_SECTIONS, AppealDecisionIn, AppealIn, AssignmentEndIn, AssignmentIn, AssignmentsQueryIn,
-    CampaignIn, CaseDecisionIn, CaseIn, CaseResponseIn, CasesQueryIn, CommitteeIn, ContractIn, DeviceIn,
-    DevicesQueryIn, DismissIn, EmployeeQueryIn, GrievanceDecisionIn, GrievanceIn, GrievanceQueryIn, GrievanceUpdateIn,
-    KyeResponseIn, LetterLinkIn, MilestonesQueryIn, NoteIn, PolicyIn, ReasonIn, ShowCauseIn, StagesIn,
+    DEVICE_ACTIONS, GRIEVANCE_GROUPS, KYE_SECTIONS, AppealDecisionIn, AppealIn, ArchiveIn, AssignmentEndIn, AssignmentIn,
+    AssignmentsQueryIn, CampaignIn, CaseDecisionIn, CaseIn, CaseResponseIn, CasesQueryIn, CategoriesIn, CommitteeIn,
+    ContractIn, DeviceIn, DevicesQueryIn, DismissIn, EmployeeQueryIn, GrievanceDecisionIn, GrievanceIn, GrievanceQueryIn,
+    GrievanceUpdateIn, KyeResponseIn, LetterLinkIn, MilestonesQueryIn, NoteEditIn, NoteIn, PolicyIn, ReasonIn, ReopenIn,
+    ShowCauseIn, StagesIn,
 )
 
 DAY = timedelta(days=1)
@@ -247,12 +249,17 @@ def save_policy(user: AuthUser, body: dict) -> dict:
 
 # ================================================================ grievances
 
-GRIEVANCE_CATEGORIES = tuple(Grievance.Category.values)
-GRIEVANCE_CATEGORY_LABEL = {
-    'harassment': 'Harassment or bullying', 'discrimination': 'Discrimination', 'safety': 'Health and safety',
-    'pay_benefits': 'Pay and benefits', 'management': 'Treatment by a manager', 'policy': 'Company policy or practice',
-    'other': 'Something else',
-}
+#: How an anonymous reporter shows to the people who handle the grievance, in lists, the case, notes and the download.
+NOT_DISCLOSED = 'Not disclosed'
+#: Rigo's 11 grievance types (docs/rigo-parity EV-13), the list each company starts with: (code, English, Nepali).
+DEFAULT_GRIEVANCE_CATEGORIES = (
+    ('harassment', 'Harassment', 'उत्पीडन'), ('discrimination', 'Discrimination', 'भेदभाव'),
+    ('bullying', 'Bullying', 'धम्की र दुर्व्यवहार'), ('victimisation', 'Victimisation', 'पीडित बनाउने व्यवहार'),
+    ('workload', 'Workload', 'कार्यबोझ'), ('safety', 'Health and safety', 'स्वास्थ्य तथा सुरक्षा'),
+    ('pay_benefits', 'Pay and benefits', 'तलब तथा सुविधा'), ('peer_behaviour', 'Peer behaviour', 'सहकर्मीको व्यवहार'),
+    ('manager_behaviour', 'Manager behaviour', 'प्रबन्धकको व्यवहार'),
+    ('management_behaviour', 'Management behaviour', 'व्यवस्थापनको व्यवहार'), ('other', 'Other', 'अन्य'),
+)
 GRIEVANCE_STATUS_LABEL = {
     'submitted': 'Submitted', 'under_review': 'Under review', 'hearing_scheduled': 'Hearing set', 'decided': 'Decided',
     'appealed': 'Appealed', 'closed': 'Closed', 'withdrawn': 'Withdrawn',
@@ -268,8 +275,92 @@ def committee_members(company_id: str):
     return GrievanceCommitteeMember.objects.for_company(company_id)
 
 
+def active_committee(company_id: str):
+    """The members who handle grievances: an archived member stays on the list and handles none (EV-13)."""
+    return committee_members(company_id).filter(active=True)
+
+
 def is_committee_member(company_id: str, user_id: str) -> bool:
-    return committee_members(company_id).filter(user_id=user_id).exists()
+    return active_committee(company_id).filter(user_id=user_id).exists()
+
+
+def grievance_categories(company_id: str):
+    """The company's grievance types in order, seeded with Rigo's 11 the first time a company needs them."""
+    qs = GrievanceCategory.objects.for_company(company_id)
+    if not qs.exists():
+        GrievanceCategory.objects.bulk_create(
+            [GrievanceCategory(company_id=company_id, code=c, name_en=en, name_ne=ne, sort_order=i)
+             for i, (c, en, ne) in enumerate(DEFAULT_GRIEVANCE_CATEGORIES, 1)], ignore_conflicts=True)
+    return qs.order_by('sort_order', 'name_en')
+
+
+def category_names(company_id: str) -> dict[str, str]:
+    return dict(grievance_categories(company_id).values_list('code', 'name_en'))
+
+
+def _category_in_use(company_id: str, code: str) -> str:
+    if not grievance_categories(company_id).filter(code=code, active=True).exists():
+        raise ValidationError([{'path': 'category', 'message': 'choose one of the grievance types'}])
+    return code
+
+
+def list_categories(user: AuthUser, query: dict | None = None) -> dict:
+    """GET /relations/grievances/categories: the types to choose from (anyone); HR with all=1 sees switched-off ones."""
+    company_id = company_id_of(user)
+    qs = grievance_categories(company_id)
+    if not (is_hr(user) and _q(query).get('all') == '1'):
+        qs = qs.filter(active=True)
+    return {'categories': [{'id': str(c['id']), 'code': c['code'], 'nameEn': c['name_en'], 'nameNe': c['name_ne'],
+                            'active': c['active']}
+                           for c in qs.values('id', 'code', 'name_en', 'name_ne', 'active')]}
+
+
+def _new_code(name: str, taken: set[str]) -> str:
+    import re
+    base = re.sub(r'[^a-z0-9]+', '_', name.lower()).strip('_')[:32] or 'type'
+    if not base[0].isalpha():
+        base = f't_{base}'[:32]
+    code, n = base, 2
+    while code in taken:
+        code, n = f'{base}_{n}', n + 1
+    return code
+
+
+def save_categories(user: AuthUser, body: dict) -> dict:
+    """PUT /relations/grievances/categories (HR): the whole list in its order. A type is renamed or switched off, never
+    removed, so the grievances filed under it keep their type."""
+    _require_hr(user)
+    company_id = company_id_of(user)
+    rows = plain(validate(CategoriesIn, body))['categories']
+    if not any(r['active'] for r in rows):
+        raise BadRequestError('keep at least one grievance type in use')
+    with transaction.atomic():
+        have = {c.code: c for c in grievance_categories(company_id).select_for_update()}
+        taken = set(have)
+        seen = set()
+        for i, r in enumerate(rows, 1):
+            code = r.get('code')
+            if code and code in seen:
+                raise BadRequestError(f'{code} is listed twice')
+            fields = {'name_en': r['nameEn'], 'name_ne': r.get('nameNe') or None, 'active': r['active'], 'sort_order': i}
+            if code and code in have:
+                GrievanceCategory.objects.for_company(company_id).filter(pk=have[code].pk).update(**fields)
+            else:
+                code = code or _new_code(r['nameEn'], taken)
+                if code in taken:
+                    raise BadRequestError(f'{code} is listed twice')
+                GrievanceCategory.objects.create(company_id=company_id, code=code, **fields)
+                taken.add(code)
+            seen.add(code)
+        # Types left out of the list keep their place at the end, switched off.
+        GrievanceCategory.objects.for_company(company_id).exclude(code__in=seen).update(active=False)
+        audit('update', 'grievance_category', actor_id=user.id, after={'categories': [r['nameEn'] for r in rows]})
+    return list_categories(user, {'all': '1'})
+
+
+def _actor(g: dict, user: AuthUser) -> str | None:
+    """Who the audit log names: nobody when the reporter of an anonymous grievance acts on it (EV-13)."""
+    return None if g.get('anonymous') and user.id == g['user_id'] else user.id
 
 
 def _grievance_row(r: dict) -> dict:
@@ -301,7 +392,7 @@ def grievance_handlers(company_id: str, user_id: str, excluded_user_ids: list[st
     complainant."""
     hr = user_ids_with_role(company_id, 'hr')
     active = {str(p['id']) for p in _company_people(company_id)}
-    committee_ids = [i for i in (str(u) for u in committee_members(company_id).values_list('user_id', flat=True)) if i in active]
+    committee_ids = [i for i in (str(u) for u in active_committee(company_id).values_list('user_id', flat=True)) if i in active]
     excluded = {str(x) for x in excluded_user_ids}
     return [i for i in dict.fromkeys([*hr, *committee_ids]) if i != user_id and i not in excluded]
 
@@ -311,8 +402,8 @@ def committee(user: AuthUser) -> dict:
     member = is_committee_member(company_id, user.id)
     if not is_hr(user) and not member:
         return {'members': [], 'isMember': False}
-    members = (committee_members(company_id).order_by('user__name')
-               .values('user_id', 'added_at', name=F('user__name'), email=F('user__email')))
+    members = (committee_members(company_id).order_by('-active', 'user__name')
+               .values('user_id', 'added_at', 'active', 'archived_at', name=F('user__name'), email=F('user__email')))
     return {'members': [{**m, 'user_id': str(m['user_id'])} for m in members], 'isMember': member}
 
 
@@ -324,11 +415,29 @@ def set_committee(user: AuthUser, body: dict) -> dict:
     if any(i not in people for i in ids):
         raise BadRequestError('every member must be an active user in your company')
     with transaction.atomic():
-        committee_members(company_id).exclude(user_id__in=ids).delete()
+        # The list is the active members: one left out is removed; an archived one stays archived unless listed again.
+        active_committee(company_id).exclude(user_id__in=ids).delete()
+        committee_members(company_id).filter(user_id__in=ids, active=False).update(active=True, archived_at=None)
         GrievanceCommitteeMember.objects.bulk_create(
             [GrievanceCommitteeMember(company_id=company_id, user_id=i, added_by_id=user.id) for i in ids], ignore_conflicts=True)
         audit('update', 'grievance_committee_member', actor_id=user.id, after={'userIds': ids})
     return {'ok': True, 'members': len(ids)}
+
+
+def archive_committee_member(user: AuthUser, user_id: str, body: dict) -> dict:
+    """POST /relations/grievances/committee/<userId>/archive (HR) {archived}: an archived member stays on the list for
+    the record, is told of no new grievance and handles none; restoring brings them back (EV-13)."""
+    _require_hr(user)
+    company_id = company_id_of(user)
+    user_id = parse_uuid(user_id)
+    archived = validate(ArchiveIn, body)['archived']
+    with transaction.atomic():
+        n = committee_members(company_id).filter(user_id=user_id).update(
+            active=not archived, archived_at=Now() if archived else None)
+        if not n:
+            raise NotFoundError('committee member not found')
+        audit('archive' if archived else 'restore', 'grievance_committee_member', actor_id=user.id, row_id=user_id)
+    return {'ok': True}
 
 
 def company_users(user: AuthUser) -> list[dict]:
@@ -348,7 +457,7 @@ def handlers_for_filing(user: AuthUser) -> dict:
     if not user.employee_id:
         raise _not_linked()
     ids = set(grievance_handlers(company_id, user.id, []))
-    committee_ids = {str(u) for u in committee_members(company_id).values_list('user_id', flat=True)}
+    committee_ids = {str(u) for u in active_committee(company_id).values_list('user_id', flat=True)}
     people = [{'id': str(p['id']), 'name': p['name'], 'committee': str(p['id']) in committee_ids}
               for p in _company_people(company_id) if str(p['id']) in ids]
     people.sort(key=lambda p: collate_key(p['name']))
@@ -378,11 +487,21 @@ def file_grievance(user: AuthUser, body: dict) -> dict:
         raise _not_linked()
     b = plain(validate(GrievanceIn, body))
     b['excludeUserIds'] = _exclusions(company_id, user, b['excludeUserIds'])
+    _category_in_use(company_id, b['category'])
+    if b.get('incidentDate') and b['incidentDate'] > npt_today().isoformat():
+        raise BadRequestError('the incident date cannot be in the future')
+    anonymous = b['anonymous']
+    if anonymous and b['fileIds']:
+        # A stored file records who added it, so an attachment would name the reporter.
+        raise BadRequestError('an anonymous report cannot carry attachments; describe the evidence instead')
     with transaction.atomic():
         id_ = new_id()
         number = next_number(Grievance, company_id)
+        # An anonymous report links no employee: the filing account stays for the reporter's own view and notices.
         Grievance.objects.create(
-            id=id_, company_id=company_id, number=number, employee_id=user.employee_id, user_id=user.id, category=b['category'],
+            id=id_, company_id=company_id, number=number, employee_id=None if anonymous else user.employee_id,
+            user_id=user.id, category=b['category'], anonymous=anonymous, incident_date=b.get('incidentDate'),
+            repeated=b['repeated'],
             subject_enc=enc_text(b['subject'], grievance_aad(company_id, id_, 'subject')),
             description_enc=enc_text(b['description'], grievance_aad(company_id, id_, 'description')),
             concerns_enc=enc_text(b['concerns'], grievance_aad(company_id, id_, 'concerns')) if b.get('concerns') else None,
@@ -391,7 +510,8 @@ def file_grievance(user: AuthUser, body: dict) -> dict:
             attach_file(company_id=company_id, file_id=file_id, user_id=user.id, purpose='grievance_attachment',
                         attached_to=f'grievance:{id_}')
             GrievanceFile.objects.create(grievance_id=id_, file_id=file_id)
-        audit('create', 'grievance', actor_id=user.id, row_id=id_, after={'number': number, 'category': b['category']})
+        audit('create', 'grievance', actor_id=None if anonymous else user.id, row_id=id_,
+              after={'number': number, 'category': b['category'], **({'anonymous': True} if anonymous else {})})
         # The notice says only that a grievance arrived: no names, no subject. People the complainant names (e.g. the
         # person the complaint is about) never see it, not even the arrival notice.
         for uid in grievance_handlers(company_id, user.id, b['excludeUserIds']):
@@ -401,14 +521,18 @@ def file_grievance(user: AuthUser, body: dict) -> dict:
     return {'id': id_, 'number': number}
 
 
-def grievance_view(g: dict, role: str) -> dict:
+def grievance_view(g: dict, role: str, names: dict | None = None) -> dict:
     def d(field: str, col: str):
         return dec_text(g.get(col), grievance_aad(g['company_id'], g['id'], field))
+    hidden = g.get('anonymous') and role != 'complainant'
     return {
         'id': g['id'], 'number': g['number'], 'category': g['category'], 'status': g['status'],
+        'categoryName': (names or {}).get(g['category'], g['category']),
+        'anonymous': bool(g.get('anonymous')), 'incidentDate': g.get('incident_date'), 'repeated': bool(g.get('repeated')),
         'subject': d('subject', 'subject_enc'), 'description': d('description', 'description_enc'),
-        'concerns': d('concerns', 'concerns_enc'), 'employeeId': g['employee_id'], 'employeeName': g.get('employee_name'),
-        'empCode': g.get('emp_code'), 'hearingAt': g['hearing_at'], 'hearingPlace': g['hearing_place'], 'outcome': g['outcome'],
+        'concerns': d('concerns', 'concerns_enc'), 'employeeId': None if hidden else g['employee_id'],
+        'employeeName': NOT_DISCLOSED if hidden else g.get('employee_name'), 'empCode': None if hidden else g.get('emp_code'),
+        'branch': None if hidden else g.get('branch_name'), 'hearingAt': g['hearing_at'], 'hearingPlace': g['hearing_place'], 'outcome': g['outcome'],
         'findings': d('findings', 'findings_enc'), 'decidedAt': g['decided_at'],
         'appealReason': d('appeal_reason', 'appeal_reason_enc'), 'appealedAt': g['appealed_at'],
         'appealOutcome': g['appeal_outcome'], 'appealNote': d('appeal_note', 'appeal_note_enc'),
@@ -422,10 +546,20 @@ _GRIEVANCE_FIELDS = tuple(f.attname if f.attname in ('company_id', 'employee_id'
 _LIST_HIDDEN = ('description_enc', 'concerns_enc', 'findings_enc', 'appeal_reason_enc', 'appeal_note_enc')
 
 
+def _reporter_branch(company_id: str, field: str):
+    """The branch (id or name) the reporter works in, or last worked in: a subquery on the grievance row."""
+    from empora.employees.service import current_or_latest_placement
+    placed = current_or_latest_placement(npt_today()).values(field)[:1]
+    return Subquery(Employee.objects.for_company(company_id).filter(pk=OuterRef('employee_id'))
+                    .annotate(b=Subquery(placed)).values('b')[:1])
+
+
 def grievances(company_id: str, fields: tuple = _GRIEVANCE_FIELDS):
-    """The company's grievances with the complainant's name and code next to each row (dicts)."""
+    """The company's grievances with the complainant's name, code and branch next to each row (dicts); an anonymous
+    one has none."""
     return Grievance.objects.for_company(company_id).values(
-        *fields, employee_name=F('employee__name_en'), emp_code=F('employee__emp_code'))
+        *fields, employee_name=F('employee__name_en'), emp_code=F('employee__emp_code'),
+        branch_name=_reporter_branch(company_id, 'branch__name_en'))
 
 
 def load_grievance(user: AuthUser, id_: str, lock: bool = False) -> tuple[dict, str]:
@@ -440,27 +574,82 @@ def load_grievance(user: AuthUser, id_: str, lock: bool = False) -> tuple[dict, 
     return g, role
 
 
-def list_grievances(user: AuthUser, query: dict | None = None) -> dict:
+def _handled(user: AuthUser, q: dict):
+    """The grievances the user handles with the list's filters, Rigo's tab aside (EV-13)."""
+    from django.db.models.functions import TruncDate
     company_id = company_id_of(user)
-    q = validate(GrievanceQueryIn, _q(query))
-    if q['scope'] == 'mine':
-        rs = grievances(company_id).filter(user_id=user.id).order_by('-created_at')
-        return {'grievances': [grievance_view(_grievance_row(g), 'complainant') for g in rs]}
-    member = is_committee_member(company_id, user.id)
-    if not is_hr(user) and not member:
+    if not is_hr(user) and not is_committee_member(company_id, user.id):
         raise ForbiddenError('only HR and the grievance committee handle grievances')
     listed = tuple(f for f in _GRIEVANCE_FIELDS if f not in _LIST_HIDDEN)
     rs = grievances(company_id, listed).exclude(user_id=user.id).exclude(excluded_user_ids__contains=[user.id])
-    rs = apply(GrievanceFilter, {'status': q.get('status')}, rs).order_by(_flag(Q(status__in=DONE_GRIEVANCE)), '-created_at')[:500]
+    rs = apply(GrievanceFilter, {'status': q.get('status')}, rs)
+    if q.get('category'):
+        rs = rs.filter(category=q['category'])
+    if q.get('branchId'):
+        rs = rs.annotate(p_branch=_reporter_branch(company_id, 'branch_id')).filter(p_branch=q['branchId'])
+    if q.get('from') or q.get('to'):
+        rs = rs.annotate(filed_on=TruncDate('created_at', tzinfo=NPT))
+        if q.get('from'):
+            rs = rs.filter(filed_on__gte=q['from'])
+        if q.get('to'):
+            rs = rs.filter(filed_on__lte=q['to'])
+    return rs
+
+
+def _handled_rows(user: AuthUser, q: dict) -> list[dict]:
+    """The handlers' list as views, newest first, with the words looked for in the number, subject and reporter."""
+    company_id = company_id_of(user)
+    rs = _handled(user, q)
+    if q.get('group'):
+        rs = rs.filter(status__in=GRIEVANCE_GROUPS[q['group']])
+    rs = rs.order_by(_flag(Q(status__in=DONE_GRIEVANCE)), '-created_at')[:500]
     role = 'hr' if is_hr(user) else 'committee'
+    names = category_names(company_id)
+    words = (q.get('q') or '').strip().lower()
     # Lists show the subject only; the full text opens (and is audited) per case.
     out = []
     for g in rs:
         g = _grievance_row(g)
         for col in _LIST_HIDDEN:
             g[col] = None
-        out.append(grievance_view(g, role))
-    return {'grievances': out}
+        v = grievance_view(g, role, names)
+        if words and words not in ' '.join(str(x or '') for x in (
+                f"g-{v['number']}", v['subject'], v['employeeName'], v['empCode'])).lower():
+            continue
+        out.append(v)
+    return out
+
+
+def list_grievances(user: AuthUser, query: dict | None = None) -> dict:
+    company_id = company_id_of(user)
+    q = validate(GrievanceQueryIn, _q(query))
+    if q['scope'] == 'mine':
+        names = category_names(company_id)
+        rs = grievances(company_id).filter(user_id=user.id).order_by('-created_at')
+        return {'grievances': [grievance_view(_grievance_row(g), 'complainant', names) for g in rs]}
+    rows = _handled_rows(user, q)
+    by_status = dict(_handled(user, q).order_by().values_list('status').annotate(n=Count('id')))
+    counts = {k: sum(by_status.get(s, 0) for s in v) for k, v in GRIEVANCE_GROUPS.items()}
+    return {'grievances': rows, 'counts': counts}
+
+
+GRIEVANCE_COLUMNS = [{'key': k, 'header': h} for k, h in (
+    ('number', 'Number'), ('filedOn', 'Filed on'), ('reporter', 'Reported by'), ('empCode', 'Employee code'),
+    ('branch', 'Branch'), ('type', 'Grievance type'), ('subject', 'Subject'), ('incidentDate', 'Incident date'),
+    ('repeated', 'Incident repeated?'), ('status', 'Status'), ('outcome', 'Outcome'))]
+
+
+def grievances_csv(user: AuthUser, query: dict | None = None) -> list[dict]:
+    """Rigo's Download (EV-13): the handlers' list with its filters; an anonymous reporter is "Not disclosed"."""
+    q = validate(GrievanceQueryIn, _q(query))
+    rows = _handled_rows(user, q)
+    audit('export', 'grievance', actor_id=user.id, after={'group': q.get('group'), 'rows': len(rows)})
+    return [{'number': f"G-{r['number']}", 'filedOn': bs_label(r['createdAt'].astimezone(NPT).date().isoformat()),
+             'reporter': r['employeeName'], 'empCode': r['empCode'], 'branch': r['branch'], 'type': r['categoryName'],
+             'subject': r['subject'],
+             'incidentDate': bs_label(str(r['incidentDate'])) if r['incidentDate'] else '',
+             'repeated': 'Yes' if r['repeated'] else 'No', 'status': GRIEVANCE_STATUS_LABEL.get(r['status'], r['status']),
+             'outcome': OUTCOME_LABEL.get(r['outcome'], '') if r['outcome'] else ''} for r in rows]
 
 
 def grievance_detail(user: AuthUser, id_: str) -> dict:
@@ -468,8 +657,8 @@ def grievance_detail(user: AuthUser, id_: str) -> dict:
     notes = GrievanceNote.objects.filter(grievance_id=g['id'])
     if role == 'complainant':
         notes = notes.filter(shared=True)
-    notes = notes.order_by('created_at', 'id').values('id', 'author_id', 'shared', 'body_enc', 'created_at',
-                                                       author_name=F('author__name'))
+    notes = notes.order_by('created_at', 'id').values('id', 'author_id', 'shared', 'body_enc', 'created_at', 'action_date',
+                                                       'edited_at', author_name=F('author__name'))
     files = (StoredFile.objects.for_company(g['company_id'])
              .filter(grievance_files__grievance_id=g['id'], deleted_at__isnull=True).values('id', 'filename', 'mime', 'bytes'))
     if role != 'complainant':
@@ -477,13 +666,20 @@ def grievance_detail(user: AuthUser, id_: str) -> dict:
     p = relations_policy(g['company_id'])
     appeal_until = g['decided_at'] + timedelta(days=p['appealDays']) if g['decided_at'] else None
     out_notes = []
+    editable = g['status'] in NOTE_EDITABLE
     for n in notes:
         nid, author = str(n['id']), str(n['author_id'])
-        out_notes.append({'id': nid, 'authorName': 'You' if author == g['user_id'] else n['author_name'], 'mine': author == user.id,
-                          'fromComplainant': author == g['user_id'], 'shared': n['shared'],
-                          'body': dec_text(n['body_enc'], grievance_note_aad(g['id'], nid)), 'createdAt': n['created_at']})
+        by_reporter = author == g['user_id']
+        # The reporter's notes read 'You' (the page shows 'Employee' to handlers); an anonymous reporter is not named.
+        name = NOT_DISCLOSED if by_reporter and g['anonymous'] and role != 'complainant' else 'You' if by_reporter else n['author_name']
+        out_notes.append({'id': nid, 'authorName': name, 'mine': author == user.id,
+                          'fromComplainant': by_reporter, 'shared': n['shared'],
+                          'body': dec_text(n['body_enc'], grievance_note_aad(g['id'], nid)), 'createdAt': n['created_at'],
+                          'actionDate': n['action_date'], 'editedAt': n['edited_at'],
+                          'canEdit': editable and author == user.id})
     return {
-        'grievance': grievance_view(g, role), 'notes': out_notes,
+        'grievance': grievance_view(g, role, category_names(g['company_id'])), 'notes': out_notes,
+        'canReopen': role in ('hr', 'committee') and g['status'] in REOPENABLE,
         'files': [{**f, 'id': str(f['id'])} for f in files],
         'canAppeal': role == 'complainant' and g['status'] == GStatus.DECIDED and not g['appealed_at'] and bool(appeal_until)
         and appeal_until > _now(),
@@ -517,6 +713,7 @@ def add_note(user: AuthUser, id_: str, body: dict) -> dict:
         shared = True if role == 'complainant' else b['shared']
         note_id = new_id()
         GrievanceNote.objects.create(id=note_id, grievance_id=g['id'], author_id=user.id, shared=shared,
+                                     action_date=b.get('actionDate'),
                                      body_enc=enc_text(b['body'], grievance_note_aad(g['id'], note_id)))
         _touch(g)
         if role == 'complainant':
@@ -528,14 +725,103 @@ def add_note(user: AuthUser, id_: str, body: dict) -> dict:
             notify(company_id=g['company_id'], user_id=g['user_id'], employee_id=g['employee_id'], template='relations.grievance.note',
                    title=f"Your grievance G-{g['number']}: new message", body='The grievance committee sent you a message.',
                    payload={'grievanceId': g['id']})
-        audit('note', 'grievance', actor_id=user.id, row_id=g['id'], after={'shared': shared})
+        audit('note', 'grievance', actor_id=_actor(g, user), row_id=g['id'], after={'shared': shared})
     return {'id': note_id}
+
+
+#: While a grievance is open (Rigo's New issue and Pending review), an author may change or remove their note.
+NOTE_EDITABLE = (GStatus.SUBMITTED, GStatus.UNDER_REVIEW, GStatus.HEARING_SCHEDULED, GStatus.APPEALED)
+
+
+def _own_note(user: AuthUser, id_: str, note_id: str) -> tuple[dict, str, GrievanceNote]:
+    g, role = load_grievance(user, parse_uuid(id_), lock=True)
+    if g['status'] not in NOTE_EDITABLE:
+        raise ConflictError('notes can be changed only while the grievance is open')
+    note = GrievanceNote.objects.for_company(g['company_id']).filter(pk=parse_uuid(note_id), grievance_id=g['id']).first()
+    if not note:
+        raise NotFoundError('note not found')
+    if str(note.author_id) != user.id:
+        raise ForbiddenError('only the person who wrote a note can change it')
+    return g, role, note
+
+
+def edit_note(user: AuthUser, id_: str, note_id: str, body: dict) -> dict:
+    """PATCH /relations/grievances/<id>/notes/<noteId>: the author changes the text, the action date or (a handler)
+    whether the employee sees it. A note newly shared tells the employee."""
+    b = validate(NoteEditIn, body)
+    with transaction.atomic():
+        g, role, note = _own_note(user, id_, note_id)
+        fields: dict = {'edited_at': Now()}
+        if 'body' in b:
+            fields['body_enc'] = enc_text(b['body'], grievance_note_aad(g['id'], str(note.id)))
+        if 'actionDate' in b:
+            fields['action_date'] = b['actionDate']
+        newly_shared = role != 'complainant' and b.get('shared') is True and not note.shared
+        if role != 'complainant' and 'shared' in b:
+            fields['shared'] = b['shared']
+        GrievanceNote.objects.for_company(g['company_id']).filter(pk=note.id).update(**fields)
+        _touch(g)
+        audit('note_edit', 'grievance', actor_id=_actor(g, user), row_id=g['id'], after={'noteId': str(note.id)})
+        if newly_shared:
+            notify(company_id=g['company_id'], user_id=g['user_id'], employee_id=g['employee_id'], template='relations.grievance.note',
+                   title=f"Your grievance G-{g['number']}: new message", body='The grievance committee sent you a message.',
+                   payload={'grievanceId': g['id']})
+    return {'ok': True}
+
+
+def delete_note(user: AuthUser, id_: str, note_id: str) -> dict:
+    """DELETE /relations/grievances/<id>/notes/<noteId>: the author removes their note while the case is open."""
+    with transaction.atomic():
+        g, _role, note = _own_note(user, id_, note_id)
+        GrievanceNote.objects.for_company(g['company_id']).filter(pk=note.id).delete()
+        _touch(g)
+        audit('note_delete', 'grievance', actor_id=_actor(g, user), row_id=g['id'], after={'noteId': str(note.id)})
+    return {'ok': True}
+
+
+#: Rigo's Revert to Unresolved: a decided or closed grievance goes back to review.
+REOPENABLE = (GStatus.DECIDED, GStatus.CLOSED)
+
+
+def reopen_grievance(user: AuthUser, id_: str, body: dict) -> dict:
+    """POST /relations/grievances/<id>/reopen {reason} (HR or the committee): back to under review, the decision
+    cleared so it can be decided again. The earlier decision stays in a note for the handlers; the reason goes to the
+    employee as a message, and they are told."""
+    id_ = parse_uuid(id_)
+    reason = validate(ReopenIn, body)['reason']
+    with transaction.atomic():
+        g, role = load_grievance(user, id_, lock=True)
+        if role not in ('hr', 'committee'):
+            raise ForbiddenError('HR or the grievance committee reopens a grievance')
+        if g['status'] not in REOPENABLE:
+            raise ConflictError('only a decided or closed grievance can be reopened')
+        today = npt_today()
+        if g['outcome']:
+            findings = dec_text(g.get('findings_enc'), grievance_aad(g['company_id'], g['id'], 'findings'))
+            earlier = f"Earlier decision: {OUTCOME_LABEL.get(g['outcome'], g['outcome'])}." + (f' {findings}' if findings else '')
+            nid = new_id()
+            GrievanceNote.objects.create(id=nid, grievance_id=g['id'], author_id=user.id, shared=False, action_date=today,
+                                         body_enc=enc_text(earlier[:4000], grievance_note_aad(g['id'], nid)))
+        nid = new_id()
+        GrievanceNote.objects.create(id=nid, grievance_id=g['id'], author_id=user.id, shared=True, action_date=today,
+                                     body_enc=enc_text(f'Reopened: {reason}', grievance_note_aad(g['id'], nid)))
+        _touch(g, status=GStatus.UNDER_REVIEW, outcome=None, findings_enc=None, decided_by_id=None, decided_at=None,
+               appealed_at=None, appeal_reason_enc=None, appeal_outcome=None, appeal_note_enc=None,
+               appeal_decided_by_id=None, appeal_decided_at=None)
+        audit('reopen', 'grievance', actor_id=user.id, row_id=g['id'],
+              before={'status': g['status'], 'outcome': g['outcome']}, after={'status': GStatus.UNDER_REVIEW})
+        notify(company_id=g['company_id'], user_id=g['user_id'], employee_id=g['employee_id'], template='relations.grievance.reopened',
+               title=f"Your grievance G-{g['number']} was reopened", body='The grievance committee is reviewing it again.',
+               payload={'grievanceId': g['id']})
+    return {'ok': True}
 
 
 def update_grievance(user: AuthUser, id_: str, body: dict) -> dict:
     """Committee or HR: acknowledge, schedule a hearing, or exclude someone with a conflict of interest (HR only)."""
     id_ = parse_uuid(id_)
     b = plain(validate(GrievanceUpdateIn, body))
+    if 'category' in b:
+        _category_in_use(company_id_of(user), b['category'])
     excluding = 'excludeUserIds' in b
     exclude = b.get('excludeUserIds')
     with transaction.atomic():
@@ -575,13 +861,18 @@ def update_grievance(user: AuthUser, id_: str, body: dict) -> dict:
             fields['hearing_place'] = place
         if excluding:
             fields['excluded_user_ids'] = exclude
+        if 'category' in b:
+            fields['category'] = b['category']
         _touch(g, **fields)
         after = {'status': status}
+        if 'category' in b:
+            after['category'] = b['category']
         if 'hearingAt' in b:
             after['hearingAt'] = hearing_at
         if excluding:
             after['excluded'] = exclude
-        audit('update', 'grievance', actor_id=user.id, row_id=g['id'], before={'status': g['status']}, after=after)
+        before = {'status': g['status'], **({'category': g['category']} if 'category' in b else {})}
+        audit('update', 'grievance', actor_id=user.id, row_id=g['id'], before=before, after=after)
         if hearing_at:
             notify(company_id=g['company_id'], user_id=g['user_id'], employee_id=g['employee_id'], template='relations.grievance.hearing',
                    title=f"Hearing set for your grievance G-{g['number']}",
@@ -630,7 +921,7 @@ def appeal_grievance(user: AuthUser, id_: str, body: dict) -> dict:
             raise ConflictError(f"the {p['appealDays']}-day appeal window has passed")
         _touch(g, status=GStatus.APPEALED, appealed_at=Now(),
                appeal_reason_enc=enc_text(b['reason'], grievance_aad(g['company_id'], g['id'], 'appeal_reason')))
-        audit('appeal', 'grievance', actor_id=user.id, row_id=g['id'])
+        audit('appeal', 'grievance', actor_id=_actor(g, user), row_id=g['id'])
         # Appeals are heard by HR, not by the committee that decided.
         for uid in user_ids_with_role(g['company_id'], 'hr'):
             if uid == g['user_id'] or uid in g['excluded_user_ids']:
@@ -679,7 +970,7 @@ def withdraw_grievance(user: AuthUser, id_: str) -> dict:
         if g['status'] not in OPEN_GRIEVANCE:
             raise ConflictError(f"this grievance is {g['status']}")
         _touch(g, status=GStatus.WITHDRAWN)
-        audit('withdraw', 'grievance', actor_id=user.id, row_id=g['id'])
+        audit('withdraw', 'grievance', actor_id=_actor(g, user), row_id=g['id'])
         for uid in grievance_handlers(g['company_id'], g['user_id'], g['excluded_user_ids']):
             notify(company_id=g['company_id'], user_id=uid, template='relations.grievance.withdrawn',
                    title=f"Grievance G-{g['number']} withdrawn", body='The employee withdrew the grievance.',
@@ -696,7 +987,7 @@ def close_grievance(user: AuthUser, id_: str) -> dict:
         if g['status'] != GStatus.DECIDED:
             raise ConflictError('only a decided grievance can be closed')
         _touch(g, status=GStatus.CLOSED)
-        audit('close', 'grievance', actor_id=user.id, row_id=g['id'])
+        audit('close', 'grievance', actor_id=_actor(g, user), row_id=g['id'])
     return {'ok': True}
 
 

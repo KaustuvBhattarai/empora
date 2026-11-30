@@ -53,7 +53,7 @@ def _committee(w):
 
 
 def _file(w, **kw):
-    body = {'category': 'management', 'subject': 'Unfair shift allocation', 'description': 'My manager keeps giving me night shifts',
+    body = {'category': 'management_behaviour', 'subject': 'Unfair shift allocation', 'description': 'My manager keeps giving me night shifts',
             'concerns': 'Ram', **kw}
     r = Api(w.sita).post('/grievances', body)
     assert r.status_code == 201, r.content
@@ -102,7 +102,7 @@ def test_hr_names_the_committee_only_hr_can_change_it(world):
     assert r.status_code == 200 and r.json() == {'ok': True, 'members': 1}
     m = Api(w.member).get('/grievances/committee').json()
     assert m['isMember'] is True and [x['user_id'] for x in m['members']] == [w.member.id]
-    assert set(m['members'][0]) == {'user_id', 'name', 'email', 'added_at'}
+    assert set(m['members'][0]) == {'user_id', 'name', 'email', 'added_at', 'active', 'archived_at'}
     assert Api(w.outsider).get('/grievances/committee').json() == {'members': [], 'isMember': False}
     # Another company's user is not a person of this company.
     other = Api(w.hr).put('/grievances/committee', {'userIds': [w.other_hr.id]})
@@ -134,7 +134,7 @@ def test_an_employee_files_a_confidential_grievance_and_only_handlers_see_it(wor
     m = Api(w.member).get(f'/grievances/{gid}')
     assert m.status_code == 200
     body = m.json()
-    assert set(body) == {'grievance', 'notes', 'files', 'canAppeal', 'appealUntil'}
+    assert set(body) == {'grievance', 'notes', 'files', 'canAppeal', 'appealUntil', 'canReopen'}
     assert 'night shifts' in body['grievance']['description'] and body['grievance']['role'] == 'committee'
     assert body['grievance']['employeeName'] == 'Sita Sharma' and body['grievance']['empCode'] == 'E001'
     lst = Api(w.member).get('/grievances', scope='handle').json()['grievances']

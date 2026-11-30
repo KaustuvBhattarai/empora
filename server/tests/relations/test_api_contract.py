@@ -21,6 +21,8 @@ GRIEVANCE_KEYS = {
     'id', 'number', 'category', 'status', 'subject', 'description', 'concerns', 'employeeId', 'employeeName', 'empCode',
     'hearingAt', 'hearingPlace', 'outcome', 'findings', 'decidedAt', 'appealReason', 'appealedAt', 'appealOutcome',
     'appealNote', 'appealDecidedAt', 'createdAt', 'updatedAt', 'role', 'excludedUserIds',
+    # Grievance parity (EV-13).
+    'categoryName', 'anonymous', 'incidentDate', 'repeated', 'branch',
 }
 CASE_KEYS = {
     'id', 'number', 'employeeId', 'employeeName', 'empCode', 'category', 'incidentDate', 'incident', 'status', 'showCause',
@@ -50,7 +52,7 @@ def test_grievance_shapes_and_the_react_hearing_body(world):
     _committee(w)
     f = upload(w.sita, {'purpose': 'grievance_attachment', 'filename': 'note.pdf', 'dataUrl': PDF_DATA_URL})
     # MyGrievancesPage: concerns '' becomes null, no excludeUserIds.
-    filed = Api(w.sita).post('/grievances', {'category': 'management', 'subject': 'Shifts', 'description': 'Night shifts',
+    filed = Api(w.sita).post('/grievances', {'category': 'management_behaviour', 'subject': 'Shifts', 'description': 'Night shifts',
                                              'concerns': None, 'fileIds': [f['id']]})
     assert filed.status_code == 201 and isinstance(filed.json()['number'], int)
     gid = filed.json()['id']
@@ -65,13 +67,14 @@ def test_grievance_shapes_and_the_react_hearing_body(world):
     handle = Api(w.member).get('/grievances', scope='handle').json()['grievances']
     assert set(handle[0]) == GRIEVANCE_KEYS and handle[0]['role'] == 'committee' and handle[0]['description'] is None
     assert handle[0]['subject'] == 'Shifts' and handle[0]['excludedUserIds'] == []
-    assert Api(w.hr).get('/grievances', scope='handle', status='decided').json() == {'grievances': []}
+    assert Api(w.hr).get('/grievances', scope='handle', status='decided').json() == {
+        'grievances': [], 'counts': {'new': 0, 'pending': 0, 'resolved': 0}}
 
     # GrievanceThread: hearingAt with the Nepal offset, hearingPlace null.
     up = Api(w.member).patch(f'/grievances/{gid}', {'hearingAt': '2099-01-05T10:30:00+05:45', 'hearingPlace': None})
     assert up.status_code == 200 and up.json() == {'ok': True}
     d = Api(w.hr).get(f'/grievances/{gid}').json()
-    assert set(d) == {'grievance', 'notes', 'files', 'canAppeal', 'appealUntil'}
+    assert set(d) == {'grievance', 'notes', 'files', 'canAppeal', 'appealUntil', 'canReopen'}
     g = d['grievance']
     assert set(g) == GRIEVANCE_KEYS and g['role'] == 'hr' and g['status'] == 'hearing_scheduled'
     assert g['hearingAt'] == '2099-01-05T04:45:00.000Z' and g['hearingPlace'] is None
@@ -87,7 +90,8 @@ def test_grievance_shapes_and_the_react_hearing_body(world):
     assert Api(w.member).post(f'/grievances/{gid}/notes', {'body': 'Check the roster', 'shared': False}).status_code == 201
     assert Api(w.sita).post(f'/grievances/{gid}/notes', {'body': 'Any news?', 'shared': False}).status_code == 201
     notes = Api(w.member).get(f'/grievances/{gid}').json()['notes']
-    assert [set(n) for n in notes] == [{'id', 'authorName', 'mine', 'fromComplainant', 'shared', 'body', 'createdAt'}] * 2
+    assert [set(n) for n in notes] == [{'id', 'authorName', 'mine', 'fromComplainant', 'shared', 'body', 'createdAt',
+                                        'actionDate', 'editedAt', 'canEdit'}] * 2
     assert [(n['mine'], n['fromComplainant'], n['shared'], n['authorName']) for n in notes] == [
         (True, False, False, notes[0]['authorName']), (False, True, True, 'You')]
     _ts(notes[0]['createdAt'])
@@ -122,7 +126,7 @@ def test_committee_and_withdraw_with_no_body(world):
     w = world
     _committee(w)
     c = Api(w.hr).get('/grievances/committee').json()
-    assert c['isMember'] is False and set(c['members'][0]) == {'user_id', 'name', 'email', 'added_at'}
+    assert c['isMember'] is False and set(c['members'][0]) == {'user_id', 'name', 'email', 'added_at', 'active', 'archived_at'}
     _ts(c['members'][0]['added_at'])
     gid = _file(w)['id']
     # relations.withdraw(id) and close(id) post with no body at all.

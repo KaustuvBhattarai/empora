@@ -95,15 +95,6 @@ class Grievance(models.Model):
         DECISION_UPHELD = 'decision_upheld', 'Decision upheld'
         DECISION_CHANGED = 'decision_changed', 'Decision changed'
 
-    class Category(models.TextChoices):
-        HARASSMENT = 'harassment', 'Harassment'
-        DISCRIMINATION = 'discrimination', 'Discrimination'
-        SAFETY = 'safety', 'Safety'
-        PAY_BENEFITS = 'pay_benefits', 'Pay benefits'
-        MANAGEMENT = 'management', 'Management'
-        POLICY = 'policy', 'Policy'
-        OTHER = 'other', 'Other'
-
     class Outcome(models.TextChoices):
         UPHELD = 'upheld', 'Upheld'
         PARTLY_UPHELD = 'partly_upheld', 'Partly upheld'
@@ -121,9 +112,14 @@ class Grievance(models.Model):
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='grievances')
     number = models.IntegerField()
-    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='grievances')
+    # Empty for an anonymous grievance (docs/rigo-parity EV-13): the filing account (user) is then kept for the
+    # reporter's own view and notifications only, never shown to the people who handle it.
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='grievances', blank=True, null=True)
     user = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='grievances')
-    category = models.TextField(choices=Category)
+    category = models.TextField()  # a code of the company's GrievanceCategory list
+    anonymous = models.BooleanField(db_default=False)
+    incident_date = models.DateField(blank=True, null=True)
+    repeated = models.BooleanField(db_default=False)
     subject_enc = models.BinaryField()
     description_enc = models.BinaryField()
     concerns_enc = models.BinaryField(blank=True, null=True)
@@ -155,12 +151,38 @@ class Grievance(models.Model):
         return str(self.number)
 
 
+class GrievanceCategory(models.Model):
+    """A company's grievance types, with English and Nepali names (docs/rigo-parity EV-13; seeded with Rigo's 11).
+    A type in use is switched off, never removed."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='grievance_categories')
+    code = models.TextField()
+    name_en = models.TextField()
+    name_ne = models.TextField(blank=True, null=True)
+    active = models.BooleanField(db_default=True)
+    sort_order = models.SmallIntegerField(db_default=0)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'grievance_category'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return self.name_en
+
+
 class GrievanceCommitteeMember(models.Model):
     pk = models.CompositePrimaryKey('company_id', 'user_id')
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='grievance_committee_members')
     user = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='grievance_committee_members')
     added_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='grievance_committee_members_as_added_by', db_column='added_by', blank=True, null=True)
     added_at = models.DateTimeField(db_default=Now())
+    # An archived member stays on the list for the record and handles no grievances (docs/rigo-parity EV-13).
+    active = models.BooleanField(db_default=True)
+    archived_at = models.DateTimeField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -193,6 +215,8 @@ class GrievanceNote(models.Model):
     author = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='grievance_notes_as_author')
     shared = models.BooleanField(db_default=False)
     body_enc = models.BinaryField()
+    action_date = models.DateField(blank=True, null=True)  # the action log's date (Rigo)
+    edited_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
 
     company_scope = 'grievance__company'     # the grievance's company, not the author's home (SEC-C-01)

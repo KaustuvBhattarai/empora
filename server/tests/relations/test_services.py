@@ -24,7 +24,7 @@ def status_of(fn, *a, **kw) -> int:
 
 
 def file_one(w, **kw):
-    body = {'category': 'management', 'subject': 'Unfair shift allocation', 'description': 'My manager keeps giving me night shifts',
+    body = {'category': 'management_behaviour', 'subject': 'Unfair shift allocation', 'description': 'My manager keeps giving me night shifts',
             'concerns': 'Ram', **kw}
     return S.file_grievance(w.sita, body)
 
@@ -226,7 +226,7 @@ def test_grievances_validate_input(world):
 def test_people_the_complainant_names_never_get_the_arrival_notice(world):
     w = world
     with_committee(w)
-    S.file_grievance(w.sita, {'category': 'management', 'subject': 's', 'description': 'd', 'excludeUserIds': [w.member.id]})
+    S.file_grievance(w.sita, {'category': 'management_behaviour', 'subject': 's', 'description': 'd', 'excludeUserIds': [w.member.id]})
     got = {str(r['user_id']) for r in rows("SELECT user_id FROM notification_outbox WHERE template = 'relations.grievance.new'")}
     assert w.member.id not in got and w.hr.id in got and w.sita.id not in got
 

@@ -1,14 +1,5 @@
 import { del, download, get, patch, post, put, qs } from './client';
 
-export const GRIEVANCE_CATEGORY_LABEL = {
-  harassment: 'Harassment or bullying',
-  discrimination: 'Discrimination',
-  safety: 'Health and safety',
-  pay_benefits: 'Pay and benefits',
-  management: 'Treatment by a manager',
-  policy: 'Company policy or practice',
-  other: 'Something else',
-};
 export const GRIEVANCE_STATUS_LABEL = {
   submitted: 'Submitted',
   under_review: 'Under review',
@@ -57,9 +48,20 @@ export const relations = {
   setCommittee: (userIds) => put('/relations/grievances/committee', { userIds }),
   fileGrievance: (b) => post('/relations/grievances', b),
   grievances: (scope, status) => get('/relations/grievances', { scope, status }),
+  // Grievance parity (EV-13): the handlers' tabs and filters, the download, the company's types, the action log,
+  // reopening and archived committee members.
+  handledGrievances: (q) => get('/relations/grievances', { scope: 'handle', ...q }),
+  grievancesCsv: (q) =>
+    download(`/relations/grievances${qs({ scope: 'handle', ...q, format: 'csv' })}`, `grievances-${q.group ?? 'all'}.csv`),
+  grievanceCategories: (all = false) => get('/relations/grievances/categories', all ? { all: '1' } : {}),
+  saveGrievanceCategories: (categories) => put('/relations/grievances/categories', { categories }),
+  editNote: (id, noteId, b) => patch(`/relations/grievances/${id}/notes/${noteId}`, b),
+  deleteNote: (id, noteId) => del(`/relations/grievances/${id}/notes/${noteId}`),
+  reopen: (id, reason) => post(`/relations/grievances/${id}/reopen`, { reason }),
+  archiveMember: (userId, archived) => post(`/relations/grievances/committee/${userId}/archive`, { archived }),
   grievance: (id) => get(`/relations/grievances/${id}`),
   grievanceFileUrl: (id, fileId) => `/api/v1/relations/grievances/${id}/files/${fileId}`,
-  addNote: (id, body, shared) => post(`/relations/grievances/${id}/notes`, { body, shared }),
+  addNote: (id, body, shared, actionDate = null) => post(`/relations/grievances/${id}/notes`, { body, shared, actionDate }),
   updateGrievance: (id, b) => patch(`/relations/grievances/${id}`, b),
   decide: (id, b) => post(`/relations/grievances/${id}/decision`, b),
   appeal: (id, reason) => post(`/relations/grievances/${id}/appeal`, { reason }),
