@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api
+from . import api, licences_api
 
 urlpatterns = [
     # JSON API for the React app and Bearer-token clients (the TS routes under /api/v1/documents, api.py). Links handed
@@ -29,6 +29,11 @@ urlpatterns = [
     path('api/v1/documents/policies/<str:policy_id>/acknowledge', api.acknowledge, name='api_acknowledge'),
     path('api/v1/documents/policies/<str:policy_id>/acks', api.policy_acks, name='api_policy_acks'),
     path('api/v1/documents/policies/<str:policy_id>/remind', api.policy_remind, name='api_policy_remind'),
+    # Professional licences and their register (CH-12).
+    path('api/v1/documents/licence-types', licences_api.LicenceTypesView.as_view(), name='api_licence_types'),
+    path('api/v1/documents/licence-types/<str:type_id>', licences_api.LicenceTypeView.as_view(), name='api_licence_type'),
+    path('api/v1/documents/licences', licences_api.LicencesView.as_view(), name='api_licences'),
+    path('api/v1/documents/licences/<str:licence_id>', licences_api.LicenceView.as_view(), name='api_licence'),
     path('api/v1/documents/<str:doc_id>', api.document, name='api_document'),
     path('api/v1/documents/<str:doc_id>/file', api.document_file, name='api_doc_file'),
     path('api/v1/documents/<str:doc_id>/verify', api.verify, name='api_verify'),

@@ -17,11 +17,11 @@ from empora.core.blind_index import pan_index, pan_index_candidates
 from empora.core.crypto import field_cipher
 from empora.core.errors import BadRequestError, ConflictError, NotFoundError, ValidationError
 from empora.core.validation import validate
-from empora.db.models import (Employee, EmployeeBackground, EmployeeEducation, EmployeeEmergencyContact, EmployeeExperience,
-                              EmployeeFamily)
+from empora.db.models import (Employee, EmployeeBackground, EmployeeDocument, EmployeeEducation, EmployeeEmergencyContact,
+                              EmployeeExperience, EmployeeFamily)
 
 from .history import record_field_changes
-from .serializers import EDUCATION_LEVELS, FAMILY_RELATIONS, MASKED, SECTION_SERIALIZERS  # noqa: F401
+from .serializers import EDUCATION_LEVELS, FAMILY_RELATIONS, MASKED, SECTION_SERIALIZERS, VEHICLE_CATEGORIES  # noqa: F401
 
 BLOOD_GROUPS = tuple(Employee.BloodGroup.values)
 
@@ -77,6 +77,10 @@ FIELD_LABEL = {
     'passportNo': 'Passport number', 'passportExpiry': 'Passport expiry', 'licenceNo': 'Driving licence number',
     'licenceExpiry': 'Driving licence expiry', 'licenceCategory': 'Driving licence category', 'nationalId': 'National ID number',
     'ssfId': 'SSF ID', 'citId': 'CIT ID', 'pfId': 'PF number',
+    'licenceIssuedOn': 'Driving licence issue date', 'licenceCategories': 'Driving licence vehicle categories',
+    'passportIssuedOn': 'Passport issue date', 'passportIssueDistrict': 'Passport issue district',
+    'citizenshipDocId': 'Citizenship scan', 'nationalIdDocId': 'National ID scan', 'licenceDocId': 'Driving licence scan',
+    'passportDocId': 'Passport scan',
     'contacts': 'Emergency contacts', 'members': 'Family members', 'skills': 'Skills', 'languages': 'Languages',
 }
 LIST_LABEL = {'education': 'Education', 'experience': 'Previous employment', 'references': 'References',
@@ -90,6 +94,33 @@ BACKGROUND_SECTIONS = {'references': 'reference', 'seminars': 'seminar', 'public
 FILE_KINDS = ('skill', 'award')
 # Uploads a record may carry: its own, or a proof uploaded with a change request, a certificate or a document.
 RECORD_FILE_PURPOSES = ('profile_record', 'profile_change', 'training_certificate', 'employee_document')
+
+
+# Each ID and the employee column of its scan (CH-12): citizenshipDocId -> citizenship_doc_id.
+ID_SCANS = {'citizenship': 'citizenship', 'nationalId': 'national_id', 'licence': 'licence', 'passport': 'passport'}
+
+
+def own_documents(employee_id: str, value: dict) -> None:
+    """An ID's scan must be one of the person's own documents. Checked as the change is worked out, so a request
+    with someone else's document is refused before anyone is asked to approve it. The callers have checked that the
+    employee is in the active company, and the documents must be that employee's."""
+    doc_ids = [value[f'{k}DocId'] for k in ID_SCANS if value.get(f'{k}DocId') not in (None, MISSING)]
+    if not doc_ids:
+        return
+    found = set(str(x) for x in EmployeeDocument.objects.filter(
+        pk__in=doc_ids, employee_id=employee_id, deleted_at__isnull=True).values_list('id', flat=True))
+    if any(str(x) not in found for x in doc_ids):
+        raise BadRequestError("the scan is not one of this person's documents")
+
+
+def sync_id_scans(company_id: str, employee_id: str) -> None:
+    """The licence and passport scans carry the expiry date of the ID, so the document expiry list covers them."""
+    from empora.documents.licences import sync_document_expiry
+    e = (Employee.objects.for_company(company_id).filter(pk=employee_id)
+         .values('licence_doc_id', 'licence_expiry', 'passport_doc_id', 'passport_expiry').first()) or {}
+    for doc, expiry in (('licence_doc_id', 'licence_expiry'), ('passport_doc_id', 'passport_expiry')):
+        if e.get(doc) and e.get(expiry):
+            sync_document_expiry(company_id, str(e[doc]), e[expiry])
 
 
 def record_target(employee_id: str) -> str:
@@ -167,7 +198,9 @@ _PROFILE_COLS = ('id', 'gender', 'dob', 'marital_status', 'blood_group', 'nation
                  'licence_expiry', 'licence_category', 'skills', 'languages', 'pan_enc', 'bank_account_enc', 'citizenship_no_enc',
                  'passport_no_enc', 'licence_no_enc', 'national_id_enc', 'civil_status', 'same_address', 'address_type',
                  'geo_location', 'correspondence_address', 'height', 'weight_kg', 'birthmark', 'health_status', 'health_condition',
-                 'ongoing_treatment', 'disability', 'disability_note', 'ethnicity')
+                 'ongoing_treatment', 'disability', 'disability_note', 'ethnicity', 'citizenship_doc_id', 'national_id_doc_id',
+                 'licence_doc_id', 'passport_doc_id', 'licence_issued_on', 'licence_categories', 'passport_issued_on',
+                 'passport_issue_district')
 
 
 def _load_emp(employee_id: str) -> dict:
@@ -220,6 +253,9 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
             'citizenshipIssuedOn': _iso(e['citizenship_issued_on']), 'passportNo': secret('passportNo'),
             'passportExpiry': _iso(e['passport_expiry']), 'licenceNo': secret('licenceNo'), 'licenceExpiry': _iso(e['licence_expiry']),
             'licenceCategory': e['licence_category'], 'nationalId': secret('nationalId'), 'ssfId': e['ssf_id'], 'citId': e['cit_id'], 'pfId': e['pf_id'],
+            'licenceIssuedOn': _iso(e['licence_issued_on']), 'licenceCategories': list(e['licence_categories'] or []),
+            'passportIssuedOn': _iso(e['passport_issued_on']), 'passportIssueDistrict': e['passport_issue_district'],
+            **{f'{k}DocId': e[f'{c}_doc_id'] and str(e[f'{c}_doc_id']) for k, c in ID_SCANS.items()},
         },
         'emergency': {'contacts': [{'name': c['name'], 'relation': c['relation'], 'phone': c['phone'], 'altPhone': c['alt_phone'],
                                     'address': c['address']} for c in contacts]},
@@ -321,6 +357,8 @@ def display(field: str, v: Any) -> str | None:
         bits = [a.get('street'), a.get('street2'), f"Ward {_js(a['ward'])}" if a.get('ward') else None, a.get('municipality'),
                 a.get('district'), a.get('province'), a.get('country')]
         return ', '.join(_js(x) for x in bits if x is not None and x != '') or None
+    if field.endswith('DocId'):
+        return 'Attached'
     if field in ('gender', 'maritalStatus', 'civilStatus', 'healthStatus', 'addressType', 'correspondence'):
         s = str(v).replace('_', ' ')
         return s[:1].upper() + s[1:]
@@ -348,6 +386,8 @@ def diff_section(employee_id: str, section: str, value: dict, *, reveal: bool = 
     """Field-by-field differences between the stored section and a proposed value. Secret numbers are compared in
     clear and shown masked unless `reveal`."""
     value = resolve_masked(employee_id, section, value)
+    if section == 'ids':
+        own_documents(employee_id, value)
     current = read_profile(employee_id, reveal=True)[section]
     out = []
     for k, nxt in value.items():
@@ -442,6 +482,7 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
         set_({'bank_code': g('bankCode'), 'bank_branch': g('bankBranch'), 'bank_account_enc': enc('bankAccount', acct),
               'bank_account_last4': U if acct is U else str(acct)[-4:]})
     elif section == 'ids':
+        scans = {k: g(f'{k}DocId') for k in ID_SCANS if g(f'{k}DocId') is not U}
         pan = g('pan')
         if isinstance(pan, str):
             owner = (Employee.objects.for_company(company_id).filter(pan_bidx__in=pan_index_candidates(pan)).exclude(pk=employee_id)
@@ -454,7 +495,12 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
             'citizenship_issued_on': g('citizenshipIssuedOn'), 'passport_no_enc': enc('passportNo', g('passportNo')),
             'passport_expiry': g('passportExpiry'), 'licence_no_enc': enc('licenceNo', g('licenceNo')), 'licence_expiry': g('licenceExpiry'),
             'licence_category': g('licenceCategory'), 'national_id_enc': enc('nationalId', g('nationalId')), 'ssf_id': g('ssfId'), 'cit_id': g('citId'), 'pf_id': g('pfId'),
+            'licence_issued_on': g('licenceIssuedOn'), 'passport_issued_on': g('passportIssuedOn'),
+            'passport_issue_district': g('passportIssueDistrict'),
+            'licence_categories': U if g('licenceCategories') is U else [c for c in VEHICLE_CATEGORIES if c in (g('licenceCategories') or [])],
+            **{f'{c}_doc_id': scans[k] for k, c in ID_SCANS.items() if k in scans},
         })
+        sync_id_scans(company_id, employee_id)
     elif section == 'emergency':
         replace(EmployeeEmergencyContact, v['contacts'], lambda c: {
             'name': c['name'], 'relation': c['relation'], 'phone': c['phone'], 'alt_phone': c.get('altPhone'), 'address': c.get('address')})

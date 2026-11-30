@@ -65,6 +65,7 @@ import { EmptyState } from '../EmptyState';
 import { FileUpload } from '../FileUpload';
 import { Field } from '../Kpi';
 import { BackgroundForm, BackgroundView, fileIdOf, RecordFileField, RecordFileLink } from './BackgroundRecords';
+import { IdsForm, IdsView } from './IdDocuments';
 
 const ICON = { size: 16, stroke: 1.6 };
 // Health and ethnicity come only to HR (the server leaves them out for anyone else).
@@ -163,34 +164,7 @@ function SectionView({ section, p, employeeId }) {
         </SimpleGrid>
       );
     case 'ids':
-      return (
-        <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} spacing="md">
-          <Field label="PAN">{p.ids.pan ?? '—'}</Field>
-          <Field label="Citizenship number">{p.ids.citizenshipNo ?? '—'}</Field>
-          <Field label="National ID number">{p.ids.nationalId ?? '—'}</Field>
-          <Field label="Issued in">
-            {[p.ids.citizenshipDistrict, p.ids.citizenshipIssuedOn ? fmtAd(p.ids.citizenshipIssuedOn) : null].filter(Boolean).join(', ') ||
-              '—'}
-          </Field>
-          <Field label="Passport">
-            {p.ids.passportNo ? `${p.ids.passportNo}${p.ids.passportExpiry ? `, expires ${fmtAd(p.ids.passportExpiry)}` : ''}` : '—'}
-          </Field>
-          <Field label="Driving licence">
-            {p.ids.licenceNo || p.ids.licenceCategory
-              ? [
-                  p.ids.licenceNo,
-                  p.ids.licenceCategory ? `category ${p.ids.licenceCategory}` : null,
-                  p.ids.licenceExpiry ? `expires ${fmtAd(p.ids.licenceExpiry)}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(', ')
-              : '—'}
-          </Field>
-          <Field label="SSF ID">{p.ids.ssfId ?? '—'}</Field>
-          <Field label="CIT ID">{p.ids.citId ?? '—'}</Field>
-          <Field label="PF number">{p.ids.pfId ?? '—'}</Field>
-        </SimpleGrid>
-      );
+      return <IdsView ids={p.ids} />;
     case 'emergency':
       return p.emergency.contacts.length ? (
         <Stack gap="xs">
@@ -504,7 +478,7 @@ function ListEditor({ items, onChange, blank, render, addLabel, max }) {
 }
 
 function SectionForm({ section, value, onChange, masked, employeeId }) {
-  const needsPlaces = section === 'contact' || section === 'family';
+  const needsPlaces = section === 'contact' || section === 'family' || section === 'ids';
   const places = useQuery(() => (needsPlaces ? loadDivisions(people.nepalDivisions) : Promise.resolve(null)), [needsPlaces]);
   const divs = places.data;
   const set = (k, x) => onChange({ ...value, [k]: x });
@@ -626,73 +600,7 @@ function SectionForm({ section, value, onChange, masked, employeeId }) {
         </Stack>
       );
     case 'ids':
-      return (
-        <Stack gap="sm">
-          <TextInput
-            label="PAN"
-            maxLength={9}
-            value={s('pan')}
-            onChange={(e) => set('pan', e.currentTarget.value.replace(/\D/g, ''))}
-            {...(masked.ids.pan ? { description: keep('pan', masked.ids.pan) } : {})}
-            autoComplete="off"
-          />
-          <TextInput
-            label="Citizenship number"
-            value={s('citizenshipNo')}
-            onChange={(e) => set('citizenshipNo', e.currentTarget.value)}
-            {...(masked.ids.citizenshipNo ? { description: keep('citizenshipNo', masked.ids.citizenshipNo) } : {})}
-            autoComplete="off"
-          />
-          <TextInput
-            label="National ID number"
-            description="The national identity card number (NIN)."
-            value={s('nationalId')}
-            onChange={(e) => set('nationalId', e.currentTarget.value)}
-            {...(masked.ids.nationalId ? { description: keep('nationalId', masked.ids.nationalId) } : {})}
-            autoComplete="off"
-          />
-          <SimpleGrid cols={2} spacing="xs">
-            <TextInput
-              label="Issue district"
-              value={s('citizenshipDistrict')}
-              onChange={(e) => set('citizenshipDistrict', e.currentTarget.value)}
-            />
-            <DateField label="Issue date" value={s('citizenshipIssuedOn') || null} onChange={(x) => set('citizenshipIssuedOn', x)} />
-          </SimpleGrid>
-          <SimpleGrid cols={2} spacing="xs">
-            <TextInput
-              label="Passport number"
-              value={s('passportNo')}
-              onChange={(e) => set('passportNo', e.currentTarget.value.toUpperCase())}
-              {...(masked.ids.passportNo ? { description: keep('passportNo', masked.ids.passportNo) } : {})}
-              autoComplete="off"
-            />
-            <DateField label="Passport expiry" value={s('passportExpiry') || null} onChange={(x) => set('passportExpiry', x)} />
-          </SimpleGrid>
-          <SimpleGrid cols={2} spacing="xs">
-            <TextInput
-              label="Driving licence number"
-              value={s('licenceNo')}
-              onChange={(e) => set('licenceNo', e.currentTarget.value)}
-              {...(masked.ids.licenceNo ? { description: keep('licenceNo', masked.ids.licenceNo) } : {})}
-              autoComplete="off"
-            />
-            <DateField label="Licence expiry" value={s('licenceExpiry') || null} onChange={(x) => set('licenceExpiry', x)} />
-          </SimpleGrid>
-          <TextInput
-            label="Licence category"
-            description="The vehicle classes on the licence, e.g. A, B or C1."
-            value={s('licenceCategory')}
-            onChange={(e) => set('licenceCategory', e.currentTarget.value.toUpperCase())}
-            maxLength={40}
-          />
-          <SimpleGrid cols={3} spacing="xs">
-            <TextInput label="SSF ID" value={s('ssfId')} onChange={(e) => set('ssfId', e.currentTarget.value)} />
-            <TextInput label="CIT ID" value={s('citId')} onChange={(e) => set('citId', e.currentTarget.value)} />
-            <TextInput label="PF number" value={s('pfId')} onChange={(e) => set('pfId', e.currentTarget.value)} />
-          </SimpleGrid>
-        </Stack>
-      );
+      return <IdsForm value={value} onChange={onChange} masked={masked.ids} employeeId={employeeId} divs={divs} />;
     case 'emergency':
       return (
         <ListEditor

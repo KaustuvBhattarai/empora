@@ -584,7 +584,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Professional Licence Register",
-                "to": "/reports?report=licences",
+                "to": "/employees/documents?section=licences",
                 "desc": "Licences and documents with expiry dates and their status.",
                 "keywords": [
                   "licence",

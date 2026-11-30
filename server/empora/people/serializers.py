@@ -294,6 +294,11 @@ class UuidText(serializers.UUIDField):
         return str(super().to_internal_value(data))
 
 
+# Rigo's driving licence vehicle categories (CH-12), in its order.
+VEHICLE_CATEGORIES = ('scooter', 'motorbike', 'car', 'minibus', 'passenger_bus', 'medium_truck', 'heavy_truck',
+                      'construction')
+
+
 class BankIn(StrictSerializer):
     bankCode = nullish_text(80)
     bankBranch = nullish_text(80)
@@ -314,6 +319,21 @@ class IdsIn(StrictSerializer):
     ssfId = nullish_text(20)
     citId = nullish_text(40)
     pfId = nullish_text(40)
+    # Rigo's ID forms (CH-12): the licence's issue date and vehicle categories, the passport's issue date and district,
+    # and each ID's scan as one of the person's documents.
+    licenceIssuedOn = nullish(IsoDateField)
+    licenceCategories = serializers.ListField(child=choice(VEHICLE_CATEGORIES), max_length=8, required=False,
+                                              allow_null=True)
+    passportIssuedOn = nullish(IsoDateField)
+    passportIssueDistrict = nullish_text(80)
+    citizenshipDocId = nullish(UuidText)
+    nationalIdDocId = nullish(UuidText)
+    licenceDocId = nullish(UuidText)
+    passportDocId = nullish(UuidText)
+
+    def validate_licenceCategories(self, value):
+        """Once each, in Rigo's order, so the same ticks compare equal."""
+        return None if value is None else [c for c in VEHICLE_CATEGORIES if c in value]
 
 
 class ContactPersonIn(StrictSerializer):

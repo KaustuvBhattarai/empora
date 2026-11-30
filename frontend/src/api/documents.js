@@ -14,6 +14,15 @@ export const documents = {
   remove: (id) => del(`/documents/${id}`),
   fileUrl: (id, download = false) => `/api/v1/documents/${id}/file${download ? '?download=1' : ''}`,
 
+  // Professional licences and their register (CH-12).
+  licenceTypes: () => get('/documents/licence-types'),
+  createLicenceType: (b) => post('/documents/licence-types', b),
+  updateLicenceType: (id, b) => patch(`/documents/licence-types/${id}`, b),
+  licences: (q) => get('/documents/licences', q),
+  createLicence: (b) => post('/documents/licences', b),
+  updateLicence: (id, b) => patch(`/documents/licences/${id}`, b),
+  removeLicence: (id) => del(`/documents/licences/${id}`),
+
   placeholders: () => get('/documents/placeholders'),
   letterSettings: () => get('/documents/letter-settings'),
   saveLetterSettings: (b) => put('/documents/letter-settings', b),

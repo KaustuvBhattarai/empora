@@ -259,6 +259,16 @@ class Employee(models.Model):
     functional_title = models.TextField(blank=True, null=True)
     national_id_enc = models.BinaryField(blank=True, null=True)
     licence_category = models.TextField(blank=True, null=True)
+    # Each ID's scan as an employee document, the driving licence's issue date and Rigo's vehicle categories, and the
+    # passport's issue date and district (0089, CH-12).
+    citizenship_doc = models.ForeignKey('EmployeeDocument', models.SET_NULL, related_name='+', blank=True, null=True)
+    national_id_doc = models.ForeignKey('EmployeeDocument', models.SET_NULL, related_name='+', blank=True, null=True)
+    licence_doc = models.ForeignKey('EmployeeDocument', models.SET_NULL, related_name='+', blank=True, null=True)
+    passport_doc = models.ForeignKey('EmployeeDocument', models.SET_NULL, related_name='+', blank=True, null=True)
+    licence_issued_on = models.DateField(blank=True, null=True)
+    licence_categories = ArrayField(models.TextField(), db_default=[])
+    passport_issued_on = models.DateField(blank=True, null=True)
+    passport_issue_district = models.TextField(blank=True, null=True)
     # How pay is paid (Rigo's "Payment Mode": Bank Deposit or Cash); null is a bank deposit. A cash-paid person needs no
     # bank account. CIT code, amount and rate as Rigo's Account & Codes import carries them.
     pay_mode = models.TextField(choices=PayMode, blank=True, null=True)
