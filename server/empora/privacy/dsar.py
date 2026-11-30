@@ -307,6 +307,8 @@ ACCOUNT_EXCLUDED: dict[str, str] = {
     'task_reminder_sent.user': 'Which task reminders were sent, so that none is sent twice.',
     'approver_delegate.user': 'Approval delegations: arrangements made in a work role.',
     'user_group_member.user': 'Approval groups: company records that route requests to approvers.',
+    'company_role_member.user': 'Custom roles held (AD-10): access the company gives in a work role, shown on the Users '
+                                'page and in the change log.',
 }
 
 

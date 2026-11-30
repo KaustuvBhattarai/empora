@@ -348,9 +348,33 @@ TITLE_COLS = [
     Col('department', 'Department', ('department name',), note='A department in Empora (code, name or path); blank for any'),
     Col('description', 'Description', ()),
     Col('active', 'Active', ('is active',), 'bool', note='Yes (the default) or No'),
+    # Job architecture (AD-11), as Rigo's Job Titles tab.
+    Col('levels', 'Levels', ('level', 'job levels', 'allowed levels'),
+        note='Levels the title is open to, by code or name, separated by ";" or ","', width=28),
+    Col('family', 'Job Family', ('family', 'job family name'), note='A job family in Empora (code or name)', width=20),
+    Col('category', 'Category', ('job category',), note='Administration or Technical; blank or "-" for none', width=14),
+    Col('order', 'Order', ('sort order', 'display order', 'title order'), note='A number; titles are listed by it', width=8),
 ]
 _TITLE_LABEL = {'code': 'Code', 'nameEn': 'Name', 'grade': 'Grade', 'jobLevel': 'Level rank', 'orgUnitId': 'Department',
-                'description': 'Description', 'active': 'Active'}
+                'description': 'Description', 'active': 'Active', 'levelIds': 'Levels', 'familyId': 'Job family',
+                'category': 'Category', 'sortOrder': 'Order'}
+_CATEGORIES = {'administration': 'administration', 'admin': 'administration', 'technical': 'technical'}
+
+
+def _job_refs(cid: str) -> tuple[list[dict], list[dict]]:
+    from empora.db.models import JobFamily, JobLevel
+    return (list(JobLevel.objects.for_company(cid).values('id', 'code', 'name_en')),
+            list(JobFamily.objects.for_company(cid).values('id', 'code', 'name_en')))
+
+
+def _find(rows: list[dict], text: str, what: str) -> str:
+    k = key_of(text)
+    hits = [r for r in rows if key_of(r.get('code') or '') == k] or [r for r in rows if key_of(r['name_en']) == k]
+    if not hits:
+        raise CellError(f'no {what} "{text}" in Empora')
+    if len(hits) > 1:
+        raise CellError(f'"{text}" names more than one {what}; give its code')
+    return str(hits[0]['id'])
 
 
 class JobTitleKind(StructureKind):
@@ -365,8 +389,14 @@ class JobTitleKind(StructureKind):
     def check(self, user: AuthUser, rows: list[Checked], options: dict) -> list[Checked]:
         cid = company_id_of(user)
         refs = Refs(cid)
+        levels, families = _job_refs(cid)
+        level_name = {str(x['id']): x['name_en'] for x in levels}
+        family_name = {str(x['id']): x['name_en'] for x in families}
+        from empora.people.job_architecture import title_levels
+        has_levels = title_levels(cid)
         have = list(Designation.objects.for_company(cid).values('id', 'code', 'name_en', 'grade', 'job_level', 'org_unit_id',
-                                                                 'description', 'active'))
+                                                                 'description', 'active', 'job_family_id', 'category',
+                                                                 'sort_order'))
         by_code = {key_of(d['code']): d for d in have}
         seen: dict[str, int] = {}
         for r in rows:
@@ -408,6 +438,25 @@ class JobTitleKind(StructureKind):
                     body['active'] = parse_bool(r.text('active'))
                 except CellError as e:
                     r.issue('Active', str(e))
+            if r.text('levels'):
+                try:
+                    body['levelIds'] = list(dict.fromkeys(_find(levels, t.strip(), 'level')
+                                                          for t in re.split(r'[;,]', r.text('levels')) if t.strip()))
+                except CellError as e:
+                    r.issue('Levels', str(e))
+            if r.text('family'):
+                try:
+                    body['familyId'] = _find(families, r.text('family').strip(), 'job family')
+                except CellError as e:
+                    r.issue('Job Family', str(e))
+            cat = r.text('category').strip().lower()
+            if cat and cat != '-':
+                if cat not in _CATEGORIES:
+                    r.issue('Category', 'is Administration or Technical')
+                else:
+                    body['category'] = _CATEGORIES[cat]
+            if r.text('order'):
+                body['sortOrder'] = r.text('order')
             if r.issues:
                 continue
             try:
@@ -419,9 +468,17 @@ class JobTitleKind(StructureKind):
             if match:
                 old = {'code': match['code'], 'nameEn': match['name_en'], 'grade': match['grade'], 'jobLevel': match['job_level'],
                        'orgUnitId': match['org_unit_id'] and str(match['org_unit_id']), 'description': match['description'],
-                       'active': match['active']}
+                       'active': match['active'], 'familyId': match['job_family_id'] and str(match['job_family_id']),
+                       'category': match['category'], 'sortOrder': match['sort_order'],
+                       'levelIds': has_levels.get(str(match['id']), [])}
+                if 'levelIds' in body and sorted(body['levelIds']) == sorted(old['levelIds']):
+                    body['levelIds'] = old['levelIds']
 
             def shown(k, x):
+                if k == 'levelIds':
+                    return ', '.join(level_name.get(str(i), str(i)) for i in x or []) or None
+                if k == 'familyId':
+                    return family_name.get(str(x)) if x else None
                 return (refs.unit_path(x) if x else None) if k == 'orgUnitId' else x
             r.changes = self.changed(old, body, _TITLE_LABEL, shown)
             if match and not r.changes:
@@ -446,10 +503,13 @@ LEVEL_COLS = [
     Col('code', 'Level Code', ('code', 'level code'), note='Blank: the name is the code (20 characters at most)', width=14),
     Col('name', 'Level Name', ('name', 'level', 'level name', 'job level'), required=True, width=28),
     Col('rank', 'Rank', ('level rank', 'order', 'sort order', 'level number'),
-        note='Orders the levels in lists and reports: 1 first, up to 999', width=10),
+        note='Orders the levels in lists and reports: 1 first, up to 999; levels may share one', width=10),
+    Col('type', 'Job Type', ('type', 'level type', 'clerical'), note='Clerical or Non-Clerical; blank for none', width=14),
     Col('active', 'Active', ('is active',), 'bool', note='Yes (the default) or No'),
 ]
-_LEVEL_LABEL = {'code': 'Code', 'nameEn': 'Name', 'rank': 'Rank', 'active': 'Active'}
+_LEVEL_LABEL = {'code': 'Code', 'nameEn': 'Name', 'rank': 'Rank', 'jobType': 'Job type', 'active': 'Active'}
+_JOB_TYPES = {'clerical': 'clerical', 'non-clerical': 'non_clerical', 'non clerical': 'non_clerical',
+              'nonclerical': 'non_clerical', 'non_clerical': 'non_clerical'}
 
 
 class LevelKind(StructureKind):
@@ -466,7 +526,7 @@ class LevelKind(StructureKind):
         from empora.db.models import JobLevel
         from empora.people.lists import LevelIn
         cid = company_id_of(user)
-        have = list(JobLevel.objects.for_company(cid).values('id', 'code', 'name_en', 'rank', 'active'))
+        have = list(JobLevel.objects.for_company(cid).values('id', 'code', 'name_en', 'rank', 'job_type', 'active'))
         by_code = {key_of(x['code']): x for x in have}
         by_name = {key_of(x['name_en']): x for x in have}
         seen: dict[str, int] = {}
@@ -491,6 +551,12 @@ class LevelKind(StructureKind):
             body: dict = {'code': code, 'nameEn': name}
             if r.text('rank'):
                 body['rank'] = r.text('rank')
+            kind = r.text('type').strip().lower()
+            if kind and kind != '-':
+                if kind not in _JOB_TYPES:
+                    r.issue('Job Type', 'is Clerical or Non-Clerical')
+                    continue
+                body['jobType'] = _JOB_TYPES[kind]
             if r.text('active'):
                 try:
                     body['active'] = parse_bool(r.text('active'))
@@ -502,8 +568,8 @@ class LevelKind(StructureKind):
             except ValidationError as e:
                 _issues(r, e)
                 continue
-            old = ({'code': match['code'], 'nameEn': match['name_en'], 'rank': match['rank'], 'active': match['active']}
-                   if match else None)
+            old = ({'code': match['code'], 'nameEn': match['name_en'], 'rank': match['rank'], 'jobType': match['job_type'],
+                    'active': match['active']} if match else None)
             r.changes = self.changed(old, body, _LEVEL_LABEL)
             if match and not r.changes:
                 r.unchanged = True

@@ -31,6 +31,8 @@ import {
   unitsForBranch,
 } from '../lib/employeeForm';
 import { fmtAd } from '../lib/format';
+import { levelOutsideTitle, titleLevelNames } from '../lib/jobArchitecture';
+import { useQuery } from '../lib/useQuery';
 import { PROBATION_HINT } from '../lib/labour';
 import { CIVIL_STATUS, TAX_STATUS, suggestedTax } from '../lib/personalInfo';
 import { REMOTE_AREA_CLASSES, remoteAreaName } from '../lib/remoteArea';
@@ -168,6 +170,9 @@ export function EmployeeForm({
       })
       .catch(() => undefined);
   }, [initial]);
+  // The job titles with their levels (AD-11): a person's level is offered from their title's levels, with a warning.
+  const [titles, setTitles] = useState([]);
+  const levels = useQuery(() => people.listItems('levels'), []);
   useEffect(() => {
     settingsApi
       .branches()
@@ -177,19 +182,21 @@ export function EmployeeForm({
       .list()
       .then((r) => setShifts(r.shifts.map((s) => ({ value: s.id, label: `${s.code}, ${s.start.slice(0, 5)} to ${s.end.slice(0, 5)}` }))))
       .catch(() => undefined);
-    if (!initial) {
-      people
-        .structure()
-        .then((r) =>
+    people
+      .structure()
+      .then((r) => {
+        setTitles(r.designations ?? []);
+        if (!initial)
           setUnits(
             r.units.map((u) => ({
               value: u.id,
               label: u.kind === 'team' ? `${u.name_en} (team)` : u.name_en,
               branchId: u.branch_id ?? null,
             })),
-          ),
-        )
-        .catch(() => undefined);
+          );
+      })
+      .catch(() => undefined);
+    if (!initial) {
       workforce
         .categories()
         .then((r) => setCategories(r.categories.filter((c) => c.active !== false).map((c) => ({ value: c.id, label: c.name_en }))))
@@ -205,6 +212,8 @@ export function EmployeeForm({
     fb.clear(k);
   };
   const str = (k) => d[k] ?? '';
+  const titleName = d.designation || initial?.designation || '';
+  const titleLevels = titleLevelNames(titles, levels.data?.items, titleName);
   const dirty = JSON.stringify(d) !== JSON.stringify(base ?? { ...NEW_EMPLOYEE, empCode: suggestedCode || NEW_EMPLOYEE.empCode });
   // The form's own checks (UX-005); the server's (a code already in use, a bad PAN) come back to the same fields.
   const validate = () => ({
@@ -399,7 +408,24 @@ export function EmployeeForm({
       </Section>
       <Divider />
       <Section title="Job placement">
-        <ListSelect list="levels" label="Level" value={d.jobLevel ?? null} error={fb.errors.jobLevel} onChange={s('jobLevel')} />
+        <ListSelect
+          list="levels"
+          label="Level"
+          value={d.jobLevel ?? null}
+          only={titleLevels}
+          description={
+            levelOutsideTitle(titleLevels, d.jobLevel) ? (
+              // A warning, not a refusal: Rigo's own records have such people and they are kept as they are.
+              <Text span size="xs" c="orange">
+                Not one of the levels of {titleName}: {titleLevels.join(', ')}.
+              </Text>
+            ) : titleLevels ? (
+              `The levels of ${titleName}.`
+            ) : undefined
+          }
+          error={fb.errors.jobLevel}
+          onChange={s('jobLevel')}
+        />
         <DateField label="Level since" value={d.jobLevelSince ?? null} error={fb.errors.jobLevelSince} onChange={s('jobLevelSince')} />
         {initial ? null : (
           <Select

@@ -6,6 +6,7 @@ import {
   Box,
   Button,
   Group,
+  MultiSelect,
   NumberInput,
   Paper,
   SegmentedControl,
@@ -29,6 +30,9 @@ import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
 import { EventCatalogue } from '../../components/people/EventCatalogue';
 import { ManagedLists } from '../../components/people/ManagedLists';
+import { JobFamilies } from '../../components/people/JobFamilies';
+import { jobArchitecture } from '../../api/admin';
+import { TITLE_CATEGORIES, categoryLabel, levelChoices, levelsSummary } from '../../lib/jobArchitecture';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { plural } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -130,6 +134,11 @@ export default function OrgStructurePage() {
   }, [q.data, loc.hash]);
   const policy = useQuery(() => people.policy(), []);
   const centres = useQuery(() => workforce.costCentres(), []);
+  // Job architecture (AD-11): the levels a title is open to, and the job families.
+  const levels = useQuery(() => people.listItems('levels'), []);
+  const families = useQuery(() => jobArchitecture.families(), []);
+  const levelItems = levels.data?.items ?? [];
+  const familyItems = families.data?.items ?? [];
   const { hasRole } = useAuth();
   const isAdmin = hasRole('admin');
   // Turning the bank/ID second approval off needs a reason (recorded and sent to the other administrators).
@@ -208,8 +217,24 @@ export default function OrgStructurePage() {
             orgUnitId: d.org_unit_id,
             description: d.description ?? '',
             active: d.active,
+            levelIds: d.level_ids ?? [],
+            familyId: d.job_family_id ?? null,
+            category: d.category ?? null,
+            sortOrder: d.sort_order ?? '',
           }
-        : { code: '', nameEn: '', grade: '', jobLevel: null, orgUnitId: null, description: '', active: true },
+        : {
+            code: '',
+            nameEn: '',
+            grade: '',
+            jobLevel: null,
+            orgUnitId: null,
+            description: '',
+            active: true,
+            levelIds: [],
+            familyId: null,
+            category: null,
+            sortOrder: '',
+          },
     });
 
   const save = async () => {
@@ -298,7 +323,7 @@ export default function OrgStructurePage() {
 
       <div>
         <SectionTitle
-          hint="Job titles with their grade and level. Picking one on a promotion sets both."
+          hint="Job titles with their grade, the levels they are open to and their job family. Picking one on a promotion sets the grade."
           actions={
             <Button size="xs" leftSection={<IconPlus {...ICON} />} onClick={() => openDesignation()}>
               New designation
@@ -336,7 +361,9 @@ export default function OrgStructurePage() {
               ),
             },
             { key: 'g', header: 'Grade', render: (x) => x.grade ?? '—' },
-            { key: 'l', header: 'Level', align: 'right', render: (x) => <span className="num">{x.job_level ?? '—'}</span> },
+            { key: 'lv', header: 'Levels', render: (x) => levelsSummary(x.level_ids, levelItems) },
+            { key: 'f', header: 'Job family', render: (x) => familyItems.find((f) => f.id === x.job_family_id)?.name_en ?? '—' },
+            { key: 'c', header: 'Category', render: (x) => categoryLabel(x.category) },
             { key: 'u', header: 'Department', render: (x) => units.find((u) => u.id === x.org_unit_id)?.name_en ?? 'Any' },
             { key: 'h', header: 'People', align: 'right', render: (x) => <span className="num">{x.headcount}</span> },
             {
@@ -373,6 +400,8 @@ export default function OrgStructurePage() {
           ]}
         />
       </div>
+
+      <JobFamilies q={families} onChanged={() => void q.reload()} />
 
       <ManagedLists branches={q.data?.branches ?? []} />
       <EventCatalogue />
@@ -595,6 +624,45 @@ export default function OrgStructurePage() {
                     onChange={(v) => set('jobLevel', v === '' ? null : Number(v))}
                   />
                 </Group>
+                <MultiSelect
+                  label="Levels"
+                  description="The levels this job title is open to; none means any level. People on another level are flagged, not refused."
+                  placeholder={d.levelIds?.length ? undefined : 'Any level'}
+                  searchable
+                  clearable
+                  value={d.levelIds ?? []}
+                  onChange={(v) => set('levelIds', v)}
+                  data={levelChoices(levelItems, d.levelIds)}
+                  nothingFoundMessage="No level by that name (Levels, below)"
+                />
+                <Group grow>
+                  <Select
+                    label="Job family"
+                    placeholder="—"
+                    clearable
+                    searchable
+                    value={d.familyId ?? null}
+                    onChange={(v) => set('familyId', v)}
+                    data={familyItems.filter((f) => f.active || f.id === d.familyId).map((f) => ({ value: f.id, label: f.name_en }))}
+                  />
+                  <Select
+                    label="Category"
+                    placeholder="—"
+                    clearable
+                    value={d.category ?? null}
+                    onChange={(v) => set('category', v)}
+                    data={TITLE_CATEGORIES}
+                  />
+                </Group>
+                <NumberInput
+                  label="Order"
+                  description="Orders job titles in lists: lower first."
+                  min={0}
+                  max={9999}
+                  allowDecimal={false}
+                  value={d.sortOrder ?? ''}
+                  onChange={(v) => set('sortOrder', v === '' ? '' : Number(v))}
+                />
                 <Select
                   label="Department"
                   placeholder="Any department"

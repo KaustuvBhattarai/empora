@@ -1,6 +1,7 @@
 import {
   Alert,
   Badge,
+  Box,
   Button,
   Code,
   CopyButton,
@@ -19,6 +20,7 @@ import { Drawer } from '@/components/Panel';
 import { IconCheck, IconCopy, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
 import { auth as authApi, employees as empApi } from '../../api';
+import { roles as rolesApi } from '../../api/admin';
 import { security } from '../../api/security';
 import { useAuth } from '../../auth/AuthProvider';
 import { DataTable } from '../../components/DataTable';
@@ -28,6 +30,9 @@ import { PageHeader } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
 import { relativeTime } from '../../lib/format';
 import { RESET_METHODS, validUntil } from '../../lib/recovery';
+import { roleChanges } from '../../lib/customRoles';
+import { useUrlFilters } from '../../lib/useUrlFilters';
+import { RolesPanel } from './RolesPanel';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { PersonAvatar } from '../../components/people/PersonAvatar';
@@ -115,6 +120,28 @@ export default function UsersPage() {
     }
   };
   const q = useQuery(() => authApi.users(), []);
+  // Users or Roles (AD-10); /settings/users?tab=roles opens the roles.
+  const [f, setUrl] = useUrlFilters({ tab: 'users' });
+  const tab = f.tab === 'roles' ? 'roles' : 'users';
+  const customRoles = useQuery(() => rolesApi.list(), []);
+  const roleOptions = (u) =>
+    (customRoles.data?.roles ?? [])
+      .filter((r) => r.status === 'active' || (u.custom_roles ?? []).some((c) => c.id === r.id))
+      .map((r) => ({ value: r.id, label: r.status === 'active' ? r.name : `${r.name} (disabled)` }));
+  const setCustomRoles = async (u, picked) => {
+    const { add, remove } = roleChanges(
+      (u.custom_roles ?? []).map((c) => c.id),
+      picked,
+    );
+    try {
+      for (const id of add) await rolesApi.assign(id, [u.id]);
+      for (const id of remove) await rolesApi.unassign(id, [u.id]);
+      await Promise.all([q.reload(), customRoles.reload()]);
+    } catch (e) {
+      toast.err(e);
+      await Promise.all([q.reload(), customRoles.reload()]);
+    }
+  };
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState('');
   const [name, setName] = useState('');
@@ -140,187 +167,218 @@ export default function UsersPage() {
         title="Users & roles"
         subtitle="Who can sign in and what they can do. Employees see only their own data, managers approve for their team, HR runs attendance, leave and payroll."
         actions={
-          isAdmin ? (
+          isAdmin && tab === 'users' ? (
             <Button leftSection={<IconPlus size={16} stroke={1.6} />} onClick={() => setOpen(true)}>
               Add user
             </Button>
           ) : null
         }
       />
-      <DataTable
-        rows={q.data?.users ?? []}
-        rowKey={(u) => u.id}
-        caption="Users"
-        defaultSort={{ key: 'name', dir: 'asc' }}
-        pageSize={50}
-        columnsId="users"
-        loading={q.loading}
-        error={q.error}
-        emptyTitle="No users yet"
-        {...(isAdmin ? { emptyHint: 'Add a user so they can sign in.' } : {})}
-        columns={[
-          {
-            key: 'name',
-            header: 'Name',
-            minWidth: 240,
-            sortValue: (u) => u.name,
-            render: (u) => (
-              <Group gap="sm" wrap="nowrap">
-                <PersonAvatar name={u.name} size={32} />
-                <div style={{ minWidth: 0 }}>
-                  <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
-                    {u.name}
-                  </Text>
-                  <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-                    {u.email}
-                  </Text>
-                </div>
-              </Group>
-            ),
-          },
-          {
-            key: 'roles',
-            header: 'Roles',
-            width: 240,
-            minWidth: 200,
-            sortValue: (u) => u.roles.map((r) => ROLE_LABEL[r] ?? r).join(', '),
-            render: (u) =>
-              isAdmin ? (
-                <MultiSelect
-                  size="xs"
-                  data={ROLE_OPTIONS}
-                  value={u.roles}
-                  aria-label={`Roles for ${u.name}`}
-                  onChange={async (v) => {
-                    if (!v.length) {
-                      toast.info('A user needs at least one role. Disable the user instead.');
-                      return;
-                    }
-                    try {
-                      await authApi.updateUser(u.id, { roles: v });
-                      await q.reload();
-                    } catch (e) {
-                      toast.err(e);
-                    }
-                  }}
-                />
-              ) : (
-                <Text size="sm">{u.roles.map((r) => ROLE_LABEL[r] ?? r).join(', ')}</Text>
+      <SegmentedControl
+        value={tab}
+        onChange={(v) => setUrl({ tab: v })}
+        aria-label="Users or roles"
+        style={{ alignSelf: 'flex-start' }}
+        data={[
+          { value: 'users', label: 'Users' },
+          { value: 'roles', label: 'Roles' },
+        ]}
+      />
+      {tab === 'roles' ? <RolesPanel q={customRoles} users={q.data?.users ?? []} isAdmin={isAdmin} /> : null}
+      <Box display={tab === 'users' ? undefined : 'none'}>
+        <DataTable
+          rows={q.data?.users ?? []}
+          rowKey={(u) => u.id}
+          caption="Users"
+          defaultSort={{ key: 'name', dir: 'asc' }}
+          pageSize={50}
+          columnsId="users"
+          loading={q.loading}
+          error={q.error}
+          emptyTitle="No users yet"
+          {...(isAdmin ? { emptyHint: 'Add a user so they can sign in.' } : {})}
+          columns={[
+            {
+              key: 'name',
+              header: 'Name',
+              minWidth: 240,
+              sortValue: (u) => u.name,
+              render: (u) => (
+                <Group gap="sm" wrap="nowrap">
+                  <PersonAvatar name={u.name} size={32} />
+                  <div style={{ minWidth: 0 }}>
+                    <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
+                      {u.name}
+                    </Text>
+                    <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+                      {u.email}
+                    </Text>
+                  </div>
+                </Group>
               ),
-          },
-          {
-            key: 'emp',
-            header: 'Employee record',
-            width: 220,
-            minWidth: 200,
-            sortValue: (u) => (u.employee_id ? (empName.get(u.employee_id) ?? 'Linked') : null),
-            render: (u) =>
-              isAdmin && !u.membership ? (
-                // Linking is what lets someone clock in, see their attendance, apply for leave and read payslips.
-                <Select
-                  size="xs"
-                  searchable
-                  clearable
-                  placeholder="Not linked"
-                  aria-label={`Employee record for ${u.name}`}
-                  value={u.employee_id ?? null}
-                  data={employeeOptions(u)}
-                  nothingFoundMessage="No employee matches that search"
-                  onChange={async (v) => {
-                    try {
-                      await authApi.updateUser(u.id, { employeeId: v ?? null });
-                      toast.ok(v ? `${u.name} is linked to their employee record.` : `${u.name} is no longer linked.`);
-                      await q.reload();
-                    } catch (e) {
-                      toast.err(e);
-                    }
-                  }}
-                />
-              ) : u.employee_id ? (
-                <Text size="sm">{empName.get(u.employee_id) ?? 'Linked'}</Text>
-              ) : (
-                <Text size="sm" c="dimmed">
-                  Not linked
-                </Text>
+            },
+            {
+              key: 'roles',
+              header: 'Roles',
+              width: 240,
+              minWidth: 200,
+              sortValue: (u) => u.roles.map((r) => ROLE_LABEL[r] ?? r).join(', '),
+              render: (u) => (
+                <Stack gap={4}>
+                  {isAdmin ? (
+                    <MultiSelect
+                      size="xs"
+                      data={ROLE_OPTIONS}
+                      value={u.roles}
+                      aria-label={`Roles for ${u.name}`}
+                      onChange={async (v) => {
+                        if (!v.length) {
+                          toast.info('A user needs at least one role. Disable the user instead.');
+                          return;
+                        }
+                        try {
+                          await authApi.updateUser(u.id, { roles: v });
+                          await q.reload();
+                        } catch (e) {
+                          toast.err(e);
+                        }
+                      }}
+                    />
+                  ) : (
+                    <Text size="sm">{u.roles.map((r) => ROLE_LABEL[r] ?? r).join(', ')}</Text>
+                  )}
+                  {isAdmin && (customRoles.data?.roles ?? []).length ? (
+                    // The company's own roles (AD-10): added on top of the built-in roles from the next request.
+                    <MultiSelect
+                      size="xs"
+                      placeholder="Custom roles"
+                      data={roleOptions(u)}
+                      value={(u.custom_roles ?? []).map((c) => c.id)}
+                      aria-label={`Custom roles for ${u.name}`}
+                      onChange={(v) => void setCustomRoles(u, v)}
+                    />
+                  ) : (u.custom_roles ?? []).length ? (
+                    <Text size="xs" c="dimmed">
+                      {u.custom_roles.map((c) => (c.status === 'active' ? c.name : `${c.name} (disabled)`)).join(', ')}
+                    </Text>
+                  ) : null}
+                </Stack>
               ),
-          },
-          {
-            key: 'last',
-            header: 'Last sign-in',
-            nowrap: true,
-            sortValue: (u) => u.last_login_at,
-            sortFirst: 'desc',
-            render: (u) => (
-              <Text size="sm" c={u.last_login_at ? 'inherit' : 'dimmed'}>
-                {u.last_login_at ? relativeTime(u.last_login_at) : 'Never'}
-              </Text>
-            ),
-          },
-          {
-            key: 'two',
-            header: 'Two-step',
-            nowrap: true,
-            sortValue: (u) => (u.two_factor ? 1 : 0),
-            render: (u) => (
-              <Group gap={6} wrap="nowrap">
-                {u.two_factor ? (
-                  <Badge size="sm" color="teal" variant="light">
-                    On
-                  </Badge>
-                ) : (
-                  <Text size="sm" c="dimmed">
-                    Off
-                  </Text>
-                )}
-                {isAdmin && u.two_factor && u.id !== me?.id ? (
-                  <Button
-                    size="compact-xs"
-                    variant="subtle"
-                    onClick={() => {
-                      setResetFor(u);
-                      setResetReason('');
-                    }}
-                  >
-                    Reset
-                  </Button>
-                ) : null}
-              </Group>
-            ),
-          },
-          { key: 'status', header: 'Status', nowrap: true, sortValue: (u) => u.status, render: (u) => <StatusBadge status={u.status} /> },
-          {
-            key: 'a',
-            header: '',
-            align: 'right',
-            render: (u) => (
-              <Group gap={4} justify="flex-end" wrap="nowrap">
-                {u.can_reset_password ? (
-                  <Button size="xs" variant="subtle" onClick={() => openPasswordReset(u)}>
-                    Reset password
-                  </Button>
-                ) : null}
-                {isAdmin ? (
-                  <Button
+            },
+            {
+              key: 'emp',
+              header: 'Employee record',
+              width: 220,
+              minWidth: 200,
+              sortValue: (u) => (u.employee_id ? (empName.get(u.employee_id) ?? 'Linked') : null),
+              render: (u) =>
+                isAdmin && !u.membership ? (
+                  // Linking is what lets someone clock in, see their attendance, apply for leave and read payslips.
+                  <Select
                     size="xs"
-                    variant="subtle"
-                    color={u.status === 'active' ? 'red' : 'gray'}
-                    onClick={async () => {
+                    searchable
+                    clearable
+                    placeholder="Not linked"
+                    aria-label={`Employee record for ${u.name}`}
+                    value={u.employee_id ?? null}
+                    data={employeeOptions(u)}
+                    nothingFoundMessage="No employee matches that search"
+                    onChange={async (v) => {
                       try {
-                        await authApi.updateUser(u.id, { status: u.status === 'active' ? 'disabled' : 'active' });
+                        await authApi.updateUser(u.id, { employeeId: v ?? null });
+                        toast.ok(v ? `${u.name} is linked to their employee record.` : `${u.name} is no longer linked.`);
                         await q.reload();
                       } catch (e) {
                         toast.err(e);
                       }
                     }}
-                  >
-                    {u.status === 'active' ? 'Disable' : 'Activate'}
-                  </Button>
-                ) : null}
-              </Group>
-            ),
-          },
-        ]}
-      />
+                  />
+                ) : u.employee_id ? (
+                  <Text size="sm">{empName.get(u.employee_id) ?? 'Linked'}</Text>
+                ) : (
+                  <Text size="sm" c="dimmed">
+                    Not linked
+                  </Text>
+                ),
+            },
+            {
+              key: 'last',
+              header: 'Last sign-in',
+              nowrap: true,
+              sortValue: (u) => u.last_login_at,
+              sortFirst: 'desc',
+              render: (u) => (
+                <Text size="sm" c={u.last_login_at ? 'inherit' : 'dimmed'}>
+                  {u.last_login_at ? relativeTime(u.last_login_at) : 'Never'}
+                </Text>
+              ),
+            },
+            {
+              key: 'two',
+              header: 'Two-step',
+              nowrap: true,
+              sortValue: (u) => (u.two_factor ? 1 : 0),
+              render: (u) => (
+                <Group gap={6} wrap="nowrap">
+                  {u.two_factor ? (
+                    <Badge size="sm" color="teal" variant="light">
+                      On
+                    </Badge>
+                  ) : (
+                    <Text size="sm" c="dimmed">
+                      Off
+                    </Text>
+                  )}
+                  {isAdmin && u.two_factor && u.id !== me?.id ? (
+                    <Button
+                      size="compact-xs"
+                      variant="subtle"
+                      onClick={() => {
+                        setResetFor(u);
+                        setResetReason('');
+                      }}
+                    >
+                      Reset
+                    </Button>
+                  ) : null}
+                </Group>
+              ),
+            },
+            { key: 'status', header: 'Status', nowrap: true, sortValue: (u) => u.status, render: (u) => <StatusBadge status={u.status} /> },
+            {
+              key: 'a',
+              header: '',
+              align: 'right',
+              render: (u) => (
+                <Group gap={4} justify="flex-end" wrap="nowrap">
+                  {u.can_reset_password ? (
+                    <Button size="xs" variant="subtle" onClick={() => openPasswordReset(u)}>
+                      Reset password
+                    </Button>
+                  ) : null}
+                  {isAdmin ? (
+                    <Button
+                      size="xs"
+                      variant="subtle"
+                      color={u.status === 'active' ? 'red' : 'gray'}
+                      onClick={async () => {
+                        try {
+                          await authApi.updateUser(u.id, { status: u.status === 'active' ? 'disabled' : 'active' });
+                          await q.reload();
+                        } catch (e) {
+                          toast.err(e);
+                        }
+                      }}
+                    >
+                      {u.status === 'active' ? 'Disable' : 'Activate'}
+                    </Button>
+                  ) : null}
+                </Group>
+              ),
+            },
+          ]}
+        />
+      </Box>
       <Modal opened={!!resetFor} onClose={() => setResetFor(null)} title={<Text fw={600}>Reset two-step sign-in</Text>} centered>
         <Stack>
           <Text size="sm" c="dimmed">

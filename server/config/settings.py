@@ -214,6 +214,7 @@ INSTALLED_APPS = [
     'empora.workforce',
     'empora.contractors',
     'empora.privacy',
+    'empora.changelog',
     'demo',
 ]
 

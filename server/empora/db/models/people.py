@@ -158,6 +158,15 @@ class Designation(models.Model):
     active = models.BooleanField(db_default=True)
     created_at = models.DateTimeField(db_default=Now())
 
+    class Category(models.TextChoices):
+        ADMINISTRATION = 'administration', 'Administration'
+        TECHNICAL = 'technical', 'Technical'
+
+    # Job architecture (AD-11): Rigo's order of the title, its job family and category; its levels are DesignationLevel.
+    sort_order = models.IntegerField(blank=True, null=True)
+    job_family = models.ForeignKey('JobFamily', models.DO_NOTHING, related_name='designations', blank=True, null=True)
+    category = models.TextField(choices=Category, blank=True, null=True)
+
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
 

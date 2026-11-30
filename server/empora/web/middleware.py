@@ -115,7 +115,10 @@ class AuthMiddleware:
             if user:
                 request.empora_user, request.session_token = user, token
                 request.auth_method = 'bearer' if bearer else 'cookie'
-        return self.get_response(request)
+        # Audit rows written while answering carry the company, address and device (the change log, AD-8).
+        from empora.core import audit_context
+        with audit_context.for_request(request, request.empora_user.company_id if request.empora_user else None):
+            return self.get_response(request)
 
 
 def error_message(exc: HttpError) -> str:

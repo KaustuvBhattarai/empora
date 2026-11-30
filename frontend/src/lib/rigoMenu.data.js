@@ -2630,7 +2630,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Roles",
-                "to": "/settings/users",
+                "to": "/settings/users?tab=roles",
                 "desc": "The roles accounts can hold and what each allows.",
                 "keywords": [
                   "permissions"
@@ -2727,7 +2727,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Change Logs",
-                "plan": "AD-8",
+                "to": "/settings/change-log",
                 "desc": "Company-wide log of sign-ins, record changes and setting changes, with filters.",
                 "keywords": [
                   "audit log",

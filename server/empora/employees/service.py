@@ -217,6 +217,11 @@ def employees_queryset(user: AuthUser, query: dict | None = None):
               .filter(Q(placed_category__isnull=True) & (running if q['jobStatus'] == 'probation' else ~running)))
     if q.get('province'):
         qs = qs.filter(placed_branch__in=Branch.objects.for_company(company_id).filter(province__iexact=q['province']).values('id'))
+    if q.get('jobFamilyId'):
+        qs = qs.filter(designation_ref__job_family_id=q['jobFamilyId'])
+    if q.get('levelMismatch'):
+        from empora.people.job_architecture import level_mismatch
+        qs = qs.filter(pk__in=level_mismatch(company_id))
     rows = public_rows(qs).annotate(retired=retired_expr(company_id))
     return EmployeeFilter(q, queryset=rows).qs.order_by(*_ordering(q.get('sort'), q.get('order')))
 

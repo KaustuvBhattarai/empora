@@ -2,7 +2,7 @@ from django.urls import path
 
 # JSON API for the React app and Bearer-token clients (TS: /api/v1/people/...). Ids are <str:...> so the service
 # answers a malformed one with the TS 400 "Invalid UUID"; the fixed paths come before /people/<id>/... .
-from . import api, heads_api, lists, onboarding_api
+from . import api, heads_api, job_architecture, lists, onboarding_api
 
 P = 'api/v1/people'
 urlpatterns = [
@@ -38,6 +38,9 @@ urlpatterns = [
     # Levels, units and locations as managed lists (docs/rigo-parity CH-3).
     path(f'{P}/structure/levels', lists.LevelsView.as_view(), name='api_levels'),
     path(f'{P}/structure/levels/<str:id>', lists.LevelView.as_view(), name='api_level'),
+    # Job families (AD-11).
+    path(f'{P}/structure/families', job_architecture.FamiliesView.as_view(), name='api_job_families'),
+    path(f'{P}/structure/families/<str:id>', job_architecture.FamilyView.as_view(), name='api_job_family'),
     path(f'{P}/structure/business-units', lists.BusinessUnitsView.as_view(), name='api_business_units'),
     path(f'{P}/structure/business-units/<str:id>', lists.BusinessUnitView.as_view(), name='api_business_unit'),
     path(f'{P}/structure/locations', lists.LocationsView.as_view(), name='api_locations'),

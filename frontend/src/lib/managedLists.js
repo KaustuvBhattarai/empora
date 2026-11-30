@@ -7,7 +7,7 @@ export const LISTS = {
   levels: {
     title: 'Levels',
     one: 'Level',
-    hint: 'Levels in rank order, as Rigo has them. Lists and reports sort people by this rank.',
+    hint: 'Levels in rank order, with their job type, as Rigo has them. Lists and reports sort people by this rank.',
     empty: 'Add your levels, or import them on Settings › Data import.',
   },
   'business-units': {
@@ -36,6 +36,8 @@ export function codeFor(name) {
 export function itemBody(list, d) {
   const out = { code: String(d.code ?? '').trim(), nameEn: String(d.nameEn ?? '').trim() };
   if (list === 'levels') out.rank = d.rank === '' || d.rank === null || d.rank === undefined ? null : Number(d.rank);
+  // Rigo's Clerical / Non-clerical type of a level (AD-11), sent only when the form has it.
+  if (list === 'levels' && d.jobType !== undefined) out.jobType = d.jobType || null;
   if (list === 'locations') out.branchId = d.branchId || null;
   if (d.id && d.active !== undefined) out.active = !!d.active;
   return out;

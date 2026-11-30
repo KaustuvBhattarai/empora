@@ -88,6 +88,11 @@ def list_users(actor: AuthUser) -> list[dict]:
                     'status': ms.status if u.status == 'active' else u.status, 'last_login_at': u.last_login_at,
                     'created_at': ms.created_at, 'two_factor': u.totp_enabled_at is not None, 'membership': True,
                     'home_company': u.company.name_en if u.company_id else None})
+    # The custom roles each person holds here (AD-10); their built-in roles are what `roles` shows.
+    from .custom_roles import held_in_company
+    held = held_in_company(actor.company_id)
+    for r in own:
+        r['custom_roles'] = held.get(str(r['id']), [])
     # Whether the actor may reset each password (empora.core.recovery decides; the reset repeats the check).
     from .recovery import resettable_ids
     allowed = resettable_ids(actor, [r['id'] for r in own])
@@ -122,7 +127,30 @@ def _active_admins_other_than(company_id: str, user_id) -> int:
     members = (m.CompanyMembership.objects.for_company(company_id)
                .filter(status='active', roles__contains=['admin'], user__status='active').exclude(user_id=user_id).count())
     group_admins = sum(1 for uid, roles, _u in group_role_holders(company_id) if 'admin' in roles and str(uid) != str(user_id))
-    return home + members + group_admins
+    return home + members + group_admins + custom_admins(company_id, exclude=(user_id,))
+
+
+def custom_admins(company_id: str, *, exclude=(), signed_in_only: bool = False) -> int:
+    """People who are administrators here only through an active custom role (AD-10), not counted above: an active
+    home account or membership without the built-in admin role. `signed_in_only`: whose employee record, if any, has
+    not left."""
+    from .clock import npt_today
+    from .rights import grants_in_company
+    m = _m()
+    skip = {str(x) for x in exclude if x}
+    ids = [uid for uid, roles in grants_in_company(company_id).items() if 'admin' in roles and uid not in skip]
+    if not ids:
+        return 0
+    today = npt_today()
+    home = m.AppUser.objects.home_of(company_id).filter(pk__in=ids, status='active').exclude(roles__contains=['admin'])
+    members = (m.CompanyMembership.objects.for_company(company_id).filter(user_id__in=ids, status='active', user__status='active')
+               .exclude(roles__contains=['admin']))
+    if signed_in_only:
+        home = home.exclude(employee__exit_date__lt=today)
+        members = members.exclude(employee__exit_date__lt=today)
+    gadmins = {str(uid) for uid, roles, _u in group_role_holders(company_id) if 'admin' in roles}
+    found = {str(x) for x in home.values_list('id', flat=True)} | {str(x) for x in members.values_list('user_id', flat=True)}
+    return len(found - gadmins)
 
 
 def group_role_holders(company_id) -> list[tuple]:
@@ -192,7 +220,7 @@ def admins_who_could_sign_in(company_id: str, exclude_user=None) -> int:
                .filter(status='active', roles__contains=['admin'], user__status='active').exclude(employee__exit_date__lt=today)
                .exclude(user_id=exclude_user).count())
     group_admins = sum(1 for uid, roles, _u in group_role_holders(company_id) if 'admin' in roles and str(uid) != str(exclude_user))
-    return home + members + group_admins
+    return home + members + group_admins + custom_admins(company_id, exclude=(exclude_user,), signed_in_only=True)
 
 
 def _actor_powers(company_id: str, actor) -> tuple[bool, bool]:
@@ -221,6 +249,10 @@ def assert_may_close_account(actor, company_id: str, employee_id, exit_date, *, 
     linked = list(m.AppUser.objects.filter(employee_id=eid, status='active').values_list('id', 'roles', 'name'))
     linked += [(uid, roles, name) for uid, roles, name in m.CompanyMembership.objects.filter(employee_id=eid, status='active')
                .values_list('user_id', 'roles', 'user__name')]
+    # An administrator through a custom role (AD-10) is protected like one with the built-in role.
+    from .rights import grants_in_company
+    custom = grants_in_company(company_id, [uid for uid, _r, _n in linked])
+    linked = [(uid, _merge_roles(list(roles or []), set(custom.get(str(uid), ()))), name) for uid, roles, name in linked]
     for uid, roles, name in linked:
         if group_roles_of(company_id, uid) and not is_gadmin:
             raise ForbiddenError(f'{name} holds a group role: only a group administrator can set an exit date that closes their account')
@@ -323,6 +355,12 @@ def company_users(company_id: str, *, active_only: bool = True) -> list[dict]:
         out.append({'id': ms.user_id, 'name': ms.user.name, 'email': ms.user.email, 'roles': list(ms.roles),
                     'status': ms.status, 'employee_id': ms.employee_id, 'membership': True})
     by_id = {str(r['id']): r for r in out}
+    # The built-in roles given by active custom roles (AD-10), for people active here with an account or membership.
+    from .rights import grants_in_company
+    for uid, granted in grants_in_company(company_id).items():
+        r = by_id.get(uid)
+        if r is not None and r['status'] == 'active':
+            r['roles'] = _merge_roles(r['roles'], set(granted))
     for uid, granted, u in group_role_holders(company_id):
         r = by_id.get(str(uid))
         if r is not None:
@@ -346,6 +384,9 @@ def company_roles(company_id: str, user_id) -> list[str] | None:
     if roles is None:
         roles = (m.CompanyMembership.objects.for_company(company_id).filter(user_id=uid, status='active', user__status='active')
                  .values_list('roles', flat=True).first())
+    if roles is not None:
+        from .rights import grants_in_company
+        roles = _merge_roles(list(roles), set(grants_in_company(company_id, [uid]).get(str(uid), ())))
     granted = next((g for u, g, _ in group_role_holders(company_id) if u == uid), None)
     if granted is not None:
         return _merge_roles(list(roles or []), set(granted))

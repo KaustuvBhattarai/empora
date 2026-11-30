@@ -1301,7 +1301,13 @@ export const SECTIONS = [
             path: '/settings/users',
             label: 'Users & roles',
             description: 'Who can sign in, and what each person may do.',
-            keywords: ['users', 'roles', 'permissions', 'access', 'two-step reset', 'password reset'],
+            keywords: ['users', 'roles', 'permissions', 'access', 'two-step reset', 'password reset', 'custom roles'],
+          },
+          {
+            path: '/settings/change-log',
+            label: 'Change log',
+            description: 'Sign-ins, employee record changes and setting changes, with who made them and when.',
+            keywords: ['audit log', 'history', 'change logs', 'activity', 'who changed'],
           },
           {
             path: '/settings/approvals',

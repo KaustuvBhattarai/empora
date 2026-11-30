@@ -156,6 +156,11 @@ class DesignationIn(StrictSerializer):
     orgUnitId = nullish(serializers.UUIDField)
     description = nullish_text(500)
     active = serializers.BooleanField(required=False)
+    # Job architecture (AD-11): the levels the title is open to, its job family, category and order.
+    levelIds = serializers.ListField(child=serializers.UUIDField(), max_length=200, required=False)
+    familyId = nullish(serializers.UUIDField)
+    category = nullish(serializers.ChoiceField, choices=('administration', 'technical'))
+    sortOrder = nullish(serializers.IntegerField, min_value=0, max_value=9999)
 
 
 @extend_schema_serializer(component_name='PeoplePolicyIn')
