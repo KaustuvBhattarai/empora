@@ -1,6 +1,6 @@
-import { Alert, Anchor, Box, Button, Divider, Group, Image, Progress, Stack, Stepper, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Box, Button, Collapse, Divider, Group, Image, Progress, Stack, Stepper, Text, Title } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import { IconArrowLeft, IconArrowRight, IconCheck } from '@tabler/icons-react';
+import { IconArrowLeft, IconArrowRight, IconCheck, IconChevronDown } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { onboarding as api } from '../../api/people';
@@ -14,7 +14,18 @@ import { PHONE } from '../../lib/media';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { DocumentsStep } from './DocumentsStep';
-import { canSubmit, ITEM_STATE, itemsOf, keepSteps, progress, resumeAt, STEPS } from './onboardingSteps';
+import {
+  canSubmit,
+  ITEM_STATE,
+  itemsOf,
+  keepSteps,
+  neededFields,
+  pickNeeded,
+  pickOther,
+  progress,
+  resumeAt,
+  STEPS,
+} from './onboardingSteps';
 import { PassportPhotoStep } from './PassportPhotoStep';
 
 const SECRET = new Set(['pan', 'bankAccount', 'citizenshipNo', 'passportNo', 'licenceNo', 'nationalId']);
@@ -76,7 +87,16 @@ function FieldStep({ step, s, onSaved, onBack }) {
   const [values, setValues] = useState(() => Object.fromEntries(sections.map((sec) => [sec, startValue(sec, s)])));
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(false);
   const masked = maskedOf(s);
+  const need = neededFields(step, s.items);
+  const first = sections.filter((sec) => need[sec]);
+  const other = sections.filter((sec) => need[sec] !== true);
+  const form = (sec, pick) => (
+    <SectionForm section={sec} value={values[sec]} masked={masked} pick={pick} onChange={(v) => setValues((x) => ({ ...x, [sec]: v }))} />
+  );
+  const titled = (list, sec) =>
+    list.length > 1 ? <Divider my="xs" label={sec === 'emergency' ? 'Emergency contact' : 'Contact'} labelPosition="left" /> : null;
   const save = async () => {
     setBusy(true);
     setError(null);
@@ -98,14 +118,48 @@ function FieldStep({ step, s, onSaved, onBack }) {
           A change you asked for here is already waiting for HR.
         </Text>
       ) : null}
-      {sections.map((sec) => (
-        <Box key={sec}>
-          {sections.length > 1 ? (
-            <Divider my="xs" label={sec === 'emergency' ? 'Emergency contact' : 'Contact'} labelPosition="left" />
-          ) : null}
-          <SectionForm section={sec} value={values[sec]} masked={masked} onChange={(v) => setValues((x) => ({ ...x, [sec]: v }))} />
+      {first.length ? (
+        first.map((sec) => (
+          <Box key={sec}>
+            {titled(first, sec)}
+            {form(sec, pickNeeded(need[sec]))}
+          </Box>
+        ))
+      ) : (
+        <Text size="sm" c="dimmed">
+          Nothing more is needed here.
+        </Text>
+      )}
+      {other.length ? (
+        <Box>
+          <Button
+            variant="subtle"
+            color="gray"
+            px={0}
+            onClick={() => setMore((o) => !o)}
+            aria-expanded={more}
+            rightSection={
+              <IconChevronDown
+                size={16}
+                stroke={1.6}
+                style={{ transform: more ? 'rotate(180deg)' : undefined, transition: 'transform 150ms' }}
+              />
+            }
+          >
+            Other details (optional)
+          </Button>
+          <Collapse expanded={more}>
+            <Stack gap="md" pt="xs">
+              {other.map((sec) => (
+                <Box key={sec}>
+                  {titled(other, sec)}
+                  {form(sec, pickOther(need[sec]))}
+                </Box>
+              ))}
+            </Stack>
+          </Collapse>
         </Box>
-      ))}
+      ) : null}
       {error ? (
         <Alert color="red" variant="light" role="alert">
           {error}

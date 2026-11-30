@@ -19,7 +19,7 @@ import {
 } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
 import { IconEye, IconLock, IconPencil, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { people, SECTION_LABEL } from '../../api/people';
 import { fmtAd } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -370,10 +370,30 @@ function ListEditor({ items, onChange, blank, render, addLabel, max }) {
   );
 }
 
-export function SectionForm({ section, value, onChange, masked }) {
+const EVERY_FIELD = () => true;
+
+/** Fields side by side, as many columns as are shown (a picked form can show one of a pair). */
+function FieldRow({ cols, children }) {
+  const shown = children.filter(Boolean);
+  if (!shown.length) return null;
+  return (
+    <SimpleGrid cols={Math.min(cols, shown.length)} spacing="xs">
+      {shown.map((node, i) => (
+        <Fragment key={i}>{node}</Fragment>
+      ))}
+    </SimpleGrid>
+  );
+}
+
+/**
+ * One section's form. `pick(key)` keeps only some fields of the personal, contact, bank and ID sections (self-onboarding
+ * shows the required ones first and the rest under "Other details"); by default every field.
+ */
+export function SectionForm({ section, value, onChange, masked, pick = EVERY_FIELD }) {
   const set = (k, x) => onChange({ ...value, [k]: x });
   const s = (k) => value[k] ?? '';
   const keep = (k, current) => (current ? `Leave blank to keep ${current}` : undefined);
+  const f = (k, node) => (pick(k) ? node : null);
   switch (section) {
     case 'tax':
       return (
@@ -410,129 +430,209 @@ export function SectionForm({ section, value, onChange, masked }) {
     case 'personal':
       return (
         <Stack gap="sm">
-          <Select label="Gender" clearable data={GENDER} value={s('gender') || null} onChange={(x) => set('gender', x)} />
-          <DateField label="Date of birth" value={s('dob') || null} onChange={(x) => set('dob', x)} />
-          <Select
-            label="Marital status"
-            clearable
-            data={MARITAL}
-            value={s('maritalStatus') || null}
-            onChange={(x) => set('maritalStatus', x)}
-            description="Used for the income tax slab (married couples file jointly)."
-          />
-          <Select label="Blood group" clearable data={BLOOD} value={s('bloodGroup') || null} onChange={(x) => set('bloodGroup', x)} />
-          <TextInput label="Nationality" value={s('nationality')} onChange={(e) => set('nationality', e.currentTarget.value)} />
+          {f('gender', <Select label="Gender" clearable data={GENDER} value={s('gender') || null} onChange={(x) => set('gender', x)} />)}
+          {f('dob', <DateField label="Date of birth" value={s('dob') || null} onChange={(x) => set('dob', x)} />)}
+          {f(
+            'maritalStatus',
+            <Select
+              label="Marital status"
+              clearable
+              data={MARITAL}
+              value={s('maritalStatus') || null}
+              onChange={(x) => set('maritalStatus', x)}
+              description="Used for the income tax slab (married couples file jointly)."
+            />,
+          )}
+          {f(
+            'bloodGroup',
+            <Select label="Blood group" clearable data={BLOOD} value={s('bloodGroup') || null} onChange={(x) => set('bloodGroup', x)} />,
+          )}
+          {f(
+            'nationality',
+            <TextInput label="Nationality" value={s('nationality')} onChange={(e) => set('nationality', e.currentTarget.value)} />,
+          )}
         </Stack>
       );
-    case 'contact':
-      return (
-        <Stack gap="sm">
+    case 'contact': {
+      const reach = [
+        f(
+          'personalEmail',
           <TextInput
             label="Personal email"
             type="email"
             value={s('personalEmail')}
             onChange={(e) => set('personalEmail', e.currentTarget.value)}
-          />
-          <SimpleGrid cols={2} spacing="xs">
-            <TextInput
-              label="Personal phone"
-              value={s('personalPhone')}
-              onChange={(e) => set('personalPhone', e.currentTarget.value)}
-              placeholder="98XXXXXXXX"
-            />
-            <TextInput label="Work phone" value={s('workPhone')} onChange={(e) => set('workPhone', e.currentTarget.value)} />
-          </SimpleGrid>
-          <Divider />
-          <AddressFields title="Permanent address" value={value.permanentAddress} onChange={(a) => set('permanentAddress', a)} />
-          <Divider />
-          <AddressFields title="Temporary (current) address" value={value.temporaryAddress} onChange={(a) => set('temporaryAddress', a)} />
+          />,
+        ),
+        <FieldRow key="phones" cols={2}>
+          {[
+            f(
+              'personalPhone',
+              <TextInput
+                label="Personal phone"
+                value={s('personalPhone')}
+                onChange={(e) => set('personalPhone', e.currentTarget.value)}
+                placeholder="98XXXXXXXX"
+              />,
+            ),
+            f(
+              'workPhone',
+              <TextInput label="Work phone" value={s('workPhone')} onChange={(e) => set('workPhone', e.currentTarget.value)} />,
+            ),
+          ]}
+        </FieldRow>,
+      ];
+      const blocks = [
+        pick('personalEmail') || pick('personalPhone') || pick('workPhone') ? <Stack gap="sm">{reach}</Stack> : null,
+        f(
+          'permanentAddress',
+          <AddressFields title="Permanent address" value={value.permanentAddress} onChange={(a) => set('permanentAddress', a)} />,
+        ),
+        f(
+          'temporaryAddress',
+          <AddressFields title="Temporary (current) address" value={value.temporaryAddress} onChange={(a) => set('temporaryAddress', a)} />,
+        ),
+      ].filter(Boolean);
+      return (
+        <Stack gap="sm">
+          {blocks.map((b, i) => (
+            <Fragment key={i}>
+              {i ? <Divider /> : null}
+              {b}
+            </Fragment>
+          ))}
         </Stack>
       );
+    }
     case 'bank':
       return (
         <Stack gap="sm">
-          <TextInput
-            label="Bank"
-            placeholder="e.g. NABIL"
-            value={s('bankCode')}
-            onChange={(e) => set('bankCode', e.currentTarget.value.toUpperCase())}
-          />
-          <TextInput label="Branch" value={s('bankBranch')} onChange={(e) => set('bankBranch', e.currentTarget.value)} />
-          <TextInput
-            label="Account number"
-            value={s('bankAccount')}
-            onChange={(e) => set('bankAccount', e.currentTarget.value.replace(/\s/g, ''))}
-            {...(keep('bankAccount', masked.bank.bankAccount) ? { description: keep('bankAccount', masked.bank.bankAccount) } : {})}
-            autoComplete="off"
-          />
+          {f(
+            'bankCode',
+            <TextInput
+              label="Bank"
+              placeholder="e.g. NABIL"
+              value={s('bankCode')}
+              onChange={(e) => set('bankCode', e.currentTarget.value.toUpperCase())}
+            />,
+          )}
+          {f('bankBranch', <TextInput label="Branch" value={s('bankBranch')} onChange={(e) => set('bankBranch', e.currentTarget.value)} />)}
+          {f(
+            'bankAccount',
+            <TextInput
+              label="Account number"
+              value={s('bankAccount')}
+              onChange={(e) => set('bankAccount', e.currentTarget.value.replace(/\s/g, ''))}
+              {...(keep('bankAccount', masked.bank.bankAccount) ? { description: keep('bankAccount', masked.bank.bankAccount) } : {})}
+              autoComplete="off"
+            />,
+          )}
         </Stack>
       );
     case 'ids':
       return (
         <Stack gap="sm">
-          <TextInput
-            label="PAN"
-            maxLength={9}
-            value={s('pan')}
-            onChange={(e) => set('pan', e.currentTarget.value.replace(/\D/g, ''))}
-            {...(masked.ids.pan ? { description: keep('pan', masked.ids.pan) } : {})}
-            autoComplete="off"
-          />
-          <TextInput
-            label="Citizenship number"
-            value={s('citizenshipNo')}
-            onChange={(e) => set('citizenshipNo', e.currentTarget.value)}
-            {...(masked.ids.citizenshipNo ? { description: keep('citizenshipNo', masked.ids.citizenshipNo) } : {})}
-            autoComplete="off"
-          />
-          <TextInput
-            label="National ID number"
-            description="The national identity card number (NIN)."
-            value={s('nationalId')}
-            onChange={(e) => set('nationalId', e.currentTarget.value)}
-            {...(masked.ids.nationalId ? { description: keep('nationalId', masked.ids.nationalId) } : {})}
-            autoComplete="off"
-          />
-          <SimpleGrid cols={2} spacing="xs">
+          {f(
+            'pan',
             <TextInput
-              label="Issue district"
-              value={s('citizenshipDistrict')}
-              onChange={(e) => set('citizenshipDistrict', e.currentTarget.value)}
-            />
-            <DateField label="Issue date" value={s('citizenshipIssuedOn') || null} onChange={(x) => set('citizenshipIssuedOn', x)} />
-          </SimpleGrid>
-          <SimpleGrid cols={2} spacing="xs">
-            <TextInput
-              label="Passport number"
-              value={s('passportNo')}
-              onChange={(e) => set('passportNo', e.currentTarget.value.toUpperCase())}
-              {...(masked.ids.passportNo ? { description: keep('passportNo', masked.ids.passportNo) } : {})}
+              label="PAN"
+              maxLength={9}
+              value={s('pan')}
+              onChange={(e) => set('pan', e.currentTarget.value.replace(/\D/g, ''))}
+              {...(masked.ids.pan ? { description: keep('pan', masked.ids.pan) } : {})}
               autoComplete="off"
-            />
-            <DateField label="Passport expiry" value={s('passportExpiry') || null} onChange={(x) => set('passportExpiry', x)} />
-          </SimpleGrid>
-          <SimpleGrid cols={2} spacing="xs">
+            />,
+          )}
+          {f(
+            'citizenshipNo',
             <TextInput
-              label="Driving licence number"
-              value={s('licenceNo')}
-              onChange={(e) => set('licenceNo', e.currentTarget.value)}
-              {...(masked.ids.licenceNo ? { description: keep('licenceNo', masked.ids.licenceNo) } : {})}
+              label="Citizenship number"
+              value={s('citizenshipNo')}
+              onChange={(e) => set('citizenshipNo', e.currentTarget.value)}
+              {...(masked.ids.citizenshipNo ? { description: keep('citizenshipNo', masked.ids.citizenshipNo) } : {})}
               autoComplete="off"
-            />
-            <DateField label="Licence expiry" value={s('licenceExpiry') || null} onChange={(x) => set('licenceExpiry', x)} />
-          </SimpleGrid>
-          <TextInput
-            label="Licence category"
-            description="The vehicle classes on the licence, e.g. A, B or C1."
-            value={s('licenceCategory')}
-            onChange={(e) => set('licenceCategory', e.currentTarget.value.toUpperCase())}
-            maxLength={40}
-          />
-          <SimpleGrid cols={3} spacing="xs">
-            <TextInput label="SSF ID" value={s('ssfId')} onChange={(e) => set('ssfId', e.currentTarget.value)} />
-            <TextInput label="CIT ID" value={s('citId')} onChange={(e) => set('citId', e.currentTarget.value)} />
-            <TextInput label="PF number" value={s('pfId')} onChange={(e) => set('pfId', e.currentTarget.value)} />
-          </SimpleGrid>
+            />,
+          )}
+          {f(
+            'nationalId',
+            <TextInput
+              label="National ID number"
+              description="The national identity card number (NIN)."
+              value={s('nationalId')}
+              onChange={(e) => set('nationalId', e.currentTarget.value)}
+              {...(masked.ids.nationalId ? { description: keep('nationalId', masked.ids.nationalId) } : {})}
+              autoComplete="off"
+            />,
+          )}
+          <FieldRow cols={2}>
+            {[
+              f(
+                'citizenshipDistrict',
+                <TextInput
+                  label="Issue district"
+                  value={s('citizenshipDistrict')}
+                  onChange={(e) => set('citizenshipDistrict', e.currentTarget.value)}
+                />,
+              ),
+              f(
+                'citizenshipIssuedOn',
+                <DateField label="Issue date" value={s('citizenshipIssuedOn') || null} onChange={(x) => set('citizenshipIssuedOn', x)} />,
+              ),
+            ]}
+          </FieldRow>
+          <FieldRow cols={2}>
+            {[
+              f(
+                'passportNo',
+                <TextInput
+                  label="Passport number"
+                  value={s('passportNo')}
+                  onChange={(e) => set('passportNo', e.currentTarget.value.toUpperCase())}
+                  {...(masked.ids.passportNo ? { description: keep('passportNo', masked.ids.passportNo) } : {})}
+                  autoComplete="off"
+                />,
+              ),
+              f(
+                'passportExpiry',
+                <DateField label="Passport expiry" value={s('passportExpiry') || null} onChange={(x) => set('passportExpiry', x)} />,
+              ),
+            ]}
+          </FieldRow>
+          <FieldRow cols={2}>
+            {[
+              f(
+                'licenceNo',
+                <TextInput
+                  label="Driving licence number"
+                  value={s('licenceNo')}
+                  onChange={(e) => set('licenceNo', e.currentTarget.value)}
+                  {...(masked.ids.licenceNo ? { description: keep('licenceNo', masked.ids.licenceNo) } : {})}
+                  autoComplete="off"
+                />,
+              ),
+              f(
+                'licenceExpiry',
+                <DateField label="Licence expiry" value={s('licenceExpiry') || null} onChange={(x) => set('licenceExpiry', x)} />,
+              ),
+            ]}
+          </FieldRow>
+          {f(
+            'licenceCategory',
+            <TextInput
+              label="Licence category"
+              description="The vehicle classes on the licence, e.g. A, B or C1."
+              value={s('licenceCategory')}
+              onChange={(e) => set('licenceCategory', e.currentTarget.value.toUpperCase())}
+              maxLength={40}
+            />,
+          )}
+          <FieldRow cols={3}>
+            {[
+              f('ssfId', <TextInput label="SSF ID" value={s('ssfId')} onChange={(e) => set('ssfId', e.currentTarget.value)} />),
+              f('citId', <TextInput label="CIT ID" value={s('citId')} onChange={(e) => set('citId', e.currentTarget.value)} />),
+              f('pfId', <TextInput label="PF number" value={s('pfId')} onChange={(e) => set('pfId', e.currentTarget.value)} />),
+            ]}
+          </FieldRow>
         </Stack>
       );
     case 'emergency':

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canSubmit, keepSteps, openSteps, progress, resumeAt } from './onboardingSteps';
+import { canSubmit, keepSteps, neededFields, openSteps, pickNeeded, pickOther, progress, resumeAt, STEPS } from './onboardingSteps';
 import { bigEnough, clampOffset, cropRect, outputSize } from './passportCrop';
 
 const item = (key, step, state) => ({ key, step, state });
@@ -42,6 +42,38 @@ describe('which steps a person sees', () => {
     expect(progress([])).toEqual({ done: 0, total: 0, percent: 100 });
     expect(canSubmit(items)).toBe(false);
     expect(canSubmit(items.filter((i) => i.state !== 'missing'))).toBe(true);
+  });
+});
+
+describe('what a step shows first', () => {
+  const step = (key) => STEPS.find((s) => s.key === key);
+
+  it('shows only the required ID numbers still to give; the rest is optional', () => {
+    const ids = [item('pan', 'ids', 'missing'), item('ssf_id', 'ids', 'draft'), item('citizenship', 'ids', 'missing')];
+    const need = neededFields(step('ids'), ids);
+    expect(need).toEqual({ ids: ['pan', 'ssfId', 'citizenshipNo'] });
+    expect(['pan', 'ssfId', 'citizenshipNo'].every(pickNeeded(need.ids))).toBe(true);
+    expect(['nationalId', 'passportNo', 'licenceNo', 'citId', 'pfId', 'citizenshipDistrict'].some(pickNeeded(need.ids))).toBe(false);
+    expect(pickOther(need.ids)('passportNo')).toBe(true);
+    expect(pickOther(need.ids)('pan')).toBe(false);
+  });
+
+  it('leaves out what is on file or waiting for HR', () => {
+    const ids = [item('pan', 'ids', 'done'), item('citizenship', 'ids', 'waiting'), item('ssf_id', 'ids', 'missing')];
+    expect(neededFields(step('ids'), ids)).toEqual({ ids: ['ssfId'] });
+  });
+
+  it('shows a list section whole, and a section with nothing to give only under the optional details', () => {
+    const need = neededFields(step('contact'), items);
+    expect(need).toEqual({ contact: ['permanentAddress'], emergency: true });
+    expect(pickOther(need.emergency)('contacts')).toBe(false);
+    const onlyAddress = neededFields(step('contact'), [item('address', 'contact', 'missing')]);
+    expect(onlyAddress.emergency).toBeUndefined();
+    expect(pickOther(onlyAddress.emergency)('contacts')).toBe(true);
+  });
+
+  it('asks for the bank with the account number', () => {
+    expect(neededFields(step('bank'), [item('bank', 'bank', 'missing')])).toEqual({ bank: ['bankCode', 'bankAccount'] });
   });
 });
 

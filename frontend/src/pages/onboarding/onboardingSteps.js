@@ -57,3 +57,51 @@ export const ITEM_STATE = {
   waived: { tone: 'neutral', label: 'Not needed' },
   missing: { tone: 'warning', label: 'Missing' },
 };
+
+/**
+ * The profile fields that give each required item, by section; null means the whole section (a list: emergency
+ * contacts, family, education). A bank account goes with its bank.
+ */
+export const ITEM_FIELDS = {
+  dob: ['personal', ['dob']],
+  gender: ['personal', ['gender']],
+  marital_status: ['personal', ['maritalStatus']],
+  blood_group: ['personal', ['bloodGroup']],
+  phone: ['contact', ['personalPhone']],
+  personal_email: ['contact', ['personalEmail']],
+  address: ['contact', ['permanentAddress']],
+  emergency: ['emergency', null],
+  father: ['family', null],
+  mother: ['family', null],
+  grandfather: ['family', null],
+  nominee: ['family', null],
+  education: ['education', null],
+  bank: ['bank', ['bankCode', 'bankAccount']],
+  pan: ['ids', ['pan']],
+  ssf_id: ['ids', ['ssfId']],
+  citizenship: ['ids', ['citizenshipNo']],
+  national_id: ['ids', ['nationalId']],
+  passport: ['ids', ['passportNo', 'passportExpiry']],
+  licence: ['ids', ['licenceNo', 'licenceExpiry', 'licenceCategory']],
+};
+
+/**
+ * What a step shows first: for each of its sections, the fields of the required items still to give (missing, or
+ * filled in here and not yet sent): `true` for a whole list section, an array of field keys otherwise. A section with
+ * nothing to give is absent; everything else of the step goes under "Other details (optional)".
+ */
+export function neededFields(step, items = []) {
+  const out = {};
+  for (const i of itemsOf(step.key, items)) {
+    if (!OPEN.has(i.state) || !ITEM_FIELDS[i.key]) continue;
+    const [section, fields] = ITEM_FIELDS[i.key];
+    if (!step.sections.includes(section)) continue;
+    if (fields === null) out[section] = true;
+    else if (out[section] !== true) out[section] = [...new Set([...(out[section] ?? []), ...fields])];
+  }
+  return out;
+}
+
+/** SectionForm's pick() for a section's needed fields, and for the rest of it. */
+export const pickNeeded = (need) => (need === true ? () => true : (k) => (need ?? []).includes(k));
+export const pickOther = (need) => (need === true ? () => false : (k) => !(need ?? []).includes(k));
