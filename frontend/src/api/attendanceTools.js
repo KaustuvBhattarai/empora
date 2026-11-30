@@ -38,6 +38,11 @@ export const attendanceTools = {
     post('/attendance-tools/manual-month/check', { bsYear, bsMonth, csv, ...(filename ? { filename } : {}) }),
   importManualMonth: (bsYear, bsMonth, csv, filename) =>
     post('/attendance-tools/manual-month/import', { bsYear, bsMonth, csv, ...(filename ? { filename } : {}) }),
+  // Past attendance from RigoHR (one day code per person per day), loaded as imported results.
+  historyTemplate: () => download('/attendance-tools/history-import/template', 'attendance-history-template.csv'),
+  checkHistory: (csv, opts = {}) => post('/attendance-tools/history-import/check', { csv, ...opts }),
+  importHistory: (csv, reason, opts = {}) => post('/attendance-tools/history-import/import', { csv, reason, ...opts }),
+  historyBatches: () => get('/attendance-tools/history-import/batches'),
   issues: (from, to, filters = {}) => get('/attendance-tools/issues', { from, to, ...filters }),
   issueSummary: (bsYear, bsMonth, filters = {}) => get('/attendance-tools/issues/summary', { bsYear, bsMonth, ...filters }),
   // Remind all (Rigo's Notify All): kind = absent | leave | time.

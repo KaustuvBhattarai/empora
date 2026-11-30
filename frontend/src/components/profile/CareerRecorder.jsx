@@ -2,6 +2,7 @@ import { Button, Group, NumberInput, Select, Stack, Textarea, TextInput } from '
 import { useEffect, useState } from 'react';
 import { people } from '../../api/people';
 import { approvalTypeFor } from '../../lib/careerEvents';
+import { categoryOfKind, EVENT_CATEGORIES, kindsIn } from '../../lib/eventsHistory';
 import { useFeatures } from '../../lib/features';
 import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -110,8 +111,15 @@ export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
             <EmployeePicker label="Employee" required value={form.employeeId} onChange={(v) => setForm({ ...form, employeeId: v })} />
           )}
           <Select
-            label="What happened"
-            data={KINDS}
+            label="Category"
+            data={EVENT_CATEGORIES.map((c) => ({ value: c.value, label: c.label }))}
+            value={categoryOfKind(form.kind)}
+            allowDeselect={false}
+            onChange={(v) => setForm({ ...form, kind: kindsIn(v, KINDS)[0]?.value ?? 'note', details: {} })}
+          />
+          <Select
+            label="Event"
+            data={kindsIn(categoryOfKind(form.kind), KINDS)}
             value={form.kind}
             allowDeselect={false}
             onChange={(v) => setForm({ ...form, kind: v ?? 'note', details: {} })}
@@ -233,7 +241,7 @@ export function CareerRecorder({ employeeId, kind, onClose, onSaved }) {
               Cancel
             </Button>
             <Button onClick={save} loading={busy} disabled={!form.effectiveDate || !who}>
-              Save
+              {chain ? 'Create and send' : 'Save'}
             </Button>
           </Group>
         </Stack>

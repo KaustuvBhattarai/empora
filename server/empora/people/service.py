@@ -856,12 +856,15 @@ def career(user: AuthUser, id_: str, query: dict | None = None) -> list[dict]:
     if category and category not in CAREER_CATEGORIES:
         raise ValidationError([{'path': 'category', 'message': f"choose one of {', '.join(CAREER_CATEGORIES)}"}])
     employee_in(company_id, id_)
-    full = has_role(user, 'hr') or user.employee_id == id_
+    hr = has_role(user, 'hr')
+    full = hr or user.employee_id == id_
     if not full and not (has_role(user, 'manager') and user.employee_id and is_manager_of(user.employee_id, id_)):
         raise ForbiddenError('not allowed to see this career history')
     evs = (CareerEvent.objects.for_company(company_id).filter(employee_id=id_).exclude(status=CareerEvent.Status.CANCELLED)
-           .annotate(created_by_name=F('created_by__name')).order_by('-effective_date', '-created_at')
-           .values('id', 'kind', 'effective_date', 'status', 'details', 'before', 'note', 'created_by_name', 'created_at'))
+           .annotate(created_by_name=F('created_by__name'), file_name=F('file__filename'))
+           .order_by('-effective_date', '-created_at')
+           .values('id', 'kind', 'effective_date', 'status', 'details', 'before', 'note', 'created_by_name', 'created_at',
+                   'file_id', 'file_name'))
     if category:
         evs = evs.filter(kind__in=CAREER_CATEGORIES[category][1])
     names: dict[str, str] = {}
@@ -924,14 +927,16 @@ def career(user: AuthUser, id_: str, query: dict | None = None) -> list[dict]:
             'reason': d.get('reason') if full else None, 'createdBy': ev['created_by_name'], 'createdAt': ev['created_at'],
             'category': cat_key, 'categoryLabel': cat_label, 'endDate': d.get('endDate'),
             'changes': _career_pairs(ev['kind'], d, ev['before'], lookup, full),
+            # The event's document, opened by HR (GET /people/events/:id/file).
+            'file': {'id': str(ev['file_id']), 'filename': ev['file_name']} if ev['file_id'] and hr else None,
         })
     if category in (None, 'assignment'):
-        out = sorted([*out, *_appointment_events(company_id, id_, full)], key=lambda e: str(e['effectiveDate']), reverse=True)
+        out = sorted([*out, *_appointment_events(company_id, id_, full, hr)], key=lambda e: str(e['effectiveDate']), reverse=True)
     hidden = (CareerEvent.Kind.SALARY_REVISION, CareerEvent.Kind.SUSPENSION)
     return out if full else [e for e in out if e['kind'] not in hidden]
 
 
-def _appointment_events(company_id: str, employee_id: str, full: bool) -> list[dict]:
+def _appointment_events(company_id: str, employee_id: str, full: bool, hr: bool = False) -> list[dict]:
     """The person's approved head appointments as timeline rows (Rigo's "Assignment" category, CH-8)."""
     from .heads import appointments_of
     out = []
@@ -945,6 +950,9 @@ def _appointment_events(company_id: str, employee_id: str, full: bool) -> list[d
             'reason': h['reason'] if full else None, 'createdBy': h['requestedBy'], 'createdAt': h['createdAt'],
             'category': 'assignment', 'categoryLabel': 'Assignment', 'endDate': h['endDate'],
             'changes': [{'label': place, 'before': None, 'after': h['placeName']}],
+            # The appointment letter, opened by HR (GET /people/heads/:id/file).
+            'file': ({'id': h['fileId'], 'filename': f"Letter {h['letterNo']}" if h['letterNo'] else 'Letter',
+                      'url': f"/api/v1/people/heads/{h['id']}/file"} if h['fileId'] and hr else None),
         })
     return out
 

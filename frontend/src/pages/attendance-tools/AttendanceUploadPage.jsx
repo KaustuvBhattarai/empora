@@ -12,11 +12,13 @@ import { fmtDateShort, relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { HistoryImportPanel } from './HistoryImportPanel';
 import { ManualMonthPanel } from './ManualMonthPanel';
 
 /**
  * HR: Upload attendance. Punches: attendance from a spreadsheet (for example when a device was offline). Monthly days:
- * the month-level record of the people on manual attendance (AT-21).
+ * the month-level record of the people on manual attendance (AT-21). History: RigoHR's past attendance, one day code per
+ * person per day, loaded as imported results.
  */
 export default function AttendanceUploadPage() {
   const [f, setF] = useUrlFilters({ tab: 'punches' });
@@ -26,9 +28,10 @@ export default function AttendanceUploadPage() {
         <Tabs.List>
           <Tabs.Tab value="punches">Punches</Tabs.Tab>
           <Tabs.Tab value="monthly">Monthly days</Tabs.Tab>
+          <Tabs.Tab value="history">History</Tabs.Tab>
         </Tabs.List>
       </Tabs>
-      {f.tab === 'monthly' ? <ManualMonthPanel /> : <PunchUpload />}
+      {f.tab === 'monthly' ? <ManualMonthPanel /> : f.tab === 'history' ? <HistoryImportPanel /> : <PunchUpload />}
     </Stack>
   );
 }

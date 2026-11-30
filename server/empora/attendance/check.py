@@ -23,6 +23,7 @@ from empora.core.errors import BadRequestError, NotFoundError
 from empora.core.validation import IsoDateField, plain, validate
 from empora.db.models import AttendanceDay, Employee, LeaveRequest, RegularisationLine, RegularisationRequest, Shift
 
+from .imported import with_imported
 from .service import list_days
 
 S = AttendanceDay.Status
@@ -138,12 +139,15 @@ def check(user: AuthUser, query: dict) -> dict:
     """GET /attendance/days: {days, summary}. `summary` counts the whole period; `type` narrows `days` only."""
     q, company_id = _query(user, query)
     employee_id = str(q['employeeId'])
-    days = list_days(employee_id, q['from'], q['to'])
+    days = with_imported(company_id, employee_id, list_days(employee_id, q['from'], q['to']), q['from'], q['to'])
     today = npt_today().isoformat()
     summary = summary_of(days, today)
     if q.get('type'):
         days = [d for d in days if q['type'] in kinds_of(d, today)]
     _enrich(company_id, employee_id, days, q['from'], q['to'])
+    for d in days:
+        if d.get('imported'):
+            d['event'] = f"{d['code']} (imported)"
     return {'days': days, 'summary': summary}
 
 

@@ -2,6 +2,7 @@
 from .base import AppUserQuerySet, CompanyQuerySet, IsHead, Manages  # noqa: F401
 from .access import *  # noqa: F401,F403
 from .attendance import *  # noqa: F401,F403
+from .attendance_import import *  # noqa: F401,F403
 from .contractors import *  # noqa: F401,F403
 from .devices import *  # noqa: F401,F403
 from .documents import *  # noqa: F401,F403
