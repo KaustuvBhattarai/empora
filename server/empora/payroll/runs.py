@@ -844,6 +844,9 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                  if run['run_type'] in OT_RUNS else [])
     placed = run_placements(company_id, emps, pp['end_ad'])
     prev = previous_nets(company_id, run)
+    # Remote-area postings (PR-23): the year's deduction for those posted in it; the others keep their profile class.
+    from .remote_area import annual_by_employee
+    remote_by = annual_by_employee(company_id, [e['id'] for e in emps], fy)
 
     results: list[dict] = []
     cache: dict[str, list[dict]] = {}
@@ -989,7 +992,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             employee = {'id': emp['id'], 'code': emp['emp_code'], 'nameEn': emp['name_en'], 'nameNe': emp['name_ne'], 'gender': emp['gender'],
                         'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
                         'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
-                        'festivalMonth': emp['festival_month']}
+                        'festivalMonth': emp['festival_month'],
+                        **({'remoteAreaAnnual': remote_by[str(emp['id'])]} if str(emp['id']) in remote_by else {})}
             ot_text = to_fixed(ot_hours, 2) if run['run_type'] in OT_RUNS else '0'
             if carries_salary:
                 # employedDays lets the engine prorate a joiner's or leaver's month correctly on the 26-day basis

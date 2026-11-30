@@ -12,6 +12,7 @@ import {
   IconFileCertificate,
   IconInfoCircle,
   IconListDetails,
+  IconMapPin,
   IconPigMoney,
   IconReceiptTax,
   IconReportAnalytics,
@@ -47,6 +48,7 @@ import { useUrlFilters } from '../../../lib/useUrlFilters';
 import { AdjustmentsReport } from './AdjustmentsReport';
 import { AttendanceDeductionsReport } from './AttendanceDeductionsReport';
 import { ExtraHoursReport } from './ExtraHoursReport';
+import { RemoteAreaReport } from './RemoteAreaReport';
 import { CustomFundReport } from './CustomFundReport';
 import { RetirementStatementReport, TaxSummaryReport } from './AnnualSummaries';
 import { PayTrendReport, VarianceRangeReport } from './TrendReports';
@@ -75,6 +77,7 @@ const ICONS = {
   'pay-trend-analysis': IconChartLine,
   'backdated-changes': IconCalendarStats,
   'annual-tax': IconBuildingBank,
+  'remote-area-employees': IconMapPin,
   'leave-liability': IconBeach,
   certificates: IconFileCertificate,
 };
@@ -445,6 +448,7 @@ const BODIES = {
   'adjustment-in-payroll': (ctx) => <AdjustmentsReport ctx={ctx} />,
   'attendance-deduction-amount': (ctx) => <AttendanceDeductionsReport ctx={ctx} />,
   'extra-work-hours': (ctx) => <ExtraHoursReport ctx={ctx} />,
+  'remote-area-employees': (ctx) => <RemoteAreaReport ctx={ctx} />,
   'custom-retirement-fund': (ctx) => <CustomFundReport ctx={ctx} />,
   'tax-deposit': (ctx) => (
     <MonthReport

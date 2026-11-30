@@ -12,7 +12,7 @@ ComponentType = Literal['earning', 'deduction', 'employer_contribution', 'statis
 ProrationBasis = Literal['bs_calendar_days', 'fixed_30', '26_day']
 Gender = Literal['male', 'female', 'other']
 MaritalStatus = Literal['single', 'couple']
-RemoteArea = Literal['A', 'B', 'C', 'D']
+RemoteArea = Literal['A', 'B', 'C', 'D', 'E']
 
 
 class ComponentDef(TypedDict):
@@ -102,6 +102,8 @@ class EmployeeInput(TypedDict):
     isResident: bool
     regime: Regime
     remoteAreaClass: RemoteArea | None
+    # The year's deduction from dated remote-area postings (PR-23), when the employee has any in the year.
+    remoteAreaAnnual: NotRequired[str | None]
     disability: bool
     otEligible: bool
     # Month (1-12) chosen for the festival allowance (Sec 37(2)); None = Ashwin.

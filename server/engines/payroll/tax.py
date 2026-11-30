@@ -19,7 +19,10 @@ class TaxInput(TypedDict):
     maritalStatus: Literal['single', 'couple'] | None
     # Remuneration is the only income (female rebate condition, plan §6.6).
     remunerationOnlyIncome: bool
-    remoteAreaClass: Literal['A', 'B', 'C', 'D'] | None
+    remoteAreaClass: Literal['A', 'B', 'C', 'D', 'E'] | None
+    # The year's remote-area deduction from dated postings (PR-23), worked out by the service; it replaces the class's
+    # whole-year amount. Absent in the recorded cases.
+    remoteAreaAnnual: NotRequired[Decimal | None]
     disability: bool
     # Taxable pay in this month (earnings + employer retirement contribution if policy includes it).
     monthTaxable: Decimal
@@ -63,7 +66,9 @@ def compute_tds(t: TaxInput) -> TaxDetail:
     retirement_deduction = (ZERO if t['regime'] == 'none' and annual_retirement.is_zero()
                             else dmin(annual_retirement, D(d['retirementCap']), projected / D(d['retirementDivisor'])))
     insurance = dmin(t['lifePremium'], D(d['lifePremiumCap'])) + dmin(t['healthPremium'], D(d['healthPremiumCap']))
-    remote = D(js_get(d['remoteArea'], t['remoteAreaClass'])) if js_truthy(t['remoteAreaClass']) else ZERO
+    posted = t.get('remoteAreaAnnual')
+    remote = (posted if posted is not None
+              else D(js_get(d['remoteArea'], t['remoteAreaClass'])) if js_truthy(t['remoteAreaClass']) else ZERO)
 
     schedule_bands = t['schedule']['bands']
     if not t['isResident']:

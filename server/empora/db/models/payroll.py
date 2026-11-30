@@ -531,3 +531,35 @@ class TaxDeclarationRequest(models.Model):
 
     def __str__(self):
         return f'TaxDeclarationRequest {self.id}'
+
+
+class RemoteAreaPosting(models.Model):
+    """A stint in a remote area (PR-23): dated, with its class and where it is. One employee's stints never overlap."""
+    class AreaClass(models.TextChoices):
+        A = 'A', 'A'
+        B = 'B', 'B'
+        C = 'C', 'C'
+        D = 'D', 'D'
+        E = 'E', 'E'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='remote_area_postings')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='remote_area_postings')
+    from_date = models.DateField()
+    to_date = models.DateField(blank=True, null=True)
+    area_class = models.TextField(choices=AreaClass)
+    branch = models.ForeignKey('empora.Branch', models.DO_NOTHING, related_name='remote_area_postings', blank=True, null=True)
+    province = models.TextField(blank=True, null=True)
+    district = models.TextField(blank=True, null=True)
+    local_body = models.TextField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='remote_area_postings_created',
+                                   db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'remote_area_posting'

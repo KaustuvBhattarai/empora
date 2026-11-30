@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import adjustments, attendance_deductions, backdated, bank_history, custom_fund, compliance, deposits, extra_hours, pay_lines, pay_trend, report_scope, services, tax_savings, tax_summary, transfer
+from . import adjustments, attendance_deductions, backdated, bank_history, custom_fund, compliance, deposits, extra_hours, pay_lines, remote_area, pay_trend, report_scope, services, tax_savings, tax_summary, transfer
 from . import serializers as s
 from .responses import csv_download, html_response, month_sheet_response, report_csv, sheet_response
 
@@ -664,6 +664,40 @@ def report_custom_fund(request):
 @report_format
 def report_extra_hours(request):
     return report_response(extra_hours.extra_hours(request.user, _query(request)))
+
+
+@extend_schema(parameters=[remote_area.RemoteAreaQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_remote_area(request):
+    return report_response(remote_area.remote_area_report(request.user, _query(request)))
+
+
+@extend_schema(methods=['GET'], parameters=[remote_area.PostingsQueryIn], responses=dict)
+@extend_schema(methods=['POST'], request=remote_area.PostingIn, responses={201: dict})
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def remote_area_postings(request):
+    """Remote-area postings (PR-23): each stint with its class and place."""
+    if request.method == 'POST':
+        return _created(remote_area.create_posting(request.user, _body(request)))
+    return Response(remote_area.list_postings(request.user, _query(request)))
+
+
+@extend_schema(methods=['PATCH'], request=remote_area.PostingIn, responses=dict)
+@extend_schema(methods=['DELETE'], responses=dict)
+@api_view(['PATCH', 'DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def remote_area_posting(request, id):
+    if request.method == 'DELETE':
+        return Response(remote_area.delete_posting(request.user, id))
+    return Response(remote_area.update_posting(request.user, id, _body(request)))
 
 
 @extend_schema(parameters=[s.AdjustmentsQueryIn], responses=dict)

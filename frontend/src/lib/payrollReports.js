@@ -128,6 +128,14 @@ export const REPORTS = [
     uses: ['month', 'placement', 'group', 'employee'],
   },
   {
+    key: 'remote-area-employees',
+    group: 'Annual Pay Reports',
+    title: 'Remote Area Employees',
+    desc: 'Each remote-area posting of a fiscal year: the dates, days, place, class and the deduction it gives.',
+    keywords: ['remote area', 'remote allowance', 'class'],
+    uses: ['fy', 'employee'],
+  },
+  {
     key: 'annual-tax',
     group: 'Annual Pay Reports',
     title: 'Annual Tax Calculation',

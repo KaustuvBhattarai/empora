@@ -137,10 +137,15 @@ def _tax_deductions(c: _Check, v: Any) -> None:
     c.rate(o, 'donationFraction', '', required=False)
     ra = o.get('remoteArea')
     if not isinstance(ra, dict) or not ra:
-        c.add('remoteArea', 'must be an object of area class to amount (A, B, C, D)')
+        c.add('remoteArea', 'must be an object of area class to amount (A, B, C, D, E)')
     else:
         for k in ra:
+            if k not in ('A', 'B', 'C', 'D', 'E'):
+                c.add('remoteArea', f'{k} is not an area class (A, B, C, D, E)')
             c.number(ra, k, 'remoteArea')
+    # Remote-area postings (PR-23): their amounts by days in the area (the default), or the whole class amount.
+    if 'remoteAreaProrate' in o and not isinstance(o['remoteAreaProrate'], bool):
+        c.add('remoteAreaProrate', 'must be true or false')
 
 
 def _ssf_rates(c: _Check, v: Any) -> None:

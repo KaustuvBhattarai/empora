@@ -1843,7 +1843,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Remote Area Employees",
-                "plan": "PR-23",
+                "to": "/payroll/reports#remote-area-employees",
                 "desc": "Employees posted in remote areas, with dates and class, for the tax deduction.",
                 "keywords": [
                   "remote area"

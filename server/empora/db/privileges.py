@@ -75,7 +75,7 @@ FULL: frozenset[str] = frozenset({
     'perf_key_result', 'perf_kpi', 'perf_one_on_one', 'perf_one_on_one_item', 'perf_peer', 'perf_reminder_sent',
     'perf_review', 'perf_review_item', 'policy_ack', 'policy_nudge', 'probation_review', 'profile_change_request',
     'punch_photo', 'punch_quarantine', 'rate_limit_event', 'recompute_queue', 'registered_device',
-    'regularisation_request', 'relations_reminder_sent', 'roster', 'rule_version', 'salary_assignment',
+    'regularisation_request', 'relations_reminder_sent', 'remote_area_posting', 'roster', 'rule_version', 'salary_assignment',
     'salary_component', 'salary_structure', 'salary_structure_version', 'saved_report', 'session', 'shift',
     'shift_assignment', 'shift_swap', 'stored_file', 'suggestion', 'survey', 'survey_answer', 'survey_question',
     'survey_response', 'tada_rate', 'task', 'task_assignee', 'task_attachment', 'task_board', 'task_board_member',
