@@ -160,6 +160,8 @@ def _annual(t: TaxInput, month_taxable: Decimal, month_retirement: Decimal) -> d
     medical_credit = dmin(t['medicalCost'] * D(d['medicalCreditRate']), D(d['medicalCreditCap'])) if t['isResident'] else ZERO
     annual_tax = max0(gross - female_rebate - medical_credit)
     return {'status': status, 'remaining': remaining_months, 'projected': projected, 'retirement': retirement_deduction,
+            'retirementActual': annual_retirement, 'retirementLimit': D(d['retirementCap']),
+            'retirementOneThird': projected / D(d['retirementDivisor']),
             'insurance': insurance, 'remote': remote, 'disability': disability, 'donation': donation,
             'taxableAfter': taxable_after, 'bands': applied, 'gross': gross, 'femaleRebate': female_rebate,
             'medicalCredit': medical_credit, 'annualTax': annual_tax,
@@ -265,5 +267,10 @@ def compute_tds(t: TaxInput) -> TaxDetail:
                     'regularShare': regular_share})
     if split:
         out.update({'annualSst': _fx(paisa(sst_with)), 'annualIncomeTax': _fx(paisa(it_with)), 'sstThisMonth': _fx(sst_now),
-                    'incomeTaxThisMonth': _fx(it_now), 'ytdSstPaid': _fx(paisa(ytd_sst))})
+                    'incomeTaxThisMonth': _fx(it_now), 'ytdSstPaid': _fx(paisa(ytd_sst)),
+                    # The retirement deduction's parts (PR-14): the smallest of them is the deduction.
+                    'retirementActual': _fx(paisa(a['retirementActual'])), 'retirementLimit': _fx(a['retirementLimit']),
+                    'retirementOneThird': _fx(paisa(a['retirementOneThird'])),
+                    'ytdTaxable': _fx(paisa(t['ytdTaxable'])), 'futureOneOffs': _fx(paisa(t['futureOneOffs'])),
+                    'futureMonths': _months(t)[1]})
     return out  # type: ignore[return-value]

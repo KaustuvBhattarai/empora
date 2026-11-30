@@ -1846,7 +1846,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Tax Summary",
-                "plan": "PR-14",
+                "to": "/payroll/reports#employee-tax",
                 "desc": "One employee's tax working for a month: incomes, deductions, slabs and tax.",
                 "keywords": [
                   "tax working"
@@ -1862,7 +1862,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Annual Tax Details",
-                "plan": "PR-14",
+                "to": "/payroll/reports#employee-tax",
                 "desc": "One employee's tax working month by month for a fiscal year.",
                 "keywords": [
                   "annual tax details"

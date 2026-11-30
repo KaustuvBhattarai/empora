@@ -42,5 +42,7 @@ export const compliance = {
   leaveLiability: (asOf) => get('/payroll/reports/leave-liability', asOf ? { asOf } : undefined),
   leaveLiabilityCsv: (asOf) => download(`/payroll/reports/leave-liability${qs({ asOf, format: 'csv' })}`, `leave-liability-${asOf}.csv`),
   fixedTax: () => get('/payroll/reports/fixed-tax'),
+  employeeTax: (employeeId, bsYear, bsMonth) => get('/payroll/reports/employee-tax', { employeeId, bsYear, bsMonth }),
+  employeeAnnualTax: (employeeId, fiscalYearStart) => get('/payroll/reports/employee-annual-tax', { employeeId, fiscalYearStart }),
   fixedTaxCsv: () => download(`/payroll/reports/fixed-tax${qs({ format: 'csv' })}`, 'fixed-tax-employees.csv'),
 };

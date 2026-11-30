@@ -393,7 +393,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             service['flatTaxRate'] = D(employee['flatTaxRate']) if employee.get('flatTaxRate') not in (None, '') else None
         if js_truthy(extras.get('femaleRebateAllFemale')):
             service['femaleRebateAllFemale'] = True
-        return adjusted(compute_tds({
+        return working(adjusted(compute_tds({
             'schedule': rules['tax.schedule'], 'deductions': rules['tax.deductions'], 'regime': regime,
             'isResident': employee['isResident'], 'gender': employee['gender'], 'maritalStatus': employee['maritalStatus'],
             'remoteAreaClass': employee['remoteAreaClass'], 'disability': employee['disability'],
@@ -408,7 +408,45 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             'deductFullTaxNow': js_truthy(extras.get('deductFullTaxNow')),
             'isFinalSettlement': js_truthy(extras.get('isFinalSettlement')),
             'sstExemption': rules.get('tax.sst_exemptions'), **service,
-        }))
+        })), recurring_earnings, employer_recurring,
+            override, festival_later)
+
+    def working(t: dict[str, Any], recurring_earnings: Decimal, employer_recurring: Decimal, override: Any,
+                festival_later: Decimal) -> dict[str, Any]:
+        """The projection head by head (PR-14, Rigo's Employee Tax Summary): this month's amount, the monthly amount
+        projected and the months it is projected for. With the service output only."""
+        if 'ytdSstPaid' not in t:
+            return t
+        months = int(t.get('futureMonths') or 0)
+        add_on = bool(extras.get('addOnTaxRecovery'))
+        rows = []
+        for k in input['components']:
+            if not (k['type'] == 'earning' and k['taxable']):
+                continue
+            now = amounts.get(k['code'], ZERO)
+            one_time = is_one_time(k)
+            monthly = ZERO if one_time or js_truthy(override) else max0(unprorated.get(k['code'], ZERO) - inputs_for(k['code']))
+            if now.is_zero() and monthly.is_zero():
+                continue
+            rows.append({'code': k['code'], 'name': k['nameEn'],
+                         'treatment': 'add_on' if add_on else 'one_time' if one_time else 'regular',
+                         'thisMonth': _fx(now), 'monthly': _fx(monthly), 'months': 0 if one_time or js_truthy(override) else months,
+                         'projected': _fx(paisa(monthly * (0 if one_time else months)))})
+        er_now = dsum(amounts.get(c, ZERO) for c in ('SSF_ER', 'PF_ER', 'GRATUITY')
+                      if policy['includeEmployerContributionInIncome'] and c in amounts)
+        if er_now > 0 or (employer_recurring > 0 and not js_truthy(override)):
+            rows.append({'code': 'EMPLOYER_RF', 'name': 'Employer retirement contribution', 'treatment': 'regular',
+                         'thisMonth': _fx(er_now), 'monthly': _fx(ZERO if js_truthy(override) else employer_recurring),
+                         'months': 0 if js_truthy(override) else months,
+                         'projected': _fx(paisa(ZERO if js_truthy(override) else employer_recurring * months))})
+        if js_truthy(override):
+            rows.append({'code': 'RECURRING', 'name': 'Monthly salary (from the regular payslip)', 'treatment': 'regular',
+                         'thisMonth': '0.00', 'monthly': _fx(D(override['taxable'])), 'months': months,
+                         'projected': _fx(paisa(D(override['taxable']) * months))})
+        if festival_later > 0:
+            rows.append({'code': 'FESTIVAL', 'name': 'Festival allowance still to be paid', 'treatment': 'one_time',
+                         'thisMonth': '0.00', 'monthly': '0.00', 'months': 0, 'projected': _fx(paisa(festival_later))})
+        return {**t, 'heads': rows}
 
     def adjusted(t: dict[str, Any]) -> dict[str, Any]:
         """Rigo's Tax Adjustment (PP-12): signed one-time inputs on TDS_ADJ and SST_ADJ added to this month's income

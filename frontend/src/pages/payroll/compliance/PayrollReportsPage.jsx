@@ -25,6 +25,7 @@ import { PageHeader } from '../../../components/PageHeader';
 import { bsMonthLabel, fmtMoney, safeAdToBs, todayNpt } from '../../../lib/format';
 import { toast } from '../../../lib/toast';
 import { useQuery } from '../../../lib/useQuery';
+import { EmployeeTaxReport } from './EmployeeTaxReport';
 
 const ICON = { size: 16, stroke: 1.6 };
 const MONEY_KEYS =
@@ -332,6 +333,7 @@ const TAB_HASH = {
   liability: 'leave-liability',
   annual: 'annual-tax',
   fixed: 'fixed-tax',
+  employee: 'employee-tax',
   certs: 'certificates',
 };
 const HASH_TAB = Object.fromEntries(Object.entries(TAB_HASH).map(([k, v]) => [v, k]));
@@ -363,6 +365,7 @@ export default function PayrollReportsPage() {
             { value: 'liability', label: 'Leave liability' },
             { value: 'annual', label: 'Annual tax' },
             { value: 'fixed', label: 'Fixed tax employees' },
+            { value: 'employee', label: 'Employee tax' },
             { value: 'certs', label: 'Certificates' },
           ]}
         />
@@ -372,6 +375,7 @@ export default function PayrollReportsPage() {
       {kind === 'liability' ? <LiabilityReport /> : null}
       {kind === 'annual' ? <AnnualReport fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}
       {kind === 'fixed' ? <FixedTaxReport /> : null}
+      {kind === 'employee' ? <EmployeeTaxReport fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}
       {kind === 'certs' ? <Certificates fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}
       <Alert variant="light" color="gray" icon={<IconInfoCircle size={18} />}>
         Tax rules (bands, deduction limits, the medical credit and the donation deduction) follow the versions under Tax & SSF rules.

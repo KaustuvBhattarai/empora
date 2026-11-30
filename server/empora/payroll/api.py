@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import compliance, festival, services, tax_savings
+from . import compliance, festival, services, tax_savings, tax_working
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -694,6 +694,24 @@ def report_pay_variance(request):
     if r['format'] == 'json':
         return Response({'previous': r['previous'], 'rows': r['rows']})
     return report_csv(r)
+
+
+@extend_schema(parameters=[tax_working.EmployeeTaxQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def report_employee_tax(request):
+    """Rigo's Employee Tax Summary (PR-14): one month's tax worked out line by line."""
+    return Response(tax_working.employee_tax(request.user, _query(request)))
+
+
+@extend_schema(parameters=[tax_working.EmployeeAnnualTaxQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def report_employee_annual_tax(request):
+    """Rigo's Employee Annual Tax Details (PR-14): the fiscal year by month, Actual or Forecast."""
+    return Response(tax_working.employee_annual_tax(request.user, _query(request)))
 
 
 @extend_schema(parameters=[s.AnnualQueryIn], responses=dict)
