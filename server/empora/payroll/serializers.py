@@ -19,7 +19,9 @@ RUN_TYPES = tuple(t for t in PayrollRun.RunType.values if t != PayrollRun.RunTyp
 COMPONENT_TYPES = tuple(SalaryComponent.Type.values)
 ROUNDINGS = tuple(SalaryComponent.Rounding.values)
 TAX_TREATMENTS = ('regular', 'one_time')
-TAX_RECOVERIES = ('distribute', 'full')
+# Rigo's add-on "Additional tax recovery": distribute now and over the remaining months, in full now, or (PP-15) none
+# now, the following regular runs recovering it.
+TAX_RECOVERIES = ('distribute', 'full', 'defer')
 HOLD_FILTERS = (*PayrollHold.Status.values, 'open')
 RELEASE_MODES = tuple(PayrollHold.ReleaseMode.values)
 OPENING_SOURCES = tuple(PayrollOpeningBalance.Source.values)
@@ -265,6 +267,11 @@ class RunIn(serializers.Serializer):
     # How an add-on run (bonus, arrears, off-cycle, supplementary) recovers the tax its pay causes (PS-1): 'distribute'
     # now and over the remaining months (Rigo's default), or 'full' now. Left out: the payroll policy's choice.
     taxRecovery = serializers.ChoiceField(TAX_RECOVERIES, required=False)
+    # Add-on pay (PP-15): the run's name, whether its payslips are shown to employees, and a festival rule whose
+    # estimate the (off-cycle) run pays as the festival allowance.
+    name = text(min=1, max=120, trim=True, required=False)
+    showOnPayslip = serializers.BooleanField(default=True)
+    festivalRuleId = serializers.UUIDField(required=False)
 
 
 class BonusRunIn(serializers.Serializer):

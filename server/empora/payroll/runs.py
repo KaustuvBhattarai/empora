@@ -986,7 +986,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if not carries_salary and not is_final:
                 # An add-on run withholds the tax its own pay causes, never a share of the salary's tax (PS-1, B19).
                 tr = run['params'].get('taxRecovery')
-                extras['addOnTaxRecovery'] = tr if tr in ('full', 'distribute') else policy['addOnTaxRecovery']
+                extras['addOnTaxRecovery'] = tr if tr in ('full', 'distribute', 'defer') else policy['addOnTaxRecovery']
                 # Paid before this month's regular payslip is locked: the projection counts this month's salary too.
                 if not _regular_locked(emp['id'], p['id']):
                     extras['projectCurrentMonth'] = True
@@ -1641,8 +1641,10 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
         audit('lock', 'payroll_run', actor_id=actor_id, row_id=run_id,
               after={'attendanceLocked': n, **({'overtimePosted': posted} if posted else {}),
                      **({'leaveEncashmentRows': encashed} if encashed else {})})
-    # Company setting: payslips go to employees as soon as the run is locked (otherwise HR publishes them).
-    published = publish_run(company_id, run_id, actor_id) if payroll_policy(company_id)['publishOnLock'] else 0
+    # Company setting: payslips go to employees as soon as the run is locked (otherwise HR publishes them); never an
+    # add-on whose payslips are not shown (PP-15).
+    shown = run.get('show_on_payslip', True) is not False
+    published = publish_run(company_id, run_id, actor_id) if shown and payroll_policy(company_id)['publishOnLock'] else 0
     return {'attendanceLocked': n, 'published': published}
 
 
@@ -1651,6 +1653,9 @@ def publish_run(company_id: str, run_id: str, actor_id: str) -> int:
     run = get_run(company_id, run_id)
     if not run['locked_at']:
         raise ConflictError('only locked runs can be published')
+    if run.get('show_on_payslip') is False:
+        # Rigo's "Show this add-on in payslip" off (PP-15): the pay counts in tax and certificates, employees never see it.
+        raise ConflictError('this add-on is not shown on payslips; turn "Show this add-on in payslip" on before it is locked to publish it')
     p = get_period(company_id, run['period_id'])
     unpublished = Payslip.objects.filter(run_id=run['id'], published_at__isnull=True)
     published = list(unpublished.select_for_update().values_list('id', 'employee_id'))

@@ -22,6 +22,7 @@ from engines.bs_calendar import BS_MONTH_NAMES_EN, bs_month_bounds, fiscal_year
 from empora.core.auth import AuthUser, company_id_of
 from empora.db.models import Branch, Employee, EmployeeAssignment, OrgUnit, PayrollRun, WorkerCategory
 
+from .addon import run_label
 from .queries import locked_payslips
 
 # The saved placement key and the assignment column it was copied from.
@@ -170,13 +171,14 @@ def report_periods(user: AuthUser) -> dict:
     with_slips = Exists(locked_payslips().filter(run_id=OuterRef('pk')))
     runs = (PayrollRun.objects.for_company(company_id).filter(with_slips, locked_at__isnull=False)
             .order_by('-period__bs_year', '-period__bs_month', 'locked_at')
-            .values('id', 'run_type', 'status', 'locked_at', bs_year=F('period__bs_year'), bs_month=F('period__bs_month')))
+            .values('id', 'run_type', 'status', 'locked_at', 'name', bs_year=F('period__bs_year'), bs_month=F('period__bs_month')))
     months: dict[tuple[int, int], dict] = {}
     years: set[int] = set()
     for r in runs:
         key = (r['bs_year'], r['bs_month'])
         m = months.setdefault(key, {'bsYear': key[0], 'bsMonth': key[1], 'label': month_label(*key), 'runs': []})
-        m['runs'].append({'id': str(r['id']), 'type': r['run_type'], 'status': r['status'],
+        m['runs'].append({'id': str(r['id']), 'type': r['run_type'], 'status': r['status'], 'name': r['name'],
+                          'label': run_label(r, r['bs_year'], r['bs_month']),
                           'lockedAt': r['locked_at'].isoformat() if r['locked_at'] else None})
         years.add(key[0] if key[1] >= 4 else key[0] - 1)
     month_list = list(months.values())

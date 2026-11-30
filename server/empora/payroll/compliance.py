@@ -110,7 +110,8 @@ def annual_summaries(company_id: str, fiscal_year_start: int, employee_ids: list
     ids = [e['id'] for e in emps]
     slips_qs = year_slips.filter(employee_id__in=ids)
     if published_only:
-        slips_qs = slips_qs.filter(published_at__isnull=False)
+        # An add-on not shown on payslips is never published, but its pay is in the year's tax all the same (PP-15).
+        slips_qs = slips_qs.filter(Q(published_at__isnull=False) | Q(run__show_on_payslip=False))
     slips = list(slips_qs.order_by('run__period__start_ad', 'run__locked_at').values(
         'id', 'employee_id', 'gross', 'taxable', 'tds', bs_year=F('run__period__bs_year'), bs_month=F('run__period__bs_month'),
         tax=F('inputs_snapshot__result__tax'), start_ad=F('run__period__start_ad')))

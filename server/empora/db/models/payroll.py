@@ -244,6 +244,10 @@ class PayrollRun(models.Model):
     created_at = models.DateTimeField(db_default=Now())
     params = models.JSONField(db_default={})
     totals = models.JSONField(blank=True, null=True)
+    # Add-on pay (PP-15): the run's own name ("Dashain Bonus"), and whether its payslips are shown to employees (Rigo's
+    # "Show this add-on in payslip"; not shown, they are never published but still count in tax and certificates).
+    name = models.TextField(blank=True, null=True)
+    show_on_payslip = models.BooleanField(db_default=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

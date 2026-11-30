@@ -13,7 +13,7 @@ import {
   Textarea,
   TextInput,
 } from '@mantine/core';
-import { IconCoins, IconPlayerPlay, IconPlus, IconReceipt2 } from '@tabler/icons-react';
+import { IconCirclePlus, IconCoins, IconPlayerPlay, IconPlus, IconReceipt2 } from '@tabler/icons-react';
 import { isProjectedBsMonth } from '@/lib/bs-calendar';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -23,6 +23,7 @@ import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
+import { AddOnPaySheet } from '../../components/pay/AddOnPaySheet';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusBadge, StatusPill } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, safeAdToBs, todayNpt } from '../../lib/format';
@@ -95,6 +96,7 @@ export default function PayrollHubPage() {
   const [taxRecovery, setTaxRecovery] = useState('policy');
   const [busy, setBusy] = useState(false);
   const [bonus, setBonus] = useState(false);
+  const [addOn, setAddOn] = useState(false);
   const [profit, setProfit] = useState(0);
   const [fy, setFy] = useState(bs ? (bs.month >= 4 ? bs.year : bs.year - 1) - 1 : 2082);
   const [projectedWhy, setProjectedWhy] = useState('');
@@ -178,6 +180,9 @@ export default function PayrollHubPage() {
             <Button variant="default" leftSection={<IconCoins size={16} stroke={1.6} />} onClick={() => setBonus(true)}>
               Bonus run
             </Button>
+            <Button variant="default" leftSection={<IconCirclePlus size={16} stroke={1.6} />} onClick={() => setAddOn(true)}>
+              New add-on pay
+            </Button>
             <Button variant={next.data?.ready ? 'default' : 'filled'} leftSection={<IconPlus size={16} stroke={1.6} />} onClick={openNew}>
               New pay run
             </Button>
@@ -234,11 +239,20 @@ export default function PayrollHubPage() {
             {
               key: 'type',
               header: 'Run type',
-              render: (r) => (
-                <Text size="sm" c="dimmed">
-                  {runTypeLabel(r.run_type)}
-                </Text>
-              ),
+              // An add-on shows its own name ("Dashain Bonus") above its type (PP-15).
+              render: (r) =>
+                r.name ? (
+                  <Stack gap={0}>
+                    <Text size="sm">{r.name}</Text>
+                    <Text size="xs" c="dimmed">
+                      {runTypeLabel(r.run_type)}
+                    </Text>
+                  </Stack>
+                ) : (
+                  <Text size="sm" c="dimmed">
+                    {runTypeLabel(r.run_type)}
+                  </Text>
+                ),
             },
             {
               key: 'status',
@@ -334,7 +348,7 @@ export default function PayrollHubPage() {
               onChange={setRefRun}
               data={lockedRuns.map((r) => ({
                 value: r.id,
-                label: `${bsMonthLabel(r.bs_year ?? 0, r.bs_month ?? 1)}, ${runTypeLabel(r.run_type).toLowerCase()}`,
+                label: `${bsMonthLabel(r.bs_year ?? 0, r.bs_month ?? 1)}, ${r.name ?? runTypeLabel(r.run_type).toLowerCase()}`,
               }))}
               required={runType === 'arrears'}
             />
@@ -384,6 +398,16 @@ export default function PayrollHubPage() {
         color="blue"
         onConfirm={startNext}
         onClose={() => setStartOpen(false)}
+      />
+
+      <AddOnPaySheet
+        opened={addOn}
+        onClose={() => setAddOn(false)}
+        ym={ym}
+        onYm={setYm}
+        override={override}
+        overrideMissing={overrideMissing}
+        projectedSlot={<ProjectedMonthReason ym={ym} reason={projectedWhy} onReason={setProjectedWhy} />}
       />
 
       <Modal opened={bonus} onClose={() => setBonus(false)} title="Bonus run" centered>

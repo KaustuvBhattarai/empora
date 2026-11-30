@@ -503,6 +503,13 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         if code in ('TDS', 'SST'):
             if tax is None:
                 tax = tax_of_month()
+            if extras.get('addOnTaxRecovery') == 'defer':
+                # An add-on whose tax is recovered in later months (PP-15; a service input): nothing is withheld now.
+                # Its pay enters the year-to-date, so the following regular runs withhold its tax with the rest.
+                if code == 'TDS':
+                    explain.append({'code': 'TDS', 'text': f"no tax withheld on this payment: its tax ({tax.get('onPaymentTax', '0.00')}) "
+                                                           'is recovered in later months'})
+                return None
             if code == 'SST':
                 if 'sstThisMonth' not in tax or D(tax['sstThisMonth']).is_zero():
                     return None

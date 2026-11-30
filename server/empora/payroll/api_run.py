@@ -18,7 +18,7 @@ from empora.core.errors import BadRequestError
 from empora.core.validation import parse_uuid, plain, validate
 from empora.reports.csv import csv_response
 
-from . import input_grid, payslip_mail, review, run_lists, run_steps, run_summary
+from . import addon, input_grid, payslip_mail, review, run_lists, run_steps, run_summary
 from . import runs as svc
 from .api import AUTH, JSON, PAYROLL, _body, _query
 from .services import require_payroll
@@ -260,3 +260,13 @@ def run_payslips_file(request, id):
     res = HttpResponse(html, content_type='text/html; charset=utf-8')
     res['Content-Disposition'] = f'attachment; filename="{name}.html"'
     return res
+
+
+@extend_schema(request=addon.AddOnPatchIn, responses=dict)
+@api_view(['PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_add_on(request, id):
+    # PATCH /payroll/runs/:id/add-on {name?, notes?, showOnPayslip?, taxRecovery?}: an add-on's settings before lock (PP-15).
+    return Response(addon.update(request.user, id, _body(request)))

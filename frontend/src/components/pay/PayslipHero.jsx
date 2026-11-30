@@ -9,7 +9,7 @@ import { followOffset, moneyText, neighbour, paidDaysText, runTypeLabel, swipeSt
 import './pay.css';
 
 const monthOf = (r) => bsMonthLabel(r.bs_year ?? 0, r.bs_month ?? 1);
-const runOf = (r) => runTypeLabel(r.run_type);
+const runOf = (r) => runTypeLabel(r.run_type, r.run_name);
 
 /**
  * The payslip at the top of My pay, as a card in a wallet: the month in words, the net pay as the one large figure,

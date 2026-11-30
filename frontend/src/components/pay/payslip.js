@@ -28,8 +28,9 @@ export function groupLines(lines) {
   return { earnings: of('earning'), deductions: of('deduction'), employer: of('employer_contribution') };
 }
 
-/** "Arrears run" for an extra run; nothing for the regular monthly run. */
-export function runTypeLabel(type) {
+/** "Arrears run" for an extra run, or its own name ("Dashain Bonus", PP-15); nothing for the regular monthly run. */
+export function runTypeLabel(type, name) {
+  if (name) return name;
   if (!type || type === 'regular') return null;
   const words = String(type).replace(/_/g, ' ');
   return `${words.charAt(0).toUpperCase()}${words.slice(1)} run`;

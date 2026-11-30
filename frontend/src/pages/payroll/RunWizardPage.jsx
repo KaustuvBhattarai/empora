@@ -50,6 +50,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { StatusBadge, StatusPill } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
 import { payslipsText, runStateText, runStateTone } from '../../lib/payRuns';
+import { AddOnCard } from '../../components/pay/AddOnCard';
 import { PayChangesCard } from '../../components/pay/PayChangesCard';
 import { RunReview } from '../../components/pay/RunReview';
 import { RunInputsGrid } from '../../components/pay/RunInputsGrid';
@@ -357,7 +358,7 @@ export default function RunWizardPage() {
   const header = (
     <PageHeader
       back={{ to: '/payroll', label: 'Pay runs' }}
-      title={bsMonthLabel(period.bs_year, period.bs_month)}
+      title={run.name ? `${run.name}, ${bsMonthLabel(period.bs_year, period.bs_month)}` : bsMonthLabel(period.bs_year, period.bs_month)}
       subtitle={`${RUN_TYPE_LABEL[run.run_type] ?? run.run_type.replace(/_/g, ' ')}, ${fmtAd(period.start_ad)} to ${fmtAd(period.end_ad)} (${period.days} days)`}
       actions={
         <Group gap="xs">
@@ -473,6 +474,7 @@ export default function RunWizardPage() {
   return (
     <Stack gap="lg">
       {header}
+      <AddOnCard run={run} addOn={q.data?.addOn} onChanged={q.reload} />
       {rejection ? (
         <Alert variant="light" color="orange" icon={<IconArrowBackUp {...ICON} />} title="Sent back by the approver">
           {stamp(rejection.at)}: {rejection.reason}

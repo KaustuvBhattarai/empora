@@ -214,8 +214,8 @@ class ExtrasInput(TypedDict, total=False):
     # allowance and leave encashment are worked out on this monthly basic.
     settlementBasic: str
     # An add-on payment (bonus, arrears, off-cycle, supplementary; PS-1): it withholds only the tax it causes,
-    # recovered 'distribute' (now and over the remaining months, Rigo's default) or 'full' (now).
-    addOnTaxRecovery: Literal['full', 'distribute']
+    # recovered 'distribute' (now and over the remaining months, Rigo's default), 'full' (now) or 'defer' (none now, PP-15).
+    addOnTaxRecovery: Literal['full', 'distribute', 'defer']
     # The add-on is paid before the month's regular payslip is locked: project this month's recurring pay too.
     projectCurrentMonth: bool
     # Rigo's "Female rebate for all female employees" (couple filers too).

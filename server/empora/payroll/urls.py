@@ -47,6 +47,7 @@ urlpatterns = [
     path(P + 'runs/<str:id>/lock', a.run_lock, name='api_run_lock'),
     path(P + 'runs/<str:id>/publish', a.run_publish, name='api_run_publish'),
     path(P + 'runs/<str:id>/unpublish', r.run_unpublish, name='api_run_unpublish'),
+    path(P + 'runs/<str:id>/add-on', r.run_add_on, name='api_run_add_on'),
     path(P + 'runs/<str:id>/payslips.html', r.run_payslips_file, name='api_run_payslips_file'),
     path(P + 'runs/<str:id>/payslips/email', r.run_payslips_email, name='api_run_payslips_email'),
     path(P + 'runs/<str:id>/reject', a.run_reject, name='api_run_reject'),

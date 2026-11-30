@@ -48,7 +48,7 @@ TYPES = ('earning', 'deduction', 'employer_contribution')
 
 def salary_sheet(company_id: str, run_id: str) -> dict | None:
     h = (PayrollRun.objects.for_company(company_id).filter(pk=run_id)
-         .values('id', 'run_type', 'status', 'locked_at', 'approved_at', 'period__bs_year', 'period__bs_month', 'period__start_ad',
+         .values('id', 'run_type', 'name', 'status', 'locked_at', 'approved_at', 'period__bs_year', 'period__bs_month', 'period__start_ad',
                  'period__end_ad', 'period__days', company_name=F('company__name_en'), maker_name=F('maker__name'),
                  checker_name=F('checker__name'))
          .first())
@@ -135,7 +135,7 @@ def salary_sheet(company_id: str, run_id: str) -> dict | None:
         'company': h['company_name'],
         'period': {'label': bs_month_name(h['period__bs_year'], h['period__bs_month']), 'bsYear': h['period__bs_year'],
                    'bsMonth': h['period__bs_month'], 'from': iso(h['period__start_ad']), 'to': iso(end_ad), 'days': h['period__days']},
-        'run': {'id': str(h['id']), 'type': h['run_type'], 'status': h['status'], 'final': h['locked_at'] is not None,
+        'run': {'id': str(h['id']), 'type': h['run_type'], 'name': h['name'], 'status': h['status'], 'final': h['locked_at'] is not None,
                 'preparedBy': h['maker_name'], 'approvedBy': h['checker_name'], 'approvedAt': iso_ms(h['approved_at']),
                 'lockedAt': iso_ms(h['locked_at'])},
         'columns': columns, 'rows': out_rows, 'totals': totals,
@@ -220,7 +220,7 @@ def salary_sheet_html(s: dict) -> str:
             + f"<td class=\"amt strong\">{n(t['gross'])}</td>" + ''.join(f"<td class=\"amt\">{n(t['deductions'].get(c['code']))}</td>" for c in ded)
             + f"<td class=\"amt strong\">{n(t['totalDeductions'])}</td>{rnd(t['rounding'])}<td class=\"amt net\">{n(t['net'])}</td>"
             f"<td class=\"amt\">{n(t['employerTotal'])}</td><td></td><td></td></tr>")
-    kind = RUN_TYPE.get(s['run']['type'], s['run']['type'])
+    kind = s['run'].get('name') or RUN_TYPE.get(s['run']['type'], s['run']['type'])
     p = s['period']
     final = s['run']['final']
     if final:

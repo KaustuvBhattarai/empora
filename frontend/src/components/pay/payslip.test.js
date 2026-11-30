@@ -56,6 +56,7 @@ describe('a payslip’s run and status', () => {
     expect(runTypeLabel(undefined)).toBeNull();
     expect(runTypeLabel('arrears')).toBe('Arrears run');
     expect(runTypeLabel('final_settlement')).toBe('Final settlement run');
+    expect(runTypeLabel('off_cycle', 'Dashain Bonus')).toBe('Dashain Bonus');
   });
 
   it('says published, not published, draft or on hold', () => {

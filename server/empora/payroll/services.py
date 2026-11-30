@@ -27,7 +27,7 @@ from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Employee, Loan, LoanInstallment, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
-from . import completeness, pay_events, period_order, run_steps, salary_history, settlement, ssf_presentation
+from . import addon, completeness, pay_events, period_order, run_steps, salary_history, settlement, ssf_presentation
 from . import runs as svc
 from .filters import AssignmentFilter, LoanFilter
 from .numbers import column_row, range_text, strs
@@ -749,7 +749,7 @@ def create_period(user: AuthUser, body: dict) -> dict:
 
 
 RUN_LIST_FIELDS = ('id', 'period_id', 'run_type', 'status', 'totals', 'maker_id', 'checker_id', 'computed_at', 'approved_at', 'locked_at',
-                   'disbursed_at', 'filed_at', 'created_at')
+                   'disbursed_at', 'filed_at', 'created_at', 'name', 'show_on_payslip')
 
 
 def list_runs(user: AuthUser) -> dict:
@@ -759,6 +759,9 @@ def list_runs(user: AuthUser) -> dict:
     r = (svc.runs(cid).order_by('-created_at')
          .values(*RUN_LIST_FIELDS, 'preflight', bs_year=F('period__bs_year'), bs_month=F('period__bs_month')))
     runs = ssf_presentation.present_runs(cid, [strs(x_, 'id', 'period_id', 'maker_id', 'checker_id') for x_ in r])
+    for x_ in runs:
+        # The add-on's own name ("Dashain Bonus"), else the type and month (PP-15).
+        x_['label'] = addon.run_label(x_, x_['bs_year'], x_['bs_month'])
     return {'runs': period_order.with_states(cid, runs)}
 
 
@@ -799,6 +802,14 @@ def create_run(user: AuthUser, body: dict) -> dict:
     if b['runType'] == RunType.ARREARS and not refs:
         raise BadRequestError('arrears runs need referencesRunId')
     emp_ids = b.get('employeeIds')
+    fest = None
+    if b.get('festivalRuleId'):
+        # Add-on pay (PP-15): the festival allowance calculated from a festival rule (PS-4), paid by an off-cycle run.
+        if b['runType'] != RunType.OFF_CYCLE:
+            raise BadRequestError('a festival rule is paid by an add-on (off-cycle) run')
+        fest = addon.festival_payees(cid, b['festivalRuleId'], p)
+        if emp_ids is None:
+            emp_ids = [r['employeeId'] for r in fest['rows']]
     if b['runType'] == RunType.FINAL_SETTLEMENT:
         if not (emp_ids and len(emp_ids) == 1):
             raise BadRequestError('final settlement runs need exactly one employeeId')
@@ -823,9 +834,21 @@ def create_run(user: AuthUser, body: dict) -> dict:
     params = {**({'employeeIds': emp_ids} if emp_ids is not None else {}), **({'noticePay': b['noticePay']} if b.get('noticePay') else {}),
               **({'referencesRunIds': list(dict.fromkeys(refs))} if b.get('referencesRunIds') else {}),
               **({'taxRecovery': b['taxRecovery']} if b.get('taxRecovery') else {})}
-    r = PayrollRun.objects.create(company_id=cid, period_id=p['id'], run_type=b['runType'], references_run_id=refs[0] if refs else None,
-                                  params=params, notes=b.get('notes'), maker_id=user.id)
-    audit('create', 'payroll_run', actor_id=user.id, row_id=str(r.pk), after=b)
+    if b['runType'] not in (RunType.REGULAR, RunType.FINAL_SETTLEMENT):
+        # Rigo's Timing: made before or after the month's regular payroll was saved.
+        params['timing'] = addon.timing(cid, p['id'])
+    if fest:
+        params['festivalRule'] = {'id': str(fest['rule']['id']), 'code': fest['rule']['code'], 'name': fest['rule']['name'],
+                                  'fiscalYearStart': fest['fiscalYearStart']}
+    with transaction.atomic():
+        r = PayrollRun.objects.create(company_id=cid, period_id=p['id'], run_type=b['runType'], references_run_id=refs[0] if refs else None,
+                                      params=params, notes=b.get('notes'), maker_id=user.id, name=b.get('name') or None,
+                                      show_on_payslip=b['showOnPayslip'])
+        audit('create', 'payroll_run', actor_id=user.id, row_id=str(r.pk), after=b)
+        if fest:
+            lines = addon.festival_inputs(fest, emp_ids)
+            if lines:
+                add_inputs(user, str(r.pk), {'inputs': lines})
     return {'id': str(r.pk)}
 
 
@@ -866,6 +889,7 @@ def run_detail(user: AuthUser, id_: str) -> dict:
     state = period_order.run_state(run, saved=len(slips), total=total if isinstance(total, int) else None,
                                    published=sum(1 for x_ in slips if x_['published_at']))
     return {'run': {**run, 'state': state, 'totals': ssf_presentation.present_run_totals(cid, run)}, 'period': p, 'payslips': slips,
+            'addOn': addon.describe(run, p['bs_year'], p['bs_month']),
             'changedSinceCalculation': [] if run['locked_at'] else pay_events.changed_since_compute(cid, run)}
 
 
@@ -1239,7 +1263,7 @@ def list_payslips(user: AuthUser, query: dict) -> dict:
         qs = qs.filter(Q(run__period__bs_month__gte=4, run__period__bs_year=fy) | Q(run__period__bs_month__lt=4, run__period__bs_year=fy + 1))
     r = (qs.order_by('-run__period__bs_year', '-run__period__bs_month', '-created_at')
          .values('id', 'run_id', 'paid_days', 'lop_days', 'ot_hours', 'gross', 'tds', 'total_deductions', 'net', 'published_at',
-                 run_type=F('run__run_type'), bs_year=F('run__period__bs_year'), bs_month=F('run__period__bs_month'),
+                 run_type=F('run__run_type'), run_name=F('run__name'), bs_year=F('run__period__bs_year'), bs_month=F('run__period__bs_month'),
                  locked_at=F('run__locked_at')))
     return {'payslips': ssf_presentation.present_rows(_cid(user), [strs(s, 'id', 'run_id') for s in r])}
 
@@ -1258,7 +1282,7 @@ def load_payslip(user: AuthUser, id_: str) -> tuple[dict, list[dict]]:
                    bank_account_last4=F('employee__bank_account_last4'), pan_enc=F('employee__pan_enc'),
                    company_en=F('run__company__name_en'), company_ne=F('run__company__name_ne'), bs_year=F('run__period__bs_year'),
                    bs_month=F('run__period__bs_month'), start_ad=F('run__period__start_ad'), end_ad=F('run__period__end_ad'),
-                   locked_at=F('run__locked_at'), company_id=F('run__company_id'))
+                   locked_at=F('run__locked_at'), company_id=F('run__company_id'), run_type=F('run__run_type'), run_name=F('run__name'))
            .first())
     if not row:
         raise NotFoundError('payslip not found')
