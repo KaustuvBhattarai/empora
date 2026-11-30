@@ -109,6 +109,8 @@ FULL: frozenset[str] = frozenset({
     'import_job', 'import_row',
     # Branch and department head appointments (CH-8): a waiting request is withdrawn by a status change and kept.
     'head_assignment',
+    # Education & Training records beyond education and experience (CH-11), rewritten like the other profile lists.
+    'employee_background',
 })
 
 

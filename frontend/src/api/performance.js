@@ -72,6 +72,8 @@ export const learning = {
   enrollments: (q) => get('/learning/enrollments', q),
   selfEnroll: (b) => post('/learning/enrollments/self', b),
   assign: (b) => post('/learning/enrollments/assign', b),
+  // A past training on someone's record (HR; docs/rigo-parity CH-11).
+  recordTraining: (b) => post('/learning/enrollments/record', b),
   assignMandatory: (courseId) => post(`/learning/courses/${courseId}/assign-mandatory`),
   cancel: (id) => post(`/learning/enrollments/${id}/cancel`),
   attendance: (id, attended) => post(`/learning/enrollments/${id}/attendance`, { attended }),

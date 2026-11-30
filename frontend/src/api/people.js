@@ -14,11 +14,18 @@ export const SECTION_LABEL = {
   skills: 'Skills and languages',
   health: 'Health',
   ethnicity: 'Ethnicity',
+  references: 'References',
+  seminars: 'Seminars',
+  publications: 'Publications',
+  activities: 'Extra activities',
+  awards: 'Awards',
 };
 
 export const avatarUrl = (employeeId) => `/api/v1/people/${employeeId}/avatar`;
 export const proofUrl = (requestId) => `/api/v1/people/change-requests/${requestId}/proof`;
 export const headLetterUrl = (headId) => `/api/v1/people/heads/${headId}/file`;
+/** A file on an education, skill or award record (CH-11). */
+export const recordFileUrl = (employeeId, fileId) => `/api/v1/people/${employeeId}/record-files/${fileId}`;
 
 export const people = {
   directory: (q = {}) => get('/people/directory', q),

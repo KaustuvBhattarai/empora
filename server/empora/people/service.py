@@ -670,6 +670,29 @@ def request_proof(user: AuthUser, id_: str) -> dict:
     return read_file(str(row['company_id']), str(row['proof_file_id']))
 
 
+def record_file(user: AuthUser, id_: str, file_id: str) -> dict:
+    """A file on one of the person's records (an education certificate, a skill or an award; docs/rigo-parity CH-11),
+    for the person and HR. HR may also open one the employee uploaded with a change that still waits. HR's views are
+    audited."""
+    from empora.files.store import file_meta, read_file
+    from empora.notifications.service import user_id_for_employee
+
+    from .profile import record_file_ids
+    company_id = company_id_of(user)
+    id_ = parse_uuid(str(id_))
+    file_id = parse_uuid(str(file_id))
+    employee_in(company_id, id_)
+    self_or_hr(user, id_)
+    meta = file_meta(company_id, file_id)
+    waiting = (meta and has_role(user, 'hr') and meta['purpose'] == 'profile_record' and not meta['attached_to']
+               and str(meta['uploaded_by']) == str(user_id_for_employee(id_) or ''))
+    if not meta or not (str(file_id) in record_file_ids(company_id, id_) or waiting):
+        raise NotFoundError('file not found')
+    if user.employee_id != str(id_):
+        audit('view_file', 'employee_record', actor_id=user.id, row_id=str(id_), after={'fileId': str(file_id)})
+    return read_file(company_id, str(file_id))
+
+
 # ---------------------------------------------------------------- one person
 
 def card(user: AuthUser, id_: str) -> dict:

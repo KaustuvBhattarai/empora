@@ -280,7 +280,20 @@ def update_session(user: AuthUser, session_id: str, body: dict) -> str:
 
 ENROLLMENT_VALUES = ('id', 'course_id', 'session_id', 'employee_id', 'source', 'status', 'attended', 'completed_at', 'score', 'passed',
                      'feedback_rating', 'feedback_comment', 'certificate_file_id', 'certificate_issued_on', 'certificate_expires_on',
-                     'cost', 'reason', 'created_at')
+                     'cost', 'reason', 'created_at', 'started_on', 'days', 'funded_by', 'country', 'bond_months')
+
+
+def training_end(started_on, days) -> str | None:
+    """The last day of a recorded training (start plus days, less one)."""
+    if not started_on or not days:
+        return None
+    return (date.fromisoformat(str(started_on)[:10]) + timedelta(days=int(days) - 1)).isoformat()
+
+
+def bond_ends(started_on, days, bond_months) -> str | None:
+    """When the bond after a training ends: its last day plus the bond months (docs/rigo-parity CH-11)."""
+    end = training_end(started_on, days)
+    return add_months(end, int(bond_months)) if end and bond_months else None
 
 
 def _questions_of_course():
@@ -288,12 +301,17 @@ def _questions_of_course():
 
 
 def _enrollment_rows(qs) -> list[dict]:
-    return plain_rows(qs.values(
+    rows = plain_rows(qs.values(
         *ENROLLMENT_VALUES, code=F('course__code'), title=F('course__title'), delivery=F('course__delivery'),
         mandatory=F('course__mandatory'), pass_mark=F('course__pass_mark'), validity_months=F('course__validity_months'),
         starts_at=F('session__starts_at'), ends_at=F('session__ends_at'), venue=F('session__venue'), name_en=F('employee__name_en'),
         emp_code=F('employee__emp_code'), questions=_questions_of_course(),
-        attempts=SubqueryCount(LrnAttempt.objects.filter(enrollment_id=OuterRef('pk')))))
+        attempts=SubqueryCount(LrnAttempt.objects.filter(enrollment_id=OuterRef('pk'))), provider=F('course__provider'),
+        course_source=F('course__source')))
+    for r in rows:
+        r['ends_on'] = training_end(r['started_on'], r['days'])
+        r['bond_ends'] = bond_ends(r['started_on'], r['days'], r['bond_months'])
+    return rows
 
 
 def load_enrollment(company_id: str, eid: str) -> dict:
@@ -342,6 +360,13 @@ def list_enrollments(user: AuthUser, query: dict | None = None) -> list[dict]:
     q = plain(validate(s.EnrollmentQueryIn, query or {}))
     qs = EnrollmentFilter({k: q[k] for k in ('courseId', 'status') if q.get(k)},
                           queryset=LrnEnrollment.objects.for_company(company_id_of(user))).qs
+    if q.get('employeeId'):
+        # One person's trainings on their record: HR, the person, or someone above them.
+        emp = str(q['employeeId'])
+        if not (has_role(user, 'hr') or user.employee_id == emp or is_above_in_chain(user, emp)):
+            raise ForbiddenError('requires HR')
+        return _enrollment_rows(qs.filter(employee_id=emp).order_by(Coalesce('started_on', TruncDate('created_at', tzinfo=NPT)).desc(),
+                                                                    '-created_at')[:500])
     if q.get('seatsFrom') or q.get('seatsTo'):
         qs = seats_in_period(qs, q.get('seatsFrom'), q.get('seatsTo'))
     if q['scope'] == 'mine':
@@ -353,6 +378,68 @@ def list_enrollments(user: AuthUser, query: dict | None = None) -> list[dict]:
             raise ForbiddenError('requires HR')
         return _enrollment_rows(qs.order_by('-created_at')[:1000])
     return _enrollment_rows(qs.filter(employee_id__in=subordinate_ids(user.employee_id)).order_by('-created_at')[:1000])
+
+
+def recorded_course(company_id: str, name: str, provider: str | None, *, create: bool) -> LrnCourse | None:
+    """The external course a recorded training sits on: the company's one of that name and provider, made (inactive,
+    so nobody enrols on it) when there is none and `create`."""
+    course = (LrnCourse.objects.for_company(company_id)
+              .filter(source=LrnCourse.Source.EXTERNAL, title__iexact=name, provider__iexact=provider or '').first())
+    if course or not create:
+        return course
+    n = LrnCourse.objects.for_company(company_id).filter(code__startswith='EXT-').count() + 1
+    while LrnCourse.objects.for_company(company_id).filter(code=f'EXT-{n:04d}').exists():
+        n += 1
+    return LrnCourse.objects.create(company_id=company_id, code=f'EXT-{n:04d}', title=name, provider=provider or '',
+                                    source=LrnCourse.Source.EXTERNAL, delivery=LrnCourse.Delivery.CLASSROOM, active=False)
+
+
+def already_recorded(company_id: str, employee_id: str, name: str, provider: str | None) -> bool:
+    course = recorded_course(company_id, name, provider, create=False)
+    return bool(course) and LrnEnrollment.objects.for_company(company_id).filter(course_id=course.pk,
+                                                                                employee_id=employee_id).exists()
+
+
+def create_training_record(company_id: str, employee_id: str, b: dict, actor_id: str | None) -> LrnEnrollment:
+    """A past training as a completed enrolment (call inside a transaction). `b`: name, provider, country, startDate
+    (or year alone, as Rigo's Training report may give it), days, fundedBy, cost, bondMonths."""
+    name, provider = b['name'].strip(), (b.get('provider') or '').strip()
+    end = training_end(b.get('startDate'), b.get('days'))
+    done_on = (date.fromisoformat(end) if end else date.fromisoformat(b['startDate']) if b.get('startDate')
+               else date(int(b['year']), 12, 31))
+    course = recorded_course(company_id, name, provider, create=True)
+    if LrnEnrollment.objects.for_company(company_id).filter(course_id=course.pk, employee_id=employee_id).exists():
+        raise ConflictError('this training is already on their record')
+    e = LrnEnrollment.objects.create(
+        company_id=company_id, course_id=course.pk, employee_id=employee_id, source=LrnEnrollment.Source.RECORD,
+        status=Status.COMPLETED, assigned_by_id=actor_id, attended=True,
+        completed_at=datetime.combine(done_on, datetime.min.time(), tzinfo=NPT), cost=b.get('cost') or 0,
+        started_on=b.get('startDate'), days=b.get('days'), funded_by=b.get('fundedBy'),
+        country=(b.get('country') or '').strip() or None, bond_months=b.get('bondMonths'))
+    audit('record', 'lrn_enrollment', actor_id=actor_id, row_id=str(e.pk),
+          after={'employeeId': str(employee_id), 'course': name, 'provider': provider, 'start': b.get('startDate'),
+                 'days': b.get('days'), 'bondMonths': b.get('bondMonths')})
+    return e
+
+
+def record_training(user: AuthUser, body: dict) -> str:
+    """POST /learning/enrollments/record: a past training (Rigo's Training form) as a completed enrolment on an
+    external course of that name and provider. HR only."""
+    from empora.files.store import attach_file
+    _require_hr(user)
+    company_id = company_id_of(user)
+    b = plain(validate(s.RecordTrainingIn, body))
+    emp = str(b['employeeId'])
+    if not Employee.objects.for_company(company_id).filter(pk=emp).exists():
+        raise BadRequestError('employee does not exist in your company')
+    with transaction.atomic():
+        e = create_training_record(company_id, emp, b, user.id)
+        if b.get('fileId'):
+            attach_file(company_id=company_id, file_id=str(b['fileId']), user_id=user.id, purpose='training_certificate',
+                        attached_to=f'lrn_enrollment:{e.pk}')
+            LrnEnrollment.objects.for_company(company_id).filter(pk=e.pk).update(
+                certificate_file_id=b['fileId'], certificate_issued_on=training_end(b['startDate'], b['days']))
+    return str(e.pk)
 
 
 def _active_course(company_id: str, course_id: str) -> LrnCourse:

@@ -187,6 +187,16 @@ class CardView(ApiView):
         return Response(svc.card(request.user, id))
 
 
+class RecordFileView(ApiView):
+    """GET /people/:id/record-files/:fileId: the file of an education, skill or award record (CH-11)."""
+
+    @extend_schema(operation_id='people_record_file', parameters=[OpenApiParameter('download', str, required=False)],
+                   responses={(200, 'application/octet-stream'): bytes})
+    def get(self, request, id, file_id):
+        return stored_file_response(svc.record_file(request.user, id, file_id),
+                                    download=request.query_params.get('download') == '1')
+
+
 class AvatarView(ApiView):
     @extend_schema(operation_id='people_avatar', responses={(200, 'image/*'): bytes})
     def get(self, request, id):

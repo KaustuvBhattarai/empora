@@ -118,6 +118,14 @@ class SelfEnrollView(_View):
         return _created({'id': services.self_enroll(request.user, request.data)})
 
 
+class RecordView(_View):
+    """A past training on someone's record (Rigo's Training form), HR only."""
+
+    @extend_schema(operation_id='learning_record_training', request=s.RecordTrainingIn, responses={201: dict})
+    def post(self, request):
+        return _created({'id': services.record_training(request.user, request.data)})
+
+
 class AssignView(_View):
     """HR assigns anyone; a manager assigns their team."""
 

@@ -80,6 +80,8 @@ class QuestionsIn(serializers.Serializer):
 class EnrollmentQueryIn(serializers.Serializer):
     scope = serializers.ChoiceField(('mine', 'team', 'all'), default='mine')
     courseId = serializers.UUIDField(required=False)
+    # One person's trainings, on their record (HR, or the people above them).
+    employeeId = serializers.UUIDField(required=False)
     status = serializers.CharField(max_length=30, required=False, allow_blank=True)
     # The seats the spend report counts in a period (services.seats_in_period), so its numbers open their enrolments.
     seatsFrom = IsoDateField(required=False)
@@ -120,6 +122,21 @@ class CourseFeedbackIn(serializers.Serializer):
 class CompleteIn(serializers.Serializer):
     """POST /learning/enrollments/:id/complete: the learner's evidence (an uploaded file id)."""
     fileId = serializers.UUIDField(required=False)
+
+
+class RecordTrainingIn(serializers.Serializer):
+    """A past training as Rigo records it (docs/rigo-parity CH-11): name, provider, country, start, days, funded by,
+    cost, bond period and the certificate."""
+    employeeId = serializers.UUIDField()
+    name = serializers.CharField(max_length=200)
+    provider = serializers.CharField(max_length=200)
+    country = serializers.CharField(max_length=80, required=False, allow_null=True, allow_blank=True)
+    startDate = IsoDateField()
+    days = serializers.IntegerField(min_value=1, max_value=3650)
+    fundedBy = serializers.ChoiceField(('self', 'company', 'other'))
+    cost = MoneyField(required=False, allow_null=True)
+    bondMonths = serializers.IntegerField(min_value=1, max_value=240, required=False, allow_null=True)
+    fileId = serializers.UUIDField(required=False, allow_null=True)
 
 
 class CertificateIn(serializers.Serializer):

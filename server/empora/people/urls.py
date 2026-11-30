@@ -39,6 +39,7 @@ urlpatterns = [
     path(f'{P}/change-requests/<str:id>/proof', api.ChangeRequestProofView.as_view(), name='api_request_proof'),
     path(f'{P}/<str:id>/card', api.CardView.as_view(), name='api_card'),
     path(f'{P}/<str:id>/avatar', api.AvatarView.as_view(), name='api_avatar'),
+    path(f'{P}/<str:id>/record-files/<str:file_id>', api.RecordFileView.as_view(), name='api_record_file'),
     path(f'{P}/<str:id>/profile', api.ProfileView.as_view(), name='api_profile'),
     path(f'{P}/<str:id>/profile/<str:section>', api.ProfileSectionView.as_view(), name='api_profile_section'),
     path(f'{P}/<str:id>/history', api.HistoryView.as_view(), name='api_history'),

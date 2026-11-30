@@ -38,6 +38,7 @@ import { ShopFloorAccess } from '../../components/workforce/ShopFloorAccess';
 import { WorkforcePanel } from '../../components/workforce/WorkforcePanel';
 import { CareerStory } from '../../components/profile/CareerStory';
 import { EventsHistory } from '../../components/profile/EventsHistory';
+import { TrainingRecords } from '../../components/profile/TrainingRecords';
 import { FactsCard } from '../../components/profile/Facts';
 import { GlanceTiles } from '../../components/profile/GlanceTiles';
 import { LeaveRings } from '../../components/profile/LeaveRings';
@@ -377,6 +378,7 @@ export default function EmployeeDetailPage() {
 
         <Tabs.Panel value="profile" pt="lg">
           <EmployeeProfilePanel employeeId={id} />
+          <TrainingRecords employeeId={id} canEdit={hasRole('hr')} style={{ marginTop: 'var(--mantine-spacing-lg)' }} />
         </Tabs.Panel>
         <Tabs.Panel value="career" pt="lg">
           <CareerStory

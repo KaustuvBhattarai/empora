@@ -36,6 +36,7 @@ from .basic import BasicKind
 from .pay import PayKind, csv_text
 from .sheets import match_headers, raw_rows, read_table
 from .family import FamilyKind
+from .records import EducationKind, ReferenceKind, TrainingKind
 from .history import GradeHistoryKind, LevelHistoryKind, StatusHistoryKind, TransferHistoryKind
 from .pay_history import PayHistoryKind
 from .structure import BranchKind, DepartmentKind, JobTitleKind, LevelKind
@@ -46,6 +47,7 @@ from .xlsx import SheetError, write_xlsx
 KINDS: dict[str, Kind] = {k.key: k for k in (
     BasicKind(), AccountsKind(), PayKind(), SelectiveKind(), AddressKind(),
     TransferHistoryKind(), StatusHistoryKind(), LevelHistoryKind(), GradeHistoryKind(), PayHistoryKind(), FamilyKind(),
+    EducationKind(), TrainingKind(), ReferenceKind(),
     BranchKind(), DepartmentKind(), LevelKind(), JobTitleKind(),
 )}
 OPEN = (ImportJob.Status.UPLOADED, ImportJob.Status.VERIFIED, ImportJob.Status.SUBMITTED)

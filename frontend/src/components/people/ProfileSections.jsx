@@ -1,6 +1,7 @@
 import {
   ActionIcon,
   Alert,
+  Autocomplete,
   Badge,
   Button,
   Checkbox,
@@ -12,7 +13,6 @@ import {
   SimpleGrid,
   Skeleton,
   Stack,
-  TagsInput,
   Text,
   Textarea,
   TextInput,
@@ -21,6 +21,21 @@ import { Drawer } from '@/components/Panel';
 import { IconEye, IconLock, IconPencil, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
 import { useState } from 'react';
 import { people, SECTION_LABEL } from '../../api/people';
+import {
+  BACKGROUND_SECTIONS,
+  COUNTRIES,
+  educationGrade,
+  FACULTIES,
+  GRADE_TYPES,
+  LANGUAGES,
+  languageText,
+  MONTHS,
+  passedText,
+  SKILL_LEVELS,
+  skillText,
+  SPEAKING,
+  WRITING,
+} from '../../lib/backgroundRecords';
 import { fmtAd, todayNpt } from '../../lib/format';
 import {
   ADDRESS_TYPES,
@@ -49,10 +64,24 @@ import { DateField } from '../BsDatePicker';
 import { EmptyState } from '../EmptyState';
 import { FileUpload } from '../FileUpload';
 import { Field } from '../Kpi';
+import { BackgroundForm, BackgroundView, fileIdOf, RecordFileField, RecordFileLink } from './BackgroundRecords';
 
 const ICON = { size: 16, stroke: 1.6 };
 // Health and ethnicity come only to HR (the server leaves them out for anyone else).
-const ORDER = ['personal', 'contact', 'emergency', 'family', 'ids', 'bank', 'education', 'experience', 'skills', 'health', 'ethnicity'];
+const ORDER = [
+  'personal',
+  'contact',
+  'emergency',
+  'family',
+  'ids',
+  'bank',
+  'education',
+  'experience',
+  'skills',
+  ...BACKGROUND_SECTIONS,
+  'health',
+  'ethnicity',
+];
 const SECRET = new Set(['pan', 'bankAccount', 'citizenshipNo', 'passportNo', 'licenceNo', 'nationalId']);
 
 const GENDER = [
@@ -85,6 +114,11 @@ const LEVELS = [
   ['master', "Master's"],
   ['mphil', 'MPhil'],
   ['phd', 'PhD'],
+  ['school', 'School level'],
+  ['vocational', 'Vocational'],
+  ['professional', 'Professional'],
+  ['literate', 'Literate'],
+  ['illiterate', 'Illiterate'],
   ['other', 'Other'],
 ].map(([value, label]) => ({ value: value, label: label }));
 const label = (opts, v) => (v ? (opts.find((o) => o.value === v)?.label ?? v) : '—');
@@ -92,7 +126,7 @@ const yesNo = (v) => (v ? 'Yes' : 'No');
 const isMasked = (v) => typeof v === 'string' && v.startsWith('••••');
 
 /** Read-only view of one section. */
-function SectionView({ section, p }) {
+function SectionView({ section, p, employeeId }) {
   switch (section) {
     case 'personal':
       return (
@@ -243,11 +277,19 @@ function SectionView({ section, p }) {
           {p.education.items.map((e, i) => (
             <div key={i}>
               <Text size="sm" fw={500}>
-                {[label(LEVELS, e.level), e.degree, e.field].filter((x) => x && x !== '—').join(', ')}
+                {[label(LEVELS, e.level), e.degree, e.faculty, e.field].filter((x) => x && x !== '—').join(', ')}
               </Text>
               <Text size="xs" c="dimmed">
-                {[e.institution, e.board, [e.startYear, e.endYear].filter(Boolean).join('–'), e.result].filter(Boolean).join(' · ')}
+                {[e.institution, e.board, e.country, passedText(e) ?? [e.startYear, e.endYear].filter(Boolean).join('–'), educationGrade(e)]
+                  .filter(Boolean)
+                  .join(' · ')}
               </Text>
+              {e.majorSubjects ? (
+                <Text size="xs" c="dimmed">
+                  Major subjects: {e.majorSubjects}
+                </Text>
+              ) : null}
+              <RecordFileLink employeeId={employeeId} fileId={e.fileId} />
             </div>
           ))}
         </Stack>
@@ -265,6 +307,8 @@ function SectionView({ section, p }) {
                 {[e.designation, e.organisation].filter(Boolean).join(' at ')}
               </Text>
               <Text size="xs" c="dimmed">
+                {[e.place, e.country].filter(Boolean).join(', ')}
+                {e.place || e.country ? ' · ' : ''}
                 {[e.fromDate ? fmtAd(e.fromDate) : null, e.toDate ? fmtAd(e.toDate) : null].filter(Boolean).join(' to ')}
                 {e.reasonForLeaving ? ` · Left: ${e.reasonForLeaving}` : ''}
               </Text>
@@ -278,18 +322,29 @@ function SectionView({ section, p }) {
       );
     case 'skills':
       return p.skills.skills.length || p.skills.languages.length ? (
-        <Group gap={6}>
-          {p.skills.skills.map((s) => (
-            <Badge key={`s${s}`} variant="light" color="gray">
-              {s}
-            </Badge>
+        <Stack gap="xs">
+          {p.skills.skills.length ? (
+            <Group gap={6}>
+              {p.skills.skills.map((s, i) => (
+                <Badge key={`s${i}`} variant="light" color="gray">
+                  {skillText(s)}
+                </Badge>
+              ))}
+            </Group>
+          ) : null}
+          {p.skills.skills
+            .filter((s) => s.fileId)
+            .map((s, i) => (
+              <Text key={`f${i}`} size="xs" c="dimmed">
+                {s.name}: <RecordFileLink employeeId={employeeId} fileId={s.fileId} />
+              </Text>
+            ))}
+          {p.skills.languages.map((l, i) => (
+            <Text key={`l${i}`} size="sm">
+              {languageText(l)}
+            </Text>
           ))}
-          {p.skills.languages.map((s) => (
-            <Badge key={`l${s}`} variant="outline" color="gray">
-              {s}
-            </Badge>
-          ))}
-        </Group>
+        </Stack>
       ) : (
         <Text size="sm" c="dimmed">
           No skills or languages listed.
@@ -312,7 +367,9 @@ function SectionView({ section, p }) {
     case 'ethnicity':
       return <Field label="Ethnicity">{p.ethnicity.ethnicity ?? '—'}</Field>;
     default:
-      return null;
+      return BACKGROUND_SECTIONS.includes(section) ? (
+        <BackgroundView section={section} items={p[section].items} employeeId={employeeId} />
+      ) : null;
   }
 }
 
@@ -326,11 +383,15 @@ function initialValue(section, p) {
 /** Strip what the server should not receive: empty secrets (unchanged), empty strings become null in flat sections. */
 function toPayload(section, v) {
   const out = {};
-  const listSections = ['emergency', 'family', 'education', 'experience', 'skills'];
+  const listSections = ['emergency', 'family', 'education', 'experience', 'skills', ...BACKGROUND_SECTIONS];
   if (listSections.includes(section)) {
+    // A record's file is its saved id or a new upload (sent as its id).
     const clean = (o) =>
       Object.fromEntries(
-        Object.entries(o).map(([k, x]) => [k, x === '' ? null : x && typeof x === 'object' && !Array.isArray(x) ? cleanAddress(x) : x]),
+        Object.entries(o).map(([k, x]) => [
+          k,
+          k === 'fileId' ? fileIdOf(x) : x === '' ? null : x && typeof x === 'object' && !Array.isArray(x) ? cleanAddress(x) : x,
+        ]),
       );
     for (const [k, x] of Object.entries(v)) out[k] = Array.isArray(x) ? x.map((i) => (i && typeof i === 'object' ? clean(i) : i)) : x;
     return out;
@@ -442,7 +503,7 @@ function ListEditor({ items, onChange, blank, render, addLabel, max }) {
   );
 }
 
-function SectionForm({ section, value, onChange, masked }) {
+function SectionForm({ section, value, onChange, masked, employeeId }) {
   const needsPlaces = section === 'contact' || section === 'family';
   const places = useQuery(() => (needsPlaces ? loadDivisions(people.nepalDivisions) : Promise.resolve(null)), [needsPlaces]);
   const divs = places.data;
@@ -772,7 +833,22 @@ function SectionForm({ section, value, onChange, masked }) {
           onChange={(x) => set('items', x)}
           max={15}
           addLabel="Add a qualification"
-          blank={{ level: 'bachelor', degree: '', field: '', institution: '', board: '', startYear: null, endYear: null, result: '' }}
+          blank={{
+            level: 'bachelor',
+            degree: '',
+            field: '',
+            institution: '',
+            board: '',
+            startYear: null,
+            endYear: null,
+            result: '',
+            faculty: '',
+            country: 'Nepal',
+            passedMonth: null,
+            gradeType: 'percent',
+            majorSubjects: '',
+            fileId: null,
+          }}
           render={(e, up) => (
             <SimpleGrid cols={2} spacing="xs">
               <Select label="Level" data={LEVELS} value={e.level} onChange={(x) => up('level', x ?? 'other')} allowDeselect={false} />
@@ -799,12 +875,39 @@ function SectionForm({ section, value, onChange, masked }) {
                 onChange={(x) => up('endYear', x === '' ? null : Number(x))}
               />
               <TextInput label="Field" value={e.field ?? ''} onChange={(ev) => up('field', ev.currentTarget.value)} />
-              <TextInput
-                label="Result"
-                placeholder="GPA or division"
-                value={e.result ?? ''}
-                onChange={(ev) => up('result', ev.currentTarget.value)}
+              <Autocomplete label="Faculty" data={FACULTIES} value={e.faculty ?? ''} onChange={(x) => up('faculty', x)} />
+              <Autocomplete label="Country" data={COUNTRIES} value={e.country ?? ''} onChange={(x) => up('country', x)} />
+              <Select
+                label="Passed month"
+                clearable
+                data={MONTHS}
+                value={e.passedMonth ? String(e.passedMonth) : null}
+                onChange={(x) => up('passedMonth', x ? Number(x) : null)}
               />
+              <Group gap="xs" align="flex-end" wrap="nowrap">
+                <Select
+                  label="Grade"
+                  data={GRADE_TYPES}
+                  value={e.gradeType ?? null}
+                  onChange={(x) => up('gradeType', x)}
+                  w={90}
+                  allowDeselect={false}
+                />
+                <TextInput
+                  label={e.gradeType === 'gpa' ? 'GPA' : e.gradeType === 'percent' ? 'Percentage' : 'Result'}
+                  value={e.result ?? ''}
+                  onChange={(ev) => up('result', ev.currentTarget.value)}
+                  style={{ flex: 1 }}
+                />
+              </Group>
+              <Textarea
+                label="Major subjects"
+                autosize
+                minRows={1}
+                value={e.majorSubjects ?? ''}
+                onChange={(ev) => up('majorSubjects', ev.currentTarget.value)}
+              />
+              <RecordFileField employeeId={employeeId} value={e.fileId ?? null} onChange={(f) => up('fileId', f)} />
             </SimpleGrid>
           )}
         />
@@ -816,7 +919,16 @@ function SectionForm({ section, value, onChange, masked }) {
           onChange={(x) => set('items', x)}
           max={20}
           addLabel="Add a previous job"
-          blank={{ organisation: '', designation: '', fromDate: null, toDate: null, responsibilities: '', reasonForLeaving: '' }}
+          blank={{
+            organisation: '',
+            designation: '',
+            place: '',
+            country: 'Nepal',
+            fromDate: null,
+            toDate: null,
+            responsibilities: '',
+            reasonForLeaving: '',
+          }}
           render={(e, up) => (
             <>
               <SimpleGrid cols={2} spacing="xs">
@@ -827,6 +939,8 @@ function SectionForm({ section, value, onChange, masked }) {
                   onChange={(ev) => up('organisation', ev.currentTarget.value)}
                 />
                 <TextInput label="Designation" value={e.designation ?? ''} onChange={(ev) => up('designation', ev.currentTarget.value)} />
+                <TextInput label="Place" value={e.place ?? ''} onChange={(ev) => up('place', ev.currentTarget.value)} />
+                <Autocomplete label="Country" data={COUNTRIES} value={e.country ?? ''} onChange={(x) => up('country', x)} />
                 <DateField label="From" value={e.fromDate ?? null} onChange={(x) => up('fromDate', x)} />
                 <DateField label="To" value={e.toDate ?? null} onChange={(x) => up('toDate', x)} />
               </SimpleGrid>
@@ -917,25 +1031,54 @@ function SectionForm({ section, value, onChange, masked }) {
       );
     case 'skills':
       return (
-        <Stack gap="sm">
-          <TagsInput
-            label="Skills"
-            description="Press Enter after each one."
-            value={value.skills ?? []}
+        <Stack gap="md">
+          <Text size="sm" fw={600}>
+            Skills
+          </Text>
+          <ListEditor
+            items={value.skills ?? []}
             onChange={(x) => set('skills', x)}
-            maxTags={30}
+            max={30}
+            addLabel="Add a skill"
+            blank={{ name: '', level: null, note: '', fileId: null }}
+            render={(x, up) => (
+              <SimpleGrid cols={2} spacing="xs">
+                <TextInput label="Skill" required value={x.name} onChange={(ev) => up('name', ev.currentTarget.value)} />
+                <Select label="Skill level" clearable data={SKILL_LEVELS} value={x.level ?? null} onChange={(v) => up('level', v)} />
+                <TextInput label="Note" value={x.note ?? ''} onChange={(ev) => up('note', ev.currentTarget.value)} />
+                <RecordFileField employeeId={employeeId} value={x.fileId ?? null} onChange={(f) => up('fileId', f)} />
+              </SimpleGrid>
+            )}
           />
-          <TagsInput
-            label="Languages"
-            value={value.languages ?? []}
+          <Text size="sm" fw={600}>
+            Languages
+          </Text>
+          <ListEditor
+            items={value.languages ?? []}
             onChange={(x) => set('languages', x)}
-            maxTags={15}
-            data={['Nepali', 'English', 'Hindi', 'Maithili', 'Newari', 'Bhojpuri', 'Tamang']}
+            max={15}
+            addLabel="Add a language"
+            blank={{ language: '', speaking: null, writing: null, motherTongue: false }}
+            render={(x, up) => (
+              <SimpleGrid cols={2} spacing="xs">
+                <Autocomplete label="Language" required data={LANGUAGES} value={x.language} onChange={(v) => up('language', v)} />
+                <Select label="Speaking" clearable data={SPEAKING} value={x.speaking ?? null} onChange={(v) => up('speaking', v)} />
+                <Select label="Writing" clearable data={WRITING} value={x.writing ?? null} onChange={(v) => up('writing', v)} />
+                <Checkbox
+                  mt="lg"
+                  label="Mother tongue"
+                  checked={!!x.motherTongue}
+                  onChange={(ev) => up('motherTongue', ev.currentTarget.checked)}
+                />
+              </SimpleGrid>
+            )}
           />
         </Stack>
       );
     default:
-      return null;
+      return BACKGROUND_SECTIONS.includes(section) ? (
+        <BackgroundForm section={section} value={value} onChange={onChange} employeeId={employeeId} />
+      ) : null;
   }
 }
 
@@ -1051,7 +1194,7 @@ export function ProfileSections({ employeeId, mode, onRequested }) {
                 {mode === 'hr' ? 'Edit' : 'Request a change'}
               </Button>
             </Group>
-            <SectionView section={section} p={p} />
+            <SectionView section={section} p={p} employeeId={employeeId} />
           </Paper>
         ))}
       </SimpleGrid>
@@ -1074,6 +1217,7 @@ export function ProfileSections({ employeeId, mode, onRequested }) {
               value={editing.value}
               onChange={(value) => setEditing({ ...editing, value })}
               masked={p}
+              employeeId={employeeId}
             />
             {mode === 'self' ? (
               <>

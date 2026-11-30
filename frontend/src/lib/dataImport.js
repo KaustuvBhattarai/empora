@@ -45,8 +45,8 @@ export const SELECTIVE_CATEGORIES = [
   { value: 'fixed_income', label: 'Fixed Income' },
 ];
 
-/** Kinds whose sheet holds dates and only asks which calendar they are in (Rigo's history imports and family). */
-export const DATED_KINDS = ['transfer_history', 'status_history', 'level_history', 'grade_history', 'pay_history', 'family'];
+/** Kinds whose sheet holds dates and only asks which calendar they are in (Rigo's history imports, family and trainings). */
+export const DATED_KINDS = ['transfer_history', 'status_history', 'level_history', 'grade_history', 'pay_history', 'family', 'trainings'];
 
 /** The headings the cards sit under, in Rigo's order. */
 export const KIND_GROUPS = ['Employees', 'History', 'Structure'];

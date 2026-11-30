@@ -17,7 +17,8 @@ from empora.core.blind_index import pan_index, pan_index_candidates
 from empora.core.crypto import field_cipher
 from empora.core.errors import BadRequestError, ConflictError, NotFoundError, ValidationError
 from empora.core.validation import validate
-from empora.db.models import (Employee, EmployeeEducation, EmployeeEmergencyContact, EmployeeExperience, EmployeeFamily)
+from empora.db.models import (Employee, EmployeeBackground, EmployeeEducation, EmployeeEmergencyContact, EmployeeExperience,
+                              EmployeeFamily)
 
 from .history import record_field_changes
 from .serializers import EDUCATION_LEVELS, FAMILY_RELATIONS, MASKED, SECTION_SERIALIZERS  # noqa: F401
@@ -32,6 +33,9 @@ SECTION_LABEL = {
     'personal': 'Personal details', 'contact': 'Contact and address', 'bank': 'Bank account', 'ids': 'ID documents',
     'emergency': 'Emergency contacts', 'family': 'Family and nominees', 'education': 'Education',
     'experience': 'Previous employment', 'skills': 'Skills and languages', 'health': 'Health', 'ethnicity': 'Ethnicity',
+    # Rigo's other Education & Training records (CH-11).
+    'references': 'References', 'seminars': 'Seminars', 'publications': 'Publications', 'activities': 'Extra activities',
+    'awards': 'Awards',
     # HR-raised maker-checker requests about pay and employment (change_requests.HR_ONLY_SECTIONS), not profile sections.
     'salary': 'Salary', 'career': 'Job and status', 'exit': 'Exit', 'disciplinary': 'Disciplinary decision',
     'calibration': 'Calibration override',
@@ -75,7 +79,33 @@ FIELD_LABEL = {
     'ssfId': 'SSF ID', 'citId': 'CIT ID', 'pfId': 'PF number',
     'contacts': 'Emergency contacts', 'members': 'Family members', 'skills': 'Skills', 'languages': 'Languages',
 }
-LIST_LABEL = {'education': 'Education', 'experience': 'Previous employment'}
+LIST_LABEL = {'education': 'Education', 'experience': 'Previous employment', 'references': 'References',
+              'seminars': 'Seminars', 'publications': 'Publications', 'activities': 'Extra activities', 'awards': 'Awards'}
+
+# Background records kept in employee_background, one row each (CH-11): the section and the kind of its rows. Skills
+# and languages are the two lists of the 'skills' section.
+BACKGROUND_SECTIONS = {'references': 'reference', 'seminars': 'seminar', 'publications': 'publication',
+                       'activities': 'activity', 'awards': 'award'}
+# Records that carry a file in Rigo: a skill and an award (education has its own column).
+FILE_KINDS = ('skill', 'award')
+# Uploads a record may carry: its own, or a proof uploaded with a change request, a certificate or a document.
+RECORD_FILE_PURPOSES = ('profile_record', 'profile_change', 'training_certificate', 'employee_document')
+
+
+def record_target(employee_id: str) -> str:
+    """What a record's file is attached to (one target for every record of the person, as rows are rewritten)."""
+    return f'employee_record:{employee_id}'
+
+
+def _background(employee_id: str, kind: str) -> list[dict]:
+    rows = EmployeeBackground.objects.filter(employee_id=employee_id, kind=kind).order_by('sort').values('details', 'file_id')
+    out = []
+    for r in rows:
+        item = dict(r['details'] or {})
+        if kind in FILE_KINDS:
+            item['fileId'] = str(r['file_id']) if r['file_id'] else None
+        out.append(item)
+    return out
 
 
 def field_label(f: str, section: str | None = None) -> str:
@@ -173,9 +203,10 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
         plain = cipher.decrypt(bytes(blob), family_aad(employee_id, f))
         return plain if reveal else mask(plain)
     education = EmployeeEducation.objects.filter(employee_id=employee_id).order_by('sort').values(
-        'level', 'degree', 'field', 'institution', 'board', 'start_year', 'end_year', 'result')
+        'level', 'degree', 'field', 'institution', 'board', 'start_year', 'end_year', 'result', 'faculty', 'country',
+        'passed_month', 'grade_type', 'major_subjects', 'file_id')
     experience = EmployeeExperience.objects.filter(employee_id=employee_id).order_by('sort').values(
-        'organisation', 'designation', 'from_date', 'to_date', 'responsibilities', 'reason_for_leaving')
+        'organisation', 'designation', 'from_date', 'to_date', 'responsibilities', 'reason_for_leaving', 'place', 'country')
     return {
         'personal': {'gender': e['gender'], 'dob': _iso(e['dob']), 'civilStatus': e['civil_status'], 'maritalStatus': e['marital_status'],
                      'bloodGroup': e['blood_group'], 'nationality': e['nationality']},
@@ -200,12 +231,18 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
             'nomineeAddress': m['nominee_address'],
         } for m in family]},
         'education': {'items': [{'level': x['level'], 'degree': x['degree'], 'field': x['field'], 'institution': x['institution'],
-                                 'board': x['board'], 'startYear': x['start_year'], 'endYear': x['end_year'], 'result': x['result']}
+                                 'board': x['board'], 'startYear': x['start_year'], 'endYear': x['end_year'], 'result': x['result'],
+                                 'faculty': x['faculty'], 'country': x['country'], 'passedMonth': x['passed_month'],
+                                 'gradeType': x['grade_type'], 'majorSubjects': x['major_subjects'],
+                                 'fileId': str(x['file_id']) if x['file_id'] else None}
                                 for x in education]},
         'experience': {'items': [{'organisation': x['organisation'], 'designation': x['designation'], 'fromDate': _iso(x['from_date']),
                                   'toDate': _iso(x['to_date']), 'responsibilities': x['responsibilities'],
-                                  'reasonForLeaving': x['reason_for_leaving']} for x in experience]},
-        'skills': {'skills': list(e['skills'] or []), 'languages': list(e['languages'] or [])},
+                                  'reasonForLeaving': x['reason_for_leaving'], 'place': x['place'], 'country': x['country']}
+                                 for x in experience]},
+        # Skills with their level and languages with their fluency (CH-11); employee.skills and .languages keep the names.
+        'skills': {'skills': _background(employee_id, 'skill'), 'languages': _background(employee_id, 'language')},
+        **{section: {'items': _background(employee_id, kind)} for section, kind in BACKGROUND_SECTIONS.items()},
         'health': {'height': e['height'], 'weightKg': js_num(e['weight_kg']), 'birthmark': e['birthmark'],
                    'healthStatus': e['health_status'], 'healthCondition': e['health_condition'],
                    'ongoingTreatment': e['ongoing_treatment'], 'disability': e['disability'], 'disabilityNote': e['disability_note']},
@@ -272,8 +309,10 @@ def display(field: str, v: Any) -> str | None:
             return ', '.join(_js(x) for x in v)
         parts = []
         for o in v:
-            head = next((_js(o[k]) for k in ('name', 'institution', 'organisation') if o.get(k) is not None), '')
-            tail = next((_js(o[k]) for k in ('relation', 'degree', 'level', 'designation') if o.get(k) is not None), '').replace('_', ' ')
+            head = next((_js(o[k]) for k in ('name', 'institution', 'organisation', 'organiser', 'language')
+                         if o.get(k) is not None), '')
+            tail = next((_js(o[k]) for k in ('relation', 'degree', 'level', 'designation', 'speaking', 'type', 'givenBy')
+                         if o.get(k) is not None), '').replace('_', ' ')
             share = f", nominee {_js(o['nomineeShare'])}%" if o.get('isNominee') and o.get('nomineeShare') else ''
             parts.append(f'{head} ({tail}{share})' if tail else head)
         return '; '.join(parts)
@@ -360,6 +399,14 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
         model.objects.filter(employee_id=employee_id).delete()
         model.objects.bulk_create([model(employee_id=employee_id, sort=i, **build(x)) for i, x in enumerate(items)])
 
+    def replace_background(kind: str, items: list[dict]) -> None:
+        """A background list (CH-11): its rows replaced, each record's fields in `details`, its file in file_id."""
+        EmployeeBackground.objects.for_company(company_id).filter(employee_id=employee_id, kind=kind).delete()
+        EmployeeBackground.objects.bulk_create([EmployeeBackground(
+            employee_id=employee_id, kind=kind, sort=i, file_id=x.get('fileId'),
+            details={k: (str(y) if isinstance(y, (date, Decimal)) else y) for k, y in x.items()
+                     if k != 'fileId' and y is not None and y != ''}) for i, x in enumerate(items)])
+
     if section == 'personal':
         tax = g('maritalStatus')
         civil = g('civilStatus')
@@ -420,15 +467,30 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
             'insurance_eligible': m.get('insuranceEligible', False), 'note': m.get('note'),
             'nominee_address': m.get('nomineeAddress') if m.get('isNominee') else None})
     elif section == 'education':
+        attach_record_files(company_id, employee_id, v['items'], actor_id)
         replace(EmployeeEducation, v['items'], lambda x: {
             'level': x['level'], 'degree': x.get('degree'), 'field': x.get('field'), 'institution': x['institution'],
-            'board': x.get('board'), 'start_year': x.get('startYear'), 'end_year': x.get('endYear'), 'result': x.get('result')})
+            'board': x.get('board'), 'start_year': x.get('startYear'), 'end_year': x.get('endYear'), 'result': x.get('result'),
+            'faculty': x.get('faculty'), 'country': x.get('country'), 'passed_month': x.get('passedMonth'),
+            'grade_type': x.get('gradeType'), 'major_subjects': x.get('majorSubjects'), 'file_id': x.get('fileId')})
     elif section == 'experience':
         replace(EmployeeExperience, v['items'], lambda x: {
             'organisation': x['organisation'], 'designation': x.get('designation'), 'from_date': x.get('fromDate'),
-            'to_date': x.get('toDate'), 'responsibilities': x.get('responsibilities'), 'reason_for_leaving': x.get('reasonForLeaving')})
+            'to_date': x.get('toDate'), 'responsibilities': x.get('responsibilities'), 'reason_for_leaving': x.get('reasonForLeaving'),
+            'place': x.get('place'), 'country': x.get('country')})
     elif section == 'skills':
-        set_({'skills': g('skills'), 'languages': g('languages')})
+        cols = {}
+        if g('skills') is not U:
+            attach_record_files(company_id, employee_id, v['skills'], actor_id)
+            replace_background('skill', v['skills'])
+            cols['skills'] = [x['name'] for x in v['skills']]
+        if g('languages') is not U:
+            replace_background('language', v['languages'])
+            cols['languages'] = [x['language'] for x in v['languages']]
+        set_(cols)
+    elif section in BACKGROUND_SECTIONS:
+        attach_record_files(company_id, employee_id, v['items'], actor_id)
+        replace_background(BACKGROUND_SECTIONS[section], v['items'])
     else:
         raise BadRequestError('unknown section')
     record_field_changes(company_id=company_id, employee_id=employee_id, changes=changes, source=source, ref_id=ref_id,
@@ -436,6 +498,40 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
     if section == 'bank':
         notify_bank_change(company_id, employee_id)
     return changes
+
+
+def attach_record_files(company_id: str, employee_id: str, items: list[dict], actor_id: str | None) -> None:
+    """The files named on records (education, skills, background): uploaded for a record by the person saving it or by
+    the employee (whose change request HR is approving), and not attached elsewhere. Each is attached to the person's
+    records, so it stays theirs as rows are rewritten."""
+    from empora.db.models import StoredFile
+    from empora.files.store import file_meta
+    from empora.notifications.service import user_id_for_employee
+    ids = {str(x['fileId']) for x in items if x.get('fileId')}
+    if not ids:
+        return
+    target = record_target(employee_id)
+    allowed = {str(u) for u in (actor_id, user_id_for_employee(employee_id)) if u}
+    for fid in ids:
+        meta = file_meta(company_id, fid)
+        if not meta:
+            raise BadRequestError('An attached file was not found. Upload it again.')
+        if meta['attached_to'] == target:
+            continue
+        if meta['purpose'] not in RECORD_FILE_PURPOSES or meta['attached_to']:
+            raise BadRequestError('An attached file was uploaded for something else. Upload it again.')
+        if str(meta['uploaded_by']) not in allowed:
+            raise BadRequestError('An attached file was uploaded by someone else. Upload it again.')
+        StoredFile.objects.for_company(company_id).filter(pk=fid).update(attached_to=target, attached_at=Now())
+
+
+def record_file_ids(company_id: str, employee_id: str) -> set[str]:
+    """Every file a record of the person names (education, skills and background records)."""
+    ids = set(EmployeeEducation.objects.for_company(company_id).filter(employee_id=employee_id, file_id__isnull=False)
+              .values_list('file_id', flat=True))
+    ids |= set(EmployeeBackground.objects.for_company(company_id).filter(employee_id=employee_id, file_id__isnull=False)
+               .values_list('file_id', flat=True))
+    return {str(i) for i in ids}
 
 
 def notify_bank_change(company_id: str, employee_id: str) -> None:

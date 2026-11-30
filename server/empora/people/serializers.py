@@ -287,6 +287,13 @@ class EthnicityIn(StrictSerializer):
     ethnicity = nullish_text(60)
 
 
+class UuidText(serializers.UUIDField):
+    """A file or document id as text: section values are stored as JSON (change requests) and compared as text."""
+
+    def to_internal_value(self, data):
+        return str(super().to_internal_value(data))
+
+
 class BankIn(StrictSerializer):
     bankCode = nullish_text(80)
     bankBranch = nullish_text(80)
@@ -384,7 +391,24 @@ def _year(**kw) -> serializers.IntegerField:
     return serializers.IntegerField(min_value=1950, max_value=2200, **kw)
 
 
-EDUCATION_LEVELS = ('see', 'plus_two', 'diploma', 'bachelor', 'master', 'mphil', 'phd', 'other')
+# Rigo's qualification levels as well (CH-11): school level, vocational, professional, literate and illiterate.
+EDUCATION_LEVELS = ('see', 'plus_two', 'diploma', 'bachelor', 'master', 'mphil', 'phd', 'school', 'vocational', 'professional',
+                    'literate', 'illiterate', 'other')
+GRADE_TYPES = ('percent', 'gpa')
+SKILL_LEVELS = ('beginner', 'intermediate', 'advanced', 'expert')
+# Rigo's fluency words: speaking Fluent, Excellent, Good, Understand; writing Excellent, Very good, Good, Average, None.
+SPEAKING_FLUENCY = ('fluent', 'excellent', 'good', 'understand')
+WRITING_FLUENCY = ('excellent', 'very_good', 'good', 'average', 'none')
+PUBLICATION_TYPES = ('book', 'magazine_article', 'online_article', 'research_paper')
+DURATION_UNITS = ('year', 'month', 'week', 'day')
+
+
+def _month(**kw) -> serializers.IntegerField:
+    return serializers.IntegerField(min_value=1, max_value=12, required=False, allow_null=True, **kw)
+
+
+def _maybe(values) -> serializers.ChoiceField:
+    return serializers.ChoiceField(list(values), required=False, allow_null=True)
 
 
 class EducationItemIn(StrictSerializer):
@@ -394,8 +418,15 @@ class EducationItemIn(StrictSerializer):
     institution = text(160)
     board = nullish_text(160)
     startYear = _year(required=False, allow_null=True)
-    endYear = _year(required=False, allow_null=True)
-    result = nullish_text(40)
+    endYear = _year(required=False, allow_null=True)     # the passed year (AD)
+    result = nullish_text(40)                             # the percentage or the GPA, as gradeType says
+    # Rigo's Education form (CH-11): faculty, country, passed month, % or GPA, major subjects and a file.
+    faculty = nullish_text(120)
+    country = nullish_text(80)
+    passedMonth = _month()
+    gradeType = _maybe(GRADE_TYPES)
+    majorSubjects = nullish_text(500)
+    fileId = nullish(UuidText)
 
     def validate(self, attrs):
         if attrs.get('startYear') and attrs.get('endYear') and attrs['endYear'] < attrs['startYear']:
@@ -414,6 +445,8 @@ class ExperienceItemIn(StrictSerializer):
     toDate = nullish(IsoDateField)
     responsibilities = nullish_text(1000)
     reasonForLeaving = nullish_text(300)
+    place = nullish_text(120)
+    country = nullish_text(80)
 
     def validate(self, attrs):
         if attrs.get('fromDate') and attrs.get('toDate') and attrs['toDate'] < attrs['fromDate']:
@@ -425,9 +458,103 @@ class ExperienceIn(StrictSerializer):
     items = ExperienceItemIn(many=True, max_length=20)
 
 
+class SkillItemIn(StrictSerializer):
+    name = text(60)
+    level = _maybe(SKILL_LEVELS)
+    note = nullish_text(300)
+    fileId = nullish(UuidText)
+
+
+class LanguageItemIn(StrictSerializer):
+    language = text(40)
+    speaking = _maybe(SPEAKING_FLUENCY)
+    writing = _maybe(WRITING_FLUENCY)
+    motherTongue = serializers.BooleanField(required=False)
+
+
 class SkillsIn(StrictSerializer):
-    skills = serializers.ListField(child=text(60), max_length=30)
-    languages = serializers.ListField(child=text(40), max_length=15)
+    """Skills with a level and languages with their fluency (CH-11). A plain name, as earlier requests and imports send
+    it, is taken as a skill or language without a level."""
+    skills = SkillItemIn(many=True, max_length=30, required=False)
+    languages = LanguageItemIn(many=True, max_length=15, required=False)
+
+    def to_internal_value(self, data):
+        if isinstance(data, Mapping):
+            data = dict(data)
+            for k, key in (('skills', 'name'), ('languages', 'language')):
+                if isinstance(data.get(k), list):
+                    data[k] = [{key: x} if isinstance(x, str) else x for x in data[k]]
+        return super().to_internal_value(data)
+
+
+# ---------------------------------------------------------------- Rigo's other background records (CH-11)
+
+class ReferenceItemIn(StrictSerializer):
+    name = text(120)
+    organisation = nullish_text(160)
+    jobTitle = nullish_text(120)
+    email = nullish(serializers.EmailField, max_length=200)
+    phone = nullish_text(30)
+
+
+class SeminarItemIn(StrictSerializer):
+    organiser = text(160)
+    country = nullish_text(80)
+    place = nullish_text(120)
+    duration = nullish(serializers.IntegerField, min_value=1, max_value=1000)
+    durationUnit = _maybe(DURATION_UNITS)
+    fromDate = nullish(IsoDateField)
+    toDate = nullish(IsoDateField)
+    note = nullish_text(500)
+
+    def validate(self, attrs):
+        if attrs.get('fromDate') and attrs.get('toDate') and attrs['toDate'] < attrs['fromDate']:
+            raise serializers.ValidationError('end date is before start date')
+        return attrs
+
+
+class PublicationItemIn(StrictSerializer):
+    type = _maybe(PUBLICATION_TYPES)
+    name = text(200)
+    publisher = nullish_text(160)
+    country = nullish_text(80)
+    year = _year(required=False, allow_null=True)
+
+
+class ActivityItemIn(StrictSerializer):
+    name = text(120)
+    level = _maybe(SKILL_LEVELS)
+    note = nullish_text(300)
+
+
+class AwardItemIn(StrictSerializer):
+    name = text(160)
+    givenBy = nullish_text(160)
+    month = _month()
+    year = _year(required=False, allow_null=True)
+    cashPrize = nullish(NumberField, min_value=0, max_value=1e9)
+    note = nullish_text(500)
+    fileId = nullish(UuidText)
+
+
+class ReferencesIn(StrictSerializer):
+    items = ReferenceItemIn(many=True, max_length=20)
+
+
+class SeminarsIn(StrictSerializer):
+    items = SeminarItemIn(many=True, max_length=30)
+
+
+class PublicationsIn(StrictSerializer):
+    items = PublicationItemIn(many=True, max_length=30)
+
+
+class ActivitiesIn(StrictSerializer):
+    items = ActivityItemIn(many=True, max_length=30)
+
+
+class AwardsIn(StrictSerializer):
+    items = AwardItemIn(many=True, max_length=30)
 
 
 # ---------------------------------------------------------------- head appointments (CH-8)
@@ -465,4 +592,6 @@ SECTION_SERIALIZERS: dict[str, type[serializers.Serializer]] = {
     'personal': PersonalIn, 'contact': ContactIn, 'bank': BankIn, 'ids': IdsIn, 'emergency': EmergencyIn,
     'family': FamilyIn, 'education': EducationIn, 'experience': ExperienceIn, 'skills': SkillsIn,
     'health': HealthIn, 'ethnicity': EthnicityIn,
+    'references': ReferencesIn, 'seminars': SeminarsIn, 'publications': PublicationsIn, 'activities': ActivitiesIn,
+    'awards': AwardsIn,
 }

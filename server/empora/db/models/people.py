@@ -391,6 +391,13 @@ class EmployeeEducation(models.Model):
     start_year = models.SmallIntegerField(blank=True, null=True)
     end_year = models.SmallIntegerField(blank=True, null=True)
     result = models.TextField(blank=True, null=True)
+    # Rigo's Education form (docs/rigo-parity CH-11).
+    faculty = models.TextField(blank=True, null=True)
+    country = models.TextField(blank=True, null=True)
+    passed_month = models.SmallIntegerField(blank=True, null=True)
+    grade_type = models.TextField(blank=True, null=True)
+    major_subjects = models.TextField(blank=True, null=True)
+    file = models.ForeignKey('StoredFile', models.SET_NULL, related_name='employee_educations', blank=True, null=True)
     sort = models.SmallIntegerField(db_default=0)
 
     company_scope = 'employee__company'
@@ -479,6 +486,8 @@ class EmployeeExperience(models.Model):
     to_date = models.DateField(blank=True, null=True)
     responsibilities = models.TextField(blank=True, null=True)
     reason_for_leaving = models.TextField(blank=True, null=True)
+    place = models.TextField(blank=True, null=True)
+    country = models.TextField(blank=True, null=True)
     sort = models.SmallIntegerField(db_default=0)
 
     company_scope = 'employee__company'
@@ -752,3 +761,32 @@ class HeadAssignment(models.Model):
 
     def __str__(self):
         return f'HeadAssignment {self.id}'
+
+
+class EmployeeBackground(models.Model):
+    """One of Rigo's Education & Training records (docs/rigo-parity CH-11): a skill, a language, a reference, a seminar,
+    a publication, an extra activity or an award, its fields in `details` (empora/people/serializers.py)."""
+    class Kind(models.TextChoices):
+        SKILL = 'skill', 'Skill'
+        LANGUAGE = 'language', 'Language'
+        REFERENCE = 'reference', 'Reference'
+        SEMINAR = 'seminar', 'Seminar'
+        PUBLICATION = 'publication', 'Publication'
+        ACTIVITY = 'activity', 'Extra activity'
+        AWARD = 'award', 'Award'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='employee_backgrounds')
+    kind = models.TextField(choices=Kind)
+    details = models.JSONField(db_default={})
+    file = models.ForeignKey('StoredFile', models.SET_NULL, related_name='employee_backgrounds', blank=True, null=True)
+    sort = models.SmallIntegerField(db_default=0)
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_background'
+
+    def __str__(self):
+        return f'EmployeeBackground {self.id}'
