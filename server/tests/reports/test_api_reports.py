@@ -6,8 +6,8 @@ import json
 import pytest
 from django.test import Client
 
-from hajiri.attendance.service import recompute_day
-from hajiri.core import auth
+from empora.attendance.service import recompute_day
+from empora.core import auth
 from tests.core.fixtures import PW, bearer
 from tests.core.punches import insert_punch
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
@@ -66,7 +66,7 @@ def test_monthly_register_covers_every_bs_day_and_exports_csv_with_a_bom(t):
 
 
 def test_register_shows_each_persons_approved_leave_on_their_own_days(t, demo):
-    from hajiri.leave.services import leave_type_by_code
+    from empora.leave.services import leave_type_by_code
     code = {c: str(leave_type_by_code(demo['company_id'], c)['id']) for c in ('SICK', 'CASUAL')}
     for emp, kind, lo, hi, status in ((demo['ram'], 'SICK', '2026-08-19', '2026-08-20', 'approved'),
                                       (demo['sita'], 'CASUAL', '2026-08-20', '2026-08-20', 'approved'),

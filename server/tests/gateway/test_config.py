@@ -1,7 +1,7 @@
 """The gateway environment is validated by a DRF serializer that keeps the TS gateway's (zod) messages."""
 import pytest
 
-from hajiri.gateway.config import load_config
+from empora.gateway.config import load_config
 
 
 def test_defaults():
@@ -19,7 +19,7 @@ def test_the_removed_pending_cap_setting_is_ignored():
 
 
 def test_trusted_proxies_must_be_addresses_or_networks():
-    from hajiri.gateway.config import parse_networks
+    from empora.gateway.config import parse_networks
     assert [str(n) for n in parse_networks(load_config({'GATEWAY_TRUSTED_PROXIES': '10.0.0.1, 172.16.0.0/12'}).GATEWAY_TRUSTED_PROXIES)] == [
         '10.0.0.1/32', '172.16.0.0/12']
     with pytest.raises(ValueError, match='GATEWAY_TRUSTED_PROXIES: Invalid input: expected comma-separated IP addresses'):
@@ -50,7 +50,7 @@ def test_every_problem_is_reported_in_field_order_with_the_ts_wording():
 
 
 def test_utc_ms_rolls_over_past_year_9999_like_date_utc():
-    from hajiri.gateway.jsutil import utc_ms
+    from empora.gateway.jsutil import utc_ms
     # Date.UTC(9999, 12, 1) === 253402300800000 (month 13 of 9999 is January 10000).
     assert utc_ms(9999, 13, 1) == 253_402_300_800_000
     assert utc_ms(2026, 0, 1) == utc_ms(2025, 12, 1)
@@ -58,5 +58,5 @@ def test_utc_ms_rolls_over_past_year_9999_like_date_utc():
 
 
 def test_drift_of_a_far_future_device_clock_is_computed_not_raised():
-    from hajiri.gateway.adms import drift_seconds
+    from empora.gateway.adms import drift_seconds
     assert drift_seconds('9999-13-01 00:00:00', 345, 0) == 253_402_300_800 - 345 * 60

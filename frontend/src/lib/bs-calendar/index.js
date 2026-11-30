@@ -99,7 +99,7 @@ function ordinal(bs) {
 let ANCHOR_ORDINAL = ordinal(ANCHOR.bs);
 
 /**
- * Use the server's calendar (GET /shifts/bs-calendar, hajiri/core/bs_months.py): the month lengths in force, which an
+ * Use the server's calendar (GET /shifts/bs-calendar, empora/core/bs_months.py): the month lengths in force, which an
  * approved correction may have changed since this build, and each month's status. The same years as shipped, 12
  * months of 29 to 32 days, 365 or 366 days a year; anything else is ignored (returns false) and the shipped table
  * stays. BS_MONTH_DAYS is updated in place, so every importer sees the new lengths.

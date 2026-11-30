@@ -1,12 +1,12 @@
 """Port of apps/api/test/tasks.test.ts at the service level (same steps, same assertions)."""
 import pytest
 
-from hajiri.db.models import (
+from empora.db.models import (
     AuditLog, NotificationOutbox, StoredFile, Task, TaskAssignee, TaskAttachment, TaskBoard, TaskChecklistItem,
 )
-from hajiri.core.errors import ValidationError
-from hajiri.tasks import services as tk
-from hajiri.worker.registry import daily_jobs
+from empora.core.errors import ValidationError
+from empora.tasks import services as tk
+from empora.worker.registry import daily_jobs
 
 from .world import build, plus, status, team_board, today, upload
 

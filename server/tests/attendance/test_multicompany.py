@@ -2,8 +2,8 @@
 company, and a member acts as the employee record of the company they work in."""
 import pytest
 
-from hajiri.attendance import api
-from hajiri.core.errors import ForbiddenError, NotFoundError
+from empora.attendance import api
+from empora.core.errors import ForbiddenError, NotFoundError
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.django_db
@@ -27,7 +27,7 @@ def test_an_employee_of_another_company_is_not_found(world):
 
 
 def test_team_today_lists_the_active_company(world):
-    from hajiri.db.models import Employee
+    from empora.db.models import Employee
     _, in_alpha = world.session(world.admin_a)
     _, in_beta = world.session(world.admin_a, world.beta)
     for user, company in ((in_alpha, world.alpha), (in_beta, world.beta)):

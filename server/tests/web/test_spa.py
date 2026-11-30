@@ -26,7 +26,7 @@ def build(tmp_path):
     """A stand-in frontend build, served by a fresh WhiteNoise (it scans its folders when the middleware starts)."""
     (tmp_path / 'assets').mkdir()
     (tmp_path / 'index.html').write_text(INDEX)
-    (tmp_path / 'assets' / 'index-AbCd1234.js').write_text('console.log("hajiri")')
+    (tmp_path / 'assets' / 'index-AbCd1234.js').write_text('console.log("empora")')
     (tmp_path / 'assets' / 'index-Xy_-9876.css').write_text('body{}')
     (tmp_path / 'sw.js').write_text('self.addEventListener("fetch", () => {})')
     (tmp_path / 'manifest.webmanifest').write_text('{"name": "Empora"}')
@@ -73,7 +73,7 @@ def test_index_follows_a_rebuild(db, build):
 def test_hashed_assets_are_cached_for_a_year(db, build):
     r = Client().get('/assets/index-AbCd1234.js')
     assert r.status_code == 200
-    assert body(r) == b'console.log("hajiri")'
+    assert body(r) == b'console.log("empora")'
     assert 'immutable' in r['Cache-Control'] and 'max-age=315360000' in r['Cache-Control']
     css = Client().get('/assets/index-Xy_-9876.css')
     assert css.status_code == 200 and 'immutable' in css['Cache-Control']
@@ -154,7 +154,7 @@ def test_without_a_build_pages_say_how_to_build(db, tmp_path):
 def test_server_rendered_pages_are_gone(db, build):
     """The HTMX partial routes and the old page assets are not served any more."""
     assert Client().get('/_/web/me').content.decode() == INDEX        # just another address for React
-    assert Client().get('/static/css/hajiri.css').status_code == 404
+    assert Client().get('/static/css/empora.css').status_code == 404
     assert Client().get('/static/vendor/htmx/htmx.min.js').status_code == 404
     assert 'django_htmx' not in settings.INSTALLED_APPS
 

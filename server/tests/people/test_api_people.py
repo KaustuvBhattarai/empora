@@ -5,9 +5,9 @@ and JSON shapes, plus company isolation (another company's ids are 404, its list
 """
 from datetime import datetime, timedelta, timezone
 
-from hajiri.core.clock import npt_today
-from hajiri.people.career import apply_due_career_events
-from hajiri.workflow import services as wf
+from empora.core.clock import npt_today
+from empora.people.career import apply_due_career_events
+from empora.workflow import services as wf
 from tests.support.sql import one, rows
 from tests.web.factories import make_user
 

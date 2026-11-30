@@ -4,9 +4,9 @@ choice" the employee may take substitute leave instead of pay until the period's
 weekly off stays overtime in every case."""
 from __future__ import annotations
 
-from hajiri.core.settings_store import get_setting, put_setting
-from hajiri.db.models import AuditLog, LeaveLedger, LeaveType, NotificationOutbox, OtSlip
-from hajiri.leave.services import ledger_balance
+from empora.core.settings_store import get_setting, put_setting
+from empora.db.models import AuditLog, LeaveLedger, LeaveType, NotificationOutbox, OtSlip
+from empora.leave.services import ledger_balance
 
 from .helpers import slip, sub_type
 

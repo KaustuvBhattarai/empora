@@ -4,8 +4,8 @@ company the person is working in."""
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.db.models import KyeResponse
-from hajiri.relations import services as S
+from empora.db.models import KyeResponse
+from empora.relations import services as S
 from tests.web.factories import make_user
 
 from .conftest import client_for

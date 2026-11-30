@@ -7,11 +7,11 @@ import pytest
 from django.db import connection
 from django.test import Client
 
-from hajiri.core import auth
+from empora.core import auth
 from tests.support.sql import one
-from hajiri.integrations.auth_api import MAX_FAILURES_PER_IP
-from hajiri.integrations.hooks import HireEvent, run_hire_hooks
-from hajiri.worker import registry
+from empora.integrations.auth_api import MAX_FAILURES_PER_IP
+from empora.integrations.hooks import HireEvent, run_hire_hooks
+from empora.worker import registry
 from tests.core.fixtures import PW, bearer
 
 
@@ -105,7 +105,7 @@ def test_a_temporary_password_still_reaches_me_and_change_password(demo):
 
 
 def test_refuses_a_cross_site_cookie_request_but_not_same_origin_or_bearer(demo, settings):
-    settings.ALLOWED_HOSTS = ['testserver', 'hajiri.local']
+    settings.ALLOWED_HOSTS = ['testserver', 'empora.local']
     make_user(demo, 'csrf@test.local')
     c = Client()
     post(c, '/api/v1/auth/login', {'email': 'csrf@test.local', 'password': PW})
@@ -115,14 +115,14 @@ def test_refuses_a_cross_site_cookie_request_but_not_same_origin_or_bearer(demo,
     assert post(c, '/api/v1/auth/logout', HTTP_ORIGIN='null').status_code == 403
     # Reads are unaffected, and the session survived the refused attempts.
     assert c.get('/api/v1/auth/me', HTTP_ORIGIN='http://evil.example').status_code == 200
-    assert post(c, '/api/v1/auth/logout', HTTP_HOST='hajiri.local', HTTP_ORIGIN='http://hajiri.local').status_code == 200
+    assert post(c, '/api/v1/auth/logout', HTTP_HOST='empora.local', HTTP_ORIGIN='http://empora.local').status_code == 200
     token = auth.login('csrf@test.local', PW).token
     assert post(Client(), '/api/v1/auth/logout', HTTP_ORIGIN='http://evil.example', **bearer(token)).status_code == 200
 
 
 def test_two_step_sign_in(demo):
     import time
-    from hajiri.core.totp import totp_at
+    from empora.core.totp import totp_at
     u = make_user(demo, '2fa@test.local')
     secret = auth.begin_setup(u)['secret']
     auth.confirm_setup(u, totp_at(secret, time.time() - 30))
@@ -136,7 +136,7 @@ def test_two_step_sign_in(demo):
 
 @pytest.mark.django_db(transaction=True)
 def test_counts_parallel_wrong_guesses_exactly_and_locks_the_account():
-    from hajiri.company_settings.demo import DEMO, seed_demo
+    from empora.company_settings.demo import DEMO, seed_demo
     seed_demo(calendar=False, defaults=False)
     auth.create_user(company_id=DEMO['company_id'], email='race@test.local', name='r', password=PW, roles=['employee'])
 
@@ -171,7 +171,7 @@ def test_a_hired_candidate_gets_a_joined_event_and_onboarding(demo, monkeypatch)
 
 
 def test_health_and_security_headers(db, settings):
-    settings.MIDDLEWARE = [*settings.MIDDLEWARE, 'hajiri.core.security.SecurityHeadersMiddleware']
+    settings.MIDDLEWARE = [*settings.MIDDLEWARE, 'empora.core.security.SecurityHeadersMiddleware']
     r = Client().get('/health')
     assert r.status_code == 200 and r.json() == {'ok': True}
     assert "default-src 'self'" in r['Content-Security-Policy'] and "frame-ancestors 'none'" in r['Content-Security-Policy']

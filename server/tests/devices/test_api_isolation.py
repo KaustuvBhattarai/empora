@@ -3,7 +3,7 @@
 after switching to Beta, reaches it. The Overview JSON counts only the active company."""
 import pytest
 
-from hajiri.db.models import BiometricTemplate, ConsentRecord, Device, DeviceCommand
+from empora.db.models import BiometricTemplate, ConsentRecord, Device, DeviceCommand
 from tests.multicompany.conftest import world  # noqa: F401  (the shared fixture)
 
 from .jsonapi import Api

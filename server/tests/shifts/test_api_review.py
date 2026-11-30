@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from hajiri.db.models import Company
+from empora.db.models import Company
 from tests.shifts.test_api_contract import _report_to, api  # noqa: F401 - the fixture
 from tests.web.factories import make_employee
 

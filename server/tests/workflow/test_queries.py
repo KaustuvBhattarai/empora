@@ -10,8 +10,8 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.db.models import EmployeeAssignment
-from hajiri.workflow import service
+from empora.db.models import EmployeeAssignment
+from empora.workflow import service
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 from tests.web.factories import make_employee
 

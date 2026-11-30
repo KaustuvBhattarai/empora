@@ -9,10 +9,10 @@ import pytest
 
 from engines.attendance import local_date_of
 
-from hajiri.attendance import api as att_api
+from empora.attendance import api as att_api
 from tests.support.sql import execute, one, rows
-from hajiri.core.auth import create_user
-from hajiri.worker.tasks import purge_expired_photos
+from empora.core.auth import create_user
+from empora.worker.tasks import purge_expired_photos
 from tests.core.fixtures import PW
 from tests.punch.api import HOME, JPEG, OFFICE, SELFIE, get, now_iso, patch, post, punch, today
 
@@ -89,7 +89,7 @@ def test_post_punch(demo, login_as):
 
 @pytest.fixture
 def photo_world(demo, login_as):
-    from hajiri.db.models import Company
+    from empora.db.models import Company
     hr = login_as(['hr']).token
     sita = login_as(['employee'], demo['sita']).token
     ram = login_as(['employee', 'manager'], demo['ram']).token
@@ -100,7 +100,7 @@ def photo_world(demo, login_as):
     execute('UPDATE employee SET work_from_home = true WHERE id = %s', [demo['sita']])
     c = Company.objects.create(code='OTHER', name_en='Other Co')
     create_user(company_id=str(c.id), employee_id=None, email='hr@other.photo', name='Other HR', password=PW, roles=['hr'])
-    from hajiri.core import auth
+    from empora.core import auth
     foreign = auth.login('hr@other.photo', PW).token
     return {'hr': hr, 'sita': sita, 'ram': ram, 'peer': peer, 'foreign': foreign}
 
@@ -124,7 +124,7 @@ def test_clock_in_from_home_with_a_photo(demo, photo_world):
     assert JPEG not in bytes(row['image_enc'])
     t = get(sita, '/punch/today')
     assert t.body['punches'][-1]['photo_id'] == photo_id
-    from hajiri.core.auth import resolve_session
+    from empora.core.auth import resolve_session
     team = att_api.today(resolve_session(hr), {'date': today()})
     assert str(next(r for r in team['rows'] if str(r['employee_id']) == demo['sita'])['photo_id']) == photo_id
 
@@ -195,7 +195,7 @@ def test_work_from_home(demo, login_as):
     execute(HQ, [demo['company_id']])
 
     # HR can mark an employee as allowed to work from home (the employees slice's update; here at service level)
-    from hajiri.employees.services import get_employee, update_employee
+    from empora.employees.services import get_employee, update_employee
     update_employee(hr_login.user, demo['ram'], {'workFromHome': True})
     e = get_employee(hr_login.user, demo['ram'])
     emp = e.get('employee', e) if isinstance(e, dict) else e
@@ -291,7 +291,7 @@ def test_registered_devices_only(demo, login_as):
 
 
 def test_pure_helpers():
-    from hajiri.punch.services import distance_m, geofence, npt_local_time, parse_photo
+    from empora.punch.services import distance_m, geofence, npt_local_time, parse_photo
     assert round(distance_m(27.7172, 85.3240, 27.7172, 85.3240)) == 0
     assert 11_800 < distance_m(27.7172, 85.3240, 27.80, 85.40) < 11_900
     assert geofence(1, 1, 10, []) == {'inside': None, 'locationId': None, 'distanceM': None, 'locationName': None}
@@ -299,7 +299,7 @@ def test_pure_helpers():
     assert g['inside'] is True and g['locationName'] == 'HQ'
     assert npt_local_time(0) == '1970-01-01 05:45:00'
     assert parse_photo(SELFIE).mime == 'image/jpeg'
-    from hajiri.core.errors import BadRequestError
+    from empora.core.errors import BadRequestError
     for bad, msg in [('data:image/gif;base64,AAAA', 'The photo must be a JPEG, PNG or WebP image.'),
                      ('data:image/png;base64,' + base64.b64encode(JPEG).decode(), 'The photo could not be read. Take it again.')]:
         with pytest.raises(BadRequestError) as e:

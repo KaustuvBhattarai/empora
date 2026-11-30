@@ -11,8 +11,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from django.test import Client
 
-from hajiri.careers import services as careers
-from hajiri.hiring import services as hiring
+from empora.careers import services as careers
+from empora.hiring import services as hiring
 from tests.support.sql import one, rows
 from tests.web.factories import set_features_off, sign_in
 

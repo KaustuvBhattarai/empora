@@ -7,19 +7,19 @@
 *                                   @KaustuvBhattarai
 
 # Authentication, the owner (support) account, sessions, crypto and recovery.
-/server/hajiri/core/auth.py         @KaustuvBhattarai
-/server/hajiri/core/crypto.py       @KaustuvBhattarai
-/server/hajiri/core/recovery.py     @KaustuvBhattarai
-/server/hajiri/core/totp.py         @KaustuvBhattarai
-/server/hajiri/company_settings/management/commands/seed_owner.py   @KaustuvBhattarai
-/server/hajiri/company_settings/management/commands/list_owners.py  @KaustuvBhattarai
+/server/empora/core/auth.py         @KaustuvBhattarai
+/server/empora/core/crypto.py       @KaustuvBhattarai
+/server/empora/core/recovery.py     @KaustuvBhattarai
+/server/empora/core/totp.py         @KaustuvBhattarai
+/server/empora/company_settings/management/commands/seed_owner.py   @KaustuvBhattarai
+/server/empora/company_settings/management/commands/list_owners.py  @KaustuvBhattarai
 
 # Payroll and tax.
-/server/hajiri/payroll/             @KaustuvBhattarai
+/server/empora/payroll/             @KaustuvBhattarai
 /server/engines/payroll/            @KaustuvBhattarai
 
 # The data layer: models, migrations, database roles and privileges.
-/server/hajiri/db/                  @KaustuvBhattarai
+/server/empora/db/                  @KaustuvBhattarai
 
 # Security posture and scanning.
 /security/                          @KaustuvBhattarai

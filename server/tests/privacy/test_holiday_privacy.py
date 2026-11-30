@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 import pytest
 
-from hajiri.db.models import EmployeeAssignment, Holiday, HolidayElection
+from empora.db.models import EmployeeAssignment, Holiday, HolidayElection
 from tests.devices.jsonapi import Api
 
 TODAY = datetime(2026, 11, 16, 6, 0, tzinfo=timezone.utc)      # a Monday in Nepal
@@ -19,7 +19,7 @@ S = '/api/v1/shifts'
 
 @pytest.fixture
 def today(monkeypatch):
-    from hajiri.core import clock
+    from empora.core import clock
     monkeypatch.setattr(clock, 'now', lambda: TODAY)
 
 

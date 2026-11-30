@@ -8,9 +8,9 @@ from datetime import date, timedelta
 
 from engines.bs_calendar import bs_month_bounds
 
-from hajiri.core import auth
-from hajiri.core.auth import create_user
-from hajiri.leave.services import leave_type_by_code
+from empora.core import auth
+from empora.core.auth import create_user
+from empora.leave.services import leave_type_by_code
 from tests.core.fixtures import PW
 from tests.punch.api import CROSS_SITE, Browser, post
 
@@ -19,7 +19,7 @@ Y, M = 2083, 5
 
 
 def _other_company_hr():
-    from hajiri.db.models import Company
+    from empora.db.models import Company
     c = Company.objects.create(code='ATR2', name_en='Other Co')
     create_user(company_id=str(c.id), employee_id=None, email='hr@atr2.local', name='Other HR', password=PW, roles=['hr'])
     return Browser(auth.login('hr@atr2.local', PW).token)

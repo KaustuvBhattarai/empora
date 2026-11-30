@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from hajiri.shifts import services as svc
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from empora.shifts import services as svc
 from tests.web.factories import audit_actions
 
 
@@ -82,8 +82,8 @@ def test_assign_checks_company_and_recomputes_from_the_start_when_backdated(demo
     assert e.value.message == 'employee or shift not found'
     execute('DELETE FROM recompute_queue')
     svc.assign_shift(hr, {'employeeId': demo['sita'], 'shiftId': demo['shift_id'], 'from': '2026-02-01'})
-    from hajiri.attendance.service import date_range
-    from hajiri.core.clock import npt_today
+    from empora.attendance.service import date_range
+    from empora.core.clock import npt_today
     # B6: every day from the start (or the join date, if later) to today, not today only.
     joined = rows('SELECT join_date FROM employee WHERE id = %s', [demo['sita']])[0]['join_date']
     start = max('2026-02-01', joined.isoformat()) if joined else '2026-02-01'
@@ -164,7 +164,7 @@ def test_calendar_range_and_employee_scope(demo, hr, login_as):
 def test_clear_roster_and_publish(demo, hr):
     svc.save_roster(hr, {'rows': [{'employeeId': demo['sita'], 'localDate': '2026-11-02', 'shiftId': None},
                                   {'employeeId': demo['sita'], 'localDate': '2026-11-03', 'shiftId': demo['shift_id']}]})
-    from hajiri.core import auth
+    from empora.core import auth
     svc_user = auth.create_user(company_id=demo['company_id'], employee_id=demo['sita'], email='sita@test.local', name='Sita',
                                 password='correct-horse-battery-staple', roles=['employee'])
     r = svc.publish_roster(hr, {'from': '2026-11-01', 'to': '2026-11-07'})
@@ -242,7 +242,7 @@ def test_roster_save_checks_employee_company_and_is_all_or_nothing(demo, hr):
                                       {'employeeId': '00000000-0000-7000-8000-0000000000ff', 'localDate': '2026-11-02', 'shiftId': None}]})
     assert e.value.message == 'employee 00000000-0000-7000-8000-0000000000ff not found'
     assert rows('SELECT 1 FROM roster') == []   # the first row was rolled back
-    from hajiri.core.errors import ValidationError
+    from empora.core.errors import ValidationError
     with pytest.raises(ValidationError):
         svc.save_roster(hr, {'rows': []})
 

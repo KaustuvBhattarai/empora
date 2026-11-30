@@ -2,9 +2,9 @@
 saved report or an employee of another company is not found."""
 import pytest
 
-from hajiri.core.errors import NotFoundError
-from hajiri.reports import service
-from hajiri.reports.people import people_report
+from empora.core.errors import NotFoundError
+from empora.reports import service
+from empora.reports.people import people_report
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.django_db
@@ -15,7 +15,7 @@ def _codes(rows):
 
 
 def test_reports_and_the_builder_read_only_the_active_company(world):
-    from hajiri.db.models import Employee
+    from empora.db.models import Employee
     alpha_codes = set(Employee.objects.for_company(world.alpha.id).values_list('emp_code', flat=True))
     beta_codes = set(Employee.objects.for_company(world.beta.id).values_list('emp_code', flat=True))
     _, in_alpha = world.session(world.admin_a)

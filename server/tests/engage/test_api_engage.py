@@ -7,10 +7,10 @@ import pytest
 from django.test import Client
 
 from engines.bs_calendar import BsDate, ad_to_bs, bs_to_ad
-from hajiri.core import auth
-from hajiri.db.models import Employee, NotificationOutbox, Survey, SurveyResponse
-from hajiri.engage import services as S
-from hajiri.engage.surveys import run_survey_jobs
+from empora.core import auth
+from empora.db.models import Employee, NotificationOutbox, Survey, SurveyResponse
+from empora.engage import services as S
+from empora.engage.surveys import run_survey_jobs
 from tests.web.factories import PW, bearer, set_features_off
 
 from .conftest import client_for

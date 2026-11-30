@@ -2,9 +2,9 @@
 branch or unit of another company is not found, even for the group admin until they switch."""
 import pytest
 
-from hajiri.company_settings import service
-from hajiri.core.errors import NotFoundError
-from hajiri.core.settings_store import get_setting
+from empora.company_settings import service
+from empora.core.errors import NotFoundError
+from empora.core.settings_store import get_setting
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.django_db

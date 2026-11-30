@@ -1,8 +1,8 @@
 """Announcements, kudos, surveys and suggestions (port of apps/api/src/db/demo-suite/engage.ts)."""
 from __future__ import annotations
 
-from hajiri.db.models import Announcement, Suggestion, SurveyQuestion
-from hajiri.engage import services as engage
+from empora.db.models import Announcement, Suggestion, SurveyQuestion
+from empora.engage import services as engage
 
 from .context import DemoContext, already_seeded
 from .kit import ApiError, add_days_iso, pick

@@ -48,7 +48,7 @@ export function reportClientError(error, componentStack, kind = 'render') {
       method: 'POST',
       credentials: 'include',
       keepalive: true,
-      headers: { 'Content-Type': 'application/json', 'X-Hajiri-Background': '1' },
+      headers: { 'Content-Type': 'application/json', 'X-Empora-Background': '1' },
       body,
     }).catch(() => undefined);
   } catch {

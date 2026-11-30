@@ -2,12 +2,12 @@
 qa-foundation.test.ts and the attendance reports (reports/routes.ts)."""
 import pytest
 
-from hajiri.core import auth
+from empora.core import auth
 from tests.support.sql import execute, one
-from hajiri.core.errors import BadRequestError, ForbiddenError, NotFoundError, ValidationError
-from hajiri.reports import service
-from hajiri.reports.csv import Column, csv_cell, send_table, to_csv
-from hajiri.reports.people import people_report
+from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError, ValidationError
+from empora.reports import service
+from empora.reports.csv import Column, csv_cell, send_table, to_csv
+from empora.reports.people import people_report
 from tests.core.fixtures import PW
 from tests.core.punches import insert_punch
 
@@ -217,7 +217,7 @@ def test_attendance_reports_answer_for_hr_and_are_refused_to_employees(p):
 
 
 def test_daily_register_ot_late_and_exceptions(p):
-    from hajiri.attendance.service import recompute_day
+    from empora.attendance.service import recompute_day
     insert_punch(p['sita'], '2026-09-21', '10:17')
     insert_punch(p['sita'], '2026-09-21', '18:40')
     recompute_day(p['sita'], '2026-09-21')
@@ -238,7 +238,7 @@ def test_daily_register_ot_late_and_exceptions(p):
 
 
 def test_manager_scope_and_hr_only_reports(p):
-    from hajiri.attendance.service import recompute_day
+    from empora.attendance.service import recompute_day
     insert_punch(p['sita'], '2026-09-21', '10:00')
     recompute_day(p['sita'], '2026-09-21')
     rows_ = service.attendance_report(p['ram_user'], 'daily', {'date': '2026-09-21'}).rows
@@ -254,7 +254,7 @@ def test_manager_scope_and_hr_only_reports(p):
 def test_attendance_reports_filter_by_branch_and_department(p):
     """05 §6.2 #17: the attendance reports take the People reports' branch and department filters. A day-based
     report places each row by the assignment of that day, so a transfer splits the rows on the day it happened."""
-    from hajiri.attendance.service import recompute_day
+    from empora.attendance.service import recompute_day
     cid = p['company_id']
     pkr = str(one("INSERT INTO branch (company_id, code, name_en) VALUES (%s, 'PKR', 'Pokhara') RETURNING id", [cid])['id'])
     eng = str(one("INSERT INTO org_unit (company_id, kind, code, name_en) VALUES (%s, 'department', 'ENG', 'Engineering') RETURNING id",
@@ -315,7 +315,7 @@ def test_neutralises_spreadsheet_formula_injection_in_csv_cells():
 def test_numbers_round_like_to_fixed():
     """Hours, leave liability and statistics shares use Number.prototype.toFixed, which rounds exact ties up."""
     from decimal import Decimal
-    from hajiri.reports.csv import hours, to_fixed
+    from empora.reports.csv import hours, to_fixed
     assert hours(7.5) == '0.13' and hours(Decimal('7.5')) == '0.13'
     assert hours(None) == '0.00' and hours(0) == '0.00' and hours(90) == '1.50'
     assert to_fixed(6.25, 1) == '6.3' and to_fixed(1.005, 2) == '1.00' and to_fixed(-0.125, 2) == '-0.13'
@@ -325,7 +325,7 @@ def test_birthdays_and_anniversaries_follow_the_bs_calendar_like_the_celebration
     """B14 (RP-7): someone born on 11 Mangsir is listed on the AD day that is 11 Mangsir this BS year, the day the
     celebrations feed names; a work anniversary counts BS years, and nobody has one in their first BS year."""
     from engines.bs_calendar import BsDate, bs_to_ad
-    from hajiri.engage.services import celebrations
+    from empora.engage.services import celebrations
     born = bs_to_ad(BsDate(2051, 8, 11))          # 11 Mangsir 2051
     joined = bs_to_ad(BsDate(2080, 8, 12))        # 12 Mangsir 2080
     this_year = bs_to_ad(BsDate(2083, 8, 11))     # 11 Mangsir 2083 = 27 Nov 2026

@@ -20,12 +20,12 @@ ORIGIN = 'http://testserver'
 
 
 class Browser:
-    """The React app's fetch(): the hajiri_session cookie, credentials: 'include', the page's Origin, no CSRF token
+    """The React app's fetch(): the empora_session cookie, credentials: 'include', the page's Origin, no CSRF token
     (Django's CSRF check would refuse every such POST, so the test client enforces it)."""
 
     def __init__(self, token, origin=ORIGIN):
         self.c = Client(enforce_csrf_checks=True)
-        self.c.cookies['hajiri_session'] = token
+        self.c.cookies['empora_session'] = token
         self.origin = origin
 
     def _json(self, r):

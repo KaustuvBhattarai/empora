@@ -7,9 +7,9 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.core.errors import ForbiddenError, NotFoundError
-from hajiri.db.models import Branch, Company, Holiday, Roster, Shift
-from hajiri.shifts import services as svc
+from empora.core.errors import ForbiddenError, NotFoundError
+from empora.db.models import Branch, Company, Holiday, Roster, Shift
+from empora.shifts import services as svc
 from tests.web.factories import make_company, make_employee, make_user, sign_in
 
 WEEK = '2026-11-01'

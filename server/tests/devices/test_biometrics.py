@@ -5,11 +5,11 @@ from datetime import timedelta
 import pytest
 from django.test import Client
 
-from hajiri.core.clock import npt_today
-from hajiri.core.crypto import field_cipher
+from empora.core.clock import npt_today
+from empora.core.crypto import field_cipher
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import ForbiddenError, NotFoundError
-from hajiri.devices import biometrics as bio
+from empora.core.errors import ForbiddenError, NotFoundError
+from empora.devices import biometrics as bio
 from tests.web.factories import sign_in
 
 OTHER = '00000000-0000-7000-8000-00000000bbbb'

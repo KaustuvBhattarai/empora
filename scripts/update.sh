@@ -62,7 +62,7 @@ if env_has_value "$WEB_ENV" MIGRATE_DATABASE_URL; then
   step "Database role grants"
   # Least-privileged roles (docs/security/DATABASE_ROLES.md): tables this update added already work for the runtime
   # role (the owner's default privileges); re-applying the grants as the owner narrows those that must be narrower
-  # (hajiri/db/privileges.py). The DDL alerts need a superuser and stay as scripts/provision-db-roles.sh made them.
+  # (empora/db/privileges.py). The DDL alerts need a superuser and stay as scripts/provision-db-roles.sh made them.
   if manage provision_db_roles >/dev/null; then ok "grants re-applied"
   else warn "could not re-apply the database role grants: run ./scripts/provision-db-roles.sh"; fi
 fi
@@ -73,20 +73,24 @@ step "Gateway signing key"
 if ensure_gateway_signing_key; then ok "GATEWAY_SIGNING_KEY added to server/gateway.env"; else ok "present"; fi
 
 step "Restarting services"
-any_hajiri_unit() {
+any_empora_unit() {
   local f
-  for f in "$HOME/Library/LaunchAgents"/com.hajiri.*.plist /etc/systemd/system/hajiri-*.service; do [ -f "$f" ] && return 0; done
+  for f in "$HOME/Library/LaunchAgents"/com.empora.*.plist /etc/systemd/system/empora-*.service \
+           "$HOME/Library/LaunchAgents"/com.hajiri.*.plist /etc/systemd/system/hajiri-*.service; do
+    [ -f "$f" ] && return 0
+  done
   return 1
 }
-if [ "$OS" = mac ] && [ -f "$HOME/Library/LaunchAgents/com.hajiri.web.plist" ]; then
-  for s in $DJANGO_SERVICES; do launchctl kickstart -k "gui/$(id -u)/com.hajiri.$s"; done
+if [ "$OS" = mac ] && [ -f "$HOME/Library/LaunchAgents/com.empora.web.plist" ]; then
+  for s in $DJANGO_SERVICES; do launchctl kickstart -k "gui/$(id -u)/com.empora.$s"; done
   ok "launchd services restarted"
-elif [ "$OS" = linux ] && systemctl list-unit-files 2>/dev/null | grep -q '^hajiri-web.service'; then
-  units=(); for s in $DJANGO_SERVICES; do units+=("hajiri-$s"); done
+elif [ "$OS" = linux ] && systemctl list-unit-files 2>/dev/null | grep -q '^empora-web.service'; then
+  units=(); for s in $DJANGO_SERVICES; do units+=("empora-$s"); done
   sudo systemctl restart "${units[@]}"
   ok "systemd services restarted"
-elif any_hajiri_unit; then
-  # Units under an older name (com.hajiri.django-*, hajiri-django-*, or the TypeScript api/gateway units).
+elif any_empora_unit; then
+  # Units under an older name (from before the rename to Empora: com.hajiri.*, hajiri-*; com.empora.django-*,
+  # empora-django-*; or the TypeScript api/gateway units).
   "$ROOT/scripts/install-service.sh"
   ok "services reinstalled under their current names"
 elif [ -f "$RUN_DIR/web.pid" ] || [ -f "$RUN_DIR/django-web.pid" ]; then

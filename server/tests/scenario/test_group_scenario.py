@@ -31,12 +31,12 @@ from decimal import Decimal
 import pytest
 from django.test import Client
 
-from hajiri.attendance import api as attendance_api
-from hajiri.company_settings.seed import create_company
-from hajiri.core import auth
-from hajiri.core.clock import npt_today
-from hajiri.db.models import AttendanceDay, Company, Employee, EmployeeExit, LeaveRequest
-from hajiri.group import services as group_services
+from empora.attendance import api as attendance_api
+from empora.company_settings.seed import create_company
+from empora.core import auth
+from empora.core.clock import npt_today
+from empora.db.models import AttendanceDay, Company, Employee, EmployeeExit, LeaveRequest
+from empora.group import services as group_services
 from tests.web.factories import PW, make_employee, make_user, sign_in
 
 pytestmark = pytest.mark.django_db

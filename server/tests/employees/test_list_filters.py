@@ -7,10 +7,10 @@ from datetime import timedelta
 
 import pytest
 
-from hajiri.core.clock import npt_today
-from hajiri.core.errors import ValidationError
-from hajiri.employees import service as emp
-from hajiri.insights import services as insights
+from empora.core.clock import npt_today
+from empora.core.errors import ValidationError
+from empora.employees import service as emp
+from empora.insights import services as insights
 from tests.people.conftest import Api, build_world
 from tests.support.sql import execute, one
 from tests.web.factories import make_employee, make_user

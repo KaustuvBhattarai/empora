@@ -6,11 +6,11 @@ import re
 import pytest
 from django.test import Client
 
-from hajiri.attendance.service import list_days, recompute_day
-from hajiri.core import auth
+from empora.attendance.service import list_days, recompute_day
+from empora.core import auth
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
-from hajiri.devices import services as dev
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
+from empora.devices import services as dev
 from tests.core.fixtures import PW
 from tests.core.punches import insert_punch
 from tests.web.factories import sign_in

@@ -4,9 +4,9 @@ from __future__ import annotations
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.db.models import TimeEntry, TimeProject
-from hajiri.timesheets import services as ts
+from empora.core import auth
+from empora.db.models import TimeEntry, TimeProject
+from empora.timesheets import services as ts
 from tests.web.factories import PW, bearer, set_features_off
 
 from .helpers import add_days, make_world

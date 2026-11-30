@@ -106,7 +106,7 @@ def test_ops_secrets():
     assert r.returncode == 0 and len(base64.b64decode(r.stdout.strip())) == 32
     assert len(base64.b64decode(run_ops('secret', '24').stdout.strip())) == 24
     key = run_ops('signing-key').stdout.strip()
-    from hajiri.gateway.punch import Signer
+    from empora.gateway.punch import Signer
     signer = Signer.from_base64_pkcs8(key)
     assert not signer.ephemeral and 'BEGIN PUBLIC KEY' in signer.public_key_pem
     assert len(run_ops('password').stdout.strip()) == 16
@@ -122,7 +122,7 @@ def test_ops_usage():
 
 def test_ops_health_fails_without_a_server(monkeypatch):
     mod = ops_module()
-    monkeypatch.setenv('HAJIRI_SERVICE', 'web')
+    monkeypatch.setenv('EMPORA_SERVICE', 'web')
     monkeypatch.setenv('PORT', '1')
     assert mod.health() == 1
 
@@ -151,7 +151,7 @@ def test_compose_runs_web_worker_and_gateway_from_one_image():
     # The split deployment: one scheduler and any number of task workers, only with --profile split.
     for svc in ('scheduler', 'tasks'):
         block = text.split(f'\n  {svc}:\n', 1)[1].split('\n  gateway:', 1)[0].split('\n  tasks:', 1)[0]
-        assert f'command: ["{svc}"]' in block and 'profiles: ["split"]' in block and f'HAJIRI_SERVICE: {svc}' in block
+        assert f'command: ["{svc}"]' in block and 'profiles: ["split"]' in block and f'EMPORA_SERVICE: {svc}' in block
     assert '--profile split' in text and '--scale worker=0' in text
     docker = (REPO / 'infra' / 'docker' / 'Dockerfile').read_text()
     assert docker.startswith('# Empora in one image') and 'FROM python:3.13-' in docker
@@ -163,12 +163,12 @@ def test_compose_runs_web_worker_and_gateway_from_one_image():
 def test_docker_entrypoint_drops_blank_optional_settings(tmp_path):
     # Compose passes DJANGO_SECRET_KEY= (left blank in env.example) as an empty string; Django refuses an empty
     # SECRET_KEY, so the entrypoint unsets it and the settings fall back to PASSWORD_PEPPER.
-    env = {'PATH': os.environ['PATH'], 'HAJIRI_SERVER_DIR': str(tmp_path), 'DJANGO_SECRET_KEY': '', 'ALLOWED_HOSTS': '', 'PASSWORD_PEPPER': 'p'}
+    env = {'PATH': os.environ['PATH'], 'EMPORA_SERVER_DIR': str(tmp_path), 'DJANGO_SECRET_KEY': '', 'ALLOWED_HOSTS': '', 'PASSWORD_PEPPER': 'p'}
     r = subprocess.run(['sh', str(REPO / 'infra' / 'docker' / 'entrypoint.sh'), 'env'], capture_output=True, text=True, env=env, timeout=30)
     assert r.returncode == 0, r.stderr
     lines = r.stdout.splitlines()
     assert not any(line.startswith(('DJANGO_SECRET_KEY=', 'ALLOWED_HOSTS=')) for line in lines)
-    assert 'HAJIRI_SERVICE=env' in lines and 'PASSWORD_PEPPER=p' in lines
+    assert 'EMPORA_SERVICE=env' in lines and 'PASSWORD_PEPPER=p' in lines
     env.update(DJANGO_SECRET_KEY='kept', ALLOWED_HOSTS='hr.example.com')
     lines = subprocess.run(['sh', str(REPO / 'infra' / 'docker' / 'entrypoint.sh'), 'env'], capture_output=True, text=True, env=env,
                            timeout=30).stdout.splitlines()
@@ -226,13 +226,13 @@ def test_ops_health_of_the_background_services(monkeypatch):
     calls = []
     monkeypatch.setattr(mod, 'wait_db', lambda seconds: calls.append(seconds) or True)
     for svc in ('worker', 'scheduler', 'tasks'):
-        monkeypatch.setenv('HAJIRI_SERVICE', svc)
+        monkeypatch.setenv('EMPORA_SERVICE', svc)
         assert mod.health() == 0
     assert calls == [3, 3, 3]
 
 
 def test_ops_has_user_and_has_company(db):
-    from hajiri.core import auth
+    from empora.core import auth
     mod = ops_module()
     cid = mod.ensure_company('ACME', 'Acme')
     auth.create_user(company_id=cid, email='Ops.Person@Acme.test', name='Ops', password='correct-horse-battery-staple', roles=['admin'])

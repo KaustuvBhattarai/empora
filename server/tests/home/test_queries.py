@@ -6,7 +6,7 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.db.models import CompanyMembership, GroupMember, NotificationOutbox
+from empora.db.models import CompanyMembership, GroupMember, NotificationOutbox
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 from tests.web.factories import make_employee, make_user
 
@@ -46,7 +46,7 @@ def test_notifications_page_queries_do_not_grow_with_the_notices(world):
 
 
 def test_org_tab_queries_do_not_grow_with_branches(world):
-    from hajiri.db.models import Branch
+    from empora.db.models import Branch
     c = world.signed_in(world.admin_b)
 
     def add(n, start):

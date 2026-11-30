@@ -1,5 +1,5 @@
 """
-The data-subject export covers every table that refers to the employee, or says why not (hajiri.privacy.dsar), and
+The data-subject export covers every table that refers to the employee, or says why not (empora.privacy.dsar), and
 never carries a secret column. Synthetic data only.
 """
 import json
@@ -10,9 +10,9 @@ from django.apps import apps
 
 from django.utils import timezone
 
-from hajiri.db.models import (AppUser, Employee, EmployeeBadge, KioskCredential, PasswordResetToken, PayrollPeriod,
+from empora.db.models import (AppUser, Employee, EmployeeBadge, KioskCredential, PasswordResetToken, PayrollPeriod,
                               PayrollRun, Payslip, PayslipLine, PerfFeedback, SignInPin)
-from hajiri.privacy import dsar
+from empora.privacy import dsar
 from tests.devices.jsonapi import Api
 
 B = '/api/v1/biometrics'
@@ -28,11 +28,11 @@ def test_every_reference_to_the_employee_is_exported_or_excluded_with_a_reason()
     missing = sorted(refs - dsar.covered() - set(dsar.EXCLUDED))
     assert not missing, (
         'The data-subject export does not cover these references to the employee: ' + ', '.join(missing) + '. Add a '
-        'Section for each in hajiri/privacy/dsar.py, or list it in EXCLUDED there with the reason.')
+        'Section for each in empora/privacy/dsar.py, or list it in EXCLUDED there with the reason.')
     # Nothing listed twice, nothing listed that no longer exists.
     assert not (dsar.covered() & set(dsar.EXCLUDED))
     stale = sorted((set(dsar.EXCLUDED) | dsar.covered()) - refs - {'employee'})
-    assert not stale, f'Listed in hajiri/privacy/dsar.py but no longer a reference to the employee: {stale}'
+    assert not stale, f'Listed in empora/privacy/dsar.py but no longer a reference to the employee: {stale}'
     assert all(len(why) > 20 for why in dsar.EXCLUDED.values())
 
 
@@ -47,11 +47,11 @@ def test_every_table_of_the_sign_in_account_is_exported_or_excluded_with_a_reaso
     missing = sorted(refs - dsar.covered_accounts() - set(dsar.ACCOUNT_EXCLUDED))
     assert not missing, (
         "The data-subject export does not cover these tables of the person's sign-in account: " + ', '.join(missing) +
-        '. Add a Section through user__employee in hajiri/privacy/dsar.py, or list it in ACCOUNT_EXCLUDED with the '
+        '. Add a Section through user__employee in empora/privacy/dsar.py, or list it in ACCOUNT_EXCLUDED with the '
         'reason.')
     assert not (dsar.covered_accounts() & set(dsar.ACCOUNT_EXCLUDED))
     stale = sorted((set(dsar.ACCOUNT_EXCLUDED) | dsar.covered_accounts()) - refs)
-    assert not stale, f'Listed in hajiri/privacy/dsar.py but not a table of the sign-in account: {stale}'
+    assert not stale, f'Listed in empora/privacy/dsar.py but not a table of the sign-in account: {stale}'
     assert all(len(why) > 20 for why in dsar.ACCOUNT_EXCLUDED.values())
 
 

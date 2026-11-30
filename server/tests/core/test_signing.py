@@ -11,16 +11,16 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from hajiri.core import crypto, signing
-from hajiri.core.audit import audit
-from hajiri.core.errors import ConflictError
-from hajiri.db.models import PayrollRun, SecurityAlert
-from hajiri.payroll.runs import approve_run, ensure_period, lock_run
+from empora.core import crypto, signing
+from empora.core.audit import audit
+from empora.core.errors import ConflictError
+from empora.db.models import PayrollRun, SecurityAlert
+from empora.payroll.runs import approve_run, ensure_period, lock_run
 from tests.core.fixtures import demo, login_as  # noqa: F401
 from tests.support.migrations import migration_module
 from tests.support.sql import execute
 
-RUNTIME_ROLE_RUN = bool(os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL'))
+RUNTIME_ROLE_RUN = bool(os.environ.get('EMPORA_TEST_FLUSH_DATABASE_URL'))
 superuser_only = pytest.mark.skipif(RUNTIME_ROLE_RUN, reason='records a cut-over as the migration (owner) does')
 
 
@@ -52,7 +52,7 @@ def test_unkeyed_hashes_count_only_from_before_the_cut_over(db):
 
 
 def test_workflow_decisions_are_signed_and_checked(db):
-    from hajiri.workflow.service import _iso_ms, signature_of
+    from empora.workflow.service import _iso_ms, signature_of
     at = datetime(2026, 11, 2, 4, 19, 0, 123000, tzinfo=timezone.utc)
     sig = signature_of('i-1', 0, 'u-1', 'approve', at)
     assert sig.startswith('ed25519:k1:') and sig == signature_of('i-1', 0, 'u-1', 'approve', at)   # deterministic
@@ -151,8 +151,8 @@ def test_the_nightly_check_alerts_on_an_approval_that_no_longer_verifies(approve
 
 
 def test_check_deploy_asks_to_pin_the_gateway_signing_key(settings):
-    from hajiri.core.checks import trusted_signing_keys
+    from empora.core.checks import trusted_signing_keys
     settings.GATEWAY_TRUSTED_SIGNING_KEYS = ''
-    assert [w.id for w in trusted_signing_keys(None)] == ['hajiri.W015']
+    assert [w.id for w in trusted_signing_keys(None)] == ['empora.W015']
     settings.GATEWAY_TRUSTED_SIGNING_KEYS = 'ed25519:' + 'f' * 32
     assert trusted_signing_keys(None) == []

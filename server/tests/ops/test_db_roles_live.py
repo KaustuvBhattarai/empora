@@ -1,7 +1,7 @@
 """
 SEC-B-13 / SEC-C-08 (WP7), live. Runs only in the least-privileged roles proof (docs/security/DATABASE_ROLES.md,
-"Proving it"): the suite connected as the runtime role, HAJIRI_TEST_FLUSH_DATABASE_URL the owner and
-HAJIRI_TEST_GATEWAY_DATABASE_URL the gateway role. Every refusal checked here is PostgreSQL's, not the application's.
+"Proving it"): the suite connected as the runtime role, EMPORA_TEST_FLUSH_DATABASE_URL the owner and
+EMPORA_TEST_GATEWAY_DATABASE_URL the gateway role. Every refusal checked here is PostgreSQL's, not the application's.
 """
 import os
 from urllib.parse import unquote, urlparse
@@ -11,8 +11,8 @@ import pytest
 from django.db import DatabaseError, connection, transaction
 from psycopg import errors
 
-OWNER_URL = os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL', '')
-GATEWAY_URL = os.environ.get('HAJIRI_TEST_GATEWAY_DATABASE_URL', '')
+OWNER_URL = os.environ.get('EMPORA_TEST_FLUSH_DATABASE_URL', '')
+GATEWAY_URL = os.environ.get('EMPORA_TEST_GATEWAY_DATABASE_URL', '')
 pytestmark = pytest.mark.skipif(not (OWNER_URL and GATEWAY_URL), reason='the least-privileged roles proof only')
 
 
@@ -122,15 +122,15 @@ def test_ddl_by_the_owner_on_the_audit_tables_raises_an_alert(db):
 
 
 def test_the_runtime_role_shows_no_privilege_drift(db):
-    from hajiri.core.audit_chain import privilege_drift
+    from empora.core.audit_chain import privilege_drift
     assert privilege_drift() == []
 
 
 def test_every_table_grants_the_runtime_role_exactly_its_decision(db):
-    """hajiri/db/privileges.py against the database: a table the runtime role cannot use as decided (a migration's
+    """empora/db/privileges.py against the database: a table the runtime role cannot use as decided (a migration's
     table created by another role, a grant missing) or may do more with (a narrower table left at the default) is
     named."""
-    from hajiri.db.privileges import runtime_privileges
+    from empora.db.privileges import runtime_privileges
     from tests.support.sql import rows
     got = rows("SELECT c.relname AS t, has_table_privilege(c.oid, 'SELECT') AS s, "
                "has_table_privilege(c.oid, 'INSERT') AS i, has_table_privilege(c.oid, 'UPDATE') AS u, "

@@ -3,13 +3,13 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from hajiri.core.clock import npt_today
+from empora.core.clock import npt_today
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
-from hajiri.employees import service as emp
-from hajiri.people import service as ppl
-from hajiri.people.career import apply_due_career_events
-from hajiri.workflow import services as wf
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
+from empora.employees import service as emp
+from empora.people import service as ppl
+from empora.people.career import apply_due_career_events
+from empora.workflow import services as wf
 from tests.web.factories import make_user
 
 from .conftest import PDF, PNG, add_days, switch_off, upload
@@ -449,7 +449,7 @@ def test_creating_employee_records_hire_and_links_designation(world):
 def test_a_separation_with_the_lifecycle_module_on_is_an_exit_with_clearance(world):
     """Audit 04 §1: a separation in the career history no longer bypasses the exit flow; the person stays active (and
     the separation goes on the timeline) until the exit is completed."""
-    from hajiri.db.models import EmployeeExit, LifecycleCase
+    from empora.db.models import EmployeeExit, LifecycleCase
     w = world
     lwd = add_days(npt_today(), 20)
     with pytest.raises(BadRequestError, match='choose the type of separation'):

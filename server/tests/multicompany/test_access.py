@@ -3,11 +3,11 @@ from datetime import timedelta
 
 import pytest
 
-from hajiri.core import auth, companies
-from hajiri.core.clock import npt_today
-from hajiri.core.errors import BadRequestError, ForbiddenError, NotFoundError
-from hajiri.core.users import company_roles, company_users, user_ids_with_role
-from hajiri.db.models import AppUser, AuditLog, CompanyMembership, Employee, GroupMember, Session
+from empora.core import auth, companies
+from empora.core.clock import npt_today
+from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError
+from empora.core.users import company_roles, company_users, user_ids_with_role
+from empora.db.models import AppUser, AuditLog, CompanyMembership, Employee, GroupMember, Session
 from tests.web.factories import PW, make_employee, make_user
 
 
@@ -195,7 +195,7 @@ def test_only_group_admins_add_companies_to_an_existing_group(world):
 
 
 def test_last_admin_rule_counts_group_admins(world):
-    from hajiri.core.users import admin_update_user
+    from empora.core.users import admin_update_user
     _, admin_b = world.session(world.admin_b)
     # Beta's own admin cannot change the group admin's membership (SEC-A-06: only a group administrator can) ...
     with pytest.raises(ForbiddenError, match='only a group administrator can change their account'):

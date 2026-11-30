@@ -11,10 +11,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from hajiri.files import service as files
-from hajiri.learning import services as lrn
-from hajiri.performance.jobs import performance_reminders
-from hajiri.workflow import service as wf
+from empora.files import service as files
+from empora.learning import services as lrn
+from empora.performance.jobs import performance_reminders
+from empora.workflow import service as wf
 from tests.multicompany.conftest import world  # noqa: F401  (the fixture)
 from tests.performance.test_api_performance import Browser
 from tests.performance.test_isolation import Beta

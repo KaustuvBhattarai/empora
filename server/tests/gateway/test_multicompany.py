@@ -9,12 +9,12 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db.backends.postgresql.psycopg_any import DateRange
 
-from hajiri.db.models import (
+from empora.db.models import (
     BiometricTemplate, Company, CompanyGroup, ConsentRecord, Device, DeviceCommand, DeviceUserMap, Employee, PunchEvent,
     RecomputeQueue,
 )
-from hajiri.gateway.punch import Signer, TemplateCipher
-from hajiri.gateway.store import PostgresStore
+from empora.gateway.punch import Signer, TemplateCipher
+from empora.gateway.store import PostgresStore
 
 from .conftest import npt_now
 

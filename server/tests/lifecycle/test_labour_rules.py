@@ -1,5 +1,5 @@
 """
-The Labour Act 2074 in leaving (hajiri.people.labour): the notice a resignation or termination needs by length of
+The Labour Act 2074 in leaving (empora.people.labour): the notice a resignation or termination needs by length of
 service (Sec 144), and the fifteen days an employer has to accept a resignation, after which it counts as accepted
 (Sec 141(3)); a last working day that has already passed is left to HR (Sec 141(5)).
 """
@@ -7,11 +7,11 @@ from datetime import timedelta
 
 import pytest
 
-from hajiri.core.clock import npt_today
-from hajiri.core.errors import ConflictError
-from hajiri.lifecycle import api
-from hajiri.lifecycle.service import lifecycle_daily
-from hajiri.workflow import services as wf
+from empora.core.clock import npt_today
+from empora.core.errors import ConflictError
+from empora.lifecycle import api
+from empora.lifecycle.service import lifecycle_daily
+from empora.workflow import services as wf
 from tests.people.conftest import build_world
 from tests.support.labour import withdraw_labour_rules
 from tests.support.sql import execute, one, rows

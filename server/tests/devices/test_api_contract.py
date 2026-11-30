@@ -8,7 +8,7 @@ import json
 import pytest
 from django.test import Client
 
-from hajiri.db.models import Company, Employee
+from empora.db.models import Company, Employee
 from tests.core.punches import insert_punch
 from tests.support.images import png_bytes
 from tests.support.sql import one

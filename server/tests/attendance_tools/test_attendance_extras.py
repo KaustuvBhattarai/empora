@@ -9,11 +9,11 @@ import pytest
 from engines.attendance import local_time_ms
 from engines.bs_calendar import bs_month_bounds
 
-from hajiri.attendance.service import recompute_day
-from hajiri.attendance_tools.services import allocate_penalty, assert_clock_in_allowed, penalty_for, penalty_unpaid_days
+from empora.attendance.service import recompute_day
+from empora.attendance_tools.services import allocate_penalty, assert_clock_in_allowed, penalty_for, penalty_unpaid_days
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import ConflictError
-from hajiri.leave.services import ledger_balance, leave_type_by_code
+from empora.core.errors import ConflictError
+from empora.leave.services import ledger_balance, leave_type_by_code
 from tests.punch.api import get, patch, post, put
 
 OTHER_EMP = '00000000-0000-7000-8000-0000000000e3'
@@ -233,7 +233,7 @@ CSV = ('emp_code,date_bs,in_time,out_time,note\nE001,2083-06-01,9:58,18:05,devic
 
 
 def test_an_upload_that_fails_part_way_leaves_nothing_behind(demo, x, monkeypatch):
-    import hajiri.attendance_tools.services as tools
+    import empora.attendance_tools.services as tools
     real, calls = tools.recompute_for_punch, []
 
     def fails_on_the_second_day(*a, **kw):
@@ -370,7 +370,7 @@ def test_upload_rejects_own_attendance(demo, login_as):
 
 
 def test_nudge_yourself_and_nothing_to_fix(demo, login_as):
-    from hajiri.core.auth import create_user  # noqa: F401
+    from empora.core.auth import create_user  # noqa: F401
     mgr = login_as(['manager'], demo['ram']).token
     r = post(mgr, '/attendance-tools/issues/nudge', {'target': 'employee', 'employeeId': demo['ram'], 'from': '2026-10-01', 'to': '2026-10-10'})
     assert r.status == 400 and r.body['error'] == 'you cannot nudge yourself'

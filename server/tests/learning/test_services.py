@@ -7,11 +7,11 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
-from hajiri.files import service as files
-from hajiri.learning import services as lrn
-from hajiri.performance.jobs import performance_reminders
-from hajiri.workflow import service as wf
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
+from empora.files import service as files
+from empora.learning import services as lrn
+from empora.performance.jobs import performance_reminders
+from empora.workflow import service as wf
 from tests.performance.world import plus_days
 
 pytestmark = pytest.mark.django_db

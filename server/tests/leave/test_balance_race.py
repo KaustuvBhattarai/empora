@@ -10,8 +10,8 @@ import pytest
 from django.db import connection
 from django.test import Client
 
-from hajiri.db.models import LeaveLedger, LeaveRequest
-from hajiri.leave.service import ledger_balance, pending_days
+from empora.db.models import LeaveLedger, LeaveRequest
+from empora.leave.service import ledger_balance, pending_days
 
 from .helpers import instance_of, type_id
 

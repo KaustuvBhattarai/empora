@@ -7,8 +7,8 @@ from django.db import connection
 from django.test import Client
 
 from tests.support.sql import execute, one, rows
-from hajiri.leave.accrual import run_monthly_accrual
-from hajiri.leave.service import ledger_balance
+from empora.leave.accrual import run_monthly_accrual
+from empora.leave.service import ledger_balance
 
 from .helpers import attendance, instance_of
 

@@ -1,5 +1,5 @@
 {
-  "name": "hajiri-web",
+  "name": "empora-web",
   "version": "0.0.1",
   "private": true,
   "description": "Empora web app for employees, managers and HR (React 19 + Vite + Mantine), served by the Django backend.",

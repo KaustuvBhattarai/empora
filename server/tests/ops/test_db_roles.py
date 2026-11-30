@@ -9,14 +9,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hajiri.db.management.commands.provision_db_roles import scram_verifier
+from empora.db.management.commands.provision_db_roles import scram_verifier
 
 REPO = Path(__file__).resolve().parents[3]
 SERVER = REPO / 'server'
 SQL = (REPO / 'infra' / 'db' / 'provision-roles.sql').read_text()
-OWNER = 'postgres://own:o@db:5432/hajiri'
-APP = 'postgres://app:a@db:5432/hajiri'
-GW = 'postgres://gw:g@db:5432/hajiri'
+OWNER = 'postgres://own:o@db:5432/empora'
+APP = 'postgres://app:a@db:5432/empora'
+GW = 'postgres://gw:g@db:5432/empora'
 
 
 def _user_for(command: str, **env) -> list[str]:
@@ -41,7 +41,7 @@ def test_migrate_uses_the_owner_the_gateway_its_role_and_everything_else_the_run
 
 
 def _entrypoint_env(tmp_path, **env) -> dict:
-    base = {'PATH': os.environ['PATH'], 'HAJIRI_SERVER_DIR': str(tmp_path), 'PASSWORD_PEPPER': 'p'}
+    base = {'PATH': os.environ['PATH'], 'EMPORA_SERVER_DIR': str(tmp_path), 'PASSWORD_PEPPER': 'p'}
     r = subprocess.run(['sh', str(REPO / 'infra' / 'docker' / 'entrypoint.sh'), 'env'], capture_output=True, text=True,
                        env={**base, **env}, timeout=30)
     assert r.returncode == 0, r.stderr
@@ -49,14 +49,14 @@ def _entrypoint_env(tmp_path, **env) -> dict:
 
 
 def test_the_docker_entrypoint_serves_as_the_runtime_role_once_its_password_is_set(tmp_path):
-    compose = {'DATABASE_URL': OWNER, 'HAJIRI_RUNTIME_DATABASE_URL': APP, 'HAJIRI_GATEWAY_DATABASE_URL': GW}
-    off = _entrypoint_env(tmp_path, **compose, HAJIRI_APP_DB_PASSWORD='', HAJIRI_GATEWAY_DB_PASSWORD='')
+    compose = {'DATABASE_URL': OWNER, 'EMPORA_RUNTIME_DATABASE_URL': APP, 'EMPORA_GATEWAY_DATABASE_URL': GW}
+    off = _entrypoint_env(tmp_path, **compose, EMPORA_APP_DB_PASSWORD='', EMPORA_GATEWAY_DB_PASSWORD='')
     assert off['DATABASE_URL'] == OWNER and 'MIGRATE_DATABASE_URL' not in off                # unchanged by default
-    on = _entrypoint_env(tmp_path, **compose, HAJIRI_APP_DB_PASSWORD='a', HAJIRI_GATEWAY_DB_PASSWORD='g')
+    on = _entrypoint_env(tmp_path, **compose, EMPORA_APP_DB_PASSWORD='a', EMPORA_GATEWAY_DB_PASSWORD='g')
     assert on['DATABASE_URL'] == APP
     # A process other than web holds neither the owner's URL nor the role passwords.
-    assert not {'MIGRATE_DATABASE_URL', 'GATEWAY_DATABASE_URL', 'HAJIRI_APP_DB_PASSWORD',
-                'HAJIRI_RUNTIME_DATABASE_URL'} & set(on)
+    assert not {'MIGRATE_DATABASE_URL', 'GATEWAY_DATABASE_URL', 'EMPORA_APP_DB_PASSWORD',
+                'EMPORA_RUNTIME_DATABASE_URL'} & set(on)
     text = (REPO / 'infra' / 'docker' / 'entrypoint.sh').read_text()
     web = text.split('  web)\n', 1)[1].split('\n    ;;\n', 1)[0]
     assert web.index('migrate --noinput') < web.index('provision_db_roles') < web.index('unset MIGRATE_DATABASE_URL') \
@@ -89,10 +89,10 @@ def test_role_passwords_reach_postgres_only_as_scram_verifiers():
 
 
 def test_check_deploy_explains_how_to_enable_the_roles(settings):
-    from hajiri.core.checks import database_roles
+    from empora.core.checks import database_roles
     settings.DATABASE_SEPARATE_ROLES = {'owner': False, 'gateway': False}
     [w] = database_roles(None)
-    assert w.id == 'hajiri.W013' and 'MIGRATE_DATABASE_URL' in w.msg and 'provision-db-roles.sh' in w.hint
+    assert w.id == 'empora.W013' and 'MIGRATE_DATABASE_URL' in w.msg and 'provision-db-roles.sh' in w.hint
     settings.DATABASE_SEPARATE_ROLES = {'owner': True, 'gateway': False}
     assert 'GATEWAY_DATABASE_URL' in database_roles(None)[0].msg
     settings.DATABASE_SEPARATE_ROLES = {'owner': True, 'gateway': True}
@@ -101,15 +101,15 @@ def test_check_deploy_explains_how_to_enable_the_roles(settings):
 
 def test_every_table_has_a_decision_about_the_runtime_role(db):
     """A table a later migration adds works at once (the owner's default privileges give the runtime role SELECT,
-    INSERT, UPDATE and DELETE), but someone has to decide whether that is right: hajiri/db/privileges.py lists every
+    INSERT, UPDATE and DELETE), but someone has to decide whether that is right: empora/db/privileges.py lists every
     table, in FULL or, narrower on purpose, in NARROWER. This names the tables nobody has decided about."""
-    from hajiri.db.privileges import FULL, NARROWER, runtime_privileges
+    from empora.db.privileges import FULL, NARROWER, runtime_privileges
     from tests.support.sql import rows
     tables = [r['relname'] for r in rows(
         "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
         "WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition")]
     undecided = sorted(t for t in tables if runtime_privileges(t) is None)
-    assert not undecided, f'add to hajiri/db/privileges.py (FULL, or NARROWER with the reason): {undecided}'
+    assert not undecided, f'add to empora/db/privileges.py (FULL, or NARROWER with the reason): {undecided}'
     assert not FULL & NARROWER.keys()
     # A narrower decision is applied by the provisioning SQL, which therefore names every such table.
     assert [t for t in NARROWER if f'public.{t}' not in SQL] == []
@@ -123,7 +123,7 @@ def test_a_change_the_grants_refuse_reads_like_the_trigger():
     (tests/web/test_deploy_hardening.py)."""
     from psycopg import errors as pg
 
-    from hajiri.core.errors import ConflictError, error_body, from_db_error
+    from empora.core.errors import ConflictError, error_body, from_db_error
     for table in ('audit_log', 'punch_event', 'salary_assignment_history', 'punch_signing_key'):
         got = from_db_error(pg.InsufficientPrivilege(f'permission denied for table {table}'))
         assert isinstance(got, ConflictError)

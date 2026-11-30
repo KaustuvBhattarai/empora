@@ -12,12 +12,12 @@ from pathlib import Path
 
 from django.apps import apps
 
-from hajiri.db.models import Employee
+from empora.db.models import Employee
 
-ROOT = Path(__file__).resolve().parents[2] / 'hajiri'
+ROOT = Path(__file__).resolve().parents[2] / 'empora'
 QUERY_CALLS = {'filter', 'exclude', 'get', 'Q', 'get_or_create', 'update_or_create'}
 LOOKUPS = {'exact', 'iexact', 'in'}
-# Reviewed comparisons whose guard is elsewhere: {(path under hajiri/, function): why it is safe}.
+# Reviewed comparisons whose guard is elsewhere: {(path under empora/, function): why it is safe}.
 ALLOWED: dict[tuple[str, str], str] = {}
 
 

@@ -4,8 +4,8 @@ import re
 import pytest
 
 from tests.support.sql import execute, one
-from hajiri.leave.accrual import allocate_annual_leave
-from hajiri.leave.service import ledger_balance
+from empora.leave.accrual import allocate_annual_leave
+from empora.leave.service import ledger_balance
 
 from .helpers import Api, attendance
 

@@ -15,12 +15,12 @@ import pytest
 from django.test import Client
 from django.utils import timezone
 
-from hajiri.attendance.service import recompute_day
-from hajiri.db.models import (AttendanceDay, HolidayAdjustment, NotificationOutbox, OtSlip, PayrollInput, PayrollPeriod,
+from empora.attendance.service import recompute_day
+from empora.db.models import (AttendanceDay, HolidayAdjustment, NotificationOutbox, OtSlip, PayrollInput, PayrollPeriod,
                               PayrollRun, Payslip)
-from hajiri.payroll.runs import LOSS_OF_PAY
-from hajiri.shifts.holiday_adjustments import day_view
-from hajiri.worker.tasks import drain_recompute_queue
+from empora.payroll.runs import LOSS_OF_PAY
+from empora.shifts.holiday_adjustments import day_view
+from empora.worker.tasks import drain_recompute_queue
 from tests.core.punches import insert_punch
 from tests.support.sql import execute
 from tests.web.factories import audit_actions, bearer
@@ -167,7 +167,7 @@ def test_dismissing_needs_a_reason_and_a_payroll_role_and_settling_an_open_run_o
     early = PayrollPeriod.objects.create(company_id=demo['company_id'], bs_year=2082, bs_month=1, start_ad=date(2025, 4, 14),
                                          end_ad=date(2025, 5, 14), days=31)
     run = PayrollRun.objects.create(company_id=demo['company_id'], period=early, run_type='regular', status='draft')
-    from hajiri.db.models import Employee
+    from empora.db.models import Employee
     Employee.objects.filter(pk=sita).update(join_date=date(2026, 1, 1))
     assert hr('post', f'/holiday-adjustments/{item.id}/settle', {'runId': str(run.id), 'amount': '100.00'}).status_code == 409
     assert not PayrollInput.objects.filter(run=run).exists()

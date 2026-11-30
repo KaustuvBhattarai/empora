@@ -24,10 +24,10 @@ from pathlib import Path
 
 from django.apps import apps
 
-from hajiri.db import models as m
+from empora.db import models as m
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 
-ROOT = Path(__file__).resolve().parents[2] / 'hajiri'
+ROOT = Path(__file__).resolve().parents[2] / 'empora'
 BASELINE = Path(__file__).with_name('tenancy_unscoped_reads.json')
 READS = {'filter', 'exclude', 'get', 'all', 'values', 'values_list', 'first', 'last', 'count', 'exists', 'aggregate',
          'annotate', 'order_by', 'in_bulk', 'iterator', 'distinct', 'select_related', 'prefetch_related', 'only', 'defer',

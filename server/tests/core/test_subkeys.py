@@ -8,17 +8,17 @@ import os
 import pytest
 from django.core.management import call_command
 
-from hajiri.core import crypto
-from hajiri.core.blind_index import pan_index, pan_index_candidates
-from hajiri.core.crypto import field_cipher
-from hajiri.kiosk import tokens
+from empora.core import crypto
+from empora.core.blind_index import pan_index, pan_index_candidates
+from empora.core.crypto import field_cipher
+from empora.kiosk import tokens
 
 EID = '00000000-0000-7000-8000-0000000000aa'
 
 
 def _give_pan(employee_id, pan):
-    from hajiri.db.models import Employee
-    from hajiri.people.profile import secret_aad
+    from empora.db.models import Employee
+    from empora.people.profile import secret_aad
     Employee.objects.filter(pk=employee_id).update(pan_enc=field_cipher().encrypt(pan, secret_aad(employee_id, 'pan')),
                                                     pan_bidx=pan_index(pan))
 
@@ -32,8 +32,8 @@ def test_the_pan_index_stays_legacy_until_the_operator_switches(settings):
 
 
 def test_a_duplicate_pan_is_found_before_during_and_after_the_index_migration(demo, settings):
-    from hajiri.db.models import Employee
-    from hajiri.employees.service import pan_owner
+    from empora.db.models import Employee
+    from empora.employees.service import pan_owner
     cid = demo['company_id']
     _give_pan(demo['sita'], 'ABCDE1234F')                      # legacy index
     settings.PAN_INDEX_SCHEME = 'derived'
@@ -87,7 +87,7 @@ def test_hq2_badges_verify_under_every_configured_key_version(settings):
 
 
 def test_survey_respondent_keys_do_not_change_for_existing_surveys(settings):
-    from hajiri.engage.surveys import new_survey_key_version, respondent_key
+    from empora.engage.surveys import new_survey_key_version, respondent_key
     ring = field_cipher()
     assert respondent_key(ring, 's1', 'u1') == respondent_key(ring, 's1', 'u1', 0) == ring.blind_index('survey:s1:u1')
     assert new_survey_key_version() == 0

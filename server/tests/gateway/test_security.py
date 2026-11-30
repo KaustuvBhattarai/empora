@@ -9,10 +9,10 @@ from urllib.parse import quote
 
 import pytest
 
-from hajiri.gateway.adms import parse_device_cmd_results
-from hajiri.gateway.app import redact_url
-from hajiri.gateway.archive import RawArchive
-from hajiri.gateway.store import MemoryStore
+from empora.gateway.adms import parse_device_cmd_results
+from empora.gateway.app import redact_url
+from empora.gateway.archive import RawArchive
+from empora.gateway.store import MemoryStore
 
 from .conftest import npt_now
 
@@ -114,7 +114,7 @@ class TestHikvisionAuthentication:
         store, _, _ = sec
         store.add_device('HIK-2', vendor='hikvision', protocol='isapi', comm_key_hash=hashlib.sha256(b'topsecret-key').hexdigest())
         app = make_app(store)
-        with caplog.at_level(logging.DEBUG, logger='hajiri.gateway'):
+        with caplog.at_level(logging.DEBUG, logger='empora.gateway'):
             app.post('/hikvision/event?sn=HIK-2&key=topsecret-key', {'eventType': 'heartbeat'}, headers={'x-device-key': 'topsecret-key'})
         text = '\n'.join(r.getMessage() for r in caplog.records)
         assert '/hikvision/event?sn=HIK-2&key=[redacted]' in text
@@ -124,7 +124,7 @@ class TestHikvisionAuthentication:
     def test_getrequest_polls_and_health_are_not_request_logged(self, sec, make_app, caplog):
         store, _, _ = sec
         app = make_app(store)
-        with caplog.at_level(logging.INFO, logger='hajiri.gateway'):
+        with caplog.at_level(logging.INFO, logger='empora.gateway'):
             app.get('/iclock/getrequest?SN=DEV-A')
             app.get('/health')
         assert not [r for r in caplog.records if 'request completed' in r.getMessage()]

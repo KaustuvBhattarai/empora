@@ -6,8 +6,8 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.db.models import Timesheet
-from hajiri.timesheets import services as ts
+from empora.db.models import Timesheet
+from empora.timesheets import services as ts
 from tests.web.factories import make_employee, sign_in
 
 from .helpers import add_days, make_world

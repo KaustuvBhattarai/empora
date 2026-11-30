@@ -15,7 +15,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
 /**
- * A projected BS month (no official source for its length yet, hajiri/core/bs_months.py): its dates and number of
+ * A projected BS month (no official source for its length yet, empora/core/bs_months.py): its dates and number of
  * days may still change, so the server wants a reason, kept in the audit log, before it opens a period or a run.
  */
 function ProjectedMonthReason({ ym, reason, onReason }) {

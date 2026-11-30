@@ -21,7 +21,7 @@ from datetime import date, timedelta
 
 from django.test import Client
 
-from hajiri.core import auth
+from empora.core import auth
 from tests.support.sql import execute, one
 
 PW = 'correct-horse-battery-staple'
@@ -33,14 +33,14 @@ def _n() -> int:
 
 
 def make_company(code: str | None = None, name: str = 'Acme Pvt. Ltd.'):
-    from hajiri.db.models import Company
+    from empora.db.models import Company
     return Company.objects.create(code=code or f'C{_n():04d}', name_en=name)
 
 
 def make_employee(company, *, code: str | None = None, name: str | None = None, manager=None, branch=None, org_unit=None,
                   employment_type: str = 'regular', since: date | None = None, **fields):
     """An employee with a current assignment (needed for manager scoping). manager: an Employee to report to."""
-    from hajiri.db.models import Employee
+    from empora.db.models import Employee
     n = _n()
     emp = Employee.objects.create(company=company, emp_code=code or f'E{n:04d}', name_en=name or f'Employee {n}', **fields)
     start = since or (date.today() - timedelta(days=365))
@@ -89,7 +89,7 @@ def set_features_off(company, *keys: str) -> None:
             [company.id, json.dumps({'off': list(keys)})])
     # The features app caches the switches for 30 s; a test changes them behind its back.
     try:
-        from hajiri.features.service import invalidate_features
+        from empora.features.service import invalidate_features
     except ImportError:
         return
     invalidate_features(str(company.id))
@@ -104,7 +104,7 @@ def require_two_factor_for(company, *roles: str) -> None:
 def make_platform_admin(home_company, *, email: str | None = None, password: str = PW, name: str | None = None) -> tuple[str, auth.AuthUser]:
     """(session token, user) for a group admin of one group that holds EVERY company on the install (the platform role
     for statutory rules). Puts every existing company into that group; make it after the companies the test needs."""
-    from hajiri.db.models import Company, CompanyGroup, GroupMember
+    from empora.db.models import Company, CompanyGroup, GroupMember
     group = CompanyGroup.objects.filter(code='PLATFORM').first() or CompanyGroup.objects.create(code='PLATFORM', name_en='Platform group')
     Company.objects.update(group=group)
     home = home_company if hasattr(home_company, 'id') else Company.objects.get(pk=home_company)

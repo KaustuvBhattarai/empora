@@ -2,9 +2,9 @@
 found, and only people who can act in the company are put on its boards."""
 import pytest
 
-from hajiri.core.errors import HttpError
-from hajiri.db.models import NotificationOutbox, Task, TaskBoard, TaskChecklistItem
-from hajiri.tasks import services as tk
+from empora.core.errors import HttpError
+from empora.db.models import NotificationOutbox, Task, TaskBoard, TaskChecklistItem
+from empora.tasks import services as tk
 from tests.multicompany.conftest import world  # noqa: F401  (the group-of-companies fixture)
 from tests.web.factories import bearer, htmx, make_employee, make_user
 
@@ -22,7 +22,7 @@ def _status(fn, *a, **kw) -> int:
 @pytest.fixture
 def beta(world):
     """A Beta team board owned by Beta's admin, with a task, a checklist item and an attachment."""
-    from hajiri.files import service as files
+    from empora.files import service as files
     _, admin_b = world.session(world.admin_b)
     board = tk.create_board(admin_b, {'name': 'Beta launch'})
     task = tk.create_task(admin_b, board['id'], {'title': 'Print menus', 'assigneeIds': [admin_b.id], 'dueDate': today()})
@@ -136,8 +136,8 @@ def test_reminders_are_filed_under_each_tasks_company(world, beta):
 
 
 def test_a_file_uploaded_in_another_company_cannot_be_attached(world, beta):
-    from hajiri.files import service as files
-    from hajiri.db.models import TaskAttachment
+    from empora.files import service as files
+    from empora.db.models import TaskAttachment
     _, admin_a = world.session(world.admin_a)
     alpha_file = files.upload(admin_a, {'purpose': 'task_attachment', 'filename': 'a.pdf', 'dataUrl': PDF})['id']
     _, a_in_beta = world.session(world.admin_a, world.beta)

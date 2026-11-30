@@ -25,7 +25,7 @@ Empora's backend is a Django REST API under `/api/v1/`; the web app is the React
 JavaScript), which Django serves as its committed build. The endpoints keep the paths, methods, query parameters,
 request bodies, JSON field names, status codes and error JSON of the TypeScript API the React app was written against
 (git history, commit `65a9079`: `apps/api/src/modules/<module>/routes.ts`). They are Django REST framework views with
-the project's authentication (the `hajiri_session` cookie, checked for the same origin, or `Authorization: Bearer
+the project's authentication (the `empora_session` cookie, checked for the same origin, or `Authorization: Bearer
 <token>` from `POST /api/v1/auth/login`), permission and error classes. Errors are `{"error": "<message>"}`, with
 `details` or `issues` (`[{path, message}]`) where the TS API sent them.
 

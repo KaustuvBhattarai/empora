@@ -10,8 +10,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.timesheets import services as ts
+from empora.core import auth
+from empora.timesheets import services as ts
 from tests.support.sql import execute, one
 from tests.web.factories import PW, bearer, sign_in
 

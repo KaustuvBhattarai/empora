@@ -9,9 +9,9 @@ from datetime import timedelta
 
 from django.db import DatabaseError
 
-from hajiri.core.clock import now as _now
-from hajiri.core.errors import HttpError, from_db_error
-from hajiri.timesheets import services as ts
+from empora.core.clock import now as _now
+from empora.core.errors import HttpError, from_db_error
+from empora.timesheets import services as ts
 from tests.web.factories import make_company, make_employee, make_user
 
 

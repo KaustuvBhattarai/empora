@@ -18,7 +18,7 @@ def test_attendance_admin_reads_branches_for_the_kiosk_setup_but_cannot_change_t
 
 
 def test_branch_list_is_the_active_company_only(login_as, demo):
-    from hajiri.db.models import Branch, Company
+    from empora.db.models import Branch, Company
     other = Company.objects.create(code='OTHERB', name_en='Other')
     Branch.objects.create(company=other, code='OB', name_en='Other branch')
     att = login_as(['attendance_admin'])

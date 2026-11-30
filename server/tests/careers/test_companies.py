@@ -10,9 +10,9 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 
-from hajiri.careers import services as careers
-from hajiri.db.models import HiringApplication
-from hajiri.hiring import services as hiring
+from empora.careers import services as careers
+from empora.db.models import HiringApplication
+from empora.hiring import services as hiring
 from tests.web.factories import set_features_off
 
 pytestmark = pytest.mark.django_db

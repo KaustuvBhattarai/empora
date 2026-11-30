@@ -8,8 +8,8 @@ import time
 
 import pytest
 
-from hajiri.core import crypto
-from hajiri.kiosk import tokens
+from empora.core import crypto
+from empora.kiosk import tokens
 from tests.core.fixtures import demo, login_as  # noqa: F401
 from tests.kiosk.test_kiosk import _k, paired  # noqa: F401
 from tests.support.sql import execute, one

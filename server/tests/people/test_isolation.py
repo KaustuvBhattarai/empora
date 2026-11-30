@@ -8,9 +8,9 @@ from datetime import timedelta
 
 import pytest
 
-from hajiri.core.clock import npt_today
-from hajiri.db.models import CareerEvent, NotificationOutbox
-from hajiri.people import service as ppl
+from empora.core.clock import npt_today
+from empora.db.models import CareerEvent, NotificationOutbox
+from empora.people import service as ppl
 from tests.people.group import build_group
 from tests.web.factories import bearer, make_user
 
@@ -81,7 +81,7 @@ def test_career_notice_reaches_the_member_account(g):
 
 
 def test_json_api_is_scoped(g, beta):
-    from hajiri.core import auth
+    from empora.core import auth
     from tests.web.factories import PW
     token = auth.login(g.admin_a.email, PW).token
     r = g.client(g.admin_a).get(f"/api/v1/people/{beta['employee']}/card", **bearer(token))

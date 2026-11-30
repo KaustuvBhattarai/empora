@@ -13,10 +13,10 @@ from datetime import timedelta
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.core.clock import now as clock_now
-from hajiri.documents import services as docs
-from hajiri.documents.letters import npt_today
+from empora.core import auth
+from empora.core.clock import now as clock_now
+from empora.documents import services as docs
+from empora.documents.letters import npt_today
 from tests.support.sql import execute, one
 from tests.web.factories import PW
 

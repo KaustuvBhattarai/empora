@@ -5,15 +5,15 @@ from decimal import Decimal
 import pytest
 from django.db.backends.postgresql.psycopg_any import DateRange
 
-from hajiri.company_settings.seed import seed_defaults
-from hajiri.core import auth, settings_store
-from hajiri.core.clock import npt_today
-from hajiri.core.crypto import field_cipher
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from hajiri.db.models import (AppUser, AuditLog, Branch, CareerEvent, CompanyMembership, Employee, EmployeeAssignment,
+from empora.company_settings.seed import seed_defaults
+from empora.core import auth, settings_store
+from empora.core.clock import npt_today
+from empora.core.crypto import field_cipher
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from empora.db.models import (AppUser, AuditLog, Branch, CareerEvent, CompanyMembership, Employee, EmployeeAssignment,
                               EmployeeExit, LeaveLedger, LeaveType, LifecycleCase, LifecycleTask, NotificationOutbox,
                               SalaryAssignment, SalaryStructure, SalaryStructureVersion)
-from hajiri.group_admin import services
+from empora.group_admin import services
 from tests.web.factories import PW, make_employee, make_user
 
 from .conftest import actor, client_in

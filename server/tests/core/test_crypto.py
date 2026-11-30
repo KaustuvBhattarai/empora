@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from cryptography.exceptions import InvalidTag
 
-from hajiri.core.crypto import FieldCipher, hash_password, password_policy_error, sha256_hex, verify_password
+from empora.core.crypto import FieldCipher, hash_password, password_policy_error, sha256_hex, verify_password
 
 FIXTURE = json.loads((Path(__file__).parent.parent / 'parity' / 'fixtures' / 'crypto.json').read_text())
 CIPHER = FieldCipher.from_base64(FIXTURE['key'])
@@ -68,7 +68,7 @@ def test_password_policy_refuses_the_persons_name_and_accepts_passphrases(tmp_pa
         'Password must not contain your name or e-mail address'                  # a short name with only digits around
     for ok in ('green-likes-tea-2025', 'correct horse battery staple', 'Tr0ub4dor&3x!', 'x7#9q2!!m3kz', 'gram-of-salt-77'):
         assert password_policy_error(ok, context=ctx) is None, ok
-    from hajiri.core import crypto
+    from empora.core import crypto
     (tmp_path / 'ours.txt').write_text('# company words\nhulasindustries\n')
     settings.PASSWORD_BLOCKLIST_FILE = str(tmp_path / 'ours.txt')
     crypto._blocklist.cache_clear()

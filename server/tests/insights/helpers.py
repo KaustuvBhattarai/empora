@@ -3,8 +3,8 @@ from datetime import date, timedelta
 
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.core.clock import npt_today
+from empora.core import auth
+from empora.core.clock import npt_today
 from tests.support.sql import execute, one
 from tests.core.fixtures import PW
 

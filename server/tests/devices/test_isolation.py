@@ -6,12 +6,12 @@ from datetime import date, datetime, timezone
 import pytest
 from django.db.backends.postgresql.psycopg_any import DateRange
 
-from hajiri.core.errors import ConflictError, NotFoundError
-from hajiri.dashboard import services as dash
-from hajiri.db.models import (BiometricTemplate, ConsentRecord, Device, DeviceCommand, DeviceCommandRequest,
+from empora.core.errors import ConflictError, NotFoundError
+from empora.dashboard import services as dash
+from empora.db.models import (BiometricTemplate, ConsentRecord, Device, DeviceCommand, DeviceCommandRequest,
                               DeviceUserMap, PunchEvent, PunchQuarantine)
-from hajiri.devices import biometrics as bio
-from hajiri.devices import services as dev
+from empora.devices import biometrics as bio
+from empora.devices import services as dev
 from tests.multicompany.conftest import world  # noqa: F401  (the shared fixture)
 from tests.web.factories import make_employee
 
@@ -70,8 +70,8 @@ def test_a_terminal_of_no_company_is_offered_to_no_company_of_a_multi_company_in
 
 def test_only_an_install_admin_takes_over_another_companys_pending_registration(world):  # noqa: F811
     # SEC-B-06 residual: a wrong or stale registration in one company would otherwise block the serial for good.
-    from hajiri.db.models import AuditLog
-    from hajiri.db.models import Branch
+    from empora.db.models import AuditLog
+    from empora.db.models import Branch
     _, beta_admin = world.session(world.admin_b)
     beta_branch = Branch.objects.create(company=world.beta, code='BB', name_en='Beta branch')
     first = dev.register_device(beta_admin, {'serialNo': 'ZK-SIS-1', 'vendor': 'hikvision', 'name': 'Beta gate',

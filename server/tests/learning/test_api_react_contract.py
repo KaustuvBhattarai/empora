@@ -10,8 +10,8 @@ import re
 
 import pytest
 
-from hajiri.files import service as files
-from hajiri.workflow import service as wf
+from empora.files import service as files
+from empora.workflow import service as wf
 from tests.performance.world import build, plus_days, today
 
 from .test_api_learning import PDF, LBrowser

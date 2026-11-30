@@ -7,10 +7,10 @@ from datetime import date, timedelta
 import pytest
 
 from engines.bs_calendar import weekday_of
-from hajiri.attendance_tools.services import _available_days, check_upload
-from hajiri.db.models import LeaveLedger, LeaveRequest, LeaveType, Roster, Shift, ShiftAssignment
-from hajiri.field.services import effective_shift, effective_shifts
-from hajiri.leave.service import ledger_balance, pending_days
+from empora.attendance_tools.services import _available_days, check_upload
+from empora.db.models import LeaveLedger, LeaveRequest, LeaveType, Roster, Shift, ShiftAssignment
+from empora.field.services import effective_shift, effective_shifts
+from empora.leave.service import ledger_balance, pending_days
 from tests.web.factories import make_employee
 
 pytestmark = pytest.mark.django_db
@@ -42,7 +42,7 @@ def test_effective_shifts_match_the_rule_for_every_source(acme):
 
 def _one_by_one(employee_id: str, local_date: str) -> dict:
     """The rule as the port wrote it, one query per person and day."""
-    from hajiri.db.models import Employee
+    from empora.db.models import Employee
     day = date.fromisoformat(local_date)
     e = Employee.objects.filter(pk=employee_id).values('weekly_off_days').first()
     if not e:

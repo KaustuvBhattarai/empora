@@ -6,7 +6,7 @@ import pytest
 from django.test import Client
 
 from tests.support.sql import execute, one
-from hajiri.core.errors import BadRequestError, HttpError
+from empora.core.errors import BadRequestError, HttpError
 from tests.web.factories import bearer
 
 PDF = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-1.4\n%%EOF').decode()
@@ -14,7 +14,7 @@ PDF = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-1.4\n%%EOF').deco
 
 def page(who) -> Client:
     c = Client()
-    c.cookies['hajiri_session'] = who.token
+    c.cookies['empora_session'] = who.token
     return c
 
 
@@ -25,7 +25,7 @@ def send(who, path, body):
 # ---------------------------------------------------------------- wave 1
 
 def test_kiosk_ticket_remembers_a_qr_badge_and_cannot_be_forged(demo):
-    from hajiri.kiosk.tokens import issue_ticket, verify_ticket
+    from empora.kiosk.tokens import issue_ticket, verify_ticket
     kiosk = '00000000-0000-7000-8000-0000000000aa'
     qr = issue_ticket(kiosk, demo['ram'], via_qr=True)
     pin = issue_ticket(kiosk, demo['ram'], via_qr=False)
@@ -37,7 +37,7 @@ def test_kiosk_ticket_remembers_a_qr_badge_and_cannot_be_forged(demo):
 
 
 def test_colleagues_do_not_see_grades(demo, login_as):
-    from hajiri.people.service import card, directory
+    from empora.people.service import card, directory
     execute("UPDATE employee SET grade = 'G7' WHERE id = %s", [demo['ram']])
     emp = login_as(['employee'], demo['sita'])
     assert 'G7' not in json.dumps(directory(emp.user), default=str)
@@ -57,7 +57,7 @@ def test_attendance_admin_cannot_add_punches_to_their_own_attendance(demo, login
 
 
 def test_report_builder_refuses_built_in_object_names(demo):
-    from hajiri.reports.adhoc import build_adhoc_query
+    from empora.reports.adhoc import build_adhoc_query
     with pytest.raises(BadRequestError, match='unknown dataset'):
         build_adhoc_query({'dataset': 'constructor', 'columns': ['x']}, demo['company_id'], '2026-10-16', 10)
     with pytest.raises(BadRequestError, match='unknown column'):

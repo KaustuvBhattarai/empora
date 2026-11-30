@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACCENTS, badgeForm, createHajiriTheme, cssVariablesResolver, DEFAULT_ACCENT } from './theme';
+import { ACCENTS, badgeForm, createEmporaTheme, cssVariablesResolver, DEFAULT_ACCENT } from './theme';
 
 /** WCAG contrast ratio of two #RRGGBB colours. */
 function contrast(a, b) {
@@ -38,7 +38,7 @@ const CARD = { light: '#FFFFFF', dark: '#2C2C2E' };
 
 describe('colour contrast of the theme', () => {
   for (const { value } of ACCENTS) {
-    const t = createHajiriTheme(value);
+    const t = createEmporaTheme(value);
     const vars = cssVariablesResolver(t);
 
     it(`${value}: white text on every filled colour reaches 4.5:1`, () => {
@@ -119,7 +119,7 @@ describe('colour contrast of the theme', () => {
   }
 
   it('keeps body and secondary text readable in both schemes', () => {
-    const vars = cssVariablesResolver(createHajiriTheme(DEFAULT_ACCENT));
+    const vars = cssVariablesResolver(createEmporaTheme(DEFAULT_ACCENT));
     for (const scheme of ['light', 'dark']) {
       for (const surface of SURFACES[scheme]) {
         expect(contrast(vars[scheme]['--mantine-color-text'], surface), `${scheme} text on ${surface}`).toBeGreaterThanOrEqual(7);
@@ -134,7 +134,7 @@ describe('colour contrast of the theme', () => {
   });
 
   it('draws control boundaries at 3:1 or more', () => {
-    const vars = cssVariablesResolver(createHajiriTheme(DEFAULT_ACCENT));
+    const vars = cssVariablesResolver(createEmporaTheme(DEFAULT_ACCENT));
     expect(contrast(vars.light['--hj-line-strong'], '#FFFFFF')).toBeGreaterThanOrEqual(3);
     expect(contrast(vars.dark['--hj-line-strong'], '#2C2C2E')).toBeGreaterThanOrEqual(3);
   });

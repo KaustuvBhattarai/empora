@@ -9,9 +9,9 @@ from datetime import timedelta
 import pytest
 from django.test import Client
 
-from hajiri.core.clock import npt_today
-from hajiri.db.models import RegularisationRequest, Shift
-from hajiri.regularisation import services
+from empora.core.clock import npt_today
+from empora.db.models import RegularisationRequest, Shift
+from empora.regularisation import services
 from tests.core.fixtures import bearer
 from tests.multicompany.conftest import world  # noqa: F401 - the shared fixture
 from tests.web.factories import make_employee
@@ -77,7 +77,7 @@ def test_filing_for_another_companys_employee_is_not_found(world, who):  # noqa:
 def test_a_shift_of_another_company_is_not_found(world):  # noqa: F811
     shift = Shift.objects.create(company=world.beta, code='BX', name_en='Beta X', start_time='09:00', end_time='17:00')
     _, user = world.session(world.admin_a)
-    from hajiri.core.errors import NotFoundError
+    from empora.core.errors import NotFoundError
     with pytest.raises(NotFoundError, match='shift not found'):
         services.create_request(user, {'localDate': yesterday(), 'kind': 'shift_change', 'shiftId': str(shift.id),
                                        'reason': 'swap'})

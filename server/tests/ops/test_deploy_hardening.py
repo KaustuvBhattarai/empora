@@ -47,10 +47,10 @@ def published(service: str, env: dict) -> list[str]:
 
 def test_web_and_gateway_are_not_published_on_every_interface_by_default():
     assert published('web', {}) == ['127.0.0.1']
-    with pytest.raises(LookupError, match='HAJIRI_GATEWAY_BIND'):
+    with pytest.raises(LookupError, match='EMPORA_GATEWAY_BIND'):
         published('gateway', {})                     # no silent default: the device interface must be chosen
-    assert published('gateway', {'HAJIRI_GATEWAY_BIND': '192.168.10.5'}) == ['192.168.10.5']
-    assert published('web', {'HAJIRI_WEB_BIND': '0.0.0.0'}) == ['0.0.0.0']     # only when asked for
+    assert published('gateway', {'EMPORA_GATEWAY_BIND': '192.168.10.5'}) == ['192.168.10.5']
+    assert published('web', {'EMPORA_WEB_BIND': '0.0.0.0'}) == ['0.0.0.0']     # only when asked for
     services = compose()['services']
     assert not any('ports' in services[s] for s in ('postgres', 'worker', 'scheduler', 'tasks'))
 
@@ -69,7 +69,7 @@ def test_the_tls_profile_puts_caddy_in_front_and_the_web_app_trusts_only_it():
     assert interpolate(web['environment']['HTTPS_ONLY'], {}) == 'false'
     assert interpolate(web['environment']['COOKIE_SECURE'], {}) == ''      # blank: follows HTTPS_ONLY
     caddyfile = (REPO / 'infra' / 'docker' / 'Caddyfile').read_text()
-    assert '{$HAJIRI_SITE_ADDRESS} {' in caddyfile and 'tls {$HAJIRI_TLS}' in caddyfile and 'reverse_proxy web:3000' in caddyfile
+    assert '{$EMPORA_SITE_ADDRESS} {' in caddyfile and 'tls {$EMPORA_TLS}' in caddyfile and 'reverse_proxy web:3000' in caddyfile
 
 
 def test_every_container_gets_the_webhook_secrets():
@@ -102,7 +102,7 @@ def test_the_lock_pins_every_requirement_with_hashes():
 def test_scripts_use_private_logs_and_never_pipe_downloads_into_a_shell():
     for path in SCRIPTS.glob('*.sh'):
         text = path.read_text()
-        assert '/tmp/hajiri-' not in text, path.name
+        assert '/tmp/empora-' not in text, path.name
         assert not re.search(r'curl[^\n|]*\|\s*(ba)?sh|bash -c "\$\(curl', text), path.name
     setup = (SCRIPTS / 'setup.sh').read_text()
     assert not re.search(r"psql[^\n]*-q?c \"CREATE ROLE[^\n]*PASSWORD", setup)      # not on a command line
@@ -137,7 +137,7 @@ def test_the_container_warns_about_plain_http_unless_https_only():
 
 def test_the_gateway_bind_address_comes_from_the_environment(tmp_path):
     script = f'''source "{SCRIPTS / 'lib.sh'}"; GW_ENV="{tmp_path}/gw.env"; WEB_ENV="{tmp_path}/web.env"
-echo "$(gateway_host) $(web_host)"; printf 'HAJIRI_GATEWAY_HOST=192.168.10.5\\n' > "$GW_ENV"; echo "$(gateway_host)"'''
+echo "$(gateway_host) $(web_host)"; printf 'EMPORA_GATEWAY_HOST=192.168.10.5\\n' > "$GW_ENV"; echo "$(gateway_host)"'''
     r = subprocess.run(['bash', '-c', script], capture_output=True, text=True, timeout=30,
-                       env={k: v for k, v in os.environ.items() if k not in ('HAJIRI_HOST', 'HAJIRI_GATEWAY_HOST')})
+                       env={k: v for k, v in os.environ.items() if k not in ('EMPORA_HOST', 'EMPORA_GATEWAY_HOST')})
     assert r.stdout.split() == ['0.0.0.0', '0.0.0.0', '192.168.10.5']

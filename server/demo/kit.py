@@ -17,11 +17,11 @@ from datetime import date, datetime, timedelta
 from django.db import OperationalError, transaction
 from django.db.models.functions import Now
 
-from hajiri.core.auth import AuthUser, resolve_session
-from hajiri.core.clock import NPT, now
-from hajiri.core.crypto import random_token, sha256_hex
-from hajiri.core.errors import HttpError
-from hajiri.db.models import AppUser, Session
+from empora.core.auth import AuthUser, resolve_session
+from empora.core.clock import NPT, now
+from empora.core.crypto import random_token, sha256_hex
+from empora.core.errors import HttpError
+from empora.db.models import AppUser, Session
 
 SEEDER_AGENT = 'demo-suite seeder'
 
@@ -91,7 +91,7 @@ class Kit:
 
     def upload_pdf(self, who: Actor, purpose: str, filename: str, title: str, lines: list[str] | None = None) -> str:
         """Upload a generated one-page PDF and return the stored file id."""
-        from hajiri.files.service import upload
+        from empora.files.service import upload
         pdf = make_pdf(title, lines or [])
         r = self.call('POST /files', upload, who.user,
                       {'purpose': purpose, 'filename': filename, 'dataUrl': f'data:application/pdf;base64,{base64.b64encode(pdf).decode()}'})

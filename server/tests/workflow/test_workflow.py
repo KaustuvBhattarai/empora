@@ -1,9 +1,9 @@
 """Port of apps/api/test/workflow.test.ts and workflow-qa.test.ts."""
 import pytest
 
-from hajiri.core import auth
+from empora.core import auth
 from tests.support.sql import execute, one, rows
-from hajiri.workflow import service
+from empora.workflow import service
 
 from .helpers import api, file_leave, leave_type
 
@@ -85,7 +85,7 @@ def test_reject_needs_a_reason_and_decided_twice_conflicts(world):
 def test_cancel_workflow_and_sla_hook(world):
     d = world['demo']
     f = file_leave(d['company_id'], d['sita'], '2026-11-07')
-    from hajiri.worker import registry
+    from empora.worker import registry
     fn = registry.hook('workflow.approvers_for_step')
     inst = service.get_instance(f['instanceId'])
     assert fn(d['company_id'], d['sita'], inst['steps'][0]) == [world['ram'].user_id]

@@ -5,9 +5,9 @@ import base64
 from dataclasses import dataclass, field
 
 from tests.support.sql import execute
-from hajiri.core.errors import HttpError
-from hajiri.files import service as files
-from hajiri.helpdesk import services as hd
+from empora.core.errors import HttpError
+from empora.files import service as files
+from empora.helpdesk import services as hd
 from tests.web.factories import make_company, make_employee, make_user
 
 PDF = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF').decode()

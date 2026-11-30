@@ -6,7 +6,7 @@ from django.apps import apps
 from django.db import connection
 from django.db.backends.postgresql.psycopg_any import DateRange
 
-from hajiri.db.models import Company, Employee, EmployeeAssignment
+from empora.db.models import Company, Employee, EmployeeAssignment
 
 
 @pytest.mark.django_db
@@ -17,7 +17,7 @@ def test_every_table_has_a_model():
             WHERE nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition
               AND c.relname NOT LIKE 'django\\_%' AND c.relname <> 'schema_migrations'""")
         tables = {r[0] for r in cur.fetchall()}
-    modelled = {m._meta.db_table for m in apps.get_app_config('hajiri').get_models()}
+    modelled = {m._meta.db_table for m in apps.get_app_config('empora').get_models()}
     assert tables - modelled == set()
     assert modelled - tables == set()
 

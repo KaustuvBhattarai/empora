@@ -11,7 +11,7 @@ import {
   savePicture,
   writePrefs,
 } from '../lib/appearance';
-import { createHajiriTheme, cssVariablesResolver } from '../theme';
+import { createEmporaTheme, cssVariablesResolver } from '../theme';
 
 const AppearanceContext = createContext(null);
 
@@ -52,7 +52,7 @@ function AppearanceEffects({ prefs, pictureUrl }) {
 export function AppearanceProvider({ children }) {
   const [prefs, setPrefs] = useState(readPrefs);
   const [pictureUrl, setPictureUrl] = useState(null);
-  const theme = useMemo(() => createHajiriTheme(prefs.accent), [prefs.accent]);
+  const theme = useMemo(() => createEmporaTheme(prefs.accent), [prefs.accent]);
 
   // Their own picture, if one is saved. The object URL lives as long as this picture is the one shown.
   useEffect(() => {

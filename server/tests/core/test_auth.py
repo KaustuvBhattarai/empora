@@ -4,10 +4,10 @@ from datetime import timedelta
 
 import pytest
 
-from hajiri.core import auth
+from empora.core import auth
 from tests.support.sql import execute, one
-from hajiri.core.errors import BadRequestError, ForbiddenError, UnauthorizedError
-from hajiri.core.totp import totp_at, TOTP_STEP_SECONDS
+from empora.core.errors import BadRequestError, ForbiddenError, UnauthorizedError
+from empora.core.totp import totp_at, TOTP_STEP_SECONDS
 
 PW = 'a long enough passphrase'
 
@@ -67,7 +67,7 @@ def test_idle_session_is_revoked(user):
 
 
 def test_leaver_cannot_sign_in(company):
-    from hajiri.db.models import Employee
+    from empora.db.models import Employee
     emp = Employee.objects.create(company=company, emp_code='E9', name_en='Left', exit_date='2020-01-01')
     auth.create_user(company_id=str(company.id), employee_id=str(emp.id), email='left@example.com', name='Left', password=PW, roles=['employee'])
     with pytest.raises(UnauthorizedError, match='closed when you left'):

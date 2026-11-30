@@ -7,14 +7,14 @@ from django.db import IntegrityError, transaction
 
 from django.db.backends.postgresql.psycopg_any import DateRange
 
-from hajiri.core.crypto import FieldCipher
-from hajiri.db.models import (
+from empora.core.crypto import FieldCipher
+from empora.db.models import (
     BiometricTemplate, Company, ConsentRecord, Device, DeviceCommand, DeviceUserMap, Employee, PunchEvent, RecomputeQueue,
 )
-from hajiri.gateway.jsutil import dt_from_ms, utc_ms
-from hajiri.gateway.punch import Signer, TemplateCipher
-from hajiri.gateway.reconcile import reconcile_day
-from hajiri.gateway.store import COMMAND_ACK_TIMEOUT_MS, CommandRefused, PostgresStore
+from empora.gateway.jsutil import dt_from_ms, utc_ms
+from empora.gateway.punch import Signer, TemplateCipher
+from empora.gateway.reconcile import reconcile_day
+from empora.gateway.store import COMMAND_ACK_TIMEOUT_MS, CommandRefused, PostgresStore
 
 KEY = bytes([5]) * 32
 C = {'company': '00000000-0000-7000-8000-000000000001', 'device': '00000000-0000-7000-8000-000000000021',

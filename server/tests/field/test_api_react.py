@@ -3,8 +3,8 @@ CSRF token. Every write the app makes passes from the site's own origin and is r
 message; the shapes the pages read are there; another company's records are not found."""
 from __future__ import annotations
 
-from hajiri.core import auth
-from hajiri.core.auth import create_user
+from empora.core import auth
+from empora.core.auth import create_user
 from tests.core.fixtures import PW
 from tests.punch.api import CROSS_SITE, SELFIE, Browser, add_days, now_iso, today
 from tests.support.sql import execute, one
@@ -13,7 +13,7 @@ OFFICE = {'lat': 27.7172, 'lng': 85.3240, 'accuracyM': 20}
 
 
 def _other_company_hr():
-    from hajiri.db.models import Company
+    from empora.db.models import Company
     c = Company.objects.create(code='FRC2', name_en='Other Co')
     create_user(company_id=str(c.id), employee_id=None, email='hr@frc2.local', name='Other HR', password=PW, roles=['hr'])
     return Browser(auth.login('hr@frc2.local', PW).token)
@@ -86,7 +86,7 @@ def test_my_day_breaks_visits_badge_and_swaps_with_the_cookie(demo, login_as):
     assert me.status == 200 and me.body['clockedIn'] is True
     assert set(me.body) >= {'date', 'fieldWork', 'fieldPhotoRequired', 'breakTypes', 'breaks', 'openBreak', 'visits',
                             'openVisit', 'kioskPin'}
-    assert Browser(sita.c.cookies['hajiri_session'].value, origin='https://evil.example').post(
+    assert Browser(sita.c.cookies['empora_session'].value, origin='https://evil.example').post(
         '/field/breaks/start', {'kind': 'tea'}).body == CROSS_SITE
     s = sita.post('/field/breaks/start', {'kind': 'tea'})
     assert s.status == 201 and s.body['break']['kind'] == 'tea'

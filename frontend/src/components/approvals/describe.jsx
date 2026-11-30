@@ -212,7 +212,7 @@ export function describe(item) {
       d.notes.push('Deletes every punch stored on the terminal. Approve only if they have all reached Empora.');
       break;
     case 'attendance_change_request': {
-      // Hand-entered attendance past the day's limits waits for a second person (hajiri/attendance_tools/second_approval.py).
+      // Hand-entered attendance past the day's limits waits for a second person (empora/attendance_tools/second_approval.py).
       const over = { rows: `${s.limits?.rows} rows`, employees: `${s.limits?.employees} people`, days: `${s.limits?.days} dates` };
       if (s.kind === 'manual_punch') {
         d.title = `Manual ${str(s.direction).toLowerCase() === 'in' ? 'clock-in' : 'clock-out'} for ${str(s.employeeName ?? 'an employee')}`;
@@ -227,7 +227,7 @@ export function describe(item) {
     }
     case 'probation_review':
     case 'resignation':
-      // The lifecycle module words these itself (hajiri/lifecycle/api.py probation_summary, resignation_summary).
+      // The lifecycle module words these itself (empora/lifecycle/api.py probation_summary, resignation_summary).
       d.title = str(s.headline ?? typeLabel(item.objectType));
       if (s.detail) d.facts.push(str(s.detail));
       if (s.note) d.quote = str(s.note);

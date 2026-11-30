@@ -8,12 +8,12 @@ from urllib.parse import quote
 import pytest
 from django.db.utils import OperationalError
 
-from hajiri.gateway.adms import is_valid_device_time, parse_attlog
-from hajiri.gateway.archive import RawArchive, safe_serial
-from hajiri.gateway.hikvision import extract_event_json, parse_iso_with_offset, parse_multipart, xml_event_to_json
-from hajiri.gateway.jsutil import dt_from_ms, iso_ms, utc_ms
-from hajiri.gateway.punch import DeviceTimeError, device_time_to_utc
-from hajiri.gateway.store import COMMAND_ACK_TIMEOUT_MS, CommandRefused, MemoryStore, assert_allowed_command
+from empora.gateway.adms import is_valid_device_time, parse_attlog
+from empora.gateway.archive import RawArchive, safe_serial
+from empora.gateway.hikvision import extract_event_json, parse_iso_with_offset, parse_multipart, xml_event_to_json
+from empora.gateway.jsutil import dt_from_ms, iso_ms, utc_ms
+from empora.gateway.punch import DeviceTimeError, device_time_to_utc
+from empora.gateway.store import COMMAND_ACK_TIMEOUT_MS, CommandRefused, MemoryStore, assert_allowed_command
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ class TestSerialsAndArchivePaths:
         assert os.listdir(tmp_path) == ['_2E_2E_2F_2E_2E_2Fescape']    # every byte but [A-Za-z0-9-] encoded
 
     def test_archive_caps_files_per_day(self, tmp_path, monkeypatch):
-        import hajiri.gateway.archive as arch
+        import empora.gateway.archive as arch
         monkeypatch.setattr(arch, 'MAX_FILE_BYTES', 10)
         a = RawArchive(str(tmp_path))
         now = utc_ms(2026, 9, 21, 4)

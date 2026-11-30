@@ -10,15 +10,15 @@ from django.db.backends.postgresql.psycopg_any import DateRange
 from django.test import Client
 from django.utils import timezone
 
-from hajiri.core import ratelimit
-from hajiri.core.clock import npt_today
-from hajiri.core.crypto import needs_rehash, verify_password
-from hajiri.core.net import client_network
-from hajiri.db.models import (
+from empora.core import ratelimit
+from empora.core.clock import npt_today
+from empora.core.crypto import needs_rehash, verify_password
+from empora.core.net import client_network
+from empora.db.models import (
     AppUser, Branch, BranchDeviceUser, Device, DeviceUserMap, EmployeeBadge, KioskCredential, RateLimitEvent, SignInPin,
 )
-from hajiri.gateway.store import PostgresStore
-from hajiri.workforce.shopfloor import INVALID_CODE_LOGIN, SIGN_IN_PIN_MAX_FAILS, badge_employee
+from empora.gateway.store import PostgresStore
+from empora.workforce.shopfloor import INVALID_CODE_LOGIN, SIGN_IN_PIN_MAX_FAILS, badge_employee
 from tests.web.factories import PW, make_company, make_employee, make_user, signed_in_client
 
 pytestmark = pytest.mark.django_db
@@ -55,7 +55,7 @@ def _unlock(email):
 def test_code_and_password_sign_in_with_one_generic_answer(co, worker):
     ok = _sign_in({'employeeCode': ' w0042 ', 'secret': PW})
     assert ok.status_code == 200, ok.content
-    assert ok.json()['user']['email'] == 'ram.worker@plant.test' and 'hajiri_session' in ok.cookies
+    assert ok.json()['user']['email'] == 'ram.worker@plant.test' and 'empora_session' in ok.cookies
     assert _sign_in({'companyCode': 'plant', 'employeeCode': 'W0042', 'secret': PW}).status_code == 200
     for body in ({'employeeCode': 'W0042', 'secret': 'wrong-password-1'}, {'employeeCode': 'NOPE', 'secret': PW},
                  {'companyCode': 'OTHER', 'employeeCode': 'W0042', 'secret': PW}):
@@ -87,7 +87,7 @@ def test_failures_share_the_e_mail_sign_ins_limiter_and_lock(co, worker):
 def test_two_step_sign_in_applies(co, worker):
     AppUser.objects.filter(email='ram.worker@plant.test').update(totp_enabled_at=timezone.now())
     r = _sign_in({'employeeCode': 'W0042', 'secret': PW})
-    assert r.status_code == 200 and r.json()['twoFactorRequired'] is True and 'hajiri_session' not in r.cookies
+    assert r.status_code == 200 and r.json()['twoFactorRequired'] is True and 'empora_session' not in r.cookies
 
 
 def test_sign_in_pin_is_for_employee_only_accounts_and_retires_after_wrong_attempts(co, hr, worker):
@@ -132,7 +132,7 @@ def test_a_pin_stops_working_when_the_account_gains_a_role(co, hr, worker):
 
 
 def _pair(hr):
-    from hajiri.kiosk.tokens import reset_rate_limits
+    from empora.kiosk.tokens import reset_rate_limits
     reset_rate_limits()
     code = hr.post('/api/v1/field/kiosks', {'name': 'Gate 1', 'selfieRequired': False}, content_type=J).json()['pairingCode']
     return Client().post('/api/v1/kiosk/pair', json.dumps({'code': code}), content_type=J).json()['key']

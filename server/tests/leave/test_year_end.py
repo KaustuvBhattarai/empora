@@ -7,11 +7,11 @@ from datetime import date, timedelta
 
 from engines.bs_calendar import BsDate, ad_to_bs, bs_to_ad
 
-from hajiri.core.settings_store import get_setting, put_setting
-from hajiri.db.models import AuditLog, Employee, LeaveLedger, LeaveType
-from hajiri.leave.accrual import run_monthly_accrual
-from hajiri.leave.service import ledger_balance
-from hajiri.leave.year_end import apply_year_end, expire_carried_leave, preview_year_end, year_end_of
+from empora.core.settings_store import get_setting, put_setting
+from empora.db.models import AuditLog, Employee, LeaveLedger, LeaveType
+from empora.leave.accrual import run_monthly_accrual
+from empora.leave.service import ledger_balance
+from empora.leave.year_end import apply_year_end, expire_carried_leave, preview_year_end, year_end_of
 from tests.support.sql import execute
 
 from .helpers import attendance

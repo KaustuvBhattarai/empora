@@ -4,8 +4,8 @@ import json
 
 from django.test import Client
 
-from hajiri.db.models import Company
-from hajiri.notifications.service import notify
+from empora.db.models import Company
+from empora.notifications.service import notify
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 from tests.web.factories import bearer, make_user, sign_in
 

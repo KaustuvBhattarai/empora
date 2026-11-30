@@ -132,7 +132,7 @@ def test_manager_sees_reports_only_and_other_tenants_are_not_found(w):
 def test_personal_and_statutory_fields_go_to_hr_payroll_and_the_employee_only(w):
     """SEC-A-18 (WP9): managers and attendance admins read the work fields of the employee list and page; HR, payroll
     admins and the employee themselves also read the statutory ids, bank details and the fields tax needs."""
-    from hajiri.employees.service import PERSONAL_FIELDS
+    from empora.employees.service import PERSONAL_FIELDS
     execute("UPDATE employee SET dob = '1990-01-01', marital_status = 'couple', ssf_id = 'SSF1', bank_code = 'NIC' "
             "WHERE id = %s", [w.sita_id])
     att = make_user(w.company, roles=['attendance_admin'])

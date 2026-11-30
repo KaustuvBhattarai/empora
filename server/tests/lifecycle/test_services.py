@@ -3,20 +3,20 @@ from datetime import timedelta
 
 import pytest
 
-from hajiri.core import auth
-from hajiri.core.clock import npt_today
+from empora.core import auth
+from empora.core.clock import npt_today
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
-from hajiri.employees import service as emp
-from hajiri.lifecycle import api
-from hajiri.lifecycle.service import lifecycle_daily
-from hajiri.workflow import services as wf
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
+from empora.employees import service as emp
+from empora.lifecycle import api
+from empora.lifecycle.service import lifecycle_daily
+from empora.workflow import services as wf
 from tests.people.conftest import build_world
 from tests.web.factories import PW, make_user
 
 
 def _emp(id_):
-    from hajiri.db.models import Employee
+    from empora.db.models import Employee
     return Employee.objects.get(id=id_)
 
 

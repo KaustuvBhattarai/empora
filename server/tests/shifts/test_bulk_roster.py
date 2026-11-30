@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from hajiri.db.models import RecomputeQueue, Roster
+from empora.db.models import RecomputeQueue, Roster
 
 from .test_api_contract import _lock, api  # noqa: F401  (api is a fixture)
 
@@ -42,7 +42,7 @@ def test_one_shift_for_several_people_over_a_date_range(api, demo):  # noqa: F81
 
 
 def test_a_manager_cannot_include_their_own_row_in_a_bulk_change(api, demo):  # noqa: F811
-    from hajiri.db.models import EmployeeAssignment
+    from empora.db.models import EmployeeAssignment
     EmployeeAssignment.objects.filter(employee_id=demo['sita']).update(manager_id=demo['ram'])
     ram = api(['manager'], demo['ram'])
     r = ram('put', '/roster', {'rows': _cells([demo['sita'], demo['ram']], WEEK[:2], None)})

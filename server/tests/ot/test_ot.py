@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from hajiri.db.models import AttendanceDay, Employee, OtRequest, OtSlip
-from hajiri.leave.services import ledger_balance
+from empora.db.models import AttendanceDay, Employee, OtRequest, OtSlip
+from empora.leave.services import ledger_balance
 
 from .helpers import days_ago, slip, sub_type
 

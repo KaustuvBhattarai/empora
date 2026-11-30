@@ -5,8 +5,8 @@ three. See docs/security/OWNER_ACCESS.md.
 """
 import pytest
 
-from hajiri.core import auth, recovery, users
-from hajiri.core.errors import BadRequestError, NotFoundError, UnauthorizedError
+from empora.core import auth, recovery, users
+from empora.core.errors import BadRequestError, NotFoundError, UnauthorizedError
 
 PW = 'a long enough passphrase'
 
@@ -27,8 +27,8 @@ def test_owner_sees_and_can_act_in_every_company(world, owner):
 
 
 def test_owner_has_the_group_hub_in_a_grouped_company(world, owner):
-    from hajiri.group.services import can_view
-    from hajiri.group_admin.common import can_administer, can_transfer
+    from empora.group.services import can_view
+    from empora.group_admin.common import can_administer, can_transfer
 
     token = auth.login(owner.email, PW).token
     user = auth.switch_company(auth.resolve_session(token), token, str(world.alpha.id))  # alpha is grouped with beta

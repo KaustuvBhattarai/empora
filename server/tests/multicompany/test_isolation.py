@@ -13,7 +13,7 @@ from decimal import Decimal
 
 import pytest
 
-from hajiri.db import models as m
+from empora.db import models as m
 from tests.web.factories import htmx, make_employee
 
 
@@ -21,7 +21,7 @@ PDF = b'%PDF-1.4\n1 0 obj << >> endobj\ntrailer << >>\n%%EOF\n'
 
 
 def _file(w):
-    from hajiri.files.store import check_file, save_file
+    from empora.files.store import check_file, save_file
     row = save_file(company_id=str(w.beta.id), purpose='document', filename='contract.pdf',
                     file=check_file('application/pdf', PDF), uploaded_by=w.admin_b.id)
     return m.StoredFile.objects.get(pk=row['id'])
@@ -79,8 +79,8 @@ def expense_claim(w):
 
 
 def helpdesk_ticket(w):
-    from hajiri.core import auth
-    from hajiri.helpdesk import services as hd
+    from empora.core import auth
+    from empora.helpdesk import services as hd
     _, admin_b = w.session(w.admin_b)
     t = hd.create_ticket(admin_b, {'categoryId': hd.list_categories(admin_b)[0]['id'], 'subject': 'Beta question',
                                    'body': 'Where is my letter?'})
@@ -89,7 +89,7 @@ def helpdesk_ticket(w):
 
 
 def task_board(w):
-    from hajiri.tasks.services import DEFAULT_COLUMNS
+    from empora.tasks.services import DEFAULT_COLUMNS
     return m.TaskBoard.objects.create(company=w.beta, kind='team', name='Beta launch', owner_user_id=w.admin_b.id,
                                       columns=DEFAULT_COLUMNS)
 

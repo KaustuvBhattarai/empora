@@ -5,8 +5,8 @@ from datetime import timedelta
 
 from django.utils import timezone
 
-from hajiri.db.models import Announcement, Employee, Kudos
-from hajiri.engage import services as S
+from empora.db.models import Announcement, Employee, Kudos
+from empora.engage import services as S
 
 from .test_api_engage import QUESTIONS, add_days, w  # noqa: F401  (fixture)
 

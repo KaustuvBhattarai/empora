@@ -11,10 +11,10 @@ The master plan and specification (plan.md) is kept outside this repository; `do
 
 | Part | Where | Runs as |
 |---|---|---|
-| JSON API (`/api/v1/...`) for the web app, kiosk tablets and integrations | `server/hajiri/<module>/` | `waitress` serving `config.wsgi`, port 3000 |
+| JSON API (`/api/v1/...`) for the web app, kiosk tablets and integrations | `server/empora/<module>/` | `waitress` serving `config.wsgi`, port 3000 |
 | Web app (React 19, Mantine, react-router; plain JavaScript) | `frontend/`, built into `server/frontend_build/` (committed) | served by the same web process: `index.html` for every page address, the build's files at the site root |
-| Background worker (recompute queue, notifications, reminders, nightly sweep, punch partitions) | `server/hajiri/worker/` | `manage.py run_worker` (scheduler + task worker), or `run_scheduler` plus `db_worker` processes |
-| Device gateway (ZKTeco ADMS push, Hikvision ISAPI push) | `server/hajiri/gateway/` | `manage.py run_gateway`, port 8080 |
+| Background worker (recompute queue, notifications, reminders, nightly sweep, punch partitions) | `server/empora/worker/` | `manage.py run_worker` (scheduler + task worker), or `run_scheduler` plus `db_worker` processes |
+| Device gateway (ZKTeco ADMS push, Hikvision ISAPI push) | `server/empora/gateway/` | `manage.py run_gateway`, port 8080 |
 | Engines (Bikram Sambat calendar, attendance day, payroll) | `server/engines/` | pure Python, no Django |
 | Demo data | `server/demo/` | `manage.py seed_demo_suite`, `manage.py seed_demo_group` |
 
@@ -45,8 +45,8 @@ The master plan and specification (plan.md) is kept outside this repository; `do
 ## Install on a new machine (macOS or Ubuntu/Debian)
 
 ```sh
-git clone <your-github-url> hajiri
-cd hajiri
+git clone <your-github-url> empora
+cd empora
 ./scripts/setup.sh --company ACME --company-name "Acme Pvt. Ltd."
 ```
 
@@ -62,7 +62,7 @@ secrets are kept.
 | `--with-demo` | also load the demo company's two sample employees and terminal DEMO-01 (a trial install only; the terminal stays pending until you activate it). Without it no demo people or terminals are created (`--no-demo`, the old opt-out, is still accepted) |
 | `--pg-port N` | PostgreSQL port (default 5433 on macOS, so an existing PostgreSQL on 5432 is left alone; 5432 on Linux) |
 | `--with-tests` | install the test tools and run the Python test suite at the end |
-| `HAJIRI_ADMIN_EMAIL=…` | the admin's email (default `admin@hajiri.local`) |
+| `EMPORA_ADMIN_EMAIL=…` | the admin's email (default `admin@empora.local`) |
 
 ### Moving from the TypeScript stack
 
@@ -70,7 +70,7 @@ Empora was first built as a TypeScript monorepo (`apps/api`, `apps/web`, `apps/g
 been removed and the app reads only `server/.env` and `server/gateway.env`. An install that ran it keeps its database and
 must keep its secrets:
 
-1. Stop the old services (`./scripts/stop.sh` of the old checkout, or remove its `com.hajiri.api` / `hajiri-api` boot
+1. Stop the old services (`./scripts/stop.sh` of the old checkout, or remove its `com.empora.api` / `empora-api` boot
    units; `install-service.sh` below removes them too).
 2. `git pull`. Git removes the tracked TypeScript files but leaves the ignored `apps/api/.env` and `apps/gateway/.env`.
 3. Run `./scripts/setup.sh`. It copies `DATABASE_URL`, `DATA_ENCRYPTION_KEY` and `PASSWORD_PEPPER` from
@@ -81,7 +81,7 @@ must keep its secrets:
    unverifiable.
 4. The database is adopted as it is: `migrate` recognises a schema built by the TypeScript migrations (it must be at
    migration 0030, the last one; an older database has to be brought up to 0030 by the old stack first).
-5. `./scripts/install-service.sh` installs the boot services and removes any older `com.hajiri.*` / `hajiri-*` units.
+5. `./scripts/install-service.sh` installs the boot services and removes any older `com.empora.*` / `empora-*` units.
    Once the app runs, delete `apps/`, `packages/` and `node_modules/`. The gateway's raw archive moves from
    `apps/gateway/data/raw` to `server/data/raw` (copy it over to keep the forensic record).
 
@@ -103,9 +103,9 @@ follow the setup checklist. Add each terminal by its serial number on Settings, 
 (Hikvision). The gateway refuses serials nobody added, binds each terminal to the address it pushes from, and counts its
 punches only after you activate it (`docs/gateway.md` has the full onboarding procedure).
 
-The boot services are launchd user agents on macOS (`~/Library/LaunchAgents/com.hajiri.{web,worker,gateway}.plist`)
-and systemd units on Linux (`hajiri-{web,worker,gateway}.service`; `sudo systemctl status hajiri-web`,
-`sudo journalctl -u hajiri-web -f`). Each waits for PostgreSQL; the web service applies migrations before it starts
+The boot services are launchd user agents on macOS (`~/Library/LaunchAgents/com.empora.{web,worker,gateway}.plist`)
+and systemd units on Linux (`empora-{web,worker,gateway}.service`; `sudo systemctl status empora-web`,
+`sudo journalctl -u empora-web -f`). Each waits for PostgreSQL; the web service applies migrations before it starts
 serving.
 
 **Background work.** Jobs run on Django's task framework with the database backend (`django_tasks_db`), so nothing
@@ -126,7 +126,7 @@ readable by the owner only. Never commit them.
 
 | Variable | Purpose |
 |---|---|
-| `DATABASE_URL` | `postgres://[user[:password]@]host[:port]/hajiri` |
+| `DATABASE_URL` | `postgres://[user[:password]@]host[:port]/empora` |
 | `DATA_ENCRYPTION_KEY` | base64 of 32 bytes: field encryption (PAN, bank, ID numbers, files, templates). Never change it on an existing install: rotate by adding a version ([KEY_MANAGEMENT.md](docs/security/KEY_MANAGEMENT.md)) |
 | `PASSWORD_PEPPER` | password-hash pepper; never change it on an existing install |
 | `DJANGO_SECRET_KEY` | Django's signing key (falls back to the pepper) |
@@ -135,7 +135,7 @@ readable by the owner only. Never commit them.
 | `PORT` | web port for the scripts (default 3000) |
 | `WEB_THREADS` | waitress worker threads (default 8) |
 | `ALLOWED_HOSTS` | host names and addresses people use to reach the web app (setup writes localhost, this machine's name and its LAN addresses) |
-| `HAJIRI_HOST` | interface the web app listens on (default `0.0.0.0`; `127.0.0.1` behind an HTTPS proxy on this machine). The scripts warn at start-up when it serves plain HTTP to the network |
+| `EMPORA_HOST` | interface the web app listens on (default `0.0.0.0`; `127.0.0.1` behind an HTTPS proxy on this machine). The scripts warn at start-up when it serves plain HTTP to the network |
 | `HTTPS_ONLY` | `true` once an HTTPS proxy is in front: Secure cookies, redirect to HTTPS, HSTS (1 hour unless `SECURE_HSTS_SECONDS`), and `X-Forwarded-Proto` from the proxy. See [HTTPS](#https) |
 | `TRUSTED_PROXIES` | addresses or networks of your reverse proxies (`127.0.0.1` for Caddy or nginx on this machine). Only their `X-Forwarded-For` and `X-Forwarded-Proto` are believed; empty (default) trusts none. A wildcard is refused |
 | `COOKIE_SECURE`, `SECURE_SSL_REDIRECT`, `SECURE_HSTS_SECONDS`, `TRUST_X_FORWARDED_PROTO` | each follows `HTTPS_ONLY` unless set on its own |
@@ -172,7 +172,7 @@ readable by the owner only. Never commit them.
 | `GATEWAY_RAW_DIR` | raw archive directory; a relative path is relative to `server/` (default `data/raw`) |
 | `GATEWAY_RAW_RETENTION_DAYS` | delete raw archive day files older than this many days, with an audit entry (default 0: keep them; preview with `manage.py raw_archive purge --keep-days N`) |
 | `GATEWAY_ALLOW_DANGEROUS_COMMANDS` | `CLEAR DATA` is refused unless `true`; `SHELL`, firmware and file verbs are never allowed |
-| `HAJIRI_GATEWAY_HOST` | interface the gateway listens on (default `0.0.0.0`): set the address of the network card on the terminals' network |
+| `EMPORA_GATEWAY_HOST` | interface the gateway listens on (default `0.0.0.0`): set the address of the network card on the terminals' network |
 | `GATEWAY_ALLOWED_HOSTS` | host names or addresses the terminals use for the gateway (default: any) |
 
 ### HTTPS
@@ -190,7 +190,7 @@ HTTPS before real use:
   }
   ```
 
-  Then set in `server/.env`: `HAJIRI_HOST=127.0.0.1`, `TRUSTED_PROXIES=127.0.0.1`, `HTTPS_ONLY=true` and add
+  Then set in `server/.env`: `EMPORA_HOST=127.0.0.1`, `TRUSTED_PROXIES=127.0.0.1`, `HTTPS_ONLY=true` and add
   `hr.example.com` to `ALLOWED_HOSTS`, and restart. With `tls internal` Caddy is its own certificate authority:
   install its root certificate (`caddy trust`, or copy `pki/authorities/local/root.crt` from Caddy's data folder) on
   every office computer and phone once, or browsers will warn.
@@ -200,7 +200,7 @@ everything works) and trust in the proxy's `X-Forwarded-Proto`. With it (and `DJ
 `DJANGO_SECRET_KEY`), `manage.py check --deploy` reports only `security.W003` (by design: Empora checks each cookie
 write's `Origin` or `Sec-Fetch-Site` instead of Django's CSRF token), the HSTS subdomain and preload notes
 (`security.W005`, `W021`: set `SECURE_HSTS_INCLUDE_SUBDOMAINS` and `SECURE_HSTS_PRELOAD` deliberately, for a public
-domain only) and drf-spectacular schema notes. `manage.py check` warns (`hajiri.W001`) when `X-Forwarded-Proto` is
+domain only) and drf-spectacular schema notes. `manage.py check` warns (`empora.W001`) when `X-Forwarded-Proto` is
 believed but `TRUSTED_PROXIES` is empty.
 
 ### Sign-in protection
@@ -235,9 +235,9 @@ believed but `TRUSTED_PROXIES` is empty.
 Webhook bridges receive a JSON `POST` (`{channel, to, title, body, template, payload, id}`) with:
 
 ```
-X-Hajiri-Timestamp: 1790000000                    # Unix seconds
-X-Hajiri-Delivery: <outbox id>                    # the same on every retry of one message: drop repeats
-X-Hajiri-Signature: v1=<hex HMAC-SHA256(secret, "<timestamp>." + raw body)>
+X-Empora-Timestamp: 1790000000                    # Unix seconds
+X-Empora-Delivery: <outbox id>                    # the same on every retry of one message: drop repeats
+X-Empora-Signature: v1=<hex HMAC-SHA256(secret, "<timestamp>." + raw body)>
 ```
 
 A bridge should recompute the signature over the raw body with its secret, compare it in constant time, and refuse
@@ -246,14 +246,14 @@ timestamps more than five minutes old. In Python:
 ```python
 import hashlib, hmac, time
 def genuine(secret: bytes, headers, raw_body: bytes) -> bool:
-    ts = headers['X-Hajiri-Timestamp']
+    ts = headers['X-Empora-Timestamp']
     mac = hmac.new(secret, ts.encode() + b'.' + raw_body, hashlib.sha256).hexdigest()
-    return abs(time.time() - int(ts)) < 300 and hmac.compare_digest(headers['X-Hajiri-Signature'], 'v1=' + mac)
+    return abs(time.time() - int(ts)) < 300 and hmac.compare_digest(headers['X-Empora-Signature'], 'v1=' + mac)
 ```
 
 Addresses must be `https://` (plain `http` only to loopback or a host in `WEBHOOK_ALLOW_HTTP_HOSTS`); redirects are
 not followed. A refused address fails each delivery with the reason, and `manage.py check` warns about it
-(`hajiri.W002`) and about a webhook without a secret (`hajiri.W003`, sent unsigned).
+(`empora.W002`) and about a webhook without a secret (`empora.W003`, sent unsigned).
 
 ## Groups of companies
 
@@ -354,8 +354,8 @@ Run from the repository root as `server/.venv/bin/python server/manage.py <comma
 
 | Command | What it does |
 |---|---|
-| `create_admin --email a@b.c [--name N] [--company DEMO]` | a new admin who must change the password at first sign-in; the password comes from `--password` or, better, `HAJIRI_PASSWORD` in the environment (kept out of the process list) |
-| `reset_password --email a@b.c` | new password (from `--password` or `HAJIRI_PASSWORD`), clears the lockout, signs the user out everywhere and ends pending two-step sign-ins and reset links (audited; two-step sign-in stays on) |
+| `create_admin --email a@b.c [--name N] [--company DEMO]` | a new admin who must change the password at first sign-in; the password comes from `--password` or, better, `EMPORA_PASSWORD` in the environment (kept out of the process list) |
+| `reset_password --email a@b.c` | new password (from `--password` or `EMPORA_PASSWORD`), clears the lockout, signs the user out everywhere and ends pending two-step sign-ins and reset links (audited; two-step sign-in stays on) |
 | `create_company --code ACME --name "Acme Pvt. Ltd."` | a company with its default leave types, workflows and settings |
 | `seed_defaults [--company DEMO]` | leave types, workflows, settings, rule versions, salary components (idempotent) |
 | `statutory_rules inventory [--pending] [--key K] [--json]` | every statutory rule version: status, how and by whom it was approved, whether it is in force, how many pay runs used it |
@@ -395,9 +395,9 @@ goals and a review cycle, courses and certificates, a hiring pipeline with an of
 survey and a poll, and suggestions. It never touches payroll runs.
 
 ```sh
-server/.venv/bin/python server/manage.py seed_demo_suite --database postgres://localhost:5433/hajiri_demo --yes
+server/.venv/bin/python server/manage.py seed_demo_suite --database postgres://localhost:5433/empora_demo --yes
 # the same, as a plain Python module:
-cd server && .venv/bin/python -m demo --database postgres://localhost:5433/hajiri_demo --yes
+cd server && .venv/bin/python -m demo --database postgres://localhost:5433/empora_demo --yes
 ```
 
 It refuses to run unless the target database is named with `--database` and confirmed with `--yes`, and it refuses the
@@ -414,8 +414,8 @@ Settings, Features fails with "feature off".
 `seed_demo_group` sets up [a group of companies](#groups-of-companies) on a demo database:
 
 ```sh
-server/.venv/bin/python server/manage.py seed_demo_group --database postgres://localhost:5433/hajiri_demo --yes
-cd server && .venv/bin/python -m demo group --database postgres://localhost:5433/hajiri_demo --yes   # the same
+server/.venv/bin/python server/manage.py seed_demo_group --database postgres://localhost:5433/empora_demo --yes
+cd server && .venv/bin/python -m demo group --database postgres://localhost:5433/empora_demo --yes   # the same
 ```
 
 - **Main company** (`--company`, default DEMO, created with the development seed when missing): staffed with fourteen
@@ -435,7 +435,7 @@ again adds only what is missing.
 ## Docker
 
 ```sh
-cp infra/docker/env.example infra/docker/.env     # fill in the secrets, HAJIRI_GATEWAY_BIND and HAJIRI_SITE_ADDRESS
+cp infra/docker/env.example infra/docker/.env     # fill in the secrets, EMPORA_GATEWAY_BIND and EMPORA_SITE_ADDRESS
 docker compose -f infra/docker-compose.yml --env-file infra/docker/.env --profile tls up -d --build
 ```
 
@@ -443,13 +443,13 @@ One image (`infra/docker/Dockerfile`, Python 3.13) runs as four services: `postg
 3000), `worker` and `gateway` (port 8080). Nothing is published on every interface by default:
 
 - `--profile tls` adds Caddy (`infra/docker/Caddyfile`), which serves the web app over HTTPS on ports 443 and 80
-  (on every interface, or on `HAJIRI_TLS_BIND`) at `HAJIRI_SITE_ADDRESS`, with its own local certificate authority (`HAJIRI_TLS=internal`; install its root certificate
+  (on every interface, or on `EMPORA_TLS_BIND`) at `EMPORA_SITE_ADDRESS`, with its own local certificate authority (`EMPORA_TLS=internal`; install its root certificate
   on office devices, from the `caddy-data` volume, `caddy/pki/authorities/local/root.crt`) or a public certificate
-  (`HAJIRI_TLS=<your e-mail>`). Set `HTTPS_ONLY=true` and `ALLOWED_HOSTS` to the site address. The web app trusts
-  forwarded headers only from Caddy's fixed address on the `edge` network (`TRUSTED_PROXIES`, `HAJIRI_EDGE_SUBNET`).
-- The web container's plain-HTTP port 3000 is published on `127.0.0.1` only (`HAJIRI_WEB_BIND`); the container warns at
+  (`EMPORA_TLS=<your e-mail>`). Set `HTTPS_ONLY=true` and `ALLOWED_HOSTS` to the site address. The web app trusts
+  forwarded headers only from Caddy's fixed address on the `edge` network (`TRUSTED_PROXIES`, `EMPORA_EDGE_SUBNET`).
+- The web container's plain-HTTP port 3000 is published on `127.0.0.1` only (`EMPORA_WEB_BIND`); the container warns at
   start-up while `HTTPS_ONLY` is off.
-- The gateway's port 8080 is published only on `HAJIRI_GATEWAY_BIND`, which must be set: the address of the network
+- The gateway's port 8080 is published only on `EMPORA_GATEWAY_BIND`, which must be set: the address of the network
   card the terminals reach (`127.0.0.1` when none connect).
 - Base images are pinned by digest and Python packages by hash (`server/requirements.lock`, written by
   `scripts/lock_requirements.py`); npm packages install without running their scripts.
@@ -458,10 +458,10 @@ The `split` profile adds a `scheduler` and `tasks` workers to run in place of th
 `docker compose -f infra/docker-compose.yml --env-file infra/docker/.env --profile split up -d --build --scale worker=0 --scale tasks=3`.
 On every start the web container waits for the database, applies migrations and the idempotent seeds for the company in
 `COMPANY_CODE` (created empty if it does not exist; demo people and terminals are never loaded, so run `manage seed_demo
---database-name hajiri --yes` yourself for a trial), and creates the admin named in `HAJIRI_ADMIN_EMAIL` /
-`HAJIRI_ADMIN_PASSWORD` if it does not exist; the worker and the gateway start once the web container is healthy. The
+--database-name empora --yes` yourself for a trial), and creates the admin named in `EMPORA_ADMIN_EMAIL` /
+`EMPORA_ADMIN_PASSWORD` if it does not exist; the worker and the gateway start once the web container is healthy. The
 gateway's raw archive is the `gateway-raw` volume; the database is `pgdata`. Admin commands run through the same image:
-`docker compose -f infra/docker-compose.yml run --rm -e HAJIRI_PASSWORD=<new> web manage reset_password --email admin@hajiri.local`.
+`docker compose -f infra/docker-compose.yml run --rm -e EMPORA_PASSWORD=<new> web manage reset_password --email admin@empora.local`.
 
 ## Repository map
 
@@ -469,11 +469,11 @@ gateway's raw archive is the `gateway-raw` volume; the database is `pgdata`. Adm
 |---|---|
 | `server/config/` | settings (reads `server/.env`), the web URLconf, the gateway URLconf, WSGI |
 | `server/engines/` | `bs_calendar` (2000–2090 BS, i.e. 1943–2034 AD; 2084 onward projected), `attendance` (the day engine), `payroll` (formula DSL, tax schedules, 28 golden fixtures); pure Python, checked against fixtures recorded from the original engines |
-| `server/hajiri/db/` | models for every table (TextChoices for every constrained column, company-scoped managers) and the migrations |
-| `server/hajiri/core/`, `server/hajiri/web/` | crypto, sessions and roles, companies and groups, audit log, clock, errors, DRF base classes; middleware, serving the web app |
-| `server/hajiri/<module>/` | one app per module: services, serializers, `api.py` (DRF views), `urls.py`, jobs; templates only for printable HTML (certificates, offer letters, review print-outs) |
+| `server/empora/db/` | models for every table (TextChoices for every constrained column, company-scoped managers) and the migrations |
+| `server/empora/core/`, `server/empora/web/` | crypto, sessions and roles, companies and groups, audit log, clock, errors, DRF base classes; middleware, serving the web app |
+| `server/empora/<module>/` | one app per module: services, serializers, `api.py` (DRF views), `urls.py`, jobs; templates only for printable HTML (certificates, offer letters, review print-outs) |
 | `frontend/` | the React web app (plain JavaScript); `server/frontend_build/` is its committed production build |
-| `server/hajiri/group/`, `server/hajiri/group_admin/` | group views and group administration |
+| `server/empora/group/`, `server/empora/group_admin/` | group views and group administration |
 | `server/demo/` | the demo seeders: the demo suite, the demo roster and the demo group of companies |
 | `server/tests/` | pytest suites, one folder per app; `tests/parity/` holds the engine fixtures |
 | `scripts/` | `setup.sh`, `start.sh`, `stop.sh`, `run.sh`, `install-service.sh`, `update.sh`, `build-frontend.sh` (shared helpers in `lib.sh`), `django_ops.py` (helpers they use), `django_routes.py` (URL map), `api_reference.py` (writes `docs/api.md` from `docs/openapi.yaml`) |
@@ -484,7 +484,7 @@ gateway's raw archive is the `gateway-raw` volume; the database is `pgdata`. Adm
 
 ```sh
 cd server
-DJANGO_TEST_DATABASE=hajiri_test .venv/bin/pytest -q          # the test runner creates and drops this database
+DJANGO_TEST_DATABASE=empora_test .venv/bin/pytest -q          # the test runner creates and drops this database
 .venv/bin/python manage.py check && .venv/bin/python manage.py makemigrations --check --dry-run
 ```
 
@@ -521,6 +521,28 @@ and payroll in each company, a transfer, leave approvals, and every group figure
 
 ## Upgrade notes
 
+### The rename from Hajiri to Empora
+
+The product, the Python package (`server/empora`), the app label, the settings (`EMPORA_*`), the headers
+(`X-Empora-*`), the session cookie (`empora_session`), the boot services and the Docker database and roles now carry
+the name Empora. What an existing install needs:
+
+- **Every install:** nothing by hand for the database. `manage.py migrate` (which `update.sh` and the Docker
+  entrypoint run) first moves a database's migration log and content types from the label `hajiri` to `empora`, once.
+  Everyone signs in again once, since the session cookie has a new name.
+- **Native install:** `update.sh` reinstalls the boot services under their new names (`com.empora.*`,
+  `empora-*.service`) and removes the old ones. `server/.env` keeps working as it is; rename any `HAJIRI_*` line in it
+  to `EMPORA_*`.
+- **Docker install:** after pulling, run `./scripts/rename-docker-database.sh` once, before starting the app again. It
+  renames the database and roles (`hajiri`, `hajiri_app`, `hajiri_gateway` to `empora`, ...) and the `HAJIRI_*` keys of
+  `infra/docker/.env`, keeping the data, passwords and volumes.
+- **Webhooks:** receivers must read `X-Empora-Signature`, `X-Empora-Timestamp` and `X-Empora-Delivery`.
+- **Kept on purpose:** the labels that key stored data (the key-derivation salt and info, the recovery-code salt, the
+  token hash key, the template-sealing info and the approval and audit-chain domains) keep the old name, since changing
+  them would make encrypted fields, signatures and the audit chain unreadable. Text already stored in a database
+  (rule notes, holiday notes) is left as it was written.
+
+
 ### Keys, database roles and integrity (Phase 2, WP6 and WP7)
 
 No key, pepper or credential changes, and every existing ciphertext, password, recovery code, badge and signature
@@ -532,7 +554,7 @@ keeps working. Run `manage.py migrate` (the scripts and the Docker web container
 - **Anchor the audit log** outside the database: `AUDIT_ANCHOR_EMAILS=admins` and/or `AUDIT_ANCHOR_FILE`.
 - **Pin the gateway signing key:** `run_gateway --check` prints its id; put it in `GATEWAY_TRUSTED_SIGNING_KEYS`.
 - **Least-privileged database roles** (recommended): `scripts/provision-db-roles.sh`, or the two
-  `HAJIRI_*_DB_PASSWORD` settings with Docker ([DATABASE_ROLES.md](docs/security/DATABASE_ROLES.md)).
+  `EMPORA_*_DB_PASSWORD` settings with Docker ([DATABASE_ROLES.md](docs/security/DATABASE_ROLES.md)).
 - **Take the data key off the gateway:** re-run `./scripts/setup.sh` (it adds `TEMPLATE_SEALING_PUBLIC_KEY` to
   `server/gateway.env`), restart, then delete `DATA_ENCRYPTION_KEY` from that file. Docker: set
   `TEMPLATE_SEALING_PUBLIC_KEY` to what `docker compose ... run --rm web manage template_sealing_key` prints.
@@ -549,13 +571,13 @@ Run `manage.py migrate` (new table `rate_limit_event`; the scripts and the Docke
 - **Behind a reverse proxy, set `TRUSTED_PROXIES`** (e.g. `127.0.0.1`). Until you do, every visitor appears to come
   from the proxy: sign-in and careers limits then count everyone together. `X-Forwarded-For` from anyone else is
   ignored, and a wildcard is refused at start-up.
-- **Docker: set `HAJIRI_GATEWAY_BIND`** in `infra/docker/.env` (Compose refuses to start without it), and note that
-  port 3000 is now published on `127.0.0.1` only: start with `--profile tls` (and set `HAJIRI_SITE_ADDRESS`,
-  `ALLOWED_HOSTS`, `HTTPS_ONLY=true`), or set `HAJIRI_WEB_BIND=0.0.0.0` to keep plain HTTP on the network for now
+- **Docker: set `EMPORA_GATEWAY_BIND`** in `infra/docker/.env` (Compose refuses to start without it), and note that
+  port 3000 is now published on `127.0.0.1` only: start with `--profile tls` (and set `EMPORA_SITE_ADDRESS`,
+  `ALLOWED_HOSTS`, `HTTPS_ONLY=true`), or set `EMPORA_WEB_BIND=0.0.0.0` to keep plain HTTP on the network for now
   (the container warns). `COOKIE_SECURE` left blank now follows `HTTPS_ONLY`.
 - **Webhooks:** `http://` addresses to other computers stop working (deliveries fail with the reason; `manage.py
   check` warns). Use `https://`, or list the host in `WEBHOOK_ALLOW_HTTP_HOSTS`. Set a secret per webhook and have the
-  bridge check `X-Hajiri-Signature` ([Notification webhooks](#notification-webhooks)).
+  bridge check `X-Empora-Signature` ([Notification webhooks](#notification-webhooks)).
 - **API clients that read `token` from `POST /api/v1/auth/login`** must now send `"returnToken": true`; the sign-in
   endpoints take only JSON, and a cross-site sign-in gets `403`.
 - **Cookie writes** must carry an `Origin` of this site (or a `CORS_ORIGINS` / `CSRF_TRUSTED_ORIGINS` entry) or
@@ -593,7 +615,7 @@ addresses it redirects), and WhiteNoise serves the build's files at the site roo
 `update.sh` rebuilds the web app only when Node.js is installed and the pulled commits changed `frontend/` without a
 new build, then restarts the services; the Docker image builds it in a Node stage. Restart the web process after
 any rebuild: WhiteNoise lists the build's files when it starts, so files of a newer build are served from the folder
-by a fallback (`hajiri.web.views.build_asset`), and a file deleted by the rebuild answers an error until the restart.
+by a fallback (`empora.web.views.build_asset`), and a file deleted by the rebuild answers an error until the restart.
 Open tabs whose old files are gone reload themselves once (`vite:preloadError` in `frontend/src/main.jsx`).
 
 **The API contract.** The React app was written against the TypeScript API (git history, commit `65a9079`:

@@ -2,8 +2,8 @@
 from datetime import datetime, timedelta, timezone
 
 from engines.bs_calendar import supported_bs_years
-from hajiri.web import format as f
-from hajiri.web.csv import csv_cell, to_csv
+from empora.web import format as f
+from empora.web.csv import csv_cell, to_csv
 
 
 # ---------------------------------------------------------------- format.test.ts
@@ -124,7 +124,7 @@ def test_ad_span_label():
 
 def _json_error(rf, status, message, details=None):
     import json
-    from hajiri.web.middleware import error_response
+    from empora.web.middleware import error_response
     req = rf.post('/x', HTTP_ACCEPT='application/json')
     req.auth_method = None
     r = error_response(req, status, message, details)
@@ -141,11 +141,11 @@ def test_error_bodies_keep_message_and_details(rf, settings):
 
 def test_validation_issues_are_joined_with_their_paths():
     # client.test.ts 'joins validation issues with their paths'
-    from hajiri.core.errors import ValidationError
-    from hajiri.web.middleware import error_message
+    from empora.core.errors import ValidationError
+    from empora.web.middleware import error_message
     e = ValidationError([{'path': 'from', 'message': 'YYYY-MM-DD'}, {'path': '', 'message': 'bad'}])
     assert error_message(e) == 'from: YYYY-MM-DD; bad' and len(e.issues) == 2
-    from hajiri.core.errors import BadRequestError
+    from empora.core.errors import BadRequestError
     assert error_message(BadRequestError('not enough', {'suggestion': {'paidDays': 1, 'lwpDays': 2}})) == 'not enough'
 
 

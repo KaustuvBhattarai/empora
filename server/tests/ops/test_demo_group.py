@@ -11,10 +11,10 @@ from demo.group import DEFAULT_SISTER, seed_demo_group
 from demo.management.commands.seed_demo_group import NEED_TARGET, Command
 from demo.roster import MAIN, SISTER
 from demo.suite import DEMO_SUITE_SECTIONS
-from hajiri.core import auth
-from hajiri.core.companies import group_overview
-from hajiri.core.users import reset_password
-from hajiri.db.models import (
+from empora.core import auth
+from empora.core.companies import group_overview
+from empora.core.users import reset_password
+from empora.db.models import (
     AppUser, AuditLog, Company, CompanyMembership, DocumentCategory, Employee, GroupMember, HelpdeskTicket, LeaveType, OrgUnit,
     Session,
 )
@@ -152,7 +152,7 @@ def test_staffs_only_a_company_that_needs_people(suite_company):
 
 
 def test_refuses_a_sister_outside_the_group(demo):
-    from hajiri.company_settings.seed import create_company
+    from empora.company_settings.seed import create_company
     create_company('OTHER', 'Someone else')
     with pytest.raises(RuntimeError, match='company OTHER already exists outside the DEMO group'):
         seed_demo_group(sister='OTHER', suite=False, log=quiet)
@@ -233,7 +233,7 @@ def test_command_sets_up_the_group(live_env, demo):  # noqa: F811
 
 
 def test_command_reports_a_refused_step(live_env, demo):  # noqa: F811
-    from hajiri.company_settings.seed import create_company
+    from empora.company_settings.seed import create_company
     create_company('OTHER', 'Someone else')
     with pytest.raises(CommandError, match='already exists outside the DEMO group'):
         run(database=_this_database_url(), yes=True, sister='OTHER')

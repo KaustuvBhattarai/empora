@@ -10,8 +10,8 @@ from decimal import Decimal
 
 import pytest
 
-from hajiri.db import models as m
-from hajiri.leave import services
+from empora.db import models as m
+from empora.leave import services
 from tests.multicompany.conftest import world  # noqa: F401  (the group world replaces the leave world here)
 from tests.web.factories import htmx, make_employee
 

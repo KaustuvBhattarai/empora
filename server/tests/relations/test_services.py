@@ -6,10 +6,10 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
-from hajiri.core.clock import npt_today
+from empora.core.clock import npt_today
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
-from hajiri.relations import services as S
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
+from empora.relations import services as S
 from tests.web.factories import make_user
 
 from .conftest import PDF_DATA_URL
@@ -47,7 +47,7 @@ def test_hr_names_the_committee_only_hr_can_change_it(world):
 
 
 def test_an_employee_files_a_confidential_grievance_text_encrypted_notice_reveals_nothing(world):
-    from hajiri.files.service import upload
+    from empora.files.service import upload
     w = world
     with_committee(w)
     f = upload(w.sita, {'purpose': 'grievance_attachment', 'filename': 'note.pdf', 'dataUrl': PDF_DATA_URL})
@@ -89,7 +89,7 @@ def test_manager_others_and_other_companies_never_see_it_committee_and_hr_do_aud
 
 
 def test_attachments_are_served_only_to_people_who_can_see_the_case(world):
-    from hajiri.files.service import upload
+    from empora.files.service import upload
     w = world
     with_committee(w)
     f = upload(w.sita, {'purpose': 'grievance_attachment', 'filename': 'note.pdf', 'dataUrl': PDF_DATA_URL})
@@ -318,8 +318,8 @@ def test_decide_early_with_force(world):
 
 
 def test_suspension_with_dates_on_the_career_timeline_and_a_warning_letter_linked(world):
-    from hajiri.documents import services as docs
-    from hajiri.people import service as people
+    from empora.documents import services as docs
+    from empora.people import service as people
     w = world
     cid = open_sita_case(w)['id']
     S.show_cause(w.hr, cid, {'text': 'Explain', 'responseDue': '2099-01-01'})
@@ -415,7 +415,7 @@ def test_milestone_reminders_go_once_to_hr_and_the_manager(world):
 
 
 def test_acting_assignments_show_on_the_directory_and_end_by_themselves(world):
-    from hajiri.people import service as people
+    from empora.people import service as people
     w = world
     t = npt_today().isoformat()
     assert status_of(S.add_assignment, w.hr, {'employeeId': str(w.ram_e.id), 'kind': 'acting', 'startDate': t, 'endDate': t}) == 400
@@ -502,7 +502,7 @@ def test_record_completeness_report_is_hr_only(world):
 # ================================================================ sign-in pop-up notices
 
 def test_popups_each_person_sees_once_or_until_they_acknowledge(world):
-    from hajiri.engage import services as engage
+    from empora.engage import services as engage
     w = world
     a = engage.post_announcement(w.hr, {'title': 'Office closed Friday', 'body': 'Tihar', 'popup': True})
     b = engage.post_announcement(w.hr, {'title': 'New leave policy', 'body': 'Read it', 'popup': True, 'requiresAck': True})
@@ -600,7 +600,7 @@ def test_summary_is_hr_only(world):
 
 
 def test_retirement_age_defaults_to_the_act_and_a_different_age_is_flagged(world):
-    """Labour Act 2074 Sec 147 (hajiri.people.labour): 58 unless a dated version says otherwise; below it needs a bye-law
+    """Labour Act 2074 Sec 147 (empora.people.labour): 58 unless a dated version says otherwise; below it needs a bye-law
     approved by the Labour Council, above it professional advice. The 2025 ordinance reading (60) stays flagged."""
     w = world
     got = S.get_policy(w.hr)
@@ -616,7 +616,7 @@ def test_retirement_age_defaults_to_the_act_and_a_different_age_is_flagged(world
 
 def test_show_cause_gives_the_acts_seven_days_and_the_case_shows_its_deadlines(world):
     """Labour Act 2074 Sec 135 and 137: seven days to explain before any punishment, a decision within three months."""
-    from hajiri.people import labour
+    from empora.people import labour
     w = world
     cid = open_sita_case(w)['id']
     six, seven = (npt_today() + timedelta(days=6)).isoformat(), (npt_today() + timedelta(days=7)).isoformat()

@@ -2,8 +2,8 @@
 only with evidence (an uploaded file kept on the enrolment). Managers and HR still cancel and complete."""
 from __future__ import annotations
 
-from hajiri.db.models import AuditLog, LrnEnrollment, StoredFile
-from hajiri.files import service as files
+from empora.db.models import AuditLog, LrnEnrollment, StoredFile
+from empora.files import service as files
 
 from .test_api_learning import PDF, w  # noqa: F401  (the fixture)
 

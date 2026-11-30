@@ -11,7 +11,7 @@ from datetime import timedelta
 import pytest
 from django.test import Client
 
-from hajiri.kiosk import services as kiosk
+from empora.kiosk import services as kiosk
 from tests.punch.api import Res, get, post, put
 from tests.support.sql import execute, one
 
@@ -79,7 +79,7 @@ def test_a_paused_pin_affects_one_tablet_only_and_a_new_pin_lifts_it(demo, table
 
 
 def test_an_hr_reset_lifts_the_pause_and_a_right_pin_clears_the_count(demo, tablets):
-    from hajiri.core import ratelimit
+    from empora.core import ratelimit
     gate = tablets['gate']['key']
     for _ in range(kiosk.PIN_MAX_FAILS - 1):
         _k(gate, '/identify', {'empCode': 'E002', 'pin': '1357'})
@@ -94,7 +94,7 @@ def test_an_hr_reset_lifts_the_pause_and_a_right_pin_clears_the_count(demo, tabl
 
 
 def test_slow_guessing_meets_the_daily_limit(demo, tablets):
-    from hajiri.core import ratelimit
+    from empora.core import ratelimit
     gate = tablets['gate']
     bucket = ratelimit.digest('kiosk-pin', gate['id'], demo['ram'])
     for _ in range(getattr(kiosk, 'PIN_MAX_FAILS_DAY', 20) - kiosk.PIN_MAX_FAILS):

@@ -7,8 +7,8 @@ import re
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.db.models import AppUser, Company, Employee, Session
+from empora.core import auth
+from empora.db.models import AppUser, Company, Employee, Session
 from tests.support.sql import execute
 from tests.web.factories import PW, make_user, sign_in
 
@@ -114,7 +114,7 @@ def test_role_and_status_changes_return_the_updated_row(demo, company):
     off = send(c, 'patch', f'{API}/{target.id}', {'status': 'disabled'})
     assert off.status_code == 200 and set(off.json()['user']) == PATCH_KEYS and off.json()['user']['status'] == 'disabled'
     # Disabling signs them out everywhere.
-    from hajiri.core.crypto import sha256_hex
+    from empora.core.crypto import sha256_hex
     assert Session.objects.get(token_hash=sha256_hex(token)).revoked_at is not None
     on = send(c, 'patch', f'{API}/{target.id}', {'status': 'active'})
     assert on.json()['user']['status'] == 'active'

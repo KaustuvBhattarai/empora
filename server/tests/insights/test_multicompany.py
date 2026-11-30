@@ -3,8 +3,8 @@ company; a branch, department or saved report of another company is unknown or n
 switch to that company. Group HR and group executives see Insights in every company of the group."""
 import pytest
 
-from hajiri.db.models import Branch, OrgUnit, SavedReport
-from hajiri.insights import services
+from empora.db.models import Branch, OrgUnit, SavedReport
+from empora.insights import services
 from tests.multicompany.conftest import world  # noqa: F401
 from tests.web.factories import bearer, make_employee
 
@@ -26,7 +26,7 @@ def _headcount(user, **q):
 
 
 def test_figures_follow_the_active_company(world, places):
-    from hajiri.db.models import Employee
+    from empora.db.models import Employee
     _, in_alpha = world.session(world.admin_a)
     _, in_beta = world.session(world.admin_a, world.beta)
     assert _headcount(in_alpha) == Employee.objects.for_company(world.alpha.id).count()
@@ -131,7 +131,7 @@ def test_report_view_lists_only_this_companys_branches(world, places):
 
 def test_saved_reports_of_another_company_are_not_found(world, places):
     _, in_beta = world.session(world.admin_b)
-    from hajiri.reports import service as reports
+    from empora.reports import service as reports
     ds = reports.adhoc_datasets()['datasets'][0]
     saved = reports.create_saved(in_beta, {'name': 'Beta list', 'shared': True,
                                            'definition': {'dataset': ds['key'], 'columns': ds['defaultColumns'][:1]}})
@@ -146,7 +146,7 @@ def test_saved_reports_of_another_company_are_not_found(world, places):
 
 def test_saved_report_ids_of_another_company_cannot_be_overwritten(world, places):
     """Saving over another company's report is not found; saving a new one files it in the active company."""
-    from hajiri.reports import service as reports
+    from empora.reports import service as reports
     _, in_beta = world.session(world.admin_b)
     ds = reports.adhoc_datasets()['datasets'][0]
     theirs = reports.create_saved(in_beta, {'name': 'Beta only', 'shared': True,

@@ -12,8 +12,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from hajiri.learning import services as lrn
-from hajiri.performance import services as perf
+from empora.learning import services as lrn
+from empora.performance import services as perf
 from tests.multicompany.conftest import world  # noqa: F401  (the fixture)
 from tests.web.factories import make_employee
 
@@ -43,7 +43,7 @@ class Beta:
         self.meeting = perf.create_meeting(b, {'withEmployeeId': self.report, 'scheduledAt': at, 'agenda': ['Plan']})
         self.item = perf.meeting_detail(b, self.meeting)['items'][0]['id']
         self.journal = perf.add_journal(b, {'employeeId': self.report, 'noteDate': '2026-10-01', 'note': 'Beta note'})
-        from hajiri.db.models import PerfFeedback
+        from empora.db.models import PerfFeedback
         PerfFeedback.objects.create(company=w.beta, giver_employee_id=b.employee_id, subject_employee_id=self.report,
                                     status=PerfFeedback.Status.REQUESTED, prompt='How is the report doing?')
         self.course = lrn.create_course(b, {'code': 'BETA', 'title': 'Beta course', 'delivery': 'online'})
@@ -58,7 +58,7 @@ class Beta:
 
 
 def _employee(user):
-    from hajiri.db.models import Employee
+    from empora.db.models import Employee
     return Employee.objects.get(pk=user.employee_id)
 
 
@@ -135,7 +135,7 @@ def test_changes_to_another_company_are_not_found(world, beta, name, method, url
 
 
 def test_services_refuse_ids_of_another_company(world, beta):  # noqa: F811
-    from hajiri.core.errors import NotFoundError
+    from empora.core.errors import NotFoundError
     _, alpha_admin = world.session(world.admin_a)
     for fn, args in ((perf.goal_detail, (beta.goal,)), (perf.review_detail, (beta.review,)), (perf.cycle_detail, (beta.cycle,)),
                      (perf.get_competency, (beta.competency,)), (perf.get_kpi, (beta.kpi,)), (lrn.course_detail, (beta.course,)),

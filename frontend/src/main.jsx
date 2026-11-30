@@ -18,10 +18,13 @@ import { CrashPanel, ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './auth/AuthProvider';
 import { reportClientError } from './lib/clientErrors';
 import { installDialogFocus } from './lib/dialogFocus';
+import { moveLegacyKeys } from './lib/legacyStorage';
 import { installListKeys } from './lib/listKeys';
 import { App } from './App';
 
 document.documentElement.lang = 'en';
+// Keys this browser stored under the app's name before the rename to Empora move to their current names first.
+moveLegacyKeys();
 
 // Installable app: the service worker caches the app shell only (never API data). Not in development, where it would cache Vite's modules.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {

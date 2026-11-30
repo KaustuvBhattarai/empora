@@ -31,12 +31,12 @@ SECRET_FILE_NAMES = (".env", ".env.*", "*.env", ".envrc", ".admin-credentials", 
 SKIP_PATHS = ("server/frontend_build/", "frontend/package-lock.json", "node_modules/")
 # Values that only ever appear as placeholders in documentation and local defaults.
 PLACEHOLDERS = re.compile(r"^(<[^>]*>|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?|x+|\*+|\.+|change-?me|changeit|password|passw0rd|"
-                          r"secret|s3cr3t|s3cret|example|hajiri|empora|postgres|admin|test|dummy|placeholder|redacted)$", re.I)
+                          r"secret|s3cr3t|s3cret|example|empora|empora|postgres|admin|test|dummy|placeholder|redacted)$", re.I)
 FIXTURE_PREFIX = re.compile(r"^(test|dummy|fake|example|sample|dev|insecure|not-?a-?real|changeme|correct-horse)[-_]", re.I)
 IDENTIFIER = re.compile(r"^[A-Z][A-Z0-9_]+$")  # the name of another setting, not a value
-ASSIGNMENT_RULES = ("url_password", "secret_assignment", "hajiri_env_secret", "bearer")
+ASSIGNMENT_RULES = ("url_password", "secret_assignment", "empora_env_secret", "bearer")
 EXTRA = [  # Empora-specific shapes the generic patterns would miss
-    {"id": "hajiri_env_secret", "group": 2, "min_entropy": 3.0,
+    {"id": "empora_env_secret", "group": 2, "min_entropy": 3.0,
      "regex": r"\b(DATA_ENCRYPTION_KEY|PASSWORD_PEPPER|DJANGO_SECRET_KEY|SECRET_KEY|[A-Z_]*COMM_KEY|[A-Z_]*PAIRING_"
               r"(?:CODE|SECRET))\s*[=:]\s*[\"']?([A-Za-z0-9+/=_.~-]{16,})"},
 ]

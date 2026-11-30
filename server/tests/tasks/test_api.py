@@ -2,8 +2,8 @@
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.db.models import NotificationOutbox, Task, TaskAssignee
+from empora.core import auth
+from empora.db.models import NotificationOutbox, Task, TaskAssignee
 from tests.web.factories import PW, bearer, set_features_off
 
 from .world import build, plus, today, upload

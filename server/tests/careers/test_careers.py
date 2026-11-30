@@ -3,9 +3,9 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 
-from hajiri.careers import services as careers
+from empora.careers import services as careers
 from tests.support.sql import one, rows
-from hajiri.hiring import services as hiring
+from empora.hiring import services as hiring
 from tests.hiring.world import QUESTIONS, World, future
 from tests.web.factories import make_company, make_user, set_features_off
 

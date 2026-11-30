@@ -1,7 +1,7 @@
 """Feature switches belong to one company: switching a module off in the active company leaves the others alone."""
 import pytest
 
-from hajiri.features.service import disabled_features, get_features, set_features
+from empora.features.service import disabled_features, get_features, set_features
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.django_db

@@ -4,11 +4,11 @@ import os
 
 import pytest
 
-from hajiri.gateway.adms import drift_seconds, parse_attlog, parse_template_upload
-from hajiri.gateway.archive import RawArchive
-from hajiri.gateway.jsutil import utc_ms
-from hajiri.gateway.punch import TemplateCipher
-from hajiri.gateway.store import CommandRefused, MemoryStore, assert_allowed_command
+from empora.gateway.adms import drift_seconds, parse_attlog, parse_template_upload
+from empora.gateway.archive import RawArchive
+from empora.gateway.jsutil import utc_ms
+from empora.gateway.punch import TemplateCipher
+from empora.gateway.store import CommandRefused, MemoryStore, assert_allowed_command
 
 from .conftest import npt_now
 

@@ -6,10 +6,10 @@ from datetime import timedelta
 import pytest
 from django.test import Client
 
-from hajiri.attendance.service import recompute_day
-from hajiri.core.clock import npt_today
-from hajiri.dashboard.services import NOT_SCHEDULED
-from hajiri.db.models import AttendanceDay, Company, Employee
+from empora.attendance.service import recompute_day
+from empora.core.clock import npt_today
+from empora.dashboard.services import NOT_SCHEDULED
+from empora.db.models import AttendanceDay, Company, Employee
 from tests.core.punches import insert_punch
 from tests.support.sql import execute
 from tests.web.factories import make_user, sign_in

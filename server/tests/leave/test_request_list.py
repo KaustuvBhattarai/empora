@@ -7,7 +7,7 @@ import io
 from datetime import date, timedelta
 from decimal import Decimal
 
-from hajiri.db.models import LeaveRequest, WorkflowInstance
+from empora.db.models import LeaveRequest, WorkflowInstance
 from tests.support.sql import execute, one
 
 from .helpers import world  # noqa: F401 (fixture)

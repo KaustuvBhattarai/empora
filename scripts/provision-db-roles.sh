@@ -2,12 +2,12 @@
 # Least-privileged database roles for an existing install (SEC-B-13; docs/security/DATABASE_ROLES.md). Run it in a
 # maintenance window, after ./scripts/update.sh (so `migrate` has run), with the services stopped:
 #
-#   ./scripts/provision-db-roles.sh [--owner hajiri] [--runtime hajiri_app] [--gateway hajiri_gateway] [--write-env]
+#   ./scripts/provision-db-roles.sh [--owner empora] [--runtime empora_app] [--gateway empora_gateway] [--write-env]
 #
-# It needs a PostgreSQL superuser: PROVISION_DATABASE_URL=postgres://postgres:...@host:port/<hajiri database>, or, when
+# It needs a PostgreSQL superuser: PROVISION_DATABASE_URL=postgres://postgres:...@host:port/<empora database>, or, when
 # that is unset and PostgreSQL runs on this machine, `sudo -u postgres psql`. It runs infra/db/provision-roles.sql
 # (creates the runtime and gateway roles, grants, default privileges, ownership, DDL alerts), then sets the two roles'
-# passwords over stdin: HAJIRI_APP_DB_PASSWORD / HAJIRI_GATEWAY_DB_PASSWORD if set, otherwise new random hex values.
+# passwords over stdin: EMPORA_APP_DB_PASSWORD / EMPORA_GATEWAY_DB_PASSWORD if set, otherwise new random hex values.
 # Nothing existing changes: the owner role keeps its password and attributes, and no key or pepper is touched.
 #
 # --write-env then updates server/.env (a copy is kept as server/.env.before-roles): MIGRATE_DATABASE_URL = the
@@ -18,7 +18,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$ROOT"
 
-OWNER=""; RUNTIME="hajiri_app"; GATEWAY="hajiri_gateway"; WRITE_ENV=0
+OWNER=""; RUNTIME="empora_app"; GATEWAY="empora_gateway"; WRITE_ENV=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --owner) OWNER="$2"; shift 2 ;;
@@ -37,8 +37,8 @@ url="$(env_get "$WEB_ENV" MIGRATE_DATABASE_URL)"; [ -n "$url" ] || url="$(django
 [ -n "$OWNER" ] || OWNER="$(python3 -c 'import sys,urllib.parse as u; print(u.unquote(u.urlparse(sys.argv[1]).username or ""))' "$url")"
 DB="$(python3 -c 'import sys,urllib.parse as u; print(u.urlparse(sys.argv[1]).path.lstrip("/"))' "$url")"
 for r in "$OWNER" "$RUNTIME" ${GATEWAY:+"$GATEWAY"}; do valid_role "$r" || fail "invalid role name: $r"; done
-if [ "$WRITE_ENV" = 0 ] && { [ -z "${HAJIRI_APP_DB_PASSWORD:-}" ] || { [ -n "$GATEWAY" ] && [ -z "${HAJIRI_GATEWAY_DB_PASSWORD:-}" ]; }; }; then
-  fail "give the passwords (HAJIRI_APP_DB_PASSWORD, HAJIRI_GATEWAY_DB_PASSWORD; e.g. openssl rand -hex 24) or use --write-env"
+if [ "$WRITE_ENV" = 0 ] && { [ -z "${EMPORA_APP_DB_PASSWORD:-}" ] || { [ -n "$GATEWAY" ] && [ -z "${EMPORA_GATEWAY_DB_PASSWORD:-}" ]; }; }; then
+  fail "give the passwords (EMPORA_APP_DB_PASSWORD, EMPORA_GATEWAY_DB_PASSWORD; e.g. openssl rand -hex 24) or use --write-env"
 fi
 
 if [ -n "${PROVISION_DATABASE_URL:-}" ]; then
@@ -49,13 +49,13 @@ else
 fi
 
 step "Provisioning roles in $DB: owner $OWNER, runtime $RUNTIME${GATEWAY:+, gateway $GATEWAY}"
-PGOPTIONS="-c hajiri.owner_role=$OWNER -c hajiri.runtime_role=$RUNTIME${GATEWAY:+ -c hajiri.gateway_role=$GATEWAY}" \
+PGOPTIONS="-c empora.owner_role=$OWNER -c empora.runtime_role=$RUNTIME${GATEWAY:+ -c empora.gateway_role=$GATEWAY}" \
   "${PSQL[@]}" -f "$ROOT/infra/db/provision-roles.sql"
 ok "roles, grants and DDL alerts in place"
 
 new_password() { python3 -c 'import secrets; print(secrets.token_hex(24))'; }
-APP_PW="${HAJIRI_APP_DB_PASSWORD:-$(new_password)}"
-GW_PW="${HAJIRI_GATEWAY_DB_PASSWORD:-$(new_password)}"
+APP_PW="${EMPORA_APP_DB_PASSWORD:-$(new_password)}"
+GW_PW="${EMPORA_GATEWAY_DB_PASSWORD:-$(new_password)}"
 verifier() {   # the SCRAM-SHA-256 verifier PostgreSQL stores, so the password never reaches the server or its logs
   python3 -c 'import base64,hashlib,hmac,os,sys
 pw=sys.stdin.read().encode(); salt=os.urandom(16); k=hashlib.pbkdf2_hmac("sha256",pw,salt,4096)
@@ -94,5 +94,5 @@ else
   echo "  MIGRATE_DATABASE_URL=<the current DATABASE_URL, the owner $OWNER>"
   echo "  DATABASE_URL=postgres://$RUNTIME:<password>@<host>:<port>/$DB"
   [ -z "$GATEWAY" ] || echo "  GATEWAY_DATABASE_URL=postgres://$GATEWAY:<password>@<host>:<port>/$DB"
-  echo "Docker installs: set HAJIRI_APP_DB_PASSWORD and HAJIRI_GATEWAY_DB_PASSWORD in infra/docker/.env instead."
+  echo "Docker installs: set EMPORA_APP_DB_PASSWORD and EMPORA_GATEWAY_DB_PASSWORD in infra/docker/.env instead."
 fi

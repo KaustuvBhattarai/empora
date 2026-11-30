@@ -15,10 +15,10 @@ from dataclasses import dataclass
 import pytest
 from django.test import Client
 
-from hajiri.core import auth, companies
-from hajiri.core.errors import BadRequestError
-from hajiri.db.models import Branch, Company, CompanyMembership, NotificationOutbox
-from hajiri.engage import services as S
+from empora.core import auth, companies
+from empora.core.errors import BadRequestError
+from empora.db.models import Branch, Company, CompanyMembership, NotificationOutbox
+from empora.engage import services as S
 from tests.web.factories import PW, make_company, make_employee, make_user, sign_in
 
 

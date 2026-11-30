@@ -4,7 +4,7 @@ from __future__ import annotations
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.db.models import Employee, OtRequest
+from empora.db.models import Employee, OtRequest
 
 from .helpers import browser, days_ago, slip
 

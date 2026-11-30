@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from datetime import timedelta
 
-from hajiri.core.clock import npt_today
+from empora.core.clock import npt_today
 
 from .conftest import PDF_DATA_URL
 from .test_api_relations import TOKEN, Api, _committee, _file, _open_case, _stages
@@ -45,7 +45,7 @@ def _ts(v):
 
 
 def test_grievance_shapes_and_the_react_hearing_body(world):
-    from hajiri.files.service import upload
+    from empora.files.service import upload
     w = world
     _committee(w)
     f = upload(w.sita, {'purpose': 'grievance_attachment', 'filename': 'note.pdf', 'dataUrl': PDF_DATA_URL})
@@ -203,7 +203,7 @@ def test_milestones_contract_and_completeness_shapes(world):
 
 
 def test_assignment_shapes_and_the_react_form_bodies(world):
-    from hajiri.db.models import Designation
+    from empora.db.models import Designation
     w = world
     t = npt_today()
     start, end = (t + timedelta(days=1)).isoformat(), (t + timedelta(days=20)).isoformat()
@@ -274,7 +274,7 @@ def test_kye_shapes_and_the_react_launch_body(world):
 
 
 def test_popup_dismiss_with_acknowledge_false_and_device_shapes(world):
-    from hajiri.engage import services as engage
+    from empora.engage import services as engage
     w = world
     a = engage.post_announcement(w.hr, {'title': 'Closed', 'body': 'Tihar', 'popup': True})
     p = Api(w.sita).get('/popups').json()['popups'][0]

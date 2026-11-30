@@ -216,7 +216,7 @@ def test_field_feature_off_over_the_cookie(demo, login_as):
     hr = Browser(login_as(['hr']).token)
     execute("""INSERT INTO company_setting (company_id, key, value) VALUES (%s, 'features', '{"off": ["field"]}')
                ON CONFLICT (company_id, key) DO UPDATE SET value = EXCLUDED.value""", [demo['company_id']])
-    from hajiri.features.service import invalidate_features
+    from empora.features.service import invalidate_features
     invalidate_features(demo['company_id'])
     for r in (hr.get('/field/kiosks'), hr.post('/field/kiosks', {'name': 'X'}), hr.get('/field/visits', {'from': today(), 'to': today()}),
               hr.put('/field/kiosk-pin', {'pin': '4826'}), hr.post('/field/breaks/start', {'kind': 'tea'})):

@@ -4,13 +4,13 @@ from decimal import Decimal
 
 import pytest
 
-from hajiri.company_settings.seed import seed_defaults
-from hajiri.core import settings_store
-from hajiri.core.clock import npt_today
-from hajiri.core.errors import BadRequestError, ForbiddenError, NotFoundError, ValidationError
-from hajiri.db.models import (ApprovalFlow, AuditLog, Holiday, LeaveType, SalaryComponent, SalaryStructure,
+from empora.company_settings.seed import seed_defaults
+from empora.core import settings_store
+from empora.core.clock import npt_today
+from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError, ValidationError
+from empora.db.models import (ApprovalFlow, AuditLog, Holiday, LeaveType, SalaryComponent, SalaryStructure,
                               SalaryStructureVersion, Shift, WorkflowDefinition)
-from hajiri.group_admin import services
+from empora.group_admin import services
 
 from .conftest import actor
 

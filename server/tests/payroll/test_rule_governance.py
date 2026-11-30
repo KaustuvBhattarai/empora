@@ -11,9 +11,9 @@ import pytest
 from django.core.management import call_command
 from django.db import connection
 
-from hajiri.core.clock import npt_today
-from hajiri.db.models import Company, RuleVersion
-from hajiri.payroll.rules import pending_in_force, resolve_rules
+from empora.core.clock import npt_today
+from empora.db.models import Company, RuleVersion
+from empora.payroll.rules import pending_in_force, resolve_rules
 from tests.web.factories import make_platform_admin
 
 from .helpers import get, one, patch, post, rows
@@ -147,7 +147,7 @@ def test_rule_versions_are_not_company_data():
 
 
 def _migration():
-    return importlib.import_module('hajiri.db.migrations.0009_rule_version_platform_approval')
+    return importlib.import_module('empora.db.migrations.0009_rule_version_platform_approval')
 
 
 def test_the_migration_keeps_pay_unchanged_and_leaves_future_versions_pending(demo, login_as):

@@ -1,7 +1,7 @@
 import { withFilters } from './useUrlFilters';
 
 /**
- * Where each Overview "Needs attention" item is dealt with (hajiri/dashboard/services.py `needsAttention` kinds).
+ * Where each Overview "Needs attention" item is dealt with (empora/dashboard/services.py `needsAttention` kinds).
  * Every kind the server sends has its page here. A kind this list does not know yet gets no link: the item still
  * shows its text, and nobody is sent back to the page they are on (audit 03 §4).
  */

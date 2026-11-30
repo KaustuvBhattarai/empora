@@ -8,8 +8,8 @@ import copy
 
 import pytest
 
-from hajiri.db.models import AuditLog, ConsentRecord, StoredFile
-from hajiri.devices import biometrics as bio
+from empora.db.models import AuditLog, ConsentRecord, StoredFile
+from empora.devices import biometrics as bio
 from tests.devices.jsonapi import Api
 from tests.support.images import png_bytes
 

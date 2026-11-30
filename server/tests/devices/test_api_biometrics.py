@@ -5,7 +5,7 @@ from datetime import timedelta
 
 import pytest
 
-from hajiri.core.clock import npt_today
+from empora.core.clock import npt_today
 from tests.support.sql import execute, one, rows
 
 from .jsonapi import Api

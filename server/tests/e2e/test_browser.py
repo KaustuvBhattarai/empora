@@ -1,14 +1,14 @@
 """The React app in a real browser against a running Empora (pytest + Playwright).
 
-Skipped unless HAJIRI_E2E_URL is set. Set up a throwaway database first (never the live one):
+Skipped unless EMPORA_E2E_URL is set. Set up a throwaway database first (never the live one):
 
-    createdb -p 5433 hajiri_e2e
-    DATABASE_URL=postgres://localhost:5433/hajiri_e2e .venv/bin/python manage.py migrate
-    DATABASE_URL=postgres://localhost:5433/hajiri_e2e .venv/bin/python manage.py seed_bs_calendar
-    .venv/bin/python manage.py seed_demo_group --database postgres://localhost:5433/hajiri_e2e --yes
-    DATABASE_URL=postgres://localhost:5433/hajiri_e2e .venv/bin/python manage.py shell < tests/e2e/seed_users.py > /tmp/e2e-users.json
+    createdb -p 5433 empora_e2e
+    DATABASE_URL=postgres://localhost:5433/empora_e2e .venv/bin/python manage.py migrate
+    DATABASE_URL=postgres://localhost:5433/empora_e2e .venv/bin/python manage.py seed_bs_calendar
+    .venv/bin/python manage.py seed_demo_group --database postgres://localhost:5433/empora_e2e --yes
+    DATABASE_URL=postgres://localhost:5433/empora_e2e .venv/bin/python manage.py shell < tests/e2e/seed_users.py > /tmp/e2e-users.json
     # web + worker on that database, then:
-    HAJIRI_E2E_URL=http://localhost:8301 HAJIRI_E2E_USERS=/tmp/e2e-users.json .venv/bin/pytest -p no:cacheprovider tests/e2e
+    EMPORA_E2E_URL=http://localhost:8301 EMPORA_E2E_USERS=/tmp/e2e-users.json .venv/bin/pytest -p no:cacheprovider tests/e2e
 
 For each person (every company role in both demo companies, the group roles and the person who works in both
 companies) it signs in through the login page and opens every route of the React router (frontend/src/App.jsx and

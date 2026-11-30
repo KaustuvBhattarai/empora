@@ -1,10 +1,10 @@
-"""Generate hajiri/db/models/*.py from a database built by the TS SQL migrations.
+"""Generate empora/db/models/*.py from a database built by the TS SQL migrations.
 
 Used for the initial models. Since migration 0002 (TextChoices, related names, company managers, __str__) the
-models are edited by hand: do NOT run this over hajiri/db/models any more; generate into a scratch folder and port
+models are edited by hand: do NOT run this over empora/db/models any more; generate into a scratch folder and port
 differences by hand if the TS schema changes before cutover.
 
-    DATABASE_URL=postgres://localhost:5433/hajiri_schema_ref .venv/bin/python tools/gen_models.py
+    DATABASE_URL=postgres://localhost:5433/empora_schema_ref .venv/bin/python tools/gen_models.py
 
 inspectdb output is post-processed with facts from the catalog: array and range column types, column defaults
 (as db_default, so ORM inserts can leave them out), and a split of the 180 models into one file per domain.
@@ -20,7 +20,7 @@ from pathlib import Path
 import psycopg
 
 SERVER = Path(__file__).resolve().parent.parent
-OUT = SERVER / 'hajiri' / 'db' / 'models'
+OUT = SERVER / 'empora' / 'db' / 'models'
 
 # Table prefix -> models file. First match wins, so longer prefixes come first.
 DOMAINS = [
@@ -141,9 +141,9 @@ def main() -> None:
         body = '\n\n\n'.join(classes)
         defined = {n for n, f in by_file.items() if f == fname}
         used = set(re.findall(r'models\.(?:ForeignKey|OneToOneField)\((\w+),', body)) - defined
-        # Quote cross-file targets as 'hajiri.Model' to avoid import cycles.
+        # Quote cross-file targets as 'empora.Model' to avoid import cycles.
         for target in used:
-            body = re.sub(rf'(models\.(?:ForeignKey|OneToOneField)\(){target},', rf"\1'hajiri.{target}',", body)
+            body = re.sub(rf'(models\.(?:ForeignKey|OneToOneField)\(){target},', rf"\1'empora.{target}',", body)
         imports = ['from django.db import models', 'from django.db.models.functions import Now']
         if 'ArrayField(' in body or 'DateRangeField(' in body:
             imports.insert(0, 'from django.contrib.postgres.fields import ArrayField, DateRangeField')
@@ -151,7 +151,7 @@ def main() -> None:
                   'Foreign keys use DO_NOTHING: the database enforces ON DELETE (cascade, set null or restrict) itself.\n"""\n')
         (OUT / f'{fname}.py').write_text(header + '\n'.join(imports) + '\n\n\n' + body.rstrip() + '\n')
     (OUT / '__init__.py').write_text(
-        '"""All Empora models, one module per domain. Import from here: `from hajiri.db.models import Employee`."""\n'
+        '"""All Empora models, one module per domain. Import from here: `from empora.db.models import Employee`."""\n'
         + ''.join(f'from .{f} import *  # noqa: F401,F403\n' for f in sorted(files)))
     print(f'{len(parsed)} models in {len(files)} files')
 

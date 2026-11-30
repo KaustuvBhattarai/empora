@@ -1,10 +1,10 @@
 """Access of people to the companies of the group: list, give/change, invite, remove; all audited."""
 import pytest
 
-from hajiri.core import auth
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from hajiri.db.models import AppUser, AuditLog, CompanyMembership
-from hajiri.group_admin import services
+from empora.core import auth
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from empora.db.models import AppUser, AuditLog, CompanyMembership
+from empora.group_admin import services
 from tests.web.factories import PW, make_employee
 
 from .conftest import actor

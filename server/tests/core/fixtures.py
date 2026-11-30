@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import pytest
 
-from hajiri.core import auth
+from empora.core import auth
 
 PW = 'correct-horse-battery-staple'
 
@@ -19,8 +19,8 @@ class Login:
 
 @pytest.fixture(autouse=True)
 def platform_caches():
-    from hajiri.features.service import invalidate_features
-    from hajiri.integrations.auth_api import reset_throttle
+    from empora.features.service import invalidate_features
+    from empora.integrations.auth_api import reset_throttle
     invalidate_features()
     reset_throttle()
     yield
@@ -37,8 +37,8 @@ def demo(db):
     The two four-eyes switches (payroll.policy.separateApprover, people.policy.makerChecker) are seeded ON for a new
     company since SEC-A-03/A-04. Most tests here act as one HR user from end to end, so DEMO keeps them off as test
     setup; the safeguard tests switch them on with tests.web.factories.set_safeguards."""
-    from hajiri.company_settings.demo import DEMO, seed_demo
-    from hajiri.db.models import Device
+    from empora.company_settings.demo import DEMO, seed_demo
+    from empora.db.models import Device
     from tests.web.factories import set_safeguards
     seed_demo()
     Device.objects.filter(pk=DEMO['device_id']).update(status='active', source_cidr='127.0.0.1/32')

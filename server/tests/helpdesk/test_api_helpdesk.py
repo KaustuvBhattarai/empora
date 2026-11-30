@@ -11,9 +11,9 @@ from datetime import timedelta
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.core.clock import now
-from hajiri.helpdesk import services as hd
+from empora.core import auth
+from empora.core.clock import now
+from empora.helpdesk import services as hd
 from tests.support.sql import execute, one, rows
 from tests.web.factories import PW, set_features_off, sign_in
 

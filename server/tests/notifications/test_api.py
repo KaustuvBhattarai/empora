@@ -3,7 +3,7 @@ import json
 
 from django.test import Client
 
-from hajiri.notifications.service import notify
+from empora.notifications.service import notify
 from tests.core.fixtures import bearer
 
 

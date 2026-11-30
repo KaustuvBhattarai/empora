@@ -10,8 +10,8 @@ from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from psycopg.types.range import DateRange
 
-from hajiri.core.auth import SESSION_COOKIE
-from hajiri.db import models as m
+from empora.core.auth import SESSION_COOKIE
+from empora.db import models as m
 from tests.web.factories import make_employee
 
 LOCKED = datetime(2026, 11, 17, 6, 0, tzinfo=timezone.utc)
@@ -72,7 +72,7 @@ class Data:
 
 @pytest.fixture
 def setup(demo, login_as):
-    from hajiri.payroll.seeds import seed_payroll_defaults
+    from empora.payroll.seeds import seed_payroll_defaults
     seed_payroll_defaults(demo['company_id'])
     hr = login_as(['hr'])
     sita = login_as(['employee'], demo['sita'])

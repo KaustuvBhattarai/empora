@@ -1,12 +1,12 @@
-"""Service-level rules of hajiri.regularisation.services that the TS route and handler define."""
+"""Service-level rules of empora.regularisation.services that the TS route and handler define."""
 from __future__ import annotations
 
 import pytest
 
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from hajiri.regularisation import services
-from hajiri.workflow import service as wf
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from empora.regularisation import services
+from empora.workflow import service as wf
 from tests.regularisation.test_regularisation import days_ago, npt, workday_ago
 from tests.web.factories import audit_actions
 
@@ -30,7 +30,7 @@ def test_create_starts_the_workflow_links_it_and_audits(demo, reg):
     # The manager is told, with the TS title and body.
     n = one("""SELECT title, body FROM notification_outbox WHERE user_id = %s AND channel = 'in_app' ORDER BY created_at DESC LIMIT 1""",
             [reg['ram'].user_id])
-    from hajiri.core.bsdate import bs_label
+    from empora.core.bsdate import bs_label
     assert n == {'title': 'Attendance correction to approve', 'body': f'on duty on {bs_label(d)}: client site'}
 
 
@@ -88,7 +88,7 @@ def test_policy_defaults(demo):
 
 
 def test_approval_notifies_the_employee_and_rejection_carries_the_reason(demo, reg):
-    from hajiri.core.bsdate import bs_label
+    from empora.core.bsdate import bs_label
     d = workday_ago(2)
     a = services.create_request(reg['sita'].user, {'localDate': d, 'kind': 'wfh', 'reason': 'worked from home'})
     _approve(reg['ram'], a['id'])
@@ -110,7 +110,7 @@ def test_approval_notifies_the_employee_and_rejection_carries_the_reason(demo, r
 
 
 def test_approval_is_refused_once_payroll_has_locked_the_day(demo, reg):
-    from hajiri.attendance.service import recompute_day
+    from empora.attendance.service import recompute_day
     d = workday_ago(2)
     out = services.create_request(reg['sita'].user, {'localDate': d, 'kind': 'half_day', 'reason': 'doctor'})
     recompute_day(demo['sita'], d)
@@ -122,7 +122,7 @@ def test_approval_is_refused_once_payroll_has_locked_the_day(demo, reg):
 
 
 def test_creating_on_a_locked_day_is_refused(demo, reg):
-    from hajiri.attendance.service import recompute_day
+    from empora.attendance.service import recompute_day
     d = workday_ago(2)
     recompute_day(demo['sita'], d)
     execute('UPDATE attendance_day SET locked_at = now() WHERE employee_id = %s AND local_date = %s', [demo['sita'], d])
@@ -217,7 +217,7 @@ def test_manual_punch_guards(demo, reg, login_as, other_company):
     with pytest.raises(NotFoundError, match='employee not found'):
         services.manual_punch(reg['hr'].user, {'employeeId': str(e.id), 'localDate': d, 'time': '10:00', 'direction': 'in',
                                                'reason': 'other company'})
-    from hajiri.attendance.service import recompute_day
+    from empora.attendance.service import recompute_day
     d2 = workday_ago(3)
     recompute_day(demo['ram'], d2)
     execute('UPDATE attendance_day SET locked_at = now() WHERE employee_id = %s AND local_date = %s', [demo['ram'], d2])

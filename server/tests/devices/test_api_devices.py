@@ -6,8 +6,8 @@ import re
 
 import pytest
 
-from hajiri.attendance.service import list_days, recompute_day
-from hajiri.db.models import Employee
+from empora.attendance.service import list_days, recompute_day
+from empora.db.models import Employee
 from tests.core.punches import insert_punch
 from tests.support.sql import execute, one, rows
 

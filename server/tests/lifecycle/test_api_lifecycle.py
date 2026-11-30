@@ -7,9 +7,9 @@ from datetime import timedelta
 
 import pytest
 
-from hajiri.core.clock import npt_today
-from hajiri.lifecycle.service import lifecycle_daily
-from hajiri.workflow import services as wf
+from empora.core.clock import npt_today
+from empora.lifecycle.service import lifecycle_daily
+from empora.workflow import services as wf
 from tests.people.conftest import Api, build_world
 from tests.support.sql import execute, one
 from tests.web.factories import make_user
@@ -20,7 +20,7 @@ def plus(n: int) -> str:
 
 
 def _emp(id_):
-    from hajiri.db.models import Employee
+    from empora.db.models import Employee
     return Employee.objects.get(pk=id_)
 
 

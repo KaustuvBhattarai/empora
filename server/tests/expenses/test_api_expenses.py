@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 from django.test import Client
 
-from hajiri.db.models import ExpensePayout, TravelSettlement
+from empora.db.models import ExpensePayout, TravelSettlement
 from tests.web.factories import set_features_off, sign_in
 
 from .helpers import days_ago, days_ahead, today, upload
@@ -17,7 +17,7 @@ E = '/api/v1/expenses'
 
 
 class Api:
-    """A browser tab of the React app: the hajiri_session cookie on every call, JSON in and out."""
+    """A browser tab of the React app: the empora_session cookie on every call, JSON in and out."""
 
     def __init__(self, user, **headers):
         self.c = Client()

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from hajiri.db.models import OtRequest, OtSlip
+from empora.db.models import OtRequest, OtSlip
 
 from .helpers import browser, days_ago, slip
 

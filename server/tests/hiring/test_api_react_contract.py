@@ -12,8 +12,8 @@ import re
 import pytest
 from django.test import Client
 
-from hajiri.careers import services as careers
-from hajiri.workflow import service as workflow
+from empora.careers import services as careers
+from empora.workflow import service as workflow
 from tests.web.factories import sign_in
 
 from .world import PDF, PUB, QUESTIONS, World, future

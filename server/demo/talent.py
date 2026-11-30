@@ -3,15 +3,15 @@ from __future__ import annotations
 
 import re
 
-from hajiri.db.models import (
+from empora.db.models import (
     HiringInterview, HiringJob, HiringOffer, HiringRequisition, LrnCourse, LrnEnrollment, PerfGoal, PerfJournal, PerfKeyResult,
     PerfReview, PerfReviewItem,
 )
-from hajiri.hiring import services as hiring
-from hajiri.learning import services as learning
-from hajiri.performance import conversations, goals, reviews
-from hajiri.people import service as people
-from hajiri.workflow import service as workflow
+from empora.hiring import services as hiring
+from empora.learning import services as learning
+from empora.performance import conversations, goals, reviews
+from empora.people import service as people
+from empora.workflow import service as workflow
 
 from .context import DemoContext, already_seeded, instance_of
 from .kit import Actor, ApiError, add_days_iso, npt_instant, pick

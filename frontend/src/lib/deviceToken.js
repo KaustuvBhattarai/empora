@@ -1,5 +1,5 @@
 /** This browser's clock-in device token: random, kept in local storage, sent with clock-in requests only. */
-const KEY = 'hajiri.deviceToken';
+const KEY = 'empora.deviceToken';
 
 export function existingDeviceToken() {
   try {

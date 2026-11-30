@@ -1,7 +1,7 @@
 """Service functions other modules call (OT comp-off, final settlement, the worker hooks) and decision side effects."""
 from tests.support.sql import execute, one, rows
-from hajiri.leave import accrual, services
-from hajiri.leave.service import encashable_balances, ledger_balance, post_encashment
+from empora.leave import accrual, services
+from empora.leave.service import encashable_balances, ledger_balance, post_encashment
 
 from .helpers import instance_of
 
@@ -9,7 +9,7 @@ L = '/api/v1/leave'
 
 
 def test_worker_hooks_are_registered(world):
-    from hajiri.worker import registry
+    from empora.worker import registry
     assert registry.hook('leave.monthly_accrual') is accrual.run_monthly_accrual
     assert registry.hook('leave.catch_up') is accrual.run_leave_catch_up
     summary = accrual.run_monthly_accrual(world.company, 2083, 4)

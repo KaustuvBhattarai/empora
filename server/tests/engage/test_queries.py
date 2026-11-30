@@ -5,8 +5,8 @@ from datetime import date, timedelta
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.db.models import Employee
-from hajiri.engage import services as S
+from empora.db.models import Employee
+from empora.engage import services as S
 from tests.web.factories import make_employee, make_user
 
 from .conftest import client_for

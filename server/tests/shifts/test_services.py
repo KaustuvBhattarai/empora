@@ -5,9 +5,9 @@ from __future__ import annotations
 import pytest
 
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
-from hajiri.shifts import services as svc
-from hajiri.shifts.holiday_calendars import publish_calendar
+from empora.core.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
+from empora.shifts import services as svc
+from empora.shifts.holiday_calendars import publish_calendar
 
 
 @pytest.fixture

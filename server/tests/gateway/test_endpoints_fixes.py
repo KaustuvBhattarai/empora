@@ -6,10 +6,10 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
-from hajiri.gateway.app import affected_dates
-from hajiri.gateway.jsutil import utc_ms
-from hajiri.gateway.punch import Signer, TemplateCipher
-from hajiri.gateway.store import MemoryStore
+from empora.gateway.app import affected_dates
+from empora.gateway.jsutil import utc_ms
+from empora.gateway.punch import Signer, TemplateCipher
+from empora.gateway.store import MemoryStore
 
 
 def _ms(iso: str) -> int:

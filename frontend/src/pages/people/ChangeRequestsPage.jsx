@@ -21,7 +21,7 @@ const STATUS = {
   cancelled: { label: 'Cancelled', color: 'gray' },
 };
 const nptDate = (iso) => new Date(Date.parse(iso) + NPT_OFFSET_MIN * 60_000).toISOString().slice(0, 10);
-// Requests HR raised that wait for a second HR user (hajiri/people/change_requests.py HR_ONLY_SECTIONS): pay, job and
+// Requests HR raised that wait for a second HR user (empora/people/change_requests.py HR_ONLY_SECTIONS): pay, job and
 // status changes, exits, disciplinary decisions and calibration overrides. The employee is not told about these.
 const HR_ACTION_SECTIONS = ['salary', 'career', 'exit', 'disciplinary', 'calibration'];
 

@@ -12,8 +12,8 @@ from django.db.backends.postgresql.psycopg_any import DateRange
 from django.db.models.functions import Now
 from django.test import Client
 
-from hajiri.db.models import Employee, EmployeeAssignment, LeaveRequest, LeaveType, OrgUnit
-from hajiri.workflow import service
+from empora.db.models import Employee, EmployeeAssignment, LeaveRequest, LeaveType, OrgUnit
+from empora.workflow import service
 
 _n = itertools.count(1)
 

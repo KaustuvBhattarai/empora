@@ -8,14 +8,14 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import IntegrityError, transaction
 
-from hajiri.core import auth
-from hajiri.core.bsdate import bs_label, bs_month_name, bs_range
+from empora.core import auth
+from empora.core.bsdate import bs_label, bs_month_name, bs_range
 from tests.support.sql import execute, one
-from hajiri.core.errors import (
+from empora.core.errors import (
     BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError, error_body, from_db_error,
 )
-from hajiri.core.api import ApiEncoder
-from hajiri.core.users import admin_create_user, admin_update_user, list_users, reset_password
+from empora.core.api import ApiEncoder
+from empora.core.users import admin_create_user, admin_update_user, list_users, reset_password
 from tests.core.fixtures import PW
 
 OTHER = '00000000-0000-7000-8000-00000000aaaa'
@@ -117,7 +117,7 @@ def test_reset_password_clears_lockout_and_sessions(demo):
 
 def test_validation_defaults_issues_dates_and_uuids():
     from rest_framework import serializers
-    from hajiri.core.validation import IsoDateField, parse_uuid, validate
+    from empora.core.validation import IsoDateField, parse_uuid, validate
 
     class S(serializers.Serializer):
         a = serializers.IntegerField(min_value=1, default=5)
@@ -191,7 +191,7 @@ def test_cli_create_company_admin_reset_and_seed(db):
 
 def test_cli_password_from_environment(db, monkeypatch):
     call_command('create_company', '--code', 'ENVCO', '--name', 'Env Co', '--no-seed', stdout=io.StringIO())
-    monkeypatch.setenv('HAJIRI_PASSWORD', 'from-the-environment-1')
+    monkeypatch.setenv('EMPORA_PASSWORD', 'from-the-environment-1')
     call_command('create_admin', '--email', 'env@acme.np', '--company', 'ENVCO', stdout=io.StringIO())
     assert auth.login('env@acme.np', 'from-the-environment-1').token
 

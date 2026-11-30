@@ -6,10 +6,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.support.sql import execute, one
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from hajiri.timesheets import services as ts
-from hajiri.web.csv import to_csv
-from hajiri.workflow import service as wf
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from empora.timesheets import services as ts
+from empora.web.csv import to_csv
+from empora.workflow import service as wf
 
 from .helpers import add_days, make_world, status, today_npt
 
@@ -462,7 +462,7 @@ def test_daily_jobs(w):
     assert n1 >= 1
     assert ts.friday_timesheet_reminders(at) == 0
     assert ts.friday_timesheet_reminders(datetime.fromisoformat(f'{add_days(this_week, 4)}T06:00:00+00:00')) == 0
-    from hajiri.worker.registry import daily_jobs
+    from empora.worker.registry import daily_jobs
     job = next(j for j in daily_jobs() if j.name == 'timesheets')
     assert job.fn(at) == {'autoStopped': 0, 'reminded': 0}
     n = one("SELECT title, body, payload FROM notification_outbox WHERE template = 'timesheet.reminder' AND channel = 'push'")

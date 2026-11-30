@@ -3,11 +3,11 @@ from datetime import timedelta
 
 import pytest
 
-from hajiri.core.clock import now
+from empora.core.clock import now
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import ValidationError
-from hajiri.helpdesk import services as hd
-from hajiri.worker.registry import daily_jobs
+from empora.core.errors import ValidationError
+from empora.helpdesk import services as hd
+from empora.worker.registry import daily_jobs
 
 from .world import assign_and_resolve, build, internal_note_and_reply, raise_grievance, raise_tickets, status, upload
 

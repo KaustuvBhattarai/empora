@@ -9,7 +9,7 @@ from datetime import date
 import pytest
 
 from engines.bs_calendar import BsDate, ad_to_bs, bs_to_ad
-from hajiri.shifts.holiday_catalog import (
+from empora.shifts.holiday_catalog import (
     CATALOG, HOLIDAYS_2083, KATHMANDU_VALLEY, NOTICE_KARTIK_30, RAJPATRA_2083, awaiting_notice, catalog_for, dated,
 )
 

@@ -9,11 +9,11 @@ import pytest
 from django.apps import apps
 from django.db import connection
 
-from hajiri.core import audit_chain
-from hajiri.core.clock import npt_today
-from hajiri.core.crypto import field_cipher
-from hajiri.db.models import Survey, SurveyParticipation, SurveyResponse
-from hajiri.engage.surveys import breakdown, respondent_key
+from empora.core import audit_chain
+from empora.core.clock import npt_today
+from empora.core.crypto import field_cipher
+from empora.db.models import Survey, SurveyParticipation, SurveyResponse
+from empora.engage.surveys import breakdown, respondent_key
 from tests.support.migrations import migration_module
 from tests.support.sql import one, rows
 
@@ -28,10 +28,10 @@ def make_survey(company_id, anonymous=True, **kw):
 
 
 def test_a_response_carries_no_key_no_employee_and_no_day(demo, login_as):
-    from hajiri.engage import services
-    from hajiri.core.errors import ConflictError
+    from empora.engage import services
+    from empora.core.errors import ConflictError
     s = make_survey(demo['company_id'])
-    from hajiri.db.models import SurveyQuestion
+    from empora.db.models import SurveyQuestion
     q = SurveyQuestion.objects.create(survey=s, position=1, kind='rating', prompt='How is it going?', required=True)
     sita = login_as(['employee'], demo['sita'])
     services.respond(sita.user, str(s.id), {'answers': [{'questionId': str(q.id), 'value': 4}]})
@@ -46,7 +46,7 @@ def test_a_response_carries_no_key_no_employee_and_no_day(demo, login_as):
 
 
 def test_participation_keys_stay_sorted_whatever_the_order_of_answers(demo):
-    from hajiri.engage.surveys import record_participation
+    from empora.engage.surveys import record_participation
     s = make_survey(demo['company_id'])
     for k in ('k0:ccc', 'k0:aaa', 'k0:bbb'):
         record_participation(demo['company_id'], str(s.id), k)

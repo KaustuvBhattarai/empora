@@ -4,10 +4,10 @@ import json
 import pytest
 from django.test import Client
 
-from hajiri.core import auth, companies
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
-from hajiri.db.models import Company, CompanyMembership, Employee, HelpdeskTicket
-from hajiri.helpdesk import services as hd
+from empora.core import auth, companies
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from empora.db.models import Company, CompanyMembership, Employee, HelpdeskTicket
+from empora.helpdesk import services as hd
 from tests.web.factories import PW, bearer, make_company, make_employee, make_user, sign_in
 
 
@@ -72,7 +72,7 @@ def test_data_stays_in_its_company(group):
 
 
 def test_members_count_as_users_of_the_company(group):
-    from hajiri.core.users import company_roles, list_users, user_ids_with_role
+    from empora.core.users import company_roles, list_users, user_ids_with_role
     beta = str(group['beta'].id)
     hari = group['hari']
     assert company_roles(beta, hari.id) == ['hr']

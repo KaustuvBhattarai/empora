@@ -14,7 +14,7 @@ import json
 import pytest
 from django.test import Client
 
-from hajiri.attendance.service import recompute_day
+from empora.attendance.service import recompute_day
 
 from .helpers import attendance_for, execute, get, line, master_data, one, post, set_policy
 

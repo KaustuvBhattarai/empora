@@ -13,11 +13,11 @@ from pathlib import Path
 
 import pytest
 
-from hajiri.core import auth
-from hajiri.core.checks import password_peppers
-from hajiri.core.crypto import (SCRYPT_N, SCRYPT_R, hash_password, needs_rehash, recovery_hash, sha256_hex,
+from empora.core import auth
+from empora.core.checks import password_peppers
+from empora.core.crypto import (SCRYPT_N, SCRYPT_R, hash_password, needs_rehash, recovery_hash, sha256_hex,
                                 verify_password)
-from hajiri.core.totp import normalise_recovery_code
+from empora.core.totp import normalise_recovery_code
 
 SERVER = Path(__file__).resolve().parents[2]
 PW = 'a long passphrase for testing'
@@ -64,16 +64,16 @@ def test_no_secret_at_all_stops_the_web_app_outside_debug():
 def test_check_deploy_reports_a_missing_dedicated_key_and_w009_is_gone_once_it_is_set():
     cmd = 'import sys; from django.core.management import execute_from_command_line as e; e(["m", "check", "--deploy"])'
     out = _run(cmd, PASSWORD_PEPPER='p' * 32, DATA_ENCRYPTION_KEY=base64.b64encode(bytes(32)).decode())
-    assert 'hajiri.W011' in out.stderr
+    assert 'empora.W011' in out.stderr
     key = secrets.token_urlsafe(50)
     out = _run(cmd, PASSWORD_PEPPER='p' * 32, DJANGO_SECRET_KEY=key, DATA_ENCRYPTION_KEY=base64.b64encode(bytes(32)).decode())
-    assert 'hajiri.W011' not in out.stderr and 'security.W009' not in out.stderr
+    assert 'empora.W011' not in out.stderr and 'security.W009' not in out.stderr
     assert 'security.W025' in out.stderr                                # the short pepper key kept as a fallback ...
     out = _run(cmd, PASSWORD_PEPPER='p' * 32, DJANGO_SECRET_KEY=key, SECRET_KEY_PEPPER_FALLBACK='false',
                DATA_ENCRYPTION_KEY=base64.b64encode(bytes(32)).decode())
     assert 'security.W025' not in out.stderr and 'security.W009' not in out.stderr   # ... until it is dropped
     out = _run(cmd)
-    assert 'hajiri.E011' in out.stderr
+    assert 'empora.E011' in out.stderr
 
 
 # ---------------------------------------------------------------- pepper ids and rehashing
@@ -92,7 +92,7 @@ def test_a_phase_1_hash_verifies_as_before_and_needs_a_rehash(settings):
 
 
 def test_sign_in_rewrites_an_old_cost_hash_with_the_current_pepper_and_cost(demo, settings):
-    from hajiri.db.models import AppUser, AuditLog
+    from empora.db.models import AppUser, AuditLog
     u = auth.create_user(company_id=demo['company_id'], email='old@test.local', name='Old', password=PW, roles=['hr'])
     AppUser.objects.filter(pk=u.id).update(password_hash=_legacy_hash(PW, settings.PASSWORD_PEPPER))
     settings.PASSWORD_SCRYPT_P = 3
@@ -105,7 +105,7 @@ def test_sign_in_rewrites_an_old_cost_hash_with_the_current_pepper_and_cost(demo
 
 
 def test_an_install_without_a_pepper_can_add_one_without_breaking_sign_in(demo, settings):
-    from hajiri.db.models import AppUser
+    from empora.db.models import AppUser
     settings.PASSWORD_PEPPER = ''
     a = auth.create_user(company_id=demo['company_id'], email='a@test.local', name='A', password=PW, roles=['hr'])
     b = auth.create_user(company_id=demo['company_id'], email='b@test.local', name='B', password=PW, roles=['hr'])
@@ -120,7 +120,7 @@ def test_an_install_without_a_pepper_can_add_one_without_breaking_sign_in(demo, 
     # Forgetting the history is refused by the system check rather than locking people out silently.
     settings.PASSWORD_PEPPER_HISTORY = ''
     [err] = password_peppers(None)
-    assert err.id == 'hajiri.E012'
+    assert err.id == 'empora.E012'
 
 
 def test_a_pepper_rotation_keeps_old_hashes_working_until_they_are_rewritten(settings):
@@ -149,7 +149,7 @@ def test_an_old_cheaper_hash_takes_as_long_to_check_as_a_current_one(settings):
 # ---------------------------------------------------------------- recovery codes
 
 def test_recovery_hashes_need_the_pepper_and_old_codes_still_work(demo, settings):
-    from hajiri.db.models import UserRecoveryCode
+    from empora.db.models import UserRecoveryCode
     code = normalise_recovery_code('7KQ4-M2XD-PA9C')
     uid = auth.create_user(company_id=demo['company_id'], email='r@test.local', name='R', password=PW, roles=['hr']).id
     h = recovery_hash(uid, code)
@@ -161,7 +161,7 @@ def test_recovery_hashes_need_the_pepper_and_old_codes_still_work(demo, settings
     # A code stored the Phase 1 way is consumed once, like a new one.
     UserRecoveryCode.objects.bulk_create([UserRecoveryCode(user_id=uid, code_hash=public),
                                           UserRecoveryCode(user_id=uid, code_hash=recovery_hash(uid, 'AAAABBBBCCCC'))])
-    from hajiri.db.models import AppUser
+    from empora.db.models import AppUser
     AppUser.objects.filter(pk=uid).update(totp_enabled_at='2026-01-01T00:00:00Z')
     assert auth.consume_code(uid, '7kq4-m2xd-pa9c') == 'recovery' and auth.consume_code(uid, '7KQ4M2XDPA9C') is None
     assert auth.consume_code(uid, 'AAAA-BBBB-CCCC') == 'recovery'

@@ -170,7 +170,7 @@ const display = `Michroma, ${sans}`;
 const onFilled = 'var(--hj-on-filled)';
 
 /** The theme for one accent colour. `brand` is the accent's ramp, so `color="brand"` follows the person's choice. */
-export function createHajiriTheme(accent = DEFAULT_ACCENT) {
+export function createEmporaTheme(accent = DEFAULT_ACCENT) {
   const name = RAMPS[accent] ? accent : DEFAULT_ACCENT;
   return createTheme({
     primaryColor: 'brand',
@@ -288,7 +288,7 @@ export function createHajiriTheme(accent = DEFAULT_ACCENT) {
 }
 
 /** The default theme (blue accent). main.jsx builds the theme for the person's chosen accent. */
-export const theme = createHajiriTheme();
+export const theme = createEmporaTheme();
 
 function rgba(hex, alpha) {
   const n = parseInt(hex.slice(1), 16);

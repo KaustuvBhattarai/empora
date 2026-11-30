@@ -11,13 +11,13 @@ import pytest
 from django.core.management import call_command
 from django.db.backends.postgresql.psycopg_any import DateRange
 
-from hajiri.core import crypto
-from hajiri.core.sealing import (SEALED, TemplateSealer, is_sealed, open_template, public_key_setting,
+from empora.core import crypto
+from empora.core.sealing import (SEALED, TemplateSealer, is_sealed, open_template, public_key_setting,
                                  reseal_template)
-from hajiri.db.models import BiometricTemplate, Company, ConsentRecord, Device, DeviceUserMap, Employee
-from hajiri.gateway.punch import Signer, TemplateCipher, template_aad
-from hajiri.gateway.runtime import build_gateway, forget_data_keys
-from hajiri.gateway.store import PostgresStore
+from empora.db.models import BiometricTemplate, Company, ConsentRecord, Device, DeviceUserMap, Employee
+from empora.gateway.punch import Signer, TemplateCipher, template_aad
+from empora.gateway.runtime import build_gateway, forget_data_keys
+from empora.gateway.store import PostgresStore
 
 pytestmark = pytest.mark.django_db
 C = {'company': '00000000-0000-7000-8000-0000000000b1', 'device': '00000000-0000-7000-8000-0000000000b2',

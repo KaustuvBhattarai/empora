@@ -1,9 +1,9 @@
 """Pages and HTMX fragments of the relations slice (pages/relations, components/relations), through django.test.Client."""
 from datetime import timedelta
 
-from hajiri.core.clock import npt_today
+from empora.core.clock import npt_today
 from tests.support.sql import one, rows
-from hajiri.relations import services as S
+from empora.relations import services as S
 from tests.web.factories import set_features_off
 
 from .conftest import client_for

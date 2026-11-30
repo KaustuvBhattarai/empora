@@ -9,13 +9,13 @@ from decimal import Decimal
 
 import pytest
 
-from hajiri.core.clock import npt_today
-from hajiri.db.models import (AttendanceDay, AuditLog, BiometricTemplate, Company, CompanySetting, Holiday,
+from empora.core.clock import npt_today
+from empora.db.models import (AttendanceDay, AuditLog, BiometricTemplate, Company, CompanySetting, Holiday,
                               HolidayAdjustment, HolidayElection, Loan, LoanInstallment, NotificationOutbox, OtSlip,
                               PayrollPeriod, PayrollRun, Payslip, PayslipLine, PunchQuarantine, RetentionReview,
                               WorkBreak)
-from hajiri.privacy import retention
-from hajiri.worker import registry
+from empora.privacy import retention
+from empora.worker import registry
 from tests.devices.jsonapi import Api
 from tests.devices.test_biometrics import insert_template
 from tests.support.sql import execute
@@ -230,7 +230,7 @@ def test_a_failed_run_changes_nothing_and_alerts_hr_and_admins(demo, hr, monkeyp
     old_data(demo)
     retention.run_all(today=TODAY)
     review = RetentionReview.objects.get(company_id=demo['company_id'])
-    from hajiri.core import settings_store
+    from empora.core import settings_store
     settings_store.put_setting(demo['company_id'], retention.STATE_KEY, {'enabled': ['payroll', 'biometric_templates']})
     assert retention.enabled_categories(demo['company_id']) == ['biometric_templates', 'payroll']     # schedule order
 

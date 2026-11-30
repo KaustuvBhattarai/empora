@@ -10,21 +10,21 @@ import pytest
 from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.backends.postgresql.psycopg_any import DateRange
 
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, ValidationError
-from hajiri.db.models import (AttendanceDay, AuditLog, Company, Device, DeviceCommand, DeviceCommandRequest,
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, ValidationError
+from empora.db.models import (AttendanceDay, AuditLog, Company, Device, DeviceCommand, DeviceCommandRequest,
                               DeviceUserMap, GatewayAuditEvent, NotificationOutbox, PayrollPeriod, PunchEvent,
                               PunchQuarantine, WorkflowInstance)
-from hajiri.devices import services as dev
-from hajiri.gateway.fleet import fleet_warnings
-from hajiri.gateway.jsutil import dt_from_ms
-from hajiri.gateway.store import COMMAND_ALLOW_LIST, PostgresStore, is_allowed_command
+from empora.devices import services as dev
+from empora.gateway.fleet import fleet_warnings
+from empora.gateway.jsutil import dt_from_ms
+from empora.gateway.store import COMMAND_ALLOW_LIST, PostgresStore, is_allowed_command
 from tests.core.fixtures import demo, login_as  # noqa: F401  (the demo company and signed-in users)
 
 from .conftest import FIXED_NOW_MS, npt_now
 
 pytestmark = pytest.mark.django_db
 
-MIGRATION = importlib.import_module('hajiri.db.migrations.0007_gateway_device_security')
+MIGRATION = importlib.import_module('empora.db.migrations.0007_gateway_device_security')
 
 
 @pytest.fixture
@@ -88,7 +88,7 @@ def test_a_terminal_added_on_the_devices_page_is_bound_at_first_contact_and_then
     queued = AuditLog.objects.filter(table_name='device', row_id=str(did), action__in=['learn_source', 'source_refused'])
     assert all(r.row_mac and 'gatewayAt' in r.after for r in queued) and not GatewayAuditEvent.objects.exists()
     # The worker tells HR (the gateway's database role reads no user data), once per recorded refusal.
-    from hajiri.devices.jobs import notify_source_refusals
+    from empora.devices.jobs import notify_source_refusals
     assert notify_source_refusals() == 1 and notify_source_refusals() == 0
     assert NotificationOutbox.objects.filter(company_id=demo['company_id'], template='device.source_refused',
                                              user_id=hr.user.id).count() == 1
@@ -162,7 +162,7 @@ def test_hr_rebinds_or_clears_a_terminal_address(demo, hr, gw):  # noqa: F811
 
 
 def login_as_employee(demo):
-    from hajiri.core import auth
+    from empora.core import auth
     from tests.core.fixtures import PW
     auth.create_user(company_id=demo['company_id'], employee_id=demo['sita'], email='sita-b01@test.local', name='Sita',
                      password=PW, roles=['employee'])
@@ -271,7 +271,7 @@ def test_only_the_attendance_area_reviews_held_punches(demo, login_as):  # noqa:
 # ---------------------------------------------------------------- SEC-B-20: CLEAR LOG and the allow-list
 
 def test_clear_log_needs_a_reason_and_a_second_person(demo, hr, login_as):  # noqa: F811
-    from hajiri.workflow.services import decide, inbox_for
+    from empora.workflow.services import decide, inbox_for
     second = login_as(['hr'])
     did = demo['device_id']
     with pytest.raises(BadRequestError, match='give a reason'):
@@ -296,7 +296,7 @@ def test_clear_log_needs_a_reason_and_a_second_person(demo, hr, login_as):  # no
 
 
 def test_a_requester_with_an_employee_record_is_not_offered_their_own_request(demo, login_as):  # noqa: F811
-    from hajiri.workflow.services import inbox_for
+    from empora.workflow.services import inbox_for
     asker, other = login_as(['hr'], demo['ram']), login_as(['hr'])
     r = dev.queue_command(asker.user, demo['device_id'], {'command': 'CLEAR LOG', 'reason': 'Clearing after the audit export'})
     assert r['requestId'] not in {i['objectId'] for i in inbox_for(asker.user)}
@@ -304,7 +304,7 @@ def test_a_requester_with_an_employee_record_is_not_offered_their_own_request(de
 
 
 def test_a_rejected_request_queues_nothing_and_a_disabled_terminal_is_not_cleared(demo, hr, login_as):  # noqa: F811
-    from hajiri.workflow.services import decide
+    from empora.workflow.services import decide
     second = login_as(['hr'])
     did = demo['device_id']
     reason = 'Old logs filling the memory'
@@ -353,7 +353,7 @@ def test_the_database_allow_list_is_the_gateway_allow_list(demo):  # noqa: F811
 # ---------------------------------------------------------------- SEC-B-09: the demo terminal
 
 def test_the_demo_seed_leaves_demo_01_pending_and_the_gateway_refuses_it(db, gw):
-    from hajiri.company_settings.demo import seed_demo
+    from empora.company_settings.demo import seed_demo
     seed_demo(calendar=False, defaults=False)
     d = Device.objects.get(serial_no='DEMO-01')
     assert (d.status, d.pending_expires_at) == ('pending', None)
@@ -362,7 +362,7 @@ def test_the_demo_seed_leaves_demo_01_pending_and_the_gateway_refuses_it(db, gw)
     assert not PunchEvent.objects.exists()
 
 
-@pytest.mark.skipif(bool(os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL')),
+@pytest.mark.skipif(bool(os.environ.get('EMPORA_TEST_FLUSH_DATABASE_URL')),
                     reason="runs migration 0007's data step, which only migrate (the owner role) runs")
 def test_the_upgrade_disables_a_live_demo_terminal_and_dates_self_registered_ones(db, capsys):
     c = Company.objects.create(code='DEMO', name_en='Demo Company')

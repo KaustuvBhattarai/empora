@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from hajiri.attendance.repo import latest_days
-from hajiri.attendance.service import date_range, recompute_day
-from hajiri.db.models import AttendanceDay, ShiftAssignment, Shift
-from hajiri.payroll.runs import LOSS_OF_PAY
+from empora.attendance.repo import latest_days
+from empora.attendance.service import date_range, recompute_day
+from empora.db.models import AttendanceDay, ShiftAssignment, Shift
+from empora.payroll.runs import LOSS_OF_PAY
 from tests.support.sql import execute
 
 from .test_cross_module import L, _approve

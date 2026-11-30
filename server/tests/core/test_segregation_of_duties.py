@@ -12,8 +12,8 @@ from datetime import timedelta
 import pytest
 from django.test import Client
 
-from hajiri.core.clock import npt_today
-from hajiri.db.models import DocumentCategory, LeaveType
+from empora.core.clock import npt_today
+from empora.db.models import DocumentCategory, LeaveType
 from tests.support.sql import one
 from tests.web.factories import set_safeguards
 
@@ -103,7 +103,7 @@ def test_hr_never_sees_or_handles_the_disciplinary_case_about_them(w):
 
 
 def test_hr_uploads_to_their_own_record_are_not_self_verified_and_no_self_letters(w, demo):
-    from hajiri.files import service as files
+    from empora.files import service as files
     me, ram = w['me'], w['ram']
     cat = DocumentCategory.objects.for_company(demo['company_id']).filter(active=True, expiry_required=False).first()
     fid = files.upload(me.user, {'purpose': 'employee_document', 'filename': 'doc.pdf', 'dataUrl': PDF})['id']

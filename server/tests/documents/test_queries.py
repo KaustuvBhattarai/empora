@@ -6,8 +6,8 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.db.models import OrgUnit
-from hajiri.documents import services as docs
+from empora.db.models import OrgUnit
+from empora.documents import services as docs
 from tests.web.factories import sign_in
 
 from .world import build, upload
@@ -73,7 +73,7 @@ def test_list_pages_do_not_grow_with_rows(who, url, opts):
 
 def test_audience_index_matches_audience_queryset():
     """The one-read audience of the policy lists is the same set, in the same order, as the per-policy query."""
-    from hajiri.db.models import Branch, Employee
+    from empora.db.models import Branch, Employee
     from tests.web.factories import make_company, make_employee
 
     w = build()

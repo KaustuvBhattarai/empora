@@ -5,11 +5,11 @@ import base64
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from hajiri.core.clock import npt_today
-from hajiri.db.models import EmployeeAssignment
-from hajiri.core.errors import HttpError
-from hajiri.files import service as files
-from hajiri.tasks import services as tk
+from empora.core.clock import npt_today
+from empora.db.models import EmployeeAssignment
+from empora.core.errors import HttpError
+from empora.files import service as files
+from empora.tasks import services as tk
 from tests.web.factories import make_company, make_employee, make_user
 
 PDF = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF').decode()

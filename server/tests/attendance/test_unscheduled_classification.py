@@ -1,8 +1,8 @@
 """The no-shift classification (SEC-C-05; docs/payroll-corrections.md §2): an employed person's working day that nothing
 schedules is Unscheduled; a rostered day off, a day outside employment and every scheduled day keep their status; a
 locked day is never rewritten."""
-from hajiri.attendance.service import recompute_day
-from hajiri.db.models import AttendanceDay
+from empora.attendance.service import recompute_day
+from empora.db.models import AttendanceDay
 from tests.support.sql import execute
 
 

@@ -6,11 +6,11 @@ from types import SimpleNamespace
 import pytest
 from django.test import Client
 
-from hajiri.core import auth, companies
-from hajiri.db.models import (
+from empora.core import auth, companies
+from empora.db.models import (
     Branch, Company, CompanyMembership, DisciplinaryCase, Grievance, GroupMember, NotificationOutbox,
 )
-from hajiri.relations import services as S
+from empora.relations import services as S
 from tests.web.factories import PW, make_company, make_employee, make_user, sign_in
 
 from .conftest import PDF_DATA_URL
@@ -40,8 +40,8 @@ def grp(db):
     """Alpha and Beta in one group (Alpha's admin started it, so is group admin), Gamma outside. Beta has a
     grievance, a disciplinary case, a KYE campaign, a device waiting for approval, a deputation and a pop-up notice.
     Dual is HR at home in Alpha and an employee of Beta by membership; Gopal is a Beta employee with group_hr."""
-    from hajiri.engage import services as engage
-    from hajiri.files.service import upload
+    from empora.engage import services as engage
+    from empora.files.service import upload
     alpha = make_company('RALPHA', 'Alpha Traders')
     admin_a = make_user(alpha, roles=['admin'], employee=make_employee(alpha, name='Asha Admin'), email='admin@ralpha.test')
     beta = Company.objects.get(pk=companies.create_group_company(session(admin_a), {'code': 'RBETA', 'name_en': 'Beta Foods'})['id'])

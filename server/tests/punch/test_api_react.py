@@ -3,8 +3,8 @@ with no CSRF token. Same-origin and Origin-less writes pass, a foreign Origin is
 company's photo or employee is not found."""
 from __future__ import annotations
 
-from hajiri.core import auth
-from hajiri.core.auth import create_user
+from empora.core import auth
+from empora.core.auth import create_user
 from tests.core.fixtures import PW
 from tests.punch.api import CROSS_SITE, HOME, SELFIE, Browser, now_iso, today
 from tests.support.sql import execute
@@ -17,14 +17,14 @@ def _body(key, **extra):
 
 
 def test_clock_in_today_remote_photo_and_manual_with_the_cookie(demo, login_as):
-    from hajiri.db.models import Company
+    from empora.db.models import Company
     execute(HQ, [demo['company_id']])
     execute('UPDATE employee SET work_from_home = true WHERE id = %s', [demo['sita']])
     sita = Browser(login_as(['employee'], demo['sita']).token)
     hr = Browser(login_as(['hr']).token)
 
     # a foreign Origin is refused before anything is stored
-    evil = Browser(sita.c.cookies['hajiri_session'].value, origin='https://evil.example')
+    evil = Browser(sita.c.cookies['empora_session'].value, origin='https://evil.example')
     r = evil.post('/punch', _body('evil-00001', **HOME, selfie=SELFIE))
     assert r.status == 403 and r.body == CROSS_SITE
 
@@ -35,7 +35,7 @@ def test_clock_in_today_remote_photo_and_manual_with_the_cookie(demo, login_as):
     assert set(r.body) >= {'duplicate', 'punch', 'flags', 'location', 'day', 'remote', 'photoId', 'message'}
     photo_id = r.body['photoId']
     # an Origin-less replay is the same punch
-    again = Browser(sita.c.cookies['hajiri_session'].value, origin=None).post('/punch', _body('home-00001', **HOME, selfie=SELFIE))
+    again = Browser(sita.c.cookies['empora_session'].value, origin=None).post('/punch', _body('home-00001', **HOME, selfie=SELFIE))
     assert again.status == 200 and again.body['duplicate'] is True
 
     t = sita.get('/punch/today')

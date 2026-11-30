@@ -11,9 +11,9 @@ import json
 import pytest
 from django.test import Client
 
-from hajiri.attendance.repo import latest_days
-from hajiri.attendance.service import recompute_day
-from hajiri.db.models import AuditLog, Branch, Employee, Holiday, HolidayApplicability, HolidayCalendar, RecomputeQueue
+from empora.attendance.repo import latest_days
+from empora.attendance.service import recompute_day
+from empora.db.models import AuditLog, Branch, Employee, Holiday, HolidayApplicability, HolidayCalendar, RecomputeQueue
 from tests.support.sql import execute
 from tests.web.factories import bearer
 

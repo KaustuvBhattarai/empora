@@ -8,7 +8,7 @@ import pytest
 from django.test import Client
 
 from tests.support.sql import execute, one
-from hajiri.kiosk import tokens
+from empora.kiosk import tokens
 from tests.punch.api import Res, SELFIE, post, put
 
 
@@ -103,7 +103,7 @@ def test_kiosk_key_rules_and_feature_off(demo, paired):
     assert _k('x' * 40, '/session', get=True).body['error'] == 'This tablet is no longer paired. Ask HR for a new pairing code.'
     execute("""INSERT INTO company_setting (company_id, key, value) VALUES (%s, 'features', '{"off": ["field"]}')
                ON CONFLICT (company_id, key) DO UPDATE SET value = EXCLUDED.value""", [demo['company_id']])
-    from hajiri.features.service import invalidate_features
+    from empora.features.service import invalidate_features
     invalidate_features(demo['company_id'])
     r = _k(paired['key'], '/session', get=True)
     assert r.status == 404 and r.body['error'] == 'feature off'

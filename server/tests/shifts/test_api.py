@@ -7,7 +7,7 @@ import json
 import pytest
 from django.test import Client
 
-from hajiri.db.models import Holiday, Location, Roster, Shift, ShiftAssignment
+from empora.db.models import Holiday, Location, Roster, Shift, ShiftAssignment
 from tests.web.factories import bearer
 
 
@@ -107,7 +107,7 @@ def test_calendar_roster_and_assign(api, demo, monkeypatch):
     assert hr('delete', '/roster', {'employeeId': demo['sita'], 'localDate': '2026-11-02'}).json() == {'deleted': 1}
     assert Roster.objects.filter(employee_id=demo['sita']).count() == 1
     # A start after today has no past days to recalculate (today is pinned: the real clock will pass 2027).
-    monkeypatch.setattr('hajiri.shifts.services._today', lambda: '2026-11-29')
+    monkeypatch.setattr('empora.shifts.services._today', lambda: '2026-11-29')
     r = hr('post', '/assign', {'employeeId': demo['sita'], 'shiftId': demo['shift_id'], 'from': '2027-01-01'})
     assert r.status_code == 201 and r.json() == {'ok': True, 'recalculated': 0, 'locked': 0}
     spans = sorted((a.valid.lower, a.valid.upper) for a in ShiftAssignment.objects.filter(employee_id=demo['sita']))
@@ -116,7 +116,7 @@ def test_calendar_roster_and_assign(api, demo, monkeypatch):
 
 
 def test_one_persons_calendar_shows_only_the_holidays_that_apply_to_them(api, demo):
-    from hajiri.db.models import Branch, Employee
+    from empora.db.models import Branch, Employee
     Employee.objects.filter(pk=demo['sita']).update(gender='male')
     other = Branch.objects.create(company_id=demo['company_id'], code='PKR', name_en='Pokhara')
     for day, name, scope, optional, branch in (('2026-11-02', 'Everyone', 'all', False, None),

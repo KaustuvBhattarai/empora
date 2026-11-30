@@ -11,14 +11,14 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from hajiri.db.models import AuditLog, GatewayAuditEvent
-from hajiri.devices.jobs import append_gateway_audit
-from hajiri.gateway.app import Gateway
-from hajiri.gateway.archive import (RawArchive, archive_folder, read_records, redact, safe_serial, scrub_bytes,
+from empora.db.models import AuditLog, GatewayAuditEvent
+from empora.devices.jobs import append_gateway_audit
+from empora.gateway.app import Gateway
+from empora.gateway.archive import (RawArchive, archive_folder, read_records, redact, safe_serial, scrub_bytes,
                                     serial_folders)
-from hajiri.gateway.config import load_config
-from hajiri.gateway.jsutil import iso_ms, utc_ms
-from hajiri.gateway.store import MemoryStore
+from empora.gateway.config import load_config
+from empora.gateway.jsutil import iso_ms, utc_ms
+from empora.gateway.store import MemoryStore
 
 from .conftest import SIGNER
 

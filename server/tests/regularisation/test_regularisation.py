@@ -11,9 +11,9 @@ from django.test import Client
 
 from engines.attendance import local_time_ms
 
-from hajiri.attendance.service import recompute_day
+from empora.attendance.service import recompute_day
 from tests.support.sql import execute, one, rows
-from hajiri.regularisation import services
+from empora.regularisation import services
 from tests.core.fixtures import bearer
 from tests.core.punches import insert_punch
 
@@ -22,7 +22,7 @@ URL = '/api/v1/regularisation'
 
 def nepal_today() -> date:
     # The service compares with the Nepal date (npt_today); a UTC date is a day behind between 18:15 and 24:00 UTC.
-    from hajiri.core.clock import npt_today
+    from empora.core.clock import npt_today
     return npt_today()
 
 
@@ -146,7 +146,7 @@ def qa(demo, reg, login_as):
 
 def test_today_is_the_nepal_calendar_date_not_the_utc_date(qa, monkeypatch):
     # 19:00 UTC on 13 Oct is 00:45 NPT on 14 Oct: the Nepal date must already read 14 Oct.
-    from hajiri.core import clock
+    from empora.core import clock
     monkeypatch.setattr(clock, 'now', lambda: datetime(2026, 10, 13, 19, 0, tzinfo=timezone.utc))
     assert services.npt_today() == '2026-10-14'
     assert clock.now().date().isoformat() == '2026-10-13'
@@ -158,7 +158,7 @@ def test_today_is_the_nepal_calendar_date_not_the_utc_date(qa, monkeypatch):
 
 def test_a_late_utc_evening_is_already_tomorrow_in_nepal(qa, monkeypatch):
     """The same rule at the service level with the clock frozen: the Nepal date of 19:00 UTC is not in the future."""
-    from hajiri.core import clock
+    from empora.core import clock
     real = datetime.now(timezone.utc)
     frozen = datetime(real.year, real.month, real.day, 19, 0, tzinfo=timezone.utc)
     monkeypatch.setattr(clock, 'now', lambda: frozen)
@@ -224,7 +224,7 @@ def test_a_manager_can_only_file_for_list_and_cancel_requests_of_direct_reports(
 
 def test_the_teams_today_list_shows_a_manager_only_direct_reports_and_themselves_hr_sees_everyone(demo, qa):
     """The TS test called /attendance/today; the attendance slice owns that endpoint, so its service is used."""
-    from hajiri.attendance import api
+    from empora.attendance import api
     day = days_ago(8)
 
     def ids(r):
@@ -239,8 +239,8 @@ def test_the_teams_today_list_shows_a_manager_only_direct_reports_and_themselves
 
 @pytest.mark.django_db(transaction=True)
 def test_approving_the_same_missed_punch_request_twice_never_creates_two_punches():
-    from hajiri.company_settings.demo import DEMO, seed_demo
-    from hajiri.core import auth
+    from empora.company_settings.demo import DEMO, seed_demo
+    from empora.core import auth
     seed_demo()
     execute('UPDATE employee_assignment SET manager_id = %s WHERE employee_id = %s', [DEMO['ram'], DEMO['sita']])
 

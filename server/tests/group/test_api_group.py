@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from hajiri.group import services
+from empora.group import services
 
 pytestmark = pytest.mark.django_db
 J = 'application/json'
@@ -43,7 +43,7 @@ def test_my_companies_lists_access_roles_and_hub_flags(world):
 
 
 def test_my_company_logos_are_the_circles_of_my_companies_only(world):
-    from hajiri.core.settings_store import put_setting
+    from empora.core.settings_store import put_setting
     logo, circle = 'data:image/png;base64,iVBORw0KGgo=', 'data:image/png;base64,Q0lSQ0xF'
     put_setting(world.alpha.id, 'company.profile', {'nameEn': 'Alpha', 'logoDataUrl': logo, 'logoCircleDataUrl': circle})
     # A logo without its circle shows initials; a value stored without its schema's check is never passed on.
@@ -155,7 +155,7 @@ def test_people_directory_filters_pages_and_breakdowns(world, figures):
 def test_the_dashboard_headcount_opens_exactly_its_people(world, figures):
     """People employed today (activeOn) are the dashboard's headcount, the leaver included on the days before they
     left (audit 03 §4)."""
-    from hajiri.core.clock import npt_today
+    from empora.core.clock import npt_today
     today = npt_today()
     c = world.signed_in(world.ghr)
     headcount = c.get('/api/v1/group/dashboard?refresh=1').json()['totals']['headcount']

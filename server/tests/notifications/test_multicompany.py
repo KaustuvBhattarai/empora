@@ -2,7 +2,7 @@
 member's employee record leads to their account, and the inbox can be read per company."""
 import pytest
 
-from hajiri.notifications.service import (
+from empora.notifications.service import (
     inbox, mark_all_read, notify, notify_role, unread_count, user_id_for_employee, user_ids_with_role,
 )
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
@@ -46,7 +46,7 @@ def test_the_inbox_per_company(world):
 def test_marking_read_stays_in_the_active_company(world):
     from django.test import Client
 
-    from hajiri.db.models import NotificationOutbox
+    from empora.db.models import NotificationOutbox
     from tests.core.fixtures import bearer
     a, b = str(world.alpha.id), str(world.beta.id)
     notify(company_id=a, user_id=world.dual.id, template='x', title='From Alpha', body='a')

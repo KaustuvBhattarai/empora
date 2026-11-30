@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from hajiri.hiring import services as hiring
+from empora.hiring import services as hiring
 from tests.support.sql import execute, one
 from tests.web.factories import make_employee, make_user
 

@@ -6,9 +6,9 @@ import logging
 
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.core.errors import BadRequestError
-from hajiri.core.users import admin_create_user
+from empora.core import auth
+from empora.core.errors import BadRequestError
+from empora.core.users import admin_create_user
 from tests.core.fixtures import PW, bearer
 
 import pytest

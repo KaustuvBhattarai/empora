@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from hajiri.db.models import NotificationOutbox
-from hajiri.documents import services as docs
+from empora.db.models import NotificationOutbox
+from empora.documents import services as docs
 from tests.multicompany.conftest import World, world  # noqa: F401  (the group-of-companies fixture)
 from tests.web.factories import bearer, htmx, make_employee, make_user
 
@@ -154,7 +154,7 @@ def test_policy_audiences_and_letter_numbers_are_per_company(world):
     assert [p['id'] for p in docs.list_policies(sita)] == [ids['policy']]
     # A branch of Beta is unknown in Alpha.
     _, hr_beta = world.session(world.admin_b)
-    from hajiri.db.models import Branch
+    from empora.db.models import Branch
     beta_branch = Branch.objects.create(company=world.beta, code='BKT', name_en='Bhaktapur')
     assert _status(docs.publish_policy, hr_alpha, {'title': 'X', 'fileId': upload(hr_alpha, 'company_document'),
                                                    'audience': 'branch', 'audienceIds': [str(beta_branch.id)]}) == 400
@@ -170,7 +170,7 @@ def test_policy_audiences_and_letter_numbers_are_per_company(world):
 
 
 def _status(fn, *a, **kw) -> int:
-    from hajiri.core.errors import HttpError
+    from empora.core.errors import HttpError
     try:
         fn(*a, **kw)
     except HttpError as e:
@@ -182,7 +182,7 @@ def _status(fn, *a, **kw) -> int:
 def test_ids_of_another_company_inside_a_body_are_refused(world):
     """Ids posted in a body (category, document to replace, letter request, template, policy audience, employee)
     are re-read in the active company: Beta's ids do nothing in Alpha."""
-    from hajiri.db.models import Branch, EmployeeDocument, LetterRequest, OrgUnit
+    from empora.db.models import Branch, EmployeeDocument, LetterRequest, OrgUnit
 
     ids = beta_records(world)
     _, hr = world.session(world.admin_a)                  # group admin working in Alpha

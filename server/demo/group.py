@@ -22,10 +22,10 @@ from typing import Callable
 
 from django.db import transaction
 
-from hajiri.core import companies
-from hajiri.core.audit import audit
-from hajiri.core.auth import create_user
-from hajiri.db.models import AppUser, Company, CompanyGroup, CompanyMembership, Employee, GroupMember
+from empora.core import companies
+from empora.core.audit import audit
+from empora.core.auth import create_user
+from empora.db.models import AppUser, Company, CompanyGroup, CompanyMembership, Employee, GroupMember
 
 from .context import build_context, demo_hr
 from .kit import Kit
@@ -57,7 +57,7 @@ def _active_people(company_id: str) -> int:
 def _main_company(code: str, log) -> Company:
     c = Company.objects.filter(code=code).first()
     if c is None and code == 'DEMO':
-        from hajiri.company_settings.demo import seed_demo
+        from empora.company_settings.demo import seed_demo
         seed_demo()
         log('created company DEMO (the development seed)')
         c = Company.objects.get(code=code)

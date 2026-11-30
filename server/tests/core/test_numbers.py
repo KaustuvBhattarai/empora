@@ -1,5 +1,5 @@
-"""The shared rounding helpers (hajiri.core.numbers) that pages, reports and charts use."""
-from hajiri.core.numbers import round_half_up, to_fixed, whole
+"""The shared rounding helpers (empora.core.numbers) that pages, reports and charts use."""
+from empora.core.numbers import round_half_up, to_fixed, whole
 
 
 def test_round_half_up_sends_halves_up_and_returns_whole_numbers_as_int():

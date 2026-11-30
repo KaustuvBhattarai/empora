@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from hajiri.db.models import HiringCandidate
-from hajiri.hiring import services as hiring
+from empora.db.models import HiringCandidate
+from empora.hiring import services as hiring
 
 from .world import future
 

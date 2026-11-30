@@ -1,7 +1,7 @@
 """Punch insertion helper used by the attendance and worker tests (insertPunch in the TS tests)."""
 from engines.attendance import local_date_of, local_time_ms
 
-from hajiri.attendance.repo import from_ms
+from empora.attendance.repo import from_ms
 from tests.support.sql import one
 
 DEVICE = '00000000-0000-7000-8000-000000000021'

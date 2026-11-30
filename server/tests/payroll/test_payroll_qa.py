@@ -8,7 +8,7 @@ import pytest
 
 from engines.payroll.numeric import D
 
-from hajiri.core import auth
+from empora.core import auth
 
 from tests.web.factories import make_platform_admin
 

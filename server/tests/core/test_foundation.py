@@ -13,16 +13,16 @@ from rest_framework import serializers
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 
-from hajiri.core.api import FeatureEnabled, HasModule, HasRole, IsSignedIn
-from hajiri.core.collation import collate_key, locale_compare, sort_by_name
-from hajiri.core.errors import ConflictError, NotFoundError, ValidationError
-from hajiri.core.images import square_jpeg
-from hajiri.core.mail import EmailSender, email_settings
-from hajiri.core.scoping import as_uuid, get_or_404
-from hajiri.core.settings_store import get_setting, put_setting, setting_subquery
-from hajiri.core.validation import HhmmField, IsoDateField, validate
-from hajiri.db.models import AppUser, AttendanceDay, Company, Employee, HelpdeskTicket, Manages
-from hajiri.db.models.base import IsHead
+from empora.core.api import FeatureEnabled, HasModule, HasRole, IsSignedIn
+from empora.core.collation import collate_key, locale_compare, sort_by_name
+from empora.core.errors import ConflictError, NotFoundError, ValidationError
+from empora.core.images import square_jpeg
+from empora.core.mail import EmailSender, email_settings
+from empora.core.scoping import as_uuid, get_or_404
+from empora.core.settings_store import get_setting, put_setting, setting_subquery
+from empora.core.validation import HhmmField, IsoDateField, validate
+from empora.db.models import AppUser, AttendanceDay, Company, Employee, HelpdeskTicket, Manages
+from empora.db.models.base import IsHead
 from tests.web.factories import bearer, make_company, make_employee, make_user, set_features_off, sign_in
 
 
@@ -166,7 +166,7 @@ def test_manages_and_is_head_as_orm_expressions(co):
     assert list(mine.values_list('id', flat=True)) == [report.id]
     flags = dict(Employee.objects.for_company(co.id).annotate(head=IsHead(F('id'))).values_list('id', 'head'))
     assert flags[other.id] is False
-    from hajiri.core.auth import is_manager_of
+    from empora.core.auth import is_manager_of
     assert is_manager_of(str(boss.id), str(report.id)) and not is_manager_of(str(boss.id), str(other.id))
 
 
@@ -212,7 +212,7 @@ def test_collation_orders_like_locale_compare():
 
 def test_square_jpeg():
     from PIL import Image
-    from hajiri.core.errors import BadRequestError
+    from empora.core.errors import BadRequestError
     buf = io.BytesIO()
     Image.new('RGB', (1200, 800), (200, 10, 10)).save(buf, 'PNG')
     out = Image.open(io.BytesIO(square_jpeg(buf.getvalue())))
@@ -231,7 +231,7 @@ def test_email_sender_and_smtp_url():
     assert (s['EMAIL_HOST'], s['EMAIL_PORT'], s['EMAIL_HOST_USER'], s['DEFAULT_FROM_EMAIL']) == \
         ('mail.example.com', 2525, 'u@x', 'hr@example.com')
     assert email_settings('smtps://a:b@h')['EMAIL_USE_SSL'] is True
-    assert email_settings('')['EMAIL_BACKEND'] == 'hajiri.core.mail.RedactedConsoleBackend'
+    assert email_settings('')['EMAIL_BACKEND'] == 'empora.core.mail.RedactedConsoleBackend'
     with pytest.raises(ValueError):
         email_settings('http://nope')
     with pytest.raises(Exception):

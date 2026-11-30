@@ -7,12 +7,12 @@ from datetime import timedelta
 import pytest
 from django.db import DatabaseError, transaction
 
-from hajiri.core.clock import now as clock_now
+from empora.core.clock import now as clock_now
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError
-from hajiri.documents import services as docs
-from hajiri.documents.letters import npt_today, render_body, unknown_placeholders
-from hajiri.workflow import service as wf
+from empora.core.errors import BadRequestError
+from empora.documents import services as docs
+from empora.documents.letters import npt_today, render_body, unknown_placeholders
+from empora.workflow import service as wf
 
 from .world import (add_days, build, employee_uploads, hr_verifies, outbox, signatory,
                     status, upload, welcome_template)
@@ -429,7 +429,7 @@ def test_hr_adds_and_updates_categories():
 
 
 def test_seeding_is_idempotent_and_adds_the_letter_request_flow():
-    from hajiri.documents.letters import seed_document_defaults
+    from empora.documents.letters import seed_document_defaults
     w = build()
     first = seed_document_defaults(str(w.co.id))
     again = seed_document_defaults(str(w.co.id))
@@ -439,7 +439,7 @@ def test_seeding_is_idempotent_and_adds_the_letter_request_flow():
 
 
 def test_seeder_and_daily_job_are_registered():
-    from hajiri.worker import registry
+    from empora.worker import registry
     assert 'documents' in {j.name for j in registry.daily_jobs()}
     assert 'documents' in {s.name for s in registry.seeders()}
     assert wf.handler_for('letter_request') is docs.apply_letter_request_decision

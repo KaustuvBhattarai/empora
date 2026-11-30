@@ -7,10 +7,10 @@ from django.test import Client
 
 from engines.attendance import DEFAULT_POLICY, ComputeDayInput, DayContext, compute_day
 
-from hajiri.attendance.service import recompute_day
-from hajiri.attendance.weekly_off import NOT_ROSTERED, is_weekly_off, weekly_offs
-from hajiri.db.models import Employee, OtSlip, Roster, ShiftAssignment
-from hajiri.leave.service import get_employee_lite, working_days_between
+from empora.attendance.service import recompute_day
+from empora.attendance.weekly_off import NOT_ROSTERED, is_weekly_off, weekly_offs
+from empora.db.models import Employee, OtSlip, Roster, ShiftAssignment
+from empora.leave.service import get_employee_lite, working_days_between
 from tests.core.punches import insert_punch
 
 SATURDAY, TUESDAY, MONDAY = '2026-09-19', '2026-09-15', '2026-09-14'

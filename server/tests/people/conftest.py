@@ -8,8 +8,8 @@ from datetime import date, timedelta
 
 import pytest
 
-from hajiri.core.auth import AuthUser
-from hajiri.core.clock import npt_today
+from empora.core.auth import AuthUser
+from empora.core.clock import npt_today
 from tests.support.sql import execute, one
 from tests.support.images import png_bytes
 from tests.web.factories import make_company, make_employee, make_user, set_safeguards
@@ -26,14 +26,14 @@ def add_days(d, n: int):
 
 def switch_off(company, *keys: str) -> None:
     """Switch modules off for a company (the features setting), clearing the 30-second cache."""
-    from hajiri.core.settings_store import put_setting
-    from hajiri.features.service import invalidate_features
+    from empora.core.settings_store import put_setting
+    from empora.features.service import invalidate_features
     put_setting(str(getattr(company, 'id', company)), 'features', {'off': list(keys)})
     invalidate_features()
 
 
 def upload(user: AuthUser, purpose: str, data_url: str, filename: str = 'f') -> str:
-    from hajiri.files.service import upload as up
+    from empora.files.service import upload as up
     return up(user, {'purpose': purpose, 'filename': filename, 'dataUrl': data_url})['id']
 
 
@@ -54,7 +54,7 @@ class World:
 
 
 def build_world(join_days_ago: int | None = None) -> World:
-    from hajiri.company_settings.seed import seed_defaults
+    from empora.company_settings.seed import seed_defaults
     co = make_company('DEMO', 'Demo Pvt. Ltd.')
     seed_defaults(str(co.id))   # setup-db.ts seedDefaults: approval chains (profile change -> HR, resignation -> manager, HR)
     # The four-eyes switches are seeded on since SEC-A-03/A-04; these suites act as one HR user from end to end, so
@@ -82,7 +82,7 @@ class Api:
     def __init__(self, user: AuthUser):
         from django.test import Client
 
-        from hajiri.core import auth
+        from empora.core import auth
         from tests.web.factories import PW, bearer
         self.client = Client()
         self.headers = bearer(auth.login(user.email, PW).token)

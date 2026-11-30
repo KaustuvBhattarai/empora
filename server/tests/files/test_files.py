@@ -6,11 +6,11 @@ from datetime import timedelta
 import pytest
 from django.test import Client
 
-from hajiri.core.clock import now as _now
+from empora.core.clock import now as _now
 from tests.support.sql import execute, one
-from hajiri.core.errors import BadRequestError, ForbiddenError, NotFoundError, TooManyRequestsError
-from hajiri.files import service
-from hajiri.files.store import attach_file, clean_filename, parse_upload, purge_unattached_files, read_file
+from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError, TooManyRequestsError
+from empora.files import service
+from empora.files.store import attach_file, clean_filename, parse_upload, purge_unattached_files, read_file
 from tests.core.fixtures import bearer
 from tests.support.images import png_bytes
 

@@ -6,9 +6,9 @@ import base64
 
 import pytest
 
-from hajiri.core.errors import ConflictError, ForbiddenError
-from hajiri.payroll import compliance, services, tax_savings
-from hajiri.payroll.seeds import seed_payroll_defaults
+from empora.core.errors import ConflictError, ForbiddenError
+from empora.payroll import compliance, services, tax_savings
+from empora.payroll.seeds import seed_payroll_defaults
 
 from .helpers import attendance_for, execute, get, master_data, one, post, rows
 
@@ -97,7 +97,7 @@ def test_run_guards_and_outputs(s):
 
 
 def test_tax_savings_requests_go_through_the_approval_workflow(s):
-    from hajiri.files.service import upload
+    from empora.files.service import upload
     demo, sita = s['demo'], s['sita']
     fy = tax_savings.current_fiscal_year_start()
     assert post(sita.token, '/tax-savings', {'fiscalYearStart': fy + 2}).body['error'] == \
@@ -124,7 +124,7 @@ def test_tax_savings_requests_go_through_the_approval_workflow(s):
     # Someone else's estimate is HR's only.
     assert post(s['colleague'].token, '/tax-savings/estimate', {'employeeId': demo['sita']}).status == 403
     # HR approves from the approvals inbox: the workflow handler writes the verified declaration and tells Sita.
-    from hajiri.workflow.service import decide, get_instance, summarise
+    from empora.workflow.service import decide, get_instance, summarise
     inst = one('SELECT workflow_instance_id FROM tax_declaration_request WHERE id = %s', [second.body['request']['id']])['workflow_instance_id']
     card = summarise(get_instance(str(inst)))
     assert card['lifePremium'] == '35000.00' and card['fiscalYearStart'] == fy and card['current'] is None
@@ -207,6 +207,6 @@ def test_rule_source_must_be_a_web_link(demo, login_as):
 def test_every_statutory_rule_names_a_source_a_person_can_read():
     """The Rules page links a source that is a web address and shows any other source as text, so it must never be an
     internal note."""
-    from hajiri.payroll.seeds import RULES
+    from empora.payroll.seeds import RULES
     for r in RULES:
         assert r['source'].startswith('https://') or ('plan.md' not in r['source'] and '§' not in r['source']), r['key']

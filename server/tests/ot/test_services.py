@@ -1,14 +1,14 @@
-"""Service-level rules of hajiri.ot.services beyond the TS test cases: messages, scoping, audit and notifications."""
+"""Service-level rules of empora.ot.services beyond the TS test cases: messages, scoping, audit and notifications."""
 from __future__ import annotations
 
 import pytest
 
-from hajiri.core.bsdate import bs_label
-from hajiri.db.models import (AttendanceDay, AuditLog, CompanySetting, Employee, LeaveLedger, NotificationOutbox,
+from empora.core.bsdate import bs_label
+from empora.db.models import (AttendanceDay, AuditLog, CompanySetting, Employee, LeaveLedger, NotificationOutbox,
                               OtRequest, OtSlip, WorkflowInstance)
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
-from hajiri.ot import services
-from hajiri.workflow import service as wf
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
+from empora.ot import services
+from empora.workflow import service as wf
 from tests.web.factories import make_company, make_employee, make_user
 
 from .helpers import days_ago, slip

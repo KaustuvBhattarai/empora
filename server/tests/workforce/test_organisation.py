@@ -7,10 +7,10 @@ from uuid import UUID
 
 import pytest
 
-from hajiri.core.clock import npt_today
-from hajiri.db.models import AuditLog, CostCentre, EmployeeAssignment, OrgUnit, PayrollPeriod
-from hajiri.people.career import split_assignment
-from hajiri.workforce.placement import placements
+from empora.core.clock import npt_today
+from empora.db.models import AuditLog, CostCentre, EmployeeAssignment, OrgUnit, PayrollPeriod
+from empora.people.career import split_assignment
+from empora.workforce.placement import placements
 from tests.web.factories import make_company, make_employee, signed_in_client
 
 pytestmark = pytest.mark.django_db

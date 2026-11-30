@@ -1,10 +1,10 @@
 """The employee master (apps/api/src/modules/employees/routes.ts) at service level."""
 import pytest
 
-from hajiri.core.clock import npt_today
+from empora.core.clock import npt_today
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
-from hajiri.employees import service as emp
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
+from empora.employees import service as emp
 from tests.people.conftest import build_world
 from tests.web.factories import make_user
 
@@ -127,7 +127,7 @@ def test_a_save_that_changes_nothing_writes_nothing_and_fields_can_be_cleared(wo
 
 
 def test_probation_ends_at_most_six_months_after_joining(world):
-    """Labour Act 2074 Sec 13 (hajiri.people.labour): checked on create and when either date changes, so a probation end
+    """Labour Act 2074 Sec 13 (empora.people.labour): checked on create and when either date changes, so a probation end
     recorded before the rule never blocks other edits."""
     w = world
     with pytest.raises(ValidationError) as e:
@@ -162,7 +162,7 @@ def test_the_employee_page_names_the_current_branch_department_and_manager(world
 
 def test_a_career_event_that_changes_nothing_adds_no_history_period_and_a_change_keeps_probation_end(world):
     """Audit 04 §13 A1, through the career path the placement fields now take."""
-    from hajiri.people import service as ppl
+    from empora.people import service as ppl
     from tests.support.sql import execute
     w = world
     execute("UPDATE employee_assignment SET probation_end = '2025-07-01' WHERE employee_id = %s", [w.peer_id])

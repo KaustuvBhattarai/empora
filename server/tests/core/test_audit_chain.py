@@ -13,14 +13,14 @@ from decimal import Decimal
 import pytest
 from django.db import DatabaseError, connections, transaction
 
-from hajiri.core import audit_chain as chain
-from hajiri.core.audit import audit
-from hajiri.db.models import AuditChainCheckpoint, AuditLog, NotificationOutbox, SecurityAlert
+from empora.core import audit_chain as chain
+from empora.core.audit import audit
+from empora.db.models import AuditChainCheckpoint, AuditLog, NotificationOutbox, SecurityAlert
 from tests.core.fixtures import demo, login_as  # noqa: F401
 from tests.support.migrations import migration_module
 from tests.support.sql import execute, one, rows
 
-RUNTIME_ROLE_RUN = bool(os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL'))
+RUNTIME_ROLE_RUN = bool(os.environ.get('EMPORA_TEST_FLUSH_DATABASE_URL'))
 superuser_only = pytest.mark.skipif(RUNTIME_ROLE_RUN, reason='tampers with the log as a database superuser')
 CUTOVER = migration_module('audit_integrity').CUTOVER
 NOW = datetime(2026, 11, 15, 6, 0, tzinfo=timezone.utc)
@@ -31,7 +31,7 @@ def cut_over() -> None:
     runtime role may not write checkpoints, so in its run the owner records the cut-over, as the migration does, over the
     owner's connection (test infrastructure, as for the flush). That connection sees only committed rows: the test's own
     rows then count as written after the cut-over, which they are (each carries its MAC)."""
-    owner_url = os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL')
+    owner_url = os.environ.get('EMPORA_TEST_FLUSH_DATABASE_URL')
     if not owner_url:
         execute(CUTOVER)
         return
@@ -159,7 +159,7 @@ def test_truncate_is_refused_on_the_audit_and_punch_tables_and_new_partitions(db
             execute(f'TRUNCATE {table}')
     if not RUNTIME_ROLE_RUN:            # the owner (here a superuser) may, deliberately, for one transaction
         with transaction.atomic():
-            execute("SELECT set_config('hajiri.maintenance_truncate', 'on', true)")
+            execute("SELECT set_config('empora.maintenance_truncate', 'on', true)")
             execute(f'TRUNCATE {name}')
 
 
@@ -213,9 +213,9 @@ def test_the_nightly_job_verifies_anchors_and_reports_privilege_drift(db, tmp_pa
 
 
 def test_check_deploy_asks_for_an_anchor(settings):
-    from hajiri.core.checks import audit_anchor
+    from empora.core.checks import audit_anchor
     settings.AUDIT_ANCHOR_FILE, settings.AUDIT_ANCHOR_EMAILS = '', []
-    assert [w.id for w in audit_anchor(None)] == ['hajiri.W014']
+    assert [w.id for w in audit_anchor(None)] == ['empora.W014']
     settings.AUDIT_ANCHOR_EMAILS = ['admins']
     assert audit_anchor(None) == []
 

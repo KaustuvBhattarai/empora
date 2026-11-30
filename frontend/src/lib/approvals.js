@@ -4,7 +4,7 @@
  */
 
 /**
- * HR's high-impact actions that wait for a second HR user (hajiri/people/change_requests.py HR_ACTION_TYPES): one
+ * HR's high-impact actions that wait for a second HR user (empora/people/change_requests.py HR_ACTION_TYPES): one
  * request type per kind, so each can have its own approval chain. The inbox words them like a profile change.
  */
 export const HR_ACTION_LABEL = {
@@ -24,7 +24,7 @@ export const HR_ACTION_LABEL = {
 };
 export const isHrAction = (objectType) => Object.prototype.hasOwnProperty.call(HR_ACTION_LABEL, objectType);
 
-/** The most requests one bulk-approve call accepts (hajiri/workflow/serializers.py BulkApproveIn.ids). */
+/** The most requests one bulk-approve call accepts (empora/workflow/serializers.py BulkApproveIn.ids). */
 export const BULK_LIMIT = 200;
 
 /**

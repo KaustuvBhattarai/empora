@@ -8,8 +8,8 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from engines.bs_calendar import ad_to_bs, bs_month_bounds
-from hajiri.core.clock import npt_today
-from hajiri.db.models import (
+from empora.core.clock import npt_today
+from empora.db.models import (
     AttendanceDay, FieldVisit, Kiosk, KioskCredential, LeaveLedger, LeaveType, Location, LocationAssignment, Roster, Shift,
     ShiftAssignment, WorkBreak,
 )
@@ -57,8 +57,8 @@ def _count(client, url: str) -> int:
 
 @pytest.fixture
 def setup(acme, client):
-    from hajiri.attendance_tools.services import EXTRAS_KEY, default_extras
-    from hajiri.core.settings_store import put_setting
+    from empora.attendance_tools.services import EXTRAS_KEY, default_extras
+    from empora.core.settings_store import put_setting
     boss = make_employee(acme, name='Boss')
     shift = Shift.objects.create(company=acme, code='GEN', name_en='General', start_time='10:00', end_time='18:00')
     lt = LeaveType.objects.create(company=acme, code='AL', name_en='Annual', paid=True)

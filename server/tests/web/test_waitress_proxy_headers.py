@@ -10,7 +10,7 @@ import pytest
 from waitress.adjustments import Adjustments
 from waitress.server import create_server
 
-from hajiri.core.net import WAITRESS_PROXY_ARGS, WAITRESS_PROXY_OPTIONS
+from empora.core.net import WAITRESS_PROXY_ARGS, WAITRESS_PROXY_OPTIONS
 
 ROOT = Path(__file__).resolve().parents[3]
 LAUNCHERS = [ROOT / 'infra' / 'docker' / 'entrypoint.sh', ROOT / 'scripts' / 'lib.sh']
@@ -61,7 +61,7 @@ def through_waitress(**options) -> str:
         t.join(5)
 
 
-def test_with_hajiris_options_the_proxy_headers_reach_the_app():
+def test_with_emporas_options_the_proxy_headers_reach_the_app():
     assert through_waitress(**WAITRESS_PROXY_OPTIONS) == '203.0.113.7|https'
 
 

@@ -1,10 +1,10 @@
-"""The shared limiter (hajiri.core.ratelimit) behind sign-in, careers and kiosk PIN limits (Phase 2 WP4)."""
+"""The shared limiter (empora.core.ratelimit) behind sign-in, careers and kiosk PIN limits (Phase 2 WP4)."""
 from datetime import timedelta
 
 import pytest
 
-from hajiri.core import ratelimit as rl
-from hajiri.db.models import RateLimitEvent
+from empora.core import ratelimit as rl
+from empora.db.models import RateLimitEvent
 from tests.support.sql import execute, one
 
 pytestmark = pytest.mark.django_db
@@ -28,7 +28,7 @@ def test_buckets_are_keyed_hashes_and_counts_slide():
 
 
 def test_clear_by_bucket_or_subject_and_the_daily_purge():
-    from hajiri.worker.registry import daily_jobs
+    from empora.worker.registry import daily_jobs
     rl.hit(rl.Scope.KIOSK_PIN, 'a', subject='emp-1')
     rl.hit(rl.Scope.KIOSK_PIN, 'b', subject='emp-1')
     rl.hit(rl.Scope.KIOSK_PIN, 'c', subject='emp-2')

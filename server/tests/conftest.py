@@ -2,7 +2,7 @@ import base64
 
 import pytest
 
-from hajiri.core import crypto
+from empora.core import crypto
 
 
 @pytest.fixture(autouse=True)
@@ -40,22 +40,22 @@ def _browser_fetch_metadata():
 
 @pytest.fixture
 def company(db):
-    from hajiri.db.models import Company
+    from empora.db.models import Company
     return Company.objects.create(code='ACME', name_en='Acme Pvt. Ltd.')
 
 
 @pytest.fixture(autouse=True, scope='session')
 def _test_flush():
     """TransactionTestCase tests empty every table with TRUNCATE afterwards. The audit and punch tables refuse TRUNCATE
-    (SEC-B-08) unless hajiri.maintenance_truncate is on for the transaction, which only a role allowed to TRUNCATE can
+    (SEC-B-08) unless empora.maintenance_truncate is on for the transaction, which only a role allowed to TRUNCATE can
     use, so the flush turns it on. In the run as the least-privileged runtime role (SEC-B-13; DATABASE_ROLES.md,
     "Proving it") that role may not TRUNCATE at all, so the flush goes over the owner's connection,
-    HAJIRI_TEST_FLUSH_DATABASE_URL, instead: test infrastructure only, the role gets no right."""
+    EMPORA_TEST_FLUSH_DATABASE_URL, instead: test infrastructure only, the role gets no right."""
     import os
 
     from django.db.backends.postgresql.operations import DatabaseOperations
-    url = os.environ.get('HAJIRI_TEST_FLUSH_DATABASE_URL')
-    allow = "SELECT set_config('hajiri.maintenance_truncate', 'on', true)"
+    url = os.environ.get('EMPORA_TEST_FLUSH_DATABASE_URL')
+    allow = "SELECT set_config('empora.maintenance_truncate', 'on', true)"
     original = DatabaseOperations.execute_sql_flush
 
     def execute_sql_flush(self, sql_list):

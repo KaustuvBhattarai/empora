@@ -11,10 +11,10 @@ from datetime import date, timedelta
 
 import pytest
 
-from hajiri.core.clock import npt_today
+from empora.core.clock import npt_today
 from tests.support.sql import execute
-from hajiri.expenses import services as ex
-from hajiri.expenses.seeds import seed_expense_defaults
+from empora.expenses import services as ex
+from empora.expenses.seeds import seed_expense_defaults
 from tests.web.factories import make_company, make_employee, make_user, sign_in
 
 
@@ -34,7 +34,7 @@ def days_ahead(n: int) -> str:
 
 
 def upload(user, purpose: str = 'expense_receipt') -> str:
-    from hajiri.files.service import upload as up
+    from empora.files.service import upload as up
     return up(user, {'purpose': purpose, 'filename': 'bill.pdf', 'dataUrl': PDF})['id']
 
 

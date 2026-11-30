@@ -5,7 +5,7 @@ import json
 
 from django.test import Client
 
-from hajiri.files.store import attach_file
+from empora.files.store import attach_file
 from tests.core.fixtures import bearer
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 from tests.support.sql import one

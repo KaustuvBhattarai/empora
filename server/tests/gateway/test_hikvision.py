@@ -3,8 +3,8 @@ import json
 
 import pytest
 
-from hajiri.gateway.hikvision import parse_hik_event, parse_iso_with_offset, parse_multipart
-from hajiri.gateway.store import MemoryStore
+from empora.gateway.hikvision import parse_hik_event, parse_iso_with_offset, parse_multipart
+from empora.gateway.store import MemoryStore
 
 
 @pytest.fixture
@@ -95,7 +95,7 @@ class TestHikvisionListeningHost:
 
 
 def test_integral_float_event_codes_behave_like_js_numbers():
-    from hajiri.gateway.hikvision import parse_hik_event
+    from empora.gateway.hikvision import parse_hik_event
     ev = parse_hik_event({'dateTime': '2026-09-21T10:17:03+05:45', 'eventType': 'AccessControllerEvent',
                           'AccessControllerEvent': {'majorEventType': 5.0, 'subEventType': 75.0, 'employeeNoString': '1'}})
     assert (ev.kind, ev.verify_mode, ev.major, ev.minor) == ('attendance', 'face', 5, 75)

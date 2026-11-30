@@ -1,5 +1,5 @@
 /*
- * Words for the parts of an approval chain, as the server words them (hajiri/workflow/flows.py step_label), so the
+ * Words for the parts of an approval chain, as the server words them (empora/workflow/flows.py step_label), so the
  * Details dialog says "Line manager, then HR" rather than the stored codes. No React here, so it is tested in Node.
  */
 import { humanize } from '../../lib/approvals';

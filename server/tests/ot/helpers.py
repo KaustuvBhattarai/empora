@@ -7,8 +7,8 @@ from datetime import timedelta
 
 from django.test import Client
 
-from hajiri.core.clock import npt_today
-from hajiri.db.models import LeaveType, OtSlip
+from empora.core.clock import npt_today
+from empora.db.models import LeaveType, OtSlip
 
 
 class Api:
@@ -56,7 +56,7 @@ def sub_type(company_id: str) -> str:
 
 def browser(token: str) -> Client:
     """A browser-like client signed in with the session cookie."""
-    from hajiri.core.auth import SESSION_COOKIE
+    from empora.core.auth import SESSION_COOKIE
     c = Client()
     c.cookies[SESSION_COOKIE] = token
     return c

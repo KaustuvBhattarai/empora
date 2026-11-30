@@ -6,9 +6,9 @@ import pytest
 
 from tests.support.labour import seed_labour_rules
 from tests.support.sql import one, rows
-from hajiri.core.errors import HttpError
-from hajiri.hiring import services as hiring
-from hajiri.workflow import service as workflow
+from empora.core.errors import HttpError
+from empora.hiring import services as hiring
+from empora.workflow import service as workflow
 
 from .world import World, future, status
 
@@ -190,8 +190,8 @@ def test_offer_rejected_by_approver_and_drafter_cannot_approve():
     jid = _job(w)
     app = _candidate(w, jid)
     offer = hiring.create_offer(w.hr, app, {'designation': 'Designer', 'salary': '50000', 'joinDate': future(20)})
-    from hajiri.core.errors import ForbiddenError
-    from hajiri.workflow.service import DecisionContext, handler_for
+    from empora.core.errors import ForbiddenError
+    from empora.workflow.service import DecisionContext, handler_for
     with pytest.raises(ForbiddenError) as e:
         handler_for('job_offer')(offer, 'approved', DecisionContext(w.hr.id, None))
     assert e.value.message == 'you drafted this offer; someone else must approve it'

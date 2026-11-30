@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 from django.test import Client
 
-from hajiri.db.models import Branch, OrgUnit
-from hajiri.engage import services
+from empora.db.models import Branch, OrgUnit
+from empora.engage import services
 from tests.web.factories import make_company, make_employee, make_user, sign_in
 from tests.web.fixtures import *  # noqa: F401,F403
 

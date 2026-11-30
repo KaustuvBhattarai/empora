@@ -5,8 +5,8 @@ sheet carries the employer registration number, and the payslip settings that di
 """
 from __future__ import annotations
 
-from hajiri.company_settings.service import parse_setting
-from hajiri.core.settings_store import get_setting, put_setting
+from empora.company_settings.service import parse_setting
+from empora.core.settings_store import get_setting, put_setting
 
 from .helpers import attendance_for, get, one, patch, post
 from .test_payroll_exceptions import P5, computed, period, slip, w  # noqa: F401  (w is the fixture)

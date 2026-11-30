@@ -8,9 +8,9 @@ import logging
 
 import pytest
 
-from hajiri.core.mail import RedactedConsoleBackend, mask_recipient
-from hajiri.employees import service as emp
-from hajiri.notifications.service import LogSender, OutboxRow
+from empora.core.mail import RedactedConsoleBackend, mask_recipient
+from empora.employees import service as emp
+from empora.notifications.service import LogSender, OutboxRow
 from tests.people.conftest import build_world
 from tests.support.sql import rows
 

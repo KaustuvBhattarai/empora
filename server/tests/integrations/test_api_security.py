@@ -7,8 +7,8 @@ import time
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.core.totp import totp_at
+from empora.core import auth
+from empora.core.totp import totp_at
 from tests.core.fixtures import PW, bearer
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 from tests.support.sql import execute, one, rows

@@ -12,7 +12,7 @@ import re
 import pytest
 from django.test import Client
 
-from hajiri.core.auth import SESSION_COOKIE
+from empora.core.auth import SESSION_COOKIE
 from tests.support.sql import execute
 
 L = '/api/v1/leave'

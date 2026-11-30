@@ -215,9 +215,9 @@ export default function HomePage() {
     // Kept for this tab only (sessionStorage), so it does not stay behind on a shared computer.
     let key = crypto.randomUUID();
     try {
-      const saved = JSON.parse(sessionStorage.getItem('hajiri.punchKey') ?? 'null');
+      const saved = JSON.parse(sessionStorage.getItem('empora.punchKey') ?? 'null');
       if (saved && saved.direction === direction) key = saved.key;
-      sessionStorage.setItem('hajiri.punchKey', JSON.stringify({ key, direction }));
+      sessionStorage.setItem('empora.punchKey', JSON.stringify({ key, direction }));
     } catch {
       /* storage unavailable: the key still covers this attempt */
     }
@@ -232,7 +232,7 @@ export default function HomePage() {
         ...(why ? { reason: why } : {}),
         ...(photo ? { selfie: photo } : {}),
       });
-      sessionStorage.removeItem('hajiri.punchKey');
+      sessionStorage.removeItem('empora.punchKey');
       if (res.duplicate)
         toast.info(`Already recorded: ${directionLabel(res.punch.direction).toLowerCase()} at ${fmtTime(res.punch.punched_at)}.`);
       else toast.ok(res.message ?? `${directionLabel(direction)} at ${fmtTime(res.punch.punched_at)}.`);
@@ -244,7 +244,7 @@ export default function HomePage() {
       await Promise.all([today.reload(), me.reload(), monthDays.reload()]);
     } catch (e) {
       if (isOfflineError(e)) {
-        sessionStorage.removeItem('hajiri.punchKey');
+        sessionStorage.removeItem('empora.punchKey');
         saveOffline();
         return;
       }

@@ -2,7 +2,7 @@
 group admin working in Alpha and for an outside company's admin, until the group admin switches to Beta."""
 import pytest
 
-from hajiri.db.models import DisciplinaryCase, Grievance, KyeCampaign, RegisteredDevice
+from empora.db.models import DisciplinaryCase, Grievance, KyeCampaign, RegisteredDevice
 
 from .test_isolation import NOWHERE, client_in, grp  # noqa: F401  (grp is the fixture)
 

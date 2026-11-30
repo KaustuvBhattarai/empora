@@ -1,21 +1,21 @@
 """Sign-in accounts for the browser tests, on a database filled by `manage.py seed_demo_group`.
 
-    DATABASE_URL=postgres://localhost:5433/hajiri_e2e .venv/bin/python manage.py shell < tests/e2e/seed_users.py > users.json
+    DATABASE_URL=postgres://localhost:5433/empora_e2e .venv/bin/python manage.py shell < tests/e2e/seed_users.py > users.json
 
 Never run it against the live database: it resets passwords. Per company (DEMO and its sister DEMOSYS) it gives one
 account to every company role (admin, hr, payroll_admin, attendance_admin, recruiter, executive; a manager with
 direct reports and one of their reports), plus a group admin, a group HR and a group executive, and the demo person
 who works in both companies. Every account gets the same password. The JSON on stdout (after the E2EJSON marker
-line) is what tests/e2e/test_browser.py reads from HAJIRI_E2E_USERS.
+line) is what tests/e2e/test_browser.py reads from EMPORA_E2E_USERS.
 """
 import datetime
 import json
 
-from hajiri.core.auth import create_user
-from hajiri.core.users import reset_password
-from hajiri.db.models import AppUser, Company, CompanyMembership, Employee, EmployeeAssignment, GroupMember
+from empora.core.auth import create_user
+from empora.core.users import reset_password
+from empora.db.models import AppUser, Company, CompanyMembership, Employee, EmployeeAssignment, GroupMember
 
-PW = 'E2e-Hajiri-Pass-2026!'
+PW = 'E2e-Empora-Pass-2026!'
 ROLES = ['admin', 'hr', 'payroll_admin', 'attendance_admin', 'recruiter', 'executive']
 TWO_COMPANY = 'rajesh@corevalley.test'  # demo.group SHARED: one sign-in, an employee record in each company
 

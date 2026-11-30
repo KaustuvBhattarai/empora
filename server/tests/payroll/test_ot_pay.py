@@ -8,9 +8,9 @@ from __future__ import annotations
 import json
 from datetime import date
 
-from hajiri.core.settings_store import get_setting, put_setting
-from hajiri.db.models import RuleVersion
-from hajiri.payroll.services import approve_rule_version
+from empora.core.settings_store import get_setting, put_setting
+from empora.db.models import RuleVersion
+from empora.payroll.services import approve_rule_version
 
 from .helpers import attendance_for, execute, line, one, post
 from .test_payroll_exceptions import P5, computed, period, slip, w  # noqa: F401  (w is the fixture)

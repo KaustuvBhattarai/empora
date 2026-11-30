@@ -1,6 +1,6 @@
 import { del, download, get, patch, post } from './client';
 
-/** Contractor payments (server/hajiri/contractors): bills, agreed rates and the overview. The directory itself is the
+/** Contractor payments (server/empora/contractors): bills, agreed rates and the overview. The directory itself is the
  * shared one in api/workforce (`workforce.contractors`). */
 const csv = (q) => new URLSearchParams({ ...q, format: 'csv' });
 

@@ -6,15 +6,15 @@ from datetime import datetime, timezone
 import pytest
 from django.db import DatabaseError, connection, transaction
 
-from hajiri.attendance import api, repo
-from hajiri.attendance.service import (
+from empora.attendance import api, repo
+from empora.attendance.service import (
     dates_for_punch, enqueue_recompute, is_attendance_locked, list_days, lock_attendance, recompute_day, recompute_for_punch,
     recompute_queued_for,
 )
-from hajiri.core import auth
-from hajiri.core.clock import npt_today
+from empora.core import auth
+from empora.core.clock import npt_today
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import ForbiddenError, NotFoundError, ValidationError
+from empora.core.errors import ForbiddenError, NotFoundError, ValidationError
 from tests.core.fixtures import PW
 from tests.core.punches import insert_punch
 
@@ -87,7 +87,7 @@ def test_worked_example_a_from_stored_punches_stores_one_version(demo, hr):
 
 @pytest.mark.django_db(transaction=True)
 def test_concurrent_recomputes_never_collide_on_the_version_number():
-    from hajiri.company_settings.demo import DEMO, seed_demo
+    from empora.company_settings.demo import DEMO, seed_demo
     seed_demo()
     insert_punch(DEMO['ram'], '2026-09-15', '10:00', '2')
     insert_punch(DEMO['ram'], '2026-09-15', '18:00', '2')
@@ -244,7 +244,7 @@ def test_recompute_range_queues_pairs_above_the_inline_limit_and_rejects_empty_r
     r = api.recompute_range(hr, {'employeeIds': [demo['sita'], demo['ram']], 'from': '2026-09-01', 'to': '2026-10-02'})
     assert r == {'queued': 64, 'recomputed': 0}
     assert one('SELECT count(*)::int AS n FROM recompute_queue')['n'] == 64
-    from hajiri.core.errors import BadRequestError
+    from empora.core.errors import BadRequestError
     with pytest.raises(BadRequestError, match='range must be 1 to 62 days'):
         api.recompute_range(hr, {'employeeIds': [demo['sita']], 'from': '2026-09-03', 'to': '2026-09-01'})
     small = api.recompute_range(hr, {'employeeIds': [demo['sita']], 'from': '2026-09-01', 'to': '2026-09-03'})

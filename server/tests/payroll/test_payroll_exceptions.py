@@ -19,7 +19,7 @@ from django.test import Client
 
 from engines.payroll.numeric import D
 
-from hajiri.payroll.settlement import debit_encashment
+from empora.payroll.settlement import debit_encashment
 
 from .helpers import attendance_for, delete, execute, get, line, master_data, one, patch, post, rows, set_policy
 

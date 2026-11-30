@@ -6,7 +6,7 @@ import json
 
 from django.test import Client
 
-from hajiri.db.models import AppUser, CompanyMembership, Employee
+from empora.db.models import AppUser, CompanyMembership, Employee
 from tests.core.fixtures import PW, bearer
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 from tests.support.sql import one

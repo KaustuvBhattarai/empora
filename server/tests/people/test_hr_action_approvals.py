@@ -8,13 +8,13 @@ give it its own chain, and the HR user who raised a request never decides it, is
 """
 import pytest
 
-from hajiri.core.clock import npt_today
-from hajiri.core.errors import ConflictError, ForbiddenError
-from hajiri.db.models import CareerEvent, DisciplinaryCase, EmployeeConfirmation, EmployeeExit, LifecycleCase, ProfileChangeRequest
-from hajiri.lifecycle import api as lc
-from hajiri.people import service as ppl
-from hajiri.relations import services as rel
-from hajiri.workflow import service as wf
+from empora.core.clock import npt_today
+from empora.core.errors import ConflictError, ForbiddenError
+from empora.db.models import CareerEvent, DisciplinaryCase, EmployeeConfirmation, EmployeeExit, LifecycleCase, ProfileChangeRequest
+from empora.lifecycle import api as lc
+from empora.people import service as ppl
+from empora.relations import services as rel
+from empora.workflow import service as wf
 from tests.support.sql import execute, one, rows
 from tests.web.factories import make_employee, make_user, set_safeguards
 
@@ -82,7 +82,7 @@ def test_the_handler_checks_the_same_rules_again_where_the_change_is_applied(wor
     """Defence in depth, as attendance_tools.second_approval does: even called directly, the decision handler applies
     nothing for the maker, someone who is not HR, or the person the change is about."""
     from types import SimpleNamespace
-    from hajiri.people import change_requests as cr
+    from empora.people import change_requests as cr
     w = world
     officer = make_employee(w.company, code='E090', name='HR Officer', branch=w.branch_id)
     officer_account = make_user(w.company, roles=['hr'], employee=officer)

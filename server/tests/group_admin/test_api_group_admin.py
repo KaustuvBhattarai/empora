@@ -7,8 +7,8 @@ import json
 
 import pytest
 
-from hajiri.company_settings.seed import seed_defaults
-from hajiri.db.models import Branch
+from empora.company_settings.seed import seed_defaults
+from empora.db.models import Branch
 from tests.web.factories import make_company, make_employee, make_user
 
 from .conftest import client_in
@@ -51,7 +51,7 @@ def test_companies_list_get_patch_and_validation(world):
 def test_attachable_and_attach(world):
     # Asha also administers a standalone company: only that one can be attached.
     delta = make_company('DELTA', 'Delta Standalone')
-    from hajiri.db.models import CompanyMembership
+    from empora.db.models import CompanyMembership
     CompanyMembership.objects.create(user_id=world.admin_a.id, company=delta, roles=['admin'])
     c = world.signed_in(world.admin_a)
     items = c.get('/api/v1/group/companies/attachable').json()['items']

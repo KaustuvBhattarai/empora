@@ -20,10 +20,10 @@ import pytest
 from django.core import mail as outbox
 from django.test import Client
 
-from hajiri.core import auth, mail, recovery
-from hajiri.core.crypto import sha256_hex
-from hajiri.core.totp import totp_at
-from hajiri.integrations import recovery_api
+from empora.core import auth, mail, recovery
+from empora.core.crypto import sha256_hex
+from empora.core.totp import totp_at
+from empora.integrations import recovery_api
 from tests.core.fixtures import PW, bearer
 from tests.support.sql import execute, one, rows
 from tests.web.factories import audit_actions, sign_in
@@ -438,7 +438,7 @@ def test_a_reset_ends_sessions_opened_with_the_employee_code_and_leaves_the_sign
 
 
 def test_the_last_administrator_who_can_sign_in_is_never_reset(company, monkeypatch):
-    from hajiri.core import users
+    from empora.core import users
     admin = browser(person(company, 'boss@test.local', ['admin']))
     other = person(company, 'deputy@test.local', ['admin'])
     monkeypatch.setattr(users, 'admins_who_could_sign_in', lambda company_id, exclude_user=None: 0)

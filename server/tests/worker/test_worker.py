@@ -4,13 +4,13 @@ from datetime import datetime, timedelta, timezone
 
 from engines.attendance import local_time_ms
 
-from hajiri.attendance.repo import from_ms
-from hajiri.attendance.service import enqueue_recompute
-from hajiri.core.clock import now as _now
+from empora.attendance.repo import from_ms
+from empora.attendance.service import enqueue_recompute
+from empora.core.clock import now as _now
 from tests.support.sql import execute, one, rows
-from hajiri.worker import registry
-from hajiri.worker.runner import Scheduler
-from hajiri.worker.tasks import (
+from empora.worker import registry
+from empora.worker.runner import Scheduler
+from empora.worker.tasks import (
     MAX_RECOMPUTE_ATTEMPTS, auto_clock_out, detect_offline_devices, drain_recompute_queue, ensure_punch_partitions, run_once,
     sla_reminders,
 )
@@ -153,7 +153,7 @@ def test_a_row_that_keeps_failing_is_retried_with_backoff_then_dropped_with_an_h
 
 def test_dropped_recompute_of_a_real_employee_notifies_hr(demo, login_as, monkeypatch):
     hr = login_as(['hr'])
-    import hajiri.worker.tasks as tasks
+    import empora.worker.tasks as tasks
 
     def broken(emp, day):
         raise RuntimeError('shift is broken')
@@ -222,8 +222,8 @@ def test_scheduler_tick_runs_under_the_worker_lock(demo):
 
 def test_scheduler_enqueues_tasks_once_and_a_task_worker_runs_them(demo):
     from django_tasks_db.models import DBTaskResult
-    from hajiri.worker.runner import make_task_worker
-    from hajiri.worker.tasks import run_job
+    from empora.worker.runner import make_task_worker
+    from empora.worker.tasks import run_job
     s = Scheduler()
     at = datetime(2026, 9, 21, 6, 0, tzinfo=timezone.utc)
     out = s.tick(at)
@@ -244,11 +244,11 @@ def test_scheduler_enqueues_tasks_once_and_a_task_worker_runs_them(demo):
 
 def test_run_job_skips_when_the_job_runs_elsewhere(demo):
     from django.db import connections
-    from hajiri.worker.tasks import run_job
+    from empora.worker.tasks import run_job
     other = connections.create_connection('default')      # another worker process, as far as PostgreSQL knows
     try:
         with other.cursor() as cur:
-            cur.execute("SELECT pg_advisory_lock(hashtext('hajiri.job:digest'))")
+            cur.execute("SELECT pg_advisory_lock(hashtext('empora.job:digest'))")
         assert run_job.call('digest') == {'digest': {'skipped': 'already running in another worker'}}
     finally:
         other.close()

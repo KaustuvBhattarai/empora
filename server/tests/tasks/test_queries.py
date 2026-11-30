@@ -5,7 +5,7 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.tasks import services as tk
+from empora.tasks import services as tk
 from tests.web.factories import sign_in
 
 from .world import build, plus, team_board, today

@@ -10,15 +10,15 @@ import pytest
 from django.db import connection
 from django.test import Client
 
-from hajiri.devices.jobs import append_gateway_audit
-from hajiri.gateway import app as gateway_app
-from hajiri.gateway import runtime
-from hajiri.gateway.app import Gateway
-from hajiri.gateway.archive import RawArchive
-from hajiri.gateway.jsutil import iso_ms, utc_ms
-from hajiri.gateway.punch import Signer
-from hajiri.gateway.store import PostgresStore
-from hajiri.gateway.wsgi import GATEWAY_MIDDLEWARE, GATEWAY_URLCONF
+from empora.devices.jobs import append_gateway_audit
+from empora.gateway import app as gateway_app
+from empora.gateway import runtime
+from empora.gateway.app import Gateway
+from empora.gateway.archive import RawArchive
+from empora.gateway.jsutil import iso_ms, utc_ms
+from empora.gateway.punch import Signer
+from empora.gateway.store import PostgresStore
+from empora.gateway.wsgi import GATEWAY_MIDDLEWARE, GATEWAY_URLCONF
 
 SIGNER = Signer.ephemeral_key()
 #: The gateway's clock in these tests: 20:00 Nepal time on 2026-09-21, the day the fixture punches were written for,
@@ -40,13 +40,13 @@ class Resp:
 
 #: The least-privileged roles proof (docs/security/DATABASE_ROLES.md, "Proving it"): each request to a PostgreSQL-backed
 #: gateway runs as this database role, so a query the gateway's role may not run fails the test.
-GATEWAY_ROLE = os.environ.get('HAJIRI_TEST_GATEWAY_ROLE', '')
+GATEWAY_ROLE = os.environ.get('EMPORA_TEST_GATEWAY_ROLE', '')
 
 
 @contextlib.contextmanager
 def gateway_role(store):
     """Around one request: as the gateway's role in the proof, and afterwards what the worker does next for a
-    PostgreSQL-backed gateway (its queued audit events appended to the audit log, hajiri.devices.jobs)."""
+    PostgreSQL-backed gateway (its queued audit events appended to the audit log, empora.devices.jobs)."""
     if not isinstance(store, PostgresStore):
         yield
         return

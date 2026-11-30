@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from hajiri.db.models import (
+from empora.db.models import (
     AttendanceChangeRequest, AttendanceUpload, AuditLog, NotificationOutbox, PunchEvent, WorkflowInstance,
 )
 from tests.punch.api import Browser
@@ -129,7 +129,7 @@ def test_an_upload_past_the_limits_waits_and_splitting_a_file_does_not_avoid_it(
 
 
 def test_the_maker_withdraws_and_nobody_else_is_explained(demo, login_as):
-    from hajiri.core.users import user_ids_with_role
+    from empora.core.users import user_ids_with_role
     admin = Browser(login_as(['admin']).token)
     _limits(admin, rows=1)
     maker_login = login_as(['hr'])
@@ -154,7 +154,7 @@ def test_the_maker_withdraws_and_nobody_else_is_explained(demo, login_as):
     lone_admin = Browser(login_as(['admin'], company_id=str(lone_company)).token)
     p = lone_admin.get('/attendance-tools/policy').body['policy']
     assert lone_admin.put('/attendance-tools/policy', {**p, 'secondApproval': {**LIMITS, 'rows': 1}}).status == 200
-    from hajiri.db.models import AppUser
+    from empora.db.models import AppUser
     AppUser.objects.filter(company_id=lone_company, roles__contains=['admin']).update(status='disabled')
     assert len(user_ids_with_role(str(lone_company), 'hr')) == 1
     lone = {'employeeId': str(emp), 'reason': 'card reader was down', 'time': '09:00', 'direction': 'in'}

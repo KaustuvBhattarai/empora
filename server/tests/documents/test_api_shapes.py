@@ -11,7 +11,7 @@ import re
 
 import pytest
 
-from hajiri.documents.letters import npt_today
+from empora.documents.letters import npt_today
 
 from .test_api_contract import Apps, a  # noqa: F401 (fixture)
 from .world import add_days

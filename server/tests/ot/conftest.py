@@ -1,7 +1,7 @@
 """The TS setup-db freshDb (company DEMO, Sita and Ram) with HR, Sita and Ram signed in and Sita reporting to Ram."""
 import pytest
 
-from hajiri.db.models import Employee, EmployeeAssignment
+from empora.db.models import Employee, EmployeeAssignment
 from tests.core.fixtures import *  # noqa: F401,F403
 from tests.web.fixtures import *  # noqa: F401,F403
 

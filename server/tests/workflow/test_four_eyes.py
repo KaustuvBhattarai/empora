@@ -18,8 +18,8 @@ from datetime import timedelta
 
 import pytest
 
-from hajiri.core.clock import npt_today
-from hajiri.workflow import flows, service
+from empora.core.clock import npt_today
+from empora.workflow import flows, service
 from tests.support.sql import execute, one, rows
 
 from .helpers import api, file_leave
@@ -129,7 +129,7 @@ def test_a_request_type_without_a_flow_goes_to_hr_not_the_line_manager(w):
 
 def _swap_with_own_manager(w) -> str:
     """Sita asks her manager Ram to swap shifts and he accepts: the instance id of the swap's approval."""
-    from hajiri.field import services as field
+    from empora.field import services as field
     d = w['demo']
     day = npt_today() + timedelta(days=5)
     execute('DELETE FROM roster')
@@ -158,7 +158,7 @@ def test_a_swap_colleague_who_manages_the_requester_does_not_approve_it(w):
 
 def test_a_request_that_is_hrs_alone_is_never_decided_by_a_line_manager(w):
     """A custom flow puts the line manager first on profile changes; an HR-raised salary change still goes to HR."""
-    from hajiri.people.change_requests import create_change_request
+    from empora.people.change_requests import create_change_request
     d = w['demo']
     _two_steps(d['company_id'], object_type='profile_change', steps='[{"role":"manager"},{"role":"hr"}]')
     execute('DELETE FROM notification_outbox')
@@ -176,7 +176,7 @@ def test_a_request_that_is_hrs_alone_is_never_decided_by_a_line_manager(w):
 
 
 def test_approval_reminders_skip_a_party_and_go_to_hr(w):
-    from hajiri.worker.tasks import sla_reminders
+    from empora.worker.tasks import sla_reminders
     inst = _swap_with_own_manager(w)
     execute("UPDATE workflow_instance SET created_at = now() - interval '30 hours' WHERE id = %s", [inst])
     assert sla_reminders()['reminded'] == 1

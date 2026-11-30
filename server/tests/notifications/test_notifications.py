@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import NotFoundError
-from hajiri.notifications.service import (
+from empora.core.errors import NotFoundError
+from empora.notifications.service import (
     LogSender, OutboxRow, SmtpSender, WebhookSender, daily_digest, deliver_queued, in_quiet_hours, inbox, inbox_from_query,
     mark_all_read, mark_read, notify, payslip_published_notification, quiet_hours_end, senders_from_env, strip_amounts,
 )

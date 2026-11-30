@@ -1,5 +1,5 @@
 """
-Labour Act 2074 rules of the HR modules (hajiri.people.labour) as statutory rule data, in payroll's scheme: shipped
+Labour Act 2074 rules of the HR modules (empora.people.labour) as statutory rule data, in payroll's scheme: shipped
 approved, proposed pending on upgraded installs (migration 0022), checked like every rule version, applied only once
 approved, and the date arithmetic the HR modules rely on.
 """
@@ -10,15 +10,15 @@ from django.apps import apps
 from django.db import connection
 from django.utils import timezone
 
-from hajiri.core import audit_chain
-from hajiri.core.clock import npt_today
-from hajiri.core.errors import ValidationError
-from hajiri.db.models import RuleVersion
-from hajiri.payroll.rule_schemas import rule_value_issues
-from hajiri.payroll.rules import STATUTORY_KEYS
-from hajiri.payroll.seeds import RULES
-from hajiri.payroll.services import approve_rule_version, create_rule_version
-from hajiri.people import labour
+from empora.core import audit_chain
+from empora.core.clock import npt_today
+from empora.core.errors import ValidationError
+from empora.db.models import RuleVersion
+from empora.payroll.rule_schemas import rule_value_issues
+from empora.payroll.rules import STATUTORY_KEYS
+from empora.payroll.seeds import RULES
+from empora.payroll.services import approve_rule_version, create_rule_version
+from empora.people import labour
 from tests.support.labour import seed_labour_rules, withdraw_labour_rules
 from tests.support.migrations import migration_module
 from tests.support.sql import execute, one, rows
@@ -54,7 +54,7 @@ def test_the_rules_are_in_payrolls_scheme_and_shipped_with_their_source():
     assert {n['key']: n['value'] for n in proposals.NEW_RULES} == {k: shipped[k]['value'] for k in KEYS}
 
 
-def test_a_value_hajiri_cannot_use_is_refused_when_the_version_is_added(db):
+def test_a_value_empora_cannot_use_is_refused_when_the_version_is_added(db):
     bad = {'labour.notice_days': {'tiers': [{'upTo': {'fortnights': 2}, 'days': 1}, {'days': 30, 'upTo': {'years': 1}}]},
            'labour.probation_months': {'months': 0}, 'labour.show_cause_days': {'days': 'seven'},
            'labour.discipline_months': {'startWithin': 2}, 'labour.resignation_accept_days': {'days': 2.5},
@@ -145,7 +145,7 @@ def test_a_new_approved_version_applies_from_its_start(rules):
     assert r['value'] == {'age': 60} and r['versionId'] == v['id'] and r['note'] == 'Confirmed by counsel'
 
 
-def test_a_stored_value_hajiri_cannot_use_is_ignored(rules, caplog):
+def test_a_stored_value_empora_cannot_use_is_ignored(rules, caplog):
     bad = _version('labour.resignation_accept_days', {'days': 'fifteen'}, start=date(2026, 1, 1))
     assert labour.accept_by(date(2026, 11, 1)) is None
     assert f'approved version {bad.pk} has a value Empora cannot use' in caplog.text
@@ -163,7 +163,7 @@ def migrate(step) -> None:
 
 
 def test_the_upgrade_proposes_them_pending_and_nothing_changes_until_approval(db):
-    from hajiri.payroll.seeds import seed_payroll_defaults
+    from empora.payroll.seeds import seed_payroll_defaults
     from tests.web.factories import make_company
     seed_payroll_defaults(str(make_company().id))
     as_before_the_upgrade()

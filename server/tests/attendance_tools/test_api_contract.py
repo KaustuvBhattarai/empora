@@ -8,8 +8,8 @@ from datetime import date, datetime, timedelta, timezone
 
 from engines.bs_calendar import bs_month_bounds
 
-from hajiri.attendance.service import recompute_day
-from hajiri.leave.services import leave_type_by_code
+from empora.attendance.service import recompute_day
+from empora.leave.services import leave_type_by_code
 from tests.punch.api import Browser, now_iso, post
 from tests.support.sql import execute, one
 

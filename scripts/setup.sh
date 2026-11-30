@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-command setup of Empora on a fresh macOS or Ubuntu/Debian machine:
-#   git clone <repo> hajiri && cd hajiri && ./scripts/setup.sh
+#   git clone <repo> empora && cd empora && ./scripts/setup.sh
 # Installs Python 3.13 and PostgreSQL 18 (no Node.js: the web app's build is committed in server/frontend_build/),
 # creates the database, writes server/.env and server/gateway.env (new secrets,
 # or, on a checkout that still has the retired TypeScript stack's apps/api/.env and apps/gateway/.env, the database,
@@ -17,7 +17,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$ROOT"
 
-WITH_DEMO=0; WITH_TESTS=0; PG_PORT="${HAJIRI_PG_PORT:-$DEFAULT_PG_PORT}"; COMPANY_CODE="${HAJIRI_COMPANY_CODE:-DEMO}"; COMPANY_NAME="${HAJIRI_COMPANY_NAME:-My Company}"
+WITH_DEMO=0; WITH_TESTS=0; PG_PORT="${EMPORA_PG_PORT:-$DEFAULT_PG_PORT}"; COMPANY_CODE="${EMPORA_COMPANY_CODE:-DEMO}"; COMPANY_NAME="${EMPORA_COMPANY_NAME:-My Company}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --with-demo) WITH_DEMO=1 ;;
@@ -147,22 +147,22 @@ else
   if [ "$OS" = linux ]; then
     # Dedicated role with a generated password; stored only in server/.env. CREATEDB lets the test runner make its
     # own throw-away database.
-    if ! sudo -u postgres psql -p "$PG_PORT" -Atc "select 1 from pg_roles where rolname='hajiri'" | grep -q 1; then
+    if ! sudo -u postgres psql -p "$PG_PORT" -Atc "select 1 from pg_roles where rolname='empora'" | grep -q 1; then
       DB_PASS="$(openssl rand -hex 16)"
       # The statement goes in on standard input, so the password never appears in the process list (SEC-B-19).
-      printf "CREATE ROLE hajiri LOGIN CREATEDB PASSWORD '%s';\n" "$DB_PASS" | sudo -u postgres psql -p "$PG_PORT" -q -v ON_ERROR_STOP=1 >/dev/null
-      DB_AUTH="hajiri:$DB_PASS@"
+      printf "CREATE ROLE empora LOGIN CREATEDB PASSWORD '%s';\n" "$DB_PASS" | sudo -u postgres psql -p "$PG_PORT" -q -v ON_ERROR_STOP=1 >/dev/null
+      DB_AUTH="empora:$DB_PASS@"
     else
-      fail "role hajiri exists but server/.env is missing; drop the role or restore server/.env"
+      fail "role empora exists but server/.env is missing; drop the role or restore server/.env"
     fi
-    sudo -u postgres psql -p "$PG_PORT" -Atc "select 1 from pg_database where datname='hajiri'" | grep -q 1 \
-      || sudo -u postgres createdb -p "$PG_PORT" -O hajiri hajiri
+    sudo -u postgres psql -p "$PG_PORT" -Atc "select 1 from pg_database where datname='empora'" | grep -q 1 \
+      || sudo -u postgres createdb -p "$PG_PORT" -O empora empora
   else
-    psql -p "$PG_PORT" -d postgres -Atc "select 1 from pg_database where datname='hajiri'" | grep -q 1 || createdb -p "$PG_PORT" hajiri
+    psql -p "$PG_PORT" -d postgres -Atc "select 1 from pg_database where datname='empora'" | grep -q 1 || createdb -p "$PG_PORT" empora
   fi
-  DATABASE_URL="postgres://${DB_AUTH}localhost:$PG_PORT/hajiri"
-  DB_NAME=hajiri
-  ok "hajiri"
+  DATABASE_URL="postgres://${DB_AUTH}localhost:$PG_PORT/empora"
+  DB_NAME=empora
+  ok "empora"
 fi
 
 # ------------------------------------------------------------------ python environment
@@ -267,14 +267,14 @@ fi
 ok "schema up to date; defaults seeded"
 
 step "Admin user"
-ADMIN_EMAIL="${HAJIRI_ADMIN_EMAIL:-admin@hajiri.local}"
-[[ "$ADMIN_EMAIL" =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$ ]] || fail "HAJIRI_ADMIN_EMAIL is not a valid email"
+ADMIN_EMAIL="${EMPORA_ADMIN_EMAIL:-admin@empora.local}"
+[[ "$ADMIN_EMAIL" =~ ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$ ]] || fail "EMPORA_ADMIN_EMAIL is not a valid email"
 if ops has-user "$ADMIN_EMAIL"; then
   ok "$ADMIN_EMAIL exists (reset with: server/.venv/bin/python server/manage.py reset_password --email $ADMIN_EMAIL --password <new>)"
 else
   ADMIN_PASSWORD="$(ops password)"
   # Passed in the environment, not on the command line, so it never shows up in the process list.
-  HAJIRI_PASSWORD="$ADMIN_PASSWORD" manage create_admin --email "$ADMIN_EMAIL" --company "$COMPANY_CODE" >/dev/null
+  EMPORA_PASSWORD="$ADMIN_PASSWORD" manage create_admin --email "$ADMIN_EMAIL" --company "$COMPANY_CODE" >/dev/null
   ( umask 077; printf 'email=%s\npassword=%s\n' "$ADMIN_EMAIL" "$ADMIN_PASSWORD" > "$ROOT/.admin-credentials" )
   ok "created $ADMIN_EMAIL  (temporary password in .admin-credentials; you will be asked to change it at first sign-in)"
 fi
@@ -286,7 +286,7 @@ manage run_gateway --check | sed 's/^/  /'
 
 if [ "$WITH_TESTS" = 1 ]; then
   step "Tests"
-  (cd "$SERVER" && DJANGO_TEST_DATABASE="${DJANGO_TEST_DATABASE:-hajiri_test}" "$VENV/bin/pytest" -q)
+  (cd "$SERVER" && DJANGO_TEST_DATABASE="${DJANGO_TEST_DATABASE:-empora_test}" "$VENV/bin/pytest" -q)
 fi
 
 WEB_PORT="$(web_port)"; GW_PORT="$(gateway_port)"

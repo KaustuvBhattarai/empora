@@ -8,16 +8,16 @@ import json
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.db.models import NotificationOutbox, Task, TaskAssignee
-from hajiri.tasks import services as tk
+from empora.core import auth
+from empora.db.models import NotificationOutbox, Task, TaskAssignee
+from empora.tasks import services as tk
 from tests.web.factories import PW, make_company, make_employee, make_user, set_features_off
 
 from .world import build, plus, today, upload
 
 
 class Browser:
-    """The React client: the hajiri_session cookie and JSON bodies (client.js), never a CSRF token."""
+    """The React client: the empora_session cookie and JSON bodies (client.js), never a CSRF token."""
 
     def __init__(self, user, origin: str | None = None):
         self.c = Client()

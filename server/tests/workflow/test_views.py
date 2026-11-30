@@ -3,7 +3,7 @@ import pytest
 from django.test import Client
 
 from tests.support.sql import execute, one
-from hajiri.workflow import flow_admin, service
+from empora.workflow import flow_admin, service
 
 
 from .helpers import emp, file_leave, unit
@@ -13,7 +13,7 @@ pytestmark = pytest.mark.usefixtures('leave_handler')
 
 def client_for(login) -> Client:
     c = Client()
-    c.cookies['hajiri_session'] = login.token
+    c.cookies['empora_session'] = login.token
     return c
 
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # deploy-vm.sh — one-command Docker deploy of Empora for an internal preview on a single VM.
 #
-#   git clone <your-private-repo> hajiri && cd hajiri && ./scripts/deploy-vm.sh
+#   git clone <your-private-repo> empora && cd empora && ./scripts/deploy-vm.sh
 #
 # What it does (idempotent — safe to re-run):
 #   1. Generates fresh secrets and writes infra/docker/.env the first time (kept on re-runs).
 #   2. Brings up postgres + web + worker + Caddy via docker compose, with HTTPS from Caddy's
-#      own local certificate authority (HAJIRI_TLS=internal).
+#      own local certificate authority (EMPORA_TLS=internal).
 #   3. The web container applies migrations, seeds, and creates the admin user on start.
 #
 # It deliberately does NOT start the biometric `gateway` service (no terminals yet), so no
@@ -16,8 +16,8 @@
 # Exposing it to the internet is a separate step (a port-forward / reverse proxy on the host).
 #
 # Override any of these by exporting them before running:
-#   HAJIRI_SITE_ADDRESS  (default: this VM's first LAN IP)   e.g. pgs.aatizghimire.com.np later
-#   HAJIRI_ADMIN_EMAIL   (default: admin@hajiri.local)
+#   EMPORA_SITE_ADDRESS  (default: this VM's first LAN IP)   e.g. pgs.aatizghimire.com.np later
+#   EMPORA_ADMIN_EMAIL   (default: admin@empora.local)
 #   COMPANY_CODE         (default: DEMO)
 #   COMPANY_NAME         (default: "My Company")
 #   EXTRA_ALLOWED_HOSTS  (comma-separated, added to ALLOWED_HOSTS; e.g. the public domain)
@@ -36,17 +36,17 @@ docker compose version >/dev/null 2>&1 || { echo "ERROR: 'docker compose' plugin
 
 # ---------------------------------------------------------------- config
 # Detect this VM's LAN address. Prefer the source IP the kernel uses to reach the internet
-# (robust), then `hostname -I`. If neither works, require HAJIRI_SITE_ADDRESS to be set
+# (robust), then `hostname -I`. If neither works, require EMPORA_SITE_ADDRESS to be set
 # rather than silently binding to loopback (which would be unreachable to anyone else).
 LAN_IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="src"){print $(i+1); exit}}')"
 [ -z "$LAN_IP" ] && LAN_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
-SITE_ADDRESS="${HAJIRI_SITE_ADDRESS:-$LAN_IP}"
+SITE_ADDRESS="${EMPORA_SITE_ADDRESS:-$LAN_IP}"
 if [ -z "$SITE_ADDRESS" ]; then
   echo "ERROR: couldn't auto-detect this machine's network address." >&2
-  echo "Re-run with it set, e.g.:  HAJIRI_SITE_ADDRESS=10.10.255.84 ./scripts/deploy-vm.sh" >&2
+  echo "Re-run with it set, e.g.:  EMPORA_SITE_ADDRESS=10.10.255.84 ./scripts/deploy-vm.sh" >&2
   exit 1
 fi
-ADMIN_EMAIL="${HAJIRI_ADMIN_EMAIL:-admin@hajiri.local}"
+ADMIN_EMAIL="${EMPORA_ADMIN_EMAIL:-admin@empora.local}"
 COMPANY_CODE="${COMPANY_CODE:-DEMO}"
 COMPANY_NAME="${COMPANY_NAME:-My Company}"
 ALLOWED_HOSTS="localhost,127.0.0.1,${SITE_ADDRESS}${EXTRA_ALLOWED_HOSTS:+,$EXTRA_ALLOWED_HOSTS}"
@@ -68,20 +68,20 @@ PASSWORD_PEPPER=$(b64 24)
 DJANGO_SECRET_KEY=$(b64 48)
 
 # Internal HTTPS via Caddy's own CA (browsers show a one-time trust warning on a bare IP).
-HAJIRI_SITE_ADDRESS=$SITE_ADDRESS
-HAJIRI_TLS=internal
+EMPORA_SITE_ADDRESS=$SITE_ADDRESS
+EMPORA_TLS=internal
 HTTPS_ONLY=true
 ALLOWED_HOSTS=$ALLOWED_HOSTS
 
 # The plain web port stays on loopback; only Caddy (443/80) faces the network.
-HAJIRI_WEB_BIND=127.0.0.1
+EMPORA_WEB_BIND=127.0.0.1
 # No biometric terminals yet, so the gateway isn't started; 127.0.0.1 satisfies compose anyway.
-HAJIRI_GATEWAY_BIND=127.0.0.1
+EMPORA_GATEWAY_BIND=127.0.0.1
 
 COMPANY_CODE=$COMPANY_CODE
 COMPANY_NAME=$COMPANY_NAME
-HAJIRI_ADMIN_EMAIL=$ADMIN_EMAIL
-HAJIRI_ADMIN_PASSWORD=$ADMIN_PASSWORD
+EMPORA_ADMIN_EMAIL=$ADMIN_EMAIL
+EMPORA_ADMIN_PASSWORD=$ADMIN_PASSWORD
 EOF
   )
   chmod 600 "$ENV_FILE"

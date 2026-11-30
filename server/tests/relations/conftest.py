@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from django.test import Client
 
-from hajiri.db.models import Branch
+from empora.db.models import Branch
 from tests.support.labour import seed_labour_rules
 from tests.web.factories import make_company, make_employee, make_user, set_safeguards, sign_in
 from tests.web.fixtures import *  # noqa: F401,F403

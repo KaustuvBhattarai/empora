@@ -10,10 +10,10 @@ from datetime import datetime, timezone
 import pytest
 from django.test import Client
 
-from hajiri.attendance.service import recompute_day
-from hajiri.db.models import AuditLog, Holiday, HolidayElection
-from hajiri.leave.service import get_employee_lite, working_days_between
-from hajiri.notifications.service import missing_punch
+from empora.attendance.service import recompute_day
+from empora.db.models import AuditLog, Holiday, HolidayElection
+from empora.leave.service import get_employee_lite, working_days_between
+from empora.notifications.service import missing_punch
 from tests.support.sql import execute
 from tests.web.factories import bearer
 
@@ -38,7 +38,7 @@ def api(demo, login_as):
 
 @pytest.fixture
 def today(monkeypatch):
-    from hajiri.core import clock
+    from empora.core import clock
     monkeypatch.setattr(clock, 'now', lambda: TODAY)
 
 

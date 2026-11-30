@@ -12,7 +12,7 @@ export class ApiError extends Error {
 }
 
 /** Sent with background refreshes (badges, live boards): the server does not count them as activity (UX-002). */
-export const BACKGROUND_HEADER = 'X-Hajiri-Background';
+export const BACKGROUND_HEADER = 'X-Empora-Background';
 /** How long a read may take before the page offers to try again (UX-015). Writes have no limit: a slow pay run or
  * import must not be abandoned half way by the browser while the server carries on. */
 export const READ_TIMEOUT_MS = 30_000;

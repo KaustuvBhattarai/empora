@@ -10,8 +10,8 @@ from datetime import date, time
 from django.db import transaction
 from django.db.backends.postgresql.psycopg_any import DateRange
 
-from hajiri.core.auth import create_user
-from hajiri.db.models import AppUser, Branch, Employee, EmployeeAssignment, OrgUnit, Shift, ShiftAssignment
+from empora.core.auth import create_user
+from empora.db.models import AppUser, Branch, Employee, EmployeeAssignment, OrgUnit, Shift, ShiftAssignment
 
 # code, name, gender, designation, department, manager's code, join date
 Person = tuple[str, str, str, str, str, str | None, str]

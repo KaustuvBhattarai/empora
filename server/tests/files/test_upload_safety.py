@@ -32,7 +32,7 @@ def post(token, purpose, filename, mime, data):
 
 
 def stored(file_id):
-    from hajiri.files.store import read_file
+    from empora.files.store import read_file
     row = one('SELECT company_id FROM stored_file WHERE id = %s', [file_id])
     return read_file(str(row['company_id']), file_id)
 
@@ -81,7 +81,7 @@ def test_the_name_ends_in_the_extension_of_the_real_type(emp, demo):
     assert post(emp.token, 'employee_document', 'Scan.PDF', 'application/pdf', PDF).json()['file']['filename'] == 'Scan.PDF'
     assert post(emp.token, 'expense_receipt', 'photo.jpeg', 'image/jpeg', jpeg_with_gps()).json()['file']['filename'] == 'photo.jpeg'
     # A file stored before the rule is served with the extension.
-    from hajiri.db.models import StoredFile
+    from empora.db.models import StoredFile
     StoredFile.objects.filter(pk=r.json()['file']['id']).update(filename='old.html')
     got = Client().get(f"/api/v1/files/{r.json()['file']['id']}", **bearer(emp.token))
     assert got.status_code == 200 and 'filename="old.html.pdf"' in got['Content-Disposition']

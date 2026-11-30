@@ -81,12 +81,12 @@ def punch(tok, body, prefix='key'):
 # ---------------------------------------------------------------- the React app's cookie session
 
 class Browser:
-    """The React app (frontend/src/api/client.js): fetch() with the hajiri_session cookie, JSON bodies, no CSRF token.
+    """The React app (frontend/src/api/client.js): fetch() with the empora_session cookie, JSON bodies, no CSRF token.
     Django's CSRF check is enforced on the client, so only the Origin check of SameOriginAuthentication lets posts
     through. `origin` is the Origin header sent with every request (None: none, as some browsers do for same-origin)."""
 
     def __init__(self, token: str, origin: str | None = 'http://testserver'):
-        from hajiri.core.auth import SESSION_COOKIE
+        from empora.core.auth import SESSION_COOKIE
         self.c = Client(enforce_csrf_checks=True)
         self.c.cookies[SESSION_COOKIE] = token
         self.origin = origin

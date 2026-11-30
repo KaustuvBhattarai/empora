@@ -6,10 +6,10 @@ import pytest
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from hajiri.gateway.adms import parse_attlog, parse_device_cmd_results
-from hajiri.gateway.punch import Signer, device_time_to_utc, idempotency_key
-from hajiri.gateway.jsutil import iso_ms
-from hajiri.gateway.store import CommandRefused, MemoryStore
+from empora.gateway.adms import parse_attlog, parse_device_cmd_results
+from empora.gateway.punch import Signer, device_time_to_utc, idempotency_key
+from empora.gateway.jsutil import iso_ms
+from empora.gateway.store import CommandRefused, MemoryStore
 
 from .conftest import FIXED_NOW_MS
 

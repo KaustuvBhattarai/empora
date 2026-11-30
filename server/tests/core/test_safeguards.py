@@ -15,9 +15,9 @@ from datetime import date
 
 from django.test import Client
 
-from hajiri.core.clock import npt_today
-from hajiri.core.audit import audit
-from hajiri.db.models import CareerEvent, Employee, PayrollPeriod, PayrollRun, SalaryAssignment
+from empora.core.clock import npt_today
+from empora.core.audit import audit
+from empora.db.models import CareerEvent, Employee, PayrollPeriod, PayrollRun, SalaryAssignment
 from tests.support.sql import one, rows
 from tests.web.factories import set_safeguards
 
@@ -50,9 +50,9 @@ def outbox(template, user_id=None):
 # ---------------------------------------------------------------- defaults and who may switch them
 
 def test_new_companies_and_unsaved_settings_have_both_safeguards_on(db):
-    from hajiri.company_settings.seed import create_company
-    from hajiri.payroll.runs import payroll_policy
-    from hajiri.people.service import people_policy
+    from empora.company_settings.seed import create_company
+    from empora.payroll.runs import payroll_policy
+    from empora.people.service import people_policy
     seeded = create_company('FOUREYES', 'Four Eyes Pvt. Ltd.')
     assert people_policy(seeded['id'])['makerChecker'] is True
     assert payroll_policy(seeded['id'])['separateApprover'] is True

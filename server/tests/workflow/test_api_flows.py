@@ -8,7 +8,7 @@ import json
 import pytest
 from django.test import Client
 
-from hajiri.workflow import service
+from empora.workflow import service
 from tests.support.sql import execute, one
 
 from .helpers import emp, new_object_id, unit
@@ -312,7 +312,7 @@ def test_other_companies_ids_behave_as_not_found(w):
 
 def test_the_react_app_cookie_session_reaches_the_api(w):
     c = Client()
-    c.cookies['hajiri_session'] = w['hr'].token
+    c.cookies['empora_session'] = w['hr'].token
     r = c.get('/api/v1/workflow/flows/config')
     assert r.status_code == 200 and r.json()['types']
     assert c.get('/api/v1/workflow/delegates').json() == {'delegates': []}

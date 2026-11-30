@@ -4,8 +4,8 @@ import pytest
 
 from engines.bs_calendar import BsDate, ad_to_bs, bs_month_bounds, bs_to_ad
 from tests.support.sql import execute
-from hajiri.core.errors import BadRequestError, ForbiddenError, ValidationError
-from hajiri.insights import services
+from empora.core.errors import BadRequestError, ForbiddenError, ValidationError
+from empora.insights import services
 from tests.insights.helpers import engage_world
 
 
@@ -159,7 +159,7 @@ def test_attendance_overtime_and_leave_come_into_the_months(w, demo):
 
 
 def test_a_department_filter_includes_the_teams_below_it(w, demo):
-    from hajiri.db.models import OrgUnit
+    from empora.db.models import OrgUnit
     team = OrgUnit.objects.create(company_id=demo['company_id'], kind='team', code='ENGT', name_en='Eng Team', parent_id=w['dept_a'])
     execute('UPDATE employee_assignment SET org_unit_id = %s WHERE employee_id = %s', [team.id, w['extra'][0]])
     execute("UPDATE employee SET join_date = '2020-01-01' WHERE join_date IS NULL")
@@ -171,7 +171,7 @@ def test_a_department_filter_includes_the_teams_below_it(w, demo):
 
 def test_bars_of_two_units_with_one_name_carry_no_id(w, demo):
     """A bar counts every unit with its name; with two such units there is no single list to open, so no id."""
-    from hajiri.db.models import OrgUnit
+    from empora.db.models import OrgUnit
     twin = OrgUnit.objects.create(company_id=demo['company_id'], kind='team', code='ENG2', name_en='Engineering')
     execute('UPDATE employee_assignment SET org_unit_id = %s WHERE employee_id = %s', [twin.id, w['extra'][0]])
     execute("UPDATE employee SET join_date = '2020-01-01' WHERE join_date IS NULL")
@@ -188,7 +188,7 @@ def test_bars_of_two_units_with_one_name_carry_no_id(w, demo):
 
 
 def test_exit_records_give_the_voluntary_split(w, demo):
-    from hajiri.db.models import EmployeeExit
+    from empora.db.models import EmployeeExit
     execute("UPDATE employee SET status = 'exited', exit_date = %s WHERE id = %s", [w['today'], w['extra'][1]])
     EmployeeExit.objects.create(company_id=demo['company_id'], employee_id=w['extra'][1], kind=EmployeeExit.Kind.TERMINATION,
                                 voluntary=False, submitted_on=w['today'], proposed_lwd=w['today'], status='completed')
@@ -198,7 +198,7 @@ def test_exit_records_give_the_voluntary_split(w, demo):
 
 
 def _exit(demo, emp, kind, voluntary, status, created):
-    from hajiri.db.models import EmployeeExit
+    from empora.db.models import EmployeeExit
     x = EmployeeExit.objects.create(company_id=demo['company_id'], employee_id=emp, kind=kind, voluntary=voluntary,
                                     submitted_on='2026-01-01', proposed_lwd='2026-01-31', status=status)
     execute('UPDATE employee_exit SET created_at = %s WHERE id = %s', [created, x.pk])
@@ -207,7 +207,7 @@ def _exit(demo, emp, kind, voluntary, status, created):
 def test_the_attrition_split_reads_hrs_flag_on_decided_exits_and_career_separations(w, demo):
     """B15 (RP-8): a withdrawn resignation decides nothing; HR's voluntary flag wins over the kind; a separation recorded
     only as a career event counts by its type; a leaver with nothing recorded is "not recorded"."""
-    from hajiri.db.models import CareerEvent
+    from empora.db.models import CareerEvent
     today = w['today']
     a, b, c, d, e = w['extra'][:5]
     execute("UPDATE employee SET status = 'exited', exit_date = %s WHERE id = ANY(%s::uuid[])", [today, [a, b, c, d, e]])

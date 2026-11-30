@@ -18,11 +18,11 @@ from decimal import Decimal
 
 import pytest
 
-from hajiri.attendance.weekly_off import is_weekly_off, roster_cell
-from hajiri.core.clock import NPT
-from hajiri.core.crypto import field_cipher
-from hajiri.core.settings_store import get_setting, put_setting
-from hajiri.db import models as m
+from empora.attendance.weekly_off import is_weekly_off, roster_cell
+from empora.core.clock import NPT
+from empora.core.crypto import field_cipher
+from empora.core.settings_store import get_setting, put_setting
+from empora.db import models as m
 from tests.core.fixtures import demo, login_as  # noqa: F401  (fixtures)
 from tests.payroll.helpers import execute, get, line, one, post
 from tests.web.factories import make_employee

@@ -12,8 +12,8 @@ from typing import Callable
 
 from django.db import transaction
 
-from hajiri.core.settings_store import get_setting, put_setting
-from hajiri.features.service import feature_on
+from empora.core.settings_store import get_setting, put_setting
+from empora.features.service import feature_on
 
 from .context import DemoContext, build_context
 from .engage import seed_engage

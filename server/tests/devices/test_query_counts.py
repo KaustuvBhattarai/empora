@@ -8,7 +8,7 @@ from django.db.backends.postgresql.psycopg_any import DateRange
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.db.models import Device, DeviceCommand, DeviceUserMap, Employee, PunchEvent
+from empora.db.models import Device, DeviceCommand, DeviceUserMap, Employee, PunchEvent
 from tests.web.factories import sign_in
 
 

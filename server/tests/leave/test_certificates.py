@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 
-from hajiri.db.models import AuditLog, Employee, StoredFile
+from empora.db.models import AuditLog, Employee, StoredFile
 
 from .helpers import Api
 
@@ -28,7 +28,7 @@ def sick(world, api: Api, key: str | None, span=SICK_SPAN):
 
 
 def test_the_certificate_must_be_an_upload_of_the_requester(world):
-    from hajiri.db.models import LeaveLedger
+    from empora.db.models import LeaveLedger
     LeaveLedger.objects.create(employee_id=world.demo['sita'], leave_type_id=world.t('SICK'), effective_date='2026-11-01',
                                delta_days=12, reason='adjustment')
     missing = sick(world, world.sita, None)
@@ -56,7 +56,7 @@ def test_the_certificate_must_be_an_upload_of_the_requester(world):
 
 
 def test_approvers_open_the_certificate_and_others_cannot(world):
-    from hajiri.db.models import LeaveLedger
+    from empora.db.models import LeaveLedger
     LeaveLedger.objects.create(employee_id=world.demo['sita'], leave_type_id=world.t('SICK'), effective_date='2026-11-01',
                                delta_days=12, reason='adjustment')
     rid = sick(world, world.sita, upload(world.sita)).json()['id']

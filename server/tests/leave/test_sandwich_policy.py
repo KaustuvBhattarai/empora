@@ -6,9 +6,9 @@ import json
 from datetime import date
 from decimal import Decimal
 
-from hajiri.attendance import repo
-from hajiri.db.models import LeaveRequest
-from hajiri.leave import sandwich
+from empora.attendance import repo
+from empora.db.models import LeaveRequest
+from empora.leave import sandwich
 from tests.support.sql import execute, one
 
 from .helpers import world  # noqa: F401 (fixture)
@@ -164,7 +164,7 @@ def test_unpaid_leave_by_the_hour_reaches_loss_of_pay(world):
     LeaveRequest.objects.create(employee_id=w.demo['sita'], leave_type_id=w.t('LWP'), from_date=date(2026, 9, 21),
                                 to_date=date(2026, 9, 21), days_requested=Decimal('0.25'), status='approved',
                                 bridge_days=Decimal(0), from_time='10:00', to_time='12:00', hours=Decimal(2))
-    from hajiri.payroll.runs import _attendance
+    from empora.payroll.runs import _attendance
     assert _attendance(w.demo['sita'], '2026-09-01', '2026-09-30')['lop'] >= Decimal('0.25')
 
 

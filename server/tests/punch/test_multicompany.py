@@ -8,9 +8,9 @@ from types import SimpleNamespace
 import pytest
 from django.test import Client
 
-from hajiri.core.clock import now, npt_today
-from hajiri.db.models import Device, PunchEvent, PunchPhoto
-from hajiri.punch.services import ParsedPhoto, store_punch_photo
+from empora.core.clock import now, npt_today
+from empora.db.models import Device, PunchEvent, PunchPhoto
+from empora.punch.services import ParsedPhoto, store_punch_photo
 from tests.multicompany.conftest import world  # noqa: F401 - the shared group fixture
 from tests.punch.api import JPEG, now_iso
 from tests.web.factories import bearer, make_employee

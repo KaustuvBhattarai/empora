@@ -16,9 +16,9 @@ from django.db.backends.postgresql.psycopg_any import DateRange
 from django.test import Client
 from django.utils import timezone
 
-from hajiri.attendance.service import recompute_day
-from hajiri.core import audit_chain
-from hajiri.db.models import AuditLog, EmployeeAssignment, Holiday, HolidayCalendar, OtSlip, RecomputeQueue, WorkerCategory
+from empora.attendance.service import recompute_day
+from empora.core import audit_chain
+from empora.db.models import AuditLog, EmployeeAssignment, Holiday, HolidayCalendar, OtSlip, RecomputeQueue, WorkerCategory
 from tests.core.punches import insert_punch
 from tests.support.sql import execute, one
 from tests.web.factories import bearer
@@ -222,7 +222,7 @@ def test_worker_category_and_engagement_limit_a_holiday(api, demo):
 def test_calendars_made_by_the_upgrade_are_audited_through_the_audit_helper(demo):
     """Migration holiday_calendar_and_scope publishes a calendar for every year that already had holidays; each gets one
     audit entry through hj_audit_append (keyed MAC), never through the historical AuditLog model."""
-    step = importlib.import_module('hajiri.db.migrations.0031_holiday_calendar_and_scope')
+    step = importlib.import_module('empora.db.migrations.0031_holiday_calendar_and_scope')
     cal = HolidayCalendar.objects.create(company_id=demo['company_id'], bs_year=2083, status='published', published_at=timezone.now(),
                                          note=step.MIGRATED_NOTE + '; published as they were.')
     hol = Holiday.objects.create(company_id=demo['company_id'], calendar=cal, local_date=date(2026, 10, 21), bs_date='2083-07-04',

@@ -11,9 +11,9 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from django.test import Client
 
-from hajiri.careers import services as careers
-from hajiri.db.models import HiringApplication, HiringCandidate
-from hajiri.hiring import services as hiring
+from empora.careers import services as careers
+from empora.db.models import HiringApplication, HiringCandidate
+from empora.hiring import services as hiring
 from tests.support.sql import execute, one, rows
 from tests.web.factories import make_company, make_user
 
@@ -115,7 +115,7 @@ def test_daily_caps_per_job_and_company(job, settings):
 
 
 def test_each_client_behind_the_trusted_proxy_has_its_own_budget(job, settings):
-    from hajiri.core.net import parse_trusted_proxies
+    from empora.core.net import parse_trusted_proxies
     settings.TRUSTED_PROXIES = parse_trusted_proxies('10.0.0.5')
 
     def via_proxy(n, client):
@@ -147,7 +147,7 @@ def test_stale_applications_to_open_jobs_are_purged_after_retention(job):
 
 def test_the_nightly_job_runs_both_purges_and_the_command_previews(job, settings, capsys):
     from django.core.management import call_command
-    from hajiri.hiring.jobs import candidates_purged
+    from empora.hiring.jobs import candidates_purged
     assert apply(job['id'], 1).status_code == 201
     execute("UPDATE hiring_application SET created_at = now() - interval '200 days', stage_changed_at = now() - interval '200 days'")
     call_command('purge_candidates', '--dry-run')

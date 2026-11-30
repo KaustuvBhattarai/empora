@@ -1,6 +1,6 @@
 # Caddy in front of Empora (docker compose ... --profile tls up -d; SEC-B-11).
-#   HAJIRI_SITE_ADDRESS  the name or address people open, e.g. hr.example.com or 192.168.1.20 (also in ALLOWED_HOSTS)
-#   HAJIRI_TLS           internal: Caddy's own local certificate authority. Install its root certificate on office
+#   EMPORA_SITE_ADDRESS  the name or address people open, e.g. hr.example.com or 192.168.1.20 (also in ALLOWED_HOSTS)
+#   EMPORA_TLS           internal: Caddy's own local certificate authority. Install its root certificate on office
 #                        computers and phones once (README, "HTTPS with the bundled Caddy").
 #                        an e-mail address: a public Let's Encrypt certificate (the name must be in public DNS and
 #                        ports 80 and 443 reachable from the internet).
@@ -11,11 +11,11 @@
 	# Clients that connect by a bare IP address send no SNI, so Caddy can't match a site
 	# by name and aborts the TLS handshake ("internal error"). Presenting the configured
 	# site's certificate by default fixes internal-IP previews; harmless for a real domain.
-	default_sni {$HAJIRI_SITE_ADDRESS}
+	default_sni {$EMPORA_SITE_ADDRESS}
 }
 
-{$HAJIRI_SITE_ADDRESS} {
-	tls {$HAJIRI_TLS}
+{$EMPORA_SITE_ADDRESS} {
+	tls {$EMPORA_TLS}
 	# Compressed answers for browsers that accept them; Empora's own compressed files pass through as they are.
 	encode zstd gzip
 	reverse_proxy web:3000

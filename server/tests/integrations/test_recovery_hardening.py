@@ -14,9 +14,9 @@ import time
 
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.core.totp import totp_at
-from hajiri.integrations import auth_api
+from empora.core import auth
+from empora.core.totp import totp_at
+from empora.integrations import auth_api
 from tests.core.fixtures import PW, bearer
 from tests.support.sql import execute, one
 
@@ -148,7 +148,7 @@ def test_second_step_guesses_are_capped_per_day_across_networks(company):
     assert refused.status_code == 401 and 'not correct' in refused.json()['error']
     assert unused_codes(u) == 10
     # A password change (here HR's reset path clears the same counters) lets the owner in again.
-    from hajiri.core import ratelimit
+    from empora.core import ratelimit
     ratelimit.clear(ratelimit.Scope.LOGIN_ACCOUNT, subject=ratelimit.digest('login-account', u.email))
     ip, challenge = from_new_network(cap + 1)
     assert post(Client(), SECOND, {'challenge': challenge, 'code': codes[0]}, REMOTE_ADDR=ip).status_code == 200

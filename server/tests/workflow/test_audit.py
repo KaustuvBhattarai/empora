@@ -6,8 +6,8 @@ import pytest
 from django.template import Context, Template
 
 from tests.support.sql import execute, one
-from hajiri.core.errors import BadRequestError
-from hajiri.workflow import flow_admin, service
+from empora.core.errors import BadRequestError
+from empora.workflow import flow_admin, service
 
 
 from .helpers import file_leave
@@ -37,7 +37,7 @@ def test_bulk_approve_reports_any_failure_and_goes_on(w):  # noqa: F811
 
 
 def test_preview_of_unknown_type_and_bad_amount(w):  # noqa: F811
-    from hajiri.core.errors import ValidationError
+    from empora.core.errors import ValidationError
     with pytest.raises(ValidationError):
         flow_admin.preview(w['sita'].user, {'objectType': 'nope'})
     with pytest.raises(ValidationError):

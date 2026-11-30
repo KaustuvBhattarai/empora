@@ -169,7 +169,7 @@ def check_month_days(table: dict[int, tuple[int, ...] | list[int]]) -> dict[int,
 def use_month_days(table: dict[int, tuple[int, ...] | list[int]]) -> None:
     """
     Use these month lengths from now on in this process: a calendar correction approved in the application
-    (hajiri/core/bs_months.py loads them from the bs_calendar_month table). See check_month_days for what a table must
+    (empora/core/bs_months.py loads them from the bs_calendar_month table). See check_month_days for what a table must
     be. The anchor (ANCHOR_BS = ANCHOR_AD, an official date) stays where it is, so a corrected month moves the AD dates
     after it, or before it when it precedes the anchor.
 

@@ -14,15 +14,15 @@ from datetime import date
 
 from django.apps import apps
 
-from hajiri.db.models import RuleVersion
-from hajiri.lifecycle.service import settlement_status
-from hajiri.payroll import settlement
-from hajiri.payroll.rules import resolve_rules
-from hajiri.payroll.services import approve_rule_version
+from empora.db.models import RuleVersion
+from empora.lifecycle.service import settlement_status
+from empora.payroll import settlement
+from empora.payroll.rules import resolve_rules
+from empora.payroll.services import approve_rule_version
 
 from .helpers import execute, get, master_data, one, post
 
-proposals = importlib.import_module('hajiri.db.migrations.0015_statutory_corrections_proposed')
+proposals = importlib.import_module('empora.db.migrations.0015_statutory_corrections_proposed')
 
 
 def versions(key):
@@ -90,7 +90,7 @@ def test_a_fresh_database_gets_no_proposals(demo):
 
 
 def test_a_projected_bs_month_is_flagged_at_pre_flight(demo, login_as):
-    # The month's own provenance decides (bs_calendar_month, hajiri/core/bs_months.py): Chaitra 2083's length is
+    # The month's own provenance decides (bs_calendar_month, empora/core/bs_months.py): Chaitra 2083's length is
     # unverified until the 2084 notice (audit 07 section 4.1), so it is projected like 2084; a projected month's period
     # and run need an explicit reason (tests/shifts/test_bs_calendar_months.py).
     hr = login_as(['hr']).token

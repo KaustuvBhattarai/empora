@@ -12,8 +12,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.learning import services as lrn
+from empora.core import auth
+from empora.learning import services as lrn
 from tests.performance.test_isolation import Beta
 from tests.multicompany.conftest import world  # noqa: F401  (the fixture)
 from tests.support.sql import one
@@ -27,7 +27,7 @@ NOWHERE = '00000000-0000-7000-8000-00000000ffff'
 
 
 class Browser:
-    """The React client: the hajiri_session cookie and JSON bodies (client.js), never a CSRF token."""
+    """The React client: the empora_session cookie and JSON bodies (client.js), never a CSRF token."""
 
     def __init__(self, user, origin: str | None = None, token: str | None = None):
         self.c = Client()
@@ -370,7 +370,7 @@ def test_cycle_edit_delete_and_peer_removal(w):
     assert r.status_code == 403 and r.json() == {'error': 'ask your manager to remove an approved reviewer'}
     # Once the colleague has responded, Sita gets the same answer, so it does not tell her who responded (SEC-A-27
     # note 5); her manager is told.
-    from hajiri.performance import services as perf
+    from empora.performance import services as perf
     perf.submit_peer(w.hari, peer, {'rating': 4, 'strengths': 'Clear writing'})
     again = sita.delete(f'/peers/{peer}')
     assert (again.status_code, again.json()) == (r.status_code, r.json())

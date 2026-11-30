@@ -13,10 +13,10 @@ from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 from django.db import models
 
-from hajiri.core import crypto
-from hajiri.core.checks import data_keys
-from hajiri.core.crypto import FieldCipher, Keyring, KeyVersionError, field_cipher, parse_keyring
-from hajiri.core.encrypted_columns import COLUMNS
+from empora.core import crypto
+from empora.core.checks import data_keys
+from empora.core.crypto import FieldCipher, Keyring, KeyVersionError, field_cipher, parse_keyring
+from empora.core.encrypted_columns import COLUMNS
 
 FIXTURE = json.loads((Path(__file__).resolve().parents[1] / 'parity' / 'fixtures' / 'crypto.json').read_text())
 
@@ -72,7 +72,7 @@ def test_the_deploy_check_reports_a_misconfigured_keyring(settings):
     assert data_keys(None) == []
     settings.DATA_ENCRYPTION_KEYS = f'2:{settings.DATA_ENCRYPTION_KEY}'
     [err] = data_keys(None)
-    assert err.id == 'hajiri.E010' and 'same key' in err.msg
+    assert err.id == 'empora.E010' and 'same key' in err.msg
 
 
 def test_no_key_at_all_keeps_failing_at_first_use(settings):
@@ -95,7 +95,7 @@ def test_subkeys_are_separate_per_purpose_and_version():
 
 def test_every_encrypted_column_is_known_to_the_re_encryption_command():
     listed = {(c.table, c.column) for c in COLUMNS}
-    found = {(m._meta.db_table, f.column) for m in apps.get_app_config('hajiri').get_models()
+    found = {(m._meta.db_table, f.column) for m in apps.get_app_config('empora').get_models()
              for f in m._meta.concrete_fields if isinstance(f, models.BinaryField)}
     assert found <= listed, found - listed
 
@@ -103,8 +103,8 @@ def test_every_encrypted_column_is_known_to_the_re_encryption_command():
 # ---------------------------------------------------------------- re-encryption command
 
 def _secret_rows(demo):
-    from hajiri.db.models import Employee
-    from hajiri.people.profile import secret_aad
+    from empora.db.models import Employee
+    from empora.people.profile import secret_aad
     ring = field_cipher()
     for i, eid in enumerate((demo['sita'], demo['ram'])):
         Employee.objects.filter(pk=eid).update(
@@ -114,15 +114,15 @@ def _secret_rows(demo):
 
 
 def _versions(demo):
-    from hajiri.db.models import Employee
+    from empora.db.models import Employee
     rows = Employee.objects.filter(pk__in=(demo['sita'], demo['ram'])).values_list(
         'pan_enc', 'bank_account_enc', 'citizenship_no_enc')
     return sorted(bytes(b)[0] for r in rows for b in r)
 
 
 def _plain(demo):
-    from hajiri.db.models import Employee
-    from hajiri.people.profile import secret_aad
+    from empora.db.models import Employee
+    from empora.people.profile import secret_aad
     ring = field_cipher()
     out = []
     for e in Employee.objects.filter(pk__in=(demo['sita'], demo['ram'])).order_by('pk'):
@@ -133,7 +133,7 @@ def _plain(demo):
 
 
 def test_re_encryption_can_stop_and_resume_and_leaves_every_value_readable(demo, settings, capsys):
-    from hajiri.db.models import AuditLog
+    from empora.db.models import AuditLog
     _secret_rows(demo)
     before = _plain(demo)
     assert set(_versions(demo)) == {1}

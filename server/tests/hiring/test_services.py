@@ -2,9 +2,9 @@
 import pytest
 
 from tests.support.sql import rows
-from hajiri.core.errors import BadRequestError
-from hajiri.hiring import services as hiring
-from hajiri.hiring.services import clean_answers, score_application
+from empora.core.errors import BadRequestError
+from empora.hiring import services as hiring
+from empora.hiring.services import clean_answers, score_application
 
 from .world import QUESTIONS, World
 
@@ -107,16 +107,16 @@ def test_policy_switches_careers_off():
 
 
 def test_registered_with_workflow_and_worker():
-    from hajiri.worker import registry
-    from hajiri.workflow.service import handler_for
+    from empora.worker import registry
+    from empora.workflow.service import handler_for
     registry.autodiscover()
     assert 'candidatesPurged' in {j.name for j in registry.daily_jobs()}
     assert handler_for('job_requisition') is not None and handler_for('job_offer') is not None
 
 
 def test_requester_cannot_approve_own_request():
-    from hajiri.core.errors import ForbiddenError
-    from hajiri.workflow.service import DecisionContext, handler_for
+    from empora.core.errors import ForbiddenError
+    from empora.workflow.service import DecisionContext, handler_for
     w = World()
     req = hiring.create_requisition(w.hr, {'title': 'Designer', 'justification': 'Our brand work needs a person.'})
     with pytest.raises(ForbiddenError) as e:
@@ -125,7 +125,7 @@ def test_requester_cannot_approve_own_request():
 
 
 def test_seeder_adds_default_policy_once():
-    from hajiri.hiring.seeds import seed_hiring
+    from empora.hiring.seeds import seed_hiring
     w = World()
     # The row is counted under seed_defaults' 'settings' total (seed-defaults.ts), so the seeder reports nothing itself.
     assert seed_hiring(str(w.co.id)) == {}

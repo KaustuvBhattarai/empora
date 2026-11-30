@@ -14,10 +14,10 @@ import pytest
 from django.db import connection
 from django.test import Client
 
-from hajiri.attendance.service import recompute_day
-from hajiri.core.clock import npt_today
-from hajiri.core.settings_store import get_setting, put_setting
-from hajiri.db.models import (AuditLog, Employee, Holiday, LeaveLedger, OtRequest, OtSlip, PayrollPeriod, PayrollRun,
+from empora.attendance.service import recompute_day
+from empora.core.clock import npt_today
+from empora.core.settings_store import get_setting, put_setting
+from empora.db.models import (AuditLog, Employee, Holiday, LeaveLedger, OtRequest, OtSlip, PayrollPeriod, PayrollRun,
                               WorkflowInstance)
 from tests.core.punches import insert_punch
 
@@ -124,7 +124,7 @@ def test_edit_keeps_the_rules_of_a_new_request(world):
     assert patch(outsider, {'requestedMin': 30}).status_code == 403
     assert patch(world.ram, {'reason': 'audit week'}).status_code == 200
     # Once an approver decided a step, the request is fixed.
-    from hajiri.db.models import ApprovalAction
+    from empora.db.models import ApprovalAction
     ApprovalAction.objects.create(instance_id=_instance(other), step=0, actor_id=world.ram_login.user_id, decision='approve',
                                   signature='x', acted_at='2026-11-01T00:00:00Z')
     r = patch(world.sita, {'requestedMin': 30}, which=other)
@@ -207,7 +207,7 @@ def test_expected_status_turns_a_decision_on_a_slip_someone_else_decided_into_a_
 def test_concurrent_approve_and_comp_off_on_one_slip_only_one_succeeds(demo, login_as):
     """SEC-A-22: two reviewers act on the same detected slip at the same instant; the row lock serialises them and the
     second, who saw it as detected, gets 409. The slip is either paid or credited as substitute leave, never both."""
-    from hajiri.db.models import EmployeeAssignment
+    from empora.db.models import EmployeeAssignment
     EmployeeAssignment.objects.filter(employee_id=demo['sita']).update(manager_id=demo['ram'])
     hr = login_as(['hr'])
     ram = login_as(['manager'], demo['ram'])

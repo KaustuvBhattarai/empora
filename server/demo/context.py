@@ -10,9 +10,9 @@ from typing import Callable
 from django.db.models import BooleanField, ExpressionWrapper, OuterRef, Q, QuerySet, Subquery, UUIDField
 from django.db.models.functions import Coalesce
 
-from hajiri.core.auth import create_user
-from hajiri.core.clock import npt_today
-from hajiri.db.models import AppUser, Company, CompanyMembership, Employee, EmployeeAssignment
+from empora.core.auth import create_user
+from empora.core.clock import npt_today
+from empora.db.models import AppUser, Company, CompanyMembership, Employee, EmployeeAssignment
 
 from .kit import Actor, Kit
 
@@ -183,7 +183,7 @@ def build_context(kit: Kit, company_code: str, log: Callable[[str], None]) -> De
 
 def instance_of(ctx: DemoContext, object_type: str, object_id: str) -> str | None:
     """The approval workflow of a record in the context's company (None when it needed no approval)."""
-    from hajiri.db.models import WorkflowInstance
+    from empora.db.models import WorkflowInstance
     found = (WorkflowInstance.objects.for_company(ctx.company_id).filter(object_type=object_type, object_id=object_id)
              .values_list('id', flat=True).first())
     return str(found) if found else None

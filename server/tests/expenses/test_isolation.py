@@ -10,10 +10,10 @@ from dataclasses import dataclass
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.db.models import CompanyMembership, ExpensePayout, TravelBill, TravelRequest
-from hajiri.expenses import services as ex
-from hajiri.expenses.seeds import seed_expense_defaults
+from empora.core import auth
+from empora.db.models import CompanyMembership, ExpensePayout, TravelBill, TravelRequest
+from empora.expenses import services as ex
+from empora.expenses.seeds import seed_expense_defaults
 from tests.web.factories import PW, bearer, make_company, make_employee, make_user, sign_in
 
 from .helpers import approve_both, days_ago, days_ahead, today, upload
@@ -53,7 +53,7 @@ class Group:
 
 @pytest.fixture
 def group(db) -> Group:
-    from hajiri.db.models import Company, CompanyGroup
+    from empora.db.models import Company, CompanyGroup
     grp = CompanyGroup.objects.create(code='GRP', name_en='The Group')
     alpha, beta = make_company('ALPHA', 'Alpha Traders'), make_company('BETA', 'Beta Foods')
     Company.objects.filter(pk__in=[alpha.id, beta.id]).update(group=grp)
@@ -117,7 +117,7 @@ def _call(client: Client, method: str, url: str, data: dict, headers: dict | Non
 def test_a_beta_category_cannot_be_used_on_an_alpha_claim(group):
     w = group
     _, a_user = w.session(w.alpha_hr)
-    from hajiri.core.errors import BadRequestError
+    from empora.core.errors import BadRequestError
     with pytest.raises(BadRequestError, match='Line 1: choose a valid category.'):
         ex.check_items(a_user, {'items': [{'expenseDate': days_ago(1), 'categoryId': w.category, 'description': 'x', 'amount': '1'}]})
 
@@ -132,7 +132,7 @@ def test_claims_follow_the_employee_record_of_the_active_company(group):
     assert detail['claim']['employee']['name'] == 'Dipak at Beta'
     # Back in Alpha the Beta draft is someone else's company: not found.
     _, in_alpha = w.session(w.dual)
-    from hajiri.core.errors import NotFoundError
+    from empora.core.errors import NotFoundError
     with pytest.raises(NotFoundError):
         ex.claim_detail(in_alpha, d['id'])
     assert ex.list_claims(in_alpha, {'scope': 'own'})['claims'] == []
@@ -140,7 +140,7 @@ def test_claims_follow_the_employee_record_of_the_active_company(group):
 
 def test_payroll_claims_only_the_run_company_payouts(group):
     w = group
-    from hajiri.expenses import payroll as pay
+    from empora.expenses import payroll as pay
     approve_both(ex.review_claim, w.claim, w)
     emp = w.beta_emp.employee_id
     assert ExpensePayout.objects.filter(employee_id=emp, status='pending').exists()
@@ -154,7 +154,7 @@ def test_a_receipt_uploaded_in_beta_cannot_be_attached_in_alpha(group):
     _, in_alpha = w.session(w.dual)
     file_id = upload(in_beta)
     cats = {c['code']: c['id'] for c in ex.get_policy(in_alpha)['categories']}
-    from hajiri.core.errors import BadRequestError
+    from empora.core.errors import BadRequestError
     with pytest.raises(BadRequestError, match='The attached file was not found'):
         ex.create_claim(in_alpha, {'title': 'Cross receipt', 'items': [
             {'expenseDate': days_ago(1), 'categoryId': cats['OFFICE'], 'description': 'Pens', 'amount': '120',

@@ -10,7 +10,7 @@ from django.test import Client, override_settings
 
 from tests.web.factories import make_company, signed_in_client
 
-SCRIPT = ('export function hajiri(){return "attendance, leave and payroll";}\n' * 400).encode()
+SCRIPT = ('export function empora(){return "attendance, leave and payroll";}\n' * 400).encode()
 
 
 @pytest.fixture

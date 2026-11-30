@@ -7,7 +7,7 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.db.models import LeaveLedger, LeaveRequest
+from empora.db.models import LeaveLedger, LeaveRequest
 from tests.core.fixtures import PW
 from tests.web.factories import sign_in
 

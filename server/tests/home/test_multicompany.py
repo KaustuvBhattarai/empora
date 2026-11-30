@@ -8,8 +8,8 @@ Uses the `world` of tests/multicompany: Alpha and Beta in one group, Gamma outsi
 """
 import pytest
 
-from hajiri.core.settings_store import get_setting
-from hajiri.db.models import AppUser, Branch, CompanyMembership, NotificationOutbox
+from empora.core.settings_store import get_setting
+from empora.db.models import AppUser, Branch, CompanyMembership, NotificationOutbox
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 
 pytestmark = pytest.mark.django_db

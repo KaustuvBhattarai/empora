@@ -4,7 +4,7 @@ from __future__ import annotations
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.expenses import services as ex
+from empora.expenses import services as ex
 
 from .helpers import days_ago, days_ahead
 

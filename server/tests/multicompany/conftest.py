@@ -21,8 +21,8 @@ from dataclasses import dataclass
 import pytest
 from django.test import Client
 
-from hajiri.core import auth, companies
-from hajiri.db.models import Company, CompanyMembership, GroupMember
+from empora.core import auth, companies
+from empora.db.models import Company, CompanyMembership, GroupMember
 from tests.web.factories import PW, make_company, make_employee, make_user, sign_in
 
 

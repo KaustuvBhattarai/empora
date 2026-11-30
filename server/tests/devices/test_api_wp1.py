@@ -5,7 +5,7 @@ from datetime import date, datetime, timezone
 
 import pytest
 
-from hajiri.db.models import Device, PunchQuarantine
+from empora.db.models import Device, PunchQuarantine
 
 from .jsonapi import Api
 

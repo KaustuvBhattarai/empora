@@ -1,10 +1,10 @@
 """Port of apps/api/test/leave.test.ts: day computation, requests and approvals, accrual and substitute expiry."""
 import pytest
 
-from hajiri.attendance.service import recompute_day
+from empora.attendance.service import recompute_day
 from tests.support.sql import execute, one, rows
-from hajiri.leave.accrual import expire_substitute_leave, run_monthly_accrual
-from hajiri.leave.service import credit_comp_off, ledger_balance
+from empora.leave.accrual import expire_substitute_leave, run_monthly_accrual
+from empora.leave.service import credit_comp_off, ledger_balance
 
 from .helpers import attendance, instance_of
 

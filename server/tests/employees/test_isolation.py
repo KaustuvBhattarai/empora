@@ -4,8 +4,8 @@ not found, and lists show only the active company's people.
 """
 import pytest
 
-from hajiri.core import auth
-from hajiri.employees import service as emp
+from empora.core import auth
+from empora.employees import service as emp
 from tests.people.group import build_group
 from tests.web.factories import PW, bearer
 

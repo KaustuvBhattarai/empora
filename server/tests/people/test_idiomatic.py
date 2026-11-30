@@ -5,9 +5,9 @@ import io
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from hajiri.core.errors import ValidationError
-from hajiri.employees.service import parse_csv
-from hajiri.people import service as ppl
+from empora.core.errors import ValidationError
+from empora.employees.service import parse_csv
+from empora.people import service as ppl
 from tests.web.factories import sign_in
 
 

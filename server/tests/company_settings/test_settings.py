@@ -4,11 +4,11 @@ import re
 import pytest
 from django.db import IntegrityError, transaction
 
-from hajiri.company_settings import service
-from hajiri.company_settings.schemas import policy_version
-from hajiri.company_settings.seed import create_company, seed_defaults
+from empora.company_settings import service
+from empora.company_settings.schemas import policy_version
+from empora.company_settings.seed import create_company, seed_defaults
 from tests.support.sql import one, rows
-from hajiri.core.errors import BadRequestError, ForbiddenError, NotFoundError, ValidationError
+from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError, ValidationError
 
 
 @pytest.fixture
@@ -123,7 +123,7 @@ def test_preview_reports_proposed_vs_current_without_writing(hr):
 
 
 def test_preview_matches_the_recompute_engine(hr, demo):
-    from hajiri.attendance.service import recompute_day
+    from empora.attendance.service import recompute_day
     from tests.core.punches import insert_punch
     insert_punch(demo['sita'], '2026-09-21', '10:30')
     insert_punch(demo['sita'], '2026-09-21', '19:00')
@@ -147,7 +147,7 @@ def test_seed_defaults_is_idempotent(db):
 
 
 def test_registered_module_seeders_run(db, monkeypatch):
-    from hajiri.worker import registry
+    from empora.worker import registry
     monkeypatch.setitem(registry._SEEDERS, 'demo', registry.Seeder('demo', lambda cid: {'demoThings': 2}))
     c = create_company('SEEDCO', 'Seed Co')
     assert c['seeded']['demoThings'] == 2
@@ -156,7 +156,7 @@ def test_registered_module_seeders_run(db, monkeypatch):
 def test_the_overtime_back_date_window_and_a_lower_weekly_cap_are_saved(hr):
     """B12 (AD-2): otPastDatedDays was not in the schema, so saving the Attendance tab dropped it and the window stayed
     at 7 days. It is kept now (0 to 90), and a weekly cap below the statutory 1440 minutes stays as set."""
-    from hajiri.ot.services import ot_policy, past_window_days
+    from empora.ot.services import ot_policy, past_window_days
     r = service.put_setting(hr, 'attendance.policy', {'otPastDatedDays': 14, 'otCapWeekMin': 300})
     assert (r['value']['otPastDatedDays'], r['value']['otCapWeekMin']) == (14, 300)
     assert past_window_days(hr.company_id) == 14 and ot_policy(hr.company_id)['capWeekMin'] == 300

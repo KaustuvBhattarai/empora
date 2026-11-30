@@ -9,7 +9,7 @@ import pytest
 from django.test import Client
 
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError, ForbiddenError, NotFoundError, ValidationError
+from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError, ValidationError
 from tests.web.factories import bearer
 
 NOPE = '00000000-0000-7000-8000-0000000000ff'
@@ -36,7 +36,7 @@ def send(method, who, path, body=None):
 
 def page(who) -> Client:
     c = Client()
-    c.cookies['hajiri_session'] = who.token
+    c.cookies['empora_session'] = who.token
     return c
 
 
@@ -55,7 +55,7 @@ def test_health_is_public_and_reports_the_database_only_to_admins(demo, login_as
 # ---------------------------------------------------------------- auth and people
 
 def test_raw_punches_for_an_employee_and_range(w):
-    from hajiri.attendance.api import punches
+    from empora.attendance.api import punches
     d = w['demo']
     execute("""INSERT INTO punch_event (device_id, device_sn, vendor, device_user_pin, employee_id, punched_at, device_local_time, local_date,
                                         direction, verify_mode, source, idempotency_key)
@@ -74,7 +74,7 @@ def test_raw_punches_for_an_employee_and_range(w):
 # ---------------------------------------------------------------- shifts, holidays, locations and roster
 
 def test_location_geofence_update(w):
-    from hajiri.shifts import services as sh
+    from empora.shifts import services as sh
     hr, sita = w['hr'].user, w['sita'].user
     lid = sh.create_location(hr, {'name': 'HQ', 'lat': 27.7, 'lng': 85.3})['id']
     sh.update_location(hr, lid, {'radiusM': 300, 'name': 'Kathmandu HQ'})
@@ -159,7 +159,7 @@ def test_structures_and_versions(w):
 # ---------------------------------------------------------------- biometrics
 
 def test_unmapped_templates_and_stats_for_hr_only(w):
-    from hajiri.devices import biometrics as bio
+    from empora.devices import biometrics as bio
     d = w['demo']
     execute("""INSERT INTO biometric_template (employee_id, device_user_pin, modality, vendor_format, ciphertext, key_version, aad_hash, enrolled_on_device_id)
                VALUES (NULL, '99', 'fingerprint', 'zk_fp_v10', '\\x00'::bytea, 1, 'h', %s)""", [d['device_id']])

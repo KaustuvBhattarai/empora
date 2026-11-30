@@ -9,15 +9,15 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.db.backends.postgresql.psycopg_any import DateRange
 
-from hajiri.core import auth
-from hajiri.core.errors import ConflictError
-from hajiri.db.models import Company, Device, DeviceUserMap, Employee, PunchEvent, PunchQuarantine, PunchSigningKey
-from hajiri.devices.services import accept_punch
-from hajiri.devices.signatures import FIELDS, punch_signature_statuses
-from hajiri.gateway.punch import Signer, key_id_of
-from hajiri.gateway.runtime import build_gateway
-from hajiri.gateway.store import PostgresStore
-from hajiri.reports.service import attendance_report
+from empora.core import auth
+from empora.core.errors import ConflictError
+from empora.db.models import Company, Device, DeviceUserMap, Employee, PunchEvent, PunchQuarantine, PunchSigningKey
+from empora.devices.services import accept_punch
+from empora.devices.signatures import FIELDS, punch_signature_statuses
+from empora.gateway.punch import Signer, key_id_of
+from empora.gateway.runtime import build_gateway
+from empora.gateway.store import PostgresStore
+from empora.reports.service import attendance_report
 from tests.core.fixtures import PW
 
 pytestmark = pytest.mark.django_db
@@ -66,7 +66,7 @@ def test_the_gateway_needs_a_signing_key_unless_in_development_mode(tmp_path):
     assert build_gateway(env, memory=True).signer.ephemeral                 # run_gateway --memory saves nothing
     with pytest.raises(ImproperlyConfigured, match='NODE_ENV=production'):
         build_gateway({**env, 'GATEWAY_DEV_MODE': 'true', 'NODE_ENV': 'production'})
-    from hajiri.gateway.punch import generate_signing_key
+    from empora.gateway.punch import generate_signing_key
     assert not build_gateway({**env, 'GATEWAY_SIGNING_KEY': generate_signing_key()}).signer.ephemeral
 
 
@@ -96,7 +96,7 @@ def test_a_changed_punch_fails_and_older_or_app_punches_are_marked(signed, setti
 
 
 def test_a_punch_moved_to_another_employee_keeps_a_valid_signature(signed):
-    from hajiri.devices.services import _reattributed_key
+    from empora.devices.services import _reattributed_key
     p = PunchEvent.objects.order_by('punched_at').first()
     other = Employee.objects.create(company_id=C['company'], emp_code='E2', name_en='Ram')
     once = copy_of(p, employee_id=other.id, idempotency_key=_reattributed_key(p), supersedes_id=p.id)

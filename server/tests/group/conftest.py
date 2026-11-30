@@ -25,12 +25,12 @@ from decimal import Decimal
 
 import pytest
 
-from hajiri.core.clock import npt_today
-from hajiri.db.models import (
+from empora.core.clock import npt_today
+from empora.db.models import (
     AttendanceDay, Device, DocumentCategory, Employee, EmployeeDocument, LeaveLedger, LeaveRequest, LeaveType,
     OtSlip, PayrollPeriod, PayrollRun, Payslip, StoredFile, WorkflowInstance,
 )
-from hajiri.group import services
+from empora.group import services
 from tests.multicompany.conftest import World, world  # noqa: F401  (the fixture)
 from tests.web.factories import make_employee
 

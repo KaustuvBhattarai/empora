@@ -115,7 +115,7 @@ def test_exceptions_queue_for_hr_and_a_managers_team(demo, tok):
 
 
 def test_exceptions_filters_counts_owner_and_one_request_recompute(demo, tok):
-    from hajiri.core.clock import npt_today
+    from empora.core.clock import npt_today
     span = {'from': '2026-09-21', 'to': '2026-09-23'}
     insert_punch(demo['sita'], '2026-09-21', '10:00')                       # Incomplete (missing clock-out)
     insert_punch(demo['ram'], '2026-09-22', '10:40')                        # Incomplete and late
@@ -188,7 +188,7 @@ def test_another_companys_employees_are_not_found(world):
 
 def test_cookie_requests_from_the_react_app_work_and_other_sites_are_refused(demo, login_as):
     from tests.web.factories import make_user, sign_in
-    from hajiri.db.models import Company
+    from empora.db.models import Company
     c = Client()
     sign_in(c, make_user(Company.objects.get(pk=demo['company_id']), roles=['hr']))
     body = json.dumps({'employeeId': demo['sita'], 'localDate': '2026-09-21'})

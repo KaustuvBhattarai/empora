@@ -7,13 +7,13 @@ title = "Empora secret scanning"
 useDefault = true
 
 [[rules]]
-id = "hajiri-canary"
+id = "empora-canary"
 description = "Canary value planted by security tests; it must never be committed"
 regex = '''\bhjr-canary-[0-9a-f]{24}\b'''
 keywords = ["hjr-canary-"]
 
 [[rules]]
-id = "hajiri-env-secret"
+id = "empora-env-secret"
 description = "An Empora secret setting assigned a literal value"
 # [ \t]* rather than \s*: Gitleaks matches across lines, and \s would take the next line's name as the value.
 regex = '''\b(DATA_ENCRYPTION_KEY|PASSWORD_PEPPER|DJANGO_SECRET_KEY|SECRET_KEY|[A-Z_]*COMM_KEY|[A-Z_]*PAIRING_(?:CODE|SECRET))[ \t]*[=:][ \t]*["']?([A-Za-z0-9+/=_.~-]{16,})(?:["'\s,;)]|$)'''

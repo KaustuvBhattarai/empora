@@ -11,8 +11,8 @@ from datetime import date, datetime, timezone
 import pytest
 from django.test import Client
 
-from hajiri.db.models import OtRequest, PayrollPeriod, PayrollRun, RegularisationRequest
-from hajiri.workflow import service
+from empora.db.models import OtRequest, PayrollPeriod, PayrollRun, RegularisationRequest
+from empora.workflow import service
 from tests.support.sql import execute, one
 
 from .helpers import api, file_leave

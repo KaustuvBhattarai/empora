@@ -8,7 +8,7 @@ import json
 from django.test import Client
 
 from engines.bs_calendar import ad_to_bs, fiscal_year_of
-from hajiri.core.clock import npt_today
+from empora.core.clock import npt_today
 
 from .helpers import Res, execute, get, one, post, put, rows
 
@@ -29,7 +29,7 @@ def _wf_post(tok, path, body=None):
 
 
 def test_tax_savings_self_service(demo, login_as):
-    from hajiri.files.service import upload
+    from empora.files.service import upload
     hr = login_as(['hr']).token
     sita_l = login_as(['employee'], demo['sita'])
     sita = sita_l.token

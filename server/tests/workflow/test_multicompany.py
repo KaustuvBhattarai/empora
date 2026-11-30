@@ -13,11 +13,11 @@ from datetime import date, timedelta
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.core.errors import BadRequestError, NotFoundError
-from hajiri.db.models import ApprovalFlow, ApproverDelegate, LeaveRequest, LeaveType, UserGroup, WorkflowDefinition
-from hajiri.workflow import flow_admin, service
-from hajiri.workflow.flows import employee_users, resolve_step
+from empora.core import auth
+from empora.core.errors import BadRequestError, NotFoundError
+from empora.db.models import ApprovalFlow, ApproverDelegate, LeaveRequest, LeaveType, UserGroup, WorkflowDefinition
+from empora.workflow import flow_admin, service
+from empora.workflow.flows import employee_users, resolve_step
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 from tests.web.factories import PW, make_employee
 

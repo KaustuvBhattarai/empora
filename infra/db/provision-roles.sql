@@ -1,7 +1,7 @@
 -- Least-privileged database roles for Empora (SEC-B-13, SEC-C-08, SEC-B-08). docs/security/DATABASE_ROLES.md.
 --
 -- Plain SQL, run connected to the Empora database after `manage.py migrate`, with three settings naming the roles:
---   hajiri.owner_role, hajiri.runtime_role, hajiri.gateway_role (empty: no gateway role)
+--   empora.owner_role, empora.runtime_role, empora.gateway_role (empty: no gateway role)
 -- Runners: scripts/provision-db-roles.sh (psql as a PostgreSQL superuser, settings through PGOPTIONS) and
 -- `manage.py provision_db_roles` (the Docker entrypoint, whose owner role is the container's superuser). Idempotent: run
 -- it again after an upgrade that adds tables. It never drops anything, never changes a password and never alters the
@@ -19,9 +19,9 @@
 
 DO $provision$
 DECLARE
-  owner text := current_setting('hajiri.owner_role');
-  app text := current_setting('hajiri.runtime_role');
-  gw text := nullif(current_setting('hajiri.gateway_role', true), '');
+  owner text := current_setting('empora.owner_role');
+  app text := current_setting('empora.runtime_role');
+  gw text := nullif(current_setting('empora.gateway_role', true), '');
   super boolean := (SELECT rolsuper FROM pg_roles WHERE rolname = current_user);
   managed text;
   r record;
@@ -106,7 +106,7 @@ BEGIN
   EXECUTE format('REVOKE INSERT, UPDATE, DELETE ON public.security_alert FROM %I', app);
   EXECUTE format('GRANT UPDATE (notified_at) ON public.security_alert TO %I', app);
   -- Append-only tables of the other modules: read and add rows, never change or remove one. Every table's decision is
-  -- in server/hajiri/db/privileges.py; a table listed there as narrower gets its line here too (the run as the runtime
+  -- in server/empora/db/privileges.py; a table listed there as narrower gets its line here too (the run as the runtime
   -- role checks that the two agree). A table that does not exist yet is skipped.
   FOR r IN SELECT to_regclass(v.t) AS rel FROM (VALUES ('public.salary_assignment_history'), ('public.bs_calendar_month')) AS v(t)
            WHERE to_regclass(v.t) IS NOT NULL

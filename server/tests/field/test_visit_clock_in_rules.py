@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from hajiri.db.models import AppUser, FieldVisit, PunchEvent, RegisteredDevice, WorkBreak
-from hajiri.relations.services import device_token_hash
+from empora.db.models import AppUser, FieldVisit, PunchEvent, RegisteredDevice, WorkBreak
+from empora.relations.services import device_token_hash
 from tests.punch.api import get, post, put
 from tests.support.sql import execute
 
@@ -40,7 +40,7 @@ def test_an_unregistered_device_starts_the_visit_without_clocking_in(demo, login
 
 
 def test_a_visit_after_the_late_cut_off_does_not_clock_in(demo, login_as, monkeypatch):
-    from hajiri.field import services as field_services
+    from empora.field import services as field_services
     sita = _field_worker(demo, login_as)
     hr = login_as(['hr']).token
     assert put(hr, '/attendance-tools/policy', {'blockLateClockIn': True, 'blockAfterMin': 0}).status == 200

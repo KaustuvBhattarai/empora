@@ -11,13 +11,13 @@ import zlib
 import pytest
 from django.core.management import call_command
 
-from hajiri.gateway import runtime
-from hajiri.gateway.app import Gateway
-from hajiri.gateway.management.commands.run_gateway import SERVE_OPTIONS
-from hajiri.gateway.runtime import build_gateway
-from hajiri.gateway.simulate import simulate
-from hajiri.gateway.store import MemoryStore
-from hajiri.gateway.wsgi import application
+from empora.gateway import runtime
+from empora.gateway.app import Gateway
+from empora.gateway.management.commands.run_gateway import SERVE_OPTIONS
+from empora.gateway.runtime import build_gateway
+from empora.gateway.simulate import simulate
+from empora.gateway.store import MemoryStore
+from empora.gateway.wsgi import application
 
 from .conftest import SIGNER
 
@@ -159,16 +159,16 @@ def test_run_gateway_check_and_memory_mode(capsys):
 
 
 def test_build_gateway_from_the_environment():
-    from hajiri.gateway.punch import generate_signing_key
+    from empora.gateway.punch import generate_signing_key
     key = generate_signing_key()
     gw = build_gateway({'GATEWAY_SIGNING_KEY': key, 'GATEWAY_MAX_CLOCK_SKEW_MIN': '5', 'GATEWAY_PUNCH_MAX_AGE_DAYS': '20',
                         'GATEWAY_TRUSTED_PROXIES': '10.9.0.1', 'GATEWAY_RATE_LIMIT_PER_MIN': '120',
                         'GATEWAY_FAILURE_LIMIT_PER_MIN': '7', 'GATEWAY_ALLOW_DANGEROUS_COMMANDS': 'true',
-                        'GATEWAY_RAW_DIR': '/tmp/hajiri-raw-x'}, memory=True)
+                        'GATEWAY_RAW_DIR': '/tmp/empora-raw-x'}, memory=True)
     assert gw.health() == {'ok': True, 'signer': 'configured', 'templates': 'discarded'}
     assert (gw.store.allow_dangerous_commands, gw.max_clock_skew_min, gw.max_punch_age_days) == (True, 5, 20)
     assert ([str(n) for n in gw.trusted_proxies], gw.limiter.per_min, gw.limiter.failures_per_min) == (['10.9.0.1/32'], 120, 7)
-    assert gw.archive.dir.endswith('hajiri-raw-x')
+    assert gw.archive.dir.endswith('empora-raw-x')
     with pytest.raises(ValueError, match='Invalid environment: GATEWAY_PUNCH_MAX_AGE_DAYS'):
         build_gateway({'GATEWAY_PUNCH_MAX_AGE_DAYS': '-1'}, memory=True)
     with pytest.raises(ValueError, match='DATA_ENCRYPTION_KEY'):
@@ -177,7 +177,7 @@ def test_build_gateway_from_the_environment():
 
 @pytest.mark.django_db
 def test_gateway_reconcile_command(capsys):
-    from hajiri.db.models import Device
+    from empora.db.models import Device
     Device.objects.create(serial_no='RC-01', vendor='zkteco', protocol='adms', status='active')
     Device.objects.create(serial_no='RC-02', vendor='hikvision', protocol='isapi', status='active')
     call_command('gateway_reconcile', '--all', '--date', '2026-09-21')
@@ -258,7 +258,7 @@ class TestGatewayEnvFile:
         return [gw_dir / '.env'], [web_dir / '.env']
 
     def test_gateway_env_file_wins_over_web_env_values_but_not_over_the_process(self, tmp_path):
-        from hajiri.gateway.config import gateway_environ, load_config
+        from empora.gateway.config import gateway_environ, load_config
         gw_files, web_files = self._files(tmp_path, 'PORT=8080\nGATEWAY_SIGNING_KEY=gwkey\nGATEWAY_RAW_DIR=data/raw\n'
                                                     'DATA_ENCRYPTION_KEY=from-gateway-file-xxxxxxxxxxxxxxxxxxxxxxxxxx\n',
                                           'PORT=3000\nDATA_ENCRYPTION_KEY=from-api-file-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n')
@@ -274,7 +274,7 @@ class TestGatewayEnvFile:
         assert load_config(env).PORT == 8080
 
     def test_a_web_only_port_is_not_the_gateway_port(self, tmp_path):
-        from hajiri.gateway.config import gateway_environ, load_config
+        from empora.gateway.config import gateway_environ, load_config
         _, web_files = self._files(tmp_path, '', 'PORT=3000\n')
         env, _ = gateway_environ({'PORT': '3000'}, [tmp_path / 'missing.env'], web_files)
         assert load_config(env).PORT == 8080
@@ -282,7 +282,7 @@ class TestGatewayEnvFile:
         assert load_config(env).PORT == 9001
 
     def test_raw_dir_is_relative_to_the_env_file_that_set_it(self, tmp_path, monkeypatch):
-        from hajiri.gateway import config, runtime
+        from empora.gateway import config, runtime
         gw_files, web_files = self._files(tmp_path, 'GATEWAY_RAW_DIR=data/raw\n', '')
         monkeypatch.setattr(config, 'gateway_env_files', lambda: gw_files)
         monkeypatch.setattr(config, '_web_env_files', lambda: web_files)

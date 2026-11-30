@@ -6,9 +6,9 @@ from datetime import timedelta
 
 import pytest
 
-from hajiri.core.clock import npt_today
-from hajiri.db.models import NotificationOutbox
-from hajiri.lifecycle import api
+from empora.core.clock import npt_today
+from empora.db.models import NotificationOutbox
+from empora.lifecycle import api
 from tests.people.group import build_group
 from tests.web.factories import make_employee
 
@@ -85,7 +85,7 @@ def test_member_manager_sees_their_beta_joiner(g, beta):
 
 def test_asset_register_filtered_by_a_sister_company_employee_is_not_found(g, beta):
     """?employeeId= of another company's employee is 404 (not 403, not an empty list), for HR and for a manager."""
-    from hajiri.core.errors import NotFoundError
+    from empora.core.errors import NotFoundError
     for person in (g.session(g.admin_a), g.session(g.dual)):
         with pytest.raises(NotFoundError):
             api.assets(person, {'employeeId': beta['employee']})

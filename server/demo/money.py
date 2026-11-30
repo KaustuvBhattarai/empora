@@ -6,9 +6,9 @@ from datetime import timedelta
 
 from django.db.models.functions import Now
 
-from hajiri.db.models import ExpenseClaim, TaxDeclarationRequest, TravelRequest
-from hajiri.expenses import services as expenses
-from hajiri.payroll import tax_savings
+from empora.db.models import ExpenseClaim, TaxDeclarationRequest, TravelRequest
+from empora.expenses import services as expenses
+from empora.payroll import tax_savings
 
 from .context import DemoContext, already_seeded
 from .kit import Actor, ApiError, add_days_iso

@@ -12,7 +12,7 @@ import uuid
 import pytest
 from django.test import Client
 
-from hajiri.core.auth import SESSION_COOKIE
+from empora.core.auth import SESSION_COOKIE
 from tests.core.fixtures import bearer
 
 from .test_regularisation import URL, npt, workday_ago
@@ -34,7 +34,7 @@ def api_get(login, query=None, url=URL):
 
 
 def cookie_client(login) -> Client:
-    """The browser: the hajiri_session cookie, no CSRF token (client.js never reads one)."""
+    """The browser: the empora_session cookie, no CSRF token (client.js never reads one)."""
     c = Client()
     c.cookies[SESSION_COOKIE] = login.token
     return c

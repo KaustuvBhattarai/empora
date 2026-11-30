@@ -5,10 +5,10 @@ import pytest
 from django.http import HttpResponse
 from django.test import RequestFactory
 
-from hajiri.core import auth
+from empora.core import auth
 from tests.support.sql import one
-from hajiri.core.errors import FeatureOffError, ForbiddenError, ValidationError
-from hajiri.features.service import (
+from empora.core.errors import FeatureOffError, ForbiddenError, ValidationError
+from empora.features.service import (
     FEATURE_KEYS, assert_feature, disabled_features, feature_on, get_features, invalidate_features, require_feature,
     set_features,
 )
@@ -55,7 +55,7 @@ def _view(request):
 def test_switching_a_feature_off_answers_feature_off_and_on_again_restores_it(people, key):
     gated = require_feature(key)(_view)
     req = RequestFactory().get('/x')
-    req.hajiri_user = people['hr']
+    req.empora_user = people['hr']
     assert gated(req).status_code == 200
     r = set_features(people['hr'], {'enabled': {key: False}})
     assert r['enabled'][key] is False
@@ -63,9 +63,9 @@ def test_switching_a_feature_off_answers_feature_off_and_on_again_restores_it(pe
         gated(req)
     assert e.value.status == 404 and e.value.message == 'feature off' and e.value.details == {'feature': key}
     # Another company is not affected.
-    req.hajiri_user = people['foreign']
+    req.empora_user = people['foreign']
     assert gated(req).status_code == 200
-    req.hajiri_user = people['hr']
+    req.empora_user = people['hr']
     set_features(people['hr'], {'enabled': {key: True}})
     assert gated(req).status_code == 200
 

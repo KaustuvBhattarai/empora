@@ -12,8 +12,8 @@ from dataclasses import dataclass
 import pytest
 from django.test import Client
 
-from hajiri.core import auth, companies
-from hajiri.db.models import Company, OtRequest, OtSlip
+from empora.core import auth, companies
+from empora.db.models import Company, OtRequest, OtSlip
 from tests.web.factories import PW, bearer, make_company, make_employee, make_user, sign_in
 
 from .helpers import days_ago

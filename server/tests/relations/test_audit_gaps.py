@@ -1,6 +1,6 @@
 """Gaps found by the completeness audit against routes.ts and the React pages."""
 from tests.support.sql import one
-from hajiri.relations import services as S
+from empora.relations import services as S
 
 
 from .conftest import client_for

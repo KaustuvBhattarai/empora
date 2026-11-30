@@ -1,6 +1,6 @@
 /**
  * What the one-hour idle sign-out counts (UX-002, UX-014). The server ends a session after an hour in which it saw no
- * request that counted as activity; the app's background refreshes do not count (they send X-Hajiri-Background).
+ * request that counted as activity; the app's background refreshes do not count (they send X-Empora-Background).
  * This module keeps the two times the idle warning needs, shared by every open tab through localStorage:
  *
  * - `touchedAt`: the last request the server counted, so the server's idle clock started then;

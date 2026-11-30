@@ -9,8 +9,8 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.core.clock import npt_today
-from hajiri.lifecycle import api as lc
+from empora.core.clock import npt_today
+from empora.lifecycle import api as lc
 from tests.web.factories import make_employee, make_user, sign_in
 
 from .conftest import build_world
@@ -28,7 +28,7 @@ def _plus(n: int) -> str:
 
 def _add_rows(w, n: int, start: int) -> None:
     """n more people under Ram, each with an onboarding case, an exit, an asset held and a pending change request."""
-    from hajiri.people import service as ppl
+    from empora.people import service as ppl
     for i in range(start, start + n):
         e = make_employee(w.company, code=f'Q{i:03d}', name=f'Query Person {i}', branch=w.branch_id, manager=w.ram_id)
         u = make_user(w.company, roles=['employee'], employee=e, email=f'q{i}@people.test')
@@ -51,9 +51,9 @@ def _counts(c: Client) -> dict[str, int]:
 
 @pytest.mark.django_db
 def test_list_pages_do_not_query_per_row(monkeypatch):
-    # The Approvals badge in the nav (hajiri.workflow, another slice) resolves approvers once per pending instance;
+    # The Approvals badge in the nav (empora.workflow, another slice) resolves approvers once per pending instance;
     # stub it so this measures the people, employees and lifecycle pages themselves.
-    monkeypatch.setattr('hajiri.workflow.service.inbox_count', lambda user: 0)
+    monkeypatch.setattr('empora.workflow.service.inbox_count', lambda user: 0)
     w = build_world(join_days_ago=200)
     c = Client()
     sign_in(c, w.hr)

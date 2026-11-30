@@ -3,7 +3,7 @@ replacement lies just outside the window, and PostgreSQL reads (and locks) only 
 punch_event partition."""
 import re
 
-from hajiri.attendance import repo
+from empora.attendance import repo
 from tests.core.punches import insert_punch
 from tests.support.sql import execute
 

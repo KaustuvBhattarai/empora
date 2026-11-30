@@ -4,12 +4,12 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 
-from hajiri.core.clock import now
-from hajiri.db.models import FieldVisit, Kiosk, Shift, TimeClient, Timesheet, WorkBreak
-from hajiri.field import services as field
-from hajiri.shifts import services as shifts
-from hajiri.timesheets import services as time_svc
-from hajiri.workflow import service as workflow
+from empora.core.clock import now
+from empora.db.models import FieldVisit, Kiosk, Shift, TimeClient, Timesheet, WorkBreak
+from empora.field import services as field
+from empora.shifts import services as shifts
+from empora.timesheets import services as time_svc
+from empora.workflow import service as workflow
 
 from .context import DemoContext, already_seeded, instance_of
 from .kit import Actor, add_days_iso, npt_instant, pick, week_start

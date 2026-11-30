@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from hajiri.core.clock import now, npt_today
-from hajiri.db.models import PunchEvent, WorkBreak
-from hajiri.field.services import close_open_break, close_stale_breaks, effective_shift
+from empora.core.clock import now, npt_today
+from empora.db.models import PunchEvent, WorkBreak
+from empora.field.services import close_open_break, close_stale_breaks, effective_shift
 from tests.web.factories import make_company, make_employee
 
 

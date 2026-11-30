@@ -15,9 +15,9 @@ import json
 import pytest
 from django.test import Client
 
-from hajiri.core.audit import audit
-from hajiri.core.crypto import field_cipher
-from hajiri.db.models import SalaryAssignment, SalaryAssignmentHistory
+from empora.core.audit import audit
+from empora.core.crypto import field_cipher
+from empora.db.models import SalaryAssignment, SalaryAssignmentHistory
 
 from .helpers import attendance_for, get, master_data, one, post, rejects
 

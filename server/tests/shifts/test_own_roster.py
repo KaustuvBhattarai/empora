@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from hajiri.core.errors import ConflictError, ForbiddenError
-from hajiri.shifts import services as svc
+from empora.core.errors import ConflictError, ForbiddenError
+from empora.shifts import services as svc
 from tests.support.sql import execute, one, rows
 
 

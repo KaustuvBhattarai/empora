@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Install Empora as always-on services: start at boot, restart on crash.
-#   macOS: launchd user agents  (~/Library/LaunchAgents/com.hajiri.{web,worker,gateway}.plist)
-#   Linux: systemd units        (/etc/systemd/system/hajiri-{web,worker,gateway}.service)
+#   macOS: launchd user agents  (~/Library/LaunchAgents/com.empora.{web,worker,gateway}.plist)
+#   Linux: systemd units        (/etc/systemd/system/empora-{web,worker,gateway}.service)
 # With WORKER_MODE=split in server/.env the worker unit is replaced by a scheduler unit and TASK_WORKERS task-worker
 # units (tasks, tasks-2, ...); units of the other mode are removed, so re-running after changing the mode switches.
 # Remove with: ./scripts/install-service.sh --uninstall
-# Any other com.hajiri.* agent or hajiri-*.service unit (the retired TypeScript api/gateway units, or the earlier
-# com.hajiri.django-* / hajiri-django-* names) is removed, so re-running this script also cleans up an old install.
+# Any other com.empora.* agent or empora-*.service unit is removed, and so is every agent or unit of the names before the
+# rename to Empora (com.hajiri.* / hajiri-*.service, including the retired TypeScript api/gateway units and the
+# com.hajiri.django-* / hajiri-django-* names), so re-running this script also cleans up an old install.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 cd "$ROOT"
@@ -23,16 +24,16 @@ wanted() { [ "$UNINSTALL" = 0 ] && case " $DJANGO_SERVICES " in *" $1 "*) return
 
 if [ "$OS" = mac ]; then
   AGENTS="$HOME/Library/LaunchAgents"; mkdir -p "$AGENTS"
-  for plist in "$AGENTS"/com.hajiri.*.plist; do
+  for plist in "$AGENTS"/com.empora.*.plist "$AGENTS"/com.hajiri.*.plist; do
     [ -f "$plist" ] || continue
-    label="$(basename "$plist" .plist)"; s="${label#com.hajiri.}"
-    wanted "$s" && continue
+    label="$(basename "$plist" .plist)"; s="${label#com.empora.}"
+    case "$label" in com.empora.*) wanted "$s" && continue ;; esac
     launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
     rm -f "$plist"; ok "removed $label"
   done
   [ "$UNINSTALL" = 1 ] && exit 0
   for s in $DJANGO_SERVICES; do
-    label="com.hajiri.$s"; plist="$AGENTS/$label.plist"
+    label="com.empora.$s"; plist="$AGENTS/$label.plist"
     launchctl bootout "gui/$(id -u)/$label" 2>/dev/null || true
     cat > "$plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -53,18 +54,18 @@ PLIST
     launchctl bootstrap "gui/$(id -u)" "$plist"
     ok "installed $label (logs/$s.log)"
   done
-  echo "  manage: launchctl kickstart -k gui/$(id -u)/com.hajiri.web   |   launchctl bootout gui/$(id -u)/com.hajiri.web"
+  echo "  manage: launchctl kickstart -k gui/$(id -u)/com.empora.web   |   launchctl bootout gui/$(id -u)/com.empora.web"
 else
-  for file in /etc/systemd/system/hajiri-*.service; do
+  for file in /etc/systemd/system/empora-*.service /etc/systemd/system/hajiri-*.service; do
     [ -f "$file" ] || continue
-    unit="$(basename "$file" .service)"; s="${unit#hajiri-}"
-    wanted "$s" && continue
+    unit="$(basename "$file" .service)"; s="${unit#empora-}"
+    case "$unit" in empora-*) wanted "$s" && continue ;; esac
     sudo systemctl disable --now "$unit" 2>/dev/null || true; sudo rm -f "$file"; ok "removed $unit"
   done
   if [ "$UNINSTALL" = 1 ]; then sudo systemctl daemon-reload; exit 0; fi
   for s in $DJANGO_SERVICES; do
-    unit="hajiri-$s"; file="/etc/systemd/system/$unit.service"
-    after="network-online.target postgresql.service"; [ "$s" = web ] || after="$after hajiri-web.service"
+    unit="empora-$s"; file="/etc/systemd/system/$unit.service"
+    after="network-online.target postgresql.service"; [ "$s" = web ] || after="$after empora-web.service"
     sudo tee "$file" >/dev/null <<UNIT
 [Unit]
 Description=Empora $s
@@ -112,5 +113,5 @@ UNIT
     ok "installed $unit (logs/$s.log)"
   done
   sudo systemctl daemon-reload
-  echo "  manage: sudo systemctl status hajiri-web   |   sudo journalctl -u hajiri-web -f"
+  echo "  manage: sudo systemctl status empora-web   |   sudo journalctl -u empora-web -f"
 fi

@@ -6,7 +6,7 @@ import json
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
+from empora.core import auth
 from tests.core.fixtures import PW, bearer
 
 SELF = 'http://testserver'
@@ -93,7 +93,7 @@ def test_a_regex_mismatch_is_reported_as_an_invalid_string_not_a_type_error(brow
 
 def test_another_companys_branch_and_org_unit_are_not_found(browser):
     """Ids of another company behave as not found (the TS company_id filter), for writes and as references."""
-    from hajiri.db.models import Branch, Company, OrgUnit
+    from empora.db.models import Branch, Company, OrgUnit
     other = Company.objects.create(code='OTHERX', name_en='Other X')
     br = Branch.objects.create(company=other, code='OB', name_en='Other branch')
     unit = OrgUnit.objects.create(company=other, kind='department', code='OD', name_en='Other dept')

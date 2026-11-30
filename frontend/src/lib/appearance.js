@@ -6,7 +6,9 @@ import { ACCENTS, DEFAULT_ACCENT } from '../theme';
  * nothing here is sent to the server. The colour scheme itself (light, dark, match the device) is Mantine's setting.
  */
 const KEY = 'hj-appearance';
-const DB = 'hajiri-appearance';
+const DB = 'empora-appearance';
+/** The database's name before the rename to Empora; a picture saved there moves to DB the first time it is read. */
+const LEGACY_DB = 'hajiri-appearance';
 const STORE = 'files';
 const PICTURE = 'wallpaper';
 
@@ -158,11 +160,49 @@ async function withStore(mode, fn) {
   }
 }
 
+/** The old database if this browser has it, or null (opening it never creates it). */
+function openLegacyDb() {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') {
+      resolve(null);
+      return;
+    }
+    const req = indexedDB.open(LEGACY_DB);
+    // No such database: stop before the browser creates an empty one.
+    req.onupgradeneeded = () => req.transaction.abort();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+}
+
+/** Move a picture saved under the old database's name into the current one, then delete the old database. */
+async function takeLegacyPicture() {
+  const db = await openLegacyDb();
+  if (!db) return null;
+  let blob;
+  try {
+    blob = await new Promise((resolve) => {
+      try {
+        const req = db.transaction(STORE, 'readonly').objectStore(STORE).get(PICTURE);
+        req.onsuccess = () => resolve(req.result instanceof Blob ? req.result : null);
+        req.onerror = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+    if (blob) await savePicture(blob);
+  } finally {
+    db.close();
+  }
+  indexedDB.deleteDatabase(LEGACY_DB);
+  return blob;
+}
+
 /** The saved picture as a Blob, or null. Never throws: a browser without storage simply has no picture. */
 export async function loadPicture() {
   try {
     const v = await withStore('readonly', (s) => s.get(PICTURE));
-    return v instanceof Blob ? v : null;
+    return v instanceof Blob ? v : await takeLegacyPicture();
   } catch {
     return null;
   }

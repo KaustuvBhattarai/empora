@@ -9,9 +9,9 @@ import time
 
 import pytest
 
-from hajiri.gateway.app import SourceLimiter
-from hajiri.gateway.hikvision import MAX_EVENT_BYTES, extract_event_json
-from hajiri.gateway.store import MemoryStore
+from empora.gateway.app import SourceLimiter
+from empora.gateway.hikvision import MAX_EVENT_BYTES, extract_event_json
+from empora.gateway.store import MemoryStore
 
 from .conftest import GwClient, npt_now
 

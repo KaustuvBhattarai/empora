@@ -15,8 +15,8 @@ import json
 
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.db.models import CompanyMembership, GroupMember
+from empora.core import auth
+from empora.db.models import CompanyMembership, GroupMember
 from tests.support.sql import one, rows
 from tests.web.factories import PW, make_employee, make_user
 
@@ -110,7 +110,7 @@ def test_hr_resets_a_member_of_its_company_who_is_staff_everywhere(world):
 def test_sign_in_pins_follow_the_same_who_may_act_rules(world):
     """
     A sign-in PIN signs in to the same account (POST /api/v1/auth/login/code), so HR must not get one onto an account
-    it could not reset: hajiri.workforce.shopfloor gives one only to accounts with the employee role alone in every
+    it could not reset: empora.workforce.shopfloor gives one only to accounts with the employee role alone in every
     company and no group role (employee_only), never to oneself. Group-role holders and staff of a sister company are
     refused, as they are for a password reset.
     """

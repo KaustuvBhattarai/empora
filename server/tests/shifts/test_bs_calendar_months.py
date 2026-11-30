@@ -1,6 +1,6 @@
 """
 BS month lengths with their provenance, projected-month overrides and calendar corrections (audit 07 section 6 item 5,
-B11; hajiri/core/bs_months.py, bs_corrections.py; docs/calendar-holidays.md section 5).
+B11; empora/core/bs_months.py, bs_corrections.py; docs/calendar-holidays.md section 5).
 
 The corrections below are test data (a made-up gazette reference), not a claim about the real 2083 Chaitra.
 """
@@ -19,18 +19,18 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from engines.bs_calendar import BsDate, BsRangeError, bs_to_ad, days_in_bs_month, shipped_month_days, use_month_days
-from hajiri.core import bs_months
-from hajiri.core.errors import ForbiddenError, HttpError
-from hajiri.db.models import (
+from empora.core import bs_months
+from empora.core.errors import ForbiddenError, HttpError
+from empora.db.models import (
     AttendanceDay, AuditLog, BsCalendar, BsCalendarCorrection, BsCalendarMonth, NotificationOutbox, PayrollPeriod,
     RecomputeQueue, WorkflowInstance,
 )
-from hajiri.shifts.holiday_catalog import catalog_for, dated
-from hajiri.workflow.service import decide
+from empora.shifts.holiday_catalog import catalog_for, dated
+from empora.workflow.service import decide
 from tests.payroll.helpers import get as pay_get, master_data, post as pay_post
 from tests.web.factories import bearer, make_platform_admin
 
-migration = importlib.import_module('hajiri.db.migrations.0034_bs_calendar_month')
+migration = importlib.import_module('empora.db.migrations.0034_bs_calendar_month')
 CHAITRA_2083 = '2027-03-15'
 FAKE_SOURCE = 'Test gazette (made up for this test)'
 
@@ -181,7 +181,7 @@ def test_a_holiday_import_holds_back_days_not_fixed_by_official_months(demo, log
 
 
 def _second_company():
-    from hajiri.db.models import Company
+    from empora.db.models import Company
     return Company.objects.create(code='BETA', name_en='Beta Pvt. Ltd.')
 
 

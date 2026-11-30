@@ -1,5 +1,5 @@
 /*
- * Labour Act 2074 wording next to the fields the HR modules check (server: hajiri/people/labour.py, where the rules are
+ * Labour Act 2074 wording next to the fields the HR modules check (server: empora/people/labour.py, where the rules are
  * statutory rule data a platform administrator approves). The law is stated whether or not the server applies the rule.
  */
 

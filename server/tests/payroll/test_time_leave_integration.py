@@ -15,10 +15,10 @@ from datetime import date
 
 from django.test import Client
 
-from hajiri.core.settings_store import get_setting, put_setting
-from hajiri.db.models import AttendanceChangeRequest, LeaveType, OtSlip, RuleVersion
-from hajiri.leave.services import ledger_balance
-from hajiri.payroll.services import approve_rule_version
+from empora.core.settings_store import get_setting, put_setting
+from empora.db.models import AttendanceChangeRequest, LeaveType, OtSlip, RuleVersion
+from empora.leave.services import ledger_balance
+from empora.payroll.services import approve_rule_version
 
 from .helpers import Res, _h, attendance_for, line, one, post
 from .test_payroll_exceptions import P5, P6, computed, locked, period, slip, w  # noqa: F401  (w is the fixture)

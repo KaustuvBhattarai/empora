@@ -282,7 +282,7 @@ def _decide(ram, path, body):
     """wfApi.approve / wfApi.reject. The workflow views (another slice) still demand Django's CSRF token on cookie
     posts, which the React app never sends, so the decision itself goes with Ram's Bearer token here; the cookie path
     is pinned by test_workflow_decision_from_the_browser_cookie below."""
-    from hajiri.core import auth
+    from empora.core import auth
     from tests.web.factories import PW, bearer
     return Client().post(f'/api/v1/workflow{path}', body, content_type='application/json',
                          **bearer(auth.login(ram.user.email, PW).token))

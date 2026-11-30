@@ -7,7 +7,7 @@ import logging
 import pytest
 from django.test import Client
 
-from hajiri.web import client_errors
+from empora.web import client_errors
 from tests.web.factories import make_company, signed_in_client
 
 URL = '/api/v1/client-errors'
@@ -25,11 +25,11 @@ def _post(client, body):
 
 
 def _lines(caplog):
-    return [json.loads(r.getMessage().split(' ', 2)[2]) for r in caplog.records if r.name == 'hajiri.client']
+    return [json.loads(r.getMessage().split(' ', 2)[2]) for r in caplog.records if r.name == 'empora.client']
 
 
 def test_an_anonymous_report_is_logged(db, caplog):
-    caplog.set_level(logging.WARNING, logger='hajiri.client')
+    caplog.set_level(logging.WARNING, logger='empora.client')
     r = _post(Client(), {'reference': 'E-7KQ2MD', 'message': "Cannot read properties of undefined (reading 'length')",
                          'path': '/login', 'kind': 'render'})
     assert r.status_code == 204
@@ -38,7 +38,7 @@ def test_an_anonymous_report_is_logged(db, caplog):
 
 
 def test_a_signed_in_report_names_the_account_and_company(db, caplog):
-    caplog.set_level(logging.WARNING, logger='hajiri.client')
+    caplog.set_level(logging.WARNING, logger='empora.client')
     company = make_company('CRSH', 'Crash Pvt. Ltd.')
     client, user = signed_in_client(company, roles=['employee'])
     assert _post(client, {'reference': 'E-1', 'message': 'boom', 'path': '/me/leave'}).status_code == 204
@@ -47,7 +47,7 @@ def test_a_signed_in_report_names_the_account_and_company(db, caplog):
 
 
 def test_texts_are_shortened_and_control_characters_removed(db, caplog):
-    caplog.set_level(logging.WARNING, logger='hajiri.client')
+    caplog.set_level(logging.WARNING, logger='empora.client')
     _post(Client(), {'reference': 'E-2', 'message': 'line one\nline two\x1b[31m' + 'x' * 2000, 'stack': 's' * 9000})
     [line] = _lines(caplog)
     assert '\x1b' not in line['message'] and len(line['message']) == 500 and len(line['stack']) == 4000
@@ -55,7 +55,7 @@ def test_texts_are_shortened_and_control_characters_removed(db, caplog):
 
 
 def test_one_sender_cannot_fill_the_log(db, caplog):
-    caplog.set_level(logging.WARNING, logger='hajiri.client')
+    caplog.set_level(logging.WARNING, logger='empora.client')
     client = Client()
     for i in range(client_errors.PER_SENDER + 5):
         assert _post(client, {'reference': f'E-{i}', 'message': 'again'}).status_code == 204

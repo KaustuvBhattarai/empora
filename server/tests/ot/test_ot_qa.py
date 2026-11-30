@@ -1,7 +1,7 @@
 """Port of apps/api/test/ot-qa.test.ts (overtime slip guards)."""
 from __future__ import annotations
 
-from hajiri.leave.services import ledger_balance
+from empora.leave.services import ledger_balance
 
 from .helpers import slip, sub_type
 

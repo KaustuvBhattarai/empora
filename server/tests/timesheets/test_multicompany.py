@@ -8,9 +8,9 @@ from __future__ import annotations
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.db.models import TimeEntry, Timesheet
-from hajiri.timesheets import services as ts
+from empora.core import auth
+from empora.db.models import TimeEntry, Timesheet
+from empora.timesheets import services as ts
 from tests.multicompany.conftest import world  # noqa: F401  (the group fixture)
 from tests.web.factories import bearer
 
@@ -102,8 +102,8 @@ def test_friday_reminder_reaches_a_member_working_in_a_sister_company(world, bet
     """The reminder for a Beta employee record held through a membership goes to that member, in Beta."""
     from datetime import datetime, time, timezone
 
-    from hajiri.core.clock import NPT
-    from hajiri.db.models import NotificationOutbox
+    from empora.core.clock import NPT
+    from empora.db.models import NotificationOutbox
     token, dual_alpha = world.session(world.dual)
     dual_beta = auth.switch_company(dual_alpha, token, str(world.beta.id))
     ts.add_entry(dual_beta, {'date': beta['mon'], 'durationMin': 30, 'projectId': beta['project']})

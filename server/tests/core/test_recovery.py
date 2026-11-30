@@ -1,4 +1,4 @@
-"""hajiri.core.recovery and its helpers (docs/security/remediation/account-recovery.md): temporary passwords, where reset
+"""empora.core.recovery and its helpers (docs/security/remediation/account-recovery.md): temporary passwords, where reset
 links point, which mail may carry a secret, the command-line reset, and the database rules of password_reset_token."""
 import io
 import logging
@@ -10,8 +10,8 @@ from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.test import RequestFactory
 
-from hajiri.core import auth, mail, recovery
-from hajiri.core.crypto import password_policy_error
+from empora.core import auth, mail, recovery
+from empora.core.crypto import password_policy_error
 from tests.core.fixtures import PW
 from tests.support.sql import execute, one
 from tests.web.factories import audit_actions
@@ -58,7 +58,7 @@ def test_a_failed_send_is_logged_without_the_address_or_the_body(settings, caplo
     def broken(self, fail_silently=False):
         raise ConnectionRefusedError('smtp down')
     monkeypatch.setattr('django.core.mail.EmailMessage.send', broken)
-    with caplog.at_level(logging.WARNING, logger='hajiri.mail'):
+    with caplog.at_level(logging.WARNING, logger='empora.mail'):
         mail.send_in_background('Reset your Empora password', 'secret link https://x/#token=abc', 'someone@test.local')
         mail.wait_for_background_mail()
     text = caplog.text

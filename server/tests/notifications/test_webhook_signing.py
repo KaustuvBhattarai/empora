@@ -10,17 +10,17 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
-from hajiri.notifications.service import LogSender, OutboxRow, WebhookSender, senders_from_env
+from empora.notifications.service import LogSender, OutboxRow, WebhookSender, senders_from_env
 
 
 # Imported inside the tests, so this file also runs (and fails) against the Phase 1 code.
 def sign_webhook(secret, timestamp, body):
-    from hajiri.notifications.service import sign_webhook as sign
+    from empora.notifications.service import sign_webhook as sign
     return sign(secret, timestamp, body)
 
 
 def webhook_url_problem(url, allowed):
-    from hajiri.notifications.service import webhook_url_problem as problem
+    from empora.notifications.service import webhook_url_problem as problem
     return problem(url, allowed)
 
 
@@ -66,13 +66,13 @@ def test_a_signed_request_reaches_the_bridge_and_verifies(bridge):
     sender._clock = lambda: 1_790_000_000
     sender.send(_row())
     headers, body = b.seen[0]
-    assert headers['X-Hajiri-Timestamp'] == '1790000000' and headers['X-Hajiri-Delivery'] == '42'
+    assert headers['X-Empora-Timestamp'] == '1790000000' and headers['X-Empora-Delivery'] == '42'
     expected = hmac.new(secret.encode(), b'1790000000.' + body, hashlib.sha256).hexdigest()
-    assert headers['X-Hajiri-Signature'] == f'v1={expected}' == sign_webhook(secret, 1_790_000_000, body)
+    assert headers['X-Empora-Signature'] == f'v1={expected}' == sign_webhook(secret, 1_790_000_000, body)
     assert json.loads(body)['to'] == '9800000000'
     # A forged body or another secret does not verify.
-    assert sign_webhook(secret, 1_790_000_000, body + b' ') != headers['X-Hajiri-Signature']
-    assert sign_webhook('other', 1_790_000_000, body) != headers['X-Hajiri-Signature']
+    assert sign_webhook(secret, 1_790_000_000, body + b' ') != headers['X-Empora-Signature']
+    assert sign_webhook('other', 1_790_000_000, body) != headers['X-Empora-Signature']
 
 
 def test_each_endpoint_has_its_own_secret(bridge):
@@ -104,7 +104,7 @@ def test_a_redirect_is_a_failed_delivery_not_followed(bridge):
     ('sms.example.com/hook', '', False),
 ])
 def test_plain_http_only_to_loopback_or_listed_hosts(url, allowed, ok):
-    from hajiri.notifications.service import _allowed_http_hosts
+    from empora.notifications.service import _allowed_http_hosts
     assert (webhook_url_problem(url, _allowed_http_hosts({'WEBHOOK_ALLOW_HTTP_HOSTS': allowed})) is None) is ok
 
 

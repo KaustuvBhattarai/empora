@@ -4,7 +4,7 @@ list as a streamed, audited CSV. Without paging parameters the answer keeps its 
 """
 import pytest
 
-from hajiri.db.models import AuditLog
+from empora.db.models import AuditLog
 from tests.people.conftest import Api, build_world
 from tests.support.sql import execute
 from tests.web.factories import make_employee

@@ -1,10 +1,10 @@
 """Companies of the group: list, add (seeded), edit the profile, attach a standalone company."""
 import pytest
 
-from hajiri.core import settings_store
-from hajiri.core.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
-from hajiri.db.models import AuditLog, Company, CompanyGroup, CompanyMembership, LeaveType, SalaryComponent, WorkflowDefinition
-from hajiri.group_admin import services
+from empora.core import settings_store
+from empora.core.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
+from empora.db.models import AuditLog, Company, CompanyGroup, CompanyMembership, LeaveType, SalaryComponent, WorkflowDefinition
+from empora.group_admin import services
 
 from .conftest import actor
 

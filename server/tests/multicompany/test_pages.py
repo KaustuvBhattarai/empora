@@ -2,7 +2,7 @@
 import pytest
 from django.urls import reverse
 
-from hajiri.db.models import CompanyMembership, GroupMember
+from empora.db.models import CompanyMembership, GroupMember
 
 
 def test_group_roles_api(world):

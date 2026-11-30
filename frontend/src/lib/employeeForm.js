@@ -6,7 +6,7 @@
  * are write-only: sent only when typed.
  */
 
-/** Set when the employee is added; afterwards changed through career events (hajiri/employees/service.py). */
+/** Set when the employee is added; afterwards changed through career events (empora/employees/service.py). */
 export const PLACEMENT_KEYS = ['designation', 'grade', 'employmentType', 'branchId', 'orgUnitId', 'managerId'];
 const READ_ONLY_ON_EDIT = [...PLACEMENT_KEYS, 'exitDate'];
 const WRITE_ONLY = ['pan', 'bankAccount'];

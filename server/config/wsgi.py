@@ -16,11 +16,11 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'config.settings')
 application = get_wsgi_application()
 
 # SEC-B-17: no secret at all is refused outside DEBUG.
-from hajiri.core.startup import require_secrets  # noqa: E402
+from empora.core.startup import require_secrets  # noqa: E402
 
 require_secrets()
 
 # RUN_WORKER=true runs the background worker inside the web process, as the TS server did.
-from hajiri.worker.runner import maybe_start_in_process  # noqa: E402
+from empora.worker.runner import maybe_start_in_process  # noqa: E402
 
 maybe_start_in_process()

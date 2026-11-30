@@ -11,10 +11,10 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.core.errors import NotFoundError
-from hajiri.db.models import LrnEnrollment, PerfOneOnOne, PerfReview
-from hajiri.learning import services as lrn
-from hajiri.performance import services as perf
+from empora.core.errors import NotFoundError
+from empora.db.models import LrnEnrollment, PerfOneOnOne, PerfReview
+from empora.learning import services as lrn
+from empora.performance import services as perf
 from tests.web.factories import make_user, sign_in
 
 from .world import plus_days

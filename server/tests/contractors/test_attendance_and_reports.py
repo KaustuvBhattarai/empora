@@ -10,13 +10,13 @@ import pytest
 from django.utils import timezone
 
 from engines.bs_calendar import ad_to_bs
-from hajiri.contractors import attendance as att
-from hajiri.core.clock import npt_today
-from hajiri.core.crypto import field_cipher
-from hajiri.db.models import (AttendanceDay, ContractorPayment, ContractorPaymentLine, CostCentre, Employee, EmployeeAssignment,
+from empora.contractors import attendance as att
+from empora.core.clock import npt_today
+from empora.core.crypto import field_cipher
+from empora.db.models import (AttendanceDay, ContractorPayment, ContractorPaymentLine, CostCentre, Employee, EmployeeAssignment,
                               RuleVersion)
-from hajiri.payroll.services import approve_rule_version
-from hajiri.workforce.eligibility import payroll_exclusions
+from empora.payroll.services import approve_rule_version
+from empora.workforce.eligibility import payroll_exclusions
 from tests.web.factories import make_company, make_employee, signed_in_client
 
 pytestmark = pytest.mark.django_db

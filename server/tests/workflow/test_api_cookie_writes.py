@@ -5,7 +5,7 @@ import json
 import pytest
 from django.test import Client
 
-from hajiri.workflow import service
+from empora.workflow import service
 
 from .helpers import file_leave
 
@@ -14,7 +14,7 @@ pytestmark = pytest.mark.usefixtures('leave_handler')
 
 def _cookie_client(login):
     c = Client(enforce_csrf_checks=True)
-    c.cookies['hajiri_session'] = login.token
+    c.cookies['empora_session'] = login.token
     return c
 
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ATTENTION_TARGETS, attentionTarget } from './attention';
 import { findPage } from './navigation';
 
-// The kinds hajiri/dashboard/services.py executive() puts in needsAttention.
+// The kinds empora/dashboard/services.py executive() puts in needsAttention.
 const SERVER_KINDS = ['device_offline', 'unmapped_punches', 'ot_unapproved', 'leave_overdue'];
 
 describe('Overview needs-attention links', () => {

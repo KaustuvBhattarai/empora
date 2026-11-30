@@ -5,8 +5,8 @@ import pytest
 from django.test import Client
 
 from tests.support.sql import execute, one
-from hajiri.workflow import flow_admin
-from hajiri.workflow.cards import card, register_card
+from empora.workflow import flow_admin
+from empora.workflow.cards import card, register_card
 
 from .helpers import file_leave, unit
 
@@ -58,7 +58,7 @@ def test_attendance_change_card_has_its_own_label():
 
 
 def test_sla_reminder_goes_to_the_line_manager(demo, login_as):
-    from hajiri.worker.tasks import sla_reminders
+    from empora.worker.tasks import sla_reminders
     execute('UPDATE employee_assignment SET manager_id = %s WHERE employee_id = %s', [demo['ram'], demo['sita']])
     ram = login_as(['manager'], demo['ram'])
     f = file_leave(demo['company_id'], demo['sita'], '2026-11-30')

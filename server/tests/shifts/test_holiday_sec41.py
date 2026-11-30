@@ -1,7 +1,7 @@
 """
 The Labour Act Sec 41 check of a holiday calendar (audit 07 H1, section 6 item 3): per employee and BS year, at least 13
 paid public holidays (14 for women) including May Day, and Women's Day for women. The minimum is the Labour Act rule
-labour.public_holiday_min in the HR modules' scheme (hajiri/people/labour.py): shipped approved, proposed pending on
+labour.public_holiday_min in the HR modules' scheme (empora/people/labour.py): shipped approved, proposed pending on
 upgraded installs (migration labour_public_holiday_min), used only once approved.
 """
 from __future__ import annotations
@@ -15,19 +15,19 @@ from django.apps import apps
 from django.db import connection
 from django.test import Client
 
-from hajiri.core import audit_chain
-from hajiri.db.models import Branch, Company, Holiday, RuleVersion
-from hajiri.payroll.rule_schemas import rule_value_issues
-from hajiri.payroll.rules import STATUTORY_KEYS
-from hajiri.payroll.seeds import RULES
-from hajiri.payroll.services import approve_rule_version
-from hajiri.people import labour
-from hajiri.shifts import sec41
+from empora.core import audit_chain
+from empora.db.models import Branch, Company, Holiday, RuleVersion
+from empora.payroll.rule_schemas import rule_value_issues
+from empora.payroll.rules import STATUTORY_KEYS
+from empora.payroll.seeds import RULES
+from empora.payroll.services import approve_rule_version
+from empora.people import labour
+from empora.shifts import sec41
 from tests.support.sql import execute, one
 from tests.support.sql import rows as sql_rows
 from tests.web.factories import bearer, make_employee
 
-proposal = importlib.import_module('hajiri.db.migrations.0032_labour_public_holiday_min')
+proposal = importlib.import_module('empora.db.migrations.0032_labour_public_holiday_min')
 SHIPPED = next(r for r in labour.SHIPPED if r['key'] == sec41.RULE_KEY)
 
 

@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from django.db import transaction
 from django.test import Client
 
-from hajiri.core.crypto import field_cipher
+from empora.core.crypto import field_cipher
 from tests.support.sql import execute, one, rows
 
 P = '/api/v1/payroll'

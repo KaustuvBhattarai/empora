@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from django.test import Client
 
-from hajiri.relations import services as S
+from empora.relations import services as S
 from tests.support.sql import rows
 from tests.web.factories import sign_in
 

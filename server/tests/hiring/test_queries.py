@@ -9,7 +9,7 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.hiring import services as hiring
+from empora.hiring import services as hiring
 
 from .world import future
 
@@ -64,7 +64,7 @@ def test_hub_lists_do_not_query_per_row(world, page):
 
 
 def test_careers_page_does_not_query_per_job(world):
-    from hajiri.careers import services as careers
+    from empora.careers import services as careers
     careers.apply_limiter.reset()
     _, hr = world.session(world.admin_b)
     _grow(hr, 2, [hr.id])

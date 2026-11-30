@@ -7,8 +7,8 @@ from datetime import date
 from django.db.models import Exists, F, OuterRef, Subquery
 from django.db.models.functions import Coalesce, Lower
 
-from hajiri.db.models import Designation, Employee, EmployeeAssignment
-from hajiri.people import service as people
+from empora.db.models import Designation, Employee, EmployeeAssignment
+from empora.people import service as people
 
 from .context import DemoContext, DemoEmployee
 from .kit import add_days_iso, pick

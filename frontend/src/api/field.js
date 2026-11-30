@@ -51,7 +51,7 @@ export const field = {
 };
 
 // ---------------------------------------------------------------- kiosk tablet (no session; the kiosk key travels in a header)
-const KIOSK_KEY = 'hajiri.kioskKey';
+const KIOSK_KEY = 'empora.kioskKey';
 export const kioskKey = {
   get: () => {
     try {

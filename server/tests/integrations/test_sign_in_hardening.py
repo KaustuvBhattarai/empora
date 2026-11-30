@@ -15,7 +15,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.db import connection
 from django.test import Client
 
-from hajiri.core import auth
+from empora.core import auth
 from tests.core.fixtures import PW, bearer
 from tests.support.sql import execute, one
 
@@ -27,28 +27,28 @@ MAX_FAILURES_PER_IP = 30     # failed sign-ins per client network in 15 minutes 
 
 # The Phase 2 modules are imported inside the tests, so this file also runs (and fails) against the Phase 1 code.
 def parse_trusted_proxies(value):
-    from hajiri.core.net import parse_trusted_proxies as parse
+    from empora.core.net import parse_trusted_proxies as parse
     return parse(value)
 
 
 def client_address(request):
-    from hajiri.core.net import client_address as address
+    from empora.core.net import client_address as address
     return address(request)
 
 
 def client_network(ip):
-    from hajiri.core.net import client_network as network
+    from empora.core.net import client_network as network
     return network(ip)
 
 
 def counted(scope):
-    from hajiri.db.models import RateLimitEvent
+    from empora.db.models import RateLimitEvent
     return RateLimitEvent.objects.filter(scope=scope).count()
 
 
 def test_the_per_network_limit_is_thirty():
     """Guard: this file's constant is the endpoint's."""
-    from hajiri.integrations.auth_api import MAX_FAILURES_PER_IP as configured
+    from empora.integrations.auth_api import MAX_FAILURES_PER_IP as configured
     assert configured == MAX_FAILURES_PER_IP
 
 
@@ -150,7 +150,7 @@ def test_the_limit_is_shared_by_every_process_through_the_database():
 
 def test_known_and_unknown_accounts_get_the_same_answer_writes_and_time(demo, monkeypatch):
     make_user(demo, 'known@test.local')
-    from hajiri.core import crypto
+    from empora.core import crypto
     calls = []
     real = crypto.verify_password
     monkeypatch.setattr(auth, 'verify_password', lambda *a, **k: (calls.append(1), real(*a, **k))[1])
@@ -248,9 +248,9 @@ def test_the_login_body_has_no_token_unless_a_client_asks_for_it(demo):
 # ---------------------------------------------------------------- SEC-A-15: two-step sign-in for heads
 
 def test_heads_must_set_up_two_step_sign_in_where_managers_must(demo):
-    from hajiri.db.models import OrgUnit
+    from empora.db.models import OrgUnit
     from tests.web.factories import require_two_factor_for
-    from hajiri.db.models import Company
+    from empora.db.models import Company
     co = Company.objects.get(pk=demo['company_id'])
     require_two_factor_for(co, 'manager')
     head = make_user(demo, 'head@test.local', ('employee',), employee_id=demo['ram'])

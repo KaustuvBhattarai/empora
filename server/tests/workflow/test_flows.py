@@ -3,9 +3,9 @@ import pytest
 from django.test import Client
 
 from tests.support.sql import execute, one
-from hajiri.core.errors import BadRequestError, ForbiddenError, ValidationError
-from hajiri.workflow import flow_admin, service
-from hajiri.workflow.flows import match_score, steps_for_amount, Subject
+from empora.core.errors import BadRequestError, ForbiddenError, ValidationError
+from empora.workflow import flow_admin, service
+from empora.workflow.flows import match_score, steps_for_amount, Subject
 
 
 from .helpers import api, emp, file_leave, leave_type, new_object_id, unit
@@ -106,7 +106,7 @@ def test_approver_on_leave_hands_over_to_delegate_or_hr(flows_world):
     with pytest.raises(ForbiddenError):
         flow_admin.add_delegate(w['worker_l'].user, {'userId': mgr_user, 'delegateId': w['other'].user_id, 'from': today, 'to': today})
     r = Client()
-    r.cookies['hajiri_session'] = w['worker_l'].token
+    r.cookies['empora_session'] = w['worker_l'].token
     resp = r.delete(f"/api/v1/workflow/delegates/{d['id']}")
     assert resp.status_code == 404
     # the delegation is listed for the manager and the delegate, and the manager may cancel it
@@ -191,7 +191,7 @@ def test_flow_update_toggle_and_delete(flows_world):
     row = one('SELECT name, steps FROM approval_flow WHERE id = %s', [f['id']])
     assert row['name'] == 'Renamed' and row['steps'] == [{'kind': 'branch_head', 'role': 'branch_head', 'label': 'Site boss'}]
     flow_admin.delete_flow(hr, f['id'])
-    from hajiri.core.errors import NotFoundError
+    from empora.core.errors import NotFoundError
     with pytest.raises(NotFoundError):
         flow_admin.delete_flow(hr, f['id'])
 

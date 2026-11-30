@@ -12,8 +12,8 @@ import json
 
 from django.test import Client
 
-from hajiri.core.clock import npt_today
-from hajiri.db.models import AppUser, Employee
+from empora.core.clock import npt_today
+from empora.db.models import AppUser, Employee
 from tests.support.sql import one, rows
 from tests.web.factories import make_employee, make_user, set_safeguards
 

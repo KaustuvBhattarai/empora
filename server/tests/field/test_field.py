@@ -9,10 +9,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.core.auth import create_user
+from empora.core import auth
+from empora.core.auth import create_user
 from tests.support.sql import execute, one, rows
-from hajiri.field.services import close_stale_breaks
+from empora.field.services import close_stale_breaks
 from tests.core.fixtures import PW
 from tests.punch.api import SELFIE, add_days, get, post, punch, put, today
 
@@ -22,7 +22,7 @@ FAR = {'lat': 27.80, 'lng': 85.40, 'accuracyM': 20, 'source': 'web'}
 
 @pytest.fixture
 def w(demo, login_as):
-    from hajiri.db.models import Company
+    from empora.db.models import Company
     hr = login_as(['hr']).token
     sita = login_as(['employee'], demo['sita']).token
     ram = login_as(['employee', 'manager'], demo['ram']).token
@@ -113,7 +113,7 @@ def test_breaks(demo, w):
     me = get(sita, '/field/me')
     assert me.body['clockedIn'] is True
     assert me.body['openBreak']['kind'] == 'tea'
-    from hajiri.attendance import api as att_api
+    from empora.attendance import api as att_api
     team = att_api.today(auth.resolve_session(ram), {'date': today()})
     assert next(r for r in team['rows'] if str(r['employee_id']) == demo['sita'])['on_break'] == 'tea'
     e = post(sita, '/field/breaks/end')
@@ -337,7 +337,7 @@ def test_field_feature_off_gates_breaks_visits_and_kiosks(demo, w):
     """featureGate(db, 'field', ['/breaks', '/visits', '/kiosks', '/kiosk-pin', '/kiosk-qr'])."""
     execute("""INSERT INTO company_setting (company_id, key, value) VALUES (%s, 'features', '{"off": ["field"]}')
                ON CONFLICT (company_id, key) DO UPDATE SET value = EXCLUDED.value""", [demo['company_id']])
-    from hajiri.features.service import invalidate_features
+    from empora.features.service import invalidate_features
     invalidate_features(demo['company_id'])
     for url in ('/field/kiosks', '/field/kiosk-qr', '/field/breaks?from=2026-10-01&to=2026-10-01'):
         r = get(w['hr'], url)

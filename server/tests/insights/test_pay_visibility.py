@@ -5,7 +5,7 @@ exports and the Overview's payroll tile. HR keeps every figure. Managers no long
 """
 import pytest
 
-from hajiri.insights.services import MIN_PAY_GROUP
+from empora.insights.services import MIN_PAY_GROUP
 from tests.insights.helpers import client_for, engage_world
 from tests.support.sql import execute, one
 

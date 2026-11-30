@@ -16,8 +16,8 @@ from decimal import Decimal
 
 import pytest
 
-from hajiri.core.settings_store import put_setting
-from hajiri.db import models as m
+from empora.core.settings_store import put_setting
+from empora.db import models as m
 from tests.multicompany.conftest import World, world  # noqa: F401 - the group-of-companies fixture
 from tests.web.factories import htmx, make_employee
 

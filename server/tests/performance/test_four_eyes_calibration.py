@@ -4,9 +4,9 @@ override of a final rating waits for a different HR user; the cycle cannot be re
 """
 import pytest
 
-from hajiri.core.errors import ConflictError, ForbiddenError
-from hajiri.performance import services as perf
-from hajiri.workflow import service as wf
+from empora.core.errors import ConflictError, ForbiddenError
+from empora.performance import services as perf
+from empora.workflow import service as wf
 from tests.support.sql import one
 from tests.web.factories import make_user, set_safeguards
 

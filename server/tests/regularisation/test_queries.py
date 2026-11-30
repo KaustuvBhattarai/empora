@@ -8,10 +8,10 @@ from django.db import connection
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.core import auth
-from hajiri.core.clock import npt_today
-from hajiri.db.models import Company, PunchEvent
-from hajiri.regularisation import services
+from empora.core import auth
+from empora.core.clock import npt_today
+from empora.db.models import Company, PunchEvent
+from empora.regularisation import services
 from tests.core.fixtures import bearer
 from tests.web.factories import make_employee
 

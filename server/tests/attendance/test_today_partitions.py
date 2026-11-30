@@ -8,8 +8,8 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
 from engines.attendance import local_date_of, local_time_ms
-from hajiri.attendance import api
-from hajiri.attendance.repo import from_ms
+from empora.attendance import api
+from empora.attendance.repo import from_ms
 from tests.core.punches import DEVICE
 from tests.support.sql import one
 

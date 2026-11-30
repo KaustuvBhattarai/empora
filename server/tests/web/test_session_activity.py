@@ -1,17 +1,17 @@
 """What counts as activity for the one-hour idle limit (UX-002), and what the app is told about its session.
 
-The React app marks its background refreshes (the notification badge, Team today) with X-Hajiri-Background: 1. Those
+The React app marks its background refreshes (the notification badge, Team today) with X-Empora-Background: 1. Those
 must not move the session's last_seen_at, or an open tab nobody touches would stay signed in for the whole 12 hours.
 """
 from __future__ import annotations
 
 import pytest
 
-from hajiri.core import auth
+from empora.core import auth
 from tests.support.sql import execute, one
 from tests.web.factories import PW, make_company, signed_in_client
 
-BACKGROUND = {'HTTP_X_HAJIRI_BACKGROUND': '1'}
+BACKGROUND = {'HTTP_X_EMPORA_BACKGROUND': '1'}
 
 
 @pytest.fixture

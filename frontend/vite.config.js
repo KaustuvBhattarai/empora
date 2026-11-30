@@ -9,7 +9,7 @@ import react from '@vitejs/plugin-react';
  * Brotli and gzip copies of the build's text files (UX-010): WhiteNoise sends `x.js.br` or `x.js.gz` instead of `x.js`
  * to a browser that accepts it, a third of the bytes or less on every first load. Node's own zlib, no extra package.
  * The copies are not committed (.gitignore); where the build is not run (an install on the committed build), the
- * server compresses the files as it sends them (hajiri.web.middleware.CompressionMiddleware).
+ * server compresses the files as it sends them (empora.web.middleware.CompressionMiddleware).
  */
 function precompress() {
   const TEXT = /\.(js|mjs|css|html|svg|json|webmanifest|txt)$/;
@@ -20,7 +20,7 @@ function precompress() {
       return statSync(p).isDirectory() ? walk(p) : [p];
     });
   return {
-    name: 'hajiri-precompress',
+    name: 'empora-precompress',
     apply: 'build',
     configResolved(config) {
       outDir = config.build.outDir;

@@ -6,12 +6,12 @@ import re
 
 from django.db.models.functions import Lower, Now
 
-from hajiri.db.models import (
+from empora.db.models import (
     Asset, AssetType, CompanyPolicy, Employee, EmployeeDocument, EmployeeExit, HelpdeskTicket, LifecycleCase,
 )
-from hajiri.documents import services as documents
-from hajiri.helpdesk import services as helpdesk
-from hajiri.lifecycle import api as lifecycle
+from empora.documents import services as documents
+from empora.helpdesk import services as helpdesk
+from empora.lifecycle import api as lifecycle
 
 from .context import DemoContext, already_seeded
 from .kit import add_days_iso, base36, pick

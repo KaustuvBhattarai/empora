@@ -114,7 +114,7 @@ def test_only_runs_the_named_sections(suite_company):
 def test_a_failed_section_is_reported_and_leaves_nothing(suite_company):
     cid = suite_company['company_id']
     execute("""INSERT INTO company_setting (company_id, key, value) VALUES (%s, 'features', '{"off": ["time"]}')""", [cid])
-    from hajiri.features.service import invalidate_features
+    from empora.features.service import invalidate_features
     invalidate_features()
     out = seed_demo_suite(company='DEMO', only=['time', 'helpdesk'], log=lambda m: None)
     assert out.done == ['helpdesk']
@@ -127,7 +127,7 @@ def test_a_failed_section_is_reported_and_leaves_nothing(suite_company):
 def test_field_work_off_stops_the_field_section_but_not_the_roster(suite_company):
     # The TS field gate covers /field/breaks, /visits, /kiosks, /kiosk-pin and /kiosk-qr only: the roster section
     # (/shifts and /field/swaps) still ran with field work switched off.
-    from hajiri.features.service import invalidate_features
+    from empora.features.service import invalidate_features
     cid = suite_company['company_id']
     execute("""INSERT INTO company_setting (company_id, key, value) VALUES (%s, 'features', '{"off": ["field"]}')""", [cid])
     invalidate_features()
@@ -150,7 +150,7 @@ def test_half_seeded_section_is_refused(suite_company):
 def test_needs_eight_active_employees_and_an_hr_user(demo):
     with pytest.raises(RuntimeError, match='needs an active HR or admin user'):
         seed_demo_suite(company='DEMO', log=lambda m: None)
-    from hajiri.core import auth
+    from empora.core import auth
     auth.create_user(company_id=demo['company_id'], email='hr@demo.test', name='HR', password='correct-horse-battery-staple', roles=['hr'])
     with pytest.raises(RuntimeError, match=r'needs at least 8 active employees \(found 2\)'):
         seed_demo_suite(company='DEMO', log=lambda m: None)
@@ -160,7 +160,7 @@ def test_needs_eight_active_employees_and_an_hr_user(demo):
 
 # ------------------------------------------------------------------ the command and its safety rules
 
-LIVE = 'postgres://hajiri:secret@localhost:5433/hajiri'
+LIVE = 'postgres://empora:secret@localhost:5433/empora'
 
 
 @pytest.fixture
@@ -184,7 +184,7 @@ def test_command_needs_an_explicit_database_and_yes(live_env):
         run()
     assert str(e.value) == NEED_TARGET
     with pytest.raises(CommandError) as e:
-        run(database='postgres://localhost:5433/hajiri_demo')
+        run(database='postgres://localhost:5433/empora_demo')
     assert str(e.value) == NEED_TARGET
     with pytest.raises(CommandError) as e:
         run(yes=True)
@@ -192,8 +192,8 @@ def test_command_needs_an_explicit_database_and_yes(live_env):
 
 
 @pytest.mark.parametrize('target', [
-    LIVE, LIVE + '/', LIVE.upper().replace('POSTGRES://', 'postgres://'), 'postgres://localhost:5433/hajiri',
-    'postgresql://other:pw@127.0.0.1:5433/hajiri', 'postgres://hajiri@localhost:5433/hajiri?sslmode=disable',
+    LIVE, LIVE + '/', LIVE.upper().replace('POSTGRES://', 'postgres://'), 'postgres://localhost:5433/empora',
+    'postgresql://other:pw@127.0.0.1:5433/empora', 'postgres://empora@localhost:5433/empora?sslmode=disable',
 ])
 def test_command_refuses_the_live_database(live_env, target, suite_company):
     with pytest.raises(CommandError) as e:
@@ -205,9 +205,9 @@ def test_command_refuses_the_live_database(live_env, target, suite_company):
 
 
 def test_command_refuses_the_database_in_the_process_environment(live_env, monkeypatch):
-    monkeypatch.setenv('DATABASE_URL', 'postgres://localhost:5432/hajiri_prod')
+    monkeypatch.setenv('DATABASE_URL', 'postgres://localhost:5432/empora_prod')
     with pytest.raises(CommandError) as e:
-        run(database='postgres://localhost/hajiri_prod', yes=True)
+        run(database='postgres://localhost/empora_prod', yes=True)
     assert str(e.value) == REFUSE_LIVE
 
 
@@ -223,10 +223,10 @@ def test_command_refuses_the_live_database_this_install_names():
 
 
 def test_is_live_compares_host_port_and_name():
-    assert is_live('postgres://localhost:5433/hajiri', [LIVE])
-    assert not is_live('postgres://localhost:5433/hajiri_demo', [LIVE])
-    assert not is_live('postgres://localhost:5432/hajiri', [LIVE])
-    assert not is_live('postgres://db.example.com:5433/hajiri', [LIVE])
+    assert is_live('postgres://localhost:5433/empora', [LIVE])
+    assert not is_live('postgres://localhost:5433/empora_demo', [LIVE])
+    assert not is_live('postgres://localhost:5432/empora', [LIVE])
+    assert not is_live('postgres://db.example.com:5433/empora', [LIVE])
     assert is_live('postgres://localhost/x', ['postgres://localhost:5432/x'])
     assert not is_live('postgres://localhost/x', [])
     with pytest.raises(CommandError, match='must be a postgres:// URL'):

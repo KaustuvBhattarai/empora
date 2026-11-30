@@ -6,10 +6,10 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
-from hajiri.learning import services as lrn
-from hajiri.performance import services as perf
-from hajiri.performance.jobs import performance_reminders
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
+from empora.learning import services as lrn
+from empora.performance import services as perf
+from empora.performance.jobs import performance_reminders
 
 from .world import outbox, plus_days, today
 
@@ -113,7 +113,7 @@ def test_managers_set_team_goals_colleagues_and_other_companies_cannot_see(w):
 def test_colleague_pickers_search_on_the_server_and_say_when_more_match(w, monkeypatch):
     """Audit 04 §13 E22: the pickers loaded the first 500 names with no search; the server now searches names, codes
     and designations and says when more match than it sends."""
-    from hajiri.performance import goals
+    from empora.performance import goals
     page = perf.colleagues_page(w.sita)
     assert page['more'] is False and w.SITA in [c['id'] for c in page['colleagues']]
     assert w.OTHER_EMP not in [c['id'] for c in page['colleagues']]

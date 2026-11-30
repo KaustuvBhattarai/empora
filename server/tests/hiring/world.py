@@ -10,11 +10,11 @@ from datetime import datetime, timedelta, timezone
 
 from django.test import Client
 
-from hajiri.careers import services as careers
+from empora.careers import services as careers
 from tests.support.sql import one, rows
-from hajiri.core.errors import HttpError
-from hajiri.hiring import services as hiring
-from hajiri.workflow import service as workflow
+from empora.core.errors import HttpError
+from empora.hiring import services as hiring
+from empora.workflow import service as workflow
 from tests.web.factories import make_company, make_employee, make_user, sign_in
 
 PDF = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF').decode()
@@ -253,7 +253,7 @@ class World:
 
     def step_hire(self):
         """hires the candidate as an employee, fills the request and runs the onboarding hook"""
-        from hajiri.integrations import hooks
+        from empora.integrations import hooks
         fn = hooks.on_candidate_hired(lambda e: self.hired.append(e.employee_id))
         try:
             assert status(hiring.hire, self.hr, self.app_id, {'empCode': 'E001'}) == 409

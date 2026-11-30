@@ -6,9 +6,9 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from tests.support.sql import execute, one
-from hajiri.core.errors import HttpError
-from hajiri.documents import services as docs
-from hajiri.files import service as files
+from empora.core.errors import HttpError
+from empora.documents import services as docs
+from empora.files import service as files
 from tests.web.factories import make_company, make_employee, make_user
 
 PDF = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF').decode()

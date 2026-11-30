@@ -3,11 +3,11 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.attendance import api as attendance_api
-from hajiri.attendance.service import recompute_day
-from hajiri.notifications.service import inbox, notify
-from hajiri.reports import service
-from hajiri.reports.people import PEOPLE_REPORTS, people_report
+from empora.attendance import api as attendance_api
+from empora.attendance.service import recompute_day
+from empora.notifications.service import inbox, notify
+from empora.reports import service
+from empora.reports.people import PEOPLE_REPORTS, people_report
 from tests.multicompany.conftest import world  # noqa: F401  (fixture)
 from tests.web.factories import make_employee
 

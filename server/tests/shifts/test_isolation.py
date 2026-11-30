@@ -8,8 +8,8 @@ import json
 import pytest
 from django.test import Client
 
-from hajiri.db.models import Holiday, Location, Roster, Shift, ShiftAssignment
-from hajiri.shifts import services as svc
+from empora.db.models import Holiday, Location, Roster, Shift, ShiftAssignment
+from empora.shifts import services as svc
 from tests.multicompany.conftest import world  # noqa: F401  (the group fixture)
 from tests.web.factories import bearer, make_employee
 
@@ -138,7 +138,7 @@ def test_lists_show_only_the_active_company(world, beta):  # noqa: F811
 
 def test_optional_holiday_elections_of_another_company_are_not_found(world, beta):  # noqa: F811
     """Electing, listing and withdrawing optional holidays never reach another company's holidays or people."""
-    from hajiri.db.models import HolidayElection
+    from empora.db.models import HolidayElection
     Holiday.objects.filter(pk=beta['holiday']).update(optional=True)
     _, admin_a = world.session(world.admin_a, world.alpha)
     alpha_hid = svc.create_holiday(admin_a, {'localDate': '2027-01-05', 'nameEn': 'Alpha optional', 'optional': True})['id']

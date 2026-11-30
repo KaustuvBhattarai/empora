@@ -8,10 +8,10 @@ from django.apps import apps
 from django.db import connection
 from django.utils import timezone
 
-from hajiri.core import audit_chain
-from hajiri.db.models import Roster, RuleVersion, Shift
-from hajiri.payroll.rule_schemas import rule_value_issues
-from hajiri.payroll.seeds import RULES
+from empora.core import audit_chain
+from empora.db.models import Roster, RuleVersion, Shift
+from empora.payroll.rule_schemas import rule_value_issues
+from empora.payroll.seeds import RULES
 from tests.support.migrations import migration_module
 from tests.support.sql import one, rows
 from tests.web.factories import make_company, make_employee, signed_in_client

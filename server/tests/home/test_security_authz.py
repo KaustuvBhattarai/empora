@@ -10,10 +10,10 @@ from datetime import timedelta
 import pytest
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.core.clock import npt_today
+from empora.core import auth
+from empora.core.clock import npt_today
 from tests.support.sql import execute, one
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 from tests.core.fixtures import PW
 from tests.web.factories import bearer
 
@@ -37,7 +37,7 @@ def send(method, who, path, body=None):
 
 def page(who) -> Client:
     c = Client()
-    c.cookies['hajiri_session'] = who.token
+    c.cookies['empora_session'] = who.token
     return c
 
 
@@ -88,8 +88,8 @@ def test_manual_punch_refused_on_a_payroll_locked_day(w):
 # ---------------------------------------------------------------- cross-company references
 
 def test_holidays_locations_and_org_units_refuse_another_companys_branch(w):
-    from hajiri.company_settings import services as cs
-    from hajiri.shifts import services as sh
+    from empora.company_settings import services as cs
+    from empora.shifts import services as sh
     hr = w['hr'].user
     with pytest.raises(NotFoundError):
         sh.create_holiday(hr, {'localDate': '2026-12-31', 'nameEn': 'Anniversary', 'branchId': w['other_branch']})
@@ -103,7 +103,7 @@ def test_holidays_locations_and_org_units_refuse_another_companys_branch(w):
 
 
 def test_calendar_and_shift_delete_reveal_nothing_of_another_company(w):
-    from hajiri.shifts import services as sh
+    from empora.shifts import services as sh
     with pytest.raises(NotFoundError):
         sh.calendar(w['sita'].user, {'from': '2026-10-01', 'to': '2026-10-07', 'employeeId': w['other_employee']})
     with pytest.raises(NotFoundError):
@@ -122,7 +122,7 @@ def test_pay_run_cannot_name_another_companys_employees(w):
 # ---------------------------------------------------------------- input validation
 
 def test_long_date_ranges_are_refused(w):
-    from hajiri.shifts import services as sh
+    from empora.shifts import services as sh
     sick = next(t for t in get(w['sita'], '/api/v1/leave/types').json()['types'] if t['code'] == 'SICK')
     assert get(w['sita'], '/api/v1/leave/preview', leaveTypeId=sick['id'], **{'from': '0001-01-01', 'to': '9999-12-31'}).status_code == 400
     with pytest.raises(BadRequestError):

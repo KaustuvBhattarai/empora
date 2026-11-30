@@ -6,8 +6,8 @@ from datetime import date, time, timedelta
 
 import pytest
 
-from hajiri.attendance.weekly_off import is_weekly_off, roster_cell
-from hajiri.db.models import AttendanceDay, CrewMember, RecomputeQueue, Roster, Shift
+from empora.attendance.weekly_off import is_weekly_off, roster_cell
+from empora.db.models import AttendanceDay, CrewMember, RecomputeQueue, Roster, Shift
 from tests.web.factories import make_company, make_employee, signed_in_client
 
 pytestmark = pytest.mark.django_db
@@ -173,8 +173,8 @@ def _approve_swap(co, requester, colleague, day):
     """An approved shift swap, applied as the workflow applies it (field/services.apply_swap_decision)."""
     from types import SimpleNamespace
 
-    from hajiri.db.models import ShiftSwap
-    from hajiri.field.services import apply_swap_decision
+    from empora.db.models import ShiftSwap
+    from empora.field.services import apply_swap_decision
     s = ShiftSwap.objects.create(company=co, requester=requester, colleague=colleague, local_date=day, status='pending')
     apply_swap_decision(str(s.pk), 'approved', SimpleNamespace(actor_id=None))
 
@@ -182,7 +182,7 @@ def _approve_swap(co, requester, colleague, day):
 def test_an_approved_swap_survives_a_rotation_reapply(co, hr, shifts):
     """B9 (SS-1): the swapped cells are set by hand, so re-applying the rotation keeps them unless HR asks to replace
     cells set by hand, and the preview shows that first."""
-    from hajiri.db.models import AuditLog
+    from empora.db.models import AuditLog
     _, _, people = _four_crews(hr, shifts, co)
     end = START + timedelta(days=7)
     body = {'from': START.isoformat(), 'to': end.isoformat()}

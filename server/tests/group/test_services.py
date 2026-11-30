@@ -10,10 +10,10 @@ from django.core.cache import cache
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.core.errors import ForbiddenError, NotFoundError
-from hajiri.core.settings_store import put_setting
-from hajiri.db.models import AuditLog, CompanySetting, GroupMember
-from hajiri.group import services
+from empora.core.errors import ForbiddenError, NotFoundError
+from empora.core.settings_store import put_setting
+from empora.db.models import AuditLog, CompanySetting, GroupMember
+from empora.group import services
 from tests.web.factories import make_company, make_employee
 
 
@@ -45,7 +45,7 @@ def test_people_outside_group_views_are_refused(world, who):
 
 
 def test_dual_with_hr_in_both_companies_may_use_group_views(world):
-    from hajiri.db.models import CompanyMembership
+    from empora.db.models import CompanyMembership
     CompanyMembership.objects.filter(user_id=world.dual.id).update(roles=['hr'])
     _, dual = world.session(world.dual)
     assert services.can_view(dual)
@@ -98,10 +98,10 @@ def test_needs_attention_names_company_and_page(world, figures):
 
 def test_payroll_not_run_is_flagged(world, figures):
     # A company added to the group later, with people and no pay run yet; group HR reaches it at once.
-    from hajiri.core import companies
+    from empora.core import companies
     _, admin_a = world.session(world.admin_a)
     delta = companies.create_group_company(admin_a, {'code': 'DELTA', 'name_en': 'Delta Ltd'})
-    from hajiri.db.models import Company
+    from empora.db.models import Company
     make_employee(Company.objects.get(pk=delta['id']), name='Dev Delta')
     _, ghr = world.session(world.ghr)
     d = services.dashboard(ghr, figures.today)
@@ -262,7 +262,7 @@ def test_directory_and_breakdowns(world, figures):
 
 def test_group_role_holder_working_in_a_company_outside_the_group_sees_nothing_there(world):
     # A group HR person who also has access to Gamma (a membership) and works there: no group views in Gamma.
-    from hajiri.db.models import CompanyMembership
+    from empora.db.models import CompanyMembership
     gamma_emp = make_employee(world.gamma, name='Gopal at Gamma')
     CompanyMembership.objects.create(user_id=world.ghr.id, company=world.gamma, roles=['hr'], employee=gamma_emp)
     _, ghr = world.session(world.ghr, world.gamma)

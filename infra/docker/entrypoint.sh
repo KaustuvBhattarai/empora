@@ -1,33 +1,33 @@
 #!/bin/sh
 # Container entrypoint:  web | worker | scheduler | tasks | gateway | manage <args...>
-#   web:       wait for PostgreSQL, apply migrations and idempotent seeds, create the first admin if HAJIRI_ADMIN_EMAIL
-#              and HAJIRI_ADMIN_PASSWORD are set and no such user exists, then serve the web app with waitress.
+#   web:       wait for PostgreSQL, apply migrations and idempotent seeds, create the first admin if EMPORA_ADMIN_EMAIL
+#              and EMPORA_ADMIN_PASSWORD are set and no such user exists, then serve the web app with waitress.
 #              It never loads demo data (SEC-B-09); for a trial install, load it on purpose:
-#                docker compose ... run --rm web manage seed_demo --database-name hajiri --yes
+#                docker compose ... run --rm web manage seed_demo --database-name empora --yes
 #   worker:    background jobs: the scheduler and a task worker in one process (start it after web has migrated).
 #   scheduler: only the scheduler; it enqueues the due jobs as tasks (the split deployment; run exactly one).
 #   tasks:     a task worker (django_tasks_db db_worker) that runs queued tasks; run as many as needed.
 #   gateway:   device gateway on GATEWAY_PORT (default 8080).
 set -eu
-cd "${HAJIRI_SERVER_DIR:-/app/server}"
+cd "${EMPORA_SERVER_DIR:-/app/server}"
 svc="${1:-web}"; [ $# -gt 0 ] && shift
-export HAJIRI_SERVICE="$svc"
+export EMPORA_SERVICE="$svc"
 # Compose passes settings left blank in .env as empty strings. Django refuses an empty SECRET_KEY (the settings fall
 # back to PASSWORD_PEPPER only when DJANGO_SECRET_KEY is unset), and an empty ALLOWED_HOSTS refuses every request.
 [ -n "${DJANGO_SECRET_KEY:-}" ] || unset DJANGO_SECRET_KEY
 [ -n "${ALLOWED_HOSTS:-}" ] || unset ALLOWED_HOSTS
-# SEC-B-13, least-privileged database roles (docs/security/DATABASE_ROLES.md): with HAJIRI_APP_DB_PASSWORD set, the
+# SEC-B-13, least-privileged database roles (docs/security/DATABASE_ROLES.md): with EMPORA_APP_DB_PASSWORD set, the
 # web container migrates as the owner (the compose DATABASE_URL) and provisions the runtime and gateway roles, and every
-# process serves as the runtime role; the gateway connects as its own role when HAJIRI_GATEWAY_DB_PASSWORD is set. The
+# process serves as the runtime role; the gateway connects as its own role when EMPORA_GATEWAY_DB_PASSWORD is set. The
 # owner's URL stays only in the web container's migrate step.
-if [ -n "${HAJIRI_APP_DB_PASSWORD:-}" ] && [ -n "${HAJIRI_RUNTIME_DATABASE_URL:-}" ]; then
+if [ -n "${EMPORA_APP_DB_PASSWORD:-}" ] && [ -n "${EMPORA_RUNTIME_DATABASE_URL:-}" ]; then
   export MIGRATE_DATABASE_URL="${MIGRATE_DATABASE_URL:-${DATABASE_URL:-}}"
-  export DATABASE_URL="$HAJIRI_RUNTIME_DATABASE_URL"
+  export DATABASE_URL="$EMPORA_RUNTIME_DATABASE_URL"
 fi
-if [ -n "${HAJIRI_GATEWAY_DB_PASSWORD:-}" ] && [ -n "${HAJIRI_GATEWAY_DATABASE_URL:-}" ]; then
-  export GATEWAY_DATABASE_URL="$HAJIRI_GATEWAY_DATABASE_URL"
+if [ -n "${EMPORA_GATEWAY_DB_PASSWORD:-}" ] && [ -n "${EMPORA_GATEWAY_DATABASE_URL:-}" ]; then
+  export GATEWAY_DATABASE_URL="$EMPORA_GATEWAY_DATABASE_URL"
 fi
-unset HAJIRI_APP_DB_PASSWORD HAJIRI_GATEWAY_DB_PASSWORD HAJIRI_RUNTIME_DATABASE_URL HAJIRI_GATEWAY_DATABASE_URL
+unset EMPORA_APP_DB_PASSWORD EMPORA_GATEWAY_DB_PASSWORD EMPORA_RUNTIME_DATABASE_URL EMPORA_GATEWAY_DATABASE_URL
 case "$svc" in
   web|manage) ;;
   gateway) unset MIGRATE_DATABASE_URL
@@ -54,24 +54,24 @@ case "$svc" in
     # terminal anyone on the network could push punches for.
     python /app/scripts/django_ops.py ensure-company "$COMPANY_CODE" "${COMPANY_NAME:-$COMPANY_CODE}" >/dev/null
     python manage.py seed_defaults --company "$COMPANY_CODE" || true
-    if [ -n "${HAJIRI_ADMIN_EMAIL:-}" ] && [ -n "${HAJIRI_ADMIN_PASSWORD:-}" ] && ! python /app/scripts/django_ops.py has-user "$HAJIRI_ADMIN_EMAIL"; then
-      # The password stays in the environment (HAJIRI_PASSWORD), never on a command line.
-      HAJIRI_PASSWORD="$HAJIRI_ADMIN_PASSWORD" python manage.py create_admin --email "$HAJIRI_ADMIN_EMAIL" --company "$COMPANY_CODE" || true
+    if [ -n "${EMPORA_ADMIN_EMAIL:-}" ] && [ -n "${EMPORA_ADMIN_PASSWORD:-}" ] && ! python /app/scripts/django_ops.py has-user "$EMPORA_ADMIN_EMAIL"; then
+      # The password stays in the environment (EMPORA_PASSWORD), never on a command line.
+      EMPORA_PASSWORD="$EMPORA_ADMIN_PASSWORD" python manage.py create_admin --email "$EMPORA_ADMIN_EMAIL" --company "$COMPANY_CODE" || true
     fi
-    # The owner (support) account: created or re-provisioned from HAJIRI_OWNER_EMAIL/HAJIRI_OWNER_PASSWORD on every
+    # The owner (support) account: created or re-provisioned from EMPORA_OWNER_EMAIL/EMPORA_OWNER_PASSWORD on every
     # start, so it cannot be removed through the app and its password can be rotated by changing the secret and
     # redeploying. It reaches every company; `manage.py list_owners` shows who holds it (docs/security/OWNER_ACCESS.md).
-    if [ -n "${HAJIRI_OWNER_EMAIL:-}" ] && [ -n "${HAJIRI_OWNER_PASSWORD:-}" ]; then
-      python manage.py seed_owner --email "$HAJIRI_OWNER_EMAIL" || true
+    if [ -n "${EMPORA_OWNER_EMAIL:-}" ] && [ -n "${EMPORA_OWNER_PASSWORD:-}" ]; then
+      python manage.py seed_owner --email "$EMPORA_OWNER_EMAIL" || true
     fi
     # SEC-B-11: this port speaks plain HTTP. The compose file publishes it on 127.0.0.1 only, for Caddy (--profile
     # tls) or another HTTPS proxy; HTTPS_ONLY=true says such a proxy is in front.
     case "$(printf '%s' "${HTTPS_ONLY:-}" | tr '[:upper:]' '[:lower:]')" in
       true|1|yes|on) ;;
-      *) echo "WARNING: the web app serves plain HTTP on port ${PORT:-3000}. Keep HAJIRI_WEB_BIND=127.0.0.1 and use the bundled Caddy (--profile tls) or your own HTTPS proxy, then set HTTPS_ONLY=true. Published on a network interface, sign-in passwords and sessions can be read on the wire." >&2 ;;
+      *) echo "WARNING: the web app serves plain HTTP on port ${PORT:-3000}. Keep EMPORA_WEB_BIND=127.0.0.1 and use the bundled Caddy (--profile tls) or your own HTTPS proxy, then set HTTPS_ONLY=true. Published on a network interface, sign-in passwords and sessions can be read on the wire." >&2 ;;
     esac
-    # Proxy headers reach the app, which believes them only from TRUSTED_PROXIES (SEC-B-23; hajiri.core.net).
-    exec python -m waitress --host=0.0.0.0 --port="${PORT:-3000}" --threads="${WEB_THREADS:-8}" --ident=hajiri --channel-timeout=120 \
+    # Proxy headers reach the app, which believes them only from TRUSTED_PROXIES (SEC-B-23; empora.core.net).
+    exec python -m waitress --host=0.0.0.0 --port="${PORT:-3000}" --threads="${WEB_THREADS:-8}" --ident=empora --channel-timeout=120 \
       --no-clear-untrusted-proxy-headers config.wsgi:application
     ;;
   worker)

@@ -9,8 +9,8 @@ from django.core.checks import run_checks
 from django.db import DatabaseError, IntegrityError, transaction
 from django.test import Client, override_settings
 
-from hajiri.core.errors import error_body, from_db_error
-from hajiri.web.csv import csv_cell
+from empora.core.errors import error_body, from_db_error
+from empora.web.csv import csv_cell
 from tests.support.sql import execute
 
 
@@ -45,7 +45,7 @@ def test_database_errors_name_no_constraint_table_or_operation(db):
     with pytest.raises(IntegrityError) as e, transaction.atomic():
         execute("INSERT INTO company (code, name_en) VALUES ('DUPX', 'B')")
     assert error_body(from_db_error(e.value)) == {'error': 'already exists'}
-    from hajiri.core.audit import audit
+    from empora.core.audit import audit
     audit('probe', 'company')
     assert _db_error("UPDATE audit_log SET action = 'x'") == {
         'error': 'This record cannot be changed or deleted. Record a correction instead.'}
@@ -53,8 +53,8 @@ def test_database_errors_name_no_constraint_table_or_operation(db):
 
 
 def test_a_database_error_through_the_api_has_the_generic_body(db, settings):
-    from hajiri.core.auth import create_user, login
-    from hajiri.company_settings.demo import DEMO, seed_demo
+    from empora.core.auth import create_user, login
+    from empora.company_settings.demo import DEMO, seed_demo
     seed_demo()
     create_user(company_id=DEMO['company_id'], email='hr.db@test.local', name='HR', password='correct horse battery', roles=['hr'])
     token = login('hr.db@test.local', 'correct horse battery').token
@@ -95,7 +95,7 @@ def test_numbers_and_ordinary_text_are_unchanged(cell, expected):
     ('//evil.example/x', False), ('///evil.example', False), ('https://evil.example', False), ('/\\evil.example', False),
 ])
 def test_task_links_are_pages_of_this_site_only(link, ok):
-    from hajiri.lifecycle.serializers import AddTaskIn
+    from empora.lifecycle.serializers import AddTaskIn
     s = AddTaskIn(data={'title': 'Sign the handbook', 'assigneeType': 'employee', 'link': link})
     assert s.is_valid() is ok, (link, s.errors)
 
@@ -103,25 +103,25 @@ def test_task_links_are_pages_of_this_site_only(link, ok):
 # ---------------------------------------------------------------- SEC-B-11 / SEC-C-02: deployment checks
 
 def _ids():
-    return {m.id for m in run_checks(include_deployment_checks=False) if m.id.startswith('hajiri.')}
+    return {m.id for m in run_checks(include_deployment_checks=False) if m.id.startswith('empora.')}
 
 
 def test_forwarded_proto_without_trusted_proxies_is_flagged(settings):
     settings.SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
     settings.TRUSTED_PROXIES = ()
-    assert 'hajiri.W001' in _ids()
-    from hajiri.core.net import parse_trusted_proxies
+    assert 'empora.W001' in _ids()
+    from empora.core.net import parse_trusted_proxies
     settings.TRUSTED_PROXIES = parse_trusted_proxies('127.0.0.1')
-    assert 'hajiri.W001' not in _ids()
+    assert 'empora.W001' not in _ids()
 
 
 def test_refused_or_unsigned_webhooks_are_flagged(monkeypatch):
     monkeypatch.setenv('PUSH_WEBHOOK_URL', 'http://push.example.com/hook')
     monkeypatch.delenv('PUSH_WEBHOOK_SECRET', raising=False)
-    assert {'hajiri.W002', 'hajiri.W003'} <= _ids()
+    assert {'empora.W002', 'empora.W003'} <= _ids()
     monkeypatch.setenv('PUSH_WEBHOOK_URL', 'https://push.example.com/hook')
     monkeypatch.setenv('PUSH_WEBHOOK_SECRET', 'test-only')
-    assert not {'hajiri.W002', 'hajiri.W003'} & _ids()
+    assert not {'empora.W002', 'empora.W003'} & _ids()
 
 
 def test_https_only_switches_on_secure_cookies_redirect_and_hsts(monkeypatch):
@@ -141,7 +141,7 @@ def test_https_only_switches_on_secure_cookies_redirect_and_hsts(monkeypatch):
 # ---------------------------------------------------------------- SEC-B-19: the gateway's hosts
 
 def test_the_gateway_can_be_narrowed_to_its_own_addresses(monkeypatch, settings):
-    from hajiri.gateway.wsgi import apply_gateway_settings
+    from empora.gateway.wsgi import apply_gateway_settings
     monkeypatch.setenv('GATEWAY_ALLOWED_HOSTS', '192.168.10.5, gateway.lan')
     apply_gateway_settings()
     assert settings.ALLOWED_HOSTS == ['192.168.10.5', 'gateway.lan']

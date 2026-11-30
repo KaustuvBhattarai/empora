@@ -5,9 +5,9 @@ roles-flows (specialist roles and leave adjustments).
 """
 import pytest
 
-from hajiri.attendance.service import recompute_day
+from empora.attendance.service import recompute_day
 from tests.support.sql import execute, one
-from hajiri.leave.service import ledger_balance
+from empora.leave.service import ledger_balance
 from tests.core.punches import insert_punch
 
 from .helpers import Api, instance_of

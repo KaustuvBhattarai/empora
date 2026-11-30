@@ -1,9 +1,9 @@
-"""The Labour Act rules of the HR modules approved, as a new install ships them (hajiri/people/labour.py SHIPPED, seeded
-by hajiri/payroll/seeds.py). Test worlds start with no rule versions, like an install before seeding."""
+"""The Labour Act rules of the HR modules approved, as a new install ships them (empora/people/labour.py SHIPPED, seeded
+by empora/payroll/seeds.py). Test worlds start with no rule versions, like an install before seeding."""
 from django.utils import timezone
 
-from hajiri.db.models import RuleVersion
-from hajiri.people.labour import SHIPPED
+from empora.db.models import RuleVersion
+from empora.people.labour import SHIPPED
 
 
 def seed_labour_rules() -> None:

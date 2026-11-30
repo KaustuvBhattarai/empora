@@ -12,7 +12,7 @@
     ensure-company CODE NAME    create the company and its HQ branch if missing
     has-user EMAIL              exit 0 when a user with this email exists, 1 otherwise
     has-company CODE            exit 0 when the company exists, 1 otherwise
-    health                      container health check: GET /health of this container's service (HAJIRI_SERVICE=web
+    health                      container health check: GET /health of this container's service (EMPORA_SERVICE=web
                                 on PORT, gateway on GATEWAY_PORT); for the worker, scheduler and task workers, that
                                 the database answers
 """
@@ -74,7 +74,7 @@ def ensure_company(code: str, name: str) -> str:
         raise SystemExit('--company must be 1-20 letters, digits, _ or -')
     _django()
     from django.db import transaction
-    from hajiri.db.models import Branch, Company
+    from empora.db.models import Branch, Company
     with transaction.atomic():
         company, _ = Company.objects.get_or_create(code=code, defaults={'name_en': name})
         Branch.objects.for_company(company.pk).get_or_create(code='HQ', defaults={'company': company, 'name_en': 'Head Office'})
@@ -85,13 +85,13 @@ def has_user(email: str) -> bool:
     _django()
     from django.db.models import Value
     from django.db.models.functions import Lower
-    from hajiri.db.models import AppUser
+    from empora.db.models import AppUser
     return AppUser.objects.filter(email=Lower(Value(email))).exists()
 
 
 def has_company(code: str) -> bool:
     _django()
-    from hajiri.db.models import Company
+    from empora.db.models import Company
     return Company.objects.filter(code=code).exists()
 
 
@@ -100,7 +100,7 @@ BACKGROUND_SERVICES = ('worker', 'scheduler', 'tasks')
 
 def health() -> int:
     import urllib.request
-    svc = os.environ.get('HAJIRI_SERVICE', 'web')
+    svc = os.environ.get('EMPORA_SERVICE', 'web')
     if svc in BACKGROUND_SERVICES:
         return 0 if wait_db(3) else 1
     port = os.environ.get('GATEWAY_PORT', '8080') if svc == 'gateway' else os.environ.get('PORT', '3000')
@@ -124,8 +124,8 @@ def main(argv: list[str]) -> int:
         print(signing_key())
     elif cmd == 'template-sealing-key':
         _django()
-        from hajiri.core.crypto import field_cipher
-        from hajiri.core.sealing import public_key_setting
+        from empora.core.crypto import field_cipher
+        from empora.core.sealing import public_key_setting
         print(public_key_setting(field_cipher()))
     elif cmd == 'password':
         print(secrets.token_urlsafe(12))

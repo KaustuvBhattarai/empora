@@ -38,7 +38,7 @@ function StatusBadge({ status }) {
 }
 
 /**
- * The BS year's month lengths with where each comes from (hajiri/core/bs_months.py): official months are checked against
+ * The BS year's month lengths with where each comes from (empora/core/bs_months.py): official months are checked against
  * a Government of Nepal source, projected ones have none yet (payroll asks for a reason before paying them). Platform
  * administrators propose corrections here; a second one approves them in Approvals.
  */

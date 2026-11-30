@@ -12,8 +12,8 @@ from django.test import Client
 
 from engines.payroll import compute_payslip
 from engines.payroll.fixtures import base_input
-from hajiri.core.settings_store import get_setting, put_setting
-from hajiri.db import models as m
+from empora.core.settings_store import get_setting, put_setting
+from empora.db import models as m
 from tests.core.fixtures import demo, login_as  # noqa: F401  (fixtures)
 from tests.payroll.helpers import attendance_for, execute, get, line, master_data, one, post, set_policy
 from tests.web.factories import make_company

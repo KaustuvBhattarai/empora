@@ -2,7 +2,7 @@
 pre-flight warns when overtime is paid both from approved attendance and from an OT input."""
 from __future__ import annotations
 
-from hajiri.db.models import PayrollInput, SalaryComponent
+from empora.db.models import PayrollInput, SalaryComponent
 
 from .helpers import attendance_for, execute, post
 from .test_ot_pay import ot_slip

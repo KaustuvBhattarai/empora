@@ -8,8 +8,8 @@ import { fmtTime, todayNpt } from './format';
  * punch; it is kept on this device and, once back online, sent as a missed-punch correction with the time on the phone.
  * The manager approves it like any other correction.
  */
-const KEY = 'hajiri.offlinePunches';
-const EVENT = 'hajiri:offline-punches';
+const KEY = 'empora.offlinePunches';
+const EVENT = 'empora:offline-punches';
 
 export function queuedPunches(userId) {
   try {

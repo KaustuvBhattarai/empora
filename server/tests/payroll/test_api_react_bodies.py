@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from engines.bs_calendar import ad_to_bs
 
-from hajiri.core.clock import npt_today
+from empora.core.clock import npt_today
 from tests.support.sql import execute
 
 from tests.multicompany.conftest import world  # noqa: F401 - the group-of-companies fixture
@@ -305,7 +305,7 @@ def _alpha_browser(world):  # noqa: F811
 
 
 def test_ids_in_bodies_and_queries_from_another_company_are_not_found(world):  # noqa: F811
-    from hajiri.db import models as m
+    from empora.db import models as m
 
     from .test_isolation import beta_employee, held
     alpha = _alpha_browser(world)

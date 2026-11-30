@@ -12,8 +12,8 @@ from dataclasses import dataclass
 
 import pytest
 
-from hajiri.db.models import HiringApplication, NotificationOutbox
-from hajiri.hiring import services as hiring
+from empora.db.models import HiringApplication, NotificationOutbox
+from empora.hiring import services as hiring
 
 from .world import future
 
@@ -33,7 +33,7 @@ def _beta(world) -> Beta:
     req = hiring.create_requisition(hr, {'title': 'Baker', 'justification': 'The new oven needs a second shift.'})
     job = hiring.create_job(hr, {'title': 'Baker', 'description': 'Bake the bread our shops sell every morning.'})
     hiring.publish_job(hr, job)
-    from hajiri.files.store import check_file, save_file
+    from empora.files.store import check_file, save_file
     cv = save_file(company_id=str(world.beta.id), purpose='hiring_cv', filename='cv.pdf', uploaded_by=hr.id,
                    file=check_file('application/pdf', b'%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF'))
     app = hiring.add_candidate(hr, job, {'name': 'Hari Baker', 'email': 'hari@bake.test', 'source': 'referral', 'cvFileId': cv['id']})
@@ -120,7 +120,7 @@ def test_people_of_the_company_sit_on_panels_and_own_candidates(world):
 def test_group_hr_hears_about_applications_in_every_company_of_the_group(world):
     from django.test import Client
     b = _beta(world)
-    from hajiri.careers import services as careers
+    from empora.careers import services as careers
     careers.apply_limiter.reset()
     import base64
     pdf = 'data:application/pdf;base64,' + base64.b64encode(b'%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF').decode()

@@ -7,11 +7,11 @@ from datetime import datetime, timezone
 import pytest
 
 from tests.support.sql import execute, one, rows
-from hajiri.core.errors import BadRequestError, ConflictError, ForbiddenError, HttpError, NotFoundError
-from hajiri.expenses import payroll as pay
-from hajiri.expenses import services as ex
-from hajiri.expenses.jobs import remind_travel_settlements
-from hajiri.workflow import service as wf
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, HttpError, NotFoundError
+from empora.expenses import payroll as pay
+from empora.expenses import services as ex
+from empora.expenses.jobs import remind_travel_settlements
+from empora.workflow import service as wf
 
 from .helpers import approve_both, days_ago, days_ahead, today, upload
 
@@ -606,7 +606,7 @@ def test_pay_claim_outside_marks_it_paid(policy_world):
 
 
 def test_seed_is_idempotent(world):
-    from hajiri.expenses.seeds import seed_expense_defaults
+    from empora.expenses.seeds import seed_expense_defaults
     assert seed_expense_defaults(str(world.co.id)) == {'expenseCategories': 0}
     assert ex.expense_policy(str(world.co.id)) == {'mileageRatePerKm': '15.00', 'limitMode': 'block', 'claimWindowDays': 90}
 

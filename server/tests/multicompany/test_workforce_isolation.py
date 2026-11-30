@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from hajiri.db import models as m
+from empora.db import models as m
 
 from .test_isolation import admin_b_employee
 

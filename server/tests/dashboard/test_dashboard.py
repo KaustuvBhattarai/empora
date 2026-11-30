@@ -7,8 +7,8 @@ import pytest
 from django.test import Client
 
 from tests.support.sql import execute, one
-from hajiri.core.errors import BadRequestError, ForbiddenError
-from hajiri.dashboard import services as dash
+from empora.core.errors import BadRequestError, ForbiddenError
+from empora.dashboard import services as dash
 from tests.core.punches import insert_punch
 from tests.web.factories import sign_in
 
@@ -70,7 +70,7 @@ def test_executive_reads_the_dashboard(demo, login_as):
 
 def test_tiles_count_todays_attendance_and_attention_lists_unmapped_punches(demo, hr):
     today = dash.npt_today().isoformat()
-    from hajiri.attendance.service import recompute_day
+    from empora.attendance.service import recompute_day
     insert_punch(demo['sita'], today, '10:30')
     recompute_day(demo['sita'], today)
     insert_punch(None, today, '09:00', '42')
@@ -84,7 +84,7 @@ def test_tiles_count_todays_attendance_and_attention_lists_unmapped_punches(demo
 def test_arrivals_are_measured_against_the_shift_each_person_works(demo, hr, login_as):
     """05 §6.2 #25: with a morning and a day shift, each arrival is placed on its own shift's lane (start, grace,
     late count), not on the company's first shift."""
-    from hajiri.attendance.service import recompute_day
+    from empora.attendance.service import recompute_day
     today = dash.npt_today().isoformat()
     morning = str(one("""INSERT INTO shift (company_id, code, name_en, start_time, end_time, grace_in_min)
                          VALUES (%s, 'MOR', 'Morning', '06:00', '14:00', 5) RETURNING id""", [demo['company_id']])['id'])
@@ -111,7 +111,7 @@ def test_arrivals_are_measured_against_the_shift_each_person_works(demo, hr, log
 
 
 def test_approvals_for_you_is_the_approvals_list_the_number_opens(demo, hr, login_as):
-    from hajiri.workflow.service import inbox_for
+    from empora.workflow.service import inbox_for
     sita = login_as(['employee'], demo['sita'])
     execute("""INSERT INTO regularisation_request (employee_id, local_date, kind, reason, status, created_by)
                VALUES (%s, %s, 'wfh', 'delivery', 'pending', %s)""", [demo['sita'], dash.npt_today().isoformat(), sita.user.id])
@@ -137,8 +137,8 @@ def test_home_pending_requests_are_newest_first_capped_at_20_and_balances_sum_ow
     from datetime import date, timedelta
     from decimal import Decimal
 
-    from hajiri.db.models import LeaveLedger, LeaveRequest, LeaveType, OtRequest, RegularisationRequest
-    from hajiri.devices import biometrics as bio
+    from empora.db.models import LeaveLedger, LeaveRequest, LeaveType, OtRequest, RegularisationRequest
+    from empora.devices import biometrics as bio
     sita, ram = demo['sita'], demo['ram']
     lt = LeaveType.objects.get(company_id=emp.user.company_id, code='HOME')
     t0 = datetime(2026, 9, 1, 4, 0, tzinfo=timezone.utc)
@@ -209,7 +209,7 @@ def test_daily_figures_count_each_days_in_late_absent_and_leave_for_the_overview
     oldest first, counted as the tiles count today; a day without a computed day is all zeros, scheduled included."""
     from datetime import timedelta
 
-    from hajiri.attendance.service import recompute_day
+    from empora.attendance.service import recompute_day
     today = dash.npt_today()
     one_ago, two_ago = (today - timedelta(days=1)).isoformat(), (today - timedelta(days=2)).isoformat()
     # Every day of the window is a working day: no weekly off and no holiday in it.

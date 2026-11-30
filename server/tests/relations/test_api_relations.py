@@ -11,8 +11,8 @@ from datetime import date, datetime, timedelta, timezone
 
 from django.test import Client
 
-from hajiri.core.clock import npt_today
-from hajiri.relations import services as S
+from empora.core.clock import npt_today
+from empora.relations import services as S
 from tests.support.sql import execute, one, rows
 from tests.web.factories import make_user, sign_in
 
@@ -23,7 +23,7 @@ TOKEN = 'dev-token-abcdefghijklmnopqrstuvwxyz'
 
 
 class Api:
-    """A browser tab of the React app: the hajiri_session cookie on every call, JSON in and out."""
+    """A browser tab of the React app: the empora_session cookie on every call, JSON in and out."""
 
     def __init__(self, user, **headers):
         self.c = Client()
@@ -110,7 +110,7 @@ def test_hr_names_the_committee_only_hr_can_change_it(world):
 
 
 def test_an_employee_files_a_confidential_grievance_and_only_handlers_see_it(world):
-    from hajiri.files.service import upload
+    from empora.files.service import upload
     w = world
     _committee(w)
     f = upload(w.sita, {'purpose': 'grievance_attachment', 'filename': 'note.pdf', 'dataUrl': PDF_DATA_URL})
@@ -348,7 +348,7 @@ def test_decide_early_with_force_no_action_and_withdrawal(world):
 
 
 def test_suspension_with_dates_and_a_warning_letter_linked(world):
-    from hajiri.documents import services as docs
+    from empora.documents import services as docs
     w = world
     stages = _stages(w)
     cid = _open_case(w)
@@ -498,7 +498,7 @@ def test_record_completeness_report_is_hr_only(world):
 # ================================================================ sign-in pop-ups
 
 def test_popups_each_person_sees_once_or_until_they_acknowledge(world):
-    from hajiri.engage import services as engage
+    from empora.engage import services as engage
     w = world
     a = engage.post_announcement(w.hr, {'title': 'Office closed Friday', 'body': 'Tihar', 'popup': True})
     b = engage.post_announcement(w.hr, {'title': 'New leave policy', 'body': 'Read it', 'popup': True, 'requiresAck': True})

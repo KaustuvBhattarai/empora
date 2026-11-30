@@ -9,9 +9,9 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
-from hajiri.core import auth
-from hajiri.db.models import AuditLog, CompanySetting
-from hajiri.group import services
+from empora.core import auth
+from empora.db.models import AuditLog, CompanySetting
+from empora.group import services
 from tests.web.factories import PW, bearer
 
 J = 'application/json'
@@ -63,8 +63,8 @@ def test_pay_hidden_from_executives_when_the_company_says_so(world, figures):
 
 
 def test_dashboard_queries_do_not_grow_with_companies(world, figures):
-    from hajiri.core import companies
-    from hajiri.db.models import Company
+    from empora.core import companies
+    from empora.db.models import Company
     from tests.web.factories import make_employee
     c = world.signed_in(world.ghr)
     c.get('/api/v1/group/dashboard')

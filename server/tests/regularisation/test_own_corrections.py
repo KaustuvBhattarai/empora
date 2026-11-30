@@ -2,8 +2,8 @@
 ones; the item leaves the manager's inbox, and a colleague cannot withdraw someone else's request."""
 from __future__ import annotations
 
-from hajiri.db.models import AuditLog, RegularisationRequest
-from hajiri.workflow import service as wf
+from empora.db.models import AuditLog, RegularisationRequest
+from empora.workflow import service as wf
 from tests.support.sql import one
 
 from .test_regularisation import URL, get, post, workday_ago

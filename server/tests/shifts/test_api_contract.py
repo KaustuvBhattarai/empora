@@ -11,9 +11,9 @@ import pytest
 from django.db import connection
 from django.test import Client
 
-from hajiri.core import auth
-from hajiri.core.clock import npt_today
-from hajiri.db.models import (
+from empora.core import auth
+from empora.core.clock import npt_today
+from empora.db.models import (
     Branch, Company, Employee, EmployeeAssignment, Holiday, Location, NotificationOutbox, RecomputeQueue, Roster, Shift,
     ShiftAssignment,
 )

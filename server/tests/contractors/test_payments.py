@@ -1,4 +1,4 @@
-"""Contractor payments (hajiri/contractors): the directory's new fields, agreed rates, bills with VAT and TDS from the
+"""Contractor payments (empora/contractors): the directory's new fields, agreed rates, bills with VAT and TDS from the
 approved rules, the second person's signed approval, paying, corrections, the bank list, and who may do what."""
 from __future__ import annotations
 
@@ -8,11 +8,11 @@ from datetime import date, timedelta
 
 import pytest
 
-from hajiri.contractors import rates as rates_mod
-from hajiri.core.clock import npt_today
-from hajiri.db.models import (AuditLog, Contractor, ContractorPayment, ContractorPaymentLine, EmployeeAssignment, RuleVersion,
+from empora.contractors import rates as rates_mod
+from empora.core.clock import npt_today
+from empora.db.models import (AuditLog, Contractor, ContractorPayment, ContractorPaymentLine, EmployeeAssignment, RuleVersion,
                               SecurityAlert)
-from hajiri.payroll.services import approve_rule_version
+from empora.payroll.services import approve_rule_version
 from tests.web.factories import make_company, make_employee, set_features_off, signed_in_client
 
 pytestmark = pytest.mark.django_db

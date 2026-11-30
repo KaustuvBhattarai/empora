@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from django.test import Client
 
-from hajiri.core import auth
+from empora.core import auth
 from tests.web.factories import PW, bearer, set_features_off
 
 from .helpers import days_ago, days_ahead, today
