@@ -46,6 +46,14 @@ export const REPORTS = [
     uses: ['month', 'placement', 'group', 'employee'],
   },
   {
+    key: 'fixed-tax',
+    group: 'Analytics and Summary',
+    title: 'Fixed Tax Employees',
+    desc: 'Everyone taxed at a fixed flat rate of their monthly taxable pay, or not taxed at all.',
+    keywords: ['fixed tax', 'flat tax', 'no tax'],
+    uses: [],
+  },
+  {
     key: 'annual-tax',
     group: 'Annual Pay Reports',
     title: 'Annual Tax Calculation',

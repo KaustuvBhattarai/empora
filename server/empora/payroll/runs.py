@@ -127,7 +127,7 @@ def payroll_policy(company_id: str) -> dict:
 # ---------------------------------------------------------------- pre-flight (plan §13.6 step 1)
 
 EMPLOYEE_FIELDS = ('id', 'emp_code', 'name_en', 'name_ne', 'gender', 'marital_status', 'is_resident', 'regime', 'remote_area_class',
-                   'disability', 'ot_eligible', 'festival_month', 'join_date', 'exit_date')
+                   'disability', 'ot_eligible', 'festival_month', 'join_date', 'exit_date', 'tax_mode', 'flat_tax_rate')
 
 
 def _window_segments(assignments, start: date, end: date) -> tuple[dict | None, list[dict] | None]:
@@ -985,7 +985,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             employee = {'id': emp['id'], 'code': emp['emp_code'], 'nameEn': emp['name_en'], 'nameNe': emp['name_ne'], 'gender': emp['gender'],
                         'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
                         'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
-                        'festivalMonth': emp['festival_month']}
+                        'festivalMonth': emp['festival_month'], 'taxMode': emp.get('tax_mode') or 'slab',
+                        'flatTaxRate': None if emp.get('flat_tax_rate') is None else str(emp['flat_tax_rate'])}
             ot_text = to_fixed(ot_hours, 2) if run['run_type'] in OT_RUNS else '0'
             if carries_salary:
                 # employedDays lets the engine prorate a joiner's or leaver's month correctly on the 26-day basis

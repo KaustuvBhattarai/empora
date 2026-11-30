@@ -48,6 +48,7 @@ const ICONS = {
   'backdated-changes': IconCalendarStats,
   'annual-tax': IconBuildingBank,
   'leave-liability': IconBeach,
+  'fixed-tax': IconReceiptTax,
   certificates: IconFileCertificate,
 };
 
@@ -211,6 +212,22 @@ function VarianceReport({ ctx }) {
           }}
         />
       ) : null}
+    </Stack>
+  );
+}
+
+/** Fixed Tax Employees (Rigo's name): everyone whose income tax is not worked out on the slabs. */
+function FixedTaxReport() {
+  const q = useQuery(() => compliance.fixedTax(), []);
+  return (
+    <Stack>
+      <Group justify="space-between" align="flex-end" wrap="wrap">
+        <Text size="sm" c="dimmed">
+          Employees taxed at a fixed flat rate of their monthly taxable pay, or not taxed at all. Set on the employee profile, Income tax.
+        </Text>
+        <DownloadButton onClick={() => compliance.fixedTaxCsv()} />
+      </Group>
+      {q.data ? <ReportTable empty="Everyone is taxed on the slabs" result={q.data} /> : null}
     </Stack>
   );
 }
@@ -379,6 +396,7 @@ const BODIES = {
   'pay-variance': (ctx) => <VarianceReport ctx={ctx} />,
   'leave-liability': (ctx) => <LiabilityReport ctx={ctx} />,
   'annual-tax': (ctx) => <AnnualReport ctx={ctx} />,
+  'fixed-tax': () => <FixedTaxReport />,
   certificates: (ctx) => <Certificates ctx={ctx} />,
 };
 

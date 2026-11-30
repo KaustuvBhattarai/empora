@@ -824,6 +824,35 @@ def pay_variance(user: AuthUser, query: dict) -> dict:
     return {'format': qy['format'], 'filename': f"pay-variance-{run['id']}", 'columns': VARIANCE_COLUMNS, 'rows': out, 'previous': previous}
 
 
+FIXED_TAX_COLUMNS = [
+    {'key': 'name', 'header': 'Name'}, {'key': 'empCode', 'header': 'Employee code'}, {'key': 'branch', 'header': 'Branch'},
+    {'key': 'department', 'header': 'Department'}, {'key': 'workerCategory', 'header': 'Worker category'},
+    {'key': 'taxMode', 'header': 'Income tax'}, {'key': 'rate', 'header': 'Rate'},
+]
+
+
+def fixed_tax(user: AuthUser, query: dict) -> dict:
+    """Fixed Tax Employees (PS-6, Rigo's Payroll > Fixed Tax Employees): everyone whose income tax is not worked out on
+    the slabs, at a fixed flat rate or not calculated at all, with where they work."""
+    from empora.db.models import EmployeeAssignment
+    from empora.people.profile import TAX_MODE_LABEL
+    _require_hr(user)
+    qy = validate(AnnualQueryIn, query)
+    company_id = company_id_of(user)
+    newest = EmployeeAssignment.objects.for_company(company_id).filter(employee_id=OuterRef('pk')).order_by('-valid__startswith')
+    r = (Employee.objects.for_company(company_id).exclude(tax_mode='slab').exclude(status=Employee.Status.EXITED)
+         .order_by('emp_code')
+         .values('emp_code', 'name_en', 'tax_mode', 'flat_tax_rate', department=department_on(),
+                 branch=Subquery(newest.values('branch__name_en')[:1]),
+                 worker_category=Subquery(newest.values('worker_category__name_en')[:1])))
+    rows = [{'name': e['name_en'], 'empCode': e['emp_code'], 'branch': e['branch'], 'department': e['department'],
+             'workerCategory': e['worker_category'], 'taxMode': TAX_MODE_LABEL.get(e['tax_mode'], e['tax_mode']),
+             'rate': f"{js_str(e['flat_tax_rate'] * 100)}%" if e['flat_tax_rate'] is not None else ''} for e in r]
+    if qy['format'] == 'csv':
+        audit('export', 'payroll_fixed_tax', actor_id=user.id, after={'rows': len(rows)})
+    return {'format': qy['format'], 'filename': 'fixed-tax-employees', 'columns': FIXED_TAX_COLUMNS, 'rows': rows}
+
+
 LIABILITY_COLUMNS = [
     {'key': 'empCode', 'header': 'Employee code'}, {'key': 'name', 'header': 'Name'}, {'key': 'department', 'header': 'Department'},
     {'key': 'leaveType', 'header': 'Leave type'}, {'key': 'balance', 'header': 'Balance (days)'}, {'key': 'dailyRate', 'header': 'Daily rate'},
@@ -887,7 +916,7 @@ def compliance_years(user: AuthUser) -> dict:
 __all__ = ['annual_summaries', 'tax_certificate_html', 'salary_certificate_html', 'company_profile', 'list_openings', 'put_opening',
            'delete_opening', 'import_openings', 'optimum_me', 'optimum_all', 'apply_cit', 'list_holds', 'hold_pay', 'release_hold',
            'cancel_hold', 'certificate', 'annual_tax', 'tax_deposit', 'retirement_deposit', 'pay_variance', 'leave_liability',
-           'compliance_years']
+           'compliance_years', 'fixed_tax']
 
 
 def holds(company_id: str):

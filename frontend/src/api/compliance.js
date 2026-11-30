@@ -33,4 +33,6 @@ export const compliance = {
   reportCsv: (name, params, filename) => download(`/payroll/reports/${name}${qs({ ...params, format: 'csv' })}`, filename),
   variance: (params) => get('/payroll/reports/pay-variance', params),
   leaveLiability: (params) => get('/payroll/reports/leave-liability', params),
+  fixedTax: () => get('/payroll/reports/fixed-tax'),
+  fixedTaxCsv: () => download(`/payroll/reports/fixed-tax${qs({ format: 'csv' })}`, 'fixed-tax-employees.csv'),
 };
