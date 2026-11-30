@@ -1396,8 +1396,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Overtime Summary",
-                "to": "/reports?report=ot",
-                "desc": "Overtime hours by day and rate for a period.",
+                "to": "/reports?report=ot-summary",
+                "desc": "Overtime by month, branch and department, with the details by OT date or payroll period, posted or not.",
                 "keywords": [
                   "overtime report"
                 ]

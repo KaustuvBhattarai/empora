@@ -47,6 +47,17 @@ import { useUrlFilters } from '../../lib/useUrlFilters';
 
 const CATEGORIES = ['Attendance', 'Leave', 'Payroll', 'People', 'Time', 'Expenses', 'Hiring', 'Learning'];
 
+/** Rigo's Overtime Summary choices: by OT date or by payroll period; posted or not. */
+const OT_VIEWS = [
+  { value: 'date', label: 'OT date' },
+  { value: 'period', label: 'Payroll period' },
+];
+const OT_POSTED = [
+  { value: 'all', label: 'All' },
+  { value: 'posted', label: 'Posted' },
+  { value: 'not_posted', label: 'Not posted' },
+];
+
 /** What a viewable report asks for before it runs. */
 const ico = (I) => <I size={18} stroke={1.6} />;
 const people = (name) => `/reports/people/${name}`;
@@ -113,6 +124,7 @@ export default function ReportsPage() {
   const setQ = (v) => setFilters({ q: v });
   const setCat = (v) => setFilters({ cat: v });
 
+  const bsYearNow = safeAdToBs(todayNpt())?.year ?? 2083;
   const entries = [
     // Attendance: each opens on screen, filtered by branch and department where the rows belong to people, and
     // downloads the same view as CSV (05 §6.2 #17).
@@ -133,12 +145,40 @@ export default function ReportsPage() {
       table: { path: '/reports/daily', params: [{ kind: 'date', key: 'date', label: 'Day' }, { kind: 'placement' }], file: 'daily' },
     },
     {
+      // Rigo's Overtime Summary › Overtime Details (PP-24): by OT date or by the payroll month that paid it.
       key: 'ot',
       category: 'Attendance',
       icon: ico(IconClockPlus),
-      title: 'Overtime register',
-      desc: 'Detected and approved overtime hours by day type and rate.',
-      table: { path: '/reports/ot', params: [{ kind: 'range' }, { kind: 'placement' }], file: 'overtime' },
+      title: 'Overtime details',
+      desc: 'Each overtime day with its type, detected and approved hours, whether it is posted to pay, the payroll month and the amount.',
+      table: {
+        path: '/reports/ot',
+        params: [
+          { kind: 'select', key: 'view', label: 'By', def: 'date', options: OT_VIEWS },
+          { kind: 'range', when: (v) => v.view !== 'period' },
+          { kind: 'month', when: (v) => v.view === 'period' },
+          { kind: 'select', key: 'posted', label: 'Posted', def: 'all', options: OT_POSTED },
+          { kind: 'placement' },
+        ],
+        file: 'overtime',
+      },
+    },
+    {
+      // Rigo's Overtime Summary › Summary (PP-24): employees, hours and amount by month, branch and department.
+      key: 'ot-summary',
+      category: 'Attendance',
+      icon: ico(IconChartBar),
+      title: 'Overtime summary',
+      desc: 'Employees, overtime hours and the amount paid, by month, branch and department for a year.',
+      table: {
+        path: '/reports/ot-summary',
+        params: [
+          { kind: 'select', key: 'view', label: 'Month by', def: 'period', options: [...OT_VIEWS].reverse() },
+          { kind: 'days', key: 'bsYear', label: 'Year (BS)', def: bsYearNow, max: 2200 },
+          { kind: 'placement' },
+        ],
+        file: 'overtime-summary',
+      },
     },
     {
       key: 'late',

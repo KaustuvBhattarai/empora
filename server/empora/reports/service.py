@@ -29,10 +29,11 @@ from empora.core.clock import npt_today
 from empora.core.errors import ForbiddenError, NotFoundError
 from empora.core.validation import IsoDateField, parse_uuid, plain, validate
 from empora.db.models import (
-    AttendanceDay, BsCalendar, Device, Employee, EmployeeAssignment, LeaveLedger, LeaveRequest, LeaveType, OtSlip,
+    AttendanceDay, BsCalendar, Device, Employee, EmployeeAssignment, LeaveLedger, LeaveRequest, LeaveType,
     PunchEvent, SalaryAssignment, SavedReport,
 )
 
+from . import overtime
 from .adhoc import AdhocDefinitionIn, build_adhoc_query, datasets as adhoc_datasets, parse_definition, plain_dict
 from .csv import Table, to_fixed, cols, hours, npt_hhmm, table_response
 
@@ -187,16 +188,12 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
                           ('status', 'Status')), out, f"register-{q['bsYear']}-{q['bsMonth']:02d}")
 
     if name == 'ot':
-        q = _q(RangeQuery, query)
-        found = (OtSlip.objects.for_company(cid).filter(local_date__range=(q['from'], q['to'])).filter(team(user))
-                 .filter(placed_in(cid, q, on_ref='local_date'))
-                 .annotate(emp_code=F('employee__emp_code'), name_en=F('employee__name_en'))
-                 .order_by('local_date', 'employee__emp_code')
-                 .values('emp_code', 'name_en', 'local_date', 'day_type', 'detected_min', 'approved_min', 'multiplier', 'status'))
-        out = [{**x, 'detected_hours': hours(x['detected_min']), 'approved_hours': hours(x['approved_min'])} for x in found]
-        return Table(cols(('emp_code', 'Emp code'), ('name_en', 'Name'), ('local_date', 'Date'), ('day_type', 'Day type'),
-                          ('detected_hours', 'Detected (h)'), ('approved_hours', 'Approved (h)'), ('multiplier', 'Rate'),
-                          ('status', 'Status')), out, f"ot-{q['from']}_{q['to']}")
+        # Rigo's Overtime Details (PP-24): by OT date or payroll period, posted or not, with the amount for HR.
+        return overtime.details(user, cid, query, team(user))
+
+    if name == 'ot-summary':
+        # Rigo's Overtime Summary (PP-24): by month, branch and department.
+        return overtime.summary(user, cid, query, team(user))
 
     if name == 'late-early':
         q = _q(RangeQuery, query)
@@ -320,7 +317,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
     raise NotFoundError('not found')
 
 
-ATTENDANCE_REPORTS = ('daily', 'register', 'ot', 'late-early', 'leave-balances', 'headcount', 'exceptions-summary',
+ATTENDANCE_REPORTS = ('daily', 'register', 'ot', 'ot-summary', 'late-early', 'leave-balances', 'headcount', 'exceptions-summary',
                       'devices', 'punch-audit')
 
 
