@@ -43,6 +43,7 @@ urlpatterns = [
     path(P + 'runs/<str:id>/salary-sheet', a.run_salary_sheet, name='api_run_salary_sheet'),
     path(P + 'runs/<str:id>/transfer', a.run_transfer, name='api_run_transfer'),
     path(P + 'runs/<str:id>/bank-files', a.run_bank_files, name='api_run_bank_files'),
+    path(P + 'bank-files', a.bank_files, name='api_bank_files'),
     path(P + 'bank-files/<str:id>', a.bank_file, name='api_bank_file'),
     path(P + 'payslips', a.payslips, name='api_payslips'),
     path(P + 'payslips/<str:id>', a.payslip, name='api_payslip'),

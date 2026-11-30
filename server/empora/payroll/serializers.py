@@ -582,6 +582,29 @@ class TransferQueryIn(PayrollReportQuery):
     mode = serializers.ChoiceField(('bank', 'cash', 'held'), default='bank')
 
 
+class BankHistoryQueryIn(serializers.Serializer):
+    """Bank transfer history: Rigo's Category (Monthly salary, Expense claim), the status, and the dates made (from, to)."""
+    category = serializers.ChoiceField(('salary', 'expense'), required=False)
+    status = serializers.ChoiceField(('processing', 'success', 'failed', 'partial'), required=False)
+    to = IsoDateField(required=False)
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['from'] = IsoDateField(required=False)
+        return fields
+
+
+class BankStatusIn(serializers.Serializer):
+    """The bank's answer to a transfer batch; a failed or partial transfer says what happened."""
+    status = serializers.ChoiceField(('processing', 'success', 'failed', 'partial'))
+    note = text(trim=True, max=500, required=False, null=True)
+
+    def validate(self, attrs):
+        if attrs['status'] in ('failed', 'partial') and not (attrs.get('note') or '').strip():
+            raise serializers.ValidationError({'note': 'say what the bank reported'}, code='custom')
+        return attrs
+
+
 class BankFileIn(serializers.Serializer):
     bank = text(trim=True, min=1, max=80)
 

@@ -822,6 +822,12 @@ export const SECTIONS = [
             keywords: ['hold', 'release', 'withheld'],
           },
           {
+            path: '/payroll/bank-transfers',
+            label: 'Bank transfers',
+            description: 'Bank transfer batches made from pay runs, and what the bank reported.',
+            keywords: ['bank', 'transfer', 'batch', 'fund transfer history'],
+          },
+          {
             path: '/payroll/no-shift',
             label: 'Employees without a shift',
             description: 'Salaried people with working days no shift or roster covers, to fix before the pay run.',

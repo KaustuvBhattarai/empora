@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import adjustments, attendance_deductions, backdated, custom_fund, compliance, deposits, pay_lines, pay_trend, report_scope, services, tax_savings, tax_summary, transfer
+from . import adjustments, attendance_deductions, backdated, bank_history, custom_fund, compliance, deposits, pay_lines, pay_trend, report_scope, services, tax_savings, tax_summary, transfer
 from . import serializers as s
 from .responses import csv_download, html_response, month_sheet_response, report_csv, sheet_response
 
@@ -808,11 +808,24 @@ def run_bank_files(request, id):
     return Response(transfer.list_bank_files(request.user, id))
 
 
-@extend_schema(responses={200: str})
+@extend_schema(methods=['GET'], responses={200: str})
+@extend_schema(methods=['PATCH'], request=s.BankStatusIn, responses=dict)
+@api_view(['GET', 'PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def bank_file(request, id):
+    """A stored bank file, downloaded again exactly as it was made; PATCH records the bank's answer (PP-26)."""
+    if request.method == 'PATCH':
+        return Response(bank_history.set_transfer_status(request.user, id, _body(request)))
+    name, text = transfer.bank_file_download(request.user, id)
+    return csv_download(name, text)
+
+
+@extend_schema(parameters=[s.BankHistoryQueryIn], responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
-def bank_file(request, id):
-    """A stored bank file, downloaded again exactly as it was made."""
-    name, text = transfer.bank_file_download(request.user, id)
-    return csv_download(name, text)
+def bank_files(request):
+    """Bank transfer history: every transfer batch with its status (PP-26)."""
+    return Response(bank_history.transfer_history(request.user, _query(request)))

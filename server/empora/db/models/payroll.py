@@ -21,6 +21,16 @@ class BankFile(models.Model):
     checksum = models.TextField()
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='bank_files_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # Transfer history (PP-26): the batch's category, rows and amount, and the bank's answer as HR recorded it.
+    category = models.TextField(choices=[('salary', 'Monthly salary'), ('expense', 'Expense claim')], db_default='salary')
+    rows = models.IntegerField(blank=True, null=True)
+    amount = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    status = models.TextField(choices=[('processing', 'Processing'), ('success', 'Success'), ('failed', 'Failed'),
+                                       ('partial', 'Partial Transfer')], db_default='processing')
+    status_note = models.TextField(blank=True, null=True)
+    status_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='bank_files_as_status_by', db_column='status_by',
+                                  blank=True, null=True)
+    status_at = models.DateTimeField(blank=True, null=True)
 
     company_scope = 'run__company'
     objects = CompanyQuerySet.as_manager()

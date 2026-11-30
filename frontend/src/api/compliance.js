@@ -1,4 +1,4 @@
-import { del, download, get, post, put } from './client';
+import { del, download, get, patch, post, put } from './client';
 
 const qs = (o) => {
   const p = new URLSearchParams();
@@ -39,4 +39,7 @@ export const compliance = {
   bankFiles: (runId) => get(`/payroll/runs/${runId}/bank-files`),
   makeBankFile: (runId, bank) => post(`/payroll/runs/${runId}/bank-files`, { bank }),
   bankFile: (id, filename) => download(`/payroll/bank-files/${id}`, filename),
+  // Bank transfer history (PP-26): every batch, and the bank's answer as HR records it.
+  bankHistory: (params) => get('/payroll/bank-files', params),
+  setBankStatus: (id, body) => patch(`/payroll/bank-files/${id}`, body),
 };

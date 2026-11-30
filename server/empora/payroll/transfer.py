@@ -197,7 +197,8 @@ def create_bank_file(user: AuthUser, run_id: str, body: dict) -> tuple[dict, boo
             created = True
             f = BankFile.objects.create(run_id=run['id'], bank_code=bank, format='csv', filename=_filename(run, 'bank', bank),
                                         content=None, content_enc=field_cipher().encrypt(text, bank_file_aad(str(run['id']), checksum)),
-                                        checksum=checksum, created_by_id=user.id)
+                                        checksum=checksum, created_by_id=user.id, category='salary', rows=len(picked),
+                                        amount=_total(picked))
             f.refresh_from_db()
         audit('export', 'bank_file', actor_id=user.id, row_id=str(f.pk),
               after={'runId': str(run['id']), 'bank': bank, 'rows': len(picked), 'checksum': checksum, 'new': created})

@@ -1494,7 +1494,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Fund Transfer History",
-                "plan": "PP-26",
+                "to": "/payroll/bank-transfers",
                 "desc": "Salary and expense bank transfer batches and their status.",
                 "keywords": [
                   "bank transfer"
