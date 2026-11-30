@@ -49,7 +49,7 @@ __all__ = ['CODE_RE', 'RUN_TYPES', 'require_payroll', 'list_rules', 'create_rule
            'create_component', 'update_component', 'list_structures', 'create_structure', 'add_structure_version', 'list_assignments',
            'create_assignment', 'assignment_history', 'get_declaration', 'put_declaration', 'verify_declaration', 'list_loans', 'create_loan', 'list_periods',
            'create_period', 'list_runs', 'create_run', 'create_bonus_run', 'run_payslips', 'run_detail', 'run_preflight',
-           'run_lock_attendance', 'run_missing_days', 'no_shift_report', 'add_inputs', 'list_inputs', 'update_input', 'delete_input', 'compute', 'review', 'approve', 'lock',
+           'run_lock_attendance', 'run_missing_days', 'no_shift_report', 'add_inputs', 'list_inputs', 'input_heads', 'update_input', 'delete_input', 'compute', 'review', 'approve', 'lock',
            'publish', 'reject', 'reopen', 'cancel', 'mark', 'ssf_sheet',
            'salary_sheet_for', 'can_see_payslip', 'list_payslips', 'load_payslip', 'payslip_detail', 'payslip_html', 'has_nul']
 
@@ -1009,6 +1009,25 @@ def _check_input_heads(cid: str, run: dict, lines: list[dict]) -> None:
         more = f' (and {len(refused) - 3} more)' if len(refused) > 3 else ''
         raise BadRequestError(f'{len(refused)} input{"s" if len(refused) != 1 else ""} would be ignored by the calculation, '
                               f'so nothing was saved: {first}{more}', details=refused)
+
+
+def input_heads(user: AuthUser, id_: str, employee_id: str | None) -> dict:
+    """The heads one employee can take a one-time input on in this run (PS-3): the earnings and deductions of their
+    salary structure for the run's period that are not worked out by a formula or by Empora. Empty, with the reason,
+    when the run does not pay them or they have no salary for the period."""
+    run = get_input_run(user, id_)
+    cid = _cid(user)
+    eid = parse_uuid(employee_id or '')
+    p = svc.pay_period(cid, run, svc.get_period(cid, run['period_id']))
+    emp = next((e for e in svc.active_employees(cid, p, run) if e['id'] == str(eid)), None)
+    if emp is None:
+        return {'codes': [], 'reason': 'this run does not pay this employee (not employed in its period, or paid by a final settlement)'}
+    if not emp['assignment']:
+        return {'codes': [], 'reason': 'this employee has no salary assignment for the period'}
+    heads = svc.components_for(cid, str(emp['assignment']['structure_version_id']))
+    codes = [h['code'] for h in sorted(heads, key=lambda h: (h['sortOrder'], h['code']))
+             if h['type'] in ACTIVE_INPUT_TYPES and not h['formula'] and h['code'] not in IGNORES_INPUTS]
+    return {'codes': codes, 'reason': None}
 
 
 INPUT_FIELDS = ('id', 'employee_id', 'component_code', 'amount', 'note')

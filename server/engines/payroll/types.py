@@ -112,6 +112,9 @@ class EmployeeInput(TypedDict):
     festivalMonth: int | None
     # Female rebate applies only when remuneration is the woman's sole income (plan §6.6). Default True.
     remunerationOnlyIncome: NotRequired[bool]
+    # Income tax (PS-6; service inputs): 'slab' (default), 'flat' at flatTaxRate of the month's taxable pay, or 'none'.
+    taxMode: NotRequired[Literal['slab', 'flat', 'none']]
+    flatTaxRate: NotRequired[str | None]
 
 
 class PeriodInput(TypedDict):
@@ -253,7 +256,7 @@ class AppliedBand(TypedDict):
 
 class TaxDetail(TypedDict):
     fiscalYearStart: int
-    status: Literal['single', 'couple', 'all', 'non_resident']
+    status: Literal['single', 'couple', 'all', 'non_resident', 'flat', 'none']
     monthTaxable: str
     recurringTaxable: str
     recurringRetirement: str
@@ -275,6 +278,9 @@ class TaxDetail(TypedDict):
     ytdTdsPaid: str
     remainingMonths: int
     tdsThisMonth: str
+    # The employee's income tax (PS-6; service output, absent in the recorded cases).
+    taxMode: NotRequired[str]
+    flatTaxRate: NotRequired[str]
 
 
 class LoanInstallment(TypedDict):

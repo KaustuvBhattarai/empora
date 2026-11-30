@@ -48,6 +48,10 @@ class TaxInput(TypedDict):
     monthIndexInFy: int
     deductFullTaxNow: bool
     isFinalSettlement: bool
+    # The employee's income tax (PS-6; a service input, absent in the recorded cases): 'slab' (default), 'flat'
+    # (flatTaxRate x this month's taxable pay, whatever the year-to-date) or 'none' (no tax).
+    taxMode: NotRequired[Literal['slab', 'flat', 'none']]
+    flatTaxRate: NotRequired[Decimal | None]
 
 
 def _fx(v: Decimal) -> str:
@@ -136,7 +140,16 @@ def compute_tds(t: TaxInput) -> TaxDetail:
     due = max0(annual_tax - t['ytdTdsPaid'])
     tds_this_month = rupee(due if t['deductFullTaxNow'] or t['isFinalSettlement'] else due / D(remaining_months))
 
-    return {
+    mode = t.get('taxMode')
+    if mode in ('flat', 'none'):
+        # Rigo's "Fixed Flat Tax Rate" and "Do not calculate tax": no slabs, no projection, no SST band. The year's tax
+        # shown is the rate on the projected taxable pay.
+        rate = D(t.get('flatTaxRate') or 0) if mode == 'flat' else ZERO
+        status, applied, gross, female_rebate, medical_credit = mode, [], projected * rate, ZERO, ZERO
+        annual_tax = gross
+        tds_this_month = rupee(max0(t['monthTaxable'] * rate))
+
+    out = {
         'fiscalYearStart': t['schedule']['fiscalYearStart'], 'status': status,  # type: ignore[typeddict-item]
         'monthTaxable': _fx(paisa(t['monthTaxable'])), 'recurringTaxable': _fx(paisa(t['recurringTaxable'])),
         'recurringRetirement': _fx(paisa(t['recurringRetirement'])),
@@ -150,3 +163,8 @@ def compute_tds(t: TaxInput) -> TaxDetail:
         'annualTax': _fx(paisa(annual_tax)), 'ytdTdsPaid': _fx(paisa(t['ytdTdsPaid'])),
         'remainingMonths': remaining_months, 'tdsThisMonth': _fx(tds_this_month),
     }
+    if mode in ('slab', 'flat', 'none'):
+        out['taxMode'] = mode
+        if mode == 'flat':
+            out['flatTaxRate'] = to_fixed(rate, 4)
+    return out  # type: ignore[return-value]

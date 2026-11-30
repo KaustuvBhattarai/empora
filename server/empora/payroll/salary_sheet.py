@@ -23,7 +23,7 @@ from empora.db.models import Employee, PayrollHold, PayrollRun, Payslip, Payslip
 from empora.web.csv import cell_text
 
 from .numbers import iso, iso_ms
-from .queries import department_on
+from .report_scope import slip_placements
 
 
 def esc(s) -> str:
@@ -57,12 +57,16 @@ def salary_sheet(company_id: str, run_id: str) -> dict | None:
     end_ad = h['period__end_ad']
     held = PayrollHold.objects.filter(run_id=OuterRef('run_id'), employee_id=OuterRef('employee_id')).exclude(
         status=PayrollHold.Status.CANCELLED)
-    slips = (Payslip.objects.filter(run_id=run_id).order_by('employee__emp_code')
-             .annotate(department=department_on(end_ad, 'employee_id'), held=Exists(held))
-             .values('id', 'employee_id', 'paid_days', 'lop_days', 'ot_hours', 'gross', 'total_deductions', 'net', 'employer_statutory',
-                     'flags', 'department', 'held', emp_code=F('employee__emp_code'), name_en=F('employee__name_en'),
-                     designation=F('employee__designation'), bank_code=F('employee__bank_code'),
-                     bank_branch=F('employee__bank_branch'), bank_account_last4=F('employee__bank_account_last4')))
+    slips = list(Payslip.objects.filter(run_id=run_id).order_by('employee__emp_code')
+                 .annotate(held=Exists(held))
+                 .values('id', 'employee_id', 'paid_days', 'lop_days', 'ot_hours', 'gross', 'total_deductions', 'net', 'employer_statutory',
+                         'flags', 'held', emp_code=F('employee__emp_code'), name_en=F('employee__name_en'),
+                         designation=F('employee__designation'), job_level=F('employee__job_level'), bank_code=F('employee__bank_code'),
+                         bank_branch=F('employee__bank_branch'), bank_account_last4=F('employee__bank_account_last4'),
+                         placement=F('inputs_snapshot__placement')))
+    # Each person sits where the payslip was paid (the placement saved with it), not where they are today, so a
+    # reprinted sheet agrees with the cost-centre totals and the journal (PR-12).
+    places = slip_placements(company_id, [{**sl, 'end_ad': end_ad} for sl in slips])
     lines = (PayslipLine.objects.filter(payslip__run_id=run_id).exclude(type=PayslipLine.Type.STATISTICAL)
              .order_by('sort_order', 'component_code').values('payslip_id', 'component_code', 'type', 'name_en', 'amount', 'sort_order'))
     cols: dict[str, dict[str, dict]] = {t: {} for t in TYPES}
@@ -96,9 +100,10 @@ def salary_sheet(company_id: str, run_id: str) -> dict | None:
             sid = str(sl['id'])
             b = byslip.get(sid) or {t: {} for t in TYPES}
             employer_total = sum_of(b['employer_contribution']) if b['employer_contribution'] else D(sl['employer_statutory'])
+            place = places[sid]
             out_rows.append({
-                'sn': i + 1, 'employeeId': str(sl['employee_id']), 'empCode': sl['emp_code'], 'name': sl['name_en'], 'designation': sl['designation'],
-                'department': sl['department'], 'paidDays': js_str(D(sl['paid_days'])), 'lopDays': js_str(D(sl['lop_days'])),
+                'sn': i + 1, 'employeeId': str(sl['employee_id']), 'empCode': sl['emp_code'], 'name': sl['name_en'], 'designation': place['designation'],
+                'department': place['department'], 'branch': place['branch'], 'paidDays': js_str(D(sl['paid_days'])), 'lopDays': js_str(D(sl['lop_days'])),
                 'otHours': js_str(D(sl['ot_hours'])), 'earnings': b['earning'], 'gross': to_fixed(D(sl['gross']), 2),
                 'deductions': b['deduction'], 'totalDeductions': to_fixed(D(sl['total_deductions']), 2), 'rounding': rounding.get(sid, '0.00'),
                 'net': to_fixed(D(sl['net']), 2), 'employer': b['employer_contribution'], 'employerTotal': to_fixed(employer_total, 2),

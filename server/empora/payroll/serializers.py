@@ -364,25 +364,81 @@ def _format():
     return serializers.ChoiceField(('json', 'csv'), default='json')
 
 
-class AnnualQueryIn(serializers.Serializer):
+BS_PERIOD = r'^\d{4}-(0[1-9]|1[0-2])$'
+POPULATIONS = ('all', 'active', 'retired')
+
+
+class PayrollReportQuery(serializers.Serializer):
+    """The filters every payroll report takes (PR-11): a period (bsYear and bsMonth), a range of BS months (from, to as
+    YYYY-MM) or a fiscal year; the placement saved with each payslip (branch, department with the units below it,
+    worker category), the employee's level, bank and unit; the employee group (all, active, or retired: exit date on
+    or before the end of the period); one employee. Every report takes the ones that make sense for it."""
+    bsYear = fiscal_year(required=False)
+    bsMonth = bs_month(required=False)
+    # `from` is a Python keyword: declared in get_fields below.
+    to = text(required=False, regex=BS_PERIOD, regex_message='to must be a BS month, YYYY-MM')
     fiscalYearStart = fiscal_year(required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    workerCategoryId = serializers.UUIDField(required=False)
+    jobLevel = text(trim=True, max=80, required=False)
+    bank = text(trim=True, max=80, required=False)
+    businessUnit = text(trim=True, max=80, required=False)
+    population = serializers.ChoiceField(POPULATIONS, default='all')
+    employeeId = serializers.UUIDField(required=False)
     format = _format()
 
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['from'] = text(required=False, regex=BS_PERIOD, regex_message='from must be a BS month, YYYY-MM')
+        return fields
 
-class MonthQueryIn(serializers.Serializer):
+    def validate(self, attrs):
+        if (attrs.get('bsYear') is None) != (attrs.get('bsMonth') is None):
+            raise serializers.ValidationError({'bsMonth': 'give both bsYear and bsMonth'})
+        if attrs.get('from') and attrs.get('to') and attrs['from'] > attrs['to']:
+            raise serializers.ValidationError({'to': 'the range ends before it starts'})
+        return attrs
+
+
+class AnnualQueryIn(PayrollReportQuery):
+    """Annual Tax Calculation: Rigo's View (standard or additional) and State (Active or Retired; default Active)."""
+    view = serializers.ChoiceField(('standard', 'additional'), default='standard')
+    state = serializers.ChoiceField(('active', 'retired', 'all'), default='active')
+
+
+class MonthQueryIn(PayrollReportQuery):
     bsYear = fiscal_year()
     bsMonth = bs_month()
-    format = _format()
+    # One run of the month only (the run wizard's links); every locked run of the month without it.
+    runId = serializers.UUIDField(required=False)
 
 
-class VarianceQueryIn(serializers.Serializer):
+class TaxDepositQueryIn(MonthQueryIn):
+    """Tax Deposit Report: Rigo's two sheets, TDS (type 20) and SST (type 33)."""
+    sheet = serializers.ChoiceField(('tds', 'sst'), default='tds')
+
+
+class FundDepositQueryIn(MonthQueryIn):
+    """Retirement Fund Deposit: Rigo's tabs Social Security Fund, Provident Fund, Citizen Investment Trust, Other Fund."""
+    fund = serializers.ChoiceField(('ssf', 'pf', 'cit', 'other'), default='ssf')
+
+
+class TransferQueryIn(PayrollReportQuery):
+    """Salary Transfer Sheet: Rigo's Bank Pay (one bank at a time) and Cash Pay; Empora lists held pay apart."""
+    mode = serializers.ChoiceField(('bank', 'cash', 'held'), default='bank')
+
+
+class BankFileIn(serializers.Serializer):
+    bank = text(trim=True, min=1, max=80)
+
+
+class VarianceQueryIn(PayrollReportQuery):
     runId = serializers.UUIDField()
-    format = _format()
 
 
-class LiabilityQueryIn(serializers.Serializer):
+class LiabilityQueryIn(PayrollReportQuery):
     asOf = IsoDateField(required=False)
-    format = _format()
 
 
 class NoShiftQueryIn(serializers.Serializer):

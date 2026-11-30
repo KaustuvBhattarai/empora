@@ -436,11 +436,24 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 'deductFullTaxNow': js_truthy(extras.get('deductFullTaxNow')),
                 'isFinalSettlement': js_truthy(extras.get('isFinalSettlement')),
                 'sstExemption': rules.get('tax.sst_exemptions'),
+                **({'taxMode': employee['taxMode'],
+                    'flatTaxRate': D(employee['flatTaxRate']) if employee.get('flatTaxRate') not in (None, '') else None}
+                   if employee.get('taxMode') in ('slab', 'flat', 'none') else {}),
             })
             amt = D(tax['tdsThisMonth'])
             fy = tax['fiscalYearStart']
-            return (amt, {'annualTax': tax['annualTax'], 'projectedTaxable': tax['projectedAnnualTaxable'],
-                          'remainingMonths': tax['remainingMonths'], 'status': tax['status']},
+            basis = {'annualTax': tax['annualTax'], 'projectedTaxable': tax['projectedAnnualTaxable'],
+                     'remainingMonths': tax['remainingMonths'], 'status': tax['status']}
+            if tax.get('taxMode') == 'none':
+                # No TDS line: the explain line says why.
+                explain.append({'code': 'TDS', 'text': 'income tax not calculated for this employee (Do not calculate tax, '
+                                                       'on the employee record)'})
+                return None
+            if tax.get('taxMode') == 'flat':
+                return (amt, {**basis, 'taxMode': 'flat', 'flatTaxRate': tax['flatTaxRate']},
+                        f"fixed flat tax rate {js_str(D(tax['flatTaxRate']) * 100)}% of this month's taxable pay "
+                        f"{tax['monthTaxable']} = {_fx(amt)} (employee record)")
+            return (amt, basis,
                     f"annual tax {tax['annualTax']} on projected taxable {tax['taxableAfterDeductions']} "
                     + (f"(after an education fee deduction of {tax['educationFeeDeduction']}) "
                        if D(tax.get('educationFeeDeduction') or 0) > 0 else '') +

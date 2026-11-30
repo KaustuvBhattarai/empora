@@ -81,7 +81,7 @@ _FK = django.db.models.deletion.DO_NOTHING
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('empora', '0046_placeholder_sign_in_domain'),
+        ('empora', '0048_employee_tax_mode'),
     ]
 
     operations = [

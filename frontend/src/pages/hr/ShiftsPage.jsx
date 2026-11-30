@@ -1,4 +1,4 @@
-import { ActionIcon, Button, Group, Menu, Modal, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Button, Group, Menu, Modal, NumberInput, Select, SimpleGrid, Stack, Tabs, Text, TextInput } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
 import { IconDots, IconPencil, IconPlus, IconTrash, IconUserPlus } from '@tabler/icons-react';
 import { useState } from 'react';
@@ -9,8 +9,11 @@ import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { minutesToHm, todayNpt } from '../../lib/format';
+import { cutoffInsideShift, middleOfShift } from '../../lib/shiftHours';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { useUrlFilters } from '../../lib/useUrlFilters';
+import { WorkCategoryPanel } from './WorkCategoryPanel';
 
 const ICON = { size: 16, stroke: 1.6 };
 
@@ -30,6 +33,7 @@ const blank = {
   pairingMode: 'alternating',
   roundingMin: 0,
   roundingDirection: 'nearest',
+  halfDayCutoff: '',
 };
 
 const toForm = (s) => ({
@@ -49,10 +53,12 @@ const toForm = (s) => ({
   pairingMode: s.pairing_mode,
   roundingMin: s.rounding_min,
   roundingDirection: s.rounding_direction,
+  halfDayCutoff: s.half_day_cutoff ?? '',
 });
 
 export default function ShiftsPage() {
   const q = useQuery(() => shiftApi.list(), []);
+  const [view, setView] = useUrlFilters({ tab: 'shifts' });
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
   const [assign, setAssign] = useState(null);
@@ -64,7 +70,9 @@ export default function ShiftsPage() {
     if (!edit) return;
     setBusy(true);
     try {
-      const { id, ...body } = edit;
+      const { id, ...form } = edit;
+      // An empty cut-off means the middle of the shift.
+      const body = { ...form, halfDayCutoff: form.halfDayCutoff || null };
       if (id) await shiftApi.update(id, body);
       else await shiftApi.create(body);
       toast.ok('Shift saved.');
@@ -87,90 +95,109 @@ export default function ShiftsPage() {
           </Button>
         }
       />
-      <DataTable
-        rows={q.data?.shifts ?? []}
-        rowKey={(s) => s.id}
-        loading={q.loading}
-        error={q.error}
-        emptyTitle="No shifts yet"
-        emptyHint="Create your first shift. Most companies start with a general 10:00 – 18:00 shift."
-        onRowClick={(s) => setEdit(toForm(s))}
-        columns={[
-          {
-            key: 'name',
-            header: 'Shift',
-            render: (s) => (
-              <>
-                <Text size="sm" fw={500}>
-                  {s.name_en}
+      <Tabs value={view.tab === 'work-category' ? 'work-category' : 'shifts'} onChange={(v) => setView({ tab: v ?? 'shifts' })}>
+        <Tabs.List>
+          <Tabs.Tab value="shifts">Office shifts</Tabs.Tab>
+          <Tabs.Tab value="work-category">Employee work category</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+      {view.tab === 'work-category' ? <WorkCategoryPanel shifts={q.data?.shifts ?? []} onChanged={q.reload} /> : null}
+      {view.tab === 'work-category' ? null : (
+        <DataTable
+          rows={q.data?.shifts ?? []}
+          rowKey={(s) => s.id}
+          loading={q.loading}
+          error={q.error}
+          emptyTitle="No shifts yet"
+          emptyHint="Create your first shift. Most companies start with a general 10:00 – 18:00 shift."
+          onRowClick={(s) => setEdit(toForm(s))}
+          columns={[
+            {
+              key: 'name',
+              header: 'Shift',
+              render: (s) => (
+                <>
+                  <Text size="sm" fw={500}>
+                    {s.name_en}
+                  </Text>
+                  <Text size="xs" c="dimmed" ff="monospace">
+                    {s.code}
+                  </Text>
+                </>
+              ),
+            },
+            {
+              key: 'time',
+              header: 'Hours',
+              render: (s) => (
+                <>
+                  <Text size="sm" className="num" fw={500}>
+                    {s.start.slice(0, 5)} – {s.end.slice(0, 5)}
+                    {s.crosses_midnight ? (
+                      <Text span size="xs" c="dimmed">
+                        {' '}
+                        next day
+                      </Text>
+                    ) : null}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {s.grace_in_min} min grace{s.break_minutes > 0 ? `, ${s.break_minutes} min break` : ''}
+                  </Text>
+                </>
+              ),
+            },
+            {
+              key: 'thr',
+              header: 'Half day / absent under',
+              render: (s) => (
+                <Text size="sm" c="dimmed" className="num">
+                  {minutesToHm(s.half_day_threshold_min)} / {minutesToHm(s.absent_threshold_min)}
                 </Text>
-                <Text size="xs" c="dimmed" ff="monospace">
-                  {s.code}
+              ),
+            },
+            {
+              key: 'cut',
+              header: 'Half-day leave cut-off',
+              render: (s) => (
+                <Text size="sm" c="dimmed" className="num">
+                  {s.half_day_cutoff_in_use ?? '—'}
+                  {s.half_day_cutoff ? '' : ' (middle)'}
                 </Text>
-              </>
-            ),
-          },
-          {
-            key: 'time',
-            header: 'Hours',
-            render: (s) => (
-              <>
-                <Text size="sm" className="num" fw={500}>
-                  {s.start.slice(0, 5)} – {s.end.slice(0, 5)}
-                  {s.crosses_midnight ? (
-                    <Text span size="xs" c="dimmed">
-                      {' '}
-                      next day
-                    </Text>
-                  ) : null}
-                </Text>
-                <Text size="xs" c="dimmed">
-                  {s.grace_in_min} min grace{s.break_minutes > 0 ? `, ${s.break_minutes} min break` : ''}
-                </Text>
-              </>
-            ),
-          },
-          {
-            key: 'thr',
-            header: 'Half day / absent under',
-            render: (s) => (
-              <Text size="sm" c="dimmed" className="num">
-                {minutesToHm(s.half_day_threshold_min)} / {minutesToHm(s.absent_threshold_min)}
-              </Text>
-            ),
-          },
-          { key: 'n', header: 'Employees', render: (s) => <span className="num">{s.assigned_employees}</span>, align: 'right' },
-          {
-            key: 'a',
-            header: '',
-            align: 'right',
-            width: 56,
-            render: (s) => (
-              <Group justify="flex-end" onClick={(e) => e.stopPropagation()}>
-                <Menu position="bottom-end" withinPortal>
-                  <Menu.Target>
-                    <ActionIcon variant="subtle" color="gray" aria-label="Shift actions">
-                      <IconDots {...ICON} />
-                    </ActionIcon>
-                  </Menu.Target>
-                  <Menu.Dropdown>
-                    <Menu.Item leftSection={<IconPencil {...ICON} />} onClick={() => setEdit(toForm(s))}>
-                      Edit shift
-                    </Menu.Item>
-                    <Menu.Item leftSection={<IconUserPlus {...ICON} />} onClick={() => setAssign(s)}>
-                      Assign to employee
-                    </Menu.Item>
-                    <Menu.Divider />
-                    <Menu.Item color="red" leftSection={<IconTrash {...ICON} />} onClick={() => setDel(s)}>
-                      Delete shift
-                    </Menu.Item>
-                  </Menu.Dropdown>
-                </Menu>
-              </Group>
-            ),
-          },
-        ]}
-      />
+              ),
+            },
+            { key: 'n', header: 'Employees', render: (s) => <span className="num">{s.assigned_employees}</span>, align: 'right' },
+            {
+              key: 'a',
+              header: '',
+              align: 'right',
+              width: 56,
+              render: (s) => (
+                <Group justify="flex-end" onClick={(e) => e.stopPropagation()}>
+                  <Menu position="bottom-end" withinPortal>
+                    <Menu.Target>
+                      <ActionIcon variant="subtle" color="gray" aria-label="Shift actions">
+                        <IconDots {...ICON} />
+                      </ActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      <Menu.Item leftSection={<IconPencil {...ICON} />} onClick={() => setEdit(toForm(s))}>
+                        Edit shift
+                      </Menu.Item>
+                      <Menu.Item leftSection={<IconUserPlus {...ICON} />} onClick={() => setAssign(s)}>
+                        Assign to employee
+                      </Menu.Item>
+                      <Menu.Divider />
+                      <Menu.Item color="red" leftSection={<IconTrash {...ICON} />} onClick={() => setDel(s)}>
+                        Delete shift
+                      </Menu.Item>
+                    </Menu.Dropdown>
+                  </Menu>
+                </Group>
+              ),
+            },
+          ]}
+        />
+      )}
 
       <Drawer
         opened={!!edit}
@@ -229,6 +256,14 @@ export default function ShiftsPage() {
               <SimpleGrid cols={{ base: 1, sm: 2 }}>
                 <NumberInput label="Half day if worked under" {...n('halfDayThresholdMin')} />
                 <NumberInput label="Absent if worked under" {...n('absentThresholdMin')} />
+                <TextInput
+                  label="Half-day leave cut-off"
+                  placeholder={middleOfShift(edit.start, edit.end) ?? 'HH:MM'}
+                  description={`Where a half-day leave splits the shift. Empty uses the middle (${middleOfShift(edit.start, edit.end) ?? '—'}).`}
+                  value={edit.halfDayCutoff}
+                  error={cutoffInsideShift(edit.start, edit.end, edit.halfDayCutoff) ? null : 'Must fall inside the shift'}
+                  onChange={(e) => setEdit({ ...edit, halfDayCutoff: e.currentTarget.value })}
+                />
               </SimpleGrid>
             </div>
             <div>

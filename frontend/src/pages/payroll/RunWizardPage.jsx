@@ -273,6 +273,8 @@ export default function RunWizardPage() {
   const [inCode, setInCode] = useState('ALLOWANCE');
   const [inAmt, setInAmt] = useState('');
   const [inNote, setInNote] = useState('');
+  // Lines the server refused (each with its reason), shown in the input modal until the next try (PS-3).
+  const [refused, setRefused] = useState([]);
   const [notes, setNotes] = useState('');
   const [override, setOverride] = useState(false);
   const [overrideReason, setOverrideReason] = useState('');
@@ -282,6 +284,9 @@ export default function RunWizardPage() {
   const [editNote, setEditNote] = useState('');
   const [removing, setRemoving] = useState(null);
   const comps = useQuery(() => payApi.components(), []);
+  // The heads the chosen employee can take in this run: their salary structure's, less formula and built-in heads.
+  const heads = useQuery(() => (inEmp ? payApi.inputHeads(id, inEmp) : Promise.resolve(null)), [id, inEmp]);
+  const allowed = heads.data ? new Set(heads.data.codes) : null;
   const run = q.data?.run;
   const period = q.data?.period;
   useEffect(() => {
@@ -1028,8 +1033,9 @@ export default function RunWizardPage() {
             label="Component"
             value={inCode}
             onChange={(v) => v && setInCode(v)}
+            description={heads.data?.reason ? `No heads: ${heads.data.reason}.` : 'Only the heads of this employee’s salary structure.'}
             data={(comps.data?.components ?? [])
-              .filter((c) => c.active && c.type !== 'statistical' && takesInput(c))
+              .filter((c) => c.active && c.type !== 'statistical' && takesInput(c) && (!allowed || allowed.has(c.code)))
               .map((c) => ({ value: c.code, label: `${c.code}, ${c.name_en} (${c.type})` }))}
             searchable
           />
@@ -1046,13 +1052,28 @@ export default function RunWizardPage() {
             />
             <TextInput label="Note" value={inNote} onChange={(e) => setInNote(e.currentTarget.value)} />
           </SimpleGrid>
+          {refused.length ? (
+            <Paper withBorder p="md">
+              <Text size="sm" fw={600} mb={4}>
+                Not saved: the calculation would ignore {refused.length === 1 ? 'this line' : 'these lines'}
+              </Text>
+              <Stack gap={2}>
+                {refused.map((r) => (
+                  <Text key={`${r.line}-${r.code}`} size="sm" c="dimmed">
+                    Line {r.line}, {r.employeeCode ?? 'employee'} {r.code}: {r.reason}
+                  </Text>
+                ))}
+              </Stack>
+            </Paper>
+          ) : null}
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setAddInput(false)}>
               Cancel
             </Button>
             <Button
-              disabled={!inEmp || !amountOk(inCode, inAmt)}
+              disabled={!inEmp || !amountOk(inCode, inAmt) || (allowed && !allowed.has(inCode))}
               onClick={async () => {
+                setRefused([]);
                 try {
                   await payApi.addInputs(id, [
                     { employeeId: inEmp, componentCode: inCode, amount: inAmt, ...(inNote ? { note: inNote } : {}) },
@@ -1061,7 +1082,8 @@ export default function RunWizardPage() {
                   setInAmt('');
                   await inputs.reload();
                 } catch (e) {
-                  toast.err(e);
+                  if (Array.isArray(e?.details)) setRefused(e.details);
+                  else toast.err(e);
                 }
               }}
             >

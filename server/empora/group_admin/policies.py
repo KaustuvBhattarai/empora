@@ -281,7 +281,7 @@ class Shifts(Section):
     key, label, table = 'shifts', 'Shifts', 'shift'
     FIELDS = ('code', 'name_en', 'name_ne', 'start_time', 'end_time', 'grace_in_min', 'grace_out_min', 'early_in_window_min',
               'late_out_window_min', 'break_minutes', 'half_day_threshold_min', 'absent_threshold_min', 'pairing_mode',
-              'rounding_min', 'rounding_direction')
+              'rounding_min', 'rounding_direction', 'half_day_cutoff')
 
     def items(self, cid):
         rows = Shift.objects.for_company(cid).order_by('code').values(*self.FIELDS)

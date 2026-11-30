@@ -32,7 +32,7 @@ from .change_requests import (CHANGE_TYPES, HR_ONLY_SECTIONS, REQ_COLS, cancel_r
                               req_row, req_values)
 from .filters import DirectoryFilter
 from .profile import SECRET_FIELDS, SECTION_LABEL, SENSITIVE_SECTIONS, apply_section, diff_section, parse_section, read_profile
-from .serializers import (REQUEST_STATUSES, AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, PolicyIn, UnitIn,
+from .serializers import (HR_EDIT_SECTIONS, REQUEST_STATUSES, AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, PolicyIn, UnitIn,
                           one_of)
 
 PEOPLE_POLICY = 'people.policy'
@@ -502,6 +502,8 @@ def request_change(user: AuthUser, body: dict) -> dict:
     if not employee_id:
         raise ForbiddenError('only employees have a profile to change')
     b = plain(validate(ChangeIn, body))
+    if b['section'] in HR_EDIT_SECTIONS:
+        raise ForbiddenError('your income tax treatment is set by HR')
     section, value = parse_section(b['section'], b.get('value'))
     with transaction.atomic():
         if b.get('proofFileId'):
