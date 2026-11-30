@@ -30,6 +30,8 @@ class LevelIn(StrictSerializer):
     code = text(20)
     nameEn = text(120)
     rank = nullish(serializers.IntegerField, min_value=1, max_value=999)
+    # Rigo's Clerical / Non-Clerical (AD-11).
+    jobType = nullish(serializers.ChoiceField, choices=JobLevel.JobType.values)
     active = serializers.BooleanField(required=False)
 
 
@@ -54,8 +56,8 @@ class ListSpec:
 
 SPECS = {
     'levels': ListSpec('levels', JobLevel, LevelIn, 'job_level', 'level', 'Levels',
-                       {'code': 'code', 'nameEn': 'name_en', 'rank': 'rank', 'active': 'active'},
-                       (F('rank').asc(nulls_last=True), 'name_en'), ('id', 'code', 'name_en', 'rank', 'active')),
+                       {'code': 'code', 'nameEn': 'name_en', 'rank': 'rank', 'jobType': 'job_type', 'active': 'active'},
+                       (F('rank').asc(nulls_last=True), 'name_en'), ('id', 'code', 'name_en', 'rank', 'job_type', 'active')),
     'business-units': ListSpec('business-units', BusinessUnit, BusinessUnitIn, 'business_unit', 'unit', 'Units',
                                {'code': 'code', 'nameEn': 'name_en', 'active': 'active'}, ('name_en',),
                                ('id', 'code', 'name_en', 'active')),
@@ -167,6 +169,17 @@ def _views(key: str, name: str):
 
 
 LevelsView, LevelView = _views('levels', 'level')
+
+
+@extend_schema(operation_id='people_level_delete', responses={204: None})
+def _level_delete(self, request, id):
+    """DELETE a level nobody holds and no job title is open to (AD-11); one in use is switched off instead."""
+    from .job_architecture import delete_level
+    delete_level(request.user, id)
+    return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+LevelView.delete = _level_delete
 BusinessUnitsView, BusinessUnitView = _views('business-units', 'business_unit')
 LocationsView, LocationView = _views('locations', 'location')
 

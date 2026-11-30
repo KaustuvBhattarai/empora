@@ -22,6 +22,13 @@ describe('managed lists', () => {
     });
   });
 
+  it('sends a level’s job type only when the form has it, blank as null', () => {
+    expect(itemBody('levels', { code: 'ML', nameEn: 'Mid Level', rank: 20, jobType: 'clerical' }).jobType).toBe('clerical');
+    expect(itemBody('levels', { code: 'ML', nameEn: 'Mid Level', rank: 20, jobType: null }).jobType).toBeNull();
+    expect('jobType' in itemBody('levels', { code: 'ML', nameEn: 'Mid Level' })).toBe(false);
+    expect('jobType' in itemBody('locations', { code: 'X', nameEn: 'X', jobType: 'clerical' })).toBe(false);
+  });
+
   it('names the people whose text is not in the list', () => {
     expect(unlistedText('levels', [{ text: 'Officer', count: 1 }])).toBe(
       '1 person has a level not in this list. Add it to link those people, or correct their records.',

@@ -30,7 +30,8 @@ def build_structure(a):
     des = a['hr'].post('/people/structure/designations',
                        {'code': 'SE2', 'nameEn': 'Software Engineer II', 'grade': 'G5', 'jobLevel': 5, 'orgUnitId': dept_id})
     assert des.status_code == 201
-    assert set(des.json()['designation']) == {'id', 'code', 'name_en', 'grade', 'job_level'}
+    assert set(des.json()['designation']) == {'id', 'code', 'name_en', 'grade', 'job_level', 'sort_order', 'job_family_id',
+                                              'category', 'level_ids'}
     br = a['hr'].post('/people/structure/branches', {'code': 'PKR', 'nameEn': 'Pokhara', 'address': 'Lakeside'})
     assert br.status_code == 201
     assert set(br.json()['branch']) == {'id', 'code', 'name_en'}

@@ -10,6 +10,8 @@ import { plural } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { LISTS, codeFor, itemBody, listOptions, listValue, unlistedText } from '../../lib/managedLists';
+import { JOB_TYPES, jobTypeLabel } from '../../lib/jobArchitecture';
+import { jobArchitecture } from '../../api/admin';
 
 const ICON = { size: 16, stroke: 1.6 };
 
@@ -41,6 +43,19 @@ function ManagedList({ list, branches }) {
       setBusy(false);
     }
   };
+  const removeLevel = async () => {
+    setBusy(true);
+    try {
+      await jobArchitecture.deleteLevel(edit.id);
+      toast.ok(`${edit.nameEn} deleted`);
+      setEdit(null);
+      await q.reload();
+    } catch (e) {
+      toast.err(e, 'Not deleted');
+    } finally {
+      setBusy(false);
+    }
+  };
   const columns = [
     {
       key: 'n',
@@ -57,7 +72,10 @@ function ManagedList({ list, branches }) {
       ),
     },
     ...(list === 'levels'
-      ? [{ key: 'r', header: 'Rank', align: 'right', render: (x) => <span className="num">{x.rank ?? '—'}</span> }]
+      ? [
+          { key: 'r', header: 'Rank', align: 'right', render: (x) => <span className="num">{x.rank ?? '—'}</span> },
+          { key: 't', header: 'Job type', render: (x) => jobTypeLabel(x.job_type) },
+        ]
       : []),
     ...(list === 'locations'
       ? [{ key: 'b', header: 'Branch', render: (x) => branches.find((b) => b.id === x.branch_id)?.name_en ?? 'Any' }]
@@ -77,7 +95,7 @@ function ManagedList({ list, branches }) {
           <Button
             size="xs"
             leftSection={<IconPlus {...ICON} />}
-            onClick={() => setEdit({ code: '', nameEn: '', rank: '', branchId: null })}
+            onClick={() => setEdit({ code: '', nameEn: '', rank: '', branchId: null, ...(list === 'levels' ? { jobType: null } : {}) })}
           >
             New {spec.one.toLowerCase()}
           </Button>
@@ -91,7 +109,15 @@ function ManagedList({ list, branches }) {
         loading={q.loading}
         error={q.error}
         onRowClick={(x) =>
-          setEdit({ id: x.id, code: x.code, nameEn: x.name_en, rank: x.rank ?? '', branchId: x.branch_id ?? null, active: x.active })
+          setEdit({
+            id: x.id,
+            code: x.code,
+            nameEn: x.name_en,
+            rank: x.rank ?? '',
+            branchId: x.branch_id ?? null,
+            active: x.active,
+            ...(list === 'levels' ? { jobType: x.job_type ?? null, headcount: x.headcount } : {}),
+          })
         }
         emptyTitle={`No ${spec.title.toLowerCase()} yet`}
         emptyHint={spec.empty}
@@ -142,6 +168,9 @@ function ManagedList({ list, branches }) {
                 onChange={set('rank')}
               />
             ) : null}
+            {list === 'levels' ? (
+              <Select label="Job type" data={JOB_TYPES} value={edit.jobType ?? null} onChange={set('jobType')} clearable placeholder="—" />
+            ) : null}
             {list === 'locations' ? (
               <Select
                 label="Branch"
@@ -161,6 +190,12 @@ function ManagedList({ list, branches }) {
               </Text>
             ) : null}
             <Group justify="flex-end">
+              {list === 'levels' && edit.id && !edit.headcount ? (
+                // Only a level nobody holds and no job title is open to can go; the server says when it is in use.
+                <Button variant="subtle" color="red" mr="auto" disabled={busy} onClick={removeLevel}>
+                  Delete
+                </Button>
+              ) : null}
               <Button variant="default" onClick={() => setEdit(null)}>
                 Cancel
               </Button>
@@ -179,14 +214,23 @@ function ManagedList({ list, branches }) {
  * A person's level, unit or location chosen from its list (levels by rank). Their own text stays selectable when it is
  * not in the list, so saving the form keeps what Rigo recorded.
  */
-export function ListSelect({ list, label, value, onChange, error, description }) {
+export function ListSelect({ list, label, value, onChange, error, description, only }) {
   const q = useQuery(() => people.listItems(list), [list]);
   const items = q.data?.items ?? [];
+  // `only`: the names this person may pick (a job title's levels, AD-11); their own value stays shown.
+  const allowed = only ? new Set(only.map((n) => n.trim().toLowerCase())) : null;
+  const shown = allowed ? items.filter((x) => allowed.has(x.name_en.trim().toLowerCase())) : items;
+  const listed = new Set(items.map((x) => x.name_en.trim().toLowerCase()));
+  const data = listOptions(shown, value).map((o) =>
+    allowed && o.value === value && listed.has(String(value).trim().toLowerCase()) && !allowed.has(String(value).trim().toLowerCase())
+      ? { ...o, label: `${value} (not one of the job title's levels)` }
+      : o,
+  );
   return (
     <Select
       label={label}
       description={description}
-      data={listOptions(items, value)}
+      data={data}
       value={listValue(items, value)}
       onChange={(v) => onChange(v ?? null)}
       error={error}

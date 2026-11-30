@@ -242,10 +242,14 @@ def structure(user: AuthUser) -> dict:
              .annotate(head_name=F('head_employee__name_en'), headcount=_headcount('employee_assignments', today))
              .order_by('name_en').values('id', 'code', 'name_en', 'kind', 'parent_id', 'branch_id', 'description', 'head_employee_id',
                                          'head_name', 'headcount', 'cost_centre_id')]
-    designations = [_sid(r, 'id', 'org_unit_id') for r in Designation.objects.for_company(company_id)
+    from .job_architecture import title_levels
+    levels = title_levels(company_id)
+    designations = [{**_sid(r, 'id', 'org_unit_id', 'job_family_id'), 'level_ids': levels.get(str(r['id']), [])}
+                    for r in Designation.objects.for_company(company_id)
                     .annotate(headcount=Count('employees', filter=Q(employees__status=ACTIVE)))
-                    .order_by(F('job_level').asc(nulls_last=True), 'name_en')
-                    .values('id', 'code', 'name_en', 'grade', 'job_level', 'org_unit_id', 'description', 'active', 'headcount')]
+                    .order_by(F('sort_order').asc(nulls_last=True), F('job_level').asc(nulls_last=True), 'name_en')
+                    .values('id', 'code', 'name_en', 'grade', 'job_level', 'org_unit_id', 'description', 'active', 'headcount',
+                            'sort_order', 'job_family_id', 'category')]
     return {'branches': branches, 'units': units, 'designations': designations}
 
 
@@ -278,7 +282,17 @@ BRANCH_PLACE = ('province', 'district', 'municipality')
 UNIT_FIELDS = {'kind': 'kind', 'code': 'code', 'nameEn': 'name_en', 'parentId': 'parent_id', 'branchId': 'branch_id',
                'headEmployeeId': 'head_employee_id', 'description': 'description', 'costCentreId': 'cost_centre_id'}
 DESIGNATION_FIELDS = {'code': 'code', 'nameEn': 'name_en', 'grade': 'grade', 'jobLevel': 'job_level', 'orgUnitId': 'org_unit_id',
-                      'description': 'description', 'active': 'active'}
+                      'description': 'description', 'active': 'active', 'familyId': 'job_family_id', 'category': 'category',
+                      'sortOrder': 'sort_order'}
+# What a saved job title answers with (AD-11 adds its order, family, category and levels).
+DESIGNATION_SAVED = ('code', 'name_en', 'grade', 'job_level', 'sort_order', 'job_family_id', 'category')
+
+
+def _designation_saved(company_id: str, pk) -> dict:
+    from .job_architecture import title_levels
+    row = _sid(Designation.objects.for_company(company_id).filter(pk=pk).values('id', *DESIGNATION_SAVED).get(), 'id', 'job_family_id')
+    row['level_ids'] = title_levels(company_id, [pk]).get(str(pk), [])
+    return row
 
 
 def _saved(model, pk, *cols: str) -> dict:
@@ -446,15 +460,19 @@ def create_designation(user: AuthUser, body: dict) -> dict:
     company_id = company_id_of(user)
     b = plain(validate(DesignationIn, body))
     _owned_or_null(company_id, OrgUnit, b.get('orgUnitId'), 'department')
+    from .job_architecture import check_refs, set_title_levels
+    check_refs(company_id, b)
     try:
         with transaction.atomic():
             row = Designation.objects.create(company_id=company_id, **{'active': True, **_fields(b, DESIGNATION_FIELDS)})
+            if b.get('levelIds'):
+                set_title_levels(company_id, row.pk, b['levelIds'])
             audit('create', 'designation', actor_id=user.id, row_id=str(row.pk), after=b)
     except IntegrityError as e:
         if _unique_violation(e):
             raise _dup('designation') from e
         raise
-    return _saved(Designation, row.pk, 'code', 'name_en', 'grade', 'job_level')
+    return _designation_saved(company_id, row.pk)
 
 
 def update_designation(user: AuthUser, id_: str, body: dict) -> dict:
@@ -463,9 +481,12 @@ def update_designation(user: AuthUser, id_: str, body: dict) -> dict:
     id_ = parse_uuid(str(id_))
     b = plain(validate(DesignationIn, body, partial=True))
     _owned_or_null(company_id, OrgUnit, b.get('orgUnitId'), 'department')
+    from .job_architecture import check_refs, set_title_levels, title_levels
+    check_refs(company_id, b)
     with transaction.atomic():
         qs = Designation.objects.for_company(company_id).filter(pk=id_)
         sets = _fields(b, DESIGNATION_FIELDS)
+        levels_before = title_levels(company_id, [id_]).get(id_, []) if 'levelIds' in b else None
         try:
             with transaction.atomic():
                 found = qs.update(**sets) if sets else qs.exists()
@@ -475,12 +496,15 @@ def update_designation(user: AuthUser, id_: str, body: dict) -> dict:
             raise
         if not found:
             raise NotFoundError('designation not found')
+        if 'levelIds' in b:
+            set_title_levels(company_id, id_, b['levelIds'] or [])
         # Renaming a designation renames it on everyone who holds it.
         if b.get('nameEn'):
             (Employee.objects.for_company(company_id).filter(designation_ref_id=id_).exclude(designation=b['nameEn'])
              .update(designation=b['nameEn'], updated_at=Now()))
-        audit('update', 'designation', actor_id=user.id, row_id=id_, after=b)
-    return _saved(Designation, id_, 'code', 'name_en', 'grade', 'job_level')
+        audit('update', 'designation', actor_id=user.id, row_id=id_, after=b,
+              **({'before': {'levelIds': levels_before}} if levels_before is not None else {}))
+    return _designation_saved(company_id, id_)
 
 
 def delete_designation(user: AuthUser, id_: str) -> None:
