@@ -9,6 +9,8 @@ import {
   IconCalendarStats,
   IconCertificate,
   IconChartBar,
+  IconChartLine,
+  IconFileSearch,
   IconClockHour4,
   IconClockPlus,
   IconCoffee,
@@ -44,12 +46,14 @@ import { BS_MONTH_NAMES_EN } from '@/lib/bs-calendar';
 import { addDays, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { REPORT_PRESETS, catalogueText } from './reportPresets';
 
 const CATEGORIES = ['Attendance', 'Leave', 'Payroll', 'People', 'Time', 'Expenses', 'Hiring', 'Learning'];
 
 /** What a viewable report asks for before it runs. */
 const ico = (I) => <I size={18} stroke={1.6} />;
 const people = (name) => `/reports/people/${name}`;
+const preset = (key) => `/reports/builder?preset=${key}`;
 
 /** RigoHR's Event and Period choices on Employee Birthdays and Anniversaries, in its own words. */
 const BIRTHDAY_EVENTS = [
@@ -310,6 +314,24 @@ export default function ReportsPage() {
       desc: 'How complete each employee record is and what is missing, least complete first.',
       table: { path: people('record-completeness'), params: [{ kind: 'placement', status: true }], file: 'record-completeness' },
     },
+    // RigoHR's report names as starter views of the builder (RP-13): they open filled in and run.
+    ...REPORT_PRESETS.map((p) => ({
+      key: `preset-${p.key}`,
+      category: 'People',
+      icon: ico(IconFileSearch),
+      title: p.title,
+      desc: p.desc,
+      rigo: p.rigo,
+      link: { to: preset(p.key), label: 'Open' },
+    })),
+    {
+      key: 'attrition',
+      category: 'People',
+      icon: ico(IconChartLine),
+      title: 'Attrition',
+      desc: 'Leavers by month, voluntary and involuntary, and the attrition rate, in Insights.',
+      link: { to: '/insights', label: 'Open insights' },
+    },
     {
       key: 'directory',
       category: 'People',
@@ -418,9 +440,7 @@ export default function ReportsPage() {
   const open = visible.find((e) => e.key === filters.report && e.table) ?? null;
   const setOpen = (r) => setFilters({ report: r ? r.key : '' });
   const needle = q.trim().toLowerCase();
-  const shown = visible.filter(
-    (e) => (cat === 'all' || e.category === cat) && (!needle || `${e.title} ${e.desc} ${e.category}`.toLowerCase().includes(needle)),
-  );
+  const shown = visible.filter((e) => (cat === 'all' || e.category === cat) && (!needle || catalogueText(e).includes(needle)));
   const counts = useMemo(
     () => Object.fromEntries(CATEGORIES.map((c) => [c, visible.filter((e) => e.category === c).length])),
     [visible.length], // eslint-disable-line react-hooks/exhaustive-deps -- the counts change only when the number does

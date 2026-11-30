@@ -29,6 +29,7 @@ import {
   IconX,
 } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { catalog } from '../../api/catalog';
 import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
@@ -36,6 +37,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { ReportTable } from '../../components/ReportTable';
 import { todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { presetByKey } from './reportPresets';
 import { SCOPES, everyoneText, scopeHeader, scopeOf } from './reportScope';
 
 const OP_LABEL = {
@@ -70,6 +72,9 @@ export default function ReportBuilderPage() {
   const [saved, setSaved] = useState([]);
   const [current, setCurrent] = useState(null);
   const [saveOpen, setSaveOpen] = useState(false);
+  // A starter view named after a RigoHR report (?preset=joining-records): filled in and run at once.
+  const [params] = useSearchParams();
+  const starter = presetByKey(params.get('preset'));
 
   const loadSaved = () =>
     catalog
@@ -81,11 +86,16 @@ export default function ReportBuilderPage() {
       .datasets()
       .then((r) => {
         setDatasets(r.datasets);
-        if (r.datasets[0]) setDef(blank(r.datasets[0]));
+        const first = starter?.definition(todayNpt());
+        if (first && r.datasets.some((d) => d.key === first.dataset)) {
+          setDef(first);
+          void run(first);
+        } else if (r.datasets[0]) setDef(blank(r.datasets[0]));
       })
       .catch((e) => toast.err(e, 'Could not load the report builder'));
     void loadSaved();
-  }, []);
+    // Once, on opening: a preset in the address fills the first definition only.
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ds = useMemo(() => datasets?.find((d) => d.key === def?.dataset) ?? null, [datasets, def?.dataset]);
   const colOptions = ds?.columns.map((c) => ({ value: c.key, label: c.label })) ?? [];
@@ -415,6 +425,7 @@ export default function ReportBuilderPage() {
         opened={saveOpen}
         onClose={() => setSaveOpen(false)}
         current={current?.mine ? current : null}
+        suggestedName={current ? undefined : starter?.title}
         def={def}
         onSaved={(s) => {
           setCurrent(s);
@@ -425,14 +436,14 @@ export default function ReportBuilderPage() {
   );
 }
 
-function SaveModal({ opened, onClose, current, def, onSaved }) {
+function SaveModal({ opened, onClose, current, suggestedName, def, onSaved }) {
   const [name, setName] = useState('');
   const [desc, setDesc] = useState('');
   const [shared, setShared] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (opened) {
-      setName(current?.name ?? '');
+      setName(current?.name ?? suggestedName ?? '');
       setDesc(current?.description ?? '');
       setShared(current?.shared ?? false);
     }
