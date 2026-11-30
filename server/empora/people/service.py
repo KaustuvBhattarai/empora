@@ -25,7 +25,8 @@ from empora.core.settings_store import get_setting, put_setting
 from empora.core.users import assert_may_close_account
 from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Branch, CareerEvent, CostCentre, Designation, Employee, EmployeeAssignment,
-                              EmployeeFieldHistory, EmployeeTempAssignment, OrgUnit, ProfileChangeRequest, WorkflowInstance)
+                              EmployeeFieldHistory, EmployeeTempAssignment, OrgUnit, ProfileChangeRequest, WorkerCategory,
+                              WorkflowInstance)
 
 from . import career as career_mod
 from .change_requests import (CHANGE_TYPES, HR_ONLY_SECTIONS, REQ_COLS, cancel_request, create_change_request, decrypt_payload,
@@ -704,7 +705,8 @@ def history(user: AuthUser, id_: str) -> list[dict]:
                 .values('id', 'field', 'old_value', 'new_value', 'source', 'ref_id', 'changed_at', 'changed_by_name')[:500])
 
 
-_DETAIL_NAMES = {'designationId': Designation, 'branchId': Branch, 'orgUnitId': OrgUnit, 'managerId': Employee}
+_DETAIL_NAMES = {'designationId': Designation, 'branchId': Branch, 'orgUnitId': OrgUnit, 'managerId': Employee,
+                 'workerCategoryId': WorkerCategory}
 
 
 def career(user: AuthUser, id_: str) -> list[dict]:
@@ -747,6 +749,16 @@ def career(user: AuthUser, id_: str) -> list[dict]:
             parts.append(f"reports to {lookup('managerId', d['managerId']) or 'nobody'}")
         if d.get('employmentType'):
             parts.append(d['employmentType'].replace('_', '-'))
+        if d.get('jobLevel'):
+            parts.append(f"level {d['jobLevel']}")
+        category = lookup('workerCategoryId', d.get('workerCategoryId'))
+        if category:
+            parts.append(category)
+        if d.get('workLocation'):
+            parts.append(d['workLocation'])
+        if full and (d.get('letterNumber') or d.get('letterDate')):
+            parts.append(' '.join(p for p in ('letter', d.get('letterNumber'),
+                                              f"of {bs_label(d['letterDate'])}" if d.get('letterDate') else None) if p))
         # Managers see the event but not separation types, salary revisions or reasons.
         if full and d.get('separationType'):
             parts.append(d['separationType'].replace('_', ' '))

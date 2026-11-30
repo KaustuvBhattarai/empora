@@ -28,6 +28,9 @@ export const lifecycle = {
   withdraw: (id) => post(`/lifecycle/exits/${id}/withdraw`),
   cancelExit: (id, reason) => post(`/lifecycle/exits/${id}/cancel`, { reason }),
   completeExit: (id, skipOpenTasks = false) => post(`/lifecycle/exits/${id}/complete`, { skipOpenTasks }),
+  // RigoHR's Re-Hire on a completed exit (EV-11): the form's starting placement, then the rehire itself.
+  rehireForm: (id) => get(`/lifecycle/exits/${id}/rehire`),
+  rehire: (id, b) => post(`/lifecycle/exits/${id}/rehire`, b),
   // The settlement review of an exit (EV-6): leave, loans and recoveries, pay heads, and its printable statement.
   settlement: (id) => get(`/lifecycle/exits/${id}/settlement`),
   saveSettlement: (id, b) => put(`/lifecycle/exits/${id}/settlement`, b),

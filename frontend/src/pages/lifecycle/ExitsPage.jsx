@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Group,
+  Menu,
   Modal,
   Paper,
   SegmentedControl,
@@ -17,7 +18,7 @@ import {
   TextInput,
 } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
-import { IconAlertTriangle, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconAlertTriangle, IconDots, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { EXIT_KIND_LABEL, lifecycle, RESIGN_REASONS } from '../../api/lifecycle';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
@@ -30,12 +31,14 @@ import { Field, StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
 import { addDays, fmtAd, todayNpt } from '../../lib/format';
+import { canRehire, rehireStatus } from '../../lib/rehire';
 import { flagChanges, payStatus, SEPARATION_FLAGS, settlementStatus } from '../../lib/separation';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { TaskRow } from './CaseDrawer';
 import { progressCell } from './OnboardingPage';
+import { RehireDrawer } from './RehireDrawer';
 import { SettlementReview } from './SettlementReview';
 import { TemplatesPanel } from './TemplatesPanel';
 
@@ -122,7 +125,7 @@ function FlagsPanel({ x, open, onSave }) {
   );
 }
 
-function ExitDrawer({ exitId, onClose, onChanged }) {
+function ExitDrawer({ exitId, onClose, onChanged, onRehire }) {
   const q = useQuery(() => (exitId ? lifecycle.exit(exitId) : Promise.resolve(null)), [exitId]);
   const x = q.data?.exit;
   const c = useQuery(() => (x?.case_id ? lifecycle.case(x.case_id) : Promise.resolve(null)), [x?.case_id]);
@@ -173,6 +176,7 @@ function ExitDrawer({ exitId, onClose, onChanged }) {
         <Stack gap="lg">
           <Group gap="xs">
             {exitStatusBadge(x.status)}
+            {rehireStatus(x) ? <StatusPill tone={rehireStatus(x).tone}>{rehireStatus(x).label}</StatusPill> : null}
             {x.reason_category ? (
               <Badge variant="outline" color="gray">
                 {x.reason_category}
@@ -190,7 +194,15 @@ function ExitDrawer({ exitId, onClose, onChanged }) {
               </Field>
             ) : null}
             {x.accept_by ? <Field label="Answer the resignation by">{fmtAd(x.accept_by)}</Field> : null}
+            {x.rehired_on ? <Field label="Rehired">{fmtAd(x.rehired_on)}</Field> : null}
           </SimpleGrid>
+          {canRehire(x) ? (
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => onRehire(x)}>
+                Rehire
+              </Button>
+            </Group>
+          ) : null}
           {x.accept_by && x.accept_by < todayNpt() ? (
             <Text size="sm" c="red">
               Not answered within the Labour Act's time, so it counts as accepted since {fmtAd(addDays(x.accept_by, 1))} (Sec 141(3)). If
@@ -497,6 +509,7 @@ function ExitsList() {
   const stage = status === 'open' && STAGES[f.filter] ? f.filter : '';
   const q = useQuery(() => lifecycle.exits(status === 'all' ? undefined : status), [status]);
   const [openId, setOpenId] = useState(null);
+  const [rehire, setRehire] = useState(null);
   const [rec, setRec] = useState(null);
   const [confirmRec, setConfirmRec] = useState(false);
   useEffect(() => {
@@ -683,12 +696,59 @@ function ExitsList() {
               </Text>
             ),
           },
+          ...(status === 'open'
+            ? []
+            : [
+                {
+                  key: 'rehired',
+                  header: 'Rehired',
+                  render: (r) =>
+                    rehireStatus(r) ? (
+                      <div>
+                        <StatusPill tone={rehireStatus(r).tone}>{rehireStatus(r).label}</StatusPill>
+                        {r.rehired_on ? (
+                          <Text size="xs" c="dimmed">
+                            {fmtAd(r.rehired_on)}
+                          </Text>
+                        ) : null}
+                      </div>
+                    ) : null,
+                },
+                {
+                  key: 'actions',
+                  header: '',
+                  align: 'right',
+                  render: (r) =>
+                    canRehire(r) ? (
+                      <Menu position="bottom-end" withinPortal>
+                        <Menu.Target>
+                          <ActionIcon variant="subtle" color="gray" aria-label={`More for ${r.name_en}`}>
+                            <IconDots {...ICON} />
+                          </ActionIcon>
+                        </Menu.Target>
+                        <Menu.Dropdown>
+                          <Menu.Item onClick={() => setRehire(r)}>Rehire</Menu.Item>
+                        </Menu.Dropdown>
+                      </Menu>
+                    ) : null,
+                },
+              ]),
         ]}
       />
       <ExitDrawer
         exitId={openId}
         onClose={() => setOpenId(null)}
+        onRehire={(x) => setRehire(x)}
         onChanged={() => {
+          void q.reload();
+        }}
+      />
+      <RehireDrawer
+        exit={rehire}
+        onClose={() => setRehire(null)}
+        onDone={() => {
+          setRehire(null);
+          setOpenId(null);
           void q.reload();
         }}
       />

@@ -18,7 +18,8 @@ from empora.core.clock import npt_today
 from empora.core.errors import BadRequestError, ConflictError, NotFoundError
 from empora.core.users import assert_may_close_account
 from empora.core.validation import plain, validate
-from empora.db.models import Branch, CareerEvent, Designation, Employee, EmployeeAssignment, OrgUnit
+from empora.db.models import (Branch, CareerEvent, Designation, Employee, EmployeeAssignment, EmployeeExit, OrgUnit,
+                              ProfileChangeRequest, WorkerCategory)
 from empora.notifications.service import notify
 
 from .accounts import user_id_for_employee
@@ -93,7 +94,8 @@ def _is_due(kind: str, effective: date, today: date) -> bool:
 
 def _check_refs(company_id: str, employee_id: str, kind: str, d: dict) -> None:
     for model, id_, label in ((Designation, d.get('designationId'), 'designation'), (Branch, d.get('branchId'), 'branch'),
-                              (OrgUnit, d.get('orgUnitId'), 'department'), (Employee, d.get('managerId'), 'manager')):
+                              (OrgUnit, d.get('orgUnitId'), 'department'), (Employee, d.get('managerId'), 'manager'),
+                              (WorkerCategory, d.get('workerCategoryId'), 'job status')):
         if id_ and not model.objects.for_company(company_id).filter(pk=id_).exists():
             raise BadRequestError(f'{label} does not exist in your company')
     if d.get('managerId') and d['managerId'] == str(employee_id):
@@ -116,6 +118,28 @@ def _check_refs(company_id: str, employee_id: str, kind: str, d: dict) -> None:
         need(bool(d.get('employmentType')), 'choose the new employment type')
     elif kind == Kind.SEPARATION:
         need(bool(d.get('separationType')), 'choose the type of separation')
+    if kind == Kind.REHIRE:
+        assert_may_rehire(company_id, employee_id, requests=False)
+
+
+def rehire_pending(company_id: str, employee_id: str, *, requests: bool = True) -> bool:
+    """A rehire is already on its way: scheduled for a later date, or (`requests`) waiting for a second HR user."""
+    if CareerEvent.objects.for_company(company_id).filter(employee_id=employee_id, kind=Kind.REHIRE,
+                                                          status=EventStatus.SCHEDULED).exists():
+        return True
+    return requests and (ProfileChangeRequest.objects.for_company(company_id)
+                         .filter(employee_id=employee_id, section='career', status=ProfileChangeRequest.Status.PENDING,
+                                 summary__type=Kind.REHIRE).exists())
+
+
+def assert_may_rehire(company_id: str, employee_id: str, *, requests: bool = True) -> None:
+    """Only someone who has left can be rehired, once at a time (RigoHR offers Rehire on a completed separation that is
+    not already rehire-requested). `requests=False` when the approved request itself is being applied."""
+    status = Employee.objects.for_company(company_id).filter(pk=employee_id).values_list('status', flat=True).first()
+    if status != Employee.Status.EXITED:
+        raise ConflictError('only someone who has left can be rehired')
+    if rehire_pending(company_id, employee_id, requests=requests):
+        raise ConflictError('a rehire is already scheduled or waiting for approval')
 
 
 def record_career_event(*, company_id: str, employee_id: str, kind: str, effective_date, details: dict | None = None,
@@ -163,9 +187,9 @@ def _snapshot(employee_id: str, on_date: date) -> dict:
     """The employee's permanent record and their assignment on a date (a LEFT JOIN on the period covering it)."""
     return (Employee.objects.filter(pk=employee_id)
             .annotate(asg=FilteredRelation('employee_assignments', condition=Q(employee_assignments__valid__contains=on_date)))
-            .values('designation', 'designation_ref_id', 'grade', 'status', 'exit_date', 'confirmed_on',
+            .values('designation', 'designation_ref_id', 'grade', 'status', 'exit_date', 'confirmed_on', 'job_level', 'work_location',
                     branch_id=F('asg__branch_id'), org_unit_id=F('asg__org_unit_id'), manager_id=F('asg__manager_id'),
-                    employment_type=F('asg__employment_type'))
+                    employment_type=F('asg__employment_type'), worker_category_id=F('asg__worker_category_id'))
             .get())
 
 
@@ -178,11 +202,12 @@ def _carried_cols() -> tuple[str, ...]:
 _ASSIGNMENT_COLS = ('valid', 'branch_id', 'org_unit_id', 'manager_id', 'employment_type', 'probation_end')
 
 
-def split_assignment(employee_id: str, from_: date, changes: dict) -> None:
+def split_assignment(employee_id: str, from_: date, changes: dict, *, new_period: bool = False) -> None:
     """
     Split the employee's effective-dated assignment at `from_` and apply `changes` (branch_id, org_unit_id, manager_id,
     employment_type) to the period that starts there. Only the changed columns differ; the period keeps the rest,
-    probation_end included. Later periods (already planned) keep their own values.
+    probation_end included. Later periods (already planned) keep their own values. `new_period` opens a period at
+    `from_` even when nothing changes (a rehire starts a new placement).
     """
     periods = EmployeeAssignment.objects.filter(employee_id=employee_id)
     extra = _carried_cols()
@@ -200,7 +225,7 @@ def split_assignment(employee_id: str, from_: date, changes: dict) -> None:
     merged = {k: (changes[k] if k in changes else c[k]) for k in ('branch_id', 'org_unit_id', 'manager_id', *extra)}
     merged['employment_type'] = changes.get('employment_type') or c['employment_type']
     # Nothing actually changes: no new history period (audit 04 §13 A1).
-    if all(_s(merged[k]) == _s(c[k]) for k in merged):
+    if not new_period and all(_s(merged[k]) == _s(c[k]) for k in merged):
         return
     if c['valid'].lower == from_:
         periods.filter(valid__startswith=from_).update(**merged)
@@ -245,6 +270,13 @@ def apply_career_event(ev: dict, actor_id: str | None) -> dict:
                 assignment[col] = d[key]
         if d.get('employmentType'):
             assignment['employment_type'] = d['employmentType']
+        if d.get('workerCategoryId'):
+            assignment['worker_category_id'] = d['workerCategoryId']
+        if d.get('jobLevel'):
+            emp_sets['job_level'] = d['jobLevel']
+            emp_sets['job_level_since'] = eff
+        if d.get('workLocation'):
+            emp_sets['work_location'] = d['workLocation']
     if e['kind'] == Kind.CONFIRMATION:
         emp_sets['confirmed_on'] = eff
     if e['kind'] == Kind.SEPARATION:
@@ -256,8 +288,15 @@ def apply_career_event(ev: dict, actor_id: str | None) -> dict:
     if emp_sets:
         Employee.objects.filter(pk=e['employee_id']).update(**emp_sets, updated_at=Now())
     # Sign-in ends by itself once the exit date has passed (auth checks employee.exit_date).
-    if assignment:
-        split_assignment(e['employee_id'], eff, assignment)
+    if assignment or e['kind'] == Kind.REHIRE:
+        split_assignment(e['employee_id'], eff, assignment, new_period=e['kind'] == Kind.REHIRE)
+    if e['kind'] == Kind.REHIRE:
+        # The exit the person comes back from shows "Rehired" with the date (EV-11).
+        last = (EmployeeExit.objects.for_company(e['company_id'])
+                .filter(employee_id=e['employee_id'], status=EmployeeExit.Status.COMPLETED, rehired_on__isnull=True)
+                .order_by('-completed_at', '-created_at').values_list('id', flat=True).first())
+        if last:
+            EmployeeExit.objects.for_company(e['company_id']).filter(pk=last).update(rehired_on=eff)
 
     after = _snapshot(e['employee_id'], eff)
     changes: list[dict] = []
@@ -267,6 +306,10 @@ def apply_career_event(ev: dict, actor_id: str | None) -> dict:
             changes.append({'field': field, 'label': label, 'from': frm, 'to': to})
     push('designation', 'Designation', before['designation'], after['designation'])
     push('grade', 'Grade', before['grade'], after['grade'])
+    push('job_level', 'Level', before['job_level'], after['job_level'])
+    push('work_location', 'Location', before['work_location'], after['work_location'])
+    push('worker_category_id', 'Job status', _name(WorkerCategory, before['worker_category_id']),
+         _name(WorkerCategory, after['worker_category_id']))
     for col, label, model in (('branch_id', 'Branch', Branch), ('org_unit_id', 'Department', OrgUnit), ('manager_id', 'Manager', Employee)):
         push(col, label, _name(model, before[col]), _name(model, after[col]))
     et_b, et_a = before['employment_type'], after['employment_type']
@@ -301,6 +344,9 @@ _DETAIL_LINES = (
     ('managerId', 'Manager', 'manager_id', Employee), ('employmentType', 'Employment type', 'employment_type', None),
     ('separationType', 'Separation type', None, None), ('revisionPercent', 'Revision (%)', None, None),
     ('reason', 'Reason', None, None), ('endDate', 'Until', None, None),
+    ('jobLevel', 'Level', 'job_level', None), ('workerCategoryId', 'Job status', 'worker_category_id', WorkerCategory),
+    ('workLocation', 'Location', 'work_location', None), ('letterNumber', 'Letter number', None, None),
+    ('letterDate', 'Letter date', None, None),
 )
 
 
@@ -316,6 +362,8 @@ def career_request(company_id: str, employee_id: str, b: dict) -> tuple[dict, li
     if not emp:
         raise NotFoundError('employee not found')
     _check_refs(company_id, employee_id, kind, d)
+    if kind == Kind.REHIRE:
+        assert_may_rehire(company_id, employee_id)
     if emp['join_date'] and eff < emp['join_date'] and kind not in (Kind.HIRE, Kind.NOTE):
         raise BadRequestError('the effective date is before the employee joined')
     if kind == Kind.SEPARATION and CareerEvent.objects.filter(employee_id=employee_id, kind=Kind.SEPARATION,

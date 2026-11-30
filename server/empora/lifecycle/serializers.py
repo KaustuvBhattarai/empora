@@ -9,7 +9,8 @@ from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
 from empora.core.validation import IsoDateField, MoneyField
-from empora.db.models import Asset, EmployeeExit, ExitInterviewQuestion, LifecycleCase, LifecycleTask, ProbationReview
+from empora.db.models import (Asset, EmployeeAssignment, EmployeeExit, ExitInterviewQuestion, LifecycleCase, LifecycleTask,
+                              ProbationReview)
 from empora.people.serializers import PatternField, nullish_text, raw_text, text
 
 ASSIGNEES = tuple(LifecycleTask.AssigneeType.values)
@@ -146,6 +147,24 @@ class RecordExitIn(serializers.Serializer):
     doNotProcessPay = serializers.BooleanField(default=False)
     withoutSettlement = serializers.BooleanField(default=False)
     flagsNote = nullish_text(500)
+
+
+class RehireIn(serializers.Serializer):
+    """RigoHR's Re-Hire form (EV-11): Appointment (rehire date, letter number and date) and Job Placement (level, job
+    title, job status, branch, department, location). Manager, employment type and grade are Empora's own extras."""
+    rehireDate = IsoDateField()
+    letterNumber = nullish_text(60)
+    letterDate = _nullish_date()
+    jobLevel = text(80)
+    designationId = serializers.UUIDField()
+    workerCategoryId = _nullish_uuid()
+    branchId = serializers.UUIDField()
+    orgUnitId = serializers.UUIDField()
+    workLocation = nullish_text(120)
+    managerId = _nullish_uuid()
+    employmentType = serializers.ChoiceField(tuple(EmployeeAssignment.EmploymentType.values), required=False, allow_null=True)
+    grade = nullish_text(40)
+    note = nullish_text(1000)
 
 
 class UpdateExitIn(serializers.Serializer):

@@ -29,7 +29,8 @@ from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (AppUser, Asset, AssetAssignment, AssetType, Branch, Employee, EmployeeAssignment, EmployeeConfirmation,
                               EmployeeExit,
                               ExitInterview, ExitInterviewQuestion, LifecycleCase, LifecycleTask, LifecycleTaskComment,
-                              LifecycleTemplate, LifecycleTemplateTask, OrgUnit, ProbationReview)
+                              LifecycleTemplate, LifecycleTemplateTask, OrgUnit, ProbationReview, ProfileChangeRequest,
+                              WorkerCategory)
 from empora.notifications.service import notify
 from empora.people import labour
 from empora.people.accounts import user_id_for_employee
@@ -39,7 +40,8 @@ from . import service as svc
 from .filters import AssetFilter
 from .serializers import (CASE_KINDS, CASE_STATUSES, AddTaskIn, AssetIn, AssetQuery, AssetTypeIn, AssetUpdateIn, AssignAssetIn,
                           CancelExitIn, CommentIn, CompleteExitIn, ConfirmIn, InterviewIn, PolicyIn, ProbationQuery, QuestionsIn,
-                          RecordExitIn, ResignIn, ReturnAssetIn, ReviewIn, StartCaseIn, TemplateIn, UpdateExitIn, UpdateTaskIn)
+                          RecordExitIn, RehireIn, ResignIn, ReturnAssetIn, ReviewIn, StartCaseIn, TemplateIn, UpdateExitIn,
+                          UpdateTaskIn)
 from .service import (EXIT_KINDS, TASK_COLS, apply_confirmation, can_complete_task, can_view_case, clearance_blockers,  # noqa: F401
                       complete_case_if_done, complete_exit, diff_days, lifecycle_policy, record_exit, responsible_users,
                       settlement_status, start_case, task_row)
@@ -568,7 +570,7 @@ OPEN_EXIT = (ExitStatus.PENDING, ExitStatus.ACCEPTED)
 EXIT_FIELDS = ('id', 'employee_id', 'kind', 'voluntary', 'reason_category', 'reason', 'submitted_on', 'notice_days', 'proposed_lwd',
                'accepted_lwd', 'status', 'decided_at', 'completed_at', 'created_at', 'emp_code', 'name_en', 'designation', 'join_date',
                'case_id', 'tasks_total', 'tasks_done', 'assets_held', 'interview_done', 'do_not_process_pay', 'without_settlement',
-               'flags_note')
+               'flags_note', 'rehired_on', 'rehire_pending')
 
 
 def exit_rows(qs):
@@ -581,8 +583,20 @@ def exit_rows(qs):
         case_id=Subquery(LifecycleCase.objects.filter(exit_id=OuterRef('pk')).order_by('-created_at').values('id')[:1]),
         tasks_total=count_of(clearance), tasks_done=count_of(clearance.exclude(status=TaskStatus.OPEN)),
         assets_held=count_of(AssetAssignment.objects.filter(employee_id=OuterRef('employee_id'), returned_on__isnull=True)),
-        interview_done=Exists(ExitInterview.objects.filter(exit=OuterRef('pk'))))
+        interview_done=Exists(ExitInterview.objects.filter(exit=OuterRef('pk'))),
+        rehire_pending=_rehire_pending())
         .values(*EXIT_FIELDS))
+
+
+def _rehire_pending():
+    """A rehire of the exit's person is scheduled or waits for a second HR user (EV-11)."""
+    from empora.db.models import CareerEvent
+    scheduled = (CareerEvent.objects.for_company(OuterRef('company_id'))
+                 .filter(employee_id=OuterRef('employee_id'), kind=CareerEvent.Kind.REHIRE, status=CareerEvent.Status.SCHEDULED))
+    waiting = (ProfileChangeRequest.objects.for_company(OuterRef('company_id'))
+               .filter(employee_id=OuterRef('employee_id'), section='career', summary__type='rehire',
+                       status=ProfileChangeRequest.Status.PENDING))
+    return ExpressionWrapper(Exists(scheduled) | Exists(waiting), output_field=BooleanField())
 
 
 def _exit(r, accept_within: int | None = None):
@@ -863,6 +877,76 @@ def cancel_exit(user: AuthUser, id_: str, body: dict) -> None:
             Employee.objects.filter(pk=x['employee_id'], exit_date=x['accepted_lwd']).update(exit_date=None, updated_at=Now())
             LifecycleCase.objects.filter(exit_id=x['id'], status=CaseStatus.ACTIVE).update(status=CaseStatus.CANCELLED, completed_at=Now())
         audit('cancel', 'employee_exit', actor_id=user.id, row_id=x['id'], after=b)
+
+
+# ------------------------------------------------------------ rehire (EV-11)
+
+def _rehire_exit(user: AuthUser, id_: str) -> dict:
+    _require(user, 'hr')
+    x = load_exit(user, id_)
+    x['rehired_on'] = EmployeeExit.objects.for_company(x['company_id']).filter(pk=x['id']).values_list('rehired_on', flat=True).get()
+    return x
+
+
+def _why_not_rehire(x: dict) -> str | None:
+    """RigoHR offers Rehire only on a completed separation that is not already rehired or rehire-requested."""
+    from empora.people.career import rehire_pending
+    if x['status'] != ExitStatus.COMPLETED:
+        return 'only a completed exit can be rehired'
+    if x['rehired_on']:
+        return f"this person was rehired on {bs_label(x['rehired_on'])}"
+    status = Employee.objects.for_company(x['company_id']).filter(pk=x['employee_id']).values_list('status', flat=True).get()
+    if status != Employee.Status.EXITED:
+        return 'this person works here again'
+    if rehire_pending(x['company_id'], x['employee_id']):
+        return 'a rehire is already scheduled or waiting for approval'
+    return None
+
+
+def rehire_form(user: AuthUser, id_: str) -> dict:
+    """GET /lifecycle/exits/<id>/rehire: whether the person can be rehired, the placement they left with (to start the
+    Re-Hire form from) and the job statuses (worker categories) to choose from."""
+    x = _rehire_exit(user, id_)
+    cid, eid = x['company_id'], x['employee_id']
+    lwd = x['accepted_lwd'] or x['proposed_lwd']
+    e = (Employee.objects.for_company(cid).filter(pk=eid)
+         .values('designation_ref_id', 'designation', 'grade', 'job_level', 'work_location').get())
+    a = (EmployeeAssignment.objects.for_company(cid).filter(employee_id=eid, valid__contains=lwd)
+         .values('branch_id', 'org_unit_id', 'manager_id', 'employment_type', 'worker_category_id').first()) or {}
+    s = lambda v: str(v) if v is not None else None  # noqa: E731
+    return {
+        'canRehire': _why_not_rehire(x) is None, 'reason': _why_not_rehire(x), 'lastWorkingDay': lwd, 'rehiredOn': x['rehired_on'],
+        'defaults': {'designationId': s(e['designation_ref_id']), 'jobLevel': e['job_level'], 'grade': e['grade'],
+                     'workLocation': e['work_location'], 'branchId': s(a.get('branch_id')), 'orgUnitId': s(a.get('org_unit_id')),
+                     'managerId': s(a.get('manager_id')), 'employmentType': a.get('employment_type'),
+                     'workerCategoryId': s(a.get('worker_category_id'))},
+        'categories': [{'id': str(c['id']), 'name': c['name_en']} for c in
+                       WorkerCategory.objects.for_company(cid).filter(active=True).order_by('name_en').values('id', 'name_en')],
+    }
+
+
+def rehire(user: AuthUser, id_: str, body: dict) -> dict:
+    """POST /lifecycle/exits/<id>/rehire: RigoHR's Re-Hire on a completed separation. It is a career 'rehire' event
+    (people.service.record_career), so maker-checker applies: {'pending': True, 'requestId'} while it waits for a second
+    HR user, else the event (applied now, or scheduled for a later rehire date). Applying it makes the person active
+    again from the rehire date, opens their new placement and marks this exit rehired."""
+    from empora.people.service import record_career
+    x = _rehire_exit(user, id_)
+    b = plain(validate(RehireIn, body))
+    why = _why_not_rehire(x)
+    if why:
+        raise ConflictError(why)
+    lwd = x['accepted_lwd'] or x['proposed_lwd']
+    if date.fromisoformat(b['rehireDate']) <= lwd:
+        raise BadRequestError(f'the rehire date must be after the last working day ({bs_label(lwd)})')
+    if not b.get('workerCategoryId') and WorkerCategory.objects.for_company(x['company_id']).filter(active=True).exists():
+        raise BadRequestError('choose the job status')
+    keys = ('jobLevel', 'designationId', 'workerCategoryId', 'branchId', 'orgUnitId', 'workLocation', 'managerId', 'employmentType',
+            'grade', 'letterNumber', 'letterDate')
+    details = {k: str(b[k]) if k.endswith('Id') else b[k] for k in keys if b.get(k) not in (None, '')}
+    out = record_career(user, x['employee_id'], {'kind': 'rehire', 'effectiveDate': b['rehireDate'], 'details': details,
+                                                  **({'note': b['note']} if b.get('note') else {})})
+    return out
 
 
 # ------------------------------------------------------------ settlement review (EV-6)

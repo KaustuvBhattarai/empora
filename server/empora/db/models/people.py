@@ -396,6 +396,8 @@ class EmployeeExit(models.Model):
     do_not_process_pay = models.BooleanField(db_default=False)
     without_settlement = models.BooleanField(db_default=False)
     flags_note = models.TextField(blank=True, null=True)
+    # RigoHR's "Rehired Date" (EV-11): set when the rehire event of a completed exit is applied.
+    rehired_on = models.DateField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

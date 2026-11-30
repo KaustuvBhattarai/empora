@@ -28,6 +28,7 @@ urlpatterns = [
     path(f'{L}/exits/<str:id>/cancel', a.ExitCancelView.as_view(), name='api_exit_cancel'),
     path(f'{L}/exits/<str:id>/complete', a.ExitCompleteView.as_view(), name='api_exit_complete'),
     path(f'{L}/exits/<str:id>/interview', a.ExitInterviewView.as_view(), name='api_exit_interview'),
+    path(f'{L}/exits/<str:id>/rehire', a.ExitRehireView.as_view(), name='api_exit_rehire'),
     path(f'{L}/exits/<str:id>/settlement', a.ExitSettlementView.as_view(), name='api_exit_settlement'),
     path(f'{L}/exits/<str:id>/settlement/lines', a.ExitSettlementLinesView.as_view(), name='api_exit_settlement_lines'),
     path(f'{L}/exits/<str:id>/settlement/lines/<str:line_id>', a.ExitSettlementLineView.as_view(), name='api_exit_settlement_line'),

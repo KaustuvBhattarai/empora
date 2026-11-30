@@ -211,6 +211,19 @@ class ExitCompleteView(LifecycleView):
         return Response(OK)
 
 
+class ExitRehireView(LifecycleView):
+    """RigoHR's Re-Hire on a completed exit (EV-11)."""
+    @extend_schema(operation_id='lifecycle_exit_rehire_form', responses=dict)
+    def get(self, request, id):
+        return Response(lc.rehire_form(request.user, id))
+
+    @extend_schema(operation_id='lifecycle_exit_rehire', request=dict, responses={201: dict, 202: dict})
+    def post(self, request, id):
+        r = lc.rehire(request.user, id, request.data)
+        # With maker-checker on, the rehire waits for a second HR user: 202 with the request.
+        return Response(r, status=202) if r.get('pending') else _created(r)
+
+
 class ExitSettlementView(LifecycleView):
     """The exit's settlement review (EV-6): leave, loans and recoveries, pay heads, and the run that pays it."""
     @extend_schema(operation_id='lifecycle_exit_settlement', responses=dict)

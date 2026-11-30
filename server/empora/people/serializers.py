@@ -222,6 +222,13 @@ class CareerDetailsIn(StrictSerializer):
     revisionPercent = NumberField(min_value=-100, max_value=1000, required=False)
     reason = opt_text(500)
     endDate = iso_date(required=False)
+    # RigoHR's Job Placement fields (Re-Hire, EV-11): level, job status (the worker category) and location; the
+    # appointment letter's number and date.
+    jobLevel = text(80, required=False)
+    workerCategoryId = serializers.UUIDField(required=False)
+    workLocation = text(120, required=False)
+    letterNumber = text(60, required=False)
+    letterDate = iso_date(required=False)
 
 
 class CareerIn(serializers.Serializer):
