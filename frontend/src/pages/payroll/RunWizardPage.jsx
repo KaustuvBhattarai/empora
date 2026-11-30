@@ -52,6 +52,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { StatusBadge, StatusPill } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
 import { payslipsText, runStateText, runStateTone } from '../../lib/payRuns';
+import { PayChangesCard } from '../../components/pay/PayChangesCard';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { SalarySheet } from './SalarySheet';
@@ -455,6 +456,12 @@ export default function RunWizardPage() {
         </Alert>
       ) : null}
 
+      {!locked && q.data?.changedSinceCalculation?.length ? (
+        <Alert color="orange" variant="light" title="Pay changed after this run was calculated">
+          <Text size="sm">{`Calculate the run again before locking it: ${q.data.changedSinceCalculation.join('; ')}.`}</Text>
+        </Alert>
+      ) : null}
+
       <Stepper active={step} onStepClick={setStep} allowNextStepsSelect={ORDER.indexOf(run.status) >= 2} size="sm" iconSize={30}>
         <Stepper.Step
           label="Pre-flight"
@@ -520,6 +527,7 @@ export default function RunWizardPage() {
               hint="Run the checks to see anything that would stop this run from calculating correctly."
             />
           )}
+          {['regular', 'final_settlement'].includes(run.run_type) ? <PayChangesCard runId={id} refreshKey={pf} /> : null}
           {run.run_type === 'regular' ? <PayrollAttendanceCheck bsYear={period.bs_year} bsMonth={period.bs_month} /> : null}
           <StepNav>
             {pf && !pf.ok && hasRole('hr') && canCompute ? (

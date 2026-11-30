@@ -273,6 +273,15 @@ def period_next(request):
     return Response(services.next_period(request.user))
 
 
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_pay_events(request, id):
+    # The period's pay changes, Approved and Pending (PP-1).
+    return Response(services.run_pay_events(request.user, id))
+
+
 @extend_schema(methods=['POST'], request=s.RunIn, responses={201: dict})
 @extend_schema(methods=['GET'], responses=dict, operation_id='api_v1_payroll_runs_list')
 @api_view(['GET', 'POST'])

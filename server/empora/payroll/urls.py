@@ -25,6 +25,7 @@ urlpatterns = [
     path(P + 'runs/bonus', a.bonus_run, name='api_bonus_run'),
     path(P + 'runs/<str:id>', a.run, name='api_run'),
     path(P + 'runs/<str:id>/preflight', a.run_preflight, name='api_run_preflight'),
+    path(P + 'runs/<str:id>/pay-events', a.run_pay_events, name='api_run_pay_events'),
     path(P + 'runs/<str:id>/lock-attendance', a.run_lock_attendance, name='api_run_lock_attendance'),
     path(P + 'runs/<str:id>/missing-days', a.run_missing_days, name='api_run_missing_days'),
     path(P + 'runs/<str:id>/inputs', a.run_inputs, name='api_run_inputs'),

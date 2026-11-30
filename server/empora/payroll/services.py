@@ -27,7 +27,7 @@ from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Employee, Loan, LoanInstallment, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
-from . import completeness, period_order, salary_history, settlement, ssf_presentation
+from . import completeness, pay_events, period_order, salary_history, settlement, ssf_presentation
 from . import runs as svc
 from .filters import AssignmentFilter, LoanFilter
 from .numbers import column_row, range_text, strs
@@ -727,6 +727,15 @@ def list_runs(user: AuthUser) -> dict:
     return {'runs': period_order.with_states(cid, [strs(x_, 'id', 'period_id', 'maker_id', 'checker_id') for x_ in r])}
 
 
+def run_pay_events(user: AuthUser, id_: str) -> dict:
+    """GET /payroll/runs/:id/pay-events: the period's pay changes, Approved and Pending (Rigo's first step, PP-1), and
+    the people whose pay changed after the run was calculated."""
+    require_payroll(user)
+    cid = _cid(user)
+    run = svc.get_run(cid, parse_uuid(id_))
+    return {**pay_events.pay_events(cid, run), 'changedSinceCalculation': pay_events.changed_since_compute(cid, run)}
+
+
 def next_period(user: AuthUser) -> dict:
     """GET /payroll/periods/next: the month "Start next month" opens, and whether it can be started now."""
     from empora.core.clock import npt_today
@@ -818,7 +827,8 @@ def run_detail(user: AuthUser, id_: str) -> dict:
     total = ((run.get('preflight') or {}).get('info') or {}).get('employees')
     state = period_order.run_state(run, saved=len(slips), total=total if isinstance(total, int) else None,
                                    published=sum(1 for x_ in slips if x_['published_at']))
-    return {'run': {**run, 'state': state}, 'period': p, 'payslips': slips}
+    return {'run': {**run, 'state': state}, 'period': p, 'payslips': slips,
+            'changedSinceCalculation': [] if run['locked_at'] else pay_events.changed_since_compute(cid, run)}
 
 
 def run_preflight(user: AuthUser, id_: str) -> dict:

@@ -34,7 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, period_order, settlement
+from . import completeness, pay_events, period_order, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -413,6 +413,11 @@ def preflight(company_id: str, run: dict) -> dict:
         warnings.append({'code': 'not_paid_through_payroll', 'count': len(left_out),
                          'employees': [f'{code}: {why}' for code, why in sorted(left_out.items())],
                          'message': 'Contract labour, contract workers and worker categories not paid through payroll are not in this run'})
+    # Rigo's first step, Pay Change: salary changes and exits still waiting for a decision block the period (PP-1).
+    events = pay_events.pay_events(company_id, run, period=p, emps=emps)
+    pay_blocker = pay_events.preflight_blocker(events) if run['run_type'] in pay_events.CARRIES_SALARY else None
+    if pay_blocker:
+        blockers.append(pay_blocker)
     # Two runs of one month count each other's tax only once one of them is locked (PP-2).
     open_other = period_order.open_runs_warning(company_id, run)
     if open_other:
@@ -550,6 +555,7 @@ def preflight(company_id: str, run: dict) -> dict:
     leavers = [e['emp_code'] for e in emps if e['exit_date'] and p['start_ad'] <= e['exit_date'] <= p['end_ad']]
     return {'ok': not blockers, 'blockers': blockers, 'warnings': warnings,
             'info': {'employees': len(emps), 'joiners': joiners, 'leavers': leavers,
+                     'payChanges': {'approved': len(events['approved']), 'pending': len(events['pending'])},
                      'period': {'bsYear': p['bs_year'], 'bsMonth': p['bs_month'], 'startAd': p['start_ad'], 'endAd': p['end_ad'], 'days': p['days']}}}
 
 
@@ -1138,6 +1144,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             'byEmployee': [{'employeeId': r['emp']['id'], 'empCode': r['emp']['emp_code'], 'net': r['result']['net'],
                             'previousNet': prev.get(r['emp']['id']), 'flags': r['result']['flags']} for r in results],
         }
+    # What each person's pay rested on, so a change before the lock is caught (PP-1, pay_events.assert_unchanged).
+    pf = {**pf, 'payBasis': pay_events.fingerprint(company_id, run, [r['emp']['id'] for r in results])}
     # Conditional: a run approved or locked by someone else meanwhile is never put back to computed (SEC-A-22).
     done = runs(company_id).filter(pk=run_id, status__in=COMPUTABLE).update(
         status=RunStatus.COMPUTED, computed_at=Now(), preflight=pf, totals=totals, variance=variance,
@@ -1514,7 +1522,9 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
             settlement.assert_settlement_lockable(company_id, run)
             settlement.assert_balances_unchanged(run_id)
         _assert_overtime_unchanged(run_id)
-        # Another run of the month locked since this one was calculated: its tax did not count that run (PP-2).
+        # New blocking events since the calculation: someone's pay changed (PP-1), or another run of the month was
+        # locked and this run's tax did not count it (PP-2).
+        pay_events.assert_unchanged(company_id, run)
         period_order.assert_no_later_lock(company_id, run)
         # Conditional: two people locking (or one locking while another reopens) cannot both act (SEC-A-22).
         if not runs(company_id).filter(pk=run_id, status=RunStatus.APPROVED).update(status=RunStatus.LOCKED, locked_at=Now()):

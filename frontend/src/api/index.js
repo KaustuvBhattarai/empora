@@ -269,6 +269,8 @@ export const payroll = {
   bonusRun: (b) => post('/payroll/runs/bonus', b),
   run: (id) => get(`/payroll/runs/${id}`),
   preflight: (id) => post(`/payroll/runs/${id}/preflight`),
+  /** The period's pay changes: {approved, pending, changedSinceCalculation} (Rigo's "Pay Change" step). */
+  payEvents: (id) => get(`/payroll/runs/${id}/pay-events`),
   lockAttendance: (id) => post(`/payroll/runs/${id}/lock-attendance`),
   missingDays: (id) => post(`/payroll/runs/${id}/missing-days`),
   inputs: (id) => get(`/payroll/runs/${id}/inputs`),
