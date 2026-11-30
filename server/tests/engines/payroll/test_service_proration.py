@@ -6,7 +6,9 @@ import json
 from pathlib import Path
 
 from engines.payroll import DEFAULT_COMPONENTS, compute_payslip, rules_for_fy
+
 from engines.payroll.compute import ONE_OFF
+from tests.engines.payroll.test_parity import recorded_rules  # the remote-area amounts the cases were recorded with
 
 FIXTURES = Path(__file__).parent.parent.parent / 'parity' / 'fixtures'
 
@@ -82,7 +84,7 @@ def test_the_migrated_switches_recalculate_every_recorded_payslip_to_the_same_re
         if inp['components'] == 'DEFAULT':
             inp['components'] = DEFAULT_COMPONENTS
         if isinstance(inp['rules'], dict) and '$rulesForFy' in inp['rules']:
-            inp['rules'] = rules_for_fy(inp['rules']['$rulesForFy'])
+            inp['rules'] = recorded_rules(inp['rules']['$rulesForFy'])
         inp['components'] = [{**c, 'prorateService': c['dependsOnPaymentDays'],
                               'taxTreatment': 'one_time' if c['code'] in ONE_OFF else 'regular', 'taxOnPayment': False}
                              for c in inp['components']]
