@@ -20,22 +20,22 @@ import json
 from datetime import datetime, timezone
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Count, Exists, Max, OuterRef, Q
 from django.db.models.functions import Now
 from rest_framework import serializers
 
 from empora.core.audit import audit
 from empora.core.auth import AuthUser, company_id_of, has_role
 from empora.core.blind_index import pan_index_candidates
-from empora.core.clock import npt_today
+from empora.core.clock import NPT, npt_today
 from empora.core.crypto import field_cipher
-from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, ValidationError
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 from empora.core.settings_store import get_setting, put_setting
-from empora.core.validation import plain, validate
+from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (AppUser, Company, CompanyMembership, DocumentCategory, Employee, EmployeeDocument,
-                              EmployeeOnboarding, ProfileChangeRequest)
+                              EmployeeOnboarding, NotificationOutbox, ProfileChangeRequest)
 
-from . import completeness
+from . import completeness, reminders
 from .profile import SECRET_FIELDS, SECTION_LABEL, mask, parse_section, read_profile
 
 POLICY_KEY = 'people.onboarding'
@@ -547,3 +547,157 @@ def request_settled(company_id: str, employee_id: str) -> None:
               after={'employeeId': str(employee_id), 'missing': [i['key'] for i in missing]})
     else:
         _finish(row, Status.COMPLETE, None)
+
+
+# ---------------------------------------------------------------- HR: who is onboarding, reminders, asking, excusing
+
+REMINDER = 'onboarding.reminder'
+OPEN_STATUSES = (Status.PENDING, Status.SUBMITTED)
+SHOW = {'open': OPEN_STATUSES, 'complete': (Status.COMPLETE,), 'waived': (Status.WAIVED,),
+        'all': (Status.PENDING, Status.SUBMITTED, Status.COMPLETE, Status.WAIVED)}
+
+
+class ListIn(serializers.Serializer):
+    show = serializers.ChoiceField(tuple(SHOW), default='open')
+
+
+class PeopleIn(serializers.Serializer):
+    employeeIds = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=500)
+
+
+class WaiveIn(serializers.Serializer):
+    # One item (a key from the person's list), or the whole onboarding when absent.
+    item = serializers.CharField(max_length=80, required=False)
+    reason = serializers.CharField(max_length=500)
+
+
+def _days_since(at) -> int | None:
+    return (npt_today() - at.astimezone(NPT).date()).days if at else None
+
+
+def hr_list(user: AuthUser, params: dict) -> dict:
+    """GET /people/onboarding (HR): the people asked to onboard, with what each still has to give, what waits for HR,
+    how long it has waited, the last reminder and their onboarding checklist."""
+    from empora.db.models import LifecycleCase
+    _require_hr(user)
+    cid = company_id_of(user)
+    q = plain(validate(ListIn, params))
+    rows = list(EmployeeOnboarding.objects.for_company(cid).filter(status__in=SHOW[q['show']]).order_by('started_at'))
+    ids = [str(r.employee_id) for r in rows]
+    open_rows = {str(r.employee_id): r for r in rows if r.status in OPEN_STATUSES}
+    items = _items(cid, list(open_rows), open_rows) if open_rows else {}
+    emps = {str(e['id']): e for e in Employee.objects.for_company(cid).filter(pk__in=ids)
+            .values('id', 'name_en', 'emp_code', 'designation', 'join_date')}
+    reminded = {str(x['employee_id']): x['at'] for x in NotificationOutbox.objects.for_company(cid)
+                .filter(employee_id__in=ids, template=REMINDER).values('employee_id').annotate(at=Max('created_at'))}
+    cases = {str(c['employee_id']): str(c['id']) for c in LifecycleCase.objects.for_company(cid)
+             .filter(employee_id__in=ids, kind='onboarding').order_by('employee_id', '-created_at')
+             .distinct('employee_id').values('employee_id', 'id')}
+    linked = set(str(x) for x in _linked(cid).filter(pk__in=ids).values_list('pk', flat=True))
+    out = []
+    for r in rows:
+        eid = str(r.employee_id)
+        e = emps.get(eid) or {}
+        mine = items.get(eid, [])
+        out.append({
+            'employeeId': eid, 'empCode': e.get('emp_code'), 'name': e.get('name_en'), 'designation': e.get('designation'),
+            'joinDate': e.get('join_date'), 'status': r.status,
+            'startedAt': r.started_at, 'submittedAt': r.submitted_at, 'completedAt': r.completed_at,
+            # Waiting on the employee since it opened; once submitted, on HR since then.
+            'waitingDays': _days_since(r.submitted_at if r.status == Status.SUBMITTED else r.started_at)
+                           if r.status in OPEN_STATUSES else None,
+            'items': [{'key': i['key'], 'label': i['label'], 'step': i['step'], 'state': i['state'],
+                       **({'waived': (r.waived or {})[i['key']]} if i['state'] == WAIVED else {})} for i in mine],
+            'missing': [i['label'] for i in mine if i['state'] == MISSING],
+            'waitingForHr': [i['label'] for i in mine if i['state'] == WAITING],
+            'waiveReason': r.waive_reason, 'waivedAt': r.waived_at,
+            'lastRemindedAt': reminded.get(eid), 'caseId': cases.get(eid), 'hasAccount': eid in linked,
+        })
+    counts = dict.fromkeys((Status.PENDING, Status.SUBMITTED, Status.COMPLETE, Status.WAIVED), 0)
+    counts.update({x['status']: x['n'] for x in EmployeeOnboarding.objects.for_company(cid)
+                   .values('status').annotate(n=Count('id'))})
+    pol = policy(cid)
+    return {'rows': out, 'counts': counts, 'policy': {'enabled': pol['enabled'], 'applyTo': pol['applyTo']}}
+
+
+def _people(cid: str, body: dict) -> list[str]:
+    ids = list(dict.fromkeys(str(x) for x in plain(validate(PeopleIn, body))['employeeIds']))
+    found = set(str(x) for x in Employee.objects.for_company(cid).filter(pk__in=ids).values_list('pk', flat=True))
+    if len(found) != len(ids):
+        raise NotFoundError('an employee was not found in this company')
+    return ids
+
+
+def remind(user: AuthUser, body: dict) -> dict:
+    """POST /people/onboarding/remind {employeeIds} (HR): a reminder to each chosen person whose onboarding is
+    pending, listing what they still have to give (people/reminders.py: in the app only, once in 20 hours)."""
+    _require_hr(user)
+    cid = company_id_of(user)
+    ids = _people(cid, body)
+    rows = {str(r.employee_id): r for r in EmployeeOnboarding.objects.for_company(cid)
+            .filter(employee_id__in=ids, status=Status.PENDING)}
+    items = _items(cid, list(rows), rows) if rows else {}
+    # Pending with nothing missing: everything is filled in and only the review is left.
+    gaps = {eid: [i['label'] for i in items[eid] if i['state'] == MISSING] or ['Review and submit'] for eid in rows}
+    return reminders.send(
+        user, cid, ids, gaps, kind='onboarding', template=REMINDER, title='Please finish your onboarding',
+        body=lambda missing: ('HR asks you to finish your onboarding: '
+                              + ('review and submit it.' if missing == ['Review and submit'] else f"add {', '.join(missing)}.")),
+        link='/onboarding', audit_table='employee_onboarding', audit_rows={eid: str(r.pk) for eid, r in rows.items()})
+
+
+def ask(user: AuthUser, body: dict) -> dict:
+    """POST /people/onboarding/ask {employeeIds} (HR): ask these people to complete what is missing, at their next
+    sign-in; a finished or excused onboarding opens again. People with nothing missing are not asked; someone without
+    an account yet is asked when they get one."""
+    _require_hr(user)
+    cid = company_id_of(user)
+    if not policy(cid)['enabled']:
+        raise BadRequestError('Self-onboarding is switched off. Turn it on in the onboarding settings first.')
+    ids = _people(cid, body)
+    with transaction.atomic():
+        rows = {str(r.employee_id): r for r in EmployeeOnboarding.objects.for_company(cid)
+                .select_for_update().filter(employee_id__in=ids)}
+        already = [e for e in ids if e in rows and rows[e].status in OPEN_STATUSES]
+        rest = [e for e in ids if e not in already]
+        opened = _open(cid, rest, user.id, rows, _items(cid, rest, rows)) if rest else []
+    linked = set(str(x) for x in _linked(cid).filter(pk__in=opened).values_list('pk', flat=True))
+    return {'asked': len(opened), 'alreadyOpen': len(already), 'complete': len(rest) - len(opened),
+            'noAccount': len([e for e in opened if e not in linked])}
+
+
+def waive(user: AuthUser, employee_id: str, body: dict) -> dict:
+    """POST /people/onboarding/<employee>/waive {item?, reason} (HR): excuse one required item, or the whole
+    onboarding (which opens the employee's gate and drops their unsent answers), with a reason; audited."""
+    _require_hr(user)
+    cid = company_id_of(user)
+    employee_id = parse_uuid(employee_id)
+    b = plain(validate(WaiveIn, body))
+    reason = b['reason'].strip()
+    if not reason:
+        raise BadRequestError('Give a reason.')
+    with transaction.atomic():
+        row = _row(cid, employee_id, lock=True)
+        if row is None:
+            raise NotFoundError('this employee has no onboarding')
+        if row.status not in OPEN_STATUSES:
+            raise ConflictError(f'This onboarding is already {row.status}.')
+        scoped = EmployeeOnboarding.objects.for_company(cid).filter(pk=row.pk)
+        if b.get('item'):
+            items = {i['key']: i for i in _items(cid, [employee_id], {str(employee_id): row})[str(employee_id)]}
+            if b['item'] not in items:
+                raise BadRequestError('That item is not required of this employee.')
+            note = {'reason': reason, 'by': str(user.id), 'at': datetime.now(timezone.utc).isoformat()}
+            scoped.update(waived={**(row.waived or {}), b['item']: note}, updated_at=Now())
+            audit('waive_item', 'employee_onboarding', actor_id=user.id, row_id=str(row.pk),
+                  after={'employeeId': str(employee_id), 'item': b['item'], 'label': items[b['item']]['label'], 'reason': reason})
+            row = _row(cid, employee_id)
+            left = [i for i in _items(cid, [employee_id], {str(employee_id): row})[str(employee_id)] if i['state'] == MISSING]
+            if row.status == Status.PENDING and not left and not row.draft_enc:
+                _finish(row, Status.COMPLETE, user.id)    # nothing left to give or to send
+        else:
+            scoped.update(status=Status.WAIVED, waived_by_id=user.id, waived_at=Now(), waive_reason=reason,
+                          draft_enc=None, updated_at=Now())
+            audit('waive', 'employee_onboarding', actor_id=user.id, row_id=str(row.pk),
+                  before={'status': row.status}, after={'employeeId': str(employee_id), 'status': Status.WAIVED, 'reason': reason})
+    return {'status': _row(cid, employee_id).status}

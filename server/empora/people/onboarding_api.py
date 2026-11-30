@@ -43,3 +43,27 @@ class OnboardingPolicyView(ApiView):
     @extend_schema(operation_id='people_onboarding_policy_put', request=dict, responses=dict)
     def put(self, request):
         return Response(svc.put_policy(request.user, request.data))
+
+
+class OnboardingListView(ApiView):
+    @extend_schema(operation_id='people_onboarding_list', responses=dict)
+    def get(self, request):
+        return Response(svc.hr_list(request.user, request.query_params.dict()))
+
+
+class OnboardingRemindView(ApiView):
+    @extend_schema(operation_id='people_onboarding_remind', request=dict, responses=dict)
+    def post(self, request):
+        return Response(svc.remind(request.user, request.data))
+
+
+class OnboardingAskView(ApiView):
+    @extend_schema(operation_id='people_onboarding_ask', request=dict, responses=dict)
+    def post(self, request):
+        return Response(svc.ask(request.user, request.data))
+
+
+class OnboardingWaiveView(ApiView):
+    @extend_schema(operation_id='people_onboarding_waive', request=dict, responses=dict)
+    def post(self, request, employee_id):
+        return Response(svc.waive(request.user, employee_id, request.data))

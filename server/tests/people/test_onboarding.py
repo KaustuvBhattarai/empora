@@ -6,7 +6,7 @@ import json
 import pytest
 
 from empora.core import auth, users
-from empora.core.errors import BadRequestError, ConflictError, ValidationError
+from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError, ValidationError
 from empora.db.models import EmployeeOnboarding
 from empora.files.store import ParsedFile, save_file
 from empora.people import onboarding as ob
@@ -312,3 +312,128 @@ def test_the_audit_trail(world, joiner):
     actions = [r['action'] for r in rows("SELECT action FROM audit_log WHERE table_name = 'employee_onboarding' ORDER BY id")]
     assert actions == ['start', 'submit']
     assert json.dumps(actions)
+
+
+# ---------------------------------------------------------------- HR: the list, reminders, asking, excusing
+
+def test_hr_sees_who_is_onboarding_and_what_is_missing(world, joiner):
+    w = world
+    got = ob.hr_list(w.hr, {})
+    assert got['counts']['pending'] == 1 and got['policy'] == {'enabled': True, 'applyTo': 'new'}
+    [row] = got['rows']
+    assert (row['employeeId'], row['name'], row['status'], row['waitingDays'], row['hasAccount']) == (
+        joiner['emp'], 'Nabin Thapa', 'pending', 0, True)
+    assert {'Date of birth', 'PAN', 'Citizenship certificate', 'Passport-size photo'} <= set(row['missing'])
+    assert row['lastRemindedAt'] is None and row['waitingForHr'] == []
+    # Submitted: it waits for HR now, and what waits is listed.
+    fill_everything(w, joiner['user'])
+    ob.submit(joiner['user'])
+    [row] = ob.hr_list(w.hr, {})['rows']
+    assert row['status'] == 'submitted' and row['missing'] == [] and 'Citizenship certificate' in row['waitingForHr']
+    assert ob.hr_list(w.hr, {'show': 'complete'})['rows'] == []
+    assert Api(w.hr).get('/people/onboarding?show=all').status_code == 200
+    with pytest.raises(ForbiddenError):
+        ob.hr_list(w.sita, {})
+
+
+def test_reminders_say_what_is_missing_once_in_20_hours(world, joiner):
+    w = world
+    before = one('SELECT count(*)::int AS n FROM notification_outbox')['n']
+    r = ob.remind(w.hr, {'employeeIds': [joiner['emp'], w.sita_id]})
+    assert (r['reminded'], r['complete'], r['skipped']) == (1, 1, 1)      # Sita is not onboarding
+    sent = one("SELECT channel, body, payload FROM notification_outbox WHERE template = 'onboarding.reminder'")
+    assert sent['channel'] == 'in_app' and sent['payload']['link'] == '/onboarding'
+    assert 'Date of birth' in sent['body'] and 'Date of birth' in sent['payload']['missing']
+    assert one('SELECT count(*)::int AS n FROM notification_outbox')['n'] == before + 1     # no mail, SMS or push queued
+    assert one("SELECT count(*)::int AS n FROM audit_log WHERE action = 'remind' AND table_name = 'employee_onboarding'")['n'] == 1
+    assert ob.hr_list(w.hr, {})['rows'][0]['lastRemindedAt'] is not None
+    # Again within 20 hours: skipped.
+    assert ob.remind(w.hr, {'employeeIds': [joiner['emp']]})['recent'] == 1
+    with pytest.raises(NotFoundError):
+        ob.remind(w.hr, {'employeeIds': [str(w.company.id)]})
+
+
+def test_a_record_reminder_counts_towards_the_20_hours(world, joiner):
+    from empora.reports.people import remind as remind_records
+    assert remind_records(world.hr, {'employeeIds': [joiner['emp']], 'kind': 'records'})['reminded'] == 1
+    assert ob.remind(world.hr, {'employeeIds': [joiner['emp']]})['recent'] == 1
+
+
+def test_everything_filled_in_but_not_sent_is_reminded_to_submit(world, joiner):
+    w, u = world, joiner['user']
+    ob.put_policy(w.hr, {'requiredFields': ['dob'], 'photoRequired': False, 'requiredDocumentCategoryIds': []})
+    ob.save_step(u, 'personal', {'dob': '1998-05-01'})
+    assert ob.remind(w.hr, {'employeeIds': [joiner['emp']]})['reminded'] == 1
+    assert 'review and submit' in one("SELECT body FROM notification_outbox WHERE template = 'onboarding.reminder'")['body']
+
+
+def test_hr_asks_people_to_complete_their_details(world, joiner):
+    w = world
+    sita = w.sita_id
+    r = ob.ask(w.hr, {'employeeIds': [sita, joiner['emp']]})
+    assert (r['asked'], r['alreadyOpen']) == (1, 1)
+    assert auth.resolve_session(auth.login(w.sita.email, PW).token).must_complete_onboarding
+    assert one("SELECT count(*)::int AS n FROM audit_log WHERE action = 'start' AND actor_id = %s", [w.hr.id])['n'] == 1
+    # A finished onboarding opens again when HR asks.
+    execute("UPDATE employee_onboarding SET status = 'complete' WHERE employee_id = %s", [sita])
+    assert ob.ask(w.hr, {'employeeIds': [sita]})['asked'] == 1
+    # Nothing missing: nobody is asked.
+    execute("UPDATE employee_onboarding SET status = 'complete' WHERE employee_id = %s", [sita])
+    ob.put_policy(w.hr, {'requiredFields': [], 'photoRequired': False, 'requiredDocumentCategoryIds': []})
+    assert ob.ask(w.hr, {'employeeIds': [sita]}) == {'asked': 0, 'alreadyOpen': 0, 'complete': 1, 'noAccount': 0}
+    ob.put_policy(w.hr, {'enabled': False})
+    with pytest.raises(BadRequestError):
+        ob.ask(w.hr, {'employeeIds': [sita]})
+    with pytest.raises(ForbiddenError):
+        ob.ask(w.sita, {'employeeIds': [sita]})
+
+
+def test_hr_waives_an_item_with_a_reason(world, joiner):
+    w, u = world, joiner['user']
+    with pytest.raises(ValidationError):
+        ob.waive(w.hr, joiner['emp'], {'item': 'pan'})
+    with pytest.raises(BadRequestError):
+        ob.waive(w.hr, joiner['emp'], {'item': 'passport', 'reason': 'Not asked of this person'})
+    ob.waive(w.hr, joiner['emp'], {'item': 'pan', 'reason': 'Applying for a PAN; will add it later'})
+    assert items(u)['pan'] == 'waived'
+    [row] = ob.hr_list(w.hr, {})['rows']
+    pan = next(i for i in row['items'] if i['key'] == 'pan')
+    assert pan['waived']['reason'] == 'Applying for a PAN; will add it later' and 'PAN' not in row['missing']
+    audit = one("SELECT actor_id, after FROM audit_log WHERE action = 'waive_item'")
+    assert str(audit['actor_id']) == str(w.hr.id) and audit['after']['reason'].startswith('Applying')
+    with pytest.raises(ForbiddenError):
+        ob.waive(u, joiner['emp'], {'item': 'dob', 'reason': 'Mine'})
+
+
+def test_waiving_the_last_missing_item_completes_it(world, joiner):
+    ob.put_policy(world.hr, {'requiredFields': ['dob'], 'photoRequired': False, 'requiredDocumentCategoryIds': []})
+    assert ob.waive(world.hr, joiner['emp'], {'item': 'dob', 'reason': 'Records lost; HR will add it'}) == {'status': 'complete'}
+    assert not auth.resolve_session(auth.login('nabin@test.local', PW).token).must_complete_onboarding
+
+
+def test_hr_waives_the_whole_onboarding(world, joiner):
+    w, u = world, joiner['user']
+    ob.save_step(u, 'personal', {'dob': '1998-05-01'})
+    assert ob.waive(w.hr, joiner['emp'], {'reason': 'Short contract; HR keeps the papers'}) == {'status': 'waived'}
+    row = one('SELECT status, waive_reason, waived_by, draft_enc FROM employee_onboarding WHERE employee_id = %s', [joiner['emp']])
+    assert (row['status'], row['waive_reason'], str(row['waived_by']), row['draft_enc']) == (
+        'waived', 'Short contract; HR keeps the papers', str(w.hr.id), None)
+    assert not auth.resolve_session(auth.login('nabin@test.local', PW).token).must_complete_onboarding
+    assert one("SELECT after FROM audit_log WHERE action = 'waive'")['after']['reason'] == 'Short contract; HR keeps the papers'
+    with pytest.raises(ConflictError):
+        ob.waive(w.hr, joiner['emp'], {'reason': 'Again'})
+    # Excused people stay excused when HR switches to everyone; asking them opens it again.
+    ob.put_policy(w.hr, {'applyTo': 'everyone'})
+    assert one('SELECT status FROM employee_onboarding WHERE employee_id = %s', [joiner['emp']])['status'] == 'waived'
+    assert ob.ask(w.hr, {'employeeIds': [joiner['emp']]})['asked'] == 1
+    assert one('SELECT status FROM employee_onboarding WHERE employee_id = %s', [joiner['emp']])['status'] == 'pending'
+
+
+def test_the_hr_endpoints(world, joiner):
+    api = Api(world.hr)
+    assert api.post('/people/onboarding/remind', {'employeeIds': [joiner['emp']]}).json()['reminded'] == 1
+    assert api.post('/people/onboarding/ask', {'employeeIds': [joiner['emp']]}).json()['alreadyOpen'] == 1
+    r = api.post(f"/people/onboarding/{joiner['emp']}/waive", {'item': 'dob', 'reason': 'HR has it on paper'})
+    assert r.status_code == 200 and r.json() == {'status': 'pending'}
+    assert api.post('/people/onboarding/not-an-id/waive', {'reason': 'x'}).status_code == 400
+    assert Api(joiner['user']).get('/people/onboarding').status_code == 403

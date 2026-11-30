@@ -8,16 +8,14 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from django.db.models import BooleanField, Case, Count, DurationField, Exists, ExpressionWrapper, F, Func, IntegerField
-from django.db import transaction
 from django.db.models import OuterRef, Q, Subquery, TextField, Value, When
 from django.db.models.fields.json import KT
-from django.db.models.functions import Cast, Coalesce, Now, Replace
+from django.db.models.functions import Cast, Coalesce, Replace
 from django.db.models.lookups import LessThan
 from rest_framework import serializers
 
 from engines.bs_calendar import BS_MONTH_NAMES_EN, BsDate, ad_to_bs, bs_to_ad, days_in_bs_month
 
-from empora.core.audit import audit
 from empora.core.auth import AuthUser, company_id_of, has_role
 from empora.core.bsdate import bs_month_day
 from empora.core.clock import npt_today
@@ -26,10 +24,10 @@ from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError
 from empora.core.validation import IsoDateField, plain, validate
 from empora.db.models import (
     DocumentCategory, Employee, EmployeeAssignment, EmployeeDocument, EmployeeEducation, EmployeeEmergencyContact,
-    EmployeeExit, EmployeeFamily, NotificationOutbox, OrgUnit, WorkerCategory,
+    EmployeeExit, EmployeeFamily, OrgUnit, WorkerCategory,
 )
-from empora.notifications.service import notify, user_id_for_employee
 from empora.people import completeness as record_checks
+from empora.people import reminders
 
 from .csv import Table, to_fixed, cols
 
@@ -599,7 +597,6 @@ def _document_checklist(people, company_id: str, today: date, query: dict) -> Ta
 
 
 REMIND_TEMPLATES = {'records': 'reports.records.reminder', 'documents': 'reports.documents.reminder'}
-REMIND_EVERY = timedelta(hours=20)
 
 
 class RemindIn(serializers.Serializer):
@@ -611,8 +608,8 @@ class RemindIn(serializers.Serializer):
 
 
 def remind(user: AuthUser, body: dict) -> dict:
-    """POST /reports/people/remind (HR): tell each chosen person what is missing from their record or documents, in the
-    app only (never by mail), at most once per person in 20 hours, with an audit row each."""
+    """POST /reports/people/remind (HR): tell each chosen person what is missing from their record or documents
+    (people/reminders.py: in the app only, at most once per person in 20 hours, with an audit row each)."""
     if not has_role(user, 'hr'):
         raise ForbiddenError('this report is for HR only')
     b = plain(validate(RemindIn, body))
@@ -635,28 +632,10 @@ def remind(user: AuthUser, body: dict) -> dict:
         states = _document_states(cid, people.values('pk'), cats, today)
         for eid in people.values_list('pk', flat=True):
             gaps[str(eid)] = [c['name'] for c in cats if states.get((str(eid), str(c['id'])), MISSING) in (MISSING, EXPIRED)]
-    counts = {'reminded': 0, 'recent': 0, 'complete': 0, 'noAccount': 0}
-    with transaction.atomic():
-        list(people.select_for_update().values_list('pk', flat=True))   # one reminder run per person at a time
-        recent = set(str(e) for e in NotificationOutbox.objects.for_company(cid)
-                     .filter(employee_id__in=ids, template__in=REMIND_TEMPLATES.values(),
-                             created_at__gte=Now() - REMIND_EVERY).values_list('employee_id', flat=True))
-        for eid in ids:
-            missing = gaps.get(eid)
-            uid = user_id_for_employee(eid) if missing else None
-            if eid in recent:
-                counts['recent'] += 1
-            elif not missing:
-                counts['complete'] += 1
-            elif not uid:
-                counts['noAccount'] += 1
-            else:
-                what = 'record' if b['kind'] == 'records' else 'documents'
-                notify(company_id=cid, user_id=uid, employee_id=eid, template=REMIND_TEMPLATES[b['kind']],
-                       title=f'Please complete your {what}', body=f"HR asks you to add: {', '.join(missing)}. Open My profile to add them.",
-                       payload={'link': '/me/profile/documents' if b['kind'] == 'documents' else '/me/profile', 'missing': missing})
-                audit('remind', 'employee_record' if b['kind'] == 'records' else 'employee_document', actor_id=user.id,
-                      row_id=eid, after={'kind': b['kind'], 'missing': missing})
-                counts['reminded'] += 1
-    return {**counts, 'skipped': len(ids) - counts['reminded']}
+    records = b['kind'] == 'records'
+    return reminders.send(user, cid, ids, gaps, kind=b['kind'], template=REMIND_TEMPLATES[b['kind']],
+                          title=f"Please complete your {'record' if records else 'documents'}",
+                          body=lambda missing: f"HR asks you to add: {', '.join(missing)}. Open My profile to add them.",
+                          link='/me/profile' if records else '/me/profile/documents',
+                          audit_table='employee_record' if records else 'employee_document')
 
