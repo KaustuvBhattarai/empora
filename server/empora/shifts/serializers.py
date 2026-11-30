@@ -171,11 +171,24 @@ class HolidayIn(serializers.Serializer):
     observances = serializers.ListField(child=serializers.RegexField(OBSERVANCE), max_length=10, default=list)
     note = serializers.CharField(max_length=500, required=False, allow_null=True, allow_blank=True)
     applicability = ApplicabilityIn(many=True, required=False, max_length=200)
+    # LV-7: who gets it ("a holiday group"; empty = everyone) and the last day of a festival entered once (localDate..to).
+    groupId = serializers.UUIDField(required=False, allow_null=True)
+    to = IsoDateField(required=False, allow_null=True)
 
 
 class HolidayCancelIn(serializers.Serializer):
-    """DELETE /shifts/holidays/<id>: cancel (the row is kept), optionally saying why."""
+    """DELETE /shifts/holidays/<id>: cancel (the row is kept), optionally saying why. `wholeSeries` cancels every day
+    of the festival it belongs to."""
     reason = serializers.CharField(max_length=300, required=False, allow_null=True, allow_blank=True)
+    wholeSeries = StrictBooleanField(required=False, default=False)
+
+
+class HolidayGroupIn(serializers.Serializer):
+    """POST and PATCH /shifts/holiday-groups: a name, a note, and the branches and employees in the group."""
+    name = serializers.CharField(max_length=80, trim_whitespace=True)
+    note = serializers.CharField(max_length=300, required=False, allow_null=True, allow_blank=True)
+    branchIds = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=200)
+    employeeIds = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=500)
 
 
 class HolidayQueryIn(_KeywordFields):

@@ -73,7 +73,7 @@ def _key(employee_id, type_id, end: date) -> str:
 
 
 def _types(company_id: str) -> list[dict]:
-    return list(LeaveType.objects.for_company(company_id).filter(event_days__isnull=True).exclude(code=SUBSTITUTE)
+    return list(LeaveType.objects.for_company(company_id).filter(active=True, event_days__isnull=True).exclude(code=SUBSTITUTE)
                 .order_by('sort_order', 'code')
                 .values('id', 'code', 'name_en', 'gender_scope', 'carry_forward', 'max_balance', 'expiry_days', 'encashable'))
 

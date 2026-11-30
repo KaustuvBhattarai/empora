@@ -22,7 +22,7 @@ from engines.bs_calendar import ad_to_bs, fiscal_year_of
 
 from empora.attendance.repo import resolve_shift
 from empora.attendance.service import date_range
-from empora.attendance.weekly_off import weekly_offs
+from empora.attendance.weekly_off import weekly_offs, with_history
 from empora.core.errors import BadRequestError, ConflictError, NotFoundError
 from empora.db.models import AttendanceDay, Employee, LeaveLedger, LeaveRequest, LeaveType, Roster
 from empora.shifts.holiday_rules import holiday_dates
@@ -114,9 +114,11 @@ def _type(r: dict | None) -> dict | None:
     if r is None:
         return None
     t = dict(r)
-    for k in ('id', 'company_id', 'club_with_id'):
+    for k in ('id', 'company_id', 'club_with_id', 'disabled_by_id'):
         if t.get(k) is not None:
             t[k] = str(t[k])
+    if t.get('applies_to_categories') is not None:
+        t['applies_to_categories'] = [str(c) for c in t['applies_to_categories']]
     return t
 
 
@@ -141,9 +143,10 @@ def get_employee_lite(employee_id: str, company_id: str | None = None) -> dict |
                                          'exit_date', 'status').first()
     if not r:
         return None
-    return {'id': str(r['id']), 'company_id': str(r['company_id']), 'gender': r['gender'],
-            'weekly_off_days': list(r['weekly_off_days'] or []), 'join_date': iso(r['join_date']),
-            'probation_end': iso(r['probation_end']), 'exit_date': iso(r['exit_date']), 'status': r['status']}
+    emp = {'id': str(r['id']), 'company_id': str(r['company_id']), 'gender': r['gender'],
+           'weekly_off_days': list(r['weekly_off_days'] or []), 'join_date': iso(r['join_date']),
+           'probation_end': iso(r['probation_end']), 'exit_date': iso(r['exit_date']), 'status': r['status']}
+    return with_history([emp])[0]
 
 
 def latest_days():
@@ -481,7 +484,7 @@ def balances(emp: dict, as_of_ad: str) -> list[dict]:
     """Balance explanation per plan §13.5: Opening (1 Shrawan) + accruals - taken - lapsed + carried forward."""
     fy = fiscal_year_of(ad_to_bs(as_of_ad))
     fy_start = day(fy.start_ad)
-    types = type_rows(LeaveType.objects.for_company(emp['company_id'])
+    types = type_rows(LeaveType.objects.for_company(emp['company_id']).filter(active=True)
                       .filter(Q(gender_scope=LeaveType.GenderScope.ALL) | Q(gender_scope=emp['gender']))
                       .order_by('sort_order', 'code'))
     # Ledger totals per type, reason and side of the fiscal-year start (summed as numbers like the TS code).

@@ -52,11 +52,20 @@ class TypesView(LeaveApiView):
 
     @extend_schema(responses=dict)
     def get(self, request):
-        return Response({'types': services.list_types(request.user)})
+        return Response({'types': services.list_types(request.user, request.query_params.get('include'))})
 
     @extend_schema(request=TypeIn, responses={201: dict})
     def post(self, request):
         return Response({'id': services.create_type(request.user, request.data)}, status=status.HTTP_201_CREATED)
+
+
+class EligibleTypesView(LeaveApiView):
+    """GET /leave/eligible-types?employeeId=&on=: the leave types the person can be given (apply and assign forms)."""
+
+    @extend_schema(responses=dict)
+    def get(self, request):
+        q = request.query_params
+        return Response({'types': services.eligible_types(request.user, q.get('employeeId'), q.get('on'))})
 
 
 class TypeView(LeaveApiView):

@@ -47,7 +47,7 @@ from empora.db.models import (AdditionalResponsibility, AdvanceRequest, Allowanc
                               PayslipLine, PerfFeedback,
                               PerfGoal, PerfOneOnOne, PerfOneOnOneItem, PerfReview, PolicyAck, PolicyNudge,
                               ProbationReview, ProfileChangeRequest, PunchPhoto, PunchQuarantine, RegisteredDevice,
-                              Roster, SalaryAssignment, SalaryAssignmentHistory, SalaryAssignmentLine, Session, ShiftAssignment, ShiftSwap,
+                              EmployeeWeeklyOff, HolidayGroupMember, Roster, SalaryAssignment, SalaryAssignmentHistory, SalaryAssignmentLine, Session, ShiftAssignment, ShiftSwap,
                               SignInPin, Suggestion,
                               SurveyResponse, TaxDeclaration, TaxDeclarationRequest, TimeEntry, Timesheet,
                               TimeProjectMember, TravelRequest, TravelSettlement, WorkBreak, WorkflowInstance)
@@ -137,6 +137,9 @@ SECTIONS: tuple[Section, ...] = (
     # Time and attendance
     S('shiftAssignments', ShiftAssignment, 'employee'),
     S('roster', Roster, 'employee'),
+    # The person's own weekly off by date (LV-15) and the holiday groups that name them (LV-7).
+    S('weeklyOffRules', EmployeeWeeklyOff, 'employee', fields=('effective_from', 'days', 'note')),
+    S('holidayGroups', HolidayGroupMember, 'employee', fields=('group__name',)),
     # The optional holidays the employee takes (or took: withdrawn ones are kept), with the holiday's name and date.
     S('optionalHolidays', HolidayElection, 'employee',
       fields=('id', 'holiday_id', 'holiday__name_en', 'holiday__local_date', 'observance', 'created_at', 'withdrawn_at')),

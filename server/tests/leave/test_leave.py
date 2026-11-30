@@ -115,10 +115,10 @@ def test_requests_and_approvals(world):
     first = day['off'][0]
     assert (first['employeeId'], first['type'], first['status']) == (world.demo['sita'], 'LWP', 'pending')
 
-    # statutory entitlement fields are locked
-    r = hr.patch(f"{L}/types/{t('HOME')}", {'maxBalance': 200})
+    # statutory entitlement fields cannot go below the statute (LV-4: a floor instead of a lock)
+    r = hr.patch(f"{L}/types/{t('HOME')}", {'maxBalance': 60})
     assert r.status_code == 400
-    assert r.json()['error'] == 'statutory leave entitlement fields are locked: maxBalance (Labour Act 2074 Ch. 9)'
+    assert 'Labour Act 2074 Ch. 9' in r.json()['error'] and 'maxBalance' in r.json()['error']
     assert hr.patch(f"{L}/types/{t('HOME')}", {'nameNe': 'घर बिदा'}).status_code == 200
 
 

@@ -65,8 +65,10 @@ def test_maternity_care_and_mourning_for_men_capped_per_event(fx):
     assert preview['available'] == 0 and preview['balanceAfter'] == -2
 
 
-def test_statutory_event_entitlements_cannot_be_edited(fx):
-    assert fx.hr.patch(f"{L}/types/{fx.t('MATERNITY')}", {'eventDays': 90}).status_code == 400
+def test_statutory_event_entitlements_cannot_be_cut(fx):
+    # LV-4: no longer locked, but never below the statute (60 paid days); more is accepted.
+    assert fx.hr.patch(f"{L}/types/{fx.t('MATERNITY')}", {'eventDays': 50}).status_code == 400
+    assert fx.hr.patch(f"{L}/types/{fx.t('MATERNITY')}", {'eventDays': 90}).status_code == 200
 
 
 # ---------------------------------------------------------------- annual allocation catch-up

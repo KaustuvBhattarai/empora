@@ -206,7 +206,7 @@ def test_holidays_filter_by_range_and_hr_edits_them(team, demo):
     assert set(row) == {'id', 'branch_id', 'local_date', 'bs_date', 'name_en', 'name_ne', 'gender_scope', 'optional', 'kind',
                         'source', 'source_ref', 'source_url', 'source_date', 'date_rule', 'status', 'counts_toward_sec41',
                         'observances', 'catalog_key', 'note', 'cancel_reason', 'cancelled_at', 'calendar_status',
-                        'applicability'}
+                        'applicability', 'series_id', 'series_days', 'group'}
     assert sita('get', '/holidays', **{'from': '2027-01-01', 'to': '2027-01-02'}).json()['holidays'] == []
 
     assert sita('patch', f'/holidays/{hid}', {'nameEn': 'x'}).status_code == 403

@@ -128,6 +128,16 @@ class TypeIn(serializers.Serializer):
     compMonthlyCap = _nullish(NumberField, min_value=0, max_value=9999)
     compMaxPerRequest = _nullish(NumberField, min_value=0, max_value=9999)
     compWithoutAttendance = BoolField(required=False)
+    # Setup and request rules as Rigo's Leave Types and Rules form has them (LV-4, LV-8).
+    shortName = _nullish(serializers.CharField, max_length=4, trim_whitespace=True, allow_blank=True)
+    active = BoolField(required=False)
+    maxDaysAhead = _nullish(NumberField, integer=True, min_value=0, max_value=3650)
+    maxDaysBack = _nullish(NumberField, integer=True, min_value=0, max_value=3650)
+    minDays = NumberField(min_value=0, max_value=365, required=False)
+    reasonRequired = BoolField(required=False)
+    employeesCanRequest = BoolField(required=False)
+    allowOnHolidays = BoolField(required=False)
+    appliesToCategories = serializers.ListField(child=serializers.UUIDField(), max_length=50, required=False)
 
 
 class OrderIn(serializers.Serializer):

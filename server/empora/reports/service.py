@@ -261,7 +261,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
         people = list(Employee.objects.for_company(cid).filter(status=Employee.Status.ACTIVE)
                       .filter(placed_in(cid, q, ref='pk', on=today)).order_by('emp_code')
                       .values('id', 'emp_code', 'name_en'))
-        types = list(LeaveType.objects.for_company(cid).exclude(accrual_basis=LeaveType.AccrualBasis.NONE)
+        types = list(LeaveType.objects.for_company(cid).filter(active=True).exclude(accrual_basis=LeaveType.AccrualBasis.NONE)
                      .order_by('sort_order', 'code').values('id', 'code', *CAP_FIELDS))
         balance = {(r['employee_id'], r['leave_type_id']): r['n'] for r in LeaveLedger.objects.for_company(cid)
                    .values('employee_id', 'leave_type_id').annotate(n=Sum('delta_days'))}

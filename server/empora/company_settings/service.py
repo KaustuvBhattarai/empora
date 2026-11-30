@@ -149,6 +149,8 @@ def preview_attendance(user: AuthUser, body: dict) -> dict:
         people = people.filter(pk__in=ids)
     emps = list(people.order_by('emp_code').values('id', 'gender', 'ot_eligible', 'weekly_off_days', 'company_id',
                                                    'join_date', 'exit_date')[:200])
+    from empora.attendance.weekly_off import with_history
+    emps = with_history(emps)
     counts = {'late': 0, 'halfDay': 0, 'absent': 0, 'otDetected': 0, 'otMinutes': 0}
     affected: dict[str, int] = {}
     inputs = repo.load_range_inputs(cid, emps, dates) if emps else {}

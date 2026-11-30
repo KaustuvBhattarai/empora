@@ -135,6 +135,9 @@ FULL: frozenset[str] = frozenset({
     # (CH-14, EV-25), which HR removes when entered by mistake, as in Rigo.
     'leave_adjustment_request', 'employee_facility', 'employee_vehicle',
 }) | frozenset({
+    # Holiday groups and their members (LV-7), and weekly off history by date (LV-15): HR changes and removes them.
+    'holiday_group', 'holiday_group_member', 'company_weekly_off', 'employee_weekly_off',
+}) | frozenset({
     # Organization resources (EV-27): categories, access groups and acknowledgement templates, removable once no
     # resource uses them.
     'resource_category', 'resource_access_group', 'resource_ack_template',
