@@ -161,7 +161,7 @@ def test_own_declaration_is_a_request_and_drafts_are_not_kept(s):
 def test_payroll_seeder_is_idempotent(demo):
     again = seed_payroll_defaults(demo['company_id'])
     assert again == {'rules': 0, 'components': 0, 'structures': 0}
-    assert one("SELECT count(*)::int AS n FROM salary_component WHERE company_id = %s AND statutory", [demo['company_id']])['n'] == 6
+    assert one("SELECT count(*)::int AS n FROM salary_component WHERE company_id = %s AND statutory", [demo['company_id']])['n'] == 7   # with SST (PR-2)
 
 
 def test_compliance_functions_refuse_people_outside_payroll(s):

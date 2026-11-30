@@ -8,6 +8,7 @@ import {
   Select,
   SimpleGrid,
   Stack,
+  SegmentedControl,
   Switch,
   Tabs,
   Text,
@@ -28,6 +29,23 @@ const TYPES = [
   { value: 'statistical', label: 'Statistical (not paid)' },
 ];
 const typeLabel = (t) => TYPES.find((x) => x.value === t)?.label ?? t;
+// Rigo's Treatment and Tax Payment columns, in words: a taxable earning is Regular or One time, and may recover its tax
+// in the month it is paid.
+// Which proration a head has (PS-2): days employed, unpaid leave, or both (the days paid).
+const prorationLabel = (c) =>
+  c.depends_on_payment_days && c.prorate_service ? 'Prorated' : c.prorate_service ? 'Prorated for days employed' : 'Unpaid leave deducted';
+// Heads a formula refers to that are prorated already (a formula sees their prorated amount).
+const proratedRefs = (formula, comps, code) => {
+  const byCode = new Map(comps.map((c) => [c.code, c]));
+  const refs = [...new Set(String(formula ?? '').match(/[A-Z][A-Z0-9_]*/g) ?? [])];
+  return refs.filter((r) => r !== code && (byCode.get(r)?.depends_on_payment_days || byCode.get(r)?.prorate_service));
+};
+const taxLabel = (c) =>
+  c.type !== 'earning'
+    ? '—'
+    : !c.taxable
+      ? 'Not taxable'
+      : `${c.tax_treatment === 'one_time' ? 'One time' : 'Regular'}${c.tax_on_payment ? ', on payment' : ''}`;
 
 export default function StructuresPage() {
   const comps = useQuery(() => payApi.components(), []);
@@ -41,12 +59,16 @@ export default function StructuresPage() {
     setBusy(true);
     try {
       const { isNew, statutory: _s, ...b } = edit;
-      if (isNew) await payApi.createComponent(b);
+      // Only a taxable earning has a tax timing; a new head of another kind is sent with the defaults.
+      if (isNew && !(b.type === 'earning' && b.taxable)) Object.assign(b, { taxTreatment: 'regular', taxOnPayment: false });
+      let r;
+      if (isNew) r = await payApi.createComponent(b);
       else {
         const { code, ...rest } = b;
-        await payApi.updateComponent(code, rest);
+        r = await payApi.updateComponent(code, rest);
       }
-      toast.ok('Component saved.');
+      if (r?.warnings?.length) toast.info(r.warnings.join(' '), 'Saved, but prorated twice');
+      else toast.ok('Component saved.');
       setEdit(null);
       await comps.reload();
     } catch (e) {
@@ -55,6 +77,10 @@ export default function StructuresPage() {
       setBusy(false);
     }
   };
+  const twice =
+    edit && edit.formula && (edit.dependsOnPaymentDays || edit.prorateService)
+      ? proratedRefs(edit.formula, comps.data?.components ?? [], edit.code)
+      : [];
   const saveStructure = async () => {
     if (!newS) return;
     setBusy(true);
@@ -124,10 +150,13 @@ export default function StructuresPage() {
                     formula: '',
                     condition: '',
                     dependsOnPaymentDays: false,
+                    prorateService: true,
                     taxable: true,
                     rounding: 'paisa',
                     sortOrder: 100,
                     active: true,
+                    taxTreatment: 'regular',
+                    taxOnPayment: false,
                   })
                 }
               >
@@ -154,10 +183,13 @@ export default function StructuresPage() {
                 formula: c.formula ?? '',
                 condition: c.condition ?? '',
                 dependsOnPaymentDays: c.depends_on_payment_days,
+                prorateService: c.prorate_service,
                 taxable: c.taxable,
                 rounding: c.rounding,
                 sortOrder: c.sort_order,
                 active: c.active,
+                taxTreatment: c.tax_treatment,
+                taxOnPayment: c.tax_on_payment,
               })
             }
             columns={[
@@ -184,6 +216,7 @@ export default function StructuresPage() {
                 ),
               },
               { key: 'type', header: 'Type', render: (c) => typeLabel(c.type) },
+              { key: 'tax', header: 'Tax', render: (c) => taxLabel(c) },
               {
                 key: 'formula',
                 header: 'Formula',
@@ -208,9 +241,9 @@ export default function StructuresPage() {
                         Taxable
                       </Badge>
                     ) : null}
-                    {c.depends_on_payment_days ? (
+                    {c.depends_on_payment_days || c.prorate_service ? (
                       <Badge size="sm" variant="light" color="gray">
-                        Prorated
+                        {prorationLabel(c)}
                       </Badge>
                     ) : null}
                   </Group>
@@ -373,6 +406,12 @@ export default function StructuresPage() {
               disabled={!!edit.statutory}
               ff="monospace"
             />
+            {twice.length ? (
+              <Text size="sm" c="dimmed" className="hj-note">
+                {twice.join(', ')} {twice.length === 1 ? 'is' : 'are'} already prorated, so this formula would be prorated twice. Turn off
+                both proration switches below, or refer to a head that is not prorated.
+              </Text>
+            ) : null}
             <TextInput
               label="Condition"
               description={'Optional. Applies the component only when true, for example regime == "ssf".'}
@@ -390,13 +429,44 @@ export default function StructuresPage() {
             </SimpleGrid>
             <Group gap="lg" wrap="wrap">
               <Switch
-                label="Prorate by paid days"
+                label="Prorate for days employed (joiners and leavers)"
+                checked={!!edit.prorateService}
+                onChange={(e) => set('prorateService', e.currentTarget.checked)}
+              />
+              <Switch
+                label="Deduct unpaid leave"
                 checked={!!edit.dependsOnPaymentDays}
                 onChange={(e) => set('dependsOnPaymentDays', e.currentTarget.checked)}
               />
               <Switch label="Taxable" checked={!!edit.taxable} onChange={(e) => set('taxable', e.currentTarget.checked)} />
               <Switch label="Active" checked={!!edit.active} onChange={(e) => set('active', e.currentTarget.checked)} />
             </Group>
+            {edit.type === 'earning' && edit.taxable && !edit.statutory ? (
+              <Stack gap={6}>
+                <Text size="sm" fw={500}>
+                  Tax
+                </Text>
+                <SegmentedControl
+                  value={String(edit.taxTreatment ?? 'regular')}
+                  onChange={(v) => set('taxTreatment', v)}
+                  data={[
+                    { value: 'regular', label: 'Regular' },
+                    { value: 'one_time', label: 'One time' },
+                  ]}
+                />
+                <Text size="xs" c="dimmed">
+                  {edit.taxTreatment === 'one_time'
+                    ? 'Counted for tax only in the month it is paid.'
+                    : 'Counted for tax as if paid every month for the rest of the fiscal year.'}
+                </Text>
+                <Switch
+                  label="Recover the tax in the month it is paid"
+                  description="The extra tax this head causes is deducted in full when it is paid, not spread over the year."
+                  checked={!!edit.taxOnPayment}
+                  onChange={(e) => set('taxOnPayment', e.currentTarget.checked)}
+                />
+              </Stack>
+            ) : null}
             <Group justify="flex-end" mt="xs">
               <Button variant="default" onClick={() => setEdit(null)}>
                 Cancel

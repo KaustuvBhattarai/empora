@@ -17,9 +17,10 @@ from .numbers import fx
 
 Status = PayrollHold.Status
 
-OPENING_FIELDS = ('id', 'company_id', 'employee_id', 'fiscal_year_start', 'gross', 'taxable', 'tds_paid', 'retirement_employee',
-                  'retirement_employer', 'festival_paid', 'months', 'source', 'note')
-OPENING_AMOUNTS = ('gross', 'taxable', 'tds_paid', 'retirement_employee', 'retirement_employer')
+OPENING_AMOUNTS = ('gross', 'taxable', 'tds_paid', 'retirement_employee', 'retirement_employer', 'ssf_deduction', 'pf_deduction',
+                   'cit_deduction', 'other_rf_deduction', 'remote_area_deduction', 'sst_paid')
+OPENING_FIELDS = ('id', 'company_id', 'employee_id', 'fiscal_year_start', *OPENING_AMOUNTS, 'gross_includes_employer', 'festival_paid',
+                  'months', 'source', 'note')
 
 
 def opening_balance(employee_id: str, fiscal_year_start: int) -> dict | None:

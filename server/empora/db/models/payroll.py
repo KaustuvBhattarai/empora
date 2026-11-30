@@ -154,6 +154,16 @@ class PayrollOpeningBalance(models.Model):
     retirement_employer = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
     festival_paid = models.BooleanField(db_default=False)
     months = models.SmallIntegerField(db_default=0)
+    # Rigo's Opening Incomes and Taxes Paid (PS-5): the retirement deductions by fund (retirement_employee is their
+    # sum when any is given), the remote area deduction, the SST paid apart from the TDS, and whether the gross
+    # includes the employer's contributions.
+    ssf_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    pf_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    cit_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    other_rf_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    remote_area_deduction = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    sst_paid = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    gross_includes_employer = models.BooleanField(db_default=False)
     source = models.TextField(choices=Source, db_default='previous_employer')
     note = models.TextField(blank=True, null=True)
     updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='payroll_opening_balances_as_updated_by', db_column='updated_by', blank=True, null=True)
@@ -402,6 +412,12 @@ class SalaryComponent(models.Model):
     # An earning that may carry a negative one-time amount: a reversal or recovery line that reduces gross and taxable
     # pay (ARREARS by default). Statutory components never do.
     allow_negative = models.BooleanField(db_default=False)
+    # Tax treatment (PS-1): a Regular head is projected over the rest of the fiscal year, a One time head only counts
+    # in the month it is paid; with tax_on_payment the tax it causes is recovered in full in that month.
+    tax_treatment = models.TextField(choices=[('regular', 'Regular'), ('one_time', 'One time')], db_default='regular')
+    tax_on_payment = models.BooleanField(db_default=False)
+    # Prorate for days employed (joiners and leavers; PS-2). depends_on_payment_days is "Deduct unpaid leave".
+    prorate_service = models.BooleanField(db_default=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -523,3 +539,36 @@ class TaxDeclarationRequest(models.Model):
 
     def __str__(self):
         return f'TaxDeclarationRequest {self.id}'
+
+
+class FestivalRule(models.Model):
+    """A festival allowance rule (PS-4), as Rigo's Festival income form has it."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='festival_rules')
+    code = models.TextField()
+    name = models.TextField()
+    base_codes = ArrayField(models.TextField(), db_default=['BASIC'])
+    rate = models.DecimalField(max_digits=7, decimal_places=4, db_default=1)
+    bs_month = models.SmallIntegerField()
+    eligibility_day = models.SmallIntegerField(db_default=1)
+    counting = models.TextField(choices=[('service_days', 'Days of service'), ('fy_months', 'Months in the fiscal year')],
+                                db_default='service_days')
+    full_after_days = models.IntegerField(db_default=365)
+    divisor_days = models.IntegerField(db_default=365)
+    min_days = models.IntegerField(db_default=0)
+    deduct_unpaid = models.BooleanField(db_default=False)
+    exclude_leaving_before = models.BooleanField(db_default=True)
+    category_ids = ArrayField(models.UUIDField(), db_default=[])
+    pay_mode = models.TextField(choices=[('with_salary', 'With the salary'), ('separate', 'Paid separately')], db_default='separate')
+    active = models.BooleanField(db_default=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'festival_rule'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return f'FestivalRule {self.code}'

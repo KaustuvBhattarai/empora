@@ -871,6 +871,12 @@ export const SECTIONS = [
             keywords: ['components', 'structure', 'allowance', 'basic', 'formula'],
           },
           {
+            path: '/payroll/festival',
+            label: 'Festival allowance',
+            description: 'How the Dashain or other festival allowance is worked out, with its estimate per person.',
+            keywords: ['dashain', 'festival', 'bonus', 'estimate', 'tihar'],
+          },
+          {
             path: '/payroll/allowances',
             label: 'Shift & night allowances',
             description: 'Your own rules for shift and night allowances, paid by pay runs.',

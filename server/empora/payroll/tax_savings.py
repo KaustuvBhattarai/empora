@@ -221,7 +221,9 @@ def _summary(t: dict, declaration: dict) -> dict:
             'housingInsuranceDeduction': t.get('housingInsuranceDeduction') or '0.00',
             'educationFeeDeduction': t.get('educationFeeDeduction') or '0.00',
             'taxableAfterDeductions': t['taxableAfterDeductions'], 'medicalCredit': t['medicalCredit'], 'annualTax': t['annualTax'],
-            'tdsThisMonth': t['tdsThisMonth'], 'remainingMonths': t['remainingMonths'], 'declaration': declaration}
+            'tdsThisMonth': t['tdsThisMonth'], 'remainingMonths': t['remainingMonths'], 'declaration': declaration,
+            # SST and income tax, each on its own (PR-2).
+            **{k: t[k] for k in ('annualSst', 'annualIncomeTax', 'sstThisMonth', 'incomeTaxThisMonth') if k in t}}
 
 
 def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) -> dict:
@@ -268,7 +270,8 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
                    'monthIndexInFy': month_index},
         'components': components, 'baseAmounts': emp['assignment']['base_amounts'], 'inputs': [],
         'attendance': {'paidDays': str(p['days']), 'lopDays': '0', 'otHours': '0'},
-        'ytd': {'taxable': plus(y['taxable'], (ob or {}).get('taxable')), 'tdsPaid': plus(y['tds'], (ob or {}).get('tds_paid')),
+        'ytd': {'taxable': plus(y['taxable'], (ob or {}).get('taxable')), 'tdsPaid': plus(plus(y['tds'], (ob or {}).get('tds_paid')), (ob or {}).get('sst_paid')),
+                'sstPaid': plus(y['sst'], (ob or {}).get('sst_paid')),
                 'retirementEmployee': plus(y['ee'], (ob or {}).get('retirement_employee')),
                 'retirementEmployer': plus(y['er'], (ob or {}).get('retirement_employer')),
                 'festivalPaid': bool(y['festival']) or bool((ob or {}).get('festival_paid'))},

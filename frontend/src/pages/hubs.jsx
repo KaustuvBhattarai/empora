@@ -19,6 +19,7 @@ const LeaveAdjustPage = lazy(() => import('./hr/LeaveAdjustPage'));
 const LeaveTypesPage = lazy(() => import('./hr/LeaveTypesPage'));
 const PayrollHubPage = lazy(() => import('./payroll/PayrollHubPage'));
 const StructuresPage = lazy(() => import('./payroll/StructuresPage'));
+const FestivalRulesPage = lazy(() => import('./payroll/FestivalRulesPage'));
 const AssignmentsPage = lazy(() => import('./payroll/AssignmentsPage'));
 const AllowanceRulesPage = lazy(() => import('./payroll/AllowanceRulesPage'));
 const CostCentreTotalsPage = lazy(() => import('./payroll/CostCentreTotalsPage'));
@@ -193,6 +194,7 @@ export function PayrollHub() {
       pages={[
         { path: '/payroll', element: <PayrollHubPage /> },
         { path: '/payroll/structures', element: <StructuresPage /> },
+        { path: '/payroll/festival', element: <FestivalRulesPage /> },
         { path: '/payroll/assignments', element: <AssignmentsPage /> },
         { path: '/payroll/allowances', element: <AllowanceRulesPage /> },
         { path: '/payroll/cost-centres', element: <CostCentreTotalsPage /> },

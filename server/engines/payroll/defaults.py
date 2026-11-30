@@ -66,6 +66,10 @@ def _c(code: str, type_: str, name_en: str, name_ne: str, depends: bool, taxable
     return c  # type: ignore[return-value]
 
 
+# Social security tax (PR-2): its own deduction line, just before TDS (then the income tax alone). Seeded for every
+# company apart from DEFAULT_COMPONENTS, which stays the recorded set.
+SST_COMPONENT: ComponentDef = _c('SST', 'deduction', 'Social security tax (SST)', 'सामाजिक सुरक्षा कर', False, False, 'rupee', 229, True)
+
 # Standard component set (plan §11.1). Codes are the engine's built-in vocabulary.
 DEFAULT_COMPONENTS: list[ComponentDef] = [
     _c('BASIC', 'earning', 'Basic salary', 'आधारभूत तलब', True, True, 'paisa', 10),

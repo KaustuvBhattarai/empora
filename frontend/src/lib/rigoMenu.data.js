@@ -1615,7 +1615,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Fixed Tax Employees",
-                "plan": "PS-6",
+                "to": "/payroll/reports#fixed-tax",
                 "desc": "Employees taxed at a flat rate instead of the slabs.",
                 "keywords": [
                   "flat tax"
@@ -1623,7 +1623,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Festival Bonus Estimation",
-                "plan": "PS-4",
+                "to": "/payroll/festival",
                 "desc": "Estimate each employee's festival allowance from service and eligibility.",
                 "keywords": [
                   "dashain",

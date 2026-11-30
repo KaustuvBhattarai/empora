@@ -39,13 +39,17 @@ def test_structures_page_component_editor_bodies(app):
     the code (and statutory)."""
     hr = app['hr']
     body = {'code': 'TRANSPORT', 'nameEn': 'Transport', 'nameNe': '', 'type': 'earning', 'formula': '', 'condition': '',
-            'dependsOnPaymentDays': True, 'taxable': True, 'rounding': 'paisa', 'sortOrder': 50, 'active': True}
+            'dependsOnPaymentDays': True, 'prorateService': True, 'taxable': True, 'rounding': 'paisa', 'sortOrder': 50, 'active': True,
+            'taxTreatment': 'regular', 'taxOnPayment': False}
     assert hr.post('/components', body, expect=201) == {'code': 'TRANSPORT'}
     c = next(x for x in hr.get('/components')['components'] if x['code'] == 'TRANSPORT')
     assert c['name_en'] == 'Transport' and c['sort_order'] == 50 and c['depends_on_payment_days'] is True
     assert c['statutory'] is False and c['active'] is True
     rest = {k: v for k, v in body.items() if k != 'code'} | {'nameEn': 'Transport allowance', 'formula': 'BASIC * 0.05'}
-    assert hr.patch('/components/TRANSPORT', rest) == {'ok': True}
+    # A prorated formula on the prorated BASIC is saved, with the double-proration warning (PS-2).
+    assert hr.patch('/components/TRANSPORT', rest) == {'ok': True, 'warnings': [
+        'BASIC is already prorated, so TRANSPORT = BASIC * 0.05 is prorated twice. Turn off proration on TRANSPORT, '
+        'or refer to an unprorated head.']}
     c = next(x for x in hr.get('/components')['components'] if x['code'] == 'TRANSPORT')
     assert c['name_en'] == 'Transport allowance' and c['formula'] == 'BASIC * 0.05'
     # A statutory row sends its type back too: refused as in the TS route (statutory components are locked).

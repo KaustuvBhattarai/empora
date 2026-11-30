@@ -15,7 +15,7 @@ from django.db.models.functions import Coalesce, Now
 from engines.bs_calendar import BsRangeError, ad_to_bs
 from engines.payroll import formula_references, validate_formula
 from engines.payroll.numeric import ENGINE_CONTEXT, D, ceil
-from engines.payroll.compute import BUILTIN, ONE_TIME_BUILTIN
+from engines.payroll.compute import BUILTIN, ONE_OFF, ONE_TIME_BUILTIN
 
 from empora.core.audit import audit
 from empora.core.auth import MODULE_ROLES, AuthUser, assert_manages, assert_not_self, company_id_of, has_module
@@ -199,8 +199,10 @@ def _notify_platform_admins(rid: str, rule_key: str, valid_from, exclude: str | 
 # ---------------------------------------------------------------- components, structures, assignments (plan §9.2)
 
 COMPONENT_FIELDS = ('code', 'company_id', 'name_en', 'name_ne', 'type', 'formula', 'condition', 'depends_on_payment_days', 'taxable',
-                    'statutory', 'rounding', 'sort_order', 'active', 'allow_negative')
+                    'statutory', 'rounding', 'sort_order', 'active', 'allow_negative', 'tax_treatment', 'tax_on_payment',
+                    'prorate_service')
 NEGATIVE_ONLY_EARNINGS = 'only earnings can allow negative one-time amounts (a reversal or recovery line)'
+TAX_TIMING_EARNINGS = 'only taxable earnings have a tax treatment (One time) or recover their tax in the month paid'
 
 
 def components(company_id: str):
@@ -263,6 +265,23 @@ def check_formulas(company_id: str, code: str, formula=_MISSING, condition=_MISS
         raise BadRequestError(f"formula refers back to itself: {' → '.join(cycle)}")
 
 
+def proration_warnings(company_id: str, code: str) -> list[str]:
+    """A formula head that is prorated itself and refers to a head already prorated is prorated twice (PS-2): the
+    formula already sees the prorated amount."""
+    heads = {c['code']: c for c in components(company_id).values('code', 'formula', 'depends_on_payment_days', 'prorate_service')}
+    me = heads.get(code)
+    if not me or not me['formula'] or not (me['depends_on_payment_days'] or me['prorate_service']):
+        return []
+    try:
+        refs = formula_references(me['formula'])
+    except Exception:  # noqa: BLE001 - an invalid formula is refused before it is saved
+        return []
+    twice = [r for r in dict.fromkeys(refs) if r in heads and r != code
+             and (heads[r]['depends_on_payment_days'] or heads[r]['prorate_service'])]
+    return [f'{r} is already prorated, so {code} = {me["formula"]} is prorated twice. Turn off proration on {code}, '
+            'or refer to an unprorated head.' for r in twice]
+
+
 @transaction.atomic
 def create_component(user: AuthUser, body: dict) -> dict:
     require_payroll(user)
@@ -271,12 +290,18 @@ def create_component(user: AuthUser, body: dict) -> dict:
     check_formulas(cid, b['code'], b.get('formula'), b.get('condition'))
     if b.get('allowNegative') and b['type'] != SalaryComponent.Type.EARNING:
         raise BadRequestError(NEGATIVE_ONLY_EARNINGS)
+    treatment = b.get('taxTreatment') or ('one_time' if b['code'] in ONE_OFF else 'regular')
+    if (b.get('taxTreatment') == 'one_time' or b.get('taxOnPayment')) and not (b['type'] == SalaryComponent.Type.EARNING and b['taxable']):
+        raise BadRequestError(TAX_TIMING_EARNINGS)
     SalaryComponent.objects.create(
         company_id=cid, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'), type=b['type'], formula=b.get('formula'),
         condition=b.get('condition'), depends_on_payment_days=b['dependsOnPaymentDays'], taxable=b['taxable'], rounding=b['rounding'],
-        sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')))
+        sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')), tax_treatment=treatment,
+        tax_on_payment=bool(b.get('taxOnPayment')),
+        prorate_service=b['prorateService'] if b.get('prorateService') is not None else b['dependsOnPaymentDays'])
     audit('create', 'salary_component', actor_id=user.id, row_id=b['code'], after=b)
-    return {'code': b['code']}
+    warnings = proration_warnings(cid, b['code'])
+    return {'code': b['code'], **({'warnings': warnings} if warnings else {})}
 
 
 @transaction.atomic
@@ -297,16 +322,23 @@ def update_component(user: AuthUser, code: str, body: dict) -> dict:
     check_formulas(cid, code, b['formula'] if 'formula' in b else _MISSING, b['condition'] if 'condition' in b else _MISSING)
     if b.get('allowNegative') and (cur['statutory'] or cur['type'] != SalaryComponent.Type.EARNING):
         raise BadRequestError(NEGATIVE_ONLY_EARNINGS)
+    # Sending the current value back is fine (the built-in one-off deductions are One time since the migration).
+    taxable = b['taxable'] if b.get('taxable') is not None else cur['taxable']
+    if (((b.get('taxTreatment') == 'one_time' and cur['tax_treatment'] != 'one_time') or (b.get('taxOnPayment') and not cur['tax_on_payment']))
+            and (cur['statutory'] or cur['type'] != SalaryComponent.Type.EARNING or not taxable)):
+        raise BadRequestError(TAX_TIMING_EARNINGS)
     changes = {col: b[key] for key, col in (('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('dependsOnPaymentDays', 'depends_on_payment_days'),
                                             ('taxable', 'taxable'), ('rounding', 'rounding'), ('sortOrder', 'sort_order'), ('active', 'active'),
-                                            ('allowNegative', 'allow_negative'))
+                                            ('allowNegative', 'allow_negative'), ('taxTreatment', 'tax_treatment'),
+                                            ('taxOnPayment', 'tax_on_payment'), ('prorateService', 'prorate_service'))
                if b.get(key) is not None}
     # formula and condition may be cleared (null); the others keep their value when left out.
     changes.update({k: b[k] for k in ('formula', 'condition') if k in b})
     if changes:
         found.update(**changes)
     audit('update', 'salary_component', actor_id=user.id, row_id=code, before=strs(dict(cur), 'company_id'), after=b)
-    return {'ok': True}
+    warnings = proration_warnings(cid, code)
+    return {'ok': True, **({'warnings': warnings} if warnings else {})}
 
 
 def structures(company_id: str):
@@ -789,7 +821,8 @@ def create_run(user: AuthUser, body: dict) -> dict:
         if b['runType'] == RunType.ARREARS and ref['run_type'] not in svc.ARREARS_SOURCES:
             raise BadRequestError('arrears can only correct a locked regular or final settlement run')
     params = {**({'employeeIds': emp_ids} if emp_ids is not None else {}), **({'noticePay': b['noticePay']} if b.get('noticePay') else {}),
-              **({'referencesRunIds': list(dict.fromkeys(refs))} if b.get('referencesRunIds') else {})}
+              **({'referencesRunIds': list(dict.fromkeys(refs))} if b.get('referencesRunIds') else {}),
+              **({'taxRecovery': b['taxRecovery']} if b.get('taxRecovery') else {})}
     r = PayrollRun.objects.create(company_id=cid, period_id=p['id'], run_type=b['runType'], references_run_id=refs[0] if refs else None,
                                   params=params, notes=b.get('notes'), maker_id=user.id)
     audit('create', 'payroll_run', actor_id=user.id, row_id=str(r.pk), after=b)
@@ -806,7 +839,8 @@ def create_bonus_run(user: AuthUser, body: dict) -> dict:
                         runType=RunType.BONUS)
     alloc = svc.bonus_allocation(cid, b['fiscalYearStart'], b['netProfit'])
     params = {'fiscalYearStart': b['fiscalYearStart'], 'netProfit': b['netProfit'], 'pool': alloc['pool'], 'bonusByEmployee': alloc['byEmployee'],
-              'detail': alloc['detail'], 'employeeIds': list(alloc['byEmployee'])}
+              'detail': alloc['detail'], 'employeeIds': list(alloc['byEmployee']),
+              **({'taxRecovery': b['taxRecovery']} if b.get('taxRecovery') else {})}
     r = PayrollRun.objects.create(company_id=cid, period_id=p['id'], run_type=RunType.BONUS, params=params, maker_id=user.id)
     audit('create', 'payroll_run', actor_id=user.id, row_id=str(r.pk), after={'runType': 'bonus', 'pool': alloc['pool']})
     return {'id': str(r.pk), 'pool': alloc['pool'], 'allocation': alloc['detail']}

@@ -65,8 +65,12 @@ class LeavePolicyIn(serializers.Serializer):
 
 class PayrollPolicyIn(serializers.Serializer):
     prorationBasis = serializers.ChoiceField(('bs_calendar_days', 'fixed_30', '26_day'), default='bs_calendar_days')
-    hourlyDivisor = _int(min_value=150, max_value=260, default=208)
+    # Hours in a month for the overtime rate (basic ÷ divisor). 208 (26 × 8) by default; Rigo's 'Hours in a Month - for
+    # OT Calculation' is 504 at HKU, so up to 504 can be saved.
+    hourlyDivisor = _int(min_value=150, max_value=504, default=208)
     payDay = _int(min_value=1, max_value=32, default=25)
+    # Rigo's 'Round off salary calculation to whole numbers': on ('half_up_rupee', the net and statutory lines to the
+    # rupee) or off ('paisa', exact; HKU's setting).
     rounding = serializers.ChoiceField(('half_up_rupee', 'paisa'), default='half_up_rupee')
     # Four-eyes (SEC-A-04): on unless an administrator switches it off with a reason (core/safeguards.py).
     separateApprover = JsonBool(default=True)
@@ -84,6 +88,9 @@ class PayrollPolicyIn(serializers.Serializer):
     ssfPresentation = serializers.ChoiceField(('in_gross', 'employer_outside'), default='employer_outside')
     # Each pay run step (pre-flight, inputs, calculate and review) is signed off before Mark reviewed (PP-22).
     stepSignOff = JsonBool(default=False)
+    # Income tax on an add-on run (bonus, arrears, off-cycle, supplementary; PS-1): the tax its pay causes is recovered
+    # now and over the remaining months ('distribute', Rigo's "Distribute now and remaining months") or all now.
+    addOnTaxRecovery = serializers.ChoiceField(('distribute', 'full'), default='distribute')
 
 
 class PayslipPolicyIn(serializers.Serializer):
@@ -156,7 +163,7 @@ SETTING_KEYS: tuple[str, ...] = tuple(SETTING_SCHEMAS)
 SETTING_DESCRIPTIONS = {
     'attendance.policy': 'Overtime threshold/rounding/approval, holiday work, night premium, auto clock-out, regularisation limits. Statutory OT caps (4 h/day, 24 h/week) cannot be raised.',
     'leave.policy': 'Leave year, sandwich rule, probation restriction, maximum continuous days, hourly leave (hours in a leave day, longest and shortest hourly leave, minute steps, rostered shifts).',
-    'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid, whether the employer SSF share is shown inside gross.',
+    'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid, whether the employer SSF share is shown inside gross, how add-on runs recover their income tax.',
     'payslip.policy': 'Payslip numerals (Latin or Devanagari).',
     'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time.',
     'company.profile': 'Company name, address, PAN, SSF employer ID and logo shown on payslips and the app header.',

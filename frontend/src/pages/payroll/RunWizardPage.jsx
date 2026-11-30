@@ -65,7 +65,7 @@ import { RunHolds } from './compliance/RunHolds';
 
 // Heads the calculation works out itself and never adds a one-time amount to (server: payroll/services.py
 // IGNORES_INPUTS), and heads with a formula: an input on them would be ignored, so the server refuses it (B20).
-const IGNORES_INPUTS = new Set(['SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT', 'GROSS', 'TAXABLE', 'TDS', 'LOAN']);
+const IGNORES_INPUTS = new Set(['SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT', 'GROSS', 'TAXABLE', 'TDS', 'SST', 'LOAN']);
 const takesInput = (c) => !IGNORES_INPUTS.has(c.code) && !c.formula;
 
 const ORDER = ['draft', 'preflight_failed', 'computed', 'reviewed', 'approved', 'locked', 'disbursed', 'filed'];
