@@ -422,7 +422,8 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             tax = compute_tds({
                 'schedule': rules['tax.schedule'], 'deductions': rules['tax.deductions'], 'regime': regime,
                 'isResident': employee['isResident'], 'gender': employee['gender'], 'maritalStatus': employee['maritalStatus'],
-                'remoteAreaClass': employee['remoteAreaClass'], 'disability': employee['disability'],
+                'remoteAreaClass': employee['remoteAreaClass'], 'remoteAreaDays': employee.get('remoteAreaDays'),
+                'disability': employee['disability'],
                 'remunerationOnlyIncome': nullish(employee.get('remunerationOnlyIncome'), True),
                 'monthTaxable': month_taxable, 'recurringTaxable': recurring, 'futureOneOffs': festival_later,
                 'ytdTaxable': D(ytd['taxable']), 'ytdTdsPaid': D(ytd['tdsPaid']), 'monthRetirement': retirement,
@@ -592,7 +593,8 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         tax = compute_tds({
             'schedule': rules['tax.schedule'], 'deductions': rules['tax.deductions'], 'regime': employee['regime'],
             'isResident': employee['isResident'], 'gender': employee['gender'], 'maritalStatus': employee['maritalStatus'],
-            'remoteAreaClass': employee['remoteAreaClass'], 'disability': employee['disability'],
+            'remoteAreaClass': employee['remoteAreaClass'], 'remoteAreaDays': employee.get('remoteAreaDays'),
+            'disability': employee['disability'],
             'remunerationOnlyIncome': nullish(employee.get('remunerationOnlyIncome'), True), 'monthTaxable': ZERO,
             'recurringTaxable': ZERO, 'futureOneOffs': ZERO, 'ytdTaxable': ZERO, 'ytdTdsPaid': ZERO,
             'monthRetirement': ZERO, 'recurringRetirement': ZERO, 'ytdRetirement': ZERO, 'otherRetirementAnnual': ZERO,

@@ -75,6 +75,8 @@ class FieldLocationIn(serializers.Serializer):
     lng = lng_field()
     radiusM = serializers.IntegerField(min_value=20, max_value=5000, default=150)
     active = serializers.BooleanField(default=True)
+    # RigoHR's work site "Remote Area" (AT-19): A (Ka) to E (Nga), or null for none. Left out, it is unchanged.
+    remoteAreaClass = serializers.ChoiceField(['A', 'B', 'C', 'D', 'E'], required=False, allow_null=True)
 
 
 class StaffIn(serializers.Serializer):

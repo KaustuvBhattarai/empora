@@ -313,6 +313,10 @@ class Location(models.Model):
     address = models.TextField(blank=True, null=True)
     active = models.BooleanField(db_default=True)
     created_at = models.DateTimeField(db_default=Now())
+    # RigoHR's work site "Remote Area" (AT-19): the Income Tax Rules class of the site, A (Ka) to E (Nga), or none. The
+    # people placed at its branch get the remote area deduction pro-rated by their days there (field/remote_area.py).
+    remote_area_class = models.TextField(choices=[('A', 'A (Ka)'), ('B', 'B (Kha)'), ('C', 'C (Ga)'), ('D', 'D (Gha)'),
+                                                  ('E', 'E (Nga)')], blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

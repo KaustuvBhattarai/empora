@@ -285,7 +285,11 @@ def get_employee(user: AuthUser, id_: str) -> dict:
     emp = _public(id_, user.company_id)
     if not emp:
         raise NotFoundError('employee not found')
-    return {**shaped(user, emp), **placement_names(user.company_id, emp)}
+    from empora.core.clock import npt_today
+    from empora.field.remote_area import class_on
+    # The remote area class the person's work-site posting gives them today (AT-19), beside the class on their record.
+    return {**shaped(user, emp), **placement_names(user.company_id, emp),
+            'site_remote_area_class': class_on(user.company_id, str(emp['id']), npt_today())}
 
 
 def placement_names(company_id: str, emp: dict) -> dict:

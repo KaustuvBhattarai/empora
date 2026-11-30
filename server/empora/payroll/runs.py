@@ -840,6 +840,9 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     settled_fy = fiscal_year_of(ad_to_bs(pp['start_ad']))
     month_index = ((p['bs_month'] - 4 + 12) % 12) + 1
     emps = active_employees(company_id, pp, run)
+    # The remote area deduction pro-rated by the days at classed work sites this fiscal year (AT-19).
+    from empora.field.remote_area import for_tax as remote_area_days
+    remote_days = remote_area_days(company_id, [e['id'] for e in emps], fy.start_ad, fy.end_ad)
     # Shift and night allowances of the days paid, and where each person worked (docs/industrial-baseline.md §6, §1).
     from empora.workforce import allowances
     alw_rules = (allowances.rules_in_force(company_id, date.fromisoformat(pp['start_ad']), date.fromisoformat(pp['end_ad']))
@@ -996,7 +999,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             employee = {'id': emp['id'], 'code': emp['emp_code'], 'nameEn': emp['name_en'], 'nameNe': emp['name_ne'], 'gender': emp['gender'],
                         'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
                         'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
-                        'festivalMonth': emp['festival_month']}
+                        'festivalMonth': emp['festival_month'], 'remoteAreaDays': remote_days.get(str(emp['id']))}
             ot_text = to_fixed(ot_hours, 2) if run['run_type'] in OT_RUNS else '0'
             if carries_salary:
                 # employedDays lets the engine prorate a joiner's or leaver's month correctly on the 26-day basis

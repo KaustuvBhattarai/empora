@@ -131,11 +131,13 @@ class Employee(models.Model):
         PF = 'pf', 'PF'
         NONE = 'none', 'None'
 
+    # Income Tax Rules 2059's remote areas, RigoHR's Ka, Kha, Ga, Gha and Nga (AT-19).
     class RemoteAreaClass(models.TextChoices):
-        A = 'A', 'A'
-        B = 'B', 'B'
-        C = 'C', 'C'
-        D = 'D', 'D'
+        A = 'A', 'A (Ka)'
+        B = 'B', 'B (Kha)'
+        C = 'C', 'C (Ga)'
+        D = 'D', 'D (Gha)'
+        E = 'E', 'E (Nga)'
 
     class Status(models.TextChoices):
         ACTIVE = 'active', 'Active'

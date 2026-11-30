@@ -12,7 +12,8 @@ ComponentType = Literal['earning', 'deduction', 'employer_contribution', 'statis
 ProrationBasis = Literal['bs_calendar_days', 'fixed_30', '26_day']
 Gender = Literal['male', 'female', 'other']
 MaritalStatus = Literal['single', 'couple']
-RemoteArea = Literal['A', 'B', 'C', 'D']
+# Income Tax Rules 2059: remote areas A to E (RigoHR's Ka, Kha, Ga, Gha, Nga).
+RemoteArea = Literal['A', 'B', 'C', 'D', 'E']
 
 
 class ComponentDef(TypedDict):
@@ -102,6 +103,9 @@ class EmployeeInput(TypedDict):
     isResident: bool
     regime: Regime
     remoteAreaClass: RemoteArea | None
+    # Days of the fiscal year at each remote-area class, from the work-site postings (AT-19); when present it replaces
+    # remoteAreaClass: {'days': {'A': 123}, 'fyDays': 365}.
+    remoteAreaDays: NotRequired[dict | None]
     disability: bool
     otEligible: bool
     # Month (1-12) chosen for the festival allowance (Sec 37(2)); None = Ashwin.

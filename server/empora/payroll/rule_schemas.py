@@ -137,7 +137,7 @@ def _tax_deductions(c: _Check, v: Any) -> None:
     c.rate(o, 'donationFraction', '', required=False)
     ra = o.get('remoteArea')
     if not isinstance(ra, dict) or not ra:
-        c.add('remoteArea', 'must be an object of area class to amount (A, B, C, D)')
+        c.add('remoteArea', 'must be an object of area class to amount (A, B, C, D, E)')
     else:
         for k in ra:
             c.number(ra, k, 'remoteArea')

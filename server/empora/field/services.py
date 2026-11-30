@@ -583,15 +583,24 @@ def locations(user: AuthUser) -> dict:
         .annotate(branch_name=F('branch__name_en'), lat_f=_float('lat'), lng_f=_float('lng'),
                   employee_ids=ArraySubquery(LocationAssignment.objects.filter(location_id=OuterRef('pk')).values('employee_id')))
         .order_by('-active', 'name')
-        .values('id', 'name', 'address', 'branch_id', 'branch_name', 'lat_f', 'lng_f', 'radius_m', 'active', 'employee_ids')))
+        .values('id', 'name', 'address', 'branch_id', 'branch_name', 'lat_f', 'lng_f', 'radius_m', 'active', 'employee_ids',
+                'remote_area_class')))
     for r in found:
         r['lat'], r['lng'] = r.pop('lat_f'), r.pop('lng_f')
     return {'locations': found}
 
 
+LOCATION_COLUMNS = {'name': 'name', 'address': 'address', 'branchId': 'branch_id', 'lat': 'lat', 'lng': 'lng',
+                    'radiusM': 'radius_m', 'active': 'active', 'remoteAreaClass': 'remote_area_class'}
+
+
 def _location_fields(b: dict) -> dict:
-    return {'name': b['name'], 'address': b.get('address') or None, 'branch_id': b.get('branchId'), 'lat': b['lat'],
-            'lng': b['lng'], 'radius_m': b['radiusM'], 'active': b['active']}
+    """The columns a (whole or partial) location body sets; a field left out is left as it is."""
+    out = {col: b[k] for k, col in LOCATION_COLUMNS.items() if k in b}
+    for nullable in ('address', 'remote_area_class'):
+        if nullable in out:
+            out[nullable] = out[nullable] or None
+    return out
 
 
 def create_location(user: AuthUser, body: dict) -> dict:
@@ -605,14 +614,20 @@ def create_location(user: AuthUser, body: dict) -> dict:
     return {'id': str(loc.id)}
 
 
-def update_location(user: AuthUser, location_id: str, body: dict) -> dict:
+def update_location(user: AuthUser, location_id: str, body: dict, *, partial: bool = False) -> dict:
+    """PUT replaces the location (an address or branch left out is cleared); PATCH changes only the fields sent, such
+    as {remoteAreaClass} (AT-19)."""
     _require_module(user, 'attendance')
     company_id = company_id_of(user)
     lid = parse_uuid(location_id)
-    b = plain(validate(FieldLocationIn, body))
+    b = plain(validate(FieldLocationIn, body, partial=partial))
+    if not partial:
+        b = {'address': None, 'branchId': None, **b}
     _assert_branch(company_id, b.get('branchId'))
     with transaction.atomic():
-        if not Location.objects.for_company(company_id).filter(pk=lid).update(**_location_fields(b)):
+        found = Location.objects.for_company(company_id).filter(pk=lid)
+        fields = _location_fields(b)
+        if not (found.update(**fields) if fields else found.exists()):
             raise NotFoundError('location not found')
         audit('update', 'location', actor_id=user.id, row_id=lid, after=b)
     return {'ok': True}
