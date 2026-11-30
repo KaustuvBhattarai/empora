@@ -101,6 +101,10 @@ FULL: frozenset[str] = frozenset({
     # Contractor payments (empora/contractors): agreed rates, bills and wage sheets and their lines. A payment is
     # cancelled or rejected by a status change and kept; only a draft's lines are replaced.
     'contract_rate', 'contractor_payment', 'contractor_payment_line',
+}) | frozenset({
+    # RigoHR parity: office time versions (AT-12), replaced when a shift's hours change; salary attendance (AT-4), days
+    # carried past the cut-off (settled, and removed when a lock is undone) and re-openings (closed when relocked).
+    'shift_version', 'attendance_carry', 'attendance_reopen',
 })
 
 
