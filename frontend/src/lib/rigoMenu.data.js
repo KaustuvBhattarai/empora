@@ -2102,8 +2102,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Automatic Overtime Rules",
-                "plan": "PS-18",
-                "desc": "Rules that turn worked hours into overtime by day class.",
+                "to": "/attendance/overtime?types=1",
+                "desc": "Automatic Overtime switch and rules: overtime of a type after so many hours on regular days, holidays and festival holidays.",
                 "keywords": [
                   "auto overtime"
                 ]

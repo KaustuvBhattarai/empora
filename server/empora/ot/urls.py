@@ -11,6 +11,7 @@ urlpatterns = [
     path('api/v1/ot/types', api.TypesView.as_view(), name='api_types'),
     path('api/v1/ot/types/<str:id>', api.TypeView.as_view(), name='api_type'),
     path('api/v1/ot/types/<str:id>/archive', api.TypeArchiveView.as_view(), name='api_type_archive'),
+    path('api/v1/ot/auto-rules', api.AutoRulesView.as_view(), name='api_auto_rules'),
     path('api/v1/ot/requests/<str:id>', api.RequestView.as_view(), name='api_request'),
     path('api/v1/ot/requests/<str:id>/cancel', api.RequestCancelView.as_view(), name='api_request_cancel'),
     path('api/v1/ot/unapproved', api.UnapprovedView.as_view(), name='api_unapproved'),

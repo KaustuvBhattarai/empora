@@ -48,7 +48,12 @@ export function OtRequestModal({ opened, onClose, onDone, policy, crew, preset, 
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
   const [busy, setBusy] = useState(false);
-  const types = useQuery(() => (opened && !editing ? otApi.types() : Promise.resolve(null)), [opened, editing]);
+  // With one person chosen, only the types they are eligible for (PS-18); the server checks the others on saving.
+  const onlyOne = ids.length === 1 ? ids[0] : null;
+  const types = useQuery(
+    () => (opened && !editing ? otApi.types(onlyOne ? { employeeId: onlyOne } : {}) : Promise.resolve(null)),
+    [opened, editing, onlyOne],
+  );
   const typeList = types.data?.types ?? [];
   const cap = policy?.capDayMin ?? 240;
   const pastDays = policy?.pastDatedDays ?? 7;

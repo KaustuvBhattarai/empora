@@ -38,6 +38,8 @@ class AttendancePolicyIn(serializers.Serializer):
     # How many days back an employee may ask for overtime (ot/services.py past_window_days); attendance admins are not
     # limited. Without this field validate() dropped the key, so the window could never move from 7 days (B12).
     otPastDatedDays = _int(min_value=0, max_value=90, default=7)
+    # Rigo's Allowance & Overtime › Automatic Overtime (PS-18; ot/auto_rules.py): off until the company turns it on.
+    automaticOvertime = JsonBool(default=False)
     holidayWork = serializers.ChoiceField(('substitute_leave', 'pay', 'employee_choice'), default='substitute_leave')
     nightWindowEnabled = JsonBool(default=False)
     nightPremiumRate = JsonNumber(min_value=0, max_value=1, default=0)
@@ -208,5 +210,6 @@ def policy_version(value: dict) -> str:
     """Deterministic version tag so a recompute notices a policy edit (inputs_hash includes the policy version)."""
     # otPastDatedDays only limits how far back a request may be filed and never changes a day's result, so it stays out:
     # adding it (B12) must not change the version of a stored policy and recompute every unlocked day.
-    rest = {k: v for k, v in value.items() if k not in ('version', 'otPastDatedDays')}
+    # automaticOvertime reaches a day only through the rule it applies (DayContext.ot_after_min, in the hash when set).
+    rest = {k: v for k, v in value.items() if k not in ('version', 'otPastDatedDays', 'automaticOvertime')}
     return 'v-' + hashlib.sha256(_js_stringify_top_sorted(rest).encode('utf-8')).hexdigest()[:12]

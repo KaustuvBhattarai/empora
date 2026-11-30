@@ -150,6 +150,10 @@ class DayContext(_Json):
     # against the half: every recorded TS case, which measured a half day against the whole shift. Only set on
     # half-day leave days, so every other day keeps its inputs hash.
     half_day_cutoff: Optional[str] = _optional()
+    # An automatic overtime rule for the kind of day (PS-18, Rigo's Automatic Overtime Rules): overtime is every minute
+    # worked after this many, on any day type, without a pre-approval. None = no rule (the company's switch is off, or
+    # no rule for the day's kind): the key is left out of the hash input, so every other day keeps its inputs hash.
+    ot_after_min: Optional[Number] = _optional()
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> 'DayContext':

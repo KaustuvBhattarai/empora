@@ -339,12 +339,28 @@ class LocationAssignment(models.Model):
 
 
 class OtType(models.Model):
-    """An overtime type (AT-17, Rigo's Overtime Types): paid at its multiplier of the hourly wage on its earning."""
+    """An overtime type (AT-17, PS-18; Rigo's Overtime Types), paid on its earning. Calculation: a multiplier of the
+    hourly wage, or a fixed rate per hour. Constraints: minutes a day, minutes not counted before the office start and
+    after the office end, leave days. Eligibility: levels, positions, worker categories (empty = everyone)."""
+    class RateMethod(models.TextChoices):
+        MULTIPLIER = 'multiplier', 'Percentage of the hourly wage'
+        FIXED = 'fixed', 'Fixed rate per hour'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='ot_types')
     code = models.TextField()
     name = models.TextField()
-    multiplier = models.DecimalField(max_digits=4, decimal_places=2)
+    rate_method = models.TextField(choices=RateMethod, db_default='multiplier')
+    multiplier = models.DecimalField(max_digits=4, decimal_places=2, blank=True, null=True)
+    fixed_rate = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    min_day_min = models.IntegerField(blank=True, null=True)
+    max_day_min = models.IntegerField(blank=True, null=True)
+    exclude_before_min = models.IntegerField(db_default=0)
+    exclude_after_min = models.IntegerField(db_default=0)
+    allow_on_leave = models.BooleanField(db_default=True)
+    eligible_levels = ArrayField(models.TextField(), db_default=[])
+    eligible_designation_ids = ArrayField(models.UUIDField(), db_default=[])
+    eligible_category_ids = ArrayField(models.UUIDField(), db_default=[])
     component_code = models.TextField()
     active = models.BooleanField(db_default=True)
     sort_order = models.IntegerField(db_default=0)
@@ -361,6 +377,34 @@ class OtType(models.Model):
 
     def __str__(self):
         return str(self.name)
+
+
+class OtAutoRule(models.Model):
+    """Rigo's Automatic Overtime Rules (PS-18): on a kind of day, overtime of a type after so many worked minutes.
+    Used only while the company has Automatic Overtime on (attendance.policy.automaticOvertime)."""
+    class DayKind(models.TextChoices):
+        REGULAR = 'regular', 'Regular days'
+        HOLIDAY = 'holiday', 'Holidays'
+        FESTIVAL = 'festival', 'Festival holidays'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='ot_auto_rules')
+    day_kind = models.TextField(choices=DayKind)
+    ot_type = models.ForeignKey(OtType, models.DO_NOTHING, related_name='auto_rules')
+    after_min = models.IntegerField()
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'ot_auto_rule'
+        unique_together = (('company', 'day_kind'),)
+
+    def __str__(self):
+        return f'{self.day_kind} after {self.after_min}'
 
 
 class OtRequest(models.Model):
@@ -421,6 +465,8 @@ class OtSlip(models.Model):
     status = models.TextField(choices=Status, db_default='detected')
     posted_payslip_id = models.UUIDField(blank=True, null=True)
     comp_off_ledger = models.ForeignKey('empora.LeaveLedger', models.DO_NOTHING, related_name='ot_slips', blank=True, null=True)
+    # The type an automatic overtime rule gave the day (PS-18; ot/auto_rules.py). A day's request type comes first.
+    auto_ot_type = models.ForeignKey(OtType, models.DO_NOTHING, related_name='auto_slips', blank=True, null=True)
     reviewed_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='ot_slips_as_reviewed_by', db_column='reviewed_by', blank=True, null=True)
     reviewed_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())

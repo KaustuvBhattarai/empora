@@ -16,7 +16,7 @@ from rest_framework.views import APIView
 from empora.core.api import SameOriginAuthentication
 from empora.core.validation import plain
 
-from . import services, types
+from . import auto_rules, services, types
 from .serializers import (OtApprovedLateOut, OtApproveSlipIn, OtAssignIn, OtBulkApproveSlipsIn, OtBulkRequestIn,
                           OtBulkResultsOut,
                           OtCompOffIn, OtCompOffOut, OtCreatedOut, OtOkOut, OtPolicyOut, OtRegisterQueryIn,
@@ -97,6 +97,18 @@ class TypeArchiveView(_OtView):
     @extend_schema(request=types.ArchiveIn, responses=OtOkOut)
     def post(self, request, id):
         return Response(types.archive_type(request.user, id, request.data))
+
+
+class AutoRulesView(_OtView):
+    """/api/v1/ot/auto-rules: Rigo's Automatic Overtime switch and Automatic Overtime Rules (PS-18)."""
+
+    @extend_schema(responses=dict)
+    def get(self, request):
+        return Response(auto_rules.get_rules(request.user))
+
+    @extend_schema(request=auto_rules.RulesIn, responses=dict)
+    def put(self, request):
+        return Response(auto_rules.put_rules(request.user, request.data))
 
 
 class RequestView(_OtView):

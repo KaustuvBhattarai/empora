@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import Case, Exists, F, FloatField, OuterRef, Q, Subquery, Sum, When
+from django.db.models import Case, Exists, F, FloatField, OuterRef, Q, Subquery, Sum, TextField, UUIDField, When
 from django.db.models.fields.json import KT
 from django.db.models.functions import Cast, Coalesce, Now
 
@@ -222,6 +222,15 @@ def _typed_text(company_id: str, typed: dict) -> str:
     return f" ({', '.join(parts)})" if parts else ''
 
 
+def _type_rules(company_id: str, employee_id: str, local_date: str, minutes: int, typed: dict | None) -> int:
+    """A typed request or assignment held to its type's Eligibility and Constraints (PS-18); the minutes that count."""
+    if not (typed or {}).get('ot_type_id'):
+        return minutes
+    from .types import active_type, check_request
+    return check_request(company_id, active_type(company_id, typed['ot_type_id']), employee_id, local_date, minutes,
+                         typed.get('start_time'), typed.get('end_time'))
+
+
 def _placed_in(company_id: str, q: dict, qs):
     """Only the employees placed in the branch or department (with its sub-units) the filter names."""
     if not (q.get('branchId') or q.get('orgUnitId')):
@@ -249,6 +258,7 @@ def _create_one(user: AuthUser, company_id: str, employee_id: str, local_date: s
         assert_manages(user, employee_id, 'attendance')
     if not emp.ot_eligible:
         raise BadRequestError('employee grade is not overtime-eligible (Sec 31(2) basis must be documented)')
+    requested_min = _type_rules(company_id, employee_id, local_date, requested_min, typed)
     _check_request(user, company_id, employee_id, local_date, requested_min, policy)
     with transaction.atomic():
         _lock_employee(employee_id)
@@ -305,12 +315,13 @@ def _assign_one(user: AuthUser, company_id: str, employee_id: str, b: dict, poli
         raise ForbiddenError('nobody assigns overtime to themselves')
     if not emp.ot_eligible:
         raise BadRequestError('employee grade is not overtime-eligible (Sec 31(2) basis must be documented)')
-    _check_request(user, company_id, employee_id, b['localDate'], b['requestedMin'], policy)
+    minutes = _type_rules(company_id, employee_id, b['localDate'], b['requestedMin'], typed)
+    _check_request(user, company_id, employee_id, b['localDate'], minutes, policy)
     with transaction.atomic():
         _lock_employee(employee_id)
-        _check_request(user, company_id, employee_id, b['localDate'], b['requestedMin'], policy)
-        req = OtRequest.objects.create(employee_id=employee_id, local_date=b['localDate'], requested_min=b['requestedMin'],
-                                       approved_min=b['requestedMin'], reason=b.get('reason'), status=ReqStatus.APPROVED,
+        _check_request(user, company_id, employee_id, b['localDate'], minutes, policy)
+        req = OtRequest.objects.create(employee_id=employee_id, local_date=b['localDate'], requested_min=minutes,
+                                       approved_min=minutes, reason=b.get('reason'), status=ReqStatus.APPROVED,
                                        assigned=True, decided_at=Now(), created_by_id=user.id, **typed)
         rid = str(req.id)
         audit('assign', 'ot_request', actor_id=user.id, row_id=rid, after={**audited, 'employeeId': employee_id})
@@ -318,7 +329,7 @@ def _assign_one(user: AuthUser, company_id: str, employee_id: str, b: dict, poli
     why = f" ({b['reason']})" if b.get('reason') else ''
     notify(company_id=company_id, user_id=user_id_for_employee(employee_id), employee_id=employee_id,
            template='ot.approved', title='Overtime assigned',
-           body=f"Overtime on {bs_label(date.fromisoformat(b['localDate']))}: {b['requestedMin']} minutes"
+           body=f"Overtime on {bs_label(date.fromisoformat(b['localDate']))}: {minutes} minutes"
                 f"{_typed_text(company_id, typed)}{why}.",
            payload={'requestId': rid}, channels=['push'])
     return rid
@@ -370,6 +381,10 @@ def update_request(user: AuthUser, request_id: str, body: dict) -> dict:
         after = {**before, **b}
         if after != before:
             _lock_employee(employee_id)
+            if o.ot_type_id:
+                after['requestedMin'] = _type_rules(cid, employee_id, after['localDate'], after['requestedMin'],
+                                                    {'ot_type_id': o.ot_type_id, 'start_time': o.start_time,
+                                                     'end_time': o.end_time})
             _check_request(user, cid, employee_id, after['localDate'], after['requestedMin'], ot_policy(cid), exclude_id=rid)
             OtRequest.objects.filter(pk=rid).update(local_date=after['localDate'], requested_min=after['requestedMin'],
                                                     reason=after['reason'])
@@ -539,11 +554,13 @@ def slips_queryset(user: AuthUser, query: dict):
           .annotate(request_id=Subquery(day_request.values('id')[:1]),
                     request_status=Subquery(day_request.values('status')[:1]),
                     preapproved_min=Subquery(day_request.filter(status=ReqStatus.APPROVED).values('approved_min')[:1]),
-                    ot_type_id=Subquery(day_request.values('ot_type_id')[:1]),
-                    ot_type_name=Subquery(day_request.values('ot_type__name')[:1]),
+                    ot_type_id=Coalesce(Subquery(day_request.values('ot_type_id')[:1]), F('auto_ot_type_id'),
+                                        output_field=UUIDField()),
+                    ot_type_name=Coalesce(Subquery(day_request.values('ot_type__name')[:1]), F('auto_ot_type__name'),
+                                          output_field=TextField()),
                     pay_run_status=run_status))
     if q.get('otTypeId'):
-        # A slip's type is the one of its day's pre-approval (AT-17).
+        # A slip's type is the one of its day's pre-approval (AT-17), else its automatic overtime rule's (PS-18).
         qs = qs.filter(ot_type_id=q['otTypeId'])
     return qs.order_by('-local_date', '-id').values(*SLIP_FIELDS, *SLIP_LINKS)
 
