@@ -11,6 +11,7 @@ import { addDays, bsMonthLabel, fmtDateShort, todayNpt } from '../../lib/format'
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { IssueFilters, RemindAll, issueQuery } from './IssueFilters';
 
 const list = (dates) => dates.map(fmtDateShort).join(', ');
 const dayCount = (n) => `${n} ${n === 1 ? 'day' : 'days'}`;
@@ -26,11 +27,21 @@ const SHOW = {
  * Attendance issues before payroll: missing punches, absences nobody has asked to cover, and leave and time requests still
  * waiting. One click reminds the employee or the approver (at most once a day each). Managers see their team, HR everyone.
  * URL filters: `mode` = month|recent, `month` = the BS month as YYYY-MM (default the current month) and `show` =
- * missing|absent|pending, set by the numbers on the strip.
+ * missing|absent|pending, set by the numbers on the strip, and Rigo's filters `branch`, `department`, `level`, `category` and
+ * `employee`. "Remind all" reminds everyone in the list shown (at most once a day each).
  */
 export default function AttendanceIssuesPage() {
   const now = adToBs(todayNpt());
-  const [f, setF] = useUrlFilters({ mode: 'month', month: '', show: '' });
+  const [f, setF] = useUrlFilters({
+    mode: 'month',
+    month: '',
+    show: '',
+    branch: '',
+    department: '',
+    level: '',
+    category: '',
+    employee: '',
+  });
   const mode = f.mode === 'recent' ? 'recent' : 'month';
   const m = /^(\d{4})-(\d{2})$/.exec(f.month);
   const month =
@@ -41,7 +52,8 @@ export default function AttendanceIssuesPage() {
   const bounds = bsMonthBounds(month.year, month.month);
   const from = mode === 'month' ? bounds.startAd : addDays(todayNpt(), -13);
   const to = mode === 'month' ? bounds.endAd : todayNpt();
-  const q = useQuery(() => attendanceTools.issues(from, to), [from, to]);
+  const filters = issueQuery(f);
+  const q = useQuery(() => attendanceTools.issues(from, to, filters), [from, to, f.branch, f.department, f.level, f.category, f.employee]);
   const [busy, setBusy] = useState(null);
   const all = q.data?.rows ?? [];
   const rows = show ? all.filter(SHOW[show]) : all;
@@ -66,8 +78,8 @@ export default function AttendanceIssuesPage() {
         {p.label}
       </Badge>
       <Text size="xs" c="dimmed">
-        {p.from === p.to ? fmtDateShort(p.from) : `${fmtDateShort(p.from)} to ${fmtDateShort(p.to)}`}, waiting {dayCount(p.ageDays)} on{' '}
-        {p.waitingOn.map((w) => w.name).join(', ') || 'nobody'}
+        {p.from === p.to ? fmtDateShort(p.from) : `${fmtDateShort(p.from)} to ${fmtDateShort(p.to)}`}, step {p.step} of {p.steps}, waiting{' '}
+        {dayCount(p.ageDays)} on {p.waitingOn.map((w) => w.name).join(', ') || 'nobody'}
       </Text>
       <Tooltip label="Remind the approver">
         <Button
@@ -104,6 +116,7 @@ export default function AttendanceIssuesPage() {
       >
         Attendance issues{mode === 'month' ? `, ${bsMonthLabel(month.year, month.month)}` : ''}
       </SectionTitle>
+      <IssueFilters value={f} onChange={setF} />
       <StatStrip
         stats={[
           {
@@ -139,6 +152,15 @@ export default function AttendanceIssuesPage() {
           },
         ]}
       />
+      <Group justify="flex-end">
+        <RemindAll
+          kinds={show === 'pending' ? ['leave', 'time'] : show ? ['absent'] : ['absent', 'leave', 'time']}
+          counts={q.data?.remind}
+          from={from}
+          to={to}
+          filters={filters}
+        />
+      </Group>
       <DataTable
         rows={rows}
         rowKey={(r) => r.employeeId}

@@ -12,6 +12,7 @@ urlpatterns = [
     path('api/v1/attendance-tools/issues', api.issues, name='api_issues'),
     path('api/v1/attendance-tools/issues/summary', api.issues_summary, name='api_issues_summary'),
     path('api/v1/attendance-tools/issues/nudge', api.nudge, name='api_nudge'),
+    path('api/v1/attendance-tools/issues/nudge-all', api.nudge_all, name='api_nudge_all'),
     path('api/v1/attendance-tools/upload/template', api.upload_template, name='api_upload_template'),
     path('api/v1/attendance-tools/upload/check', api.upload_check, name='api_upload_check'),
     path('api/v1/attendance-tools/upload/import', api.upload_import, name='api_upload_import'),

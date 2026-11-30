@@ -63,7 +63,7 @@ def issues(request):
     return Response(services.issues(request.user, request.query_params.dict()))
 
 
-@extend_schema(parameters=[s.MonthIn], responses=dict)
+@extend_schema(parameters=[s.IssueMonthIn], responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)
 def issues_summary(request):
@@ -75,6 +75,14 @@ def issues_summary(request):
 @authentication_classes(AUTH)
 def nudge(request):
     return Response(services.nudge(request.user, request.data))
+
+
+@extend_schema(request=s.NudgeAllIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+def nudge_all(request):
+    """Remind all: everyone with days to fix, or the approvers of waiting leave or time requests (PS-14)."""
+    return Response(services.nudge_all(request.user, request.data))
 
 
 def template_response() -> HttpResponse:

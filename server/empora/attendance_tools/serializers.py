@@ -93,10 +93,10 @@ class ReverseIn(serializers.Serializer):
 
 
 class IssueRangeIn(serializers.Serializer):
-    """?from=&to= of at most 92 days."""
+    """?from=&to= of at most 92 days, and Rigo's filters: branch, department, level, worker category, employee (PS-14)."""
 
     def get_fields(self):
-        return {'from': IsoDateField(), 'to': IsoDateField()}
+        return {'from': IsoDateField(), 'to': IsoDateField(), **issue_filters()}
 
     def validate(self, attrs):
         if attrs['from'] > attrs['to']:
@@ -104,6 +104,26 @@ class IssueRangeIn(serializers.Serializer):
         if (date.fromisoformat(attrs['to']) - date.fromisoformat(attrs['from'])).days > 92:
             raise serializers.ValidationError('pick at most 92 days')
         return attrs
+
+
+def issue_filters() -> dict:
+    return {'branch': serializers.UUIDField(required=False), 'department': serializers.UUIDField(required=False),
+            'level': serializers.CharField(required=False, max_length=100), 'category': serializers.UUIDField(required=False),
+            'employee': serializers.UUIDField(required=False)}
+
+
+class IssueMonthIn(MonthIn):
+    """?bsYear=&bsMonth= and the filters of IssueRangeIn (the pay run's attendance check)."""
+
+    def get_fields(self):
+        return {**super().get_fields(), **issue_filters()}
+
+
+class NudgeAllIn(IssueRangeIn):
+    """Remind all (PS-14): everyone with days to fix (absent) or the approvers of waiting leave or time requests."""
+
+    def get_fields(self):
+        return {**super().get_fields(), 'kind': serializers.ChoiceField(('absent', 'leave', 'time'))}
 
 
 class EmployeeNudgeIn(serializers.Serializer):

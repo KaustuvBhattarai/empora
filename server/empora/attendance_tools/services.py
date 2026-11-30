@@ -58,7 +58,8 @@ from empora.shifts.holiday_rules import is_holiday_for
 from empora.workflow.service import approvers_for, assert_manages as wf_assert_manages, get_instance
 
 from .serializers import (
-    ApplyPenaltiesIn, AttendanceUploadIn, ExtrasPolicyIn, ImportIn, IssueRangeIn, MonthIn, MonthPartialIn, ReverseIn,
+    ApplyPenaltiesIn, AttendanceUploadIn, ExtrasPolicyIn, ImportIn, IssueMonthIn, IssueRangeIn, MonthIn, MonthPartialIn,
+    NudgeAllIn, ReverseIn,
     WhosOutIn, nudge_body,
 )
 
@@ -355,9 +356,35 @@ def _flagged(kind: str) -> Q:
     return Q(flags__contains=[{'kind': kind}])
 
 
-def attendance_issues(company_id: str, from_: str, to: str, manager_employee_id: str | None) -> list[dict]:
-    """Missing punches, absences nobody asked to cover, and leave and time requests still waiting (with who they wait on).
-    HR sees the company, a manager their team (manager_employee_id)."""
+def issue_employee_ids(company_id: str, filters: dict | None, on: str) -> list[str] | None:
+    """The employees Rigo's filters leave (branch, department and worker category where they are placed on `on`, level,
+    one employee); None without filters."""
+    f = {k: v for k, v in (filters or {}).items() if v not in (None, '')}
+    if not f:
+        return None
+    qs = Employee.objects.for_company(company_id)
+    if f.get('employee'):
+        qs = qs.filter(pk=f['employee'])
+    if f.get('level'):
+        qs = qs.filter(grade__iexact=str(f['level']).strip())
+    placed = {k: f[k] for k in ('branch', 'department', 'category') if f.get(k)}
+    if placed:
+        at = EmployeeAssignment.objects.for_company(company_id).filter(valid__contains=date.fromisoformat(str(on)))
+        for key, field in (('branch', 'branch_id'), ('department', 'org_unit_id'), ('category', 'worker_category_id')):
+            if placed.get(key):
+                at = at.filter(**{field: placed[key]})
+        qs = qs.filter(pk__in=at.values('employee_id'))
+    return [str(i) for i in qs.values_list('id', flat=True)]
+
+
+def attendance_issues(company_id: str, from_: str, to: str, manager_employee_id: str | None,
+                      filters: dict | None = None) -> list[dict]:
+    """Missing punches, absences nobody asked to cover, and leave and time requests still waiting (with who they wait on,
+    the step and the days waiting). HR sees the company, a manager their team (manager_employee_id); `filters` narrow it
+    (issue_employee_ids)."""
+    only = issue_employee_ids(company_id, filters, to)
+    if only is not None and not only:
+        return []
     missing = Q(status=Day.Status.INCOMPLETE) | _flagged('MissingOut') | _flagged('UnpairedPunch')
     pending_leave = LeaveRequest.objects.filter(employee_id=OuterRef('employee_id'), status=LeaveRequest.Status.PENDING,
                                                 from_date__lte=OuterRef('local_date'), to_date__gte=OuterRef('local_date'))
@@ -368,6 +395,7 @@ def attendance_issues(company_id: str, from_: str, to: str, manager_employee_id:
                     local_date__lt=_npt_today())
             .filter(missing | (Q(status=Day.Status.ABSENT) & ~_flagged('HalfDayLeave')))
             .exclude(Exists(pending_leave)).exclude(Exists(pending_time))
+            .filter(**({} if only is None else {'employee_id__in': only}))
             .annotate(issue=Case(When(missing, then=Value('missing')), default=Value('absent')))
             .order_by('employee__emp_code', 'local_date')
             .values('employee_id', 'local_date', 'issue', emp_code=F('employee__emp_code'), name_en=F('employee__name_en')))
@@ -385,7 +413,7 @@ def attendance_issues(company_id: str, from_: str, to: str, manager_employee_id:
                       to_date=Case(When(is_leave, then=leave('to_date')), default=time_request('local_date')),
                       leave_name=Case(When(is_leave, then=leave('leave_type__name_en'))),
                       reg_kind=Case(When(~is_leave, then=time_request('kind'))))
-            .filter(to_date__gte=from_, from_date__lte=to)
+            .filter(to_date__gte=from_, from_date__lte=to, **({} if only is None else {'employee_id__in': only}))
             .order_by('created_at')
             .values('id', 'object_type', 'object_id', 'employee_id', 'steps', 'current_step', 'created_at', 'from_date', 'to_date',
                     'leave_name', 'reg_kind', emp_code=F('employee__emp_code'), name_en=F('employee__name_en')))
@@ -414,6 +442,7 @@ def attendance_issues(company_id: str, from_: str, to: str, manager_employee_id:
             'instanceId': str(x['id']), 'type': 'leave' if x['object_type'] == 'leave_request' else 'time',
             'requestId': str(x['object_id']), 'from': x['from_date'].isoformat(), 'to': x['to_date'].isoformat(), 'label': label,
             'createdAt': _iso_ms(x['created_at']), 'ageDays': math.floor((now - x['created_at']).total_seconds() / 86400),
+            'step': x['current_step'] + 1, 'steps': len(x['steps'] or []),
             'waitingOn': [{'userId': i, 'name': names.get(i, 'Approver')} for i in ids],
         })
     return sorted(by_emp.values(), key=lambda r: collate_key(r['empCode']))
@@ -786,21 +815,93 @@ def reverse(user: AuthUser, penalty_id: str, body: dict) -> dict:
     return {'ok': True}
 
 
+def _filters(q: dict) -> dict:
+    return {k: (str(q[k]) if q.get(k) is not None else None) for k in ('branch', 'department', 'level', 'category', 'employee')}
+
+
 def issues(user: AuthUser, query: dict) -> dict:
     _staff(user)
     q = validate(IssueRangeIn, query)
-    found = attendance_issues(company_id_of(user), q['from'], q['to'], _manager_scope(user))
-    return {'summary': summarise(found), 'rows': found}
+    found = attendance_issues(company_id_of(user), q['from'], q['to'], _manager_scope(user), _filters(q))
+    return {'summary': summarise(found), 'rows': found, 'remind': remind_counts(found, user)}
 
 
 def issue_summary(user: AuthUser, query: dict) -> dict:
     """Pre-payroll check: the open issues of a BS month in numbers (the payroll pre-flight links here). Payroll admins
     read it too: it is on the first step of the pay run wizard. Only counts; the issue list stays attendance's."""
     _require(user, *MODULE_ROLES['attendance'], *MODULE_ROLES['payroll'])
-    q = validate(MonthIn, query)
+    q = validate(IssueMonthIn, query)
     b = bs_month_bounds(q['bsYear'], q['bsMonth'])
-    found = attendance_issues(company_id_of(user), b['startAd'], b['endAd'], None)
-    return {'bsYear': q['bsYear'], 'bsMonth': q['bsMonth'], 'from': b['startAd'], 'to': b['endAd'], **summarise(found)}
+    found = attendance_issues(company_id_of(user), b['startAd'], b['endAd'], None, _filters(q))
+    return {'bsYear': q['bsYear'], 'bsMonth': q['bsMonth'], 'from': b['startAd'], 'to': b['endAd'], **summarise(found),
+            'remind': remind_counts(found, user)}
+
+
+def remind_counts(rows: list[dict], user: AuthUser) -> dict:
+    """How many people each Remind all would reach: employees with days to fix, and the distinct approvers of waiting
+    leave and time requests (not the user, who is not reminded of their own work)."""
+    def approvers(kind):
+        return len({w['userId'] for r in rows for p in r['pending'] if p['type'] == kind for w in p['waitingOn']} - {str(user.id)})
+    return {'absent': sum(1 for r in rows if (r['missing'] or r['absent']) and r['employeeId'] != str(user.employee_id or '')),
+            'leave': approvers('leave'), 'time': approvers('time')}
+
+
+def nudge_all(user: AuthUser, body: dict) -> dict:
+    """POST /attendance-tools/issues/nudge-all {kind, from, to, filters}: Rigo's Notify All. Each person or approver is
+    reminded once (at most once a day, as one reminder); people already reminded today are skipped. Payroll admins may
+    send it too, from the pay run's attendance check (Rigo's Pre-Payroll Attendance Check is payroll's)."""
+    _require(user, *MODULE_ROLES['attendance'], *MODULE_ROLES['payroll'], 'manager')
+    company_id = company_id_of(user)
+    q = plain(validate(NudgeAllIn, body))
+    scope = None if has_module(user, 'attendance') or has_module(user, 'payroll') else (user.employee_id or NIL_UUID)
+    rows = attendance_issues(company_id, q['from'], q['to'], scope, _filters(q))
+    today = npt_today()
+    sent = skipped = nobody = 0
+    with transaction.atomic():
+        if q['kind'] == 'absent':
+            for r in rows:
+                if not (r['missing'] or r['absent']) or r['employeeId'] == str(user.employee_id or ''):
+                    continue
+                user_id = user_id_for_employee(r['employeeId'])
+                if not user_id:
+                    nobody += 1
+                    continue
+                if not _nudge_once(company_id, user_id, AttendanceNudge.Kind.EMPLOYEE, f"{q['from']}:{q['to']}", today, user.id):
+                    skipped += 1
+                    continue
+                parts = ' and '.join(x for x in [f"{len(r['missing'])} day(s) with a missing punch" if r['missing'] else '',
+                                                 f"{len(r['absent'])} absent day(s) with no leave or time request" if r['absent'] else ''] if x)
+                notify(company_id=company_id, user_id=user_id, employee_id=r['employeeId'], template='attendance.nudge',
+                       title='Please fix your attendance',
+                       body=f"You have {parts} between {bs_range(q['from'], q['to'])}. Apply for leave or raise a time request before payroll.",
+                       payload={'from': q['from'], 'to': q['to']}, channels=['push'])
+                sent += 1
+        else:
+            waiting: dict[str, list[dict]] = {}
+            for r in rows:
+                for p in r['pending']:
+                    if p['type'] == q['kind']:
+                        for w in p['waitingOn']:
+                            if w['userId'] != str(user.id):
+                                waiting.setdefault(w['userId'], []).append({**p, 'name': r['name']})
+            for approver, items in waiting.items():
+                # The same once-a-day limit as one reminder (per request): requests already reminded today are left out,
+                # and an approver with none left is skipped. One message carries the rest.
+                items = [p for p in items
+                         if _nudge_once(company_id, approver, AttendanceNudge.Kind.APPROVER, p['instanceId'], today, user.id)]
+                if not items:
+                    skipped += 1
+                    continue
+                what = 'leave' if q['kind'] == 'leave' else 'time'
+                oldest = max(p['ageDays'] for p in items)
+                notify(company_id=company_id, user_id=approver, template='attendance.nudge_approver',
+                       title=f"{len(items)} {what} request{'s' if len(items) != 1 else ''} waiting for you",
+                       body=f"{', '.join(sorted({p['name'] for p in items}))}: waiting up to {oldest} day(s). Please decide before payroll.",
+                       payload={'instanceIds': [p['instanceId'] for p in items]}, channels=['push'])
+                sent += 1
+        audit('nudge_all', 'attendance_nudge', actor_id=user.id, row_id=company_id,
+              after={'kind': q['kind'], 'from': q['from'], 'to': q['to'], 'sent': sent, 'skipped': skipped})
+    return {'sent': sent, 'skipped': skipped, 'noSignIn': nobody}
 
 
 def _nudge_once(company_id: str, user_id: str, kind: str, ref: str, today: str, actor_id: str) -> bool:
