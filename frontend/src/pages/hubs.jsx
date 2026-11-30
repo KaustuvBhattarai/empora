@@ -18,6 +18,7 @@ const LeaveYearEndPage = lazy(() => import('./hr/LeaveYearEndPage'));
 const TeamCalendarPage = lazy(() => import('./manager/TeamCalendarPage'));
 const LeaveAdjustPage = lazy(() => import('./hr/LeaveAdjustPage'));
 const LeaveTypesPage = lazy(() => import('./hr/LeaveTypesPage'));
+const SandwichExceptionsPage = lazy(() => import('./hr/SandwichExceptionsPage'));
 const PayrollHubPage = lazy(() => import('./payroll/PayrollHubPage'));
 const StructuresPage = lazy(() => import('./payroll/StructuresPage'));
 const FestivalRulesPage = lazy(() => import('./payroll/FestivalRulesPage'));
@@ -214,6 +215,7 @@ export function LeaveHub() {
         { path: '/leave/policies', element: <LeaveTypesPage /> },
         { path: '/leave/history', element: <LeaveRequestsPage /> },
         { path: '/leave/year-end', element: <LeaveYearEndPage /> },
+        { path: '/leave/sandwich-exceptions', element: <SandwichExceptionsPage /> },
       ]}
     />
   );

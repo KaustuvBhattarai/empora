@@ -1,4 +1,4 @@
-import { Button, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text, Textarea } from '@mantine/core';
+import { Button, Group, NumberInput, Paper, SegmentedControl, Select, SimpleGrid, Stack, Table, Text, Textarea } from '@mantine/core';
 import { IconCheck } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -7,12 +7,54 @@ import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { EmptyState } from '../../components/EmptyState';
+import { MonthEndBalances } from '../../components/leave/MonthEndBalances';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
+/** Leave adjustments: one employee's credits and debits, or every employee's closing balance as of a month end (LV-6). */
 export default function LeaveAdjustPage() {
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') === 'month-end' ? 'month-end' : 'employee';
+  const switcher = (
+    <SegmentedControl
+      w="fit-content"
+      value={view}
+      onChange={(v) =>
+        setParams(
+          (p) => {
+            const n = new URLSearchParams(p);
+            if (v === 'month-end') n.set('view', v);
+            else n.delete('view');
+            return n;
+          },
+          { replace: true },
+        )
+      }
+      data={[
+        { value: 'employee', label: 'One employee' },
+        { value: 'month-end', label: 'Month end' },
+      ]}
+      aria-label="View"
+    />
+  );
+  return (
+    <Stack gap="lg">
+      <PageHeader
+        title="Leave adjustments"
+        subtitle={
+          view === 'month-end'
+            ? 'Closing balances as of a month end, as RigoHR’s Leave Adjustment: set them one by one or import them from a file.'
+            : 'Credit or debit leave days. Every change is recorded in the ledger; balances are never edited directly.'
+        }
+      />
+      {view === 'month-end' ? <MonthEndBalances switcher={switcher} /> : <EmployeeAdjust switcher={switcher} />}
+    </Stack>
+  );
+}
+
+function EmployeeAdjust({ switcher }) {
   // Opened from the employee record's Leave tab (CH-23): ?employee=…&type=… fill the person and the leave type.
   const [params] = useSearchParams();
   const [employeeId, setEmployeeId] = useState(params.get('employee'));
@@ -52,10 +94,7 @@ export default function LeaveAdjustPage() {
   const balanceRows = balances.data?.balances ?? [];
   return (
     <Stack gap="lg">
-      <PageHeader
-        title="Leave adjustments"
-        subtitle="Credit or debit leave days. Every change is recorded in the ledger; balances are never edited directly."
-      />
+      {switcher}
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
         <Paper withBorder p="lg">
           <SectionTitle>New adjustment</SectionTitle>
