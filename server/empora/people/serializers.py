@@ -430,6 +430,37 @@ class SkillsIn(StrictSerializer):
     languages = serializers.ListField(child=text(40), max_length=15)
 
 
+# ---------------------------------------------------------------- head appointments (CH-8)
+
+class HeadIn(StrictSerializer):
+    """A branch manager or department head appointment, Regular or Acting (Rigo's Assignment)."""
+    scope = choice(('branch', 'unit'))
+    branchId = nullish(serializers.UUIDField)
+    orgUnitId = nullish(serializers.UUIDField)
+    employeeId = serializers.UUIDField()
+    kind = choice(('regular', 'acting'))
+    reason = nullish_text(500)
+    startDate = IsoDateField()
+    endDate = IsoDateField(required=False, allow_null=True)
+    letterNo = nullish_text(60)
+    fileId = nullish(serializers.UUIDField)
+    note = nullish_text(2000)
+
+
+class HeadCompleteIn(StrictSerializer):
+    endDate = IsoDateField()
+    note = nullish_text(2000)
+
+
+class HeadsQuery(serializers.Serializer):
+    scope = choice(('branch', 'unit'), required=False)
+    view = choice(('current', 'history'), required=False, default='current')
+    kind = choice(('regular', 'acting'), required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    q = serializers.CharField(max_length=100, required=False)
+
+
 SECTION_SERIALIZERS: dict[str, type[serializers.Serializer]] = {
     'personal': PersonalIn, 'contact': ContactIn, 'bank': BankIn, 'ids': IdsIn, 'emergency': EmergencyIn,
     'family': FamilyIn, 'education': EducationIn, 'experience': ExperienceIn, 'skills': SkillsIn,

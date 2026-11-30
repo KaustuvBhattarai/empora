@@ -267,8 +267,9 @@ def _dup(what: str):
 
 
 def _fields(b: dict, mapping: dict[str, str]) -> dict:
-    """The model fields for the body keys that were sent (a partial update changes only those)."""
-    return {col: b[k] for k, col in mapping.items() if k in b}
+    """The model fields for the body keys that were sent (a partial update changes only those). The head is not among
+    them: it is written from the appointment in force (_head_set, empora.people.heads)."""
+    return {col: b[k] for k, col in mapping.items() if k in b and k != 'headEmployeeId'}
 
 
 BRANCH_FIELDS = {'code': 'code', 'nameEn': 'name_en', 'address': 'address', 'phone': 'phone', 'headEmployeeId': 'head_employee_id',
@@ -284,6 +285,12 @@ def _saved(model, pk, *cols: str) -> dict:
     return _sid(model.objects.filter(pk=pk).values('id', *cols).get(), 'id')
 
 
+def _head_set(company_id: str, scope: str, place_id: str, employee_id, actor_id: str) -> None:
+    """A head set on Org structure is recorded as a regular appointment from today (docs/rigo-parity CH-8)."""
+    from .heads import set_directly
+    set_directly(company_id, scope, str(place_id), employee_id and str(employee_id), actor_id)
+
+
 def create_branch(user: AuthUser, body: dict) -> dict:
     _hr(user)
     company_id = company_id_of(user)
@@ -293,6 +300,8 @@ def create_branch(user: AuthUser, body: dict) -> dict:
         with transaction.atomic():
             row = Branch.objects.create(company_id=company_id, **_fields(b, BRANCH_FIELDS))
             audit('create', 'branch', actor_id=user.id, row_id=str(row.pk), after=b)
+            if b.get('headEmployeeId'):
+                _head_set(company_id, 'branch', str(row.pk), b['headEmployeeId'], user.id)
     except IntegrityError as e:
         if _unique_violation(e):
             raise _dup('branch') from e
@@ -313,6 +322,8 @@ def update_branch(user: AuthUser, id_: str, body: dict) -> dict:
             if not (qs.update(**_fields(b, BRANCH_FIELDS)) if _fields(b, BRANCH_FIELDS) else qs.exists()):
                 raise NotFoundError('branch not found')
             audit('update', 'branch', actor_id=user.id, row_id=id_, after=b)
+            if 'headEmployeeId' in b:
+                _head_set(company_id, 'branch', id_, b['headEmployeeId'], user.id)
             if place and any(k in b and b[k] != place[k] for k in BRANCH_PLACE):
                 # Holidays limited to a province, district or municipality follow the branch (shifts/holidays.py).
                 from empora.shifts.holidays import branch_location_changed
@@ -369,6 +380,8 @@ def create_unit(user: AuthUser, body: dict) -> dict:
         with transaction.atomic():
             row = OrgUnit.objects.create(company_id=company_id, **_fields(b, UNIT_FIELDS))
             audit('create', 'org_unit', actor_id=user.id, row_id=str(row.pk), after=b)
+            if b.get('headEmployeeId'):
+                _head_set(company_id, 'unit', str(row.pk), b['headEmployeeId'], user.id)
     except IntegrityError as e:
         if _unique_violation(e):
             raise _dup('department or team') from e
@@ -394,6 +407,8 @@ def update_unit(user: AuthUser, id_: str, body: dict) -> dict:
             if not (qs.update(**sets) if sets else qs.exists()):
                 raise NotFoundError('unit not found')
             audit('update', 'org_unit', actor_id=user.id, row_id=id_, after=b)
+            if 'headEmployeeId' in b:
+                _head_set(company_id, 'unit', id_, b['headEmployeeId'], user.id)
     except IntegrityError as e:
         if _unique_violation(e):
             raise _dup('department or team') from e
@@ -751,6 +766,8 @@ CAREER_CATEGORIES = {
     'position': ('Position change', frozenset({'promotion', 'designation_change', 'grade_change', 'employment_type_change',
                                                'confirmation'})),
     'pay': ('Pay change', frozenset({'salary_revision'})),
+    # Branch manager and department head appointments (CH-8): not career events, added from head_assignment.
+    'assignment': ('Assignment', frozenset()),
 }
 _PLACEMENT_LINES = (('branchId', 'Branch', 'branch_id'), ('orgUnitId', 'Department', 'org_unit_id'),
                     ('managerId', 'Manager', 'manager_id'))
@@ -865,8 +882,28 @@ def career(user: AuthUser, id_: str, query: dict | None = None) -> list[dict]:
             'category': cat_key, 'categoryLabel': cat_label, 'endDate': d.get('endDate'),
             'changes': _career_pairs(ev['kind'], d, ev['before'], lookup, full),
         })
+    if category in (None, 'assignment'):
+        out = sorted([*out, *_appointment_events(company_id, id_, full)], key=lambda e: str(e['effectiveDate']), reverse=True)
     hidden = (CareerEvent.Kind.SALARY_REVISION, CareerEvent.Kind.SUSPENSION)
     return out if full else [e for e in out if e['kind'] not in hidden]
+
+
+def _appointment_events(company_id: str, employee_id: str, full: bool) -> list[dict]:
+    """The person's approved head appointments as timeline rows (Rigo's "Assignment" category, CH-8)."""
+    from .heads import appointments_of
+    out = []
+    for h in appointments_of(company_id, employee_id):
+        place = 'Branch' if h['scope'] == 'branch' else 'Department'
+        until = f", until {bs_label(h['endDate'])}" if h['endDate'] else ''
+        out.append({
+            'id': f"head:{h['id']}", 'kind': 'head_assignment',
+            'label': h['role'] + (' (acting)' if h['kind'] == 'acting' else ''), 'effectiveDate': h['startDate'],
+            'status': 'applied', 'summary': f"{h['placeName']}{until}", 'note': h['note'] if full else None,
+            'reason': h['reason'] if full else None, 'createdBy': h['requestedBy'], 'createdAt': h['createdAt'],
+            'category': 'assignment', 'categoryLabel': 'Assignment', 'endDate': h['endDate'],
+            'changes': [{'label': place, 'before': None, 'after': h['placeName']}],
+        })
+    return out
 
 
 def record_career(user: AuthUser, id_: str, body: dict) -> dict:

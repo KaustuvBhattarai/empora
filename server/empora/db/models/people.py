@@ -707,3 +707,48 @@ class ProfileChangeRequest(models.Model):
 
     def __str__(self):
         return f'ProfileChangeRequest {self.id}'
+
+
+class HeadAssignment(models.Model):
+    """An employee appointed head of a branch or a unit, Regular or Acting, through the approval chain (docs/rigo-parity
+    CH-8). The appointment in force (acting before regular) is written to branch.head_employee or
+    org_unit.head_employee (empora.people.heads)."""
+    class Kind(models.TextChoices):
+        REGULAR = 'regular', 'Regular'
+        ACTING = 'acting', 'Acting'
+
+    class Status(models.TextChoices):
+        REQUESTED = 'requested', 'Requested'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        COMPLETED = 'completed', 'Completed'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='head_assignments')
+    branch = models.ForeignKey(Branch, models.DO_NOTHING, related_name='head_assignments', blank=True, null=True)
+    org_unit = models.ForeignKey('OrgUnit', models.DO_NOTHING, related_name='head_assignments', blank=True, null=True)
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='head_assignments')
+    kind = models.TextField(choices=Kind)
+    reason = models.TextField(blank=True, null=True)
+    valid = DateRangeField()
+    letter_no = models.TextField(blank=True, null=True)
+    file = models.ForeignKey('StoredFile', models.SET_NULL, related_name='head_assignments', blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='requested')
+    completion_end = models.DateField(blank=True, null=True)
+    completion_note = models.TextField(blank=True, null=True)
+    completion_ref = models.UUIDField(blank=True, null=True, unique=True)   # the completion approval's object id
+    requested_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='head_assignments_requested',
+                                     db_column='requested_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'head_assignment'
+
+    def __str__(self):
+        return f'HeadAssignment {self.id}'

@@ -138,6 +138,9 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
     RequestType('separation', 'Exit (recorded by HR)'),
     RequestType('termination', 'Termination'),
     RequestType('disciplinary_decision', 'Disciplinary decision'),
+    # Branch manager and department head appointments and their end (docs/rigo-parity CH-8).
+    RequestType('head_assignment', 'Head appointment'),
+    RequestType('head_completion', 'Head appointment end'),
     RequestType('calibration_override', 'Calibration override'),
     # A bill or wage sheet paid outside payroll (empora/contractors). Whoever prepared it never decides it; HR decides
     # by default (DEFAULT_STEPS), and a company may make it the payroll administrators' instead.

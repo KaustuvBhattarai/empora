@@ -2,7 +2,7 @@ from django.urls import path
 
 # JSON API for the React app and Bearer-token clients (TS: /api/v1/people/...). Ids are <str:...> so the service
 # answers a malformed one with the TS 400 "Invalid UUID"; the fixed paths come before /people/<id>/... .
-from . import api, lists
+from . import api, heads_api, lists
 
 P = 'api/v1/people'
 urlpatterns = [
@@ -25,6 +25,11 @@ urlpatterns = [
     path(f'{P}/structure/locations/<str:id>', lists.LocationView.as_view(), name='api_location'),
     # Nepal's provinces, districts and local bodies for address forms (CH-10, RP-17).
     path('api/v1/reference/nepal-divisions', lists.NepalDivisionsView.as_view(), name='api_nepal_divisions'),
+    # Branch manager and department head appointments (CH-8).
+    path(f'{P}/heads', heads_api.HeadsView.as_view(), name='api_heads'),
+    path(f'{P}/heads/<str:id>', heads_api.HeadView.as_view(), name='api_head'),
+    path(f'{P}/heads/<str:id>/complete', heads_api.HeadCompleteView.as_view(), name='api_head_complete'),
+    path(f'{P}/heads/<str:id>/file', heads_api.HeadFileView.as_view(), name='api_head_file'),
     path(f'{P}/policy', api.PolicyView.as_view(), name='api_policy'),
     path(f'{P}/me/change-requests', api.MyChangeRequestsView.as_view(), name='api_my_requests'),
     path(f'{P}/me/change-requests/<str:id>/cancel', api.MyChangeRequestCancelView.as_view(), name='api_my_request_cancel'),

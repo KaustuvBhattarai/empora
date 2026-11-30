@@ -518,6 +518,14 @@ export const SECTIONS = [
             keywords: ['departments', 'designations', 'branches', 'units', 'production line', 'section', 'cell'],
           },
           {
+            path: '/employees/heads',
+            label: 'Heads',
+            title: 'Branch managers and department heads',
+            description: 'Regular and acting heads, appointed and ended through approval.',
+            rule: { roles: ['hr'] },
+            keywords: ['assignment', 'branch manager', 'department head', 'acting head', 'head appointment'],
+          },
+          {
             path: '/employees/workforce',
             label: 'Workforce setup',
             description: 'Cost centres, worker categories and labour suppliers for plants and lines.',

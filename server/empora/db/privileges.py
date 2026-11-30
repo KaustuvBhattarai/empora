@@ -107,6 +107,8 @@ FULL: frozenset[str] = frozenset({
     'business_unit', 'job_level', 'work_location',
     # HR data imports (docs/rigo-parity EV-1 to EV-3): a checked upload and its rows.
     'import_job', 'import_row',
+    # Branch and department head appointments (CH-8): a waiting request is withdrawn by a status change and kept.
+    'head_assignment',
 })
 
 

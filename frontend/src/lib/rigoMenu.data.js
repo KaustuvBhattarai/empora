@@ -254,8 +254,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Assignment",
-                "to": "/employees/structure",
-                "desc": "Branch managers and department heads, set from the org structure.",
+                "to": "/employees/heads",
+                "desc": "Branch managers and department heads, regular or acting, appointed through approval.",
                 "keywords": [
                   "branch head",
                   "department head"

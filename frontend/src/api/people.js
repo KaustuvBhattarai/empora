@@ -18,6 +18,7 @@ export const SECTION_LABEL = {
 
 export const avatarUrl = (employeeId) => `/api/v1/people/${employeeId}/avatar`;
 export const proofUrl = (requestId) => `/api/v1/people/change-requests/${requestId}/proof`;
+export const headLetterUrl = (headId) => `/api/v1/people/heads/${headId}/file`;
 
 export const people = {
   directory: (q = {}) => get('/people/directory', q),
@@ -42,6 +43,12 @@ export const people = {
   createDesignation: (b) => post('/people/structure/designations', b),
   updateDesignation: (id, b) => patch(`/people/structure/designations/${id}`, b),
   deleteDesignation: (id) => del(`/people/structure/designations/${id}`),
+  // Branch manager and department head appointments (CH-8).
+  heads: (q = {}) => get('/people/heads', q),
+  createHead: (b) => post('/people/heads', b),
+  updateHead: (id, b) => patch(`/people/heads/${id}`, b),
+  withdrawHead: (id) => del(`/people/heads/${id}`),
+  completeHead: (id, b) => post(`/people/heads/${id}/complete`, b),
 
   policy: () => get('/people/policy'),
   setPolicy: (p) => put('/people/policy', p),

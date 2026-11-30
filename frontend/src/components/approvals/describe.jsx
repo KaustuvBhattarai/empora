@@ -23,6 +23,8 @@ export const TYPE_LABEL = {
   tax_declaration: 'Tax savings',
   device_command_request: 'Terminal command',
   attendance_change_request: 'Attendance change',
+  head_assignment: 'Head appointment',
+  head_completion: 'Head appointment end',
   ...HR_ACTION_LABEL,
   ...EXPENSE_TYPE_LABEL,
 };
