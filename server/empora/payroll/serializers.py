@@ -515,6 +515,18 @@ class PayTrendQueryIn(_RangeQuery):
         return attrs
 
 
+class AdjustmentsQueryIn(PayrollReportQuery):
+    """Rigo's Adjustment in Payroll: one run (runId) or a pay month (bsYear, bsMonth), and an Adjustment head."""
+    runId = serializers.UUIDField(required=False)
+    component = text(required=False, regex=CODE_RE, regex_message='component must be a pay head code')
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        if not attrs.get('runId') and attrs.get('bsYear') is None:
+            raise serializers.ValidationError({'bsYear': 'give a pay month (bsYear and bsMonth) or a run'}, code='custom')
+        return attrs
+
+
 class AbstractQueryIn(PayrollReportQuery):
     """Rigo's Salary Abstract for a pay month."""
     bsYear = fiscal_year()

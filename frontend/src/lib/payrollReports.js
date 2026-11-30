@@ -40,6 +40,14 @@ export const REPORTS = [
     uses: ['month', 'run', 'bankpick', 'placement', 'group', 'employee'],
   },
   {
+    key: 'adjustment-in-payroll',
+    group: 'Monthly Pay Reports',
+    title: 'Adjustment in Payroll',
+    desc: 'One-time amounts added to a month’s pay runs: the head, the calculated and final amounts, and who added them.',
+    keywords: ['adjustment', 'one-time', 'inputs'],
+    uses: ['month', 'placement', 'employee'],
+  },
+  {
     key: 'tax-deposit',
     group: 'Monthly Pay Reports',
     title: 'Tax Deposit Report',

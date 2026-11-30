@@ -1756,7 +1756,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Adjustment in Payroll",
-                "to": "/payroll",
+                "to": "/payroll/reports#adjustment-in-payroll",
                 "desc": "One-time inputs and adjustments made in a pay run.",
                 "keywords": [
                   "adjustment"

@@ -1,6 +1,7 @@
 import { Alert, Box, Button, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
 import {
   IconArrowLeft,
+  IconAdjustments,
   IconArrowRight,
   IconBuildingBank,
   IconCalendarStats,
@@ -41,6 +42,7 @@ import {
 } from '../../../lib/payrollReports';
 import { useQuery } from '../../../lib/useQuery';
 import { useUrlFilters } from '../../../lib/useUrlFilters';
+import { AdjustmentsReport } from './AdjustmentsReport';
 import { RetirementStatementReport, TaxSummaryReport } from './AnnualSummaries';
 import { PayTrendReport, VarianceRangeReport } from './TrendReports';
 import { AbstractReport, ConsolidatedReport, DownloadButton, Failed, PaySummaryReport } from './PayLinesReports';
@@ -54,6 +56,7 @@ const ICONS = {
   'salary-sheet': IconTable,
   'salary-abstract': IconListDetails,
   'salary-transfer': IconTransfer,
+  'adjustment-in-payroll': IconAdjustments,
   'pay-summary': IconReportAnalytics,
   'consolidated-salary-sheet': IconTableColumn,
   'annual-tax-summary': IconReceiptTax,
@@ -431,6 +434,7 @@ const BODIES = {
   'annual-tax-summary': (ctx) => <TaxSummaryReport ctx={ctx} />,
   'retirement-fund-statement': (ctx) => <RetirementStatementReport ctx={ctx} />,
   'salary-transfer': (ctx) => <TransferReport ctx={ctx} />,
+  'adjustment-in-payroll': (ctx) => <AdjustmentsReport ctx={ctx} />,
   'tax-deposit': (ctx) => (
     <MonthReport
       name="tax-deposit"

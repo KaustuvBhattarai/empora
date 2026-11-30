@@ -30,7 +30,7 @@ from empora.db.models import (Employee, Loan, LoanInstallment, PayrollHold, Payr
 from . import completeness, salary_history, settlement
 from . import runs as svc
 from .filters import AssignmentFilter, LoanFilter
-from .numbers import column_row, range_text, strs
+from .numbers import column_row, iso_ms, range_text, strs
 from .payslip_html import render_payslip_html
 from .queries import department_on, sum_of
 from .rules import STATUTORY_KEYS, rules_in_force
@@ -1044,8 +1044,9 @@ def delete_input(user: AuthUser, id_: str, input_id: str) -> dict:
 def list_inputs(user: AuthUser, id_: str) -> dict:
     run = get_input_run(user, id_)
     r = (PayrollInput.objects.filter(run_id=run['id']).order_by('employee__emp_code')
-         .values('id', 'employee_id', 'component_code', 'amount', 'note', emp_code=F('employee__emp_code')))
-    return {'inputs': [strs(i, 'id', 'employee_id') for i in r]}
+         .values('id', 'employee_id', 'component_code', 'amount', 'note', 'created_at', emp_code=F('employee__emp_code'),
+                 added_by=F('created_by__name')))
+    return {'inputs': [{**strs(i, 'id', 'employee_id'), 'created_at': iso_ms(i['created_at'])} for i in r]}
 
 
 def compute(user: AuthUser, id_: str, body: dict | None) -> dict:

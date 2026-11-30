@@ -575,6 +575,15 @@ export default function RunWizardPage() {
               { key: 'component_code', header: 'Component' },
               { key: 'amount', header: 'Amount', align: 'right', render: (i) => <span className="num">{fmtMoney(i.amount)}</span> },
               {
+                key: 'added_by',
+                header: 'Added by',
+                render: (i) => (
+                  <Text size="sm" c="dimmed">
+                    {i.added_by ?? ''}
+                  </Text>
+                ),
+              },
+              {
                 key: 'note',
                 header: 'Note',
                 render: (i) => (
