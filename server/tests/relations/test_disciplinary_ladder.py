@@ -152,3 +152,44 @@ def test_the_stage_names_and_written_levels_are_settings(world):
     assert _step(w, cid, kind='written', level=3, delivery='email').status_code == 400
     assert _step(w, cid, kind='written', level=2, delivery='email').status_code == 201
     assert [s['label'] for s in Api(w.hr).get(f'/disciplinary/{cid}').json()['steps']] == ['Oral warning', 'Written warning (Final)']
+
+
+def test_grade_stop_blocks_grade_changes_until_its_end_date(world):
+    w = world
+    co, sita = str(w.co.id), str(w.sita_e.id)
+    execute("UPDATE employee SET grade = '4' WHERE id = %s", [sita])
+    same = str(one("INSERT INTO designation (company_id, code, name_en, grade) VALUES (%s, 'SRC', 'Senior clerk', '4') RETURNING id",
+                   [w.co.id])['id'])
+    higher = str(one("INSERT INTO designation (company_id, code, name_en, grade) VALUES (%s, 'SUP', 'Supervisor', '5') RETURNING id",
+                     [w.co.id])['id'])
+    cid = _open(w)
+    assert _step(w, cid, kind='action', stageId=_stage(w, 'grade_stop'), effectiveFrom=_day(-1), effectiveTo=_day(30),
+                 force=True).status_code == 201
+
+    def career(kind: str, details: dict) -> dict:
+        with transaction.atomic():
+            return record_career_event(company_id=co, employee_id=sita, kind=kind, effective_date=npt_today(), details=details)
+
+    # A grade change, a promotion with a new grade, and a promotion to a designation of another grade are refused.
+    for kind, details in (('grade_change', {'grade': '5'}), ('promotion', {'grade': '5'}), ('promotion', {'designationId': higher})):
+        with pytest.raises(ConflictError, match='Grade changes are stopped for this employee until .*disciplinary case D-'):
+            career(kind, details)
+    # Until the end date only.
+    ladder.assert_not_blocked(co, sita, 'grade_change', {'grade': '5'}, date.fromisoformat(_day(31)))
+    # A promotion that leaves the grade alone goes through.
+    assert career('promotion', {'designationId': same})['status'] == 'applied'
+    assert one('SELECT grade, designation FROM employee WHERE id = %s', [sita]) == {'grade': '4', 'designation': 'Senior clerk'}
+
+
+def test_registered_on_is_the_nepal_date(world):
+    w = world
+    cid = _open(w, title='Night shift')
+    # 18:20 UTC on 29 November is 00:05 on 30 November in Nepal (UTC+5:45).
+    execute("UPDATE disciplinary_case SET created_at = '2026-11-29T18:20:00+00:00' WHERE id = %s", [cid])
+    rows = Api(w.hr).get('/disciplinary', ladder='open').json()['cases']
+    assert [(c['id'], c['registeredOn']) for c in rows] == [(cid, '2026-11-30')]
+    assert Api(w.hr).get(f'/disciplinary/{cid}').json()['case']['registeredOn'] == '2026-11-30'
+    # The date filters use the same Nepal day.
+    on = Api(w.hr).get('/disciplinary', ladder='open', **{'from': '2026-11-30', 'to': '2026-11-30'}).json()['cases']
+    assert [c['id'] for c in on] == [cid]
+    assert Api(w.hr).get('/disciplinary', ladder='open', **{'from': '2026-11-29', 'to': '2026-11-29'}).json()['cases'] == []

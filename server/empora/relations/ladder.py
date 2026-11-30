@@ -23,7 +23,7 @@ from empora.core.bsdate import bs_label
 from empora.core.errors import BadRequestError, ConflictError, NotFoundError
 from empora.core.settings_store import get_setting, put_setting
 from empora.core.validation import parse_uuid, plain, validate
-from empora.db.models import DisciplinaryCase, DisciplinaryStage, DisciplinaryStep
+from empora.db.models import Designation, DisciplinaryCase, DisciplinaryStage, DisciplinaryStep, Employee
 
 CStatus = DisciplinaryCase.Status
 Effect = DisciplinaryStage.Effect
@@ -207,14 +207,31 @@ def on_withdrawn(k: dict, actor_id: str) -> None:
     record_step(k, kind='close', step_date=today(), actor_id=actor_id)
 
 
+def _changes_grade(company_id: str, employee_id: str, kind: str, d: dict) -> bool:
+    """Whether a career event changes the employee's grade: a grade change always; a promotion when it gives a grade, or
+    its new designation carries one, other than the grade they hold."""
+    if kind == 'grade_change':
+        return True
+    if kind != 'promotion':
+        return False
+    new = d.get('grade')
+    if not new and d.get('designationId'):
+        new = (Designation.objects.for_company(company_id).filter(pk=d['designationId'])
+               .values_list('grade', flat=True).first())
+    if not new:
+        return False
+    held = Employee.objects.for_company(company_id).filter(pk=employee_id).values_list('grade', flat=True).first()
+    return str(new).strip() != str(held or '').strip()
+
+
 def assert_not_blocked(company_id: str, employee_id: str, kind: str, details: dict | None, effective: str | date) -> None:
-    """Stop promotions and Grade stop (dated blocks of a disciplinary action): a promotion, or a grade change (a career
-    event changing the grade), is refused while one covers its date, with the case and the end date."""
+    """Stop promotions and Grade stop (dated blocks of a disciplinary action): a promotion, or a career event that changes
+    the grade, is refused while one covers its date, with the case and the end date."""
     d = details or {}
     effects = []
     if kind == 'promotion':
         effects.append(Effect.STOP_PROMOTION)
-    if kind == 'grade_change' or (kind == 'promotion' and d.get('grade')):
+    if _changes_grade(company_id, employee_id, kind, d):
         effects.append(Effect.GRADE_STOP)
     if not effects:
         return

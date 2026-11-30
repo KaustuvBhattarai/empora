@@ -1063,7 +1063,7 @@ export default function DisciplinaryPage() {
           },
           { key: 'l', header: 'Level', render: (r) => r.jobLevel ?? '' },
           { key: 'p', header: 'Position', render: (r) => r.designation ?? '' },
-          { key: 'r', header: 'Registered on', render: (r) => fmtAd(r.createdAt) },
+          { key: 'r', header: 'Registered on', render: (r) => fmtAd(r.registeredOn) },
           { key: 'st', header: 'Stage', render: (r) => LADDER_LABEL[r.ladder] ?? '' },
           { key: 's', header: 'Status', render: (r) => <CaseStatusBadge status={r.status} /> },
           {

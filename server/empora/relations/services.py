@@ -787,6 +787,15 @@ def _case_row(k: dict) -> dict:
     return _row(k, _CASE_IDS, _CASE_DATES)
 
 
+def _npt_day(ts) -> str | None:
+    """The Nepal calendar date of a stored (UTC) timestamp."""
+    if not ts:
+        return None
+    if isinstance(ts, str):
+        ts = datetime.fromisoformat(ts.replace('Z', '+00:00'))
+    return npt_today(ts).isoformat()
+
+
 def case_view(k: dict, for_employee: bool) -> dict:
     def d(field: str, col: str):
         return dec_text(k.get(col), case_aad(k['company_id'], k['id'], field))
@@ -806,7 +815,9 @@ def case_view(k: dict, for_employee: bool) -> dict:
             'title': k.get('title'), 'ladder': k.get('ladder'), 'reportedById': k.get('reported_by'),
             'reportedByName': k.get('reported_by_name'), 'notifyTo': k.get('notify_to') or [],
             'file': {'id': k['file_id'], 'filename': k.get('file_name')} if k.get('file_id') else None,
-            'jobLevel': k.get('job_level'), 'designation': k.get('designation')}),
+            'jobLevel': k.get('job_level'), 'designation': k.get('designation'),
+            # RigoHR's Registered on: the day the case was opened, in Nepal (the timestamp is UTC).
+            'registeredOn': _npt_day(k['created_at'])}),
     }
 
 

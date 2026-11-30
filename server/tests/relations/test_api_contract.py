@@ -31,7 +31,8 @@ CASE_KEYS = {
 HR_CASE_KEYS = CASE_KEYS | {'pendingDecision'}
 # RigoHR's Disciplinary Action (CH-18), HR only: the case title, the step of the ladder, who reported it and who was told,
 # the case file, and the employee's level and position.
-HR_CASE_KEYS |= {'title', 'ladder', 'reportedById', 'reportedByName', 'notifyTo', 'file', 'jobLevel', 'designation'}
+HR_CASE_KEYS |= {'title', 'ladder', 'reportedById', 'reportedByName', 'notifyTo', 'file', 'jobLevel', 'designation',
+                 'registeredOn'}
 RETIREMENT_KEYS = {'age', 'statutoryAge', 'citation', 'source', 'warning', 'confirm'}
 CASE_RULE_KEYS = {'responseDays', 'earliestResponseDue', 'decideBy', 'citation', 'source'}
 ASSIGNMENT_KEYS = {
