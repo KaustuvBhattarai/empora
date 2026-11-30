@@ -45,3 +45,29 @@ def test_the_truncate_guard_reads_the_renamed_setting():
         source = cur.fetchone()[0]
     assert "current_setting('empora.maintenance_truncate', true)" in source
     assert 'hajiri' not in source
+
+
+@pytest.mark.django_db
+def test_placeholder_sign_in_addresses_move_to_the_new_domain():
+    from django.apps import apps
+
+    from empora.db.models import AppUser, AuditLog
+    from tests.support.migrations import migration_module
+    step = migration_module('placeholder_sign_in_domain')
+    a = AppUser.objects.create(email='admin@hajiri.local', name='Admin', password_hash='x', roles=['admin'])
+    b = AppUser.objects.create(email='hr@hajiri.local', name='HR', password_hash='x', roles=['hr'])
+    AppUser.objects.create(email='hr@empora.local', name='HR already', password_hash='x', roles=['hr'])
+    keep = AppUser.objects.create(email='someone@example.com', name='Someone', password_hash='x')
+    audits = AuditLog.objects.filter(table_name='app_user').count()
+
+    with connection.schema_editor() as editor:
+        step.forward(apps, editor)
+    a.refresh_from_db(); b.refresh_from_db(); keep.refresh_from_db()
+    assert (a.email, b.email, keep.email) == ('admin@empora.local', 'hr@hajiri.local', 'someone@example.com')
+    assert a.password_hash == 'x' and a.roles == ['admin']
+    assert AuditLog.objects.filter(table_name='app_user').count() == audits + 1
+
+    with connection.schema_editor() as editor:
+        step.backward(apps, editor)
+    a.refresh_from_db()
+    assert a.email == 'admin@hajiri.local'
