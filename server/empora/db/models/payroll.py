@@ -155,7 +155,10 @@ class PayrollHold(models.Model):
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='payroll_holds')
     employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='payroll_holds')
-    run = models.ForeignKey('PayrollRun', models.DO_NOTHING, related_name='payroll_holds_as_run')
+    # None while a deferral (Rigo's Defer Payment, PP-23, migration 0117) waits for its month's run.
+    run = models.ForeignKey('PayrollRun', models.DO_NOTHING, related_name='payroll_holds_as_run', blank=True, null=True)
+    defer_bs_year = models.SmallIntegerField(blank=True, null=True)
+    defer_bs_month = models.SmallIntegerField(blank=True, null=True)
     amount = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
     reason = models.TextField()
     status = models.TextField(choices=Status, db_default='held')

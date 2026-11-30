@@ -18,7 +18,7 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Case, Exists, F, IntegerField, OuterRef, Q, Subquery, Sum, When
 from django.db.models.fields.json import KT
-from django.db.models.functions import Now
+from django.db.models.functions import Coalesce, Now
 
 from engines.bs_calendar import BS_MONTH_NAMES_EN, ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of
 from engines.payroll import amount_in_words_en, format_npr, optimum_cit
@@ -566,7 +566,8 @@ def list_holds(user: AuthUser, query: dict) -> dict:
     r = list(HoldFilter(qy, queryset=holds(company_id_of(user))).qs.order_by('-held_at')
              .values('id', 'employee_id', 'run_id', 'amount', 'reason', 'status', 'release_mode', 'release_run_id', 'release_note', 'held_at',
                      'released_at', emp_code=F('employee__emp_code'), name_en=F('employee__name_en'), run_type=F('run__run_type'),
-                     run_status=F('run__status'), bs_year=F('run__period__bs_year'), bs_month=F('run__period__bs_month'),
+                     run_status=F('run__status'), bs_year=Coalesce(F('run__period__bs_year'), F('defer_bs_year')),
+                     bs_month=Coalesce(F('run__period__bs_month'), F('defer_bs_month')),
                      release_bs_year=F('release_run__period__bs_year'), release_bs_month=F('release_run__period__bs_month'),
                      held_by_name=F('held_by__name'))[:500])
     for h in r:
@@ -623,6 +624,8 @@ def release_hold(user: AuthUser, hold_id: str, body: dict) -> dict:
             raise ConflictError(f"this pay is already {hold['status']}")
         if str(hold['employee_id']) == user.employee_id:
             raise ForbiddenError('someone else must hold or release your own pay')
+        if hold['run_id'] is None:
+            raise ConflictError("this pay is deferred to a month whose run is not calculated yet; cancel the deferral to pay it normally")
         run = get_run(company_id, str(hold['run_id']))
         if not run['locked_at']:
             raise ConflictError('lock the pay run first, or cancel the hold to pay normally in this run')
@@ -641,23 +644,26 @@ def release_hold(user: AuthUser, hold_id: str, body: dict) -> dict:
     return {'ok': True}
 
 
-def cancel_hold(user: AuthUser, hold_id: str) -> dict:
-    """Undo a hold (made by mistake) while its run is not locked: the employee is paid normally in that run."""
+def cancel_hold(user: AuthUser, hold_id: str, body: dict | None = None) -> dict:
+    """Undo a hold (made by mistake) or a deferral while its run is not locked: the employee is paid normally in that
+    run. Rigo's Cancel takes a reason (kept as the release note)."""
     from .runs import get_run
     _require_hr(user)
     hid = parse_uuid(hold_id)
     company_id = company_id_of(user)
+    reason = ((body or {}).get('reason') or '').strip()[:500] if isinstance(body, dict) else ''
     with transaction.atomic():
         h = holds(company_id).select_for_update().filter(pk=hid).values('status', 'run_id').first()
         if not h:
             raise NotFoundError('hold not found')
         if h['status'] != Status.HELD:
             raise ConflictError(f"this pay is already {h['status']}")
-        run = get_run(company_id, str(h['run_id']))
-        if run['locked_at']:
-            raise ConflictError('the run is locked: release the pay instead')
-        holds(company_id).filter(pk=hid).update(status=Status.CANCELLED)
-        audit('cancel_hold', 'payroll_hold', actor_id=user.id, row_id=hid)
+        if h['run_id'] is not None:
+            run = get_run(company_id, str(h['run_id']))
+            if run['locked_at']:
+                raise ConflictError('the run is locked: release the pay instead')
+        holds(company_id).filter(pk=hid).update(status=Status.CANCELLED, **({'release_note': reason} if reason else {}))
+        audit('cancel_hold', 'payroll_hold', actor_id=user.id, row_id=hid, after={'reason': reason} if reason else None)
     return {'ok': True}
 
 

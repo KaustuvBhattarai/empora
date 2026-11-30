@@ -35,6 +35,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
 from empora.notifications.service import notify, user_id_for_employee
 
 from . import arrears as arrears_mod
+from . import deferrals
 from . import calc_errors, completeness, pay_heads, pay_stops, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
@@ -1230,6 +1231,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
         maker_id=Coalesce(F('maker_id'), Value(actor_id, output_field=UUIDField()), output_field=UUIDField()))
     if not done:
         raise ConflictError('the run changed while it was being calculated; reload it')
+    deferrals.take_into_run(company_id, run, pp)
     sync_run_holds(run_id)
     audit('compute', 'payroll_run', actor_id=actor_id, row_id=run_id, after=totals)
     return {'payslips': len(results), 'totals': totals, 'variance': variance}
@@ -1532,6 +1534,7 @@ def cancel_run(company_id: str, run_id: str, actor_id: str, roles, reason: str) 
     Payslip.objects.filter(run_id=run['id']).delete()
     release_run_payouts(run['id'])
     release_run_claims(run['id'])
+    deferrals.back_to_deferral(company_id, run['id'])
     PayrollHold.objects.filter(run_id=run['id'], status=PayrollHold.Status.HELD).update(
         status=PayrollHold.Status.CANCELLED, release_note='pay run cancelled')
     cancellation = {'reason': reason, 'by': str(actor_id), 'at': iso_ms(datetime.now(timezone.utc)), 'from': run['status']}
