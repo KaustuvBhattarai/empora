@@ -412,6 +412,18 @@ function TaxBreakdown({ cur, prop, focus }) {
       cur: cur.annualTax,
       prop: prop?.annualTax,
     },
+    ...(cur.annualSst !== undefined
+      ? [
+          {
+            key: 'annual-sst',
+            label: 'of which social security tax (SST)',
+            note: 'The 1% band. SSF contributors do not pay it.',
+            cur: cur.annualSst,
+            prop: prop?.annualSst,
+          },
+          { key: 'annual-income-tax', label: 'of which income tax', cur: cur.annualIncomeTax, prop: prop?.annualIncomeTax },
+        ]
+      : []),
     {
       key: 'month',
       label: 'Tax this month',
@@ -421,6 +433,17 @@ function TaxBreakdown({ cur, prop, focus }) {
       cur: cur.tdsThisMonth,
       prop: prop?.tdsThisMonth,
     },
+    ...(cur.sstThisMonth !== undefined
+      ? [
+          { key: 'month-sst', label: 'of which SST', cur: cur.sstThisMonth, prop: prop?.sstThisMonth },
+          {
+            key: 'month-income-tax',
+            label: 'of which income tax',
+            cur: cur.incomeTaxThisMonth,
+            prop: prop?.incomeTaxThisMonth,
+          },
+        ]
+      : []),
   ];
   // "With your new figures" is the monthly tax with the proposed declaration.
   const highlighted = focus === 'after' ? 'month' : focus;

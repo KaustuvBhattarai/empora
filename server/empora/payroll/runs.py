@@ -21,6 +21,7 @@ from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, fiscal_
 from engines.payroll import PayrollError, compute_payslip
 from engines.payroll.formula import FormulaError
 from engines.payroll.numeric import ENGINE_CONTEXT, D, dmin, to_dp, to_fixed
+from engines.payroll.tax import sst_part
 
 from empora.core.audit import audit
 from empora.core.bsdate import bs_month_name
@@ -311,6 +312,9 @@ def components_for(company_id: str, structure_version_id: str) -> list[dict]:
     if v is None:
         raise BadRequestError('salary structure version not found')
     codes = [c['code'] for c in v]
+    if 'TDS' in codes and 'SST' not in codes:
+        # Social security tax is withheld on its own line wherever income tax is (PR-2).
+        codes.append('SST')
     r = SalaryComponent.objects.for_company(company_id).filter(code__in=codes, active=True).values()
     return [{'code': c['code'], 'type': c['type'], 'nameEn': c['name_en'], 'nameNe': c['name_ne'], 'formula': c['formula'],
              'condition': c['condition'], 'dependsOnPaymentDays': c['depends_on_payment_days'], 'taxable': c['taxable'],
@@ -652,7 +656,12 @@ def year_to_date(employee_id: str, fy_start_ad: str, last_start_ad: str, *, excl
     lines = PayslipLine.objects.filter(payslip__in=slips).aggregate(
         ee=Coalesce(Sum('amount', filter=Q(component_code__in=RETIREMENT_EE)), _zero_money()),
         festival=Count('id', filter=Q(component_code='FESTIVAL')))
-    return {**{k: str(v) for k, v in totals.items()}, 'ee': str(lines['ee']), 'festival': lines['festival'] > 0}
+    # The SST withheld (PR-2): each payslip's own split, or its estimate for one from before the split.
+    sst = D(0)
+    for tds, tax in slips.values_list('tds', 'inputs_snapshot__result__tax'):
+        sst = sst + sst_part(tds, tax)
+    return {**{k: str(v) for k, v in totals.items()}, 'ee': str(lines['ee']), 'festival': lines['festival'] > 0,
+            'sst': fx(sst)}
 
 
 def verified_declaration(employee_id: str, fiscal_year_start: int) -> dict | None:
@@ -891,6 +900,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if ob:
                 y['taxable'] = fx(D(y['taxable']) + D(ob['taxable']))
                 y['tds'] = fx(D(y['tds']) + D(ob['tds_paid']) + D(ob['sst_paid']))
+                y['sst'] = fx(D(y['sst']) + D(ob['sst_paid']))
                 y['gross'] = fx(D(y['gross']) + D(ob['gross']))
                 y['ee'] = fx(D(y['ee']) + D(ob['retirement_employee']))
                 y['er'] = fx(D(y['er']) + D(ob['retirement_employer']))
@@ -1015,7 +1025,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 'components': components, 'baseAmounts': base_amounts, 'inputs': inputs,
                 'attendance': attendance,
                 'ytd': {'taxable': y['taxable'], 'tdsPaid': y['tds'], 'retirementEmployee': y['ee'], 'retirementEmployer': y['er'],
-                        'festivalPaid': bool(y['festival'])},
+                        'festivalPaid': bool(y['festival']), 'sstPaid': y['sst']},
                 'declaration': {'lifePremium': (dcl or {}).get('life_premium') or '0', 'healthPremium': (dcl or {}).get('health_premium') or '0',
                                 # CIT is a monthly contribution: a settlement after the regular run paid the month takes none.
                                 'citMonthly': '0' if is_final and not carries_salary else effective_cit(dcl, month_index),

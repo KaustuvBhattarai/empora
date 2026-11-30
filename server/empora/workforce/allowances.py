@@ -40,7 +40,7 @@ from .serializers import AllowanceEndIn, AllowanceRuleIn
 COLS = ('id', 'code', 'name', 'kind', 'shift_ids', 'category_ids', 'amount', 'rate', 'taxable', 'valid', 'note', 'created_at')
 # Payslip lines the engine or other modules work out themselves; an allowance is paid as a line of its own.
 RESERVED = frozenset({'BASIC', 'OT', 'FESTIVAL', 'LEAVE_ENCASH', 'SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT',
-                      'GROSS', 'TAXABLE', 'TDS', 'LOAN', 'ROUNDING', 'BONUS', 'ARREARS', 'NOTICE_PAY', 'NOTICE_DEDUCTION',
+                      'GROSS', 'TAXABLE', 'TDS', 'SST', 'LOAN', 'ROUNDING', 'BONUS', 'ARREARS', 'NOTICE_PAY', 'NOTICE_DEDUCTION',
                       'ABSENCE', 'ADVANCE', 'EXP_REIMB', 'TRAVEL_ADV', 'EXP_RECOVERY'})
 SORT_ORDER = 55     # after overtime (50), before the festival allowance (60)
 

@@ -22,6 +22,7 @@ from django.db.models.functions import Now
 
 from engines.bs_calendar import BS_MONTH_NAMES_EN, ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of
 from engines.payroll import amount_in_words_en, format_npr, optimum_cit
+from engines.payroll.tax import sst_part
 from engines.payroll.numeric import ENGINE_CONTEXT, D, js_str, to_dp, to_fixed
 
 from empora.core.audit import audit
@@ -82,14 +83,9 @@ def _decrypt_pan(enc, employee_id: str) -> str | None:
 # ---------------------------------------------------------------- annual tax summary (certificates and report)
 
 def sst_share(tds, tax: dict | None):
-    """Share of a month's TDS that is social security tax (the 1% band), from that payslip's own tax computation."""
-    with localcontext(ENGINE_CONTEXT):
-        if not tax or not tax.get('bands') or not tax.get('annualTax') or D(tax['annualTax']).is_zero():
-            return D(0)
-        first = tax['bands'][0] if tax['bands'] else None
-        if not first or first.get('waived') or first.get('rate') != '0.01':
-            return D(0)
-        return to_dp(D(tds) * D(first['tax']) / D(tax['annualTax']), 2)
+    """The social security tax (the 1% band) in a month's TDS: what the payslip withheld as SST, or for a payslip
+    from before the split, its estimate (engines.payroll.tax.sst_part, the one split every report uses)."""
+    return sst_part(tds, tax)
 
 
 _MONTH_KEYS = ('gross', 'taxable', 'tds', 'sst', 'ssfEe', 'ssfEr', 'pfEe', 'pfEr', 'gratuity', 'cit')

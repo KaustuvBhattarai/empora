@@ -3,10 +3,11 @@ spread over the remaining months.
 """
 from __future__ import annotations
 
+from decimal import localcontext
 from typing import Literal, NotRequired, TypedDict
 
 from ._js import js_get, js_truthy, nullish
-from .numeric import UNDEFINED, ZERO, D, Decimal, dmax, dmin, engine_context, max0, paisa, rupee, to_fixed
+from .numeric import ENGINE_CONTEXT, UNDEFINED, ZERO, D, Decimal, dmax, dmin, engine_context, max0, paisa, rupee, to_dp, to_fixed
 from .types import AppliedBand, Regime, TaxDeductionRules, TaxDetail, TaxSchedule
 
 
@@ -162,9 +163,29 @@ def _annual(t: TaxInput, month_taxable: Decimal, month_retirement: Decimal) -> d
             'insurance': insurance, 'remote': remote, 'disability': disability, 'donation': donation,
             'taxableAfter': taxable_after, 'bands': applied, 'gross': gross, 'femaleRebate': female_rebate,
             'medicalCredit': medical_credit, 'annualTax': annual_tax,
-            # The SST part of the year's tax: the 1% band's tax (0 when waived). The rebate and the medical credit
-            # reduce the income tax first, so the SST is less only when they leave less tax than that in all.
-            'sst': dmin(sst_tax, annual_tax)}
+            # The SST part of the year's tax (PR-2): the 1% band's share of the tax before the female rebate and the
+            # medical credit, applied to the tax after them (both taxes get the same rebate), never more than the tax.
+            # Without a rebate or credit it is the 1% band's tax exactly; 0 when waived.
+            'sst': dmin(sst_tax * annual_tax / gross, annual_tax) if gross > 0 else ZERO}
+
+
+def sst_part(tds, tax: dict | None) -> Decimal:
+    """The social security tax (SST, the 1% band) in a payslip's TDS: the one split every report, the deposit and
+    the voucher use (PR-2). A payslip that carries its split gives the SST it withheld; an older one is estimated from
+    its own tax computation: the 1% band's share of the tax before the female rebate and the medical credit, never
+    more than the TDS (dividing by the tax after the rebate overstated a woman's SST)."""
+    with localcontext(ENGINE_CONTEXT):
+        withheld = D(tds or 0)
+        if not tax or withheld <= 0:
+            return ZERO
+        if tax.get('sstWithheld') is not None:
+            return dmin(D(tax['sstWithheld']), withheld)
+        bands = tax.get('bands') or []
+        first = bands[0] if bands else None
+        before = D(tax.get('grossTax') or 0)
+        if not first or first.get('waived') or first.get('rate') != '0.01' or before <= 0:
+            return ZERO
+        return dmin(to_dp(withheld * D(first['tax']) / before, 2), withheld)
 
 
 # Inputs only the service passes; any of them switches on the PS-1, PR-2 and PS-6 output.
