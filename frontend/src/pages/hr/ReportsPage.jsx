@@ -72,6 +72,12 @@ const people = (name) => `/reports/people/${name}`;
 const preset = (key) => `/reports/builder?preset=${key}`;
 
 /** RigoHR's Event and Period choices on Employee Birthdays and Anniversaries, in its own words. */
+// RigoHR's Nominee report: nominees added, people with none, or both.
+const NOMINEE_FILTER = [
+  { value: 'added', label: 'Added' },
+  { value: 'missing', label: 'Not added' },
+  { value: 'all', label: 'All' },
+];
 const BIRTHDAY_EVENTS = [
   { value: 'all', label: 'All events' },
   { value: 'birthday', label: 'Birthday' },
@@ -280,8 +286,15 @@ export default function ReportsPage() {
       category: 'People',
       icon: ico(IconUsersGroup),
       title: 'Nominees',
-      desc: 'Nominees for SSF, gratuity and insurance, with their share.',
-      table: { path: people('nominees'), params: [{ kind: 'placement', status: true }], file: 'nominees' },
+      desc: 'Nominees for SSF, gratuity and insurance, with their share and address. Choose Not added to chase the missing ones.',
+      table: {
+        path: people('nominees'),
+        params: [
+          { kind: 'select', key: 'nominee', label: 'Nominee', def: 'added', options: NOMINEE_FILTER },
+          { kind: 'placement', status: true },
+        ],
+        file: 'nominees',
+      },
     },
     {
       key: 'emergency',

@@ -180,7 +180,7 @@ export const REPORT_PRESETS = [
     desc: 'Family members of everyone active: relation, date of birth, occupation, dependants and nominees.',
     definition: () => ({
       dataset: 'family',
-      columns: ['emp_code', 'name', 'department', 'member', 'relation', 'member_dob', 'occupation', 'dependent', 'nominee'],
+      columns: ['emp_code', 'name', 'department', 'member', 'relation', 'member_dob', 'member_age', 'occupation', 'dependent', 'nominee'],
       filters: [],
       sort: null,
       scope: 'current',

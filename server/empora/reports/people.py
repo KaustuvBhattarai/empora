@@ -71,6 +71,10 @@ def people_filter_options(user: AuthUser) -> dict:
                             .filter(active=True).order_by('name_en').values_list('id', 'name_en')]}
 
 
+#: A nominee's address parts (the keys of the stored address) and the report's columns for them.
+ADDRESS_PARTS = {'province': 'province', 'district': 'district', 'municipality': 'local_body', 'ward': 'ward', 'street': 'locality'}
+
+
 def _query(name: str, fields: dict) -> type[serializers.Serializer]:
     return type(name, (serializers.Serializer,), fields)
 
@@ -288,14 +292,30 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
                 .annotate(**placement(today, 'employee_id'), e_code=F('employee__emp_code'), e_name=F('employee__name_en')))
 
     if name == 'nominees':
-        found = (of_people(EmployeeFamily, is_nominee=True)
-                 .annotate(n_relation=Replace('relation', Value('_'), Value(' '), output_field=TextField()), n_share=Cast('nominee_share', TextField()))
-                 .order_by('employee__emp_code', 'sort', 'name')
-                 .values('employee_id', 'e_code', 'e_name', 'p_department', 'name', 'n_relation', 'dob', 'n_share', 'phone'))
-        out = [{'employee_id': str(x['employee_id']), 'emp_code': x['e_code'], 'employee': x['e_name'], 'department': x['p_department'], 'nominee': x['name'],
-                'relation': x['n_relation'], 'dob': x['dob'], 'share': x['n_share'], 'phone': x['phone']} for x in found]
+        # RigoHR's Nominee report: Added (the nominees), Not added (the people in scope with none, one row each), All.
+        q = validate(_query('NomineeQuery', {'nominee': serializers.ChoiceField(('added', 'missing', 'all'), default='added')}),
+                     _pick(query, 'nominee'))
+        out = []
+        if q['nominee'] in ('added', 'all'):
+            found = (of_people(EmployeeFamily, is_nominee=True)
+                     .annotate(n_relation=Replace('relation', Value('_'), Value(' '), output_field=TextField()), n_share=Cast('nominee_share', TextField()),
+                               **{f'a_{k}': KT(f'address__{k}') for k in ADDRESS_PARTS})
+                     .order_by('employee__emp_code', 'sort', 'name')
+                     .values('employee_id', 'e_code', 'e_name', 'p_department', 'name', 'n_relation', 'dob', 'n_share', 'phone',
+                             *(f'a_{k}' for k in ADDRESS_PARTS)))
+            out += [{'employee_id': str(x['employee_id']), 'emp_code': x['e_code'], 'employee': x['e_name'], 'department': x['p_department'], 'nominee': x['name'],
+                     'relation': x['n_relation'], 'dob': x['dob'], 'share': x['n_share'], 'phone': x['phone'],
+                     **{col: x[f'a_{k}'] for k, col in ADDRESS_PARTS.items()}} for x in found]
+        if q['nominee'] in ('missing', 'all'):
+            without = (base().exclude(Exists(EmployeeFamily.objects.for_company(cid).filter(employee=OuterRef('pk'), is_nominee=True)))
+                       .order_by('emp_code').values('id', 'emp_code', 'name_en', 'p_department'))
+            out += [{'employee_id': str(x['id']), 'emp_code': x['emp_code'], 'employee': x['name_en'], 'department': x['p_department'],
+                     'nominee': None} for x in without]
+            out.sort(key=lambda r: collate_key(r['emp_code'] or ''))
         return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'), ('nominee', 'Nominee'),
-                          ('relation', 'Relation'), ('dob', 'Date of birth', 'date'), ('share', 'Share (%)'), ('phone', 'Phone')),
+                          ('relation', 'Relation'), ('dob', 'Date of birth', 'date'), ('share', 'Share (%)'), ('phone', 'Phone'),
+                          ('province', 'Province'), ('district', 'District'), ('local_body', 'Local body'), ('ward', 'Ward'),
+                          ('locality', 'House and locality')),
                      out, 'nominees')
 
     if name == 'emergency-contacts':

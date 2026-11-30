@@ -15,7 +15,7 @@ from typing import Any, Callable
 
 from django.db import models
 from django.db.models import BooleanField, Case, DecimalField, ExpressionWrapper, F, Func, IntegerField, OuterRef, Q
-from django.db.models import Count, Subquery, Sum, TextField, Value, When
+from django.db.models import Count, Exists, StringAgg, Subquery, Sum, TextField, Value, When
 from django.db.models.fields.json import KT
 from django.db.models.functions import Cast, Coalesce, Lower, Replace, Upper
 from django.db.models.lookups import Exact, GreaterThan, GreaterThanOrEqual, LessThan, LessThanOrEqual
@@ -259,6 +259,39 @@ def last_review(path: str) -> Expr:
     return build
 
 
+# ---------------------------------------------------------------- family (RP-12)
+
+def _family_of(c: Ctx):
+    """The person's family members (company-scoped, correlated with the row's employee)."""
+    return EmployeeFamily.objects.for_company(c.company_id).filter(employee=c.employee_ref)
+
+
+CHILDREN = ('son', 'daughter')
+
+
+def relative(*relations: str) -> Expr:
+    """The name of the person's first family member with one of these relations (in the profile's order)."""
+    return lambda c: Subquery(_family_of(c).filter(relation__in=relations).order_by('sort', 'name').values('name')[:1])
+
+
+def family_count(**filters) -> Expr:
+    return lambda c: Coalesce(Subquery(_family_of(c).filter(**filters).values('employee').annotate(n=Count('pk')).values('n')[:1]),
+                              Value(0), output_field=IntegerField())
+
+
+def years_to_today(dob: Expr) -> Expr:
+    """Whole years from a date of birth to the report date (PostgreSQL age())."""
+    return lambda c: Cast(Func(Func(c.today_value(), dob(c), function='age'), template='extract(year FROM %(expressions)s)'),
+                          IntegerField())
+
+
+def children_ages(c: Ctx):
+    """The ages of the person's sons and daughters on the report date, oldest first: "12, 9"."""
+    rows = (_family_of(c).filter(relation__in=CHILDREN, dob__isnull=False).values('employee')
+            .annotate(a=StringAgg(Cast(years_to_today(field('dob'))(c), TextField()), Value(', '), order_by=('dob', 'sort'))))
+    return Subquery(rows.values('a')[:1])
+
+
 def age_today(c: Ctx):
     return Cast(Func(Func(c.today_value(), c.f('dob'), function='age'), template='extract(year FROM %(expressions)s)'),
                 IntegerField())
@@ -416,6 +449,15 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'disability': C('Disability', field('disability'), 'bool', 'Personal'),
             'skills': C('Skills', lambda c: Func(F('skills'), Value(', '), function='array_to_string',
                                                  output_field=TextField()), 'text', 'Personal'),
+            # Family, as RigoHR's Family HR Master shows it
+            'father': C('Father', relative('father'), 'text', 'Family'),
+            'mother': C('Mother', relative('mother'), 'text', 'Family'),
+            'grandfather': C('Grandfather', relative('grandfather'), 'text', 'Family'),
+            'spouse': C('Spouse', relative('spouse'), 'text', 'Family'),
+            'children': C('Children', family_count(relation__in=CHILDREN), 'number', 'Family'),
+            'children_ages': C("Children's ages", children_ages, 'text', 'Family'),
+            'dependants': C('Dependants', family_count(is_dependent=True), 'number', 'Family'),
+            'nominee_on_file': C('Nominee on file', lambda c: Exists(_family_of(c).filter(is_nominee=True)), 'bool', 'Family'),
             # Career, on the report date (RigoHR's Promotion Evaluation, Current Status and Service HR Master)
             'service_period': C('Service period', ymd_since(field('join_date')), 'text', 'Career'),
             'age_ymd': C('Age in years, months and days', ymd_since(field('dob')), 'text', 'Career'),
@@ -473,6 +515,16 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'dependent': C('Dependent', field('is_dependent'), 'bool'),
             'nominee': C('Nominee', field('is_nominee'), 'bool'),
             'share': C('Nominee share (%)', field('nominee_share'), 'number'),
+            # RigoHR's Family Report and Nominee form (RP-12)
+            'member_age': C('Member age', years_to_today(field('dob')), 'number'),
+            'member_nationality': C('Member nationality', field('nationality'), 'text'),
+            'health_insurance': C('Covered by health insurance', field('health_insurance'), 'bool'),
+            'member_phone': C('Member phone', field('phone'), 'text'),
+            'member_province': C('Province', lambda c: KT('address__province'), 'text'),
+            'member_district': C('District', lambda c: KT('address__district'), 'text'),
+            'member_local_body': C('Local body', lambda c: KT('address__municipality'), 'text'),
+            'member_ward': C('Ward', lambda c: KT('address__ward'), 'text'),
+            'member_locality': C('House and locality', lambda c: KT('address__street'), 'text'),
         },
     ),
     'experience': Dataset(

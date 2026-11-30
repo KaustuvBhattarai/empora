@@ -30,6 +30,16 @@ import { FileUpload } from '../FileUpload';
 import { Field } from '../Kpi';
 
 const ICON = { size: 16, stroke: 1.6 };
+
+// A family member's nationality (RigoHR's Family form), Nepali first.
+const NATIONALITIES = ['Nepali', 'Indian', 'Bhutanese', 'Bangladeshi', 'Chinese', 'Pakistani', 'Sri Lankan', 'Other'];
+const nationalityData = (v) => (v && !NATIONALITIES.includes(v) ? [...NATIONALITIES, v] : NATIONALITIES);
+
+/** "Lakeside, Ward 8, Pokhara Metropolitan City, Kaski, Gandaki": an address on one line. */
+function addressLine(a) {
+  if (!a) return '';
+  return [a.street, a.ward ? `Ward ${a.ward}` : null, a.municipality, a.district, a.province].filter(Boolean).join(', ');
+}
 const ORDER = ['personal', 'contact', 'emergency', 'family', 'ids', 'bank', 'education', 'experience', 'skills'];
 const SECRET = new Set(['pan', 'bankAccount', 'citizenshipNo', 'passportNo', 'licenceNo', 'nationalId']);
 
@@ -170,10 +180,21 @@ function SectionView({ section, p }) {
                 {m.name}{' '}
                 <Text span c="dimmed" size="sm">
                   ({label(RELATIONS, m.relation)}
-                  {m.dob ? `, born ${fmtAd(m.dob)}` : ''})
+                  {m.dob ? `, born ${fmtAd(m.dob)}` : ''}
+                  {m.nationality ? `, ${m.nationality}` : ''})
                 </Text>
+                {m.isNominee && addressLine(m.address) ? (
+                  <Text span display="block" c="dimmed" size="xs" fw={400}>
+                    {addressLine(m.address)}
+                  </Text>
+                ) : null}
               </Text>
               <Group gap={6}>
+                {m.healthInsurance ? (
+                  <Badge size="sm" variant="light" color="gray">
+                    Health insurance
+                  </Badge>
+                ) : null}
                 {m.isDependent ? (
                   <Badge size="sm" variant="light" color="gray">
                     Dependent
@@ -508,6 +529,9 @@ function SectionForm({ section, value, onChange, masked }) {
               isDependent: false,
               isNominee: false,
               nomineeShare: null,
+              nationality: null,
+              healthInsurance: false,
+              address: null,
             }}
             render={(m, up) => (
               <>
@@ -522,9 +546,22 @@ function SectionForm({ section, value, onChange, masked }) {
                   />
                   <DateField label="Date of birth" value={m.dob ?? null} onChange={(x) => up('dob', x)} />
                   <TextInput label="Occupation" value={m.occupation ?? ''} onChange={(e) => up('occupation', e.currentTarget.value)} />
+                  <Select
+                    label="Nationality"
+                    data={nationalityData(m.nationality)}
+                    value={m.nationality ?? null}
+                    clearable
+                    searchable
+                    onChange={(x) => up('nationality', x)}
+                  />
                 </SimpleGrid>
                 <Group gap="lg" align="flex-end">
                   <Checkbox label="Dependent" checked={m.isDependent} onChange={(e) => up('isDependent', e.currentTarget.checked)} />
+                  <Checkbox
+                    label="Covered by health insurance"
+                    checked={Boolean(m.healthInsurance)}
+                    onChange={(e) => up('healthInsurance', e.currentTarget.checked)}
+                  />
                   <Checkbox
                     label="Nominee"
                     checked={m.isNominee}
@@ -545,6 +582,8 @@ function SectionForm({ section, value, onChange, masked }) {
                     />
                   ) : null}
                 </Group>
+                {/* RigoHR's Nominee form: where the nominee lives, as the employee's own address is kept. */}
+                {m.isNominee ? <AddressFields title="Nominee's address" value={m.address} onChange={(a) => up('address', a)} /> : null}
               </>
             )}
           />
