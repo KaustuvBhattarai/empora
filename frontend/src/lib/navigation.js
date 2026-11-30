@@ -42,6 +42,7 @@ export const ROUTE_GUARDS = [
   { path: '/me/leave', rule: EMPLOYEE, exact: true },
   { path: '/me/payslips', rule: EMPLOYEE, exact: true },
   { path: '/me/payslips/tax', rule: EMPLOYEE, exact: true },
+  { path: '/me/payslips/advance', rule: EMPLOYEE, exact: true },
   { path: '/me/help', rule: { features: ['helpdesk'] } },
   // Grievances are a statutory channel, not a help desk add-on (SEC-C-06): open to every employee whatever the Help desk
   // switch says.
@@ -292,6 +293,12 @@ export const SECTIONS = [
             label: 'Tax savings',
             description: 'Your income tax for the year, and declarations that lower it.',
             keywords: ['tax', 'cit', 'insurance', 'declaration', 'tds'],
+          },
+          {
+            path: '/me/payslips/advance',
+            label: 'Salary advance',
+            description: 'Request an advance on your salary, repaid from your pay.',
+            keywords: ['advance', 'salary advance', 'loan', 'request an advance'],
           },
         ],
       },
@@ -899,6 +906,12 @@ export const SECTIONS = [
             label: 'Voucher setting',
             description: 'Accounts of the salary voucher, the account of each pay head, and employee ledger codes.',
             keywords: ['voucher', 'account', 'ledger code', 'gl mapping', 'accounting', 'journal'],
+          },
+          {
+            path: '/payroll/options',
+            label: 'Payroll options',
+            description: 'The salary advance rule, and pay heads to stop when an employee changes branch.',
+            keywords: ['salary advance rule', 'advance', 'reset income', 'branch transfer', 'options'],
           },
         ],
       },

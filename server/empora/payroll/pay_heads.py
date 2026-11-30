@@ -374,32 +374,38 @@ def disable_head(user: AuthUser, employee_id: str, body: dict) -> dict:
     b = plain(validate(DisableIn, body))
     cid, emp = _employee(user, employee_id)
     eid = str(emp['id'])
-    if b['code'] == 'BASIC':
+    value, changes, start = disable_value(cid, eid, b['code'], (b['fromBsYear'], b['fromBsMonth']), b.get('reasonCode'), b.get('note'))
+    return _submit(user, cid, eid, value, changes, start)
+
+
+def disable_value(cid: str, eid: str, code: str, ym: tuple[int, int], reason_code: str | None,
+                  note: str | None) -> tuple[dict, list[dict], date]:
+    """The change that stops one head from the month (also used by the reset income rule, PS-26), its readable lines
+    and the date it starts; refused when the person is not paid the head then."""
+    if code == 'BASIC':
         raise BadRequestError('Basic Salary cannot be disabled')
-    c = _components(cid).get(b['code'])
+    c = _components(cid).get(code)
     if not c:
-        raise NotFoundError(f"{b['code']} is not a pay head")
-    ym = (b['fromBsYear'], b['fromBsMonth'])
+        raise NotFoundError(f'{code} is not a pay head')
     start = _month_start(*ym)
-    reason = _reason(cid, b.get('reasonCode'))
+    reason = _reason(cid, reason_code)
     at = _in_force(_rows(cid, eid), start)
-    if at and b['code'] in _structure_codes(cid, at.structure_version_id):
+    if at and code in _structure_codes(cid, at.structure_version_id):
         if not _editable(c):
             raise BadRequestError(f"{c['name_en']} is worked out by the pay run; it cannot be disabled")
-        if b['code'] in (at.disabled_codes or []):
+        if code in (at.disabled_codes or []):
             raise ConflictError(f"{c['name_en']} is already disabled")
-        value = {'op': 'head', 'employeeId': eid, 'code': b['code'], 'from': start.isoformat(), 'amount': None, 'disable': True,
-                 'reasonCode': b.get('reasonCode'), 'note': b.get('note')}
-        before = at.base_amounts.get(b['code'])
-        changes = _changes(c, before, 'Disabled', start, reason, b.get('note'))
-        return _submit(user, cid, eid, value, changes, start)
-    lines = _lines(cid, eid, b['code'])
+        value = {'op': 'head', 'employeeId': eid, 'code': code, 'from': start.isoformat(), 'amount': None, 'disable': True,
+                 'reasonCode': reason_code, 'note': note}
+        before = at.base_amounts.get(code)
+        return value, _changes(c, before, 'Disabled', start, reason, note), start
+    lines = _lines(cid, eid, code)
     if not any(ln.to_bs_year is None or (ln.to_bs_year, ln.to_bs_month) >= ym for ln in lines):
         raise BadRequestError(f"{c['name_en']} is not paid from {_label(*ym)}")
-    value = {'op': 'line', 'employeeId': eid, 'code': b['code'], 'fromBsYear': ym[0], 'fromBsMonth': ym[1], 'amount': None,
-             'until': None, 'end': True, 'reasonCode': b.get('reasonCode'), 'note': b.get('note')}
+    value = {'op': 'line', 'employeeId': eid, 'code': code, 'fromBsYear': ym[0], 'fromBsMonth': ym[1], 'amount': None,
+             'until': None, 'end': True, 'reasonCode': reason_code, 'note': note}
     before = next((ln.amount for ln in lines if _covers(ln, ym)), None)
-    return _submit(user, cid, eid, value, _changes(c, before, 'Disabled', start, reason, b.get('note')), start)
+    return value, _changes(c, before, 'Disabled', start, reason, note), start
 
 
 @transaction.atomic
@@ -473,6 +479,11 @@ def apply_change(*, company_id: str, employee_id: str, value: dict, actor_id: st
     """Write one head's change (now, or as the approver of the request)."""
     if str(value.get('employeeId')) != str(employee_id):
         raise ConflictError('this pay change does not match its employee')
+    if value['op'] == 'reset':
+        # The reset income rule (PS-26): several heads stopped under one approval.
+        done = [apply_change(company_id=company_id, employee_id=employee_id, value=it, actor_id=actor_id,
+                             extra_audit={**(extra_audit or {}), 'reset': value.get('event')}) for it in value['items']]
+        return {'reset': len(done)}
     extra = {**(extra_audit or {}), 'head': value['code']}
     if value['op'] == 'head':
         return _apply_head(company_id, employee_id, value, actor_id, extra)

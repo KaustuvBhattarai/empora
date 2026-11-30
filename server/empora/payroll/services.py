@@ -514,7 +514,7 @@ def apply_salary_request(*, company_id: str, employee_id: str, value: dict, acto
                          request_id: str) -> None:
     """An approved maker-checker salary (people.change_requests): checked again and written as the approver. A change
     of one pay head (PS-8) is applied by pay_heads."""
-    if isinstance(value, dict) and value.get('op') in ('head', 'line'):
+    if isinstance(value, dict) and value.get('op') in ('head', 'line', 'reset'):
         from .pay_heads import apply_change
         apply_change(company_id=company_id, employee_id=str(employee_id), value=value, actor_id=actor_id,
                      extra_audit={'requestedBy': requested_by, 'requestId': request_id})

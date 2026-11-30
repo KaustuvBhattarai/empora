@@ -25,6 +25,8 @@ const CostCentreTotalsPage = lazy(() => import('./payroll/CostCentreTotalsPage')
 const DeclarationsPage = lazy(() => import('./payroll/DeclarationsPage'));
 const LoansPage = lazy(() => import('./payroll/LoansPage'));
 const AccountingPage = lazy(() => import('./payroll/AccountingPage'));
+const PayrollOptionsPage = lazy(() => import('./payroll/PayrollOptionsPage'));
+const MyAdvancePage = lazy(() => import('./employee/MyAdvancePage'));
 const SalaryJournalPage = lazy(() => import('./payroll/SalaryJournalPage'));
 const RulesPage = lazy(() => import('./payroll/RulesPage'));
 const PayrollReportsPage = lazy(() => import('./payroll/compliance/PayrollReportsPage'));
@@ -210,6 +212,7 @@ export function PayrollHub() {
         { path: '/payroll/reports', element: <PayrollReportsPage /> },
         { path: '/payroll/reports/journal', element: <SalaryJournalPage /> },
         { path: '/payroll/accounting', element: <AccountingPage /> },
+        { path: '/payroll/options', element: <PayrollOptionsPage /> },
         { path: '/payroll/optimum-cit', element: <OptimumCitPage /> },
         { path: '/payroll/held-pay', element: <HeldPayPage /> },
         { path: '/payroll/no-shift', element: <NoShiftReportPage /> },
@@ -276,6 +279,7 @@ export function MyPayHub() {
       pages={[
         { path: '/me/payslips', element: <PayslipsPage /> },
         { path: '/me/payslips/tax', element: <MyTaxPage /> },
+        { path: '/me/payslips/advance', element: <MyAdvancePage /> },
       ]}
     />
   );

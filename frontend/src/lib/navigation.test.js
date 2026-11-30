@@ -166,6 +166,7 @@ describe('visibleNav per role', () => {
       '/payroll/opening-balances',
       '/payroll/rules',
       '/payroll/accounting',
+      '/payroll/options',
     ]);
     expect(p.employees).toBeUndefined();
     expect(p.attendance).toBeUndefined();

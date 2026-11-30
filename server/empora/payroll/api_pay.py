@@ -8,8 +8,8 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
 from rest_framework.response import Response
 
-from . import arrears, overview, pay_batches, pay_changes, pay_heads, pay_stops
-from .api import AUTH, JSON, PAYROLL, _body, _query, report_format, report_response
+from . import advances, arrears, overview, pay_batches, pay_changes, pay_heads, pay_stops, reset_rules
+from .api import AUTH, JSON, PAYROLL, SIGNED_IN, _body, _query, report_format, report_response
 
 
 # ---------------------------------------------------------------- pay on the employee record (PS-8)
@@ -276,3 +276,52 @@ def run_arrears_import(request, id):
         text = b.get('csv') if isinstance(b, dict) and isinstance(b.get('csv'), str) else None
     r = arrears.import_overrides(request.user, str(id), text)
     return Response(r, status=200 if r['ok'] else 422)
+
+
+# ---------------------------------------------------------------- salary advances (PS-19) and the reset income rule (PS-26)
+
+@extend_schema(methods=['GET'], responses=dict)
+@extend_schema(methods=['PUT'], request=advances.RuleIn, responses=dict)
+@api_view(['GET', 'PUT'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def advance_rule(request):
+    """Rigo's Salary Advance Rule."""
+    if request.method == 'PUT':
+        return Response(advances.put_rule(request.user, _body(request)))
+    return Response(advances.get_rule(request.user))
+
+
+@extend_schema(methods=['GET'], responses=dict)
+@extend_schema(methods=['POST'], request=advances.RequestIn, responses={201: dict})
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+@parser_classes(JSON)
+def my_advance_requests(request):
+    """The employee's advance requests and what they may request; POST requests one (Rigo's Advance request)."""
+    if request.method == 'POST':
+        return Response(advances.create_request(request.user, _body(request)), status=201)
+    return Response(advances.my_requests(request.user))
+
+
+@extend_schema(request=None, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+def my_advance_request_cancel(request, id):
+    return Response(advances.cancel_request(request.user, id))
+
+
+@extend_schema(methods=['GET'], responses=dict)
+@extend_schema(methods=['PUT'], request=reset_rules.RulesIn, responses=dict)
+@api_view(['GET', 'PUT'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def reset_rules_view(request):
+    """Rigo's Reset Income Rule."""
+    if request.method == 'PUT':
+        return Response(reset_rules.put_rules(request.user, _body(request)))
+    return Response(reset_rules.get_rules(request.user))

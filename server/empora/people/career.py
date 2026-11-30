@@ -276,6 +276,11 @@ def apply_career_event(ev: dict, actor_id: str | None) -> dict:
     company_id = e['company_id']
     record_field_changes(company_id=company_id, employee_id=e['employee_id'], changes=changes, source='career_event',
                          ref_id=e['id'], actor_id=actor_id)
+    if before['branch_id'] != after['branch_id'] and before['branch_id'] is not None:
+        # Rigo's Reset Income Rule (PS-26): a request to stop the branch's heads, for another HR user to approve.
+        from empora.payroll.reset_rules import on_branch_transfer
+        on_branch_transfer(company_id=str(company_id), employee_id=str(e['employee_id']), effective=eff,
+                           actor_id=actor_id or (str(e['created_by']) if e.get('created_by') else None), event_id=e['id'])
     snap = {('designation_id' if k == 'designation_ref_id' else k):
             (str(v) if k.endswith('_id') and v is not None else _s(v) if isinstance(v, date) else v) for k, v in before.items()}
     CareerEvent.objects.filter(pk=e['id']).update(status=EventStatus.APPLIED, applied_at=Now(), before=snap)

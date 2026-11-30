@@ -17,3 +17,5 @@ class PayrollConfig(AppConfig):
         register_pay_stops()
         from .pay_batches import register as register_pay_batches
         register_pay_batches()
+        from .advances import register as register_advances
+        register_advances()

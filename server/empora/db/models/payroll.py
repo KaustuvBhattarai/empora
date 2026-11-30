@@ -827,3 +827,87 @@ class ArrearsPaid(models.Model):
     class Meta:
         db_table = 'arrears_paid'
         unique_together = (('paid_run', 'employee', 'source_run'),)
+
+
+class SalaryAdvanceRule(models.Model):
+    """Rigo's Salary Advance Rule (PS-19, migration 0118), one per company. `categories`: [{categoryId,
+    minServiceMonths, maxPercent}] per worker category (Rigo's Status); a category not listed cannot request."""
+
+    class ServiceFrom(models.TextChoices):
+        JOIN = 'join', 'Date of Joining'
+        STATUS = 'status', 'Eligible Status change date'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.OneToOneField('empora.Company', models.DO_NOTHING, related_name='+')
+    scheme = models.ForeignKey(LoanScheme, models.DO_NOTHING, related_name='+', blank=True, null=True)
+    max_installments = models.SmallIntegerField(db_default=6)
+    max_start_deferral = models.SmallIntegerField(db_default=2)
+    base_codes = ArrayField(models.TextField(), db_default=[])
+    service_from = models.TextField(choices=ServiceFrom, db_default='join')
+    requests_enabled = models.BooleanField(db_default=True)
+    categories = models.JSONField(db_default=[])
+    updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='updated_by', blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'salary_advance_rule'
+
+
+class AdvanceRequest(models.Model):
+    """An employee's salary advance request (PS-19, migration 0118); approval creates the loan."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='+')
+    scheme = models.ForeignKey(LoanScheme, models.DO_NOTHING, related_name='+')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    installments = models.SmallIntegerField()
+    start_bs_year = models.SmallIntegerField()
+    start_bs_month = models.SmallIntegerField()
+    reason = models.TextField()
+    max_allowed = models.DecimalField(max_digits=14, decimal_places=2)
+    status = models.TextField(choices=Status, db_default='pending')
+    workflow_instance = models.ForeignKey('empora.WorkflowInstance', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    loan = models.ForeignKey(Loan, models.DO_NOTHING, related_name='+', blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    decided_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='decided_by', blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_reason = models.TextField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'advance_request'
+
+
+class PayResetRule(models.Model):
+    """Rigo's Reset Income Rule (PS-26, migration 0119): the income heads stopped, through an approval, when the event
+    applies to an employee."""
+
+    class Event(models.TextChoices):
+        BRANCH_TRANSFER = 'branch_transfer', 'Branch Transfer'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    event = models.TextField(choices=Event)
+    codes = ArrayField(models.TextField(), db_default=[])
+    updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='updated_by', blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'pay_reset_rule'
+        unique_together = (('company', 'event'),)

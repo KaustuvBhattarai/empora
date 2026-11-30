@@ -1,4 +1,4 @@
-import { download, get, patch, post, qs } from './client';
+import { download, get, patch, post, put, qs } from './client';
 
 /** Pay on the employee record (PS-8) and standing stops of pay (PP-5). */
 export const pay = {
@@ -17,6 +17,14 @@ export const pay = {
 
   /** `q`: { tab: stopped | history | cancelled, employeeId }. */
   overview: () => get('/payroll/overview'),
+  // Rigo's Salary Advance Rule and the employee's advance requests (PS-19); Reset Income Rule (PS-26).
+  advanceRule: () => get('/payroll/advance-rule'),
+  saveAdvanceRule: (b) => put('/payroll/advance-rule', b),
+  myAdvances: () => get('/me/advance-requests'),
+  requestAdvance: (b) => post('/me/advance-requests', b),
+  cancelAdvance: (id) => post(`/me/advance-requests/${id}/cancel`),
+  resetRules: () => get('/payroll/reset-rules'),
+  saveResetRules: (b) => put('/payroll/reset-rules', b),
   // The pay change register (PP-13): q = { state, period, branch, department, code, source }.
   payChanges: (q) => get('/payroll/pay-changes', q),
   payChangesCsv: (q) => download(`/payroll/pay-changes${qs({ ...q, format: 'csv' })}`, `pay-changes-${q.state ?? 'approved'}.csv`),

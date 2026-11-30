@@ -55,6 +55,7 @@
  "payroll/compliance_service.py": 8,
  "payroll/loans.py": 16,
  "payroll/management/commands/statutory_rules.py": 2,
+ "payroll/advances.py": 1,
  "payroll/pay_batches.py": 1,
  "payroll/pay_changes.py": 1,
  "payroll/pay_stops.py": 1,
