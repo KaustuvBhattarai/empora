@@ -43,7 +43,7 @@ from empora.workflow.service import (DecisionContext, assert_manages, can_view, 
 
 from .accrual import allocate_annual_leave, expire_substitute_leave, run_leave_catch_up, run_monthly_accrual  # noqa: F401
 from .filters import LeaveRequestFilter
-from . import sandwich
+from . import sandwich, type_rules
 from .serializers import (
     AdjustIn, CancelIn, ListQueryIn, OrderIn, PreviewQueryIn, RequestIn, TeamCalendarQueryIn, TypeIn, YearEndApplyIn,
     YearEndQueryIn,
@@ -194,9 +194,16 @@ _TYPE_COLUMNS = (
     ('expiryDays', 'expiry_days'), ('eventDays', 'event_days'), ('allowHourly', 'allow_hourly'), ('clubWithId', 'club_with_id'),
     ('sortOrder', 'sort_order'), ('carryForwardCap', 'carry_forward_cap'), ('yearEndEncashCap', 'year_end_encash_cap'),
     ('separationEncashCap', 'separation_encash_cap'), ('yearEndOrder', 'year_end_order'),
+    ('shortName', 'short_name'), ('maxDaysAhead', 'max_days_ahead'), ('maxDaysBack', 'max_days_back'), ('minDays', 'min_days'),
+    ('reasonRequired', 'reason_required'), ('employeesCanRequest', 'employees_can_request'),
+    ('allowOnHolidays', 'allow_on_holidays'), ('appliesToCategories', 'applies_to_categories'),
 )
 _DECIMAL_COLUMNS = ('accrual_days', 'max_balance', 'negative_balance_limit', 'event_days', 'carry_forward_cap',
-                    'year_end_encash_cap', 'separation_encash_cap')
+                    'year_end_encash_cap', 'separation_encash_cap', 'min_days')
+# Setup keys a new type may be given as well (LV-4, LV-8); left out, the columns keep their defaults.
+_SETUP_KEYS = tuple(kc for kc in _TYPE_COLUMNS if kc[0] in (
+    'shortName', 'maxDaysAhead', 'maxDaysBack', 'minDays', 'reasonRequired', 'employeesCanRequest', 'allowOnHolidays',
+    'appliesToCategories'))
 # Encashment caps a new type may be given (PR-6); left out, the columns keep their defaults.
 _CAP_KEYS = (('carryForwardCap', 'carry_forward_cap'), ('yearEndEncashCap', 'year_end_encash_cap'),
              ('separationEncashCap', 'separation_encash_cap'), ('yearEndOrder', 'year_end_order'))
@@ -210,12 +217,16 @@ def _types(company_id):
     return LeaveType.objects.for_company(company_id)
 
 
-def list_types(user: AuthUser) -> list[dict]:
-    """GET /leave/types: the company's leave types in leave order, each with the sandwich policy it follows (its own,
-    its main type's when clubbed, or the old on/off rule) and RigoHR's recommended one."""
-    rows = type_rows(_types(user.company_id).order_by('sort_order', 'code'))
+def list_types(user: AuthUser, include: str | None = None) -> list[dict]:
+    """GET /leave/types[?include=disabled]: the company's active leave types in leave order (with `include=disabled`
+    the disabled ones too, each flagged by `active`), each with the sandwich policy it follows (its own, its main
+    type's when clubbed, or the old on/off rule) and RigoHR's recommended one."""
+    qs = _types(user.company_id)
+    if include != 'disabled':
+        qs = qs.filter(active=True)
+    rows = type_rows(qs.order_by('sort_order', 'code'))
     company_rule = leave_policy(user.company_id)['sandwichRule'] if user.company_id else False
-    by_id = {r['id']: r for r in rows}
+    by_id = {r['id']: r for r in type_rows(_types(user.company_id))}
     for r in rows:
         head = by_id.get(r['club_with_id']) or r
         r['sandwich_effective'] = sandwich.policy_of(head, company_rule)
@@ -269,6 +280,7 @@ def create_type(user: AuthUser, body: dict) -> str:
         if 'sortOrder' in b:
             later['sort_order'] = b['sortOrder']
         later.update({col: _column(col, b[k]) for k, col in _CAP_KEYS if k in b})
+        later.update({col: _column(col, b[k]) for k, col in _SETUP_KEYS if k in b})
         if later:
             LeaveType.objects.filter(pk=new_id).update(**later)
         audit('create', 'leave_type', actor_id=user.id, row_id=new_id, after=b)
@@ -283,9 +295,8 @@ def update_type(user: AuthUser, type_id: str, body: dict) -> None:
     if not cur:
         raise NotFoundError('leave type not found')
     if cur['statutory']:
-        locked = [k for k in b if k in STATUTORY_LOCKED]
-        if locked:
-            raise BadRequestError(f"statutory leave entitlement fields are locked: {', '.join(locked)} (Labour Act 2074 Ch. 9)")
+        # Not locked: a change is allowed when it can never give less than the Labour Act (type_rules.py).
+        type_rules.statutory_changes(cur, {k: v for k, v in b.items() if k in STATUTORY_LOCKED})
     if b.get('clubWithId'):
         _assert_club_target(str(cur['company_id']), str(type_id), b['clubWithId'])
     if b.get('allowHourly'):
@@ -293,6 +304,10 @@ def update_type(user: AuthUser, type_id: str, body: dict) -> None:
         if event is not None:
             raise BadRequestError('leave counted per event cannot be taken by the hour')
     changes = {col: _column(col, b[k]) for k, col in _TYPE_COLUMNS if k in b}
+    if 'shortName' in b:
+        changes['short_name'] = (b['shortName'] or '').strip() or None
+    if 'active' in b and b['active'] != cur['active']:
+        changes.update(type_rules.set_active(user, cur, b['active']))
     if 'sandwichPolicy' in b:
         changes['sandwich_policy'] = sandwich.clean(b['sandwichPolicy']) if b['sandwichPolicy'] is not None else None
     with transaction.atomic():
@@ -301,12 +316,38 @@ def update_type(user: AuthUser, type_id: str, body: dict) -> None:
         audit('update', 'leave_type', actor_id=user.id, row_id=str(type_id), before=type_row(cur), after=b)
 
 
+def eligible_types(user: AuthUser, employee_id: str | None = None, on: str | None = None) -> list[dict]:
+    """GET /leave/eligible-types?employeeId=&on=: the leave types the person can be given on the day: active, for their
+    gender and employment status, and (when they ask for themselves) ones employees may request. HR assigning for
+    someone else also sees the types employees cannot request."""
+    eid = employee_id or user.employee_id
+    if not eid:
+        raise BadRequestError('employeeId required')
+    emp = get_employee_lite(as_uuid(eid), user.company_id)
+    if not emp:
+        raise NotFoundError('employee not found')
+    assert_manages(user, emp['id'], 'attendance', scope='leave')
+    day_ = on or npt_today()
+    self_service = is_self(user, emp['id']) or not has_module(user, 'attendance')
+    from empora.workforce.eligibility import leave_allowed
+    found = []
+    for t in type_rows(_types(user.company_id).filter(active=True).order_by('sort_order', 'code')):
+        if type_rules.blocked_reason(t, emp, day_, self_service=self_service):
+            continue
+        if not leave_allowed(emp['id'], day_, t['code']):
+            continue
+        found.append(t)
+    return found
+
+
 def type_row(r: dict) -> dict:
     """A leave_type row from `.values()` with its ids as strings."""
     t = dict(r)
-    for k in ('id', 'company_id', 'club_with_id'):
+    for k in ('id', 'company_id', 'club_with_id', 'disabled_by_id'):
         if t.get(k) is not None:
             t[k] = str(t[k])
+    if t.get('applies_to_categories') is not None:
+        t['applies_to_categories'] = [str(c) for c in t['applies_to_categories']]
     return t
 
 
@@ -420,8 +461,16 @@ def create_request(user: AuthUser, body: dict) -> dict:
     if has_locked_day(employee_id, b['from'], b['to']):
         raise ConflictError('part of this range is locked by payroll, so leave can no longer be requested for it; ask HR, who '
                             'can adjust your leave balance and correct pay in a later pay run')
-    if t['gender_scope'] != LeaveType.GenderScope.ALL and t['gender_scope'] != emp['gender']:
-        raise BadRequestError(f"{t['name_en']} is not available for this employee")
+    # HR assigning leave to someone else is outside the window and the minimum days, and may give a type employees
+    # cannot request (Rigo's Assign Leave).
+    assigning = has_module(user, 'attendance') and not is_self(user, employee_id)
+    why = type_rules.blocked_reason(t, emp, b['from'], self_service=not assigning)
+    if why:
+        raise BadRequestError(why)
+    type_rules.check_reason(t, b.get('reason'))
+    if not assigning:
+        type_rules.check_window(t, b['from'], npt_today())
+    type_rules.check_holiday_start(t, emp, b['from'], b['to'])
     from empora.workforce.eligibility import leave_allowed
     if not leave_allowed(employee_id, b['from'], t['code']):
         raise BadRequestError(f"{t['name_en']} is not available for this employee's worker category")
@@ -437,6 +486,8 @@ def create_request(user: AuthUser, body: dict) -> dict:
     calc = (compute_hourly_leave(emp, t, b['from'], hourly['fromTime'], hourly['toTime'], policy['hourly']) if hourly
             else compute_leave_days(emp, t, b['from'], b['to'], b.get('halfDay'), policy['sandwichRule']))
     days = calc['days']
+    if not assigning:
+        type_rules.check_min_days(t, days, whole_days=not hourly and not b.get('halfDay'))
     bridge = (bridge_across(emp, t, b['from'], b['to'], policy['sandwichRule'], leave_days=len(calc['workingDays']))
               if not hourly and not b.get('halfDay') else None)
     substitute = _substitute(emp, b.get('substituteId'))

@@ -5,6 +5,7 @@ from . import api
 urlpatterns = [
     # JSON API (docs/api.md; TS paths), DRF views
     path('api/v1/leave/types', api.TypesView.as_view(), name='api_types'),
+    path('api/v1/leave/eligible-types', api.EligibleTypesView.as_view(), name='api_eligible_types'),
     path('api/v1/leave/types/order', api.TypesOrderView.as_view(), name='api_types_order'),
     path('api/v1/leave/types/<str:id>', api.TypeView.as_view(), name='api_type'),
     path('api/v1/leave/balances', api.BalancesView.as_view(), name='api_balances'),

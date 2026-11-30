@@ -67,8 +67,9 @@ def test_types_list_create_patch_shapes(world):
     assert world.hr.patch(f'{L}/types/{GONE}', {'nameEn': 'Y'}).status_code == 404
     assert world.hr.patch(f'{L}/types/not-a-uuid', {'nameEn': 'Y'}).status_code == 400
     assert world.sita.patch(f"{L}/types/{made.json()['id']}", {'nameEn': 'Z'}).status_code == 403
-    locked = world.hr.patch(f"{L}/types/{world.t('SICK')}", {'accrualDays': 99})
-    assert locked.status_code == 400 and 'locked' in locked.json()['error']
+    # Statutory types are not locked: a change below the Labour Act is refused, a more generous one is accepted (LV-4).
+    low = world.hr.patch(f"{L}/types/{world.t('SICK')}", {'accrualDays': 0.5})
+    assert low.status_code == 400 and 'Labour Act' in low.json()['error']
 
 
 def test_types_order(world):
