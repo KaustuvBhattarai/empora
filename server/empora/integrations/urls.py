@@ -2,7 +2,7 @@
 administration) for the React app and Bearer-token integrations, and password recovery (recovery_api)."""
 from django.urls import path
 
-from . import auth_api, health, recovery_api
+from . import auth_api, health, provisioning_api, recovery_api
 
 urlpatterns = [
     path('health', health.health, name='health'),
@@ -26,6 +26,9 @@ urlpatterns = [
     path('api/v1/auth/sessions/revoke-others', auth_api.sessions_revoke_others, name='api_sessions_revoke_others'),
     path('api/v1/auth/sessions/<str:session_id>', auth_api.session_revoke, name='api_session_revoke'),
     path('api/v1/auth/users', auth_api.user_list, name='api_users'),
+    path('api/v1/auth/users/candidates', provisioning_api.user_candidates, name='api_user_candidates'),
+    path('api/v1/auth/users/bulk', provisioning_api.user_bulk_create, name='api_users_bulk'),
+    path('api/v1/auth/users/invite', provisioning_api.user_invite, name='api_users_invite'),
     path('api/v1/auth/users/<str:user_id>', auth_api.user_detail, name='api_user'),
     path('api/v1/auth/users/<str:user_id>/2fa/reset', auth_api.user_two_factor_reset, name='api_user_2fa_reset'),
     path('api/v1/auth/users/<str:user_id>/password/reset', recovery_api.user_password_reset, name='api_user_password_reset'),

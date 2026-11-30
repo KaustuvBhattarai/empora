@@ -217,7 +217,9 @@ def check_link(token: str) -> dict:
     row = _open_link(token)
     if row is None:
         raise InvalidLink()
-    return {'email': row.user.email, 'expiresAt': row.expires_at}
+    # An invitation's link (AD-7) sets the first password of a new account; the page says so.
+    return {'email': row.user.email, 'expiresAt': row.expires_at,
+            **({'invitation': True} if row.purpose == _m().PasswordResetToken.Purpose.INVITE else {})}
 
 
 def reset_with_link(token: str, new_password: str, pepper: str | None = None) -> str:
@@ -246,13 +248,18 @@ def _use_link(row, u, new_hash: str) -> None:
             .update(used_at=Now())) == 0:
         raise InvalidLink()
     if (m.AppUser.objects.filter(pk=u.pk, password_hash=u.password_hash, status=m.AppUser.Status.ACTIVE)
-            .update(password_hash=new_hash, must_change_password=False, password_expires_at=None)) == 0:
+            .update(password_hash=new_hash, must_change_password=False, password_expires_at=None,
+                    password_changed_at=Now())) == 0:
         raise InvalidLink()
     revoke_sign_in(u.pk)
     _clear_sign_in_limits(u)
     by_email = row.purpose == m.PasswordResetToken.Purpose.SELF
+    invited = row.purpose == m.PasswordResetToken.Purpose.INVITE
     audit('password_reset', 'app_user', actor_id=str(u.pk), row_id=str(u.pk),
-          after={'method': 'email' if by_email else 'link', **({} if by_email else {'issuedBy': str(row.created_by_id)})})
+          after={'method': 'email' if by_email else 'invite' if invited else 'link',
+                 **({} if by_email else {'issuedBy': str(row.created_by_id)})})
+    if invited:
+        return      # the person has just chosen their first password: nothing to warn them about
     _tell_owner(u, 'Your password was changed',
                 f'The password of your Empora account ({u.email}) was changed with a reset link, and every device was '
                 'signed out. If this was not you, tell your HR team or administrator straight away.')
@@ -381,7 +388,7 @@ def _apply_admin_reset(actor: AuthUser, uid, method: str, reason: str, base: str
         secret = temporary_password(context=(u.email, u.name))
         expires = now() + TEMPORARY_PASSWORD_TTL
         m.AppUser.objects.filter(pk=uid).update(password_hash=hash_password(secret, pepper), must_change_password=True,
-                                                password_expires_at=expires)
+                                                password_expires_at=expires, password_changed_at=Now())
         revoke_sign_in(uid)
         out = {'method': method, 'temporaryPassword': secret, 'expiresAt': expires}
     else:

@@ -461,7 +461,8 @@ def user_list(request):
     # The services check the role: listing is for HR (and admin), creating for admin.
     if request.method == 'POST':
         return Response({'user': user_json(users.admin_create_user(request.user, request.data))}, status=201)
-    return Response({'users': users.list_users(request.user)})
+    # ?status&branchId&role&q (AD-7); the counts of each status are taken before the status filter.
+    return Response(users.list_users_filtered(request.user, request.query_params.dict()))
 
 
 @extend_schema(request=users.UpdateUserIn, responses=OpenApiTypes.OBJECT, summary='Change roles, status or employee link (admin)')

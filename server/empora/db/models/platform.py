@@ -26,6 +26,8 @@ class AppUser(models.Model):
     class Status(models.TextChoices):
         ACTIVE = 'active', 'Active'
         DISABLED = 'disabled', 'Disabled'
+        # Made from an employee record and not invited yet (AD-7): nobody can sign in to it (empora.core.provisioning).
+        PENDING = 'pending', 'Pending'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('Company', models.DO_NOTHING, related_name='app_users', blank=True, null=True)
@@ -48,6 +50,9 @@ class AppUser(models.Model):
     password_expires_at = models.DateTimeField(blank=True, null=True)
     # When the person finished or skipped the web app's first-run tour (empora.core.auth.mark_tour_seen); None: not yet.
     tour_seen_at = models.DateTimeField(blank=True, null=True)
+    # When HR last invited the person (AD-7) and when the password was last chosen or reset; None: never / not known.
+    invited_at = models.DateTimeField(blank=True, null=True)
+    password_changed_at = models.DateTimeField(blank=True, null=True)
 
     company_scope = 'company'
     objects = AppUserQuerySet.as_manager()
@@ -500,6 +505,7 @@ class PasswordResetToken(models.Model):
     class Purpose(models.TextChoices):
         SELF = 'self', 'Asked for by the account holder (e-mailed link)'
         ADMIN = 'admin', 'Issued by HR or an administrator'
+        INVITE = 'invite', 'Invitation to a new account, sent by HR'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     user = models.ForeignKey(AppUser, models.DO_NOTHING, related_name='password_reset_tokens')

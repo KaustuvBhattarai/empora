@@ -29,6 +29,9 @@ export default function ResetPasswordPage() {
   const [token] = useState(() => tokenFromHash(loc.hash));
   const [stage, setStage] = useState(token ? 'checking' : 'invalid'); // checking | ready | invalid | done
   const [email, setEmail] = useState('');
+  // An invitation's link (AD-7): the first password of a new account.
+  const [invitation, setInvitation] = useState(false);
+  const heading = invitation ? 'Choose your password' : 'Choose a new password';
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
   const [error, setError] = useState(null);
@@ -46,6 +49,7 @@ export default function ResetPasswordPage() {
       .then((r) => {
         if (!live) return;
         setEmail(r.email);
+        setInvitation(!!r.invitation);
         setStage('ready');
       })
       .catch((e) => {
@@ -132,9 +136,9 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <AuthLayout title="Choose a new password" below={back}>
+    <AuthLayout title={heading} below={back}>
       <form className="hj-auth-form" onSubmit={submit}>
-        <AuthHeading title="Choose a new password" icon={<IconLockCheck size={26} stroke={1.6} />}>
+        <AuthHeading title={heading} icon={<IconLockCheck size={26} stroke={1.6} />}>
           {email ? (
             <>
               For the account <b style={{ overflowWrap: 'anywhere' }}>{email}</b>. You sign in with this email afterwards.

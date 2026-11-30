@@ -38,6 +38,8 @@ class UpdateUserIn(serializers.Serializer):
     roles = serializers.ListField(child=serializers.ChoiceField(ROLES), min_length=1, required=False)
     status = serializers.ChoiceField(('active', 'disabled'), required=False)
     employeeId = serializers.UUIDField(required=False, allow_null=True)
+    # The login (Rigo's "Edit RigoID", AD-7): home accounts only; audited, and the person is signed out everywhere.
+    email = serializers.EmailField(max_length=200, required=False)
 
 
 def _m():
@@ -71,10 +73,12 @@ def assert_employee_not_linked(employee_id: str | None, user_id=None) -> None:
 
 def list_users(actor: AuthUser) -> list[dict]:
     """Everyone who can sign in to the actor's company: its own accounts, then people of the group with access
-    (`membership: True`, with their roles here and their home company's name)."""
+    (`membership: True`, with their roles here and their home company's name). Each row also has the employee's code,
+    branch today and phone, when the password last changed, and whether HR can invite the person (AD-7)."""
     _require(actor, 'hr')
     m = _m()
-    cols = ('id', 'employee_id', 'email', 'name', 'roles', 'status', 'last_login_at', 'created_at', 'two_factor')
+    cols = ('id', 'employee_id', 'email', 'name', 'roles', 'status', 'last_login_at', 'created_at', 'two_factor',
+            'password_changed_at', 'invited_at')
     own = list(m.AppUser.objects.home_of(actor.company_id)
                .annotate(two_factor=ExpressionWrapper(Q(totp_enabled_at__isnull=False), output_field=models.BooleanField()))
                .order_by('created_at').values(*cols))
@@ -87,13 +91,30 @@ def list_users(actor: AuthUser) -> list[dict]:
         own.append({'id': u.id, 'employee_id': ms.employee_id, 'email': u.email, 'name': u.name, 'roles': list(ms.roles),
                     'status': ms.status if u.status == 'active' else u.status, 'last_login_at': u.last_login_at,
                     'created_at': ms.created_at, 'two_factor': u.totp_enabled_at is not None, 'membership': True,
-                    'home_company': u.company.name_en if u.company_id else None})
+                    'home_company': u.company.name_en if u.company_id else None,
+                    'password_changed_at': u.password_changed_at, 'invited_at': None})
     # Whether the actor may reset each password (empora.core.recovery decides; the reset repeats the check).
+    from .provisioning import employee_details, invitable_ids
     from .recovery import resettable_ids
     allowed = resettable_ids(actor, [r['id'] for r in own])
+    invitable = invitable_ids(actor, [r['id'] for r in own if not r['membership']])
+    details = employee_details(actor.company_id, [r['employee_id'] for r in own])
     for r in own:
         r['can_reset_password'] = str(r['id']) in allowed
+        r['can_invite'] = str(r['id']) in invitable
+        d = details.get(str(r['employee_id'])) if r['employee_id'] else None
+        r.update({'emp_code': d and d['emp_code'], 'branch_id': d and d['branch_id'], 'branch': d and d['branch'],
+                  'phone': d and d['phone']})
     return own
+
+
+def list_users_filtered(actor: AuthUser, query: dict | None = None) -> dict:
+    """GET /auth/users?status&branchId&role&q -> {'users': [...], 'counts': {active, pending, disabled}}; the counts
+    are taken with every filter but the status, so the chips match the rows each one shows."""
+    from .mail import outgoing_mail_configured
+    from .provisioning import filter_users
+    # mailConfigured: whether Invite can e-mail a link (else it gives sign-in PINs to hand over).
+    return {**filter_users(list_users(actor), query), 'mailConfigured': outgoing_mail_configured()}
 
 
 @transaction.atomic
@@ -247,15 +268,24 @@ def _admin_update_user(actor: AuthUser, user_id: str, body: dict) -> dict:
     b = _plain(validate(UpdateUserIn, body, partial=True))
     if str(user_id) == actor.id and (b.get('status') == 'disabled' or ('roles' in b and 'admin' not in b['roles'])):
         raise BadRequestError('you cannot disable your own account or remove your own admin role')
+    if str(user_id) == actor.id and 'email' in b:
+        raise BadRequestError('you cannot change your own login here')
     assert_employee_in_company(b.get('employeeId'), actor.company_id)
     uid = as_uuid(user_id)
-    target = m.AppUser.objects.home_of(actor.company_id).filter(pk=uid).values('roles', 'status').first()
+    target = m.AppUser.objects.home_of(actor.company_id).filter(pk=uid).values('roles', 'status', 'email').first()
+    login_before = target.pop('email') if target else None
     membership = None
     if target is None:
         membership = m.CompanyMembership.objects.for_company(actor.company_id).filter(user_id=uid).first()
         if membership is None:
             raise NotFoundError('user not found')
+        if 'email' in b:
+            raise BadRequestError("this person's login belongs to their home company; change it there")
         target = {'roles': list(membership.roles), 'status': membership.status}
+    if target['status'] == 'pending' and b.get('status') == 'active':
+        # Only an invitation activates a pending account: it sets up how the person signs in.
+        raise BadRequestError('this account has not been invited yet: use Invite')
+    new_login = b.pop('email', None)
     loses_admin = ('admin' in target['roles'] and target['status'] == 'active'
                    and (('roles' in b and 'admin' not in b['roles']) or b.get('status') == 'disabled'))
     if loses_admin and _active_admins_other_than(actor.company_id, uid) == 0:
@@ -265,7 +295,11 @@ def _admin_update_user(actor: AuthUser, user_id: str, body: dict) -> dict:
         changes['employee_id'] = b['employeeId']
     if membership is None:
         assert_employee_not_linked(b.get('employeeId'), uid)
-        m.AppUser.objects.filter(pk=uid, company_id=actor.company_id).update(**changes)
+        if new_login is not None:
+            from .provisioning import change_login
+            change_login(actor, uid, new_login, login_before)
+        if changes:
+            m.AppUser.objects.filter(pk=uid, company_id=actor.company_id).update(**changes)
         r = m.AppUser.objects.filter(pk=uid).values('id', 'email', 'name', 'roles', 'status', 'employee_id').first()
         if b.get('status') == 'disabled':
             m.Session.objects.filter(user_id=uid, revoked_at__isnull=True).update(revoked_at=models.functions.Now())
@@ -277,8 +311,9 @@ def _admin_update_user(actor: AuthUser, user_id: str, body: dict) -> dict:
         if b.get('status') == 'disabled':
             # Access to this company ends; sessions working in it fall back to the person's home company.
             m.Session.objects.filter(user_id=uid, active_company_id=actor.company_id).update(active_company=None)
-    audit('update', 'company_membership' if membership else 'app_user', actor_id=actor.id, row_id=str(user_id),
-          before=target, after=b)
+    if b:
+        audit('update', 'company_membership' if membership else 'app_user', actor_id=actor.id, row_id=str(user_id),
+              before=target, after=b)
     return r
 
 
@@ -296,7 +331,7 @@ def reset_password(email: str, password: str, pepper: str | None = None) -> str:
     if uid is None:
         raise NotFoundError('user not found')
     m.AppUser.objects.filter(pk=uid).update(password_hash=hash_password(password, pepper), failed_logins=0, locked_until=None,
-                                            password_expires_at=None)
+                                            password_expires_at=None, password_changed_at=models.functions.Now())
     revoke_sign_in(uid)
     # The sign-in limiter's count for this account, from every network, goes too.
     from . import ratelimit

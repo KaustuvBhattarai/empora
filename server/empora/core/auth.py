@@ -660,7 +660,7 @@ def change_password(user_id: str, current: str, new: str, pepper: str | None = N
     if current == new:
         raise BadRequestError('the new password must be different from the current one')
     m.AppUser.objects.filter(pk=user_id).update(password_hash=hash_password(new, pepper), must_change_password=False,
-                                                password_expires_at=None)
+                                                password_expires_at=None, password_changed_at=Now())
     revoke_sign_in(user_id)
     audit('password_change', 'app_user', actor_id=str(user_id), row_id=str(user_id))
 

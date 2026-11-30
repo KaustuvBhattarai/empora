@@ -262,6 +262,8 @@ def issue_sign_in_pin(user: AuthUser, employee_id: str) -> dict:
     assert_not_self(user, e['id'])
     if str(account.pk) == str(user.id):
         raise ForbiddenError(SELF_ACTION)
+    if account.status == account.Status.PENDING:
+        raise BadRequestError('this account has not been invited yet: use Invite on the Users page')
     if account.status != account.Status.ACTIVE:
         raise BadRequestError('this account is disabled')
     if not employee_only(account):

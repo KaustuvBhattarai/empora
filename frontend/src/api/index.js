@@ -6,8 +6,12 @@ export const auth = {
   logout: () => post('/auth/logout'),
   me: () => get('/auth/me'),
   changePassword: (currentPassword, newPassword) => post('/auth/change-password', { currentPassword, newPassword }),
-  users: () => get('/auth/users'),
+  users: (q = {}) => get(`/auth/users${qs(q)}`),
   createUser: (b) => post('/auth/users', b),
+  // Accounts from employee records (AD-7): created pending; an invitation goes only when HR presses Invite.
+  userCandidates: (q = {}) => get(`/auth/users/candidates${qs(q)}`),
+  createAccounts: (employeeIds) => post('/auth/users/bulk', { employeeIds }),
+  inviteUsers: (userIds, method) => post('/auth/users/invite', { userIds, method }),
   updateUser: (id, b) => patch(`/auth/users/${id}`, b),
   // Password recovery (docs/security/remediation/account-recovery.md). HR's reset answers the secret once.
   recovery: () => get('/auth/password/recovery'),
@@ -100,6 +104,11 @@ export const leave = {
   attachmentUrl: (requestId) => `/api/v1/leave/requests/${requestId}/attachment`,
   yearEnd: (asOf) => get('/leave/year-end', { asOf }),
   applyYearEnd: (asOf) => post('/leave/year-end', { asOf }),
+  // Opening balances at go-live (AD-3): the imported rows, the template, and the import with its dry run.
+  openings: (q = {}) => get(`/leave/openings${qs(q)}`),
+  openingsTemplate: () => download('/leave/openings/template.csv', 'opening-leave-balances.csv'),
+  importOpenings: (csv, { dryRun, goLiveMonth } = {}) =>
+    post(`/leave/openings/import${qs({ dryRun: dryRun ? 1 : undefined, goLiveMonth })}`, { csv }),
 };
 
 /** Passes an answer through after telling the menu that an approval was decided (lib/events). */
