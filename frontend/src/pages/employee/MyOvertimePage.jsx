@@ -1,6 +1,6 @@
 import { Button, Group, SegmentedControl, Stack, Text } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ot as otApi } from '../../api';
 import { useAuth } from '../../auth/AuthProvider';
 import { DateField } from '../../components/BsDatePicker';
@@ -42,7 +42,7 @@ export default function MyOvertimePage() {
   const { user } = useAuth();
   const me = user?.employeeId ?? '';
   const today = todayNpt();
-  const [f, setF] = useUrlFilters({ view: 'requests', from: addDays(today, -30), to: today });
+  const [f, setF] = useUrlFilters({ view: 'requests', from: addDays(today, -30), to: today, request: false });
   const { view, from, to } = f;
   const policy = useOtPolicy();
   const cap = policy?.capDayMin ?? 240;
@@ -54,6 +54,12 @@ export default function MyOvertimePage() {
     await Promise.all([reqQ.reload(), unQ.reload(), slipQ.reload()]);
   };
   const [asking, setAsking] = useState(null);
+  // ?request=true (Home's quick request, CH-25) opens the request form straight away.
+  useEffect(() => {
+    if (!f.request) return;
+    setAsking({});
+    setF({ request: false });
+  }, [f.request]); // eslint-disable-line react-hooks/exhaustive-deps
   const [cancelRow, setCancelRow] = useState(null);
   const [swapRow, setSwapRow] = useState(null);
   // Under "employee's choice", approved public-holiday overtime can be swapped for leave until payroll calculates it.

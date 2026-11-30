@@ -28,6 +28,7 @@ import { MyChecklistCard } from '../lifecycle/MyChecklistCard';
 import { HomeCompanyCard } from '../../components/engage/HomeCompanyCard';
 import { LateClockInModal, WhosOutCard } from '../attendance-tools/HomeAttendanceExtras';
 import { MyTodoCard } from '../tasks/MyTodoCard';
+import { SelfServiceCards } from '../../components/home/SelfServiceCards';
 import { IfFeature } from '../../lib/features';
 
 export function describeFlag(f) {
@@ -494,6 +495,7 @@ export default function HomePage() {
         </Grid>
       ) : null}
 
+      <SelfServiceCards />
       <IfFeature feature="tasks">
         <MyTodoCard />
       </IfFeature>

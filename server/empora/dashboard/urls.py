@@ -6,5 +6,6 @@ urlpatterns = [
     # JSON API (the TS routes under /api/v1/dashboard; api.py).
     path('api/v1/dashboard/executive', api.executive, name='api_executive'),
     path('api/v1/dashboard/me', api.me, name='api_me'),
+    path('api/v1/dashboard/me/cards', api.me_cards, name='api_me_cards'),
     path('api/v1/dashboard/workforce', api.workforce, name='api_workforce'),
 ]
