@@ -37,6 +37,7 @@ import { FieldHistory } from '../../components/people/FieldHistory';
 import { ShopFloorAccess } from '../../components/workforce/ShopFloorAccess';
 import { WorkforcePanel } from '../../components/workforce/WorkforcePanel';
 import { CareerStory } from '../../components/profile/CareerStory';
+import { EventsHistory } from '../../components/profile/EventsHistory';
 import { FactsCard } from '../../components/profile/Facts';
 import { GlanceTiles } from '../../components/profile/GlanceTiles';
 import { LeaveRings } from '../../components/profile/LeaveRings';
@@ -390,6 +391,13 @@ export default function EmployeeDetailPage() {
             startWith={careerStart}
             onStarted={() => setCareerStart(null)}
             onChanged={careerChanged}
+          />
+          <EventsHistory
+            events={career.data?.events}
+            loading={career.loading}
+            error={career.error}
+            onRetry={() => void career.reload()}
+            style={{ marginTop: 'var(--mantine-spacing-lg)' }}
           />
         </Tabs.Panel>
         <Tabs.Panel value="changes" pt="lg">

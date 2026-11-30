@@ -229,7 +229,7 @@ class HistoryView(ApiView):
 class CareerView(ApiView):
     @extend_schema(operation_id='people_career', responses=dict)
     def get(self, request, id):
-        return Response({'events': svc.career(request.user, id)})
+        return Response({'events': svc.career(request.user, id, request.query_params.dict())})
 
     @extend_schema(operation_id='people_career_record', request=dict, responses={201: dict})
     def post(self, request, id):

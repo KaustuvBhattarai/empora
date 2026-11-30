@@ -745,19 +745,75 @@ _HR_ONLY_LABELS = [field_label(f) for f in ('height', 'weightKg', 'birthmark', '
 
 _DETAIL_NAMES = {'designationId': Designation, 'branchId': Branch, 'orgUnitId': OrgUnit, 'managerId': Employee}
 
+#: The categories of Rigo's Events and History table (docs/rigo-parity CH-6): its tabs, by the filter value.
+CAREER_CATEGORIES = {
+    'transfer': ('Transfer', frozenset({'transfer', 'manager_change'})),
+    'position': ('Position change', frozenset({'promotion', 'designation_change', 'grade_change', 'employment_type_change',
+                                               'confirmation'})),
+    'pay': ('Pay change', frozenset({'salary_revision'})),
+}
+_PLACEMENT_LINES = (('branchId', 'Branch', 'branch_id'), ('orgUnitId', 'Department', 'org_unit_id'),
+                    ('managerId', 'Manager', 'manager_id'))
 
-def career(user: AuthUser, id_: str) -> list[dict]:
-    """GET /people/:id/career: HR and the employee see everything; their manager sees the events without reasons,
-    separation types, salary revisions or suspensions."""
+
+def career_category(kind: str) -> tuple[str | None, str]:
+    """(filter value, label) of an event kind; events outside the three categories are 'Other'."""
+    return next(((k, label) for k, (label, kinds) in CAREER_CATEGORIES.items() if kind in kinds), (None, 'Other'))
+
+
+def _career_pairs(kind: str, d: dict, before: dict | None, lookup, full: bool) -> list[dict]:
+    """Rigo's Before and After: each thing the event changes, from the snapshot kept when it was applied (none for an
+    event still to come or an imported one) to the value it set. A transfer shows branch, department and manager."""
+    b = before or {}
+    out: list[dict] = []
+
+    def add(label: str, frm, to) -> None:
+        if frm is not None or to is not None:
+            out.append({'label': label, 'before': frm, 'after': to})
+    transfer = kind in CAREER_CATEGORIES['transfer'][1]
+    for key, label, col in _PLACEMENT_LINES:
+        if key in d or (transfer and before):
+            frm = lookup(key, b.get(col)) if before else None
+            add(label, frm, lookup(key, d[key]) if key in d else frm)
+    if d.get('designationId') or d.get('designation'):
+        add('Designation', b.get('designation'), d.get('designation') or lookup('designationId', d.get('designationId')))
+    if d.get('grade'):
+        add('Grade', b.get('grade'), d['grade'])
+    if d.get('level'):
+        add('Level', None, d['level'])
+    if d.get('jobStatus'):
+        add('Job status', None, d['jobStatus'])
+    if d.get('employmentType'):
+        et = b.get('employment_type')
+        add('Employment type', career_mod.EMPLOYMENT.get(et, et) if et else None,
+            career_mod.EMPLOYMENT.get(d['employmentType'], d['employmentType']))
+    if full and d.get('separationType'):
+        add('Separation type', None, d['separationType'].replace('_', ' ').capitalize())
+    if full and 'revisionPercent' in d:
+        rp = d['revisionPercent']
+        add('Pay revision', None, f"{'+' if rp > 0 else ''}{int(rp) if float(rp).is_integer() else rp}%")
+    return out
+
+
+def career(user: AuthUser, id_: str, query: dict | None = None) -> list[dict]:
+    """GET /people/:id/career[?category=transfer|position|pay]: HR and the employee see everything; their manager
+    sees the events without reasons, separation types, salary revisions or suspensions. Each event has Rigo's category,
+    its Before and After, and the end date of a temporary one (docs/rigo-parity CH-6)."""
+    from empora.core.errors import ValidationError
     company_id = company_id_of(user)
     id_ = parse_uuid(str(id_))
+    category = (query or {}).get('category') or None
+    if category and category not in CAREER_CATEGORIES:
+        raise ValidationError([{'path': 'category', 'message': f"choose one of {', '.join(CAREER_CATEGORIES)}"}])
     employee_in(company_id, id_)
     full = has_role(user, 'hr') or user.employee_id == id_
     if not full and not (has_role(user, 'manager') and user.employee_id and is_manager_of(user.employee_id, id_)):
         raise ForbiddenError('not allowed to see this career history')
     evs = (CareerEvent.objects.for_company(company_id).filter(employee_id=id_).exclude(status=CareerEvent.Status.CANCELLED)
            .annotate(created_by_name=F('created_by__name')).order_by('-effective_date', '-created_at')
-           .values('id', 'kind', 'effective_date', 'status', 'details', 'note', 'created_by_name', 'created_at'))
+           .values('id', 'kind', 'effective_date', 'status', 'details', 'before', 'note', 'created_by_name', 'created_at'))
+    if category:
+        evs = evs.filter(kind__in=CAREER_CATEGORIES[category][1])
     names: dict[str, str] = {}
 
     def lookup(key: str, id_value) -> str | None:
@@ -800,11 +856,14 @@ def career(user: AuthUser, id_: str) -> list[dict]:
             parts.append(f"{'+' if rp > 0 else ''}{rp_s}%")
         if d.get('endDate'):
             parts.append(f"until {bs_label(d['endDate'])}")
+        cat_key, cat_label = career_category(ev['kind'])
         out.append({
             'id': str(ev['id']), 'kind': ev['kind'], 'label': d.get('event') or career_mod.CAREER_LABEL[ev['kind']],
             'effectiveDate': ev['effective_date'],
             'status': ev['status'], 'summary': ', '.join(parts), 'note': ev['note'] if full else None,
             'reason': d.get('reason') if full else None, 'createdBy': ev['created_by_name'], 'createdAt': ev['created_at'],
+            'category': cat_key, 'categoryLabel': cat_label, 'endDate': d.get('endDate'),
+            'changes': _career_pairs(ev['kind'], d, ev['before'], lookup, full),
         })
     hidden = (CareerEvent.Kind.SALARY_REVISION, CareerEvent.Kind.SUSPENSION)
     return out if full else [e for e in out if e['kind'] not in hidden]
