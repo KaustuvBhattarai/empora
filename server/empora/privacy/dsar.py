@@ -33,7 +33,7 @@ from empora.db.models import (AdditionalResponsibility, AdvanceRequest, Allowanc
                               CitChangeRequest, CitPlan, Company, EducationFeeEntry, EmployeeAccess, EmployeeAttendanceRule,
                               EmployeeBackground, EmployeeFacility, EmployeeLicence, EmployeeOnboarding, EmployeePayProfile,
                               EmployeeProxy, EmployeeVehicle, ExitSettlement, FlexiSettlement, HeadAssignment, InsurancePolicy,
-                              LatePenaltyLine, LeaveAdjustmentRequest, ManualAttendanceMonth, PayChangeBatchRow,
+                              ImportedAttendanceDay, LatePenaltyLine, LeaveAdjustmentRequest, ManualAttendanceMonth, PayChangeBatchRow,
                               ProjectAllocation, RemoteAreaPosting, RemoteAssignment, SsfAdditional, SsfAdditionalRequest,
                               CompanyMembership, CrewMember, DeviceUserMap, DisciplinaryCase, Employee,
                               DonationEntry, EmployeeAssignment, EmployeeBadge, EmployeeConfirmation, EmployeeDocument,
@@ -166,6 +166,7 @@ SECTIONS: tuple[Section, ...] = (
     S('attendanceRules', EmployeeAttendanceRule, 'employee'),
     S('remoteWork', RemoteAssignment, 'employee'),
     S('manualAttendanceMonths', ManualAttendanceMonth, 'employee'),
+    S('importedAttendanceDays', ImportedAttendanceDay, 'employee'),     # attendance history import
     S('flexiSettlements', FlexiSettlement, 'employee'),
     S('attendanceCarried', AttendanceCarry, 'employee'),
     S('attendanceReopened', AttendanceReopen, 'employee'),

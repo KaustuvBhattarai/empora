@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, SameOriginAuthentication
 from empora.files.parsers import json_parser
 
-from . import late_penalty, rules
+from . import history_import, late_penalty, rules
 from . import manual_month as manual_month_service
 from . import serializers as s
 from . import services
@@ -256,3 +256,41 @@ def manual_month_check(request):
 @parser_classes([json_parser(UPLOAD_BODY_MAX)])
 def manual_month_import(request):
     return Response(manual_month_service.csv_import(request.user, request.data))
+
+
+# ---------------------------------------------------------------- attendance history import (Rigo day codes)
+
+HISTORY_BODY_MAX = 4_000_000
+
+
+@extend_schema(responses={(200, 'text/csv'): str})
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes([HasModule('attendance')])
+def history_template(request):
+    res = HttpResponse('\ufeff' + history_import.TEMPLATE, content_type='text/csv; charset=utf-8')
+    res['Content-Disposition'] = 'attachment; filename="attendance-history-template.csv"'
+    return res
+
+
+@extend_schema(request=history_import.CheckIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@parser_classes([json_parser(HISTORY_BODY_MAX)])
+def history_check(request):
+    return Response(history_import.history_check(request.user, request.data))
+
+
+@extend_schema(request=history_import.ImportIn, responses={201: dict})
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@parser_classes([json_parser(HISTORY_BODY_MAX)])
+def history_apply(request):
+    return Response(history_import.history_import(request.user, request.data), status=201)
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+def history_batches(request):
+    return Response(history_import.batches(request.user))

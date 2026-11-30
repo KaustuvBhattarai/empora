@@ -18,6 +18,7 @@ from empora.db.models import (AttendanceDay, Employee, EmployeeAssignment, Field
                               WorkBreak)
 
 from .daily import SOURCES, day_details, source_group
+from .imported import with_imported
 from .repo import from_ms, latest_days, local_dates_window
 from .service import INLINE_RECOMPUTE_MAX, date_range, enqueue_recompute, list_days, recompute_day
 
@@ -105,7 +106,8 @@ def recompute_days(user: AuthUser, body: dict) -> dict:
 def days(user: AuthUser, query: dict) -> list[dict]:
     q = plain(validate(EmployeeRangeIn, query))
     assert_manages(user, q['employeeId'], 'attendance')
-    return list_days(q['employeeId'], q['from'], q['to'])
+    rows = list_days(q['employeeId'], q['from'], q['to'])
+    return with_imported(company_id_of(user), q['employeeId'], rows, q['from'], q['to'])
 
 
 def superseded():

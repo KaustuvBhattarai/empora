@@ -181,6 +181,9 @@ FULL: frozenset[str] = frozenset({
     'pay_matrix', 'project_allocation',
     # Replacing an approver, mass career events with their rows, and the disciplinary ladder's dated steps.
     'approver_change', 'career_batch', 'career_batch_row', 'disciplinary_step',
+}) | frozenset({
+    # Attendance history import: the files loaded and the past days they wrote (a re-import replaces a day).
+    'attendance_import_batch', 'imported_attendance_day',
 })
 
 

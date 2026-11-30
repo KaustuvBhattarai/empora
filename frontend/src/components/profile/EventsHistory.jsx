@@ -1,5 +1,6 @@
-import { SegmentedControl, Text } from '@mantine/core';
+import { Anchor, SegmentedControl, Text } from '@mantine/core';
 import { useId, useState } from 'react';
+import { people } from '../../api/people';
 import { fmtAd, fmtGregorian } from '../../lib/format';
 import { EVENT_TABS, eventsIn, sideLines } from '../../lib/eventsHistory';
 import { DataTable } from '../DataTable';
@@ -30,9 +31,10 @@ function Side({ lines }) {
 }
 
 /**
- * Rigo's Events and History on the employee record (docs/rigo-parity CH-6): tabs Everything, Transfer, Position change
- * and Pay change over the career events, with Category, Event, Reason, Effective date (BS, AD below), End date, and
- * the Before and After of each change. Recording an event stays with the career story above.
+ * Rigo's Events and History on the employee record (docs/rigo-parity CH-6): tabs Everything, Transfer, Position change,
+ * Pay change and Assignment (branch manager and department head appointments, CH-8) over the career events, with
+ * Category, Event, Reason, Effective date (BS, AD below), End date, the Before and After of each change and the
+ * document HR attached. Recording an event stays with the career story above.
  */
 export function EventsHistory({ events, loading, error, onRetry, style }) {
   const titleId = useId();
@@ -116,6 +118,25 @@ export function EventsHistory({ events, loading, error, onRetry, style }) {
             header: 'After',
             csv: (r) => sideLines(r.changes, 'after').join('; '),
             render: (r) => <Side lines={sideLines(r.changes, 'after')} />,
+          },
+          {
+            key: 'file',
+            header: 'Document',
+            csv: (r) => r.file?.filename ?? '',
+            render: (r) =>
+              r.file ? (
+                <Anchor
+                  href={r.file.url ?? people.eventFileUrl(r.id)}
+                  target="_blank"
+                  rel="noopener"
+                  size="sm"
+                  style={{ overflowWrap: 'anywhere' }}
+                >
+                  {r.file.filename}
+                </Anchor>
+              ) : (
+                '—'
+              ),
           },
         ]}
       />
