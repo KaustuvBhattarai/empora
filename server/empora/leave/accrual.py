@@ -46,6 +46,10 @@ def _applies(t: dict, gender) -> bool:
 def run_monthly_accrual(company_id: str, bs_year: int, bs_month: int) -> dict:
     """Accrue one BS month for a company: {'employees', 'postings', 'expired', 'bsYear', 'bsMonth'}."""
     company_id = str(company_id)
+    from .openings import skips_month
+    if skips_month(company_id, bs_year, bs_month):
+        # Before the go-live month: the opening balances imported from Rigo hold it (AD-3, leave/openings.py).
+        return {'employees': 0, 'postings': 0, 'expired': 0, 'bsYear': bs_year, 'bsMonth': bs_month, 'beforeGoLive': True}
     bounds = bs_month_bounds(bs_year, bs_month)
     start_ad, end_ad = bounds['startAd'], bounds['endAd']
     types = type_rows(LeaveType.objects.for_company(company_id).exclude(accrual_basis=Basis.NONE))

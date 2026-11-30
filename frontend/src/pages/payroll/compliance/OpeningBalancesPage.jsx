@@ -67,6 +67,7 @@ export default function OpeningBalancesPage() {
   const [csvOpen, setCsvOpen] = useState(false);
   const [csv, setCsv] = useState('');
   const [csvErrors, setCsvErrors] = useState([]);
+  const [checked, setChecked] = useState(null);
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
@@ -83,9 +84,24 @@ export default function OpeningBalancesPage() {
       setBusy(false);
     }
   };
+  const doCheck = async () => {
+    setBusy(true);
+    setCsvErrors([]);
+    setChecked(null);
+    try {
+      const r = await compliance.checkOpenings(csv, fy);
+      setCsvErrors(r.errors ?? []);
+      setChecked(r.rows ?? []);
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   const doImport = async () => {
     setBusy(true);
     setCsvErrors([]);
+    setChecked(null);
     try {
       const r = await compliance.importOpenings(csv, fy);
       toast.ok(`${r.imported} opening balance${r.imported === 1 ? '' : 's'} imported.`);
@@ -348,7 +364,10 @@ export default function OpeningBalancesPage() {
           </Text>
           <Textarea
             value={csv}
-            onChange={(e) => setCsv(e.currentTarget.value)}
+            onChange={(e) => {
+              setCsv(e.currentTarget.value);
+              setChecked(null);
+            }}
             autosize
             minRows={8}
             maxRows={18}
@@ -368,9 +387,28 @@ export default function OpeningBalancesPage() {
               ) : null}
             </Stack>
           ) : null}
+          {checked ? (
+            <DataTable
+              rows={checked}
+              rowKey={(r) => `${r.empCode}:${r.fiscalYearStart}`}
+              caption={`${checked.length} row${checked.length === 1 ? '' : 's'} ready${csvErrors.length ? `, ${csvErrors.length} with errors` : ''}`}
+              pageSize={20}
+              columns={[
+                { key: 'emp', header: 'Employee', render: (r) => r.empCode },
+                { key: 'fy', header: 'Fiscal year', render: (r) => r.fiscalYearStart },
+                { key: 'gross', header: 'Gross', align: 'right', render: (r) => <span className="num">{fmtMoney(r.gross)}</span> },
+                { key: 'taxable', header: 'Taxable', align: 'right', render: (r) => <span className="num">{fmtMoney(r.taxable)}</span> },
+                { key: 'tds', header: 'TDS paid', align: 'right', render: (r) => <span className="num">{fmtMoney(r.tdsPaid)}</span> },
+                { key: 'sst', header: 'SST paid', align: 'right', render: (r) => <span className="num">{fmtMoney(r.sstPaid)}</span> },
+              ]}
+            />
+          ) : null}
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setCsvOpen(false)}>
               Cancel
+            </Button>
+            <Button variant="default" loading={busy} disabled={csv.trim().split('\n').length < 2} onClick={doCheck}>
+              Check file
             </Button>
             <Button loading={busy} disabled={csv.trim().split('\n').length < 2} onClick={doImport}>
               Import

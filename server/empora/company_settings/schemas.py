@@ -63,6 +63,9 @@ class LeavePolicyIn(serializers.Serializer):
     hourlyMinMinutes = _int(min_value=0, max_value=480, default=30)
     hourlyStepMinutes = _int(min_value=0, max_value=120, default=0)
     hourlyShiftWorkers = JsonBool(default=False)
+    # The BS month ('YYYY-MM') Empora runs leave from (AD-3): accrual skips earlier months, which the opening balances
+    # imported from Rigo hold (leave/openings.py). Not set: accrual runs every month.
+    accrualStartsBsMonth = serializers.RegexField(r'^\d{4}-(0[1-9]|1[0-2])$', required=False, allow_null=True)
 
 
 class PayrollPolicyIn(serializers.Serializer):

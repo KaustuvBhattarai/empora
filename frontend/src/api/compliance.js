@@ -39,6 +39,8 @@ export const compliance = {
   saveOpening: (b) => put('/payroll/opening-balances', b),
   deleteOpening: (id) => del(`/payroll/opening-balances/${id}`),
   importOpenings: (csv, fiscalYearStart) => post(`/payroll/opening-balances/import${qs({ fiscalYearStart })}`, { csv }),
+  // AD-3: the same file checked first: each row as it would be saved, and the rows that are wrong; nothing saved.
+  checkOpenings: (csv, fiscalYearStart) => post(`/payroll/opening-balances/import${qs({ fiscalYearStart, dryRun: 1 })}`, { csv }),
 
   holds: (status = 'open') => get('/payroll/holds', { status }),
   hold: (runId, employeeId, reason) => post(`/payroll/runs/${runId}/holds`, { employeeId, reason }),

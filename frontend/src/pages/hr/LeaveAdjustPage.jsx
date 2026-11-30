@@ -1,4 +1,4 @@
-import { Button, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text, Textarea } from '@mantine/core';
+import { Button, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Tabs, Text, Textarea } from '@mantine/core';
 import { IconCheck } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { EmptyState } from '../../components/EmptyState';
+import { OpeningBalances } from '../../components/leave/OpeningBalances';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { fmtAd, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -15,6 +16,8 @@ import { useQuery } from '../../lib/useQuery';
 export default function LeaveAdjustPage() {
   // Opened from the employee record's Leave tab (CH-23): ?employee=…&type=… fill the person and the leave type.
   const [params] = useSearchParams();
+  // ?view=openings opens the opening balances imported at go-live (AD-3).
+  const [view, setView] = useState(params.get('view') === 'openings' ? 'openings' : 'adjust');
   const [employeeId, setEmployeeId] = useState(params.get('employee'));
   const types = useQuery(() => leaveApi.types(), []);
   const balances = useQuery(() => leaveApi.balances(employeeId), [employeeId], { enabled: !!employeeId });
@@ -50,12 +53,31 @@ export default function LeaveAdjustPage() {
     }
   };
   const balanceRows = balances.data?.balances ?? [];
-  return (
-    <Stack gap="lg">
+  const header = (
+    <>
       <PageHeader
         title="Leave adjustments"
         subtitle="Credit or debit leave days. Every change is recorded in the ledger; balances are never edited directly."
       />
+      <Tabs value={view} onChange={(v) => setView(v ?? 'adjust')}>
+        <Tabs.List>
+          <Tabs.Tab value="adjust">Adjustments</Tabs.Tab>
+          <Tabs.Tab value="openings">Opening balances</Tabs.Tab>
+        </Tabs.List>
+      </Tabs>
+    </>
+  );
+  if (view === 'openings') {
+    return (
+      <Stack gap="lg">
+        {header}
+        <OpeningBalances types={types.data?.types ?? []} />
+      </Stack>
+    );
+  }
+  return (
+    <Stack gap="lg">
+      {header}
       <SimpleGrid cols={{ base: 1, md: 2 }} spacing="lg">
         <Paper withBorder p="lg">
           <SectionTitle>New adjustment</SectionTitle>

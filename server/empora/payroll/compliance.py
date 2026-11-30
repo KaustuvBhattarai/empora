@@ -544,9 +544,10 @@ def opening_column(heading: str) -> str:
     return _OPENING_ALIAS.get(key, h)
 
 
-def import_openings(user: AuthUser, text: str | None, fiscal_year_start: int | None = None) -> dict:
+def import_openings(user: AuthUser, text: str | None, fiscal_year_start: int | None = None, *,
+                    dry_run: bool = False) -> dict:
     """CSV: emp_code, fiscal_year_start, gross, taxable, tds_paid, ... All rows or none. Raises BadRequestError with
-    details {errors: [{row, message}]} when any row is wrong."""
+    details {errors: [{row, message}]} when any row is wrong. `dry_run` (AD-3): the rows and errors, nothing saved."""
     from empora.core.errors import ValidationError
     _require_hr(user)
     if not text:
@@ -599,6 +600,11 @@ def import_openings(user: AuthUser, text: str | None, fiscal_year_start: int | N
         except ValidationError as e:
             for iss in e.issues:
                 errors.append({'row': i + 1, 'message': f"{iss.get('path') or 'row'}: {iss.get('message')}"})
+    if dry_run:
+        codes = {str(eid): code for eid, code in Employee.objects.for_company(company_id).values_list('id', 'emp_code')}
+        return {'dryRun': True, 'errors': errors,
+                'rows': [{'empCode': codes.get(b['employeeId']), 'fiscalYearStart': b['fiscalYearStart'], 'gross': b['gross'],
+                          'taxable': b['taxable'], 'tdsPaid': b['tdsPaid'], 'sstPaid': b['sstPaid']} for b in valid]}
     if errors:
         raise BadRequestError('some rows have errors; nothing was imported', {'errors': errors})
     with transaction.atomic():

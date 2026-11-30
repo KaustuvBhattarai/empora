@@ -692,7 +692,9 @@ def opening_import(request):
         text = text if isinstance(text, str) else None
     # Rigo's file has no fiscal year column: ?fiscalYearStart= gives it.
     fy = str(_query(request).get('fiscalYearStart') or '')
-    return Response(compliance.import_openings(request.user, text, int(fy) if fy.isdigit() else None))
+    # ?dryRun=1: the rows and errors by row, nothing saved (AD-3).
+    dry = str(_query(request).get('dryRun') or '') in ('1', 'true')
+    return Response(compliance.import_openings(request.user, text, int(fy) if fy.isdigit() else None, dry_run=dry))
 
 
 @extend_schema(responses=dict)

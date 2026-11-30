@@ -89,3 +89,13 @@ def test_the_list_filters_by_name_or_code(w):
     assert _import(w, RIGO, fiscalYearStart=2083)[0] == 200
     r = get(w['hr'], '/opening-balances', {'fiscalYearStart': 2083, 'search': 'E002'}).body['balances']
     assert [x['emp_code'] for x in r] == ['E002']
+
+
+def test_a_dry_run_shows_the_rows_and_errors_and_saves_nothing(w):
+    """AD-3: Rigo's file previewed before cut-over: each row as it would be saved, and the rows that are wrong."""
+    before = _rows(w)
+    status, body = _import(w, RIGO + 'E999,Nobody,100,0,0,0,0,0,0,0\n', fiscalYearStart=2083, dryRun=1)
+    assert status == 200, body
+    assert body['dryRun'] is True and [e['row'] for e in body['errors']] == [4]
+    assert {r['empCode']: r['taxable'] for r in body['rows']} == {'E001': '248000.00', 'E002': '186000.00'}
+    assert _rows(w) == before

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api
+from . import api, openings_api
 
 urlpatterns = [
     # JSON API (docs/api.md; TS paths), DRF views
@@ -16,5 +16,8 @@ urlpatterns = [
     path('api/v1/leave/year-end', api.YearEndView.as_view(), name='api_year_end'),
     path('api/v1/leave/adjust', api.AdjustView.as_view(), name='api_adjust'),
     path('api/v1/leave/ledger', api.LedgerView.as_view(), name='api_ledger'),
+    path('api/v1/leave/openings', openings_api.OpeningsView.as_view(), name='api_leave_openings'),
+    path('api/v1/leave/openings/template.csv', openings_api.OpeningsTemplateView.as_view(), name='api_leave_openings_template'),
+    path('api/v1/leave/openings/import', openings_api.OpeningsImportView.as_view(), name='api_leave_openings_import'),
     path('api/v1/leave/team-calendar', api.TeamCalendarView.as_view(), name='api_team_calendar'),
 ]
