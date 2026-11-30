@@ -79,10 +79,12 @@ def test_requests_create_list_and_cancel_with_the_cookie(world):
 # detected overtime and what this user may do on a request).
 SLIP_KEYS = ['id', 'employee_id', 'emp_code', 'name_en', 'local_date', 'detected_min', 'approved_min', 'multiplier',
              'day_type', 'status', 'posted_payslip_id', 'reviewed_by', 'reviewed_at', 'created_at',
-             'request_id', 'request_status', 'preapproved_min', 'pay_run']
+             'request_id', 'request_status', 'preapproved_min', 'ot_type_id', 'ot_type_name', 'pay_run']
+# AT-17 adds the overtime type, the start and end time and `assigned` (HR's Assign Overtime).
 REQUEST_KEYS = ['id', 'employee_id', 'emp_code', 'name_en', 'local_date', 'requested_min', 'approved_min', 'reason',
-                'status', 'workflow_instance_id', 'created_at', 'decided_at',
-                'slip_id', 'slip_status', 'detected_min', 'day_ot_min', 'can_decide', 'can_edit']
+                'status', 'workflow_instance_id', 'created_at', 'decided_at', 'ot_type_id', 'start_time', 'end_time',
+                'assigned', 'slip_id', 'slip_status', 'detected_min', 'day_ot_min', 'ot_type_name', 'can_decide',
+                'can_edit']
 REGISTER_KEYS = ['emp_code', 'name_en', 'local_date', 'bs_date', 'day_type', 'detected_min', 'approved_min',
                  'multiplier', 'status']
 TS_TIMESTAMP = r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$'

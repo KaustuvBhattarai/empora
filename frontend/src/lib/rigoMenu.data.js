@@ -931,7 +931,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Manual attendance record",
-                "plan": "AT-21",
+                "to": "/attendance/upload?tab=monthly",
                 "desc": "Month-level days entered by hand for employees without punches.",
                 "keywords": [
                   "manual attendance"
@@ -1050,8 +1050,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Automatic Overtime Rules",
-                "plan": "AT-23",
-                "desc": "An automatic overtime rule given to each employee.",
+                "to": "/attendance/rules",
+                "desc": "Each employee's Auto OT Rule: threshold, rounding, caps and multiplier over the company's.",
                 "keywords": [
                   "auto overtime"
                 ]
@@ -1292,7 +1292,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Late Check-in Notification",
-                "plan": "AT-14",
+                "to": "/settings?tab=notify",
                 "desc": "Remind late employees at a set time, by app and e-mail, with an editable message.",
                 "keywords": [
                   "late reminder"
@@ -1997,8 +1997,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Overtime Types",
-                "to": "/settings?tab=attendance",
-                "desc": "Overtime rates and limits by day type.",
+                "to": "/attendance/overtime?types=1",
+                "desc": "Overtime types: name, multiplier and the income head each posts to.",
                 "keywords": [
                   "ot types"
                 ]

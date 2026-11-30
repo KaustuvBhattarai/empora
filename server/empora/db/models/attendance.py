@@ -338,6 +338,31 @@ class LocationAssignment(models.Model):
         return f'LocationAssignment {self.pk}'
 
 
+class OtType(models.Model):
+    """An overtime type (AT-17, Rigo's Overtime Types): paid at its multiplier of the hourly wage on its earning."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='ot_types')
+    code = models.TextField()
+    name = models.TextField()
+    multiplier = models.DecimalField(max_digits=4, decimal_places=2)
+    component_code = models.TextField()
+    active = models.BooleanField(db_default=True)
+    sort_order = models.IntegerField(db_default=0)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'ot_type'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return str(self.name)
+
+
 class OtRequest(models.Model):
     class Status(models.TextChoices):
         PENDING = 'pending', 'Pending'
@@ -356,6 +381,11 @@ class OtRequest(models.Model):
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='ot_requests_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     decided_at = models.DateTimeField(blank=True, null=True)
+    # AT-17: the overtime type, the start and end time, and whether HR assigned it (approved without the chain, "Admin").
+    ot_type = models.ForeignKey(OtType, models.DO_NOTHING, related_name='requests', blank=True, null=True)
+    start_time = models.TimeField(blank=True, null=True)
+    end_time = models.TimeField(blank=True, null=True)
+    assigned = models.BooleanField(db_default=False)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()

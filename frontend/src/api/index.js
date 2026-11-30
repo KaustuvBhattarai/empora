@@ -100,6 +100,14 @@ export const ot = {
   policy: () => get('/ot/policy'),
   request: (b) => post('/ot/requests', b),
   requestMany: (b) => post('/ot/requests/bulk', b),
+  // Rigo's Assign Overtime (AT-17): approved at once without the chain, shown as "Admin".
+  assign: (b) => post('/ot/requests/assign', b),
+  // Overtime types (Rigo's Overtime Types): name, code, multiplier and the earning they post to.
+  types: (q) => get('/ot/types', q),
+  addType: (b) => post('/ot/types', b),
+  saveType: (id, b) => put(`/ot/types/${id}`, b),
+  archiveType: (id, archived) => post(`/ot/types/${id}/archive`, { archived }),
+  deleteType: (id) => del(`/ot/types/${id}`),
   updateRequest: (id, b) => patch(`/ot/requests/${id}`, b),
   requests: (q) => get('/ot/requests', q),
   cancelRequest: (id) => post(`/ot/requests/${id}/cancel`),

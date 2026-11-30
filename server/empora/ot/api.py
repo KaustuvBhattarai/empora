@@ -16,8 +16,9 @@ from rest_framework.views import APIView
 from empora.core.api import SameOriginAuthentication
 from empora.core.validation import plain
 
-from . import services
-from .serializers import (OtApprovedLateOut, OtApproveSlipIn, OtBulkApproveSlipsIn, OtBulkRequestIn, OtBulkResultsOut,
+from . import services, types
+from .serializers import (OtApprovedLateOut, OtApproveSlipIn, OtAssignIn, OtBulkApproveSlipsIn, OtBulkRequestIn,
+                          OtBulkResultsOut,
                           OtCompOffIn, OtCompOffOut, OtCreatedOut, OtOkOut, OtPolicyOut, OtRegisterQueryIn,
                           OtRejectSlipIn, OtRequestIn, OtRequestPatchIn, OtRequestsOut, OtRequestsQueryIn, OtSlipsOut,
                           OtSlipsQueryIn, OtUnapprovedOut, OtUnapprovedQueryIn)
@@ -58,6 +59,44 @@ class RequestsBulkView(_OtView):
     @extend_schema(request=OtBulkRequestIn, responses=OtBulkResultsOut)
     def post(self, request):
         return Response(services.create_requests(request.user, request.data))
+
+
+class RequestsAssignView(_OtView):
+    """/api/v1/ot/requests/assign: Rigo's Assign Overtime, approved at once without the chain (AT-17)."""
+
+    @extend_schema(request=OtAssignIn, responses=OtBulkResultsOut)
+    def post(self, request):
+        return Response(services.assign_requests(request.user, request.data))
+
+
+class TypesView(_OtView):
+    """/api/v1/ot/types: the overtime types (Rigo's Overtime Types), active or archived; add one."""
+
+    @extend_schema(parameters=[types.ListIn], responses=dict)
+    def get(self, request):
+        return Response(plain(types.list_types(request.user, _query(request))))
+
+    @extend_schema(request=types.OtTypeIn, responses={201: OtCreatedOut})
+    def post(self, request):
+        return Response(types.create_type(request.user, request.data), status=status.HTTP_201_CREATED)
+
+
+class TypeView(_OtView):
+    """/api/v1/ot/types/<id>: change a type, or delete one no request uses."""
+
+    @extend_schema(request=types.OtTypeIn, responses=OtOkOut)
+    def put(self, request, id):
+        return Response(types.update_type(request.user, id, request.data))
+
+    @extend_schema(request=None, responses=OtOkOut)
+    def delete(self, request, id):
+        return Response(types.delete_type(request.user, id))
+
+
+class TypeArchiveView(_OtView):
+    @extend_schema(request=types.ArchiveIn, responses=OtOkOut)
+    def post(self, request, id):
+        return Response(types.archive_type(request.user, id, request.data))
 
 
 class RequestView(_OtView):

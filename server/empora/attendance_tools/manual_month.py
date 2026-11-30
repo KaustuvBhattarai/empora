@@ -101,6 +101,14 @@ def deducted_days_by_employee(company_id: str, bs_year: int, bs_month: int) -> d
             .values_list('employee_id', 'deducted_days') if str(e) in manual}
 
 
+def record_ot_minutes(company_id: str, employee_id: str, bs_year: int, bs_month: int) -> dict[str, int]:
+    """The overtime minutes by type of the person's record for the month (paid by type, AT-17)."""
+    v = (ManualAttendanceMonth.objects.for_company(company_id).filter(employee_id=employee_id, bs_year=bs_year,
+                                                                      bs_month=bs_month)
+         .values_list('ot_minutes', flat=True).first())
+    return {str(k): int(m) for k, m in (v or {}).items() if int(m) > 0}
+
+
 def manual_without_record(company_id: str, bs_year: int, bs_month: int, employee_ids) -> list[str]:
     """Of these employees, the manual ones with no record for the month."""
     wanted = {str(i) for i in employee_ids} & manual_ids(company_id)
@@ -170,10 +178,16 @@ def list_month(user: AuthUser, query: dict) -> dict:
 # ---------------------------------------------------------------- saving
 
 def _ot_minutes(company_id: str, hours: dict) -> dict:
-    """Overtime hours by type id as whole minutes, for known overtime types only (the types come with AT-17)."""
+    """Overtime hours by type id as whole minutes, for known overtime types only (AT-17)."""
     if not hours:
         return {}
-    raise BadRequestError('unknown overtime type', {'fields': {'otHours': 'unknown overtime type'}})
+    from empora.db.models import OtType
+    known = {str(i) for i in OtType.objects.for_company(company_id).filter(pk__in=[k for k in hours if _uuid_like(k)])
+             .values_list('id', flat=True)}
+    unknown = [k for k in hours if k not in known]
+    if unknown:
+        raise BadRequestError('unknown overtime type', {'fields': {'otHours': 'unknown overtime type'}})
+    return {k: int((Decimal(str(v)) * 60).to_integral_value()) for k, v in hours.items() if Decimal(str(v)) > 0}
 
 
 def _uuid_like(s: str) -> bool:

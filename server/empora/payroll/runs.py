@@ -877,7 +877,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     no_absent = ids_with(company_id, 'no_absent_deduction')
     # Deducted days of the people on manual attendance with a record for the month (AT-21, Rigo's Manual Attendance
     # Record): the month's loss of pay in place of their attendance days.
-    from empora.attendance_tools.manual_month import deducted_days_by_employee
+    from empora.attendance_tools.manual_month import deducted_days_by_employee, record_ot_minutes
+    from empora.ot import types as ot_types
     manual_deducted = deducted_days_by_employee(company_id, pp['bs_year'], pp['bs_month'])
 
     results: list[dict] = []
@@ -927,7 +928,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             paid_days = D(employed_days) - lop
             ot_slips = (payable_ot_slips(emp['id'], from_, to, bool(emp['ot_eligible']), night=night_on)
                         if run['run_type'] in OT_RUNS else [])
-            ot_hours = to_dp(D(sum(s['min'] for s in ot_slips)) / D(60), 2)
+            # Overtime whose day has an approved request with an overtime type is paid by its type (AT-17), the rest as
+            # before; the lock posts every slip either way.
+            ot_types.tag_slips(company_id, emp['id'], ot_slips)
+            plain_slips = [s for s in ot_slips if not s.get('otTypeId')]
+            ot_hours = to_dp(D(sum(s['min'] for s in plain_slips)) / D(60), 2)
 
             # Year-to-date from every LOCKED payslip of this fiscal year, including other runs of the same period.
             y = year_to_date(emp['id'], fy.start_ad, p['start_ad'], exclude_run=run_id)
@@ -1030,6 +1035,22 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 if alw:
                     inputs.extend(alw['inputs'])
                     components = alw['components']
+            # Overtime paid by type (AT-17): the typed slips, and a manual attendance record's overtime hours by type.
+            typed_ot = None
+            if run['run_type'] in OT_RUNS and emp['ot_eligible']:
+                by_type: dict[str, int] = {}
+                for s in ot_slips:
+                    if s.get('otTypeId'):
+                        by_type[s['otTypeId']] = by_type.get(s['otTypeId'], 0) + int(s['min'])
+                if manual is not None:
+                    for t, m in record_ot_minutes(company_id, emp['id'], pp['bs_year'], pp['bs_month']).items():
+                        by_type[t] = by_type.get(t, 0) + m
+                if by_type:
+                    hourly_wage, _ = wage_rates(emp['assignment'], base_amounts or base, policy)
+                    typed_ot = ot_types.typed_pay(company_id, by_type, hourly_wage, components)
+                    if typed_ot:
+                        inputs.extend(typed_ot['inputs'])
+                        components = typed_ot['components']
             employee = {'id': emp['id'], 'code': emp['emp_code'], 'nameEn': emp['name_en'], 'nameNe': emp['name_ne'], 'gender': emp['gender'],
                         'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
                         'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
@@ -1040,11 +1061,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 # employedDays lets the engine prorate a joiner's or leaver's month correctly on the 26-day basis
                 # (docs/payroll-corrections.md §3.1); payslips locked before it was passed keep their recorded input.
                 attendance = {'paidDays': to_fixed(paid_days, 2), 'lopDays': to_fixed(lop, 2), 'otHours': ot_text,
-                              'employedDays': to_fixed(D(employed_days), 2), **ot_split(ot_slips),
+                              'employedDays': to_fixed(D(employed_days), 2), **ot_split(plain_slips),
                               **({'penaltyDays': to_fixed(penalty_days, 2)} if penalty_days > 0 else {})}
             elif is_final:
                 # Settlement items only: no salary days (the regular run paid them), late overtime still paid.
-                attendance = {'paidDays': '0', 'lopDays': '0', 'otHours': ot_text, **ot_split(ot_slips)}
+                attendance = {'paidDays': '0', 'lopDays': '0', 'otHours': ot_text, **ot_split(plain_slips)}
             else:
                 attendance = {'paidDays': str(p['days']), 'lopDays': '0', 'otHours': '0'}
             input_: dict[str, Any] = {
@@ -1087,6 +1108,9 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if alw:
                 paid_as = {i['code'] for i in alw['inputs']}
                 result['explain'] = [e for e in result['explain'] if e['code'] not in paid_as] + alw['explain']
+            if typed_ot:
+                added = set(typed_ot['codesAdded'])
+                result['explain'] = [e for e in result['explain'] if e['code'] not in added] + typed_ot['explain']
             if revised:
                 parts = '; '.join(f"{', '.join(f'{c} {v}' for c, v in sg['base_amounts'].items())} for {sg['days']} days from {sg['from']}" for sg in segs)
                 result['explain'].insert(0, {'code': 'SALARY_REVISION',
@@ -1154,6 +1178,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 snapshot['otSlips'] = ot_slips
             if alw:
                 snapshot['allowances'] = alw['detail']
+            if typed_ot:
+                snapshot['otTypes'] = typed_ot['detail']
             if emp['id'] in placed:
                 snapshot['placement'] = placed[emp['id']]
             if is_final:
