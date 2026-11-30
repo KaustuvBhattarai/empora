@@ -1868,7 +1868,7 @@ export const RIGO_MENU = [
               {
                 "label": "Pay Analytics",
                 "to": "/insights",
-                "desc": "Pay charts by component and department.",
+                "desc": "Pay components, branches and departments over three months, and the six-month variance.",
                 "keywords": [
                   "pay analytics"
                 ]

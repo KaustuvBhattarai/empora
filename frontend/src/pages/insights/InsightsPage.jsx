@@ -16,6 +16,7 @@ import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { employeesLink } from '../people/drilldown';
+import { PayAnalytics } from './PayAnalytics';
 import { adToBs } from '@/lib/bs-calendar';
 
 function rangeOf(months) {
@@ -463,6 +464,8 @@ export default function InsightsPage() {
               </ChartCard>
             </Grid.Col>
           </Grid>
+
+          {d.payAnalytics ? <PayAnalytics pa={d.payAnalytics} q={q} /> : null}
 
           <SectionTitle hint={`As of ${fmtDate(d.asOf)}${list ? '. Select a department or branch to list its people.' : ''}`}>
             Who works here
