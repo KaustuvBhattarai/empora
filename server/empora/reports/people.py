@@ -224,7 +224,8 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
         left_how = (EmployeeExit.objects.filter(employee=OuterRef('pk'),
                                                 status__in=(EmployeeExit.Status.ACCEPTED, EmployeeExit.Status.COMPLETED))
                     .order_by('-created_at').values('kind')[:1])
-        fields = ('movement', 'when', 'emp_code', 'name', 'designation', 'branch', 'department', 'employment_type', 'exit_kind')
+        fields = ('movement', 'when', 'id', 'emp_code', 'name', 'designation', 'branch', 'department', 'employment_type',
+                  'exit_kind')
 
         def moves(label, column, exit_kind):
             return (everyone.filter(**{f'{column}__range': (q['from'], q['to'])})
@@ -234,7 +235,8 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
         found = (moves('Joined', 'join_date', Value(None, output_field=TextField()))
                  .union(moves('Left', 'exit_date', Subquery(left_how, output_field=TextField())), all=True)
                  .order_by('when', 'emp_code'))
-        out = [{'movement': x['movement'], 'date': x['when'], 'emp_code': x['emp_code'], 'name': x['name'],
+        out = [{'movement': x['movement'], 'date': x['when'], 'employee_id': str(x['id']), 'emp_code': x['emp_code'],
+                'name': x['name'],
                 'designation': x['designation'], 'branch': x['branch'], 'department': x['department'],
                 'employment_type': x['employment_type'],
                 'exit_kind': str(x['exit_kind']).replace('_', ' ', 1) if x['exit_kind'] else ''} for x in found]
@@ -255,8 +257,8 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
         found = (of_people(EmployeeFamily, is_nominee=True)
                  .annotate(n_relation=Replace('relation', Value('_'), Value(' '), output_field=TextField()), n_share=Cast('nominee_share', TextField()))
                  .order_by('employee__emp_code', 'sort', 'name')
-                 .values('e_code', 'e_name', 'p_department', 'name', 'n_relation', 'dob', 'n_share', 'phone'))
-        out = [{'emp_code': x['e_code'], 'employee': x['e_name'], 'department': x['p_department'], 'nominee': x['name'],
+                 .values('employee_id', 'e_code', 'e_name', 'p_department', 'name', 'n_relation', 'dob', 'n_share', 'phone'))
+        out = [{'employee_id': str(x['employee_id']), 'emp_code': x['e_code'], 'employee': x['e_name'], 'department': x['p_department'], 'nominee': x['name'],
                 'relation': x['n_relation'], 'dob': x['dob'], 'share': x['n_share'], 'phone': x['phone']} for x in found]
         return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'), ('nominee', 'Nominee'),
                           ('relation', 'Relation'), ('dob', 'Date of birth', 'date'), ('share', 'Share (%)'), ('phone', 'Phone')),
@@ -265,8 +267,9 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'emergency-contacts':
         found = (of_people(EmployeeEmergencyContact).annotate(blood=F('employee__blood_group'))
                  .order_by('employee__emp_code', 'sort', 'name')
-                 .values('e_code', 'e_name', 'p_department', 'blood', 'name', 'relation', 'phone', 'alt_phone', 'address'))
-        out = [{'emp_code': x['e_code'], 'employee': x['e_name'], 'department': x['p_department'], 'blood_group': x['blood'],
+                 .values('employee_id', 'e_code', 'e_name', 'p_department', 'blood', 'name', 'relation', 'phone', 'alt_phone',
+                         'address'))
+        out = [{'employee_id': str(x['employee_id']), 'emp_code': x['e_code'], 'employee': x['e_name'], 'department': x['p_department'], 'blood_group': x['blood'],
                 'contact': x['name'], 'relation': x['relation'], 'phone': x['phone'], 'alt_phone': x['alt_phone'],
                 'address': x['address']} for x in found]
         return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'),
@@ -276,9 +279,9 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'addresses':
         found = (base().annotate(province=KT('permanent_address__province'), district=KT('permanent_address__district'))
                  .order_by('emp_code')
-                 .values('emp_code', 'name_en', 'p_department', 'p_branch', 'province', 'district', 'permanent_address',
+                 .values('id', 'emp_code', 'name_en', 'p_department', 'p_branch', 'province', 'district', 'permanent_address',
                          'temporary_address'))
-        out = [{'emp_code': x['emp_code'], 'employee': x['name_en'], 'department': x['p_department'], 'branch': x['p_branch'],
+        out = [{'employee_id': str(x['id']), 'emp_code': x['emp_code'], 'employee': x['name_en'], 'department': x['p_department'], 'branch': x['p_branch'],
                 'province': x['province'], 'district': x['district'], 'permanent_address': _address(x['permanent_address']),
                 'temporary_address': _address(x['temporary_address'])} for x in found]
         return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'), ('branch', 'Branch'),
@@ -288,12 +291,12 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
     if name == 'education':
         found = (of_people(EmployeeEducation)
                  .order_by('employee__emp_code', F('end_year').desc(nulls_last=True), 'sort')
-                 .values('e_code', 'e_name', 'p_department', 'level', 'degree', 'field', 'institution', 'board', 'start_year',
-                         'end_year', 'result'))
+                 .values('employee_id', 'e_code', 'e_name', 'p_department', 'level', 'degree', 'field', 'institution', 'board',
+                         'start_year', 'end_year', 'result'))
         level = {'see': 'SEE', 'plus_two': '+2', 'diploma': 'Diploma', 'bachelor': 'Bachelor', 'master': 'Master',
                  'mphil': 'MPhil', 'phd': 'PhD', 'other': 'Other'}
-        out = [{'emp_code': x['e_code'], 'employee': x['e_name'], 'department': x['p_department'],
-                'level': level.get(str(x['level']), x['level']), **{k: x[k] for k in ('degree', 'field', 'institution', 'board',
+        out = [{'employee_id': str(x['employee_id']), 'emp_code': x['e_code'], 'employee': x['e_name'],
+                'department': x['p_department'], 'level': level.get(str(x['level']), x['level']), **{k: x[k] for k in ('degree', 'field', 'institution', 'board',
                                                                                        'start_year', 'end_year', 'result')}}
                for x in found]
         return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'), ('level', 'Level'),
@@ -307,12 +310,13 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
         on_file = lambda col: ExpressionWrapper(Q(**{f'{col}__isnull': False}), output_field=BooleanField())  # noqa: E731
         people = (base().annotate(has_passport=on_file('passport_no_enc'), has_licence=on_file('licence_no_enc'),
                                   has_citizenship=on_file('citizenship_no_enc'))
-                  .values('emp_code', 'name_en', 'p_department', 'has_passport', 'passport_expiry', 'has_licence',
+                  .values('id', 'emp_code', 'name_en', 'p_department', 'has_passport', 'passport_expiry', 'has_licence',
                           'licence_expiry', 'has_citizenship', 'citizenship_district', 'citizenship_issued_on'))
         # ID numbers are encrypted; the register shows only whether one is on file, never the number.
         found = []
         for e in people:
-            who = {'emp_code': e['emp_code'], 'employee': e['name_en'], 'department': e['p_department']}
+            who = {'employee_id': str(e['id']), 'emp_code': e['emp_code'], 'employee': e['name_en'],
+                   'department': e['p_department']}
             if e['has_passport'] or e['passport_expiry']:
                 found.append({**who, 'document': 'Passport', 'on_file': e['has_passport'], 'expiry': e['passport_expiry'],
                               'detail': None})
@@ -328,9 +332,11 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
                   .filter(employee__in=people_in_scope(user, f, today), is_current=True, deleted_at__isnull=True,
                           expiry_date__isnull=False)
                   .annotate(**placement(today, 'employee_id'))
-                  .values('employee__emp_code', 'employee__name_en', 'p_department', 'category__name', 'title', 'expiry_date',
+                  .values('employee_id', 'employee__emp_code', 'employee__name_en', 'p_department', 'category__name', 'title',
+                          'expiry_date',
                           'status')):
-            found.append({'emp_code': d['employee__emp_code'], 'employee': d['employee__name_en'],
+            found.append({'employee_id': str(d['employee_id']), 'emp_code': d['employee__emp_code'],
+                          'employee': d['employee__name_en'],
                           'department': d['p_department'], 'document': f"{d['category__name']}: {d['title']}",
                           'on_file': True, 'expiry': d['expiry_date'], 'detail': state_word.get(d['status'], 'Rejected')})
         found.sort(key=lambda r: (r['expiry'] is None, r['expiry'] or date.min, collate_key(r['emp_code'])))
@@ -353,7 +359,8 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
                               c_contact=has(EmployeeEmergencyContact), c_family=has(EmployeeFamily),
                               c_education=has(EmployeeEducation))
               .order_by('emp_code')
-              .values('emp_code', 'name_en', 'p_department', 'dob', 'gender', 'marital_status', 'phone', 'personal_phone',
+              .values('id', 'emp_code', 'name_en', 'p_department', 'dob', 'gender', 'marital_status', 'phone',
+                      'personal_phone',
                       'personal_email', 'district', 'c_citizenship', 'c_pan', 'c_bank', 'regime', 'ssf_id', 'designation',
                       'p_unit_id', 'p_manager_id', 'c_contact', 'c_family', 'c_education', 'avatar_file_id'))
     out = []
@@ -371,8 +378,8 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
         }
         keys = sorted(checks, key=_jsonb_key)
         done = sum(1 for v in checks.values() if v)
-        out.append({'emp_code': x['emp_code'], 'employee': x['name_en'], 'department': x['p_department'],
-                    'complete': math.floor(done / len(checks) * 100 + 0.5),
+        out.append({'employee_id': str(x['id']), 'emp_code': x['emp_code'], 'employee': x['name_en'],
+                    'department': x['p_department'], 'complete': math.floor(done / len(checks) * 100 + 0.5),
                     'missing': ', '.join(k for k in keys if not checks[k])})
     out.sort(key=lambda r: (r['complete'], str(r['emp_code'])))
     return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'),
@@ -450,11 +457,13 @@ def _birthdays_anniversaries(user: AuthUser, f: dict, query: dict, today: date) 
         if b and md not in window:
             window[md] = (d, b.year)
     people = (people_in_scope(user, {**f, 'status': 'active'}, today).annotate(**placement(today))
-              .values('emp_code', 'name_en', 'dob', 'join_date', 'job_level', 'designation', 'p_department', 'p_branch'))
+              .values('id', 'emp_code', 'name_en', 'dob', 'join_date', 'job_level', 'designation', 'p_department',
+                      'p_branch'))
     wanted = q.get('occasion')
     found = []
     for e in people:
-        row = {'emp_code': e['emp_code'], 'name': e['name_en'], 'level': e['job_level'], 'job_title': e['designation'],
+        row = {'employee_id': str(e['id']), 'emp_code': e['emp_code'], 'name': e['name_en'], 'level': e['job_level'],
+               'job_title': e['designation'],
                'department': e['p_department'], 'branch': e['p_branch']}
         events = []
         if e['dob'] and wanted != 'anniversary':

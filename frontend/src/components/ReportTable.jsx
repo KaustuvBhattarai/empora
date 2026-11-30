@@ -1,6 +1,7 @@
+import { Text } from '@mantine/core';
 import { useMemo } from 'react';
 import { humanize } from '../lib/approvals';
-import { fmtDate, fmtDateShort, fmtTime } from '../lib/format';
+import { dualDate, fmtDateShort, fmtTime } from '../lib/format';
 import { DataTable } from './DataTable';
 import { StatusBadge } from './StatusBadge';
 
@@ -21,13 +22,29 @@ export function listText(v) {
   return items.length ? items.map((x) => humanize(x)).join(', ') : '—';
 }
 
-/** Show one report cell: dates in Bikram Sambat, yes/no as badges, statuses and codes as words, numbers right-aligned. */
+/** A report date: the Bikram Sambat day, with the AD day muted underneath (RigoHR shows both). */
+function DualDateCell({ iso }) {
+  const d = dualDate(iso);
+  return (
+    <div style={{ whiteSpace: 'nowrap' }}>
+      <div>{d.bsLong}</div>
+      <Text size="xs" c="dimmed">
+        {d.ad}
+      </Text>
+    </div>
+  );
+}
+
+/** The record a report row is about (rows of people carry a hidden employee_id), or null. */
+export const employeeHref = (r) => (r?.employee_id ? `/employees/${r.employee_id}` : null);
+
+/** Show one report cell: dates in Bikram Sambat over AD, yes/no as words, statuses and codes as words, numbers right-aligned. */
 export function reportCell(type, v) {
   if (v === null || v === undefined || v === '') return '—';
   if (type === 'status') return <StatusBadge status={String(v)} />;
   if (type === 'list') return listText(v);
   if (type === 'code') return humanize(v);
-  if (type === 'date') return fmtDate(String(v));
+  if (type === 'date') return <DualDateCell iso={String(v)} />;
   if (type === 'time') return fmtTime(String(v));
   if (type === 'datetime') return `${fmtDateShort(String(v))}, ${fmtTime(String(v))}`;
   // Plain words, not a coloured pill (the design language keeps colour for status).
@@ -68,6 +85,8 @@ export function columnType(c) {
  */
 export function ReportTable({ columns, rows, loading, emptyTitle, maxHeight = 520, caption }) {
   const numbered = useMemo(() => rows.map((r, i) => ({ ...r, __i: i })), [rows]);
+  // Rows about people open the person's record (a link: Tab and Enter work, and it opens in a new tab).
+  const linked = rows.length > 0 && rows.every((r) => r.employee_id);
   return (
     <DataTable
       columns={columns.map((c) => ({
@@ -79,6 +98,8 @@ export function ReportTable({ columns, rows, loading, emptyTitle, maxHeight = 52
       }))}
       rows={numbered}
       rowKey={(r) => String(r.__i)}
+      rowHref={linked ? employeeHref : undefined}
+      rowLabel={linked ? (r) => `Open the record of ${r.name ?? r.employee ?? r.emp_code ?? 'this employee'}` : undefined}
       pageSize={50}
       caption={caption}
       loading={!!loading}

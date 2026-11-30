@@ -12,7 +12,7 @@ from empora.core.api import HasRole, SameOriginAuthentication
 from empora.core.validation import validate
 
 from . import service
-from .csv import csv_response, send_table
+from .csv import attendance_csv, send_table
 from .people import people_report
 
 FORMAT = OpenApiParameter('format', str, enum=['json', 'csv'], required=False)
@@ -44,7 +44,7 @@ class AttendanceReportView(_Api):
         q = request.query_params.dict()
         t = service.attendance_report(request.user, name, q)
         if q.get('format') == 'csv':
-            return csv_response(t.filename, t.columns, t.rows)       # TS sendReport: values as stored, no BS dates
+            return attendance_csv(t)
         return Response(t.to_dict())
 
 

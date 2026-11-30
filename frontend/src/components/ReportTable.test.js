@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { columnType, listText } from './ReportTable';
+import { columnType, employeeHref, listText, reportCell } from './ReportTable';
 
 describe('report cells on screen', () => {
   it('reads attendance flags as words', () => {
@@ -15,5 +15,12 @@ describe('report cells on screen', () => {
     expect(columnType({ key: 'day_type' })).toBe('code');
     expect(columnType({ key: 'status', type: 'number' })).toBe('number');
     expect(columnType({ key: 'name_en' })).toBeUndefined();
+  });
+
+  it('opens the record of a row about a person, and says yes or no in words', () => {
+    expect(employeeHref({ employee_id: 'e1', emp_code: 'E001' })).toBe('/employees/e1');
+    expect(employeeHref({ emp_code: 'E001' })).toBeNull();
+    expect(reportCell('bool', true)).toBe('Yes');
+    expect(reportCell('bool', false)).toBe('No');
   });
 });

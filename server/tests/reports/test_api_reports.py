@@ -131,7 +131,7 @@ def test_people_reports_json_csv_filters_and_scope(t):
     assert 'text/csv' in csv['Content-Type']
     assert '"\'=HYPERLINK(""x"")"' in csv.content.decode()
     jl_csv = get(f'{R}/people/joiners-leavers', t['hr'], format='csv', **{'from': '2024-04-01', 'to': '2024-04-30'})
-    assert '1 Baishakh 2081' in jl_csv.content.decode()
+    assert 'Movement,Date (BS),Date (AD),Emp code' in jl_csv.content.decode() and '2081-01-01,2024-04-13,E001' in jl_csv.content.decode()
     other_branch = one("INSERT INTO branch (company_id, code, name_en) VALUES (%s, 'BRT', 'Biratnagar') RETURNING id",
                        [t['company_id']])['id']
     assert get(f'{R}/people/addresses', t['hr'], branchId=str(other_branch)).json()['rows'] == []
@@ -163,7 +163,7 @@ def test_builder_datasets_run_and_csv_are_hr_only(t):
     run = post(f'{R}/adhoc/run', t['hr'], {'dataset': 'employees', 'columns': ['emp_code', 'province'],
                                            'filters': [{'column': 'province', 'op': 'eq', 'value': 'bagmati'}]})
     assert run.status_code == 200
-    assert run.json()['rows'] == [{'emp_code': 'E001', 'province': 'Bagmati'}]
+    assert run.json()['rows'] == [{'emp_code': 'E001', 'province': 'Bagmati', 'employee_id': str(t['sita'])}]
     assert run.json()['total'] == 1 and run.json()['limited'] is False
     assert [c['key'] for c in run.json()['columns']] == ['emp_code', 'province']
     bad = post(f'{R}/adhoc/run', t['hr'], {'dataset': 'employees', 'columns': ['pan_enc']})
@@ -171,7 +171,7 @@ def test_builder_datasets_run_and_csv_are_hr_only(t):
     csv = Client().post(f'{R}/adhoc/run?format=csv', json.dumps({'dataset': 'employees', 'columns': ['emp_code', 'join_date']}),
                         content_type='application/json', **bearer(t['hr']))
     assert csv.status_code == 200 and 'text/csv' in csv['Content-Type']
-    assert 'E001,1 Baishakh 2081' in csv.content.decode()
+    assert 'E001,2081-01-01,2024-04-13' in csv.content.decode()
     assert post(f'{R}/adhoc/run', t['ram_t'], {'dataset': 'employees', 'columns': ['emp_code']}).status_code == 403
     assert post(f'{R}/adhoc/run', t['sita_t'], {'dataset': 'employees', 'columns': ['emp_code']}).status_code == 403
     assert post(f'{R}/adhoc/run', t['foreign'], {'dataset': 'employees', 'columns': ['emp_code']}).json()['rows'] == []

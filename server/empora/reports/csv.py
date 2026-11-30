@@ -12,7 +12,7 @@ from typing import Any, Iterable
 
 from django.http import HttpResponse
 
-from empora.core.bsdate import bs_label
+from empora.core.bsdate import bs_iso
 from empora.core.numbers import to_fixed
 from empora.core.clock import NPT
 from empora.web import csv as web_csv
@@ -43,6 +43,7 @@ class Table:
     rows: list[dict]
     filename: str = 'report'
     extra: dict = field(default_factory=dict)
+    day: date | str | None = None   # the day of a one-day report (the daily register): its CSV writes it on each row
 
     def to_dict(self) -> dict:
         return {'columns': [c.to_dict() for c in self.columns], 'rows': self.rows, **self.extra}
@@ -89,25 +90,63 @@ def send_report(fmt: str | None, filename: str, columns, rows):
     return Table(cols(*columns), list(rows), filename)
 
 
-def table_csv_rows(table: Table) -> list[dict]:
-    """Rows as the CSV shows them: date columns in Bikram Sambat, yes/no columns as Yes/No."""
-    date_keys = [c.key for c in table.columns if c.type == 'date']
+def _ad_day(v: Any) -> str | None:
+    """The AD day of a date, an instant (its Nepal day) or an ISO text, as 'YYYY-MM-DD'."""
+    if not v:
+        return None
+    if isinstance(v, datetime):
+        return v.astimezone(NPT).date().isoformat()
+    if isinstance(v, date):
+        return v.isoformat()
+    return str(v)[:10]
+
+
+def dual_dates(columns: Iterable[Column], rows: Iterable[dict], keys) -> tuple[list[Column], list[dict]]:
+    """Each date column twice, as RigoHR shows them: '<label> (BS)' as a BS yyyy-mm-dd and '<label> (AD)' as ISO, both
+    sorting correctly as text in Excel."""
+    keys = set(keys)
+    out_cols: list[Column] = []
+    for c in columns:
+        out_cols += ([Column(f'{c.key}__bs', f'{c.header} (BS)'), Column(f'{c.key}__ad', f'{c.header} (AD)')]
+                     if c.key in keys else [c])
+    out_rows = []
+    for r in rows:
+        x = dict(r)
+        for k in keys:
+            day = _ad_day(x.get(k))
+            x[f'{k}__bs'], x[f'{k}__ad'] = (bs_iso(day) or '') if day else '', day or ''
+        out_rows.append(x)
+    return out_cols, out_rows
+
+
+def table_csv(table: Table) -> tuple[list[Column], list[dict]]:
+    """Columns and rows as the CSV shows them: each date column in BS and in AD, yes/no columns as Yes/No. Hidden row
+    values (employee_id) are not columns, so they stay out of the file."""
     bool_keys = [c.key for c in table.columns if c.type == 'bool']
-    out = []
+    rows = []
     for r in table.rows:
         x = dict(r)
-        for k in date_keys:
-            x[k] = bs_label(x[k]) if x.get(k) else ''
         for k in bool_keys:
             x[k] = '' if x.get(k) is None else ('Yes' if x[k] else 'No')
-        out.append(x)
-    return out
+        rows.append(x)
+    return dual_dates(table.columns, rows, [c.key for c in table.columns if c.type == 'date'])
 
 
 def table_response(table: Table) -> HttpResponse:
-    """sendTable's CSV: dates in BS, Yes/No, and a file name made safe."""
+    """sendTable's CSV: dates in BS and AD, Yes/No, and a file name made safe."""
     name = re.sub(r'[^a-zA-Z0-9._-]', '_', table.filename)
-    return csv_response(name, table.columns, table_csv_rows(table))
+    return csv_response(name, *table_csv(table))
+
+
+def attendance_csv(table: Table) -> HttpResponse:
+    """Attendance CSVs keep their values as stored and add the BS day next to each date: a `local_date` column, or the
+    day of a one-day report (`table.day`). The inspector register already has its two date columns."""
+    columns, rows = list(table.columns), table.rows
+    if table.day and not any(c.key == 'local_date' for c in columns):
+        columns = [Column('local_date', 'Date'), *columns]
+        rows = [{**r, 'local_date': table.day} for r in rows]
+    keys = [c.key for c in columns if c.key == 'local_date' or c.type == 'date']
+    return csv_response(table.filename, *dual_dates(columns, rows, keys))
 
 
 def send_table(fmt: str | None, table: Table):

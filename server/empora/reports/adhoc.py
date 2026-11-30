@@ -355,13 +355,14 @@ def _coerce(type_: str, v: Any, column: str) -> Any:
 
 @dataclass(frozen=True)
 class BuiltQuery:
-    rows: models.QuerySet        # limited, ordered, values() of the chosen columns (as `c_<key>`)
+    rows: models.QuerySet        # limited, ordered, values() of the chosen columns (as `c_<key>`) and the employee
     count: models.QuerySet       # the same rows without limit, for the total
     keys: list[str]
     columns: list[Column]
 
     def fetch(self) -> list[dict]:
-        return [{k: r[f'c_{k}'] for k in self.keys} for r in self.rows]
+        """The rows, each with its employee's id (hidden: it opens the record and is not a column of the CSV)."""
+        return [{**{k: r[f'c_{k}'] for k in self.keys}, 'employee_id': str(r['row_employee'])} for r in self.rows]
 
 
 _COMPARE = {'eq': Exact, 'gt': GreaterThan, 'gte': GreaterThanOrEqual, 'lt': LessThan, 'lte': LessThanOrEqual}
@@ -428,7 +429,8 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
     else:
         qs = qs.order_by(emp_code)
     lim = max(1, min(limit, 10_000))
-    return BuiltQuery(rows=qs.values(*(f'c_{k}' for k in keys))[:lim], count=qs.order_by(), keys=keys,
+    who = F(ds.employee + 'id') if ds.employee else F('pk')
+    return BuiltQuery(rows=qs.values(*(f'c_{k}' for k in keys), row_employee=who)[:lim], count=qs.order_by(), keys=keys,
                       columns=[Column(k, col(k).label, col(k).type) for k in keys])
 
 

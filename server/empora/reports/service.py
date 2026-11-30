@@ -136,7 +136,7 @@ def attendance_report(user: AuthUser, name: str, query: dict) -> Table:
         return Table(cols(('emp_code', 'Emp code'), ('name_en', 'Name'), ('branch', 'Branch'), ('status', 'Status'),
                           ('arrival', 'Arrival'), ('departure', 'Departure'), ('worked_hours', 'Worked (h)'),
                           ('late_min', 'Late (min)'), ('early_min', 'Early out (min)'), ('ot_hours', 'OT (h)'), ('flags', 'Flags')),
-                     out, f"daily-{q['date']}")
+                     out, f"daily-{q['date']}", day=q['date'])
 
     if name == 'register':
         # Monthly attendance register, inspector-ready: one row per employee per calendar day of the BS month.
