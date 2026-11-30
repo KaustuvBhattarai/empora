@@ -7,8 +7,11 @@ What pay does with them:
 - Tax paid as (single or couple) is the tax band; blank follows the employee's marital status.
 - Pay through cash or cheque: no bank account needed (pre-flight does not stop for one).
 - Do not calculate salary = Yes: left out of pay runs, and pre-flight lists them.
-- Fixed tax rate, Local employee, Do not calculate tax, Income from other sources, Gratuity number and the CIT, SSF and
-  PF enrolment flags are held for the record (the tax engine's own rules decide tax).
+- Do not calculate tax and Fixed tax rate are the employee's income tax mode (PS-6: employee.tax_mode and flat_tax_rate,
+  the one source pay runs act on). They are written through the profile's Income tax section, so HR's maker-checker
+  applies: with it on, a change waits for a second HR user. The rate is shown and taken in percent (15 = 15%).
+- Local employee, Income from other sources, Gratuity number and the CIT, SSF and PF enrolment flags are held for the
+  record.
 
 GET/PUT /api/v1/payroll/employees/:id/accounts-tax. Every read is scoped to the company.
 """
@@ -22,15 +25,15 @@ from rest_framework import serializers
 
 from empora.core.audit import audit
 from empora.core.crypto import field_cipher
-from empora.core.errors import NotFoundError
+from empora.core.errors import BadRequestError, NotFoundError
 from empora.core.validation import plain, validate
-from empora.db.models import Employee, EmployeePayProfile
+from empora.db.models import Employee, EmployeePayProfile, ProfileChangeRequest
 
 Profile = EmployeePayProfile
-FLAGS = ('local_employee', 'no_tax', 'no_salary', 'other_income', 'cit_enabled', 'ssf_enabled', 'pf_enabled')
+FLAGS = ('local_employee', 'no_salary', 'other_income', 'cit_enabled', 'ssf_enabled', 'pf_enabled')
 # API name -> column.
-FIELDS = {'taxPaidAs': 'tax_status', 'payThrough': 'pay_through', 'fixedTaxRate': 'fixed_tax_rate',
-          'localEmployee': 'local_employee', 'doNotCalculateTax': 'no_tax', 'doNotCalculateSalary': 'no_salary',
+FIELDS = {'taxPaidAs': 'tax_status', 'payThrough': 'pay_through',
+          'localEmployee': 'local_employee', 'doNotCalculateSalary': 'no_salary',
           'incomeFromOtherSources': 'other_income', 'gratuityNo': 'gratuity_no', 'citEnabled': 'cit_enabled',
           'ssfEnabled': 'ssf_enabled', 'pfEnabled': 'pf_enabled', 'additionalBank': 'bank2_code',
           'additionalBankBranch': 'bank2_branch'}
@@ -57,7 +60,7 @@ class AccountsTaxIn(serializers.Serializer):
 def _employee(company_id: str, employee_id: str) -> dict:
     e = (Employee.objects.for_company(company_id).filter(pk=employee_id)
          .values('id', 'marital_status', 'is_resident', 'remote_area_class', 'disability', 'regime', 'ssf_id', 'pf_id', 'cit_id',
-                 'bank_code', 'bank_branch', 'bank_account_last4').first())
+                 'bank_code', 'bank_branch', 'bank_account_last4', 'tax_mode', 'flat_tax_rate').first())
     if not e:
         raise NotFoundError('employee not found')
     return e
@@ -68,8 +71,13 @@ def get(company_id: str, employee_id: str) -> dict:
     e = _employee(company_id, employee_id)
     p = Profile.objects.for_company(company_id).filter(employee_id=employee_id).values().first() or {}
     out = {api: p.get(col) for api, col in FIELDS.items()}
-    if out['fixedTaxRate'] is not None:
-        out['fixedTaxRate'] = str(out['fixedTaxRate'])
+    # The income tax mode (PS-6): Rigo shows Do not calculate tax blank unless it is Yes, and Fixed tax rate "No" unless set.
+    out['taxMode'] = e['tax_mode']
+    out['doNotCalculateTax'] = True if e['tax_mode'] == 'none' else None
+    out['fixedTaxRate'] = (f"{(e['flat_tax_rate'] * 100).quantize(Decimal('0.01'))}"
+                           if e['tax_mode'] == 'flat' and e['flat_tax_rate'] is not None else None)
+    out['taxModePending'] = (ProfileChangeRequest.objects.for_company(company_id)
+                             .filter(employee_id=employee_id, section='tax', status='pending').exists())
     out['additionalAccount'] = f"****{p['bank2_account_last4']}" if p.get('bank2_account_last4') else None
     out['taxPaidAsEffective'] = p.get('tax_status') or e['marital_status']
     out['employee'] = {'residentialStatus': 'resident' if e['is_resident'] else 'non_resident', 'remoteArea': e['remote_area_class'],
@@ -79,13 +87,41 @@ def get(company_id: str, employee_id: str) -> dict:
     return out
 
 
-def save(company_id: str, employee_id: str, body: dict, actor_id: str) -> dict:
-    """Store the fields sent; a field left out keeps its value, null makes it blank."""
-    _employee(company_id, employee_id)
+def _tax_mode(e: dict, b: dict) -> tuple[str, str | None] | None:
+    """The tax mode the sent Do not calculate tax and Fixed tax rate (percent) ask for; None when unchanged."""
+    if 'doNotCalculateTax' not in b and 'fixedTaxRate' not in b:
+        return None
+    mode = e['tax_mode']
+    rate = e['flat_tax_rate']
+    if 'fixedTaxRate' in b:
+        pct = b['fixedTaxRate']
+        if pct is not None and Decimal(str(pct)) > 0:
+            mode, rate = 'flat', (Decimal(str(pct)) / 100).quantize(Decimal('0.0001'))
+        elif mode == 'flat':
+            mode, rate = 'slab', None
+    if 'doNotCalculateTax' in b:
+        if b['doNotCalculateTax'] is True:
+            if mode == 'flat' and b.get('fixedTaxRate'):
+                raise BadRequestError('choose either a fixed tax rate or do not calculate tax')
+            mode, rate = 'none', None
+        elif mode == 'none':
+            mode = 'slab'
+    if mode != 'flat':
+        rate = None
+    if mode == e['tax_mode'] and (rate or None) == (e['flat_tax_rate'] if e['tax_mode'] == 'flat' else None):
+        return None
+    return mode, None if rate is None else f'{rate:.4f}'
+
+
+def save(user, company_id: str, employee_id: str, body: dict) -> dict:
+    """Store the fields sent; a field left out keeps its value, null makes it blank. Do not calculate tax and Fixed tax
+    rate change the employee's income tax mode through the profile's Income tax section (HR, maker-checker)."""
+    from empora.people.service import save_section
+    actor_id = user.id
+    e = _employee(company_id, employee_id)
     b = plain(validate(AccountsTaxIn, body))
+    new_mode = _tax_mode(e, b)
     values = {FIELDS[k]: (v or None) if isinstance(v, str) else v for k, v in b.items() if k in FIELDS}
-    if 'fixed_tax_rate' in values and values['fixed_tax_rate'] is not None:
-        values['fixed_tax_rate'] = Decimal(str(values['fixed_tax_rate']))
     if 'additionalAccount' in b:
         acct = (b['additionalAccount'] or '').strip()
         values['bank2_account_enc'] = field_cipher().encrypt(acct, f'employee:{employee_id}:bank2') if acct else None
@@ -100,6 +136,8 @@ def save(company_id: str, employee_id: str, body: dict, actor_id: str) -> dict:
         audit('update', 'employee_pay_profile', actor_id=actor_id, row_id=employee_id,
               before={k: str(v) for k, v in (before or {}).items() if v is not None},
               after={k: ('****' if k == 'bank2_account_enc' else str(v)) for k, v in values.items() if k != 'bank2_account_last4'})
+        if new_mode:
+            save_section(user, employee_id, 'tax', {'taxMode': new_mode[0], 'flatTaxRate': new_mode[1]})
     return get(company_id, employee_id)
 
 

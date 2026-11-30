@@ -34,8 +34,10 @@ def test_every_rigo_field_is_kept_as_rigo_shows_it(demo, hr):
                                    'additionalBank': 'Himalayan Bank Limited', 'additionalAccount': '01234567890123'})
     assert saved.status_code == 200, saved.content
     v = saved.json()
-    # CIT "Enabled" is kept even though Sita has no CIT declaration; a blank flag stays blank; No stays No.
-    assert v['citEnabled'] is True and v['localEmployee'] is None and v['doNotCalculateTax'] is False
+    # CIT "Enabled" is kept even though Sita has no CIT declaration; a blank flag stays blank. Do not calculate tax is the
+    # tax mode (PS-6): No leaves her on the slabs, which Rigo shows blank.
+    assert v['citEnabled'] is True and v['localEmployee'] is None and v['doNotCalculateTax'] is None
+    assert v['taxMode'] == 'slab' and v['fixedTaxRate'] is None
     assert v['taxPaidAs'] == 'couple' and v['taxPaidAsEffective'] == 'couple' and v['gratuityNo'] == 'G-17'
     assert v['additionalBank'] == 'Himalayan Bank Limited' and v['additionalAccount'] == '****0123'
     stored = one('SELECT bank2_account_enc, bank2_account_last4 FROM employee_pay_profile WHERE employee_id = %s', [demo['sita']])
@@ -44,6 +46,29 @@ def test_every_rigo_field_is_kept_as_rigo_shows_it(demo, hr):
     again = call('put', hr, path, {'taxPaidAs': None}).json()
     assert again['taxPaidAs'] is None and again['citEnabled'] is True
     assert call('put', hr, path, {'taxPaidAs': 'widowed'}).status_code == 400
+
+
+def test_tax_fields_are_the_employee_tax_mode(demo, hr, login_as):
+    from tests.web.factories import set_safeguards
+    path = f"/api/v1/payroll/employees/{demo['sita']}/accounts-tax"
+
+    def mode():
+        return one('SELECT tax_mode, flat_tax_rate FROM employee WHERE id = %s', [demo['sita']])
+    v = call('put', hr, path, {'fixedTaxRate': '15'}).json()
+    assert v['taxMode'] == 'flat' and v['fixedTaxRate'] == '15.00' and v['doNotCalculateTax'] is None
+    assert mode()['tax_mode'] == 'flat' and str(mode()['flat_tax_rate']) == '0.1500'
+    v = call('put', hr, path, {'doNotCalculateTax': True, 'fixedTaxRate': None}).json()
+    assert v['taxMode'] == 'none' and v['doNotCalculateTax'] is True and v['fixedTaxRate'] is None
+    assert call('put', hr, path, {'doNotCalculateTax': True, 'fixedTaxRate': '10'}).status_code == 400
+    v = call('put', hr, path, {'doNotCalculateTax': None}).json()
+    assert v['taxMode'] == 'slab' and mode()['flat_tax_rate'] is None
+    # With HR maker-checker on, the change waits for a second HR user, as the profile's Income tax section does.
+    login_as(['hr'])   # the second HR user who can approve it
+    set_safeguards(demo['company_id'], maker_checker=True, separate_approver=False)
+    r = call('put', hr, path, {'fixedTaxRate': '20'})
+    assert r.status_code == 200, r.content
+    v = r.json()
+    assert v['taxMode'] == 'slab' and v['taxModePending'] is True
 
 
 def test_pay_follows_the_fields(demo, hr):

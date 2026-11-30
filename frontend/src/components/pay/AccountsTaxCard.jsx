@@ -77,6 +77,11 @@ export function AccountsTaxCard({ employeeId }) {
             Edit
           </Button>
         </Group>
+        {v.taxModePending ? (
+          <Text size="sm" c="dimmed">
+            A change to Do not calculate tax or Fixed tax rate is waiting for a second HR user to approve it.
+          </Text>
+        ) : null}
         <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing="md">
           <Field label="Pay through">{PAY_THROUGH[v.payThrough ?? 'bank']}</Field>
           <Field label="Bank">{[e.bank, e.bankBranch].filter(Boolean).join(', ') || null}</Field>

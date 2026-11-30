@@ -89,8 +89,8 @@ class EmployeePayProfile(models.Model):
     - tax_status ("Tax paid as"): the tax band used for the employee; blank follows marital status.
     - pay_through: bank deposit (blank means bank), cash or cheque; people paid in cash or by cheque need no bank account.
     - no_salary ("Do not calculate salary"): Yes leaves the employee out of pay runs.
-    - fixed_tax_rate, local_employee, no_tax, other_income, gratuity_no and the CIT, SSF and PF enrolment flags are
-      held as Rigo shows them.
+    - local_employee, other_income, gratuity_no and the CIT, SSF and PF enrolment flags are held as Rigo shows them.
+    - Do not calculate tax and Fixed tax rate are not here: they are the employee's tax_mode (PS-6), one source.
     """
     class TaxStatus(models.TextChoices):
         SINGLE = 'single', 'Single'
@@ -105,9 +105,7 @@ class EmployeePayProfile(models.Model):
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='employee_pay_profiles')
     tax_status = models.TextField(choices=TaxStatus, blank=True, null=True)
     pay_through = models.TextField(choices=PayThrough, blank=True, null=True)
-    fixed_tax_rate = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
     local_employee = models.BooleanField(blank=True, null=True)
-    no_tax = models.BooleanField(blank=True, null=True)
     no_salary = models.BooleanField(blank=True, null=True)
     other_income = models.BooleanField(blank=True, null=True)
     gratuity_no = models.TextField(blank=True, null=True)

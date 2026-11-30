@@ -130,7 +130,7 @@ def accounts_tax(request, id):
     eid = str(parse_uuid(id))
     if request.method == 'GET':
         return Response(pay_profile.get(cid, eid))
-    return Response(pay_profile.save(cid, eid, _body(request), request.user.id))
+    return Response(pay_profile.save(request.user, cid, eid, _body(request)))
 
 
 # ---------------------------------------------------------------- children's education fees (PP-4)
