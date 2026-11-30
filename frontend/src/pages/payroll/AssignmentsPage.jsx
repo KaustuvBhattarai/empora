@@ -21,6 +21,7 @@ import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { PageHeader } from '../../components/PageHeader';
+import { amountLabel } from '../../components/pay/rateHeads';
 import { NPT_OFFSET_MIN, addDays, fmtAd, fmtMoney, fmtTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -180,6 +181,9 @@ export default function AssignmentsPage() {
     (s.versions ?? []).map((v) => ({ value: v.id, label: `${s.code} v${v.version}`, codes: v.components.map((c) => c.code) })),
   );
   const allCodes = versions.find((v) => v.value === ver)?.codes ?? [];
+  // Rate heads (PS-21): the amount is a rate per day, hour or unit.
+  const comps = useQuery(() => payApi.components(), []);
+  const rateOf = (code) => (comps.data?.components ?? []).find((c) => c.code === code)?.rate_basis ?? null;
   const codes = basis === 'monthly' ? allCodes : allCodes.filter((c) => c !== 'BASIC');
   const lockedThrough = q.data?.lockedThrough;
   const backdated = !!(lockedThrough && from && from <= lockedThrough);
@@ -353,7 +357,7 @@ export default function AssignmentsPage() {
                 {codes.map((c) => (
                   <NumberInput
                     key={c}
-                    label={c}
+                    label={amountLabel(c, rateOf(c))}
                     value={amounts[c] ?? ''}
                     onChange={(v) => setAmounts({ ...amounts, [c]: v === '' ? '' : String(v) })}
                     placeholder="e.g. 40,000.00"

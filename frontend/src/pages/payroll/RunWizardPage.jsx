@@ -51,6 +51,7 @@ import { StatusBadge, StatusPill } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
 import { payslipsText, runStateText, runStateTone } from '../../lib/payRuns';
 import { AddOnCard } from '../../components/pay/AddOnCard';
+import { inputValueText, unitsOk, unitsSource, unitsWord } from '../../components/pay/rateHeads';
 import { PayChangesCard } from '../../components/pay/PayChangesCard';
 import { RunReview } from '../../components/pay/RunReview';
 import { RunInputsGrid } from '../../components/pay/RunInputsGrid';
@@ -354,6 +355,9 @@ export default function RunWizardPage() {
   const inputsOpen = !locked && INPUT_STATUSES.includes(run.status);
   const compOf = (code) => (comps.data?.components ?? []).find((c) => c.code === code);
   const amountOk = (code, v) => (compOf(code)?.allow_negative ? SIGNED_AMOUNT : AMOUNT).test(v) && Number(v) !== 0;
+  // A rate head (PS-21) takes units (days, hours or units) in place of an amount.
+  const rateOf = (code) => compOf(code)?.rate_basis ?? null;
+  const inOk = (code, v) => (rateOf(code) ? unitsOk(v) : amountOk(code, v));
   const rejection = run.status === 'computed' ? run.params?.rejection : null;
   const header = (
     <PageHeader
@@ -627,7 +631,12 @@ export default function RunWizardPage() {
                   ),
                 },
                 { key: 'component_code', header: 'Component' },
-                { key: 'amount', header: 'Amount', align: 'right', render: (i) => <span className="num">{fmtMoney(i.amount)}</span> },
+                {
+                  key: 'amount',
+                  header: 'Amount',
+                  align: 'right',
+                  render: (i) => <span className="num">{inputValueText(i, rateOf(i.component_code), fmtMoney)}</span>,
+                },
                 {
                   key: 'note',
                   header: 'Note',
@@ -648,6 +657,7 @@ export default function RunWizardPage() {
                             <Button
                               size="compact-xs"
                               variant="subtle"
+                              hidden={i.units != null}
                               leftSection={<IconPencil size={14} stroke={1.6} />}
                               onClick={() => {
                                 setEditing(i);
@@ -1006,9 +1016,13 @@ export default function RunWizardPage() {
           />
           <SimpleGrid cols={{ base: 1, sm: 2 }}>
             <TextInput
-              label="Amount (NPR)"
+              label={rateOf(inCode) ? `${unitsWord(rateOf(inCode))[0].toUpperCase()}${unitsWord(rateOf(inCode)).slice(1)}` : 'Amount (NPR)'}
               description={
-                compOf(inCode)?.allow_negative ? 'Up to 2 decimals. A negative amount recovers an overpayment.' : 'Up to 2 decimals.'
+                rateOf(inCode)
+                  ? `Paid at the rate on the salary. ${unitsSource(rateOf(inCode))}`
+                  : compOf(inCode)?.allow_negative
+                    ? 'Up to 2 decimals. A negative amount recovers an overpayment.'
+                    : 'Up to 2 decimals.'
               }
               value={inAmt}
               onChange={(e) => setInAmt(e.currentTarget.value)}
@@ -1036,12 +1050,17 @@ export default function RunWizardPage() {
               Cancel
             </Button>
             <Button
-              disabled={!inEmp || !amountOk(inCode, inAmt) || (allowed && !allowed.has(inCode))}
+              disabled={!inEmp || !inOk(inCode, inAmt) || (allowed && !allowed.has(inCode))}
               onClick={async () => {
                 setRefused([]);
                 try {
                   await payApi.addInputs(id, [
-                    { employeeId: inEmp, componentCode: inCode, amount: inAmt, ...(inNote ? { note: inNote } : {}) },
+                    {
+                      employeeId: inEmp,
+                      componentCode: inCode,
+                      ...(rateOf(inCode) ? { units: inAmt.trim() } : { amount: inAmt }),
+                      ...(inNote ? { note: inNote } : {}),
+                    },
                   ]);
                   setAddInput(false);
                   setInAmt('');

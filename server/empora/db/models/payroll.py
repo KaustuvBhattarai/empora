@@ -123,6 +123,8 @@ class PayrollInput(models.Model):
     employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='payroll_inputs')
     component_code = models.TextField()
     amount = models.DecimalField(max_digits=14, decimal_places=2)
+    # Units of a rate head (PS-21: days, hours or units) in place of an amount, which is then 0.
+    units = models.DecimalField(max_digits=10, decimal_places=2, blank=True, null=True)
     note = models.TextField(blank=True, null=True)
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='payroll_inputs_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
@@ -422,6 +424,8 @@ class SalaryComponent(models.Model):
     tax_on_payment = models.BooleanField(db_default=False)
     # Prorate for days employed (joiners and leavers; PS-2). depends_on_payment_days is "Deduct unpaid leave".
     prorate_service = models.BooleanField(db_default=True)
+    # A rate head (PS-21): the salary amount is a rate per unit, day or hour, and a run pays rate × units.
+    rate_basis = models.TextField(blank=True, null=True, choices=[('unit', 'Per unit'), ('day', 'Per day'), ('hour', 'Per hour')])
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

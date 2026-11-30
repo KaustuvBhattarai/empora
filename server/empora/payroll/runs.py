@@ -190,6 +190,22 @@ PAID_LEAVE = Coalesce(Sum(Case(
     default=Value(Decimal('0')), output_field=DecimalField())), Value(Decimal('0')), output_field=DecimalField())
 
 
+def rate_units(employee_id: str, basis: str, from_: str, to: str) -> Decimal:
+    """The days or hours attendance gives a rate head (PS-21) in [from, to]: days worked, a half day counting 0.5; or
+    the hours worked in normal time (overtime pays the rest). Per-unit heads take units from run inputs only."""
+    days = latest_days().filter(employee_id=employee_id, local_date__range=(from_, to))
+    if basis == 'day':
+        a = days.aggregate(n=Coalesce(Sum(Case(
+            When(status__in=(AttendanceDay.Status.PRESENT, AttendanceDay.Status.WFH), then=Value(Decimal('1'))),
+            When(status__in=(AttendanceDay.Status.HALF_DAY, AttendanceDay.Status.HALF_DAY_LEAVE), then=Value(Decimal('0.5'))),
+            default=Value(Decimal('0')), output_field=DecimalField())), Value(Decimal('0')), output_field=DecimalField()))
+        return D(a['n'])
+    if basis == 'hour':
+        a = days.aggregate(normal=Coalesce(Sum(Greatest(F('worked_min') - F('ot_min'), Value(0))), Value(0)))
+        return to_dp(D(a['normal']) / D(60), 2)
+    return D(0)
+
+
 def wage_units(employee_id: str, basis: str, from_: str, to: str, paid_days: Decimal, policy: dict) -> Decimal:
     """
     The days or hours a daily or hourly wage pays in [from, to] (docs/industrial-baseline.md §6):
@@ -333,6 +349,7 @@ def components_for(company_id: str, structure_version_id: str) -> list[dict]:
              'condition': c['condition'], 'dependsOnPaymentDays': c['depends_on_payment_days'], 'taxable': c['taxable'],
              'statutory': c['statutory'], 'rounding': c['rounding'], 'sortOrder': c['sort_order'],
              'taxTreatment': c['tax_treatment'], 'taxOnPayment': c['tax_on_payment'], 'prorateService': c['prorate_service'],
+             **({'rateBasis': c['rate_basis']} if c['rate_basis'] else {}),
              **({'allowNegative': True} if c['allow_negative'] and c['type'] == SalaryComponent.Type.EARNING else {})} for c in r]
 
 
@@ -829,8 +846,10 @@ def _loans(employee_id: str, bs_year: int, bs_month: int) -> list[dict]:
 def _inputs(run_id: str, employee_id: str) -> list[dict]:
     out = []
     for i in (PayrollInput.objects.filter(run_id=run_id, employee_id=employee_id).order_by('created_at', 'id')
-              .values('component_code', 'amount', 'note')):
+              .values('component_code', 'amount', 'units', 'note')):
         item = {'code': i['component_code'], 'amount': str(i['amount'])}
+        if i['units'] is not None:
+            item['units'] = str(i['units'])
         if i['note']:
             item['note'] = i['note']
         out.append(item)
@@ -1105,6 +1124,13 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             }
             if wage_in:
                 input_['wage'] = wage_in
+            # Rate heads (PS-21): days or hours from attendance where no run input gives the units.
+            if carries_salary:
+                given = {i['code'] for i in inputs if i.get('units') is not None}
+                ru = {c['code']: to_fixed(rate_units(emp['id'], c['rateBasis'], from_, to), 2) for c in components
+                      if c.get('rateBasis') in ('day', 'hour') and c['code'] not in given and c['code'] in base_amounts}
+                if ru:
+                    input_['rateUnits'] = ru
             if not carries_salary and run['run_type'] not in (RunType.ARREARS, RunType.BONUS) and not is_final and not inputs:
                 continue  # nothing to pay in a one-off run
             arrears = None

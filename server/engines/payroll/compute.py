@@ -34,6 +34,8 @@ STATUTORY_PHASE = frozenset({'SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', '
 # Built-in earnings that HR may also pay or correct with a one-time input (added to the computed amount).
 ONE_TIME_BUILTIN = frozenset({'OT', 'FESTIVAL', 'LEAVE_ENCASH'})
 RETIREMENT_CODES = ('SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT')
+# What a rate head's units are (PS-21).
+RATE_UNIT = {'unit': 'units', 'day': 'days', 'hour': 'h'}
 
 
 class PayrollError(Exception):
@@ -599,6 +601,18 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                     amounts[code] = ZERO
                     continue
                 amount, basis, text = b
+            elif c.get('rateBasis'):
+                # A rate head (PS-21): the salary amount is the rate; units from run inputs, else from attendance.
+                rate = base(code)
+                given = [D(i['units']) for i in input['inputs'] if i['code'] == code and i.get('units') is not None]
+                units = dsum(given) if given else D((input.get('rateUnits') or {}).get(code) or 0)
+                iv = inputs_for(code)
+                amount = rate * units + iv
+                word = RATE_UNIT[c['rateBasis']]
+                basis = {'rateBasis': c['rateBasis'], 'rate': _fx(rate), 'units': _fx(units), 'unitsFrom': 'inputs' if given
+                         else 'attendance', 'inputs': _fx(iv)}
+                text = (f'{_fx(units)} {word} × rate {_fx(rate)} = {_fx(paisa(rate * units))}'
+                        + ('' if iv.is_zero() else f' + one-time {_fx(iv)}'))
             elif code == 'BASIC' and wage:
                 iv = inputs_for(code)
                 amount = wage_rate * wage_units + iv
@@ -616,7 +630,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             if (c.get('taxTreatment') == 'one_time' and code not in ONE_OFF and c['type'] == 'earning' and c['taxable']
                     and text):
                 text = f'{text} (one-time: not projected over the remaining months for tax)'
-            from_wage = bool(wage) and code == 'BASIC' and not js_truthy(c.get('formula'))
+            from_wage = (bool(wage) and code == 'BASIC' and not js_truthy(c.get('formula'))) or bool(c.get('rateBasis'))
             hf = head_fraction(c)
             if hf is not None and hf[1] != 'paid' and not hf[0] == 1 and not from_wage:
                 before = amount

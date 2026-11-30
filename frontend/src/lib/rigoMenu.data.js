@@ -1462,7 +1462,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Unit and Daily Allowance Rates",
-                "plan": "PS-21",
+                "to": "/payroll/assignments",
                 "desc": "Rates paid per unit or per day for allowances.",
                 "keywords": [
                   "rate"
@@ -1470,7 +1470,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Hours Input for Hourly Income",
-                "plan": "PS-21",
+                "to": "/payroll",
                 "desc": "Hours entered each month for incomes paid by the hour.",
                 "keywords": [
                   "hourly pay"

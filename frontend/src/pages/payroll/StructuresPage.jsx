@@ -29,6 +29,7 @@ import {
   treatmentText,
   unpaidLeaveText,
 } from '../../components/pay/headCatalogue';
+import { RATE_BASES, rateBasisValue, unitsSource } from '../../components/pay/rateHeads';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -62,7 +63,9 @@ export default function StructuresPage() {
     if (!edit) return;
     setBusy(true);
     try {
-      const { isNew, statutory: _s, ...b } = edit;
+      const { isNew, statutory: _s, rateBasis, ...rest0 } = edit;
+      // Only an earning paid by an amount can be a rate head (PS-21).
+      const b = { ...rest0, rateBasis: rest0.type === 'earning' && !rest0.formula ? rateBasisValue(rateBasis) : null };
       // Only a taxable earning has a tax timing; a new head of another kind is sent with the defaults.
       if (isNew && !(b.type === 'earning' && b.taxable)) Object.assign(b, { taxTreatment: 'regular', taxOnPayment: false });
       let r;
@@ -161,6 +164,7 @@ export default function StructuresPage() {
                     active: true,
                     taxTreatment: 'regular',
                     taxOnPayment: false,
+                    rateBasis: 'none',
                   })
                 }
               >
@@ -221,6 +225,7 @@ export default function StructuresPage() {
                 active: c.active,
                 taxTreatment: c.tax_treatment,
                 taxOnPayment: c.tax_on_payment,
+                rateBasis: c.rate_basis ?? 'none',
               })
             }
             columns={[
@@ -443,6 +448,20 @@ export default function StructuresPage() {
                 {twice.join(', ')} {twice.length === 1 ? 'is' : 'are'} already prorated, so this formula would be prorated twice. Turn off
                 both proration switches below, or refer to a head that is not prorated.
               </Text>
+            ) : null}
+            {edit.type === 'earning' && !edit.statutory && !edit.formula ? (
+              <Select
+                label="Paid as"
+                description={
+                  rateBasisValue(edit.rateBasis)
+                    ? `The amount on each salary is the rate; a pay run pays rate × units. ${unitsSource(edit.rateBasis)} A half day counts 0.5.`
+                    : 'The amount on each salary, or a one-time input in a pay run.'
+                }
+                data={RATE_BASES}
+                value={edit.rateBasis ?? 'none'}
+                onChange={(v) => set('rateBasis', v ?? 'none')}
+                allowDeselect={false}
+              />
             ) : null}
             <TextInput
               label="Condition"

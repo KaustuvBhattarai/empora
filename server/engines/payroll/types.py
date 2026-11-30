@@ -39,6 +39,8 @@ class ComponentDef(TypedDict):
     # Prorate for days employed (joiners and leavers), apart from deducting unpaid leave (dependsOnPaymentDays; PS-2, a
     # service input). Absent: dependsOnPaymentDays alone decides, by days paid, as recorded.
     prorateService: NotRequired[bool]
+    # A rate head (PS-21; service input): the base amount is a rate per unit, day or hour, paid × units.
+    rateBasis: NotRequired[Literal['unit', 'day', 'hour']]
 
 
 class TaxBand(TypedDict):
@@ -230,6 +232,8 @@ class ExtrasInput(TypedDict, total=False):
 class OneTimeInput(TypedDict):
     code: str
     amount: str
+    # The units of a rate head (PS-21) in place of an amount (then '0').
+    units: NotRequired[str]
     note: NotRequired[str]
 
 
@@ -255,6 +259,8 @@ class PayrollInput(TypedDict):
     policy: PayrollPolicy
     extras: NotRequired[ExtrasInput]
     wage: NotRequired[WageInput]
+    # Rate heads' days or hours from attendance (PS-21), where no input gives their units: {code: units}.
+    rateUnits: NotRequired[dict[str, str]]
 
 
 class Line(TypedDict):

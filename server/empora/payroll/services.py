@@ -200,7 +200,7 @@ def _notify_platform_admins(rid: str, rule_key: str, valid_from, exclude: str | 
 
 COMPONENT_FIELDS = ('code', 'company_id', 'name_en', 'name_ne', 'type', 'formula', 'condition', 'depends_on_payment_days', 'taxable',
                     'statutory', 'rounding', 'sort_order', 'active', 'allow_negative', 'tax_treatment', 'tax_on_payment',
-                    'prorate_service')
+                    'prorate_service', 'rate_basis')
 NEGATIVE_ONLY_EARNINGS = 'only earnings can allow negative one-time amounts (a reversal or recovery line)'
 TAX_TIMING_EARNINGS = 'only taxable earnings have a tax treatment (One time) or recover their tax in the month paid'
 
@@ -213,6 +213,14 @@ def components(company_id: str):
 # festival rules; loan and advance recovery come from loans; a formula head is a percent head; heads paid by a one-time
 # input are variable; the rest are a fixed amount on the employee's salary.
 LOAN_CODES = frozenset({'LOAN', 'ADVANCE'})
+RATE_METHOD = {'unit': 'unit_rate', 'day': 'daily_rate', 'hour': 'hourly_rate'}
+RATE_HEADS_EARNINGS = 'only earnings paid by an amount can be rate heads (not formula, built-in or statutory heads)'
+
+
+def _check_rate_basis(basis, type_, code: str, formula, statutory: bool) -> None:
+    """A rate head (PS-21) is an earning paid by its salary amount: no formula, not built in, not statutory."""
+    if basis and (type_ != SalaryComponent.Type.EARNING or formula or statutory or code in BUILTIN or code == 'BASIC'):
+        raise BadRequestError(RATE_HEADS_EARNINGS)
 
 
 def component_method(c: dict) -> str:
@@ -225,6 +233,8 @@ def component_method(c: dict) -> str:
         return 'calculated'
     if c.get('formula'):
         return 'percent'
+    if c.get('rate_basis'):
+        return RATE_METHOD[c['rate_basis']]
     if code in ONE_OFF or code in ONE_TIME_BUILTIN or c.get('tax_treatment') == 'one_time':
         return 'variable'
     return 'fixed'
@@ -324,7 +334,8 @@ def create_component(user: AuthUser, body: dict) -> dict:
     treatment = b.get('taxTreatment') or ('one_time' if b['code'] in ONE_OFF else 'regular')
     if (b.get('taxTreatment') == 'one_time' or b.get('taxOnPayment')) and not (b['type'] == SalaryComponent.Type.EARNING and b['taxable']):
         raise BadRequestError(TAX_TIMING_EARNINGS)
-    SalaryComponent.objects.create(
+    _check_rate_basis(b.get('rateBasis'), b['type'], b['code'], b.get('formula'), False)
+    SalaryComponent.objects.create(rate_basis=b.get('rateBasis'),
         company_id=cid, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'), type=b['type'], formula=b.get('formula'),
         condition=b.get('condition'), depends_on_payment_days=b['dependsOnPaymentDays'], taxable=b['taxable'], rounding=b['rounding'],
         sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')), tax_treatment=treatment,
@@ -358,13 +369,20 @@ def update_component(user: AuthUser, code: str, body: dict) -> dict:
     if (((b.get('taxTreatment') == 'one_time' and cur['tax_treatment'] != 'one_time') or (b.get('taxOnPayment') and not cur['tax_on_payment']))
             and (cur['statutory'] or cur['type'] != SalaryComponent.Type.EARNING or not taxable)):
         raise BadRequestError(TAX_TIMING_EARNINGS)
+    if b.get('rateBasis'):
+        _check_rate_basis(b['rateBasis'], b.get('type') or cur['type'], code,
+                          b['formula'] if 'formula' in b else cur['formula'], cur['statutory'])
+    elif 'formula' in b and b['formula'] and cur['rate_basis'] and 'rateBasis' not in b:
+        raise BadRequestError(RATE_HEADS_EARNINGS)
     changes = {col: b[key] for key, col in (('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('dependsOnPaymentDays', 'depends_on_payment_days'),
                                             ('taxable', 'taxable'), ('rounding', 'rounding'), ('sortOrder', 'sort_order'), ('active', 'active'),
                                             ('allowNegative', 'allow_negative'), ('taxTreatment', 'tax_treatment'),
                                             ('taxOnPayment', 'tax_on_payment'), ('prorateService', 'prorate_service'))
                if b.get(key) is not None}
-    # formula and condition may be cleared (null); the others keep their value when left out.
+    # formula, condition and the rate basis may be cleared (null); the others keep their value when left out.
     changes.update({k: b[k] for k in ('formula', 'condition') if k in b})
+    if 'rateBasis' in b:
+        changes['rate_basis'] = b['rateBasis']
     if changes:
         found.update(**changes)
     audit('update', 'salary_component', actor_id=user.id, row_id=code, before=strs(dict(cur), 'company_id'), after=b)
@@ -1026,8 +1044,9 @@ def add_inputs(user: AuthUser, id_: str, body: dict) -> dict:
         # After the scope and company checks, so those keep their own answers (B20).
         _check_input_heads(cid, run, b['inputs'])
     with transaction.atomic():
-        rows = [PayrollInput(run_id=run['id'], employee_id=i['employeeId'], component_code=i['componentCode'], amount=i['amount'],
-                             note=i.get('note'), created_by_id=user.id) for i in b['inputs'] if i['employeeId'] in mine]
+        rows = [PayrollInput(run_id=run['id'], employee_id=i['employeeId'], component_code=i['componentCode'],
+                             amount=i.get('amount') or '0', units=i.get('units'), note=i.get('note'), created_by_id=user.id)
+                for i in b['inputs'] if i['employeeId'] in mine]
         if len(rows) != len(b['inputs']):
             raise NotFoundError('one or more employees do not belong to this company')
         PayrollInput.objects.bulk_create(rows)
@@ -1036,7 +1055,7 @@ def add_inputs(user: AuthUser, id_: str, body: dict) -> dict:
         # New inputs invalidate a maker review; the run must be recomputed and reviewed again.
         if run['status'] == RunStatus.REVIEWED:
             svc.runs(cid).filter(pk=run['id']).update(status=RunStatus.COMPUTED, reviewed_at=None)
-        negative = sum(1 for i in b['inputs'] if i['componentCode'] in reversible and i['amount'].startswith('-'))
+        negative = sum(1 for i in b['inputs'] if i['componentCode'] in reversible and (i.get('amount') or '').startswith('-'))
         audit('inputs', 'payroll_run', actor_id=user.id, row_id=run['id'], after={'count': added, **({'negative': negative} if negative else {})})
     return {'added': added}
 
@@ -1051,6 +1070,8 @@ def _check_input_amounts(cid: str, lines: list[dict]) -> set[str]:
         raise BadRequestError(f"unknown or inactive component code(s): {', '.join(unknown)}")
     with localcontext(ENGINE_CONTEXT):
         for i in lines:
+            if i.get('units') is not None:
+                continue   # the units of a rate head (PS-21), checked against the head below
             v = D(i['amount'])
             if v.is_zero():
                 raise BadRequestError('input amounts must be positive')
@@ -1089,6 +1110,8 @@ def _check_input_heads(cid: str, run: dict, lines: list[dict]) -> None:
             head = heads[sv].get(code)
             if head is None:
                 reason = "not in this employee's salary structure"
+            elif i.get('units') is not None and not head.get('rateBasis'):
+                reason = 'not a rate head, so it takes an amount, not units'
             elif head['formula']:
                 reason = 'worked out by a formula, so a one-time amount would be ignored'
             elif code in IGNORES_INPUTS:
@@ -1122,7 +1145,7 @@ def input_heads(user: AuthUser, id_: str, employee_id: str | None) -> dict:
     return {'codes': codes, 'reason': None}
 
 
-INPUT_FIELDS = ('id', 'employee_id', 'component_code', 'amount', 'note')
+INPUT_FIELDS = ('id', 'employee_id', 'component_code', 'amount', 'units', 'note')
 
 
 def _input_row(run: dict, input_id: str):
@@ -1185,7 +1208,7 @@ def delete_input(user: AuthUser, id_: str, input_id: str) -> dict:
 def list_inputs(user: AuthUser, id_: str) -> dict:
     run = get_input_run(user, id_)
     r = (PayrollInput.objects.filter(run_id=run['id']).order_by('employee__emp_code')
-         .values('id', 'employee_id', 'component_code', 'amount', 'note', emp_code=F('employee__emp_code')))
+         .values('id', 'employee_id', 'component_code', 'amount', 'units', 'note', emp_code=F('employee__emp_code')))
     return {'inputs': [strs(i, 'id', 'employee_id') for i in r]}
 
 

@@ -5,6 +5,7 @@ same shape; `empora.core.validation.validate` reports problems in the TS issue l
 """
 from __future__ import annotations
 
+from decimal import Decimal
 from urllib.parse import urlsplit
 import re
 
@@ -17,6 +18,7 @@ from empora.db.models import PayrollHold, PayrollOpeningBalance, PayrollRun, Sal
 CODE_RE = r'^[A-Z][A-Z0-9_]{1,30}$'
 RUN_TYPES = tuple(t for t in PayrollRun.RunType.values if t != PayrollRun.RunType.BONUS)   # bonus runs have their own route
 COMPONENT_TYPES = tuple(SalaryComponent.Type.values)
+RATE_BASES = ('unit', 'day', 'hour')
 ROUNDINGS = tuple(SalaryComponent.Rounding.values)
 TAX_TREATMENTS = ('regular', 'one_time')
 # Rigo's add-on "Additional tax recovery": distribute now and over the remaining months, in full now, or (PP-15) none
@@ -141,6 +143,8 @@ class ComponentIn(serializers.Serializer):
     # Prorate for days employed (PS-2), apart from dependsOnPaymentDays ("Deduct unpaid leave"). Left out: a new head
     # follows dependsOnPaymentDays (as before the switch existed); an edit keeps the current value.
     prorateService = serializers.BooleanField(required=False)
+    # A rate head (PS-21): paid at the salary amount per unit, day or hour. null: an amount, as before.
+    rateBasis = serializers.ChoiceField(RATE_BASES, required=False, allow_null=True)
 
 
 class ComponentPatchIn(ComponentIn):
@@ -292,10 +296,18 @@ class BonusRunIn(serializers.Serializer):
 
 
 class InputLineIn(serializers.Serializer):
+    """A one-time amount, or the units (days, hours or units) of a rate head (PS-21)."""
     employeeId = serializers.UUIDField()
     componentCode = text(regex=CODE_RE)
-    amount = money()
+    amount = money(required=False)
+    units = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=Decimal('0.01'), required=False,
+                                     coerce_to_string=True)
     note = text(max=200, required=False)
+
+    def validate(self, attrs):
+        if ('amount' in attrs) == ('units' in attrs):
+            raise serializers.ValidationError('give an amount or units, not both')
+        return attrs
 
 
 class InputsIn(serializers.Serializer):
