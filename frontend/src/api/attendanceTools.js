@@ -14,10 +14,15 @@ export const attendanceTools = {
   applyPenalties: (bsYear, bsMonth, employeeIds) =>
     post('/attendance-tools/penalties/apply', { bsYear, bsMonth, ...(employeeIds ? { employeeIds } : {}) }),
   reversePenalty: (id, reason) => post(`/attendance-tools/penalties/${id}/reverse`, { reason }),
-  issues: (from, to) => get('/attendance-tools/issues', { from, to }),
+  issues: (from, to, filters = {}) => get('/attendance-tools/issues', { from, to, ...filters }),
   issueSummary: (bsYear, bsMonth) => get('/attendance-tools/issues/summary', { bsYear, bsMonth }),
   nudgeEmployee: (employeeId, from, to) => post('/attendance-tools/issues/nudge', { target: 'employee', employeeId, from, to }),
   nudgeApprover: (instanceId) => post('/attendance-tools/issues/nudge', { target: 'approver', instanceId }),
+  // Notify All Employees / Notify All Managers: everyone the period and the filters list (type: 'time' | 'leave').
+  notifyAllEmployees: (from, to, filters = {}) =>
+    post('/attendance-tools/issues/nudge', { target: 'employees', all: true, from, to, ...filters }),
+  notifyAllManagers: (from, to, filters = {}, type = null) =>
+    post('/attendance-tools/issues/nudge', { target: 'approvers', all: true, from, to, ...filters, ...(type ? { type } : {}) }),
   checkUpload: (csv) => post('/attendance-tools/upload/check', { csv }),
   importUpload: (csv, reason, filename) => post('/attendance-tools/upload/import', { csv, reason, ...(filename ? { filename } : {}) }),
   uploads: () => get('/attendance-tools/uploads'),

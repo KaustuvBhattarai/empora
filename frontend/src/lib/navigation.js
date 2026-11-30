@@ -615,10 +615,10 @@ export const SECTIONS = [
           },
           {
             path: '/attendance/issues',
-            label: 'Issues & reminders',
-            title: 'Attendance issues',
-            description: 'People with missing punches or unexplained absences, and reminders to them.',
-            keywords: ['issues', 'reminders', 'nudge', 'unexplained absence'],
+            label: 'Issues and notifications',
+            title: 'Attendance issues and notifications',
+            description: 'Absent employees and pending time and leave approvals, with reminders to them and their managers.',
+            keywords: ['issues', 'reminders', 'nudge', 'unexplained absence', 'notify all', 'pre-payroll attendance check'],
           },
           {
             path: '/attendance/fix',

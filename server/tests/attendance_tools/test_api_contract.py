@@ -115,7 +115,8 @@ def test_issue_upload_and_whos_out_shapes(demo, login_as):
     row = next(x for x in iss['rows'] if x['employeeId'] == demo['sita'])
     assert set(row) == {'employeeId', 'empCode', 'name', 'missing', 'absent', 'pending'} and '2026-10-05' in row['absent']
     pend = row['pending'][0]
-    assert set(pend) == {'instanceId', 'type', 'requestId', 'from', 'to', 'label', 'createdAt', 'ageDays', 'waitingOn'}
+    assert set(pend) == {'instanceId', 'type', 'requestId', 'from', 'to', 'label', 'createdAt', 'ageDays', 'waitingOn',
+                         'step', 'totalSteps'}
     assert (pend['type'], pend['requestId'], pend['from'], pend['to']) == ('leave', lv.body['id'], '2026-10-07', '2026-10-07')
     assert isinstance(pend['ageDays'], int) and INSTANT.match(pend['createdAt']) and pend['label']
     assert {'userId': ram_login.user_id, 'name': ram_login.email} in pend['waitingOn']
