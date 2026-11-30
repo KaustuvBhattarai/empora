@@ -55,6 +55,7 @@ import { paidReference } from '../../lib/payrollReports';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { SalarySheet } from './SalarySheet';
+import { YearEndChecks } from './YearEndChecks';
 import { RunHolds } from './compliance/RunHolds';
 import { SalaryTransferSheet } from './compliance/SalaryTransferSheet';
 
@@ -520,6 +521,7 @@ export default function RunWizardPage() {
               hint="Run the checks to see anything that would stop this run from calculating correctly."
             />
           )}
+          {pf?.yearEnd ? <YearEndChecks yearEnd={pf.yearEnd} /> : null}
           {run.run_type === 'regular' ? <PayrollAttendanceCheck bsYear={period.bs_year} bsMonth={period.bs_month} /> : null}
           <StepNav>
             {pf && !pf.ok && hasRole('hr') && canCompute ? (
@@ -849,6 +851,7 @@ export default function RunWizardPage() {
             Approve and lock
           </SectionTitle>
           <StatStrip stats={summary} />
+          {run.preflight?.yearEnd ? <YearEndChecks yearEnd={run.preflight.yearEnd} /> : null}
           {run.approved_at ? (
             <Alert variant="light" color="green" icon={<IconCircleCheck {...ICON} />} title="Approved">
               Signed {stamp(run.approved_at)}. Signature{' '}

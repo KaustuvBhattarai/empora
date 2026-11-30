@@ -550,7 +550,10 @@ def preflight(company_id: str, run: dict) -> dict:
 
     joiners = [e['emp_code'] for e in emps if e['join_date'] and p['start_ad'] <= e['join_date'] <= p['end_ad']]
     leavers = [e['emp_code'] for e in emps if e['exit_date'] and p['start_ad'] <= e['exit_date'] <= p['end_ad']]
-    return {'ok': not blockers, 'blockers': blockers, 'warnings': warnings,
+    # Ashadh: Rigo's Year End Payroll Approval checks (PP-28), kept with the pre-flight for the Approve step.
+    from .year_end import year_end_checks
+    year_end = year_end_checks(company_id, run, p, emps)
+    return {'ok': not blockers, 'blockers': blockers, 'warnings': warnings, **({'yearEnd': year_end} if year_end else {}),
             'info': {'employees': len(emps), 'joiners': joiners, 'leavers': leavers,
                      'period': {'bsYear': p['bs_year'], 'bsMonth': p['bs_month'], 'startAd': p['start_ad'], 'endAd': p['end_ad'], 'days': p['days']}}}
 
