@@ -64,5 +64,8 @@ urlpatterns = [
     path(P + 'reports/pay-variance', a.report_pay_variance, name='api_report_pay_variance'),
     path(P + 'reports/leave-liability', a.report_leave_liability, name='api_report_leave_liability'),
     path(P + 'reports/no-shift', a.report_no_shift, name='api_report_no_shift'),
+    path(P + 'reports/periods', a.report_periods, name='api_report_periods'),
+    path(P + 'reports/filter-options', a.report_filter_options, name='api_report_filter_options'),
+    path(P + 'reports/backdated-changes', a.report_backdated_changes, name='api_report_backdated_changes'),
     path(P + 'compliance/years', a.compliance_years, name='api_compliance_years'),
 ]

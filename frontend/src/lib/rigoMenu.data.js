@@ -1814,7 +1814,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Pay Grouping and Backdated Changes",
-                "plan": "PR-12",
+                "to": "/payroll/reports#backdated-changes",
                 "desc": "Pay grouped by the placement saved with each run, and back-dated changes.",
                 "keywords": [
                   "backdated"
