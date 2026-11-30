@@ -1413,7 +1413,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Loan Deduction",
-                "to": "/payroll/loans",
+                "to": "/payroll/loans?kind=loan",
                 "desc": "Loan instalments deducted from pay.",
                 "keywords": [
                   "loan instalment"
@@ -1421,7 +1421,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Advance Deduction",
-                "to": "/payroll/loans",
+                "to": "/payroll/loans?kind=general_advance",
                 "desc": "Salary advances recovered from pay.",
                 "keywords": [
                   "advance recovery"

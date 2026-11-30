@@ -132,3 +132,10 @@ def seed_payroll_defaults(company_id: str) -> dict[str, int]:
 @company_seeder('payroll', order=10)
 def _seed(company_id):
     return seed_payroll_defaults(company_id)
+
+
+@company_seeder('loan_schemes', order=11)
+def _seed_loan_schemes(company_id):
+    """Rigo's loan and advance heads (empora/payroll/loans.py, PS-10)."""
+    from .loans import seed_loan_schemes
+    return seed_loan_schemes(company_id)

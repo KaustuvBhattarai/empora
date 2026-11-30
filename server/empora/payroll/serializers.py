@@ -209,22 +209,7 @@ class DeclarationVerifyIn(serializers.Serializer):
         return attrs
 
 
-class LoanIn(serializers.Serializer):
-    employeeId = serializers.UUIDField()
-    kind = serializers.ChoiceField(('loan', 'advance'), default='loan')
-    principal = money()
-    emi = money()
-    startBsYear = serializers.IntegerField()
-    startBsMonth = bs_month()
-    note = text(required=False)
-
-
-class LoanPatchIn(serializers.Serializer):
-    """Change the instalment, pause or resume recovery, or close a loan (with a reason when money is still owed)."""
-    emi = money(required=False)
-    status = serializers.ChoiceField(('active', 'paused', 'closed'), required=False)
-    note = text(max=500, required=False, null=True)
-    reason = text(trim=True, max=500, required=False)
+# Loans and advances: empora/payroll/loans.py (LoanPlanIn, LoanPatchIn).
 
 
 # ---------------------------------------------------------------- periods and runs

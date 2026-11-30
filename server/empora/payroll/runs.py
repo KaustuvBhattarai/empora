@@ -38,7 +38,7 @@ from . import completeness, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
-from .queries import MONEY, count_of, in_fiscal_window, latest_days, locked_payslips, sum_of, tuple_at_most, tuple_before
+from .queries import MONEY, count_of, in_fiscal_window, latest_days, locked_payslips, sum_of, tuple_before
 from .rules import pending_in_force, resolve_rules
 
 Run = PayrollRun
@@ -769,12 +769,8 @@ def ot_split(slips: list[dict]) -> dict:
 
 
 def _loans(employee_id: str, bs_year: int, bs_month: int) -> list[dict]:
-    paid = sum_of(LoanInstallment.objects.filter(loan_id=OuterRef('pk')), 'amount', group='loan_id')
-    loans = (Loan.objects.filter(tuple_at_most('start_', bs_year, bs_month), employee_id=employee_id, status=Loan.Status.ACTIVE)
-             .annotate(paid=paid).order_by('created_at', 'id').values('id', 'emi', 'principal', 'kind', 'paid'))
-    out = [{'id': str(ln['id']), 'emi': str(ln['emi']), 'remaining': fx(D(ln['principal']) - D(ln['paid'])), 'kind': ln['kind']}
-           for ln in loans]
-    return [ln for ln in out if D(ln['remaining']) > 0]
+    from .loans import loan_inputs
+    return loan_inputs(employee_id, bs_year, bs_month)
 
 
 def _inputs(run_id: str, employee_id: str) -> list[dict]:
@@ -891,6 +887,10 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             recurring_override = None if carries_salary else _recurring_reference(emp['id'], fy.start_ad, p['start_ad'])
             dcl = verified_declaration(emp['id'], fy.start_year)
             loan_inputs = _loans(emp['id'], p['bs_year'], p['bs_month'])
+            if loan_inputs and (run['run_type'] == RunType.REGULAR or is_final):
+                # Each loan or advance scheme is recovered on its own head (PS-10), listed or not in the structure.
+                from .loans import with_loan_components
+                components = with_loan_components(company_id, components, loan_inputs)
             inputs = _inputs(run_id, emp['id'])
             # Approved expense claims and travel settlements: paid (or recovered) once, as non-taxable one-time lines.
             payouts = claim_payouts(company_id, run_id, run['run_type'], emp['id'])
@@ -1531,7 +1531,8 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
         loan_ids = {li.loan_id for li in installments}
         if loan_ids:
             repaid = sum_of(LoanInstallment.objects.filter(loan_id=OuterRef('pk')), 'amount', group='loan_id')
-            Loan.objects.filter(pk__in=loan_ids, principal__lte=repaid).update(status=Loan.Status.CLOSED)
+            # Repaid: Empora's instalments plus what was recovered before Empora (the opening balance).
+            Loan.objects.filter(pk__in=loan_ids, principal__lte=repaid + F('opening_repaid')).update(status=Loan.Status.CLOSED)
         settle_run_payouts(run_id)
         settle_run_releases(run_id, actor_id)
         # Leave paid out by a final settlement leaves the ledger (once per payslip and leave type).

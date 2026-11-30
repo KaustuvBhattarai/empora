@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import api as a
+from . import api_ledger as g
 
 P = 'api/v1/payroll/'
 
@@ -18,7 +19,12 @@ urlpatterns = [
     path(P + 'declarations', a.declarations, name='api_declarations'),
     path(P + 'declarations/<str:employee_id>/verify', a.declaration_verify, name='api_declaration_verify'),
     path(P + 'loans', a.loans, name='api_loans'),
+    path(P + 'loans/preview', g.loan_preview, name='api_loan_preview'),
+    path(P + 'loans/import', g.loan_import, name='api_loan_import'),
+    path(P + 'loans/<str:id>/schedule', g.loan_schedule, name='api_loan_schedule'),
     path(P + 'loans/<str:id>', a.loan, name='api_loan'),
+    path(P + 'loan-schemes', g.loan_schemes, name='api_loan_schemes'),
+    path(P + 'loan-schemes/<str:id>', g.loan_scheme, name='api_loan_scheme'),
     path(P + 'periods', a.periods, name='api_periods'),
     path(P + 'runs', a.runs, name='api_runs'),
     path(P + 'runs/bonus', a.bonus_run, name='api_bonus_run'),

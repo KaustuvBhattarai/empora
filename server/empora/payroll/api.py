@@ -19,6 +19,7 @@ from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
 from . import compliance, services, tax_savings
+from . import loans as loan_service
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -191,7 +192,7 @@ def declaration_verify(request, employee_id):
 
 
 @extend_schema(methods=['GET'], parameters=[s.EmployeeQueryIn], responses=dict)
-@extend_schema(methods=['POST'], request=s.LoanIn, responses={201: dict})
+@extend_schema(methods=['POST'], request=loan_service.LoanPlanIn, responses={201: dict})
 @api_view(['GET', 'POST'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
@@ -202,7 +203,7 @@ def loans(request):
     return Response(services.list_loans(request.user, _query(request)))
 
 
-@extend_schema(request=s.LoanPatchIn, responses=dict)
+@extend_schema(request=loan_service.LoanPatchIn, responses=dict)
 @api_view(['PATCH'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)

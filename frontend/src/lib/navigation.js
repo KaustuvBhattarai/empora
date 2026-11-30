@@ -812,8 +812,8 @@ export const SECTIONS = [
           {
             path: '/payroll/loans',
             label: 'Loans & advances',
-            description: 'Salary advances and loans, and their repayment.',
-            keywords: ['loan', 'advance', 'emi', 'recovery'],
+            description: 'Salary advances and loans, their repayment schedules, and the balances brought over from Rigo.',
+            keywords: ['loan', 'advance', 'emi', 'recovery', 'loan deduction', 'advance deduction', 'vehicle scheme'],
           },
           {
             path: '/payroll/held-pay',

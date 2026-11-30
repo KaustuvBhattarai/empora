@@ -14,7 +14,7 @@ from django.db.models.functions import Coalesce, Now
 
 from engines.bs_calendar import BsRangeError, ad_to_bs
 from engines.payroll import formula_references, validate_formula
-from engines.payroll.numeric import ENGINE_CONTEXT, D, ceil
+from engines.payroll.numeric import ENGINE_CONTEXT, D
 from engines.payroll.compute import BUILTIN, ONE_TIME_BUILTIN
 
 from empora.core.audit import audit
@@ -24,20 +24,20 @@ from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, N
 from empora.core.scoping import as_uuid, exists_in_company
 from empora.core.settings_store import get_setting
 from empora.core.validation import parse_uuid, plain, validate
-from empora.db.models import (Employee, Loan, LoanInstallment, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
+from empora.db.models import (Employee, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
 from . import completeness, salary_history, settlement
 from . import runs as svc
-from .filters import AssignmentFilter, LoanFilter
+from .filters import AssignmentFilter
 from .numbers import column_row, range_text, strs
 from .payslip_html import render_payslip_html
 from .queries import department_on, sum_of
 from .rules import STATUTORY_KEYS, rules_in_force
 from .salary_sheet import salary_sheet, ssf_sheet_csv
 from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, BonusRunIn, ComponentIn, ComponentPatchIn, ComputeIn,
-                          DeclarationIn, DeclarationQueryIn, DeclarationVerifyIn, EmployeeQueryIn, InputPatchIn, InputsIn, LoanIn,
-                          LoanPatchIn, MarkIn, NoShiftQueryIn, PayslipsQueryIn, PeriodIn, ReasonIn, ReviewIn, RuleIn, RulesQueryIn, RunIn,
+                          DeclarationIn, DeclarationQueryIn, DeclarationVerifyIn, EmployeeQueryIn, InputPatchIn, InputsIn,
+                          MarkIn, NoShiftQueryIn, PayslipsQueryIn, PeriodIn, ReasonIn, ReviewIn, RuleIn, RulesQueryIn, RunIn,
                           SheetQueryIn, StructureIn, StructurePatchIn, StructureVersionIn)
 from .tax_savings import DECL_COLUMNS, decide_tax_savings, lock_employee, pending_tax_savings, submit_tax_savings, verify
 
@@ -594,87 +594,20 @@ def verify_declaration(user: AuthUser, employee_id: str, body: dict) -> dict:
     return {'ok': True}
 
 
-LOAN_FIELDS = ('id', 'employee_id', 'kind', 'principal', 'emi', 'start_bs_year', 'start_bs_month', 'installments', 'status', 'note',
-               'created_by_id', 'created_at')
-
-
+# Loans and advances live in loans.py (PS-10: schemes, month-wise plans, the schedule and the Rigo load).
 def list_loans(user: AuthUser, query: dict) -> dict:
-    require_payroll(user)
-    qy = plain(validate(EmployeeQueryIn, query))
-    repaid = sum_of(LoanInstallment.objects.filter(loan_id=OuterRef('pk')), 'amount', group='loan_id')
-    qs = LoanFilter(qy, queryset=Loan.objects.for_company(_cid(user))).qs
-    r = qs.annotate(repaid=repaid).order_by('-created_at').values(*LOAN_FIELDS, 'repaid', emp_code=F('employee__emp_code'))
-    out = []
-    for ln in r:
-        ln = column_row(Loan, ln)
-        ln['repaid'] = str(ln['repaid'])
-        out.append(strs(ln, 'id', 'employee_id', 'created_by'))
-    return {'loans': out}
+    from . import loans
+    return loans.list_loans(user, query)
 
 
-@transaction.atomic
 def create_loan(user: AuthUser, body: dict) -> dict:
-    require_payroll(user)
-    b = plain(validate(LoanIn, body))
-    with localcontext(ENGINE_CONTEXT):
-        if not D(b['emi']) > 0 or not D(b['principal']) > 0:
-            raise BadRequestError('principal and emi must be positive')
-        installments = int(ceil(D(b['principal']) / D(b['emi'])))
-    if not _employee_in(_cid(user), b['employeeId']):
-        raise NotFoundError('employee not found')
-    assert_not_self(user, b['employeeId'], 'another HR or payroll user must record a loan or advance to you')
-    r = Loan.objects.create(employee_id=b['employeeId'], kind=b['kind'], principal=b['principal'], emi=b['emi'],
-                            start_bs_year=b['startBsYear'], start_bs_month=b['startBsMonth'], installments=installments,
-                            note=b.get('note'), created_by_id=user.id)
-    audit('create', 'loan', actor_id=user.id, row_id=str(r.pk), after=b)
-    return {'id': str(r.pk), 'installments': installments}
+    from . import loans
+    return loans.create_loan(user, body)
 
 
-@transaction.atomic
 def update_loan(user: AuthUser, id_: str, body: dict) -> dict:
-    """PATCH /payroll/loans/:id: change the instalment, pause or resume recovery, or close the loan. Instalments already
-    recovered are never changed. Refused while a run that is calculated but not locked recovers this loan (calculate
-    it again after the change), and closing a loan with money still owed needs a reason (written off, or repaid
-    outside payroll), which is audited."""
-    require_payroll(user)
-    lid = parse_uuid(id_)
-    b = plain(validate(LoanPatchIn, body))
-    loan = Loan.objects.for_company(_cid(user)).select_for_update().filter(pk=lid).first()
-    if not loan:
-        raise NotFoundError('loan not found')
-    assert_not_self(user, loan.employee_id, 'another HR or payroll user must change a loan or advance of yours')
-    if loan.status == Loan.Status.CLOSED:
-        raise ConflictError('this loan is closed')
-    open_run = (Payslip.objects.filter(employee_id=loan.employee_id, run__locked_at__isnull=True,
-                                       inputs_snapshot__result__loanInstallments__contains=[{'loanId': str(lid)}])
-                .exclude(run__status=PayrollRun.Status.CANCELLED).values_list('run_id', flat=True).first())
-    if open_run:
-        raise ConflictError('a pay run that is calculated but not locked recovers this loan; reopen or cancel that run, change the '
-                            'loan, then calculate the run again')
-    paid = LoanInstallment.objects.filter(loan_id=lid)
-    with localcontext(ENGINE_CONTEXT):
-        repaid = sum((D(a) for a in paid.values_list('amount', flat=True)), D(0))
-        remaining = D(loan.principal) - repaid
-        changes: dict = {}
-        if 'emi' in b:
-            if not D(b['emi']) > 0:
-                raise BadRequestError('the instalment must be positive')
-            changes['emi'] = b['emi']
-            changes['installments'] = paid.count() + (int(ceil(remaining / D(b['emi']))) if remaining > 0 else 0)
-    if b.get('status') and b['status'] != loan.status:
-        if b['status'] == Loan.Status.CLOSED and remaining > 0 and not b.get('reason'):
-            raise BadRequestError(f'Rs {remaining:.2f} is still owed: give a reason to close the loan (written off, or repaid outside payroll)')
-        changes['status'] = b['status']
-    if 'note' in b:
-        changes['note'] = (b.get('note') or '').strip() or None
-    if not changes:
-        raise BadRequestError('nothing to change')
-    before = {k: str(getattr(loan, k)) if getattr(loan, k) is not None else None for k in changes}
-    Loan.objects.filter(pk=lid).update(**changes)
-    audit('update', 'loan', actor_id=user.id, row_id=str(lid), before=before,
-          after={**{k: str(v) if v is not None else None for k, v in changes.items()}, 'reason': b.get('reason'),
-                 'remaining': f'{remaining:.2f}'})
-    return {'id': str(lid), **{k: str(v) if v is not None else None for k, v in changes.items()}, 'remaining': f'{remaining:.2f}'}
+    from . import loans
+    return loans.update_loan(user, id_, body)
 
 
 # ---------------------------------------------------------------- periods and runs (plan §13.6 wizard)
@@ -954,6 +887,8 @@ def _check_input_heads(cid: str, run: dict, lines: list[dict]) -> None:
     emps = {e['id']: e for e in svc.active_employees(cid, p, run) if e['id'] in wanted}
     codes = {str(i): c for i, c in Employee.objects.for_company(cid).filter(pk__in=wanted).values_list('id', 'emp_code')}
     heads: dict[str, dict[str, dict]] = {}
+    from .loans import scheme_codes
+    loan_heads = scheme_codes(cid)   # recovered from the loans and advances themselves (PS-10)
     refused = []
     for n, i in enumerate(lines, start=1):
         emp, code = emps.get(i['employeeId']), i['componentCode']
@@ -971,7 +906,7 @@ def _check_input_heads(cid: str, run: dict, lines: list[dict]) -> None:
                 reason = "not in this employee's salary structure"
             elif head['formula']:
                 reason = 'worked out by a formula, so a one-time amount would be ignored'
-            elif code in IGNORES_INPUTS:
+            elif code in IGNORES_INPUTS or code in loan_heads:
                 reason = 'worked out by Empora, so a one-time amount would be ignored'
         if reason:
             refused.append({'line': n, 'employeeId': i['employeeId'], 'employeeCode': codes.get(i['employeeId']),

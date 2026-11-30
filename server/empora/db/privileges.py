@@ -101,6 +101,9 @@ FULL: frozenset[str] = frozenset({
     # Contractor payments (empora/contractors): agreed rates, bills and wage sheets and their lines. A payment is
     # cancelled or rejected by a status change and kept; only a draft's lines are replaced.
     'contract_rate', 'contractor_payment', 'contractor_payment_line',
+}) | frozenset({
+    # Loan and advance schemes and month-wise repayment plans (PS-10).
+    'loan_scheme', 'loan_schedule',
 })
 
 

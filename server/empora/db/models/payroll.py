@@ -30,6 +30,36 @@ class BankFile(models.Model):
         return str(self.filename)
 
 
+class LoanScheme(models.Model):
+    """A loan or advance head, as Rigo's Advance, Loan Repayment and General Advance deduction heads: each is
+    recovered on its own payslip line, the salary component of the same code (migration 0110)."""
+
+    class Kind(models.TextChoices):
+        ADVANCE = 'advance', 'Advance'
+        LOAN = 'loan', 'Loan Repayment'
+        GENERAL_ADVANCE = 'general_advance', 'General Advance'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='loan_schemes')
+    # The salary component (a deduction) its instalments are recovered on.
+    code = models.TextField()
+    name = models.TextField()
+    kind = models.TextField(choices=Kind)
+    active = models.BooleanField(db_default=True)
+    sort_order = models.IntegerField(db_default=0)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'loan_scheme'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return str(self.name)
+
+
 class Loan(models.Model):
     class Kind(models.TextChoices):
         LOAN = 'loan', 'Loan'
@@ -40,14 +70,26 @@ class Loan(models.Model):
         CLOSED = 'closed', 'Closed'
         PAUSED = 'paused', 'Paused'
 
+    class ScheduleMode(models.TextChoices):
+        FIXED = 'fixed', 'Fixed monthly amount'
+        MONTH_WISE = 'month_wise', 'Month-wise amount'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='loans')
     kind = models.TextField(choices=Kind, db_default='loan')
+    # Null for a loan recorded before schemes (recovered on the shared LOAN line).
+    scheme = models.ForeignKey(LoanScheme, models.DO_NOTHING, related_name='loans', blank=True, null=True)
     principal = models.DecimalField(max_digits=14, decimal_places=2)
     emi = models.DecimalField(max_digits=14, decimal_places=2)
     start_bs_year = models.SmallIntegerField()
     start_bs_month = models.SmallIntegerField()
     installments = models.IntegerField()
+    taken_on = models.DateField(blank=True, null=True)
+    schedule_mode = models.TextField(choices=ScheduleMode, db_default='fixed')
+    # Recovered before Empora (the opening balance loaded from the previous payroll system).
+    opening_repaid = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    # Rigo's "Loan account" of a Loan Repayment (free text).
+    account_ref = models.TextField(blank=True, null=True)
     status = models.TextField(choices=Status, db_default='active')
     note = models.TextField(blank=True, null=True)
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='loans_as_created_by', db_column='created_by', blank=True, null=True)
@@ -61,6 +103,25 @@ class Loan(models.Model):
 
     def __str__(self):
         return f'Loan {self.id}'
+
+
+class LoanSchedule(models.Model):
+    """One month of a month-wise plan: exactly this amount is recovered in that BS month."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    loan = models.ForeignKey(Loan, models.DO_NOTHING, related_name='schedule')
+    bs_year = models.SmallIntegerField()
+    bs_month = models.SmallIntegerField()
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+
+    company_scope = 'loan__employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'loan_schedule'
+        unique_together = (('loan', 'bs_year', 'bs_month'),)
+
+    def __str__(self):
+        return f'LoanSchedule {self.id}'
 
 
 class LoanInstallment(models.Model):

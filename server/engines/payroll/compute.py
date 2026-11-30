@@ -280,6 +280,10 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
 
     loan_installments: list[dict[str, str]] = []
     tax: dict[str, Any] | None = None
+    # Loan and advance recovery lines: the shared LOAN line, and one line per scheme head the loans name (PS-10).
+    scheme_codes = {ln['code'] for ln in input['loans'] if js_truthy(ln.get('code')) and ln['code'] != 'LOAN'}
+    deduction_codes = {k['code'] for k in input['components'] if k['type'] == 'deduction'}
+    loan_codes = frozenset({'LOAN', *(scheme_codes & deduction_codes)})
 
     def earning_total() -> Decimal:
         return dsum(l['amount'] for l in lines if l['type'] == 'earning')
@@ -442,29 +446,32 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                     f"annual tax {tax['annualTax']} on projected taxable {tax['taxableAfterDeductions']} "
                     f"(FY {fy}/{str(fy + 1)[-2:]}), less YTD TDS {tax['ytdTdsPaid']}, over {tax['remainingMonths']} "
                     f'month(s) (Income Tax Act Sec 87)')
-        if code == 'LOAN':
-            if not input['loans']:
+        if code in loan_codes:
+            mine = [ln for ln in input['loans'] if (ln.get('code') or 'LOAN') == code]
+            if not mine:
                 return None
             gross = amounts['GROSS'] if 'GROSS' in amounts else earning_total()
             available = max0(gross - deduction_total())
             total = ZERO
-            for loan in input['loans']:
+            taken: list[dict[str, str]] = []
+            for loan in mine:
                 due = (D(loan['remaining']) if js_truthy(extras.get('recoverLoansInFull'))
                        else dmin(D(loan['emi']), D(loan['remaining'])))
                 take = dmin(due, available)
                 if take < due:
                     flags.append('LoanCapped')
                 if take > 0:
-                    loan_installments.append({'loanId': loan['id'], 'amount': _fx(paisa(take))})
+                    taken.append({'loanId': loan['id'], 'amount': _fx(paisa(take))})
                     total = total + take
                     available = available - take
-            return None if total.is_zero() else (total, {'installments': loan_installments}, 'loan/advance instalments (Sec 38(i))')
+            loan_installments.extend(taken)
+            return None if total.is_zero() else (total, {'installments': taken}, 'loan/advance instalments (Sec 38(i))')
         return None
 
     # Evaluate the component graph phase by phase (plan §11.1 order).
     phases: dict[int, list[ComponentDef]] = {}
     for c in input['components']:
-        phases.setdefault(_phase_of(c), []).append(c)
+        phases.setdefault(6 if c['code'] in loan_codes else _phase_of(c), []).append(c)
     for p in (1, 2, 3, 4, 5, 6):
         for c in _order(phases.get(p, [])):
             code = c['code']
@@ -480,7 +487,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 amount = eval_num(c['formula'], code)  # type: ignore[arg-type]
                 basis: dict[str, Any] = {'formula': c['formula']}
                 text = f"{c['formula']} = {_fx(paisa(amount))}"
-            elif code in BUILTIN:
+            elif code in BUILTIN or code in loan_codes:
                 b = builtin(c)
                 if b is None:
                     set_var(code, ZERO)
@@ -529,7 +536,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             # Withholding cannot exceed the pay it is withheld from: TDS (Sec 87 applies to amounts paid) and the Sec 38
             # (c)-(i) deductions are capped at the pay remaining after the statutory shares, so net never goes below
             # zero. A capped TDS is caught by the true-up in later months (only what was actually withheld counts).
-            if c['type'] == 'deduction' and p >= 4 and code != 'LOAN':
+            if c['type'] == 'deduction' and p >= 4 and code not in loan_codes:
                 available = max0(earning_total() - deduction_total())
                 if amount > available:
                     flags.append('TdsCapped' if code == 'TDS' else f'DeductionCapped:{code}')
@@ -559,6 +566,9 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         cap_base = max0(gross_total - dsum(amounts.get(k, ZERO) for k in caps.get('afterCodes') or []))
         for group, label in (('recovery', 'Recoveries'), ('ordered', 'Ordered deductions')):
             codes = [k for k in caps.get(f'{group}Codes') or [] if k in amounts]
+            if group == 'recovery':
+                # Every loan and advance scheme head is a recovery, like LOAN.
+                codes += [k for k in sorted(loan_codes - {'LOAN'}) if k in amounts and k not in codes]
             rate = caps.get(f'{group}Rate')
             taken = dsum(amounts[k] for k in codes)
             if codes and rate is not None and taken > cap_base * D(rate):
