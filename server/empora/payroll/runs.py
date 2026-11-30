@@ -880,6 +880,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     from empora.attendance_tools.manual_month import deducted_days_by_employee, record_ot_minutes
     from empora.ot import types as ot_types
     from empora.workforce import allowance_requests
+
+    from . import cit_plans
     manual_deducted = deducted_days_by_employee(company_id, pp['bs_year'], pp['bs_month'])
 
     results: list[dict] = []
@@ -1061,6 +1063,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                     if typed_ot:
                         inputs.extend(typed_ot['inputs'])
                         components = typed_ot['components']
+            cit_plan = cit_plans.for_month(company_id, emp['id'], fy.start_year, month_index)
+            no_cit = is_final and not carries_salary
             employee = {'id': emp['id'], 'code': emp['emp_code'], 'nameEn': emp['name_en'], 'nameNe': emp['name_ne'], 'gender': emp['gender'],
                         'maritalStatus': emp['marital_status'], 'isResident': emp['is_resident'], 'regime': emp['regime'],
                         'remoteAreaClass': emp['remote_area_class'], 'disability': emp['disability'], 'otEligible': emp['ot_eligible'],
@@ -1088,9 +1092,16 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                         'festivalPaid': bool(y['festival'])},
                 'declaration': {'lifePremium': (dcl or {}).get('life_premium') or '0', 'healthPremium': (dcl or {}).get('health_premium') or '0',
                                 # CIT is a monthly contribution: a settlement after the regular run paid the month takes none.
-                                'citMonthly': '0' if is_final and not carries_salary else effective_cit(dcl, month_index),
+                                # A CIT plan (PP-18) gives the month's amount, or a rate of chosen heads; else the declaration.
+                                'citMonthly': '0' if no_cit else cit_plan['citMonthly'] if cit_plan else effective_cit(dcl, month_index),
+                                **({'citRate': cit_plan['citRate'], 'citBaseCodes': cit_plan['citBaseCodes']}
+                                   if cit_plan and 'citRate' in cit_plan and not no_cit else {}),
                                 'medicalCost': (dcl or {}).get('medical_cost') or '0',
-                                'otherRetirementAnnual': (dcl or {}).get('other_retirement_annual') or '0',
+                                # External CIT (paid outside payroll) counts toward the retirement deduction like other
+                                # retirement contributions; it is never deducted from pay.
+                                'otherRetirementAnnual': fx(D((dcl or {}).get('other_retirement_annual') or 0)
+                                                            + D(cit_plan['external'] if cit_plan else 0))
+                                if cit_plan else (dcl or {}).get('other_retirement_annual') or '0',
                                 'donation': (dcl or {}).get('donation') or '0'},
                 'loans': loan_inputs if run['run_type'] == RunType.REGULAR or is_final else [], 'rules': rules, 'policy': dict(policy),
                 'extras': extras,

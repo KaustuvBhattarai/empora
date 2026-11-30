@@ -1,6 +1,7 @@
 import { Button, Group, Modal, NumberInput, Select, Stack, Text } from '@mantine/core';
 import { BS_MONTH_NAMES_EN } from '@/lib/bs-calendar';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { get } from '../../../api/client';
 import { compliance } from '../../../api/compliance';
 import { DataTable } from '../../../components/DataTable';
 import { StatStrip } from '../../../components/Kpi';
@@ -19,7 +20,22 @@ const REASON = {
 
 /** HR: for each employee, the monthly CIT that minimises this year's tax, and applying it from a chosen month. */
 export default function OptimumCitPage() {
-  const q = useQuery(() => compliance.optimumAll(), []);
+  // Branch and department narrow the list; ticked employees take their optimum together (PP-18, Rigo's bulk Save).
+  const [where, setWhere] = useState({ branchId: '', orgUnitId: '' });
+  const [lookups, setLookups] = useState({ branches: [], units: [] });
+  const [selected, setSelected] = useState(new Set());
+  const [many, setMany] = useState(false);
+  useEffect(() => {
+    get('/people/structure')
+      .then((r) =>
+        setLookups({
+          branches: r.branches.map((b) => ({ value: b.id, label: b.name_en })),
+          units: r.units.map((u) => ({ value: u.id, label: u.name_en })),
+        }),
+      )
+      .catch(() => undefined);
+  }, []);
+  const q = useQuery(() => compliance.optimumAll(where), [where.branchId, where.orgUnitId]);
   const bs = safeAdToBs(todayNpt());
   const [row, setRow] = useState(null);
   const [amount, setAmount] = useState(0);
@@ -41,6 +57,21 @@ export default function OptimumCitPage() {
     }
     return out;
   }, [bs?.month]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const applyMany = async () => {
+    setBusy(true);
+    try {
+      const r = await compliance.applyCitMany({ employeeIds: [...selected], fromBsMonth: Number(month) });
+      toast.ok(`Optimum CIT applied to ${r.applied} from ${BS_MONTH_NAMES_EN[Number(month) - 1]}.`);
+      setMany(false);
+      setSelected(new Set());
+      await q.reload();
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const apply = async () => {
     if (!row) return;
@@ -86,9 +117,46 @@ export default function OptimumCitPage() {
           },
         ]}
       />
+      <Group gap="sm" align="flex-end" justify="space-between" wrap="wrap">
+        <Group gap="sm" align="flex-end">
+          <Select
+            label="Branch"
+            placeholder="All branches"
+            data={lookups.branches}
+            value={where.branchId || null}
+            onChange={(v) => setWhere((w) => ({ ...w, branchId: v ?? '' }))}
+            clearable
+            searchable
+            w={180}
+          />
+          <Select
+            label="Department"
+            placeholder="All departments"
+            data={lookups.units}
+            value={where.orgUnitId || null}
+            onChange={(v) => setWhere((w) => ({ ...w, orgUnitId: v ?? '' }))}
+            clearable
+            searchable
+            w={200}
+          />
+        </Group>
+        {selected.size ? (
+          <Button
+            onClick={() => {
+              setMonth(String(bs?.month ?? 4));
+              setMany(true);
+            }}
+          >
+            Apply to selected ({selected.size})
+          </Button>
+        ) : null}
+      </Group>
       <DataTable
         rows={[...(savingOnly ? withSaving : rows)].sort((a, b) => Number(b.annualSaving ?? 0) - Number(a.annualSaving ?? 0))}
         rowKey={(r) => r.employeeId}
+        selectable
+        selected={selected}
+        onSelect={setSelected}
         loading={q.loading}
         error={q.error}
         emptyTitle="No salaries set up"
@@ -192,6 +260,23 @@ export default function OptimumCitPage() {
           },
         ]}
       />
+      <Modal opened={many} onClose={() => setMany(false)} title={`Optimum CIT for ${selected.size} employees`} centered>
+        <Stack>
+          <Text size="sm" c="dimmed">
+            Each selected employee’s CIT plan takes their optimum monthly CIT from the month you choose until the end of the fiscal year.
+            Earlier months stay as they are. They are notified.
+          </Text>
+          <Select label="Starting from" value={month} onChange={(v) => v && setMonth(v)} data={months} allowDeselect={false} />
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setMany(false)}>
+              Cancel
+            </Button>
+            <Button loading={busy} onClick={applyMany}>
+              Apply to {selected.size}
+            </Button>
+          </Group>
+        </Stack>
+      </Modal>
       <Modal opened={!!row} onClose={() => setRow(null)} title={`Set CIT for ${row?.name ?? ''}`} centered>
         <Stack>
           <Text size="sm" c="dimmed">

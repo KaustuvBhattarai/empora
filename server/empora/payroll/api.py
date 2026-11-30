@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import backdated, compliance, report_scope, services, tax_savings
+from . import backdated, cit_plans, compliance, report_scope, services, tax_savings
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -556,7 +556,7 @@ def optimum_me(request):
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
 def optimum_all(request):
-    return Response(compliance.optimum_all(request.user))
+    return Response(compliance.optimum_all(request.user, request.query_params.dict()))
 
 
 @extend_schema(request=s.ApplyCitIn, responses=dict)
@@ -708,3 +708,72 @@ def report_filter_options(request):
 def report_backdated_changes(request):
     return report_response(backdated.backdated_changes(request.user, _query(request)))
 
+
+
+# ---------------------------------------------------------------- CIT plans and requests (PP-18)
+
+@extend_schema(parameters=[cit_plans.PlansQuery], request=cit_plans.PlanIn, responses=dict)
+@api_view(['GET', 'PUT'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def cit_plans_view(request):
+    if request.method == 'PUT':
+        return Response(cit_plans.put_plan(request.user, _body(request)))
+    q = request.query_params.dict()
+    out = cit_plans.list_plans(request.user, q)
+    if q.get('format') == 'csv':
+        from empora.reports.csv import csv_response
+        return csv_response(f"cit-plans-{out['fiscalYearStart']}", out['columns'], out['plans'])
+    return Response(out)
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def cit_plan_view(request, id):
+    return Response(cit_plans.get_plan(request.user, id))
+
+
+@extend_schema(request={'text/csv': str, 'application/json': dict}, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def cit_plans_import(request):
+    """CSV as a text/csv (or text/plain) body, or JSON {"csv": "..."}."""
+    if (request.content_type or '').split(';')[0].strip() in ('text/csv', 'text/plain'):
+        text = request.body.decode('utf-8', errors='replace')
+    else:
+        b = _body(request)
+        text = b.get('csv') if isinstance(b, dict) and isinstance(b.get('csv'), str) else ''
+    return Response(cit_plans.import_plans(request.user, text))
+
+
+@extend_schema(request=cit_plans.ApplyManyIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def optimum_apply_many(request):
+    return Response(cit_plans.apply_optimum_many(request.user, _body(request)))
+
+
+@extend_schema(request=cit_plans.RequestIn, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+@parser_classes(JSON)
+def my_cit_requests(request):
+    if request.method == 'POST':
+        return Response(cit_plans.create_request(request.user, _body(request)), status=status.HTTP_201_CREATED)
+    return Response(cit_plans.my_requests(request.user))
+
+
+@extend_schema(request=None, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+def my_cit_request_cancel(request, id):
+    return Response(cit_plans.cancel_request(request.user, id))

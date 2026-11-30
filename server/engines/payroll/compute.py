@@ -385,6 +385,13 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             return (basic * D(pf['gratuity']), {'basic': _fx(basic), 'rate': pf['gratuity']},
                     f"{pct(pf['gratuity'])}% of basic gratuity accrual (Sec 53)") if employee['regime'] == 'pf' else None
         if code == 'CIT':
+            if declaration.get('citRate') is not None:
+                heads = declaration.get('citBaseCodes') or []
+                base = dsum(amounts.get(c, ZERO) for c in heads)
+                v = paisa(base * D(declaration['citRate']))
+                return None if v.is_zero() else (
+                    v, {'rate': declaration['citRate'], 'base': _fx(base)},
+                    f"{pct(declaration['citRate'])}% of {' + '.join(heads)} {_fx(base)} (CIT plan)")
             v = D(declaration['citMonthly'])
             return None if v.is_zero() else (v, {'declared': _fx(v)}, 'citizen investment trust as declared')
         if code == 'GROSS':
@@ -420,8 +427,10 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             retirement = ZERO
             for k in RETIREMENT_CODES:
                 retirement = retirement + amounts.get(k, ZERO)
+            cit_recurring = (amounts.get('CIT', ZERO) if declaration.get('citRate') is not None
+                             else D(declaration['citMonthly']))
             recurring_retirement = (D(override['retirement']) if js_truthy(override)
-                                    else employee_recurring + employer_recurring + D(declaration['citMonthly']))
+                                    else employee_recurring + employer_recurring + cit_recurring)
             festival_later = (basic_full * D(rules['festival.allowance']['months'])
                               if not ytd['festivalPaid'] and not amounts.get('FESTIVAL', ZERO) > 0
                               and month_index_of(festival_month) > period['monthIndexInFy']

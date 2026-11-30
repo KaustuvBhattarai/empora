@@ -447,6 +447,76 @@ class SalaryStructureVersion(models.Model):
         return f'SalaryStructureVersion {self.id}'
 
 
+class CitPlan(models.Model):
+    """Rigo's Monthly CIT Table (PP-18; payroll/cit_plans.py): an employee's CIT for a fiscal year, month by month."""
+    class Method(models.TextChoices):
+        FIXED = 'fixed', 'Fixed'
+        PERCENT = 'percent', 'Percent'
+        OPTIMUM = 'optimum', 'Optimum'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='cit_plans')
+    fiscal_year_start = models.IntegerField()
+    method = models.TextField(choices=Method, db_default='fixed')
+    amount = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    rate = models.DecimalField(max_digits=6, decimal_places=4, blank=True, null=True)
+    base_codes = ArrayField(models.TextField(), db_default=[])
+    auto_provision = models.BooleanField(db_default=False)
+    external_annual = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    account_no_enc = models.BinaryField(blank=True, null=True)
+    months = models.JSONField(db_default=[])
+    note = models.TextField(blank=True, null=True)
+    updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='updated_by', related_name='+', blank=True,
+                                   null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'cit_plan'
+        unique_together = (('employee', 'fiscal_year_start'),)
+
+    def __str__(self):
+        return f'CitPlan {self.id}'
+
+
+class CitChangeRequest(models.Model):
+    """Rigo's CIT Request (PP-18): change the CIT from a month of the year, through the 'cit_change' flow."""
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='cit_change_requests')
+    fiscal_year_start = models.IntegerField()
+    method = models.TextField(choices=[('fixed', 'Fixed'), ('percent', 'Percent')], db_default='fixed')
+    amount = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    rate = models.DecimalField(max_digits=6, decimal_places=4, blank=True, null=True)
+    from_month = models.SmallIntegerField()
+    external_annual = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    reason = models.TextField()
+    status = models.TextField(choices=Status, db_default='pending')
+    workflow_instance_id = models.UUIDField(blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='created_by', related_name='+', blank=True,
+                                   null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'cit_change_request'
+
+    def __str__(self):
+        return f'CitChangeRequest {self.id}'
+
+
 class TaxDeclaration(models.Model):
     class Status(models.TextChoices):
         DRAFT = 'draft', 'Draft'

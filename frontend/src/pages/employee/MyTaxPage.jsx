@@ -13,6 +13,7 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { OptimumCitCard } from '../payroll/compliance/OptimumCitCard';
+import { CitRequestCard } from './CitRequestCard';
 
 const EMPTY = { lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0 };
 const toValues = (f) => ({
@@ -217,6 +218,7 @@ export default function MyTaxPage() {
         </div>
       ) : null}
       {fy === currentFy ? <OptimumCitCard onUse={(monthly) => setF((x) => ({ ...x, citMonthly: monthly }))} /> : null}
+      {fy === currentFy ? <CitRequestCard /> : null}
 
       <Paper withBorder p="lg">
         <SectionTitle

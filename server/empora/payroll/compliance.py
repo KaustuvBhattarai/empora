@@ -482,14 +482,20 @@ def optimum_me(user: AuthUser) -> dict:
     return optimum_for(company_id_of(user), user.employee_id, current_fiscal_year_start())
 
 
-def optimum_all(user: AuthUser) -> dict:
+def optimum_all(user: AuthUser, query: dict | None = None) -> dict:
+    """Every active employee's optimum CIT; branchId and orgUnitId (with the units below it) narrow it (PP-18)."""
     _require_hr(user)
     company_id = company_id_of(user)
     fy = current_fiscal_year_start()
     today = _today()
+    q = {k: v for k, v in (query or {}).items() if k in ('branchId', 'orgUnitId') and v}
+    for k, v in q.items():
+        q[k] = str(parse_uuid(v))
+    from empora.reports.service import placed_in
     emps = (Employee.objects.for_company(company_id)
             .filter(Q(exit_date__isnull=True) | Q(exit_date__gte=today), Exists(SalaryAssignment.objects.filter(employee_id=OuterRef('pk'))),
                     status=Employee.Status.ACTIVE)
+            .filter(placed_in(company_id, q, ref='pk', on=today))
             .order_by('emp_code').values_list('id', 'emp_code', 'name_en')[:2000])
     out = [{'employeeId': str(eid), 'empCode': code, 'name': name, **optimum_for(company_id, str(eid), fy)} for eid, code, name in emps]
     return {'fiscalYearStart': fy, 'employees': out}
@@ -517,6 +523,10 @@ def apply_cit(user: AuthUser, body: dict) -> dict:
             employee_id=b['employeeId'], fiscal_year_start=fy,
             defaults={'cit_monthly': b['monthlyCit'], 'cit_from_month': None if from_index == 1 else from_index, 'cit_prev_monthly': before,
                       'status': TaxDeclaration.Status.VERIFIED, 'verified_by_id': user.id, 'verified_at': Now(), 'updated_at': Now()})
+        # With a CIT plan (PP-18), the plan is what runs deduct: it takes the amount from the same month.
+        from .cit_plans import has_plan, set_from_month
+        if has_plan(company_id, b['employeeId'], fy):
+            set_from_month(company_id, b['employeeId'], fy, from_index, b['monthlyCit'], user.id)
         audit('apply_cit', 'tax_declaration', actor_id=user.id, row_id=b['employeeId'],
               after={'fiscalYearStart': fy, 'monthlyCit': b['monthlyCit'], 'fromMonthIndex': from_index, 'before': before})
         month_name = BS_MONTH_NAMES_EN[(from_index + 2) % 12]

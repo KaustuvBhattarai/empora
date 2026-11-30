@@ -115,6 +115,8 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
     RequestType('expense_claim', 'Expense claim', money=True),
     # Rigo's Allowance Request (PS-23; workforce/allowance_requests.py). No flow ships: the default chain (HR) decides.
     RequestType('allowance_request', 'Allowance'),
+    # Rigo's CIT Request (PP-18; payroll/cit_plans.py), apart from other tax savings.
+    RequestType('cit_change', 'CIT'),
     RequestType('travel_request', 'Travel request', money=True),
     RequestType('travel_settlement', 'Travel settlement', money=True),
     RequestType('letter_request', 'Letter request'),

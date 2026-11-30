@@ -1541,8 +1541,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "CIT Request",
-                "to": "/payroll/declarations",
-                "desc": "Employees' requests to change their CIT deduction.",
+                "to": "/approvals?view=all&type=cit_change",
+                "desc": "Employees' requests to change their monthly CIT from a month of the year; approval changes their CIT plan.",
                 "keywords": [
                   "cit"
                 ]
@@ -1573,8 +1573,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Monthly CIT Table",
-                "to": "/payroll/optimum-cit",
-                "desc": "Each employee's monthly CIT amount.",
+                "to": "/payroll/declarations?view=cit",
+                "desc": "Each employee's CIT plan: Fixed, Percent or Optimum, month by month, with external CIT; import and download.",
                 "keywords": [
                   "cit table"
                 ]
