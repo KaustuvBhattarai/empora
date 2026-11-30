@@ -21,6 +21,11 @@ export const people = {
   directory: (q = {}) => get('/people/directory', q),
   // CH-16: ?view=direct|branch|department&q=
   myTeam: (q = {}) => get('/people/my-team', q),
+  // CH-7 Managers and reporting (HR): ?tab=with|without|managers&q=&branchId=&orgUnitId=&managerId=
+  reporting: (q = {}) => get('/people/reporting', q),
+  reportingBulk: (b) => post('/people/reporting/bulk', b),
+  reportingReplace: (b) => post('/people/reporting/replace', b),
+  reportingUpload: (b) => post('/people/reporting/upload', b),
   summary: () => get('/people/summary'),
   orgChart: () => get('/people/org-chart'),
   card: (id) => get(`/people/${id}/card`),

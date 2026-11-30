@@ -526,6 +526,12 @@ export const SECTIONS = [
             keywords: ['departments', 'designations', 'branches', 'units', 'production line', 'section', 'cell'],
           },
           {
+            path: '/employees/reporting',
+            label: 'Managers and reporting',
+            description: 'Who reports to whom, and manager changes for many people at once.',
+            keywords: ['reporting line', 'supervisor', 'line manager', 'change manager', 'subordinates', 'direct reports'],
+          },
+          {
             path: '/employees/workforce',
             label: 'Workforce setup',
             description: 'Cost centres, worker categories and labour suppliers for plants and lines.',

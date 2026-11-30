@@ -33,7 +33,7 @@ SECTION_LABEL = {
     'experience': 'Previous employment', 'skills': 'Skills and languages',
     # HR-raised maker-checker requests about pay and employment (change_requests.HR_ONLY_SECTIONS), not profile sections.
     'salary': 'Salary', 'career': 'Job and status', 'exit': 'Exit', 'disciplinary': 'Disciplinary decision',
-    'calibration': 'Calibration override',
+    'calibration': 'Calibration override', 'reporting': 'Reporting lines',
 }
 # Sections whose direct edits by HR need a second HR's approval when people.policy.makerChecker is on.
 SENSITIVE_SECTIONS = ('bank', 'ids')

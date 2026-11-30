@@ -51,6 +51,44 @@ class MyTeamView(ApiView):
         return Response(my_team(request.user, request.query_params.dict()))
 
 
+class ReportingView(ApiView):
+    @extend_schema(operation_id='people_reporting', responses=dict)
+    def get(self, request):
+        """Managers and reporting (CH-7): ?tab=with|without|managers&q=&branchId=&orgUnitId=&managerId=, with the count
+        of each tab. HR."""
+        from .reporting import listing
+        return Response(listing(request.user, request.query_params.dict()))
+
+
+class ReportingBulkView(ApiView):
+    @extend_schema(operation_id='people_reporting_bulk', request=dict, responses=dict)
+    def post(self, request):
+        """{employeeIds, managerId or null, effectiveDate, note}: 202 {pending, requestId} while it waits for a second
+        HR user (maker-checker on), else 200 {applied}."""
+        from .reporting import bulk
+        code, body = bulk(request.user, request.data)
+        return Response(body, status=code)
+
+
+class ReportingReplaceView(ApiView):
+    @extend_schema(operation_id='people_reporting_replace', request=dict, responses=dict)
+    def post(self, request):
+        """{fromManagerId, toManagerId, effectiveDate, note}: everyone reporting to one manager moves to another."""
+        from .reporting import replace
+        code, body = replace(request.user, request.data)
+        return Response(body, status=code)
+
+
+class ReportingUploadView(ApiView):
+    @extend_schema(operation_id='people_reporting_upload', request=dict, responses=dict)
+    def post(self, request):
+        """{csv, check}: employee_code, manager_code, effective_from. A file with any problem writes nothing (400 with
+        the rows); check=true only checks."""
+        from .reporting import upload
+        code, body = upload(request.user, request.data)
+        return Response(body, status=code)
+
+
 class SummaryView(ApiView):
     @extend_schema(operation_id='people_summary', responses=dict)
     def get(self, request):

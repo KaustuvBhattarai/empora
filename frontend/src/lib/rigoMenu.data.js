@@ -56,7 +56,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Managers and Reporting",
-                "plan": "CH-7",
+                "to": "/employees/reporting",
                 "desc": "Lists who reports to whom and changes managers for many employees at once.",
                 "keywords": [
                   "reporting line",
