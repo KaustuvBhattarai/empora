@@ -123,6 +123,8 @@ class ComponentIn(serializers.Serializer):
     active = serializers.BooleanField(default=True)
     # An earning that may carry a negative one-time amount (a reversal that reduces gross and taxable pay).
     allowNegative = serializers.BooleanField(required=False)
+    # A retirement fund other than SSF, PF and CIT (Rigo's retirement fund option on a head).
+    retirementFund = serializers.BooleanField(required=False)
 
 
 class ComponentPatchIn(ComponentIn):
@@ -528,6 +530,17 @@ class AdjustmentsQueryIn(PayrollReportQuery):
         if not attrs.get('runId') and attrs.get('bsYear') is None:
             raise serializers.ValidationError({'bsYear': 'give a pay month (bsYear and bsMonth) or a run'}, code='custom')
         return attrs
+
+
+class CustomFundQueryIn(_RangeQuery):
+    """Rigo's Custom Retirement Fund: the fund (a head marked as a retirement fund) and a range of pay months. Without
+    a code the report gives the funds to choose from."""
+    code = text(required=False, regex=CODE_RE, regex_message='code must be a pay head code')
+
+    def validate(self, attrs):
+        if not attrs.get('code'):
+            return PayrollReportQuery.validate(self, attrs)
+        return super().validate(attrs)
 
 
 class AbstractQueryIn(PayrollReportQuery):

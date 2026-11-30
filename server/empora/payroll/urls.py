@@ -67,6 +67,7 @@ urlpatterns = [
     path(P + 'reports/consolidated', a.report_consolidated, name='api_report_consolidated'),
     path(P + 'reports/abstract', a.report_abstract, name='api_report_abstract'),
     path(P + 'reports/adjustments', a.report_adjustments, name='api_report_adjustments'),
+    path(P + 'reports/custom-fund', a.report_custom_fund, name='api_report_custom_fund'),
     path(P + 'reports/attendance-deductions', a.report_attendance_deductions, name='api_report_attendance_deductions'),
     path(P + 'reports/tax-summary', a.report_tax_summary, name='api_report_tax_summary'),
     path(P + 'reports/retirement-statement', a.report_retirement_statement, name='api_report_retirement_statement'),

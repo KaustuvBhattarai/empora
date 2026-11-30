@@ -68,8 +68,16 @@ export const REPORTS = [
     group: 'Monthly Pay Reports',
     title: 'Retirement Fund Deposit',
     desc: 'SSF, provident fund, CIT and other fund contributions of a month, each in its portal layout.',
-    keywords: ['ssf', 'cit', 'provident fund'],
+    keywords: ['ssf', 'cit', 'provident fund', 'other fund'],
     uses: ['month', 'placement', 'group', 'employee'],
+  },
+  {
+    key: 'custom-retirement-fund',
+    group: 'Monthly Pay Reports',
+    title: 'Custom Retirement Fund',
+    desc: 'Contributions to a fund other than SSF, PF and CIT, month by month over a range.',
+    keywords: ['retirement', 'fund', 'other fund', 'custom'],
+    uses: ['range', 'placement', 'employee'],
   },
   {
     key: 'pay-summary',

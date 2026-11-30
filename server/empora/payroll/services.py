@@ -199,8 +199,9 @@ def _notify_platform_admins(rid: str, rule_key: str, valid_from, exclude: str | 
 # ---------------------------------------------------------------- components, structures, assignments (plan §9.2)
 
 COMPONENT_FIELDS = ('code', 'company_id', 'name_en', 'name_ne', 'type', 'formula', 'condition', 'depends_on_payment_days', 'taxable',
-                    'statutory', 'rounding', 'sort_order', 'active', 'allow_negative')
+                    'statutory', 'rounding', 'sort_order', 'active', 'allow_negative', 'retirement_fund')
 NEGATIVE_ONLY_EARNINGS = 'only earnings can allow negative one-time amounts (a reversal or recovery line)'
+STATUTORY_FUNDS = 'SSF, PF and CIT have their own deposit sheets; mark only another retirement fund'
 
 
 def components(company_id: str):
@@ -271,10 +272,13 @@ def create_component(user: AuthUser, body: dict) -> dict:
     check_formulas(cid, b['code'], b.get('formula'), b.get('condition'))
     if b.get('allowNegative') and b['type'] != SalaryComponent.Type.EARNING:
         raise BadRequestError(NEGATIVE_ONLY_EARNINGS)
+    if b.get('retirementFund') and b['type'] == SalaryComponent.Type.STATISTICAL:
+        raise BadRequestError('a retirement fund is paid or withheld: choose an earning, deduction or employer contribution')
     SalaryComponent.objects.create(
         company_id=cid, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'), type=b['type'], formula=b.get('formula'),
         condition=b.get('condition'), depends_on_payment_days=b['dependsOnPaymentDays'], taxable=b['taxable'], rounding=b['rounding'],
-        sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')))
+        sort_order=b['sortOrder'], active=b['active'], allow_negative=bool(b.get('allowNegative')),
+        retirement_fund=bool(b.get('retirementFund')))
     audit('create', 'salary_component', actor_id=user.id, row_id=b['code'], after=b)
     return {'code': b['code']}
 
@@ -297,9 +301,11 @@ def update_component(user: AuthUser, code: str, body: dict) -> dict:
     check_formulas(cid, code, b['formula'] if 'formula' in b else _MISSING, b['condition'] if 'condition' in b else _MISSING)
     if b.get('allowNegative') and (cur['statutory'] or cur['type'] != SalaryComponent.Type.EARNING):
         raise BadRequestError(NEGATIVE_ONLY_EARNINGS)
+    if b.get('retirementFund') and cur['statutory']:
+        raise BadRequestError(STATUTORY_FUNDS)
     changes = {col: b[key] for key, col in (('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('dependsOnPaymentDays', 'depends_on_payment_days'),
                                             ('taxable', 'taxable'), ('rounding', 'rounding'), ('sortOrder', 'sort_order'), ('active', 'active'),
-                                            ('allowNegative', 'allow_negative'))
+                                            ('allowNegative', 'allow_negative'), ('retirementFund', 'retirement_fund'))
                if b.get(key) is not None}
     # formula and condition may be cleared (null); the others keep their value when left out.
     changes.update({k: b[k] for k in ('formula', 'condition') if k in b})

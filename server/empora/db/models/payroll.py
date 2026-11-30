@@ -401,6 +401,8 @@ class SalaryComponent(models.Model):
     # An earning that may carry a negative one-time amount: a reversal or recovery line that reduces gross and taxable
     # pay (ARREARS by default). Statutory components never do.
     allow_negative = models.BooleanField(db_default=False)
+    # A retirement fund other than SSF, PF and CIT (PR-22; PS-17's flag): Custom Retirement Fund and the Other Fund sheet.
+    retirement_fund = models.BooleanField(db_default=False)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

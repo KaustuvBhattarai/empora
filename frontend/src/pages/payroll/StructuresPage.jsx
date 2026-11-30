@@ -155,6 +155,7 @@ export default function StructuresPage() {
                 condition: c.condition ?? '',
                 dependsOnPaymentDays: c.depends_on_payment_days,
                 taxable: c.taxable,
+                retirementFund: !!c.retirement_fund,
                 rounding: c.rounding,
                 sortOrder: c.sort_order,
                 active: c.active,
@@ -211,6 +212,11 @@ export default function StructuresPage() {
                     {c.depends_on_payment_days ? (
                       <Badge size="sm" variant="light" color="gray">
                         Prorated
+                      </Badge>
+                    ) : null}
+                    {c.retirement_fund ? (
+                      <Badge size="sm" variant="light" color="gray">
+                        Retirement fund
                       </Badge>
                     ) : null}
                   </Group>
@@ -395,6 +401,14 @@ export default function StructuresPage() {
                 onChange={(e) => set('dependsOnPaymentDays', e.currentTarget.checked)}
               />
               <Switch label="Taxable" checked={!!edit.taxable} onChange={(e) => set('taxable', e.currentTarget.checked)} />
+              {edit.statutory || edit.type === 'statistical' ? null : (
+                <Switch
+                  label="Retirement fund"
+                  description="A fund other than SSF, PF and CIT: Custom Retirement Fund and the Other Fund deposit sheet."
+                  checked={!!edit.retirementFund}
+                  onChange={(e) => set('retirementFund', e.currentTarget.checked)}
+                />
+              )}
               <Switch label="Active" checked={!!edit.active} onChange={(e) => set('active', e.currentTarget.checked)} />
             </Group>
             <Group justify="flex-end" mt="xs">

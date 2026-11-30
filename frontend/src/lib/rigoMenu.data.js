@@ -1764,7 +1764,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Custom Retirement Fund",
-                "plan": "PR-22",
+                "to": "/payroll/reports#custom-retirement-fund",
                 "desc": "Report of custom retirement fund contributions for a period.",
                 "keywords": [
                   "custom fund"

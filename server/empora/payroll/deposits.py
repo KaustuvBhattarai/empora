@@ -176,7 +176,14 @@ def retirement_deposit(user: AuthUser, query: dict) -> dict:
     csv = qy['format'] == 'csv'
     base = {'format': qy['format'], 'filename': f"{fund}-deposit-{qy['bsYear']}-{qy['bsMonth']:02d}", 'fund': fund}
     if fund == 'other':
-        return {**base, 'columns': OTHER_COLUMNS, 'rows': [], 'warnings': [], 'grandTotal': {'amount': '0.00'}}
+        # Heads marked as a retirement fund (PR-22): one row per employee and fund.
+        from .custom_fund import other_fund_rows
+        found = list(slips.values('id', 'employee_id', emp_code=F('employee__emp_code'), name_en=F('employee__name_en')))
+        out, total = other_fund_rows(company_id, found)
+        if csv:
+            audit('export', 'payroll_retirement_deposit', actor_id=user.id,
+                  after={'bsYear': qy['bsYear'], 'bsMonth': qy['bsMonth'], 'fund': fund, 'rows': len(out)})
+        return {**base, 'columns': OTHER_COLUMNS, 'rows': out, 'warnings': [], 'grandTotal': {'amount': to_fixed(total, 2)}}
     rows = list(slips.order_by('employee__emp_code', 'run__locked_at').values(
         'id', 'employee_id', 'gross', emp_code=F('employee__emp_code'), name_en=F('employee__name_en'), ssf_id=F('employee__ssf_id'),
         pf_id=F('employee__pf_id'), cit_id=F('employee__cit_id'), placement=F('inputs_snapshot__placement'),
