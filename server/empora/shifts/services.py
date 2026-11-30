@@ -20,7 +20,9 @@ from datetime import date, timedelta
 from django.contrib.postgres.fields import DateRangeField
 from django.db import transaction
 from django.db.backends.postgresql.psycopg_any import DateRange
-from django.db.models import BooleanField, Count, Exists, ExpressionWrapper, F, Func, OuterRef, Q, TextField, Value
+from django.db.models import (
+    BooleanField, Count, DateField, Exists, ExpressionWrapper, F, Func, OuterRef, Q, Subquery, TextField, Value,
+)
 from django.db.models.functions import Cast
 
 from engines.bs_calendar import weekday_of
@@ -45,6 +47,7 @@ from . import holidays as holiday_admin
 from .holiday_rules import candidate_holidays, holiday_map
 from .serializers import (
     AssignIn, CalendarQueryIn, CopyWeekIn, LocationIn, PublishIn, RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
+    WorkCategoryQueryIn,
 )
 
 ACTIVE = Employee.Status.ACTIVE
@@ -440,6 +443,82 @@ def assign_shift(user: AuthUser, body: dict) -> dict:
     days = [d for d in date_range(start, today) if date.fromisoformat(d) not in locked]
     enqueue_recompute([(b['employeeId'], d) for d in days], 'shift_assigned')
     return {'ok': True, 'recalculated': len(days), 'locked': len(locked)}
+
+
+# ---------------------------------------------------------------- employee work category (AT-13)
+
+# RigoHR's Employee Work Category columns. "Shift type" is Rigo's: Fixed hours, or Roster when the person's days come
+# from the roster (roster rows from today on).
+WORK_CATEGORY_COLUMNS = (('emp_code', 'EID'), ('name_en', 'Employee name'), ('branch', 'Branch'), ('department', 'Department'),
+                         ('shift', 'Assigned shift'), ('shift_type', 'Shift type'), ('effective_from', 'Effective from', 'date'))
+HISTORY_COLUMNS = WORK_CATEGORY_COLUMNS + (('effective_to', 'Effective to', 'date'),)
+FIXED_HOURS, ROSTER = 'Fixed hours', 'Roster'
+
+
+def _lower(field: str = 'valid'):
+    return Func(F(field), function='lower', output_field=DateField())
+
+
+def _upper(field: str = 'valid'):
+    return Func(F(field), function='upper', output_field=DateField())
+
+
+def work_category(user: AuthUser, query: dict | None = None):
+    """Who is on which shift and since when (RigoHR Employee Work Category): one row per active employee with the
+    branch and department and the shift in force today, or with `history` every shift period of the people listed.
+    Attendance admins and HR. `format=csv` answers a Table for a CSV download."""
+    from empora.reports.csv import Table, cols
+    _require_module(user, 'attendance')
+    cid = _company_of(user)
+    q = plain(validate(WorkCategoryQueryIn, query or {}))
+    today = npt_today()
+    post = EmployeeAssignment.objects.for_company(cid).filter(employee=OuterRef('pk'), valid__contains=today)
+    people = (Employee.objects.for_company(cid).filter(status=ACTIVE)
+              .annotate(branch_id_now=Subquery(post.values('branch_id')[:1]), branch=Subquery(post.values('branch__name_en')[:1]),
+                        org_unit_id_now=Subquery(post.values('org_unit_id')[:1]),
+                        department=Subquery(post.values('org_unit__name_en')[:1]),
+                        rostered=Exists(Roster.objects.for_company(cid).filter(employee=OuterRef('pk'), local_date__gte=today))))
+    if q.get('employeeId'):
+        people = people.filter(pk=q['employeeId'])
+    if q.get('branchId'):
+        people = people.filter(branch_id_now=q['branchId'])
+    if q.get('orgUnitId'):
+        people = people.filter(org_unit_id_now=q['orgUnitId'])
+    base = ('id', 'emp_code', 'name_en', 'branch_id_now', 'branch', 'org_unit_id_now', 'department', 'rostered')
+
+    def row(p: dict, shift_code, shift_name, frm, to=None) -> dict:
+        r = {'employee_id': str(p['id']), 'emp_code': p['emp_code'], 'name_en': p['name_en'],
+             'branch_id': str(p['branch_id_now']) if p['branch_id_now'] else None, 'branch': p['branch'],
+             'org_unit_id': str(p['org_unit_id_now']) if p['org_unit_id_now'] else None, 'department': p['department'],
+             'shift_code': shift_code, 'shift_name': shift_name,
+             'shift': f'{shift_name} ({shift_code})' if shift_code else None,
+             'shift_type': ROSTER if p['rostered'] else FIXED_HOURS, 'effective_from': frm}
+        if q['history']:
+            r['effective_to'] = to
+        return r
+
+    if q['history']:
+        by_id = {str(p['id']): p for p in people.values(*base)}
+        periods = (ShiftAssignment.objects.for_company(cid).filter(employee_id__in=list(by_id))
+                   .annotate(since=_lower(), until=_upper())
+                   .order_by('employee__emp_code', F('since').asc(nulls_first=True))
+                   .values('employee_id', 'shift__code', 'shift__name_en', 'since', 'until'))
+        # A period's upper bound is exclusive: the last day on it is the day before.
+        rows = [row(by_id[str(x['employee_id'])], x['shift__code'], x['shift__name_en'], x['since'],
+                    x['until'] - timedelta(days=1) if x['until'] else None) for x in periods]
+        columns = HISTORY_COLUMNS
+    else:
+        now = ShiftAssignment.objects.for_company(cid).filter(employee=OuterRef('pk'), valid__contains=today)
+        found = (people.annotate(shift_code=Subquery(now.values('shift__code')[:1]),
+                                 shift_name=Subquery(now.values('shift__name_en')[:1]),
+                                 since=Subquery(now.annotate(since=_lower()).values('since')[:1]))
+                 .order_by('emp_code').values(*base, 'shift_code', 'shift_name', 'since'))
+        rows = [row(p, p['shift_code'], p['shift_name'], p['since']) for p in found]
+        columns = WORK_CATEGORY_COLUMNS
+    if q['format'] == 'csv':
+        name = 'employee-work-category-history' if q['history'] else 'employee-work-category'
+        return Table(cols(*columns), rows, name)
+    return {'rows': rows, 'columns': [c.to_dict() for c in cols(*columns)]}
 
 
 # ---------------------------------------------------------------- shift CRUD

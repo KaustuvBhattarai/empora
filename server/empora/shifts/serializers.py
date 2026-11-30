@@ -82,6 +82,16 @@ class _KeywordFields(serializers.Serializer):
         return fields
 
 
+class WorkCategoryQueryIn(serializers.Serializer):
+    """GET /shifts/assignments: RigoHR's Employee Work Category list, filtered like it (branch, department) or for one
+    person; `history` lists every shift period instead of the shift in force today; `format=csv` downloads it."""
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    employeeId = serializers.UUIDField(required=False)
+    history = serializers.BooleanField(required=False, default=False)
+    format = serializers.ChoiceField(['json', 'csv'], required=False, default='json')
+
+
 class AssignIn(_KeywordFields):
     employeeId = serializers.UUIDField()
     shiftId = serializers.UUIDField()
