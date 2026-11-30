@@ -9,7 +9,8 @@ from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
 from empora.core.validation import IsoDateField, MoneyField
-from empora.db.models import Asset, AssetAssignment, EmployeeExit, ExitInterviewQuestion, LifecycleCase, LifecycleTask, ProbationReview
+from empora.db.models import (Asset, AssetAssignment, EmployeeExit, EmployeeVehicle, ExitInterviewQuestion, LifecycleCase,
+                              LifecycleTask, ProbationReview)
 from empora.people.serializers import PatternField, nullish_text, raw_text, text
 
 ASSIGNEES = tuple(LifecycleTask.AssigneeType.values)
@@ -243,3 +244,31 @@ class ReturnAssetIn(serializers.Serializer):
     treatment = serializers.ChoiceField(AssetAssignment.Treatment.values, default=AssetAssignment.Treatment.RETURNED)
     notes = _nullish_raw(500)
 
+
+# ---------------------------------------------------------------- facilities and personal vehicles (CH-14, EV-25)
+
+class FacilityIn(serializers.Serializer):
+    name = text(120)
+    description = _nullish_raw(1000)
+    startDate = _nullish_date()
+    endDate = _nullish_date()
+    note = _nullish_raw(1000)
+
+
+class RegisterFacilityIn(FacilityIn):
+    employeeId = serializers.UUIDField()
+
+
+class FacilityQuery(serializers.Serializer):
+    view = serializers.ChoiceField(('current', 'history', 'all'), required=False)
+    employeeId = serializers.UUIDField(required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    search = raw_text(80, required=False)
+
+
+class VehicleIn(serializers.Serializer):
+    type = serializers.ChoiceField(EmployeeVehicle.Type.values)
+    brand = nullish_text(80)
+    model = nullish_text(80)
+    number = nullish_text(40)

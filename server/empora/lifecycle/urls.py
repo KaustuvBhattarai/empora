@@ -38,4 +38,10 @@ urlpatterns = [
     path(f'{L}/assets/<str:id>/history', a.AssetHistoryView.as_view(), name='api_asset_history'),
     path(f'{L}/assets/<str:id>/assign', a.AssetAssignView.as_view(), name='api_asset_assign'),
     path(f'{L}/assets/<str:id>/return', a.AssetReturnView.as_view(), name='api_asset_return'),
+    path(f'{L}/facilities', a.FacilitiesView.as_view(), name='api_facilities'),
+    path(f'{L}/facilities/<str:id>', a.FacilityView.as_view(), name='api_facility'),
+    path(f'{L}/employees/<str:employee_id>/facilities', a.EmployeeFacilitiesView.as_view(), name='api_employee_facilities'),
+    path(f'{L}/employees/<str:employee_id>/facilities/<str:id>', a.EmployeeFacilityView.as_view(), name='api_employee_facility'),
+    path(f'{L}/employees/<str:employee_id>/vehicles', a.EmployeeVehiclesView.as_view(), name='api_employee_vehicles'),
+    path(f'{L}/employees/<str:employee_id>/vehicles/<str:id>', a.EmployeeVehicleView.as_view(), name='api_employee_vehicle'),
 ]

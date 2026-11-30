@@ -1,4 +1,4 @@
-import { download, get, patch, post, put, qs } from './client';
+import { del, download, get, patch, post, put, qs } from './client';
 
 export const lifecycle = {
   policy: () => get('/lifecycle/settings'),
@@ -44,6 +44,17 @@ export const lifecycle = {
   assetsCsv: (q = {}) => download(`/lifecycle/assets.csv${qs(q)}`, 'assets.csv'),
   importAssets: (csv, { dryRun = false, dates = 'ad' } = {}) =>
     post(`/lifecycle/assets/import${qs({ ...(dryRun ? { dryRun: 'true' } : {}), dates })}`, { csv }),
+  // Facilities and personal vehicles (HR only).
+  facilities: (q = {}) => get('/lifecycle/facilities', q),
+  addFacility: (b) => post('/lifecycle/facilities', b),
+  updateFacility: (id, b) => patch(`/lifecycle/facilities/${id}`, b),
+  deleteFacility: (id) => del(`/lifecycle/facilities/${id}`),
+  employeeFacilities: (employeeId) => get(`/lifecycle/employees/${employeeId}/facilities`),
+  addEmployeeFacility: (employeeId, b) => post(`/lifecycle/employees/${employeeId}/facilities`, b),
+  employeeVehicles: (employeeId) => get(`/lifecycle/employees/${employeeId}/vehicles`),
+  addVehicle: (employeeId, b) => post(`/lifecycle/employees/${employeeId}/vehicles`, b),
+  updateVehicle: (employeeId, id, b) => patch(`/lifecycle/employees/${employeeId}/vehicles/${id}`, b),
+  deleteVehicle: (employeeId, id) => del(`/lifecycle/employees/${employeeId}/vehicles/${id}`),
 };
 
 export const EXIT_KIND_LABEL = {
