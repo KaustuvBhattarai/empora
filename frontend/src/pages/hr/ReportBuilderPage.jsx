@@ -41,6 +41,8 @@ import { groupedColumns } from './reportColumns';
 import { OP_LABEL, opsFor, valueControl, valueForOp } from './reportFilters';
 import { presetByKey } from './reportPresets';
 import { SCOPES, VIEW_BY, everyoneText, scopeHeader, scopeOf, windowOf } from './reportScope';
+import { MEASURES, withSummary } from './reportSummary';
+import { SummaryResult } from './SummaryResult';
 
 const DATE_OP_LABEL = { eq: 'is on', gt: 'is after', gte: 'is on or after', lt: 'is before', lte: 'is on or before' };
 
@@ -94,6 +96,11 @@ export default function ReportBuilderPage() {
   // Grouped as RigoHR's customizer groups them (Who, Job, Placement, IDs on file, Contact, addresses, Personal).
   const colOptions = useMemo(() => groupedColumns(ds?.columns), [ds]);
   const colMeta = (k) => ds?.columns.find((c) => c.key === k) ?? null;
+  const numberOptions = useMemo(() => groupedColumns(ds?.columns.filter((c) => c.type === 'number')), [ds]);
+  // What a summary counts: people in the employee master, rows elsewhere (qualifications, family members...).
+  const noun = def?.dataset === 'employees' ? 'people' : 'rows';
+  const summarise = (patch) => setDef((d) => (d ? withSummary(d, patch) : d));
+  const csvName = () => `${(current?.name ?? ds?.label ?? 'report').replace(/[^a-zA-Z0-9 _-]/g, '')}.csv`;
   // Pick lists of the filtered columns (RigoHR's filter dropdowns), loaded once per column.
   const [picks, setPicks] = useState({});
   const pickKey = (col) => `${def?.dataset}:${col}`;
@@ -145,11 +152,7 @@ export default function ReportBuilderPage() {
             <Button
               variant="default"
               leftSection={<IconDownload size={16} stroke={1.6} />}
-              onClick={() =>
-                catalog
-                  .runCsv(def, `${(current?.name ?? ds.label).replace(/[^a-zA-Z0-9 _-]/g, '')}.csv`)
-                  .catch((e) => toast.err(e, 'Export failed'))
-              }
+              onClick={() => catalog.runCsv(def, csvName()).catch((e) => toast.err(e, 'Export failed'))}
             >
               Export CSV
             </Button>
@@ -214,6 +217,60 @@ export default function ReportBuilderPage() {
                     onChange={(v) => def.sort && update({ sort: { column: def.sort.column, dir: v ?? 'asc' } })}
                   />
                 </Group>
+                {/* RigoHR's Employee Count: counts by one or two columns, split into columns by a third. */}
+                <Stack gap={6}>
+                  <Select
+                    label={`Count ${noun} by`}
+                    placeholder="Nothing: list every row"
+                    data={colOptions}
+                    value={def.summary?.rows?.[0] ?? null}
+                    clearable
+                    searchable
+                    onChange={(v) => summarise({ rows: [v, def.summary?.rows?.[1] ?? null] })}
+                  />
+                  {def.summary ? (
+                    <>
+                      <Select
+                        label="Then by"
+                        placeholder="Nothing"
+                        data={colOptions}
+                        value={def.summary.rows[1] ?? null}
+                        clearable
+                        searchable
+                        onChange={(v) => summarise({ rows: [def.summary.rows[0], v] })}
+                      />
+                      <Select
+                        label="Split columns by"
+                        placeholder="Nothing"
+                        description="At most 20 values, such as gender or job status."
+                        data={colOptions}
+                        value={def.summary.pivot ?? null}
+                        clearable
+                        searchable
+                        onChange={(v) => summarise({ pivot: v })}
+                      />
+                      <Group gap="xs" grow align="flex-start">
+                        <Select
+                          label="Show"
+                          data={MEASURES}
+                          value={def.summary.measure ?? 'count'}
+                          allowDeselect={false}
+                          onChange={(v) => summarise({ measure: v ?? 'count' })}
+                        />
+                        {def.summary.measure && def.summary.measure !== 'count' ? (
+                          <Select
+                            label="Of"
+                            placeholder="A number column"
+                            data={numberOptions}
+                            value={def.summary.of ?? null}
+                            searchable
+                            onChange={(v) => summarise({ of: v })}
+                          />
+                        ) : null}
+                      </Group>
+                    </>
+                  ) : null}
+                </Stack>
                 <Stack gap={4}>
                   <Text size="sm" fw={500} id="report-scope">
                     Scope
@@ -459,7 +516,9 @@ export default function ReportBuilderPage() {
                   {scopeHeader(result.def, todayNpt())}
                 </Text>
                 <Badge variant="light" color="gray">
-                  {result.total} {result.total === 1 ? 'row' : 'rows'}
+                  {result.summary
+                    ? `${result.counted} ${result.def.dataset === 'employees' ? (result.counted === 1 ? 'person' : 'people') : result.counted === 1 ? 'row' : 'rows'}`
+                    : `${result.total} ${result.total === 1 ? 'row' : 'rows'}`}
                 </Badge>
                 {result.limited ? (
                   <Text size="xs" c="dimmed">
@@ -467,13 +526,21 @@ export default function ReportBuilderPage() {
                   </Text>
                 ) : null}
               </Group>
-              <ReportTable
-                columns={result.columns}
-                rows={result.rows}
-                loading={running}
-                emptyTitle="No employee records match these filters."
-                maxHeight={640}
-              />
+              {result.summary ? (
+                <SummaryResult
+                  result={result}
+                  noun={result.def.dataset === 'employees' ? 'people' : 'rows'}
+                  onDownload={() => catalog.runCsv(result.def, csvName()).catch((e) => toast.err(e, 'Export failed'))}
+                />
+              ) : (
+                <ReportTable
+                  columns={result.columns}
+                  rows={result.rows}
+                  loading={running}
+                  emptyTitle="No employee records match these filters."
+                  maxHeight={640}
+                />
+              )}
             </Stack>
           ) : (
             <EmptyState

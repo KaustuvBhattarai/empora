@@ -35,6 +35,7 @@ from empora.db.models import (
 
 from .adhoc import AdhocDefinitionIn, build_adhoc_query, column_options, datasets as adhoc_datasets, parse_definition, plain_dict
 from .csv import Table, to_fixed, cols, hours, npt_hhmm, table_response
+from .summary import summarise
 
 
 def query_serializer(name: str, fields: dict) -> type[serializers.Serializer]:
@@ -332,6 +333,14 @@ def run_adhoc(user: AuthUser, definition, *, csv: bool = False, name: str = 'rep
     """Preview (at most 100 rows, with the total) or, with csv=True, a CSV download of up to 10,000 rows (audited)."""
     _require(user, 'hr')
     d = parse_definition(definition)
+    if d.get('summary'):
+        # Counts by one or two columns, split by a third, with subtotals (RP-5): the same Table on screen and in the CSV.
+        table = summarise(d, company_id_of(user), npt_today().isoformat(), name)
+        if csv:
+            audit('export', 'adhoc_report', actor_id=user.id, after={'dataset': d['dataset'], 'summary': d['summary'],
+                                                                      'rows': len(table.rows)})
+            return table_response(table)
+        return table.to_dict()
     built = build_adhoc_query(d, company_id_of(user), npt_today().isoformat(), 10_000 if csv else 100)
     found = built.fetch()
     if csv:

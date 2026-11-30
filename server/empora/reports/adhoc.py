@@ -668,6 +668,14 @@ WindowIn = type('WindowIn', (StrictSerializer,), {'from': IsoDateField(required=
                                                  'to': IsoDateField(required=False, allow_null=True)})
 
 
+class SummaryIn(StrictSerializer):
+    """RigoHR's Employee Count: count the rows by one or two columns, optionally split into columns by a third."""
+    rows = serializers.ListField(child=_key(), min_length=1, max_length=2)
+    pivot = _key(required=False, allow_null=True)
+    measure = serializers.ChoiceField(('count', 'sum', 'avg'), default='count')
+    of = _key(required=False, allow_null=True)      # the number column summed or averaged
+
+
 class AdhocDefinitionIn(StrictSerializer):
     dataset = _key()
     columns = serializers.ListField(child=_key(), min_length=1, max_length=30)
@@ -681,6 +689,8 @@ class AdhocDefinitionIn(StrictSerializer):
     # Placement periods and Transfers: the window (default Shrawan 1 to the report date) and the view by.
     window = WindowIn(required=False, allow_null=True)
     by = serializers.ChoiceField(P.BY, required=False, allow_null=True)
+    # Counts instead of rows (RP-5).
+    summary = SummaryIn(required=False, allow_null=True)
 
 
 def _in_scope(d: dict, path: str, on: date) -> Q:
@@ -751,26 +761,49 @@ def _as_text(expr):
     return Cast(expr, TextField())
 
 
-def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> BuiltQuery:
-    """The queryset for a parsed definition, scoped to the company: the chosen columns, the filters (bound values) and
-    the sort, at most `limit` rows."""
+def _dataset(d: dict, company_id: str, today: str) -> tuple[Dataset, Ctx]:
     ds = ADHOC_DATASETS.get(d['dataset'])
     if not ds:
         raise BadRequestError('unknown dataset')
     # Placement, age, years of service and balances on the report date (today without one).
-    ctx = Ctx(ds.employee, date.fromisoformat(d.get('asOf') or today), company_id)
+    return ds, Ctx(ds.employee, date.fromisoformat(d.get('asOf') or today), company_id)
+
+
+def _column(ds: Dataset, k: str) -> C:
+    c = ds.columns.get(k)
+    if not c:
+        raise BadRequestError(f'unknown column "{k}" for {ds.label}')
+    return c
+
+
+def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> BuiltQuery:
+    """The queryset for a parsed definition, scoped to the company: the chosen columns, the filters (bound values) and
+    the sort, at most `limit` rows."""
+    ds, ctx = _dataset(d, company_id, today)
     if ds.compute:
         return _build_computed(d, ds, ctx, limit)
-
-    def col(k: str) -> C:
-        c = ds.columns.get(k)
-        if not c:
-            raise BadRequestError(f'unknown column "{k}" for {ds.label}')
-        return c
-
     keys = list(dict.fromkeys(d['columns']))
-    used = list(dict.fromkeys(keys + [f['column'] for f in d.get('filters', [])]
-                              + ([d['sort']['column']] if d.get('sort') else [])))
+    qs = _filtered(d, ds, ctx, keys + ([d['sort']['column']] if d.get('sort') else []))
+    col = lambda k: _column(ds, k)  # noqa: E731
+    emp_code = F(ds.employee + 'emp_code').asc()
+    sort = d.get('sort')
+    if sort:
+        by = F(f'c_{sort["column"]}')
+        qs = qs.order_by(by.desc(nulls_last=True) if sort.get('dir') == 'desc' else by.asc(nulls_last=True), emp_code)
+    else:
+        qs = qs.order_by(emp_code)
+    lim = max(1, min(limit, 10_000))
+    who = F(ds.employee + 'id') if ds.employee else F('pk')
+    return BuiltQuery(rows=qs.values(*(f'c_{k}' for k in keys), row_employee=who)[:lim], count=qs.order_by(), keys=keys,
+                      columns=[Column(k, col(k).label, col(k).type) for k in keys])
+
+
+def _filtered(d: dict, ds: Dataset, ctx: Ctx, keys: list[str]):
+    """The dataset's rows with the columns in `keys` and in the filters annotated (as `c_<key>`), in the definition's
+    scope on the report date, and filtered."""
+    company_id = ctx.company_id
+    col = lambda k: _column(ds, k)  # noqa: E731
+    used = list(dict.fromkeys(list(keys) + [f['column'] for f in d.get('filters', [])]))
     qs = ds.rows(company_id).annotate(**{f'c_{k}': col(k).expr(ctx) for k in used})
     qs = qs.filter(_in_scope(d, ds.employee, ctx.today))
     for f in d.get('filters', []):
@@ -816,17 +849,47 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
                 cond = lookup(ref, Value(Decimal(str(v)), output_field=DecimalField()))
             # `<>` is NOT (=): a row whose value is empty matches neither, as in SQL.
             qs = qs.filter(~Q(cond) if op == 'neq' else cond)
-    emp_code = F(ds.employee + 'emp_code').asc()
-    sort = d.get('sort')
-    if sort:
-        by = F(f'c_{sort["column"]}')
-        qs = qs.order_by(by.desc(nulls_last=True) if sort.get('dir') == 'desc' else by.asc(nulls_last=True), emp_code)
+    return qs
+
+
+#: At most this many groups in a summary.
+MAX_GROUPS = 5_000
+
+
+@dataclass
+class Group:
+    values: tuple            # the value of each grouping column
+    n: int                   # rows counted
+    total: Decimal | None    # the sum of the measured column (None: no value, or nothing measured)
+    measured: int            # rows with a value in the measured column
+
+
+def grouped(d: dict, company_id: str, today: str, keys: list[str], of: str | None) -> tuple[list[Column], list[Group]]:
+    """The definition's rows, in scope and filtered as a run lists them, counted by the columns in `keys` (with the
+    sum of the number column `of`): the columns and one Group per combination of values."""
+    ds, ctx = _dataset(d, company_id, today)
+    for k in keys:
+        _column(ds, k)
+    if of and _column(ds, of).type != 'number':
+        raise BadRequestError(f'{_column(ds, of).label} is not a number: count instead, or choose a number column')
+    if ds.compute:
+        rows, columns = _computed_rows(d, ds, ctx)
+        acc: dict[tuple, Group] = {}
+        for r in rows:
+            g = acc.setdefault(tuple(r.get(k) for k in keys), Group(tuple(r.get(k) for k in keys), 0, None, 0))
+            g.n += 1
+            if of and r.get(of) is not None:
+                g.total, g.measured = (g.total or 0) + Decimal(str(r[of])), g.measured + 1
+        found = list(acc.values())
     else:
-        qs = qs.order_by(emp_code)
-    lim = max(1, min(limit, 10_000))
-    who = F(ds.employee + 'id') if ds.employee else F('pk')
-    return BuiltQuery(rows=qs.values(*(f'c_{k}' for k in keys), row_employee=who)[:lim], count=qs.order_by(), keys=keys,
-                      columns=[Column(k, col(k).label, col(k).type) for k in keys])
+        columns = {k: Column(k, c.label, c.type) for k, c in ds.columns.items()}
+        qs = _filtered(d, ds, ctx, keys + ([of] if of else []))
+        agg = {'n': Count('pk')} | ({'s': Sum(F(f'c_{of}')), 'k': Count(F(f'c_{of}'))} if of else {})
+        found = [Group(tuple(r[f'c_{k}'] for k in keys), r['n'], r.get('s'), r.get('k') or 0)
+                 for r in qs.order_by().values(*(f'c_{k}' for k in keys)).annotate(**agg)[:MAX_GROUPS + 1]]
+    if len(found) > MAX_GROUPS:
+        raise BadRequestError('too many groups: choose columns with fewer values to count by')
+    return [columns[k] for k in keys + ([of] if of else [])], found
 
 
 class _Total:
@@ -888,15 +951,17 @@ def _py_match(c: C, op: str, have: Any, want: Any) -> bool:
 
 
 def _build_computed(d: dict, ds: Dataset, ctx: Ctx, limit: int) -> ComputedQuery:
-    def col(k: str) -> C:
-        c = ds.columns.get(k)
-        if not c:
-            raise BadRequestError(f'unknown column "{k}" for {ds.label}')
-        return c
-
     keys = list(dict.fromkeys(d['columns']))
     for k in keys:
-        col(k)
+        _column(ds, k)
+    rows, columns = _computed_rows(d, ds, ctx)
+    lim = max(1, min(limit, 10_000))
+    return ComputedQuery(rows[:lim], len(rows), keys, [columns[k] for k in keys])
+
+
+def _computed_rows(d: dict, ds: Dataset, ctx: Ctx) -> tuple[list[dict], dict[str, Column]]:
+    """A computed dataset's rows in scope, filtered and sorted, and its columns (their labels follow the view by)."""
+    col = lambda k: _column(ds, k)  # noqa: E731
     window = _window(d, ctx.today)
     people = list(Employee.objects.for_company(ctx.company_id).filter(_in_scope(d, '', window[1]))
                   .values('id', 'emp_code', 'name_en', 'status'))
@@ -914,8 +979,7 @@ def _build_computed(d: dict, ds: Dataset, ctx: Ctx, limit: int) -> ComputedQuery
     by = d.get('by') or 'branch'
     label = {'value': P.BY_LABEL[by]} if d['dataset'] == 'placements' else {
         'from_value': f'From {P.BY_LABEL[by].lower()}', 'to_value': f'To {P.BY_LABEL[by].lower()}'}
-    lim = max(1, min(limit, 10_000))
-    return ComputedQuery(rows[:lim], len(rows), keys, [Column(k, label.get(k, col(k).label), col(k).type) for k in keys])
+    return rows, {k: Column(k, label.get(k, c.label), c.type) for k, c in ds.columns.items()}
 
 
 def datasets() -> dict:
