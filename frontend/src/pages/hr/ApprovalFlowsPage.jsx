@@ -30,6 +30,15 @@ import { ErrorState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
 import { ApproverAbsencesPanel } from './ApproverAbsencesPanel';
 import { ApproverReviewPanel } from './ApproverReviewPanel';
+import {
+  DECIDE_OPTIONS,
+  isSeveral,
+  memberOptions,
+  membersFromValues,
+  memberValue,
+  severalProblem,
+  severalText,
+} from '../../lib/approverMembers';
 import { fmtMoney } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -45,6 +54,7 @@ const KIND_OPTIONS = [
   { value: 'role', label: 'Everyone with a role' },
   { value: 'user', label: 'A named person' },
   { value: 'group', label: 'Anyone in a group' },
+  { value: 'several', label: 'Several approvers' },
 ];
 const ROLE_OPTIONS = [
   { value: 'hr', label: 'HR' },
@@ -57,6 +67,10 @@ const EMPTY_CONDITIONS = { employeeIds: [], groupIds: [], designationIds: [], or
 
 function stepText(s, lk) {
   const kind = s.kind ?? (s.role === 'manager' ? 'manager' : 'role');
+  if (isSeveral(s)) {
+    const t = severalText(s, lk);
+    return s.minAmount !== undefined ? `${t} (from Rs ${fmtMoney(s.minAmount, { decimals: 0 })})` : t;
+  }
   let t = KIND_OPTIONS.find((k) => k.value === kind)?.label ?? kind;
   if (kind === 'role') t = ROLE_OPTIONS.find((r) => r.value === s.role)?.label ?? s.role;
   if (kind === 'user') t = lk.users.find((u) => u.value === s.userId)?.label ?? 'A named person';
@@ -96,10 +110,11 @@ function StepsEditor({ steps, onChange, money, lk }) {
               label="Approved by"
               w={200}
               data={KIND_OPTIONS}
-              value={s.kind}
+              value={isSeveral(s) ? 'several' : s.kind}
               allowDeselect={false}
               onChange={(v) => {
-                const kind = v ?? 'manager';
+                const picked = v ?? 'manager';
+                const kind = picked === 'several' ? 'any' : picked;
                 onChange(
                   steps.map((x, j) =>
                     j === i
@@ -107,12 +122,36 @@ function StepsEditor({ steps, onChange, money, lk }) {
                           kind,
                           ...(x.minAmount !== undefined ? { minAmount: x.minAmount } : {}),
                           ...(kind === 'role' ? { role: 'hr' } : {}),
+                          ...(picked === 'several' ? { members: isSeveral(x) ? x.members : [] } : {}),
                         }
                       : x,
                   ),
                 );
               }}
             />
+            {isSeveral(s) ? (
+              <>
+                <MultiSelect
+                  label="Approvers"
+                  description="People, positions, roles or groups"
+                  miw={260}
+                  style={{ flex: 1 }}
+                  searchable
+                  data={memberOptions(lk)}
+                  value={(s.members ?? []).map(memberValue).filter(Boolean)}
+                  onChange={(v) => set(i, { members: membersFromValues(v) })}
+                  error={(s.members ?? []).length ? severalProblem(s) : null}
+                />
+                <SegmentedControl
+                  size="xs"
+                  mb={4}
+                  aria-label="Who decides"
+                  data={DECIDE_OPTIONS}
+                  value={s.kind}
+                  onChange={(v) => set(i, { kind: v })}
+                />
+              </>
+            ) : null}
             {s.kind === 'role' ? (
               <Select
                 label="Role"
@@ -213,6 +252,7 @@ function DefaultChain({ t, lk, onSaved }) {
           <Button
             size="xs"
             loading={busy}
+            disabled={steps.some((s) => severalProblem(s))}
             leftSection={<IconCheck {...ICON} />}
             onClick={async () => {
               setBusy(true);
@@ -317,7 +357,7 @@ function FlowDrawer({ type, flow, lk, onClose, onSaved }) {
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
-          <Button loading={busy} disabled={!name.trim()} onClick={save}>
+          <Button loading={busy} disabled={!name.trim() || steps.some((s) => severalProblem(s))} onClick={save}>
             Save flow
           </Button>
         </Group>

@@ -43,8 +43,8 @@ from empora.db.models import (ApprovalAction, Employee, LeaveLedger, LeaveReques
                               RegularisationRequest, WorkflowInstance)
 from empora.notifications.service import notify, user_ids_with_role
 
-from .flows import (choose_flow, employee_users, fell_back_to_hr, kind_of, resolve_step, step_label, steps_for_amount,
-                    visible_notes)
+from .flows import (_member_labels, choose_flow, employee_users, fell_back_to_hr, kind_of, on_reporting_line, resolve_step,
+                    step_label, steps_for_amount, visible_notes)
 
 log = logging.getLogger('empora.workflow')
 
@@ -318,10 +318,47 @@ def approvers_for_step(company_id: str, employee_id: str | None, step: dict | st
 approvers_for = approvers_for_step
 
 
+def approved_members(inst: dict, step_index: int) -> set[int]:
+    """The members (by position) of a step every member must approve ('all', AD-5) that approved so far: act() records
+    them in the request's routing."""
+    out: set[int] = set()
+    for x in inst.get('routing') or []:
+        if x.get('step') == step_index:
+            out.update(int(j) for j in x.get('approvedMembers') or [])
+    return out
+
+
 def _current_step(inst: dict) -> dict | None:
+    """The step waiting now; for a step every member must approve, only the members who have not approved yet, so the
+    inbox, reminders and overrides concern them alone."""
     steps = inst['steps']
     i = inst['current_step']
-    return steps[i] if 0 <= i < len(steps) else None
+    if not 0 <= i < len(steps):
+        return None
+    s = steps[i]
+    if kind_of(s) == 'all':
+        done = approved_members(inst, i)
+        left = [m for j, m in enumerate(s.get('members') or []) if j not in done]
+        if done and left:
+            return {**s, 'members': left}
+    return s
+
+
+def _acted_on_step(user_id: str, inst: dict) -> bool:
+    return ApprovalAction.objects.filter(Q(actor_id=user_id) | Q(on_behalf_of=user_id), instance_id=inst['id'],
+                                         step=inst['current_step']).exists()
+
+
+def _members_approving(inst: dict, approver_id: str) -> tuple[list[int], list[int]]:
+    """For the waiting 'all' step: (members this person's approval completes, members still waiting after it)."""
+    i = inst['current_step']
+    members = inst['steps'][i].get('members') or []
+    done = approved_members(inst, i)
+    today = npt_today()
+    now = [j for j, m in enumerate(members) if j not in done
+           and str(approver_id) in resolve_step(inst['company_id'], inst.get('employee_id'), m, today).users]
+    left = [j for j in range(len(members)) if j not in done and j not in now]
+    return now, left
 
 
 def can_act(user: AuthUser, inst: dict, cache: dict | None = None) -> bool:
@@ -340,13 +377,16 @@ def can_act(user: AuthUser, inst: dict, cache: dict | None = None) -> bool:
         return False
     if not has_role(user, 'hr') and _hr_only(inst, cache):
         return False
+    step = _current_step(inst)
+    # A step every member must approve needs different people: whoever approved it once does not decide it again.
+    if step and kind_of(step) == 'all' and _acted_on_step(user.id, inst):
+        return False
     if has_role(user, 'admin'):
         return True
-    step = _current_step(inst)
     if not step:
         return False
     # HR supervises line managers and heads: it may decide any reporting-line step.
-    if kind_of(step) in ('manager', 'manager2', 'department_head', 'branch_head') and has_role(user, 'hr'):
+    if on_reporting_line(step) and has_role(user, 'hr'):
         return True
     return user.id in approvers_for_step(inst['company_id'], inst.get('employee_id'), step, cache)
 
@@ -494,6 +534,14 @@ def act(*, instance_id: str, user: AuthUser, decision: str, reason: str | None =
         raise BadRequestError(f"this step belongs to its own approver ({step_label(step) if step else 'someone else'}): give a "
                               'reason (at least 3 characters) to decide it instead; it is recorded as an override')
 
+    # A step every member must approve (AD-5): this approval completes the members the approver stands for; the step
+    # stays open while others are left. An override (HR or an administrator instead of the step's own) decides it whole.
+    members_now, members_left = [], []
+    if decision == ApprovalAction.Decision.APPROVE and not override and kind_of(inst['steps'][inst['current_step']]) == 'all':
+        members_now, members_left = _members_approving(inst, str(on_behalf_of or user.id))
+        if not members_now:
+            raise ForbiddenError('you are not an approver for this step')
+
     acted_at = _now_ms()
     signature = signature_of(inst['id'], inst['current_step'], user.id, decision, acted_at)
     ApprovalAction.objects.create(instance_id=inst['id'], step=inst['current_step'], actor_id=user.id, decision=decision,
@@ -504,6 +552,13 @@ def act(*, instance_id: str, user: AuthUser, decision: str, reason: str | None =
     if decision == ApprovalAction.Decision.REJECT:
         state = State.REJECTED
         row.update(state=state, completed_at=Now())
+    elif members_left:
+        state = State.PENDING
+        members = inst['steps'][inst['current_step']].get('members') or []
+        waiting = ' and '.join(_member_labels([members[j] for j in members_left]))
+        _append_routing(inst['id'], [{'step': inst['current_step'], 'at': _iso_ms(datetime.now(timezone.utc)),
+                                      'notes': [f'{user.name or user.email} approved; waiting for {waiting}'],
+                                      'approvedMembers': members_now}])
     elif inst['current_step'] + 1 >= len(inst['steps']):
         state = State.APPROVED
         row.update(state=state, current_step=inst['current_step'] + 1, completed_at=Now())
@@ -515,7 +570,8 @@ def act(*, instance_id: str, user: AuthUser, decision: str, reason: str | None =
                                f"{inst['object_type'].replace('_', ' ', 1)} awaiting your decision (step {inst['current_step'] + 2})")
     audit(decision, inst['object_type'], actor_id=user.id, row_id=inst['object_id'],
           after={'instanceId': inst['id'], 'step': inst['current_step'], 'reason': reason, 'signature': signature,
-                 **({'override': True} if override else {})})
+                 **({'override': True} if override else {}),
+                 **({'approvedMembers': members_now, 'membersLeft': members_left} if members_now else {})})
 
     if state != State.PENDING:
         handler = _handlers.get(inst['object_type'])

@@ -28,7 +28,7 @@ from empora.db.models import (AppUser, ApprovalFlow, ApproverDelegate, Branch, E
                               UserGroupMember, WorkflowDefinition)
 from empora.notifications.service import user_ids_with_role
 
-from .flows import ROLE_LABEL, _employee_here, kind_of
+from .flows import ROLE_LABEL, _employee_here, kind_of, members_of
 
 
 class AbsencesQueryIn(serializers.Serializer):
@@ -61,7 +61,8 @@ def _named(cid: str) -> dict[str, list[str]]:
     roles: set[str] = set()
 
     def steps(name: str, ss):
-        for s in ss or []:
+        # A step of several approvers (AD-5) names each of its members.
+        for s in (m for x in ss or [] for m in members_of(x)):
             k = kind_of(s)
             if k == 'user' and s.get('userId'):
                 if name not in out[str(s['userId'])]:

@@ -35,7 +35,7 @@ from empora.core.validation import plain, validate
 from empora.db.models import (AppUser, ApprovalFlow, ApproverChange, ApproverDelegate, CareerEvent, Employee, EmployeeExit,
                               UserGroupMember, WorkflowDefinition, WorkflowInstance)
 
-from .flows import REQUEST_TYPES, kind_of, named_approvers, step_label
+from .flows import REQUEST_TYPES, is_several, kind_of, named_approvers, step_label, step_user_ids
 from .service import INSTANCE_FIELDS, _append_routing, _inst, _iso_ms, _notify_step_approvers
 
 TYPE_LABEL = {t.type: t.label for t in REQUEST_TYPES}
@@ -65,12 +65,25 @@ def _names(user_step: dict, uid: str) -> bool:
     return kind_of(user_step) == 'user' and str(user_step.get('userId')) == uid
 
 
+def _swap_step(s: dict, old: str, new: str) -> dict | None:
+    """The step naming `new` where it named `old` (itself, or as a member of a step of several), or None."""
+    if _names(s, old):
+        return {**s, 'userId': new}
+    if is_several(s) and any(_names(m, old) for m in s.get('members') or []):
+        members = [{**m, 'userId': new} if _names(m, old) else m for m in s['members']]
+        # Someone already in the step is not named twice.
+        return {**s, 'members': list({(m.get('kind'), m.get('role'), m.get('userId'), m.get('groupId')): m
+                                      for m in members}.values())}
+    return None
+
+
 def _swap(steps: list[dict], old: str, new: str) -> tuple[list[dict], int]:
     """The steps with every step naming `old` naming `new` instead, and how many changed."""
     out, n = [], 0
     for s in steps or []:
-        if _names(s, old):
-            out.append({**s, 'userId': new})
+        swapped = _swap_step(s, old, new)
+        if swapped is not None:
+            out.append(swapped)
             n += 1
         else:
             out.append(s)
@@ -91,19 +104,19 @@ def _uses(cid: str) -> tuple[dict[str, dict], dict[str, list[str]]]:
 
     for d in WorkflowDefinition.objects.for_company(cid).values('object_type', 'steps'):
         for s in d['steps'] or []:
-            if kind_of(s) == 'user' and s.get('userId'):
-                add(s['userId'], 'flows', f"{TYPE_LABEL.get(d['object_type'], d['object_type'])} (default chain)")
+            for uid in step_user_ids(s):
+                add(uid, 'flows', f"{TYPE_LABEL.get(d['object_type'], d['object_type'])} (default chain)")
     for f in ApprovalFlow.objects.for_company(cid).values('name', 'steps'):
         for s in f['steps'] or []:
-            if kind_of(s) == 'user' and s.get('userId'):
-                add(s['userId'], 'flows', f['name'])
+            for uid in step_user_ids(s):
+                add(uid, 'flows', f['name'])
     for m in UserGroupMember.objects.for_company(cid).values('user_id', 'group__name'):
         add(m['user_id'], 'groups', f"group {m['group__name']}")
     for uid in (ApproverDelegate.objects.for_company(cid).filter(cancelled_at__isnull=True, to_date__gte=npt_today())
                 .values_list('delegate_id', flat=True)):
         add(uid, 'delegations')
     for i in WorkflowInstance.objects.for_company(cid).filter(state=WorkflowInstance.State.PENDING).values('steps', 'current_step'):
-        for uid in {str(s['userId']) for s in (i['steps'] or [])[i['current_step']:] if kind_of(s) == 'user' and s.get('userId')}:
+        for uid in {u for s in (i['steps'] or [])[i['current_step']:] for u in step_user_ids(s)}:
             add(uid, 'requests')
     return uses, where
 
@@ -182,8 +195,9 @@ def _swap_requests(user: AuthUser, cid: str, old: dict, new: dict, note: str) ->
         changed = False
         for i in range(cur, len(steps)):
             s = steps[i]
-            if _names(s, old['id']):
-                steps[i] = {**s, 'userId': new['id']}
+            swapped = _swap_step(s, old['id'], new['id'])
+            if swapped is not None:
+                steps[i] = swapped
                 changed = True
                 changed_now = changed_now or i == cur
             elif i == cur and kind_of(s) in POSITION_KINDS and inst.get('employee_id') and \

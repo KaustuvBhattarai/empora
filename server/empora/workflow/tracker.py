@@ -35,7 +35,7 @@ from empora.reports.csv import Table, cols, table_response
 from empora.reports.service import placed_in
 
 from .flows import REQUEST_TYPES, employee_users, step_label
-from .service import (INSTANCE_FIELDS, _append_routing, _inst, _iso_ms, _notify_step_approvers, _recompute_after,
+from .service import (INSTANCE_FIELDS, _append_routing, _current_step, _inst, _iso_ms, _notify_step_approvers, _recompute_after,
                       act, approvers_for_step, decided_earlier_step, instance_in, maker_users, party_users, summaries)
 
 State = WorkflowInstance.State
@@ -170,7 +170,7 @@ def _rows(cid: str, page: list[dict], today, sla: int) -> list[dict]:
     waiting_on = {}
     for i in insts:
         if i['state'] == State.PENDING and 0 <= i['current_step'] < len(i['steps']):
-            waiting_on[i['id']] = approvers_for_step(cid, i.get('employee_id'), i['steps'][i['current_step']], cache)
+            waiting_on[i['id']] = approvers_for_step(cid, i.get('employee_id'), _current_step(i), cache)
     names = dict(AppUser.objects.for_company(cid).filter(pk__in={u for v in waiting_on.values() for u in v})
                  .values_list('id', 'name'))
     names = {str(k): v for k, v in names.items()}

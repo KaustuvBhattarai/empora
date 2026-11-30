@@ -199,7 +199,9 @@ class SalaryStructures(Section):
 # ---------------------------------------------------------------- approval flows
 
 def _refers_to_people(steps, conditions=None) -> bool:
-    if any(isinstance(s, dict) and (s.get('userId') or s.get('groupId')) for s in (steps or [])):
+    # A step of several approvers (AD-5) refers to people through its members.
+    if any(isinstance(m, dict) and (m.get('userId') or m.get('groupId'))
+           for s in (steps or []) if isinstance(s, dict) for m in [s, *(s.get('members') or [])]):
         return True
     return any(v for v in (conditions or {}).values())
 

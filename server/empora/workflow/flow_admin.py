@@ -22,7 +22,8 @@ from empora.db.models import (AppUser, ApprovalFlow, ApproverDelegate, Branch, D
                               UserGroupMember, WorkflowDefinition)
 
 from .flows import (CONDITION_KEYS, REQUEST_TYPE_SET, REQUEST_TYPES, FlowChooser, choose_flow, fallback_steps, fell_back_to_hr,
-                    kind_of, normalise_step, parse_steps, resolve_step, step_label, steps_for_amount, visible_notes)
+                    kind_of, members_of, normalise_step, parse_steps, resolve_step, step_label, steps_for_amount,
+                    visible_notes)
 from .serializers import DelegateIn, FlowIn, FlowPatchIn, GroupIn, GroupPatchIn, PreviewQueryIn
 from .service import assert_manages, npt_today
 
@@ -44,11 +45,13 @@ def _people(company_id: str):
 
 
 def check_step_refs(company_id: str, steps: list[dict]) -> None:
+    """Every named person and group of the steps (members of a step of several too) belongs to the company."""
     for s in steps:
-        if s.get('userId') and not _people(company_id).filter(pk=s['userId']).exists():
-            raise BadRequestError('the approver chosen is not a user of your company')
-        if s.get('groupId') and not UserGroup.objects.for_company(company_id).filter(pk=s['groupId']).exists():
-            raise BadRequestError('the approver group does not exist')
+        for m in members_of(s):
+            if m.get('userId') and not _people(company_id).filter(pk=m['userId']).exists():
+                raise BadRequestError('the approver chosen is not a user of your company')
+            if m.get('groupId') and not UserGroup.objects.for_company(company_id).filter(pk=m['groupId']).exists():
+                raise BadRequestError('the approver group does not exist')
 
 
 _CHECKS = ((Employee, 'employeeIds', 'employees'), (UserGroup, 'groupIds', 'groups'),
@@ -263,10 +266,11 @@ def delete_group(user: AuthUser, group_id: str) -> dict:
     company_id = company_id_of(user)
     gid = parse_uuid(str(group_id))
     uses = [{'groupId': gid}]
+    as_member = [{'members': [{'groupId': gid}]}]
     used = (ApprovalFlow.objects.for_company(company_id)
-            .filter(Q(steps__contains=uses) | Q(conditions__groupIds__contains=[gid]))
+            .filter(Q(steps__contains=uses) | Q(steps__contains=as_member) | Q(conditions__groupIds__contains=[gid]))
             .values_list('name', flat=True).first()
-            or WorkflowDefinition.objects.for_company(company_id).filter(steps__contains=uses)
+            or WorkflowDefinition.objects.for_company(company_id).filter(Q(steps__contains=uses) | Q(steps__contains=as_member))
             .values_list('object_type', flat=True).first())
     if used:
         raise BadRequestError(f"this group is used in an approval flow ({str(used).replace('_', ' ')}); change the flow first")
@@ -380,6 +384,8 @@ _SUGGESTION = {
     'branch_head': 'Set a head for the branch (Employees → Org structure)',
     'group': 'Add active members to the group',
     'user': 'Choose an active user for this step',
+    'any': 'Check the approvers of this step: none of them names anyone for this employee',
+    'all': 'Check the approvers of this step: one of them names nobody for this employee',
 }
 
 

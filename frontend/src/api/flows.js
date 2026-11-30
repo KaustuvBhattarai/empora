@@ -32,6 +32,8 @@ export function toStepInput(s) {
   if (kind === 'role') out.role = s.role;
   if (s.userId) out.userId = s.userId;
   if (s.groupId) out.groupId = s.groupId;
+  // A step of several approvers (AD-5): its members, each a one-approver step.
+  if (kind === 'any' || kind === 'all') out.members = (s.members ?? []).map(toStepInput);
   if (s.minAmount !== undefined) out.minAmount = s.minAmount;
   if (s.label) out.label = s.label;
   return out;

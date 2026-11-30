@@ -12,7 +12,12 @@ from rest_framework import serializers
 
 from empora.core.validation import IsoDateField
 
-APPROVER_KINDS = ('manager', 'manager2', 'department_head', 'branch_head', 'role', 'user', 'group')
+# Who can be one approver of a step; a step of several approvers (AD-5) lists two or more of them as its members and
+# is decided by any one of them ('any', Rigo's "Level N Approvers": one or more users or positions) or by every one ('all').
+MEMBER_KINDS = ('manager', 'manager2', 'department_head', 'branch_head', 'role', 'user', 'group')
+SEVERAL_KINDS = ('any', 'all')
+APPROVER_KINDS = MEMBER_KINDS + SEVERAL_KINDS
+MAX_MEMBERS = 10
 STEP_ROLES = ('hr', 'admin', 'payroll_admin', 'attendance_admin', 'recruiter')
 CONDITION_KEYS = ('employeeIds', 'groupIds', 'designationIds', 'orgUnitIds', 'branchIds')
 
@@ -87,12 +92,21 @@ def _uuids(max_length: int, **kw):
 
 # ---------------------------------------------------------------- flows
 
+class MemberIn(serializers.Serializer):
+    """One approver of a step of several (AD-5): a position, a role, a named person or a group."""
+    kind = serializers.ChoiceField(MEMBER_KINDS)
+    role = serializers.ChoiceField(STEP_ROLES, required=False)
+    userId = serializers.UUIDField(required=False)
+    groupId = serializers.UUIDField(required=False)
+
+
 class StepIn(serializers.Serializer):
     """One step of a chain: who approves, plus the field its kind needs (checked in flows.parse_steps)."""
     kind = serializers.ChoiceField(APPROVER_KINDS)
     role = serializers.ChoiceField(STEP_ROLES, required=False)
     userId = serializers.UUIDField(required=False)
     groupId = serializers.UUIDField(required=False)
+    members = MemberIn(many=True, required=False)
     minAmount = NumberField(min_value=0, max_value=1e10, required=False)
     label = serializers.CharField(max_length=60, required=False, allow_blank=True)
 

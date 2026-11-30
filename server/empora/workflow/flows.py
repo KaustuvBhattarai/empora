@@ -10,6 +10,10 @@ without editing any flow. Approvers who are away (on full-day leave today, exite
 delegate; when nobody is left the step falls back to HR, and the instance records why.
 
 Steps are plain dicts in the stored (camelCase) shape: {'kind', 'role', 'userId'?, 'groupId'?, 'minAmount'?, 'label'?}.
+A step of several approvers (AD-5, Rigo's "Level N Approvers: one or more users or positions") has kind 'any' or 'all'
+and its approvers as members, each a one-approver step without amount or label: {'kind': 'any', 'role': 'any',
+'members': [{'kind': 'user', 'userId'}, {'kind': 'branch_head'}]}. 'any': the first decision closes the step, as for a
+group. 'all': each member must approve (service.act keeps the step open until then); one rejection ends the request.
 """
 from __future__ import annotations
 
@@ -27,15 +31,58 @@ from empora.core.validation import issues_from, plain
 from empora.db.models import (AppUser, ApprovalFlow, ApproverDelegate, CompanyMembership, Employee, EmployeeAssignment,
                               LeaveRequest, UserGroupMember, WorkflowDefinition)
 
-from .serializers import APPROVER_KINDS, CONDITION_KEYS, STEP_ROLES, ConditionsIn, StepIn  # noqa: F401  (re-exported)
+from .serializers import (APPROVER_KINDS, CONDITION_KEYS, MAX_MEMBERS, MEMBER_KINDS, SEVERAL_KINDS, STEP_ROLES,  # noqa: F401
+                          ConditionsIn, StepIn)
+
+# Steps resolved from the reporting line of the person the request is about.
+REPORTING_KINDS = ('manager', 'manager2', 'department_head', 'branch_head')
+
+
+def is_several(s: dict) -> bool:
+    """A step of several approvers (kind 'any' or 'all', AD-5)."""
+    return isinstance(s, dict) and s.get('kind') in SEVERAL_KINDS
+
+
+def members_of(s: dict) -> list[dict]:
+    """The one-approver steps a step stands for: its members for a step of several, else the step itself."""
+    return list(s.get('members') or []) if is_several(s) else [s]
+
+
+def step_user_ids(s: dict) -> list[str]:
+    """Named people of a step (a 'user' step, or the 'user' members of a step of several)."""
+    return [str(m['userId']) for m in members_of(s) if kind_of(m) == 'user' and m.get('userId')]
+
+
+def step_group_ids(s: dict) -> list[str]:
+    return [str(m['groupId']) for m in members_of(s) if kind_of(m) == 'group' and m.get('groupId')]
+
+
+def on_reporting_line(s: dict) -> bool:
+    """The step (or one of its members) is a line manager, manager's manager or head: HR may decide it instead."""
+    return any(kind_of(m) in REPORTING_KINDS for m in members_of(s))
 
 
 def empty_conditions() -> dict:
     return {k: [] for k in CONDITION_KEYS}
 
 
+def _need(kind: str, s: dict, at: str, issues: list[dict]) -> None:
+    """The field a one-approver kind needs."""
+    if kind == 'role' and not s.get('role'):
+        issues.append({'path': f'{at}.role', 'message': 'choose the role that approves'})
+    if kind == 'user' and not s.get('userId'):
+        issues.append({'path': f'{at}.userId', 'message': 'choose the person who approves'})
+    if kind == 'group' and not s.get('groupId'):
+        issues.append({'path': f'{at}.groupId', 'message': 'choose the group that approves'})
+
+
+def _member_key(m: dict) -> tuple:
+    return (m['kind'], m.get('role') if m['kind'] == 'role' else None, str(m.get('userId') or ''), str(m.get('groupId') or ''))
+
+
 def parse_steps(data: Any, path: str = 'steps') -> list[dict]:
-    """stepsSchema: 1 to 6 steps, each with the field its kind needs. Raises ValidationError with the TS messages."""
+    """stepsSchema: 1 to 6 steps, each with the field its kind needs (a step of several: 2 to MAX_MEMBERS approvers,
+    each with its own field). Raises ValidationError with the TS messages."""
     if isinstance(data, list):
         if len(data) < 1:
             raise ValidationError([{'path': path, 'message': 'a flow needs at least one step'}])
@@ -51,14 +98,32 @@ def parse_steps(data: Any, path: str = 'steps') -> list[dict]:
     out = [plain(dict(s)) for s in ser.validated_data]
     issues = []
     for i, s in enumerate(out):
-        if s['kind'] == 'role' and not s.get('role'):
-            issues.append({'path': f'{path}.{i}.role' if path else f'{i}.role', 'message': 'choose the role that approves'})
-        if s['kind'] == 'user' and not s.get('userId'):
-            issues.append({'path': f'{path}.{i}.userId' if path else f'{i}.userId', 'message': 'choose the person who approves'})
-        if s['kind'] == 'group' and not s.get('groupId'):
-            issues.append({'path': f'{path}.{i}.groupId' if path else f'{i}.groupId', 'message': 'choose the group that approves'})
+        at = f'{path}.{i}' if path else f'{i}'
+        if s['kind'] in SEVERAL_KINDS:
+            # The same approver named twice is one approver.
+            members = list({_member_key(m): m for m in (plain(dict(m)) for m in s.get('members') or [])}.values())
+            s['members'] = members
+            if len(members) < 2:
+                issues.append({'path': f'{at}.members', 'message': 'choose at least two approvers for this step'})
+            if len(members) > MAX_MEMBERS:
+                issues.append({'path': f'{at}.members', 'message': f'at most {MAX_MEMBERS} approvers in one step'})
+            for j, m in enumerate(members):
+                _need(m['kind'], m, f'{at}.members.{j}', issues)
+            continue
+        if s.get('members'):
+            issues.append({'path': f'{at}.members', 'message': 'only a step of several approvers has members'})
+        _need(s['kind'], s, at, issues)
     if issues:
         raise ValidationError(issues)
+    return out
+
+
+def _normalise_member(m: dict) -> dict:
+    out: dict = {'kind': m['kind'], 'role': m['role'] if m['kind'] == 'role' else m['kind']}
+    if m['kind'] == 'user':
+        out['userId'] = str(m['userId'])
+    if m['kind'] == 'group':
+        out['groupId'] = str(m['groupId'])
     return out
 
 
@@ -69,6 +134,8 @@ def normalise_step(s: dict) -> dict:
         out['userId'] = s['userId']
     if s['kind'] == 'group':
         out['groupId'] = s['groupId']
+    if s['kind'] in SEVERAL_KINDS:
+        out['members'] = [_normalise_member(m) for m in s.get('members') or []]
     if s.get('minAmount') is not None:
         out['minAmount'] = s['minAmount']
     if s.get('label'):
@@ -90,6 +157,8 @@ def to_step_input(s: dict) -> dict:
         out['userId'] = s['userId']
     if s.get('groupId'):
         out['groupId'] = s['groupId']
+    if kind in SEVERAL_KINDS:
+        out['members'] = [to_step_input(m) for m in s.get('members') or []]
     if s.get('minAmount') is not None:
         out['minAmount'] = s['minAmount']
     if s.get('label'):
@@ -382,22 +451,48 @@ def branch_head(employee_id: str, on_date) -> str | None:
 KIND_LABEL = {
     'manager': 'Line manager', 'manager2': "Manager's manager", 'department_head': 'Department head',
     'branch_head': 'Branch head', 'role': 'Role', 'user': 'Named person', 'group': 'Group',
+    'any': 'Several approvers', 'all': 'Several approvers',
 }
 ROLE_LABEL = {'hr': 'HR', 'admin': 'Admin', 'payroll_admin': 'Payroll admin', 'attendance_admin': 'Attendance admin',
               'recruiter': 'Recruiter'}
+
+
+def _member_labels(members: list[dict]) -> list[str]:
+    """What each member of a step of several is called: its position or role, the person's or the group's name."""
+    from empora.db.models import UserGroup
+    user_ids = [m['userId'] for m in members if kind_of(m) == 'user' and m.get('userId')]
+    group_ids = [m['groupId'] for m in members if kind_of(m) == 'group' and m.get('groupId')]
+    users = {str(i): n for i, n in AppUser.objects.filter(pk__in=user_ids).values_list('id', 'name')} if user_ids else {}
+    groups = {str(i): n for i, n in UserGroup.objects.filter(pk__in=group_ids).values_list('id', 'name')} if group_ids else {}
+    out = []
+    for m in members:
+        k = kind_of(m)
+        if k == 'user':
+            out.append(users.get(str(m.get('userId')), KIND_LABEL['user']))
+        elif k == 'group':
+            out.append(f"Group {groups.get(str(m.get('groupId')), '')}".strip())
+        else:
+            out.append(step_label(m))
+    return out
 
 
 def step_label(s: dict) -> str:
     if s.get('label'):
         return s['label']
     k = kind_of(s)
+    if k in SEVERAL_KINDS:
+        # "A or B" when any one of them decides, "A and B" when each must approve.
+        names = _member_labels(s.get('members') or [])
+        return (' or ' if k == 'any' else ' and ').join(names) if names else KIND_LABEL[k]
     return ROLE_LABEL.get(s.get('role'), s.get('role')) if k == 'role' else KIND_LABEL[k]
 
 
 def named_approvers(company_id: str, employee_id: str | None, step: dict, on_date) -> list[str]:
-    """The people named by the step before anyone is checked for absence."""
+    """The people named by the step before anyone is checked for absence (every member's, for a step of several)."""
     kind = kind_of(step)
-    if kind in ('manager', 'manager2', 'department_head', 'branch_head') and not employee_id:
+    if kind in SEVERAL_KINDS:
+        return _dedupe([u for m in step.get('members') or [] for u in named_approvers(company_id, employee_id, m, on_date)])
+    if kind in REPORTING_KINDS and not employee_id:
         return []
     if kind == 'manager':
         m = line_manager(employee_id, on_date)
@@ -468,13 +563,20 @@ def resolve_step(company_id: str, employee_id: str | None, step: dict, on_date=N
     their delegate (a delegate also covers while the approver is present). Nobody left -> HR (and admins).
     """
     on_date = on_date or npt_today()
+    if kind_of(step) == 'all':
+        return _resolve_all(company_id, employee_id, step, on_date)
     notes: list[str] = []
     subject_user = [str(u) for u in employee_users([employee_id], active_only=False).values_list('id', flat=True)] \
         if employee_id else []
     named = [u for u in named_approvers(company_id, employee_id, step, on_date) if u not in subject_user]
-    label = step_label(step)
-    if not named and kind_of(step) != 'role':
-        notes.append(f'No {label.lower()} is set')
+    if kind_of(step) == 'any':
+        # A member that names nobody is said; the others still decide, and HR only when none of them is left.
+        for m in step.get('members') or []:
+            if kind_of(m) != 'role' and not [u for u in named_approvers(company_id, employee_id, m, on_date)
+                                             if u not in subject_user]:
+                notes.append(f'No {step_label(m).lower()} is set')
+    elif not named and kind_of(step) != 'role':
+        notes.append(f'No {step_label(step).lower()} is set')
     presence = presence_of(named, on_date, company_id)
     users: list[str] = []
 
@@ -502,6 +604,24 @@ def resolve_step(company_id: str, employee_id: str | None, step: dict, on_date=N
             add(u)
         return Resolution(users, _dedupe(notes) + ['fallback:hr'])
     return Resolution(users, _dedupe(notes))
+
+
+def resolve_members(company_id: str, employee_id: str | None, step: dict, on_date=None) -> list[Resolution]:
+    """Each member of a step of several resolved on its own: delegates, absence and HR as for one approver."""
+    return [resolve_step(company_id, employee_id, m, on_date) for m in members_of(step)]
+
+
+def _resolve_all(company_id: str, employee_id: str | None, step: dict, on_date) -> Resolution:
+    """A step every member must approve: whoever any member resolves to may decide now (service.act counts which
+    members have approved)."""
+    users: list[str] = []
+    notes: list[str] = []
+    fallback = False
+    for r in resolve_members(company_id, employee_id, step, on_date):
+        users += [u for u in r.users if u not in users]
+        notes += visible_notes(r)
+        fallback = fallback or fell_back_to_hr(r)
+    return Resolution(users, _dedupe(notes) + (['fallback:hr'] if fallback else []))
 
 
 def fell_back_to_hr(r: Resolution) -> bool:
