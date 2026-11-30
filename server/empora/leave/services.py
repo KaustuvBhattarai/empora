@@ -846,7 +846,18 @@ def adjust(user: AuthUser, body: dict) -> dict:
     if not emp or not t:
         raise NotFoundError('employee or leave type not found')
     assert_not_self(user, b['employeeId'], 'another HR user must adjust your own leave balance')
-    effective = b.get('effectiveDate') or npt_today()
+    effective = day(b.get('effectiveDate') or npt_today())
+    # CH-23: never inside a leave year already carried forward or pay already locked; four-eyes when it is on.
+    from . import adjustments
+    adjustments.check_open(user.company_id, b['employeeId'], b['leaveTypeId'], effective)
+    if adjustments.needs_approval(user.company_id):
+        return adjustments.submit(user, b, effective)
+    return post_adjustment(b, effective, user.id, company_id=user.company_id)
+
+
+def post_adjustment(b: dict, effective, posted_by: str, *, company_id: str, approved_by: str | None = None) -> dict:
+    """Write an HR entry to the ledger (now, or as the approver of a waiting one: posted_by stays who entered it)."""
+    t = get_leave_type(b['leaveTypeId'], company_id)
     replaced = None
     with transaction.atomic():
         # An HR allocation for a fiscal year replaces the automatic annual grant for that year instead of stacking on it.
@@ -860,14 +871,15 @@ def adjust(user: AuthUser, body: dict) -> dict:
             if net > 0:
                 _ledger_row(employee_id=b['employeeId'], leave_type_id=b['leaveTypeId'], effective_date=day(effective),
                             delta_days=-net, reason=Reason.ADJUSTMENT, ref_type='accrual_replaced',
-                            note=f'Automatic FY{fy.start_year} grant replaced by HR allocation', posted_by_id=user.id).save()
+                            note=f'Automatic FY{fy.start_year} grant replaced by HR allocation', posted_by_id=posted_by).save()
                 replaced = fixed(net, 2)
         row = _ledger_row(employee_id=b['employeeId'], leave_type_id=b['leaveTypeId'], effective_date=day(effective),
                           delta_days=b['deltaDays'], reason=b['kind'], ref_type='hr_adjustment', note=b['reason'],
-                          posted_by_id=user.id)
+                          posted_by_id=posted_by)
         row.save()
         new_id = str(row.pk)
-        audit('adjust', 'leave_ledger', actor_id=user.id, row_id=new_id, after={**b, 'replacedAutomatic': replaced})
+        audit('adjust', 'leave_ledger', actor_id=approved_by or posted_by, row_id=new_id,
+              after={**b, 'replacedAutomatic': replaced, **({'enteredBy': str(posted_by)} if approved_by else {})})
     return {'id': new_id, 'balance': out(ledger_balance(b['employeeId'], b['leaveTypeId'])), 'replacedAutomatic': replaced}
 
 
@@ -884,7 +896,7 @@ def ledger_queryset(user: AuthUser, employee_id: str | None = None, leave_type_i
         qs = qs.filter(leave_type_id=leave_type_id)
     return (qs.order_by('-effective_date', '-posted_at')
             .values('id', 'leave_type_id', 'posted_at', 'effective_date', 'delta_days', 'reason', 'ref_type', 'ref_id',
-                    'expires_on', 'note', code=F('leave_type__code')))
+                    'expires_on', 'note', code=F('leave_type__code'), posted_by_name=F('posted_by__name')))
 
 
 def ledger(user: AuthUser, employee_id: str | None = None, leave_type_id: str | None = None) -> list[dict]:

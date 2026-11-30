@@ -43,6 +43,7 @@
  "kiosk/services.py": 12,
  "learning/services.py": 32,
  "leave/accrual.py": 8,
+ "leave/adjustments.py": 1,
  "leave/service.py": 13,
  "leave/services.py": 20,
  "leave/year_end.py": 6,

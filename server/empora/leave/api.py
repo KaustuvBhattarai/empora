@@ -145,9 +145,11 @@ class YearEndView(LeaveApiView):
 class AdjustView(LeaveApiView):
     permission_classes = [HasModule('attendance')]
 
-    @extend_schema(request=AdjustIn, responses={201: dict})
+    @extend_schema(request=AdjustIn, responses={201: dict, 202: dict})
     def post(self, request):
-        return Response(services.adjust(request.user, request.data), status=status.HTTP_201_CREATED)
+        r = services.adjust(request.user, request.data)
+        # 202 while the entry waits for another HR user (four-eyes on, CH-23).
+        return Response(r, status=status.HTTP_202_ACCEPTED if r.get('pending') else status.HTTP_201_CREATED)
 
 
 class LedgerView(LeaveApiView):

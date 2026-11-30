@@ -148,6 +148,8 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
     RequestType('pay_change_batch', 'Mass increment', subject='requester'),
     # An employee's salary advance (empora/payroll/advances.py, PS-19). No flow is seeded: HR by default.
     RequestType('advance_request', 'Salary advance', money=True),
+    # A leave balance HR entered on the record, with four-eyes on (empora/leave/adjustments.py, CH-23): HR by default.
+    RequestType('leave_adjustment', 'Leave balance entry'),
 )
 REQUEST_TYPE_SET = frozenset(t.type for t in REQUEST_TYPES)
 REQUEST_TYPE_BY_KEY = {t.type: t for t in REQUEST_TYPES}

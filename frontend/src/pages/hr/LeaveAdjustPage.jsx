@@ -1,6 +1,7 @@
 import { Button, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Table, Text, Textarea } from '@mantine/core';
 import { IconCheck } from '@tabler/icons-react';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { leave as leaveApi } from '../../api';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
@@ -12,11 +13,13 @@ import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 
 export default function LeaveAdjustPage() {
-  const [employeeId, setEmployeeId] = useState(null);
+  // Opened from the employee record's Leave tab (CH-23): ?employee=…&type=… fill the person and the leave type.
+  const [params] = useSearchParams();
+  const [employeeId, setEmployeeId] = useState(params.get('employee'));
   const types = useQuery(() => leaveApi.types(), []);
   const balances = useQuery(() => leaveApi.balances(employeeId), [employeeId], { enabled: !!employeeId });
   const ledger = useQuery(() => leaveApi.ledger(employeeId), [employeeId], { enabled: !!employeeId });
-  const [typeId, setTypeId] = useState(null);
+  const [typeId, setTypeId] = useState(params.get('type'));
   const [delta, setDelta] = useState(1);
   const [kind, setKind] = useState('adjustment');
   const [reason, setReason] = useState('');
@@ -33,7 +36,11 @@ export default function LeaveAdjustPage() {
         kind,
         ...(date ? { effectiveDate: date } : {}),
       });
-      toast.ok(`Adjustment posted. New balance is ${r.balance.toFixed(2)} days.`);
+      toast.ok(
+        r.pending
+          ? 'Sent to another HR user to approve; the balance changes once approved.'
+          : `Adjustment posted. New balance is ${r.balance.toFixed(2)} days.`,
+      );
       setReason('');
       await Promise.all([balances.reload(), ledger.reload()]);
     } catch (e) {

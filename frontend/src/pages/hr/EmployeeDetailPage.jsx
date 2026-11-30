@@ -33,6 +33,7 @@ import { CareerStory } from '../../components/profile/CareerStory';
 import { FactsCard } from '../../components/profile/Facts';
 import { GlanceTiles } from '../../components/profile/GlanceTiles';
 import { LeaveRings } from '../../components/profile/LeaveRings';
+import { LeaveBalanceActions } from '../../components/leave/LeaveBalanceActions';
 import { ProfileHero, ProfileHeroSkeleton, useRecordCrumbs } from '../../components/profile/ProfileHero';
 import { ProfilePhoto } from '../../components/profile/ProfilePhoto';
 
@@ -361,6 +362,12 @@ export default function EmployeeDetailPage() {
                         {b.explanation}
                       </Text>
                     ),
+                  },
+                  {
+                    key: 'act',
+                    header: '',
+                    align: 'right',
+                    render: (b) => <LeaveBalanceActions employeeId={id} balance={b} canAdjust={canOpen('/leave/balances')} />,
                   },
                 ]}
               />
