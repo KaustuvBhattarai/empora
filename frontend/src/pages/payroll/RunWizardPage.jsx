@@ -27,7 +27,6 @@ import {
   IconCheck,
   IconChevronLeft,
   IconCircleCheck,
-  IconDownload,
   IconFileCheck,
   IconInfoCircle,
   IconLock,
@@ -921,11 +920,13 @@ export default function RunWizardPage() {
                 </Text>
               </div>
               <Group gap="xs">
+                {/* The SSF deposit sheet of the month (every locked run), in the portal's layout (PR-3). */}
                 <Button
                   variant="default"
-                  leftSection={<IconDownload {...ICON} />}
+                  leftSection={<IconFileCheck {...ICON} />}
                   disabled={!locked}
-                  onClick={() => payApi.ssfSheet(id).catch((e) => toast.err(e))}
+                  component={locked ? Link : undefined}
+                  to={locked ? `/payroll/reports?month=${period.bs_year}-${period.bs_month}#retirement-funds` : undefined}
                 >
                   SSF sheet
                 </Button>

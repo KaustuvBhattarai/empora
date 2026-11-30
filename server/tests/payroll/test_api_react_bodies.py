@@ -285,8 +285,8 @@ def test_report_downloads_and_certificates(app):
     ll = hr.call('get', '/reports/leave-liability', query={'asOf': '2026-09-16', 'format': 'csv'})
     assert ll.headers['Content-Type'].startswith('text/csv')
     assert hr.get('/reports/leave-liability', {'asOf': '2026-09-16'})['asOf'] == '2026-09-16'
-    tax = hr.get('/reports/tax-deposit', {'bsYear': 2083, 'bsMonth': 5})
-    assert {c['key'] for c in tax['columns']} >= {'empCode', 'name'} and len(tax['rows']) == 2
+    tax = hr.get('/reports/tax-deposit', {'bsYear': 2083, 'bsMonth': 5, 'sheet': 'sst'})
+    assert {c['key'] for c in tax['columns']} >= {'pan', 'name', 'tdsAmount', 'tdsType'} and len(tax['rows']) == 2
     # MyCertificates: both kinds for "me"; HR opens anyone's by id with a purpose.
     for kind in ('tax', 'salary'):
         r = sita.call('get', '/certificates/me', query={'kind': kind, 'fiscalYearStart': 2083})

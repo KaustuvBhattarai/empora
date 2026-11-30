@@ -93,6 +93,8 @@ RULES = [
      'source': 'https://nepallaws.com/Laws/the-contribution-based-social-security-act-2074/chapter-2-provision-related-to-contribution-based-social-security-scheme/section-4-contribution-to-be-deposited/'},
     {'key': 'tds.deposit_days', 'fromAd': '2017-09-04', 'toAd': None, 'fromBs': '2074-05-19', 'toBs': None,
      'value': {'days': 25, 'lateInterest': '0.15', 'annualReturnBy': 'Ashwin end'}, 'source': 'https://lawalpine.com/blog/tds-in-nepal'},
+    {'key': 'tax.etds_codes', 'fromAd': '2017-09-04', 'toAd': None, 'fromBs': '2074-05-19', 'toBs': None, 'value': {'tds': '20', 'sst': '33'},
+     'source': 'IRD e-TDS: the TDS Type codes for salary (20, income tax; 33, social security tax), as HKU files them today'},
     {'key': 'payroll.proration', 'fromAd': '2017-09-04', 'toAd': None, 'fromBs': '2074-05-19', 'toBs': None,
      'value': {'default': 'bs_calendar_days', 'alternatives': ['fixed_30', '26_day'], 'hourlyDivisor': 208}, 'source': 'Common payroll practice in Nepal (not set by law)'},
 ]

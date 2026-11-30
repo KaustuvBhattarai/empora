@@ -198,25 +198,26 @@ def reports_block(w, runs: dict):
     assert one("SELECT count(*)::int AS n FROM audit_log WHERE action = 'certificate' AND row_id = %s", [demo['sita']])['n'] > 0
 
     # annual tax summary includes opening balances and masks PAN on screen
-    r = get(hr, '/reports/annual-tax', {'fiscalYearStart': 2083})
+    r = get(hr, '/reports/annual-tax', {'fiscalYearStart': 2083, 'view': 'additional', 'state': 'all'})
     assert r.status == 200
     ram = next(x for x in r.body['rows'] if x['employeeId'] == demo['ram'])
-    assert ram['opening'] == 'yes'
+    assert ram['openingIncome'] == '75000.00' and ram['rfOpening'] == '6600.00'
     assert re.match(r'^\*+', ram['pan'])
-    csv = get(hr, '/reports/annual-tax', {'fiscalYearStart': 2083, 'format': 'csv'})
+    csv = get(hr, '/reports/annual-tax', {'fiscalYearStart': 2083, 'format': 'csv', 'view': 'additional', 'state': 'all'})
     assert ord(csv.text[0]) == 0xFEFF
     assert re.search('123456702', csv.text)
     assert get(w['sita'], '/reports/annual-tax').status == 403
 
     # tax and retirement deposit reports for a month
-    tx = get(hr, '/reports/tax-deposit', {'bsYear': 2083, 'bsMonth': 5})
+    tx = get(hr, '/reports/tax-deposit', {'bsYear': 2083, 'bsMonth': 5, 'sheet': 'sst'})
     assert tx.status == 200
     assert len(tx.body['rows']) == 2
-    for row in tx.body['rows']:
-        assert f"{D(row['sst']) + D(row['incomeTax']):.2f}" == row['tds']
+    tds_paid = one("""SELECT sum(p.tds)::text AS t FROM payslip p JOIN payroll_run r ON r.id = p.run_id JOIN payroll_period pp ON pp.id = r.period_id
+                      WHERE r.locked_at IS NOT NULL AND pp.bs_year = 2083 AND pp.bs_month = 5 AND r.company_id = %s""", [demo['company_id']])['t']
+    assert D(tx.body['withheld']['sst']) + D(tx.body['withheld']['tds']) == D(tds_paid)
     rf = get(hr, '/reports/retirement-deposit', {'bsYear': 2083, 'bsMonth': 5, 'format': 'csv'})
     assert rf.status == 200
-    assert re.search('SSF employee', rf.text)
+    assert re.search('SSFID', rf.text)
     assert get(w['mgr'], '/reports/tax-deposit', {'bsYear': 2083, 'bsMonth': 5}).status == 403
 
     # pay variance explains the change against the previous month

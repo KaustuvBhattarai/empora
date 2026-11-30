@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Group, Paper, Select, SimpleGrid, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { Alert, Box, Button, Group, Paper, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -65,21 +65,36 @@ function DownloadButton({ onClick, label = 'Download', disabled }) {
   );
 }
 
-/** A month report: the shared filters, the table and its download, for every locked run of the processed month. */
-function MonthReport({ name, ctx, note, empty }) {
+/** A month report: the shared filters, the table and its download, for every locked run of the processed month. With
+ * `tabs`, the report has one sheet per tab (Rigo's TDS and SST sheets, one per fund), each with its own download; people
+ * missing a number the sheet needs are named above the table. */
+function MonthReport({ name, ctx, note, empty, tabs, tabParam, dash = false, downloadLabel }) {
   const { month, q, file } = ctx;
-  const params = month ? { bsYear: month.year, bsMonth: month.month, ...q } : null;
+  const [tab, setTab] = useState(tabs?.[0]?.value ?? null);
+  const params = month ? { bsYear: month.year, bsMonth: month.month, ...q, ...(tabs ? { [tabParam]: tab } : {}) } : null;
   const key = JSON.stringify(params);
   const r = useQuery(() => (params ? compliance.report(name, params) : Promise.resolve(null)), [key]);
+  const warnings = r.data?.warnings ?? [];
   return (
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap">
         <PayrollReportFilters {...ctx} />
-        <DownloadButton disabled={!params} onClick={() => compliance.reportCsv(name, params, `${file}.csv`)} />
+        <DownloadButton
+          label={downloadLabel}
+          disabled={!params || !r.data?.rows?.length}
+          onClick={() => compliance.reportCsv(name, params, `${r.data?.filename ?? file}.csv`)}
+        />
       </Group>
+      {tabs ? <SegmentedControl value={tab} onChange={setTab} data={tabs} aria-label="Sheet" style={{ alignSelf: 'flex-start' }} /> : null}
       {note ? (
         <Text size="sm" c="dimmed">
-          {note}
+          {typeof note === 'function' ? note(tab, r.data) : note}
+        </Text>
+      ) : null}
+      {warnings.length ? (
+        <Text size="sm" className="hj-note">
+          No {warnings[0].missing} on file for {warnings.map((x) => `${x.name} (${x.empCode})`).join(', ')}. Their rows have it blank; add
+          it on the employee&rsquo;s profile.
         </Text>
       ) : null}
       {!month ? (
@@ -87,7 +102,7 @@ function MonthReport({ name, ctx, note, empty }) {
       ) : r.error ? (
         <Failed error={r.error} />
       ) : (
-        <ReportTable result={r.data} empty={empty(month)} />
+        <ReportTable result={r.data} empty={empty(month, tab)} dash={dash} />
       )}
     </Stack>
   );
@@ -211,27 +226,60 @@ function LiabilityReport({ ctx }) {
   );
 }
 
+/** Rigo's Annual Tax Calculation: View (Standard or Additional) and State (Active or Retired, Active first, as at Rigo). */
 function AnnualReport({ ctx }) {
   const { fy, q: shared } = ctx;
-  const params = fy ? { fiscalYearStart: fy, ...shared } : null;
+  const [view, setView] = useState('standard');
+  const [state, setState] = useState('active');
+  const params = fy ? { fiscalYearStart: fy, view, state, ...shared } : null;
   const key = JSON.stringify(params);
   const q = useQuery(() => (params ? compliance.report('annual-tax', params) : Promise.resolve(null)), [key]);
   return (
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap">
-        <PayrollReportFilters {...ctx} />
-        <DownloadButton disabled={!params} onClick={() => compliance.reportCsv('annual-tax', params, `annual-tax-${fy}.csv`)} />
+        <PayrollReportFilters {...ctx}>
+          <Select
+            label="State"
+            data={[
+              { value: 'active', label: 'Active' },
+              { value: 'retired', label: 'Retired' },
+            ]}
+            value={state}
+            onChange={(v) => v && setState(v)}
+            allowDeselect={false}
+            w={130}
+          />
+        </PayrollReportFilters>
+        <DownloadButton
+          disabled={!params || !q.data?.rows?.length}
+          onClick={() => compliance.reportCsv('annual-tax', params, `${q.data?.filename ?? `annual-tax-${fy}`}.csv`)}
+        />
       </Group>
+      <SegmentedControl
+        value={view}
+        onChange={setView}
+        data={[
+          { value: 'standard', label: 'Standard' },
+          { value: 'additional', label: 'Additional' },
+        ]}
+        aria-label="View"
+        style={{ alignSelf: 'flex-start' }}
+      />
       <Text size="sm" c="dimmed">
-        Remuneration, retirement contributions, tax liability and tax deducted for everyone paid in the year, including opening balances.
-        Until Ashadh is paid, the liability is the projection from the latest payslip.
+        Each person&rsquo;s year as the latest locked payslip projects it: income heads (paid so far plus the recurring amount for the
+        months to come), retirement funds and deductions, the tax in each band, and the SST and TDS withheld. Retired lists people who left
+        during the year.
+        {view === 'additional' ? ' On screen a PAN shows its last 4 digits; the download has it in full.' : ''}
       </Text>
       {!fy ? (
         <EmptyState compact title="No locked payslips yet" />
       ) : q.error ? (
         <Failed error={q.error} />
       ) : (
-        <ReportTable result={q.data} empty="No locked payslips in this fiscal year" />
+        <ReportTable
+          result={q.data}
+          empty={state === 'retired' ? 'Nobody left during this fiscal year' : 'No locked payslips in this fiscal year'}
+        />
       )}
     </Stack>
   );
@@ -327,16 +375,36 @@ const BODIES = {
     <MonthReport
       name="tax-deposit"
       ctx={{ ...ctx, file: fileOf('tax-deposit', ctx.month) }}
-      note="Tax withheld from every locked run of the month, split into social security tax (the 1% band) and income tax. Deposit with the tax office within 25 days of month end. The download includes full PANs."
-      empty={(m) => `No locked payslips for ${bsMonthLabel(m.year, m.month)}`}
+      tabs={[
+        { value: 'tds', label: 'TDS' },
+        { value: 'sst', label: 'SST' },
+      ]}
+      tabParam="sheet"
+      dash
+      downloadLabel="Download for e-TDS"
+      note={(tab, d) =>
+        `${tab === 'sst' ? 'Social security tax (the 1% band)' : 'Income tax'} withheld from every locked run of the month, in the IRD e-TDS layout (TDS Type ${d?.tdsType ?? (tab === 'sst' ? '33' : '20')}). Deposit within 25 days of month end. On screen a PAN shows its last 4 digits; the download has it in full.`
+      }
+      empty={(m, tab) =>
+        tab === 'tds'
+          ? `No income tax withheld for ${bsMonthLabel(m.year, m.month)}`
+          : `No locked payslips for ${bsMonthLabel(m.year, m.month)}`
+      }
     />
   ),
   'retirement-funds': (ctx) => (
     <MonthReport
       name="retirement-deposit"
       ctx={{ ...ctx, file: fileOf('retirement-deposit', ctx.month) }}
-      note="SSF, provident fund, gratuity and CIT for every locked run of the month, to deposit with each fund (SSF within 25 days of month end)."
-      empty={(m) => `No locked payslips for ${bsMonthLabel(m.year, m.month)}`}
+      tabs={[
+        { value: 'ssf', label: 'Social Security Fund' },
+        { value: 'pf', label: 'Provident Fund' },
+        { value: 'cit', label: 'Citizen Investment Trust' },
+        { value: 'other', label: 'Other Fund' },
+      ]}
+      tabParam="fund"
+      note="Contributions from every locked run of the month, in each fund's upload layout. SSF is due within 25 days of month end."
+      empty={() => 'No contributions this month'}
     />
   ),
   'backdated-changes': (ctx) => (

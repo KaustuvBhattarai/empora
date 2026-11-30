@@ -195,6 +195,18 @@ def _deposit_days(c: _Check, v: Any) -> None:
     c.rate(o, 'lateInterest', '', required=False)
 
 
+def _etds_codes(c: _Check, v: Any) -> None:
+    """{tds, sst}: the IRD e-TDS TDS Type codes, short digit strings (20 and 33 today)."""
+    o = c.obj(v, '')
+    if o is None:
+        return
+    for k in ('tds', 'sst'):
+        if k not in o:
+            c.add(k, 'is required')
+        elif not (isinstance(o[k], (str, int)) and not isinstance(o[k], bool) and str(o[k]).isdigit() and len(str(o[k])) <= 4):
+            c.add(k, 'must be the e-TDS type code, up to 4 digits')
+
+
 def _proration(c: _Check, v: Any) -> None:
     o = c.obj(v, '')
     if o is None:
@@ -281,6 +293,7 @@ CHECKS = {
     'bonus.caps': _bonus,
     'ssf.deposit_days': _deposit_days,
     'tds.deposit_days': _deposit_days,
+    'tax.etds_codes': _etds_codes,
     'payroll.proration': _proration,
     'tax.sst_exemptions': _sst_exemptions,
     'labour.final_settlement_days': lambda c, v: _deposit_days(c, v),

@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import backdated, compliance, report_scope, services, tax_savings, transfer
+from . import backdated, compliance, deposits, report_scope, services, tax_savings, transfer
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -599,7 +599,7 @@ def report_annual_tax(request):
 @permission_classes(PAYROLL)
 @report_format
 def report_tax_deposit(request):
-    return report_response(compliance.tax_deposit(request.user, _query(request)))
+    return report_response(deposits.tax_deposit(request.user, _query(request)))
 
 
 @extend_schema(parameters=[s.FundDepositQueryIn], responses=dict)
@@ -608,7 +608,7 @@ def report_tax_deposit(request):
 @permission_classes(PAYROLL)
 @report_format
 def report_retirement_deposit(request):
-    return report_response(compliance.retirement_deposit(request.user, _query(request)))
+    return report_response(deposits.retirement_deposit(request.user, _query(request)))
 
 
 @extend_schema(parameters=[s.VarianceQueryIn], responses=dict)

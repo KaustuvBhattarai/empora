@@ -8,6 +8,7 @@ from .helpers import execute, get, one
 from .test_report_placement import ACCOUNTS, FACTORY, PLANT, transfer_after_lock, w  # noqa: F401  (the fixture)
 
 MONTH = {'bsYear': 2083, 'bsMonth': 5}
+SST = {**MONTH, 'sheet': 'sst'}
 
 
 def ids(rows):
@@ -17,16 +18,16 @@ def ids(rows):
 def test_month_sheets_filter_on_the_saved_placement_and_keep_their_totals(w):  # noqa: F811
     demo = w['demo']
     transfer_after_lock(w)
-    everyone = get(w['hr'], '/reports/tax-deposit', MONTH).body['rows']
+    everyone = get(w['hr'], '/reports/tax-deposit', SST).body['rows']
     assert len(everyone) == 2
-    saved = get(w['hr'], '/reports/tax-deposit', {**MONTH, 'orgUnitId': ACCOUNTS}).body['rows']
+    saved = get(w['hr'], '/reports/tax-deposit', {**SST, 'orgUnitId': ACCOUNTS}).body['rows']
     assert len(saved) == 2
-    assert get(w['hr'], '/reports/tax-deposit', {**MONTH, 'orgUnitId': PLANT}).body['rows'] == []
-    assert get(w['hr'], '/reports/tax-deposit', {**MONTH, 'branchId': FACTORY}).body['rows'] == []
+    assert get(w['hr'], '/reports/tax-deposit', {**SST, 'orgUnitId': PLANT}).body['rows'] == []
+    assert get(w['hr'], '/reports/tax-deposit', {**SST, 'branchId': FACTORY}).body['rows'] == []
     # A filtered report's totals equal the unfiltered totals for the same people.
     code = one('SELECT emp_code FROM employee WHERE id = %s', [demo['sita']])['emp_code']
     sita_all = next(r for r in everyone if r['empCode'] == code)
-    sita_only = get(w['hr'], '/reports/tax-deposit', {**MONTH, 'employeeId': demo['sita']}).body['rows']
+    sita_only = get(w['hr'], '/reports/tax-deposit', {**SST, 'employeeId': demo['sita']}).body['rows']
     assert sita_only == [sita_all]
     lvl = get(w['hr'], '/reports/retirement-deposit', {**MONTH, 'jobLevel': 'L4'}).body['rows']
     assert [r['empCode'] for r in lvl] == [code]
@@ -45,7 +46,7 @@ def test_the_employee_group_follows_the_exit_date(w):  # noqa: F811
     assert [r['empCode'] for r in rf] == [ram_code]
     active = get(w['hr'], '/reports/retirement-deposit', {**MONTH, 'population': 'active'}).body['rows']
     assert ram_code not in [r['empCode'] for r in active] and len(active) == 1
-    assert get(w['hr'], '/reports/tax-deposit', {**MONTH, 'population': 'nobody'}).status == 400
+    assert get(w['hr'], '/reports/tax-deposit', {**SST, 'population': 'nobody'}).status == 400
 
 
 def test_annual_tax_and_leave_liability_take_the_filters(w):  # noqa: F811
