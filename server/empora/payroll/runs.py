@@ -447,6 +447,19 @@ def preflight(company_id: str, run: dict) -> dict:
     # days that were never calculated.
     paid_days_of = salary_day_employees(company_id, run, p, emps)
     if paid_days_of:
+        # People on manual attendance (AT-21): the month's record replaces their days; one without a record is named.
+        from empora.attendance_tools import manual_month
+        recorded = manual_month.deducted_days_by_employee(company_id, p['bs_year'], p['bs_month'])
+        no_record = set(manual_month.manual_without_record(company_id, p['bs_year'], p['bs_month'],
+                                                           [e['id'] for e in paid_days_of]))
+        if no_record:
+            codes = sorted(e['emp_code'] for e in paid_days_of if str(e['id']) in no_record)
+            warnings.append({'code': 'manual_attendance_missing', 'count': len(codes),
+                             'message': 'Employees on manual attendance have no attendance record for the month '
+                                        '(Upload attendance, Monthly days); their punches are used instead',
+                             'employees': codes})
+        paid_days_of = [e for e in paid_days_of if str(e['id']) not in recorded]
+    if paid_days_of:
         completeness.schedule_checks(paid_days_of, p, payroll_policy(company_id)['unscheduledDays'],
                                      bool(p.get('attendance_locked_at')), blockers, warnings, no_shift_link(p))
 
@@ -862,6 +875,10 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     placed = run_placements(company_id, emps, pp['end_ad'])
     prev = previous_nets(company_id, run)
     no_absent = ids_with(company_id, 'no_absent_deduction')
+    # Deducted days of the people on manual attendance with a record for the month (AT-21, Rigo's Manual Attendance
+    # Record): the month's loss of pay in place of their attendance days.
+    from empora.attendance_tools.manual_month import deducted_days_by_employee
+    manual_deducted = deducted_days_by_employee(company_id, pp['bs_year'], pp['bs_month'])
 
     results: list[dict] = []
     cache: dict[str, list[dict]] = {}
@@ -901,6 +918,10 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             # 'undecided' that HR overrode at pre-flight, pay them as before.
             unscheduled = att['unscheduled'] if carries_salary else 0
             missing = att['missing'] if carries_salary else 0
+            manual = manual_deducted.get(str(emp['id'])) if carries_salary else None
+            if manual is not None:
+                unscheduled = missing = 0
+                att = {**att, 'lop': min(D(manual), D(employed_days))}
             unscheduled_lop = D(unscheduled) if policy['unscheduledDays'] == 'unpaid' else D(0)
             lop = D(att['lop'] or 0) + penalty + unscheduled_lop
             paid_days = D(employed_days) - lop

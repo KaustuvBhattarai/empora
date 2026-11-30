@@ -785,3 +785,30 @@ class LatePenaltyLine(models.Model):
 
     def __str__(self):
         return f'LatePenaltyLine {self.id}'
+
+
+class ManualAttendanceMonth(models.Model):
+    """A month of attendance entered by hand for someone on manual attendance (AT-21, attendance_tools/manual_month.py)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='manual_attendance_months')
+    bs_year = models.SmallIntegerField()
+    bs_month = models.SmallIntegerField()
+    deducted_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    present_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    paid_leave_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    unpaid_leave_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    absent_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    ot_minutes = models.JSONField(db_default={})
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+    updated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='updated_by', blank=True, null=True)
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'manual_attendance_month'
+        unique_together = (('employee', 'bs_year', 'bs_month'),)
+
+    def __str__(self):
+        return f'ManualAttendanceMonth {self.employee_id} {self.bs_year}-{self.bs_month}'

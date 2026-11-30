@@ -28,6 +28,14 @@ export const attendanceTools = {
   rulesTemplate: () => download('/attendance-tools/rules/template', 'attendance-rules-template.csv'),
   checkRules: (csv, filename) => post('/attendance-tools/rules/check', { csv, ...(filename ? { filename } : {}) }),
   importRules: (csv, reason, filename) => post('/attendance-tools/rules/import', { csv, reason, ...(filename ? { filename } : {}) }),
+  // Month-level attendance of the people whose ATT Mode is Manual (AT-21, Rigo's Manual Attendance Record).
+  manualMonth: (q) => get('/attendance-tools/manual-month', q),
+  saveManualMonth: (record) => put('/attendance-tools/manual-month', record),
+  manualMonthTemplate: () => download('/attendance-tools/manual-month/template', 'manual-attendance-template.csv'),
+  checkManualMonth: (bsYear, bsMonth, csv, filename) =>
+    post('/attendance-tools/manual-month/check', { bsYear, bsMonth, csv, ...(filename ? { filename } : {}) }),
+  importManualMonth: (bsYear, bsMonth, csv, filename) =>
+    post('/attendance-tools/manual-month/import', { bsYear, bsMonth, csv, ...(filename ? { filename } : {}) }),
   issues: (from, to) => get('/attendance-tools/issues', { from, to }),
   issueSummary: (bsYear, bsMonth) => get('/attendance-tools/issues/summary', { bsYear, bsMonth }),
   nudgeEmployee: (employeeId, from, to) => post('/attendance-tools/issues/nudge', { target: 'employee', employeeId, from, to }),
