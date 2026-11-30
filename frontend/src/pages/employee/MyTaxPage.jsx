@@ -12,6 +12,7 @@ import { bsMonthLabel, fmtAd, fmtMoney, NPT_OFFSET_MIN, safeAdToBs, todayNpt } f
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { AdditionalSsfCard } from '../../components/pay/AdditionalSsfCard';
 import { OptimumCitCard } from '../payroll/compliance/OptimumCitCard';
 
 const EMPTY = { lifePremium: 0, healthPremium: 0, citMonthly: 0, medicalCost: 0, otherRetirementAnnual: 0, donation: 0 };
@@ -217,6 +218,7 @@ export default function MyTaxPage() {
         </div>
       ) : null}
       {fy === currentFy ? <OptimumCitCard onUse={(monthly) => setF((x) => ({ ...x, citMonthly: monthly }))} /> : null}
+      {fy === currentFy ? <AdditionalSsfCard /> : null}
 
       <Paper withBorder p="lg">
         <SectionTitle

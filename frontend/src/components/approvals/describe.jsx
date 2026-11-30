@@ -21,6 +21,7 @@ export const TYPE_LABEL = {
   profile_change: 'Profile change',
   training_nomination: 'Training',
   tax_declaration: 'Tax savings',
+  ssf_additional: 'Additional SSF',
   device_command_request: 'Terminal command',
   attendance_change_request: 'Attendance change',
   ...HR_ACTION_LABEL,
@@ -204,6 +205,13 @@ export function describe(item) {
       if (s.note) d.quote = str(s.note);
       break;
     }
+    case 'ssf_additional':
+      // Additional SSF on top of the 11% (PP-3): an approval starts the amount from the month asked for.
+      d.title = Number(s.amount) > 0 ? `Additional SSF from ${str(s.from)}` : `Stop additional SSF from ${str(s.from)}`;
+      if (Number(s.amount) > 0) d.amount = `${fmtMoney(str(s.amount))} a month`;
+      d.facts.push(`Now ${fmtMoney(str(s.current ?? 0))} a month`);
+      if (s.note) d.quote = str(s.note);
+      break;
     case 'device_command_request':
       // CLEAR LOG deletes every punch stored on the terminal; a second person approves it (SEC-B-20).
       d.title = `${str(s.command)} on ${str(s.deviceName ?? s.serialNo)}${s.deviceName ? ` (${str(s.serialNo)})` : ''}`;

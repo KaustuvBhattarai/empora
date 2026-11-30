@@ -1648,7 +1648,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Additional SSF",
-                "plan": "PP-3",
+                "to": "/payroll/ssf-additional",
                 "desc": "Extra SSF contributions employees choose above the standard rate.",
                 "keywords": [
                   "ssf"
@@ -1672,7 +1672,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "SSF Requests",
-                "plan": "PP-3",
+                "to": "/approvals",
                 "desc": "Employees' requests for additional SSF, approved through a flow.",
                 "keywords": [
                   "ssf request"

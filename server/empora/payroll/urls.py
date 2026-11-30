@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import api as a
+from . import api_extras as x
 
 P = 'api/v1/payroll/'
 
@@ -67,4 +68,8 @@ urlpatterns = [
     path(P + 'reports/leave-liability', a.report_leave_liability, name='api_report_leave_liability'),
     path(P + 'reports/no-shift', a.report_no_shift, name='api_report_no_shift'),
     path(P + 'compliance/years', a.compliance_years, name='api_compliance_years'),
+    # Additional SSF (PP-3): HR's list and edits, and the employee's own requests.
+    path(P + 'ssf-additional', x.ssf_additional_root, name='api_ssf_additional'),
+    path(P + 'ssf-additional/<str:id>', x.ssf_additional_item, name='api_ssf_additional_item'),
+    path('api/v1/me/ssf-requests', x.my_ssf_requests, name='api_my_ssf_requests'),
 ]

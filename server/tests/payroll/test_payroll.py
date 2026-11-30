@@ -207,8 +207,9 @@ def test_payroll_run_lifecycle_bhadra_2083(w):
     assert 'class="draft"' not in html.text
     assert re.search(r'Run locked \d+ \w+ 20\d\d\.', html.text)
     ssf = get(hr, f'/runs/{run_id}/ssf-sheet.csv')
-    # The last column is the company's SSF employer ID (not set in DEMO; docs/payroll-corrections.md §7).
-    assert re.match(r'^E001,10000000001,Sita Sharma,36129\.03,3974\.00,7226\.00,361\.29,505\.81,97\.55,10235\.35,11200\.00,$',
+    # The last column is the company's SSF employer ID (not set in DEMO; docs/payroll-corrections.md §7); before the 31%
+    # total, the voluntary additional SSF (none here; PP-3).
+    assert re.match(r'^E001,10000000001,Sita Sharma,36129\.03,3974\.00,7226\.00,361\.29,505\.81,97\.55,10235\.35,0\.00,11200\.00,$',
                     ssf.text.split('\r\n')[1]), ssf.text
     for method, path in (('post', 'bank-file'), ('get', 'etds.csv'), ('get', 'journal.json'), ('post', 'disburse'), ('post', 'file')):
         res = post(hr, f'/runs/{run_id}/{path}') if method == 'post' else get(hr, f'/runs/{run_id}/{path}')

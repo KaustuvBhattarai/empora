@@ -822,6 +822,12 @@ export const SECTIONS = [
             keywords: ['hold', 'release', 'withheld'],
           },
           {
+            path: '/payroll/ssf-additional',
+            label: 'Additional SSF',
+            description: 'Voluntary SSF on top of the 11% of Basic, from a month.',
+            keywords: ['ssf', 'additional ssf', 'voluntary', 'ssf request'],
+          },
+          {
             path: '/payroll/no-shift',
             label: 'Employees without a shift',
             description: 'Salaried people with working days no shift or roster covers, to fix before the pay run.',

@@ -258,6 +258,14 @@ export const payroll = {
   loans: (employeeId) => get('/payroll/loans', { employeeId }),
   createLoan: (b) => post('/payroll/loans', b),
   updateLoan: (id, b) => patch(`/payroll/loans/${id}`, b),
+  /** Additional SSF (PP-3): SSF contributors with Basic, 11%, additional amount and total; has 'yes' | 'no'. */
+  ssfAdditional: (params) => get('/payroll/ssf-additional', params),
+  setSsfAdditional: (b) => post('/payroll/ssf-additional', b),
+  updateSsfAdditional: (id, b) => patch(`/payroll/ssf-additional/${id}`, b),
+  stopSsfAdditional: (id) => del(`/payroll/ssf-additional/${id}`),
+  /** The signed-in employee's additional SSF and requests; a request starts, changes or stops it (amount 0). */
+  mySsfRequests: () => get('/me/ssf-requests'),
+  requestSsfAdditional: (b) => post('/me/ssf-requests', b),
   periods: () => get('/payroll/periods'),
   /** A projected BS month needs projectedOverride {reason} (audited); without it the server answers 409. */
   createPeriod: (bsYear, bsMonth, projectedOverride) =>

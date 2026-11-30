@@ -34,7 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, pay_events, period_order, settlement
+from . import completeness, pay_events, period_order, settlement, ssf_additional
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -912,6 +912,15 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if releases:
                 inputs.extend(releases)
                 components = with_release_component(company_id, components)
+            # Additional SSF (PP-3): the month's voluntary amount on its own line, in runs that pay the month's salary.
+            extra_ssf = ssf_additional.pay_inputs(company_id, emp, pp['bs_year'], pp['bs_month']) if carries_salary else []
+            if extra_ssf:
+                inputs.extend(extra_ssf)
+                components = ssf_additional.with_component(components)
+            # For tax it is a retirement contribution: the year's total joins the declared other retirement (once a year).
+            other_retirement = D((dcl or {}).get('other_retirement_annual') or '0')
+            if emp.get('regime') == Employee.Regime.SSF:
+                other_retirement = other_retirement + ssf_additional.fy_total(company_id, emp['id'], fy.start_year)
 
             # Festival allowance proration (Sec 37(3)): months of service inside the fiscal year.
             service_from = emp['join_date'] if emp['join_date'] and emp['join_date'] > fy.start_ad else fy.start_ad
@@ -1014,7 +1023,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                                 # CIT is a monthly contribution: a settlement after the regular run paid the month takes none.
                                 'citMonthly': '0' if is_final and not carries_salary else effective_cit(dcl, month_index),
                                 'medicalCost': (dcl or {}).get('medical_cost') or '0',
-                                'otherRetirementAnnual': (dcl or {}).get('other_retirement_annual') or '0',
+                                'otherRetirementAnnual': to_fixed(other_retirement, 2) if other_retirement else '0',
                                 'donation': (dcl or {}).get('donation') or '0'},
                 'loans': loan_inputs if run['run_type'] == RunType.REGULAR or is_final else [], 'rules': rules, 'policy': dict(policy),
                 'extras': extras,
