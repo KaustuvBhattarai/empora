@@ -20,9 +20,16 @@ __all__ = ['PayrollError', 'MAX_LINE_AMOUNT', 'payable_fraction', 'compute_paysl
 
 # Codes the engine computes itself when the component has no formula (plan §11.1 graph).
 BUILTIN = frozenset({'OT', 'FESTIVAL', 'LEAVE_ENCASH', 'SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT', 'GROSS',
-                     'TAXABLE', 'TDS', 'LOAN'})
-# Earnings that do not recur every month (not projected for TDS).
+                     'TAXABLE', 'TDS', 'SST', 'LOAN'})
+# Earnings that do not recur every month (not projected for TDS) when a component carries no taxTreatment (the recorded
+# cases); the service passes each component's own treatment (PS-1).
 ONE_OFF = frozenset({'OT', 'FESTIVAL', 'BONUS', 'ARREARS', 'LEAVE_ENCASH', 'NOTICE_PAY', 'ABSENCE', 'ADVANCE'})
+
+
+def is_one_time(c: ComponentDef) -> bool:
+    """Whether a component is left out of the recurring projection: its own tax treatment, else the ONE_OFF codes."""
+    t = c.get('taxTreatment')
+    return t == 'one_time' if t is not None else c['code'] in ONE_OFF
 STATUTORY_PHASE = frozenset({'SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT'})
 # Built-in earnings that HR may also pay or correct with a one-time input (added to the computed amount).
 ONE_TIME_BUILTIN = frozenset({'OT', 'FESTIVAL', 'LEAVE_ENCASH'})
@@ -110,7 +117,7 @@ def _phase_of(c: ComponentDef) -> int:
         return 2
     if c['type'] == 'statistical':
         return 3
-    if c['code'] == 'TDS':
+    if c['code'] in ('TDS', 'SST'):
         return 4
     if c['code'] == 'LOAN':
         return 6
@@ -258,7 +265,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
     unprorated: dict[str, Decimal] = {}
 
     def round_line(c: ComponentDef, v: Decimal) -> Decimal:
-        statutory_or_tds = js_truthy(c.get('statutory')) or c['code'] == 'TDS'
+        statutory_or_tds = js_truthy(c.get('statutory')) or c['code'] in ('TDS', 'SST')
         return rupee(v) if c['rounding'] == 'rupee' or (policy['rounding'] == 'half_up_rupee' and statutory_or_tds) else paisa(v)
 
     def push(c: ComponentDef, amount: Decimal, basis: dict[str, Any], text: str | None) -> None:
@@ -302,6 +309,81 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             return iv, {'base': _fx(ZERO), 'inputs': _fx(iv)}, f"{c['nameEn']} one-time {_fx(iv)}"
         amount, basis, text = b
         return amount + iv, {**basis, 'inputs': _fx(iv)}, f'{text}; plus one-time {_fx(iv)}'
+
+    # The SST component (PR-2): with it the payslip carries SST and income tax as two lines; without it, one TDS line.
+    has_sst = any(k['code'] == 'SST' for k in input['components'])
+
+    def tax_of_month() -> dict[str, Any]:
+        month_taxable = amounts.get('TAXABLE', ZERO)
+        # Recurring monthly income for the annual projection (plan §11.4): the full-month (pre-proration) amount of
+        # every recurring taxable earning, less any one-time input part, plus the employer retirement contribution
+        # on the full basic when policy counts it as income. A formula that references an already prorated line
+        # stays prorated; the true-up in later months corrects any residual.
+        recurring_earnings = dsum(max0(unprorated.get(k['code'], ZERO) - inputs_for(k['code']))
+                                  for k in input['components']
+                                  if k['type'] == 'earning' and k['taxable'] and not is_one_time(k))
+        regime = employee['regime']
+        if not policy['includeEmployerContributionInIncome']:
+            employer_recurring = ZERO
+        elif regime == 'ssf':
+            employer_recurring = basic_full * D(ssf['employer'])
+        elif regime == 'pf':
+            employer_recurring = basic_full * (D(pf['employer']) + D(pf['gratuity']))
+        else:
+            employer_recurring = ZERO
+        employee_recurring = (basic_full * D(ssf['employee']) if regime == 'ssf'
+                              else basic_full * D(pf['employee']) if regime == 'pf' else ZERO)
+        override = extras.get('recurringOverride')
+        recurring = D(override['taxable']) if js_truthy(override) else recurring_earnings + employer_recurring
+        retirement = ZERO
+        for k in RETIREMENT_CODES:
+            retirement = retirement + amounts.get(k, ZERO)
+        recurring_retirement = (D(override['retirement']) if js_truthy(override)
+                                else employee_recurring + employer_recurring + D(declaration['citMonthly']))
+        festival_later = (basic_full * D(rules['festival.allowance']['months'])
+                          if not ytd['festivalPaid'] and not amounts.get('FESTIVAL', ZERO) > 0
+                          and month_index_of(festival_month) > period['monthIndexInFy']
+                          and not js_truthy(extras.get('isFinalSettlement')) and not wage else ZERO)
+        if 'festivalLater' in extras:
+            # A festival rule's estimate (PS-4; a service input) replaces the one month of basic.
+            festival_later = (D(extras['festivalLater']) if not ytd['festivalPaid'] and not amounts.get('FESTIVAL', ZERO) > 0
+                              and not js_truthy(extras.get('isFinalSettlement')) else ZERO)
+        # Service inputs (PS-1, PR-2, PS-6; absent in the recorded cases).
+        service: dict[str, Any] = {}
+        add_on = extras.get('addOnTaxRecovery')
+        if add_on:
+            # An add-on payment withholds the tax it causes, never a share of the regular salary's tax (B19).
+            service.update(onPaymentTaxable=month_taxable, onPaymentRetirement=retirement, regularShare=False,
+                           onPaymentRecovery='full' if add_on == 'full' else 'distribute')
+        elif any(js_truthy(k.get('taxOnPayment')) for k in input['components']):
+            service.update(onPaymentRecovery='full', onPaymentTaxable=dsum(
+                amounts.get(k['code'], ZERO) for k in input['components']
+                if k['type'] == 'earning' and k['taxable'] and js_truthy(k.get('taxOnPayment'))))
+        if js_truthy(extras.get('projectCurrentMonth')):
+            service['extraRecurringMonths'] = 1
+        if 'sstPaid' in ytd:
+            service['ytdSstPaid'] = D(ytd['sstPaid'])
+        if employee.get('taxMode') in ('flat', 'none', 'slab'):
+            service['taxMode'] = employee['taxMode']
+            service['flatTaxRate'] = D(employee['flatTaxRate']) if employee.get('flatTaxRate') not in (None, '') else None
+        if js_truthy(extras.get('femaleRebateAllFemale')):
+            service['femaleRebateAllFemale'] = True
+        return compute_tds({
+            'schedule': rules['tax.schedule'], 'deductions': rules['tax.deductions'], 'regime': regime,
+            'isResident': employee['isResident'], 'gender': employee['gender'], 'maritalStatus': employee['maritalStatus'],
+            'remoteAreaClass': employee['remoteAreaClass'], 'disability': employee['disability'],
+            'remunerationOnlyIncome': nullish(employee.get('remunerationOnlyIncome'), True),
+            'monthTaxable': month_taxable, 'recurringTaxable': recurring, 'futureOneOffs': festival_later,
+            'ytdTaxable': D(ytd['taxable']), 'ytdTdsPaid': D(ytd['tdsPaid']), 'monthRetirement': retirement,
+            'recurringRetirement': recurring_retirement,
+            'ytdRetirement': D(ytd['retirementEmployee']) + D(ytd['retirementEmployer']),
+            'otherRetirementAnnual': D(declaration['otherRetirementAnnual']), 'lifePremium': D(declaration['lifePremium']),
+            'healthPremium': D(declaration['healthPremium']), 'medicalCost': D(declaration['medicalCost']),
+            'donation': D(nullish(declaration.get('donation'), 0)), 'monthIndexInFy': period['monthIndexInFy'],
+            'deductFullTaxNow': js_truthy(extras.get('deductFullTaxNow')),
+            'isFinalSettlement': js_truthy(extras.get('isFinalSettlement')),
+            'sstExemption': rules.get('tax.sst_exemptions'), **service,
+        })
 
     def builtin(c: ComponentDef) -> tuple[Decimal, dict[str, Any], str] | None:
         if c['code'] in ONE_TIME_BUILTIN:
@@ -388,73 +470,48 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                      if (l['type'] == 'earning' and l['taxable']) or (inc and l['type'] == 'employer_contribution' and l['taxable']))
             return (t, {'includesEmployerContribution': inc},
                     'taxable earnings' + (' + employer retirement contribution' if inc else ''))
-        if code == 'TDS':
-            month_taxable = amounts.get('TAXABLE', ZERO)
-            # Recurring monthly income for the annual projection (plan §11.4): the full-month (pre-proration) amount of
-            # every recurring taxable earning, less any one-time input part, plus the employer retirement contribution
-            # on the full basic when policy counts it as income. A formula that references an already prorated line
-            # stays prorated; the true-up in later months corrects any residual.
-            recurring_earnings = dsum(max0(unprorated.get(k['code'], ZERO) - inputs_for(k['code']))
-                                      for k in input['components']
-                                      if k['type'] == 'earning' and k['taxable'] and k['code'] not in ONE_OFF)
-            regime = employee['regime']
-            if not policy['includeEmployerContributionInIncome']:
-                employer_recurring = ZERO
-            elif regime == 'ssf':
-                employer_recurring = basic_full * D(ssf['employer'])
-            elif regime == 'pf':
-                employer_recurring = basic_full * (D(pf['employer']) + D(pf['gratuity']))
-            else:
-                employer_recurring = ZERO
-            employee_recurring = (basic_full * D(ssf['employee']) if regime == 'ssf'
-                                  else basic_full * D(pf['employee']) if regime == 'pf' else ZERO)
-            override = extras.get('recurringOverride')
-            recurring = D(override['taxable']) if js_truthy(override) else recurring_earnings + employer_recurring
-            retirement = ZERO
-            for k in RETIREMENT_CODES:
-                retirement = retirement + amounts.get(k, ZERO)
-            recurring_retirement = (D(override['retirement']) if js_truthy(override)
-                                    else employee_recurring + employer_recurring + D(declaration['citMonthly']))
-            festival_later = (basic_full * D(rules['festival.allowance']['months'])
-                              if not ytd['festivalPaid'] and not amounts.get('FESTIVAL', ZERO) > 0
-                              and month_index_of(festival_month) > period['monthIndexInFy']
-                              and not js_truthy(extras.get('isFinalSettlement')) and not wage else ZERO)
-            tax = compute_tds({
-                'schedule': rules['tax.schedule'], 'deductions': rules['tax.deductions'], 'regime': regime,
-                'isResident': employee['isResident'], 'gender': employee['gender'], 'maritalStatus': employee['maritalStatus'],
-                'remoteAreaClass': employee['remoteAreaClass'], 'disability': employee['disability'],
-                'remunerationOnlyIncome': nullish(employee.get('remunerationOnlyIncome'), True),
-                'monthTaxable': month_taxable, 'recurringTaxable': recurring, 'futureOneOffs': festival_later,
-                'ytdTaxable': D(ytd['taxable']), 'ytdTdsPaid': D(ytd['tdsPaid']), 'monthRetirement': retirement,
-                'recurringRetirement': recurring_retirement,
-                'ytdRetirement': D(ytd['retirementEmployee']) + D(ytd['retirementEmployer']),
-                'otherRetirementAnnual': D(declaration['otherRetirementAnnual']), 'lifePremium': D(declaration['lifePremium']),
-                'healthPremium': D(declaration['healthPremium']), 'medicalCost': D(declaration['medicalCost']),
-                'donation': D(nullish(declaration.get('donation'), 0)), 'monthIndexInFy': period['monthIndexInFy'],
-                'deductFullTaxNow': js_truthy(extras.get('deductFullTaxNow')),
-                'isFinalSettlement': js_truthy(extras.get('isFinalSettlement')),
-                'sstExemption': rules.get('tax.sst_exemptions'),
-                **({'taxMode': employee['taxMode'],
-                    'flatTaxRate': D(employee['flatTaxRate']) if employee.get('flatTaxRate') not in (None, '') else None}
-                   if employee.get('taxMode') in ('slab', 'flat', 'none') else {}),
-            })
+        if code in ('TDS', 'SST'):
+            if tax is None:
+                tax = tax_of_month()
+            if code == 'SST':
+                if 'sstThisMonth' not in tax or D(tax['sstThisMonth']).is_zero():
+                    return None
+                amt = D(tax['sstThisMonth'])
+                return (amt, {'annualSst': tax['annualSst'], 'remainingMonths': tax['remainingMonths']},
+                        f"social security tax {tax['annualSst']} for the year (1% band), less SST paid {tax['ytdSstPaid']}, "
+                        f"over {tax['remainingMonths']} month(s) (Income Tax Act Sch. 1)")
             amt = D(tax['tdsThisMonth'])
+            if has_sst and 'incomeTaxThisMonth' in tax:
+                amt = D(tax['incomeTaxThisMonth'])
             fy = tax['fiscalYearStart']
             basis = {'annualTax': tax['annualTax'], 'projectedTaxable': tax['projectedAnnualTaxable'],
                      'remainingMonths': tax['remainingMonths'], 'status': tax['status']}
-            if tax.get('taxMode') == 'none':
+            mode = tax.get('taxMode')
+            if mode == 'none':
                 # No TDS line: the explain line says why.
                 explain.append({'code': 'TDS', 'text': 'income tax not calculated for this employee (Do not calculate tax, '
                                                        'on the employee record)'})
                 return None
-            if tax.get('taxMode') == 'flat':
+            if mode == 'flat':
                 return (amt, {**basis, 'taxMode': 'flat', 'flatTaxRate': tax['flatTaxRate']},
                         f"fixed flat tax rate {js_str(D(tax['flatTaxRate']) * 100)}% of this month's taxable pay "
                         f"{tax['monthTaxable']} = {_fx(amt)} (employee record)")
-            return (amt, basis,
-                    f"annual tax {tax['annualTax']} on projected taxable {tax['taxableAfterDeductions']} "
+            text = (f"annual tax {tax['annualTax']} on projected taxable {tax['taxableAfterDeductions']} "
                     f"(FY {fy}/{str(fy + 1)[-2:]}), less YTD TDS {tax['ytdTdsPaid']}, over {tax['remainingMonths']} "
                     f'month(s) (Income Tax Act Sec 87)')
+            if 'onPaymentTax' in tax:
+                basis = {**basis, 'onPaymentTax': tax['onPaymentTax'], 'onPaymentTaxThisMonth': tax['onPaymentTaxThisMonth']}
+                if not tax.get('regularShare', True):
+                    how = ('in full now' if tax['onPaymentRecovery'] == 'full'
+                           else f"distributed now and over the remaining months (1/{tax['remainingMonths']} now)")
+                    text = (f"tax this payment causes {tax['onPaymentTax']} (annual tax {tax['annualTax']} with it, "
+                            f"{tax['annualTaxWithout']} without), recovered {how}: {tax['onPaymentTaxThisMonth']}")
+                else:
+                    text += (f"; plus {tax['onPaymentTaxThisMonth']}, the tax on {tax['onPaymentTaxable']} recovered in "
+                             'the month it is paid')
+            if has_sst and 'incomeTaxThisMonth' in tax:
+                text = f"income tax part: {text}"
+            return amt, basis, text
         if code == 'LOAN':
             if not input['loans']:
                 return None
@@ -514,6 +571,9 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 basis = {'base': _fx(bv), 'inputs': _fx(iv)}
                 text = f"{c['nameEn']} {_fx(bv)}" if iv.is_zero() else f"{c['nameEn']} {_fx(bv)} + one-time {_fx(iv)}"
             unprorated[code] = amount
+            if (c.get('taxTreatment') == 'one_time' and code not in ONE_OFF and c['type'] == 'earning' and c['taxable']
+                    and text):
+                text = f'{text} (one-time: not projected over the remaining months for tax)'
             from_wage = bool(wage) and code == 'BASIC' and not js_truthy(c.get('formula'))
             if c['dependsOnPaymentDays'] and not fraction == 1 and not from_wage:
                 before = amount
@@ -545,7 +605,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             if c['type'] == 'deduction' and p >= 4 and code != 'LOAN':
                 available = max0(earning_total() - deduction_total())
                 if amount > available:
-                    flags.append('TdsCapped' if code == 'TDS' else f'DeductionCapped:{code}')
+                    flags.append('TdsCapped' if code in ('TDS', 'SST') else f'DeductionCapped:{code}')
                     basis = {**basis, 'capped': {'requested': _fx(amount), 'available': _fx(available)}}
                     amount = available
             push(c, amount, basis, text)
@@ -612,11 +672,17 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             'lifePremium': ZERO, 'healthPremium': ZERO, 'medicalCost': ZERO, 'monthIndexInFy': period['monthIndexInFy'],
             'deductFullTaxNow': False, 'isFinalSettlement': False, 'sstExemption': rules.get('tax.sst_exemptions'),
         })
+    # Tax withheld: the TDS line, plus the SST line when the payslip carries SST on its own (PR-2).
+    withheld = amounts.get('TDS', ZERO) + amounts.get('SST', ZERO)
+    if 'sstThisMonth' in tax:
+        # The SST actually withheld (after any cap), which year-to-date and the SST deposit read: the SST line, or
+        # without one, this month's SST share of what the single TDS line withheld.
+        tax = {**tax, 'sstWithheld': _fx(amounts.get('SST', ZERO) if has_sst else dmin(D(tax['sstThisMonth']), withheld))}
 
     lines.sort(key=lambda l: (l['sortOrder'], _collation_key(l['code'])))
     return {
         'lines': lines, 'gross': _fx(paisa(gross_total)), 'taxable': _fx(paisa(amounts.get('TAXABLE', ZERO))),
-        'tds': _fx(paisa(amounts.get('TDS', ZERO))), 'employeeStatutory': _fx(paisa(employee_statutory)),
+        'tds': _fx(paisa(withheld)), 'employeeStatutory': _fx(paisa(employee_statutory)),
         'employerStatutory': _fx(paisa(employer_statutory)), 'totalDeductions': _fx(paisa(deduction_sum)),
         'net': _fx(paisa(net)), 'paidDays': _fx(paid_days), 'lopDays': _fx(lop_days), 'otHours': _fx(ot_hours),
         'payableFraction': to_fixed(fraction, 6), 'tax': tax, 'ssfAllocation': ssf_allocation,  # type: ignore[typeddict-item]

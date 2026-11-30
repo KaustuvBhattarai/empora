@@ -8,6 +8,7 @@ import {
   Select,
   SimpleGrid,
   Stack,
+  SegmentedControl,
   Switch,
   Tabs,
   Text,
@@ -28,6 +29,14 @@ const TYPES = [
   { value: 'statistical', label: 'Statistical (not paid)' },
 ];
 const typeLabel = (t) => TYPES.find((x) => x.value === t)?.label ?? t;
+// Rigo's Treatment and Tax Payment columns, in words: a taxable earning is Regular or One time, and may recover its tax
+// in the month it is paid.
+const taxLabel = (c) =>
+  c.type !== 'earning'
+    ? '—'
+    : !c.taxable
+      ? 'Not taxable'
+      : `${c.tax_treatment === 'one_time' ? 'One time' : 'Regular'}${c.tax_on_payment ? ', on payment' : ''}`;
 
 export default function StructuresPage() {
   const comps = useQuery(() => payApi.components(), []);
@@ -41,6 +50,8 @@ export default function StructuresPage() {
     setBusy(true);
     try {
       const { isNew, statutory: _s, ...b } = edit;
+      // Only a taxable earning has a tax timing; a new head of another kind is sent with the defaults.
+      if (isNew && !(b.type === 'earning' && b.taxable)) Object.assign(b, { taxTreatment: 'regular', taxOnPayment: false });
       if (isNew) await payApi.createComponent(b);
       else {
         const { code, ...rest } = b;
@@ -128,6 +139,8 @@ export default function StructuresPage() {
                     rounding: 'paisa',
                     sortOrder: 100,
                     active: true,
+                    taxTreatment: 'regular',
+                    taxOnPayment: false,
                   })
                 }
               >
@@ -158,6 +171,8 @@ export default function StructuresPage() {
                 rounding: c.rounding,
                 sortOrder: c.sort_order,
                 active: c.active,
+                taxTreatment: c.tax_treatment,
+                taxOnPayment: c.tax_on_payment,
               })
             }
             columns={[
@@ -184,6 +199,7 @@ export default function StructuresPage() {
                 ),
               },
               { key: 'type', header: 'Type', render: (c) => typeLabel(c.type) },
+              { key: 'tax', header: 'Tax', render: (c) => taxLabel(c) },
               {
                 key: 'formula',
                 header: 'Formula',
@@ -397,6 +413,32 @@ export default function StructuresPage() {
               <Switch label="Taxable" checked={!!edit.taxable} onChange={(e) => set('taxable', e.currentTarget.checked)} />
               <Switch label="Active" checked={!!edit.active} onChange={(e) => set('active', e.currentTarget.checked)} />
             </Group>
+            {edit.type === 'earning' && edit.taxable && !edit.statutory ? (
+              <Stack gap={6}>
+                <Text size="sm" fw={500}>
+                  Tax
+                </Text>
+                <SegmentedControl
+                  value={String(edit.taxTreatment ?? 'regular')}
+                  onChange={(v) => set('taxTreatment', v)}
+                  data={[
+                    { value: 'regular', label: 'Regular' },
+                    { value: 'one_time', label: 'One time' },
+                  ]}
+                />
+                <Text size="xs" c="dimmed">
+                  {edit.taxTreatment === 'one_time'
+                    ? 'Counted for tax only in the month it is paid.'
+                    : 'Counted for tax as if paid every month for the rest of the fiscal year.'}
+                </Text>
+                <Switch
+                  label="Recover the tax in the month it is paid"
+                  description="The extra tax this head causes is deducted in full when it is paid, not spread over the year."
+                  checked={!!edit.taxOnPayment}
+                  onChange={(e) => set('taxOnPayment', e.currentTarget.checked)}
+                />
+              </Stack>
+            ) : null}
             <Group justify="flex-end" mt="xs">
               <Button variant="default" onClick={() => setEdit(null)}>
                 Cancel

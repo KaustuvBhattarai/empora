@@ -79,6 +79,9 @@ class PayrollPolicyIn(serializers.Serializer):
     # Defaults for the company to confirm.
     dailyWageDays = serializers.ChoiceField(('paid_days', 'worked_days'), default='paid_days')
     dailyWageHours = _int(min_value=1, max_value=24, default=8)
+    # Income tax on an add-on run (bonus, arrears, off-cycle, supplementary; PS-1): the tax its pay causes is recovered
+    # now and over the remaining months ('distribute', Rigo's "Distribute now and remaining months") or all now.
+    addOnTaxRecovery = serializers.ChoiceField(('distribute', 'full'), default='distribute')
 
 
 class PayslipPolicyIn(serializers.Serializer):
@@ -151,7 +154,7 @@ SETTING_KEYS: tuple[str, ...] = tuple(SETTING_SCHEMAS)
 SETTING_DESCRIPTIONS = {
     'attendance.policy': 'Overtime threshold/rounding/approval, holiday work, night premium, auto clock-out, regularisation limits. Statutory OT caps (4 h/day, 24 h/week) cannot be raised.',
     'leave.policy': 'Leave year, sandwich rule, probation restriction, maximum continuous days, hourly leave (hours in a leave day, longest and shortest hourly leave, minute steps, rostered shifts).',
-    'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid.',
+    'payroll.policy': 'Proration basis, hourly divisor, pay day, rounding, whether a different HR user must approve, encashment divisor, whether payslips are published on lock, how days with no shift are paid, how add-on runs recover their income tax.',
     'payslip.policy': 'Payslip numerals (Latin or Devanagari).',
     'notifications.policy': 'Quiet hours, SLA and escalation timing, digest time.',
     'company.profile': 'Company name, address, PAN, SSF employer ID and logo shown on payslips and the app header.',

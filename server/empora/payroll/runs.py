@@ -121,6 +121,8 @@ def payroll_policy(company_id: str) -> dict:
         # without them) and the hours of a wage day (an hourly rate's day, a daily rate's hour).
         'dailyWageDays': 'worked_days' if v.get('dailyWageDays') == 'worked_days' else 'paid_days',
         'dailyWageHours': num('dailyWageHours', 8) if 0 < num('dailyWageHours', 8) <= 24 else 8,
+        # The tax an add-on run's pay causes (PS-1): recovered now and over the remaining months (Rigo's default), or now.
+        'addOnTaxRecovery': 'full' if v.get('addOnTaxRecovery') == 'full' else 'distribute',
     }
 
 
@@ -313,6 +315,7 @@ def components_for(company_id: str, structure_version_id: str) -> list[dict]:
     return [{'code': c['code'], 'type': c['type'], 'nameEn': c['name_en'], 'nameNe': c['name_ne'], 'formula': c['formula'],
              'condition': c['condition'], 'dependsOnPaymentDays': c['depends_on_payment_days'], 'taxable': c['taxable'],
              'statutory': c['statutory'], 'rounding': c['rounding'], 'sortOrder': c['sort_order'],
+             'taxTreatment': c['tax_treatment'], 'taxOnPayment': c['tax_on_payment'],
              **({'allowNegative': True} if c['allow_negative'] and c['type'] == SalaryComponent.Type.EARNING else {})} for c in r]
 
 
@@ -788,6 +791,11 @@ def _inputs(run_id: str, employee_id: str) -> list[dict]:
     return out
 
 
+def _regular_locked(employee_id: str, period_id: str) -> bool:
+    """Whether a locked regular payslip of this period pays the employee (its pay is then in the year-to-date)."""
+    return locked_payslips().filter(employee_id=employee_id, run__run_type=RunType.REGULAR, run__period_id=period_id).exists()
+
+
 def _recurring_reference(employee_id: str, fy_start_ad: str, last_start_ad: str) -> dict | None:
     """The tax figures of the latest locked regular payslip this year (one-off runs project from them)."""
     t = (in_fiscal_window(locked_payslips().filter(employee_id=employee_id, run__run_type=RunType.REGULAR), fy_start_ad, last_start_ad)
@@ -912,6 +920,13 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             }
             if recurring_override:
                 extras['recurringOverride'] = recurring_override
+            if not carries_salary and not is_final:
+                # An add-on run withholds the tax its own pay causes, never a share of the salary's tax (PS-1, B19).
+                tr = run['params'].get('taxRecovery')
+                extras['addOnTaxRecovery'] = tr if tr in ('full', 'distribute') else policy['addOnTaxRecovery']
+                # Paid before this month's regular payslip is locked: the projection counts this month's salary too.
+                if not _regular_locked(emp['id'], p['id']):
+                    extras['projectCurrentMonth'] = True
             base = emp['assignment']['base_amounts']
             balances: list[dict] = []
             if is_final:

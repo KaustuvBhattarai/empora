@@ -54,6 +54,14 @@ const RUN_TYPE_LABEL = {
 const runTypeLabel = (s) => RUN_TYPE_LABEL[s] ?? s.replace(/_/g, ' ');
 
 /** Pay runs: pick a fiscal month, create a run, then follow the run's step-by-step flow. */
+// Runs paid on top of the month's salary (PS-1): each withholds the tax its own pay causes.
+const ADD_ON_RUNS = new Set(['supplementary', 'arrears', 'off_cycle']);
+const TAX_RECOVERY = [
+  { value: 'policy', label: 'As in Payroll settings' },
+  { value: 'distribute', label: 'Distribute now and remaining months' },
+  { value: 'full', label: 'Recover in full now' },
+];
+
 export default function PayrollHubPage() {
   const nav = useNavigate();
   const periods = useQuery(() => payApi.periods(), []);
@@ -65,6 +73,7 @@ export default function PayrollHubPage() {
   const [refRun, setRefRun] = useState(null);
   const [emp, setEmp] = useState(null);
   const [noticePay, setNoticePay] = useState('');
+  const [taxRecovery, setTaxRecovery] = useState('policy');
   const [busy, setBusy] = useState(false);
   const [bonus, setBonus] = useState(false);
   const [profit, setProfit] = useState(0);
@@ -86,6 +95,7 @@ export default function PayrollHubPage() {
         ...(refRun ? { referencesRunId: refRun } : {}),
         ...(emp ? { employeeIds: [emp] } : {}),
         ...(noticePay ? { noticePay } : {}),
+        ...(ADD_ON_RUNS.has(runType) && taxRecovery !== 'policy' ? { taxRecovery } : {}),
       });
       toast.ok('Pay run created. Start with the pre-flight checks.');
       setOpen(false);
@@ -105,6 +115,7 @@ export default function PayrollHubPage() {
         fiscalYearStart: Number(fy),
         netProfit: String(profit),
         ...(override ? { projectedOverride: override } : {}),
+        ...(taxRecovery !== 'policy' ? { taxRecovery } : {}),
       });
       toast.ok(`Bonus run created with a pool of ${fmtMoney(r.pool)}.`);
       setBonus(false);
@@ -234,6 +245,16 @@ export default function PayrollHubPage() {
               required={runType === 'arrears'}
             />
           ) : null}
+          {ADD_ON_RUNS.has(runType) ? (
+            <Select
+              label="Income tax on this payment"
+              description="The run withholds only the tax its own pay causes, never a share of the salary's tax."
+              value={taxRecovery}
+              onChange={(v) => v && setTaxRecovery(v)}
+              allowDeselect={false}
+              data={TAX_RECOVERY}
+            />
+          ) : null}
           {runType === 'final_settlement' ? (
             <>
               <EmployeePicker value={emp} onChange={setEmp} status="all" required />
@@ -269,6 +290,14 @@ export default function PayrollHubPage() {
             <NumberInput label="Fiscal year start" description="Nepali year, e.g. 2082" value={fy} onChange={setFy} />
             <NumberInput label="Assessed net profit (NPR)" value={profit} onChange={setProfit} thousandSeparator="," min={0} />
           </SimpleGrid>
+          <Select
+            label="Income tax on this payment"
+            description="The run withholds only the tax its own pay causes, never a share of the salary's tax."
+            value={taxRecovery}
+            onChange={(v) => v && setTaxRecovery(v)}
+            allowDeselect={false}
+            data={TAX_RECOVERY}
+          />
           <Group justify="flex-end" mt="xs">
             <Button variant="default" onClick={() => setBonus(false)}>
               Cancel

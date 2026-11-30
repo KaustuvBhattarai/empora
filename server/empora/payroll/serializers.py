@@ -18,6 +18,8 @@ CODE_RE = r'^[A-Z][A-Z0-9_]{1,30}$'
 RUN_TYPES = tuple(t for t in PayrollRun.RunType.values if t != PayrollRun.RunType.BONUS)   # bonus runs have their own route
 COMPONENT_TYPES = tuple(SalaryComponent.Type.values)
 ROUNDINGS = tuple(SalaryComponent.Rounding.values)
+TAX_TREATMENTS = ('regular', 'one_time')
+TAX_RECOVERIES = ('distribute', 'full')
 HOLD_FILTERS = (*PayrollHold.Status.values, 'open')
 RELEASE_MODES = tuple(PayrollHold.ReleaseMode.values)
 OPENING_SOURCES = tuple(PayrollOpeningBalance.Source.values)
@@ -123,6 +125,10 @@ class ComponentIn(serializers.Serializer):
     active = serializers.BooleanField(default=True)
     # An earning that may carry a negative one-time amount (a reversal that reduces gross and taxable pay).
     allowNegative = serializers.BooleanField(required=False)
+    # Rigo's Treatment and Tax Payment (PS-1). Left out: a new head is Regular (One time for the built-in one-off
+    # heads) with its tax spread over the year; an edit keeps the current values.
+    taxTreatment = serializers.ChoiceField(TAX_TREATMENTS, required=False)
+    taxOnPayment = serializers.BooleanField(required=False)
 
 
 class ComponentPatchIn(ComponentIn):
@@ -251,6 +257,9 @@ class RunIn(serializers.Serializer):
     noticePay = money(required=False)
     notes = text(max=1000, required=False)
     projectedOverride = ProjectedOverrideIn(required=False)
+    # How an add-on run (bonus, arrears, off-cycle, supplementary) recovers the tax its pay causes (PS-1): 'distribute'
+    # now and over the remaining months (Rigo's default), or 'full' now. Left out: the payroll policy's choice.
+    taxRecovery = serializers.ChoiceField(TAX_RECOVERIES, required=False)
 
 
 class BonusRunIn(serializers.Serializer):
@@ -258,6 +267,9 @@ class BonusRunIn(serializers.Serializer):
     fiscalYearStart = serializers.IntegerField()
     netProfit = amount()
     projectedOverride = ProjectedOverrideIn(required=False)
+    # How an add-on run (bonus, arrears, off-cycle, supplementary) recovers the tax its pay causes (PS-1): 'distribute'
+    # now and over the remaining months (Rigo's default), or 'full' now. Left out: the payroll policy's choice.
+    taxRecovery = serializers.ChoiceField(TAX_RECOVERIES, required=False)
 
 
 class InputLineIn(serializers.Serializer):

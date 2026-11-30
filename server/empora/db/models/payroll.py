@@ -399,6 +399,10 @@ class SalaryComponent(models.Model):
     # An earning that may carry a negative one-time amount: a reversal or recovery line that reduces gross and taxable
     # pay (ARREARS by default). Statutory components never do.
     allow_negative = models.BooleanField(db_default=False)
+    # Tax treatment (PS-1): a Regular head is projected over the rest of the fiscal year, a One time head only counts
+    # in the month it is paid; with tax_on_payment the tax it causes is recovered in full in that month.
+    tax_treatment = models.TextField(choices=[('regular', 'Regular'), ('one_time', 'One time')], db_default='regular')
+    tax_on_payment = models.BooleanField(db_default=False)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

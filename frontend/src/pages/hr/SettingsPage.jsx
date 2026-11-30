@@ -694,6 +694,17 @@ export default function SettingsPage() {
                   suffix: 'h',
                   hint: "Turns a daily wage into an hourly rate for overtime, and an hourly wage into a day's pay. Default 8.",
                 },
+                {
+                  key: 'addOnTaxRecovery',
+                  label: 'Income tax on add-on pay runs',
+                  type: 'select',
+                  default: 'distribute',
+                  hint: 'Bonus, arrears, off-cycle and supplementary runs withhold only the tax their pay causes. A run can choose otherwise when it is created.',
+                  options: [
+                    { value: 'distribute', label: 'Distribute now and remaining months' },
+                    { value: 'full', label: 'Recover in full now' },
+                  ],
+                },
               ]}
             />
           ) : null}

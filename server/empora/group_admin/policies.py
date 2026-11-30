@@ -137,7 +137,7 @@ class LeaveTypes(Section):
 class SalaryComponents(Section):
     key, label, table = 'salary_components', 'Salary components', 'salary_component'
     FIELDS = ('code', 'name_en', 'name_ne', 'type', 'formula', 'condition', 'depends_on_payment_days', 'taxable', 'statutory',
-              'rounding', 'sort_order', 'active')
+              'rounding', 'sort_order', 'active', 'tax_treatment', 'tax_on_payment')
 
     def items(self, cid):
         rows = SalaryComponent.objects.for_company(cid).order_by('sort_order', 'code').values(*self.FIELDS)
