@@ -282,6 +282,7 @@ export const payroll = {
   missingDays: (id) => post(`/payroll/runs/${id}/missing-days`),
   inputs: (id) => get(`/payroll/runs/${id}/inputs`),
   addInputs: (id, inputs) => post(`/payroll/runs/${id}/inputs`, { inputs }),
+  deemedImport: (id, csv) => post(`/payroll/runs/${id}/deemed-import`, { csv }),
   inputHeads: (id, employeeId) => get(`/payroll/runs/${id}/input-heads`, { employeeId }),
   runTax: (id) => get(`/payroll/runs/${id}/tax`),
   removeTaxAdjustments: (id) => del(`/payroll/runs/${id}/tax-adjustments`),

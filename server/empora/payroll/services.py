@@ -43,7 +43,8 @@ from .serializers import (CODE_RE, DECL_FIELDS, RUN_TYPES, AssignmentIn, BonusRu
 from .tax_savings import DECL_COLUMNS, decide_tax_savings, lock_employee, pending_tax_savings, submit_tax_savings, verify
 
 RunType, RunStatus = PayrollRun.RunType, PayrollRun.Status
-ACTIVE_INPUT_TYPES = (SalaryComponent.Type.EARNING, SalaryComponent.Type.DEDUCTION)
+# Deemed (non-cash) heads take a month's amount too: Rigo's variable deemed income (PS-20).
+ACTIVE_INPUT_TYPES = (SalaryComponent.Type.EARNING, SalaryComponent.Type.DEDUCTION, SalaryComponent.Type.DEEMED)
 INPUT_STATUSES = (RunStatus.DRAFT, RunStatus.PREFLIGHT_FAILED, RunStatus.COMPUTED, RunStatus.REVIEWED)
 
 __all__ = ['CODE_RE', 'RUN_TYPES', 'require_payroll', 'list_rules', 'create_rule', 'approve_rule', 'list_components', 'check_formulas',

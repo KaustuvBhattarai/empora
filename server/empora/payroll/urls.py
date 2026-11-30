@@ -31,6 +31,7 @@ urlpatterns = [
     path(P + 'runs/<str:id>/lock-attendance', a.run_lock_attendance, name='api_run_lock_attendance'),
     path(P + 'runs/<str:id>/missing-days', a.run_missing_days, name='api_run_missing_days'),
     path(P + 'runs/<str:id>/inputs', a.run_inputs, name='api_run_inputs'),
+    path(P + 'runs/<str:id>/deemed-import', a.run_deemed_import, name='api_run_deemed_import'),
     path(P + 'runs/<str:id>/input-heads', a.run_input_heads, name='api_run_input_heads'),
     path(P + 'runs/<str:id>/tax', a.run_tax, name='api_run_tax'),
     path(P + 'runs/<str:id>/tax-adjustments', a.run_tax_adjustments, name='api_run_tax_adjustments'),

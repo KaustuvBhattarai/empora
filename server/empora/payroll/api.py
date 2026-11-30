@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import compliance, donations, festival, medical, services, tax_savings, tax_working
+from . import compliance, deemed_import, donations, festival, medical, services, tax_savings, tax_working
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -369,6 +369,22 @@ def run_inputs(request, id):
     if request.method == 'POST':
         return _created(services.add_inputs(request.user, id, _body(request)))
     return Response(services.list_inputs(request.user, id))
+
+
+@extend_schema(request={'text/csv': str, 'application/json': dict}, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_deemed_import(request, id):
+    """Rigo's Deemed Income Import (PS-20): CSV as a text/csv body, or JSON {"csv": "..."}; all rows or none."""
+    if (request.content_type or '').split(';')[0].strip() in ('text/csv', 'text/plain'):
+        text = request.body.decode('utf-8', errors='replace')
+    else:
+        b = _body(request)
+        text = b.get('csv') if isinstance(b, dict) else None
+        text = text if isinstance(text, str) else None
+    return Response(deemed_import.import_deemed(request.user, id, text))
 
 
 @extend_schema(responses=dict)

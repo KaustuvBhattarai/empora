@@ -29,6 +29,7 @@ import {
   IconCircleCheck,
   IconDownload,
   IconFileCheck,
+  IconFileUpload,
   IconInfoCircle,
   IconLock,
   IconLockOpen,
@@ -54,6 +55,7 @@ import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { SalarySheet } from './SalarySheet';
+import { DeemedImport } from './DeemedImport';
 import { RunTaxPanel } from './RunTaxPanel';
 import { RunHolds } from './compliance/RunHolds';
 
@@ -268,6 +270,7 @@ export default function RunWizardPage() {
   const [pf, setPf] = useState(null);
   const [busy, setBusy] = useState(null);
   const [addInput, setAddInput] = useState(false);
+  const [deemedOpen, setDeemedOpen] = useState(false);
   const [inEmp, setInEmp] = useState(null);
   const [inCode, setInCode] = useState('ALLOWANCE');
   const [inAmt, setInAmt] = useState('');
@@ -549,13 +552,32 @@ export default function RunWizardPage() {
                   : 'The run is locked: its inputs are final. Correct it with a supplementary or arrears run.'
             }
             actions={
-              <Button variant="default" leftSection={<IconPlus {...ICON} />} disabled={!inputsOpen} onClick={() => setAddInput(true)}>
-                Add input
-              </Button>
+              <Group gap="xs">
+                <Button
+                  variant="default"
+                  leftSection={<IconFileUpload {...ICON} />}
+                  disabled={!inputsOpen}
+                  onClick={() => setDeemedOpen(true)}
+                >
+                  Deemed income import
+                </Button>
+                <Button variant="default" leftSection={<IconPlus {...ICON} />} disabled={!inputsOpen} onClick={() => setAddInput(true)}>
+                  Add input
+                </Button>
+              </Group>
             }
           >
             One-time inputs
           </SectionTitle>
+          <DeemedImport
+            runId={id}
+            opened={deemedOpen}
+            onClose={() => setDeemedOpen(false)}
+            onDone={() => {
+              inputs.reload();
+              q.reload();
+            }}
+          />
           <DataTable
             rows={inputs.data?.inputs ?? []}
             rowKey={(i) => i.id}

@@ -1453,8 +1453,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Deemed Income Import",
-                "plan": "PS-20",
-                "desc": "Import non-cash income such as loan benefit or housing, taxed but not paid.",
+                "to": "/payroll",
+                "desc": "Import non-cash income such as loan benefit or housing, taxed but not paid (a run's Inputs step).",
                 "keywords": [
                   "deemed income",
                   "non-cash"
