@@ -2186,7 +2186,7 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Dashboard",
-                "plan": "TR-1",
+                "to": "/expenses/travel",
                 "desc": "Travel requests and settlements waiting, and trips now and coming up.",
                 "keywords": [
                   "travel dashboard"

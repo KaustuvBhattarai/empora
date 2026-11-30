@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from html import escape
 
-from django.conf import settings
 from django.db import transaction
 from django.db.models import F
 from django.db.models.functions import Now
@@ -22,6 +21,7 @@ from django.db.models.functions import Now
 from empora.core.audit import audit
 from empora.core.bsdate import bs_month_name
 from empora.core.errors import BadRequestError, ConflictError
+from empora.core.links import public_url
 from empora.core.mail import deliverable
 from empora.db.models import AppUser, NotificationOutbox, Payslip
 from empora.notifications.service import notify, user_id_for_employee
@@ -117,7 +117,6 @@ def send(company_id: str, run: dict, actor_id: str, employee_ids: list[str] | No
         raise ConflictError('publish the payslips before e-mailing them; the e-mail links to the payslip')
     p = svc.get_period(company_id, run['period_id'])
     month = bs_month_name(p['bs_year'], p['bs_month'])
-    base = (getattr(settings, 'PUBLIC_URL', '') or '').rstrip('/')
     sent, missing = [], []
     with transaction.atomic():
         for r in rows:
@@ -126,7 +125,7 @@ def send(company_id: str, run: dict, actor_id: str, employee_ids: list[str] | No
             if not addr:
                 missing.append(pid)
                 continue
-            link = f'{base}/me/payslips/{pid}' if base else f'/me/payslips/{pid}'
+            link = public_url(f'/me/payslips/{pid}')
             notify(company_id=str(company_id), user_id=uid, employee_id=eid, template=TEMPLATE, title=f'Your payslip for {month}',
                    body=f'Your payslip for {month} is ready. Sign in to view or download it: {link}',
                    payload={'payslipId': pid, 'link': link}, channels=(NotificationOutbox.Channel.EMAIL,), to_email=addr)
