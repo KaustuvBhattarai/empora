@@ -1,6 +1,7 @@
 import { Button, Group, Menu, Modal, NumberInput, SegmentedControl, Select, Stack, Text } from '@mantine/core';
 import { IconChevronDown, IconDownload, IconPlus } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { get } from '../../api/client';
 import { requests as requestsApi } from '../../api';
 import { BS_MONTH_NAMES_EN } from '../../lib/bs-calendar';
@@ -156,11 +157,17 @@ export function AllRequests() {
                 </Button>
               </Menu.Target>
               <Menu.Dropdown>
-                {data.assign.map((t) => (
-                  <Menu.Item key={t} onClick={() => setAssigning(t)}>
-                    {typeName[t] ?? t}
-                  </Menu.Item>
-                ))}
+                {data.assign.map((t) =>
+                  t === 'expense_claim' ? (
+                    <Menu.Item key={t} component={Link} to="/expenses?assign=1">
+                      {typeName[t] ?? t}
+                    </Menu.Item>
+                  ) : (
+                    <Menu.Item key={t} onClick={() => setAssigning(t)}>
+                      {typeName[t] ?? t}
+                    </Menu.Item>
+                  ),
+                )}
               </Menu.Dropdown>
             </Menu>
           ) : null}

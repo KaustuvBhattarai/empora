@@ -38,7 +38,8 @@ STATES = ('pending', 'approved', 'rejected', 'cancelled', 'posted', 'all')
 LIMIT = 1000
 
 # The types HR may raise for an employee here, and the types that are posted to a payroll month: (module, function).
-ASSIGN = {'allowance_request': ('empora.workforce.allowance_requests', 'create_request')}
+ASSIGN = {'allowance_request': ('empora.workforce.allowance_requests', 'create_request'),
+          'expense_claim': ('empora.expenses.services', 'create_claim')}
 POSTING = {'allowance_request': 'empora.workforce.allowance_requests'}
 
 ListIn = type('RequestListIn', (serializers.Serializer,), {

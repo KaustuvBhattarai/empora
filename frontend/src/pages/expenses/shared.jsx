@@ -107,7 +107,9 @@ let lineSeq = 1;
 const blankLine = () => ({ key: lineSeq++, expenseDate: todayNpt(), categoryId: null, description: '', amount: '', km: '', receipt: null });
 
 /** New or draft claim: lines with live limit and receipt checks; save as draft or submit. */
-export function ClaimForm({ policy, claim, onDone }) {
+/** An expense claim's form. With `employeeId`, HR files it for that employee (Rigo's Assign Expense Claim): it is
+ * submitted at once and follows the employee's approval chain. */
+export function ClaimForm({ policy, claim, onDone, employeeId = null }) {
   const [title, setTitle] = useState(claim?.claim.title ?? '');
   const [lines, setLines] = useState(() =>
     claim?.items.length
@@ -164,12 +166,12 @@ export function ClaimForm({ policy, claim, onDone }) {
     }
     const t = setTimeout(() => {
       api
-        .check(items, claim?.claim.id)
+        .check(items, claim?.claim.id, employeeId)
         .then(setCheck)
         .catch(() => setCheck(null));
     }, 350);
     return () => clearTimeout(t);
-  }, [JSON.stringify(items), claim?.claim.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(items), claim?.claim.id, employeeId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fb = useFormFeedback();
   const [saved, setSaved] = useState(false);
@@ -199,10 +201,14 @@ export function ClaimForm({ policy, claim, onDone }) {
   const save = async (submit) => {
     setBusy(submit ? 'submit' : 'draft');
     try {
-      const body = { title: title.trim(), items, submit };
+      const body = { title: title.trim(), items, submit, ...(employeeId ? { employeeId } : {}) };
       const r = claim ? await api.updateClaim(claim.claim.id, body) : await api.createClaim(body);
       toast.ok(
-        submit ? 'Your manager has been asked to approve it.' : 'Saved as a draft. Submit it when it is complete.',
+        employeeId
+          ? 'It follows the employee’s approval chain.'
+          : submit
+            ? 'Your manager has been asked to approve it.'
+            : 'Saved as a draft. Submit it when it is complete.',
         submit ? 'Claim submitted' : 'Draft saved',
       );
       setSaved(true);
@@ -351,19 +357,21 @@ export function ClaimForm({ policy, claim, onDone }) {
           </Text>
         </Text>
         <Group gap="xs">
-          <Button
-            variant="default"
-            onClick={() =>
-              void fb.run(
-                () => validate(false),
-                () => save(false),
-              )
-            }
-            loading={busy === 'draft'}
-            disabled={!!busy}
-          >
-            Save draft
-          </Button>
+          {employeeId ? null : (
+            <Button
+              variant="default"
+              onClick={() =>
+                void fb.run(
+                  () => validate(false),
+                  () => save(false),
+                )
+              }
+              loading={busy === 'draft'}
+              disabled={!!busy}
+            >
+              Save draft
+            </Button>
+          )}
           <Button type="submit" loading={busy === 'submit'} disabled={!!busy}>
             Submit for approval
           </Button>

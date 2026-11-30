@@ -1,8 +1,13 @@
-import { Anchor, Button, Group, SegmentedControl, Stack, Text } from '@mantine/core';
-import { IconDownload, IconReceiptRefund } from '@tabler/icons-react';
+import { Anchor, Button, Group, SegmentedControl, Select, Stack, Text } from '@mantine/core';
+import { IconDownload, IconPlus, IconReceiptRefund } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { get } from '../../api/client';
 import { expenses as api } from '../../api/expenses';
 import { useAuth } from '../../auth/AuthProvider';
+import { DateField } from '../../components/BsDatePicker';
+import { EmployeePicker } from '../../components/EmployeePicker';
+import { Drawer } from '../../components/Panel';
 import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
 import { StatStrip } from '../../components/Kpi';
@@ -13,7 +18,35 @@ import { toast } from '../../lib/toast';
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
-import { ClaimBadge, ClaimDrawer, money, payoutLabel, span } from './shared';
+import { ClaimBadge, ClaimDrawer, ClaimForm, money, payoutLabel, span } from './shared';
+
+/** Rigo's Assign Expense Claim: HR files a claim for an employee; it follows the employee's approval chain. */
+function AssignClaim({ opened, onClose, onDone }) {
+  const [employeeId, setEmployeeId] = useState(null);
+  const policy = useQuery(() => (opened ? api.policy() : Promise.resolve(null)), [opened]);
+  const close = () => {
+    setEmployeeId(null);
+    onClose();
+  };
+  return (
+    <Drawer opened={opened} onClose={close} size="lg" title={<Text fw={600}>Assign an expense claim</Text>}>
+      <Stack gap="md">
+        <EmployeePicker required value={employeeId} onChange={setEmployeeId} />
+        {employeeId && policy.data ? (
+          <ClaimForm
+            key={employeeId}
+            policy={policy.data}
+            employeeId={employeeId}
+            onDone={(id) => {
+              setEmployeeId(null);
+              onDone(id);
+            }}
+          />
+        ) : null}
+      </Stack>
+    </Drawer>
+  );
+}
 
 /** The payroll payments behind each headline number (`payout` in the URL). */
 const PAYOUT = {
@@ -29,8 +62,39 @@ export default function ClaimsReviewPage() {
   const { hasRole } = useAuth();
   const hr = hasRole('hr');
   const canOpen = useCanOpen();
-  const [f, setFilters] = useUrlFilters({ filter: 'pending', payout: '', open: '' });
-  const q = useQuery(() => api.claims({ scope: hr ? 'all' : 'team', ...(f.filter === 'all' ? {} : { status: f.filter }) }), [f.filter]);
+  const [f, setFilters] = useUrlFilters({
+    filter: 'pending',
+    payout: '',
+    open: '',
+    from: '',
+    to: '',
+    branchId: '',
+    orgUnitId: '',
+    assign: '',
+  });
+  // ?assign=1 (from Approvals > All requests > Assign) opens the form at once.
+  const [assigning, setAssigningState] = useState(hr && f.assign === '1');
+  const setAssigning = (v) => {
+    setAssigningState(v);
+    if (!v && f.assign) setFilters({ assign: '' });
+  };
+  const [lookups, setLookups] = useState({ branches: [], units: [] });
+  useEffect(() => {
+    if (!hr) return;
+    get('/people/structure')
+      .then((r) =>
+        setLookups({
+          branches: r.branches.map((b) => ({ value: b.id, label: b.name_en })),
+          units: r.units.map((u) => ({ value: u.id, label: u.name_en })),
+        }),
+      )
+      .catch(() => undefined);
+  }, [hr]);
+  const narrow = Object.fromEntries(['from', 'to', 'branchId', 'orgUnitId'].filter((k) => f[k]).map((k) => [k, f[k]]));
+  const q = useQuery(
+    () => api.claims({ scope: hr ? 'all' : 'team', ...(f.filter === 'all' ? {} : { status: f.filter }), ...narrow }),
+    [f.filter, JSON.stringify(narrow)],
+  );
   const pending = useQuery(() => (hr ? api.pendingPayment() : Promise.resolve(null)), []);
   const setOpen = (id) => setFilters({ open: id ?? '' });
   const rows = q.data?.claims ?? [];
@@ -52,19 +116,64 @@ export default function ClaimsReviewPage() {
             : 'Claims from your team waiting for you, and what happened to earlier ones.'
         }
         actions={
-          <SegmentedControl
-            size="xs"
-            value={f.filter}
-            onChange={(v) => setFilters({ filter: v, payout: '' })}
-            aria-label="Show claims"
-            data={[
-              { value: 'pending', label: 'Waiting' },
-              { value: 'approved', label: 'Approved' },
-              { value: 'paid', label: 'Paid' },
-              { value: 'all', label: 'All' },
-            ]}
-          />
+          <Group gap="xs">
+            <SegmentedControl
+              size="xs"
+              value={f.filter}
+              onChange={(v) => setFilters({ filter: v, payout: '' })}
+              aria-label="Show claims"
+              data={[
+                { value: 'pending', label: 'Waiting' },
+                { value: 'approved', label: 'Approved' },
+                { value: 'rejected', label: 'Rejected' },
+                { value: 'paid', label: 'Paid' },
+                { value: 'all', label: 'All' },
+              ]}
+            />
+            {hr ? (
+              <Button size="xs" variant="default" leftSection={<IconPlus size={14} />} onClick={() => setAssigning(true)}>
+                Assign claim
+              </Button>
+            ) : null}
+          </Group>
         }
+      />
+      <Group gap="sm" align="flex-end" wrap="wrap">
+        <DateField label="From" value={f.from || null} onChange={(v) => setFilters({ from: v ?? '' })} w={160} />
+        <DateField label="To" value={f.to || null} onChange={(v) => setFilters({ to: v ?? '' })} w={160} />
+        {hr ? (
+          <>
+            <Select
+              label="Branch"
+              placeholder="All branches"
+              data={lookups.branches}
+              value={f.branchId || null}
+              onChange={(v) => setFilters({ branchId: v ?? '' })}
+              clearable
+              searchable
+              w={180}
+            />
+            <Select
+              label="Department"
+              placeholder="All departments"
+              data={lookups.units}
+              value={f.orgUnitId || null}
+              onChange={(v) => setFilters({ orgUnitId: v ?? '' })}
+              clearable
+              searchable
+              w={200}
+            />
+          </>
+        ) : null}
+      </Group>
+      <AssignClaim
+        opened={assigning}
+        onClose={() => setAssigning(false)}
+        onDone={(id) => {
+          setAssigning(false);
+          void q.reload();
+          setOpen(id);
+        }}
       />
       {hr ? (
         <StatStrip

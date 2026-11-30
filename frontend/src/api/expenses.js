@@ -9,7 +9,8 @@ export const expenses = {
   setLimits: (id, limits) => put(`${E}/categories/${id}/limits`, { limits }),
   setTadaRates: (rates) => put(`${E}/tada-rates`, { rates }),
 
-  check: (items, claimId) => post(`${E}/claims/check`, { items, ...(claimId ? { claimId } : {}) }),
+  check: (items, claimId, employeeId) =>
+    post(`${E}/claims/check`, { items, ...(claimId ? { claimId } : {}), ...(employeeId ? { employeeId } : {}) }),
   claims: (q = {}) => get(`${E}/claims`, q),
   claim: (id) => get(`${E}/claims/${id}`),
   createClaim: (b) => post(`${E}/claims`, b),

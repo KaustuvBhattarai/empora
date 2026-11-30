@@ -1533,7 +1533,7 @@ export const RIGO_MENU = [
               {
                 "label": "Expense Claim",
                 "to": "/expenses",
-                "desc": "Expense claims to review and pay.",
+                "desc": "Expense claims to review and pay: assign a claim for an employee, filter by date, branch and department, waiting, approved, rejected and paid.",
                 "keywords": [
                   "claim",
                   "reimbursement"

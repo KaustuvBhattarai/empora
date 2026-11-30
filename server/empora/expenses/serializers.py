@@ -116,17 +116,26 @@ class ClaimIn(serializers.Serializer):
     title = serializers.CharField(min_length=1, max_length=120)
     items = _items()
     submit = serializers.BooleanField(required=False)
+    # HR files the claim for this employee (PP-27, Rigo's Assign Expense Claim); never HR's own.
+    employeeId = serializers.UUIDField(required=False, allow_null=True)
 
 
 class CheckIn(serializers.Serializer):
     items = _items()
     claimId = serializers.UUIDField(required=False)
+    employeeId = serializers.UUIDField(required=False, allow_null=True)
 
 
-class ClaimsQueryIn(serializers.Serializer):
-    scope = serializers.ChoiceField(SCOPES, required=False)
-    status = serializers.ChoiceField(CLAIM_STATUSES, required=False)
-    employeeId = serializers.UUIDField(required=False)
+ClaimsQueryIn = type('ClaimsQueryIn', (serializers.Serializer,), {
+    'scope': serializers.ChoiceField(SCOPES, required=False),
+    'status': serializers.ChoiceField(CLAIM_STATUSES, required=False),
+    'employeeId': serializers.UUIDField(required=False),
+    # PP-27: the claim's date (when it was raised) and the employee's branch and department today.
+    'from': IsoDateField(required=False),
+    'to': IsoDateField(required=False),
+    'branchId': serializers.UUIDField(required=False),
+    'orgUnitId': serializers.UUIDField(required=False),
+})
 
 
 class LineReviewIn(serializers.Serializer):

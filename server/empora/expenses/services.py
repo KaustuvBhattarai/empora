@@ -37,7 +37,7 @@ from empora.db.models import (Employee, EmployeeAssignment, ExpenseCategory, Exp
 from empora.files.store import attach_file, read_file
 from empora.notifications.service import notify, user_id_for_employee
 from empora.web.format import group_digits
-from empora.workflow.service import (DecisionContext, act, can_act, cancel_workflow, instance_in, register_handler,
+from empora.workflow.service import (DecisionContext, act, can_act, cancel_workflow, instance_in, register_handler, register_makers,
                                      register_summariser, start_workflow)
 
 from . import filters
@@ -428,6 +428,13 @@ def register() -> None:
     register_summariser('expense_claim', _summary_claim)
     register_summariser('travel_request', _summary_travel)
     register_summariser('travel_settlement', _summary_settlement)
+    register_makers('expense_claim', _claim_makers)
+
+
+def _claim_makers(inst: dict) -> set:
+    """The HR user who filed a claim for an employee (PP-27) never decides it."""
+    return set(ExpenseClaim.objects.for_company(inst['company_id']).filter(pk=inst['object_id'])
+               .values_list('created_by_id', flat=True))
 
 
 register()
@@ -581,11 +588,19 @@ def set_tada_rates(user: AuthUser, body: dict) -> dict:
 
 # ---------------------------------------------------------------- claims
 
+def _claimant(user: AuthUser, employee_id) -> str:
+    """Whose claim it is: the caller's own, or with employeeId (HR only, never HR's own) the employee's."""
+    if not employee_id or str(employee_id) == str(user.employee_id):
+        return _self_employee(user)
+    _require_hr(user)
+    return str(employee_id)
+
+
 def check_items(user: AuthUser, body: dict) -> dict:
     b = plain(validate(s.CheckIn, body))
     company_id = company_id_of(user)
     items = normalise_items(company_id, b['items'])
-    issues = check_claim(company_id, _self_employee(user), items, b.get('claimId'))
+    issues = check_claim(company_id, _claimant(user, b.get('employeeId')), items, b.get('claimId'))
     return {'amounts': [i['amount'] for i in items], 'total': money(sum((D(i['amount']) for i in items), Decimal(0))), 'issues': issues}
 
 
@@ -621,20 +636,25 @@ def _submit(company_id: str, claim_id: str, employee_id: str, title: str, total:
 
 
 def create_claim(user: AuthUser, body: dict) -> dict:
+    """The caller's own claim; or HR's for an employee (employeeId; Rigo's Assign Expense Claim), which is submitted at
+    once, follows the employee's approval chain and is never decided by the HR user who filed it (register_makers)."""
     b = plain(validate(s.ClaimIn, body))
     company_id = company_id_of(user)
-    employee_id = _self_employee(user)
+    employee_id = _claimant(user, b.get('employeeId'))
+    assigned = employee_id != str(user.employee_id or '')
     emp = employee_of(company_id, employee_id)
     if emp['status'] != Employee.Status.ACTIVE:
         raise ForbiddenError('only active employees can claim expenses')
-    submit = bool(b.get('submit'))
+    submit = bool(b.get('submit')) or assigned
     with transaction.atomic():
         id = str(ExpenseClaim.objects.create(company_id=company_id, employee_id=employee_id, title=b['title'],
                                              created_by_id=user.id).id)
         issues, total = _write_items(company_id, user.id, employee_id, id, b['items'], submit)
         if submit:
             _submit(company_id, id, employee_id, b['title'], money(total))
-        audit('create', 'expense_claim', actor_id=user.id, row_id=id, after={'title': b['title'], 'total': money(total), 'submitted': submit})
+        audit('create', 'expense_claim', actor_id=user.id, row_id=id,
+              after={'title': b['title'], 'total': money(total), 'submitted': submit,
+                     **({'employeeId': employee_id, 'filedByHr': True} if assigned else {})})
     return {'id': id, 'status': Claim.PENDING if submit else Claim.DRAFT, 'total': money(total), 'issues': issues}
 
 
@@ -713,8 +733,16 @@ def _query(query: dict | None) -> dict:
 def claims_queryset(user: AuthUser, query: dict | None = None):
     """The claims the user may list (scope own / team / all, drafts only their own), newest first."""
     q = plain(validate(s.ClaimsQueryIn, _query(query)))
-    return filters.apply(filters.ClaimFilter, user, ExpenseClaim.objects.for_company(company_id_of(user)), q) \
-        .order_by('-created_at', '-id')
+    company_id = company_id_of(user)
+    qs = filters.apply(filters.ClaimFilter, user, ExpenseClaim.objects.for_company(company_id), q)
+    if q.get('from'):
+        qs = qs.filter(created_at__date__gte=q['from'])
+    if q.get('to'):
+        qs = qs.filter(created_at__date__lte=q['to'])
+    if q.get('branchId') or q.get('orgUnitId'):
+        from empora.reports.service import placed_in
+        qs = qs.filter(placed_in(company_id, q, on=npt_today()))
+    return qs.order_by('-created_at', '-id')
 
 
 def _claim_list_rows(qs, limit: int | None = 500) -> list[dict]:
