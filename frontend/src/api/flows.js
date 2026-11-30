@@ -1,4 +1,4 @@
-import { del, get, patch, post, put } from './client';
+import { del, download, get, patch, post, put, qs } from './client';
 
 /** Step as sent to the server (kind plus the field that kind needs). */
 export const flows = {
@@ -12,6 +12,13 @@ export const flows = {
   removeGroup: (id) => del(`/workflow/groups/${id}`),
   preview: (q) => get('/workflow/preview', q),
   verify: (objectType) => get('/workflow/verify', objectType ? { objectType } : undefined),
+  // AD-4: the check as one row per employee and type, its CSV, Rigo's export compared and migrated, flows by person.
+  verifyRows: (q) => get('/workflow/verify', q),
+  verifyCsv: (q) => download(`/workflow/verify${qs({ ...q, format: 'csv' })}`, 'approval-check.csv'),
+  compare: (csv) => post('/workflow/verify/compare', { csv }),
+  migratePreview: (csv) => post('/workflow/migrate/preview', { csv }),
+  migrateApply: (csv) => post('/workflow/migrate/apply', { csv }),
+  byPerson: (employeeId) => get('/workflow/flows', { person: employeeId }),
   delegates: (all = false) => get('/workflow/delegates', all ? { all: 1 } : undefined),
   addDelegate: (b) => post('/workflow/delegates', b),
   cancelDelegate: (id) => del(`/workflow/delegates/${id}`),

@@ -345,8 +345,8 @@ def _current_step(inst: dict) -> dict | None:
 
 
 def _acted_on_step(user_id: str, inst: dict) -> bool:
-    return ApprovalAction.objects.filter(Q(actor_id=user_id) | Q(on_behalf_of=user_id), instance_id=inst['id'],
-                                         step=inst['current_step']).exists()
+    return ApprovalAction.objects.for_company(str(inst['company_id'])).filter(
+        Q(actor_id=user_id) | Q(on_behalf_of=user_id), instance_id=inst['id'], step=inst['current_step']).exists()
 
 
 def _members_approving(inst: dict, approver_id: str) -> tuple[list[int], list[int]]:

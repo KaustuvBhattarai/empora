@@ -458,7 +458,9 @@ ROLE_LABEL = {'hr': 'HR', 'admin': 'Admin', 'payroll_admin': 'Payroll admin', 'a
 
 
 def _member_labels(members: list[dict]) -> list[str]:
-    """What each member of a step of several is called: its position or role, the person's or the group's name."""
+    """What each member of a step of several is called: its position or role, the person's or the group's name.
+    Unscoped by design (reviewed): the ids come from a step the company saved, and saving checks each named account
+    and group belongs to the company (check_step_refs); only names are read."""
     from empora.db.models import UserGroup
     user_ids = [m['userId'] for m in members if kind_of(m) == 'user' and m.get('userId')]
     group_ids = [m['groupId'] for m in members if kind_of(m) == 'group' and m.get('groupId')]

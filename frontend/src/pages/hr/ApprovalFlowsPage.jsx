@@ -18,13 +18,15 @@ import {
   Tooltip,
 } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
-import { IconArrowDown, IconArrowUp, IconCheck, IconPlus, IconRoute, IconTrash, IconUsersGroup } from '@tabler/icons-react';
+import { IconArrowDown, IconArrowUp, IconCheck, IconPlus, IconRoute, IconTrash, IconUpload, IconUsersGroup } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { auth as authApi, employees as empApi } from '../../api';
 import { flows, toStepInput } from '../../api/flows';
 import { people as peopleApi } from '../../api/people';
 import { ApprovalChainPreview } from '../../components/ApprovalChainPreview';
 import { EmptyState } from '../../components/EmptyState';
+import { RigoImportSheet, VerifyTable } from '../../components/flows/FlowMigration';
+import { flowsForPerson } from '../../lib/flowCheck';
 import { DataTable } from '../../components/DataTable';
 import { ErrorState } from '../../components/feedback';
 import { PageHeader } from '../../components/PageHeader';
@@ -575,6 +577,10 @@ export default function ApprovalFlowsPage() {
   const setTab = (v) => setUrl({ tab: v });
   const [editFlow, setEditFlow] = useState(null);
   const [editGroup, setEditGroup] = useState(null);
+  // AD-4: flows for one person, and the import of Rigo's chains.
+  const [person, setPerson] = useState(null);
+  const [personFlows, setPersonFlows] = useState(null);
+  const [importing, setImporting] = useState(false);
 
   const lk = useMemo(
     () => ({
@@ -610,6 +616,44 @@ export default function ApprovalFlowsPage() {
       {cfg.error ? <ErrorState error={cfg.error} title="The approval flows could not be loaded" onRetry={() => void cfg.reload()} /> : null}
 
       {tab === 'flows' ? (
+        <Group gap="sm" align="flex-end" justify="space-between" wrap="wrap">
+          <Select
+            label="Flows for a person"
+            description="The flows they start or approve in"
+            placeholder="Everyone"
+            searchable
+            clearable
+            w={320}
+            data={lk.employees}
+            value={person}
+            onChange={async (v) => {
+              setPerson(v);
+              if (!v) {
+                setPersonFlows(null);
+                return;
+              }
+              try {
+                setPersonFlows(new Set((await flows.byPerson(v)).flows.map((x) => x.id)));
+              } catch (e) {
+                toast.err(e);
+              }
+            }}
+          />
+          <Button variant="default" leftSection={<IconUpload {...ICON} />} onClick={() => setImporting(true)}>
+            Import from Rigo
+          </Button>
+        </Group>
+      ) : null}
+      <RigoImportSheet
+        opened={importing}
+        onClose={() => setImporting(false)}
+        onApplied={() => {
+          setImporting(false);
+          void cfg.reload();
+        }}
+      />
+
+      {tab === 'flows' ? (
         <Accordion variant="separated" radius="md" multiple>
           {types.map((t) => (
             <Accordion.Item key={t.objectType} value={t.objectType}>
@@ -624,7 +668,7 @@ export default function ApprovalFlowsPage() {
               </Accordion.Control>
               <Accordion.Panel>
                 <Stack gap="md">
-                  {t.flows.map((f) => (
+                  {flowsForPerson(t.flows, personFlows).map((f) => (
                     <Paper key={f.id} withBorder radius="md" p="sm">
                       <Group justify="space-between" wrap="wrap" gap="xs">
                         <Stack gap={2} style={{ minWidth: 0 }}>
@@ -768,7 +812,12 @@ export default function ApprovalFlowsPage() {
         </Stack>
       ) : null}
 
-      {tab === 'check' ? <CheckPanel types={types} lk={lk} /> : null}
+      {tab === 'check' ? (
+        <Stack gap="lg">
+          <VerifyTable types={types} lk={lk} />
+          <CheckPanel types={types} lk={lk} />
+        </Stack>
+      ) : null}
       {tab === 'review' ? <ApproverReviewPanel users={users.data?.users ?? []} /> : null}
       {tab === 'absences' ? <ApproverAbsencesPanel users={users.data?.users ?? []} /> : null}
 

@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from empora.core.validation import parse_uuid, plain, validate
 
-from . import absences, approver_update, flow_admin, request_list, service, tracker
+from . import absences, approver_update, flow_admin, migration, request_list, service, tracker
 from .serializers import (BulkApproveIn, BulkOut, DecisionIn, DefaultStepsIn, DelegateIn, FlowIn, FlowPatchIn, GroupIn,
                           GroupPatchIn, InboxOut, PreviewQueryIn, StateOut)
 
@@ -177,7 +177,16 @@ class FlowDefaultView(APIView):
 
 
 class FlowsView(APIView):
-    """POST /api/v1/workflow/flows {objectType, name, conditions?, steps, priority?, active?} -> 201 {id}."""
+    """POST /api/v1/workflow/flows {objectType, name, conditions?, steps, priority?, active?} -> 201 {id}.
+    GET ?person=<employeeId>: the flows that person starts or approves in (AD-4)."""
+
+    @extend_schema(responses=dict)
+    def get(self, request):
+        person = request.query_params.get('person')
+        if not person:
+            from empora.core.errors import BadRequestError
+            raise BadRequestError('person is required (an employee id)')
+        return Response(migration.flows_for_person(request.user, str(parse_uuid(person))))
 
     @extend_schema(request=FlowIn, responses={201: dict})
     def post(self, request):
@@ -217,11 +226,52 @@ class GroupView(APIView):
 
 
 class VerifyView(APIView):
-    """GET /api/v1/workflow/verify?objectType=: employees whose chain reaches nobody, with a fix -> {checked, problems}."""
+    """GET /api/v1/workflow/verify?objectType&branchId&orgUnitId&designationId&state&format=csv: one row per employee
+    and request type with the approvers of each step and a state (AD-4), and the problems with a fix ->
+    {checked, rows, counts, problems}."""
 
     @extend_schema(responses=dict)
     def get(self, request):
-        return Response(flow_admin.verify(request.user, request.query_params.dict()))
+        q = _query(request)
+        fmt = q.pop('format', None)
+        r = migration.verification(request.user, q)
+        if fmt == 'csv':
+            from empora.reports.csv import csv_response
+            return csv_response('approval-check', migration.VERIFY_CSV_COLUMNS, migration.verification_csv_rows(r['rows']))
+        return Response(r)
+
+
+def _csv_text(request) -> str | None:
+    """Rigo's export as a text/csv (or text/plain) body, or JSON {"csv": "..."}."""
+    if (request.content_type or '').split(';')[0].strip() in ('text/csv', 'text/plain'):
+        return request.body.decode('utf-8', errors='replace')
+    b = request.data
+    text = b.get('csv') if isinstance(b, dict) else None
+    return text if isinstance(text, str) else None
+
+
+class VerifyCompareView(APIView):
+    """POST /api/v1/workflow/verify/compare (Rigo's Approval Rule Verification export): Match or Differs per row."""
+
+    @extend_schema(request={'text/csv': str, 'application/json': dict}, responses=dict)
+    def post(self, request):
+        return Response(migration.compare(request.user, _csv_text(request)))
+
+
+class MigratePreviewView(APIView):
+    """POST /api/v1/workflow/migrate/preview (Rigo's export): default chains and flows it would set; posts nothing."""
+
+    @extend_schema(request={'text/csv': str, 'application/json': dict}, responses=dict)
+    def post(self, request):
+        return Response(migration.plan(request.user, _csv_text(request)))
+
+
+class MigrateApplyView(APIView):
+    """POST /api/v1/workflow/migrate/apply (the same export): all or nothing, audited; a second run adds nothing."""
+
+    @extend_schema(request={'text/csv': str, 'application/json': dict}, responses=dict)
+    def post(self, request):
+        return Response(migration.apply(request.user, _csv_text(request)))
 
 
 # ---------------------------------------------------------------- delegation (anyone for themselves, HR for others)
