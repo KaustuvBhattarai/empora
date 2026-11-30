@@ -15,7 +15,9 @@ ISO_DAY = re.compile(r'^\d{4}-\d{2}-\d{2}$')
 
 ANNOUNCEMENT_KEYS = {'type', 'id', 'createdAt', 'title', 'body', 'authorName', 'audienceKind', 'audienceId',
                      'audienceLabel', 'pinned', 'requiresAck', 'acked', 'expiresOn', 'popup', 'popupUntil',
-                     'reactions', 'mine', 'comments', 'canEdit'}
+                     'reactions', 'mine', 'comments', 'canEdit',
+                     # Notices management (EV-12).
+                     'status', 'publishedAt', 'channels', 'fileId', 'audienceIds'}
 KUDOS_KEYS = {'type', 'id', 'createdAt', 'message', 'giver', 'recipients', 'value', 'reactions', 'mine', 'comments',
               'canDelete'}
 PERSON_KEYS = {'employeeId', 'name', 'designation'}
@@ -28,7 +30,7 @@ def test_feed_announcements_kudos_reactions_comments_and_acks_shapes(w):
     today = S.npt_today()
     a = hr.post('/announcements', {'title': 'Read me', 'body': 'Policy', 'requiresAck': True, 'pinned': True,
                                    'expiresOn': add_days(today, 3), 'popup': True, 'popupUntil': add_days(today, 2)})
-    assert a.status_code == 201 and set(a.json()) == {'id', 'notified'} and isinstance(a.json()['notified'], int)
+    assert a.status_code == 201 and set(a.json()) == {'id', 'notified', 'status'} and isinstance(a.json()['notified'], int)
     aid = a.json()['id']
     values = sita.get('/values').json()
     assert set(values) == {'values', 'kudosMonthlyLimit'}

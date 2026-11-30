@@ -1,12 +1,12 @@
 import {
   ActionIcon,
   Button,
+  Checkbox,
   Chip,
   Group,
   Modal,
   MultiSelect,
   NumberInput,
-  SegmentedControl,
   Select,
   Stack,
   Switch,
@@ -17,9 +17,14 @@ import {
 import { IconEye, IconEyeOff } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { engage } from '../../api/engage';
+import { flows } from '../../api/flows';
+import { employees as employeesApi } from '../../api';
 import { insights } from '../../api/insights';
+import { people } from '../../api/people';
 import { useAuth } from '../../auth/AuthProvider';
-import { todayNpt, addDays } from '../../lib/format';
+import { todayNpt, addDays, plural } from '../../lib/format';
+import { AUDIENCES, MEDIUMS, noticeMissing, noticeRequest } from '../../lib/notices';
+import { FileUpload } from '../FileUpload';
 import { toast } from '../../lib/toast';
 import { DateField } from '../BsDatePicker';
 
@@ -125,94 +130,179 @@ export function KudosComposer({ opened, onClose, onDone, preset }) {
 }
 
 /** Post an announcement. HR picks any audience; managers post to their own team. */
-export function AnnouncementComposer({ opened, onClose, onDone }) {
+const EMPTY_NOTICE = {
+  title: '',
+  body: '',
+  audienceKind: 'all',
+  audienceIds: [],
+  channels: [],
+  file: null,
+  pinned: false,
+  requiresAck: false,
+  expiresOn: null,
+  popup: false,
+  popupUntil: null,
+};
+
+/** A saved notice in the composer's form (editing a draft from the Notices page). */
+function formOf(n) {
+  if (!n) return EMPTY_NOTICE;
+  return {
+    ...EMPTY_NOTICE,
+    title: n.title,
+    body: n.body,
+    audienceKind: n.audienceKind === 'reports' ? 'all' : n.audienceKind,
+    audienceIds: n.audienceIds ?? [],
+    channels: n.channels ?? [],
+    file: n.fileId ? { id: n.fileId, filename: 'Attached file' } : null,
+    pinned: n.pinned,
+    requiresAck: n.requiresAck,
+    expiresOn: n.expiresOn,
+    popup: n.popup,
+    popupUntil: n.popupUntil,
+  };
+}
+
+/** The choices for each kind of audience (HR): branches, departments, user groups, levels and employees. */
+function useAudienceOptions(opened, isHr) {
+  const [opts, setOpts] = useState({ branch: [], department: [], user_group: [], level: [], employees: [] });
+  useEffect(() => {
+    if (!opened || !isHr) return;
+    const named = (rows, label = (r) => r.name) => rows.map((r) => ({ value: r.id, label: label(r) }));
+    insights
+      .filters()
+      .then((f) => setOpts((o) => ({ ...o, branch: named(f.branches), department: named(f.orgUnits) })))
+      .catch(() => undefined);
+    flows
+      .config()
+      .then((c) => setOpts((o) => ({ ...o, user_group: named(c.groups ?? []) })))
+      .catch(() => undefined);
+    people
+      .listItems('levels')
+      .then((l) => setOpts((o) => ({ ...o, level: named(l.items ?? [], (r) => r.name_en) })))
+      .catch(() => undefined);
+    employeesApi
+      .list({ status: 'active' })
+      .then((rows) => setOpts((o) => ({ ...o, employees: named(rows.employees ?? rows ?? [], (r) => `${r.name_en} (${r.emp_code})`) })))
+      .catch(() => undefined);
+  }, [opened, isHr]);
+  return opts;
+}
+
+/**
+ * Write a notice. HR picks who it is for (everyone, or several branches, departments, user groups, levels or named
+ * employees), the mediums besides in-app, an attachment, and saves it as a draft or publishes it (docs/rigo-parity
+ * EV-12): only publishing tells anyone. A manager's notice goes to their team at once. With `notice` (a draft), the
+ * composer edits it.
+ */
+export function AnnouncementComposer({ opened, onClose, onDone, notice = null }) {
   const { hasRole } = useAuth();
   const isHr = hasRole('hr');
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
-  const [audienceKind, setAudienceKind] = useState(isHr ? 'all' : 'reports');
-  const [audienceId, setAudienceId] = useState(null);
-  const [pinned, setPinned] = useState(false);
-  const [requiresAck, setRequiresAck] = useState(false);
-  const [expiresOn, setExpiresOn] = useState(null);
-  const [popup, setPopup] = useState(false);
-  const [popupUntil, setPopupUntil] = useState(null);
-  const [opts, setOpts] = useState({ branches: [], orgUnits: [] });
-  const [busy, setBusy] = useState(false);
+  const [f, setF] = useState(EMPTY_NOTICE);
+  const [busy, setBusy] = useState(null);
+  const opts = useAudienceOptions(opened, isHr);
+  const set = (patch) => setF((x) => ({ ...x, ...patch }));
   useEffect(() => {
-    if (!opened) return;
-    setTitle('');
-    setBody('');
-    setAudienceKind(isHr ? 'all' : 'reports');
-    setAudienceId(null);
-    setPinned(false);
-    setRequiresAck(false);
-    setExpiresOn(null);
-    setPopup(false);
-    setPopupUntil(null);
-    if (isHr)
-      insights
-        .filters()
-        .then(setOpts)
-        .catch(() => undefined);
-  }, [opened]); // eslint-disable-line react-hooks/exhaustive-deps
-  const needsTarget = audienceKind === 'branch' || audienceKind === 'department';
+    if (opened) setF(formOf(notice));
+  }, [opened, notice]);
+  const missing = noticeMissing(f, isHr);
+  const kindLabel = AUDIENCES.find((a) => a.value === f.audienceKind)?.label ?? '';
+
+  const save = async (status) => {
+    setBusy(status);
+    try {
+      const body = noticeRequest(f, { isHr, status });
+      if (notice) {
+        // The same fields as a new notice, less the state: publishing is its own step.
+        const { status: _s, ...patch } = body;
+        await engage.editAnnouncement(notice.id, patch);
+        if (status === 'published') {
+          const r = await engage.publishAnnouncement(notice.id);
+          toast.ok(`Published. ${plural(r.notified, 'person was', 'people were')} told.`);
+        } else toast.ok('Draft saved.');
+      } else {
+        const r = await engage.postAnnouncement(body);
+        toast.ok(
+          status === 'draft'
+            ? 'Draft saved. Nobody has been told yet.'
+            : `Published. ${plural(r.notified, 'person was', 'people were')} told.`,
+        );
+      }
+      onDone();
+      onClose();
+    } catch (e) {
+      toast.err(e, status === 'draft' ? 'Not saved' : 'Not published');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   return (
-    <Modal opened={opened} onClose={onClose} title="New announcement" centered size="lg">
+    <Modal opened={opened} onClose={onClose} title={notice ? 'Edit notice' : 'New notice'} centered size="lg">
       <Stack>
-        <TextInput label="Title" required maxLength={160} value={title} onChange={(e) => setTitle(e.currentTarget.value)} />
+        <TextInput label="Subject" required maxLength={160} value={f.title} onChange={(e) => set({ title: e.currentTarget.value })} />
         <Textarea
-          label="Message"
+          label="Notice"
+          description="**bold**, *italic*, lines starting with - for a list, and [text](https://…) for a link."
           required
           autosize
           minRows={4}
           maxLength={8000}
-          value={body}
-          onChange={(e) => setBody(e.currentTarget.value)}
+          value={f.body}
+          onChange={(e) => set({ body: e.currentTarget.value })}
         />
         {isHr ? (
           <>
-            <div>
-              <Text size="sm" fw={500} mb={6}>
-                Who is it for?
-              </Text>
-              <SegmentedControl
-                fullWidth
-                value={audienceKind}
-                onChange={(v) => {
-                  setAudienceKind(v);
-                  setAudienceId(null);
-                }}
-                data={[
-                  { value: 'all', label: 'Everyone' },
-                  { value: 'branch', label: 'A branch' },
-                  { value: 'department', label: 'A department' },
-                ]}
-              />
-            </div>
-            {needsTarget ? (
-              <Select
-                label={audienceKind === 'branch' ? 'Branch' : 'Department'}
+            <Select
+              label="Send to"
+              value={f.audienceKind}
+              onChange={(v) => set({ audienceKind: v ?? 'all', audienceIds: [] })}
+              data={AUDIENCES}
+              allowDeselect={false}
+            />
+            {f.audienceKind !== 'all' ? (
+              <MultiSelect
+                label={kindLabel}
+                placeholder={`Choose ${kindLabel.toLowerCase()}`}
                 required
                 searchable
-                value={audienceId}
-                onChange={setAudienceId}
-                data={(audienceKind === 'branch' ? opts.branches : opts.orgUnits).map((o) => ({ value: o.id, label: o.name }))}
+                clearable
+                value={f.audienceIds}
+                onChange={(v) => set({ audienceIds: v })}
+                data={opts[f.audienceKind] ?? []}
+                maxDropdownHeight={260}
               />
             ) : null}
-            <Switch label="Pin to the top of the feed and Home" checked={pinned} onChange={(e) => setPinned(e.currentTarget.checked)} />
+            <Checkbox.Group
+              label="Medium"
+              description="Everyone it reaches sees it in Empora. E-mail and SMS are sent when it is published."
+              value={f.channels}
+              onChange={(v) => set({ channels: v })}
+            >
+              <Group gap="md" mt={6}>
+                {MEDIUMS.map((m) => (
+                  <Checkbox key={m.value} value={m.value} label={m.label} />
+                ))}
+              </Group>
+            </Checkbox.Group>
+            <FileUpload purpose="notice_attachment" value={f.file} onChange={(file) => set({ file })} label="Attach a file" />
+            <Switch
+              label="Pin to the top of the feed and Home"
+              checked={f.pinned}
+              onChange={(e) => set({ pinned: e.currentTarget.checked })}
+            />
             <Switch
               label="Show as a pop-up after sign-in"
               description="Once per person, or until they confirm if you ask for confirmation."
-              checked={popup}
-              onChange={(e) => setPopup(e.currentTarget.checked)}
+              checked={f.popup}
+              onChange={(e) => set({ popup: e.currentTarget.checked })}
             />
-            {popup ? (
+            {f.popup ? (
               <DateField
                 label="Stop the pop-up after (optional)"
                 description="After this day it stays in the feed but no longer pops up."
-                value={popupUntil}
-                onChange={setPopupUntil}
+                value={f.popupUntil}
+                onChange={(v) => set({ popupUntil: v })}
                 minDate={todayNpt()}
                 maxDate={addDays(todayNpt(), 365)}
               />
@@ -226,13 +316,13 @@ export function AnnouncementComposer({ opened, onClose, onDone }) {
         <Switch
           label="Ask people to confirm they have read it"
           description="You can see who has and hasn't confirmed."
-          checked={requiresAck}
-          onChange={(e) => setRequiresAck(e.currentTarget.checked)}
+          checked={f.requiresAck}
+          onChange={(e) => set({ requiresAck: e.currentTarget.checked })}
         />
         <DateField
-          label="Show until (optional)"
-          value={expiresOn}
-          onChange={setExpiresOn}
+          label="Expiry (optional)"
+          value={f.expiresOn}
+          onChange={(v) => set({ expiresOn: v })}
           minDate={todayNpt()}
           maxDate={addDays(todayNpt(), 365)}
         />
@@ -240,33 +330,24 @@ export function AnnouncementComposer({ opened, onClose, onDone }) {
           <Button variant="default" onClick={onClose}>
             Cancel
           </Button>
+          {isHr ? (
+            <Button
+              variant="default"
+              loading={busy === 'draft'}
+              disabled={!!missing || !!busy}
+              title={missing ?? undefined}
+              onClick={() => save('draft')}
+            >
+              Save as draft
+            </Button>
+          ) : null}
           <Button
-            loading={busy}
-            disabled={!title.trim() || !body.trim() || (needsTarget && !audienceId)}
-            onClick={async () => {
-              setBusy(true);
-              try {
-                const r = await engage.postAnnouncement({
-                  title: title.trim(),
-                  body: body.trim(),
-                  audienceKind,
-                  audienceId,
-                  pinned,
-                  requiresAck,
-                  expiresOn,
-                  ...(isHr ? { popup, ...(popup && popupUntil ? { popupUntil } : {}) } : {}),
-                });
-                toast.ok(`Posted. ${r.notified} ${r.notified === 1 ? 'person was' : 'people were'} notified.`);
-                onDone();
-                onClose();
-              } catch (e) {
-                toast.err(e, 'Not posted');
-              } finally {
-                setBusy(false);
-              }
-            }}
+            loading={busy === 'published'}
+            disabled={!!missing || !!busy}
+            title={missing ?? undefined}
+            onClick={() => save('published')}
           >
-            Post
+            {isHr ? 'Publish' : 'Post'}
           </Button>
         </Group>
       </Stack>

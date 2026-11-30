@@ -443,6 +443,13 @@ export const SECTIONS = [
             keywords: ['kudos', 'announcements', 'birthdays', 'news'],
           },
           {
+            path: '/engage/notices',
+            label: 'Notices',
+            description: 'Draft, publish and unpublish notices for everyone or chosen people.',
+            rule: { roles: ['hr'] },
+            keywords: ['notice', 'announcement', 'circular', 'publish'],
+          },
+          {
             path: '/engage/surveys',
             label: 'Surveys & polls',
             description: 'Answer company surveys and polls.',

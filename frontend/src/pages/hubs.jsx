@@ -100,6 +100,7 @@ const InterviewsPage = lazy(() => import('./hiring/InterviewsPage'));
 const RequisitionsPage = lazy(() => import('./hiring/RequisitionsPage'));
 const EngageFeedPage = lazy(() => import('./engage/EngageFeedPage'));
 const SurveysPage = lazy(() => import('./engage/SurveysPage'));
+const NoticesPage = lazy(() => import('./engage/NoticesPage'));
 const AttendanceIssuesPage = lazy(() => import('./attendance-tools/AttendanceIssuesPage'));
 const LatePenaltiesPage = lazy(() => import('./attendance-tools/LatePenaltiesPage'));
 const AttendanceUploadPage = lazy(() => import('./attendance-tools/AttendanceUploadPage'));
@@ -317,6 +318,7 @@ export function EngageHub() {
     <Hub
       pages={[
         { path: '/engage', element: <EngageFeedPage /> },
+        { path: '/engage/notices', element: <NoticesPage /> },
         { path: '/engage/surveys', element: <SurveysPage /> },
         { path: '/engage/suggestions', element: <SuggestionsPage /> },
       ]}

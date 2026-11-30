@@ -7,6 +7,10 @@ export const engage = {
   postAnnouncement: (b) => post('/engage/announcements', b),
   editAnnouncement: (id, b) => patch(`/engage/announcements/${id}`, b),
   deleteAnnouncement: (id) => del(`/engage/announcements/${id}`),
+  // Notices management (EV-12): publish tells the audience; unpublish takes it down; copy makes a draft.
+  publishAnnouncement: (id) => post(`/engage/announcements/${id}/publish`),
+  unpublishAnnouncement: (id) => post(`/engage/announcements/${id}/unpublish`),
+  copyAnnouncement: (id) => post(`/engage/announcements/${id}/copy`),
   ack: (id) => post(`/engage/announcements/${id}/ack`),
   acks: (id) => get(`/engage/announcements/${id}/acks`),
   react: (targetType, targetId, emoji) => post('/engage/reactions', { targetType, targetId, emoji }),

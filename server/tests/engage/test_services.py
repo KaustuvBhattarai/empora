@@ -94,7 +94,7 @@ def test_announcement_rules_end_date_ack_and_delete(world):
     plain = S.post_announcement(w.hr, {'title': 'News', 'body': 'Hello'})['id']
     assert raises(BadRequestError, S.ack_announcement, w.sita, plain).message == 'this announcement does not ask for confirmation'
     assert raises(ForbiddenError, S.delete_announcement, w.sita, plain).message == 'only the author or HR can remove this'
-    assert raises(ValidationError, S.edit_announcement, w.hr, plain, {'audienceKind': 'all'})
+    assert raises(ValidationError, S.edit_announcement, w.hr, plain, {'authorId': 'x'})
     S.edit_announcement(w.hr, plain, {'pinned': True, 'expiresOn': add_days(today(), 3)})
     a = one('SELECT pinned, expires_on, popup FROM announcement WHERE id = %s', [plain])
     assert a['pinned'] is True and a['expires_on'].isoformat() == add_days(today(), 3)

@@ -199,7 +199,9 @@ def _visible_announcements(user: AuthUser, *, every: bool = False):
     qs = Announcement.objects.for_company(company_id_of(user)).filter(deleted_at__isnull=True)
     if every:
         return qs
-    return qs.filter(Q(author_id=user.id) | audience_q(placement_of(user.employee_id), True))
+    # A draft or an unpublished notice reaches nobody but its author (EV-12).
+    return qs.filter(Q(author_id=user.id)
+                     | (audience_q(placement_of(user.employee_id), True, many=True) & Q(status=Announcement.Status.PUBLISHED)))
 
 
 def visible_announcement(user: AuthUser, id_: str) -> Announcement | None:
@@ -290,11 +292,23 @@ def delete_comment(user: AuthUser, id_: str) -> dict:
 # ---------------------------------------------------------------- announcements
 
 def announcements_for(user: AuthUser, *, before: datetime | None = None, limit: int = 20, pinned_only: bool = False,
-                      include_expired: bool = False) -> list[dict]:
+                      include_expired: bool = False, filters: dict | None = None) -> list[dict]:
     company = company_id_of(user)
     qs = _visible_announcements(user, every=include_expired).filter(created_at__lt=before or _before(None))
     if not include_expired:
-        qs = qs.filter(Q(expires_on__isnull=True) | Q(expires_on__gte=_npt_today()))
+        # The feed: published notices only, the author's drafts included in nobody's feed.
+        qs = qs.filter(Q(expires_on__isnull=True) | Q(expires_on__gte=_npt_today()), status=Announcement.Status.PUBLISHED)
+    f = filters or {}
+    if f.get('status'):
+        qs = qs.filter(status=f['status'])
+    if f.get('audience'):
+        qs = qs.filter(audience_kind=f['audience'])
+    if f.get('from'):
+        qs = qs.filter(created_at__date__gte=f['from'])
+    if f.get('to'):
+        qs = qs.filter(created_at__date__lte=f['to'])
+    if f.get('q'):
+        qs = qs.filter(Q(title__icontains=f['q']) | Q(body__icontains=f['q']))
     if pinned_only:
         qs = qs.filter(pinned=True)
     audience_name = Case(
@@ -315,7 +329,8 @@ def announcements_for(user: AuthUser, *, before: datetime | None = None, limit: 
         aid = str(a.id)
         kind = a.audience_kind
         label = ('Everyone' if kind == AudienceKind.ALL else f"{a.author_name}'s team" if kind == AudienceKind.REPORTS
-                 else a.audience_name or '—')
+                 else _audience_label(company, kind, a.audience_ids) if len(a.audience_ids) > 1 or not a.audience_name
+                 else a.audience_name)
         items.append({
             'type': 'announcement', 'id': aid, 'createdAt': a.created_at, 'title': a.title, 'body': a.body,
             'authorName': a.author_name, 'audienceKind': kind, 'audienceId': _s(a.audience_id), 'audienceLabel': label,
@@ -323,15 +338,40 @@ def announcements_for(user: AuthUser, *, before: datetime | None = None, limit: 
             'popup': a.popup, 'popupUntil': iso(a.popup_until),
             'reactions': counts.get(aid, {}), 'mine': mine.get(aid, []), 'comments': comments.get(aid, 0),
             'canEdit': str(a.author_id) == user.id or hr,
+            'status': a.status, 'publishedAt': a.published_at, 'channels': list(a.channels), 'fileId': _s(a.file_id),
+            'audienceIds': [str(x) for x in a.audience_ids],
         })
     return items
+
+
+_AUDIENCE_NOUN = {'branch': ('branch', 'branches'), 'department': ('department', 'departments'),
+                  'user_group': ('user group', 'user groups'), 'level': ('level', 'levels'),
+                  'employees': ('employee', 'employees')}
+
+
+def _audience_label(company: str, kind: str, ids) -> str:
+    """The names of a notice's targets ("Head Office, Biratnagar"), or how many there are when more than three."""
+    from empora.db.models import JobLevel, UserGroup
+    ids = [str(x) for x in ids or ()]
+    one, many = _AUDIENCE_NOUN.get(kind, ('item', 'items'))
+    if not ids:
+        return '—'
+    if len(ids) > 3:
+        return f'{len(ids)} {many}'
+    model, col = {'branch': (Branch, 'name_en'), 'department': (OrgUnit, 'name_en'), 'user_group': (UserGroup, 'name'),
+                  'level': (JobLevel, 'name_en'), 'employees': (Employee, 'name_en')}.get(kind, (None, None))
+    if model is None:
+        return f'{len(ids)} {one if len(ids) == 1 else many}'
+    names = sorted(model.objects.for_company(company).filter(pk__in=ids).values_list(col, flat=True), key=collate_key)
+    return ', '.join(names) or '—'
 
 
 def list_announcements(user: AuthUser, query: dict | None = None) -> list[dict]:
     q = validate(ser.AnnouncementQuery, query or {})
     # HR may list every announcement (including expired ones and other teams') to manage them.
     every = q.get('all') == '1' and is_hr(user)
-    return announcements_for(user, before=_before(q.get('before')), limit=q['limit'], include_expired=every)
+    return announcements_for(user, before=_before(q.get('before')), limit=q['limit'], include_expired=every,
+                             filters=q if every else None)
 
 
 def post_announcement(user: AuthUser, body: dict) -> dict:
@@ -344,29 +384,138 @@ def post_announcement(user: AuthUser, body: dict) -> dict:
         raise ForbiddenError('managers post announcements to their own team')
     if b['audienceKind'] == AudienceKind.REPORTS and not user.employee_id:
         raise BadRequestError('this account has no team')
-    if not audience_target_exists(company, b['audienceKind'], b.get('audienceId')):
-        raise BadRequestError('pick the branch or department this is for')
+    if not hr and (b['status'] == 'draft' or b['channels'] or b.get('fileId')):
+        raise ForbiddenError('only HR saves drafts, chooses mediums or attaches files')
+    ids = _audience_ids(b['audienceKind'], b.get('audienceId'), b['audienceIds'])
+    if not audience_target_exists(company, b['audienceKind'], b.get('audienceId'), ids):
+        raise BadRequestError(_PICK.get(b['audienceKind'], 'pick the branch or department this is for'))
     if b.get('expiresOn') and b['expiresOn'] < npt_today():
         raise BadRequestError('the end date has already passed')
-    audience_id = None if b['audienceKind'] in (AudienceKind.ALL, AudienceKind.REPORTS) else b.get('audienceId')
     popup = b['popup'] and hr
+    publish = b['status'] == Announcement.Status.PUBLISHED
     with transaction.atomic():
         a = Announcement.objects.create(
             company_id=company, author_id=user.id, author_employee_id=user.employee_id, title=b['title'], body=b['body'],
-            audience_kind=b['audienceKind'], audience_id=audience_id, pinned=b['pinned'] and hr,
-            requires_ack=b['requiresAck'], expires_on=b.get('expiresOn'), popup=popup,
-            popup_until=b.get('popupUntil') if popup else None)
+            audience_kind=b['audienceKind'], audience_id=ids[0] if ids else None, audience_ids=ids,
+            pinned=b['pinned'] and hr, requires_ack=b['requiresAck'], expires_on=b.get('expiresOn'), popup=popup,
+            popup_until=b.get('popupUntil') if popup else None, status=b['status'],
+            published_at=Now() if publish else None, channels=sorted(set(b['channels'])))
         aid = str(a.id)
-        notified = 0
-        for m in audience_members(company, b['audienceKind'], audience_id, user.employee_id):
-            if not m['user_id'] or m['user_id'] == user.id:
-                continue
+        if b.get('fileId'):
+            _attach_notice_file(company, user, aid, b['fileId'])
+        audit('create', 'announcement', actor_id=user.id, row_id=aid,
+              after={'title': b['title'], 'audience': b['audienceKind'], 'status': b['status']})
+        # Only publishing tells the audience; a draft is saved quietly.
+        notified = _tell_audience(Announcement.objects.for_company(company).get(pk=aid), user) if publish else 0
+    return {'id': aid, 'notified': notified, 'status': b['status']}
+
+
+# A branch or department keeps the earlier wording; the kinds added for EV-12 name themselves.
+_PICK = {'user_group': 'pick the user groups this is for', 'level': 'pick the levels this is for',
+         'employees': 'pick the employees this is for'}
+
+
+def _audience_ids(kind: str, one, many) -> list[str]:
+    """The targets of a notice: none for everyone and a team; else the ids picked (or the one id, as before)."""
+    if kind in (AudienceKind.ALL, AudienceKind.REPORTS):
+        return []
+    return list(dict.fromkeys(str(x) for x in (many or ([one] if one else []))))
+
+
+def _attach_notice_file(company: str, user: AuthUser, aid: str, file_id: str) -> None:
+    from empora.files.store import attach_file
+    attach_file(company_id=company, file_id=str(file_id), user_id=user.id, purpose='notice_attachment',
+                attached_to=f'announcement:{aid}')
+    Announcement.objects.for_company(company).filter(pk=aid).update(file_id=file_id)
+
+
+def _tell_audience(a: Announcement, actor: AuthUser) -> int:
+    """Tell a notice's audience that it is published: an in-app notification each, and the mediums chosen (queued
+    for the worker: office e-mail, SMS, push). The personal-e-mail medium queues an e-mail to each person's personal
+    address, accounts or not. Called only by an explicit publish (EV-12)."""
+    from empora.db.models import NotificationOutbox
+    company = str(a.company_id)
+    members = audience_members(company, a.audience_kind, _s(a.audience_id), _s(a.author_employee_id), a.audience_ids)
+    extra = tuple(c for c in a.channels if c in ('email', 'sms', 'push'))
+    personal = ({} if 'personal_email' not in a.channels else
+                {str(e): m for e, m in Employee.objects.for_company(company)
+                 .filter(pk__in=[m['employee_id'] for m in members]).exclude(personal_email__isnull=True)
+                 .exclude(personal_email='').values_list('id', 'personal_email')})
+    title = f'Please read: {a.title}' if a.requires_ack else a.title
+    body, payload, n = a.body[:200], {'announcementId': str(a.id)}, 0
+    for m in members:
+        if m['user_id'] == actor.id:
+            continue
+        if m['user_id']:
             _notify(company_id=company, user_id=m['user_id'], employee_id=m['employee_id'], template='engage.announcement',
-                    title=f"Please read: {b['title']}" if b['requiresAck'] else b['title'], body=b['body'][:200],
-                    payload={'announcementId': aid})
-            notified += 1
-        audit('create', 'announcement', actor_id=user.id, row_id=aid, after={'title': b['title'], 'audience': b['audienceKind']})
-    return {'id': aid, 'notified': notified}
+                    title=title, body=body, payload=payload, channels=extra)
+            n += 1
+        if personal.get(m['employee_id']):
+            NotificationOutbox.objects.create(
+                company_id=company, user_id=m['user_id'], employee_id=m['employee_id'], channel='email',
+                template='engage.announcement', title=title, body=body, payload=payload, status='queued',
+                to_email=personal[m['employee_id']])
+    return n
+
+
+def _manageable(user: AuthUser, id_: str) -> Announcement:
+    a = visible_announcement(user, parse_uuid(id_))
+    if not a:
+        raise NotFoundError('announcement not found')
+    if str(a.author_id) != user.id and not is_hr(user):
+        raise ForbiddenError('only the author or HR can manage this notice')
+    return a
+
+
+def publish_announcement(user: AuthUser, id_: str) -> dict:
+    """Publish a draft or an unpublished notice: it reaches its audience, who are told now (EV-12)."""
+    a = _manageable(user, id_)
+    if a.status == Announcement.Status.PUBLISHED:
+        raise ConflictError('this notice is already published')
+    if a.expires_on and str(a.expires_on) < npt_today():
+        raise BadRequestError('the end date has already passed: change it first')
+    with transaction.atomic():
+        Announcement.objects.for_company(a.company_id).filter(pk=a.pk).update(
+            status=Announcement.Status.PUBLISHED, published_at=Now(), updated_at=Now())
+        a.refresh_from_db()
+        audit('publish', 'announcement', actor_id=user.id, row_id=str(a.pk), after={'title': a.title})
+        notified = _tell_audience(a, user)
+    return {'ok': True, 'notified': notified}
+
+
+def unpublish_announcement(user: AuthUser, id_: str) -> dict:
+    """Take a notice down: it leaves the feed and the sign-in pop-ups; nobody is told."""
+    a = _manageable(user, id_)
+    if a.status != Announcement.Status.PUBLISHED:
+        raise ConflictError('this notice is not published')
+    with transaction.atomic():
+        Announcement.objects.for_company(a.company_id).filter(pk=a.pk).update(
+            status=Announcement.Status.UNPUBLISHED, updated_at=Now())
+        audit('unpublish', 'announcement', actor_id=user.id, row_id=str(a.pk), before={'title': a.title})
+    return {'ok': True}
+
+
+def copy_announcement(user: AuthUser, id_: str) -> dict:
+    """A new draft with the same subject, text, audience, mediums and attachment (Rigo's Copy)."""
+    a = _manageable(user, id_)
+    keep_end = a.expires_on if a.expires_on and str(a.expires_on) >= npt_today() else None
+    with transaction.atomic():
+        c = Announcement.objects.create(
+            company_id=a.company_id, author_id=user.id, author_employee_id=user.employee_id, title=a.title, body=a.body,
+            audience_kind=a.audience_kind, audience_id=a.audience_id, audience_ids=a.audience_ids, pinned=a.pinned,
+            requires_ack=a.requires_ack, expires_on=keep_end, popup=a.popup, popup_until=None,
+            status=Announcement.Status.DRAFT, channels=a.channels, file_id=a.file_id)
+        audit('create', 'announcement', actor_id=user.id, row_id=str(c.pk), after={'title': a.title, 'copyOf': str(a.pk)})
+    return {'id': str(c.pk), 'status': 'draft'}
+
+
+def announcement_file(user: AuthUser, id_: str) -> dict:
+    """A notice's attachment, to anyone the notice reaches."""
+    from empora.files.store import read_file
+    a = visible_announcement(user, parse_uuid(id_))
+    if not a or not a.file_id:
+        raise NotFoundError('file not found')
+    return read_file(str(a.company_id), str(a.file_id))
 
 
 def edit_announcement(user: AuthUser, id_: str, body: dict) -> dict:
@@ -382,6 +531,23 @@ def edit_announcement(user: AuthUser, id_: str, body: dict) -> dict:
     for key, column in (('title', 'title'), ('body', 'body'), ('requiresAck', 'requires_ack'), ('expiresOn', 'expires_on')):
         if key in b:
             changes[column] = b[key]
+    # The audience, mediums and attachment (HR's, EV-12). Changing them tells nobody: only publishing does.
+    if any(k in b for k in ('audienceKind', 'audienceIds', 'channels', 'fileId')) and not hr:
+        raise ForbiddenError('only HR changes the audience, mediums or attachment')
+    if 'audienceKind' in b or 'audienceIds' in b:
+        kind = b.get('audienceKind', a.audience_kind)
+        if kind == AudienceKind.REPORTS:
+            raise BadRequestError('a notice for a team is posted by its manager')
+        ids = _audience_ids(kind, None, b.get('audienceIds', a.audience_ids))
+        if not audience_target_exists(str(a.company_id), kind, None, ids):
+            raise BadRequestError(_PICK.get(kind, 'pick the branch or department this is for'))
+        changes.update(audience_kind=kind, audience_ids=ids, audience_id=ids[0] if ids else None)
+    if 'channels' in b:
+        changes['channels'] = sorted(set(b['channels']))
+    if 'fileId' in b and str(b['fileId'] or '') != str(a.file_id or ''):
+        if b['fileId']:
+            _attach_notice_file(str(a.company_id), user, str(a.pk), b['fileId'])
+        changes['file_id'] = b['fileId']
     # Pinning and pop-ups are HR's: a manager's true is stored as false.
     if 'pinned' in b:
         changes['pinned'] = b['pinned'] and hr
@@ -428,7 +594,7 @@ def announcement_acks(user: AuthUser, id_: str) -> dict:
         raise NotFoundError('announcement not found')
     if str(a.author_id) != user.id and not is_hr(user):
         raise ForbiddenError('only the author or HR can see confirmations')
-    members = audience_members(company, a.audience_kind, _s(a.audience_id), _s(a.author_employee_id))
+    members = audience_members(company, a.audience_kind, _s(a.audience_id), _s(a.author_employee_id), a.audience_ids)
     ack_by = {str(u): at for u, at in AnnouncementAck.objects.filter(announcement_id=id_).values_list('user_id', 'acked_at')}
     names = {str(n['id']): n for n in Employee.objects.for_company(company)
              .filter(pk__in=[m['employee_id'] for m in members]).values('id', 'name_en', 'emp_code')}

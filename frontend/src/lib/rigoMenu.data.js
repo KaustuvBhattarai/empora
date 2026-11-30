@@ -310,7 +310,7 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Notices",
-                "to": "/engage?filter=announcement",
+                "to": "/engage/notices",
                 "desc": "Company announcements and notices to employees.",
                 "keywords": [
                   "announcement",
@@ -319,7 +319,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Popup Display",
-                "to": "/engage?filter=announcement",
+                "to": "/engage/notices",
                 "desc": "A message shown to employees when they sign in.",
                 "keywords": [
                   "popup",

@@ -1689,8 +1689,10 @@ def respond_kye(user: AuthUser, id_: str, body: dict) -> dict:
 def _popup_notices(user: AuthUser):
     """Pop-up notices that reach the person where they sit today (engage's audience rules)."""
     from empora.engage.audience import audience_q, placement_of
+    # Published notices only: an unpublished one leaves the pop-ups (EV-12).
     return (Announcement.objects.for_company(company_id_of(user))
-            .filter(audience_q(placement_of(user.employee_id), True), deleted_at__isnull=True, popup=True))
+            .filter(audience_q(placement_of(user.employee_id), True, many=True), deleted_at__isnull=True, popup=True,
+                    status=Announcement.Status.PUBLISHED))
 
 
 def popups(user: AuthUser) -> dict:

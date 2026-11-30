@@ -11,9 +11,13 @@ from django.db.models import BooleanField, DateField, ExpressionWrapper, F, Func
 
 from empora.core.auth import AuthUser, has_role
 from empora.core.clock import npt_today
-from empora.db.models import AppUser, Branch, CompanyMembership, Employee, EmployeeAssignment, OrgUnit
+from empora.db.models import (AppUser, Branch, CompanyMembership, Employee, EmployeeAssignment, JobLevel, OrgUnit,
+                              UserGroup, UserGroupMember)
 
 AUDIENCE_KINDS = ('all', 'branch', 'department', 'reports')
+# Notices also go to user groups, levels or named employees (EV-12), and to several branches or departments at once:
+# the ids are in audience_ids.
+NOTICE_KINDS = (*AUDIENCE_KINDS, 'user_group', 'level', 'employees')
 
 
 @dataclass(frozen=True)
@@ -23,6 +27,10 @@ class Placement:
     unit_ids: list[str] = field(default_factory=list)
     manager_id: str | None = None
     org_unit_id: str | None = None
+    # For notices (EV-12): who they are, their level, and the user groups their account is in.
+    employee_id: str | None = None
+    job_level_id: str | None = None
+    group_ids: list[str] = field(default_factory=list)
 
 
 def _s(v: Any) -> str | None:
@@ -78,18 +86,25 @@ def placement_of(employee_id: str | None) -> Placement:
     if not employee_id:
         return Placement()
     a = (current_assignments().filter(employee_id=employee_id)
-         .values('branch_id', 'org_unit_id', 'manager_id', 'employee__company_id').first())
+         .values('branch_id', 'org_unit_id', 'manager_id', 'employee__company_id', 'employee__job_level_ref_id').first())
     if not a:
-        return Placement()
+        return Placement(employee_id=_s(employee_id))
+    company = a['employee__company_id']
     unit = _s(a['org_unit_id'])
-    units = _ancestors(_unit_tree(a['employee__company_id']), unit) if unit else []
-    return Placement(branch_id=_s(a['branch_id']), unit_ids=units, manager_id=_s(a['manager_id']), org_unit_id=unit)
+    units = _ancestors(_unit_tree(company), unit) if unit else []
+    user = accounts_of([employee_id]).get(str(employee_id))
+    groups = ([str(g) for g in UserGroupMember.objects.for_company(company).filter(user_id=user)
+               .values_list('group_id', flat=True)] if user else [])
+    return Placement(branch_id=_s(a['branch_id']), unit_ids=units, manager_id=_s(a['manager_id']), org_unit_id=unit,
+                     employee_id=_s(employee_id), job_level_id=_s(a['employee__job_level_ref_id']), group_ids=groups)
 
 
-def audience_q(p: Placement, with_reports: bool, prefix: str = '') -> Q:
+def audience_q(p: Placement, with_reports: bool, prefix: str = '', many: bool = False) -> Q:
     """
     True when the item (with audience_kind / audience_id, and author_employee_id when `with_reports`) targets the
     person at placement `p`. `prefix` is the lookup path to the item ('' for the model itself, 'announcement__', ...).
+    `many`: the item also has audience_ids (notices, EV-12): several branches or departments, user groups, levels or
+    employees.
     """
     kind, aud = f'{prefix}audience_kind', f'{prefix}audience_id'
     q = Q(**{kind: 'all'})
@@ -99,6 +114,15 @@ def audience_q(p: Placement, with_reports: bool, prefix: str = '') -> Q:
         q |= Q(**{kind: 'department', f'{aud}__in': list(p.unit_ids)})
     if with_reports and p.manager_id:
         q |= Q(**{kind: 'reports', f'{prefix}author_employee_id': p.manager_id})
+    if many:
+        ids = f'{prefix}audience_ids'
+        for k, value, lookup in (('branch', [p.branch_id] if p.branch_id else [], 'overlap'),
+                                 ('department', list(p.unit_ids), 'overlap'),
+                                 ('level', [p.job_level_id] if p.job_level_id else [], 'overlap'),
+                                 ('employees', [p.employee_id] if p.employee_id else [], 'overlap'),
+                                 ('user_group', list(p.group_ids), 'overlap')):
+            if value:
+                q |= Q(**{kind: k, f'{ids}__{lookup}': value})
     return q
 
 
@@ -116,35 +140,51 @@ def accounts_of(employee_ids) -> dict[str, str]:
     return out
 
 
-def audience_members(company_id: str, kind: str, audience_id: str | None, author_employee_id: str | None) -> list[dict]:
+def audience_members(company_id: str, kind: str, audience_id: str | None, author_employee_id: str | None,
+                     audience_ids=None) -> list[dict]:
     """Active employees (with their active user account, if any) an audience reaches:
-    [{'employee_id', 'user_id', 'org_unit_id', 'branch_id'}] with str ids."""
-    if kind not in AUDIENCE_KINDS or (kind == 'reports' and not author_employee_id):
+    [{'employee_id', 'user_id', 'org_unit_id', 'branch_id'}] with str ids. `audience_ids` (notices): several branches
+    or departments, or the user groups, levels or employees of those kinds."""
+    ids = [str(x) for x in (audience_ids or ())] or ([str(audience_id)] if audience_id else [])
+    if kind not in NOTICE_KINDS or (kind == 'reports' and not author_employee_id):
         return []
     cur = current_assignments().filter(employee_id=OuterRef('pk'))
     qs = (Employee.objects.for_company(company_id).filter(status=Employee.Status.ACTIVE)
           .annotate(cur_branch=Subquery(cur.values('branch_id')[:1]), cur_unit=Subquery(cur.values('org_unit_id')[:1]),
                     cur_manager=Subquery(cur.values('manager_id')[:1])))
     if kind == 'branch':
-        qs = qs.filter(cur_branch=audience_id) if audience_id else qs.filter(cur_branch__isnull=True)
+        qs = qs.filter(cur_branch__in=ids) if ids else qs.filter(cur_branch__isnull=True)
     elif kind == 'department':
-        qs = qs.filter(cur_unit__in=_descendants(_unit_tree(company_id), _s(audience_id)))
+        tree = _unit_tree(company_id)
+        qs = qs.filter(cur_unit__in=set().union(*(_descendants(tree, u) for u in ids)) if ids else [])
     elif kind == 'reports':
         qs = qs.filter(cur_manager=author_employee_id)
+    elif kind == 'level':
+        qs = qs.filter(job_level_ref_id__in=ids)
+    elif kind == 'employees':
+        qs = qs.filter(pk__in=ids)
+    elif kind == 'user_group':
+        users = UserGroupMember.objects.for_company(company_id).filter(group_id__in=ids).values('user_id')
+        qs = qs.filter(Q(pk__in=AppUser.objects.for_company(company_id).filter(pk__in=users).values('employee_id'))
+                       | Q(pk__in=CompanyMembership.objects.for_company(company_id)
+                           .filter(user_id__in=users, status=CompanyMembership.Status.ACTIVE).values('employee_id')))
     found = [(str(r['id']), _s(r['cur_unit']), _s(r['cur_branch']))
              for r in qs.order_by('id').values('id', 'cur_unit', 'cur_branch')]
     users = accounts_of(e for e, _, _ in found)
     return [{'employee_id': e, 'user_id': users.get(e), 'org_unit_id': u, 'branch_id': b} for e, u, b in found]
 
 
-def audience_target_exists(company_id: str, kind: str, id_: str | None) -> bool:
-    """The audience target (branch or org unit) must belong to the company."""
+def audience_target_exists(company_id: str, kind: str, id_: str | None, ids=None) -> bool:
+    """The audience targets (branches, org units, user groups, levels or employees) must all belong to the company."""
     if kind in ('all', 'reports'):
         return True
-    if not id_:
+    wanted = {str(x) for x in (ids or ())} or ({str(id_)} if id_ else set())
+    if not wanted:
         return False
-    model = Branch if kind == 'branch' else OrgUnit
-    return model.objects.for_company(company_id).filter(pk=id_).exists()
+    model = {'branch': Branch, 'department': OrgUnit, 'user_group': UserGroup, 'level': JobLevel, 'employees': Employee}.get(kind)
+    if model is None:
+        return False
+    return model.objects.for_company(company_id).filter(pk__in=wanted).count() == len(wanted)
 
 
 def is_hr(user: AuthUser) -> bool:
