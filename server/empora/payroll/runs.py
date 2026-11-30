@@ -1565,6 +1565,8 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
         # locked and this run's tax did not count it (PP-2).
         pay_events.assert_unchanged(company_id, run)
         period_order.assert_no_later_lock(company_id, run)
+        # Months close in order, as in Rigo: an earlier month's regular run still open stops this one (PP-2).
+        period_order.assert_earlier_closed(company_id, run)
         # Conditional: two people locking (or one locking while another reopens) cannot both act (SEC-A-22).
         if not runs(company_id).filter(pk=run_id, status=RunStatus.APPROVED).update(status=RunStatus.LOCKED, locked_at=Now()):
             raise ConflictError('the run changed meanwhile; reload it')

@@ -7,6 +7,7 @@ and two runs of one month never miss each other's tax.
   a later month's regular run is already locked (year-to-date tax counts locked payslips only, so running out of order
   gives wrong TDS; a correction after the lock is a supplementary or arrears run). The company's first regular run may
   be for any month: opening balances cover the months before it.
+- A regular run is locked (closed) only after every earlier month's regular run is closed or cancelled.
 - Pre-flight warns when another run of the same month is calculated but not locked; lock refuses when another run of
   the month that shares someone with this one was locked after this one was calculated.
 - Run states in Rigo's words: Open (with "N / M saved"), Submitted, Approved, Closed; publishing the payslips is a
@@ -90,6 +91,23 @@ def open_runs_warning(company_id: str, run: dict) -> dict | None:
     return {'code': 'other_run_open', 'count': len(others), 'employees': [RUN_TYPE_LABEL.get(t, t) for t in others],
             'message': 'Another run of this month is calculated but not locked. Tax in each run counts only locked payslips, '
                        'so lock one first and calculate the other again before locking it'}
+
+
+def assert_earlier_closed(company_id: str, run: dict) -> None:
+    """Lock: a regular run is closed only after every earlier month's regular run is closed or cancelled, as Rigo closes
+    months in order (409 earlier_period_open). Year-to-date tax counts locked payslips only, so a later month closed
+    first would have taxed without the earlier month."""
+    if run.get('run_type') != RunType.REGULAR:
+        return
+    y, m = (PayrollRun.objects.for_company(company_id).filter(pk=run['id'])
+            .values_list('period__bs_year', 'period__bs_month').get())
+    open_before = (_regular(company_id).filter(tuple_before('period__', y, m), locked_at__isnull=True)
+                   .order_by('period__bs_year', 'period__bs_month').values('id', 'period__bs_year', 'period__bs_month').first())
+    if open_before:
+        ey, em = open_before['period__bs_year'], open_before['period__bs_month']
+        raise ConflictError(f'{month_label(ey, em)} is still open: close (lock) or cancel its regular run before closing '
+                            f'{month_label(y, m)}',
+                            {'code': 'earlier_period_open', 'bsYear': ey, 'bsMonth': em, 'runId': str(open_before['id'])})
 
 
 def assert_no_later_lock(company_id: str, run: dict) -> None:

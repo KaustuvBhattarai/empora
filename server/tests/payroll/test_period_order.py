@@ -103,3 +103,24 @@ def test_two_runs_of_one_month_never_miss_each_others_tax(demo, hr):
     assert refused.status == 409 and refused.body['details']['code'] == 'recalculate_after_other_lock'
     assert post(hr, f'/runs/{extra}/reopen', {'reason': 'recalculate after the regular run'}).status == 200
     assert _calculate_and_lock(hr, extra).status == 200
+
+
+def test_a_month_closes_only_after_the_months_before_it(demo, hr):
+    from empora.core.errors import ConflictError
+    from empora.payroll import period_order
+    from empora.payroll.runs import get_run
+    cid = demo['company_id']
+    # Kartik's run was started first (any month may be the first); Ashwin's, earlier, is allowed while Kartik is open.
+    kartik = post(hr, '/runs', {'periodId': _period(hr, 2083, 7)}).body['id']
+    ashwin = post(hr, '/runs', {'periodId': _period(hr, 2083, 6)})
+    assert ashwin.status == 201, ashwin
+    # Closing Kartik while Ashwin is open is refused, naming Ashwin, as Rigo closes months in order.
+    with pytest.raises(ConflictError) as refused:
+        period_order.assert_earlier_closed(cid, get_run(cid, kartik))
+    assert refused.value.details['code'] == 'earlier_period_open' and 'Ashwin' in str(refused.value)
+    # Other run types are not held by the order.
+    off = post(hr, '/runs', {'periodId': _period(hr, 2083, 8), 'runType': 'off_cycle'}).body['id']
+    period_order.assert_earlier_closed(cid, get_run(cid, off))
+    # Once Ashwin is closed, Kartik may close.
+    _close(ashwin.body['id'])
+    period_order.assert_earlier_closed(cid, get_run(cid, kartik))
