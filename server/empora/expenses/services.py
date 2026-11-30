@@ -24,6 +24,7 @@ from django.db.models import Case, Count, F, IntegerField, Max, Min, OuterRef, Q
 from django.db.models.functions import Coalesce, Now
 
 from engines.bs_calendar import ad_to_bs, bs_month_bounds
+from empora.attendance.service import date_range, enqueue_recompute
 from empora.core.audit import audit
 from empora.core.auth import AuthUser, assert_not_self, company_id_of, has_role, is_manager_of
 from empora.core.bsdate import bs_label, bs_range
@@ -324,6 +325,11 @@ def apply_claim_decision(claim_id: str, state: str, ctx: DecisionContext) -> Non
           f'"{c.title}" was approved for {rs(total)}. It will be paid with your next salary.', {'claimId': claim_id})
 
 
+def _recompute_trip(t: TravelRequest, reason: str) -> None:
+    """Queue the trip's days for recalculation (approved travel counts as attendance, AT-1)."""
+    enqueue_recompute([(t.employee_id, d) for d in date_range(t.from_date, t.to_date)], reason)
+
+
 def apply_travel_decision(travel_id: str, state: str, ctx: DecisionContext) -> None:
     travel_id = str(travel_id)
     t = TravelRequest.objects.select_for_update().filter(pk=travel_id).first()
@@ -344,6 +350,8 @@ def apply_travel_decision(travel_id: str, state: str, ctx: DecisionContext) -> N
                  advance_method=TravelRequest.AdvanceMethod.PAYROLL if advance > 0 else None)
     create_payout(company_id=t.company_id, employee_id=t.employee_id, source_type=Source.TRAVEL_ADVANCE, source_id=travel_id,
                   code=Code.TRAVEL_ADV, amount=advance, note=f'Travel advance: {t.destination}')
+    # The trip's days count as attendance from now on (AT-1): recalculate them like an approved leave.
+    _recompute_trip(t, 'travel_approved')
     with_adv = f' with an advance of {rs(advance)}' if advance > 0 else ''
     _tell(t.company_id, t.employee_id, 'travel_request.approved', 'Travel request approved',
           f'Your trip to {t.destination} ({when}) was approved{with_adv}.', {'travelId': travel_id})
@@ -992,6 +1000,9 @@ def cancel_trip(user: AuthUser, id: str) -> dict:
             raise ConflictError('The advance is already in a pay run being prepared; submit a settlement instead.')
         advance.update(status=Payout.CANCELLED)
         TravelRequest.objects.filter(pk=id).update(status=Trip.CANCELLED, advance_status=Advance.NONE)
+        if t.status == Trip.APPROVED:
+            # Its days are measured again without the trip; days payroll has locked stay as they are (AT-1).
+            _recompute_trip(t, 'travel_cancelled')
         cancel_workflow('travel_request', id)
         audit('cancel', 'travel_request', actor_id=user.id, row_id=id)
     return {'id': id, 'status': Trip.CANCELLED}

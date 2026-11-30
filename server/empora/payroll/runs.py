@@ -1564,7 +1564,7 @@ def publish_run(company_id: str, run_id: str, actor_id: str) -> int:
 
 # ---------------------------------------------------------------- bonus pool (plan §11.6)
 
-WORKED = (Day.PRESENT, Day.HALF_DAY, Day.HALF_DAY_LEAVE, Day.WFH, Day.ON_LEAVE)
+WORKED = (Day.PRESENT, Day.HALF_DAY, Day.HALF_DAY_LEAVE, Day.WFH, Day.ON_LEAVE, Day.TRAVEL)
 NOT_SCHEDULED = (Day.WEEKLY_OFF, Day.HOLIDAY, Day.OFF_SHIFT, Day.UNSCHEDULED)
 
 

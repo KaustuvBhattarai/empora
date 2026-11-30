@@ -9,9 +9,10 @@ import { liveStatus, StatusBadge } from '../../components/StatusBadge';
 import { fmtDateLong, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
 import { pollAllowed } from '../../lib/session';
 import { useQuery } from '../../lib/useQuery';
+import { onTravel } from '../../lib/travel';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 
-const notYetIn = (r) => !r.first_in && r.status !== 'Holiday' && r.status !== 'WeeklyOff' && r.status !== 'OnLeave';
+const notYetIn = (r) => !r.first_in && r.status !== 'Holiday' && r.status !== 'WeeklyOff' && r.status !== 'OnLeave' && !onTravel(r);
 const onLeave = (r) => r.status === 'OnLeave' || r.status === 'HalfDayLeave';
 /** One rule per filter, used for both the count on the strip and the rows shown, so the two always agree. */
 const MATCH = {
@@ -20,12 +21,13 @@ const MATCH = {
   absent: (r) => r.status === 'Absent',
   notyet: notYetIn,
   leave: onLeave,
+  travel: onTravel,
   remote: (r) => !!r.remote,
 };
 const REFRESH_MS = 60_000;
 
 /**
- * Who is in on a day. URL filters (links from dashboards and insights): `filter` = all|in|late|absent|notyet|leave|remote
+ * Who is in on a day. URL filters (links from dashboards and insights): `filter` = all|in|late|absent|notyet|leave|travel|remote
  * and `date` (YYYY-MM-DD, default today). Today's view refreshes every minute while the tab is visible.
  */
 export default function TeamTodayPage() {
@@ -87,6 +89,7 @@ export default function TeamTodayPage() {
           }),
           stat('remote', 'From home', { help: 'Clocked in from home or another approved remote place.' }),
           stat('leave', 'On leave', { help: 'On full-day or half-day leave.' }),
+          stat('travel', 'On travel', { help: 'On an approved trip. Travel days count as attendance.' }),
         ]}
       />
       <Group justify="space-between" wrap="wrap" gap="sm">
@@ -101,6 +104,7 @@ export default function TeamTodayPage() {
             { value: 'notyet', label: isToday ? 'Not yet in' : 'No punch' },
             { value: 'remote', label: 'From home' },
             { value: 'leave', label: 'On leave' },
+            { value: 'travel', label: 'On travel' },
           ]}
         />
         <Text size="sm" c="dimmed">

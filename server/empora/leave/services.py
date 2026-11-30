@@ -456,7 +456,8 @@ def create_request(user: AuthUser, body: dict) -> dict:
     if not b.get('halfDay') and not hourly and not b.get('override'):
         worked = list(latest_days().filter(employee_id=employee_id, local_date__in=[day(d) for d in calc['workingDays']],
                                            local_date__lt=_npt_today(),
-                                           status__in=(AttendanceDay.Status.PRESENT, AttendanceDay.Status.WFH))
+                                           status__in=(AttendanceDay.Status.PRESENT, AttendanceDay.Status.WFH,
+                                                       AttendanceDay.Status.TRAVEL))
                       .order_by('local_date').values_list('local_date', flat=True))
         if worked:
             who = 'You were' if employee_id == user.employee_id else 'The employee was'

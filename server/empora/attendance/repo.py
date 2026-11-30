@@ -18,7 +18,7 @@ from engines.attendance import DAY_MIN, MIN_MS, Punch, Shift, ShortLeaveWindow, 
 from empora.core.settings_store import get_setting
 from empora.db.models import (
     AttendanceDay, BsCalendar, Employee, EmployeeAssignment, LeaveRequest, OtRequest, PunchEvent, RegularisationRequest,
-    Roster, Shift as ShiftRow, ShiftAssignment, ShiftVersion,
+    Roster, Shift as ShiftRow, ShiftAssignment, ShiftVersion, TravelRequest,
 )
 from empora.shifts.holiday_rules import holiday_map, is_holiday_for
 
@@ -265,6 +265,17 @@ def approved_wfh(employee_id: str, local_date: str) -> bool:
                               status=Reg.Status.APPROVED).exists()
 
 
+# A trip counts from its approval until it is cancelled: approved, settling and settled (as Who's out has it).
+TRIP_ON = (TravelRequest.Status.APPROVED, TravelRequest.Status.SETTLING, TravelRequest.Status.SETTLED)
+
+
+def approved_travel(employee_id: str, local_date: str) -> str | None:
+    """The id of the approved trip covering the day (AT-1), or None. Tenancy: the employee's own trips."""
+    t = (TravelRequest.objects.filter(employee_id=employee_id, status__in=TRIP_ON, from_date__lte=local_date,
+                                      to_date__gte=local_date).order_by('from_date', 'id').values_list('id', flat=True).first())
+    return str(t) if t else None
+
+
 def approved_ot_minutes(employee_id: str, local_date: str) -> int | None:
     r = (OtRequest.objects.filter(employee_id=employee_id, local_date=local_date, status=OtRequest.Status.APPROVED)
          .order_by('-decided_at').values('approved_min').first())
@@ -316,6 +327,8 @@ class DayInputs:
     rest_day: bool = False
     # On a half-day leave day: where the leave splits the shift (DayContext.half_day_cutoff); None on other days.
     half_day_cutoff: str | None = None
+    # On a day of an approved trip with a shift to measure: the trip's id (DayContext.on_travel); None on other days.
+    on_travel: str | None = None
 
 
 def _in_range(rng, d: str) -> bool:
@@ -351,6 +364,8 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
     leave = list(LeaveRequest.objects.filter(**mine, status=LeaveRequest.Status.APPROVED, to_date__gte=lo, from_date__lte=hi)
                  .order_by(F('decided_at').desc(nulls_last=True))
                  .values('employee_id', 'from_date', 'to_date', 'half_day', 'from_time', 'to_time'))
+    trips = list(TravelRequest.objects.filter(**mine, status__in=TRIP_ON, to_date__gte=lo, from_date__lte=hi)
+                 .order_by('from_date', 'id').values('id', 'employee_id', 'from_date', 'to_date'))
     ot = list(OtRequest.objects.filter(**mine, status=OtRequest.Status.APPROVED, local_date__range=(lo, hi))
               .order_by(F('decided_at').desc(nulls_last=True)).values('employee_id', 'local_date', 'approved_min'))
     stored = list(latest_days().filter(**mine, local_date__range=(week_start(lo), add_days(hi, 6)))
@@ -425,6 +440,8 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
             lo_ms = local_midnight_ms(d) - DAY_MIN * MIN_MS
             hi_ms = local_midnight_ms(d) + 3 * DAY_MIN * MIN_MS
             shift, cutoff = shift_on(str(shift_id), d) if shift_id else (None, None)
+            trip = next((str(t['id']) for t in trips if str(t['employee_id']) == eid
+                         and iso(t['from_date']) <= d <= iso(t['to_date'])), None) if shift else None
             out[k] = DayInputs(
                 shift=shift,
                 punches=[p for p in allp if lo_ms <= p.at < hi_ms],
@@ -433,5 +450,6 @@ def load_range_inputs(company_id: str, employees: list[dict], dates: list[str]) 
                 ot_minutes_this_week=week, stored=stored_by.get(k), short_leave=short,
                 weekly_off=is_weekly_off(d, e.get('weekly_off_days'), cell), rest_day=cell is None and not shift_id,
                 half_day_cutoff=(cutoff_or_middle(cutoff, shift)
-                                 if shift and cover in ('first_half', 'second_half') else None))
+                                 if shift and cover in ('first_half', 'second_half') else None),
+                on_travel=trip)
     return out

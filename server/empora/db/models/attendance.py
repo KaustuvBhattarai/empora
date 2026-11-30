@@ -25,6 +25,8 @@ class AttendanceDay(models.Model):
         # Employed, and nothing schedules the working day (no shift assignment, roster row or approved shift change).
         # Payroll pays it only as the company decided (payroll.policy.unscheduledDays; SEC-C-05).
         UNSCHEDULED = 'Unscheduled', 'Unscheduled'
+        # A working day on an approved trip (AT-1; RigoHR "Travel"). Paid.
+        TRAVEL = 'Travel', 'Travel'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='attendance_days')
