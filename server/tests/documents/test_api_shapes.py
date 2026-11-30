@@ -145,7 +145,8 @@ def test_category_and_template_shapes(a):
     assert tpls
     for t in tpls:
         assert set(t) == {'id', 'code', 'name', 'subject', 'body', 'requestable', 'visible_to_employee', 'is_builtin',
-                          'active', 'updated_at'}
+                          'active', 'updated_at', 'body_format', 'page_size', 'orientation', 'margins', 'career_kind',
+                          'inputs'}    # the template editor's page, event and inputs (EV-18)
         assert TS.match(t['updated_at']) and isinstance(t['is_builtin'], bool)
     # The template editor's save bodies (create, then update with active).
     body = {'name': 'Welcome', 'subject': 'Welcome {{employee.first_name}}', 'body': 'Hello\n\n{{company.name}}',
@@ -163,7 +164,8 @@ def test_category_and_template_shapes(a):
 def test_placeholders_settings_and_preview_shapes(a):
     ph = a.hr.get('/documents/placeholders').json()['placeholders']
     assert all(set(p) == {'key', 'label'} for p in ph)
-    assert len(ph) == 28 and ph[0] == {'key': 'employee.name', 'label': 'Employee full name'}
+    # The original 28 and RigoHR's further placeholders (EV-18).
+    assert len(ph) == 83 and ph[0] == {'key': 'employee.name', 'label': 'Employee full name'}
     assert a.sita.get('/documents/placeholders').json() == {'error': 'requires role hr'}
     s = a.hr.get('/documents/letter-settings').json()['settings']
     assert set(s) == {'signatoryName', 'signatoryTitle', 'refPrefix'} and isinstance(s['refPrefix'], str)

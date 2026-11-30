@@ -27,7 +27,7 @@ from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, N
 from empora.core.settings_store import put_setting
 from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (
-    Branch, CompanyPolicy, DocumentCategory, DocumentExpiryAlert, Employee, EmployeeAssignment, EmployeeDocument,
+    Branch, CareerEvent, CompanyPolicy, DocumentCategory, DocumentExpiryAlert, Employee, EmployeeAssignment, EmployeeDocument,
     IssuedLetter, LetterRequest, LetterTemplate, OrgUnit, PolicyAck, PolicyNudge,
 )
 from empora.files.store import attach_file, delete_file, read_file
@@ -35,13 +35,15 @@ from empora.notifications.service import notify, notify_role, user_id_for_employ
 from empora.workflow.service import DecisionContext, act, cancel_workflow, register_handler, start_workflow
 
 from .filters import OPEN_REQUEST, LetterFilter, LetterRequestFilter
-from .letters import (PLACEHOLDERS, SETTINGS_KEY, company_head, employee_letter_values, esc, letter_settings,
-                      next_ref_no, npt_today, render_body, render_letter_html, render_subject, seed_document_defaults,
-                      subject_text, unknown_placeholders)
+from .letters import (CUSTOM_KEY, CUSTOM_PREFIX, DEFAULT_MARGINS, EXTRA_LETTER_SETTINGS, GROUP_OF, GROUPS, INPUT_PREFIX,
+                      PLACEHOLDERS, SETTINGS_KEY, company_head, custom_placeholders, employee_letter_values, esc,
+                      event_letter_values, extra_letter_values, input_values, latest_event_id, letter_settings, next_ref_no,
+                      npt_today, render_body, render_html_body, render_letter_html, render_subject, seed_document_defaults,
+                      subject_text, template_text, unknown_placeholders)
 from .serializers import (
     PolicyArchivedQuery, DocumentCategoryIn, DocumentCategoryPatchIn, DocumentIn, DocumentPatchIn, DocumentHistoryQuery, LetterIssueIn, LetterRequestIn,
     LettersQuery, LetterSettingsIn, CompanyPolicyIn, CompanyPolicyPatchIn, LetterPreviewIn, DocumentQueueQuery, RequestsQuery, LetterTemplateIn,
-    LetterTemplatePatchIn, DocumentVerifyIn, LetterVoidIn,
+    LetterTemplatePatchIn, DocumentVerifyIn, LetterVoidIn, CustomPlaceholdersIn,
 )
 
 DocStatus = EmployeeDocument.Status
@@ -597,12 +599,48 @@ def delete_document(user: AuthUser, doc_id: str) -> dict:
 # ---------------------------------------------------------------- letter settings and templates
 
 TEMPLATE_FIELDS = ('id', 'code', 'name', 'subject', 'body', 'requestable', 'visible_to_employee', 'is_builtin', 'active',
-                   'updated_at')
+                   'updated_at', 'body_format', 'page_size', 'orientation', 'margins', 'career_kind', 'inputs')
+# What a letter is built from (build_letter's `tpl`).
+BUILD_FIELDS = ('subject', 'body', 'body_format', 'page_size', 'orientation', 'margins', 'inputs', 'career_kind')
 
 
-def placeholders(user: AuthUser) -> list[dict]:
+def placeholders(user: AuthUser) -> dict:
+    """GET /documents/placeholders: every placeholder ({key, label}), the same in groups (RigoHR's placeholder panel)
+    with the company's custom placeholders as the last group, and those with their values."""
     _require_hr(user)
-    return PLACEHOLDERS
+    custom = custom_placeholders(company_id_of(user))
+    extra = [{'key': f"{CUSTOM_PREFIX}{c['key']}", 'label': c['label']} for c in custom]
+    groups = [{'group': g, 'label': label, 'placeholders': [p for p in PLACEHOLDERS if GROUP_OF[p['key']] == g]}
+              for g, label in GROUPS]
+    if extra:
+        groups.append({'group': 'custom', 'label': 'Custom placeholders', 'placeholders': extra})
+    return {'placeholders': [*PLACEHOLDERS, *extra], 'groups': groups, 'custom': custom}
+
+
+def get_custom_placeholders(user: AuthUser) -> dict:
+    _require_hr(user)
+    return {'items': custom_placeholders(company_id_of(user))}
+
+
+def save_custom_placeholders(user: AuthUser, body: dict) -> dict:
+    """PUT /documents/custom-placeholders {items: [{key, label, value}]}: the company's fixed letter values. A key a
+    template still uses cannot be removed."""
+    _require_hr(user)
+    company_id = company_id_of(user)
+    b = _body(CustomPlaceholdersIn, body)
+    before = custom_placeholders(company_id)
+    gone = {c['key'] for c in before} - {c['key'] for c in b['items']}
+    if gone:
+        used = []
+        for t in _templates(company_id).values('name', 'subject', 'body', 'body_format'):
+            text = t['subject'] + '\n' + template_text(t['body'], t['body_format'])
+            used += [f"{CUSTOM_PREFIX}{k} ({t['name']})" for k in gone if f'{CUSTOM_PREFIX}{k}' in text]
+        if used:
+            raise ConflictError(f"still used in a template: {', '.join(used)}")
+    with transaction.atomic():
+        put_setting(company_id, CUSTOM_KEY, b, updated_by=user.id)
+        audit('update', 'company_setting', actor_id=user.id, row_id=CUSTOM_KEY, before={'items': before}, after=b)
+    return {'items': custom_placeholders(company_id)}
 
 
 def get_letter_settings(user: AuthUser) -> dict:
@@ -645,27 +683,62 @@ def get_template(user: AuthUser, template_id: str) -> dict:
     return plain(t)
 
 
-def _check_placeholders(subject: str, body: str) -> None:
-    bad = unknown_placeholders(subject, body)
+def _extra_keys(company_id: str, inputs: list[dict] | None) -> set[str]:
+    """The placeholders a template may use besides the fixed list: its own inputs and the company's custom ones."""
+    return ({f"{INPUT_PREFIX}{i['key']}" for i in inputs or []}
+            | {f"{CUSTOM_PREFIX}{c['key']}" for c in custom_placeholders(company_id)})
+
+
+def _check_placeholders(subject: str, body: str, body_format: str = 'text', extra: set[str] | None = None) -> None:
+    bad = unknown_placeholders(subject, template_text(body, body_format), extra=extra or set())
     if bad:
         raise BadRequestError(f"Unknown placeholder{'' if len(bad) == 1 else 's'}: {', '.join(bad)}", {'unknown': bad})
+
+
+def _clean_body(body: str, body_format: str) -> str:
+    """A formatted body kept to the allowed markup (documents/html_clean.py); a plain one as it is."""
+    if body_format != 'html':
+        return body
+    from .html_clean import clean_html, text_of
+    out = clean_html(body)
+    if not text_of(out).strip():
+        raise BadRequestError('the letter text is empty')
+    return out
+
+
+def _check_kind_free(company_id: str, kind: str | None, template_id=None) -> None:
+    """One active template per event (RigoHR's Event Letters)."""
+    if not kind:
+        return
+    other = _templates(company_id).filter(career_kind=kind, active=True).exclude(pk=template_id).values('name').first()
+    if other:
+        from empora.people.career import CAREER_LABEL
+        raise ConflictError(f'"{other["name"]}" is already the letter for {CAREER_LABEL.get(kind, kind).lower()}; '
+                            'choose no event there first')
 
 
 def create_template(user: AuthUser, body: dict) -> dict:
     _require_hr(user)
     company_id = company_id_of(user)
     b = _body(LetterTemplateIn, body)
-    _check_placeholders(b['subject'], b['body'])
+    text = _clean_body(b['body'], b['bodyFormat'])
+    inputs = b.get('inputs') or []
+    _check_placeholders(b['subject'], text, b['bodyFormat'], _extra_keys(company_id, inputs))
+    _check_kind_free(company_id, b.get('careerKind'))
     with transaction.atomic():
         t = LetterTemplate.objects.create(
-            company_id=company_id, code=b['code'], name=b['name'], subject=b['subject'], body=b['body'],
-            requestable=b['requestable'], visible_to_employee=b['visibleToEmployee'], updated_by_id=user.id)
-        audit('create', 'letter_template', actor_id=user.id, row_id=t.id, after={'code': b['code'], 'name': b['name']})
+            company_id=company_id, code=b['code'], name=b['name'], subject=b['subject'], body=text,
+            requestable=b['requestable'], visible_to_employee=b['visibleToEmployee'], updated_by_id=user.id,
+            body_format=b['bodyFormat'], page_size=b['pageSize'], orientation=b['orientation'],
+            margins=b.get('margins') or DEFAULT_MARGINS, career_kind=b.get('careerKind'), inputs=inputs)
+        audit('create', 'letter_template', actor_id=user.id, row_id=t.id,
+              after={'code': b['code'], 'name': b['name'], 'bodyFormat': b['bodyFormat'], 'careerKind': b.get('careerKind')})
     return {'id': str(t.id)}
 
 
-_TEMPLATE_COLUMNS = {'name': 'name', 'subject': 'subject', 'body': 'body', 'requestable': 'requestable',
-                     'visibleToEmployee': 'visible_to_employee', 'active': 'active'}
+_TEMPLATE_COLUMNS = {'name': 'name', 'subject': 'subject', 'requestable': 'requestable',
+                     'visibleToEmployee': 'visible_to_employee', 'active': 'active', 'pageSize': 'page_size',
+                     'orientation': 'orientation', 'margins': 'margins', 'inputs': 'inputs'}
 
 
 def update_template(user: AuthUser, template_id: str, body: dict) -> dict:
@@ -673,12 +746,22 @@ def update_template(user: AuthUser, template_id: str, body: dict) -> dict:
     company_id = company_id_of(user)
     tid = parse_uuid(template_id)
     b = _body(LetterTemplatePatchIn, body)
-    _check_placeholders(b.get('subject') or '', b.get('body') or '')
     qs = _templates(company_id).filter(pk=tid)
-    before = qs.values('name', 'subject', 'body', 'requestable', 'visible_to_employee', 'active').first()
+    before = qs.values('name', 'subject', 'body', 'requestable', 'visible_to_employee', 'active', 'body_format', 'page_size',
+                       'orientation', 'margins', 'career_kind', 'inputs').first()
     if not before:
         raise NotFoundError('template not found')
-    fields: dict = {'updated_by_id': user.id, 'updated_at': Now()}
+    fmt = b.get('bodyFormat') or before['body_format']
+    if fmt != before['body_format'] and b.get('body') is None:
+        raise BadRequestError('send the letter text in its new format')
+    text = _clean_body(b['body'], fmt) if b.get('body') is not None else before['body']
+    inputs = b['inputs'] if b.get('inputs') is not None else before['inputs']
+    _check_placeholders(b.get('subject') or before['subject'], text, fmt, _extra_keys(company_id, inputs))
+    kind = b['careerKind'] if 'careerKind' in b else before['career_kind']
+    active = b['active'] if b.get('active') is not None else before['active']
+    if active:
+        _check_kind_free(company_id, kind, tid)
+    fields: dict = {'updated_by_id': user.id, 'updated_at': Now(), 'body_format': fmt, 'body': text, 'career_kind': kind}
     for key, column in _TEMPLATE_COLUMNS.items():
         _set_if(fields, column, b.get(key))
     with transaction.atomic():
@@ -688,41 +771,62 @@ def update_template(user: AuthUser, template_id: str, body: dict) -> dict:
 
 
 def build_letter(company_id: str, tpl: dict, employee_id: str, *, ref_no: str, purpose: str | None = None,
-                 addressed_to: str | None = None, preview: bool = False) -> dict:
-    """Build a letter for an employee; `preview` highlights missing values and shows a DRAFT watermark."""
+                 addressed_to: str | None = None, preview: bool = False, inputs: dict | None = None,
+                 event_id: str | None = None) -> dict:
+    """Build a letter for an employee; `preview` highlights missing values and shows a DRAFT watermark. `inputs` are the
+    template's custom inputs; `event_id` the career event an event letter is for (its {{event.*}} values). Optional
+    inputs left empty are not reported missing."""
     values = employee_letter_values(company_id, employee_id, ref_no=ref_no, purpose=purpose, addressed_to=addressed_to)
     if not values:
         raise NotFoundError('employee not found')
+    defs = tpl.get('inputs') or []
+    values.update(extra_letter_values(company_id, employee_id))
+    values.update(event_letter_values(company_id, event_id))
+    values.update(input_values(defs, inputs))
+    optional = {f"{INPUT_PREFIX}{i['key']}" for i in defs if not i.get('required')}
     missing: dict[str, None] = {}
     subject_html = render_subject(tpl['subject'], values, missing, preview)
-    body = render_body(tpl['body'], values, mark=preview)
+    if tpl.get('body_format') == 'html':
+        body = render_html_body(tpl['body'], values, mark=preview)
+    else:
+        body = render_body(tpl['body'], values, mark=preview)
     for m in body['missing']:
         missing[m] = None
     head = company_head(company_id)
     s = letter_settings(company_id)
+    page = {'size': tpl.get('page_size') or 'A4', 'orientation': tpl.get('orientation') or 'portrait',
+            'margins': tpl.get('margins') or DEFAULT_MARGINS}
     html = render_letter_html(company=head, ref_no=ref_no, date_bs=values.get('today') or bs_label(npt_today()),
                               subject_html=subject_html, body_html=body['html'],
-                              signatory={'name': s.get('signatoryName'), 'title': s.get('signatoryTitle')}, draft=preview)
-    return {'html': html, 'missing': list(missing), 'subject': subject_text(subject_html)}
+                              signatory={'name': s.get('signatoryName'), 'title': s.get('signatoryTitle')}, draft=preview,
+                              page=page, letterhead=s.get('printLetterhead', EXTRA_LETTER_SETTINGS['printLetterhead']),
+                              top_margin=s.get('topMargin') or 0)
+    return {'html': html, 'missing': [m for m in missing if m not in optional], 'subject': subject_text(subject_html)}
 
 
 def preview_letter(user: AuthUser, body: dict) -> dict:
     _require_hr(user)
     company_id = company_id_of(user)
     b = _body(LetterPreviewIn, body)
+    edits = {'subject': b.get('subject'), 'body': b.get('body'), 'body_format': b.get('bodyFormat'), 'page_size': b.get('pageSize'),
+             'orientation': b.get('orientation'), 'margins': b.get('margins'), 'inputs': b.get('inputs')}
     if b.get('templateId'):
-        t = _templates(company_id).filter(pk=b['templateId']).values('subject', 'body').first()
+        t = _templates(company_id).filter(pk=b['templateId']).values(*BUILD_FIELDS).first()
         if not t:
             raise NotFoundError('template not found')
-        tpl = {'subject': b['subject'] if b.get('subject') is not None else t['subject'],
-               'body': b['body'] if b.get('body') is not None else t['body']}
+        tpl = {**t, **{k: v for k, v in edits.items() if v is not None}}
+        if 'careerKind' in b:
+            tpl['career_kind'] = b['careerKind']
     else:
         if not b.get('subject') or not b.get('body'):
             raise BadRequestError('subject and body are required')
-        tpl = {'subject': b['subject'], 'body': b['body']}
-    unknown = unknown_placeholders(tpl['subject'], tpl['body'])
+        tpl = {**{k: v for k, v in edits.items() if v is not None}, 'career_kind': b.get('careerKind')}
+    unknown = unknown_placeholders(tpl['subject'], template_text(tpl['body'], tpl.get('body_format') or 'text'),
+                                   extra=_extra_keys(company_id, tpl.get('inputs')))
+    # An event letter previews with the employee's latest event of its kind unless an event is chosen.
+    event_id = str(b['eventId']) if b.get('eventId') else latest_event_id(company_id, str(b['employeeId']), tpl.get('career_kind'))
     out = build_letter(company_id, tpl, b['employeeId'], ref_no='DRAFT', purpose=b.get('purpose'),
-                       addressed_to=b.get('addressedTo'), preview=True)
+                       addressed_to=b.get('addressedTo'), preview=True, inputs=b.get('inputValues'), event_id=event_id)
     return {'html': out['html'], 'missing': [m for m in out['missing'] if m != 'ref_no'], 'unknown': unknown}
 
 
@@ -744,9 +848,16 @@ def issue_letter(user: AuthUser, body: dict) -> dict:
     request_id = b.get('requestId')
     with transaction.atomic():
         tpl = (_templates(company_id).filter(pk=b['templateId'])
-               .values('id', 'code', 'subject', 'body', 'active', 'visible_to_employee').first())
+               .values('id', 'code', 'active', 'visible_to_employee', *BUILD_FIELDS).first())
         if not tpl or not tpl['active']:
             raise NotFoundError('template not found')
+        given = b.get('inputs') or {}
+        empty = [i['label'] for i in tpl['inputs'] or [] if i.get('required') and not str(given.get(i['key']) or '').strip()]
+        if empty:
+            raise BadRequestError(f"Fill in: {', '.join(empty)}", {'code': 'missing_inputs', 'inputs': empty})
+        event_id = str(b['eventId']) if b.get('eventId') else None
+        if event_id and not CareerEvent.objects.for_company(company_id).filter(pk=event_id, employee_id=b['employeeId']).exists():
+            raise NotFoundError('event not found')
         employee_row(company_id, b['employeeId'])
         assert_not_self(user, b['employeeId'], 'another HR user must issue a letter to you; request it from My documents')
         purpose, addressed_to = b.get('purpose'), b.get('addressedTo')
@@ -765,12 +876,14 @@ def issue_letter(user: AuthUser, body: dict) -> dict:
                 act(instance_id=str(q['workflow_instance_id']), user=user, decision='approve')
         s = letter_settings(company_id)
         # Check for missing values before taking a reference number.
-        probe = build_letter(company_id, tpl, b['employeeId'], ref_no='X', purpose=purpose, addressed_to=addressed_to)
+        probe = build_letter(company_id, tpl, b['employeeId'], ref_no='X', purpose=purpose, addressed_to=addressed_to,
+                             inputs=given, event_id=event_id)
         if probe['missing'] and not b['allowMissing']:
             raise BadRequestError(f"Fill in these details first: {', '.join(probe['missing'])}",
                                   {'code': 'missing_values', 'missing': probe['missing']})
         ref_no = next_ref_no(company_id, s.get('refPrefix') or '')
-        letter = build_letter(company_id, tpl, b['employeeId'], ref_no=ref_no, purpose=purpose, addressed_to=addressed_to)
+        letter = build_letter(company_id, tpl, b['employeeId'], ref_no=ref_no, purpose=purpose, addressed_to=addressed_to,
+                              inputs=given, event_id=event_id)
         visible = b['visibleToEmployee'] if b.get('visibleToEmployee') is not None else tpl['visible_to_employee']
         row = IssuedLetter.objects.create(
             company_id=company_id, employee_id=b['employeeId'], template_id=tpl['id'], template_code=tpl['code'],

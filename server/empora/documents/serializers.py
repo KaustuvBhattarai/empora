@@ -8,7 +8,9 @@ from __future__ import annotations
 from rest_framework import serializers
 
 from empora.core.validation import IsoDateField
-from empora.db.models import CompanyPolicy, EmployeeDocument, LetterRequest
+from empora.db.models import CareerEvent, CompanyPolicy, EmployeeDocument, LetterRequest
+
+from .letters import INPUT_TYPES
 
 CODE_RE = r'^[a-z0-9_]{2,40}$'
 CODE_MESSAGE = 'lowercase letters, digits and _'
@@ -82,22 +84,80 @@ class DocumentQueueQuery(serializers.Serializer):
 
 # ---------------------------------------------------------------- letters
 
+# A formatted template keeps its markup, so its body may be longer than a plain one.
+BODY_MAX = 100000
+BODY_FORMATS = ('text', 'html')
+PAGE_SIZES = ('A4', 'A5', 'Letter', 'Legal')
+ORIENTATIONS = ('portrait', 'landscape')
+KEY_RE = r'^[a-z][a-z0-9_]{0,29}$'
+KEY_MESSAGE = 'lowercase letters, digits and _, starting with a letter'
+
+
+class MarginsIn(serializers.Serializer):
+    """Page margins in mm."""
+    top = serializers.IntegerField(min_value=0, max_value=60)
+    right = serializers.IntegerField(min_value=0, max_value=60)
+    bottom = serializers.IntegerField(min_value=0, max_value=60)
+    left = serializers.IntegerField(min_value=0, max_value=60)
+
+
+class TemplateInputIn(serializers.Serializer):
+    """A custom input asked for when the letter is issued (RigoHR: Letter Number, Number, Short Text, Long Text, Date,
+    Date in BS); {{input.<key>}} in the template."""
+    key = serializers.RegexField(KEY_RE, error_messages={'invalid': KEY_MESSAGE})
+    label = serializers.CharField(min_length=1, max_length=60)
+    type = serializers.ChoiceField(INPUT_TYPES)
+    required = serializers.BooleanField(default=False)
+
+
+def _inputs(**kw):
+    return TemplateInputIn(many=True, **kw)
+
+
+def _unique_inputs(rows):
+    keys = [r['key'] for r in rows or []]
+    if len(keys) != len(set(keys)):
+        raise serializers.ValidationError('each input needs its own key')
+    if len(keys) > 20:
+        raise serializers.ValidationError('a template takes at most 20 inputs')
+    return rows
+
+
 class LetterTemplateIn(serializers.Serializer):
     code = _code()
     name = serializers.CharField(min_length=1, max_length=80)
     subject = serializers.CharField(min_length=1, max_length=160)
-    body = serializers.CharField(min_length=1, max_length=20000)
+    body = serializers.CharField(min_length=1, max_length=BODY_MAX)
     requestable = serializers.BooleanField(default=False)
     visibleToEmployee = serializers.BooleanField(default=True)
+    # RigoHR's template editor (EV-18).
+    bodyFormat = serializers.ChoiceField(BODY_FORMATS, default='text')
+    pageSize = serializers.ChoiceField(PAGE_SIZES, default='A4')
+    orientation = serializers.ChoiceField(ORIENTATIONS, default='portrait')
+    margins = MarginsIn(required=False)
+    careerKind = serializers.ChoiceField(CareerEvent.Kind.values, required=False, allow_null=True)
+    inputs = _inputs(required=False)
+
+    def validate_inputs(self, v):
+        return _unique_inputs(v)
 
 
 class LetterTemplatePatchIn(serializers.Serializer):
     name = serializers.CharField(min_length=1, max_length=80, required=False)
     subject = serializers.CharField(min_length=1, max_length=160, required=False)
-    body = serializers.CharField(min_length=1, max_length=20000, required=False)
+    body = serializers.CharField(min_length=1, max_length=BODY_MAX, required=False)
     requestable = serializers.BooleanField(required=False)
     visibleToEmployee = serializers.BooleanField(required=False)
     active = serializers.BooleanField(required=False)
+    bodyFormat = serializers.ChoiceField(BODY_FORMATS, required=False)
+    pageSize = serializers.ChoiceField(PAGE_SIZES, required=False)
+    orientation = serializers.ChoiceField(ORIENTATIONS, required=False)
+    margins = MarginsIn(required=False)
+    careerKind = serializers.ChoiceField(CareerEvent.Kind.values, required=False, allow_null=True)
+    inputs = _inputs(required=False)
+
+    def validate_inputs(self, v):
+        return _unique_inputs(v)
 
 
 class LetterSettingsIn(serializers.Serializer):
@@ -105,15 +165,50 @@ class LetterSettingsIn(serializers.Serializer):
     signatoryName = _text(80, allow_null=True)
     signatoryTitle = _text(80, allow_null=True)
     refPrefix = serializers.RegexField(REF_PREFIX_RE, error_messages={'invalid': 'letters, digits, / _ - only'})
+    # RigoHR's Configurations (EV-18): print the letterhead or leave room for a pre-printed one, and the company's
+    # e-mail, phone and website for {{company.email}}, {{company.phone}} and {{company.website}}.
+    printLetterhead = serializers.BooleanField(required=False)
+    topMargin = serializers.IntegerField(min_value=0, max_value=400, required=False)
+    companyEmail = _text(120, allow_null=True, required=False)
+    companyPhone = _text(40, allow_null=True, required=False)
+    companyWebsite = _text(120, allow_null=True, required=False)
+
+
+class CustomPlaceholderIn(serializers.Serializer):
+    key = serializers.RegexField(KEY_RE, error_messages={'invalid': KEY_MESSAGE})
+    label = serializers.CharField(min_length=1, max_length=60)
+    value = serializers.CharField(max_length=500, allow_blank=True)
+
+
+class CustomPlaceholdersIn(serializers.Serializer):
+    """RigoHR's Custom Placeholders: fixed values used in every letter, {{custom.<key>}}."""
+    items = CustomPlaceholderIn(many=True)
+
+    def validate_items(self, v):
+        keys = [r['key'] for r in v]
+        if len(keys) != len(set(keys)):
+            raise serializers.ValidationError('each placeholder needs its own key')
+        if len(keys) > 50:
+            raise serializers.ValidationError('at most 50 custom placeholders')
+        return v
 
 
 class LetterPreviewIn(serializers.Serializer):
     employeeId = serializers.UUIDField()
     templateId = serializers.UUIDField(required=False)
     subject = _text(160, required=False, trim_whitespace=False)
-    body = _text(20000, required=False, trim_whitespace=False)
+    body = _text(BODY_MAX, required=False, trim_whitespace=False)
     purpose = _nullish_text(300, trim=False)
     addressedTo = _nullish_text(200, trim=False)
+    # An unsaved template's format, page, event and inputs (EV-18), the inputs' values and the event to fill it from.
+    bodyFormat = serializers.ChoiceField(BODY_FORMATS, required=False)
+    pageSize = serializers.ChoiceField(PAGE_SIZES, required=False)
+    orientation = serializers.ChoiceField(ORIENTATIONS, required=False)
+    margins = MarginsIn(required=False)
+    careerKind = serializers.ChoiceField(CareerEvent.Kind.values, required=False, allow_null=True)
+    inputs = _inputs(required=False)
+    inputValues = serializers.DictField(child=serializers.CharField(max_length=2000, allow_blank=True), required=False)
+    eventId = serializers.UUIDField(required=False)
 
 
 class LetterIssueIn(serializers.Serializer):
@@ -124,6 +219,9 @@ class LetterIssueIn(serializers.Serializer):
     addressedTo = _nullish_text(200)
     requestId = serializers.UUIDField(required=False)
     allowMissing = serializers.BooleanField(default=False)
+    # The template's custom inputs (EV-18) and the career event an event letter is for.
+    inputs = serializers.DictField(child=serializers.CharField(max_length=2000, allow_blank=True), required=False)
+    eventId = serializers.UUIDField(required=False)
 
 
 class LettersQuery(serializers.Serializer):

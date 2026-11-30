@@ -13,6 +13,7 @@ urlpatterns = [
     path('api/v1/documents/queue', api.queue, name='api_queue'),
     path('api/v1/documents/employee/<str:employee_id>', api.employee, name='api_employee'),
     path('api/v1/documents/placeholders', api.placeholders, name='api_placeholders'),
+    path('api/v1/documents/custom-placeholders', api.custom_placeholders, name='api_custom_placeholders'),
     path('api/v1/documents/letter-settings', api.letter_settings, name='api_letter_settings'),
     path('api/v1/documents/templates', api.templates, name='api_templates'),
     path('api/v1/documents/templates/preview', api.template_preview, name='api_template_preview'),

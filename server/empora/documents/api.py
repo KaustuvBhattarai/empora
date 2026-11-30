@@ -119,7 +119,19 @@ def verify(request, doc_id):
 @authentication_classes(AUTH)
 @permission_classes(HR)
 def placeholders(request):
-    return Response({'placeholders': services.placeholders(request.user)})
+    return Response(services.placeholders(request.user))
+
+
+@extend_schema(methods=['GET'], responses=dict)
+@extend_schema(methods=['PUT'], request=s.CustomPlaceholdersIn, responses=dict)
+@api_view(['GET', 'PUT'])
+@authentication_classes(AUTH)
+@permission_classes(HR)
+def custom_placeholders(request):
+    """RigoHR's Custom Placeholders (EV-18): the company's fixed letter values."""
+    if request.method == 'PUT':
+        return Response(services.save_custom_placeholders(request.user, request.data))
+    return Response(services.get_custom_placeholders(request.user))
 
 
 @extend_schema(methods=['GET'], responses=dict)
