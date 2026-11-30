@@ -54,6 +54,7 @@ import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { SalarySheet } from './SalarySheet';
+import { RunTaxPanel } from './RunTaxPanel';
 import { RunHolds } from './compliance/RunHolds';
 
 // Heads the calculation works out itself and never adds a one-time amount to (server: payroll/services.py
@@ -800,6 +801,16 @@ export default function RunWizardPage() {
               </ScrollArea.Autosize>
             </Paper>
           )}
+          {run.computed_at ? (
+            <RunTaxPanel
+              runId={id}
+              canEdit={['draft', 'preflight_failed', 'computed', 'reviewed'].includes(run.status)}
+              onChanged={() => {
+                inputs.reload();
+                q.reload();
+              }}
+            />
+          ) : null}
           {run.computed_at ? (
             <RunHolds runId={id} slips={slips} canHold={['computed', 'reviewed', 'approved', 'locked'].includes(run.status)} />
           ) : null}

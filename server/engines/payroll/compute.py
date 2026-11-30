@@ -192,6 +192,10 @@ def _rule_lookup(rules: dict[str, Any]) -> Callable[[str, str | None], Any]:
     return lookup
 
 
+def _signed(v: str) -> str:
+    return v if v.startswith('-') else f'+{v}'
+
+
 @engine_context
 def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirrors the TS parameter name
     employee = input['employee']
@@ -389,7 +393,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             service['flatTaxRate'] = D(employee['flatTaxRate']) if employee.get('flatTaxRate') not in (None, '') else None
         if js_truthy(extras.get('femaleRebateAllFemale')):
             service['femaleRebateAllFemale'] = True
-        return compute_tds({
+        return adjusted(compute_tds({
             'schedule': rules['tax.schedule'], 'deductions': rules['tax.deductions'], 'regime': regime,
             'isResident': employee['isResident'], 'gender': employee['gender'], 'maritalStatus': employee['maritalStatus'],
             'remoteAreaClass': employee['remoteAreaClass'], 'disability': employee['disability'],
@@ -404,7 +408,23 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             'deductFullTaxNow': js_truthy(extras.get('deductFullTaxNow')),
             'isFinalSettlement': js_truthy(extras.get('isFinalSettlement')),
             'sstExemption': rules.get('tax.sst_exemptions'), **service,
-        })
+        }))
+
+    def adjusted(t: dict[str, Any]) -> dict[str, Any]:
+        """Rigo's Tax Adjustment (PP-12): signed one-time inputs on TDS_ADJ and SST_ADJ added to this month's income
+        tax and SST, never below 0. The adjusted tax is what is withheld, so it enters the year-to-date and later months
+        spread the rest. Without a split into SST and income tax, both go to the one TDS."""
+        tds_adj, sst_adj = inputs_for('TDS_ADJ'), inputs_for('SST_ADJ')
+        if tds_adj.is_zero() and sst_adj.is_zero():
+            return t
+        out = {**t, 'calculatedTds': t['tdsThisMonth'], 'tdsAdjustment': _fx(tds_adj), 'sstAdjustment': _fx(sst_adj)}
+        if has_sst and 'incomeTaxThisMonth' in t:
+            sst, it = max0(D(t['sstThisMonth']) + sst_adj), max0(D(t['incomeTaxThisMonth']) + tds_adj)
+            out.update(calculatedSst=t['sstThisMonth'], calculatedIncomeTax=t['incomeTaxThisMonth'], sstThisMonth=_fx(sst),
+                       incomeTaxThisMonth=_fx(it), tdsThisMonth=_fx(sst + it))
+        else:
+            out['tdsThisMonth'] = _fx(max0(D(t['tdsThisMonth']) + tds_adj + sst_adj))
+        return out
 
     def builtin(c: ComponentDef) -> tuple[Decimal, dict[str, Any], str] | None:
         if c['code'] in ONE_TIME_BUILTIN:
@@ -505,9 +525,11 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 if 'sstThisMonth' not in tax or D(tax['sstThisMonth']).is_zero():
                     return None
                 amt = D(tax['sstThisMonth'])
-                return (amt, {'annualSst': tax['annualSst'], 'remainingMonths': tax['remainingMonths']},
-                        f"social security tax {tax['annualSst']} for the year (1% band), less SST paid {tax['ytdSstPaid']}, "
-                        f"over {tax['remainingMonths']} month(s) (Income Tax Act Sch. 1)")
+                sst_text = (f"social security tax {tax['annualSst']} for the year (1% band), less SST paid {tax['ytdSstPaid']}, "
+                            f"over {tax['remainingMonths']} month(s) (Income Tax Act Sch. 1)")
+                if 'calculatedSst' in tax and not D(tax['sstAdjustment']).is_zero():
+                    sst_text += f"; {tax['calculatedSst']} adjusted by {_signed(tax['sstAdjustment'])} (tax adjustment) = {tax['sstThisMonth']}"
+                return (amt, {'annualSst': tax['annualSst'], 'remainingMonths': tax['remainingMonths']}, sst_text)
             amt = D(tax['tdsThisMonth'])
             if has_sst and 'incomeTaxThisMonth' in tax:
                 amt = D(tax['incomeTaxThisMonth'])
@@ -539,6 +561,15 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                              'the month it is paid')
             if has_sst and 'incomeTaxThisMonth' in tax:
                 text = f"income tax part: {text}"
+            if 'calculatedTds' in tax:
+                # A tax adjustment (PP-12): the calculated tax, the adjustment and what is withheld.
+                split = has_sst and 'calculatedIncomeTax' in tax
+                adj = D(tax['tdsAdjustment']) if split else D(tax['tdsAdjustment']) + D(tax['sstAdjustment'])
+                if not adj.is_zero():
+                    before = tax['calculatedIncomeTax'] if split else tax['calculatedTds']
+                    text += f'; {before} adjusted by {_signed(_fx(adj))} (tax adjustment) = {_fx(amt)}'
+                basis = {**basis, 'calculated': tax['calculatedIncomeTax'] if split else tax['calculatedTds'],
+                         'adjustment': _fx(adj)}
             return amt, basis, text
         if code == 'LOAN':
             if not input['loans']:

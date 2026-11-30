@@ -14,7 +14,8 @@ from django.db.models.functions import Coalesce, Now
 
 from engines.bs_calendar import BsRangeError, ad_to_bs
 from engines.payroll import formula_references, validate_formula
-from engines.payroll.numeric import ENGINE_CONTEXT, D, ceil
+from engines.payroll.numeric import ENGINE_CONTEXT, D, ceil, to_fixed
+from engines.payroll.tax import sst_part
 from engines.payroll.compute import BUILTIN, ONE_OFF, ONE_TIME_BUILTIN
 
 from empora.core.audit import audit
@@ -287,6 +288,8 @@ def create_component(user: AuthUser, body: dict) -> dict:
     require_payroll(user)
     b = validate(ComponentIn, body)
     cid = _cid(user)
+    if b['code'] in TAX_ADJUSTMENTS:
+        raise BadRequestError(f"{b['code']} is the tax adjustment input; it cannot be a pay head")
     check_formulas(cid, b['code'], b.get('formula'), b.get('condition'))
     if b.get('allowNegative') and b['type'] != SalaryComponent.Type.EARNING:
         raise BadRequestError(NEGATIVE_ONLY_EARNINGS)
@@ -925,6 +928,8 @@ def add_inputs(user: AuthUser, id_: str, body: dict) -> dict:
         raise ConflictError(f"run is {run['status']}; inputs can no longer change")
     b = plain(validate(InputsIn, body))
     reversible = _check_input_amounts(cid, b['inputs'])
+    if any(i['componentCode'] in TAX_ADJUSTMENTS and not (i.get('note') or '').strip() for i in b['inputs']):
+        raise BadRequestError('a tax adjustment needs a reason in its note')
     # A run scoped to named employees only pays them; an input for anyone else would be silently dropped.
     scoped_ids = run['params'].get('employeeIds')
     scoped = set(str(e) for e in scoped_ids) if isinstance(scoped_ids, list) else None
@@ -955,10 +960,16 @@ def add_inputs(user: AuthUser, id_: str, body: dict) -> dict:
     return {'added': added}
 
 
+# Rigo's Tax Adjustment (PP-12): signed amounts added to this month's income tax (TDS_ADJ) and social security tax
+# (SST_ADJ) after they are worked out. They are inputs, not heads, and each needs a reason.
+TAX_ADJUSTMENTS = ('TDS_ADJ', 'SST_ADJ')
+
+
 def _check_input_amounts(cid: str, lines: list[dict]) -> set[str]:
     """Known active earning/deduction codes; a non-zero amount, negative only on an earning that allows reversals.
     Returns the codes that allow negative amounts."""
     rows = dict(components(cid).filter(active=True, type__in=ACTIVE_INPUT_TYPES).values_list('code', 'allow_negative'))
+    rows.update({c: True for c in TAX_ADJUSTMENTS})
     reversible = {c for c, neg in rows.items() if neg}
     unknown = [c for c in dict.fromkeys(i['componentCode'] for i in lines) if c not in rows]
     if unknown:
@@ -1001,7 +1012,9 @@ def _check_input_heads(cid: str, run: dict, lines: list[dict]) -> None:
             if sv not in heads:
                 heads[sv] = {c['code']: c for c in svc.components_for(cid, sv)}
             head = heads[sv].get(code)
-            if head is None:
+            if code in TAX_ADJUSTMENTS:
+                pass
+            elif head is None:
                 reason = "not in this employee's salary structure"
             elif head['formula']:
                 reason = 'worked out by a formula, so a one-time amount would be ignored'
@@ -1033,7 +1046,7 @@ def input_heads(user: AuthUser, id_: str, employee_id: str | None) -> dict:
     heads = svc.components_for(cid, str(emp['assignment']['structure_version_id']))
     codes = [h['code'] for h in sorted(heads, key=lambda h: (h['sortOrder'], h['code']))
              if h['type'] in ACTIVE_INPUT_TYPES and not h['formula'] and h['code'] not in IGNORES_INPUTS]
-    return {'codes': codes, 'reason': None}
+    return {'codes': [*codes, *TAX_ADJUSTMENTS], 'reason': None}
 
 
 INPUT_FIELDS = ('id', 'employee_id', 'component_code', 'amount', 'note')
@@ -1092,6 +1105,45 @@ def delete_input(user: AuthUser, id_: str, input_id: str) -> dict:
         audit('inputs', 'payroll_run', actor_id=user.id, row_id=run['id'], before={'input': {**cur, 'amount': str(cur['amount'])}},
               after={'deleted': cur['id']})
     return {'ok': True}
+
+
+def run_tax(user: AuthUser, id_: str) -> dict:
+    """Rigo's Tax Adjustment step (PP-12): per payslip of the run, the SST and TDS worked out, the adjustments and the
+    tax withheld."""
+    run = get_input_run(user, id_)
+    rows = []
+    with localcontext(ENGINE_CONTEXT):
+        for s in (Payslip.objects.for_company(_cid(user)).filter(run_id=run['id']).order_by('employee__emp_code')
+                  .values('employee_id', 'tds', tax=F('inputs_snapshot__result__tax'), emp_code=F('employee__emp_code'),
+                          name_en=F('employee__name_en'))):
+            t = s['tax'] or {}
+            sst = sst_part(s['tds'], t)
+            split = 'calculatedIncomeTax' in t
+            rows.append({'employeeId': str(s['employee_id']), 'empCode': s['emp_code'], 'name': s['name_en'],
+                         'sst': t.get('calculatedSst') or to_fixed(sst, 2),
+                         'tds': t.get('calculatedIncomeTax') if split else t.get('calculatedTds') or to_fixed(D(s['tds']) - sst, 2),
+                         'sstAdjustment': t.get('sstAdjustment') or '0.00', 'tdsAdjustment': t.get('tdsAdjustment') or '0.00',
+                         'adjustedSst': to_fixed(sst, 2), 'adjustedTds': to_fixed(D(s['tds']) - sst, 2),
+                         'adjusted': 'calculatedTds' in t})
+    return {'rows': rows}
+
+
+def remove_tax_adjustments(user: AuthUser, id_: str) -> dict:
+    """Rigo's 'Delete Everyone's Tax Adjustment': every TDS_ADJ and SST_ADJ input of the run (audited). Recalculate
+    the run to restore the calculated tax."""
+    run = get_input_run(user, id_)
+    cid = _cid(user)
+    if run['status'] not in INPUT_STATUSES:
+        raise ConflictError(f"run is {run['status']}; inputs can no longer change")
+    with transaction.atomic():
+        found = PayrollInput.objects.for_company(cid).filter(run_id=run['id'], component_code__in=TAX_ADJUSTMENTS)
+        removed = [{**strs(r, 'id', 'employee_id'), 'amount': str(r['amount'])} for r in found.values(*INPUT_FIELDS)]
+        found.delete()
+        if removed:
+            _inputs_changed(cid, run)
+            audit('inputs', 'payroll_run', actor_id=user.id, row_id=run['id'], before={'taxAdjustments': removed},
+                  after={'deleted': len(removed)})
+    return {'removed': len(removed)}
 
 
 def list_inputs(user: AuthUser, id_: str) -> dict:

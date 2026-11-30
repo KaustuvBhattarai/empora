@@ -379,6 +379,24 @@ def run_input_heads(request, id):
     return Response(services.input_heads(request.user, id, _query(request).get('employeeId')))
 
 
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_tax(request, id):
+    """Rigo's Tax Adjustment step (PP-12): SST, TDS, adjustments and the adjusted tax per payslip."""
+    return Response(services.run_tax(request.user, id))
+
+
+@extend_schema(request=None, responses=dict)
+@api_view(['DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_tax_adjustments(request, id):
+    """Removes every tax adjustment of the run (Rigo's 'Delete Everyone's Tax Adjustment')."""
+    return Response(services.remove_tax_adjustments(request.user, id))
+
+
 @extend_schema(methods=['PATCH'], request=s.InputPatchIn, responses=dict)
 @extend_schema(methods=['DELETE'], responses=dict)
 @api_view(['PATCH', 'DELETE'])
