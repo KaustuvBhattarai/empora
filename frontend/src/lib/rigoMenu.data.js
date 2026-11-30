@@ -1284,7 +1284,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Work Category",
-                "to": "/settings/shifts",
+                "to": "/settings/shifts?tab=work-category",
                 "desc": "Assign employees to a fixed shift or a roster from a date.",
                 "keywords": [
                   "work category"
