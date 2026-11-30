@@ -1,6 +1,6 @@
 import { Button, Group, Modal, NumberInput, Paper, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { useState } from 'react';
-import { payApi } from '../../api';
+import { payroll as payApi } from '../../api';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { FLAG_FIELDS, PAY_THROUGH, TAX_PAID_AS, flagText, flagToSelect, selectToFlag } from './accountsTax';

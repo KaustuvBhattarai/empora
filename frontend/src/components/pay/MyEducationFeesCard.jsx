@@ -1,7 +1,7 @@
 import { Button, Group, Paper, Stack, Text } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
-import { payApi } from '../../api';
+import { payroll as payApi } from '../../api';
 import { fmtMoney } from '../../lib/format';
 import { capHints } from '../../lib/taxCaps';
 import { toast } from '../../lib/toast';

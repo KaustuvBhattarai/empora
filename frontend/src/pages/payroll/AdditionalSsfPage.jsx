@@ -1,6 +1,6 @@
 import { Button, FileButton, Group, Modal, NumberInput, SegmentedControl, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { useState } from 'react';
-import { payApi } from '../../api';
+import { payroll as payApi } from '../../api';
 import { ApiError } from '../../api/client';
 import { BsMonthPicker } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';

@@ -1,6 +1,6 @@
 import { Button, Group, NumberInput, Paper, Stack, Text, TextInput } from '@mantine/core';
 import { useState } from 'react';
-import { payApi } from '../../api';
+import { payroll as payApi } from '../../api';
 import { bsMonthLabel, fmtMoney } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';

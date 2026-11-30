@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Group, Modal, NumberInput, Select, Stack, Text, Textarea } from '@mantine/core';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { payApi } from '../../api';
+import { payroll as payApi } from '../../api';
 import { todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { DateField } from '../BsDatePicker';

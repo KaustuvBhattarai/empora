@@ -1,7 +1,7 @@
 import { Anchor, Card, Group, SegmentedControl, Stack, Text } from '@mantine/core';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { payApi } from '../../api';
+import { payroll as payApi } from '../../api';
 import { fmtAd } from '../../lib/format';
 import { useQuery } from '../../lib/useQuery';
 import { DataTable } from '../DataTable';
