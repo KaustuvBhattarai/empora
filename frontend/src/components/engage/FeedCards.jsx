@@ -1,10 +1,11 @@
 import { Avatar, Badge, Button, Group, Menu, ActionIcon, Modal, Paper, Progress, Stack, Table, Text } from '@mantine/core';
-import { IconCheck, IconDots, IconPin, IconSpeakerphone, IconTrash, IconUsers } from '@tabler/icons-react';
+import { IconCheck, IconDots, IconPaperclip, IconPin, IconSpeakerphone, IconTrash, IconUsers } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { engage } from '../../api/engage';
 import { fmtDate, fmtDateShort, relativeTime } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { SocialBar } from './Social';
+import { NoticeBody } from './NoticeBody';
 import { PersonAvatar } from '../people/PersonAvatar';
 
 export const initials = (name) =>
@@ -242,9 +243,23 @@ export function AnnouncementCard({ a, onChanged }) {
         ) : null}
       </Group>
       <Stack gap="sm" mt="sm" pl={{ base: 0, xs: 50 }}>
-        <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-          {a.body}
+        <Text size="sm" component="div">
+          <NoticeBody text={a.body} />
         </Text>
+        {a.fileId ? (
+          <Button
+            component="a"
+            href={`/api/v1/engage/announcements/${a.id}/file`}
+            target="_blank"
+            rel="noopener"
+            variant="default"
+            size="xs"
+            leftSection={<IconPaperclip size={14} stroke={1.6} />}
+            style={{ alignSelf: 'flex-start' }}
+          >
+            Attachment
+          </Button>
+        ) : null}
         {a.requiresAck ? (
           acked ? (
             <Group gap={6}>

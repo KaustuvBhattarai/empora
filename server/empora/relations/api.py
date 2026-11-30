@@ -91,6 +91,26 @@ class CommitteeView(_View):
         return Response(services.set_committee(request.user, _body(request)))
 
 
+class CommitteeArchiveView(_HrView):
+    """POST /relations/grievances/committee/:userId/archive {archived} -> {ok} (HR; EV-13)."""
+
+    @extend_schema(request=s.ArchiveIn, responses=dict)
+    def post(self, request, user_id):
+        return Response(services.archive_committee_member(request.user, user_id, _body(request)))
+
+
+class GrievanceCategoriesView(_View):
+    """GET /relations/grievances/categories[?all=1] -> {categories}; PUT (HR) -> {categories} (EV-13)."""
+
+    @extend_schema(responses=dict)
+    def get(self, request):
+        return Response(services.list_categories(request.user, _query(request)))
+
+    @extend_schema(request=s.CategoriesIn, responses=dict)
+    def put(self, request):
+        return Response(services.save_categories(request.user, _body(request)))
+
+
 class GrievanceHandlersView(_View):
     """GET /relations/grievances/handlers -> {handlers: [{id, name, committee}]}: who would handle a grievance the user
     files, so they can leave out anyone with a conflict of interest (any employee)."""
@@ -105,7 +125,12 @@ class GrievancesView(_View):
 
     @extend_schema(operation_id='api_v1_relations_grievances_list', parameters=[s.GrievanceQueryIn], responses=dict)
     def get(self, request):
-        return Response(services.list_grievances(request.user, _query(request)))
+        query = _query(request)
+        if query.get('format') == 'csv':
+            from empora.web.csv import csv_response
+            return csv_response(f"grievances-{query.get('group', 'all')}", services.GRIEVANCE_COLUMNS,
+                                services.grievances_csv(request.user, query))
+        return Response(services.list_grievances(request.user, query))
 
     @extend_schema(request=s.GrievanceIn, responses={201: dict})
     def post(self, request):
@@ -139,6 +164,24 @@ class GrievanceNotesView(_View):
     @extend_schema(request=s.NoteIn, responses={201: dict})
     def post(self, request, id):
         return _created(services.add_note(request.user, id, _body(request)))
+
+
+class GrievanceNoteView(_View):
+    """PATCH /relations/grievances/:id/notes/:noteId -> {ok}; DELETE -> {ok}: the author, while the case is open."""
+
+    @extend_schema(request=s.NoteEditIn, responses=dict)
+    def patch(self, request, id, note_id):
+        return Response(services.edit_note(request.user, id, note_id, _body(request)))
+
+    @extend_schema(request=None, responses=dict)
+    def delete(self, request, id, note_id):
+        return Response(services.delete_note(request.user, id, note_id))
+
+
+class GrievanceReopenView(_View):
+    @extend_schema(request=s.ReopenIn, responses=dict)
+    def post(self, request, id):
+        return Response(services.reopen_grievance(request.user, id, _body(request)))
 
 
 class GrievanceDecisionView(_View):
@@ -250,7 +293,12 @@ class MilestonesView(_HrView):
 
     @extend_schema(parameters=[s.MilestonesQueryIn], responses=dict)
     def get(self, request):
-        return Response(services.list_milestones(request.user, _query(request)))
+        query = _query(request)
+        if query.get('format') == 'csv':
+            from empora.web.csv import csv_response
+            return csv_response(f"milestones-{query.get('kind', 'all')}", services.MILESTONE_COLUMNS,
+                                services.milestones_csv(request.user, query))
+        return Response(services.list_milestones(request.user, query))
 
 
 class SeparatingView(_HrView):

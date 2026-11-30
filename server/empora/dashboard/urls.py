@@ -9,4 +9,5 @@ urlpatterns = [
     # RigoHR's Leave & Time dashboard and its Whereabout (AT-16).
     path('api/v1/dashboard/leave-time', api.leave_time, name='api_leave_time'),
     path('api/v1/dashboard/whereabout', api.whereabout, name='api_whereabout'),
+    path('api/v1/dashboard/workforce', api.workforce, name='api_workforce'),
 ]

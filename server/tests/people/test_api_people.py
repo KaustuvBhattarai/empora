@@ -213,7 +213,8 @@ def test_timeline_visibility(world):
     assert own.status_code == 200
     promo = next(e for e in own.json()['events'] if e['kind'] == 'promotion')
     assert promo['label'] == 'Promoted' and 'Software Engineer II' in promo['summary'] and promo['reason'] == 'Great year'
-    assert set(promo) == {'id', 'kind', 'label', 'effectiveDate', 'status', 'summary', 'note', 'reason', 'createdBy', 'createdAt'}
+    assert set(promo) == {'id', 'kind', 'label', 'effectiveDate', 'status', 'summary', 'note', 'reason', 'createdBy', 'createdAt',
+                          'category', 'categoryLabel', 'endDate', 'changes'}
     mgr = a['ram'].get(f'/people/{w.sita_id}/career')
     assert mgr.status_code == 200
     assert next(e for e in mgr.json()['events'] if e['kind'] == 'promotion')['reason'] is None
@@ -234,7 +235,7 @@ def test_hr_edits_sections_ids_encrypted_and_masked(world):
     raw = bytes(one('SELECT citizenship_no_enc FROM employee WHERE id = %s', [w.sita_id])['citizenship_no_enc'])
     assert '12345' not in raw.decode('latin1')
     masked = a['sita'].get(f'/people/{w.sita_id}/profile')
-    assert set(masked.json()) == {'profile', 'pending', 'secretFields'}
+    assert set(masked.json()) == {'profile', 'pending', 'secretFields', 'familySecretFields'}
     assert masked.json()['profile']['ids']['citizenshipNo'] == '•••• 2345'
     revealed = a['hr'].get(f'/people/{w.sita_id}/profile', reveal='1')
     assert revealed.json()['profile']['ids']['passportNo'] == 'PA1234567'
@@ -460,7 +461,7 @@ def test_summary_counts_the_company(world):
 def test_creating_an_employee_records_hire_and_links_designation(world):
     a, s = setup(world)
     w = world
-    c = a['hr'].post('/employees', {'empCode': 'E500', 'nameEn': 'New Joiner', 'joinDate': TODAY(), 'designation': 'software engineer ii',
+    c = a['hr'].post('/employees', {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'E500', 'nameEn': 'New Joiner', 'joinDate': TODAY(), 'designation': 'software engineer ii',
                                     'branchId': w.branch_id})
     assert c.status_code == 201
     new_id = c.json()['id']

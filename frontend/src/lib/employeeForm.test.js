@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createBody, editBody, offDays, toForm } from './employeeForm';
+import { createBody, editBody, joinPhone, missingOnCreate, offDays, splitPhone, toForm, unitsForBranch } from './employeeForm';
 
 const row = {
   emp_code: 'E001',
@@ -72,5 +72,50 @@ describe('employee form bodies', () => {
 
   it('orders weekly off days', () => {
     expect(offDays(['6', '0', 6])).toEqual([0, 6]);
+  });
+});
+
+describe('Add Employee as Rigo has it (CH-2)', () => {
+  it('asks for gender and date of birth, saying why', () => {
+    expect(missingOnCreate({ gender: 'female', dob: '1994-04-14' })).toEqual({});
+    const missing = missingOnCreate({ gender: null, dob: '' });
+    expect(missing.gender).toMatch(/tax rebate/);
+    expect(missing.dob).toMatch(/retirement date/);
+  });
+
+  it('sends the photo as its stored file, and the parents, job status and appointment only when added', () => {
+    const body = createBody({ empCode: 'A1', photo: { id: 'f1', filename: 'me.png' }, fatherName: 'Hari', workerCategoryId: 'c1' });
+    expect(body).toEqual({ empCode: 'A1', photoFileId: 'f1', fatherName: 'Hari', workerCategoryId: 'c1' });
+    expect(createBody({ empCode: 'A1', photo: null })).toEqual({ empCode: 'A1' });
+    const base = toForm({ ...row, worker_category_id: 'c1', hiring_method: 'referral', cit_amount: '1500.00' });
+    expect(base).toMatchObject({ workerCategoryId: 'c1', hiringMethod: 'referral', citAmount: '1500.00', contractEnd: null });
+    const draft = {
+      ...base,
+      workerCategoryId: 'c2',
+      fatherName: 'Hari',
+      photo: { id: 'f2' },
+      hiringMethod: 'direct_hire',
+      contractEnd: '2027-07-16',
+    };
+    expect(editBody(base, draft)).toEqual({ hiringMethod: 'direct_hire', contractEnd: '2027-07-16' });
+  });
+
+  it('keeps a phone number with its country code, Nepal by default', () => {
+    expect(splitPhone('+977 9841000001')).toEqual({ code: '+977', number: '9841000001' });
+    expect(splitPhone('+919810000000')).toEqual({ code: '+91', number: '9810000000' });
+    expect(splitPhone('9841000001')).toEqual({ code: '+977', number: '9841000001' });
+    expect(joinPhone('+977', ' 9841000001 ')).toBe('+977 9841000001');
+    expect(joinPhone('+91', '')).toBe('');
+    expect(joinPhone('+977', '+44 2070000000')).toBe('+44 2070000000');
+  });
+
+  it("narrows Department to the branch's units and those under no branch", () => {
+    const units = [
+      { value: 'u1', branchId: 'b1' },
+      { value: 'u2', branchId: 'b2' },
+      { value: 'u3', branchId: null },
+    ];
+    expect(unitsForBranch(units, 'b1').map((u) => u.value)).toEqual(['u1', 'u3']);
+    expect(unitsForBranch(units, null)).toHaveLength(3);
   });
 });

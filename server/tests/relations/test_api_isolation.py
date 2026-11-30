@@ -44,7 +44,7 @@ def test_a_sister_or_outside_company_record_is_not_found(grp, who):  # noqa: F81
     assert c.get(f'{R}/disciplinary').json() == {'cases': []}
     assert c.get(f'{R}/kye/campaigns').json() == {'campaigns': []}
     assert c.get(f'{R}/devices').json() == {'devices': []}
-    assert c.get(f'{R}/grievances', {'scope': 'handle'}).json() == {'grievances': []}
+    assert c.get(f'{R}/grievances', {'scope': 'handle'}).json()['grievances'] == []
     assert c.get(f'{R}/summary').json() == {'openGrievances': 0, 'openCases': 0, 'pendingDevices': 0, 'openKye': 0, 'isHr': True}
     # Nothing changed in Beta.
     assert Grievance.objects.get(pk=w.grievance).status == Grievance.Status.SUBMITTED

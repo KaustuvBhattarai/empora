@@ -30,7 +30,9 @@ class EmployeeIn(serializers.Serializer):
     nameNe = _opt(120)
     gender = serializers.ChoiceField(Employee.Gender.values, required=False, allow_null=True, allow_blank=True)
     dob = IsoDateField(required=False, allow_null=True)
+    # The tax status (single or couple); civilStatus is the marital status in Rigo's five words (CH-10).
     maritalStatus = serializers.ChoiceField(Employee.MaritalStatus.values, required=False, allow_null=True, allow_blank=True)
+    civilStatus = serializers.ChoiceField(Employee.CivilStatus.values, required=False, allow_null=True, allow_blank=True)
     joinDate = IsoDateField(required=False, allow_null=True)
     exitDate = IsoDateField(required=False, allow_null=True)
     designation = _opt(120)
@@ -45,7 +47,7 @@ class EmployeeIn(serializers.Serializer):
     pfId = _opt(40)
     citId = _opt(40)
     pan = _pan(required=False)
-    bankCode = _opt(20)
+    bankCode = _opt(80)            # the bank as Rigo names it, e.g. "Himalayan Bank Limited"
     bankBranch = _opt(80)
     bankAccount = raw_text(40, min_length=4, required=False)
     isResident = serializers.BooleanField(required=False)
@@ -55,13 +57,34 @@ class EmployeeIn(serializers.Serializer):
     probationEnd = IsoDateField(required=False, allow_null=True)
     # Group structure and the second employee number (plain fields with field history, not career events).
     altCode = _opt(32)
-    businessUnit = _opt(80)
+    businessUnit = _opt(120)
     cluster = _opt(80)
     workLocation = _opt(120)
-    jobLevel = _opt(60)
+    jobLevel = _opt(120)
     jobLevelSince = IsoDateField(required=False, allow_null=True)
     functionalTitle = _opt(120)
+    # Rigo's Account & Codes fields: the payment mode (Bank Deposit or Cash) and the CIT code, amount and rate.
+    payMode = serializers.ChoiceField(Employee.PayMode.values, required=False, allow_null=True, allow_blank=True)
+    citCode = _opt(40)
+    citAmount = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0, required=False, allow_null=True)
+    citRate = serializers.DecimalField(max_digits=5, decimal_places=2, min_value=0, max_value=100, required=False, allow_null=True)
+    contractEnd = IsoDateField(required=False, allow_null=True)
+    # Add Employee as Rigo has it (CH-2): how they were hired and the appointment letter; the contacts.
+    hiringMethod = serializers.ChoiceField(Employee.HiringMethod.values, required=False, allow_null=True, allow_blank=True)
+    hiringReference = _opt(120)
+    appointmentLetterNo = _opt(60)
+    appointmentLetterDate = IsoDateField(required=False, allow_null=True)
+    personalEmail = serializers.EmailField(required=False, trim_whitespace=False, allow_null=True, allow_blank=True)
+    personalPhone = _opt(30)
+    workPhone = _opt(30)
+    workExtension = _opt(10)
+    workMobile = _opt(30)
+    # Only when the employee is added: the parents go to Family and the photo to the profile; both are edited there.
+    fatherName = _opt(120)
+    motherName = _opt(120)
+    photoFileId = serializers.UUIDField(required=False, allow_null=True)
     # Placement is set when the employee is added; afterwards it changes through career events (service.update_employee).
+    workerCategoryId = serializers.UUIDField(required=False, allow_null=True)
     branchId = serializers.UUIDField(required=False, allow_null=True)
     orgUnitId = serializers.UUIDField(required=False, allow_null=True)
     managerId = serializers.UUIDField(required=False, allow_null=True)
@@ -71,8 +94,26 @@ class EmployeeIn(serializers.Serializer):
 
 
 class EmployeeListQuery(serializers.Serializer):
-    status = serializers.ChoiceField(Employee.Status.values, required=False)
+    # 'retired': people who left by retirement (Rigo's State filter); they are among 'exited' too.
+    status = serializers.ChoiceField((*Employee.Status.values, 'retired'), required=False)
     search = _opt(100)
+    # Rigo's filters (CH-4). Text values match whole, ignoring case; the job status, outsourced company and region
+    # (the province of the branch) are today's placement, or the last one of someone who has left.
+    jobLevel = _opt(120)
+    designation = _opt(120)
+    workerCategoryId = serializers.UUIDField(required=False)
+    # The job statuses that are not a worker category (CH-21): no category and the probation period running, or neither.
+    jobStatus = serializers.ChoiceField(('probation', 'unset'), required=False)
+    businessUnit = _opt(120)
+    workLocation = _opt(120)
+    province = _opt(40)
+    cluster = _opt(80)
+    contractorId = serializers.UUIDField(required=False)
+    functionalTitle = _opt(120)
+    gender = serializers.ChoiceField(Employee.Gender.values, required=False)
+    civilStatus = serializers.ChoiceField(Employee.CivilStatus.values, required=False)
+    # The download's columns, comma-separated keys of service.EXPORT_COLUMNS (all of them when not given).
+    columns = _opt(600)
     branchId = serializers.UUIDField(required=False)
     pan = _pan(required=False)
     # The people behind an Insights number (audit 03 §4): a department with the units below it, and join and exit

@@ -1,9 +1,10 @@
 """Bikram Sambat labels for display (port of apps/api/src/bsdate.ts). Every date shown to people goes through these."""
 from __future__ import annotations
 
+import calendar
 from datetime import date, datetime
 
-from engines.bs_calendar import BS_MONTH_NAMES_EN, BsRangeError, ad_to_bs, format_bs
+from engines.bs_calendar import BS_MONTH_NAMES_EN, BsDate, BsRangeError, ad_to_bs, bs_to_ad, days_in_bs_month, format_bs
 
 from .clock import NPT
 
@@ -61,6 +62,27 @@ def bs_month_day(ad: str | date | datetime | None):
         return b, f'{b.month}-{b.day}'
     except (BsRangeError, ValueError):
         return None, None
+
+
+def service_period(start: str | date | None, end: str | date | None) -> dict | None:
+    """Whole years and months from `start` to `end` and the days left over ({'years', 'months', 'days'}, Rigo's "7y 10m
+    10d"). Counted in the Nepali calendar, as the profile's tenure is (someone who joined on 2 Baishakh has served a whole
+    year on 2 Baishakh), and in the Gregorian one outside its table. None when a date is missing or `end` is earlier."""
+    if not start or not end:
+        return None
+    s, e = date.fromisoformat(_iso(start)), date.fromisoformat(_iso(end))
+    if e < s:
+        return None
+    try:
+        a, b = ad_to_bs(s), ad_to_bs(e)
+        months = (b.year - a.year) * 12 + (b.month - a.month) - (1 if b.day < a.day else 0)
+        y, m = a.year + (a.month - 1 + months) // 12, (a.month - 1 + months) % 12 + 1
+        anchor = date.fromisoformat(bs_to_ad(BsDate(y, m, min(a.day, days_in_bs_month(y, m)))))
+    except (BsRangeError, ValueError):
+        months = (e.year - s.year) * 12 + (e.month - s.month) - (1 if e.day < s.day else 0)
+        y, m = s.year + (s.month - 1 + months) // 12, (s.month - 1 + months) % 12 + 1
+        anchor = date(y, m, min(s.day, calendar.monthrange(y, m)[1]))
+    return {'years': months // 12, 'months': months % 12, 'days': (e - anchor).days}
 
 
 def bs_day_label(ad: str | date | datetime) -> str:

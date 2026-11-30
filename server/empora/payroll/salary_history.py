@@ -163,6 +163,8 @@ def history(company_id: str, employee_id: str) -> dict:
             'amountsRecorded': isinstance(after.get('baseAmounts'), dict),
             'requestedBy': maker_names.get(str(after.get('requestedBy'))) if after.get('requestedBy') else None,
             'requestId': after.get('requestId'), **_wage_shown(employee_id, after),
+            # A salary set by the pay import (docs/rigo-parity PS-7) carries the batch's reason and job.
+            'reason': after.get('reason'), 'importJobId': after.get('importJobId'),
             'replaced': [{**r, 'baseAmounts': reveal_amounts(employee_id, r.get('baseAmounts')), **_wage_shown(employee_id, r)}
                          for r in before.get('replaced') or []],
         })

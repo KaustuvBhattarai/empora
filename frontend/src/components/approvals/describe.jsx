@@ -26,6 +26,8 @@ export const TYPE_LABEL = {
   education_fee: 'Children education fee',
   device_command_request: 'Terminal command',
   attendance_change_request: 'Attendance change',
+  head_assignment: 'Head appointment',
+  head_completion: 'Head appointment end',
   ...HR_ACTION_LABEL,
   ...EXPENSE_TYPE_LABEL,
 };

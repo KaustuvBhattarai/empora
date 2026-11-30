@@ -67,7 +67,10 @@ def test_overview_page_reads_every_field_of_the_executive_dashboard(demo, compan
     w = b['workforce']
     assert set(w) == {'org', 'gender', 'marital', 'last30', 'next30', 'jobStatus', 'requests', 'birthdays', 'anniversaries', 'events'}
     assert set(w['org']) == {'employees', 'branches', 'departments', 'units'}
-    assert all(set(r) == {'key', 'label', 'count'} for r in w['requests'] + w['jobStatus'])
+    # A request row names the approval kinds it counts; a job status slice that is a worker category carries its id
+    # (CH-21: the lists they open).
+    assert all(set(r) == {'key', 'label', 'count', 'kinds'} for r in w['requests'])
+    assert all(set(r) in ({'key', 'label', 'count'}, {'key', 'label', 'count', 'categoryId'}) for r in w['jobStatus'])
     assert all(set(p) == {'employeeId', 'name', 'designation', 'date', 'bsLabel', 'daysAway', 'years'} for p in w['anniversaries']['people'])
     # The Overview's trend lines and ring of the day: two weeks up to today, oldest first, whole numbers only.
     assert [p['date'] for p in b['daily']][-1] == b['date'] and len(b['daily']) == 14

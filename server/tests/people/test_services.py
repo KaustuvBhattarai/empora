@@ -440,7 +440,7 @@ def test_directory_lists_the_people_behind_joined_in_the_last_30_days(world):
 def test_creating_employee_records_hire_and_links_designation(world):
     w = world
     s = make_structure(w)
-    new_id = emp.create_employee(w.hr, {'empCode': 'E500', 'nameEn': 'New Joiner', 'joinDate': TODAY(),
+    new_id = emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'E500', 'nameEn': 'New Joiner', 'joinDate': TODAY(),
                                         'designation': 'software engineer ii', 'branchId': w.branch_id})
     assert str(one('SELECT designation_id FROM employee WHERE id = %s', [new_id])['designation_id']) == s['designation']
     assert rows('SELECT kind, status FROM career_event WHERE employee_id = %s', [new_id]) == [{'kind': 'hire', 'status': 'applied'}]

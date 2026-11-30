@@ -85,11 +85,20 @@ class CommentIn(TargetIn):
 
 # ---------------------------------------------------------------- announcements
 
+CHANNELS = ('email', 'personal_email', 'sms', 'push')
+
+
 class AnnouncementIn(serializers.Serializer):
     title = text(1, 160)
     body = text(1, 8000)
     audienceKind = serializers.ChoiceField(Announcement.AudienceKind.values, default=Announcement.AudienceKind.ALL)
     audienceId = _nullish(serializers.UUIDField)
+    # Notices (EV-12): several branches or departments, or the user groups, levels or employees it is for; the mediums
+    # besides in-app; an attachment; and draft (saved, nobody told) or published (the audience is told now).
+    audienceIds = serializers.ListField(child=serializers.UUIDField(), max_length=1000, required=False, default=list)
+    channels = serializers.ListField(child=serializers.ChoiceField(CHANNELS), max_length=4, required=False, default=list)
+    fileId = _nullish(serializers.UUIDField)
+    status = serializers.ChoiceField(('draft', 'published'), default='published')
     pinned = serializers.BooleanField(default=False)
     requiresAck = serializers.BooleanField(default=False)
     expiresOn = _nullish(IsoDateField)
@@ -101,6 +110,11 @@ class AnnouncementIn(serializers.Serializer):
 class AnnouncementPatchIn(StrictSerializer):
     title = text(1, 160, required=False)
     body = text(1, 8000, required=False)
+    # A draft's audience, mediums and attachment can change (EV-12).
+    audienceKind = serializers.ChoiceField(Announcement.AudienceKind.values, required=False)
+    audienceIds = serializers.ListField(child=serializers.UUIDField(), max_length=1000, required=False)
+    channels = serializers.ListField(child=serializers.ChoiceField(CHANNELS), max_length=4, required=False)
+    fileId = _nullish(serializers.UUIDField)
     pinned = serializers.BooleanField(required=False)
     requiresAck = serializers.BooleanField(required=False)
     expiresOn = _nullish(IsoDateField)
@@ -112,6 +126,19 @@ class AnnouncementQuery(serializers.Serializer):
     before = _before()
     limit = _limit()
     all = serializers.ChoiceField(('1', '0'), required=False)
+    # HR's Notices page (EV-12, with all=1): the state, posted between two dates, words in the subject or text, the
+    # kind of audience.
+    status = serializers.ChoiceField(Announcement.Status.values, required=False)
+    to = IsoDateField(required=False)
+    q = text(1, 100, required=False)
+    audience = serializers.ChoiceField(Announcement.AudienceKind.values, required=False)
+
+    def to_internal_value(self, data):
+        # `from` is a Python keyword: read it here.
+        out = super().to_internal_value(data)
+        if data.get('from'):
+            out['from'] = IsoDateField().to_internal_value(data['from'])
+        return out
 
 
 # ---------------------------------------------------------------- company values and settings

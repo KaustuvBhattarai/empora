@@ -14,10 +14,20 @@ export const SECTION_LABEL = {
   education: 'Education',
   experience: 'Previous employment',
   skills: 'Skills and languages',
+  health: 'Health',
+  ethnicity: 'Ethnicity',
+  references: 'References',
+  seminars: 'Seminars',
+  publications: 'Publications',
+  activities: 'Extra activities',
+  awards: 'Awards',
 };
 
 export const avatarUrl = (employeeId) => `/api/v1/people/${employeeId}/avatar`;
 export const proofUrl = (requestId) => `/api/v1/people/change-requests/${requestId}/proof`;
+export const headLetterUrl = (headId) => `/api/v1/people/heads/${headId}/file`;
+/** A file on an education, skill or award record (CH-11). */
+export const recordFileUrl = (employeeId, fileId) => `/api/v1/people/${employeeId}/record-files/${fileId}`;
 
 export const people = {
   directory: (q = {}) => get('/people/directory', q),
@@ -35,9 +45,16 @@ export const people = {
   proxied: () => get('/me/proxied'),
   summary: () => get('/people/summary'),
   orgChart: () => get('/people/org-chart'),
+  orgChartAround: (id) => get(`/people/org-chart?rootId=${encodeURIComponent(id)}`),
   card: (id) => get(`/people/${id}/card`),
 
   structure: () => get('/people/structure'),
+  // Nepal's provinces, districts and local bodies for address forms (CH-10).
+  nepalDivisions: () => get('/reference/nepal-divisions'),
+  // Levels, units and locations as managed lists (CH-3): list = 'levels' | 'business-units' | 'locations'.
+  listItems: (list) => get(`/people/structure/${list}`),
+  createListItem: (list, b) => post(`/people/structure/${list}`, b),
+  updateListItem: (list, id, b) => patch(`/people/structure/${list}/${id}`, b),
   createBranch: (b) => post('/people/structure/branches', b),
   updateBranch: (id, b) => patch(`/people/structure/branches/${id}`, b),
   deleteBranch: (id) => del(`/people/structure/branches/${id}`),
@@ -59,6 +76,12 @@ export const people = {
   updateResponsibility: (employeeId, id, b) => patch(`/people/${employeeId}/responsibilities/${id}`, b),
   sendResponsibility: (employeeId, id) => post(`/people/${employeeId}/responsibilities/${id}/send`),
   deleteResponsibility: (employeeId, id) => del(`/people/${employeeId}/responsibilities/${id}`),
+  // Branch manager and department head appointments (CH-8).
+  heads: (q = {}) => get('/people/heads', q),
+  createHead: (b) => post('/people/heads', b),
+  updateHead: (id, b) => patch(`/people/heads/${id}`, b),
+  withdrawHead: (id) => del(`/people/heads/${id}`),
+  completeHead: (id, b) => post(`/people/heads/${id}/complete`, b),
 
   policy: () => get('/people/policy'),
   setPolicy: (p) => put('/people/policy', p),

@@ -157,16 +157,22 @@ def executive(user: AuthUser, today: str | None = None) -> dict:
 
 # ---------------------------------------------------------------- the workforce (Rigo's HR dashboard)
 
-# Rigo's "Employee requests" card, in its order: each row counts pending approvals of these kinds (Rigo's Allowance
-# and Critical Data Change have no Empora counterpart and are left out).
+# Rigo's "Employee requests" card in its order and words (CH-21): each row counts pending approvals of these kinds.
+# Data change and Critical data change are profile changes split by section (bank and ID documents are the critical
+# ones); Allowance and Advance have no request type yet (payroll chapter) and stay at 0; Grievance is not an approval
+# (open grievances). After Rigo's ten, Empora's own kinds, then Other, so the rows add up to every pending approval.
 REQUEST_ROWS = (
     ('leave', 'Leave', ('leave_request',)),
+    ('allowance', 'Allowance', ()),
     ('overtime', 'Overtime', ('ot_request',)),
     ('time', 'Time', ('regularisation_request', 'attendance_change_request')),
     ('advance', 'Advance', ('advance',)),
-    ('dataChange', 'Data change', ('profile_change',)),
-    ('travelRequest', 'Travel request', ('travel_request',)),
+    ('dataChange', 'Data change', ()),
+    ('criticalDataChange', 'Critical data change', ()),
+    ('travelRequest', 'Travel', ('travel_request',)),
     ('travelSettlement', 'Travel settlement', ('travel_settlement',)),
+)
+EXTRA_ROWS = (
     ('expense', 'Expense claim', ('expense_claim',)),
     ('letter', 'Letter request', ('letter_request',)),
     # Rigo's pending "Additional SSF Change" and "Children Education Fee" (PP-3, PP-4).
@@ -176,88 +182,143 @@ REQUEST_ROWS = (
 GRIEVANCE_OPEN = ('submitted', 'under_review', 'hearing_scheduled', 'appealed')
 
 
-def workforce(cid: str, today: str) -> dict:
+def _ids(cids) -> list[str]:
+    return [cids] if isinstance(cids, str) else list(cids)
+
+
+def job_status_counts(cids, day: date) -> list[dict]:
+    """Active people by job status as the record shows it (CH-5): the worker category of today's placement, else
+    Probation while the probation period runs, else Not set. Categories of the same name (in a group) are one slice."""
+    from empora.db.models import WorkerCategory
+    from empora.employees.service import current_or_latest_placement
+    placement = current_or_latest_placement(day)
+    rows = (Employee.objects.for_companies(_ids(cids)).filter(status=Employee.Status.ACTIVE)
+            .annotate(cat=Subquery(placement.values('worker_category_id')[:1]))
+            .values('cat', 'probation_end'))
+    names = dict(WorkerCategory.objects.for_companies(_ids(cids)).values_list('id', 'name_en'))
+    slices: dict[str, dict] = {}
+    for r in rows:
+        if r['cat']:
+            label = names.get(r['cat'], 'Not set')
+            s = slices.setdefault(label.casefold(), {'key': str(r['cat']), 'label': label, 'count': 0, 'categoryId': str(r['cat'])})
+        elif r['probation_end'] and r['probation_end'] >= day:
+            s = slices.setdefault('\0probation', {'key': 'probation', 'label': 'Probation', 'count': 0})
+        else:
+            s = slices.setdefault('\uffffunset', {'key': 'unset', 'label': 'Not set', 'count': 0})
+        s['count'] += 1
+    return sorted(slices.values(), key=lambda s: (s['key'] == 'unset', -s['count'], s['label'].casefold()))
+
+
+def request_counts(cids) -> list[dict]:
+    """Pending approvals by Rigo's words, then Empora's own kinds and Other, then open grievances (not an approval)."""
+    from empora.db.models import Grievance, ProfileChangeRequest
+    from empora.people.profile import SENSITIVE_SECTIONS
+    pending = WorkflowInstance.objects.for_companies(_ids(cids)).filter(state=WorkflowInstance.State.PENDING)
+    by_type = dict(pending.values('object_type').annotate(n=Count('id')).values_list('object_type', 'n'))
+    sections = Subquery(ProfileChangeRequest.objects.for_companies(_ids(cids)).filter(pk=OuterRef('object_id')).values('section')[:1])
+    profile = pending.filter(object_type='profile_change').annotate(section=sections).aggregate(
+        critical=Count('id', filter=Q(section__in=SENSITIVE_SECTIONS)))
+    critical = profile['critical']
+    split = {'dataChange': by_type.get('profile_change', 0) - critical, 'criticalDataChange': critical}
+    out, used = [], {'profile_change'}
+    for key, label, types in (*REQUEST_ROWS, *EXTRA_ROWS):
+        used.update(types)
+        if key in split:
+            out.append({'key': key, 'label': label, 'count': split[key], 'kinds': ['profile_change']})
+        else:
+            out.append({'key': key, 'label': label, 'count': sum(by_type.get(t, 0) for t in types), 'kinds': list(types)})
+    other = sum(n for t, n in by_type.items() if t not in used)
+    out.append({'key': 'other', 'label': 'Other', 'count': other, 'kinds': sorted(t for t in by_type if t not in used)})
+    out.append({'key': 'grievance', 'label': 'Grievance', 'kinds': [],
+                'count': Grievance.objects.for_companies(_ids(cids)).filter(status__in=GRIEVANCE_OPEN).count()})
+    return out
+
+
+def workforce(cids, today: str, celebrations_days: int = 8) -> dict:
     """
-    The company at a glance, as Rigo's HR dashboard shows it: the organisation (people, branches, departments, units),
-    gender and marital status, job status, joiners and leavers of the last 30 days and what the next 30 bring,
-    requests waiting by kind, birthdays and work anniversaries, and events HR has set in motion.
+    The company (or the companies of a group) at a glance, as Rigo's HR dashboard shows it (CH-21): the organisation
+    (people, branches, departments, units), gender and marital status, job status, joiners and leavers of the last 30
+    days and what the next 30 bring, requests waiting by kind, birthdays and work anniversaries, and events HR has set
+    in motion. Each figure is counted as the list it opens counts it.
     """
-    from empora.db.models import Branch, CareerEvent, EmployeeAssignment, EmployeeExit, Grievance, OrgUnit
+    from empora.db.models import Branch, BusinessUnit, CareerEvent, EmployeeExit, OrgUnit
     from empora.engage.services import celebrations
 
+    ids = _ids(cids)
     day = date.fromisoformat(today)
     ago, ahead = day - timedelta(days=30), day + timedelta(days=30)
-    emps = Employee.objects.for_company(cid)
+    emps = Employee.objects.for_companies(ids)
     active = emps.filter(status=Employee.Status.ACTIVE)
+    C = Employee.CivilStatus
     people = active.aggregate(
         total=Count('id'),
         female=Count('id', filter=Q(gender=Employee.Gender.FEMALE)),
         male=Count('id', filter=Q(gender=Employee.Gender.MALE)),
         other=Count('id', filter=Q(gender=Employee.Gender.OTHER)),
-        single=Count('id', filter=Q(marital_status=Employee.MaritalStatus.SINGLE)),
-        married=Count('id', filter=Q(marital_status=Employee.MaritalStatus.COUPLE)),
         contracts=Count('id', filter=Q(contract_end__range=(day, ahead))),
-        units=Count('business_unit', filter=~Q(business_unit=''), distinct=True))
-    moves = emps.aggregate(
-        hires=Count('id', filter=Q(join_date__gt=ago, join_date__lte=day)),
-        separated=Count('id', filter=Q(exit_date__gt=ago, exit_date__lte=day)))
-    exits = EmployeeExit.objects.for_company(cid)
+        **{f'civil_{v}': Count('id', filter=Q(civil_status=v)) for v in C.values})
+    # Joined and left as the employees list (and Insights) reads the dates, so each figure opens exactly its people.
+    from empora.employees.service import exited_on, joined_on
+    moves = emps.annotate(joined=joined_on(), exited=exited_on()).aggregate(
+        hires=Count('id', filter=Q(joined__gt=ago, joined__lte=day)),
+        separated=Count('id', filter=Q(exited__gt=ago, exited__lte=day)))
+    exits = EmployeeExit.objects.for_companies(ids)
     to_separate = (exits.filter(status=EmployeeExit.Status.ACCEPTED)
                    .annotate(lwd=Coalesce('accepted_lwd', 'proposed_lwd'))
                    .filter(lwd__range=(day, ahead)).values('employee_id').distinct().count())
-
-    # Job status: on probation first (not yet confirmed), then the employment type of today's assignment.
-    # Tenancy: correlated to `active`, this company's employees (Employee.objects.for_company).
-    on_day = (EmployeeAssignment.objects.filter(employee_id=OuterRef('pk'), valid__contains=day))
-    rows = (active.annotate(kind=Subquery(on_day.values('employment_type')[:1]),
-                            prob=Subquery(on_day.values('probation_end')[:1]))
-            .values('kind', 'prob', 'probation_end', 'confirmed_on'))
-    labels = dict(EmployeeAssignment.EmploymentType.choices)
-    counts: dict[str, int] = {}
-    for r in rows:
-        end = r['prob'] or r['probation_end']
-        key = 'probation' if end and end >= day and not r['confirmed_on'] else (r['kind'] or 'unset')
-        counts[key] = counts.get(key, 0) + 1
-    order = ['probation', *labels.keys(), 'unset']
-    names = {'probation': 'On probation', 'unset': 'Not set', **labels}
-    job = [{'key': k, 'label': names[k], 'count': counts[k]} for k in order if counts.get(k)]
-
-    pending = dict(WorkflowInstance.objects.for_company(cid).filter(state=WorkflowInstance.State.PENDING)
-                   .values('object_type').annotate(n=Count('id')).values_list('object_type', 'n'))
-    requests = [{'key': k, 'label': label, 'count': sum(pending.get(t, 0) for t in types)} for k, label, types in REQUEST_ROWS]
-    requests.append({'key': 'grievance', 'label': 'Grievance',
-                     'count': Grievance.objects.for_company(cid).filter(status__in=GRIEVANCE_OPEN).count()})
+    marital = {v: people[f'civil_{v}'] for v in C.values}
+    marital['unknown'] = people['total'] - sum(marital.values())
 
     def when(items: list[dict]) -> dict:
         return {'today': sum(1 for c in items if c['daysAway'] == 0),
                 'tomorrow': sum(1 for c in items if c['daysAway'] == 1),
                 'week': sum(1 for c in items if 0 <= c['daysAway'] <= 7),
+                'all': len(items),
                 'people': [{k: c[k] for k in ('employeeId', 'name', 'designation', 'date', 'bsLabel', 'daysAway', 'years')}
-                           for c in items][:8]}
+                           for c in items][:60]}
 
-    upcoming = celebrations(cid, today, 8)
+    upcoming = sorted((c for cid in ids for c in celebrations(cid, today, celebrations_days)),
+                      key=lambda c: (c['daysAway'], c['name']))
     return {
         'org': {
             'employees': people['total'],
-            'branches': Branch.objects.for_company(cid).count(),
-            'departments': OrgUnit.objects.for_company(cid).filter(kind=OrgUnit.Kind.DEPARTMENT).count(),
-            'units': people['units'],
+            'branches': Branch.objects.for_companies(ids).count(),
+            'departments': OrgUnit.objects.for_companies(ids).filter(kind=OrgUnit.Kind.DEPARTMENT).count(),
+            # The units of the company's list (CH-3).
+            'units': BusinessUnit.objects.for_companies(ids).filter(active=True).count(),
         },
         'gender': {'female': people['female'], 'male': people['male'], 'other': people['other'],
                    'unknown': people['total'] - people['female'] - people['male'] - people['other']},
-        'marital': {'single': people['single'], 'married': people['married'],
-                    'unknown': people['total'] - people['single'] - people['married']},
-        'last30': {'hires': moves['hires'], 'separated': moves['separated']},
+        'marital': marital,
+        'last30': {'hires': moves['hires'], 'separated': moves['separated'], 'from': (ago + timedelta(days=1)).isoformat(),
+                   'to': today},
         'next30': {'contractsExpiring': people['contracts'], 'toSeparate': to_separate},
-        'jobStatus': job,
-        'requests': requests,
+        'jobStatus': job_status_counts(ids, day),
+        'requests': request_counts(ids),
         'birthdays': when([c for c in upcoming if c['kind'] == 'birthday']),
         'anniversaries': when([c for c in upcoming if c['kind'] == 'anniversary']),
         'events': {
-            'scheduled': CareerEvent.objects.for_company(cid).filter(status=CareerEvent.Status.SCHEDULED).count(),
+            'scheduled': CareerEvent.objects.for_companies(ids).filter(status=CareerEvent.Status.SCHEDULED).count(),
             'separationRequests': exits.filter(status=EmployeeExit.Status.PENDING).count(),
         },
     }
+
+
+def workforce_for(user: AuthUser, query: dict | None = None, today: str | None = None) -> dict:
+    """GET /dashboard/workforce?scope=company|group: the active company (HR and executives), or the companies of the
+    group this person may see (group views' rule). The group figures add the companies up."""
+    scope = (query or {}).get('scope') or 'company'
+    if scope not in ('company', 'group'):
+        raise BadRequestError('scope must be company or group')
+    today = today or npt_today().isoformat()
+    if scope == 'group':
+        from empora.group.services import group_scope
+        g = group_scope(user)
+        return {'scope': 'group', 'date': today, 'groupName': g.group_name, 'companies': len(g.ids),
+                **workforce(g.ids, today)}
+    if not has_role(user, *EXECUTIVE_ROLES):
+        raise ForbiddenError(f'requires role {" or ".join(EXECUTIVE_ROLES)}')
+    return {'scope': 'company', 'date': today, **workforce(company_id_of(user), today)}
 
 
 NOT_EXPECTED = (S.WEEKLY_OFF, S.HOLIDAY, S.ON_LEAVE, S.OFF_SHIFT, S.UNSCHEDULED)

@@ -15,6 +15,15 @@ class Announcement(models.Model):
         BRANCH = 'branch', 'Branch'
         DEPARTMENT = 'department', 'Department'
         REPORTS = 'reports', 'Reports'
+        # Rigo's send-to options (EV-12): the ids are in audience_ids.
+        USER_GROUP = 'user_group', 'User group'
+        LEVEL = 'level', 'Level'
+        EMPLOYEES = 'employees', 'Employees'
+
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        PUBLISHED = 'published', 'Published'
+        UNPUBLISHED = 'unpublished', 'Unpublished'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('Company', models.DO_NOTHING, related_name='announcements')
@@ -32,6 +41,13 @@ class Announcement(models.Model):
     deleted_at = models.DateTimeField(blank=True, null=True)
     popup = models.BooleanField(db_default=False)
     popup_until = models.DateField(blank=True, null=True)
+    # Notices management (EV-12): only a published notice reaches its audience; the mediums besides in-app; an
+    # attachment; the branches, departments, user groups, levels or employees it is for.
+    status = models.TextField(choices=Status, db_default='published')
+    published_at = models.DateTimeField(blank=True, null=True)
+    channels = ArrayField(models.TextField(), db_default=[])
+    file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='announcements', blank=True, null=True)
+    audience_ids = ArrayField(models.UUIDField(), db_default=[])
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

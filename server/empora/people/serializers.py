@@ -9,6 +9,7 @@ Shared helpers for the slice (employees and lifecycle use them too):
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from decimal import Decimal
 
@@ -243,17 +244,23 @@ class CareerIn(serializers.Serializer):
 
 
 class AddressIn(StrictSerializer):
+    """A Nepal address as Rigo keeps it: country, province, district, local body (municipality), ward and two locality
+    lines. The text is kept as given; engines.nepal_divisions offers the choices."""
+    country = nullish_text(60)
     province = nullish_text(60)
     district = nullish_text(60)
     municipality = nullish_text(80)
     ward = nullish(serializers.IntegerField, min_value=1, max_value=40)
     street = nullish_text(160)
+    street2 = nullish_text(160)
 
 
 class PersonalIn(StrictSerializer):
     gender = nullish(serializers.ChoiceField, Employee.Gender.values)
     dob = nullish(IsoDateField)
+    # The tax status (single or couple); civilStatus is the marital status in Rigo's five words (CH-10).
     maritalStatus = nullish(serializers.ChoiceField, Employee.MaritalStatus.values)
+    civilStatus = nullish(serializers.ChoiceField, Employee.CivilStatus.values)
     bloodGroup = nullish(serializers.ChoiceField, Employee.BloodGroup.values)
     nationality = nullish_text(60)
 
@@ -264,10 +271,44 @@ class ContactIn(StrictSerializer):
     workPhone = phone_number(required=False, allow_null=True)
     permanentAddress = AddressIn(required=False, allow_null=True)
     temporaryAddress = AddressIn(required=False, allow_null=True)
+    sameAddress = serializers.BooleanField(required=False)
+    addressType = nullish(serializers.ChoiceField, Employee.AddressType.values)
+    geoLocation = regex(r'^-?\d{1,2}(\.\d+)?\s*,\s*-?\d{1,3}(\.\d+)?$', 'location as latitude,longitude (e.g. 27.7172,85.3240)',
+                        required=False, allow_null=True, max_length=60)
+    correspondence = nullish(serializers.ChoiceField, Employee.Correspondence.values)
+
+
+class HealthIn(StrictSerializer):
+    """Health, for HR only (Rigo's Health card)."""
+    height = regex(r'^\d{1,2}(-\d{1,2})?$', 'height in feet-inch, e.g. 5-10', required=False, allow_null=True)
+    weightKg = nullish(serializers.DecimalField, max_digits=5, decimal_places=1, min_value=1, max_value=399, coerce_to_string=False)
+    birthmark = nullish_text(120)
+    healthStatus = nullish(serializers.ChoiceField, Employee.HealthStatus.values)
+    healthCondition = nullish_text(240)
+    ongoingTreatment = nullish_text(240)
+    disability = serializers.BooleanField(required=False)
+    disabilityNote = nullish_text(240)
+
+
+class EthnicityIn(StrictSerializer):
+    """Optional and for HR only; religion is not kept."""
+    ethnicity = nullish_text(60)
+
+
+class UuidText(serializers.UUIDField):
+    """A file or document id as text: section values are stored as JSON (change requests) and compared as text."""
+
+    def to_internal_value(self, data):
+        return str(super().to_internal_value(data))
+
+
+# Rigo's driving licence vehicle categories (CH-12), in its order.
+VEHICLE_CATEGORIES = ('scooter', 'motorbike', 'car', 'minibus', 'passenger_bus', 'medium_truck', 'heavy_truck',
+                      'construction')
 
 
 class BankIn(StrictSerializer):
-    bankCode = nullish_text(20)
+    bankCode = nullish_text(80)
     bankBranch = nullish_text(80)
     bankAccount = regex(r'^[0-9A-Za-z-]{4,40}$', 'account number', required=False)
 
@@ -286,6 +327,21 @@ class IdsIn(StrictSerializer):
     ssfId = nullish_text(20)
     citId = nullish_text(40)
     pfId = nullish_text(40)
+    # Rigo's ID forms (CH-12): the licence's issue date and vehicle categories, the passport's issue date and district,
+    # and each ID's scan as one of the person's documents.
+    licenceIssuedOn = nullish(IsoDateField)
+    licenceCategories = serializers.ListField(child=choice(VEHICLE_CATEGORIES), max_length=8, required=False,
+                                              allow_null=True)
+    passportIssuedOn = nullish(IsoDateField)
+    passportIssueDistrict = nullish_text(80)
+    citizenshipDocId = nullish(UuidText)
+    nationalIdDocId = nullish(UuidText)
+    licenceDocId = nullish(UuidText)
+    passportDocId = nullish(UuidText)
+
+    def validate_licenceCategories(self, value):
+        """Once each, in Rigo's order, so the same ticks compare equal."""
+        return None if value is None else [c for c in VEHICLE_CATEGORIES if c in value]
 
 
 class ContactPersonIn(StrictSerializer):
@@ -310,8 +366,10 @@ class PositiveShare(serializers.FloatField):
         return int(v) if float(v).is_integer() else v
 
 
-FAMILY_RELATIONS = ('spouse', 'father', 'mother', 'son', 'daughter', 'brother', 'sister', 'father_in_law', 'mother_in_law',
-                    'grandfather', 'grandmother', 'other')
+FAMILY_RELATIONS = ('spouse', 'father', 'mother', 'son', 'daughter', 'sibling', 'brother', 'sister', 'father_in_law',
+                    'mother_in_law', 'grandfather', 'grandmother', 'other')
+MASKED = '••••'
+FAMILY_ID_RE = re.compile(r'^[0-9A-Za-z/ -]{3,30}$')
 
 
 class FamilyMemberIn(StrictSerializer):
@@ -323,6 +381,20 @@ class FamilyMemberIn(StrictSerializer):
     isDependent = serializers.BooleanField(default=False)
     isNominee = serializers.BooleanField(default=False)
     nomineeShare = PositiveShare(max_value=100, required=False, allow_null=True)
+    # CH-10. The ID numbers come back masked ("•••• 1234") when unchanged; the stored number is then kept.
+    nationality = nullish_text(60)
+    citizenshipNo = nullish_text(40)
+    nationalId = nullish_text(40)
+    insuranceEligible = serializers.BooleanField(default=False)
+    note = nullish_text(240)
+    nomineeAddress = AddressIn(required=False, allow_null=True)
+
+    def validate(self, attrs):
+        for k, what in (('citizenshipNo', 'citizenship number'), ('nationalId', 'national ID number')):
+            v = attrs.get(k)
+            if v and not v.startswith(MASKED) and not FAMILY_ID_RE.match(v):
+                raise serializers.ValidationError({k: [f'Invalid {what}']})
+        return attrs
 
 
 class FamilyIn(StrictSerializer):
@@ -347,7 +419,24 @@ def _year(**kw) -> serializers.IntegerField:
     return serializers.IntegerField(min_value=1950, max_value=2200, **kw)
 
 
-EDUCATION_LEVELS = ('see', 'plus_two', 'diploma', 'bachelor', 'master', 'mphil', 'phd', 'other')
+# Rigo's qualification levels as well (CH-11): school level, vocational, professional, literate and illiterate.
+EDUCATION_LEVELS = ('see', 'plus_two', 'diploma', 'bachelor', 'master', 'mphil', 'phd', 'school', 'vocational', 'professional',
+                    'literate', 'illiterate', 'other')
+GRADE_TYPES = ('percent', 'gpa')
+SKILL_LEVELS = ('beginner', 'intermediate', 'advanced', 'expert')
+# Rigo's fluency words: speaking Fluent, Excellent, Good, Understand; writing Excellent, Very good, Good, Average, None.
+SPEAKING_FLUENCY = ('fluent', 'excellent', 'good', 'understand')
+WRITING_FLUENCY = ('excellent', 'very_good', 'good', 'average', 'none')
+PUBLICATION_TYPES = ('book', 'magazine_article', 'online_article', 'research_paper')
+DURATION_UNITS = ('year', 'month', 'week', 'day')
+
+
+def _month(**kw) -> serializers.IntegerField:
+    return serializers.IntegerField(min_value=1, max_value=12, required=False, allow_null=True, **kw)
+
+
+def _maybe(values) -> serializers.ChoiceField:
+    return serializers.ChoiceField(list(values), required=False, allow_null=True)
 
 
 class EducationItemIn(StrictSerializer):
@@ -357,8 +446,15 @@ class EducationItemIn(StrictSerializer):
     institution = text(160)
     board = nullish_text(160)
     startYear = _year(required=False, allow_null=True)
-    endYear = _year(required=False, allow_null=True)
-    result = nullish_text(40)
+    endYear = _year(required=False, allow_null=True)     # the passed year (AD)
+    result = nullish_text(40)                             # the percentage or the GPA, as gradeType says
+    # Rigo's Education form (CH-11): faculty, country, passed month, % or GPA, major subjects and a file.
+    faculty = nullish_text(120)
+    country = nullish_text(80)
+    passedMonth = _month()
+    gradeType = _maybe(GRADE_TYPES)
+    majorSubjects = nullish_text(500)
+    fileId = nullish(UuidText)
 
     def validate(self, attrs):
         if attrs.get('startYear') and attrs.get('endYear') and attrs['endYear'] < attrs['startYear']:
@@ -377,6 +473,8 @@ class ExperienceItemIn(StrictSerializer):
     toDate = nullish(IsoDateField)
     responsibilities = nullish_text(1000)
     reasonForLeaving = nullish_text(300)
+    place = nullish_text(120)
+    country = nullish_text(80)
 
     def validate(self, attrs):
         if attrs.get('fromDate') and attrs.get('toDate') and attrs['toDate'] < attrs['fromDate']:
@@ -388,9 +486,134 @@ class ExperienceIn(StrictSerializer):
     items = ExperienceItemIn(many=True, max_length=20)
 
 
+class SkillItemIn(StrictSerializer):
+    name = text(60)
+    level = _maybe(SKILL_LEVELS)
+    note = nullish_text(300)
+    fileId = nullish(UuidText)
+
+
+class LanguageItemIn(StrictSerializer):
+    language = text(40)
+    speaking = _maybe(SPEAKING_FLUENCY)
+    writing = _maybe(WRITING_FLUENCY)
+    motherTongue = serializers.BooleanField(required=False)
+
+
 class SkillsIn(StrictSerializer):
-    skills = serializers.ListField(child=text(60), max_length=30)
-    languages = serializers.ListField(child=text(40), max_length=15)
+    """Skills with a level and languages with their fluency (CH-11). A plain name, as earlier requests and imports send
+    it, is taken as a skill or language without a level."""
+    skills = SkillItemIn(many=True, max_length=30, required=False)
+    languages = LanguageItemIn(many=True, max_length=15, required=False)
+
+    def to_internal_value(self, data):
+        if isinstance(data, Mapping):
+            data = dict(data)
+            for k, key in (('skills', 'name'), ('languages', 'language')):
+                if isinstance(data.get(k), list):
+                    data[k] = [{key: x} if isinstance(x, str) else x for x in data[k]]
+        return super().to_internal_value(data)
+
+
+# ---------------------------------------------------------------- Rigo's other background records (CH-11)
+
+class ReferenceItemIn(StrictSerializer):
+    name = text(120)
+    organisation = nullish_text(160)
+    jobTitle = nullish_text(120)
+    email = nullish(serializers.EmailField, max_length=200)
+    phone = nullish_text(30)
+
+
+class SeminarItemIn(StrictSerializer):
+    organiser = text(160)
+    country = nullish_text(80)
+    place = nullish_text(120)
+    duration = nullish(serializers.IntegerField, min_value=1, max_value=1000)
+    durationUnit = _maybe(DURATION_UNITS)
+    fromDate = nullish(IsoDateField)
+    toDate = nullish(IsoDateField)
+    note = nullish_text(500)
+
+    def validate(self, attrs):
+        if attrs.get('fromDate') and attrs.get('toDate') and attrs['toDate'] < attrs['fromDate']:
+            raise serializers.ValidationError('end date is before start date')
+        return attrs
+
+
+class PublicationItemIn(StrictSerializer):
+    type = _maybe(PUBLICATION_TYPES)
+    name = text(200)
+    publisher = nullish_text(160)
+    country = nullish_text(80)
+    year = _year(required=False, allow_null=True)
+
+
+class ActivityItemIn(StrictSerializer):
+    name = text(120)
+    level = _maybe(SKILL_LEVELS)
+    note = nullish_text(300)
+
+
+class AwardItemIn(StrictSerializer):
+    name = text(160)
+    givenBy = nullish_text(160)
+    month = _month()
+    year = _year(required=False, allow_null=True)
+    cashPrize = nullish(NumberField, min_value=0, max_value=1e9)
+    note = nullish_text(500)
+    fileId = nullish(UuidText)
+
+
+class ReferencesIn(StrictSerializer):
+    items = ReferenceItemIn(many=True, max_length=20)
+
+
+class SeminarsIn(StrictSerializer):
+    items = SeminarItemIn(many=True, max_length=30)
+
+
+class PublicationsIn(StrictSerializer):
+    items = PublicationItemIn(many=True, max_length=30)
+
+
+class ActivitiesIn(StrictSerializer):
+    items = ActivityItemIn(many=True, max_length=30)
+
+
+class AwardsIn(StrictSerializer):
+    items = AwardItemIn(many=True, max_length=30)
+
+
+# ---------------------------------------------------------------- head appointments (CH-8)
+
+class HeadIn(StrictSerializer):
+    """A branch manager or department head appointment, Regular or Acting (Rigo's Assignment)."""
+    scope = choice(('branch', 'unit'))
+    branchId = nullish(serializers.UUIDField)
+    orgUnitId = nullish(serializers.UUIDField)
+    employeeId = serializers.UUIDField()
+    kind = choice(('regular', 'acting'))
+    reason = nullish_text(500)
+    startDate = IsoDateField()
+    endDate = IsoDateField(required=False, allow_null=True)
+    letterNo = nullish_text(60)
+    fileId = nullish(serializers.UUIDField)
+    note = nullish_text(2000)
+
+
+class HeadCompleteIn(StrictSerializer):
+    endDate = IsoDateField()
+    note = nullish_text(2000)
+
+
+class HeadsQuery(serializers.Serializer):
+    scope = choice(('branch', 'unit'), required=False)
+    view = choice(('current', 'history'), required=False, default='current')
+    kind = choice(('regular', 'acting'), required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    q = serializers.CharField(max_length=100, required=False)
 
 
 TAX_MODES = ('slab', 'flat', 'none')
@@ -443,6 +666,9 @@ SECTION_SERIALIZERS: dict[str, type[serializers.Serializer]] = {
     'personal': PersonalIn, 'contact': ContactIn, 'bank': BankIn, 'ids': IdsIn, 'emergency': EmergencyIn,
     'family': FamilyIn, 'education': EducationIn, 'experience': ExperienceIn, 'skills': SkillsIn, 'tax': TaxIn,
     'retirement': RetirementIn,
+    'health': HealthIn, 'ethnicity': EthnicityIn,
+    'references': ReferencesIn, 'seminars': SeminarsIn, 'publications': PublicationsIn, 'activities': ActivitiesIn,
+    'awards': AwardsIn,
 }
 # Sections only HR may change (never requested by the employee).
 HR_EDIT_SECTIONS = ('tax', 'retirement')

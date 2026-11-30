@@ -93,6 +93,27 @@ class AnnouncementView(EngageView):
         return Response(services.delete_announcement(request.user, id))
 
 
+class AnnouncementPublishView(EngageView):
+    """POST /engage/announcements/<id>/publish|unpublish|copy (EV-12)."""
+    action = 'publish'
+
+    @extend_schema(request=None, responses=dict)
+    def post(self, request, id):
+        fn = {'publish': services.publish_announcement, 'unpublish': services.unpublish_announcement,
+              'copy': services.copy_announcement}[self.action]
+        out = fn(request.user, id)
+        return Response(out, status=CREATED if self.action == 'copy' else 200)
+
+
+class AnnouncementFileView(EngageView):
+    """GET /engage/announcements/<id>/file: the attachment, to anyone the notice reaches."""
+
+    @extend_schema(responses={(200, 'application/octet-stream'): bytes})
+    def get(self, request, id):
+        from empora.files.store import stored_file_response
+        return stored_file_response(services.announcement_file(request.user, id))
+
+
 class AnnouncementAckView(EngageView):
     @extend_schema(request=None, responses=dict)
     def post(self, request, id):

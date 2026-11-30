@@ -179,19 +179,26 @@ def test_workforce_counts_people_movements_requests_and_job_status_as_rigos_hr_d
     from datetime import date, timedelta
     today = dash.npt_today()
     t = today.isoformat()
-    execute("UPDATE employee SET gender = 'female', marital_status = 'single', join_date = %s, contract_end = %s, "
+    execute("UPDATE employee SET gender = 'female', civil_status = 'single', join_date = %s, contract_end = %s, "
             "business_unit = 'Foods' WHERE id = %s",
             [today - timedelta(days=3), today + timedelta(days=10), demo['sita']])
-    execute("UPDATE employee SET gender = 'male', marital_status = 'couple', business_unit = 'Foods' WHERE id = %s", [demo['ram']])
+    execute("UPDATE employee SET gender = 'male', civil_status = 'married', business_unit = 'Foods', join_date = '2020-01-01' "
+            "WHERE id = %s", [demo['ram']])
+    # The units tile counts the company's list of units (CH-3).
+    execute("INSERT INTO business_unit (company_id, code, name_en) SELECT company_id, 'FOODS', 'Foods' FROM employee WHERE id = %s",
+            [demo['ram']])
     w = dash.executive(hr.user, t)['workforce']
     assert w['org']['employees'] == 2 and w['org']['units'] == 1 and w['org']['branches'] >= 1
     assert w['gender'] == {'female': 1, 'male': 1, 'other': 0, 'unknown': 0}
-    assert w['marital'] == {'single': 1, 'married': 1, 'unknown': 0}
+    assert w['marital'] == {'single': 1, 'married': 1, 'divorced': 0, 'widow': 0, 'widower': 0, 'unknown': 0}
     assert w['last30']['hires'] == 1 and w['next30']['contractsExpiring'] == 1
     assert sum(j['count'] for j in w['jobStatus']) == 2
-    assert [r['key'] for r in w['requests']][:3] == ['leave', 'overtime', 'time'] and w['requests'][-1]['key'] == 'grievance'
+    # Rigo's ten words in Rigo's order (Grievance last), Empora's own kinds and Other before it.
+    assert [r['label'] for r in w['requests']] == [
+        'Leave', 'Allowance', 'Overtime', 'Time', 'Advance', 'Data change', 'Critical data change', 'Travel',
+        'Travel settlement', 'Expense claim', 'Letter request', 'Other', 'Grievance']
     for k in ('birthdays', 'anniversaries'):
-        assert set(w[k]) == {'today', 'tomorrow', 'week', 'people'}
+        assert set(w[k]) == {'today', 'tomorrow', 'week', 'all', 'people'}
     assert set(w['events']) == {'scheduled', 'separationRequests'}
     assert isinstance(date.fromisoformat(t), date)
 
@@ -217,7 +224,7 @@ def test_workforce_job_status_puts_people_on_probation_first(demo, hr):
     today = dash.npt_today()
     execute("UPDATE employee SET probation_end = %s, confirmed_on = NULL WHERE id = %s", [today + timedelta(days=20), demo['sita']])
     w = dash.executive(hr.user, today.isoformat())['workforce']
-    assert w['jobStatus'][0] == {'key': 'probation', 'label': 'On probation', 'count': 1}
+    assert w['jobStatus'][0] == {'key': 'probation', 'label': 'Probation', 'count': 1}
 
 
 def test_daily_figures_count_each_days_in_late_absent_and_leave_for_the_overview(demo, hr, emp):

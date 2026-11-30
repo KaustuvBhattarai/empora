@@ -14,9 +14,9 @@ import {
   Text,
   Title,
 } from '@mantine/core';
-import { IconAlertTriangle, IconHistory, IconPlus, IconTable } from '@tabler/icons-react';
+import { IconAlertTriangle, IconDownload, IconHistory, IconPlus, IconTable, IconUpload } from '@tabler/icons-react';
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
@@ -148,6 +148,7 @@ function SalaryHistory({ employeeId }) {
                   </Text>
                   <Text size="xs" c="dimmed">
                     {stamp(c.at)}
+                    {c.reason ? `; ${c.reason}${c.importJobId ? ' (salary import)' : ''}` : ''}
                     {c.replaced?.length
                       ? `; replaced ${c.replaced.length} earlier ${c.replaced.length === 1 ? 'version' : 'versions'}`
                       : ''}
@@ -165,6 +166,7 @@ function SalaryHistory({ employeeId }) {
 }
 
 export default function AssignmentsPage() {
+  const nav = useNavigate();
   const [params] = useSearchParams();
   const [employeeId, setEmployeeId] = useState(params.get('employeeId'));
   const q = useQuery(() => payApi.assignments(employeeId ?? undefined), [employeeId]);
@@ -239,6 +241,16 @@ export default function AssignmentsPage() {
               leftSection={<IconTable size={16} stroke={1.6} />}
             >
               Pay master report
+            </Button>
+            <Button
+              variant="default"
+              leftSection={<IconDownload size={16} stroke={1.6} />}
+              onClick={() => payApi.salariesCsv({}).catch((e) => toast.err(e, 'Not downloaded'))}
+            >
+              Download
+            </Button>
+            <Button variant="default" leftSection={<IconUpload size={16} stroke={1.6} />} onClick={() => nav('/payroll/import')}>
+              Import
             </Button>
             <Button
               leftSection={<IconPlus size={16} stroke={1.6} />}

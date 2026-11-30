@@ -168,6 +168,7 @@ export function App() {
           <Route path="/employees/:id" element={guard('/employees', <EmployeeDetailPage />)} />
           <Route path="/helpdesk" element={guard('/helpdesk', <HelpdeskPage />)} />
           <Route path="/relations/*" element={guard('/relations', <RelationsHub />)} />
+          <Route path="/reports/builder" element={guard('/reports/builder', <ReportsHub />)} />
           <Route path="/reports/*" element={guard('/reports', <ReportsHub />)} />
           <Route path="/settings/*" element={guard('/settings', <SettingsHub />)} />
           <Route path="/payroll/runs/:id" element={guard('/payroll', <RunWizardPage />)} />

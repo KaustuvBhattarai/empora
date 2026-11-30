@@ -66,6 +66,8 @@ export const ROUTE_GUARDS = [
   { path: '/helpdesk', rule: { ...HR, features: ['helpdesk'] }, exact: true },
   { path: '/relations', rule: HR },
   { path: '/reports', rule: HR },
+  // The report builder also serves payroll admins, who may run Pay master (docs/rigo-parity RP-1).
+  { path: '/reports/builder', rule: PAYROLL, exact: true },
   { path: '/settings', rule: HR },
   { path: '/payroll', rule: PAYROLL },
   { path: '/contractors', rule: CONTRACTORS },
@@ -472,6 +474,13 @@ export const SECTIONS = [
             keywords: ['kudos', 'announcements', 'birthdays', 'news'],
           },
           {
+            path: '/engage/notices',
+            label: 'Notices',
+            description: 'Draft, publish and unpublish notices for everyone or chosen people.',
+            rule: { roles: ['hr'] },
+            keywords: ['notice', 'announcement', 'circular', 'publish'],
+          },
+          {
             path: '/engage/surveys',
             label: 'Surveys & polls',
             description: 'Answer company surveys and polls.',
@@ -558,6 +567,14 @@ export const SECTIONS = [
             label: 'Managers and reporting',
             description: 'Who reports to whom, and manager changes for many people at once.',
             keywords: ['reporting line', 'supervisor', 'line manager', 'change manager', 'subordinates', 'direct reports'],
+          },
+          {
+            path: '/employees/heads',
+            label: 'Heads',
+            title: 'Branch managers and department heads',
+            description: 'Regular and acting heads, appointed and ended through approval.',
+            rule: { roles: ['hr'] },
+            keywords: ['assignment', 'branch manager', 'department head', 'acting head', 'head appointment'],
           },
           {
             path: '/employees/workforce',
@@ -902,6 +919,12 @@ export const SECTIONS = [
             label: 'Pay changes',
             description: 'Every change of pay by head, waiting, approved or rejected, with its posting month and arrears.',
             keywords: ['pay change', 'increment', 'revision', 'arrears', 'mass increment', 'cancellation'],
+          },
+          {
+            path: '/payroll/import',
+            label: 'Import salaries',
+            description: 'Salary structures and pay heads for many people at once, from a sheet.',
+            keywords: ['salary import', 'fixed income import', 'pay information', 'go-live', 'mass increment', 'bulk salary'],
           },
           {
             path: '/payroll/declarations',
@@ -1274,6 +1297,12 @@ export const SECTIONS = [
             label: 'Features',
             description: 'Switch modules on or off for this company.',
             keywords: ['modules', 'switch on', 'switch off'],
+          },
+          {
+            path: '/settings/data-import',
+            label: 'Data import',
+            description: 'Employees, their account details and their pay from a spreadsheet: check every row, then import.',
+            keywords: ['import', 'upload', 'excel', 'xlsx', 'csv', 'basic info', 'account and codes', 'bulk', 'migration'],
           },
           {
             path: '/settings/setup',

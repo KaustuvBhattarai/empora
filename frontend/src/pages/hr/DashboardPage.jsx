@@ -1,4 +1,4 @@
-import { Button, Skeleton } from '@mantine/core';
+import { Button, SegmentedControl, Skeleton } from '@mantine/core';
 import { IconCalendarExclamation, IconClockPlus, IconInbox, IconUsersGroup } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
@@ -15,8 +15,9 @@ import { WhosIn } from '../../components/overview/WhosIn';
 import { OFF_DAYS, WhosOff } from '../../components/overview/WhosOff';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { useAuth } from '../../auth/AuthProvider';
+import { useCompanies } from '../../auth/CompaniesProvider';
 import { adToBs, bsMonthBounds } from '../../lib/bs-calendar';
-import { addDays, fmtDateLong, fmtTime, greeting, minutesToHm, plural, todayNpt } from '../../lib/format';
+import { addDays, fmtDateLong, fmtGregorian, fmtTime, greeting, minutesToHm, plural, todayNpt } from '../../lib/format';
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { withFilters } from '../../lib/useUrlFilters';
@@ -72,6 +73,11 @@ export default function DashboardPage() {
   const today = todayNpt();
   const q = useQuery(() => dashApi.executive(), []);
   const off = useQuery(() => leaveApi.teamCalendar(today, addDays(today, OFF_DAYS - 1)), [today]);
+  // Rigo's Core HR dashboard for the company, or for the group to someone who may see group views (CH-21).
+  const { access } = useCompanies();
+  const [scope, setScope] = useState('company');
+  const grouped = access.view && scope === 'group';
+  const groupFigures = useQuery(() => dashApi.workforce('group'), [], { enabled: grouped });
   const d = q.data;
   const [asOf, setAsOf] = useState(null);
   useEffect(() => {
@@ -95,7 +101,8 @@ export default function DashboardPage() {
     <PageHeader
       greeting
       title={`${greeting()}${firstName ? `, ${firstName}` : ''}`}
-      subtitle={fmtDateLong(today)}
+      // The weekday with the BS date, and the AD date (Rigo's greeting, CH-21).
+      subtitle={`${fmtDateLong(today)} · ${fmtGregorian(today)}`}
       actions={
         <>
           {canOpen('/reports') ? (
@@ -286,11 +293,46 @@ export default function DashboardPage() {
 
         {d.workforce ? (
           <section className="hj-ov-section" aria-labelledby="hj-ov-org">
-            <SectionTitle id="hj-ov-org" hint="Who works here, how they are employed and what waits for a decision.">
+            <SectionTitle
+              id="hj-ov-org"
+              hint={
+                grouped
+                  ? `The ${groupFigures.data?.companies ?? ''} companies of ${groupFigures.data?.groupName ?? 'the group'} you may see, added up.`
+                  : 'Who works here, how they are employed and what waits for a decision.'
+              }
+              actions={
+                access.view ? (
+                  <SegmentedControl
+                    size="xs"
+                    value={scope}
+                    onChange={setScope}
+                    aria-label="Company or group"
+                    data={[
+                      { value: 'company', label: 'This company' },
+                      { value: 'group', label: 'Group' },
+                    ]}
+                  />
+                ) : null
+              }
+            >
               Organisation
             </SectionTitle>
             <div className="hj-ov-stack">
-              <Workforce w={d.workforce} canOpen={canOpen} />
+              {grouped ? (
+                groupFigures.data ? (
+                  <Workforce w={groupFigures.data} canOpen={canOpen} group />
+                ) : groupFigures.error ? (
+                  <ErrorState
+                    error={groupFigures.error}
+                    title="We could not load the group's figures"
+                    onRetry={() => void groupFigures.reload()}
+                  />
+                ) : (
+                  <Skeleton height={320} radius="lg" />
+                )
+              ) : (
+                <Workforce w={d.workforce} canOpen={canOpen} />
+              )}
             </div>
           </section>
         ) : null}

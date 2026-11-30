@@ -176,8 +176,35 @@ class Employee(models.Model):
         OTHER = 'other', 'Other'
 
     class MaritalStatus(models.TextChoices):
+        """The tax status payroll reads (marital_status). The person's own marital status is civil_status."""
         SINGLE = 'single', 'Single'
         COUPLE = 'couple', 'Couple'
+
+    class CivilStatus(models.TextChoices):
+        SINGLE = 'single', 'Single'
+        MARRIED = 'married', 'Married'
+        DIVORCED = 'divorced', 'Divorced'
+        WIDOW = 'widow', 'Widow'
+        WIDOWER = 'widower', 'Widower'
+
+    class AddressType(models.TextChoices):
+        OWN = 'own', 'I own the house'
+        FAMILY = 'family', 'My family owns the house'
+        RENT = 'rent', 'The house is on rent'
+
+    class Correspondence(models.TextChoices):
+        PERMANENT = 'permanent', 'Permanent address'
+        CURRENT = 'current', 'Current address'
+
+    class HealthStatus(models.TextChoices):
+        NORMAL = 'normal', 'Normal'
+        HEALTH_ISSUE = 'health_issue', 'Health issue'
+        CRITICAL = 'critical', 'Critical'
+
+    class HiringMethod(models.TextChoices):
+        FREE_COMPETITION = 'free_competition', 'Free competition'
+        DIRECT_HIRE = 'direct_hire', 'Direct hire'
+        REFERRAL = 'referral', 'Referral'
 
     class Regime(models.TextChoices):
         SSF = 'ssf', 'SSF'
@@ -195,6 +222,10 @@ class Employee(models.Model):
     class Status(models.TextChoices):
         ACTIVE = 'active', 'Active'
         EXITED = 'exited', 'Exited'
+
+    class PayMode(models.TextChoices):
+        BANK = 'bank', 'Bank deposit'
+        CASH = 'cash', 'Cash'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='employees')
@@ -248,6 +279,20 @@ class Employee(models.Model):
     work_phone = models.TextField(blank=True, null=True)
     permanent_address = models.JSONField(blank=True, null=True)
     temporary_address = models.JSONField(blank=True, null=True)
+    # Personal information as Rigo keeps it (0083, CH-10). Health and ethnicity are for HR only.
+    civil_status = models.TextField(choices=CivilStatus, blank=True, null=True)
+    same_address = models.BooleanField(db_default=False)
+    address_type = models.TextField(choices=AddressType, blank=True, null=True)
+    geo_location = models.TextField(blank=True, null=True)
+    correspondence_address = models.TextField(choices=Correspondence, blank=True, null=True)
+    height = models.TextField(blank=True, null=True)
+    weight_kg = models.DecimalField(max_digits=5, decimal_places=1, blank=True, null=True)
+    birthmark = models.TextField(blank=True, null=True)
+    health_status = models.TextField(choices=HealthStatus, blank=True, null=True)
+    health_condition = models.TextField(blank=True, null=True)
+    ongoing_treatment = models.TextField(blank=True, null=True)
+    disability_note = models.TextField(blank=True, null=True)
+    ethnicity = models.TextField(blank=True, null=True)
     skills = ArrayField(models.TextField(), db_default=[])
     languages = ArrayField(models.TextField(), db_default=[])
     citizenship_no_enc = models.BinaryField(blank=True, null=True)
@@ -261,6 +306,13 @@ class Employee(models.Model):
     avatar_file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='employees', blank=True, null=True)
     field_work = models.BooleanField(db_default=False)
     contract_end = models.DateField(blank=True, null=True)
+    # How they were hired and the appointment letter, the office extension and mobile (0084, CH-2).
+    hiring_method = models.TextField(choices=HiringMethod, blank=True, null=True)
+    hiring_reference = models.TextField(blank=True, null=True)
+    appointment_letter_no = models.TextField(blank=True, null=True)
+    appointment_letter_date = models.DateField(blank=True, null=True)
+    work_extension = models.TextField(blank=True, null=True)
+    work_mobile = models.TextField(blank=True, null=True)
     # A second employee number (an old HR system's or the group's), and where the person sits in a group's structure.
     alt_code = models.TextField(blank=True, null=True)
     business_unit = models.TextField(blank=True, null=True)
@@ -271,6 +323,29 @@ class Employee(models.Model):
     functional_title = models.TextField(blank=True, null=True)
     national_id_enc = models.BinaryField(blank=True, null=True)
     licence_category = models.TextField(blank=True, null=True)
+    # Each ID's scan as an employee document, the driving licence's issue date and Rigo's vehicle categories, and the
+    # passport's issue date and district (0089, CH-12).
+    citizenship_doc = models.ForeignKey('EmployeeDocument', models.SET_NULL, related_name='+', blank=True, null=True)
+    national_id_doc = models.ForeignKey('EmployeeDocument', models.SET_NULL, related_name='+', blank=True, null=True)
+    licence_doc = models.ForeignKey('EmployeeDocument', models.SET_NULL, related_name='+', blank=True, null=True)
+    passport_doc = models.ForeignKey('EmployeeDocument', models.SET_NULL, related_name='+', blank=True, null=True)
+    licence_issued_on = models.DateField(blank=True, null=True)
+    licence_categories = ArrayField(models.TextField(), db_default=[])
+    passport_issued_on = models.DateField(blank=True, null=True)
+    passport_issue_district = models.TextField(blank=True, null=True)
+    # How pay is paid (Rigo's "Payment Mode": Bank Deposit or Cash); null is a bank deposit. A cash-paid person needs no
+    # bank account. CIT code, amount and rate as Rigo's Account & Codes import carries them.
+    pay_mode = models.TextField(choices=PayMode, blank=True, null=True)
+    cit_code = models.TextField(blank=True, null=True)
+    cit_amount = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    cit_rate = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
+    # The list items of job_level, business_unit and work_location (CH-3); a trigger sets them from the texts.
+    job_level_ref = models.ForeignKey('empora.JobLevel', models.DO_NOTHING, related_name='employees', db_column='job_level_id',
+                                      blank=True, null=True)
+    business_unit_ref = models.ForeignKey('empora.BusinessUnit', models.DO_NOTHING, related_name='employees',
+                                          db_column='business_unit_id', blank=True, null=True)
+    work_location_ref = models.ForeignKey('empora.WorkLocation', models.DO_NOTHING, related_name='employees',
+                                          db_column='work_location_id', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()
@@ -390,6 +465,13 @@ class EmployeeEducation(models.Model):
     start_year = models.SmallIntegerField(blank=True, null=True)
     end_year = models.SmallIntegerField(blank=True, null=True)
     result = models.TextField(blank=True, null=True)
+    # Rigo's Education form (docs/rigo-parity CH-11).
+    faculty = models.TextField(blank=True, null=True)
+    country = models.TextField(blank=True, null=True)
+    passed_month = models.SmallIntegerField(blank=True, null=True)
+    grade_type = models.TextField(blank=True, null=True)
+    major_subjects = models.TextField(blank=True, null=True)
+    file = models.ForeignKey('StoredFile', models.SET_NULL, related_name='employee_educations', blank=True, null=True)
     sort = models.SmallIntegerField(db_default=0)
 
     company_scope = 'employee__company'
@@ -478,6 +560,8 @@ class EmployeeExperience(models.Model):
     to_date = models.DateField(blank=True, null=True)
     responsibilities = models.TextField(blank=True, null=True)
     reason_for_leaving = models.TextField(blank=True, null=True)
+    place = models.TextField(blank=True, null=True)
+    country = models.TextField(blank=True, null=True)
     sort = models.SmallIntegerField(db_default=0)
 
     company_scope = 'employee__company'
@@ -502,6 +586,13 @@ class EmployeeFamily(models.Model):
     is_nominee = models.BooleanField(db_default=False)
     nominee_share = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
     sort = models.SmallIntegerField(db_default=0)
+    # 0083 (CH-10): ID numbers are encrypted like the employee's own (profile.FAMILY_SECRET_COLS).
+    nationality = models.TextField(blank=True, null=True)
+    citizenship_no_enc = models.BinaryField(blank=True, null=True)
+    national_id_enc = models.BinaryField(blank=True, null=True)
+    insurance_eligible = models.BooleanField(db_default=False)
+    note = models.TextField(blank=True, null=True)
+    nominee_address = models.JSONField(blank=True, null=True)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -731,3 +822,77 @@ class EmployeeProxy(models.Model):
 
     def __str__(self):
         return f'EmployeeProxy {self.proxy_employee_id} for {self.employee_id}'
+
+
+class HeadAssignment(models.Model):
+    """An employee appointed head of a branch or a unit, Regular or Acting, through the approval chain (docs/rigo-parity
+    CH-8). The appointment in force (acting before regular) is written to branch.head_employee or
+    org_unit.head_employee (empora.people.heads)."""
+    class Kind(models.TextChoices):
+        REGULAR = 'regular', 'Regular'
+        ACTING = 'acting', 'Acting'
+
+    class Status(models.TextChoices):
+        REQUESTED = 'requested', 'Requested'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+        COMPLETED = 'completed', 'Completed'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='head_assignments')
+    branch = models.ForeignKey(Branch, models.DO_NOTHING, related_name='head_assignments', blank=True, null=True)
+    org_unit = models.ForeignKey('OrgUnit', models.DO_NOTHING, related_name='head_assignments', blank=True, null=True)
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='head_assignments')
+    kind = models.TextField(choices=Kind)
+    reason = models.TextField(blank=True, null=True)
+    valid = DateRangeField()
+    letter_no = models.TextField(blank=True, null=True)
+    file = models.ForeignKey('StoredFile', models.SET_NULL, related_name='head_assignments', blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='requested')
+    completion_end = models.DateField(blank=True, null=True)
+    completion_note = models.TextField(blank=True, null=True)
+    completion_ref = models.UUIDField(blank=True, null=True, unique=True)   # the completion approval's object id
+    requested_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='head_assignments_requested',
+                                     db_column='requested_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'head_assignment'
+
+    def __str__(self):
+        return f'HeadAssignment {self.id}'
+
+
+class EmployeeBackground(models.Model):
+    """One of Rigo's Education & Training records (docs/rigo-parity CH-11): a skill, a language, a reference, a seminar,
+    a publication, an extra activity or an award, its fields in `details` (empora/people/serializers.py)."""
+    class Kind(models.TextChoices):
+        SKILL = 'skill', 'Skill'
+        LANGUAGE = 'language', 'Language'
+        REFERENCE = 'reference', 'Reference'
+        SEMINAR = 'seminar', 'Seminar'
+        PUBLICATION = 'publication', 'Publication'
+        ACTIVITY = 'activity', 'Extra activity'
+        AWARD = 'award', 'Award'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='employee_backgrounds')
+    kind = models.TextField(choices=Kind)
+    details = models.JSONField(db_default={})
+    file = models.ForeignKey('StoredFile', models.SET_NULL, related_name='employee_backgrounds', blank=True, null=True)
+    sort = models.SmallIntegerField(db_default=0)
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_background'
+
+    def __str__(self):
+        return f'EmployeeBackground {self.id}'

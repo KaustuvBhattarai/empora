@@ -73,6 +73,7 @@ class LrnEnrollment(models.Model):
         ASSIGNED = 'assigned', 'Assigned'
         REVIEW = 'review', 'Review'
         MANDATORY = 'mandatory', 'Mandatory'
+        RECORD = 'record', 'Recorded'      # a past training HR records (docs/rigo-parity CH-11)
 
     class Status(models.TextChoices):
         PENDING_APPROVAL = 'pending_approval', 'Pending approval'
@@ -104,6 +105,12 @@ class LrnEnrollment(models.Model):
     certificate_expires_on = models.DateField(blank=True, null=True)
     expiry_reminded_at = models.DateTimeField(blank=True, null=True)
     cost = models.DecimalField(max_digits=12, decimal_places=2, db_default=0)
+    # A recorded past training (CH-11): when it started, for how many days, who paid, where, and the bond after it.
+    started_on = models.DateField(blank=True, null=True)
+    days = models.SmallIntegerField(blank=True, null=True)
+    funded_by = models.TextField(blank=True, null=True)
+    country = models.TextField(blank=True, null=True)
+    bond_months = models.SmallIntegerField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
 
     company_scope = 'company'

@@ -109,7 +109,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "HR Data Import",
-                "to": "/employees",
+                "to": "/settings/data-import",
                 "desc": "Import employee records from a spreadsheet.",
                 "keywords": [
                   "import",
@@ -254,8 +254,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Assignment",
-                "to": "/employees/structure",
-                "desc": "Branch managers and department heads, set from the org structure.",
+                "to": "/employees/heads",
+                "desc": "Branch managers and department heads, regular or acting, appointed through approval.",
                 "keywords": [
                   "branch head",
                   "department head"
@@ -310,7 +310,7 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Notices",
-                "to": "/engage?filter=announcement",
+                "to": "/engage/notices",
                 "desc": "Company announcements and notices to employees.",
                 "keywords": [
                   "announcement",
@@ -319,7 +319,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Popup Display",
-                "to": "/engage?filter=announcement",
+                "to": "/engage/notices",
                 "desc": "A message shown to employees when they sign in.",
                 "keywords": [
                   "popup",
@@ -584,7 +584,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Professional Licence Register",
-                "to": "/reports?report=licences",
+                "to": "/employees/documents?section=licences",
                 "desc": "Licences and documents with expiry dates and their status.",
                 "keywords": [
                   "licence",
@@ -1445,7 +1445,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Fixed Income Import",
-                "plan": "PS-7",
+                "to": "/payroll/import",
                 "desc": "Import fixed monthly income amounts for many employees from a grid.",
                 "keywords": [
                   "salary import"

@@ -179,3 +179,50 @@ class PolicyNudge(models.Model):
 
     def __str__(self):
         return f'PolicyNudge {self.pk}'
+
+
+class LicenceType(models.Model):
+    """A professional licence on the company's list (Rigo's licence master), 0089 (CH-12)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='licence_types')
+    name = models.TextField()
+    active = models.BooleanField(db_default=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'licence_type'
+
+    def __str__(self):
+        return str(self.name)
+
+
+class EmployeeLicence(models.Model):
+    """A person's professional licence; its scan is an employee document carrying the licence's expiry (CH-12)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='employee_licences')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='employee_licences')
+    licence_type = models.ForeignKey(LicenceType, models.DO_NOTHING, related_name='employee_licences')
+    number = models.TextField()
+    issued_on = models.DateField()
+    valid_for = models.SmallIntegerField(blank=True, null=True)
+    valid_unit = models.TextField(blank=True, null=True)
+    expires_on = models.DateField(blank=True, null=True)
+    document = models.ForeignKey('empora.EmployeeDocument', models.SET_NULL, related_name='employee_licences', blank=True,
+                                 null=True)
+    note = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='created_by',
+                                   related_name='employee_licences_created', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    deleted_at = models.DateTimeField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'employee_licence'
+
+    def __str__(self):
+        return f'EmployeeLicence {self.pk}'

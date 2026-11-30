@@ -31,7 +31,8 @@ from . import career as career_mod
 from .change_requests import (CHANGE_TYPES, HR_ONLY_SECTIONS, REQ_COLS, cancel_request, create_change_request, decrypt_payload,
                               req_row, req_values)
 from .filters import DirectoryFilter
-from .profile import SECRET_FIELDS, SECTION_LABEL, SENSITIVE_SECTIONS, apply_section, diff_section, parse_section, read_profile
+from .profile import (FAMILY_SECRET_COLS, HR_ONLY_PROFILE_SECTIONS, SECRET_FIELDS, SECTION_LABEL, SENSITIVE_SECTIONS, apply_section,
+                      diff_section, field_label, hr_only_removed, parse_section, read_profile)
 from .serializers import (HR_EDIT_SECTIONS, REQUEST_STATUSES, AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, PolicyIn, UnitIn,
                           one_of)
 
@@ -152,6 +153,31 @@ def summary(user: AuthUser) -> dict:
             'byUnit': by_unit, 'byBranch': by_branch}
 
 
+def org_chart_around(user: AuthUser, root_id: str) -> dict:
+    """One level of the reporting tree around a person (CH-5's org-tree overlay): their manager, them, and the people
+    who report to them, each with how many report to them in turn."""
+    company_id = company_id_of(user)
+    root_id = parse_uuid(str(root_id))
+    base = with_current_assignment(Employee.objects.for_company(company_id))
+    reports_of = (EmployeeAssignment.objects.for_company(company_id)
+                  .filter(manager_id=OuterRef('pk'), valid__contains=npt_today(), employee__status=ACTIVE)
+                  .values('manager_id').annotate(n=Count('employee_id')).values('n')[:1])
+    cols = ('id', 'name_en', 'designation', 'has_avatar', 'unit_name', 'manager_id', 'reports', 'status')
+
+    def nodes(qs):
+        return [_sid(r, 'id', 'manager_id') for r in
+                qs.annotate(has_avatar=_flag(Q(avatar_file__isnull=False)), unit_name=F('a__org_unit__name_en'),
+                            manager_id=F('a__manager_id'), reports=Coalesce(Subquery(reports_of), 0))
+                .order_by('name_en').values(*cols)]
+    me = nodes(base.filter(pk=root_id))
+    if not me:
+        raise NotFoundError('employee not found')
+    person = me[0]
+    manager = nodes(base.filter(pk=person['manager_id'])) if person['manager_id'] else []
+    return {'person': person, 'manager': manager[0] if manager else None,
+            'reports': nodes(base.filter(status=ACTIVE, a__manager_id=root_id))}
+
+
 def org_chart(user: AuthUser) -> list[dict]:
     qs = (with_current_assignment(Employee.objects.for_company(company_id_of(user)).filter(status=ACTIVE))
           .annotate(has_avatar=_flag(Q(avatar_file__isnull=False)), unit_name=F('a__org_unit__name_en'),
@@ -241,8 +267,9 @@ def _dup(what: str):
 
 
 def _fields(b: dict, mapping: dict[str, str]) -> dict:
-    """The model fields for the body keys that were sent (a partial update changes only those)."""
-    return {col: b[k] for k, col in mapping.items() if k in b}
+    """The model fields for the body keys that were sent (a partial update changes only those). The head is not among
+    them: it is written from the appointment in force (_head_set, empora.people.heads)."""
+    return {col: b[k] for k, col in mapping.items() if k in b and k != 'headEmployeeId'}
 
 
 BRANCH_FIELDS = {'code': 'code', 'nameEn': 'name_en', 'address': 'address', 'phone': 'phone', 'headEmployeeId': 'head_employee_id',
@@ -258,6 +285,12 @@ def _saved(model, pk, *cols: str) -> dict:
     return _sid(model.objects.filter(pk=pk).values('id', *cols).get(), 'id')
 
 
+def _head_set(company_id: str, scope: str, place_id: str, employee_id, actor_id: str) -> None:
+    """A head set on Org structure is recorded as a regular appointment from today (docs/rigo-parity CH-8)."""
+    from .heads import set_directly
+    set_directly(company_id, scope, str(place_id), employee_id and str(employee_id), actor_id)
+
+
 def create_branch(user: AuthUser, body: dict) -> dict:
     _hr(user)
     company_id = company_id_of(user)
@@ -267,6 +300,8 @@ def create_branch(user: AuthUser, body: dict) -> dict:
         with transaction.atomic():
             row = Branch.objects.create(company_id=company_id, **_fields(b, BRANCH_FIELDS))
             audit('create', 'branch', actor_id=user.id, row_id=str(row.pk), after=b)
+            if b.get('headEmployeeId'):
+                _head_set(company_id, 'branch', str(row.pk), b['headEmployeeId'], user.id)
     except IntegrityError as e:
         if _unique_violation(e):
             raise _dup('branch') from e
@@ -287,6 +322,8 @@ def update_branch(user: AuthUser, id_: str, body: dict) -> dict:
             if not (qs.update(**_fields(b, BRANCH_FIELDS)) if _fields(b, BRANCH_FIELDS) else qs.exists()):
                 raise NotFoundError('branch not found')
             audit('update', 'branch', actor_id=user.id, row_id=id_, after=b)
+            if 'headEmployeeId' in b:
+                _head_set(company_id, 'branch', id_, b['headEmployeeId'], user.id)
             if place and any(k in b and b[k] != place[k] for k in BRANCH_PLACE):
                 # Holidays limited to a province, district or municipality follow the branch (shifts/holidays.py).
                 from empora.shifts.holidays import branch_location_changed
@@ -343,6 +380,8 @@ def create_unit(user: AuthUser, body: dict) -> dict:
         with transaction.atomic():
             row = OrgUnit.objects.create(company_id=company_id, **_fields(b, UNIT_FIELDS))
             audit('create', 'org_unit', actor_id=user.id, row_id=str(row.pk), after=b)
+            if b.get('headEmployeeId'):
+                _head_set(company_id, 'unit', str(row.pk), b['headEmployeeId'], user.id)
     except IntegrityError as e:
         if _unique_violation(e):
             raise _dup('department or team') from e
@@ -368,6 +407,8 @@ def update_unit(user: AuthUser, id_: str, body: dict) -> dict:
             if not (qs.update(**sets) if sets else qs.exists()):
                 raise NotFoundError('unit not found')
             audit('update', 'org_unit', actor_id=user.id, row_id=id_, after=b)
+            if 'headEmployeeId' in b:
+                _head_set(company_id, 'unit', id_, b['headEmployeeId'], user.id)
     except IntegrityError as e:
         if _unique_violation(e):
             raise _dup('department or team') from e
@@ -505,6 +546,8 @@ def request_change(user: AuthUser, body: dict) -> dict:
     if b['section'] in HR_EDIT_SECTIONS:
         raise ForbiddenError('your income tax treatment is set by HR' if b['section'] == 'tax'
                              else 'your retirement fund options are set by HR')
+    if b['section'] in HR_ONLY_PROFILE_SECTIONS:
+        raise ForbiddenError(f"{SECTION_LABEL[b['section']].lower()} is recorded by HR")
     section, value = parse_section(b['section'], b.get('value'))
     with transaction.atomic():
         if b.get('proofFileId'):
@@ -630,6 +673,29 @@ def request_proof(user: AuthUser, id_: str) -> dict:
     return read_file(str(row['company_id']), str(row['proof_file_id']))
 
 
+def record_file(user: AuthUser, id_: str, file_id: str) -> dict:
+    """A file on one of the person's records (an education certificate, a skill or an award; docs/rigo-parity CH-11),
+    for the person and HR. HR may also open one the employee uploaded with a change that still waits. HR's views are
+    audited."""
+    from empora.files.store import file_meta, read_file
+    from empora.notifications.service import user_id_for_employee
+
+    from .profile import record_file_ids
+    company_id = company_id_of(user)
+    id_ = parse_uuid(str(id_))
+    file_id = parse_uuid(str(file_id))
+    employee_in(company_id, id_)
+    self_or_hr(user, id_)
+    meta = file_meta(company_id, file_id)
+    waiting = (meta and has_role(user, 'hr') and meta['purpose'] == 'profile_record' and not meta['attached_to']
+               and str(meta['uploaded_by']) == str(user_id_for_employee(id_) or ''))
+    if not meta or not (str(file_id) in record_file_ids(company_id, id_) or waiting):
+        raise NotFoundError('file not found')
+    if user.employee_id != str(id_):
+        audit('view_file', 'employee_record', actor_id=user.id, row_id=str(id_), after={'fileId': str(file_id)})
+    return read_file(company_id, str(file_id))
+
+
 # ---------------------------------------------------------------- one person
 
 def card(user: AuthUser, id_: str) -> dict:
@@ -671,7 +737,10 @@ def profile(user: AuthUser, id_: str, *, reveal: bool = False) -> dict:
         # HR's pending pay, job, exit and conduct actions stay HR's until they take effect (SEC-A-02).
         pending_qs = pending_qs.exclude(section__in=HR_ONLY_SECTIONS)
     pending = [_sid(r, 'id') for r in pending_qs.values('id', 'section', 'created_at')]
-    out = {'profile': read_profile(id_, reveal=reveal), 'pending': pending, 'secretFields': list(SECRET_FIELDS)}
+    p = read_profile(id_, reveal=reveal)
+    if not has_role(user, 'hr'):
+        p = hr_only_removed(p)           # health and ethnicity are HR's (CH-10)
+    out = {'profile': p, 'pending': pending, 'secretFields': list(SECRET_FIELDS), 'familySecretFields': list(FAMILY_SECRET_COLS)}
     if user.employee_id != id_ and has_role(user, 'hr'):
         out['retirementStatus'] = retirement_status(company_id, id_)
     return out
@@ -719,26 +788,91 @@ def history(user: AuthUser, id_: str) -> list[dict]:
     id_ = parse_uuid(str(id_))
     employee_in(company_id, id_)
     self_or_hr(user, id_)
-    return list(EmployeeFieldHistory.objects.for_company(company_id).filter(employee_id=id_)
-                .annotate(changed_by_name=F('changed_by__name')).order_by('-changed_at', '-id')
+    qs = EmployeeFieldHistory.objects.for_company(company_id).filter(employee_id=id_)
+    if not has_role(user, 'hr'):
+        qs = qs.exclude(field__in=_HR_ONLY_LABELS)
+    return list(qs.annotate(changed_by_name=F('changed_by__name')).order_by('-changed_at', '-id')
                 .values('id', 'field', 'old_value', 'new_value', 'source', 'ref_id', 'changed_at', 'changed_by_name')[:500])
+
+
+# The history labels of the HR-only sections (health, ethnicity), left out for everyone else.
+_HR_ONLY_LABELS = [field_label(f) for f in ('height', 'weightKg', 'birthmark', 'healthStatus', 'healthCondition', 'ongoingTreatment',
+                                            'disabilityNote', 'ethnicity')]
 
 
 _DETAIL_NAMES = {'designationId': Designation, 'branchId': Branch, 'orgUnitId': OrgUnit, 'managerId': Employee}
 
+#: The categories of Rigo's Events and History table (docs/rigo-parity CH-6): its tabs, by the filter value.
+CAREER_CATEGORIES = {
+    'transfer': ('Transfer', frozenset({'transfer', 'manager_change'})),
+    'position': ('Position change', frozenset({'promotion', 'designation_change', 'grade_change', 'employment_type_change',
+                                               'confirmation'})),
+    'pay': ('Pay change', frozenset({'salary_revision'})),
+    # Branch manager and department head appointments (CH-8): not career events, added from head_assignment.
+    'assignment': ('Assignment', frozenset()),
+}
+_PLACEMENT_LINES = (('branchId', 'Branch', 'branch_id'), ('orgUnitId', 'Department', 'org_unit_id'),
+                    ('managerId', 'Manager', 'manager_id'))
 
-def career(user: AuthUser, id_: str) -> list[dict]:
-    """GET /people/:id/career: HR and the employee see everything; their manager sees the events without reasons,
-    separation types, salary revisions or suspensions."""
+
+def career_category(kind: str) -> tuple[str | None, str]:
+    """(filter value, label) of an event kind; events outside the three categories are 'Other'."""
+    return next(((k, label) for k, (label, kinds) in CAREER_CATEGORIES.items() if kind in kinds), (None, 'Other'))
+
+
+def _career_pairs(kind: str, d: dict, before: dict | None, lookup, full: bool) -> list[dict]:
+    """Rigo's Before and After: each thing the event changes, from the snapshot kept when it was applied (none for an
+    event still to come or an imported one) to the value it set. A transfer shows branch, department and manager."""
+    b = before or {}
+    out: list[dict] = []
+
+    def add(label: str, frm, to) -> None:
+        if frm is not None or to is not None:
+            out.append({'label': label, 'before': frm, 'after': to})
+    transfer = kind in CAREER_CATEGORIES['transfer'][1]
+    for key, label, col in _PLACEMENT_LINES:
+        if key in d or (transfer and before):
+            frm = lookup(key, b.get(col)) if before else None
+            add(label, frm, lookup(key, d[key]) if key in d else frm)
+    if d.get('designationId') or d.get('designation'):
+        add('Designation', b.get('designation'), d.get('designation') or lookup('designationId', d.get('designationId')))
+    if d.get('grade'):
+        add('Grade', b.get('grade'), d['grade'])
+    if d.get('level'):
+        add('Level', None, d['level'])
+    if d.get('jobStatus'):
+        add('Job status', None, d['jobStatus'])
+    if d.get('employmentType'):
+        et = b.get('employment_type')
+        add('Employment type', career_mod.EMPLOYMENT.get(et, et) if et else None,
+            career_mod.EMPLOYMENT.get(d['employmentType'], d['employmentType']))
+    if full and d.get('separationType'):
+        add('Separation type', None, d['separationType'].replace('_', ' ').capitalize())
+    if full and 'revisionPercent' in d:
+        rp = d['revisionPercent']
+        add('Pay revision', None, f"{'+' if rp > 0 else ''}{int(rp) if float(rp).is_integer() else rp}%")
+    return out
+
+
+def career(user: AuthUser, id_: str, query: dict | None = None) -> list[dict]:
+    """GET /people/:id/career[?category=transfer|position|pay]: HR and the employee see everything; their manager
+    sees the events without reasons, separation types, salary revisions or suspensions. Each event has Rigo's category,
+    its Before and After, and the end date of a temporary one (docs/rigo-parity CH-6)."""
+    from empora.core.errors import ValidationError
     company_id = company_id_of(user)
     id_ = parse_uuid(str(id_))
+    category = (query or {}).get('category') or None
+    if category and category not in CAREER_CATEGORIES:
+        raise ValidationError([{'path': 'category', 'message': f"choose one of {', '.join(CAREER_CATEGORIES)}"}])
     employee_in(company_id, id_)
     full = has_role(user, 'hr') or user.employee_id == id_
     if not full and not (has_role(user, 'manager') and user.employee_id and is_manager_of(user.employee_id, id_)):
         raise ForbiddenError('not allowed to see this career history')
     evs = (CareerEvent.objects.for_company(company_id).filter(employee_id=id_).exclude(status=CareerEvent.Status.CANCELLED)
            .annotate(created_by_name=F('created_by__name')).order_by('-effective_date', '-created_at')
-           .values('id', 'kind', 'effective_date', 'status', 'details', 'note', 'created_by_name', 'created_at'))
+           .values('id', 'kind', 'effective_date', 'status', 'details', 'before', 'note', 'created_by_name', 'created_at'))
+    if category:
+        evs = evs.filter(kind__in=CAREER_CATEGORIES[category][1])
     names: dict[str, str] = {}
 
     def lookup(key: str, id_value) -> str | None:
@@ -757,6 +891,11 @@ def career(user: AuthUser, id_: str) -> list[dict]:
             parts.append(designation)
         if d.get('grade'):
             parts.append(f"grade {d['grade']}")
+        # Imported history (docs/rigo-parity EV-4) names the job status and level as Rigo records them.
+        if d.get('level'):
+            parts.append(f"level {d['level']}")
+        if d.get('jobStatus'):
+            parts.append(d['jobStatus'])
         branch = lookup('branchId', d.get('branchId'))
         if branch:
             parts.append(f'{branch} branch')
@@ -776,13 +915,37 @@ def career(user: AuthUser, id_: str) -> list[dict]:
             parts.append(f"{'+' if rp > 0 else ''}{rp_s}%")
         if d.get('endDate'):
             parts.append(f"until {bs_label(d['endDate'])}")
+        cat_key, cat_label = career_category(ev['kind'])
         out.append({
-            'id': str(ev['id']), 'kind': ev['kind'], 'label': career_mod.CAREER_LABEL[ev['kind']], 'effectiveDate': ev['effective_date'],
+            'id': str(ev['id']), 'kind': ev['kind'], 'label': d.get('event') or career_mod.CAREER_LABEL[ev['kind']],
+            'effectiveDate': ev['effective_date'],
             'status': ev['status'], 'summary': ', '.join(parts), 'note': ev['note'] if full else None,
             'reason': d.get('reason') if full else None, 'createdBy': ev['created_by_name'], 'createdAt': ev['created_at'],
+            'category': cat_key, 'categoryLabel': cat_label, 'endDate': d.get('endDate'),
+            'changes': _career_pairs(ev['kind'], d, ev['before'], lookup, full),
         })
+    if category in (None, 'assignment'):
+        out = sorted([*out, *_appointment_events(company_id, id_, full)], key=lambda e: str(e['effectiveDate']), reverse=True)
     hidden = (CareerEvent.Kind.SALARY_REVISION, CareerEvent.Kind.SUSPENSION)
     return out if full else [e for e in out if e['kind'] not in hidden]
+
+
+def _appointment_events(company_id: str, employee_id: str, full: bool) -> list[dict]:
+    """The person's approved head appointments as timeline rows (Rigo's "Assignment" category, CH-8)."""
+    from .heads import appointments_of
+    out = []
+    for h in appointments_of(company_id, employee_id):
+        place = 'Branch' if h['scope'] == 'branch' else 'Department'
+        until = f", until {bs_label(h['endDate'])}" if h['endDate'] else ''
+        out.append({
+            'id': f"head:{h['id']}", 'kind': 'head_assignment',
+            'label': h['role'] + (' (acting)' if h['kind'] == 'acting' else ''), 'effectiveDate': h['startDate'],
+            'status': 'applied', 'summary': f"{h['placeName']}{until}", 'note': h['note'] if full else None,
+            'reason': h['reason'] if full else None, 'createdBy': h['requestedBy'], 'createdAt': h['createdAt'],
+            'category': 'assignment', 'categoryLabel': 'Assignment', 'endDate': h['endDate'],
+            'changes': [{'label': place, 'before': None, 'after': h['placeName']}],
+        })
+    return out
 
 
 def record_career(user: AuthUser, id_: str, body: dict) -> dict:

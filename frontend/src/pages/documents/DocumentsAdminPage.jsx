@@ -40,6 +40,7 @@ import { toast } from '../../lib/toast';
 import { useCanOpen } from '../../lib/useAccess';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { LicencesSection } from './LicencesSection';
 import { ExpiryText } from './EmployeeDocuments';
 import { IssueLetterDrawer, LetterFrame, LetterTable, RequestList } from './Letters';
 
@@ -1351,7 +1352,7 @@ const slug = (s) =>
     .slice(0, 40);
 
 /** Employees → Documents & letters: verification queue, letters, templates, company policies and document types. */
-const SECTIONS = ['review', 'letters', 'templates', 'policies', 'categories'];
+const SECTIONS = ['review', 'letters', 'templates', 'policies', 'licences', 'categories'];
 
 export default function DocumentsAdminPage() {
   const [f, setFilters] = useUrlFilters({ section: 'review' });
@@ -1363,6 +1364,7 @@ export default function DocumentsAdminPage() {
       letters: <LettersSection />,
       templates: <TemplatesSection />,
       policies: <PoliciesSection />,
+      licences: <LicencesSection />,
       categories: <CategoriesSection />,
     }),
     [],
@@ -1387,6 +1389,7 @@ export default function DocumentsAdminPage() {
             { value: 'letters', label: 'Letters' },
             { value: 'templates', label: 'Templates' },
             { value: 'policies', label: 'Resources' },
+            { value: 'licences', label: 'Licences' },
             { value: 'categories', label: 'Document types' },
           ]}
         />

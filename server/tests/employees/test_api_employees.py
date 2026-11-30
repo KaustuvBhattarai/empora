@@ -32,7 +32,7 @@ def test_create_encrypts_pan_and_bank_duplicate_is_409_sensitive_is_audited(w):
     hr = Api(w.hr)
     shift = str(one("INSERT INTO shift (company_id, code, name_en, start_time, end_time) VALUES (%s, 'GEN', 'General', '09:00', '17:00') "
                     'RETURNING id', [w.company.id])['id'])
-    body = {'empCode': 'E100', 'nameEn': 'Hari Lal', 'pan': '123456789', 'bankAccount': '00123456789012', 'regime': 'pf',
+    body = {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'E100', 'nameEn': 'Hari Lal', 'pan': '123456789', 'bankAccount': '00123456789012', 'regime': 'pf',
             'joinDate': '2026-09-01', 'shiftId': shift}
     c = hr.post('/employees', body)
     assert c.status_code == 201 and set(c.json()) == {'id'}
@@ -77,7 +77,7 @@ def test_pan_already_recorded_is_refused_everywhere(w):
     assert hr.patch(f'/employees/{w.sita_id}', {'pan': '123456789'}).status_code == 200       # same person, same PAN
     upd = hr.patch(f'/employees/{w.ram_id}', {'pan': '123456789'})
     assert upd.status_code == 409 and 'E001' in upd.json()['error']
-    assert hr.post('/employees', {'empCode': 'E900', 'nameEn': 'Copy Cat', 'pan': '123456789'}).status_code == 409
+    assert hr.post('/employees', {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'E900', 'nameEn': 'Copy Cat', 'pan': '123456789'}).status_code == 409
     imp = hr.client.post('/api/v1/employees/import', 'emp_code,name_en,pan\nE901,Dup One,987654321\nE902,Dup Two,987654321\nE903,Dup Three,123456789\n',
                          content_type='text/csv', **hr.headers)
     assert imp.status_code == 400
@@ -91,7 +91,7 @@ def test_search_is_literal_and_pan_lookup_is_audited(w):
     for s in ('%', '_', '\\'):
         assert hr.get('/employees', search=s).json()['employees'] == []
     assert len(hr.get('/employees', search='sita').json()['employees']) == 1
-    assert hr.post('/employees', {'empCode': 'P1', 'nameEn': 'Pan Person', 'pan': '987654321'}).status_code == 201
+    assert hr.post('/employees', {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'P1', 'nameEn': 'Pan Person', 'pan': '987654321'}).status_code == 201
     assert [e['emp_code'] for e in hr.get('/employees', pan='987654321').json()['employees']] == ['P1']
     assert hr.get('/employees', pan='111111111').json()['employees'] == []
     assert one("SELECT count(*)::int AS n FROM audit_log WHERE action = 'pan_lookup'")['n'] == 2
@@ -104,7 +104,7 @@ def test_references_to_other_company_and_self_manager_rejected(w):
     hr = Api(w.hr)
     shift = str(one("INSERT INTO shift (company_id, code, name_en, start_time, end_time) VALUES (%s, 'X', 'x', '09:00', '17:00') RETURNING id",
                     [w.other.id])['id'])
-    c = hr.post('/employees', {'empCode': 'T1', 'nameEn': 'T', 'shiftId': shift})
+    c = hr.post('/employees', {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'T1', 'nameEn': 'T', 'shiftId': shift})
     assert c.status_code == 400 and 'shift does not exist' in c.json()['error']
     p = hr.patch(f'/employees/{w.sita_id}', {'managerId': w.sita_id})
     assert p.status_code == 400 and 'own manager' in p.json()['error']
@@ -182,7 +182,7 @@ def test_assignment_history(w):
 
 def test_level_group_structure_and_second_number_are_kept_imported_and_in_history(w):
     hr = Api(w.hr)
-    body = {'empCode': '185', 'nameEn': 'Ankit T', 'altCode': 'EHKU005', 'businessUnit': 'HKU', 'workLocation': 'Head Office',
+    body = {'gender': 'male', 'dob': '1990-01-01', 'empCode': '185', 'nameEn': 'Ankit T', 'altCode': 'EHKU005', 'businessUnit': 'HKU', 'workLocation': 'Head Office',
             'jobLevel': 'Mid Level', 'jobLevelSince': '2021-12-16', 'functionalTitle': 'Finance lead', 'cluster': 'Food'}
     c = hr.post('/employees', body)
     assert c.status_code == 201

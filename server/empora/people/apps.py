@@ -12,3 +12,6 @@ class PeopleConfig(AppConfig):
         register()
         # Requests filed by a named proxy (Access authority, CH-15) are never put to that proxy to decide.
         register_proxies()
+        # Branch and department head appointments and their completion (docs/rigo-parity CH-8).
+        from .heads import register as register_heads
+        register_heads()

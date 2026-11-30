@@ -1,6 +1,15 @@
 import { Anchor, Button, Group, Paper, Stack, Table, Tabs, Text } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
-import { IconChevronRight, IconEye, IconFingerprint, IconLock, IconPencil, IconReceipt, IconTrash } from '@tabler/icons-react';
+import {
+  IconChevronRight,
+  IconEye,
+  IconFingerprint,
+  IconHierarchy2,
+  IconLock,
+  IconPencil,
+  IconReceipt,
+  IconTrash,
+} from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { biometrics as bioApi, employees as empApi, leave as leaveApi, payroll as payApi } from '../../api';
@@ -12,8 +21,8 @@ import { DataTable } from '../../components/DataTable';
 import { EmployeeForm } from '../../components/EmployeeForm';
 import { EmptyState } from '../../components/EmptyState';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
-import { StatusBadge } from '../../components/StatusBadge';
-import { bsMonthLabel, fmtAd, fmtMoney, fmtTime, NPT_OFFSET_MIN, todayNpt } from '../../lib/format';
+import { StatusBadge, StatusPill } from '../../components/StatusBadge';
+import { bsMonthLabel, fmtAd, fmtGregorian, fmtMoney, fmtTime, NPT_OFFSET_MIN, todayNpt } from '../../lib/format';
 import { useFeatures } from '../../lib/features';
 import { toast } from '../../lib/toast';
 import { useCanOpen, useDocumentTitle } from '../../lib/useAccess';
@@ -35,6 +44,10 @@ import { AttendanceRulesCard } from '../../components/workforce/AttendanceRulesC
 import { ShopFloorAccess } from '../../components/workforce/ShopFloorAccess';
 import { WorkforcePanel } from '../../components/workforce/WorkforcePanel';
 import { CareerStory } from '../../components/profile/CareerStory';
+import { EventsHistory } from '../../components/profile/EventsHistory';
+import { CvSnapshotButton } from '../../components/profile/CvSnapshot';
+import { ProfessionalLicences } from '../../components/profile/ProfessionalLicences';
+import { TrainingRecords } from '../../components/profile/TrainingRecords';
 import { FactsCard } from '../../components/profile/Facts';
 import { GlanceTiles } from '../../components/profile/GlanceTiles';
 import { LeaveRings } from '../../components/profile/LeaveRings';
@@ -42,19 +55,22 @@ import { LeaveBalanceActions } from '../../components/leave/LeaveBalanceActions'
 import { ProfileHero, ProfileHeroSkeleton, useRecordCrumbs } from '../../components/profile/ProfileHero';
 import { ProfilePhoto } from '../../components/profile/ProfilePhoto';
 import { AccountsTaxCard } from '../../components/pay/AccountsTaxCard';
+import { OrgTreeOverlay } from '../../components/profile/OrgTreeOverlay';
+import { servicePeriodText } from '../../components/profile/profileData';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const EMPLOYMENT = { regular: 'Regular', work_based: 'Work-based', time_based: 'Time-based', casual: 'Casual', part_time: 'Part-time' };
 const REGIME = { ssf: 'SSF', pf: 'PF and gratuity', none: 'None' };
-// Shown when set: where the person sits in a group's structure, and a second employee number.
+// Shown when set: the rest of where the person sits in a group's structure.
 const GROUP_FIELDS = [
-  ['job_level', 'Level'],
   ['functional_title', 'Functional title'],
-  ['business_unit', 'Business unit'],
   ['cluster', 'Cluster'],
-  ['work_location', 'Work location'],
   ['alt_code', 'Second employee number'],
 ];
+// Only the facts a record uses are shown (a factory worker's record has no unit or office phone, CH-5).
+const isSet = (f) => f.value !== null && f.value !== undefined && f.value !== '';
+const HIRING = { free_competition: 'Free competition', direct_hire: 'Direct hire', referral: 'Referral' };
+const CIVIL = { single: 'Single', married: 'Married', divorced: 'Divorced', widow: 'Widow', widower: 'Widower' };
 // How many steps of the career the overview shows; the Career tab has them all.
 const OVERVIEW_STEPS = 4;
 
@@ -105,6 +121,7 @@ export default function EmployeeDetailPage() {
   const [busy, setBusy] = useState(false);
   const [shred, setShred] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [orgTree, setOrgTree] = useState(false);
   // The open tab is in the URL (?tab=career), so a link can open the career history; `careerStart` opens its recorder.
   const [{ tab }, setFilters] = useUrlFilters({ tab: 'overview' });
   const [careerStart, setCareerStart] = useState(null);
@@ -155,31 +172,101 @@ export default function EmployeeDetailPage() {
     {
       key: 'job',
       title: 'Job',
+      // Rigo's Job information (CH-5): level, job title and job status, where they sit, and their service.
       facts: [
+        {
+          label: 'Level',
+          value: e.job_level ? (e.job_level_since ? `${e.job_level}, since ${fmtAd(e.job_level_since)}` : e.job_level) : null,
+        },
+        { label: 'Job title', value: e.designation },
+        {
+          label: 'Job status',
+          value: e.job_status ? <StatusPill tone={e.job_status === 'Probation' ? 'info' : 'neutral'}>{e.job_status}</StatusPill> : null,
+        },
         { label: 'Branch', value: e.branch_name },
-        { label: 'Department', value: e.org_unit_name },
-        { label: 'Reports to', value: manager },
+        { label: 'Department', value: e.department_name ?? e.org_unit_name },
+        { label: 'Sub-department', value: e.sub_department_name },
+        { label: 'Location', value: e.work_location },
+        { label: 'Unit', value: e.business_unit },
+        { label: 'Region', value: e.branch_province },
         { label: 'Employment type', value: e.employment_type ? (EMPLOYMENT[e.employment_type] ?? humanize(e.employment_type)) : null },
         { label: 'Grade', value: e.grade },
-        ...GROUP_FIELDS.filter(([k]) => e[k]).map(([k, label]) => ({
-          key: k,
-          label,
-          value: k === 'job_level' && e.job_level_since ? `${e.job_level}, since ${fmtAd(e.job_level_since)}` : e[k],
-        })),
-        { label: 'Join date', value: <span className="num">{fmtAd(e.join_date)}</span> },
-        { label: 'Probation ends', value: <span className="num">{fmtAd(e.probation_end)}</span> },
-        { label: 'Exit date', value: <span className="num">{fmtAd(e.exit_date)}</span> },
-      ],
+        ...GROUP_FIELDS.map(([k, label]) => ({ key: k, label, value: e[k] })),
+        { label: 'Service period', value: servicePeriodText(e.service_period) },
+        {
+          label: 'Join date',
+          value: e.join_date ? (
+            <span className="num">
+              {fmtAd(e.join_date)} ({fmtGregorian(e.join_date)})
+            </span>
+          ) : null,
+        },
+        { label: 'Probation ends', value: e.probation_end ? <span className="num">{fmtAd(e.probation_end)}</span> : null },
+        // Contract staff only: the date is set for them alone.
+        { label: 'Contract ends', value: e.contract_end ? <span className="num">{fmtAd(e.contract_end)}</span> : null },
+        { label: 'Exit date', value: e.exit_date ? <span className="num">{fmtAd(e.exit_date)}</span> : null },
+        {
+          label: 'Reports to',
+          value: manager ? (
+            <>
+              {manager}{' '}
+              <Anchor component="button" type="button" size="sm" onClick={() => openTab('career')}>
+                History
+              </Anchor>
+            </>
+          ) : null,
+        },
+        {
+          label: 'Direct reports',
+          value: (
+            <Anchor component="button" type="button" inherit onClick={() => setOrgTree(true)}>
+              <span className="num">{e.direct_reports ?? 0}</span>
+            </Anchor>
+          ),
+        },
+      ].filter(isSet),
+    },
+    // How they were hired and the appointment letter (CH-2), when recorded.
+    ...(e.hiring_method || e.hiring_reference || e.appointment_letter_no || e.appointment_letter_date
+      ? [
+          {
+            key: 'appointment',
+            title: 'Appointment',
+            facts: [
+              { label: 'Hiring method', value: HIRING[e.hiring_method] ?? humanize(e.hiring_method) },
+              ...('hiring_reference' in e ? [{ label: 'Reference', value: e.hiring_reference }] : []),
+              { label: 'Appointment letter number', value: e.appointment_letter_no },
+              { label: 'Appointment letter date', value: <span className="num">{fmtAd(e.appointment_letter_date)}</span> },
+            ],
+          },
+        ]
+      : []),
+    // The official contact (CH-5), when any is set.
+    {
+      key: 'official',
+      title: 'Official contact',
+      facts: [
+        { label: 'Office email', value: e.email, wide: true },
+        {
+          label: 'Office phone',
+          value:
+            e.work_phone || e.work_extension ? (
+              <span className="num">{[e.work_phone, e.work_extension && `ext. ${e.work_extension}`].filter(Boolean).join(', ')}</span>
+            ) : null,
+        },
+        { label: 'Office mobile', value: e.work_mobile ? <span className="num">{e.work_mobile}</span> : null },
+      ].filter(isSet),
     },
     {
       key: 'contact',
       title: 'Contact and personal',
       facts: [
-        { label: 'Email', value: e.email, wide: true },
-        { label: 'Phone', value: e.phone ? <span className="num">{e.phone}</span> : null },
+        { label: 'Mobile', value: e.phone ? <span className="num">{e.phone}</span> : null },
         { label: 'Gender', value: humanize(e.gender) },
         // Personal and statutory fields come only to HR, payroll and the employee (SEC-A-18).
         ...('dob' in e ? [{ label: 'Date of birth', value: <span className="num">{fmtAd(e.dob)}</span> }] : []),
+        ...(e.personal_email ? [{ label: 'Personal email', value: e.personal_email, wide: true }] : []),
+        ...(e.civil_status ? [{ label: 'Marital status', value: CIVIL[e.civil_status] ?? humanize(e.civil_status) }] : []),
       ],
     },
     {
@@ -209,12 +296,17 @@ export default function EmployeeDetailPage() {
                 Payslips
               </Button>
             ) : null}
+            <Button variant="default" leftSection={<IconHierarchy2 size={16} stroke={1.6} />} onClick={() => setOrgTree(true)}>
+              Org tree
+            </Button>
+            {hasRole('hr') ? <CvSnapshotButton employeeId={e.id} /> : null}
             <Button leftSection={<IconPencil size={16} stroke={1.6} />} onClick={() => setEditing(true)}>
               Edit profile
             </Button>
           </>
         }
       />
+      <OrgTreeOverlay employeeId={e.id} opened={orgTree} onClose={() => setOrgTree(false)} />
       <Tabs value={tab} onChange={(v) => setFilters({ tab: v ?? 'overview' })} keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="overview">Overview</Tabs.Tab>
@@ -303,6 +395,8 @@ export default function EmployeeDetailPage() {
 
         <Tabs.Panel value="profile" pt="lg">
           <EmployeeProfilePanel employeeId={id} />
+          <TrainingRecords employeeId={id} canEdit={hasRole('hr')} style={{ marginTop: 'var(--mantine-spacing-lg)' }} />
+          <ProfessionalLicences employeeId={id} canEdit={hasRole('hr')} style={{ marginTop: 'var(--mantine-spacing-lg)' }} />
         </Tabs.Panel>
         <Tabs.Panel value="career" pt="lg">
           <CareerStory
@@ -322,6 +416,13 @@ export default function EmployeeDetailPage() {
               if (ev && ['suspension', 'leave_of_absence'].includes(ev.kind) && canOpen('/payroll/held-pay'))
                 setStopOffer({ employeeId: id, careerEventId: ev.id, category: ev.kind, from: ev.effective_date });
             }}
+          />
+          <EventsHistory
+            events={career.data?.events}
+            loading={career.loading}
+            error={career.error}
+            onRetry={() => void career.reload()}
+            style={{ marginTop: 'var(--mantine-spacing-lg)' }}
           />
           <StopPaySheet opened={!!stopOffer} initial={stopOffer} onClose={() => setStopOffer(null)} />
         </Tabs.Panel>

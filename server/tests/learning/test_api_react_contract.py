@@ -108,7 +108,10 @@ def test_enrolment_flow_as_my_learning_reads_it(w):
     assert {'id', 'course_id', 'code', 'title', 'delivery', 'mandatory', 'pass_mark', 'validity_months', 'session_id', 'starts_at',
             'ends_at', 'venue', 'employee_id', 'name_en', 'emp_code', 'source', 'status', 'attended', 'completed_at', 'score', 'passed',
             'feedback_rating', 'feedback_comment', 'certificate_file_id', 'certificate_issued_on', 'certificate_expires_on', 'cost',
-            'reason', 'created_at', 'questions', 'attempts'} == set(e)
+            'reason', 'created_at', 'questions', 'attempts',
+            # A recorded training's details (docs/rigo-parity CH-11).
+            'started_on', 'days', 'funded_by', 'country', 'bond_months', 'provider', 'course_source', 'ends_on',
+            'bond_ends'} == set(e)
     assert e['status'] == 'pending_approval' and e['source'] == 'self' and numeric(e['cost'])
     assert e['questions'] == 2 and is_int(e['questions']) and e['attempts'] == 0 and e['score'] is None and e['pass_mark'] == 60
     wf.decide(w.ram, wf.instance_for_object('training_nomination', eid)['id'], 'approve')

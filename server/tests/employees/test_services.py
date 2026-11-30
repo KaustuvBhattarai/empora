@@ -52,12 +52,12 @@ def test_get_employee_scoping(world):
 def test_create_validates_refs_pan_and_encrypts(world):
     w = world
     with pytest.raises(BadRequestError, match='branch does not exist in your company'):
-        emp.create_employee(w.hr, {'empCode': 'X1', 'nameEn': 'X', 'branchId': str(one('SELECT gen_random_uuid() AS id')['id'])})
+        emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'X1', 'nameEn': 'X', 'branchId': str(one('SELECT gen_random_uuid() AS id')['id'])})
     with pytest.raises(BadRequestError, match='probation end cannot be before join date'):
-        emp.create_employee(w.hr, {'empCode': 'X1', 'nameEn': 'X', 'joinDate': '2026-01-10', 'probationEnd': '2026-01-01'})
+        emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'X1', 'nameEn': 'X', 'joinDate': '2026-01-10', 'probationEnd': '2026-01-01'})
     with pytest.raises(ValidationError):
-        emp.create_employee(w.hr, {'empCode': 'X1', 'nameEn': 'X', 'pan': '12'})
-    new_id = emp.create_employee(w.hr, {'empCode': 'X1', 'nameEn': 'Xavier', 'pan': '987654321', 'bankAccount': '00112233445566'})
+        emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'X1', 'nameEn': 'X', 'pan': '12'})
+    new_id = emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'X1', 'nameEn': 'Xavier', 'pan': '987654321', 'bankAccount': '00112233445566'})
     row = one('SELECT pan_enc, bank_account_last4, regime, ot_eligible, weekly_off_days FROM employee WHERE id = %s', [new_id])
     assert b'987654321' not in bytes(row['pan_enc']) and row['bank_account_last4'] == '5566'
     assert row['regime'] == 'ssf' and row['ot_eligible'] is True and list(row['weekly_off_days']) == [6]
@@ -65,13 +65,13 @@ def test_create_validates_refs_pan_and_encrypts(world):
     assert 'read_sensitive' in [r['action'] for r in rows('SELECT action FROM audit_log WHERE row_id = %s', [new_id])]
     a = rows("SELECT after FROM audit_log WHERE action = 'create' AND table_name = 'employee' AND row_id = %s", [new_id])[0]['after']
     # Field names only, never values (WP6 part 1): the audit log is immutable.
-    assert a == {'fields': ['bankAccount', 'empCode', 'nameEn', 'pan']}
+    assert a == {'fields': ['bankAccount', 'dob', 'empCode', 'gender', 'nameEn', 'pan']}
     with pytest.raises(ConflictError, match='this PAN is already recorded for employee X1'):
-        emp.create_employee(w.hr, {'empCode': 'X2', 'nameEn': 'Y', 'pan': '987654321'})
+        emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'X2', 'nameEn': 'Y', 'pan': '987654321'})
     with pytest.raises(ForbiddenError):
         emp.sensitive(w.ram, new_id)
     with pytest.raises(ForbiddenError):
-        emp.create_employee(w.ram, {'empCode': 'X3', 'nameEn': 'Z'})
+        emp.create_employee(w.ram, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'X3', 'nameEn': 'Z'})
 
 
 def test_the_form_cannot_change_placement_or_the_exit_date_it_points_to_career_events_and_exits(world):
@@ -131,9 +131,9 @@ def test_probation_ends_at_most_six_months_after_joining(world):
     recorded before the rule never blocks other edits."""
     w = world
     with pytest.raises(ValidationError) as e:
-        emp.create_employee(w.hr, {'empCode': 'P1', 'nameEn': 'P', 'joinDate': '2026-01-10', 'probationEnd': '2026-08-01'})
+        emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'P1', 'nameEn': 'P', 'joinDate': '2026-01-10', 'probationEnd': '2026-08-01'})
     assert e.value.issues[0]['path'] == 'probationEnd' and e.value.issues[0]['message'].endswith('(Labour Act 2074 Sec 13)')
-    pid = emp.create_employee(w.hr, {'empCode': 'P1', 'nameEn': 'P', 'joinDate': '2026-01-10', 'probationEnd': '2026-07-10'})
+    pid = emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'P1', 'nameEn': 'P', 'joinDate': '2026-01-10', 'probationEnd': '2026-07-10'})
     execute("UPDATE employee SET probation_end = '2026-12-31' WHERE id = %s", [pid])
     emp.update_employee(w.hr, pid, {'phone': '9800000001'})
     with pytest.raises(ValidationError):
@@ -150,14 +150,14 @@ def test_the_employee_page_names_the_current_branch_department_and_manager(world
                    'RETURNING id', [w.company.id])['id'])
     sita = emp.get_employee(w.hr, w.sita_id)
     assert (sita['branch_name'], sita['manager_name'], sita['org_unit_name']) == ('Kathmandu', 'Ram Bahadur', None)
-    new_id = emp.create_employee(w.hr, {'empCode': 'E900', 'nameEn': 'New Joiner', 'nameNe': 'नयाँ कर्मचारी', 'joinDate': '2026-01-01',
+    new_id = emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'E900', 'nameEn': 'New Joiner', 'nameNe': 'नयाँ कर्मचारी', 'joinDate': '2026-01-01',
                                         'branchId': w.branch_id, 'orgUnitId': unit, 'managerId': w.ram_id, 'probationEnd': '2026-06-30'})
     e = emp.get_employee(w.hr, new_id)
     assert (e['name_ne'], e['org_unit_name'], e['manager_name']) == ('नयाँ कर्मचारी', 'Engineering', 'Ram Bahadur')
     assert [a['manager_name'] for a in emp.assignments(w.hr, new_id)] == ['Ram Bahadur']
     # A foreign manager or department is refused, not named.
     with pytest.raises(BadRequestError, match='org unit does not exist in your company'):
-        emp.create_employee(w.foreign_hr, {'empCode': 'X9', 'nameEn': 'Other', 'orgUnitId': unit})
+        emp.create_employee(w.foreign_hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'X9', 'nameEn': 'Other', 'orgUnitId': unit})
 
 
 def test_a_career_event_that_changes_nothing_adds_no_history_period_and_a_change_keeps_probation_end(world):

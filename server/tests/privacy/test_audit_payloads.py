@@ -15,7 +15,7 @@ from tests.people.conftest import build_world
 from tests.support.sql import rows
 
 VALUES = {'empCode': 'P900', 'nameEn': 'Mira Unique-Name', 'phone': '9841000777', 'email': 'mira.unique@example.com',
-          'dob': '1991-02-03', 'pan': '765432198', 'bankAccount': '00998877665544'}
+          'dob': '1991-02-03', 'gender': 'female', 'pan': '765432198', 'bankAccount': '00998877665544'}
 
 
 @pytest.fixture

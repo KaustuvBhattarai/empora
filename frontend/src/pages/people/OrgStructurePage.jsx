@@ -26,8 +26,8 @@ import { UNIT_KIND_LABEL, UNIT_KINDS, workforce } from '../../api/workforce';
 import { useAuth } from '../../auth/AuthProvider';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
-import { EmployeePicker } from '../../components/EmployeePicker';
 import { EmptyState } from '../../components/EmptyState';
+import { ManagedLists } from '../../components/people/ManagedLists';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { plural } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -143,7 +143,7 @@ export default function OrgStructurePage() {
             nameEn: u.name_en,
             parentId: u.parent_id,
             branchId: u.branch_id,
-            headEmployeeId: u.head_employee_id,
+            headName: u.head_name ?? null,
             description: u.description ?? '',
             costCentreId: u.cost_centre_id ?? null,
           }
@@ -153,7 +153,6 @@ export default function OrgStructurePage() {
             nameEn: '',
             parentId: parent?.id ?? null,
             branchId: parent?.branch_id ?? null,
-            headEmployeeId: null,
             description: '',
             costCentreId: null,
           },
@@ -168,12 +167,12 @@ export default function OrgStructurePage() {
             nameEn: b.name_en,
             address: b.address ?? '',
             phone: b.phone ?? '',
-            headEmployeeId: b.head_employee_id,
+            headName: b.head_name ?? null,
             province: b.province ?? '',
             district: b.district ?? '',
             municipality: b.municipality ?? '',
           }
-        : { code: '', nameEn: '', address: '', phone: '', headEmployeeId: null, province: '', district: '', municipality: '' },
+        : { code: '', nameEn: '', address: '', phone: '', province: '', district: '', municipality: '' },
     });
   const openDesignation = (d) =>
     setEdit({
@@ -196,7 +195,8 @@ export default function OrgStructurePage() {
     if (!edit) return;
     setBusy(true);
     try {
-      const { id, ...rest } = edit.draft;
+      // The head is shown, not edited: appointments go through approval on Heads (docs/rigo-parity CH-8).
+      const { id, headName: _head, ...rest } = edit.draft;
       // Empty optional text becomes null so it clears; required text is sent as typed.
       const body = Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, v === '' && !['code', 'nameEn'].includes(k) ? null : v]));
       if (edit.kind === 'unit') {
@@ -348,6 +348,8 @@ export default function OrgStructurePage() {
           ]}
         />
       </div>
+
+      <ManagedLists branches={q.data?.branches ?? []} />
 
       <div>
         <SectionTitle
@@ -605,7 +607,16 @@ export default function OrgStructurePage() {
               </>
             ) : null}
             {edit.kind !== 'designation' ? (
-              <EmployeePicker label="Head" value={d.headEmployeeId ?? null} onChange={(v) => set('headEmployeeId', v)} />
+              <TextInput
+                label="Head"
+                readOnly
+                value={d.headName ?? 'No head yet'}
+                description={
+                  <>
+                    Heads, regular or acting, are appointed through approval on <Link to="/employees/heads">Heads</Link>.
+                  </>
+                }
+              />
             ) : null}
             {edit.kind !== 'branch' ? (
               <Textarea

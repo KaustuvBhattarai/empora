@@ -33,6 +33,7 @@ import {
 } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { documents as docsApi, fileSize, nptDateOf } from '../../api/documents';
+import { FILE_TYPES_TEXT } from '../../api/files';
 import { DateField } from '../../components/BsDatePicker';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { EmptyState } from '../../components/EmptyState';
@@ -385,10 +386,10 @@ export function EmployeeDocuments({ employeeId, mode }) {
                 purpose="employee_document"
                 value={form.file}
                 onChange={(f) => setForm({ ...form, file: f })}
-                label="Choose PDF or photo"
+                label="Choose a file"
               />
               <Text size="xs" c="dimmed" mt={6}>
-                PDF, JPG, PNG or WebP, up to 4 MB. Files are stored encrypted.
+                {FILE_TYPES_TEXT}. Files are stored encrypted.
               </Text>
             </div>
             <DateField

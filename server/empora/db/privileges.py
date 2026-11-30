@@ -63,8 +63,8 @@ FULL: frozenset[str] = frozenset({
     'employee_family', 'employee_field_history', 'employee_temp_assignment', 'engage_comment', 'engage_pref',
     'engage_reaction', 'engage_setting', 'engage_value', 'exit_interview', 'exit_interview_question',
     'expense_category', 'expense_claim', 'expense_item', 'expense_limit', 'expense_payout', 'field_visit',
-    'gateway_audit_event', 'grievance', 'grievance_committee_member', 'grievance_file', 'grievance_note',
-    'group_member', 'helpdesk_category', 'helpdesk_message', 'helpdesk_ticket', 'hiring_application',
+    'gateway_audit_event', 'grievance', 'grievance_category', 'grievance_committee_member', 'grievance_file',
+    'grievance_note', 'group_member', 'helpdesk_category', 'helpdesk_message', 'helpdesk_ticket', 'hiring_application',
     'hiring_candidate', 'hiring_event', 'hiring_interview', 'hiring_job', 'hiring_offer', 'hiring_requisition',
     'hiring_scorecard', 'holiday', 'holiday_applicability', 'issued_letter', 'kiosk', 'kiosk_credential',
     'kiosk_qr_use', 'kiosk_ticket_use',
@@ -152,6 +152,18 @@ FULL: frozenset[str] = frozenset({
     'employee_pay_profile',
     # Children's education fees (docs/rigo-parity PP-4): requests are decided and kept; HR removes payment lines.
     'education_fee_entry', 'education_fee_payment',
+    # Rigo's managed lists of Core HR (docs/rigo-parity CH-3): levels, business units and work locations, edited and
+    # switched off like branches and designations.
+    'business_unit', 'job_level', 'work_location',
+    # HR data imports (docs/rigo-parity EV-1 to EV-3): a checked upload and its rows.
+    'import_job', 'import_row',
+    # Branch and department head appointments (CH-8): a waiting request is withdrawn by a status change and kept.
+    'head_assignment',
+    # Education & Training records beyond education and experience (CH-11), rewritten like the other profile lists.
+    'employee_background',
+    # Professional licences (CH-12): the company's licence list (switched off, kept) and each person's licences
+    # (removed by a date, kept).
+    'licence_type', 'employee_licence',
 })
 
 

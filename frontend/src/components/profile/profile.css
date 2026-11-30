@@ -584,3 +584,18 @@ button.hj-pf-tile:hover .hj-pf-tile-go {
     transition: none;
   }
 }
+
+/* The org-tree overlay (CH-5): people as rows that open their record; the person themselves marked, not a button. */
+.hj-org-row {
+  display: block;
+  width: 100%;
+  border-radius: var(--mantine-radius-md);
+}
+.hj-org-row:hover,
+.hj-org-row:focus-visible {
+  background: var(--hj-hover);
+}
+.hj-org-current {
+  border-radius: var(--mantine-radius-md);
+  border: 1px solid var(--hj-line, var(--mantine-color-default-border));
+}

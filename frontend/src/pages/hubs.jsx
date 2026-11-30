@@ -47,6 +47,8 @@ const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
 const SalaryAttendancePage = lazy(() => import('./payroll/SalaryAttendancePage'));
 const LeaveTimeDashboardPage = lazy(() => import('./attendance/LeaveTimeDashboardPage'));
 const SettingsPage = lazy(() => import('./hr/SettingsPage'));
+const DataImportPage = lazy(() => import('./hr/DataImportPage'));
+const PAY_IMPORT = ['pay', 'pay_history'];
 const ShiftsPage = lazy(() => import('./hr/ShiftsPage'));
 const HolidaysPage = lazy(() => import('./hr/HolidaysPage'));
 const DevicesPage = lazy(() => import('./hr/DevicesPage'));
@@ -92,6 +94,7 @@ const PeopleDirectoryPage = lazy(() => import('./people/PeopleDirectoryPage'));
 const OrgChartPage = lazy(() => import('./people/OrgChartPage'));
 const OrgStructurePage = lazy(() => import('./people/OrgStructurePage'));
 const ReportingPage = lazy(() => import('./people/ReportingPage'));
+const HeadsPage = lazy(() => import('./people/HeadsPage'));
 const WorkforceSetupPage = lazy(() => import('./people/WorkforceSetupPage'));
 const ChangeRequestsPage = lazy(() => import('./people/ChangeRequestsPage'));
 const MyDocumentsPage = lazy(() => import('./documents/MyDocumentsPage'));
@@ -117,6 +120,7 @@ const InterviewsPage = lazy(() => import('./hiring/InterviewsPage'));
 const RequisitionsPage = lazy(() => import('./hiring/RequisitionsPage'));
 const EngageFeedPage = lazy(() => import('./engage/EngageFeedPage'));
 const SurveysPage = lazy(() => import('./engage/SurveysPage'));
+const NoticesPage = lazy(() => import('./engage/NoticesPage'));
 const AttendanceIssuesPage = lazy(() => import('./attendance-tools/AttendanceIssuesPage'));
 const LatePenaltiesPage = lazy(() => import('./attendance-tools/LatePenaltiesPage'));
 const RemoteFlexiPage = lazy(() => import('./attendance/RemoteFlexiPage'));
@@ -222,6 +226,7 @@ export function PayrollHub() {
         { path: '/payroll/festival', element: <FestivalRulesPage /> },
         { path: '/payroll/assignments', element: <AssignmentsPage /> },
         { path: '/payroll/pay-changes', element: <PayChangesPage /> },
+        { path: '/payroll/import', element: <DataImportPage only={PAY_IMPORT} /> },
         { path: '/payroll/allowances', element: <AllowanceRulesPage /> },
         { path: '/payroll/cost-centres', element: <CostCentreTotalsPage /> },
         { path: '/payroll/declarations', element: <DeclarationsPage /> },
@@ -260,6 +265,7 @@ export function SettingsHub() {
         { path: '/settings/approvals', element: <ApprovalFlowsPage /> },
         { path: '/settings/features', element: <FeaturesPage /> },
         { path: '/settings/setup', element: <SetupPage /> },
+        { path: '/settings/data-import', element: <DataImportPage /> },
         { path: '/settings/privacy', element: <PrivacyRetentionPage /> },
         { path: '/settings/system-access', element: <SystemAccessPage /> },
       ]}
@@ -356,6 +362,7 @@ export function EngageHub() {
     <Hub
       pages={[
         { path: '/engage', element: <EngageFeedPage /> },
+        { path: '/engage/notices', element: <NoticesPage /> },
         { path: '/engage/surveys', element: <SurveysPage /> },
         { path: '/engage/pulse', element: <PulsePage /> },
         { path: '/engage/recognition', element: <RecognitionPage /> },
@@ -370,6 +377,7 @@ export const EMPLOYEES_HUB_PATHS = [
   '/employees',
   '/employees/structure',
   '/employees/reporting',
+  '/employees/heads',
   '/employees/workforce',
   '/employees/onboarding',
   '/employees/exits',
@@ -384,6 +392,7 @@ export function EmployeesHub() {
         { path: '/employees', element: <EmployeesPage /> },
         { path: '/employees/structure', element: <OrgStructurePage /> },
         { path: '/employees/reporting', element: <ReportingPage /> },
+        { path: '/employees/heads', element: <HeadsPage /> },
         { path: '/employees/workforce', element: <WorkforceSetupPage /> },
         { path: '/employees/onboarding', element: <OnboardingPage /> },
         { path: '/employees/exits', element: <ExitsPage /> },

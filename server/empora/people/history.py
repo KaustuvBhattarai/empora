@@ -28,7 +28,8 @@ def record_field_changes(*, company_id: str, employee_id: str, changes: list[dic
 
 # Plain employee columns edited on the HR employee form, with the label used in history.
 EMPLOYEE_FIELDS: list[tuple[str, str]] = [
-    ('emp_code', 'Employee code'), ('name_en', 'Name'), ('name_ne', 'Name in Nepali'), ('gender', 'Gender'), ('dob', 'Date of birth'), ('marital_status', 'Marital status'),
+    ('emp_code', 'Employee code'), ('name_en', 'Name'), ('name_ne', 'Name in Nepali'), ('gender', 'Gender'), ('dob', 'Date of birth'), ('marital_status', 'Tax status'),
+    ('civil_status', 'Marital status'),
     ('join_date', 'Join date'), ('exit_date', 'Exit date'), ('designation', 'Designation'), ('grade', 'Grade'), ('phone', 'Phone'), ('email', 'Work email'),
     ('ot_eligible', 'Overtime eligible'), ('work_from_home', 'Work from home'), ('regime', 'Retirement scheme'), ('ssf_id', 'SSF ID'), ('pf_id', 'PF number'),
     ('cit_id', 'CIT ID'), ('bank_code', 'Bank'), ('bank_branch', 'Bank branch'), ('bank_account_last4', 'Bank account'), ('is_resident', 'Resident'),
@@ -36,6 +37,11 @@ EMPLOYEE_FIELDS: list[tuple[str, str]] = [
     ('has_pan', 'PAN'), ('branch_id', 'Branch'), ('org_unit_id', 'Department'), ('manager_id', 'Manager'), ('employment_type', 'Employment type'), ('status', 'Status'),
     ('shift_id', 'Shift'), ('alt_code', 'Second employee number'), ('business_unit', 'Business unit'), ('cluster', 'Cluster'),
     ('work_location', 'Work location'), ('job_level', 'Level'), ('job_level_since', 'Level since'), ('functional_title', 'Functional title'),
+    ('contract_end', 'Contract end'), ('pay_mode', 'Payment mode'), ('cit_code', 'CIT code'), ('cit_amount', 'CIT amount'),
+    ('cit_rate', 'CIT rate'), ('hiring_method', 'Hiring method'), ('hiring_reference', 'Hiring reference'),
+    ('appointment_letter_no', 'Appointment letter number'), ('appointment_letter_date', 'Appointment letter date'),
+    ('personal_email', 'Personal email'), ('personal_phone', 'Personal phone'), ('work_phone', 'Office phone'),
+    ('work_extension', 'Extension'), ('work_mobile', 'Office mobile'),
 ]
 
 # Columns that refer to another record, shown by that record's name.

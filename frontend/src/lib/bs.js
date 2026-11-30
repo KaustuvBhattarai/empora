@@ -106,6 +106,25 @@ export function parseTyped(text, calendar) {
   }
 }
 
+/**
+ * A typed date in either calendar (docs/rigo-parity CH-24): "2026-10-14 AD" or "2083-06-28 BS" say which; otherwise it
+ * is read in the calendar shown, and in the other when it is not a date there. Returns { iso, calendar } or null.
+ */
+export function parseTypedAny(text, shownCalendar) {
+  const m = /^\s*(.*?)\s*\b(ad|bs)\.?\s*$/i.exec(String(text ?? ''));
+  if (m) {
+    const cal = m[2].toLowerCase();
+    const iso = parseTyped(m[1], cal);
+    return iso ? { iso, calendar: cal } : null;
+  }
+  const other = shownCalendar === 'ad' ? 'bs' : 'ad';
+  for (const cal of [shownCalendar, other]) {
+    const iso = parseTyped(text, cal);
+    if (iso) return { iso, calendar: cal };
+  }
+  return null;
+}
+
 /** Holidays by AD date from GET /shifts/calendar days: `label` names them ("(optional)" after an optional one) and
  *  `off` is true only when one of them is a day off for everyone it applies to. An optional holiday is a working day
  *  unless the person takes it, so it must not look like a day off. */

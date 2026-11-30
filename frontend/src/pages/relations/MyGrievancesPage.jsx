@@ -8,6 +8,7 @@ import {
   Paper,
   Select,
   Stack,
+  Switch,
   Text,
   Textarea,
   TextInput,
@@ -16,17 +17,16 @@ import {
 import { Drawer } from '@/components/Panel';
 import { IconLock, IconPlus } from '@tabler/icons-react';
 import { useState } from 'react';
-import { GRIEVANCE_CATEGORY_LABEL, relations } from '../../api/relations';
+import { relations } from '../../api/relations';
+import { DateField } from '../../components/BsDatePicker';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState, LoadingState } from '../../components/feedback';
 import { FileUpload } from '../../components/FileUpload';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
-import { relativeTime } from '../../lib/format';
+import { relativeTime, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { GrievanceStatusBadge, GrievanceThread } from './GrievanceThread';
-
-const CATEGORIES = Object.keys(GRIEVANCE_CATEGORY_LABEL).map((v) => ({ value: v, label: GRIEVANCE_CATEGORY_LABEL[v] }));
 
 function FileGrievance({ opened, onClose, onCreated }) {
   const [category, setCategory] = useState(null);
@@ -35,7 +35,16 @@ function FileGrievance({ opened, onClose, onCreated }) {
   const [concerns, setConcerns] = useState('');
   const [files, setFiles] = useState([]);
   const [exclude, setExclude] = useState([]);
+  const [anonymous, setAnonymous] = useState(false);
+  const [incidentDate, setIncidentDate] = useState(null);
+  const [repeated, setRepeated] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The company's grievance types (Rigo's 11 to start with), with their Nepali names.
+  const types = useQuery(() => relations.grievanceCategories(), [opened], { enabled: opened });
+  const typeOptions = (types.data?.categories ?? []).map((c) => ({
+    value: c.code,
+    label: c.nameNe ? `${c.nameEn} (${c.nameNe})` : c.nameEn,
+  }));
   // Who would handle it (HR and the committee), so anyone the complaint is about can be left out (SEC-C-06).
   const handlers = useQuery(() => relations.grievanceHandlers(), [opened], { enabled: opened });
   const handlerOptions = (handlers.data?.handlers ?? []).map((h) => ({
@@ -51,8 +60,11 @@ function FileGrievance({ opened, onClose, onCreated }) {
         subject: subject.trim(),
         description: description.trim(),
         concerns: concerns.trim() || null,
-        fileIds: files.map((f) => f.id),
+        fileIds: anonymous ? [] : files.map((f) => f.id),
         excludeUserIds: exclude,
+        anonymous,
+        incidentDate,
+        repeated,
       });
       toast.ok(`Grievance G-${r.number} filed. The committee will be in touch.`);
       setCategory(null);
@@ -61,6 +73,9 @@ function FileGrievance({ opened, onClose, onCreated }) {
       setConcerns('');
       setFiles([]);
       setExclude([]);
+      setAnonymous(false);
+      setIncidentDate(null);
+      setRepeated(false);
       onCreated(r.id);
     } catch (e) {
       toast.err(e);
@@ -72,16 +87,23 @@ function FileGrievance({ opened, onClose, onCreated }) {
     <Modal opened={opened} onClose={onClose} title="Raise a grievance" centered size="lg">
       <Stack>
         <Alert variant="light" color="grape" icon={<IconLock size={16} stroke={1.6} />}>
-          Your grievance goes to the grievance committee and HR, never to your manager. It is confidential, not anonymous: the committee
-          needs to know who you are to look into it.
+          Your grievance goes to the grievance committee and HR, never to your manager. It is confidential.
         </Alert>
+        <Switch
+          label="Stay anonymous"
+          description="The committee and HR see “Not disclosed” instead of your name. You still follow it here and get updates. An anonymous report cannot carry attachments, because a file records who added it."
+          checked={anonymous}
+          onChange={(e) => setAnonymous(e.currentTarget.checked)}
+        />
         <Select
-          label="What is it about?"
-          data={CATEGORIES}
+          label="Grievance type"
+          data={typeOptions}
           value={category}
           onChange={(v) => setCategory(v)}
           allowDeselect={false}
+          searchable
           required
+          placeholder={types.loading ? 'Loading…' : 'Choose a type'}
         />
         <TextInput label="Subject" value={subject} onChange={(e) => setSubject(e.currentTarget.value)} maxLength={160} required />
         <Textarea
@@ -94,6 +116,10 @@ function FileGrievance({ opened, onClose, onCreated }) {
           maxLength={8000}
           required
         />
+        <Group gap="md" align="flex-end" wrap="wrap">
+          <DateField label="Incident date (optional)" value={incidentDate} onChange={setIncidentDate} maxDate={todayNpt()} clearable />
+          <Switch label="Incident repeated?" checked={repeated} onChange={(e) => setRepeated(e.currentTarget.checked)} mb={8} />
+        </Group>
         <TextInput
           label="Who or what it concerns (optional)"
           value={concerns}
@@ -113,12 +139,12 @@ function FileGrievance({ opened, onClose, onCreated }) {
           placeholder={handlers.loading ? 'Loading…' : handlerOptions.length ? 'Choose people' : 'Nobody to choose'}
         />
         <Group gap="xs">
-          {files.map((f) => (
+          {(anonymous ? [] : files).map((f) => (
             <Badge key={f.id} variant="light" color="gray">
               {f.filename}
             </Badge>
           ))}
-          {files.length < 5 ? (
+          {files.length < 5 && !anonymous ? (
             <FileUpload
               purpose="grievance_attachment"
               value={null}
@@ -149,7 +175,7 @@ export function GrievanceRow({ g, onOpen, showName }) {
             {g.subject}
           </Text>
           <Text size="xs" c="dimmed">
-            G-{g.number}, {GRIEVANCE_CATEGORY_LABEL[g.category]}
+            G-{g.number}, {g.categoryName}
             {showName && g.employeeName ? `, ${g.employeeName}` : ''}, updated {relativeTime(g.updatedAt)}
           </Text>
         </div>

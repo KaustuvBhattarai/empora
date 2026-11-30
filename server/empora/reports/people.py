@@ -150,7 +150,9 @@ SERVICE_BANDS = {1: 'Under 1 year', 2: '1 to 3 years', 3: '3 to 5 years', 4: '5 
 DIMENSIONS = ('Age', 'Length of service', 'Gender', 'Marital status', 'Province (permanent address)',
               'District (permanent address)')
 _GENDER_SORT = {'female': 1, 'male': 2, 'other': 3}
-_MARITAL = {'single': ('Single', 1), 'couple': ('Married', 2)}
+# Rigo's five marital words (CH-10).
+_MARITAL = {'single': ('Single', 1), 'married': ('Married', 2), 'divorced': ('Divorced', 3), 'widow': ('Widow', 4),
+            'widower': ('Widower', 5)}
 
 
 def _jsonb_key(k: str):
@@ -192,7 +194,7 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
                   .annotate(age_band=_band(today, 'dob', (25, 35, 45, 55)),
                             service_band=_band(today, 'join_date', (1, 3, 5, 10)),
                             province=KT('permanent_address__province'), district=KT('permanent_address__district'))
-                  .values('age_band', 'service_band', 'gender', 'marital_status', 'province', 'district'))
+                  .values('age_band', 'service_band', 'gender', 'marital_status', 'civil_status', 'province', 'district'))
         groups: dict[tuple[str, str], list[int]] = {}   # (dimension, bucket) -> [sort, count]
 
         def add(dimension, bucket, sort):
@@ -203,7 +205,8 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
             add('Length of service', SERVICE_BANDS[e['service_band']], e['service_band'])
             g = e['gender']
             add('Gender', g.capitalize() if g else 'Not recorded', _GENDER_SORT.get(g, 9))
-            add('Marital status', *_MARITAL.get(e['marital_status'], ('Not recorded', 9)))
+            add('Marital status', *_MARITAL.get(e['civil_status'] or {'couple': 'married'}.get(e['marital_status'], e['marital_status']),
+                                                ('Not recorded', 9)))
             for dim, v in (('Province (permanent address)', e['province']), ('District (permanent address)', e['district'])):
                 add(dim, v if v else 'Not recorded', 1 if v else 9)
         found = sorted(groups.items(), key=lambda kv: (DIMENSIONS.index(kv[0][0]), kv[1][0], -kv[1][1], collate_key(kv[0][1])))

@@ -35,7 +35,7 @@ def _item(user, object_id):
 
 def start_new_joiner(w):
     join = plus(5)
-    new_id = emp.create_employee(w.hr, {'empCode': 'NEW1', 'nameEn': 'New Joiner', 'joinDate': join, 'managerId': w.ram_id,
+    new_id = emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'NEW1', 'nameEn': 'New Joiner', 'joinDate': join, 'managerId': w.ram_id,
                                         'branchId': w.branch_id})
     case = next(x for x in api.cases(w.hr, kind='onboarding') if x['employee_id'] == new_id)
     return new_id, case, join
@@ -344,7 +344,7 @@ def test_resignation_exit_interview_assets_and_completion(world):
 
 def test_hr_records_exit_and_daily_job_completes_it(world):
     w = world
-    new_id = emp.create_employee(w.hr, {'empCode': 'TMP1', 'nameEn': 'Contract Worker', 'joinDate': plus(-100)})
+    new_id = emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'TMP1', 'nameEn': 'Contract Worker', 'joinDate': plus(-100)})
     with pytest.raises(ForbiddenError):
         api.create_exit(w.ram, {'employeeId': new_id, 'kind': 'contract_end', 'lastWorkingDay': plus(-2)})
     xid = api.create_exit(w.hr, {'employeeId': new_id, 'kind': 'contract_end', 'lastWorkingDay': plus(-2),
@@ -357,7 +357,7 @@ def test_hr_records_exit_and_daily_job_completes_it(world):
     assert lifecycle_daily()['exitsCompleted'] == 1
     assert one('SELECT status FROM employee WHERE id = %s', [new_id])['status'] == 'exited'
     with pytest.raises(ForbiddenError, match='another HR user must record your own exit'):
-        hr_emp = emp.create_employee(w.hr, {'empCode': 'HR9', 'nameEn': 'HR Person', 'joinDate': plus(-100)})
+        hr_emp = emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'HR9', 'nameEn': 'HR Person', 'joinDate': plus(-100)})
         hr_user = make_user(w.company, roles=['hr'], employee=_emp(hr_emp))
         api.create_exit(hr_user, {'employeeId': hr_emp, 'kind': 'resignation', 'lastWorkingDay': plus(5)})
 
@@ -394,7 +394,7 @@ def test_settings_policy(world):
     p = api.save_settings(w.hr, {'noticeDays': 15, 'autoStartOnboarding': False, 'probationReminderDays': [10], 'selfExitInterview': False})
     assert api.get_settings(w.sita) == p
     # Auto-start off: adding an employee starts no checklist.
-    new_id = emp.create_employee(w.hr, {'empCode': 'NOAUTO', 'nameEn': 'No Auto'})
+    new_id = emp.create_employee(w.hr, {'gender': 'male', 'dob': '1990-01-01', 'empCode': 'NOAUTO', 'nameEn': 'No Auto'})
     assert not rows('SELECT 1 FROM lifecycle_case WHERE employee_id = %s', [new_id])
     api.ensure_defaults(w.sita)
     r = api.resign(w.sita, {'proposedLastWorkingDay': plus(10)})

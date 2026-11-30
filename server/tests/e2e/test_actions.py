@@ -148,6 +148,11 @@ def test_hr_adds_an_employee(tab, users):
     d = dialog(t)
     d.get_by_label('Full name').fill(f'Browser Test {code}')
     d.get_by_label('Employee code').fill(code)
+    # Gender and date of birth are required when someone is added (the tax rebate, the retirement date).
+    d.get_by_label('Male', exact=True).check()
+    d.get_by_label('Date of birth').click()
+    t.page.get_by_label('Type a date (Nepali, or add AD)').fill('1990-01-01 AD')
+    t.page.get_by_label('Type a date (Nepali, or add AD)').press('Enter')
     d.get_by_role('button', name='Add employee').click()
     t.settle()
     found = wait_until(lambda: any(e['emp_code'] == code for e in t.api_get('/api/v1/employees')['employees']))

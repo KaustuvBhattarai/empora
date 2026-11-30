@@ -40,6 +40,7 @@ class Ctx:
     (Nepal date)."""
     e: str
     today: date
+    company_id: str | None = None
 
     def f(self, name: str) -> F:
         return F(self.e + name)
@@ -67,6 +68,7 @@ class Dataset:
     employee: str                             # path from a row to its employee
     default_columns: tuple[str, ...]
     columns: dict[str, C]
+    roles: tuple[str, ...] = ('hr',)          # who may list and run it (has_role: admins always)
     module: str | None = None                 # a module the user must have to see the dataset (payroll lines: payroll)
     # Columns that depend on the company (one per pay head of the salary assignments): (company id, today) -> columns.
     extra: Callable[[str, date], dict[str, C]] | None = None
@@ -93,6 +95,19 @@ def placed(path: str) -> Expr:
 
 def is_set(name: str) -> Expr:
     return lambda c: ExpressionWrapper(Q(**{c.e + name + '__isnull': False}), output_field=BooleanField())
+
+
+def salary_in_force(path: str) -> Expr:
+    """The employee's salary assignment on the report date (as /payroll/assignments lists it): its structure."""
+    return lambda c: Subquery(SalaryAssignment.objects.for_company(c.company_id)
+                              .filter(employee=c.employee_ref, valid__contains=c.today).values(path)[:1])
+
+
+def masked_account(c: Ctx):
+    """'•••• 1234' from the last four digits kept in clear: the account number itself is never read."""
+    return Case(When(**{c.e + 'bank_account_last4__isnull': False},
+                     then=Concat(Value('•••• '), c.f('bank_account_last4'), output_field=TextField())),
+                default=Value(None), output_field=TextField())
 
 
 def underscores_to_spaces(expr: Expr) -> Expr:
@@ -267,18 +282,23 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'designation': C('Designation', field('designation'), 'text'),
             'grade': C('Grade', field('grade'), 'text'),
             'job_level': C('Level', field('job_level'), 'text'),
+            # The level's place in the Levels list (CH-3): sort by it to list people by level.
+            'level_rank': C('Level rank', field('job_level_ref__rank'), 'number'),
             'functional_title': C('Functional title', field('functional_title'), 'text'),
-            'business_unit': C('Business unit', field('business_unit'), 'text'),
+            'business_unit': C('Unit', field('business_unit'), 'text'),
             'cluster': C('Cluster', field('cluster'), 'text'),
-            'work_location': C('Work location', field('work_location'), 'text'),
+            'work_location': C('Location', field('work_location'), 'text'),
             'alt_code': C('Second employee number', field('alt_code'), 'text'),
             'employment_type': C('Employment type', placed('employment_type'), 'text'),
             'manager': C('Manager', placed('manager__name_en'), 'text'),
             'gender': C('Gender', field('gender'), 'text'),
             'dob': C('Date of birth', field('dob'), 'date'),
             'age': C('Age', age_today, 'number'),
-            'marital_status': C('Marital status', lambda c: Case(When(marital_status='couple', then=Value('married')),
-                                                                 default=F('marital_status'), output_field=TextField()), 'text'),
+            # Rigo's five words (CH-10); a record with only a tax status reads it as single or married.
+            'marital_status': C('Marital status', lambda c: Coalesce(
+                F('civil_status'), Case(When(marital_status='couple', then=Value('married')), default=F('marital_status'),
+                                        output_field=TextField()), output_field=TextField()), 'text'),
+            'tax_status': C('Tax status', field('marital_status'), 'text'),
             'blood_group': C('Blood group', field('blood_group'), 'text'),
             'nationality': C('Nationality', field('nationality'), 'text'),
             'join_date': C('Join date', field('join_date'), 'date'),
@@ -289,6 +309,16 @@ ADHOC_DATASETS: dict[str, Dataset] = {
             'work_email': C('Work email', field('email'), 'text'),
             'work_phone': C('Work phone', lambda c: Coalesce('work_phone', 'phone'), 'text'),
             'personal_email': C('Personal email', field('personal_email'), 'text'),
+            'work_extension': C('Extension', field('work_extension'), 'text'),
+            'work_mobile': C('Office mobile', field('work_mobile'), 'text'),
+            # How they were hired and the appointment letter (CH-2), in Rigo's words.
+            'hiring_method': C('Hiring method', lambda c: Case(
+                *(When(hiring_method=v, then=Value(label)) for v, label in Employee.HiringMethod.choices),
+                default=Value(None), output_field=TextField()), 'text'),
+            'hiring_reference': C('Hiring reference', field('hiring_reference'), 'text'),
+            'appointment_letter_no': C('Appointment letter number', field('appointment_letter_no'), 'text'),
+            'appointment_letter_date': C('Appointment letter date', field('appointment_letter_date'), 'date'),
+            'contract_end': C('Contract end', field('contract_end'), 'date'),
             'province': C('Province', lambda c: KT('permanent_address__province'), 'text'),
             'district': C('District', lambda c: KT('permanent_address__district'), 'text'),
             'regime': C('Retirement fund', lambda c: Upper('regime'), 'text'),
@@ -410,7 +440,7 @@ ADHOC_DATASETS: dict[str, Dataset] = {
         label='Pay lines', description='One row per pay head of each locked payslip, with the branch, department and level it was paid under.',
         rows=_pay_lines, employee='payslip__employee__',
         default_columns=('period', 'run_type', 'emp_code', 'name', 'branch', 'component_name', 'line_type', 'amount'),
-        columns=PAY_LINES, module='payroll',
+        columns=PAY_LINES, module='payroll', roles=('hr', 'payroll_admin'),
     ),
     'salary_assignments': Dataset(
         label='Employee pay master',
@@ -418,7 +448,50 @@ ADHOC_DATASETS: dict[str, Dataset] = {
                     'fixed monthly amount.',
         rows=_assigned, employee='',
         default_columns=('name', 'emp_code', 'ein', 'gender', 'tax_status'),
-        columns=SALARY_ASSIGNMENTS, module='payroll', extra=pay_heads,
+        columns=SALARY_ASSIGNMENTS, module='payroll', extra=pay_heads, roles=('hr', 'payroll_admin'),
+    ),
+    # Rigo's Employee Pay Master, for the cut-over check (docs/rigo-parity RP-1): job status, fund and statutory numbers,
+    # bank and salary structure side by side. No encrypted value is read: PAN, bank account and citizenship number are
+    # only checked for being on file, and the account shows its last four digits.
+    'pay_master': Dataset(
+        label='Pay master', roles=('hr', 'payroll_admin'),
+        description='One row per employee with job status, retirement fund, SSF, PF and CIT numbers, bank and salary '
+                    'structure (no full PAN or account numbers).',
+        rows=lambda cid: Employee.objects.for_company(cid), employee='',
+        default_columns=('emp_code', 'name', 'worker_category', 'regime', 'ssf_id', 'pf_id', 'bank_code', 'bank_account',
+                         'pan_on_file', 'structure'),
+        columns={
+            **WHO,
+            'designation': C('Designation', field('designation'), 'text'),
+            'grade': C('Grade', field('grade'), 'text'),
+            'job_level': C('Level', field('job_level'), 'text'),
+            'level_rank': C('Level rank', field('job_level_ref__rank'), 'number'),
+            'worker_category': C('Job status', placed('worker_category__name_en'), 'text'),
+            'payroll_eligible': C('Payroll eligible', placed('worker_category__payroll_eligible'), 'bool'),
+            'engagement_type': C('Engagement', underscores_to_spaces(placed('engagement_type')), 'text'),
+            'employment_type': C('Employment type', underscores_to_spaces(placed('employment_type')), 'text'),
+            'regime': C('Retirement fund', lambda c: Upper('regime'), 'text'),
+            'ssf_id': C('SSF No', field('ssf_id'), 'text'),
+            'pf_id': C('PF No', field('pf_id'), 'text'),
+            'cit_id': C('CIT No', field('cit_id'), 'text'),
+            'cit_code': C('CIT code', field('cit_code'), 'text'),
+            'pay_mode': C('Payment mode', lambda c: Case(When(pay_mode='bank', then=Value('Bank Deposit')),
+                                                         When(pay_mode='cash', then=Value('Cash')), default=Value(None),
+                                                         output_field=TextField()), 'text'),
+            'bank_code': C('Bank', field('bank_code'), 'text'),
+            'bank_branch': C('Bank branch', field('bank_branch'), 'text'),
+            'bank_account': C('Bank account', masked_account, 'text'),
+            'account_last_digits': C('Account last 4 digits', field('bank_account_last4'), 'text'),
+            'bank_on_file': C('Bank account on file', is_set('bank_account_enc'), 'bool'),
+            'pan_on_file': C('PAN on file', is_set('pan_enc'), 'bool'),
+            'citizenship_on_file': C('Citizenship no. on file', is_set('citizenship_no_enc'), 'bool'),
+            'is_resident': C('Resident', field('is_resident'), 'bool'),
+            'remote_area_class': C('Remote area class', field('remote_area_class'), 'text'),
+            'disability': C('Disability', field('disability'), 'bool'),
+            'structure': C('Salary structure', salary_in_force('structure_version__structure__code'), 'text'),
+            'structure_name': C('Salary structure name', salary_in_force('structure_version__structure__name_en'), 'text'),
+            'structure_version': C('Structure version', salary_in_force('structure_version__version'), 'number'),
+        },
     ),
 }
 
@@ -527,7 +600,7 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int,
         raise BadRequestError('unknown dataset')
     if ds.module and not allowed(ds.module):
         raise ForbiddenError(f'{ds.label} needs the {ds.module} module')
-    ctx = Ctx(ds.employee, date.fromisoformat(today))
+    ctx = Ctx(ds.employee, date.fromisoformat(today), company_id)
     columns = ds.all_columns(company_id, ctx.today)
 
     def col(k: str) -> C:
@@ -583,12 +656,14 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int,
                       columns=[Column(k, col(k).label, col(k).type) for k in keys])
 
 
-def datasets(allowed: Callable[[str], bool] = lambda module: True, company_id: str | None = None, today: date | None = None) -> dict:
+def datasets(allowed: Callable[[str], bool] = lambda module: True, company_id: str | None = None, today: date | None = None,
+             *, may: Callable[[Dataset], bool] = lambda d: True) -> dict:
     """What the builder can offer: datasets with their whitelisted columns (and the company's pay heads, given the
-    company and today), and the operators. A dataset that needs a module the user lacks is left out."""
+    company and today), and the operators. A dataset that needs a module the user lacks, or that `may` refuses (its
+    roles), is left out."""
     return {'datasets': [{'key': k, 'label': d.label, 'description': d.description,
                           'columns': [{'key': ck, 'label': c.label, 'type': c.type}
                                       for ck, c in d.all_columns(company_id, today).items()],
                           'defaultColumns': list(d.default_columns)} for k, d in ADHOC_DATASETS.items()
-                         if not d.module or allowed(d.module)],
+                         if (not d.module or allowed(d.module)) and may(d)],
             'operators': list(OPS)}

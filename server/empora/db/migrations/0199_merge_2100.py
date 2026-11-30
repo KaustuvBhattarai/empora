@@ -15,6 +15,7 @@ class Migration(migrations.Migration):
         ('empora', '0154_kudos_review'),
         ('empora', '0108_project_allocation'),
         ('empora', '0070_insurance_policy'),
+        ('empora', '0089_identity_documents'),
     ]
 
     operations = []

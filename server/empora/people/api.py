@@ -99,6 +99,9 @@ class SummaryView(ApiView):
 class OrgChartView(ApiView):
     @extend_schema(operation_id='people_org_chart', responses=dict)
     def get(self, request):
+        # ?rootId= gives one level around that person (the record's org-tree overlay, CH-5).
+        if request.query_params.get('rootId'):
+            return Response(svc.org_chart_around(request.user, request.query_params['rootId']))
         return Response({'nodes': svc.org_chart(request.user)})
 
 
@@ -265,6 +268,16 @@ class CardView(ApiView):
         return Response(svc.card(request.user, id))
 
 
+class RecordFileView(ApiView):
+    """GET /people/:id/record-files/:fileId: the file of an education, skill or award record (CH-11)."""
+
+    @extend_schema(operation_id='people_record_file', parameters=[OpenApiParameter('download', str, required=False)],
+                   responses={(200, 'application/octet-stream'): bytes})
+    def get(self, request, id, file_id):
+        return stored_file_response(svc.record_file(request.user, id, file_id),
+                                    download=request.query_params.get('download') == '1')
+
+
 class AvatarView(ApiView):
     @extend_schema(operation_id='people_avatar', responses={(200, 'image/*'): bytes})
     def get(self, request, id):
@@ -307,7 +320,7 @@ class HistoryView(ApiView):
 class CareerView(ApiView):
     @extend_schema(operation_id='people_career', responses=dict)
     def get(self, request, id):
-        return Response({'events': svc.career(request.user, id)})
+        return Response({'events': svc.career(request.user, id, request.query_params.dict())})
 
     @extend_schema(operation_id='people_career_record', request=dict, responses={201: dict})
     def post(self, request, id):

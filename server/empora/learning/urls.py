@@ -14,6 +14,7 @@ urlpatterns = [
     path(f'{_API}enrollments', api.EnrollmentsView.as_view(), name='api-enrollments'),
     path(f'{_API}enrollments/self', api.SelfEnrollView.as_view(), name='api-enrollments-self'),
     path(f'{_API}enrollments/assign', api.AssignView.as_view(), name='api-enrollments-assign'),
+    path(f'{_API}enrollments/record', api.RecordView.as_view(), name='api-enrollments-record'),
     path(f'{_API}enrollments/<str:enrollment_id>/cancel', api.CancelView.as_view(), name='api-enrollment-cancel'),
     path(f'{_API}enrollments/<str:enrollment_id>/attendance', api.AttendanceView.as_view(), name='api-enrollment-attendance'),
     path(f'{_API}enrollments/<str:enrollment_id>/complete', api.CompleteView.as_view(), name='api-enrollment-complete'),

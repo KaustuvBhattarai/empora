@@ -168,11 +168,18 @@ describe('visibleNav per role', () => {
     expect(Object.keys(menu(ROLE.executive))).toEqual(['overview', 'approvals', 'tasks', 'ask-hr', 'directory', 'engage', 'insights']);
   });
 
+  it('opens the report builder, not the report catalogue, to payroll admins (Pay master)', () => {
+    expect(canOpen('/reports/builder', ROLE.payroll)).toBe(true);
+    expect(canOpen('/reports', ROLE.payroll)).toBe(false);
+    expect(canOpen('/reports/builder', ROLE.attendance)).toBe(false);
+  });
+
   it('shows each specialist only their own area', () => {
     const p = menu(ROLE.payroll);
     // the Overview first, Pay changes; includes Employees without a shift (SEC-C-05), labour cost by cost centre, the salary
     // journal, Salary attendance, bank transfers, Additional SSF, Education fees and Project pay distribution (PR-26)
-    expect(p.payroll).toHaveLength(17);
+    // and Import salaries
+    expect(p.payroll).toHaveLength(18);
     expect(p['payroll-setup']).toEqual([
       '/payroll/structures',
       '/payroll/festival',

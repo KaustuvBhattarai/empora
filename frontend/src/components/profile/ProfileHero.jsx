@@ -28,12 +28,18 @@ function heroFacts(e, today) {
   const span = serviceSpan(e, today);
   const facts = [];
   if (e.status) facts.push({ key: 'status', node: <StatusBadge status={e.status} /> });
+  // "Code … · EIN …" as plain text, as Rigo's header has it (CH-5); the EIN is the second employee number.
   if (e.emp_code)
     facts.push({
       key: 'code',
       node: (
         <span>
           Code <span className="num">{e.emp_code}</span>
+          {e.alt_code ? (
+            <>
+              {' · '}EIN <span className="num">{e.alt_code}</span>
+            </>
+          ) : null}
         </span>
       ),
     });
@@ -59,7 +65,8 @@ function heroFacts(e, today) {
 export function ProfileHero({ employee: e, name, line, photo, actions, order = 1, today, crumbs }) {
   const id = useId();
   const Name = order === 1 ? 'h1' : 'h2';
-  const place = [e?.org_unit_name, e?.branch_name].filter(Boolean).join(' · ');
+  // Department and where they work: the location when one is set (Rigo's header), else the branch.
+  const place = [e?.department_name ?? e?.org_unit_name, e?.work_location || e?.branch_name].filter(Boolean).join(' · ');
   const facts = heroFacts(e, today);
   const card = (
     <div className="hj-pf-hero-frame">

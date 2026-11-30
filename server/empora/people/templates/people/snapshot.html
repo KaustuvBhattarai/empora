@@ -1,0 +1,51 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ e.name_en }} ({{ e.emp_code }}): employee CV</title><style>
+body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;font-size:13px;color:#17191e;margin:32px auto;max-width:860px;line-height:1.55;padding:0 24px;background:#fff}
+h1{font-size:22px;margin:0;font-weight:600}h2{font-size:14px;margin:26px 0 8px;padding-bottom:4px;border-bottom:1px solid #e6e7ea}.sub{color:#6b707b}
+.hint{color:#6b707b;font-size:12px;border:1px solid #e6e7ea;border-radius:10px;padding:8px 12px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 24px}.grid span{display:block;color:#6b707b;font-size:11.5px}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-weight:500;color:#6b707b;font-size:12px;border-bottom:1px solid #e6e7ea;padding:6px 4px}
+td{padding:6px 4px;border-bottom:1px solid #f0f0f2;vertical-align:top}.c{color:#6b707b;font-size:12px}.empty{color:#6b707b}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:8px}.foot{margin-top:40px;color:#9aa0aa;font-size:11px}
+@media print{body{margin:0 auto}.hint{display:none}h2{break-after:avoid}tr{break-inside:avoid}}
+@media (max-width:640px){.grid{grid-template-columns:1fr 1fr}}</style></head><body>
+<div class="hint">Use your browser's Print (Ctrl+P, or Cmd+P on a Mac) to print this CV or save it as a PDF.</div>
+<div class="top"><div><div class="sub">{{ company }}</div><h1>{{ e.name_en }}</h1>
+<div class="sub">{% for r in head %}{{ r.value }}{% if not forloop.last %} · {% endif %}{% endfor %}</div></div></div>
+{% if languages or ids %}<div class="grid" style="margin-top:14px">{% if languages %}<div><span>Languages</span>{{ languages }}</div>{% endif %}{% for r in ids %}<div><span>{{ r.label }}</span>{{ r.value }}</div>{% endfor %}</div>{% endif %}
+
+{% for key in chosen %}
+{% if key == 'personal' %}<h2>{{ labels.personal }}</h2>{% if personal %}<div class="grid">{% for r in personal %}<div><span>{{ r.label }}</span>{{ r.value }}</div>{% endfor %}</div>{% else %}<p class="empty">Nothing recorded.</p>{% endif %}{% endif %}
+
+{% if key == 'job' %}<h2>{{ labels.job }}</h2>{% if job %}<div class="grid">{% for r in job %}<div><span>{{ r.label }}</span>{{ r.value }}</div>{% endfor %}</div>{% else %}<p class="empty">Nothing recorded.</p>{% endif %}{% endif %}
+
+{% if key == 'contact' %}<h2>{{ labels.contact }}</h2>{% if contact %}<div class="grid">{% for r in contact %}<div><span>{{ r.label }}</span>{{ r.value }}</div>{% endfor %}</div>{% else %}<p class="empty">Nothing recorded.</p>{% endif %}{% endif %}
+
+{% if key == 'education' %}<h2>{{ labels.education }}</h2><table><thead><tr><th>Degree</th><th>Faculty</th><th>Institution</th><th>Passed</th><th>Grade</th></tr></thead><tbody>{% for x in education %}<tr><td>{{ x.degree }}{% if x.level and x.level != x.degree %}<div class="c">{{ x.level }}</div>{% endif %}</td><td>{{ x.faculty }}{% if x.subjects %}<div class="c">{{ x.subjects }}</div>{% endif %}</td><td>{{ x.institution }}{% if x.board or x.country %}<div class="c">{{ x.board }}{% if x.board and x.country %}, {% endif %}{{ x.country }}</div>{% endif %}</td><td>{{ x.passed }}</td><td>{{ x.grade }}</td></tr>{% empty %}<tr><td colspan="5" class="empty">Nothing recorded.</td></tr>{% endfor %}</tbody></table>{% endif %}
+
+{% if key == 'experience' %}<h2>{{ labels.experience }}</h2><table><thead><tr><th>Organisation</th><th>Designation</th><th>Place</th><th>From</th><th>To</th></tr></thead><tbody>{% for x in experience %}<tr><td>{{ x.organisation }}</td><td>{{ x.designation }}</td><td>{{ x.place }}</td><td>{{ x.from }}</td><td>{{ x.to }}</td></tr>{% empty %}<tr><td colspan="5" class="empty">Nothing recorded.</td></tr>{% endfor %}</tbody></table>{% endif %}
+
+{% if key == 'promotions' %}<h2>{{ labels.promotions }}</h2><table><thead><tr><th>Date</th><th>Event</th><th>Change</th></tr></thead><tbody>{% for x in promotions %}<tr><td>{{ x.date }}</td><td>{{ x.label }}</td><td>{{ x.changes }}</td></tr>{% empty %}<tr><td colspan="3" class="empty">Nothing recorded.</td></tr>{% endfor %}</tbody></table>{% endif %}
+
+{% if key == 'transfers' %}<h2>{{ labels.transfers }}</h2><table><thead><tr><th>Date</th><th>Event</th><th>Change</th></tr></thead><tbody>{% for x in transfers %}<tr><td>{{ x.date }}</td><td>{{ x.label }}</td><td>{{ x.changes }}</td></tr>{% empty %}<tr><td colspan="3" class="empty">Nothing recorded.</td></tr>{% endfor %}</tbody></table>{% endif %}
+
+{% if key == 'pay' %}<h2>{{ labels.pay }}</h2><table><thead><tr><th>Date</th><th>Event</th><th>Change</th></tr></thead><tbody>{% for x in pay %}<tr><td>{{ x.date }}</td><td>{{ x.label }}</td><td>{{ x.changes }}</td></tr>{% empty %}<tr><td colspan="3" class="empty">Nothing recorded.</td></tr>{% endfor %}</tbody></table>{% endif %}
+
+{% if key == 'performance' %}<h2>{{ labels.performance }}</h2><table><thead><tr><th>Review</th><th>Period</th><th>Rating</th></tr></thead><tbody>{% for x in performance %}<tr><td>{{ x.cycle }}</td><td>{{ x.period }}</td><td>{{ x.rating }}</td></tr>{% empty %}<tr><td colspan="3" class="empty">No released reviews.</td></tr>{% endfor %}</tbody></table>{% endif %}
+
+{% if key == 'disciplinary' %}<h2>{{ labels.disciplinary }}</h2><table><thead><tr><th>Case</th><th>Category</th><th>Incident</th><th>Stage</th><th>Status</th></tr></thead><tbody>{% for x in disciplinary %}<tr><td>{{ x.number }}</td><td>{{ x.category }}</td><td>{{ x.date }}</td><td>{{ x.stage }}</td><td>{{ x.status }}{% if x.decided %}<div class="c">Decided {{ x.decided }}</div>{% endif %}</td></tr>{% empty %}<tr><td colspan="5" class="empty">No cases.</td></tr>{% endfor %}</tbody></table>{% endif %}
+
+{% if key == 'skills' %}<h2>{{ labels.skills }}</h2><table><thead><tr><th>Skill</th><th>Level</th></tr></thead><tbody>{% for x in skills %}<tr><td>{{ x.name }}</td><td>{{ x.level }}</td></tr>{% empty %}<tr><td colspan="2" class="empty">No skills recorded.</td></tr>{% endfor %}</tbody></table>
+{% if skill_languages %}<table style="margin-top:12px"><thead><tr><th>Language</th><th>Speaking</th><th>Writing</th></tr></thead><tbody>{% for x in skill_languages %}<tr><td>{{ x.language }}</td><td>{{ x.speaking }}</td><td>{{ x.writing }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% if activities %}<table style="margin-top:12px"><thead><tr><th>Extra activity</th><th>Level</th><th>Note</th></tr></thead><tbody>{% for x in activities %}<tr><td>{{ x.name }}</td><td>{{ x.level }}</td><td>{{ x.note }}</td></tr>{% endfor %}</tbody></table>{% endif %}{% endif %}
+
+{% if key == 'trainings' %}<h2>{{ labels.trainings }}</h2><table><thead><tr><th>Training</th><th>Start</th><th>Days</th><th>Country</th><th>Status</th></tr></thead><tbody>{% for x in trainings %}<tr><td>{{ x.name }}{% if x.by %}<div class="c">{{ x.by }}</div>{% endif %}</td><td>{{ x.start }}</td><td>{{ x.days }}</td><td>{{ x.country }}</td><td>{{ x.status }}</td></tr>{% empty %}<tr><td colspan="5" class="empty">No trainings recorded.</td></tr>{% endfor %}</tbody></table>
+{% if seminars %}<table style="margin-top:12px"><thead><tr><th>Seminar organiser</th><th>Place</th><th>From</th></tr></thead><tbody>{% for x in seminars %}<tr><td>{{ x.organiser }}</td><td>{{ x.place }}</td><td>{{ x.from }}</td></tr>{% endfor %}</tbody></table>{% endif %}{% endif %}
+
+{% if key == 'publications' %}<h2>{{ labels.publications }}</h2><table><thead><tr><th>Publication</th><th>Type</th><th>Publisher</th><th>Year</th></tr></thead><tbody>{% for x in publications %}<tr><td>{{ x.name }}</td><td>{{ x.type }}</td><td>{{ x.publisher }}</td><td>{{ x.year }}</td></tr>{% empty %}<tr><td colspan="4" class="empty">Nothing recorded.</td></tr>{% endfor %}</tbody></table>{% endif %}
+
+{% if key == 'awards' %}<h2>{{ labels.awards }}</h2><table><thead><tr><th>Award</th><th>Given by</th><th>Year</th></tr></thead><tbody>{% for x in awards %}<tr><td>{{ x.name }}</td><td>{{ x.by }}</td><td>{{ x.year }}</td></tr>{% empty %}<tr><td colspan="3" class="empty">Nothing recorded.</td></tr>{% endfor %}</tbody></table>{% endif %}
+
+{% if key == 'family' %}<h2>{{ labels.family }}</h2>{% if addresses %}<div class="grid" style="margin-bottom:12px">{% for r in addresses %}<div><span>{{ r.label }}</span>{{ r.value }}</div>{% endfor %}</div>{% endif %}<table><thead><tr><th>Name</th><th>Relation</th><th>Age</th><th>Occupation</th></tr></thead><tbody>{% for x in family %}<tr><td>{{ x.name }}</td><td>{{ x.relation }}</td><td>{{ x.age }}</td><td>{{ x.occupation }}</td></tr>{% empty %}<tr><td colspan="4" class="empty">No family members recorded.</td></tr>{% endfor %}</tbody></table>{% endif %}
+{% endfor %}
+<div class="foot">Printed on {{ today }}. ID numbers are masked.</div>
+</body></html>
