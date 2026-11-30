@@ -241,7 +241,8 @@ class CycleCalibrationView(_HrView):
 class ReviewsView(_View):
     @extend_schema(operation_id='performance_reviews_list', responses=dict)
     def get(self, request):
-        return Response({'reviews': services.list_reviews(request.user, request.query_params.get('scope') or 'mine')})
+        return Response({'reviews': services.list_reviews(request.user, request.query_params.get('scope') or 'mine',
+                                                          request.query_params.get('employeeId') or None)})
 
 
 class ReviewView(_View):

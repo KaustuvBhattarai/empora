@@ -21,8 +21,8 @@ from empora.db.models import (Employee, LrnCourse, PerfCompetency, PerfCycle, Pe
 from empora.notifications.service import notify, notify_role, user_id_for_employee
 
 from . import serializers as s
-from .common import (current_assignments, fmt_number, is_above_in_chain, num, overall_score, plain_row, plain_rows, round2,
-                     round_half_up)
+from .common import (current_assignments, employee_in_company, fmt_number, is_above_in_chain, num, overall_score, plain_row,
+                     plain_rows, round2, round_half_up)
 
 Phase = PerfCycle.Status
 PeerStatus = PerfPeer.Status
@@ -389,12 +389,21 @@ def calibration(user: AuthUser, cycle_id: str) -> dict:
 
 # ---------------------------------------------------------------- reviews
 
-def list_reviews(user: AuthUser, scope: str = 'mine') -> list[dict]:
+def list_reviews(user: AuthUser, scope: str = 'mine', employee_id: str | None = None) -> list[dict]:
+    """The caller's own reviews ('mine'), the reviews they write ('team'), or one employee's reviews for their record
+    (CH-13, Rigo's Profile › Performance): HR and the employee's manager chain only, shown as the manager sees them."""
     scope = validate(s.ReviewScopeIn, {'scope': scope or 'mine'})['scope']
-    if not user.employee_id:
-        return []
     qs = PerfReview.objects.for_company(company_id_of(user)).exclude(cycle__status=Phase.DRAFT)
-    qs = qs.filter(employee_id=user.employee_id) if scope == 'mine' else qs.filter(manager_employee_id=user.employee_id)
+    if employee_id:
+        eid = str(parse_uuid(employee_id))
+        employee_in_company(company_id_of(user), eid)
+        if not is_above_in_chain(user, eid):
+            raise ForbiddenError("only HR and the employee's managers see their reviews")
+        qs, scope = qs.filter(employee_id=eid), 'team'
+    elif not user.employee_id:
+        return []
+    else:
+        qs = qs.filter(employee_id=user.employee_id) if scope == 'mine' else qs.filter(manager_employee_id=user.employee_id)
     out = []
     for r in plain_rows(qs.order_by('-cycle__created_at', 'employee__name_en').values(
             'id', 'cycle_id', 'employee_id', 'self_submitted_at', 'manager_submitted_at', 'released_at', 'acknowledged_at', 'final_rating',

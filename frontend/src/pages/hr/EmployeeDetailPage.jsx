@@ -21,6 +21,7 @@ import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { LeaveApplyForm } from '../employee/LeavePage';
 import { EmployeeDocumentsTab } from '../documents/EmployeeDocumentsTab';
+import { EmployeePerformanceTab } from '../performance/EmployeePerformanceTab';
 import { LifecycleSection } from '../lifecycle/LifecycleSection';
 import { EmployeeRelationsSection } from '../../components/relations/EmployeeRelationsSection';
 import { EmployeeProfilePanel } from '../../components/people/EmployeeProfilePanel';
@@ -101,6 +102,7 @@ export default function EmployeeDetailPage() {
   const [careerStart, setCareerStart] = useState(null);
   const nav = useNavigate();
   const exitsOn = useFeatures().on('lifecycle');
+  const perfOn = useFeatures().on('performance');
   const back = { to: '/employees', label: 'Employees' };
   const crumbs = useRecordCrumbs(back);
   const e = emp.data?.employee;
@@ -208,6 +210,7 @@ export default function EmployeeDetailPage() {
           <Tabs.Tab value="overview">Overview</Tabs.Tab>
           <Tabs.Tab value="profile">Profile</Tabs.Tab>
           <Tabs.Tab value="career">Career</Tabs.Tab>
+          {perfOn ? <Tabs.Tab value="performance">Performance</Tabs.Tab> : null}
           <Tabs.Tab value="leave">Leave</Tabs.Tab>
           <Tabs.Tab value="history">Employment history</Tabs.Tab>
           <Tabs.Tab value="workforce">Workforce</Tabs.Tab>
@@ -305,6 +308,11 @@ export default function EmployeeDetailPage() {
             onChanged={careerChanged}
           />
         </Tabs.Panel>
+        {perfOn ? (
+          <Tabs.Panel value="performance" pt="lg">
+            {tab === 'performance' && id ? <EmployeePerformanceTab employeeId={id} /> : null}
+          </Tabs.Panel>
+        ) : null}
         <Tabs.Panel value="changes" pt="lg">
           <FieldHistory employeeId={id} />
         </Tabs.Panel>

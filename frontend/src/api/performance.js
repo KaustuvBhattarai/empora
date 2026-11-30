@@ -32,6 +32,7 @@ export const performance = {
   advanceCycle: (id) => post(`/performance/cycles/${id}/advance`),
   calibration: (id) => get(`/performance/cycles/${id}/calibration`),
   reviews: (scope) => get('/performance/reviews', { scope }),
+  employeeReviews: (employeeId) => get('/performance/reviews', { employeeId }),
   review: (id) => get(`/performance/reviews/${id}`),
   saveSelf: (id, b) => put(`/performance/reviews/${id}/self`, b),
   saveManager: (id, b) => put(`/performance/reviews/${id}/manager`, b),
