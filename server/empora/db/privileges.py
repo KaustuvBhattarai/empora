@@ -112,6 +112,10 @@ FULL: frozenset[str] = frozenset({
 }) | frozenset({
     # Standing stops of pay (PP-5): resumed and cancelled stops are kept; nothing is deleted.
     'pay_stop',
+}) | frozenset({
+    # Manual leave balance entries waiting for a second HR (CH-23); facilities and personal vehicles on the record
+    # (CH-14, EV-25), which HR removes when entered by mistake, as in Rigo.
+    'leave_adjustment_request', 'employee_facility', 'employee_vehicle',
 })
 
 
