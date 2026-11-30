@@ -256,7 +256,7 @@ def punch(user: AuthUser, body: dict, *, device_token: str | None = None, ip: st
     assert_registered_device(company_id, employee_id, device_token)
     # The person's own attendance rules (Rigo's Attendance Permission and Rules, attendance_tools/rules.py): a channel
     # switched off is refused; forced geofencing blocks a punch outside the location; Save Location needs the position.
-    rule = assert_channel_allowed(company_id, employee_id, b['source'])
+    rule = assert_channel_allowed(company_id, employee_id, b['source'], e['branch_id'])
     if rule['saveLocation'] and (b.get('lat') is None or b.get('lng') is None):
         raise BadRequestError('Your location is needed to clock in. Allow location access and try again.',
                               {'code': 'location_required'})

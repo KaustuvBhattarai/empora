@@ -38,6 +38,7 @@ import { LateClockInModal, WhosOutCard } from '../attendance-tools/HomeAttendanc
 import { MyTodoCard } from '../tasks/MyTodoCard';
 import { SelfServiceCards } from '../../components/home/SelfServiceCards';
 import { IfFeature } from '../../lib/features';
+import { punchSource } from '../../lib/punchSource';
 
 export function describeFlag(f) {
   switch (f.kind) {
@@ -239,7 +240,7 @@ export default function HomePage() {
         direction,
         clientTime: new Date().toISOString(),
         idempotencyKey: key,
-        source: 'web',
+        source: punchSource(),
         ...(pos.lat !== undefined ? { lat: pos.lat, lng: pos.lng, accuracyM: pos.accuracyM } : {}),
         ...(why ? { reason: why } : {}),
         ...(photo ? { selfie: photo } : {}),
