@@ -37,7 +37,7 @@ def test_rigos_document_types_are_there_and_the_old_codes_stay():
     w = build()
     codes = {c['code'] for c in call(w.hr, 'get', '/api/v1/documents/categories').json()['categories']}
     assert {'citizenship', 'pan_card', 'photo', 'passport', 'driving_licence', 'other', 'national_id', 'professional_licence',
-            'ssf', 'aadhar_card', 'indian_pan_card', 'increment_letter'} <= codes
+            'ssf', 'increment_letter'} <= codes
 
 
 def test_each_id_holds_its_number_dates_and_scan():

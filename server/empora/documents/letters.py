@@ -760,8 +760,6 @@ DEFAULT_CATEGORIES: list[dict] = [
     {'code': 'national_id', 'name': 'National ID', 'employeeCanUpload': True, 'expiryRequired': False, 'visible': True},
     {'code': 'professional_licence', 'name': 'Professional licence', 'employeeCanUpload': True, 'expiryRequired': True, 'visible': True},
     {'code': 'ssf', 'name': 'SSF', 'employeeCanUpload': True, 'expiryRequired': False, 'visible': True},
-    {'code': 'aadhar_card', 'name': 'Aadhar card', 'employeeCanUpload': True, 'expiryRequired': False, 'visible': True},
-    {'code': 'indian_pan_card', 'name': 'Indian PAN card', 'employeeCanUpload': True, 'expiryRequired': False, 'visible': True},
     {'code': 'increment_letter', 'name': 'Increment letter', 'employeeCanUpload': True, 'expiryRequired': False, 'visible': True},
     {'code': 'other', 'name': 'Other', 'employeeCanUpload': True, 'expiryRequired': False, 'visible': True},
 ]
