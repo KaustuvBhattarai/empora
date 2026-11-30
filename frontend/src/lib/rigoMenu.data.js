@@ -615,7 +615,7 @@ export const RIGO_MENU = [
             "items": [
               {
                 "label": "Facilities to Employees",
-                "plan": "EV-25",
+                "to": "/employees/onboarding?tab=facilities",
                 "desc": "Facilities such as housing or vehicles given to employees, with dates.",
                 "keywords": [
                   "facilities"
