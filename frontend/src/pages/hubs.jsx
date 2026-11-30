@@ -32,7 +32,7 @@ const HeldPayPage = lazy(() => import('./payroll/compliance/HeldPayPage'));
 const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
 const SettingsPage = lazy(() => import('./hr/SettingsPage'));
 const DataImportPage = lazy(() => import('./hr/DataImportPage'));
-const PAY_IMPORT = ['pay'];
+const PAY_IMPORT = ['pay', 'pay_history'];
 const ShiftsPage = lazy(() => import('./hr/ShiftsPage'));
 const HolidaysPage = lazy(() => import('./hr/HolidaysPage'));
 const DevicesPage = lazy(() => import('./hr/DevicesPage'));

@@ -177,7 +177,7 @@ def test_api_upload_verify_import_and_roles(w):
     assert c.get('/api/v1/imports/kinds', **emp).status_code == 403
     assert c.get(f'/api/v1/imports/{jid}', **emp).status_code == 403
     pay = {'HTTP_AUTHORIZATION': f'Bearer {w.payroll_token}'}
-    assert [k['key'] for k in c.get('/api/v1/imports/kinds', **pay).json()['kinds']] == ['pay']
+    assert [k['key'] for k in c.get('/api/v1/imports/kinds', **pay).json()['kinds']] == ['pay', 'pay_history']
     assert c.get(f'/api/v1/imports/{jid}', **pay).status_code == 403
 
 

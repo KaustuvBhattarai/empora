@@ -34,10 +34,19 @@ from .base import Checked, Kind, checked_rows
 from .basic import BasicKind
 from .pay import PayKind, csv_text
 from .sheets import match_headers, raw_rows, read_table
+from .family import FamilyKind
+from .history import GradeHistoryKind, LevelHistoryKind, StatusHistoryKind, TransferHistoryKind
+from .pay_history import PayHistoryKind
+from .structure import BranchKind, DepartmentKind, JobTitleKind
 from .updates import AccountsKind, SelectiveKind
 from .xlsx import SheetError, write_xlsx
 
-KINDS: dict[str, Kind] = {k.key: k for k in (BasicKind(), AccountsKind(), SelectiveKind(), PayKind())}
+# In Rigo's order (HR Data Import): employees, then history, then structure.
+KINDS: dict[str, Kind] = {k.key: k for k in (
+    BasicKind(), AccountsKind(), PayKind(), SelectiveKind(),
+    TransferHistoryKind(), StatusHistoryKind(), LevelHistoryKind(), GradeHistoryKind(), PayHistoryKind(), FamilyKind(),
+    BranchKind(), DepartmentKind(), JobTitleKind(),
+)}
 OPEN = (ImportJob.Status.UPLOADED, ImportJob.Status.VERIFIED, ImportJob.Status.SUBMITTED)
 MAX_BYTES = 5 * 1024 * 1024
 XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
@@ -127,7 +136,7 @@ def list_kinds(user: AuthUser) -> dict:
     cid = company_id_of(user)
     open_jobs = {j['kind']: j for j in ImportJob.objects.for_company(cid).filter(status__in=OPEN)
                  .values(*JOB_FIELDS, **JOB_NAMES)}
-    return {'kinds': [{'key': k.key, 'label': k.label, 'description': k.description, 'partial': k.partial,
+    return {'kinds': [{'key': k.key, 'label': k.label, 'description': k.description, 'partial': k.partial, 'group': k.group,
                        'openJob': _job_out(open_jobs[k.key], user) if k.key in open_jobs else None}
                       for k in KINDS.values() if k.allowed(user)]}
 

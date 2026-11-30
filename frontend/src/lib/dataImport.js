@@ -45,6 +45,18 @@ export const SELECTIVE_CATEGORIES = [
   { value: 'fixed_income', label: 'Fixed Income' },
 ];
 
+/** Kinds whose sheet holds dates and only asks which calendar they are in (Rigo's history imports and family). */
+export const DATED_KINDS = ['transfer_history', 'status_history', 'level_history', 'grade_history', 'pay_history', 'family'];
+
+/** The headings the cards sit under, in Rigo's order. */
+export const KIND_GROUPS = ['Employees', 'History', 'Structure'];
+
+/** Kinds by their group, groups in order, empty groups left out. */
+export function groupKinds(kinds) {
+  const out = KIND_GROUPS.map((g) => ({ group: g, kinds: (kinds ?? []).filter((k) => (k.group ?? 'Employees') === g) }));
+  return out.filter((g) => g.kinds.length);
+}
+
 export const DATE_SYSTEMS = [
   { value: 'ad', label: 'AD dates' },
   { value: 'bs', label: 'BS dates' },
@@ -60,7 +72,7 @@ export function defaultOptions(kind) {
     case 'pay':
       return { dateSystem: 'ad', heads: [], reason: '', branchId: '', orgUnitId: '', categoryId: '', level: '' };
     default:
-      return {};
+      return DATED_KINDS.includes(kind) ? { dateSystem: 'ad' } : {};
   }
 }
 
@@ -79,7 +91,7 @@ export function uploadOptions(kind, o) {
       return out;
     }
     default:
-      return {};
+      return DATED_KINDS.includes(kind) ? { dateSystem: o.dateSystem ?? 'ad' } : {};
   }
 }
 
@@ -105,7 +117,8 @@ export function missingChoice(kind, o) {
 }
 
 export function templateFilename(kind) {
-  return `${{ basic: 'employee-basic-info', accounts: 'account-and-codes', selective: 'selective-import', pay: 'pay-information' }[kind] ?? kind}.xlsx`;
+  const named = { basic: 'employee-basic-info', accounts: 'account-and-codes', selective: 'selective-import', pay: 'pay-information' };
+  return `${named[kind] ?? String(kind).replace(/_/g, '-')}.xlsx`;
 }
 
 const SHEET = /\.(csv|xlsx)$/i;

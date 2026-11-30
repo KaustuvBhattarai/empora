@@ -71,6 +71,8 @@ class Kind:
     label = ''
     description = ''
     sheet = 'Employees'
+    # The heading the kind's card sits under on Settings › Data import: Employees, History or Structure.
+    group = 'Employees'
     # True: the rows without issues are imported (Rigo's "Import Valid Records"). False: all rows or none.
     partial = True
     role_text = 'HR'

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   changeText,
   defaultOptions,
+  groupKinds,
   fileProblem,
   importAction,
   jobStatus,
@@ -34,6 +35,9 @@ describe('data import', () => {
   it('sends only what each kind reads', () => {
     expect(uploadOptions('basic', defaultOptions('basic'))).toEqual({ dateSystem: 'ad', employees: 'active' });
     expect(uploadOptions('accounts', { anything: 1 })).toEqual({});
+    expect(uploadOptions('family', { dateSystem: 'bs', x: 1 })).toEqual({ dateSystem: 'bs' });
+    expect(defaultOptions('status_history')).toEqual({ dateSystem: 'ad' });
+    expect(uploadOptions('department', defaultOptions('department'))).toEqual({});
     const pay = { ...defaultOptions('pay'), heads: ['BASIC', 'DA'], reason: '  Annual increment ', branchId: 'b1', level: ' Officer ' };
     expect(uploadOptions('pay', pay)).toEqual({ dateSystem: 'ad', heads: ['BASIC', 'DA'], reason: 'Annual increment' });
     expect(templateQuery('pay', pay)).toEqual({ dateSystem: 'ad', heads: 'BASIC,DA', branchId: 'b1', level: 'Officer' });
@@ -42,6 +46,7 @@ describe('data import', () => {
     expect(missingChoice('selective', defaultOptions('selective'))).toMatch(/Choose the fields/);
     expect(missingChoice('selective', sel)).toBeNull();
     expect(templateFilename('pay')).toBe('pay-information.xlsx');
+    expect(templateFilename('transfer_history')).toBe('transfer-history.xlsx');
   });
 
   it('checks the file before sending it', () => {
@@ -78,5 +83,20 @@ describe('data import', () => {
   it('writes a change as a line', () => {
     expect(changeText({ label: 'Bank account', from: '•••• 0123', to: '•••• 4433' })).toBe('Bank account: •••• 0123 → •••• 4433');
     expect(changeText({ label: 'PAN', from: null, to: '•••• 6789' })).toBe('PAN: blank → •••• 6789');
+  });
+
+  it('puts the cards under Employees, History and Structure, in that order', () => {
+    const kinds = [
+      { key: 'branch', group: 'Structure' },
+      { key: 'basic', group: 'Employees' },
+      { key: 'family', group: 'History' },
+      { key: 'pay' },
+    ];
+    expect(groupKinds(kinds).map((g) => [g.group, g.kinds.map((k) => k.key)])).toEqual([
+      ['Employees', ['basic', 'pay']],
+      ['History', ['family']],
+      ['Structure', ['branch']],
+    ]);
+    expect(groupKinds([{ key: 'pay', group: 'Employees' }]).map((g) => g.group)).toEqual(['Employees']);
   });
 });

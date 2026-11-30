@@ -737,6 +737,11 @@ def career(user: AuthUser, id_: str) -> list[dict]:
             parts.append(designation)
         if d.get('grade'):
             parts.append(f"grade {d['grade']}")
+        # Imported history (docs/rigo-parity EV-4) names the job status and level as Rigo records them.
+        if d.get('level'):
+            parts.append(f"level {d['level']}")
+        if d.get('jobStatus'):
+            parts.append(d['jobStatus'])
         branch = lookup('branchId', d.get('branchId'))
         if branch:
             parts.append(f'{branch} branch')
@@ -757,7 +762,8 @@ def career(user: AuthUser, id_: str) -> list[dict]:
         if d.get('endDate'):
             parts.append(f"until {bs_label(d['endDate'])}")
         out.append({
-            'id': str(ev['id']), 'kind': ev['kind'], 'label': career_mod.CAREER_LABEL[ev['kind']], 'effectiveDate': ev['effective_date'],
+            'id': str(ev['id']), 'kind': ev['kind'], 'label': d.get('event') or career_mod.CAREER_LABEL[ev['kind']],
+            'effectiveDate': ev['effective_date'],
             'status': ev['status'], 'summary': ', '.join(parts), 'note': ev['note'] if full else None,
             'reason': d.get('reason') if full else None, 'createdBy': ev['created_by_name'], 'createdAt': ev['created_at'],
         })

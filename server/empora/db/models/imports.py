@@ -17,6 +17,15 @@ class ImportJob(models.Model):
         ACCOUNTS = 'accounts', 'Employee account & codes'
         SELECTIVE = 'selective', 'Selective data import'
         PAY = 'pay', 'Pay information'
+        TRANSFER_HISTORY = 'transfer_history', 'Transfer history'
+        STATUS_HISTORY = 'status_history', 'Status change history'
+        LEVEL_HISTORY = 'level_history', 'Level change history'
+        GRADE_HISTORY = 'grade_history', 'Employee grade change'
+        PAY_HISTORY = 'pay_history', 'Pay change history'
+        FAMILY = 'family', 'Employee family'
+        BRANCH = 'branch', 'Branch'
+        DEPARTMENT = 'department', 'Department'
+        JOB_TITLE = 'job_title', 'Job title'
 
     class Status(models.TextChoices):
         UPLOADED = 'uploaded', 'Uploaded'

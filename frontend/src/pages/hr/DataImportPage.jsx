@@ -26,12 +26,14 @@ import { DataTable } from '../../components/DataTable';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
 import {
+  DATED_KINDS,
   DATE_SYSTEMS,
   SELECTIVE_CATEGORIES,
   STEPS,
   changeText,
   defaultOptions,
   fileProblem,
+  groupKinds,
   importAction,
   jobStatus,
   missingChoice,
@@ -133,6 +135,7 @@ function KindOptions({ kind, value, onChange }) {
       </Stack>
     );
   }
+  if (DATED_KINDS.includes(kind)) return dates;
   return null;
 }
 
@@ -392,7 +395,7 @@ export default function DataImportPage({ only = null }) {
   const list = (kinds.data?.kinds ?? []).filter((k) => !only || only.includes(k.key));
   const openJob = (id) => setParams({ job: id });
   const back = () => setParams({});
-  const pay = only && only.length === 1 && only[0] === 'pay';
+  const pay = !!only && only.includes('pay');
   return (
     <Stack gap="lg">
       <PageHeader
@@ -400,7 +403,7 @@ export default function DataImportPage({ only = null }) {
         subtitle={
           pay
             ? 'Each person’s salary structure and pay heads from a sheet: for the go-live load and for changes to many people at once.'
-            : 'Bring people, their account details and their pay into Empora from a spreadsheet: download the template, fill it in, upload it, check every row, then import.'
+            : 'Bring people, their history and the company’s structure into Empora from a spreadsheet: download the template, fill it in, upload it, check every row, then import.'
         }
       />
       {jobId ? (
@@ -412,11 +415,20 @@ export default function DataImportPage({ only = null }) {
               {kinds.error.message}
             </Alert>
           ) : null}
-          <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
-            {list.map((k) => (
-              <KindCard key={k.key} kind={k} onOpen={openJob} onChanged={kinds.reload} />
-            ))}
-          </SimpleGrid>
+          {groupKinds(list).map((g) => (
+            <Stack key={g.group} gap="sm">
+              {only ? null : (
+                <Title order={2} size="h4">
+                  {g.group}
+                </Title>
+              )}
+              <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md">
+                {g.kinds.map((k) => (
+                  <KindCard key={k.key} kind={k} onOpen={openJob} onChanged={kinds.reload} />
+                ))}
+              </SimpleGrid>
+            </Stack>
+          ))}
         </>
       )}
     </Stack>
