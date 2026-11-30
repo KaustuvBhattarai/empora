@@ -141,6 +141,9 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
     RequestType('calibration_override', 'Calibration override'),
     # A mass event (EV-16): one promotion, transfer or other position change for many employees, decided once.
     RequestType('career_batch', 'Mass event'),
+    # Acting and deputation (CH-9): an appointment, or ending one early, waits for approval when a flow is set up.
+    RequestType('acting', 'Acting'),
+    RequestType('deputation', 'Deputation'),
     # A bill or wage sheet paid outside payroll (empora/contractors). Whoever prepared it never decides it; HR decides
     # by default (DEFAULT_STEPS), and a company may make it the payroll administrators' instead.
     RequestType('contractor_payment', 'Contractor payment', subject='requester', money=True),

@@ -53,7 +53,7 @@ from empora.people import labour
 
 from .filters import AssignmentFilter, CaseFilter, DeviceFilter, GrievanceFilter, apply
 from .serializers import (
-    DEVICE_ACTIONS, KYE_SECTIONS, AppealDecisionIn, AppealIn, AssignmentEndIn, AssignmentIn, AssignmentsQueryIn,
+    DEVICE_ACTIONS, KYE_SECTIONS, AppealDecisionIn, AppealIn, AssignmentEndIn, AssignmentIn, AssignmentPatchIn, AssignmentsQueryIn,
     CampaignIn, CaseDecisionIn, CaseIn, CaseResponseIn, CasesQueryIn, CommitteeIn, ContractIn, DeviceIn,
     DevicesQueryIn, DismissIn, EmployeeQueryIn, GrievanceDecisionIn, GrievanceIn, GrievanceQueryIn, GrievanceUpdateIn,
     KyeResponseIn, LetterLinkIn, MilestonesQueryIn, NoteIn, PolicyIn, ReasonIn, ShowCauseIn, StagesIn,
@@ -1316,12 +1316,19 @@ def assignments(company_id: str):
     """Acting and deputation assignments with the employee, branch and department names (dicts)."""
     return EmployeeTempAssignment.objects.for_company(company_id).values(
         'id', 'employee_id', 'kind', 'designation', 'branch_id', 'org_unit_id', 'start_date', 'end_date', 'note', 'status',
-        'created_at', designation_id=F('designation_ref_id'), employee_name=F('employee__name_en'),
-        emp_code=F('employee__emp_code'), branch_name=F('branch__name_en'), unit_name=F('org_unit__name_en'))
+        'created_at', 'reason', 'job_level', 'letter_no', 'file_id', 'commute_days', 'end_request', 'workflow_instance_id',
+        designation_id=F('designation_ref_id'), employee_name=F('employee__name_en'), emp_code=F('employee__emp_code'),
+        branch_name=F('branch__name_en'), unit_name=F('org_unit__name_en'), file_name=F('file__filename'))
 
 
 def _assignment_row(r: dict) -> dict:
-    return _row(r, ('id', 'employee_id', 'designation_id', 'branch_id', 'org_unit_id'), ('start_date', 'end_date'))
+    r['file'] = {'id': str(r['file_id']), 'filename': r.pop('file_name')} if r.get('file_id') else None
+    r.pop('file_name', None)
+    req = r.pop('end_request', None)
+    r['end_request'] = ({'endDate': req.get('endDate'), 'cancel': bool(req.get('cancel')), 'requestedAt': req.get('requestedAt')}
+                        if req else None)
+    return _row(r, ('id', 'employee_id', 'designation_id', 'branch_id', 'org_unit_id', 'file_id', 'workflow_instance_id'),
+                ('start_date', 'end_date'))
 
 
 def assignment_where(a: dict) -> str:
@@ -1330,26 +1337,48 @@ def assignment_where(a: dict) -> str:
     return ', '.join(x for x in (a.get('branch_name'), a.get('unit_name')) if x)
 
 
-def list_assignments(user: AuthUser, query: dict | None = None) -> dict:
+def _assignment_rows(user: AuthUser, query: dict | None) -> list[dict]:
     company_id = company_id_of(user)
     q = plain(validate(AssignmentsQueryIn, _q(query)))
     # HR sees everyone; anyone else only their own (managers see their team's on the directory card).
     if not is_hr(user) and (not q.get('employeeId') or q['employeeId'] != user.employee_id):
         raise ForbiddenError('HR manages acting and deputation assignments')
-    rs = apply(AssignmentFilter, q, assignments(company_id))
-    return {'assignments': [_assignment_row(r) for r in rs.order_by('-start_date')[:500]]}
+    rs = apply(AssignmentFilter, {'employeeId': q.get('employeeId'), 'status': q.get('status')}, assignments(company_id))
+    if q.get('kind'):
+        rs = rs.filter(kind=q['kind'])
+    if q.get('level'):
+        rs = rs.filter(Q(job_level__iexact=q['level']) | Q(job_level__isnull=True, employee__job_level__iexact=q['level']))
+    # RigoHR filters by the employee's own branch and department (where they are placed today).
+    from empora.reports.service import placed_in
+    rs = rs.filter(placed_in(company_id, q, on=today()))
+    return [_assignment_row(r) for r in rs.order_by('-start_date')[:500]]
 
 
-def add_assignment(user: AuthUser, body: dict) -> dict:
+def list_assignments(user: AuthUser, query: dict | None = None) -> dict:
+    return {'assignments': _assignment_rows(user, query)}
+
+
+ASSIGNMENT_STATUS_LABEL = {'pending': 'Waiting', 'active': 'Current', 'ended': 'Ended', 'cancelled': 'Cancelled',
+                           'declined': 'Declined'}
+
+
+def assignments_csv(user: AuthUser, query: dict | None = None):
+    """The list as filtered, for download (RigoHR's Download)."""
     _require_hr(user)
-    company_id = company_id_of(user)
-    b = plain(validate(AssignmentIn, body))
-    if b['endDate'] < b['startDate']:
-        raise BadRequestError('the end date is before the start date')
-    emp = _employee_in_company(company_id, b['employeeId'])
-    if emp['status'] != ACTIVE:
-        raise ConflictError('this employee has left')
-    assert_not_self(user, b['employeeId'], 'another HR user must record an acting or deputation assignment for you')
+    from empora.reports.csv import Table, cols, table_response
+    rows = [{**r, 'type': 'Acting' if r['kind'] == TKind.ACTING else 'Deputation', 'where': assignment_where(r),
+             'status_label': ASSIGNMENT_STATUS_LABEL.get(r['status'], r['status'])} for r in _assignment_rows(user, query)]
+    table = Table(cols(
+        ('emp_code', 'EIN'), ('employee_name', 'Employee'), ('type', 'Type'), ('letter_no', 'Letter'),
+        ('job_level', 'Acting level'), ('where', 'Acting title or deputed to'), ('start_date', 'Start', 'date'),
+        ('end_date', 'End', 'date'), ('commute_days', 'Commute days', 'number'), ('reason', 'Reason'),
+        ('status_label', 'Status')), rows, filename='acting-and-deputation')
+    audit('export', 'employee_temp_assignment', actor_id=user.id, after={'rows': len(rows)})
+    return table_response(table)
+
+
+def _assignment_fields(company_id: str, kind: str, b: dict) -> dict:
+    """The checked columns of an assignment from its form (the position or place by kind, the letter's file)."""
     designation = b.get('designation') or None
     if b.get('designationId'):
         name = Designation.objects.for_company(company_id).filter(pk=b['designationId']).values_list('name_en', flat=True).first()
@@ -1359,66 +1388,201 @@ def add_assignment(user: AuthUser, body: dict) -> dict:
     for model, ref, label in ((Branch, b.get('branchId'), 'branch'), (OrgUnit, b.get('orgUnitId'), 'department')):
         if ref and not model.objects.for_company(company_id).filter(pk=ref).exists():
             raise BadRequestError(f'{label} does not exist in your company')
-    if b['kind'] == TKind.ACTING and not designation:
+    if kind == TKind.ACTING and not designation:
         raise BadRequestError('choose the position they are acting in')
-    if b['kind'] == TKind.DEPUTATION and not b.get('branchId') and not b.get('orgUnitId'):
+    if kind == TKind.DEPUTATION and not b.get('branchId') and not b.get('orgUnitId'):
         raise BadRequestError('choose where they are deputed to')
+    if b['endDate'] < b['startDate']:
+        raise BadRequestError('the end date is before the start date')
+    return {'designation': designation, 'designation_ref_id': b.get('designationId') or None,
+            'branch_id': b.get('branchId') or None, 'org_unit_id': b.get('orgUnitId') or None,
+            'start_date': b['startDate'], 'end_date': b['endDate'], 'note': b.get('note') or None,
+            'reason': b.get('reason') or None, 'job_level': b.get('jobLevel') or None, 'letter_no': b.get('letterNo') or None,
+            'commute_days': b.get('commuteDays') if kind == TKind.DEPUTATION else None}
+
+
+def _overlaps(company_id: str, employee_id: str, kind: str, start: str, end: str, exclude=None) -> None:
+    # Inclusive date ranges overlap when each starts on or before the other ends; one waiting for approval counts.
+    if (EmployeeTempAssignment.objects.for_company(company_id).exclude(pk=exclude)
+            .filter(employee_id=employee_id, kind=kind, status__in=(TStatus.ACTIVE, TStatus.PENDING),
+                    start_date__lte=end, end_date__gte=start).exists()):
+        raise ConflictError(f"an {'acting assignment' if kind == TKind.ACTING else 'deputation'} already covers part of these dates")
+
+
+def _attach_letter(user: AuthUser, company_id: str, aid: str, file_id: str | None) -> None:
+    if not file_id:
+        return
+    from empora.files.store import attach_file
+    attach_file(company_id=company_id, file_id=file_id, user_id=user.id, purpose='career_event',
+                attached_to=f'employee_temp_assignment:{aid}')
+
+
+def activate_assignment(a, *, actor_id: str) -> None:
+    """An appointment comes into force (recorded by HR without a flow, or approved): on the career timeline, and the
+    employee is told."""
     from empora.people.career import log_career_event
+    cid, eid, aid = str(a.company_id), str(a.employee_id), str(a.pk)
+    EmployeeTempAssignment.objects.for_company(cid).filter(pk=aid).update(status=TStatus.ACTIVE)
+    details = {'endDate': _iso(a.end_date)}
+    if a.designation:
+        details['designation'] = a.designation
+    if a.branch_id:
+        details['branchId'] = str(a.branch_id)
+    if a.org_unit_id:
+        details['orgUnitId'] = str(a.org_unit_id)
+    if a.reason:
+        details['reason'] = a.reason
+    if a.job_level:
+        details['jobLevel'] = a.job_level
+    if a.letter_no:
+        details['letterNumber'] = a.letter_no
+    log_career_event(company_id=cid, employee_id=eid, kind=a.kind, effective_date=_iso(a.start_date), details=details,
+                     note=a.note or None, actor_id=actor_id)
+    uid = user_id_for_employee(eid)
+    if uid:
+        notify(company_id=cid, user_id=uid, employee_id=eid, template='relations.assignment.new',
+               title=f'Acting as {a.designation}' if a.kind == TKind.ACTING else 'Deputation',
+               body=f"From {bs_label(a.start_date)} to {bs_label(a.end_date)}.", payload={'assignmentId': aid})
+
+
+def add_assignment(user: AuthUser, body: dict) -> dict:
+    """POST /relations/assignments. With an approval flow for the kind (CH-9) it waits for approval: {id, pending}."""
+    from .assignment_flow import needs_approval
+    from empora.workflow.service import start_workflow
+    _require_hr(user)
+    company_id = company_id_of(user)
+    b = plain(validate(AssignmentIn, body))
+    if b['endDate'] < b['startDate']:
+        raise BadRequestError('the end date is before the start date')
+    emp = _employee_in_company(company_id, b['employeeId'])
+    if emp['status'] != ACTIVE:
+        raise ConflictError('this employee has left')
+    assert_not_self(user, b['employeeId'], 'another HR user must record an acting or deputation assignment for you')
+    fields = _assignment_fields(company_id, b['kind'], b)
+    waits = needs_approval(company_id, b['kind'])
     with transaction.atomic():
-        # Inclusive date ranges overlap when each starts on or before the other ends.
-        if (EmployeeTempAssignment.objects.for_company(company_id)
-                .filter(employee_id=b['employeeId'], kind=b['kind'], status=TStatus.ACTIVE,
-                        start_date__lte=b['endDate'], end_date__gte=b['startDate']).exists()):
-            raise ConflictError(f"an {'acting assignment' if b['kind'] == TKind.ACTING else 'deputation'} already covers part of these dates")
+        _overlaps(company_id, b['employeeId'], b['kind'], b['startDate'], b['endDate'])
         a = EmployeeTempAssignment.objects.create(
-            company_id=company_id, employee_id=b['employeeId'], kind=b['kind'], designation=designation,
-            designation_ref_id=b.get('designationId') or None, branch_id=b.get('branchId') or None,
-            org_unit_id=b.get('orgUnitId') or None, start_date=b['startDate'], end_date=b['endDate'], note=b.get('note') or None,
-            created_by_id=user.id)
+            company_id=company_id, employee_id=b['employeeId'], kind=b['kind'], created_by_id=user.id,
+            status=TStatus.PENDING if waits else TStatus.ACTIVE, **fields)
         aid = str(a.id)
-        details = {'endDate': b['endDate']}
-        if designation:
-            details['designation'] = designation
-        if b.get('branchId'):
-            details['branchId'] = b['branchId']
-        if b.get('orgUnitId'):
-            details['orgUnitId'] = b['orgUnitId']
-        log_career_event(company_id=company_id, employee_id=b['employeeId'], kind=b['kind'], effective_date=b['startDate'],
-                         details=details, note=b.get('note') or None, actor_id=user.id)
+        _attach_letter(user, company_id, aid, b.get('fileId'))
+        if b.get('fileId'):
+            EmployeeTempAssignment.objects.for_company(company_id).filter(pk=aid).update(file_id=b['fileId'])
         audit('create', 'employee_temp_assignment', actor_id=user.id, row_id=aid,
-              after={'kind': b['kind'], 'employeeId': b['employeeId'], 'startDate': b['startDate'], 'endDate': b['endDate']})
-        uid = user_id_for_employee(b['employeeId'])
-        if uid:
-            notify(company_id=company_id, user_id=uid, employee_id=b['employeeId'], template='relations.assignment.new',
-                   title=f'Acting as {designation}' if b['kind'] == TKind.ACTING else 'Deputation',
-                   body=f"From {bs_label(b['startDate'])} to {bs_label(b['endDate'])}.", payload={'assignmentId': aid})
+              after={'kind': b['kind'], 'employeeId': b['employeeId'], 'startDate': b['startDate'], 'endDate': b['endDate'],
+                     'pending': waits})
+        if waits:
+            what = f"Acting as {fields['designation']}" if b['kind'] == TKind.ACTING else 'Deputation'
+            inst = start_workflow(company_id=company_id, object_type=b['kind'], object_id=aid, employee_id=b['employeeId'],
+                                  title=f"{what}: {emp['name_en']}",
+                                  body=f"From {bs_label(b['startDate'])} to {bs_label(b['endDate'])}.")
+            EmployeeTempAssignment.objects.for_company(company_id).filter(pk=aid).update(workflow_instance_id=inst['id'])
+            return {'id': aid, 'pending': True}
+        a.refresh_from_db()
+        activate_assignment(a, actor_id=user.id)
     return {'id': aid}
 
 
+def update_assignment(user: AuthUser, id_: str, body: dict) -> dict:
+    """PATCH /relations/assignments/:id: an assignment waiting for approval can still be changed (CH-9)."""
+    _require_hr(user)
+    company_id = company_id_of(user)
+    aid = parse_uuid(id_)
+    b = plain(validate(AssignmentPatchIn, body))
+    with transaction.atomic():
+        found = EmployeeTempAssignment.objects.for_company(company_id).select_for_update().filter(pk=aid)
+        a = found.values().first()
+        if not a:
+            raise NotFoundError('assignment not found')
+        if a['status'] != TStatus.PENDING:
+            raise ConflictError('only an assignment waiting for approval can be changed')
+        assert_not_self(user, str(a['employee_id']), 'another HR user must change an acting or deputation assignment for you')
+        merged = {'designationId': a['designation_ref_id'] and str(a['designation_ref_id']), 'designation': a['designation'],
+                  'branchId': a['branch_id'] and str(a['branch_id']), 'orgUnitId': a['org_unit_id'] and str(a['org_unit_id']),
+                  'startDate': _iso(a['start_date']), 'endDate': _iso(a['end_date']), 'note': a['note'], 'reason': a['reason'],
+                  'jobLevel': a['job_level'], 'letterNo': a['letter_no'], 'commuteDays': a['commute_days']}
+        merged.update({k: v for k, v in b.items() if k != 'fileId'})
+        if 'designationId' in b and b['designationId']:
+            merged['designation'] = None
+        fields = _assignment_fields(company_id, a['kind'], merged)
+        _overlaps(company_id, str(a['employee_id']), a['kind'], merged['startDate'], merged['endDate'], exclude=aid)
+        if b.get('fileId') and str(b['fileId']) != str(a['file_id'] or ''):
+            _attach_letter(user, company_id, str(aid), b['fileId'])
+            fields['file_id'] = b['fileId']
+        found.update(**fields)
+        audit('update', 'employee_temp_assignment', actor_id=user.id, row_id=str(aid), after=b)
+    return {'ok': True}
+
+
+def apply_end(a, req: dict, *, actor_id: str) -> None:
+    """End an assignment early or cancel it (directly, or once the request is approved)."""
+    found = EmployeeTempAssignment.objects.for_company(str(a.company_id)).filter(pk=a.pk)
+    if req.get('cancel'):
+        found.update(status=TStatus.CANCELLED, ended_at=Now(), end_request=None)
+        return
+    end = req['endDate']
+    # An end date already past ends the assignment now; one ahead only moves its end date.
+    ended = end < today()
+    found.update(end_date=end, status=TStatus.ENDED if ended else F('status'), ended_at=Now() if ended else None,
+                 end_request=None)
+
+
 def end_assignment(user: AuthUser, id_: str, body: dict) -> dict:
+    """POST /relations/assignments/:id/end {endDate?, cancel?}. One waiting for approval is withdrawn; with an approval
+    flow for the kind (CH-9) ending or cancelling a current one waits for approval: {ok, pending}."""
+    from .assignment_flow import needs_approval
+    from empora.workflow.service import cancel_workflow, start_workflow
     _require_hr(user)
     id_ = parse_uuid(id_)
     b = validate(AssignmentEndIn, body or {})
     company_id = company_id_of(user)
-    found = EmployeeTempAssignment.objects.for_company(company_id).filter(pk=id_)
-    row = found.values('status', 'start_date').first()
-    if not row:
-        raise NotFoundError('assignment not found')
-    if row['status'] != TStatus.ACTIVE:
-        raise ConflictError(f"this assignment is {row['status']}")
     with transaction.atomic():
-        if b['cancel']:
-            found.update(status=TStatus.CANCELLED, ended_at=Now())
-        else:
+        a = EmployeeTempAssignment.objects.for_company(company_id).select_for_update().filter(pk=id_).first()
+        if not a:
+            raise NotFoundError('assignment not found')
+        if a.status == TStatus.PENDING:
+            cancel_workflow(a.kind, str(a.pk))
+            EmployeeTempAssignment.objects.for_company(company_id).filter(pk=a.pk).update(status=TStatus.CANCELLED, ended_at=Now())
+            audit('withdraw', 'employee_temp_assignment', actor_id=user.id, row_id=id_)
+            return {'ok': True}
+        if a.status != TStatus.ACTIVE:
+            raise ConflictError(f"this assignment is {a.status}")
+        if a.end_request:
+            raise ConflictError('ending this assignment is already waiting for approval')
+        end = None
+        if not b['cancel']:
             end = b.get('endDate') or today()
-            if end < _iso(row['start_date']):
+            if end < _iso(a.start_date):
                 raise BadRequestError('the end date is before the start date; cancel it instead')
-            # An end date already past ends the assignment now; one ahead only moves its end date.
-            ended = end < today()
-            found.update(end_date=end, status=TStatus.ENDED if ended else F('status'), ended_at=Now() if ended else None)
+        req = {'endDate': end, 'cancel': bool(b['cancel'])}
         after = {'endDate': b['endDate']} if 'endDate' in b else {}
+        if needs_approval(company_id, a.kind):
+            assert_not_self(user, str(a.employee_id), 'another HR user must end an acting or deputation assignment for you')
+            req.update(id=str(_uuid.uuid4()), requestedBy=user.id, requestedAt=_now().isoformat())
+            EmployeeTempAssignment.objects.for_company(company_id).filter(pk=a.pk).update(end_request=req)
+            name = Employee.objects.for_company(company_id).filter(pk=a.employee_id).values_list('name_en', flat=True).first()
+            start_workflow(company_id=company_id, object_type=a.kind, object_id=req['id'], employee_id=str(a.employee_id),
+                           title=f"{'Cancel' if req['cancel'] else 'End early'}: {name}",
+                           body=f"{'Cancel' if req['cancel'] else 'End on ' + bs_label(end)}.")
+            audit('request_end', 'employee_temp_assignment', actor_id=user.id, row_id=id_, after={**after, 'cancel': req['cancel']})
+            return {'ok': True, 'pending': True}
+        apply_end(a, req, actor_id=user.id)
         audit('cancel' if b['cancel'] else 'end', 'employee_temp_assignment', actor_id=user.id, row_id=id_, after=after)
     return {'ok': True}
+
+
+def assignment_file(user: AuthUser, id_: str) -> dict:
+    """GET /relations/assignments/:id/file: the letter behind an acting or deputation assignment (HR)."""
+    from empora.files.store import read_file
+    _require_hr(user)
+    company_id = company_id_of(user)
+    file_id = (EmployeeTempAssignment.objects.for_company(company_id).filter(pk=parse_uuid(id_))
+               .values_list('file_id', flat=True).first())
+    if not file_id:
+        raise NotFoundError('no letter on this assignment')
+    audit('view_file', 'employee_temp_assignment', actor_id=user.id, row_id=str(id_))
+    return read_file(company_id, str(file_id))
 
 
 # ================================================================ Know Your Employee

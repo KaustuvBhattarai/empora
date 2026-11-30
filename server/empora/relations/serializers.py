@@ -202,6 +202,11 @@ ASSIGNMENT_STATUSES = (*EmployeeTempAssignment.Status.values, 'all')
 class AssignmentsQueryIn(serializers.Serializer):
     employeeId = serializers.UUIDField(required=False)
     status = serializers.ChoiceField(ASSIGNMENT_STATUSES, default=EmployeeTempAssignment.Status.ACTIVE)
+    # RigoHR's filters (CH-9): the kind, the employee's branch and department, and the acting level.
+    kind = serializers.ChoiceField(EmployeeTempAssignment.Kind.values, required=False)
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    level = serializers.CharField(max_length=80, required=False)
 
 
 @extend_schema_serializer(component_name='RelationsAssignmentIn')
@@ -215,6 +220,28 @@ class AssignmentIn(serializers.Serializer):
     startDate = IsoDateField()
     endDate = IsoDateField()
     note = OptionalText(500)
+    # RigoHR's form (CH-9): reason, acting level, letter number and its file; commute days for a deputation.
+    reason = OptionalText(500)
+    jobLevel = OptionalText(80)
+    letterNo = OptionalText(60)
+    fileId = NullableUuid()
+    commuteDays = serializers.IntegerField(min_value=0, max_value=366, required=False, allow_null=True)
+
+
+class AssignmentPatchIn(serializers.Serializer):
+    """Changes to an assignment waiting for approval (CH-9): any field but the employee and the kind."""
+    designationId = NullableUuid()
+    designation = OptionalText(120)
+    branchId = NullableUuid()
+    orgUnitId = NullableUuid()
+    startDate = IsoDateField(required=False)
+    endDate = IsoDateField(required=False)
+    note = OptionalText(500)
+    reason = OptionalText(500)
+    jobLevel = OptionalText(80)
+    letterNo = OptionalText(60)
+    fileId = NullableUuid()
+    commuteDays = serializers.IntegerField(min_value=0, max_value=366, required=False, allow_null=True)
 
 
 class AssignmentEndIn(serializers.Serializer):

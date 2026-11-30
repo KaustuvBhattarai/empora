@@ -336,6 +336,9 @@ def _canceller(object_type: str):
     if object_type == 'career_batch':
         from empora.people.mass_events import cancel as cancel_batch
         return lambda u, oid, note: cancel_batch(u, oid, {'note': note} if note else {})
+    if object_type in ('acting', 'deputation'):
+        from empora.relations.assignment_flow import withdraw
+        return lambda u, oid, _note: withdraw(u, oid)
     return None
 
 

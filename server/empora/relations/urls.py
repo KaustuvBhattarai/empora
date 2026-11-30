@@ -36,6 +36,9 @@ urlpatterns = [
     path(f'{_API}employees/<str:id>/contract', api.ContractView.as_view(), name='api-contract'),
 
     path(f'{_API}assignments', api.AssignmentsView.as_view(), name='api-assignments'),
+    path(f'{_API}assignments.csv', api.AssignmentsCsvView.as_view(), name='api-assignments-csv'),
+    path(f'{_API}assignments/<str:id>', api.AssignmentView.as_view(), name='api-assignment'),
+    path(f'{_API}assignments/<str:id>/file', api.AssignmentFileView.as_view(), name='api-assignment-file'),
     path(f'{_API}assignments/<str:id>/end', api.AssignmentEndView.as_view(), name='api-assignment-end'),
 
     path(f'{_API}kye/campaigns', api.CampaignsView.as_view(), name='api-campaigns'),

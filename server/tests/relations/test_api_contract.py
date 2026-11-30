@@ -34,6 +34,8 @@ CASE_RULE_KEYS = {'responseDays', 'earliestResponseDue', 'decideBy', 'citation',
 ASSIGNMENT_KEYS = {
     'id', 'employee_id', 'employee_name', 'emp_code', 'kind', 'designation', 'designation_id', 'branch_id', 'branch_name',
     'org_unit_id', 'unit_name', 'start_date', 'end_date', 'note', 'status', 'created_at',
+    # RigoHR's form (CH-9): reason, acting level, letter and its file, commute days; the approval and an early end waiting.
+    'reason', 'job_level', 'letter_no', 'file_id', 'file', 'commute_days', 'workflow_instance_id', 'end_request',
 }
 COMPLETENESS_KEYS = {'employeeId', 'empCode', 'name', 'missing', 'percent'}
 MILESTONE_KEYS = {'kind', 'employeeId', 'empCode', 'name', 'date', 'detail'}

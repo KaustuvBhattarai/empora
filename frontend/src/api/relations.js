@@ -1,4 +1,4 @@
-import { del, get, patch, post, put } from './client';
+import { del, download, get, patch, post, put, qs } from './client';
 
 export const GRIEVANCE_CATEGORY_LABEL = {
   harassment: 'Harassment or bullying',
@@ -87,6 +87,9 @@ export const relations = {
   assignments: (q = {}) => get('/relations/assignments', q),
   addAssignment: (b) => post('/relations/assignments', b),
   endAssignment: (id, b) => post(`/relations/assignments/${id}/end`, b),
+  updateAssignment: (id, b) => patch(`/relations/assignments/${id}`, b),
+  assignmentFileUrl: (id) => `/api/v1/relations/assignments/${id}/file`,
+  assignmentsCsv: (q = {}) => download(`/relations/assignments.csv${qs(q)}`, 'acting-and-deputation.csv'),
 
   campaigns: () => get('/relations/kye/campaigns'),
   campaign: (id) => get(`/relations/kye/campaigns/${id}`),

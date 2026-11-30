@@ -550,9 +550,11 @@ class EmployeeTempAssignment(models.Model):
         DEPUTATION = 'deputation', 'Deputation'
 
     class Status(models.TextChoices):
+        PENDING = 'pending', 'Waiting for approval'
         ACTIVE = 'active', 'Active'
         ENDED = 'ended', 'Ended'
         CANCELLED = 'cancelled', 'Cancelled'
+        DECLINED = 'declined', 'Declined'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='employee_temp_assignments')
@@ -569,6 +571,15 @@ class EmployeeTempAssignment(models.Model):
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='employee_temp_assignments_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
     ended_at = models.DateTimeField(blank=True, null=True)
+    # RigoHR's Acting Employees and Employees on Deputation (CH-9): reason, acting level, letter and its file, commute
+    # days; the approval of the appointment and an early end waiting for approval.
+    reason = models.TextField(blank=True, null=True)
+    job_level = models.TextField(blank=True, null=True)
+    letter_no = models.TextField(blank=True, null=True)
+    file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='employee_temp_assignments', blank=True, null=True)
+    commute_days = models.SmallIntegerField(blank=True, null=True)
+    workflow_instance = models.ForeignKey('WorkflowInstance', models.DO_NOTHING, related_name='employee_temp_assignments', blank=True, null=True)
+    end_request = models.JSONField(blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

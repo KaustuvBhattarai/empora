@@ -282,15 +282,40 @@ class AssignmentsView(_View):
     def get(self, request):
         return Response(services.list_assignments(request.user, _query(request)))
 
-    @extend_schema(request=s.AssignmentIn, responses={201: dict})
+    @extend_schema(request=s.AssignmentIn, responses={201: dict, 202: dict})
     def post(self, request):
-        return _created(services.add_assignment(request.user, _body(request)))
+        r = services.add_assignment(request.user, _body(request))
+        # With an approval flow for it (CH-9), the assignment waits for approval: 202.
+        return Response(r, status=202) if r.get('pending') else _created(r)
 
 
 class AssignmentEndView(_HrView):
     @extend_schema(request=s.AssignmentEndIn, responses=dict)
     def post(self, request, id):
-        return Response(services.end_assignment(request.user, id, _body(request)))
+        r = services.end_assignment(request.user, id, _body(request))
+        return Response(r, status=202 if r.get('pending') else 200)
+
+
+class AssignmentView(_HrView):
+    """PATCH /relations/assignments/:id: change an assignment waiting for approval (CH-9)."""
+
+    @extend_schema(request=s.AssignmentPatchIn, responses=dict)
+    def patch(self, request, id):
+        return Response(services.update_assignment(request.user, id, _body(request)))
+
+
+class AssignmentFileView(_HrView):
+    @extend_schema(responses={(200, 'application/octet-stream'): bytes})
+    def get(self, request, id):
+        from empora.files.store import stored_file_response
+        return stored_file_response(services.assignment_file(request.user, id),
+                                    download=request.query_params.get('download') == '1')
+
+
+class AssignmentsCsvView(_HrView):
+    @extend_schema(parameters=[s.AssignmentsQueryIn], responses={(200, 'text/csv'): str})
+    def get(self, request):
+        return services.assignments_csv(request.user, _query(request))
 
 
 # ================================================================ Know Your Employee
