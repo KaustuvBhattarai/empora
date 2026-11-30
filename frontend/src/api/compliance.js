@@ -39,4 +39,6 @@ export const compliance = {
   varianceCsv: (runId) => download(`/payroll/reports/pay-variance${qs({ runId, format: 'csv' })}`, 'pay-variance.csv'),
   leaveLiability: (asOf) => get('/payroll/reports/leave-liability', asOf ? { asOf } : undefined),
   leaveLiabilityCsv: (asOf) => download(`/payroll/reports/leave-liability${qs({ asOf, format: 'csv' })}`, `leave-liability-${asOf}.csv`),
+  fixedTax: () => get('/payroll/reports/fixed-tax'),
+  fixedTaxCsv: () => download(`/payroll/reports/fixed-tax${qs({ format: 'csv' })}`, 'fixed-tax-employees.csv'),
 };

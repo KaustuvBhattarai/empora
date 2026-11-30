@@ -175,6 +175,28 @@ function VarianceReport() {
   );
 }
 
+/** Fixed Tax Employees (Rigo's name): everyone whose income tax is not worked out on the slabs. */
+function FixedTaxReport() {
+  const q = useQuery(() => compliance.fixedTax(), []);
+  return (
+    <Stack>
+      <Group justify="space-between" align="flex-end" wrap="wrap">
+        <Text size="sm" c="dimmed">
+          Employees taxed at a fixed flat rate of their monthly taxable pay, or not taxed at all. Set on the employee profile, Income tax.
+        </Text>
+        <Button
+          variant="default"
+          leftSection={<IconDownload {...ICON} />}
+          onClick={() => compliance.fixedTaxCsv().catch((e) => toast.err(e))}
+        >
+          Download CSV
+        </Button>
+      </Group>
+      {q.data ? <ReportTable empty="Everyone is taxed on the slabs" result={q.data} /> : null}
+    </Stack>
+  );
+}
+
 function LiabilityReport() {
   const [asOf, setAsOf] = useState(todayNpt());
   const q = useQuery(() => compliance.leaveLiability(asOf), [asOf]);
@@ -309,6 +331,7 @@ const TAB_HASH = {
   variance: 'pay-variance',
   liability: 'leave-liability',
   annual: 'annual-tax',
+  fixed: 'fixed-tax',
   certs: 'certificates',
 };
 const HASH_TAB = Object.fromEntries(Object.entries(TAB_HASH).map(([k, v]) => [v, k]));
@@ -339,6 +362,7 @@ export default function PayrollReportsPage() {
             { value: 'variance', label: 'Pay variance' },
             { value: 'liability', label: 'Leave liability' },
             { value: 'annual', label: 'Annual tax' },
+            { value: 'fixed', label: 'Fixed tax employees' },
             { value: 'certs', label: 'Certificates' },
           ]}
         />
@@ -347,6 +371,7 @@ export default function PayrollReportsPage() {
       {kind === 'variance' ? <VarianceReport /> : null}
       {kind === 'liability' ? <LiabilityReport /> : null}
       {kind === 'annual' ? <AnnualReport fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}
+      {kind === 'fixed' ? <FixedTaxReport /> : null}
       {kind === 'certs' ? <Certificates fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}
       <Alert variant="light" color="gray" icon={<IconInfoCircle size={18} />}>
         Tax rules (bands, deduction limits, the medical credit and the donation deduction) follow the versions under Tax & SSF rules.

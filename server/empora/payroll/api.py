@@ -329,6 +329,14 @@ def run_inputs(request, id):
     return Response(services.list_inputs(request.user, id))
 
 
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_input_heads(request, id):
+    return Response(services.input_heads(request.user, id, _query(request).get('employeeId')))
+
+
 @extend_schema(methods=['PATCH'], request=s.InputPatchIn, responses=dict)
 @extend_schema(methods=['DELETE'], responses=dict)
 @api_view(['PATCH', 'DELETE'])
@@ -621,6 +629,15 @@ def report_pay_variance(request):
     if r['format'] == 'json':
         return Response({'previous': r['previous'], 'rows': r['rows']})
     return report_csv(r)
+
+
+@extend_schema(parameters=[s.AnnualQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_fixed_tax(request):
+    return report_response(compliance.fixed_tax(request.user, _query(request)))
 
 
 @extend_schema(parameters=[s.LiabilityQueryIn], responses=dict)

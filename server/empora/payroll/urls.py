@@ -27,6 +27,7 @@ urlpatterns = [
     path(P + 'runs/<str:id>/lock-attendance', a.run_lock_attendance, name='api_run_lock_attendance'),
     path(P + 'runs/<str:id>/missing-days', a.run_missing_days, name='api_run_missing_days'),
     path(P + 'runs/<str:id>/inputs', a.run_inputs, name='api_run_inputs'),
+    path(P + 'runs/<str:id>/input-heads', a.run_input_heads, name='api_run_input_heads'),
     path(P + 'runs/<str:id>/inputs/<str:input_id>', a.run_input, name='api_run_input'),
     path(P + 'runs/<str:id>/compute', a.run_compute, name='api_run_compute'),
     path(P + 'runs/<str:id>/review', a.run_review, name='api_run_review'),
@@ -63,6 +64,7 @@ urlpatterns = [
     path(P + 'reports/retirement-deposit', a.report_retirement_deposit, name='api_report_retirement_deposit'),
     path(P + 'reports/pay-variance', a.report_pay_variance, name='api_report_pay_variance'),
     path(P + 'reports/leave-liability', a.report_leave_liability, name='api_report_leave_liability'),
+    path(P + 'reports/fixed-tax', a.report_fixed_tax, name='api_report_fixed_tax'),
     path(P + 'reports/no-shift', a.report_no_shift, name='api_report_no_shift'),
     path(P + 'compliance/years', a.compliance_years, name='api_compliance_years'),
 ]
