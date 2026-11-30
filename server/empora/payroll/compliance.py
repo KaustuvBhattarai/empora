@@ -10,13 +10,12 @@ import base64
 import csv
 import io
 import re
-from datetime import date
 from decimal import localcontext
 from pathlib import Path
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Case, Exists, F, IntegerField, OuterRef, Q, Subquery, Sum, When
+from django.db.models import Case, Exists, F, IntegerField, OuterRef, Q, Sum, When
 from django.db.models.fields.json import KT
 from django.db.models.functions import Now
 
@@ -33,7 +32,7 @@ from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, N
 from empora.core.scoping import as_uuid
 from empora.core.settings_store import get_setting
 from empora.core.validation import parse_uuid, plain, validate
-from empora.db.models import (Company, Employee, LeaveLedger, PayrollHold, PayrollOpeningBalance, PayrollPeriod, PayrollRun, Payslip,
+from empora.db.models import (Company, Employee, PayrollHold, PayrollOpeningBalance, PayrollPeriod, PayrollRun, Payslip,
                               PayslipLine, SalaryAssignment, SalaryComponent, TaxDeclaration)
 from empora.notifications.service import notify, user_id_for_employee
 
@@ -42,7 +41,7 @@ from .filters import HoldFilter
 from .numbers import fx, iso
 from .queries import department_on, locked_payslips
 from .salary_sheet import esc
-from .serializers import (AnnualQueryIn, ApplyCitIn, CertificateQueryIn, HoldIn, HoldsQueryIn, LiabilityQueryIn, MonthQueryIn,
+from .serializers import (AnnualQueryIn, ApplyCitIn, CertificateQueryIn, HoldIn, HoldsQueryIn, MonthQueryIn,
                           OpeningIn, OpeningsQueryIn, ReleaseIn, VarianceQueryIn)
 from .tax_savings import current_fiscal_year_start, estimate_input, fy_label
 
@@ -821,51 +820,10 @@ def pay_variance(user: AuthUser, query: dict) -> dict:
     return {'format': qy['format'], 'filename': f"pay-variance-{run['id']}", 'columns': VARIANCE_COLUMNS, 'rows': out, 'previous': previous}
 
 
-LIABILITY_COLUMNS = [
-    {'key': 'empCode', 'header': 'Employee code'}, {'key': 'name', 'header': 'Name'}, {'key': 'department', 'header': 'Department'},
-    {'key': 'leaveType', 'header': 'Leave type'}, {'key': 'balance', 'header': 'Balance (days)'}, {'key': 'dailyRate', 'header': 'Daily rate'},
-    {'key': 'amount', 'header': 'Amount'}, {'key': 'note', 'header': 'Note'},
-]
-
-
 def leave_liability(user: AuthUser, query: dict) -> dict:
-    """What the encashable leave balances are worth as of a date: balance × last basic ÷ the encashment divisor."""
-    _require_hr(user)
-    qy = validate(LiabilityQueryIn, query)
-    company_id = company_id_of(user)
-    as_of = qy.get('asOf') or _today()
-    pol = get_setting(company_id, 'payroll.policy', {}) or {}
-    bs = ad_to_bs(as_of)
-    divisor = 30 if pol.get('encashmentDivisor') == 'fixed_30' else bs_month_bounds(bs.year, bs.month)['days']
-    on = date.fromisoformat(as_of)
-    basic = SalaryAssignment.objects.filter(employee_id=OuterRef('employee_id'), valid__contains=on).values(b=KT('base_amounts__BASIC'))[:1]
-    r = (LeaveLedger.objects.for_company(company_id)
-         .filter(Q(employee__exit_date__isnull=True) | Q(employee__exit_date__gte=as_of), effective_date__lte=as_of,
-                 leave_type__encashable=True, employee__status=Employee.Status.ACTIVE)
-         .values('employee_id', emp_code=F('employee__emp_code'), name_en=F('employee__name_en'), leave_code=F('leave_type__code'),
-                 leave_name=F('leave_type__name_en'), leave_order=F('leave_type__sort_order'))
-         .annotate(balance=Sum('delta_days')).filter(balance__gt=0)
-         .annotate(department=department_on(on, 'employee_id'), basic=Subquery(basic))
-         .order_by('emp_code', 'leave_order'))
-    out = []
-    with localcontext(ENGINE_CONTEXT):
-        for row in r:
-            rate = D(row['basic']) / D(divisor) if row['basic'] else None
-            out.append({'empCode': row['emp_code'], 'name': row['name_en'], 'department': row['department'] or 'No department',
-                        'leaveType': row['leave_name'], 'balance': to_fixed(D(row['balance']), 2),
-                        'dailyRate': to_fixed(to_dp(rate, 2), 2) if rate is not None else '',
-                        'amount': to_fixed(to_dp(rate * D(row['balance']), 2), 2) if rate is not None else '',
-                        'note': '' if row['basic'] else 'no salary on this date'})
-        total = D(0)
-        by_dep: dict[str, object] = {}
-        for o in out:
-            amt = D(o['amount'] or 0)
-            total = total + amt
-            by_dep[o['department']] = by_dep.get(o['department'], D(0)) + amt
-        by_department = sorted(({'department': k, 'amount': to_fixed(v, 2)} for k, v in by_dep.items()), key=lambda d: D(d['amount']), reverse=True)
-        total_s = to_fixed(total, 2)
-    return {'format': qy['format'], 'filename': f'leave-liability-{as_of}', 'columns': LIABILITY_COLUMNS, 'rows': out,
-            'asOf': as_of, 'divisor': divisor, 'total': total_s, 'byDepartment': by_department}
+    """The leave estimated liability (PR-6): one encashment rule with the settlement and the HR reports, in leave_reports."""
+    from .leave_reports import leave_liability as report
+    return report(user, query)
 
 
 def compliance_years(user: AuthUser) -> dict:

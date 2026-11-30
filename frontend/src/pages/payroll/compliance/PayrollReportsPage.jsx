@@ -15,7 +15,7 @@ import {
 import { IconDownload, IconFileCertificate, IconInfoCircle } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { payroll as payApi } from '../../../api';
+import { leave as leaveApi, payroll as payApi } from '../../../api';
 import { compliance } from '../../../api/compliance';
 import { BsMonthPicker, DateField } from '../../../components/BsDatePicker';
 import { EmployeePicker } from '../../../components/EmployeePicker';
@@ -28,14 +28,28 @@ import { useQuery } from '../../../lib/useQuery';
 
 const ICON = { size: 16, stroke: 1.6 };
 const MONEY_KEYS =
-  /^(gross|taxable|sst|incomeTax|tds|SSF_EE|SSF_ER|PF_EE|PF_ER|GRATUITY|CIT|ssfTotal|pfTotal|retirementEmployee|retirementEmployer|taxableAfterDeductions|annualTax|balance|previousNet|net|difference|dailyRate|amount)$/;
+  /^(gross|taxable|sst|incomeTax|tds|SSF_EE|SSF_ER|PF_EE|PF_ER|GRATUITY|CIT|ssfTotal|pfTotal|retirementEmployee|retirementEmployer|taxableAfterDeductions|annualTax|balance|previousNet|net|difference|dailyRate|amount|salary|yearEndAmount|exitAmount)$/;
+// Rates, not amounts: no total.
+const NO_TOTAL = new Set(['dailyRate', 'percent', 'salary']);
+const DAY_KEYS = new Set(['balanceDays', 'yearEndDays', 'exitDays', 'leaveDays', 'encashedDays']);
+// Days as typed (12, 12.5), a blank as a dash.
+const fmtDays = (v) => (v === '' || v === null || v === undefined ? '—' : String(Number(v)));
 
-/** A report table: money columns right-aligned, totals for money columns at the bottom. */
-function ReportTable({ result, empty }) {
+/** A report table: money columns right-aligned, totals for money columns at the bottom. `blank` shows for an empty
+ * money cell (a dash where the figure does not apply). */
+function ReportTable({ result, empty, blank = '', onRow }) {
   if (!result) return null;
   if (!result.rows.length) return <EmptyState compact title={empty} />;
   const cols = result.columns.filter((c) => c.key !== 'employeeId');
-  const money = (k) => MONEY_KEYS.test(k);
+  // A report may mark its own money columns.
+  const marked = new Set(result.columns.filter((c) => c.money).map((c) => c.key));
+  const money = (k) => MONEY_KEYS.test(k) || marked.has(k);
+  const right = (k) => money(k) || DAY_KEYS.has(k);
+  const cell = (r, k) => {
+    if (DAY_KEYS.has(k)) return fmtDays(r[k]);
+    if (!money(k)) return r[k];
+    return r[k] === '' || r[k] === null || r[k] === undefined ? blank : fmtMoney(r[k], { currency: false });
+  };
   return (
     <Paper withBorder style={{ overflow: 'hidden' }}>
       <ScrollArea type="auto">
@@ -43,7 +57,7 @@ function ReportTable({ result, empty }) {
           <Table.Thead>
             <Table.Tr>
               {cols.map((c) => (
-                <Table.Th key={c.key} style={{ textAlign: money(c.key) ? 'right' : 'left', whiteSpace: 'nowrap' }}>
+                <Table.Th key={c.key} style={{ textAlign: right(c.key) ? 'right' : 'left', whiteSpace: 'nowrap' }}>
                   {c.header}
                 </Table.Th>
               ))}
@@ -51,10 +65,10 @@ function ReportTable({ result, empty }) {
           </Table.Thead>
           <Table.Tbody>
             {result.rows.map((r, i) => (
-              <Table.Tr key={i}>
+              <Table.Tr key={i} onClick={onRow ? () => onRow(r) : undefined} style={onRow ? { cursor: 'pointer' } : undefined}>
                 {cols.map((c) => (
-                  <Table.Td key={c.key} ta={money(c.key) ? 'right' : 'left'} className={money(c.key) ? 'num' : undefined}>
-                    {money(c.key) && r[c.key] !== '' ? fmtMoney(r[c.key], { currency: false }) : r[c.key]}
+                  <Table.Td key={c.key} ta={right(c.key) ? 'right' : 'left'} className={right(c.key) ? 'num' : undefined}>
+                    {cell(r, c.key)}
                   </Table.Td>
                 ))}
               </Table.Tr>
@@ -66,7 +80,7 @@ function ReportTable({ result, empty }) {
                 <Table.Th key={c.key} ta={money(c.key) ? 'right' : 'left'} className="num">
                   {i === 0
                     ? `Total (${result.rows.length})`
-                    : money(c.key) && c.key !== 'dailyRate' && c.key !== 'percent'
+                    : money(c.key) && !NO_TOTAL.has(c.key)
                       ? fmtMoney(
                           result.rows.reduce((a, r) => a + Number(r[c.key] || 0), 0),
                           { currency: false },
@@ -175,66 +189,167 @@ function VarianceReport() {
   );
 }
 
+/** Encashable leave types, for the report pickers. */
+function useLeaveTypes() {
+  const q = useQuery(() => leaveApi.types(), []);
+  const list = Array.isArray(q.data) ? q.data : (q.data?.types ?? []);
+  return list.filter((t) => t.encashable).map((t) => ({ value: t.id, label: t.name_en }));
+}
+
 function LiabilityReport() {
   const [asOf, setAsOf] = useState(todayNpt());
-  const q = useQuery(() => compliance.leaveLiability(asOf), [asOf]);
+  const [leaveTypeId, setLeaveTypeId] = useState(null);
+  const types = useLeaveTypes();
+  const query = { asOf, leaveTypeId: leaveTypeId ?? undefined };
+  const q = useQuery(() => compliance.leaveLiability(query), [asOf, leaveTypeId]);
   // A department's total shows that department's rows; the total shows everyone (audit 03 §4.2 #25).
   const [dept, setDept] = useState(null);
   return (
     <Stack>
       <Group justify="space-between" align="flex-end" wrap="wrap">
-        <DateField label="As of" value={asOf} onChange={(v) => v && setAsOf(v)} w={200} />
+        <Group align="flex-end" wrap="wrap">
+          <DateField label="As of" value={asOf} onChange={(v) => v && setAsOf(v)} w={200} />
+          <Select
+            label="Leave"
+            placeholder="All encashable leave"
+            clearable
+            data={types}
+            value={leaveTypeId}
+            onChange={setLeaveTypeId}
+            w={220}
+          />
+        </Group>
         <Button
           variant="default"
           leftSection={<IconDownload {...ICON} />}
-          onClick={() => compliance.leaveLiabilityCsv(asOf).catch((e) => toast.err(e))}
+          onClick={() => compliance.leaveLiabilityCsv(query).catch((e) => toast.err(e))}
         >
           Download CSV
         </Button>
       </Group>
       <Text size="sm" c="dimmed">
-        What unused encashable leave would cost if paid out: balance × basic salary ÷ {q.data?.divisor ?? 'the encashment divisor'} days
-        (Payroll settings).
+        What unused encashable leave would cost: days × basic salary ÷ {q.data?.divisor ?? 'the encashment divisor'} (Payroll settings).
+        Year end pays what the leave rules encash then, after carry forward; on exit pays up to the limit on leaving. A dash means the leave
+        is not paid out at year end. Overdrawn balances are recovered, so they count against the total.
       </Text>
       {q.data ? (
         <StatStrip
           stats={[
             {
               key: 't',
-              label: 'Total liability',
+              label: 'On exit',
               value: fmtMoney(q.data.total, { decimals: 0 }),
-              help: 'What all encashable leave balances would cost if paid out on this date. Click to show every department.',
+              help: 'What all encashable leave would cost if everyone left on this date. Click to show every department.',
               onClick: () => setDept(null),
               active: dept === null,
             },
-            ...q.data.byDepartment.slice(0, 3).map((d) => ({
+            {
+              key: 'ye',
+              label: 'At year end',
+              value: fmtMoney(q.data.totalYearEnd, { decimals: 0 }),
+              help: 'What the year-end encashment would pay for these balances.',
+            },
+            ...q.data.byDepartment.slice(0, 2).map((d) => ({
               key: d.department,
               label: d.department,
               value: fmtMoney(d.amount, { decimals: 0 }),
-              help: `The liability for ${d.department}. Click to show only its balances.`,
+              help: `On exit, for ${d.department}. Click to show only its balances.`,
               onClick: () => setDept(dept === d.department ? null : d.department),
               active: dept === d.department,
             })),
           ]}
         />
       ) : null}
+      {q.error ? (
+        <Alert color="red" variant="light">
+          {q.error}
+        </Alert>
+      ) : null}
       {q.data ? (
         <ReportTable
           empty="No encashable leave balances"
+          blank="—"
           result={{
             columns: [
-              { key: 'empCode', header: 'Code' },
               { key: 'name', header: 'Name' },
+              { key: 'empCode', header: 'Code' },
               { key: 'department', header: 'Department' },
-              { key: 'leaveType', header: 'Leave type' },
-              { key: 'balance', header: 'Days' },
-              { key: 'dailyRate', header: 'Daily rate' },
-              { key: 'amount', header: 'Amount' },
+              { key: 'leaveType', header: 'Leave' },
+              { key: 'salary', header: 'Salary for leave encashment' },
+              { key: 'balanceDays', header: 'Balance' },
+              { key: 'yearEndDays', header: 'Encashable days (year end)' },
+              { key: 'exitDays', header: 'Encashable days (on exit)' },
+              { key: 'yearEndAmount', header: 'Estimated pay (year end)' },
+              { key: 'exitAmount', header: 'Estimated pay (on exit)' },
             ],
-            rows: dept === null ? q.data.rows : q.data.rows.filter((r) => r.department === dept),
+            rows: (dept === null ? q.data.rows : q.data.rows.filter((r) => r.department === dept)).map((r) => ({
+              ...r,
+              balanceDays: r.balance,
+            })),
           }}
         />
       ) : null}
+    </Stack>
+  );
+}
+
+const BS_MONTHS = ['Shrawan', 'Bhadra', 'Ashwin', 'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra', 'Baisakh', 'Jestha', 'Ashadh'];
+
+/** RigoHR's Leave Encashment Details: what locked settlements paid for leave, per type. */
+function EncashedReport({ fy, setFy, fyOptions }) {
+  const [month, setMonth] = useState(null);
+  const [leaveTypeId, setLeaveTypeId] = useState(null);
+  const types = useLeaveTypes();
+  // Months run Shrawan (4) to Ashadh (3) of the next BS year.
+  const pick = month ? Number(month) : null;
+  const query = {
+    bsYear: pick && pick < 4 ? fy + 1 : fy,
+    bsMonth: pick ?? undefined,
+    leaveTypeId: leaveTypeId ?? undefined,
+  };
+  const q = useQuery(() => compliance.leaveEncashments(query), [fy, month, leaveTypeId]);
+  const monthOptions = BS_MONTHS.map((label, i) => ({ value: String(((i + 3) % 12) + 1), label }));
+  return (
+    <Stack>
+      <Group justify="space-between" align="flex-end" wrap="wrap">
+        <Group align="flex-end" wrap="wrap">
+          <Select
+            label="Fiscal year"
+            data={fyOptions}
+            value={String(fy)}
+            onChange={(v) => v && setFy(Number(v))}
+            allowDeselect={false}
+            w={150}
+          />
+          <Select label="Payment month" placeholder="Whole year" clearable data={monthOptions} value={month} onChange={setMonth} w={170} />
+          <Select
+            label="Leave"
+            placeholder="All encashable leave"
+            clearable
+            data={types}
+            value={leaveTypeId}
+            onChange={setLeaveTypeId}
+            w={220}
+          />
+        </Group>
+        <Button
+          variant="default"
+          leftSection={<IconDownload {...ICON} />}
+          onClick={() => compliance.leaveEncashmentsCsv(query).catch((e) => toast.err(e))}
+        >
+          Download CSV
+        </Button>
+      </Group>
+      <Text size="sm" c="dimmed">
+        Leave paid out by locked final settlements, per leave type. The amounts add up to each payslip's leave encashment line.
+      </Text>
+      {q.error ? (
+        <Alert color="red" variant="light">
+          {q.error}
+        </Alert>
+      ) : (
+        <ReportTable result={q.data} empty="No leave encashed in this period" />
+      )}
     </Stack>
   );
 }
@@ -308,6 +423,7 @@ const TAB_HASH = {
   funds: 'retirement-funds',
   variance: 'pay-variance',
   liability: 'leave-liability',
+  encashed: 'leave-encashments',
   annual: 'annual-tax',
   certs: 'certificates',
 };
@@ -338,6 +454,7 @@ export default function PayrollReportsPage() {
             { value: 'funds', label: 'Retirement funds' },
             { value: 'variance', label: 'Pay variance' },
             { value: 'liability', label: 'Leave liability' },
+            { value: 'encashed', label: 'Leave encashed' },
             { value: 'annual', label: 'Annual tax' },
             { value: 'certs', label: 'Certificates' },
           ]}
@@ -346,6 +463,7 @@ export default function PayrollReportsPage() {
       {kind === 'tax' || kind === 'funds' ? <MonthReport key={kind} kind={kind} /> : null}
       {kind === 'variance' ? <VarianceReport /> : null}
       {kind === 'liability' ? <LiabilityReport /> : null}
+      {kind === 'encashed' ? <EncashedReport fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}
       {kind === 'annual' ? <AnnualReport fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}
       {kind === 'certs' ? <Certificates fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}
       <Alert variant="light" color="gray" icon={<IconInfoCircle size={18} />}>

@@ -117,6 +117,11 @@ class TypeIn(serializers.Serializer):
     sandwichPolicy = serializers.JSONField(required=False, allow_null=True)
     clubWithId = _nullish(serializers.UUIDField)
     sortOrder = NumberField(integer=True, min_value=0, max_value=9999, required=False)
+    # Encashment caps (PR-6, leave/encashment.py), as RigoHR's leave rules hold them; null = no cap.
+    carryForwardCap = _nullish(NumberField, min_value=0, max_value=9999)
+    yearEndEncashCap = _nullish(NumberField, min_value=0, max_value=9999)
+    separationEncashCap = _nullish(NumberField, min_value=0, max_value=9999)
+    yearEndOrder = serializers.ChoiceField(('carry_first', 'encash_first'), required=False)
 
 
 class OrderIn(serializers.Serializer):

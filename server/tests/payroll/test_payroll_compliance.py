@@ -233,10 +233,10 @@ def reports_block(w, runs: dict):
             [demo['ram'], home['id']])
     r = get(hr, '/reports/leave-liability', {'asOf': '2026-10-01'})
     assert r.status == 200
-    row = next((x for x in r.body['rows'] if x['leaveType'] == 'Home leave' and x['balance'] == '10.00'), None)
+    row = next((x for x in r.body['rows'] if x['leaveType'] == 'Home leave' and x['balance'] == '10.000'), None)
     assert row
     from decimal import ROUND_HALF_UP
-    assert row['amount'] == str((D(30000) / D(r.body['divisor']) * 10).quantize(D('0.01'), rounding=ROUND_HALF_UP))
+    assert row['exitAmount'] == str((D(30000) / D(r.body['divisor']) * 10).quantize(D('0.01'), rounding=ROUND_HALF_UP))
     assert D(r.body['total']) > 0
 
 

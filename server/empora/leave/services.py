@@ -192,9 +192,14 @@ _TYPE_COLUMNS = (
     ('allowHalfDay', 'allow_half_day'), ('maxConsecutiveDays', 'max_consecutive_days'), ('minServiceDays', 'min_service_days'),
     ('negativeBalanceLimit', 'negative_balance_limit'), ('genderScope', 'gender_scope'), ('sandwichRule', 'sandwich_rule'),
     ('expiryDays', 'expiry_days'), ('eventDays', 'event_days'), ('allowHourly', 'allow_hourly'), ('clubWithId', 'club_with_id'),
-    ('sortOrder', 'sort_order'),
+    ('sortOrder', 'sort_order'), ('carryForwardCap', 'carry_forward_cap'), ('yearEndEncashCap', 'year_end_encash_cap'),
+    ('separationEncashCap', 'separation_encash_cap'), ('yearEndOrder', 'year_end_order'),
 )
-_DECIMAL_COLUMNS = ('accrual_days', 'max_balance', 'negative_balance_limit', 'event_days')
+_DECIMAL_COLUMNS = ('accrual_days', 'max_balance', 'negative_balance_limit', 'event_days', 'carry_forward_cap',
+                    'year_end_encash_cap', 'separation_encash_cap')
+# Encashment caps a new type may be given (PR-6); left out, the columns keep their defaults.
+_CAP_KEYS = (('carryForwardCap', 'carry_forward_cap'), ('yearEndEncashCap', 'year_end_encash_cap'),
+             ('separationEncashCap', 'separation_encash_cap'), ('yearEndOrder', 'year_end_order'))
 
 
 def _column(col: str, v):
@@ -263,6 +268,7 @@ def create_type(user: AuthUser, body: dict) -> str:
             later['club_with_id'] = b['clubWithId']
         if 'sortOrder' in b:
             later['sort_order'] = b['sortOrder']
+        later.update({col: _column(col, b[k]) for k, col in _CAP_KEYS if k in b})
         if later:
             LeaveType.objects.filter(pk=new_id).update(**later)
         audit('create', 'leave_type', actor_id=user.id, row_id=new_id, after=b)

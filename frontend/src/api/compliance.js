@@ -37,6 +37,11 @@ export const compliance = {
     ),
   variance: (runId) => get('/payroll/reports/pay-variance', { runId }),
   varianceCsv: (runId) => download(`/payroll/reports/pay-variance${qs({ runId, format: 'csv' })}`, 'pay-variance.csv'),
-  leaveLiability: (asOf) => get('/payroll/reports/leave-liability', asOf ? { asOf } : undefined),
-  leaveLiabilityCsv: (asOf) => download(`/payroll/reports/leave-liability${qs({ asOf, format: 'csv' })}`, `leave-liability-${asOf}.csv`),
+  // Leave estimated liability and leave encashed (PR-6); q: {asOf | bsYear+bsMonth, leaveTypeId, branchId, orgUnitId}.
+  leaveLiability: (q = {}) => get(`/payroll/reports/leave-liability${qs(q)}`),
+  leaveLiabilityCsv: (q = {}) =>
+    download(`/payroll/reports/leave-liability${qs({ ...q, format: 'csv' })}`, `leave-liability-${q.asOf ?? 'today'}.csv`),
+  leaveEncashments: (q = {}) => get(`/payroll/reports/leave-encashments${qs(q)}`),
+  leaveEncashmentsCsv: (q = {}) =>
+    download(`/payroll/reports/leave-encashments${qs({ ...q, format: 'csv' })}`, `leave-encashed-${q.bsYear ?? 'year'}.csv`),
 };

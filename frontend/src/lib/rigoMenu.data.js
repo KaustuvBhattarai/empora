@@ -1932,7 +1932,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Leave Encashment Details",
-                "plan": "PR-6",
+                "to": "/payroll/reports#leave-encashments",
                 "desc": "Leave encashed per employee with days, salary used and amount.",
                 "keywords": [
                   "encashment"

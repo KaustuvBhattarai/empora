@@ -276,7 +276,7 @@ def test_payroll_run_lifecycle_bhadra_2083(w):
     d = get(hr, f"/payslips/{rr.body['payslips'][0]['id']}")
     ln = lambda code: next((x['amount'] for x in d.body['lines'] if x['code'] == code), None)  # noqa: E731
     assert d.body['payslip']['paid_days'] == '24.00'
-    assert ln('LEAVE_ENCASH') == '12387.10'   # 12 days x 32,000 / 31
+    assert ln('LEAVE_ENCASH') == '12800.00'   # 12 days x 32,000 / 30 (Fixed 30 days, as RigoHR)
     assert ln('NOTICE_DEDUCTION') == '3000.00'
     assert ln('LOAN') == '7000.00'           # remaining after one 5,000 instalment
     assert ln('FESTIVAL') is not None        # pro-rated festival allowance (Sec 37(3))

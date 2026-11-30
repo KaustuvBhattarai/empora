@@ -36,6 +36,10 @@ const CITATION = {
   SPECIAL_UNPAID: 'Sec 80(3)',
 };
 
+// Encashment caps as RigoHR's leave rules hold them (empty = no cap).
+const ENCASH_CAPS = ['carryForwardCap', 'yearEndEncashCap', 'separationEncashCap'];
+const capOf = (v) => (v === null || v === undefined ? undefined : Number(v));
+
 function accrualText(l) {
   if (l.accrual_basis === 'worked_days') return `${l.accrual_days} day per ${l.accrual_per_worked_days} worked`;
   if (l.accrual_basis === 'monthly') return `${l.accrual_days} days a month`;
@@ -56,6 +60,8 @@ export default function LeaveTypesPage() {
       const body = {};
       for (const [k, v] of Object.entries(b)) if (v !== undefined && v !== '') body[k] = v;
       if (id || sandwichPolicy) body.sandwichPolicy = sandwichPolicy ?? null;
+      // A cleared encashment cap means no cap.
+      if (id) for (const k of ENCASH_CAPS) if (body[k] === undefined) body[k] = null;
       if (locked)
         for (const k of [
           'accrualBasis',
@@ -109,6 +115,10 @@ export default function LeaveTypesPage() {
             expiryDays: lt.expiry_days ?? undefined,
             clubWithId: lt.club_with_id ?? null,
             eventDays: lt.event_days === null ? undefined : Number(lt.event_days),
+            carryForwardCap: capOf(lt.carry_forward_cap),
+            yearEndEncashCap: capOf(lt.year_end_encash_cap),
+            separationEncashCap: capOf(lt.separation_encash_cap),
+            yearEndOrder: lt.year_end_order ?? 'carry_first',
           }
         : {
             code: '',
@@ -125,6 +135,7 @@ export default function LeaveTypesPage() {
             genderScope: 'all',
             sandwichRule: false,
             statutory: false,
+            yearEndOrder: 'carry_first',
           },
     );
   const set = (k, v) => setEdit((e) => e && { ...e, [k]: v });
@@ -361,9 +372,46 @@ export default function LeaveTypesPage() {
                     .map((x) => ({ value: x.id, label: x.name_en }))}
                 />
                 {sw('carryForward', 'Carry forward', 'Unused balance moves to the next leave year')}
-                {sw('encashable', 'Encash at separation', 'Unused balance is paid out when the employee leaves')}
+                {sw('encashable', 'Encashment', 'Unused balance can be paid out at year end and when the employee leaves')}
               </Stack>
             </div>
+            {edit.encashable || edit.carryForward ? (
+              <div>
+                <SectionTitle>Year end and leaving</SectionTitle>
+                <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                  {edit.carryForward
+                    ? num('carryForwardCap', 'Most days carried forward', {
+                        decimalScale: 1,
+                        description: 'Empty: up to the maximum balance',
+                      })
+                    : null}
+                  {edit.encashable
+                    ? num('yearEndEncashCap', 'Most days encashed at year end', {
+                        decimalScale: 1,
+                        description: '0: never paid out at year end. Empty: no limit',
+                      })
+                    : null}
+                  {edit.encashable
+                    ? num('separationEncashCap', 'Most days encashed on leaving', {
+                        decimalScale: 1,
+                        description: 'Retirement or resignation. Empty: no limit',
+                      })
+                    : null}
+                  {edit.encashable && edit.carryForward ? (
+                    <Select
+                      label="At year end, first"
+                      value={edit.yearEndOrder ?? 'carry_first'}
+                      onChange={(v) => v && set('yearEndOrder', v)}
+                      allowDeselect={false}
+                      data={[
+                        { value: 'carry_first', label: 'Carry forward' },
+                        { value: 'encash_first', label: 'Encash' },
+                      ]}
+                    />
+                  ) : null}
+                </SimpleGrid>
+              </div>
+            ) : null}
             <div>
               <SectionTitle>Days off in and around leave (sandwich policy)</SectionTitle>
               {edit.clubWithId ? (

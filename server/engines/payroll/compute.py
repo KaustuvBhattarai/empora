@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from ._js import js_get, js_member, js_mod, js_truthy, nullish
+from .encashment import encashment_amount
 from .formula import EvalEnv, FormulaError, evaluate_formula, formula_references
 from .numeric import (
     UNDEFINED, ZERO, D, Decimal, dmax, dmin, dsum, engine_context, is_neg, js_num_str, js_str, max0, paisa, rupee,
@@ -359,7 +360,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                         f'{_fx(days)} days × day wage {_fx(paisa(day_wage))} = {_fx(amt)} (Sec 49(2))')
             divisor = nullish(extras.get('leaveEncashDivisor'), period['daysInMonth'])
             last = D(extras['lastBasic']) if 'lastBasic' in extras else basic_full
-            amt = paisa(days * last / D(divisor))
+            amt = encashment_amount(days, last, divisor)
             return (amt, {'days': _fx(days), 'lastBasic': _fx(last), 'divisor': divisor},
                     f'{_fx(days)} days × last basic {_fx(last)} ÷ {js_num_str(divisor)} = {_fx(amt)} (Sec 49(2))')
         if code == 'SSF_EE':

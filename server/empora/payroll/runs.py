@@ -6,7 +6,6 @@ the ACTIVE company id and reads only that company's rows.
 from __future__ import annotations
 
 import json
-import math
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, localcontext
 from typing import Any
@@ -19,6 +18,7 @@ from django.db.models.functions import Coalesce, Greatest, Now
 
 from engines.bs_calendar import BsRangeError, ad_to_bs, bs_month_bounds, fiscal_year, fiscal_year_of
 from engines.payroll import PayrollError, compute_payslip
+from engines.payroll.encashment import encashment_divisor
 from engines.payroll.formula import FormulaError
 from engines.payroll.numeric import ENGINE_CONTEXT, D, dmin, to_dp, to_fixed
 
@@ -111,7 +111,8 @@ def payroll_policy(company_id: str) -> dict:
         'payDay': num('payDay', 25),
         # Four-eyes is on unless an administrator saved it off (SEC-A-04; a company that never saved the setting has it on).
         'separateApprover': v.get('separateApprover') is not False,
-        'encashmentDivisor': 'bs_days' if enc is None else (str(enc) if not isinstance(enc, bool) else str(enc).lower()),
+        # Leave encashment divides by 30 unless the company chose the month's days (RigoHR at HKU, PR-6).
+        'encashmentDivisor': 'fixed_30' if enc is None else (str(enc) if not isinstance(enc, bool) else str(enc).lower()),
         'publishOnLock': v.get('publishOnLock') is True,
         # How working days with no shift, roster or shift assignment are paid (SEC-C-05; completeness.py). Every company
         # is 'undecided' until HR chooses, and pre-flight stops while such days exist.
@@ -399,7 +400,8 @@ def preflight(company_id: str, run: dict) -> dict:
                              'message': 'Leavers paid by their final settlement are not in this run'})
         held = separation.not_processed(company_id, p['start_ad'], p['end_ad'])
         if held:
-            codes = list(Employee.objects.filter(pk__in=[as_uuid(i) for i in held]).order_by('emp_code').values_list('emp_code', flat=True))
+            codes = list(Employee.objects.for_company(company_id).filter(pk__in=[as_uuid(i) for i in held]).order_by('emp_code')
+                         .values_list('emp_code', flat=True))
             warnings.append({'code': 'separation_pay_not_processed', 'count': len(codes), 'employees': codes,
                              'message': 'Separations set to "Do not process pay": these people are not in this run. Their '
                                         'final settlement pays the month, unless the exit is without settlement'})
@@ -595,14 +597,6 @@ def _add_days(a: str, n: int) -> str:
 def months_between(from_ad: str, to_ad: str) -> int:
     """Whole months between two dates (30.44 days each, halves up), at least 0."""
     return max(0, round_half_up(_days_between(from_ad, to_ad) / 30.44))
-
-
-def _setting_number(v: Any) -> float:
-    """A number typed into a setting (NaN for text that is not a number, 0 for blank)."""
-    try:
-        return float(str(v).strip()) if str(v).strip() else 0.0
-    except ValueError:
-        return math.nan
 
 
 def compute_run(company_id: str, run_id: str, actor_id: str, override: dict | None = None) -> dict:
@@ -935,11 +929,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 extras['recoverLoansInFull'] = True
                 extras['deductFullTaxNow'] = True
                 extras['leaveEncashDays'] = fx(enc)
-                if policy['encashmentDivisor'] == 'bs_days':
-                    extras['leaveEncashDivisor'] = pp['days']
-                else:
-                    n = _setting_number(policy['encashmentDivisor'])
-                    extras['leaveEncashDivisor'] = (int(n) if float(n).is_integer() else n) if n and not math.isnan(n) else pp['days']
+                # One rule for the divisor (PR-6, B22): 'fixed_30' divides by 30 in any month.
+                extras['leaveEncashDivisor'] = encashment_divisor(policy['encashmentDivisor'], pp['days'])
                 festival_paid = bool(y['festival'])
                 other_year = _festival_context(emp, fy, settled_fy, run_id, pp['start_ad'])
                 if other_year:

@@ -45,7 +45,7 @@ def assert_regular_run_lockable(company_id: str, run: dict, period: dict) -> Non
     held = not_processed(company_id, period['start_ad'], period['end_ad'])
     if not held:
         return
-    clash = list(Payslip.objects.filter(run_id=run['id'], employee_id__in=list(held))
+    clash = list(Payslip.objects.for_company(company_id).filter(run_id=run['id'], employee_id__in=list(held))
                  .order_by('employee__emp_code').values_list('employee__emp_code', flat=True))
     if clash:
         raise ConflictError(f"{', '.join(clash)} {'is' if len(clash) == 1 else 'are'} set to \"Do not process pay\" on their "

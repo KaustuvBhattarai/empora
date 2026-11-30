@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import compliance, services, tax_savings
+from . import compliance, leave_reports, services, tax_savings
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -623,7 +623,7 @@ def report_pay_variance(request):
     return report_csv(r)
 
 
-@extend_schema(parameters=[s.LiabilityQueryIn], responses=dict)
+@extend_schema(parameters=[leave_reports.LiabilityQueryIn], responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
@@ -631,7 +631,20 @@ def report_pay_variance(request):
 def report_leave_liability(request):
     r = compliance.leave_liability(request.user, _query(request))
     if r['format'] == 'json':
-        return Response({'asOf': r['asOf'], 'divisor': r['divisor'], 'total': r['total'], 'byDepartment': r['byDepartment'], 'rows': r['rows']})
+        return Response({k: r[k] for k in ('asOf', 'divisor', 'total', 'totalYearEnd', 'byDepartment', 'columns', 'rows')})
+    return report_csv(r)
+
+
+@extend_schema(parameters=[leave_reports.EncashmentsQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_leave_encashments(request):
+    """RigoHR's Leave Encashment Details (PR-6)."""
+    r = leave_reports.leave_encashments(request.user, _query(request))
+    if r['format'] == 'json':
+        return Response({k: r[k] for k in ('from', 'to', 'total', 'columns', 'rows')})
     return report_csv(r)
 
 
