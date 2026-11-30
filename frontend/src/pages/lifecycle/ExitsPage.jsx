@@ -1,11 +1,9 @@
 import {
   ActionIcon,
   Alert,
-  Anchor,
   Badge,
   Button,
   Group,
-  List,
   Modal,
   Paper,
   SegmentedControl,
@@ -19,9 +17,8 @@ import {
   TextInput,
 } from '@mantine/core';
 import { Drawer } from '@/components/Panel';
-import { IconAlertTriangle, IconCash, IconPlus, IconTrash } from '@tabler/icons-react';
+import { IconAlertTriangle, IconPlus, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { EXIT_KIND_LABEL, lifecycle, RESIGN_REASONS } from '../../api/lifecycle';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DateField } from '../../components/BsDatePicker';
@@ -32,13 +29,14 @@ import { ErrorState, LoadingState } from '../../components/feedback';
 import { Field, StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
-import { addDays, bsMonthLabel, fmtAd, fmtMoney, todayNpt } from '../../lib/format';
+import { addDays, fmtAd, todayNpt } from '../../lib/format';
 import { flagChanges, payStatus, SEPARATION_FLAGS, settlementStatus } from '../../lib/separation';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { TaskRow } from './CaseDrawer';
 import { progressCell } from './OnboardingPage';
+import { SettlementReview } from './SettlementReview';
 import { TemplatesPanel } from './TemplatesPanel';
 
 const ICON = { size: 16, stroke: 1.6 };
@@ -219,52 +217,7 @@ function ExitDrawer({ exitId, onClose, onChanged }) {
 
           <FlagsPanel x={x} open={open} onSave={(b) => act(() => lifecycle.updateExit(x.id, b), 'Saved.')} />
 
-          {s && s.required !== false ? (
-            <Paper withBorder p="md">
-              <Group gap="xs" mb="xs">
-                <IconCash {...ICON} />
-                <Text fw={600} size="sm">
-                  Final settlement
-                </Text>
-                {s.run?.locked ? (
-                  <Badge size="sm" color="teal" variant="light">
-                    Paid in a locked run
-                  </Badge>
-                ) : null}
-              </Group>
-              {s.steps.length ? (
-                <List size="sm" spacing={4}>
-                  {s.steps.map((t) => (
-                    <List.Item key={t}>{t}</List.Item>
-                  ))}
-                </List>
-              ) : (
-                <Text size="sm" c="dimmed">
-                  Nothing left to do in payroll.
-                </Text>
-              )}
-              <Group gap="lg" mt="sm">
-                {s.period ? (
-                  <Text size="xs" c="dimmed">
-                    Pay period {bsMonthLabel(s.period.bsYear, s.period.bsMonth)}
-                  </Text>
-                ) : null}
-                {s.activeLoans ? (
-                  <Text size="xs" c="dimmed">
-                    Loans outstanding {fmtMoney(s.loanOutstanding)}
-                  </Text>
-                ) : null}
-                {s.encashableLeaveDays ? (
-                  <Text size="xs" c="dimmed">
-                    Encashable leave {s.encashableLeaveDays.toFixed(1)} days
-                  </Text>
-                ) : null}
-              </Group>
-              <Anchor component={Link} to={s.run ? `/payroll/runs/${s.run.id}` : '/payroll'} size="sm" mt="xs" display="inline-block">
-                {s.run ? 'Open the settlement run' : 'Go to payroll'}
-              </Anchor>
-            </Paper>
-          ) : null}
+          {s && s.required !== false ? <SettlementReview exitId={x.id} status={s} onChanged={onChanged} /> : null}
 
           <div>
             <SectionTitle

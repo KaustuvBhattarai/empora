@@ -41,6 +41,10 @@ export const compliance = {
   leaveLiability: (q = {}) => get(`/payroll/reports/leave-liability${qs(q)}`),
   leaveLiabilityCsv: (q = {}) =>
     download(`/payroll/reports/leave-liability${qs({ ...q, format: 'csv' })}`, `leave-liability-${q.asOf ?? 'today'}.csv`),
+  // RigoHR's Retirement Settlement Sheet (PR-8); q: {from, to (YYYY-MM BS), branchId, orgUnitId}.
+  settlements: (q = {}) => get(`/payroll/reports/settlements${qs(q)}`),
+  settlementsCsv: (q = {}) =>
+    download(`/payroll/reports/settlements${qs({ ...q, format: 'csv' })}`, `settlement-sheet-${q.from ?? ''}-${q.to ?? ''}.csv`),
   leaveEncashments: (q = {}) => get(`/payroll/reports/leave-encashments${qs(q)}`),
   leaveEncashmentsCsv: (q = {}) =>
     download(`/payroll/reports/leave-encashments${qs({ ...q, format: 'csv' })}`, `leave-encashed-${q.bsYear ?? 'year'}.csv`),

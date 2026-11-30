@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import compliance, leave_reports, services, tax_savings
+from . import compliance, leave_reports, services, settlement_report, tax_savings
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -632,6 +632,19 @@ def report_leave_liability(request):
     r = compliance.leave_liability(request.user, _query(request))
     if r['format'] == 'json':
         return Response({k: r[k] for k in ('asOf', 'divisor', 'total', 'totalYearEnd', 'byDepartment', 'columns', 'rows')})
+    return report_csv(r)
+
+
+@extend_schema(parameters=[settlement_report.SettlementsQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_settlements(request):
+    """RigoHR's Retirement Settlement Sheet (PR-8)."""
+    r = settlement_report.settlement_sheet(request.user, _query(request))
+    if r['format'] == 'json':
+        return Response({k: r[k] for k in ('from', 'to', 'totals', 'columns', 'rows')})
     return report_csv(r)
 
 

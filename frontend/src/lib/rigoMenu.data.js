@@ -1907,7 +1907,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Retirement Settlement Sheet",
-                "to": "/payroll",
+                "to": "/payroll/reports#settlements",
                 "desc": "Final settlement of leavers: pay, leave encashment, recoveries and tax.",
                 "keywords": [
                   "final settlement"

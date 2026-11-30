@@ -28,6 +28,8 @@ STATUTORY_PHASE = frozenset({'SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', '
 # Built-in earnings that HR may also pay or correct with a one-time input (added to the computed amount).
 ONE_TIME_BUILTIN = frozenset({'OT', 'FESTIVAL', 'LEAVE_ENCASH'})
 RETIREMENT_CODES = ('SSF_EE', 'SSF_ER', 'PF_EE', 'PF_ER', 'GRATUITY', 'CIT')
+# Heads a settlement review cannot set (totals, and loans, which the review splits per loan instead).
+NO_OVERRIDE = frozenset({'GROSS', 'TAXABLE', 'LOAN'})
 
 
 class PayrollError(Exception):
@@ -293,6 +295,9 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
 
     # Basic pay inside an arrears line (service input; absent in the recorded cases): statutory shares are due on it too.
     arrears_basic = D(nullish(extras.get('arrearsBasic'), 0))
+    # A settlement review's final amounts per head ({code: {'amount', 'note'}}, EV-6): the head pays the final amount
+    # instead of the calculated one, and its basis keeps both.
+    head_overrides: dict[str, Any] = {k: v for k, v in (nullish(extras.get('headOverrides'), {}) or {}).items() if k not in NO_OVERRIDE}
 
     def with_inputs(c: ComponentDef, b: tuple[Decimal, dict[str, Any], str] | None) -> tuple[Decimal, dict[str, Any], str] | None:
         """A one-time input on OT, FESTIVAL or LEAVE_ENCASH is added to the computed amount instead of being dropped."""
@@ -483,6 +488,8 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                 text = f"{c['formula']} = {_fx(paisa(amount))}"
             elif code in BUILTIN:
                 b = builtin(c)
+                if b is None and code in head_overrides:
+                    b = (ZERO, {}, None)
                 if b is None:
                     set_var(code, ZERO)
                     amounts[code] = ZERO
@@ -516,6 +523,13 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
                     basis['prorated']['employedDays'] = _fx(employed_days)
                     text = (f'{_fx(before)} × ({_fx(employed_days)}/{period["daysInMonth"]} days employed'
                             f' − {_fx(unpaid_employed)}/26 unpaid) = {_fx(paisa(amount * 1))}')
+            if code in head_overrides:
+                ov = head_overrides[code]
+                final = D(ov['amount'])
+                basis = {**basis, 'override': {'calculated': _fx(paisa(amount)), 'final': _fx(final), 'note': ov.get('note')}}
+                text = (f"{text or c['nameEn']}; set to {_fx(final)} in the settlement review"
+                        + (f" ({ov['note']})" if ov.get('note') else ''))
+                amount = final
             # A reversal or recovery line (an earning whose component allows negative amounts) stays negative, so it
             # reduces gross and taxable pay; any other negative amount is a mistake and is dropped with a flag.
             if is_neg(amount) and c['type'] != 'statistical' and not (c['type'] == 'earning' and js_truthy(c.get('allowNegative'))):

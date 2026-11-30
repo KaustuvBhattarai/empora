@@ -802,7 +802,8 @@ def update_exit(user: AuthUser, id_: str, body: dict) -> None:
     # RigoHR's separation flags (EV-5): clearing "Do not process pay" puts the person back into the next calculation.
     flag_cols = (('doNotProcessPay', 'do_not_process_pay'), ('withoutSettlement', 'without_settlement'), ('flagsNote', 'flags_note'))
     flags = {col: b[k] for k, col in flag_cols if k in b and (b[k] is not None or k == 'flagsNote')}
-    before_flags = (EmployeeExit.objects.filter(pk=x['id']).values(*(col for _, col in flag_cols)).get() if flags else {})
+    before_flags = (EmployeeExit.objects.for_company(x['company_id']).filter(pk=x['id']).values(*(col for _, col in flag_cols)).get()
+                    if flags else {})
     sets.update(flags)
     if b.get('lastWorkingDay'):
         sets['accepted_lwd'] = b['lastWorkingDay']
@@ -862,6 +863,55 @@ def cancel_exit(user: AuthUser, id_: str, body: dict) -> None:
             Employee.objects.filter(pk=x['employee_id'], exit_date=x['accepted_lwd']).update(exit_date=None, updated_at=Now())
             LifecycleCase.objects.filter(exit_id=x['id'], status=CaseStatus.ACTIVE).update(status=CaseStatus.CANCELLED, completed_at=Now())
         audit('cancel', 'employee_exit', actor_id=user.id, row_id=x['id'], after=b)
+
+
+# ------------------------------------------------------------ settlement review (EV-6)
+
+def _settlement_user(user: AuthUser) -> None:
+    """HR with payroll access: the review sets pay."""
+    from empora.core.auth import has_module
+    _require(user, 'hr')
+    if not has_module(user, 'payroll'):
+        raise ForbiddenError('requires payroll access')
+
+
+def exit_settlement(user: AuthUser, id_: str) -> dict:
+    from . import settlement_review as sr
+    _settlement_user(user)
+    x = load_exit(user, id_)
+    return {'settlement': sr.build(x['company_id'], x)}
+
+
+def save_exit_settlement(user: AuthUser, id_: str, body: dict) -> dict:
+    from . import settlement_review as sr
+    _settlement_user(user)
+    x = load_exit(user, id_)
+    assert_not_self(user, x['employee_id'], 'another HR user must settle your own exit')
+    sr.save(x['company_id'], x, body, user.id)
+    return {'settlement': sr.build(x['company_id'], x)}
+
+
+def add_settlement_line(user: AuthUser, id_: str, body: dict) -> dict:
+    from . import settlement_review as sr
+    _settlement_user(user)
+    x = load_exit(user, id_)
+    assert_not_self(user, x['employee_id'], 'another HR user must settle your own exit')
+    return {'id': sr.add_line(x['company_id'], x, body, user.id)}
+
+
+def delete_settlement_line(user: AuthUser, id_: str, line_id: str) -> None:
+    from . import settlement_review as sr
+    _settlement_user(user)
+    x = load_exit(user, id_)
+    assert_not_self(user, x['employee_id'], 'another HR user must settle your own exit')
+    sr.delete_line(x['company_id'], x, parse_uuid(str(line_id)), user.id)
+
+
+def settlement_statement(user: AuthUser, id_: str) -> str:
+    from . import settlement_review as sr
+    _settlement_user(user)
+    x = load_exit(user, id_)
+    return sr.statement_html(x['company_id'], x)
 
 
 def complete(user: AuthUser, id_: str, body: dict | None = None) -> None:

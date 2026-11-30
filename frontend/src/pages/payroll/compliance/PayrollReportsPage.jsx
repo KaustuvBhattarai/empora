@@ -41,7 +41,7 @@ function ReportTable({ result, empty, blank = '', onRow }) {
   if (!result) return null;
   if (!result.rows.length) return <EmptyState compact title={empty} />;
   const cols = result.columns.filter((c) => c.key !== 'employeeId');
-  // A report may mark its own money columns.
+  // A report may mark its own money columns (the settlement sheet's heads are named after the company's components).
   const marked = new Set(result.columns.filter((c) => c.money).map((c) => c.key));
   const money = (k) => MONEY_KEYS.test(k) || marked.has(k);
   const right = (k) => money(k) || DAY_KEYS.has(k);
@@ -293,6 +293,51 @@ function LiabilityReport() {
   );
 }
 
+/** RigoHR's Retirement Settlement Sheet (PR-8): every final settlement locked in a range of pay months. */
+function SettlementsReport() {
+  const bs = safeAdToBs(todayNpt());
+  const now = { year: bs?.year ?? 2083, month: bs?.month ?? 4 };
+  const [from, setFrom] = useState({ year: now.month >= 4 ? now.year : now.year - 1, month: 4 });
+  const [to, setTo] = useState(now);
+  const ym = (m) => `${m.year}-${String(m.month).padStart(2, '0')}`;
+  const query = { from: ym(from), to: ym(to) };
+  const q = useQuery(() => compliance.settlements(query), [query.from, query.to]);
+  return (
+    <Stack>
+      <Group justify="space-between" align="flex-end" wrap="wrap">
+        <Group align="flex-end" wrap="wrap">
+          <BsMonthPicker label="From" value={from} onChange={setFrom} />
+          <BsMonthPicker label="To" value={to} onChange={setTo} />
+        </Group>
+        <Button
+          variant="default"
+          leftSection={<IconDownload {...ICON} />}
+          onClick={() => compliance.settlementsCsv(query).catch((e) => toast.err(e))}
+        >
+          Download CSV
+        </Button>
+      </Group>
+      <Text size="sm" c="dimmed">
+        Final settlements of people who left, from locked settlement runs, newest exit first. Leave encashment on exit matches the Leave
+        encashed report; a loan the settlement could not recover in full is flagged. Open a row for its payslip. The CSV has full account
+        numbers.
+      </Text>
+      {q.error ? (
+        <Alert color="red" variant="light">
+          {q.error}
+        </Alert>
+      ) : (
+        <ReportTable
+          result={q.data}
+          blank="—"
+          empty="No final settlements locked in these months"
+          onRow={(r) => r.payslipId && window.open(`/me/payslips/${r.payslipId}`, '_blank', 'noopener')}
+        />
+      )}
+    </Stack>
+  );
+}
+
 const BS_MONTHS = ['Shrawan', 'Bhadra', 'Ashwin', 'Kartik', 'Mangsir', 'Poush', 'Magh', 'Falgun', 'Chaitra', 'Baisakh', 'Jestha', 'Ashadh'];
 
 /** RigoHR's Leave Encashment Details: what locked settlements paid for leave, per type. */
@@ -424,6 +469,7 @@ const TAB_HASH = {
   variance: 'pay-variance',
   liability: 'leave-liability',
   encashed: 'leave-encashments',
+  settlements: 'settlements',
   annual: 'annual-tax',
   certs: 'certificates',
 };
@@ -455,6 +501,7 @@ export default function PayrollReportsPage() {
             { value: 'variance', label: 'Pay variance' },
             { value: 'liability', label: 'Leave liability' },
             { value: 'encashed', label: 'Leave encashed' },
+            { value: 'settlements', label: 'Settlements' },
             { value: 'annual', label: 'Annual tax' },
             { value: 'certs', label: 'Certificates' },
           ]}
@@ -464,6 +511,7 @@ export default function PayrollReportsPage() {
       {kind === 'variance' ? <VarianceReport /> : null}
       {kind === 'liability' ? <LiabilityReport /> : null}
       {kind === 'encashed' ? <EncashedReport fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}
+      {kind === 'settlements' ? <SettlementsReport /> : null}
       {kind === 'annual' ? <AnnualReport fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}
       {kind === 'certs' ? <Certificates fy={fy} setFy={setFy} fyOptions={fyOptions} /> : null}
       <Alert variant="light" color="gray" icon={<IconInfoCircle size={18} />}>

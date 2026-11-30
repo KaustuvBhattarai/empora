@@ -486,7 +486,7 @@ def clearance_blockers(exit_id: str, employee_id: str) -> dict:
 def complete_exit(exit_id: str, actor_id: str | None, *, skip_open_tasks: bool = False) -> None:
     """Finish an exit: the employee becomes exited (sign-in already stops after the last working day)."""
     ex = (EmployeeExit.objects.select_for_update().filter(pk=exit_id)
-          .values('status', 'employee_id', 'company_id', 'accepted_lwd', 'kind', 'reason').first())
+          .values('status', 'employee_id', 'company_id', 'accepted_lwd', 'kind', 'reason', 'without_settlement').first())
     if not ex:
         raise NotFoundError('exit not found')
     if ex['status'] != ExitStatus.ACCEPTED:
@@ -494,6 +494,12 @@ def complete_exit(exit_id: str, actor_id: str | None, *, skip_open_tasks: bool =
     if ex['accepted_lwd'] > npt_today():
         raise ConflictError(f"the last working day is {bs_label(ex['accepted_lwd'])}; complete the exit after it")
     employee_id = str(ex['employee_id'])
+    # RigoHR completes a separation after its settlement (EV-6): a leaver paid through payroll waits for the locked
+    # final-settlement run, unless the exit is "Without settlement".
+    from .settlement_review import needs_settlement
+    if needs_settlement(str(ex['company_id']), employee_id, ex['without_settlement']):
+        raise ConflictError('the final settlement has not been paid yet: lock its pay run first, or set the exit to '
+                            '"Without settlement"')
     b = clearance_blockers(exit_id, employee_id)
     if b['assetsHeld']:
         n = b['assetsHeld']
@@ -639,9 +645,18 @@ def lifecycle_daily(now: datetime | None = None) -> dict:
 
     # 3. Exits past their last working day: complete when clearance is done, otherwise tell HR once.
     exits = (EmployeeExit.objects.filter(status=ExitStatus.ACCEPTED, accepted_lwd__lt=today)
-             .annotate(name_en=F('employee__name_en')).values('id', 'company_id', 'employee_id', 'name_en'))
+             .annotate(name_en=F('employee__name_en')).values('id', 'company_id', 'employee_id', 'name_en', 'without_settlement'))
+    from .settlement_review import needs_settlement
     for x in exits:
         xid, cid, eid = str(x['id']), str(x['company_id']), str(x['employee_id'])
+        # Waiting for the final settlement (EV-6): tell HR once.
+        if needs_settlement(cid, eid, x['without_settlement']):
+            if remind_once(cid, 'exit_pending', xid, 'settlement'):
+                notify_hr(cid, template='lifecycle.exit.settlement_pending', title=f"Final settlement pending for {x['name_en']}",
+                          body='The last working day has passed. The exit completes once the final settlement run is locked.',
+                          payload={'exitId': xid})
+                out['exitsFlagged'] += 1
+            continue
         b = clearance_blockers(xid, eid)
         if not b['openTasks'] and not b['assetsHeld']:
             try:

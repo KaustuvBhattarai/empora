@@ -1,4 +1,4 @@
-import { get, patch, post, put } from './client';
+import { del, get, patch, post, put } from './client';
 
 export const lifecycle = {
   policy: () => get('/lifecycle/settings'),
@@ -28,6 +28,12 @@ export const lifecycle = {
   withdraw: (id) => post(`/lifecycle/exits/${id}/withdraw`),
   cancelExit: (id, reason) => post(`/lifecycle/exits/${id}/cancel`, { reason }),
   completeExit: (id, skipOpenTasks = false) => post(`/lifecycle/exits/${id}/complete`, { skipOpenTasks }),
+  // The settlement review of an exit (EV-6): leave, loans and recoveries, pay heads, and its printable statement.
+  settlement: (id) => get(`/lifecycle/exits/${id}/settlement`),
+  saveSettlement: (id, b) => put(`/lifecycle/exits/${id}/settlement`, b),
+  addSettlementLine: (id, b) => post(`/lifecycle/exits/${id}/settlement/lines`, b),
+  deleteSettlementLine: (id, lineId) => del(`/lifecycle/exits/${id}/settlement/lines/${lineId}`),
+  settlementStatementUrl: (id) => `/api/v1/lifecycle/exits/${id}/settlement/statement`,
   questions: () => get('/lifecycle/exit-questions'),
   saveQuestions: (questions) => put('/lifecycle/exit-questions', { questions }),
   interview: (exitId) => get(`/lifecycle/exits/${exitId}/interview`),

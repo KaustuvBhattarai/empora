@@ -211,6 +211,37 @@ class ExitCompleteView(LifecycleView):
         return Response(OK)
 
 
+class ExitSettlementView(LifecycleView):
+    """The exit's settlement review (EV-6): leave, loans and recoveries, pay heads, and the run that pays it."""
+    @extend_schema(operation_id='lifecycle_exit_settlement', responses=dict)
+    def get(self, request, id):
+        return Response(lc.exit_settlement(request.user, id))
+
+    @extend_schema(operation_id='lifecycle_exit_settlement_save', request=dict, responses=dict)
+    def put(self, request, id):
+        return Response(lc.save_exit_settlement(request.user, id, request.data))
+
+
+class ExitSettlementLinesView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_exit_settlement_line_add', request=dict, responses={201: dict})
+    def post(self, request, id):
+        return _created(lc.add_settlement_line(request.user, id, request.data))
+
+
+class ExitSettlementLineView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_exit_settlement_line_delete', request=None, responses=dict)
+    def delete(self, request, id, line_id):
+        lc.delete_settlement_line(request.user, id, line_id)
+        return Response(OK)
+
+
+class ExitSettlementStatementView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_exit_settlement_statement', responses={(200, 'text/html'): str})
+    def get(self, request, id):
+        from empora.payroll.responses import html_response
+        return html_response(lc.settlement_statement(request.user, id))
+
+
 class ExitQuestionsView(LifecycleView):
     @extend_schema(operation_id='lifecycle_exit_questions', responses=dict)
     def get(self, request):

@@ -781,6 +781,19 @@ def _loans(employee_id: str, bs_year: int, bs_month: int) -> list[dict]:
     return [ln for ln in out if D(ln['remaining']) > 0]
 
 
+def _reviewed_loans(loans: list[dict], decided: dict) -> list[dict]:
+    """The loans a settlement recovers after the review: a loan HR split recovers only its payroll part (none when 0)."""
+    out = []
+    for ln in loans:
+        if ln['id'] in decided:
+            take = min(D(ln['remaining']), D(decided[ln['id']] or 0))
+            if take <= 0:
+                continue
+            ln = {**ln, 'remaining': fx(take)}
+        out.append(ln)
+    return out
+
+
 def _inputs(run_id: str, employee_id: str) -> list[dict]:
     out = []
     for i in (PayrollInput.objects.filter(run_id=run_id, employee_id=employee_id).order_by('created_at', 'id')
@@ -918,10 +931,22 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 extras['recurringOverride'] = recurring_override
             base = emp['assignment']['base_amounts']
             balances: list[dict] = []
+            review = None
             if is_final:
+                # The exit's settlement review (EV-6): the leave days, loan recoveries, other recoveries and head
+                # amounts HR decided; without one, all encashable leave is paid and every loan recovered in full.
+                from empora.lifecycle import settlement_review
+                review = settlement_review.for_run(company_id, emp['id'])
+                if review:
+                    loan_inputs = _reviewed_loans(loan_inputs, review['loans'])
+                    if review['recoveries']:
+                        inputs.extend(review['recoveries'])
+                        components = settlement_review.with_recovery_component(company_id, components)
+                    if review['heads']:
+                        extras['headOverrides'] = review['heads']
                 # Encashable leave per type at the time of calculation; the lock debits exactly these days (net of any
                 # overdrawn type, as the amount paid is).
-                balances = settlement.leave_balances(emp['id'])
+                balances = settlement.leave_balances(emp['id'], review['leave'] if review else None)
                 enc = D(0)
                 for b_ in balances:
                     enc = enc + D(b_['days'])
@@ -1101,6 +1126,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 snapshot['settlement'] = {'periodId': pp['id'], 'exitDate': emp['exit_date'], 'salaryCarried': carries_salary,
                                           **({'paidByRunId': str(paid_by['run_id'])} if paid_by else {})}
                 snapshot['encashment'] = balances
+                if review:
+                    snapshot['settlementReview'] = {'id': review['id'], 'revision': review['revision']}
             if arrears:
                 snapshot['arrears'] = [{k: v for k, v in d_.items() if k != 'text'} for d_ in arrears['detail']]
             if unscheduled or missing:
@@ -1511,6 +1538,8 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
         if run['run_type'] == RunType.FINAL_SETTLEMENT:
             settlement.assert_settlement_lockable(company_id, run)
             settlement.assert_balances_unchanged(run_id)
+            from empora.lifecycle import settlement_review
+            settlement_review.assert_unchanged(company_id, run_id)
         _assert_overtime_unchanged(run_id)
         # Conditional: two people locking (or one locking while another reopens) cannot both act (SEC-A-22).
         if not runs(company_id).filter(pk=run_id, status=RunStatus.APPROVED).update(status=RunStatus.LOCKED, locked_at=Now()):
@@ -1538,6 +1567,10 @@ def lock_run(company_id: str, run_id: str, actor_id: str) -> dict:
         settle_run_releases(run_id, actor_id)
         # Leave paid out by a final settlement leaves the ledger (once per payslip and leave type).
         encashed = settlement.debit_encashment(run_id, actor_id) if run['run_type'] == RunType.FINAL_SETTLEMENT else 0
+        # The exit settlement reviews it paid are frozen; loans recovered outside payroll close (EV-6).
+        if run['run_type'] == RunType.FINAL_SETTLEMENT:
+            from empora.lifecycle import settlement_review
+            settlement_review.on_locked(company_id, run_id, actor_id)
         audit('lock', 'payroll_run', actor_id=actor_id, row_id=run_id,
               after={'attendanceLocked': n, **({'overtimePosted': posted} if posted else {}),
                      **({'leaveEncashmentRows': encashed} if encashed else {})})
