@@ -817,9 +817,9 @@ export const SECTIONS = [
           },
           {
             path: '/payroll/held-pay',
-            label: 'Held pay',
-            description: 'Pay held back from a pay run, and its release.',
-            keywords: ['hold', 'release', 'withheld'],
+            label: 'Held and stopped pay',
+            description: 'Pay stopped for a leave of absence or a suspension until it resumes, and pay held back from a pay run.',
+            keywords: ['hold', 'release', 'withheld', 'stop pay', 'stop payment', 'resume payment', 'suspension'],
           },
           {
             path: '/payroll/no-shift',

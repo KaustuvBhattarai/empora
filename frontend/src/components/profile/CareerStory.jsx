@@ -106,6 +106,7 @@ export function CareerStory({
   action,
   canEdit = false,
   onChanged,
+  onRecorded,
   startWith,
   onStarted,
   className,
@@ -202,9 +203,10 @@ export function CareerStory({
           employeeId={employeeId}
           kind={recording}
           onClose={() => setRecording(null)}
-          onSaved={() => {
+          onSaved={(r) => {
             setRecording(null);
             onChanged?.();
+            onRecorded?.(r);
           }}
         />
       ) : null}

@@ -142,6 +142,8 @@ REQUEST_TYPES: tuple[RequestType, ...] = (
     # A bill or wage sheet paid outside payroll (empora/contractors). Whoever prepared it never decides it; HR decides
     # by default (DEFAULT_STEPS), and a company may make it the payroll administrators' instead.
     RequestType('contractor_payment', 'Contractor payment', subject='requester', money=True),
+    # Rigo's Stop Payment (empora/payroll/pay_stops.py, PP-5): HR's alone, HR by default.
+    RequestType('pay_stop', 'Stop payment'),
 )
 REQUEST_TYPE_SET = frozenset(t.type for t in REQUEST_TYPES)
 REQUEST_TYPE_BY_KEY = {t.type: t for t in REQUEST_TYPES}

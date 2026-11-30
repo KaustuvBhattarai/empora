@@ -109,6 +109,9 @@ FULL: frozenset[str] = frozenset({
     # Pay on the employee record (PS-8): event reasons of a pay change and heads given to one person alone (a head
     # assigned by mistake and never paid is deleted, as in Rigo).
     'pay_change_reason', 'salary_assignment_line',
+}) | frozenset({
+    # Standing stops of pay (PP-5): resumed and cancelled stops are kept; nothing is deleted.
+    'pay_stop',
 })
 
 

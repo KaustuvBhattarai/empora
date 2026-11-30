@@ -8,12 +8,50 @@ import { PageHeader } from '../../../components/PageHeader';
 import { bsMonthLabel, fmtAd, fmtMoney } from '../../../lib/format';
 import { toast } from '../../../lib/toast';
 import { useQuery } from '../../../lib/useQuery';
+import { useUrlFilters } from '../../../lib/useUrlFilters';
+import { StoppedPay } from './StoppedPay';
 
 const STATUS = { held: 'On hold', releasing: 'Paid with next run', released: 'Released', cancelled: 'Cancelled' };
 const COLOR = { held: 'orange', releasing: 'blue', released: 'teal', cancelled: 'gray' };
 
-/** HR: pay held back from a run (pending documents, an investigation) and releasing it. */
+/**
+ * HR: Held and stopped pay. Stopped: Rigo's Stop Payment, standing until resumed. Held: pay held back from one run
+ * (pending documents, an investigation) and releasing it. History: stops resumed or cancelled.
+ */
 export default function HeldPayPage() {
+  const [{ view }, setFilters] = useUrlFilters({ view: 'stopped' });
+  const [adding, setAdding] = useState(false);
+  return (
+    <Stack gap="lg">
+      <PageHeader
+        title="Held and stopped pay"
+        subtitle="Stopped pay is not paid from the stop until it resumes. Held pay is paid later, with the next pay run or outside payroll."
+        actions={
+          <Group gap="xs">
+            <SegmentedControl
+              value={view}
+              onChange={(v) => setFilters({ view: v })}
+              data={[
+                { value: 'stopped', label: 'Stopped' },
+                { value: 'held', label: 'Held' },
+                { value: 'history', label: 'History' },
+              ]}
+            />
+            {view === 'stopped' ? (
+              <Button color="red" variant="light" onClick={() => setAdding(true)}>
+                Stop pay
+              </Button>
+            ) : null}
+          </Group>
+        }
+      />
+      {view === 'held' ? <HeldPay /> : <StoppedPay view={view} adding={adding} onAdded={() => setAdding(false)} />}
+    </Stack>
+  );
+}
+
+/** Pay held back from a run and its release. */
+function HeldPay() {
   const [tab, setTab] = useState('open');
   const q = useQuery(() => compliance.holds(tab), [tab]);
   const [rel, setRel] = useState(null);
@@ -37,22 +75,22 @@ export default function HeldPayPage() {
     }
   };
   return (
-    <Stack gap="lg">
-      <PageHeader
-        title="Held pay"
-        subtitle="Net pay held back in a run is paid later: with the next pay run as a separate line (not taxed again), or recorded as paid outside payroll. Hold someone's pay from the pay run's review step."
-        actions={
-          <SegmentedControl
-            value={tab}
-            onChange={(v) => setTab(v)}
-            data={[
-              { value: 'open', label: 'Open' },
-              { value: 'released', label: 'Released' },
-              { value: 'cancelled', label: 'Cancelled' },
-            ]}
-          />
-        }
-      />
+    <Stack gap="md">
+      <Group justify="space-between" wrap="wrap">
+        <Text size="sm" c="dimmed" maw={640}>
+          Net pay held back in a run is paid later: with the next pay run as a separate line (not taxed again), or recorded as paid outside
+          payroll. Hold someone's pay from the pay run's review step.
+        </Text>
+        <SegmentedControl
+          value={tab}
+          onChange={(v) => setTab(v)}
+          data={[
+            { value: 'open', label: 'Open' },
+            { value: 'released', label: 'Released' },
+            { value: 'cancelled', label: 'Cancelled' },
+          ]}
+        />
+      </Group>
       <DataTable
         rows={q.data?.holds ?? []}
         rowKey={(h) => h.id}

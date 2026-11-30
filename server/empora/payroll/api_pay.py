@@ -8,7 +8,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
 from rest_framework.response import Response
 
-from . import pay_heads
+from . import pay_heads, pay_stops
 from .api import AUTH, JSON, PAYROLL, _body, _query
 
 
@@ -76,3 +76,37 @@ def employee_pay_history(request, id):
     """Income Change History of one head (?code=): date, event reason, before and after."""
     return Response(pay_heads.head_history(request.user, id, _query(request)))
 
+
+# ---------------------------------------------------------------- standing stops of pay (PP-5)
+
+@extend_schema(request=pay_stops.StopIn, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def pay_stops_view(request):
+    """GET ?tab=stopped|history|cancelled: Rigo's Current, History and Cancelled stops. POST: Stop Pay."""
+    if request.method == 'GET':
+        return Response(pay_stops.list_stops(request.user, _query(request)))
+    r = pay_stops.create_stop(request.user, _body(request))
+    return Response(r, status=202 if r['pending'] else 201)
+
+
+@extend_schema(request=pay_stops.ResumeIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def pay_stop_resume(request, id):
+    """Resume Payment from a date."""
+    return Response(pay_stops.resume_stop(request.user, id, _body(request)))
+
+
+@extend_schema(request=pay_stops.CancelIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def pay_stop_cancel(request, id):
+    """Cancel a stop (a reason is required)."""
+    return Response(pay_stops.cancel_stop(request.user, id, _body(request)))

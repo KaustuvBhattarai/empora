@@ -34,7 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, pay_heads, settlement
+from . import completeness, pay_heads, pay_stops, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -271,6 +271,12 @@ def active_employees(company_id: str, p: dict, run: dict) -> list[dict]:
         over = ot_overrides(company_id, out, end)
         for r in out:
             r['ot_eligible'] = over.get(r['id'], r['ot_eligible'])
+        # Days of a standing stop of pay (PP-5) are paid like days outside employment.
+        stops = pay_stops.stopped_ranges(company_id, [r['id'] for r in out], start, end)
+        for r in out:
+            r['stops'] = stops.get(r['id'], [])
+        if run['run_type'] == RunType.REGULAR:
+            out = [r for r in out if not pay_stops.fully_stopped(r, p['start_ad'], p['end_ad'])]
     return out
 
 
@@ -550,6 +556,7 @@ def preflight(company_id: str, run: dict) -> dict:
     leavers = [e['emp_code'] for e in emps if e['exit_date'] and p['start_ad'] <= e['exit_date'] <= p['end_ad']]
     return {'ok': not blockers, 'blockers': blockers, 'warnings': warnings,
             'info': {'employees': len(emps), 'joiners': joiners, 'leavers': leavers,
+                     'stopped': pay_stops.stopped_in(company_id, p['start_ad'], p['end_ad']),
                      'period': {'bsYear': p['bs_year'], 'bsMonth': p['bs_month'], 'startAd': p['start_ad'], 'endAd': p['end_ad'], 'days': p['days']}}}
 
 
@@ -682,6 +689,16 @@ def _attendance(employee_id: str, from_: str, to: str) -> dict:
                                           leave_type__paid=False, from_date__range=(from_, to))
               .aggregate(s=Coalesce(Sum('days_requested'), Value(Decimal('0')), output_field=DecimalField())))['s']
     return {'lop': a['lop'] + hourly, 'unscheduled': a['unscheduled'], 'missing': max(0, past - a['rows'])}
+
+
+def _attendance_in(employee_id: str, windows: list[tuple[str, str]]) -> dict:
+    """_attendance summed over several windows (the days of a month not stopped)."""
+    out = {'lop': D(0), 'unscheduled': 0, 'missing': 0}
+    for a, b in windows:
+        x = _attendance(employee_id, a, b)
+        out = {'lop': out['lop'] + D(x['lop'] or 0), 'unscheduled': out['unscheduled'] + x['unscheduled'],
+               'missing': out['missing'] + x['missing']}
+    return out
 
 
 def changes_waiting(company_id: str, ids, p: dict) -> int:
@@ -859,12 +876,19 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             from_ = emp['join_date'] if emp['join_date'] and emp['join_date'] > pp['start_ad'] else pp['start_ad']
             to = emp['exit_date'] if emp['exit_date'] and emp['exit_date'] < pp['end_ad'] else pp['end_ad']
             employed_days = _days_between(from_, to) + 1
+            windows = pay_stops.paid_windows(from_, to, emp.get('stops'))
+            if windows != [(from_, to)]:
+                # Pay stopped for part of the month (PP-5): only the days not stopped are employed days.
+                employed_days = sum(_days_between(a, b) + 1 for a, b in windows)
+                if windows:
+                    from_, to = windows[0][0], windows[-1][1]
             # Only regular and final-settlement runs carry the salary itself; every other run type pays one-time lines
             # only. A final settlement whose month a locked regular run already paid carries the settlement items only,
             # so the same days are never paid twice (audit 05 §4.1).
             paid_by = settlement.regular_payslip(company_id, emp['id'], pp['id']) if is_final else None
             carries_salary = run['run_type'] == RunType.REGULAR or (is_final and not paid_by)
-            att = _attendance(emp['id'], from_, to)
+            att = (_attendance(emp['id'], from_, to) if len(windows) == 1 else
+                   _attendance_in(emp['id'], windows))
             # Unpaid days from an applied late-arrival penalty for this BS month count as loss of pay on the salary run.
             penalty = D(str(penalty_unpaid_days(emp['id'], pp['bs_year'], pp['bs_month']))) if carries_salary else D(0)
             # Working days nothing scheduled are unpaid only where the company decided so (SEC-C-05); 'paid', and an
@@ -912,6 +936,9 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             # Festival allowance proration (Sec 37(3)): months of service inside the fiscal year.
             service_from = emp['join_date'] if emp['join_date'] and emp['join_date'] > fy.start_ad else fy.start_ad
             service_to = emp['exit_date'] if emp['exit_date'] and emp['exit_date'] < fy.end_ad else fy.end_ad
+            off_service = pay_stops.deducted_days(company_id, emp['id'], service_from, service_to) if emp.get('stops') is not None else 0
+            if off_service:
+                service_to = max(service_from, _add_days(service_to, -off_service))
             extras: dict[str, Any] = {
                 'monthsOfServiceInFy': 12 if service_from == fy.start_ad and service_to == fy.end_ad
                 else min(12, max(1, months_between(service_from, service_to))),

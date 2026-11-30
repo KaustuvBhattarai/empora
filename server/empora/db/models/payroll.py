@@ -702,3 +702,45 @@ class SalaryAssignmentLine(models.Model):
     def __str__(self):
         return f'{self.code} {self.amount}'
 
+
+class PayStop(models.Model):
+    """Rigo's Stop Payment: pay stopped from a date until it resumes (PP-5, migration 0113)."""
+    class Category(models.TextChoices):
+        LEAVE_OF_ABSENCE = 'leave_of_absence', 'Leave of absence'
+        SUSPENSION = 'suspension', 'Suspension'
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        ACTIVE = 'active', 'Stopped'
+        RESUMED = 'resumed', 'Resumed'
+        CANCELLED = 'cancelled', 'Cancelled'
+        REJECTED = 'rejected', 'Rejected'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='pay_stops')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='pay_stops')
+    career_event = models.ForeignKey('empora.CareerEvent', models.DO_NOTHING, related_name='pay_stops', blank=True, null=True)
+    category = models.TextField(choices=Category)
+    reason = models.TextField()
+    from_date = models.DateField()
+    to_date = models.DateField(blank=True, null=True)
+    deduct_service = models.BooleanField(db_default=False)
+    note = models.TextField(blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='active')
+    workflow_instance = models.ForeignKey('empora.WorkflowInstance', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    resumed_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='resumed_by', blank=True, null=True)
+    resumed_at = models.DateTimeField(blank=True, null=True)
+    cancel_reason = models.TextField(blank=True, null=True)
+    cancelled_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='cancelled_by', blank=True, null=True)
+    cancelled_at = models.DateTimeField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'pay_stop'
+
+    def __str__(self):
+        return f'{self.employee_id} {self.from_date}'

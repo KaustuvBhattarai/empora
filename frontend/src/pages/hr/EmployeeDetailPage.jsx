@@ -22,6 +22,7 @@ import { useUrlFilters } from '../../lib/useUrlFilters';
 import { LeaveApplyForm } from '../employee/LeavePage';
 import { EmployeeDocumentsTab } from '../documents/EmployeeDocumentsTab';
 import { EmployeePay } from './pay/EmployeePay';
+import { StopPaySheet } from '../payroll/compliance/StoppedPay';
 import { LifecycleSection } from '../lifecycle/LifecycleSection';
 import { EmployeeRelationsSection } from '../../components/relations/EmployeeRelationsSection';
 import { EmployeeProfilePanel } from '../../components/people/EmployeeProfilePanel';
@@ -100,6 +101,8 @@ export default function EmployeeDetailPage() {
   // The open tab is in the URL (?tab=career), so a link can open the career history; `careerStart` opens its recorder.
   const [{ tab }, setFilters] = useUrlFilters({ tab: 'overview' });
   const [careerStart, setCareerStart] = useState(null);
+  // A suspension or leave of absence just recorded: offer to stop pay from its date (Rigo's Stop Payment).
+  const [stopOffer, setStopOffer] = useState(null);
   const nav = useNavigate();
   const exitsOn = useFeatures().on('lifecycle');
   const back = { to: '/employees', label: 'Employees' };
@@ -304,7 +307,13 @@ export default function EmployeeDetailPage() {
             startWith={careerStart}
             onStarted={() => setCareerStart(null)}
             onChanged={careerChanged}
+            onRecorded={(r) => {
+              const ev = r?.event;
+              if (ev && ['suspension', 'leave_of_absence'].includes(ev.kind) && canOpen('/payroll/held-pay'))
+                setStopOffer({ employeeId: id, careerEventId: ev.id, category: ev.kind, from: ev.effective_date });
+            }}
           />
+          <StopPaySheet opened={!!stopOffer} initial={stopOffer} onClose={() => setStopOffer(null)} />
         </Tabs.Panel>
         <Tabs.Panel value="changes" pt="lg">
           <FieldHistory employeeId={id} />
