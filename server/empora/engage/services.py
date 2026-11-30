@@ -531,6 +531,7 @@ def colleagues(user: AuthUser) -> list[dict]:
 
 def _kudos_filters(user: AuthUser, qs, f: dict):
     """Appreciation Feeds (EV-22): published kudos and my own pending ones; HR's filters; 'pending' for HR only."""
+    mine = KudosRecipient.objects.for_company(company_id_of(user))
     if f.get('status') == 'pending':
         if not is_hr(user):
             raise ForbiddenError('requires role hr')
@@ -546,10 +547,10 @@ def _kudos_filters(user: AuthUser, qs, f: dict):
     if f.get('senderId'):
         qs = qs.filter(giver_employee_id=f['senderId'])
     if f.get('receiverId'):
-        qs = qs.filter(Exists(KudosRecipient.objects.filter(kudos=OuterRef('pk'), employee_id=f['receiverId'])))
+        qs = qs.filter(Exists(mine.filter(kudos=OuterRef('pk'), employee_id=f['receiverId'])))
     here = vibes._sitting(f)
     if here is not None:
-        qs = qs.filter(Exists(KudosRecipient.objects.filter(kudos=OuterRef('pk'), employee_id__in=here)))
+        qs = qs.filter(Exists(mine.filter(kudos=OuterRef('pk'), employee_id__in=here)))
     return qs
 
 

@@ -161,10 +161,11 @@ def publish(user: AuthUser, id_: str) -> dict:
     if k.status != Kudos.Status.PENDING:
         raise ConflictError('this kudos is already published')
     with transaction.atomic():
-        if not Kudos.objects.filter(pk=id_, status=Kudos.Status.PENDING).update(
+        if not Kudos.objects.for_company(company).filter(pk=id_, status=Kudos.Status.PENDING).update(
                 status=Kudos.Status.PUBLISHED, published_by_id=user.id, published_at=Now()):
             raise ConflictError('this kudos is already published')
-        recipients = [str(e) for e in KudosRecipient.objects.filter(kudos_id=id_).values_list('employee_id', flat=True)]
+        recipients = [str(e) for e in KudosRecipient.objects.for_company(company).filter(kudos_id=id_)
+                      .values_list('employee_id', flat=True)]
         for e, uid in accounts_of(recipients).items():
             notify(company_id=company, user_id=uid, employee_id=e, template='engage.kudos',
                    title=f'{k.giver.name} gave you kudos', body=k.message[:200], payload={'kudosId': str(id_)},
