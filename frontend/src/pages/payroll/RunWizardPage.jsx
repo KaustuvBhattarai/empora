@@ -42,6 +42,7 @@ import {
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { payroll as payApi } from '../../api';
+import { compliance } from '../../api/compliance';
 import { useAuth } from '../../auth/AuthProvider';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
@@ -51,10 +52,12 @@ import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { StatusBadge } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
+import { paidReference } from '../../lib/payrollReports';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { SalarySheet } from './SalarySheet';
 import { RunHolds } from './compliance/RunHolds';
+import { SalaryTransferSheet } from './compliance/SalaryTransferSheet';
 
 // Heads the calculation works out itself and never adds a one-time amount to (server: payroll/services.py
 // IGNORES_INPUTS), and heads with a formula: an input on them would be ignored, so the server refuses it (B20).
@@ -142,10 +145,10 @@ function StepNav({ onBack, children }) {
 }
 
 /** The text an action needs: a reason (required) or a reference (optional). */
-function TextActionModal({ action, onClose, onSubmit }) {
-  const [text, setText] = useState('');
+function TextActionModal({ action, initial = '', onClose, onSubmit }) {
+  const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setText(''), [action]);
+  useEffect(() => setText(initial), [action, initial]);
   if (!action) return null;
   const min = action.min ?? 0;
   return (
@@ -280,6 +283,9 @@ export default function RunWizardPage() {
   const [editNote, setEditNote] = useState('');
   const [removing, setRemoving] = useState(null);
   const comps = useQuery(() => payApi.components(), []);
+  const lockedAt = q.data?.run?.locked_at ?? null;
+  // The bank files saved from the transfer sheet: Mark as paid quotes their names as the reference (PR-4).
+  const bankFiles = useQuery(() => (lockedAt ? compliance.bankFiles(id) : Promise.resolve(null)), [id, lockedAt]);
   const run = q.data?.run;
   const period = q.data?.period;
   useEffect(() => {
@@ -349,6 +355,7 @@ export default function RunWizardPage() {
   const actionModal = (
     <TextActionModal
       action={action ? ACTIONS[action] : null}
+      initial={action === 'disbursed' ? paidReference(bankFiles.data?.files) : ''}
       onClose={() => setAction(null)}
       onSubmit={async (text) => {
         await ACTIONS[action].call(id, text);
@@ -933,6 +940,22 @@ export default function RunWizardPage() {
               </Group>
             </Group>
           </Paper>
+          {locked ? (
+            <Paper withBorder p="md">
+              <Stack>
+                <div>
+                  <Text fw={600} size="sm">
+                    Salary transfer
+                  </Text>
+                  <Text size="sm" c="dimmed">
+                    Bank Pay and Cash Pay of this run. Save the bank file for each bank you pay through; Mark as paid quotes the saved
+                    files.
+                  </Text>
+                </div>
+                <SalaryTransferSheet runId={id} onSaved={() => bankFiles.reload()} />
+              </Stack>
+            </Paper>
+          ) : null}
           {locked ? (
             <Paper withBorder p="md">
               <Group justify="space-between" wrap="wrap" gap="sm">

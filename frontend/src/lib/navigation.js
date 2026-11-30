@@ -843,7 +843,7 @@ export const SECTIONS = [
             path: '/payroll/reports',
             label: 'Payroll reports',
             description: 'Statutory and payroll reports: SSF, TDS, salary sheets and liabilities.',
-            keywords: ['ssf', 'tds', 'salary sheet', 'bank file', 'statutory'],
+            keywords: ['ssf', 'tds', 'salary sheet', 'statutory'],
           },
         ],
       },

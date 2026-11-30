@@ -1,4 +1,4 @@
-import { Alert, Box, Button, Group, Paper, ScrollArea, Select, SimpleGrid, Stack, Table, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { Alert, Box, Button, Group, Paper, Select, SimpleGrid, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -24,20 +24,13 @@ import { EmptyState } from '../../../components/EmptyState';
 import { StatStrip } from '../../../components/Kpi';
 import { PageHeader } from '../../../components/PageHeader';
 import { bsMonthLabel, fmtMoney, safeAdToBs, todayNpt } from '../../../lib/format';
-import {
-  FILTER_DEFAULTS,
-  GROUPS,
-  MONEY_KEYS,
-  pickFy,
-  pickMonth,
-  reportByKey,
-  reportQuery,
-  searchReports,
-} from '../../../lib/payrollReports';
+import { FILTER_DEFAULTS, GROUPS, pickFy, pickMonth, reportByKey, reportQuery, runsOf, searchReports } from '../../../lib/payrollReports';
 import { toast } from '../../../lib/toast';
 import { useQuery } from '../../../lib/useQuery';
 import { useUrlFilters } from '../../../lib/useUrlFilters';
 import { PayrollReportFilters } from './PayrollReportFilters';
+import { ReportTable } from './ReportTable';
+import { SalaryTransferSheet } from './SalaryTransferSheet';
 
 const ICON = { size: 16, stroke: 1.6 };
 const ICONS = {
@@ -50,66 +43,6 @@ const ICONS = {
   'leave-liability': IconBeach,
   certificates: IconFileCertificate,
 };
-
-/** A report table: money columns right-aligned and totalled in a Grand Total row; the first column stays in place
- * while the table scrolls sideways. `dash` shows a zero amount as "–" (Rigo's sheets do). */
-export function ReportTable({ result, empty, dash = false }) {
-  if (!result) return null;
-  if (!result.rows.length) return <EmptyState compact title={empty} />;
-  const cols = result.columns.filter((c) => c.key !== 'employeeId');
-  const money = (k) => MONEY_KEYS.test(k);
-  const sticky = (i) =>
-    i === 0 ? { position: 'sticky', left: 0, zIndex: 1, background: 'var(--mantine-color-body)', whiteSpace: 'nowrap' } : {};
-  const cell = (c, v) => {
-    if (!money(c.key) || v === '' || v === null || v === undefined) return v;
-    if (dash && Number(v) === 0) return '–';
-    return fmtMoney(v, { currency: false });
-  };
-  return (
-    <Paper withBorder style={{ overflow: 'hidden' }}>
-      <ScrollArea type="auto">
-        <Table striped miw={Math.min(1400, cols.length * 130)} stickyHeader>
-          <Table.Thead>
-            <Table.Tr>
-              {cols.map((c, i) => (
-                <Table.Th key={c.key} style={{ textAlign: money(c.key) ? 'right' : 'left', whiteSpace: 'nowrap', ...sticky(i) }}>
-                  {c.header}
-                </Table.Th>
-              ))}
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {result.rows.map((r, n) => (
-              <Table.Tr key={n}>
-                {cols.map((c, i) => (
-                  <Table.Td key={c.key} ta={money(c.key) ? 'right' : 'left'} className={money(c.key) ? 'num' : undefined} style={sticky(i)}>
-                    {cell(c, r[c.key])}
-                  </Table.Td>
-                ))}
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-          <Table.Tfoot>
-            <Table.Tr>
-              {cols.map((c, i) => (
-                <Table.Th key={c.key} ta={money(c.key) ? 'right' : 'left'} className="num" style={sticky(i)}>
-                  {i === 0
-                    ? `Grand Total (${result.rows.length})`
-                    : money(c.key) && c.key !== 'dailyRate' && c.key !== 'percent'
-                      ? fmtMoney(
-                          result.rows.reduce((a, r) => a + Number(r[c.key] || 0), 0),
-                          { currency: false },
-                        )
-                      : ''}
-                </Table.Th>
-              ))}
-            </Table.Tr>
-          </Table.Tfoot>
-        </Table>
-      </ScrollArea>
-    </Paper>
-  );
-}
 
 function Failed({ error }) {
   return (
@@ -348,10 +281,48 @@ function Certificates({ ctx }) {
   );
 }
 
+/** Salary Transfer Sheet: a locked run of the processed month (the regular run first), then its sheet. */
+function TransferReport({ ctx }) {
+  const runs = runsOf(ctx.periods, ctx.month);
+  const [picked, setPicked] = useState(null);
+  const ordered = [...runs.filter((r) => r.type === 'regular'), ...runs.filter((r) => r.type !== 'regular')];
+  const runId = ordered.some((r) => r.id === picked) ? picked : (ordered[0]?.id ?? null);
+  return (
+    <Stack>
+      <PayrollReportFilters {...ctx}>
+        <Select
+          label="Pay run"
+          data={ordered.map((r) => ({ value: r.id, label: RUN_LABEL[r.type] ?? r.type.replace(/_/g, ' ') }))}
+          value={runId}
+          onChange={(v) => v && setPicked(v)}
+          allowDeselect={false}
+          disabled={ordered.length < 2}
+          w={190}
+        />
+      </PayrollReportFilters>
+      {runId ? (
+        <SalaryTransferSheet runId={runId} q={ctx.q} bank={ctx.filters.bank || null} onBank={(v) => ctx.setFilters({ bank: v ?? '' })} />
+      ) : (
+        <EmptyState compact title="No locked pay run yet" />
+      )}
+    </Stack>
+  );
+}
+
+const RUN_LABEL = {
+  regular: 'Regular run',
+  supplementary: 'Supplementary run',
+  arrears: 'Arrears run',
+  off_cycle: 'Off-cycle run',
+  final_settlement: 'Final settlement',
+  bonus: 'Bonus run',
+};
+
 const fileOf = (name, m) => `${name}-${m ? `${m.year}-${String(m.month).padStart(2, '0')}` : 'month'}`;
 
 /** The body of each report. */
 const BODIES = {
+  'salary-transfer': (ctx) => <TransferReport ctx={ctx} />,
   'tax-deposit': (ctx) => (
     <MonthReport
       name="tax-deposit"

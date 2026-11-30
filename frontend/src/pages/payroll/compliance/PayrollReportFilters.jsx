@@ -98,7 +98,7 @@ export function PayrollReportFilters({ uses, filters, setFilters, periods, optio
               w={170}
             />
           ) : null}
-          {opts.banks?.length ? (
+          {opts.banks?.length && !has('run') ? (
             <Select
               label="Bank"
               placeholder="All banks"

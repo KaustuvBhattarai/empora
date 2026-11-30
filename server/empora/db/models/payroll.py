@@ -15,7 +15,9 @@ class BankFile(models.Model):
     bank_code = models.TextField()
     format = models.TextField()
     filename = models.TextField()
-    content = models.TextField()
+    # The file is kept encrypted (content_enc, AAD bank_file:<run id>:<checksum>): it holds full account numbers.
+    content = models.TextField(blank=True, null=True)
+    content_enc = models.BinaryField(blank=True, null=True)
     checksum = models.TextField()
     created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='bank_files_as_created_by', db_column='created_by', blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())

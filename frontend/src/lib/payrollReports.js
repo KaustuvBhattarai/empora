@@ -11,8 +11,17 @@ export const GROUPS = ['Monthly Pay Reports', 'Analytics and Summary', 'Annual P
  *   month     a processed pay month         fy         a fiscal year with locked payslips
  *   placement unit, branch, department, level, status and bank
  *   group     All, Active or Retired        employee   one employee
+ *   run       one locked run of the month (the report picks its own bank, so the bar leaves Bank out)
  */
 export const REPORTS = [
+  {
+    key: 'salary-transfer',
+    group: 'Monthly Pay Reports',
+    title: 'Salary Transfer Sheet',
+    desc: 'Bank Pay and Cash Pay of a locked pay run: the account numbers and amounts to pay through each bank, and the bank files saved from it.',
+    keywords: ['bank file', 'bank sheet', 'bank pay', 'cash pay'],
+    uses: ['month', 'run', 'placement', 'group', 'employee'],
+  },
   {
     key: 'tax-deposit',
     group: 'Monthly Pay Reports',
@@ -151,6 +160,13 @@ export function searchReports(needle) {
   const n = (needle ?? '').trim().toLowerCase();
   if (!n) return REPORTS;
   return REPORTS.filter((r) => `${r.title} ${r.desc} ${r.group} ${r.keywords.join(' ')}`.toLowerCase().includes(n));
+}
+
+/** The Mark as paid reference: the names of the bank files saved for a run, once each (the reference holds 200
+ * characters). */
+export function paidReference(files) {
+  const names = [...new Set((files ?? []).map((f) => f.filename))];
+  return names.join(', ').slice(0, 200);
 }
 
 /** Money columns of a report table (right-aligned, totalled). */

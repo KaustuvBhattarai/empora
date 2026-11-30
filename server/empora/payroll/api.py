@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import backdated, compliance, report_scope, services, tax_savings
+from . import backdated, compliance, report_scope, services, tax_savings, transfer
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -682,3 +682,40 @@ def report_filter_options(request):
 def report_backdated_changes(request):
     return report_response(backdated.backdated_changes(request.user, _query(request)))
 
+
+# ---------------------------------------------------------------- salary transfer sheet and bank files (PR-4)
+
+@extend_schema(parameters=[s.TransferQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def run_transfer(request, id):
+    r = transfer.transfer_sheet(request.user, id, _query(request))
+    if r['format'] == 'csv':
+        return csv_download(r['filename'], r['csv'])
+    return report_response(r)
+
+
+@extend_schema(methods=['GET'], responses=dict)
+@extend_schema(methods=['POST'], request=s.BankFileIn, responses={201: dict})
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_bank_files(request, id):
+    """The bank files stored for a run; POST makes (or finds) the file of one bank and stores it."""
+    if request.method == 'POST':
+        out, created = transfer.create_bank_file(request.user, id, _body(request))
+        return Response(out, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+    return Response(transfer.list_bank_files(request.user, id))
+
+
+@extend_schema(responses={200: str})
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def bank_file(request, id):
+    """A stored bank file, downloaded again exactly as it was made."""
+    name, text = transfer.bank_file_download(request.user, id)
+    return csv_download(name, text)

@@ -6,6 +6,7 @@ import {
   activeFilterCount,
   fyOptions,
   monthOptions,
+  paidReference,
   parseMonth,
   pickFy,
   pickMonth,
@@ -104,5 +105,27 @@ describe('shared filters', () => {
   it('count the filters that narrow a report', () => {
     expect(activeFilterCount(filters, ['placement', 'group'])).toBe(3);
     expect(activeFilterCount(FILTER_DEFAULTS, ['placement', 'group', 'employee'])).toBe(0);
+  });
+});
+
+describe('mark as paid', () => {
+  it('quotes the saved bank files once each', () => {
+    const f = (filename) => ({ filename });
+    expect(paidReference([f('salary-transfer-2083-05-regular-bank-nmb.csv'), f('salary-transfer-2083-05-regular-bank-nic.csv')])).toBe(
+      'salary-transfer-2083-05-regular-bank-nmb.csv, salary-transfer-2083-05-regular-bank-nic.csv',
+    );
+    expect(paidReference([f('a.csv'), f('a.csv')])).toBe('a.csv');
+    expect(paidReference(null)).toBe('');
+    expect(paidReference(Array.from({ length: 10 }, (_, i) => f(`salary-transfer-2083-05-regular-bank-b${i}.csv`))).length).toBe(200);
+  });
+});
+
+describe('salary transfer sheet', () => {
+  it('is a monthly report that picks a run and its own bank', () => {
+    const r = REPORTS.find((x) => x.key === 'salary-transfer');
+    expect(r.title).toBe('Salary Transfer Sheet');
+    expect(r.group).toBe('Monthly Pay Reports');
+    expect(r.uses).toContain('run');
+    expect(searchReports('bank file').map((x) => x.key)).toEqual(['salary-transfer']);
   });
 });

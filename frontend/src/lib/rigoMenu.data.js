@@ -1709,10 +1709,13 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Salary Transfer Sheet",
-                "plan": "PR-4",
+                "to": "/payroll/reports#salary-transfer",
                 "desc": "Bank and cash payment lists for the month's salaries.",
                 "keywords": [
-                  "bank sheet"
+                  "bank sheet",
+                  "bank file",
+                  "bank pay",
+                  "cash pay"
                 ]
               },
               {

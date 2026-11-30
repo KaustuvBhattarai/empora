@@ -33,4 +33,10 @@ export const compliance = {
   reportCsv: (name, params, filename) => download(`/payroll/reports/${name}${qs({ ...params, format: 'csv' })}`, filename),
   variance: (params) => get('/payroll/reports/pay-variance', params),
   leaveLiability: (params) => get('/payroll/reports/leave-liability', params),
+  // Salary Transfer Sheet of a locked run (PR-4): Bank Pay of one bank, Cash Pay, held pay; stored bank files.
+  transfer: (runId, params) => get(`/payroll/runs/${runId}/transfer`, params),
+  transferCsv: (runId, params, filename) => download(`/payroll/runs/${runId}/transfer${qs({ ...params, format: 'csv' })}`, filename),
+  bankFiles: (runId) => get(`/payroll/runs/${runId}/bank-files`),
+  makeBankFile: (runId, bank) => post(`/payroll/runs/${runId}/bank-files`, { bank }),
+  bankFile: (id, filename) => download(`/payroll/bank-files/${id}`, filename),
 };
