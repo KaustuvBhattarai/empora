@@ -1851,8 +1851,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Employee Pay Report",
-                "to": "/payroll/assignments",
-                "desc": "Each employee's salary structure and amounts.",
+                "to": "/reports/builder?start=pay-master",
+                "desc": "Each employee's identifiers, placement and pay head amounts, with columns to show, hide and save.",
                 "keywords": [
                   "pay master"
                 ]

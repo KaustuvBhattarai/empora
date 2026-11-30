@@ -318,7 +318,7 @@ ATTENDANCE_REPORTS = ('daily', 'register', 'ot', 'late-early', 'leave-balances',
 
 def builder_datasets(user: AuthUser) -> dict:
     _require(user, 'hr')
-    return adhoc_datasets(lambda module: has_module(user, module))
+    return adhoc_datasets(lambda module: has_module(user, module), company_id_of(user), npt_today())
 
 
 def run_adhoc(user: AuthUser, definition, *, csv: bool = False, name: str = 'report'):
