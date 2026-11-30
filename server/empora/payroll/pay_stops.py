@@ -16,6 +16,7 @@ Standing stop pay (docs/rigo-parity/07-payroll-processing.md PP-5), as Rigo's St
 from __future__ import annotations
 
 from datetime import date, timedelta
+from decimal import Decimal
 
 from django.db import transaction
 from django.db.models import Q
@@ -24,6 +25,7 @@ from rest_framework import serializers
 
 from empora.core.audit import audit
 from empora.core.auth import AuthUser, assert_not_self, company_id_of
+from empora.core.bsdate import bs_month_name
 from empora.core.clock import npt_today
 from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, NotFoundError
 from empora.core.validation import IsoDateField, parse_uuid, plain, validate
@@ -105,6 +107,73 @@ def deducted_days(company_id: str, employee_id: str, start, end) -> int:
         a, b = max(f, lo), min(t or hi, hi)
         n += max(0, (b - a).days + 1)
     return n
+
+
+def back_pay(company_id: str, emp: dict, run: dict, period: dict) -> dict | None:
+    """
+    Stopped pay paid back on resume, when the company pays it (payroll policy stoppedPay = paid_on_resume; the default,
+    as Rigo's Stop Payment, is that stopped days are not paid back). For each resumed stop not yet paid back by another
+    regular run, every earlier period with a locked regular run pays the stopped days at the salary in force then
+    (its base amounts, day-weighted over the period's days), as ARREARS inputs. Returns the inputs, the basic pay inside
+    them (statutory shares are due on it), the explanation and the stops paid; None when there is nothing to pay back.
+    """
+    from . import runs as runs_mod  # runs imports this module
+
+    rows = list(_stops(company_id).filter(employee_id=emp['id'], status=PayStop.Status.RESUMED, from_date__lt=_d(period['start_ad']))
+                .filter(Q(paid_back_run__isnull=True) | Q(paid_back_run_id=run['id'])
+                        | Q(paid_back_run__status=PayrollRun.Status.CANCELLED))
+                .values('id', 'from_date', 'to_date'))
+    if not rows:
+        return None
+    periods = list(PayrollRun.objects.for_company(company_id)
+                   .filter(run_type=PayrollRun.RunType.REGULAR, locked_at__isnull=False, period__end_ad__lt=_d(period['start_ad']))
+                   .values('period__bs_year', 'period__bs_month', 'period__start_ad', 'period__end_ad', 'period__days').distinct())
+    earning = {}
+    inputs, explain, paid = [], [], []
+    basic = Decimal(0)
+    for st in rows:
+        last = min(st['to_date'] or _d(period['start_ad']), _d(period['start_ad']) - timedelta(days=1))
+        found = False
+        for p in sorted(periods, key=lambda x: x['period__start_ad']):
+            lo, hi = max(st['from_date'], p['period__start_ad']), min(last, p['period__end_ad'])
+            if lo > hi:
+                continue
+            pick, segs = runs_mod.assignment_segments(emp['id'], lo.isoformat(), hi.isoformat(), emp.get('join_date'),
+                                                      emp.get('exit_date'))
+            if not pick:
+                continue
+            amount, part = Decimal(0), Decimal(0)
+            for sg in segs:
+                ver = sg.get('structure_version_id') or pick['structure_version_id']
+                if ver not in earning:
+                    earning[ver] = {c['code'] for c in runs_mod.components_for(company_id, ver) if c['type'] == 'earning'}
+                share = Decimal(sg['days']) / Decimal(p['period__days'])
+                for code, v in (sg.get('base_amounts') or {}).items():
+                    if code in earning[ver] and v is not None:
+                        amount += Decimal(str(v)) * share
+                        if code == 'BASIC':
+                            part += Decimal(str(v)) * share
+            amount = amount.quantize(Decimal('0.01'))
+            if amount <= 0:
+                continue
+            found = True
+            days = (hi - lo).days + 1
+            label = f"{bs_month_name(p['period__bs_year'], p['period__bs_month'])} {p['period__bs_year']}"
+            inputs.append({'code': 'ARREARS', 'amount': f'{amount:.2f}', 'note': f'stopped pay paid back for {label} ({days} days)'})
+            explain.append(f'{label}: {days} stopped days paid back, {amount:.2f}')
+            basic += part
+        if found:
+            paid.append(str(st['id']))
+    if not inputs:
+        return None
+    return {'inputs': inputs, 'basic': basic.quantize(Decimal('0.01')), 'explain': explain, 'stopIds': paid}
+
+
+def mark_paid_back(company_id: str, run_id: str, stop_ids: list[str]) -> None:
+    """The stops this regular run pays back (a recalculation first forgets the run's earlier choice)."""
+    _stops(company_id).filter(paid_back_run_id=run_id).update(paid_back_run=None)
+    if stop_ids:
+        _stops(company_id).filter(pk__in=stop_ids).update(paid_back_run_id=run_id)
 
 
 def stopped_in(company_id: str, start: str, end: str) -> list[str]:

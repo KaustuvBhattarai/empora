@@ -735,6 +735,8 @@ class PayStop(models.Model):
     cancel_reason = models.TextField(blank=True, null=True)
     cancelled_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='cancelled_by', blank=True, null=True)
     cancelled_at = models.DateTimeField(blank=True, null=True)
+    # The regular run that paid the stopped days back (payroll policy stoppedPay = paid_on_resume).
+    paid_back_run = models.ForeignKey('PayrollRun', models.DO_NOTHING, related_name='+', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

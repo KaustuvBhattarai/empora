@@ -79,6 +79,8 @@ class PayrollPolicyIn(serializers.Serializer):
     # Defaults for the company to confirm.
     dailyWageDays = serializers.ChoiceField(('paid_days', 'worked_days'), default='paid_days')
     dailyWageHours = _int(min_value=1, max_value=24, default=8)
+    # Stopped pay (PP-5): whether the days a stop held back are paid when pay resumes (Rigo: not paid back).
+    stoppedPay = serializers.ChoiceField(('not_paid', 'paid_on_resume'), default='not_paid')
 
 
 class PayslipPolicyIn(serializers.Serializer):

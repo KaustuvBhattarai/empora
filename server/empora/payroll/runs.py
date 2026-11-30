@@ -121,6 +121,8 @@ def payroll_policy(company_id: str) -> dict:
         # without them) and the hours of a wage day (an hourly rate's day, a daily rate's hour).
         'dailyWageDays': 'worked_days' if v.get('dailyWageDays') == 'worked_days' else 'paid_days',
         'dailyWageHours': num('dailyWageHours', 8) if 0 < num('dailyWageHours', 8) <= 24 else 8,
+        # Stopped pay (PP-5): not paid back when pay resumes (Rigo's Stop Payment), unless the company pays it back.
+        'stoppedPay': 'paid_on_resume' if v.get('stoppedPay') == 'paid_on_resume' else 'not_paid',
     }
 
 
@@ -858,6 +860,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
 
     results: list[dict] = []
     errors: list[dict] = []
+    paid_back: list[str] = []
     cache: dict[str, list[dict]] = {}
     is_final = run['run_type'] == RunType.FINAL_SETTLEMENT
     # Heads given to one person alone for the month (PS-8).
@@ -1066,6 +1069,14 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 # contributions already deposited (that is settled with the fund).
                 if arrears['basic'] > 0:
                     extras['arrearsBasic'] = to_fixed(arrears['basic'], 2)
+            back = None
+            if run['run_type'] == RunType.REGULAR and carries_salary and policy['stoppedPay'] == 'paid_on_resume':
+                back = pay_stops.back_pay(company_id, emp, run, pp)
+                if back:
+                    input_['inputs'] = [*input_['inputs'], *back['inputs']]
+                    if back['basic'] > 0:
+                        extras['arrearsBasic'] = to_fixed(D(extras.get('arrearsBasic') or 0) + back['basic'], 2)
+                    paid_back.extend(back['stopIds'])
             if run['run_type'] == RunType.BONUS:
                 bonus = (run['params'].get('bonusByEmployee') or {}).get(emp['id'])
                 if not bonus or not D(bonus) > 0:
@@ -1088,6 +1099,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if arrears:
                 for i, d_ in enumerate(arrears['detail']):
                     result['explain'].insert(i, {'code': 'ARREARS', 'text': d_['text']})
+            if back:
+                result['explain'][:0] = [{'code': 'ARREARS', 'text': t} for t in back['explain']]
             if unscheduled:
                 how = {'unpaid': 'are not paid (company setting, Settings > Payroll)',
                        'paid': 'are paid as worked (company setting, Settings > Payroll)'}.get(
@@ -1168,6 +1181,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             results.append({'emp': emp, 'result': result, 'payslip_id': str(ps.pk)})
         if errors:
             raise calc_errors.CalculationErrors(errors)
+        if run['run_type'] == RunType.REGULAR:
+            pay_stops.mark_paid_back(company_id, run['id'], paid_back)
 
         def total(k: str) -> str:
             t = D(0)

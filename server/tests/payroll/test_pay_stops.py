@@ -16,7 +16,7 @@ from django.test import Client
 from empora.payroll import pay_stops
 from tests.web.factories import set_safeguards
 
-from .helpers import attendance_for, get, line, master_data, one, post
+from .helpers import attendance_for, get, line, master_data, one, post, set_policy
 
 P6 = (2083, 6, '2026-09-17', '2026-10-17')   # Ashwin 2083, 31 days
 P7 = (2083, 7, '2026-10-18', '2026-11-16')   # Kartik 2083, 30 days
@@ -137,3 +137,23 @@ def test_with_four_eyes_a_stop_waits_for_another_hr_user(w):
                    VALUES (%s, %s, 'promotion', %s, 'applied') RETURNING id::text""", [w['demo']['company_id'], w['ram'], P6[2]])['id']
     assert post(w['hr'], '/pay-stops', {'employeeId': w['ram'], 'category': 'suspension', 'reason': 'x', 'from': P6[2],
                                         'careerEventId': other}).status == 400
+
+
+def test_stopped_pay_is_paid_back_on_resume_only_when_the_company_says_so(w):
+    s = stop(w, P6[2]).body['id']
+    run(w, P6, lock=True)
+    assert post(w['hr'], f'/pay-stops/{s}/resume', {'from': P7[2]}).status == 200
+    # The default (Rigo's Stop Payment): the stopped month is not paid back.
+    rid = run(w, P7)
+    assert line(slip(w, rid, w['sita'])['lines'], 'ARREARS') is None
+    # Paid back on resume: Ashwin's 31 stopped days at the salary then, once, with SSF on the basic inside it.
+    set_policy(w['demo']['company_id'], stoppedPay='paid_on_resume')
+    assert post(w['hr'], f'/runs/{rid}/compute').status == 200
+    assert post(w['hr'], f'/runs/{rid}/compute').status == 200
+    assert line(slip(w, rid, w['sita'])['lines'], 'ARREARS') == '60000.00'
+    snap = one('SELECT inputs_snapshot FROM payslip WHERE run_id = %s AND employee_id = %s', [rid, w['sita']])['inputs_snapshot']
+    assert snap['input']['extras']['arrearsBasic'] == '40000.00'
+    assert one('SELECT paid_back_run_id::text AS r FROM pay_stop WHERE id = %s', [s])['r'] == rid
+    emp = {'id': w['sita'], 'join_date': None, 'exit_date': None}
+    later = {'id': '00000000-0000-7000-8000-00000000beef'}
+    assert pay_stops.back_pay(w['demo']['company_id'], emp, later, {'start_ad': '2026-11-17'}) is None
