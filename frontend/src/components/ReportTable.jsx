@@ -35,6 +35,8 @@ function DualDateCell({ iso }) {
   );
 }
 
+const CHECK_GAPS = new Set(['Missing', 'Expired']);
+
 /** The record a report row is about (rows of people carry a hidden employee_id), or null. */
 export const employeeHref = (r) => (r?.employee_id ? `/employees/${r.employee_id}` : null);
 
@@ -42,6 +44,9 @@ export const employeeHref = (r) => (r?.employee_id ? `/employees/${r.employee_id
 export function reportCell(type, v) {
   if (v === null || v === undefined || v === '') return '—';
   if (type === 'status') return <StatusBadge status={String(v)} />;
+  // A checklist cell (record and document checklists): what is missing or expired is a warning dot and the word;
+  // what is there is plain text.
+  if (type === 'check') return CHECK_GAPS.has(v) ? <StatusBadge label={String(v)} tone="warning" /> : String(v);
   if (type === 'list') return listText(v);
   if (type === 'code') return humanize(v);
   if (type === 'date') return <DualDateCell iso={String(v)} />;
@@ -83,21 +88,25 @@ export function columnType(c) {
  * A `{ columns, rows }` report rendered on screen: every column sorts with a click on its header, and a long report
  * shows 50 rows a page (UX-008: a register of 6,000 people was one 6,000-row table). The CSV comes from the server.
  */
-export function ReportTable({ columns, rows, loading, emptyTitle, maxHeight = 520, caption }) {
+export function ReportTable({ columns, rows, loading, emptyTitle, maxHeight = 520, caption, selection, rowAction }) {
   const numbered = useMemo(() => rows.map((r, i) => ({ ...r, __i: i })), [rows]);
   // Rows about people open the person's record (a link: Tab and Enter work, and it opens in a new tab).
   const linked = rows.length > 0 && rows.every((r) => r.employee_id);
+  const cols = columns.map((c) => ({
+    key: c.key,
+    header: c.header,
+    align: c.type === 'number' ? 'right' : 'left',
+    render: (r) => reportCell(columnType(c), r[c.key]),
+    sortValue: (r) => sortValueOf(columnType(c), r[c.key]),
+  }));
   return (
     <DataTable
-      columns={columns.map((c) => ({
-        key: c.key,
-        header: c.header,
-        align: c.type === 'number' ? 'right' : 'left',
-        render: (r) => reportCell(columnType(c), r[c.key]),
-        sortValue: (r) => sortValueOf(columnType(c), r[c.key]),
-      }))}
+      // `rowAction(row)`: a button at the end of each row (Remind); `selection`: rows picked by employee for a bulk
+      // action ({ selected, onSelect, bulkBar }).
+      columns={rowAction ? [...cols, { key: '__action', header: '', align: 'right', render: rowAction }] : cols}
       rows={numbered}
-      rowKey={(r) => String(r.__i)}
+      rowKey={selection ? (r) => r.employee_id ?? String(r.__i) : (r) => String(r.__i)}
+      {...(selection ? { selectable: true, selected: selection.selected, onSelect: selection.onSelect, bulkBar: selection.bulkBar } : {})}
       rowHref={linked ? employeeHref : undefined}
       rowLabel={linked ? (r) => `Open the record of ${r.name ?? r.employee ?? r.emp_code ?? 'this employee'}` : undefined}
       pageSize={50}

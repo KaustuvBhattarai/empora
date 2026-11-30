@@ -13,7 +13,7 @@ from empora.core.validation import validate
 
 from . import service
 from .csv import attendance_csv, send_table
-from .people import REPEATABLE, people_filter_options, people_report
+from .people import REPEATABLE, people_filter_options, people_report, remind
 
 FORMAT = OpenApiParameter('format', str, enum=['json', 'csv'], required=False)
 
@@ -53,6 +53,13 @@ class PeopleReportView(_Api):
     def get(self, request, name):
         q = {**request.query_params.dict(), **{k: request.query_params.getlist(k) for k in REPEATABLE if k in request.query_params}}
         return _table(send_table(q.get('format'), people_report(request.user, name, q)))
+
+
+class PeopleRemindView(_Api):
+    @extend_schema(operation_id='reports_people_remind', request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+                   summary='Remind people of what is missing from their record or documents (HR; in the app, once in 20 hours)')
+    def post(self, request):
+        return Response(remind(request.user, request.data))
 
 
 class DatasetsView(_Api):

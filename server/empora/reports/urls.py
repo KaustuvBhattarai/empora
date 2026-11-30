@@ -6,6 +6,7 @@ from . import api
 
 urlpatterns = [
     path('api/v1/reports/people-options', api.PeopleOptionsView.as_view(), name='api_people_options'),
+    path('api/v1/reports/people/remind', api.PeopleRemindView.as_view(), name='api_people_remind'),
     path('api/v1/reports/people/<str:name>', api.PeopleReportView.as_view(), name='api_people'),
     path('api/v1/reports/adhoc/datasets', api.DatasetsView.as_view(), name='api_adhoc_datasets'),
     path('api/v1/reports/adhoc/options', api.OptionsView.as_view(), name='api_adhoc_options'),

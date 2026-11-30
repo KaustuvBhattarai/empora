@@ -5,18 +5,19 @@ Table; `?format=csv` gives Bikram Sambat dates and neutralised formula cells (se
 """
 from __future__ import annotations
 
-import math
 from datetime import date, timedelta
 
 from django.db.models import BooleanField, Case, Count, DurationField, Exists, ExpressionWrapper, F, Func, IntegerField
+from django.db import transaction
 from django.db.models import OuterRef, Q, Subquery, TextField, Value, When
 from django.db.models.fields.json import KT
-from django.db.models.functions import Cast, Coalesce, Replace
+from django.db.models.functions import Cast, Coalesce, Now, Replace
 from django.db.models.lookups import LessThan
 from rest_framework import serializers
 
 from engines.bs_calendar import BS_MONTH_NAMES_EN, BsDate, ad_to_bs, bs_to_ad, days_in_bs_month
 
+from empora.core.audit import audit
 from empora.core.auth import AuthUser, company_id_of, has_role
 from empora.core.bsdate import bs_month_day
 from empora.core.clock import npt_today
@@ -24,14 +25,17 @@ from empora.core.collation import collate_key
 from empora.core.errors import BadRequestError, ForbiddenError, NotFoundError
 from empora.core.validation import IsoDateField, plain, validate
 from empora.db.models import (
-    Employee, EmployeeAssignment, EmployeeDocument, EmployeeEducation, EmployeeEmergencyContact, EmployeeExit,
-    EmployeeFamily, OrgUnit, WorkerCategory,
+    DocumentCategory, Employee, EmployeeAssignment, EmployeeDocument, EmployeeEducation, EmployeeEmergencyContact,
+    EmployeeExit, EmployeeFamily, NotificationOutbox, OrgUnit, WorkerCategory,
 )
+from empora.notifications.service import notify, user_id_for_employee
+from empora.people import completeness as record_checks
 
 from .csv import Table, to_fixed, cols
 
 PEOPLE_REPORTS = ('headcount-on-date', 'statistics', 'joiners-leavers', 'birthdays-anniversaries', 'nominees',
-                  'emergency-contacts', 'addresses', 'education', 'licence-register', 'record-completeness')
+                  'emergency-contacts', 'addresses', 'education', 'licence-register', 'record-completeness',
+                  'document-checklist')
 # Reports a manager may run for their own team; the rest hold personal data and are HR only.
 MANAGER_REPORTS = frozenset({'headcount-on-date', 'joiners-leavers'})
 
@@ -188,12 +192,6 @@ DIMENSIONS = ('Age', 'Length of service', 'Gender', 'Marital status', 'Province 
               'District (permanent address)')
 _GENDER_SORT = {'female': 1, 'male': 2, 'other': 3}
 _MARITAL = {'single': ('Single', 1), 'couple': ('Married', 2)}
-
-
-def _jsonb_key(k: str):
-    """The order jsonb keeps object keys in (shorter first, then by bytes), which the completeness list follows."""
-    b = k.encode()
-    return (len(b), b)
 
 
 def people_report(user: AuthUser, name: str, query: dict) -> Table:
@@ -405,39 +403,32 @@ def people_report(user: AuthUser, name: str, query: dict) -> Table:
                           ('document', 'Document'), ('on_file', 'Number'), ('detail', 'Detail'), ('expiry', 'Expires', 'date'),
                           ('state', 'State')), out, 'licence-register')
 
-    # record-completeness
-    has = lambda model: Exists(model.objects.filter(employee=OuterRef('pk')))  # noqa: E731
-    is_set = lambda col: ExpressionWrapper(Q(**{f'{col}__isnull': False}), output_field=BooleanField())  # noqa: E731
-    people = (base().annotate(c_citizenship=is_set('citizenship_no_enc'), c_pan=is_set('pan_enc'),
-                              c_bank=is_set('bank_account_enc'), district=KT('permanent_address__district'),
-                              c_contact=has(EmployeeEmergencyContact), c_family=has(EmployeeFamily),
-                              c_education=has(EmployeeEducation))
-              .order_by('emp_code')
-              .values('id', 'emp_code', 'name_en', 'p_department', 'dob', 'gender', 'marital_status', 'phone',
-                      'personal_phone',
-                      'personal_email', 'district', 'c_citizenship', 'c_pan', 'c_bank', 'regime', 'ssf_id', 'designation',
-                      'p_unit_id', 'p_manager_id', 'c_contact', 'c_family', 'c_education', 'avatar_file_id'))
+    if name == 'document-checklist':
+        return _document_checklist(base(), cid, today, query)
+
+    # record-completeness: RigoHR's Personal Records, a column per check (empora.people.completeness, which Know Your
+    # Employee uses too), with "missing <check>" and "joined in the last N days".
+    q = validate(_query('RecordQuery', {
+        'missing': serializers.ChoiceField(tuple(record_checks.BY_KEY), required=False),
+        'joinedWithinDays': serializers.IntegerField(min_value=1, max_value=3650, required=False)}),
+        _pick(query, 'missing', 'joinedWithinDays'))
+    people = record_checks.annotate(base(), cid, today)
+    if q.get('missing'):
+        people = record_checks.missing_filter(people, [q['missing']])
+    if q.get('joinedWithinDays'):
+        people = people.filter(join_date__gt=today - timedelta(days=q['joinedWithinDays']), join_date__lte=today)
     out = []
-    for x in people:
-        checks = {
-            'Date of birth': x['dob'] is not None, 'Gender': x['gender'] is not None,
-            'Marital status': x['marital_status'] is not None,
-            'Phone': (x['phone'] if x['phone'] is not None else x['personal_phone']) is not None,
-            'Personal email': x['personal_email'] is not None, 'Permanent address': bool(x['district']),
-            'Citizenship': x['c_citizenship'], 'PAN': x['c_pan'], 'Bank account': x['c_bank'],
-            'SSF ID': x['regime'] != Employee.Regime.SSF or bool(x['ssf_id']), 'Designation': bool(x['designation']),
-            'Department': x['p_unit_id'] is not None, 'Manager': x['p_manager_id'] is not None,
-            'Emergency contact': x['c_contact'], 'Family': x['c_family'], 'Education': x['c_education'],
-            'Photo': x['avatar_file_id'] is not None,
-        }
-        keys = sorted(checks, key=_jsonb_key)
-        done = sum(1 for v in checks.values() if v)
+    for x in people.order_by('emp_code').values('id', 'emp_code', 'name_en', 'p_department', *record_checks.values()):
+        f = record_checks.flags(x)
         out.append({'employee_id': str(x['id']), 'emp_code': x['emp_code'], 'employee': x['name_en'],
-                    'department': x['p_department'], 'complete': math.floor(done / len(checks) * 100 + 0.5),
-                    'missing': ', '.join(k for k in keys if not checks[k])})
+                    'department': x['p_department'], **{f'c_{k}': 'Yes' if v else MISSING for k, v in f.items()},
+                    'complete': record_checks.percent(f), 'missing': ', '.join(c.label for c in record_checks.missing(f))})
     out.sort(key=lambda r: (r['complete'], str(r['emp_code'])))
     return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'),
-                      ('complete', 'Complete (%)', 'number'), ('missing', 'Missing')), out, 'record-completeness')
+                      *[(f'c_{c.key}', c.label, 'check') for c in record_checks.CHECKS],
+                      ('complete', 'Complete (%)', 'number'), ('missing', 'Missing')), out, 'record-completeness',
+                 extra={'checks': [{'key': f'c_{c.key}', 'id': c.key, 'label': c.label, 'counted': c.counted}
+                                   for c in record_checks.CHECKS]})
 
 
 # ---------------------------------------------------------------- birthdays and work anniversaries (RP-7)
@@ -543,3 +534,129 @@ def _birthdays_anniversaries(user: AuthUser, f: dict, query: dict, today: date) 
                       ('event_date', 'Event Date'), ('days_away', 'When'), ('milestone', 'Milestone'),
                       ('date', 'Date', 'date'), ('years', 'Years', 'number')),
                  found, f"birthdays-anniversaries-{q.get('period') or q['from']}")
+
+
+# ---------------------------------------------------------------- document checklist and reminders (RP-11)
+
+MISSING = 'Missing'
+VERIFIED, WAITING, EXPIRED = 'Verified', 'Waiting for HR', 'Expired'
+#: When a person has several current documents in a category, the best state wins.
+_RANK = {VERIFIED: 0, WAITING: 1, EXPIRED: 2, MISSING: 3}
+
+
+def _categories(company_id: str, category_id=None) -> list[dict]:
+    """The active categories, required ones first (one only, with category_id)."""
+    cats = list(DocumentCategory.objects.for_company(company_id).filter(active=True)
+                .order_by('-required', 'sort_order', 'name').values('id', 'name', 'required'))
+    if category_id:
+        cats = [c for c in cats if str(c['id']) == str(category_id)]
+        if not cats:
+            raise NotFoundError('document category not found')
+    return cats
+
+
+def _document_states(company_id: str, people, cats: list[dict], today: date) -> dict[tuple[str, str], str]:
+    """(employee, category) -> Verified, Waiting for HR or Expired, from the current documents (a rejected one counts
+    as missing: it has to be uploaded again)."""
+    out: dict[tuple[str, str], str] = {}
+    docs = (EmployeeDocument.objects.for_company(company_id)
+            .filter(employee__in=people, category_id__in=[c['id'] for c in cats], is_current=True, deleted_at__isnull=True)
+            .exclude(status=EmployeeDocument.Status.REJECTED)
+            .values('employee_id', 'category_id', 'status', 'expiry_date'))
+    for d in docs:
+        state = (EXPIRED if d['expiry_date'] and d['expiry_date'] < today
+                 else VERIFIED if d['status'] == EmployeeDocument.Status.VERIFIED else WAITING)
+        k = (str(d['employee_id']), str(d['category_id']))
+        if _RANK[state] < _RANK[out.get(k, MISSING)]:
+            out[k] = state
+    return out
+
+
+def _document_checklist(people, company_id: str, today: date, query: dict) -> Table:
+    """RigoHR's Employee Additional Documents: a row per person, a column per active category (required ones first):
+    Verified, Waiting for HR, Expired or Missing. "Missing" keeps the people with a required category (the chosen one,
+    or any when none is required) missing or expired."""
+    q = validate(_query('DocumentChecklistQuery', {'categoryId': serializers.UUIDField(required=False),
+                                                   'missing': serializers.BooleanField(required=False, default=False)}),
+                 _pick(query, 'categoryId', 'missing'))
+    cats = _categories(company_id, q.get('categoryId'))
+    states = _document_states(company_id, people.values('pk'), cats, today)
+    watch = [c for c in cats if c['required']] or cats
+    out = []
+    for x in people.order_by('emp_code').values('id', 'emp_code', 'name_en', 'p_department'):
+        eid = str(x['id'])
+        row = {f'd{i}': states.get((eid, str(c['id'])), MISSING) for i, c in enumerate(cats)}
+        gaps = [c['name'] for i, c in enumerate(cats) if c in watch and row[f'd{i}'] in (MISSING, EXPIRED)]
+        if q.get('missing') and not gaps:
+            continue
+        out.append({'employee_id': eid, 'emp_code': x['emp_code'], 'employee': x['name_en'], 'department': x['p_department'],
+                    **row, 'missing': ', '.join(gaps)})
+    return Table(cols(('emp_code', 'Emp code'), ('employee', 'Employee'), ('department', 'Department'),
+                      *[(f'd{i}', f"{c['name']} (required)" if c['required'] else c['name'], 'check') for i, c in enumerate(cats)],
+                      ('missing', 'Missing')), out, 'document-checklist',
+                 extra={'checks': [{'key': f'd{i}', 'id': str(c['id']), 'label': c['name'], 'counted': c['required']}
+                                   for i, c in enumerate(cats)]})
+
+
+REMIND_TEMPLATES = {'records': 'reports.records.reminder', 'documents': 'reports.documents.reminder'}
+REMIND_EVERY = timedelta(hours=20)
+
+
+class RemindIn(serializers.Serializer):
+    employeeIds = serializers.ListField(child=serializers.UUIDField(), min_length=1, max_length=500)
+    kind = serializers.ChoiceField(tuple(REMIND_TEMPLATES))
+    # Which checks (record keys) or categories (ids) to ask about; by default the counted checks or the required
+    # categories.
+    items = serializers.ListField(child=serializers.CharField(max_length=80), max_length=60, required=False)
+
+
+def remind(user: AuthUser, body: dict) -> dict:
+    """POST /reports/people/remind (HR): tell each chosen person what is missing from their record or documents, in the
+    app only (never by mail), at most once per person in 20 hours, with an audit row each."""
+    if not has_role(user, 'hr'):
+        raise ForbiddenError('this report is for HR only')
+    b = plain(validate(RemindIn, body))
+    cid = company_id_of(user)
+    today = npt_today()
+    ids = list(dict.fromkeys(str(x) for x in b['employeeIds']))
+    items = b.get('items') or []
+    people = Employee.objects.for_company(cid).filter(pk__in=ids)
+    gaps: dict[str, list[str]] = {}
+    if b['kind'] == 'records':
+        unknown = [k for k in items if k not in record_checks.BY_KEY]
+        if unknown:
+            raise BadRequestError(f'unknown record check {unknown[0]}')
+        wanted = [record_checks.BY_KEY[k] for k in items] if items else list(record_checks.COUNTED)
+        for x in record_checks.annotate(people, cid, today).values('id', *record_checks.values()):
+            f = record_checks.flags(x)
+            gaps[str(x['id'])] = [c.label for c in wanted if not f[c.key]]
+    else:
+        cats = [c for c in _categories(cid) if (str(c['id']) in items if items else c['required'])]
+        states = _document_states(cid, people.values('pk'), cats, today)
+        for eid in people.values_list('pk', flat=True):
+            gaps[str(eid)] = [c['name'] for c in cats if states.get((str(eid), str(c['id'])), MISSING) in (MISSING, EXPIRED)]
+    counts = {'reminded': 0, 'recent': 0, 'complete': 0, 'noAccount': 0}
+    with transaction.atomic():
+        list(people.select_for_update().values_list('pk', flat=True))   # one reminder run per person at a time
+        recent = set(str(e) for e in NotificationOutbox.objects.for_company(cid)
+                     .filter(employee_id__in=ids, template__in=REMIND_TEMPLATES.values(),
+                             created_at__gte=Now() - REMIND_EVERY).values_list('employee_id', flat=True))
+        for eid in ids:
+            missing = gaps.get(eid)
+            uid = user_id_for_employee(eid) if missing else None
+            if eid in recent:
+                counts['recent'] += 1
+            elif not missing:
+                counts['complete'] += 1
+            elif not uid:
+                counts['noAccount'] += 1
+            else:
+                what = 'record' if b['kind'] == 'records' else 'documents'
+                notify(company_id=cid, user_id=uid, employee_id=eid, template=REMIND_TEMPLATES[b['kind']],
+                       title=f'Please complete your {what}', body=f"HR asks you to add: {', '.join(missing)}. Open My profile to add them.",
+                       payload={'link': '/me/profile/documents' if b['kind'] == 'documents' else '/me/profile', 'missing': missing})
+                audit('remind', 'employee_record' if b['kind'] == 'records' else 'employee_document', actor_id=user.id,
+                      row_id=eid, after={'kind': b['kind'], 'missing': missing})
+                counts['reminded'] += 1
+    return {**counts, 'skipped': len(ids) - counts['reminded']}
+

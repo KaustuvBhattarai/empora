@@ -313,7 +313,7 @@ def documents_daily_job(now: datetime | None = None) -> dict:
 # ---------------------------------------------------------------- categories
 
 CATEGORY_FIELDS = ('id', 'code', 'name', 'employee_can_upload', 'expiry_required', 'visible_to_employee', 'sort_order',
-                   'active')
+                   'active', 'required')
 
 
 def list_categories(user: AuthUser) -> list[dict]:
@@ -332,13 +332,15 @@ def create_category(user: AuthUser, body: dict) -> dict:
     with transaction.atomic():
         c = DocumentCategory.objects.create(
             company_id=company_id, code=b['code'], name=b['name'], employee_can_upload=b['employeeCanUpload'],
-            expiry_required=b['expiryRequired'], visible_to_employee=b['visibleToEmployee'], sort_order=b['sortOrder'])
+            expiry_required=b['expiryRequired'], visible_to_employee=b['visibleToEmployee'], sort_order=b['sortOrder'],
+            required=b['required'])
         audit('create', 'document_category', actor_id=user.id, row_id=c.id, after=b)
     return {'id': str(c.id)}
 
 
 _CATEGORY_COLUMNS = {'name': 'name', 'employeeCanUpload': 'employee_can_upload', 'expiryRequired': 'expiry_required',
-                     'visibleToEmployee': 'visible_to_employee', 'sortOrder': 'sort_order', 'active': 'active'}
+                     'visibleToEmployee': 'visible_to_employee', 'sortOrder': 'sort_order', 'active': 'active',
+                     'required': 'required'}
 
 
 def update_category(user: AuthUser, category_id: str, body: dict) -> dict:

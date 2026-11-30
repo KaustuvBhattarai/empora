@@ -97,7 +97,7 @@ def test_seeds_categories_for_the_company_and_hides_other_companies(a):
     cats = r.json()['categories']
     assert {'contract', 'citizenship', 'passport', 'other'} <= {c['code'] for c in cats}
     assert set(cats[0]) == {'id', 'code', 'name', 'employee_can_upload', 'expiry_required', 'visible_to_employee',
-                            'sort_order', 'active'}
+                            'sort_order', 'active', 'required'}
     foreign = {c['id'] for c in a.foreign_hr.get('/documents/categories').json()['categories']}
     assert not foreign & {c['id'] for c in cats}
     # Another company's category cannot be changed.

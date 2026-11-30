@@ -34,6 +34,8 @@ export const catalog = {
   tableCsv: (path, q, filename) => download(withQuery(path, { ...q, format: 'csv' }), filename),
   /** Level, job title, unit and job status choices of the People reports' filter bar. */
   peopleOptions: () => get('/reports/people-options'),
+  /** Remind people of what is missing from their record or documents: `{ employeeIds, kind, items }`. */
+  remind: (b) => post('/reports/people/remind', b),
   datasets: () => get('/reports/adhoc/datasets'),
   /** A builder column's pick list: `{ values }`. */
   options: (dataset, column) => get('/reports/adhoc/options', { dataset, column }),

@@ -19,6 +19,8 @@ class DocumentCategory(models.Model):
     sort_order = models.SmallIntegerField(db_default=0)
     active = models.BooleanField(db_default=True)
     created_at = models.DateTimeField(db_default=Now())
+    # Every employee must have one on file: a column of the Document checklist (0076).
+    required = models.BooleanField(db_default=False)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

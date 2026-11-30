@@ -1052,7 +1052,9 @@ function CategoriesSection() {
       <Group justify="flex-end">
         <Button
           leftSection={<IconPlus {...ICON} />}
-          onClick={() => setAdding({ name: '', code: '', employeeCanUpload: true, expiryRequired: false, visibleToEmployee: true })}
+          onClick={() =>
+            setAdding({ name: '', code: '', employeeCanUpload: true, expiryRequired: false, visibleToEmployee: true, required: false })
+          }
         >
           New document type
         </Button>
@@ -1086,6 +1088,19 @@ function CategoriesSection() {
                 checked={c.employee_can_upload}
                 onChange={(e) => toggle(c, 'employeeCanUpload', e.currentTarget.checked)}
                 aria-label="Employees can upload"
+              />
+            ),
+          },
+          {
+            key: 'r',
+            header: 'Required',
+            // Everyone must have one on file: a column of the Document checklist report, and asked for at onboarding.
+            render: (c) => (
+              <Switch
+                size="sm"
+                checked={!!c.required}
+                onChange={(e) => toggle(c, 'required', e.currentTarget.checked)}
+                aria-label={`Every employee needs ${c.name}`}
               />
             ),
           },
@@ -1147,6 +1162,11 @@ function CategoriesSection() {
               label="Employees can upload it"
               checked={adding.employeeCanUpload}
               onChange={(e) => setAdding({ ...adding, employeeCanUpload: e.currentTarget.checked })}
+            />
+            <Switch
+              label="Every employee must have one"
+              checked={adding.required}
+              onChange={(e) => setAdding({ ...adding, required: e.currentTarget.checked })}
             />
             <Switch
               label="Needs an expiry date"

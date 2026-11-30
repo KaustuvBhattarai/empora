@@ -25,6 +25,7 @@ import {
   IconCertificate,
   IconChartBar,
   IconChartLine,
+  IconFileCheck,
   IconFileSearch,
   IconClockHour4,
   IconClockPlus,
@@ -41,6 +42,7 @@ import {
   IconReceiptRefund,
   IconSchool,
   IconSearch,
+  IconSend,
   IconUserPlus,
   IconUsers,
   IconUsersGroup,
@@ -61,6 +63,7 @@ import { BS_MONTH_NAMES_EN } from '@/lib/bs-calendar';
 import { addDays, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useUrlFilters } from '../../lib/useUrlFilters';
+import { defaultShown, remindSummary, visibleColumns } from './reportChecks';
 import { findPerson } from './reportFilters';
 import { REPORT_PRESETS, catalogueText } from './reportPresets';
 
@@ -72,6 +75,13 @@ const people = (name) => `/reports/people/${name}`;
 const preset = (key) => `/reports/builder?preset=${key}`;
 
 /** RigoHR's Event and Period choices on Employee Birthdays and Anniversaries, in its own words. */
+// RigoHR's "New join" on Personal Records and Additional Documents.
+const JOINED = [
+  { value: '7', label: 'In the last 7 days' },
+  { value: '30', label: 'In the last 30 days' },
+  { value: '90', label: 'In the last 90 days' },
+];
+const DOCUMENT_GAPS = [{ value: 'true', label: 'Missing a required document' }];
 // RigoHR's Nominee report: nominees added, people with none, or both.
 const NOMINEE_FILTER = [
   { value: 'added', label: 'Added' },
@@ -341,7 +351,33 @@ export default function ReportsPage() {
       icon: ico(IconListCheck),
       title: 'Record completeness',
       desc: 'How complete each employee record is and what is missing, least complete first.',
-      table: { path: people('record-completeness'), params: [{ kind: 'placement', status: true }], file: 'record-completeness' },
+      table: {
+        path: people('record-completeness'),
+        params: [
+          { kind: 'select', key: 'joinedWithinDays', label: 'Joined', placeholder: 'Any time', options: JOINED, clearable: true },
+          { kind: 'placement', status: true },
+        ],
+        file: 'record-completeness',
+        checks: 'records',
+      },
+    },
+    {
+      key: 'document-checklist',
+      category: 'People',
+      icon: ico(IconFileCheck),
+      title: 'Document checklist',
+      desc: 'Which documents each person has on file: verified, waiting for HR, expired or missing, required ones first. Remind people of what is missing.',
+      rigo: 'Additional Documents',
+      table: {
+        path: people('document-checklist'),
+        params: [
+          { kind: 'select', key: 'missing', label: 'Show', placeholder: 'Everyone', options: DOCUMENT_GAPS, clearable: true },
+          { kind: 'select', key: 'joinedWithinDays', label: 'Joined', placeholder: 'Any time', options: JOINED, clearable: true },
+          { kind: 'placement', status: true },
+        ],
+        file: 'document-checklist',
+        checks: 'documents',
+      },
     },
     // RigoHR's report names as starter views of the builder (RP-13): they open filled in and run.
     ...REPORT_PRESETS.map((p) => ({
@@ -593,6 +629,10 @@ function TableReportModal({ title, spec, onClose }) {
   // RigoHR's filter bar on the People reports: level, job title, unit and job status, each any of several.
   const [people, setPeople] = useState({ levels: [], designations: [], units: [], jobStatuses: [] });
   const [needle, setNeedle] = useState('');
+  // The record and document checklists: which check columns show, the rows picked for a reminder.
+  const [shown, setShown] = useState(null);
+  const [picked, setPicked] = useState(new Set());
+  const [reminding, setReminding] = useState(false);
   const set = (k, v) =>
     setVals((s) => {
       const n = { ...s };
@@ -652,6 +692,22 @@ function TableReportModal({ title, spec, onClose }) {
   const found = findPerson(data?.rows ?? [], needle);
   const total = found.length;
   const rows = total > SCREEN_ROWS ? found.slice(0, SCREEN_ROWS) : found;
+  const checks = spec.checks ? (data?.checks ?? []) : [];
+  const shownChecks = shown ?? defaultShown(checks);
+  const columns = spec.checks ? visibleColumns(data?.columns, checks, shownChecks) : (data?.columns ?? []);
+  const remindTo = async (ids) => {
+    setReminding(true);
+    try {
+      const items = checks.filter((c) => shownChecks.includes(c.key)).map((c) => c.id);
+      const r = await catalog.remind({ employeeIds: ids, kind: spec.checks, items });
+      toast.ok(remindSummary(r));
+      setPicked(new Set());
+    } catch (e) {
+      toast.err(e, 'Could not send the reminder');
+    } finally {
+      setReminding(false);
+    }
+  };
 
   return (
     <Modal opened onClose={onClose} title={<Text fw={600}>{title}</Text>} size="min(1200px, 96vw)">
@@ -700,10 +756,12 @@ function TableReportModal({ title, spec, onClose }) {
                     key={p.key}
                     label={p.label}
                     data={p.options}
-                    value={vals[p.key] ?? p.def}
+                    value={vals[p.key] ?? p.def ?? null}
                     onChange={(v) => set(p.key, v ?? p.def)}
-                    w={170}
-                    allowDeselect={false}
+                    w={p.clearable ? 210 : 170}
+                    placeholder={p.placeholder}
+                    clearable={!!p.clearable}
+                    allowDeselect={!!p.clearable}
                   />
                 );
               case 'month':
@@ -841,7 +899,60 @@ function TableReportModal({ title, spec, onClose }) {
             />
           </Group>
         ) : null}
-        {ready ? <ReportTable columns={data?.columns ?? []} rows={rows} loading={loading && !data} /> : null}
+        {spec.checks && checks.length ? (
+          <Group gap="sm" align="flex-end" wrap="wrap">
+            <MultiSelect
+              label={spec.checks === 'documents' ? 'Documents' : 'Checks'}
+              data={checks.map((c) => ({ value: c.key, label: c.label }))}
+              value={shownChecks}
+              onChange={setShown}
+              searchable
+              w={{ base: '100%', sm: 520 }}
+            />
+            {spec.checks === 'records' ? (
+              <Select
+                label="Missing"
+                placeholder="Anything"
+                data={checks.map((c) => ({ value: c.id, label: c.label }))}
+                value={vals.missing ?? null}
+                onChange={(v) => set('missing', v)}
+                clearable
+                searchable
+                w={210}
+              />
+            ) : null}
+          </Group>
+        ) : null}
+        {ready ? (
+          <ReportTable
+            columns={columns}
+            rows={rows}
+            loading={loading && !data}
+            {...(spec.checks
+              ? {
+                  selection: {
+                    selected: picked,
+                    onSelect: setPicked,
+                    bulkBar: (
+                      <Button
+                        size="xs"
+                        leftSection={<IconSend size={14} stroke={1.8} />}
+                        loading={reminding}
+                        onClick={() => void remindTo([...picked])}
+                      >
+                        Send reminder
+                      </Button>
+                    ),
+                  },
+                  rowAction: (r) => (
+                    <Button size="compact-xs" variant="default" disabled={reminding} onClick={() => void remindTo([r.employee_id])}>
+                      Remind
+                    </Button>
+                  ),
+                }
+              : {})}
+          />
+        ) : null}
       </Stack>
     </Modal>
   );
