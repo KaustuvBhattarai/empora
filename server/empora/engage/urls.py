@@ -19,6 +19,7 @@ urlpatterns = [
     path(f'{E}/announcements/<str:id>/copy', api.AnnouncementPublishView.as_view(action='copy'),
          name='api_announcement_copy'),
     path(f'{E}/announcements/<str:id>/file', api.AnnouncementFileView.as_view(), name='api_announcement_file'),
+    path(f'{E}/announcements/<str:id>/popup-image/<str:size>', api.PopupImageView.as_view(), name='api_popup_image'),
     path(f'{E}/announcements/<str:id>/acks', api.AnnouncementAcksView.as_view(), name='api_announcement_acks'),
     path(f'{E}/values', api.ValuesView.as_view(), name='api_values'),
     path(f'{E}/values/<str:id>', api.ValueView.as_view(), name='api_value'),

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { relations } from '../../api/relations';
 import { useAuth } from '../../auth/AuthProvider';
 import { relativeTime } from '../../lib/format';
+import { popupImageUrl } from '../../lib/notices';
 import { toast } from '../../lib/toast';
 
 /** Notices HR marked "show at sign-in": one at a time, once per person, or until they confirm reading it. */
@@ -52,6 +53,16 @@ export function PopupNotices() {
       size="lg"
     >
       <Stack>
+        {p.imageWeb ? (
+          <picture>
+            {p.imageMobile ? <source media="(max-width: 600px)" srcSet={popupImageUrl(p.id, 'mobile')} /> : null}
+            <img
+              src={popupImageUrl(p.id, 'web')}
+              alt=""
+              style={{ display: 'block', width: '100%', height: 'auto', borderRadius: 'var(--mantine-radius-md)' }}
+            />
+          </picture>
+        ) : null}
         <Text size="xs" c="dimmed">
           {p.authorName}, {relativeTime(p.createdAt)}
         </Text>

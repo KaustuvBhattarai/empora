@@ -49,6 +49,11 @@ export function noticeRequest(f, { isHr, status }) {
     body.fileId = f.file?.id ?? null;
     body.popup = !!f.popup;
     if (f.popup && f.popupUntil) body.popupUntil = f.popupUntil;
+    // The pop-up's images for wide screens and phones (EV-19).
+    if (f.popup) {
+      body.popupImageWebId = f.popupImageWeb?.id ?? null;
+      body.popupImageMobileId = f.popupImageMobile?.id ?? null;
+    }
     body.status = status;
   }
   return body;
@@ -104,4 +109,9 @@ export function noticeBlocks(text) {
     }
   }
   return blocks;
+}
+
+/** The sign-in pop-up's image address (EV-19): `size` is web or mobile; the server falls back to the other one. */
+export function popupImageUrl(id, size) {
+  return `/api/v1/engage/announcements/${id}/popup-image/${size}`;
 }

@@ -340,6 +340,7 @@ def announcements_for(user: AuthUser, *, before: datetime | None = None, limit: 
             'canEdit': str(a.author_id) == user.id or hr,
             'status': a.status, 'publishedAt': a.published_at, 'channels': list(a.channels), 'fileId': _s(a.file_id),
             'audienceIds': [str(x) for x in a.audience_ids],
+            'popupImageWebId': _s(a.popup_image_web_id), 'popupImageMobileId': _s(a.popup_image_mobile_id),
         })
     return items
 
@@ -403,6 +404,8 @@ def post_announcement(user: AuthUser, body: dict) -> dict:
         aid = str(a.id)
         if b.get('fileId'):
             _attach_notice_file(company, user, aid, b['fileId'])
+        if popup:
+            _attach_popup_images(company, user, aid, b)
         audit('create', 'announcement', actor_id=user.id, row_id=aid,
               after={'title': b['title'], 'audience': b['audienceKind'], 'status': b['status']})
         # Only publishing tells the audience; a draft is saved quietly.
@@ -420,6 +423,26 @@ def _audience_ids(kind: str, one, many) -> list[str]:
     if kind in (AudienceKind.ALL, AudienceKind.REPORTS):
         return []
     return list(dict.fromkeys(str(x) for x in (many or ([one] if one else []))))
+
+
+_POPUP_IMAGES = {'popupImageWebId': 'popup_image_web_id', 'popupImageMobileId': 'popup_image_mobile_id'}
+
+
+def _attach_popup_images(company: str, user: AuthUser, aid: str, b: dict, current: dict | None = None) -> dict:
+    """The pop-up's images (EV-19): a new upload is attached to the notice; returns the columns to set."""
+    from empora.files.store import attach_file
+    sets = {}
+    for key, column in _POPUP_IMAGES.items():
+        if key not in b:
+            continue
+        new = str(b[key]) if b[key] else None
+        if new and new != str((current or {}).get(column) or ''):
+            attach_file(company_id=company, file_id=new, user_id=user.id, purpose='notice_image',
+                        attached_to=f'announcement:{aid}')
+        sets[column] = new
+    if sets and current is None:
+        Announcement.objects.for_company(company).filter(pk=aid).update(**sets)
+    return sets
 
 
 def _attach_notice_file(company: str, user: AuthUser, aid: str, file_id: str) -> None:
@@ -504,7 +527,8 @@ def copy_announcement(user: AuthUser, id_: str) -> dict:
             company_id=a.company_id, author_id=user.id, author_employee_id=user.employee_id, title=a.title, body=a.body,
             audience_kind=a.audience_kind, audience_id=a.audience_id, audience_ids=a.audience_ids, pinned=a.pinned,
             requires_ack=a.requires_ack, expires_on=keep_end, popup=a.popup, popup_until=None,
-            status=Announcement.Status.DRAFT, channels=a.channels, file_id=a.file_id)
+            status=Announcement.Status.DRAFT, channels=a.channels, file_id=a.file_id,
+            popup_image_web_id=a.popup_image_web_id, popup_image_mobile_id=a.popup_image_mobile_id)
         audit('create', 'announcement', actor_id=user.id, row_id=str(c.pk), after={'title': a.title, 'copyOf': str(a.pk)})
     return {'id': str(c.pk), 'status': 'draft'}
 
@@ -516,6 +540,21 @@ def announcement_file(user: AuthUser, id_: str) -> dict:
     if not a or not a.file_id:
         raise NotFoundError('file not found')
     return read_file(str(a.company_id), str(a.file_id))
+
+
+def popup_image(user: AuthUser, id_: str, size: str) -> dict:
+    """A pop-up's image (size 'web' or 'mobile'), to anyone the notice reaches; the other size when only one was
+    given."""
+    from empora.files.store import read_file
+    a = visible_announcement(user, parse_uuid(id_))
+    if not a or size not in ('web', 'mobile'):
+        raise NotFoundError('image not found')
+    first, second = ((a.popup_image_web_id, a.popup_image_mobile_id) if size == 'web'
+                     else (a.popup_image_mobile_id, a.popup_image_web_id))
+    file_id = first or second
+    if not file_id:
+        raise NotFoundError('image not found')
+    return read_file(str(a.company_id), str(file_id))
 
 
 def edit_announcement(user: AuthUser, id_: str, body: dict) -> dict:
@@ -555,7 +594,13 @@ def edit_announcement(user: AuthUser, id_: str, body: dict) -> dict:
         changes['popup'] = b['popup'] and hr
     if 'popupUntil' in b and hr:
         changes['popup_until'] = b['popupUntil']
+    if any(k in b for k in _POPUP_IMAGES) and not hr:
+        raise ForbiddenError('only HR adds pop-up images')
     with transaction.atomic():
+        if any(k in b for k in _POPUP_IMAGES):
+            changes.update(_attach_popup_images(str(a.company_id), user, str(a.pk), b,
+                                                {'popup_image_web_id': a.popup_image_web_id,
+                                                 'popup_image_mobile_id': a.popup_image_mobile_id}))
         Announcement.objects.filter(pk=id_).update(**changes)
         audit('update', 'announcement', actor_id=user.id, row_id=id_, before={'title': a.title}, after=b)
     return {'ok': True}

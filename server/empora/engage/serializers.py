@@ -103,6 +103,9 @@ class AnnouncementIn(serializers.Serializer):
     # HR only: also show it as a pop-up after sign-in, until acknowledged or until this date.
     popup = serializers.BooleanField(default=False)
     popupUntil = _nullish(IsoDateField)
+    # The pop-up's image for wide screens and for phones (EV-19), uploaded as notice_image.
+    popupImageWebId = _nullish(serializers.UUIDField)
+    popupImageMobileId = _nullish(serializers.UUIDField)
 
 
 class AnnouncementPatchIn(StrictSerializer):
@@ -118,6 +121,8 @@ class AnnouncementPatchIn(StrictSerializer):
     expiresOn = _nullish(IsoDateField)
     popup = serializers.BooleanField(required=False)
     popupUntil = _nullish(IsoDateField)
+    popupImageWebId = _nullish(serializers.UUIDField)
+    popupImageMobileId = _nullish(serializers.UUIDField)
 
 
 class AnnouncementQuery(serializers.Serializer):

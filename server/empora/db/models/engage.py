@@ -48,6 +48,9 @@ class Announcement(models.Model):
     channels = ArrayField(models.TextField(), db_default=[])
     file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='announcements', blank=True, null=True)
     audience_ids = ArrayField(models.UUIDField(), db_default=[])
+    # The sign-in pop-up's image for wide screens and for phones (EV-19).
+    popup_image_web = models.ForeignKey('StoredFile', models.SET_NULL, related_name='+', blank=True, null=True)
+    popup_image_mobile = models.ForeignKey('StoredFile', models.SET_NULL, related_name='+', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

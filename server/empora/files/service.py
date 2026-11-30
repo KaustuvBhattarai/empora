@@ -36,12 +36,19 @@ def _public(row: dict) -> dict:
     return {'id': row['id'], 'filename': row['filename'], 'mime': row['mime'], 'bytes': row['bytes'], 'purpose': row['purpose']}
 
 
+# A sign-in pop-up's image is a PNG or JPG, as in Rigo (EV-19).
+POPUP_IMAGE_MIMES = ('image/jpeg', 'image/png')
+
+
+def allowed_mimes(purpose: str) -> tuple[str, ...]:
+    return IMAGE_MIMES if purpose == 'avatar' else POPUP_IMAGE_MIMES if purpose == 'notice_image' else DOCUMENT_MIMES
+
+
 def upload(user: AuthUser, body: dict) -> dict:
     """JSON upload ({purpose, filename, dataUrl}); returns {id, filename, mime, bytes, purpose}."""
     b = validate(UploadIn, body)
     _check_quota(user)
-    allowed = IMAGE_MIMES if b['purpose'] == 'avatar' else DOCUMENT_MIMES
-    f = parse_upload(b['dataUrl'], allowed=allowed)
+    f = parse_upload(b['dataUrl'], allowed=allowed_mimes(b['purpose']))
     row = save_file(company_id=company_id_of(user), purpose=b['purpose'], filename=b['filename'], file=f, uploaded_by=user.id)
     return _public(row)
 
@@ -54,7 +61,7 @@ def upload_file(user: AuthUser, purpose: str, uploaded, filename: str | None = N
         raise BadRequestError('Choose a file to upload.')
     name = (filename or getattr(uploaded, 'name', '') or 'file')[:200]
     _check_quota(user)
-    f = parse_uploaded_file(uploaded, allowed=IMAGE_MIMES if purpose == 'avatar' else DOCUMENT_MIMES)
+    f = parse_uploaded_file(uploaded, allowed=allowed_mimes(purpose))
     row = save_file(company_id=company_id_of(user), purpose=purpose, filename=name, file=f, uploaded_by=user.id)
     return _public(row)
 

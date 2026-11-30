@@ -114,6 +114,15 @@ class AnnouncementFileView(EngageView):
         return stored_file_response(services.announcement_file(request.user, id))
 
 
+class PopupImageView(EngageView):
+    """GET /engage/announcements/<id>/popup-image/<web|mobile>: the sign-in pop-up's image (EV-19)."""
+
+    @extend_schema(responses={(200, 'image/png'): bytes})
+    def get(self, request, id, size):
+        from empora.files.store import stored_file_response
+        return stored_file_response(services.popup_image(request.user, id, size))
+
+
 class AnnouncementAckView(EngageView):
     @extend_schema(request=None, responses=dict)
     def post(self, request, id):

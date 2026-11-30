@@ -142,6 +142,8 @@ const EMPTY_NOTICE = {
   expiresOn: null,
   popup: false,
   popupUntil: null,
+  popupImageWeb: null,
+  popupImageMobile: null,
 };
 
 /** A saved notice in the composer's form (editing a draft from the Notices page). */
@@ -160,6 +162,8 @@ function formOf(n) {
     expiresOn: n.expiresOn,
     popup: n.popup,
     popupUntil: n.popupUntil,
+    popupImageWeb: n.popupImageWebId ? { id: n.popupImageWebId, filename: 'Saved image' } : null,
+    popupImageMobile: n.popupImageMobileId ? { id: n.popupImageMobileId, filename: 'Saved image' } : null,
   };
 }
 
@@ -306,6 +310,32 @@ export function AnnouncementComposer({ opened, onClose, onDone, notice = null })
                 minDate={todayNpt()}
                 maxDate={addDays(todayNpt(), 365)}
               />
+            ) : null}
+            {f.popup ? (
+              <Stack gap={6}>
+                <Text size="sm" fw={500}>
+                  Pop-up image (optional)
+                </Text>
+                <Text size="xs" c="dimmed">
+                  PNG or JPG. Phones show the phone image; without one they show the wide image.
+                </Text>
+                <Group gap="md" wrap="wrap">
+                  <FileUpload
+                    purpose="notice_image"
+                    accept="image/png,image/jpeg"
+                    value={f.popupImageWeb}
+                    onChange={(file) => set({ popupImageWeb: file })}
+                    label="Image for wide screens"
+                  />
+                  <FileUpload
+                    purpose="notice_image"
+                    accept="image/png,image/jpeg"
+                    value={f.popupImageMobile}
+                    onChange={(file) => set({ popupImageMobile: file })}
+                    label="Image for phones"
+                  />
+                </Group>
+              </Stack>
             ) : null}
           </>
         ) : (

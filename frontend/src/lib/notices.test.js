@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inlineParts, mediumText, noticeBlocks, noticeMissing, noticeRequest } from './notices';
+import { inlineParts, mediumText, noticeBlocks, noticeMissing, noticeRequest, popupImageUrl } from './notices';
 
 const form = {
   title: ' Dashain ',
@@ -34,6 +34,14 @@ describe('notices (EV-12)', () => {
     expect(mgr.audienceKind).toBe('reports');
     expect(mgr).not.toHaveProperty('status');
     expect(mgr).not.toHaveProperty('channels');
+  });
+
+  it('sends the pop-up images only with a pop-up (EV-19)', () => {
+    const popup = { ...form, popup: true, popupImageWeb: { id: 'w1' }, popupImageMobile: null };
+    const b = noticeRequest(popup, { isHr: true, status: 'published' });
+    expect([b.popupImageWebId, b.popupImageMobileId]).toEqual(['w1', null]);
+    expect(noticeRequest({ ...popup, popup: false }, { isHr: true, status: 'draft' })).not.toHaveProperty('popupImageWebId');
+    expect(popupImageUrl('n1', 'mobile')).toBe('/api/v1/engage/announcements/n1/popup-image/mobile');
   });
 
   it('says what is missing', () => {
