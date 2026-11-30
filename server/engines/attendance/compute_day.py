@@ -6,7 +6,8 @@ from typing import Iterable, Optional
 
 from .hash import canonical_json, sha256_hex
 from .models import (
-    AttendanceDay, AttendanceStatus, ComputeDayInput, DayType, Flag, Number, Pair, Punch, ShortLeaveWindow, Window,
+    AttendanceDay, AttendanceStatus, ComputeDayInput, DayContext, DayType, Flag, Number, Pair, Punch, ShortLeaveWindow,
+    Window,
 )
 from .ot import OtInput, compute_ot, no_ot
 from .pairing import pair_punches, sort_punches
@@ -115,17 +116,20 @@ def compute_day(inp: ComputeDayInput) -> AttendanceDay:
         # Hourly leave moves the expected arrival past a window that starts the shift and the expected departure
         # before a window that ends it; leave minutes not worked count toward the half-day and absent thresholds.
         leave = _short_leave_windows(ctx.short_leave, midnight, start_min, crosses_midnight, start_ms, end_ms)
+        # A half-day leave is one more such window: the half of the shift on the leave side of the cut-off (AT-2).
+        half = _half_day_window(ctx, midnight, start_min, crosses_midnight, start_ms, end_ms)
+        away = leave if half is None else _merge([*leave, half])
         expected_in = start_ms
-        for w in leave:
+        for w in away:
             if w[0] <= expected_in + shift.grace_in_min * MIN_MS and w[1] > expected_in:
                 expected_in = w[1]
         expected_out = end_ms
-        for w in reversed(leave):
+        for w in reversed(away):
             if w[1] >= expected_out - shift.grace_out_min * MIN_MS and w[0] < expected_out:
                 expected_out = w[0]
         # Summed in the TS order, (sum + window) - overlap: overlap minutes are fractional when punches carry seconds.
         leave_min: Number = 0
-        for w in leave:
+        for w in away:
             overlap: Number = 0
             for p in pairs:
                 overlap += _overlap_min(w[0], w[1], p.in_ms, p.out_ms)
@@ -182,6 +186,25 @@ def _overlap_min(a0: Number, a1: Number, b0: Number, b1: Number) -> float:
     return max(0, min(a1, b1) - max(a0, b0)) / MIN_MS
 
 
+def _at(hhmm: str, midnight: int, start_min: int, crosses_midnight: bool) -> int:
+    """A local 'HH:MM' of the shift as an instant: on a shift that crosses midnight a time before the shift start
+    belongs to the next calendar day."""
+    m = parse_hhmm(hhmm)
+    return midnight + (m + (DAY_MIN if crosses_midnight and m < start_min else 0)) * MIN_MS
+
+
+def _merge(windows: list[list[int]]) -> list[list[int]]:
+    """[from_ms, to_ms] windows sorted by start and merged where they touch or overlap."""
+    out = sorted(windows, key=lambda w: w[0])  # stable, like the TS comparator a.fromMs - b.fromMs
+    merged: list[list[int]] = []
+    for w in out:
+        if merged and w[0] <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], w[1])
+        else:
+            merged.append(list(w))
+    return merged
+
+
 def _short_leave_windows(windows: Optional[Iterable[ShortLeaveWindow]], midnight: int, start_min: int,
                          crosses_midnight: bool, start_ms: int, end_ms: int) -> list[list[int]]:
     """Hourly-leave windows as [from_ms, to_ms] instants, clipped to the scheduled span, sorted and merged. On a shift
@@ -191,8 +214,7 @@ def _short_leave_windows(windows: Optional[Iterable[ShortLeaveWindow]], midnight
         return []
 
     def at(hhmm: str) -> int:
-        m = parse_hhmm(hhmm)
-        return midnight + (m + (DAY_MIN if crosses_midnight and m < start_min else 0)) * MIN_MS
+        return _at(hhmm, midnight, start_min, crosses_midnight)
 
     out: list[list[int]] = []
     for w in windows:
@@ -202,14 +224,19 @@ def _short_leave_windows(windows: Optional[Iterable[ShortLeaveWindow]], midnight
             to_ms = min(end_ms, at(w.to) + DAY_MIN * MIN_MS)
         if to_ms > from_ms:
             out.append([from_ms, to_ms])
-    out.sort(key=lambda w: w[0])  # stable, like the TS comparator a.fromMs - b.fromMs
-    merged: list[list[int]] = []
-    for w in out:
-        if merged and w[0] <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], w[1])
-        else:
-            merged.append(list(w))
-    return merged
+    return _merge(out)
+
+
+def _half_day_window(ctx: DayContext, midnight: int, start_min: int, crosses_midnight: bool, start_ms: int,
+                     end_ms: int) -> Optional[list[int]]:
+    """The leave half of the shift as [from_ms, to_ms]: shift start to the cut-off for a first-half leave, the cut-off
+    to the shift end for a second-half leave. None without half-day leave or a cut-off, or when the cut-off lies
+    outside the shift (nothing is then on the leave side)."""
+    if ctx.half_day_cutoff is None or ctx.leave not in ('first_half', 'second_half'):
+        return None
+    cut = min(end_ms, max(start_ms, _at(ctx.half_day_cutoff, midnight, start_min, crosses_midnight)))
+    w = [start_ms, cut] if ctx.leave == 'first_half' else [cut, end_ms]
+    return w if w[1] > w[0] else None
 
 
 def _finalize(day: dict, punches: list[Punch], inp: ComputeDayInput) -> AttendanceDay:

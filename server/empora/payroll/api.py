@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import compliance, services, tax_savings
+from . import backdated, compliance, report_scope, services, tax_savings
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -63,8 +63,8 @@ def _created(data) -> Response:
 
 
 def report_response(r: dict):
-    """A compliance report: CSV download, or {columns, rows}."""
-    return report_csv(r) if r['format'] == 'csv' else Response({'columns': r['columns'], 'rows': r['rows']})
+    """A compliance report: CSV download, or {columns, rows} with whatever else the report adds (warnings, totals)."""
+    return report_csv(r) if r['format'] == 'csv' else Response({k: v for k, v in r.items() if k not in ('format', 'filename', 'csv')})
 
 
 # ---------------------------------------------------------------- rules, components, structures, assignments
@@ -264,6 +264,15 @@ def periods(request):
     return Response(services.list_periods(request.user))
 
 
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def period_next(request):
+    # The month "Start next month" opens, and whether the period before it is closed (PP-2).
+    return Response(services.next_period(request.user))
+
+
 @extend_schema(methods=['POST'], request=s.RunIn, responses={201: dict})
 @extend_schema(methods=['GET'], responses=dict, operation_id='api_v1_payroll_runs_list')
 @api_view(['GET', 'POST'])
@@ -327,6 +336,14 @@ def run_inputs(request, id):
     if request.method == 'POST':
         return _created(services.add_inputs(request.user, id, _body(request)))
     return Response(services.list_inputs(request.user, id))
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_input_heads(request, id):
+    return Response(services.input_heads(request.user, id, _query(request).get('employeeId')))
 
 
 @extend_schema(methods=['PATCH'], request=s.InputPatchIn, responses=dict)
@@ -593,7 +610,7 @@ def report_annual_tax(request):
     return report_response(compliance.annual_tax(request.user, _query(request)))
 
 
-@extend_schema(parameters=[s.MonthQueryIn], responses=dict)
+@extend_schema(parameters=[s.TaxDepositQueryIn], responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
@@ -602,7 +619,7 @@ def report_tax_deposit(request):
     return report_response(compliance.tax_deposit(request.user, _query(request)))
 
 
-@extend_schema(parameters=[s.MonthQueryIn], responses=dict)
+@extend_schema(parameters=[s.FundDepositQueryIn], responses=dict)
 @api_view(['GET'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
@@ -621,6 +638,15 @@ def report_pay_variance(request):
     if r['format'] == 'json':
         return Response({'previous': r['previous'], 'rows': r['rows']})
     return report_csv(r)
+
+
+@extend_schema(parameters=[s.AnnualQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_fixed_tax(request):
+    return report_response(compliance.fixed_tax(request.user, _query(request)))
 
 
 @extend_schema(parameters=[s.LiabilityQueryIn], responses=dict)
@@ -653,3 +679,32 @@ def report_no_shift(request):
 @permission_classes(PAYROLL)
 def compliance_years(request):
     return Response(compliance.compliance_years(request.user))
+
+
+# ---------------------------------------------------------------- shared report filters, backdated changes (PR-11, PR-12)
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def report_periods(request):
+    """The BS months and fiscal years that have locked payslips, for the report pickers."""
+    return Response(report_scope.report_periods(request.user))
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def report_filter_options(request):
+    return Response(report_scope.filter_options(request.user))
+
+
+@extend_schema(parameters=[s.MonthQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_backdated_changes(request):
+    return report_response(backdated.backdated_changes(request.user, _query(request)))
+

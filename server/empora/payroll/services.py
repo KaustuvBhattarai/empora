@@ -27,7 +27,7 @@ from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import (Employee, Loan, LoanInstallment, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
-from . import completeness, salary_history, settlement
+from . import completeness, period_order, salary_history, settlement, ssf_presentation
 from . import runs as svc
 from .filters import AssignmentFilter, LoanFilter
 from .numbers import column_row, range_text, strs
@@ -49,7 +49,7 @@ __all__ = ['CODE_RE', 'RUN_TYPES', 'require_payroll', 'list_rules', 'create_rule
            'create_component', 'update_component', 'list_structures', 'create_structure', 'add_structure_version', 'list_assignments',
            'create_assignment', 'assignment_history', 'get_declaration', 'put_declaration', 'verify_declaration', 'list_loans', 'create_loan', 'list_periods',
            'create_period', 'list_runs', 'create_run', 'create_bonus_run', 'run_payslips', 'run_detail', 'run_preflight',
-           'run_lock_attendance', 'run_missing_days', 'no_shift_report', 'add_inputs', 'list_inputs', 'update_input', 'delete_input', 'compute', 'review', 'approve', 'lock',
+           'run_lock_attendance', 'run_missing_days', 'no_shift_report', 'add_inputs', 'list_inputs', 'input_heads', 'update_input', 'delete_input', 'compute', 'review', 'approve', 'lock',
            'publish', 'reject', 'reopen', 'cancel', 'mark', 'ssf_sheet',
            'salary_sheet_for', 'can_see_payslip', 'list_payslips', 'load_payslip', 'payslip_detail', 'payslip_html', 'has_nul']
 
@@ -719,10 +719,20 @@ RUN_LIST_FIELDS = ('id', 'period_id', 'run_type', 'status', 'totals', 'maker_id'
 
 
 def list_runs(user: AuthUser) -> dict:
+    """The runs, newest first, each with its state in Rigo's words (period_order.run_state)."""
     require_payroll(user)
-    r = (svc.runs(_cid(user)).order_by('-created_at')
-         .values(*RUN_LIST_FIELDS, bs_year=F('period__bs_year'), bs_month=F('period__bs_month')))
-    return {'runs': [strs(x_, 'id', 'period_id', 'maker_id', 'checker_id') for x_ in r]}
+    cid = _cid(user)
+    r = (svc.runs(cid).order_by('-created_at')
+         .values(*RUN_LIST_FIELDS, 'preflight', bs_year=F('period__bs_year'), bs_month=F('period__bs_month')))
+    return {'runs': period_order.with_states(cid, [strs(x_, 'id', 'period_id', 'maker_id', 'checker_id') for x_ in r])}
+
+
+def next_period(user: AuthUser) -> dict:
+    """GET /payroll/periods/next: the month "Start next month" opens, and whether it can be started now."""
+    from empora.core.clock import npt_today
+    require_payroll(user)
+    bs = ad_to_bs(npt_today().isoformat())
+    return period_order.next_period(_cid(user), (bs.year, bs.month))
 
 
 @transaction.atomic
@@ -739,6 +749,8 @@ def create_run(user: AuthUser, body: dict) -> dict:
         if dup:
             raise ConflictError('a locked regular run already exists for this period; use a supplementary or arrears run' if dup['locked_at']
                                 else f"a regular run already exists for this period ({dup['id']}); continue that run instead")
+        # Periods in order, one open at a time (PP-2); supplementary, arrears and other runs are never blocked by it.
+        period_order.check_new_regular(cid, p['bs_year'], p['bs_month'])
     refs = [str(r) for r in (b.get('referencesRunIds') or ([b['referencesRunId']] if b.get('referencesRunId') else []))]
     if b['runType'] == RunType.ARREARS and not refs:
         raise BadRequestError('arrears runs need referencesRunId')
@@ -802,7 +814,11 @@ def run_detail(user: AuthUser, id_: str) -> dict:
     cid = _cid(user)
     run = svc.get_run(cid, parse_uuid(id_))
     p = svc.get_period(cid, run['period_id'])
-    return {'run': run, 'period': p, 'payslips': run_payslips(run['id'])}
+    slips = run_payslips(run['id'])
+    total = ((run.get('preflight') or {}).get('info') or {}).get('employees')
+    state = period_order.run_state(run, saved=len(slips), total=total if isinstance(total, int) else None,
+                                   published=sum(1 for x_ in slips if x_['published_at']))
+    return {'run': {**run, 'state': state}, 'period': p, 'payslips': slips}
 
 
 def run_preflight(user: AuthUser, id_: str) -> dict:
@@ -983,6 +999,25 @@ def _check_input_heads(cid: str, run: dict, lines: list[dict]) -> None:
                               f'so nothing was saved: {first}{more}', details=refused)
 
 
+def input_heads(user: AuthUser, id_: str, employee_id: str | None) -> dict:
+    """The heads one employee can take a one-time input on in this run (PS-3): the earnings and deductions of their
+    salary structure for the run's period that are not worked out by a formula or by Empora. Empty, with the reason,
+    when the run does not pay them or they have no salary for the period."""
+    run = get_input_run(user, id_)
+    cid = _cid(user)
+    eid = parse_uuid(employee_id or '')
+    p = svc.pay_period(cid, run, svc.get_period(cid, run['period_id']))
+    emp = next((e for e in svc.active_employees(cid, p, run) if e['id'] == str(eid)), None)
+    if emp is None:
+        return {'codes': [], 'reason': 'this run does not pay this employee (not employed in its period, or paid by a final settlement)'}
+    if not emp['assignment']:
+        return {'codes': [], 'reason': 'this employee has no salary assignment for the period'}
+    heads = svc.components_for(cid, str(emp['assignment']['structure_version_id']))
+    codes = [h['code'] for h in sorted(heads, key=lambda h: (h['sortOrder'], h['code']))
+             if h['type'] in ACTIVE_INPUT_TYPES and not h['formula'] and h['code'] not in IGNORES_INPUTS]
+    return {'codes': codes, 'reason': None}
+
+
 INPUT_FIELDS = ('id', 'employee_id', 'component_code', 'amount', 'note')
 
 
@@ -1118,6 +1153,8 @@ def salary_sheet_for(user: AuthUser, id_: str, query: dict) -> tuple[str, dict]:
     sheet = salary_sheet(_cid(user), parse_uuid(id_))
     if not sheet:
         raise NotFoundError('payroll run not found')
+    # The employer's SSF inside gross, as Rigo shows it, unless the company chose otherwise (PS-12).
+    sheet = ssf_presentation.present_sheet(sheet, ssf_presentation.mode(_cid(user)))
     if not sheet['rows'] and fmt != 'json':
         raise ConflictError('this run has no payslips yet; calculate it first')
     audit('salary_sheet', 'payroll_run', actor_id=user.id, row_id=sheet['run']['id'], after={'format': fmt})
@@ -1186,6 +1223,10 @@ def load_payslip(user: AuthUser, id_: str) -> tuple[dict, list[dict]]:
                                        status__in=(PayrollHold.Status.HELD, PayrollHold.Status.RELEASING))
             .values('status', 'reason').first())
     row['held'] = {'status': hold['status'], 'reason': hold['reason'] if has_module(user, 'payroll') else None} if hold else None
+    # The employer's SSF inside gross, as Rigo shows it, unless the company chose otherwise (PS-12): shown only.
+    lines, shown = ssf_presentation.present_lines(
+        lines, {k: row[k] for k in ('gross', 'total_deductions', 'employer_statutory')}, ssf_presentation.mode(row['company_id']))
+    row.update(shown)
     return row, lines
 
 

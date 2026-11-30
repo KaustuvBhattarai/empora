@@ -7,6 +7,7 @@ export const SECTION_LABEL = {
   contact: 'Contact and address',
   bank: 'Bank account',
   ids: 'ID documents',
+  tax: 'Income tax',
   emergency: 'Emergency contacts',
   family: 'Family and nominees',
   education: 'Education',

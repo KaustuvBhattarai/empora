@@ -30,13 +30,15 @@ SECTIONS = tuple(SECTION_SERIALIZERS)
 SECTION_LABEL = {
     'personal': 'Personal details', 'contact': 'Contact and address', 'bank': 'Bank account', 'ids': 'ID documents',
     'emergency': 'Emergency contacts', 'family': 'Family and nominees', 'education': 'Education',
-    'experience': 'Previous employment', 'skills': 'Skills and languages',
+    'experience': 'Previous employment', 'skills': 'Skills and languages', 'tax': 'Income tax',
     # HR-raised maker-checker requests about pay and employment (change_requests.HR_ONLY_SECTIONS), not profile sections.
     'salary': 'Salary', 'career': 'Job and status', 'exit': 'Exit', 'disciplinary': 'Disciplinary decision',
     'calibration': 'Calibration override',
 }
+# Rigo's names for the employee's income tax (Accounts & Tax).
+TAX_MODE_LABEL = {'slab': 'Tax slabs', 'flat': 'Fixed flat tax rate', 'none': 'Do not calculate tax'}
 # Sections whose direct edits by HR need a second HR's approval when people.policy.makerChecker is on.
-SENSITIVE_SECTIONS = ('bank', 'ids')
+SENSITIVE_SECTIONS = ('bank', 'ids', 'tax')
 
 
 def _plain(v: Any) -> Any:
@@ -66,6 +68,7 @@ FIELD_LABEL = {
     'passportNo': 'Passport number', 'passportExpiry': 'Passport expiry', 'licenceNo': 'Driving licence number',
     'licenceExpiry': 'Driving licence expiry', 'licenceCategory': 'Driving licence category', 'nationalId': 'National ID number',
     'ssfId': 'SSF ID', 'citId': 'CIT ID', 'pfId': 'PF number',
+    'taxMode': 'Income tax', 'flatTaxRate': 'Flat tax rate',
     'contacts': 'Emergency contacts', 'members': 'Family members', 'skills': 'Skills', 'languages': 'Languages',
 }
 LIST_LABEL = {'education': 'Education', 'experience': 'Previous employment'}
@@ -120,7 +123,7 @@ _PROFILE_COLS = ('id', 'gender', 'dob', 'marital_status', 'blood_group', 'nation
                  'work_phone', 'permanent_address', 'temporary_address', 'bank_code', 'bank_branch', 'bank_account_last4',
                  'ssf_id', 'cit_id', 'pf_id', 'citizenship_district', 'citizenship_issued_on', 'passport_expiry',
                  'licence_expiry', 'licence_category', 'skills', 'languages', 'pan_enc', 'bank_account_enc', 'citizenship_no_enc',
-                 'passport_no_enc', 'licence_no_enc', 'national_id_enc')
+                 'passport_no_enc', 'licence_no_enc', 'national_id_enc', 'tax_mode', 'flat_tax_rate')
 
 
 def _load_emp(employee_id: str) -> dict:
@@ -178,6 +181,7 @@ def read_profile(employee_id: str, *, reveal: bool = False) -> dict:
                                   'toDate': _iso(x['to_date']), 'responsibilities': x['responsibilities'],
                                   'reasonForLeaving': x['reason_for_leaving']} for x in experience]},
         'skills': {'skills': list(e['skills'] or []), 'languages': list(e['languages'] or [])},
+        'tax': {'taxMode': e['tax_mode'], 'flatTaxRate': None if e['flat_tax_rate'] is None else f"{e['flat_tax_rate']:.4f}"},
     }
 
 
@@ -215,6 +219,10 @@ def display(field: str, v: Any) -> str | None:
         a = v
         bits = [a.get('street'), f"Ward {_js(a['ward'])}" if a.get('ward') else None, a.get('municipality'), a.get('district'), a.get('province')]
         return ', '.join(_js(x) for x in bits if x is not None and x != '') or None
+    if field == 'taxMode':
+        return TAX_MODE_LABEL.get(str(v), str(v))
+    if field == 'flatTaxRate':
+        return f'{(Decimal(str(v)) * 100).normalize():f}%'
     if field in ('gender', 'maritalStatus'):
         s = str(v)
         return s[:1].upper() + s[1:]
@@ -339,6 +347,8 @@ def apply_section(*, company_id: str, employee_id: str, section: str, value: dic
             'to_date': x.get('toDate'), 'responsibilities': x.get('responsibilities'), 'reason_for_leaving': x.get('reasonForLeaving')})
     elif section == 'skills':
         set_({'skills': g('skills'), 'languages': g('languages')})
+    elif section == 'tax':
+        set_({'tax_mode': g('taxMode'), 'flat_tax_rate': g('flatTaxRate')})
     else:
         raise BadRequestError('unknown section')
     record_field_changes(company_id=company_id, employee_id=employee_id, changes=changes, source=source, ref_id=ref_id,

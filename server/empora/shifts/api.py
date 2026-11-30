@@ -18,7 +18,7 @@ from .serializers import (
     AdjustmentDismissIn, AdjustmentQueryIn, AdjustmentSettleIn, ApplyDefaultsIn, AssignIn, BsMonthsQueryIn, CalendarQueryIn,
     CopyWeekIn, CorrectionIn, CorrectionPreviewIn, ElectionIn, ElectionQueryIn, HolidayCalendarIn,
     HolidayCancelIn, HolidayIn, HolidayQueryIn, ImportDefaultIn, LocationIn, PublishCalendarIn, PublishIn,
-    RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn,
+    RosterDeleteIn, RosterPutIn, RosterQueryIn, ShiftIn, WorkCategoryQueryIn,
 )
 
 # Any one path segment: the services parse it (z.uuid() answered 400 'Invalid UUID', not 404).
@@ -63,6 +63,16 @@ class ShiftViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['post'])
     def assign(self, request):
         return Response(services.assign_shift(request.user, request.data), status=status.HTTP_201_CREATED)
+
+    @extend_schema(parameters=[WorkCategoryQueryIn], responses=dict)
+    @action(detail=False)
+    def assignments(self, request):
+        """RigoHR's Employee Work Category: each person's shift since when, or their shift history; ?format=csv."""
+        out = services.work_category(request.user, _query(request))
+        if isinstance(out, dict):
+            return Response(out)
+        from empora.reports.csv import table_response
+        return table_response(out)
 
     @extend_schema(parameters=[CalendarQueryIn], responses=dict)
     @action(detail=False)

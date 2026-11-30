@@ -41,6 +41,13 @@ function addressLine(a) {
   return [a.street, a.ward ? `Ward ${a.ward}` : null, a.municipality, a.district, a.province].filter(Boolean).join(', ');
 }
 const ORDER = ['personal', 'contact', 'emergency', 'family', 'ids', 'bank', 'education', 'experience', 'skills'];
+const TAX_MODES = [
+  { value: 'slab', label: 'Tax slabs' },
+  { value: 'flat', label: 'Fixed flat tax rate' },
+  { value: 'none', label: 'Do not calculate tax' },
+];
+const taxModeLabel = (m) => TAX_MODES.find((x) => x.value === m)?.label ?? 'Tax slabs';
+const pctText = (r) => (r == null || r === '' ? '' : `${Number((Number(r) * 100).toFixed(2))}%`);
 const SECRET = new Set(['pan', 'bankAccount', 'citizenshipNo', 'passportNo', 'licenceNo', 'nationalId']);
 
 const GENDER = [
@@ -110,6 +117,13 @@ function SectionView({ section, p }) {
           <Field label="Work phone">{p.contact.workPhone ?? '—'}</Field>
           <Field label="Permanent address">{addressText(p.contact.permanentAddress)}</Field>
           <Field label="Temporary address">{addressText(p.contact.temporaryAddress)}</Field>
+        </SimpleGrid>
+      );
+    case 'tax':
+      return (
+        <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} spacing="md">
+          <Field label="Income tax">{taxModeLabel(p.tax.taxMode)}</Field>
+          {p.tax.taxMode === 'flat' ? <Field label="Flat tax rate">{pctText(p.tax.flatTaxRate)}</Field> : null}
         </SimpleGrid>
       );
     case 'bank':
@@ -361,6 +375,38 @@ function SectionForm({ section, value, onChange, masked }) {
   const s = (k) => value[k] ?? '';
   const keep = (k, current) => (current ? `Leave blank to keep ${current}` : undefined);
   switch (section) {
+    case 'tax':
+      return (
+        <Stack gap="sm">
+          <Select
+            label="Income tax"
+            data={TAX_MODES}
+            allowDeselect={false}
+            value={s('taxMode') || 'slab'}
+            onChange={(x) => onChange({ ...value, taxMode: x || 'slab', flatTaxRate: x === 'flat' ? value.flatTaxRate : null })}
+          />
+          {value.taxMode === 'flat' ? (
+            <NumberInput
+              label="Flat tax rate (%)"
+              description="Withheld on each month's taxable pay, whatever the year-to-date."
+              min={0.01}
+              max={100}
+              decimalScale={2}
+              value={value.flatTaxRate == null || value.flatTaxRate === '' ? '' : Number((Number(value.flatTaxRate) * 100).toFixed(2))}
+              onChange={(x) => set('flatTaxRate', x === '' ? null : (Number(x) / 100).toFixed(4))}
+              required
+            />
+          ) : null}
+          {value.taxMode && value.taxMode !== 'slab' ? (
+            <Text size="sm" c="dimmed" className="hj-note">
+              {value.taxMode === 'none'
+                ? 'No income tax is withheld for this employee. The payslip says why.'
+                : 'Tax is not worked out on the slabs: no projection and no social security tax band.'}{' '}
+              The change needs a second HR approval when that safeguard is on.
+            </Text>
+          ) : null}
+        </Stack>
+      );
     case 'personal':
       return (
         <Stack gap="sm">
@@ -789,7 +835,7 @@ export function ProfileSections({ employeeId, mode, onRequested }) {
         </Group>
       ) : null}
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
-        {ORDER.map((section) => (
+        {[...ORDER, ...(mode === 'hr' ? ['tax'] : [])].map((section) => (
           <Paper key={section} withBorder p="lg">
             <Group justify="space-between" mb="md" wrap="wrap" gap="xs" align="flex-start">
               <Group gap="xs" style={{ minWidth: 0 }}>

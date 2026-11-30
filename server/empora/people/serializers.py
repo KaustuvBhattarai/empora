@@ -10,6 +10,7 @@ Shared helpers for the slice (employees and lifecycle use them too):
 from __future__ import annotations
 
 from collections.abc import Mapping
+from decimal import Decimal
 
 from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
@@ -389,7 +390,29 @@ class SkillsIn(StrictSerializer):
     languages = serializers.ListField(child=text(40), max_length=15)
 
 
+TAX_MODES = ('slab', 'flat', 'none')
+
+
+class TaxIn(StrictSerializer):
+    """Income tax (PS-6, HR only): on the slabs, at a fixed flat rate of the month's taxable pay, or not calculated.
+    The rate is a fraction (0.15 = 15%) and is required for the flat mode only."""
+    taxMode = serializers.ChoiceField(TAX_MODES, error_messages={'invalid_choice': choice_message(TAX_MODES)})
+    flatTaxRate = serializers.DecimalField(max_digits=6, decimal_places=4, min_value=Decimal('0.0001'), max_value=Decimal('1'),
+                                           required=False, allow_null=True, coerce_to_string=True)
+
+    def validate(self, attrs):
+        if attrs['taxMode'] == 'flat' and attrs.get('flatTaxRate') is None:
+            raise serializers.ValidationError({'flatTaxRate': 'a flat tax rate is required (for example 0.15 for 15%)'})
+        if attrs['taxMode'] != 'flat':
+            attrs['flatTaxRate'] = None
+        elif attrs.get('flatTaxRate') is not None:
+            attrs['flatTaxRate'] = str(attrs['flatTaxRate'])
+        return attrs
+
+
 SECTION_SERIALIZERS: dict[str, type[serializers.Serializer]] = {
     'personal': PersonalIn, 'contact': ContactIn, 'bank': BankIn, 'ids': IdsIn, 'emergency': EmergencyIn,
-    'family': FamilyIn, 'education': EducationIn, 'experience': ExperienceIn, 'skills': SkillsIn,
+    'family': FamilyIn, 'education': EducationIn, 'experience': ExperienceIn, 'skills': SkillsIn, 'tax': TaxIn,
 }
+# Sections only HR may change (never requested by the employee).
+HR_EDIT_SECTIONS = ('tax',)

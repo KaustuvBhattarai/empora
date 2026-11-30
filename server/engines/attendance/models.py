@@ -147,6 +147,12 @@ class DayContext(_Json):
     # True when the roster marks the day off (an "Off" cell) and the employee has no regular shift to measure it with.
     # None = not such a day, and the key is then left out of the hash input, so recorded cases keep their hashes.
     rest_day: Optional[bool] = _optional()
+    # On a day with half-day leave: the time ('HH:MM') the shift splits into its two halves (the shift's "half day leave
+    # cut-off", RigoHR Office Time). A first-half leave then expects the arrival at the cut-off, a second-half leave the
+    # departure, and the leave half counts toward the half-day and absent thresholds (AT-2). None = not measured
+    # against the half: every recorded TS case, which measured a half day against the whole shift. Only set on
+    # half-day leave days, so every other day keeps its inputs hash.
+    half_day_cutoff: Optional[str] = _optional()
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> 'DayContext':

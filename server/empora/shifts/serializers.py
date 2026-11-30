@@ -69,6 +69,8 @@ class ShiftIn(serializers.Serializer):
     pairingMode = serializers.ChoiceField(Shift.PairingMode.values, default=Shift.PairingMode.ALTERNATING)
     roundingMin = _minutes(60, 0)
     roundingDirection = serializers.ChoiceField(Shift.RoundingDirection.values, default=Shift.RoundingDirection.NEAREST)
+    # RigoHR "Half day leave cut-off": where a half-day leave splits the shift; null = the middle of the shift (AT-2).
+    halfDayCutoff = HhmmField(required=False, allow_null=True)
 
 
 class _KeywordFields(serializers.Serializer):
@@ -80,6 +82,16 @@ class _KeywordFields(serializers.Serializer):
         for name, make in self.keyword_fields.items():
             fields[name] = make()
         return fields
+
+
+class WorkCategoryQueryIn(serializers.Serializer):
+    """GET /shifts/assignments: RigoHR's Employee Work Category list, filtered like it (branch, department) or for one
+    person; `history` lists every shift period instead of the shift in force today; `format=csv` downloads it."""
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    employeeId = serializers.UUIDField(required=False)
+    history = serializers.BooleanField(required=False, default=False)
+    format = serializers.ChoiceField(['json', 'csv'], required=False, default='json')
 
 
 class AssignIn(_KeywordFields):

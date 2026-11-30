@@ -676,7 +676,7 @@ def annual_tax(user: AuthUser, query: dict) -> dict:
     _require_hr(user)
     qy = validate(AnnualQueryIn, query)
     fy = qy.get('fiscalYearStart') or current_fiscal_year_start()
-    lst = annual_summaries(company_id_of(user), fy, None, reveal_ids=qy['format'] == 'csv')
+    lst = annual_summaries(company_id_of(user), fy, _filtered_people(company_id_of(user), fy, qy), reveal_ids=qy['format'] == 'csv')
     if qy['format'] == 'csv':
         audit('export', 'payroll_annual_tax', actor_id=user.id, after={'fiscalYearStart': fy, 'rows': len(lst)})
     out = [{'employeeId': s['employee']['id'], 'empCode': s['employee']['code'], 'name': s['employee']['name'], 'pan': s['employee']['pan'],
@@ -772,8 +772,11 @@ def pay_variance(user: AuthUser, query: dict) -> dict:
     prev_run = (previous_regular_run(company_id, run).order_by('-created_at')
                 .values('id', bs_year=F('period__bs_year'), bs_month=F('period__bs_month')).first())
 
+    from .report_scope import scoped
+    end_ad = PayrollRun.objects.filter(pk=run['id']).values_list('period__end_ad', flat=True).first()
+
     def load(rid):
-        rows = list(Payslip.objects.filter(run_id=rid).values(
+        rows = list(scoped(company_id, Payslip.objects.filter(run_id=rid), qy, to_ad=end_ad).values(
             'employee_id', 'net', 'gross', 'tds', 'lop_days', 'ot_hours', 'flags', emp_code=F('employee__emp_code'),
             name_en=F('employee__name_en'), basic=KT('inputs_snapshot__input__baseAmounts__BASIC'),
             one_offs=F('inputs_snapshot__input__inputs')))
@@ -821,6 +824,35 @@ def pay_variance(user: AuthUser, query: dict) -> dict:
     return {'format': qy['format'], 'filename': f"pay-variance-{run['id']}", 'columns': VARIANCE_COLUMNS, 'rows': out, 'previous': previous}
 
 
+FIXED_TAX_COLUMNS = [
+    {'key': 'name', 'header': 'Name'}, {'key': 'empCode', 'header': 'Employee code'}, {'key': 'branch', 'header': 'Branch'},
+    {'key': 'department', 'header': 'Department'}, {'key': 'workerCategory', 'header': 'Worker category'},
+    {'key': 'taxMode', 'header': 'Income tax'}, {'key': 'rate', 'header': 'Rate'},
+]
+
+
+def fixed_tax(user: AuthUser, query: dict) -> dict:
+    """Fixed Tax Employees (PS-6, Rigo's Payroll > Fixed Tax Employees): everyone whose income tax is not worked out on
+    the slabs, at a fixed flat rate or not calculated at all, with where they work."""
+    from empora.db.models import EmployeeAssignment
+    from empora.people.profile import TAX_MODE_LABEL
+    _require_hr(user)
+    qy = validate(AnnualQueryIn, query)
+    company_id = company_id_of(user)
+    newest = EmployeeAssignment.objects.for_company(company_id).filter(employee_id=OuterRef('pk')).order_by('-valid__startswith')
+    r = (Employee.objects.for_company(company_id).exclude(tax_mode='slab').exclude(status=Employee.Status.EXITED)
+         .order_by('emp_code')
+         .values('emp_code', 'name_en', 'tax_mode', 'flat_tax_rate', department=department_on(),
+                 branch=Subquery(newest.values('branch__name_en')[:1]),
+                 worker_category=Subquery(newest.values('worker_category__name_en')[:1])))
+    rows = [{'name': e['name_en'], 'empCode': e['emp_code'], 'branch': e['branch'], 'department': e['department'],
+             'workerCategory': e['worker_category'], 'taxMode': TAX_MODE_LABEL.get(e['tax_mode'], e['tax_mode']),
+             'rate': f"{js_str(e['flat_tax_rate'] * 100)}%" if e['flat_tax_rate'] is not None else ''} for e in r]
+    if qy['format'] == 'csv':
+        audit('export', 'payroll_fixed_tax', actor_id=user.id, after={'rows': len(rows)})
+    return {'format': qy['format'], 'filename': 'fixed-tax-employees', 'columns': FIXED_TAX_COLUMNS, 'rows': rows}
+
+
 LIABILITY_COLUMNS = [
     {'key': 'empCode', 'header': 'Employee code'}, {'key': 'name', 'header': 'Name'}, {'key': 'department', 'header': 'Department'},
     {'key': 'leaveType', 'header': 'Leave type'}, {'key': 'balance', 'header': 'Balance (days)'}, {'key': 'dailyRate', 'header': 'Daily rate'},
@@ -842,6 +874,7 @@ def leave_liability(user: AuthUser, query: dict) -> dict:
     r = (LeaveLedger.objects.for_company(company_id)
          .filter(Q(employee__exit_date__isnull=True) | Q(employee__exit_date__gte=as_of), effective_date__lte=as_of,
                  leave_type__encashable=True, employee__status=Employee.Status.ACTIVE)
+         .filter(_people_on(company_id, qy, on))
          .values('employee_id', emp_code=F('employee__emp_code'), name_en=F('employee__name_en'), leave_code=F('leave_type__code'),
                  leave_name=F('leave_type__name_en'), leave_order=F('leave_type__sort_order'))
          .annotate(balance=Sum('delta_days')).filter(balance__gt=0)
@@ -883,7 +916,7 @@ def compliance_years(user: AuthUser) -> dict:
 __all__ = ['annual_summaries', 'tax_certificate_html', 'salary_certificate_html', 'company_profile', 'list_openings', 'put_opening',
            'delete_opening', 'import_openings', 'optimum_me', 'optimum_all', 'apply_cit', 'list_holds', 'hold_pay', 'release_hold',
            'cancel_hold', 'certificate', 'annual_tax', 'tax_deposit', 'retirement_deposit', 'pay_variance', 'leave_liability',
-           'compliance_years']
+           'compliance_years', 'fixed_tax']
 
 
 def holds(company_id: str):
@@ -891,5 +924,50 @@ def holds(company_id: str):
 
 
 def _month_slips(company_id: str, qy: dict):
-    """Locked payslips of the company in a BS month (every run of the period)."""
-    return locked_payslips().filter(run__company_id=company_id, run__period__bs_year=qy['bsYear'], run__period__bs_month=qy['bsMonth'])
+    """Locked payslips of the company in a BS month (every run of the period), narrowed by the shared report filters."""
+    from .report_scope import scoped
+    slips = locked_payslips().filter(run__company_id=company_id, run__period__bs_year=qy['bsYear'], run__period__bs_month=qy['bsMonth'])
+    if qy.get('runId'):
+        slips = slips.filter(run_id=qy['runId'])
+    return scoped(company_id, slips, qy, to_ad=bs_month_bounds(qy['bsYear'], qy['bsMonth'])['endAd'])
+
+
+SHARED_FILTERS = ('branchId', 'orgUnitId', 'workerCategoryId', 'jobLevel', 'bank', 'businessUnit', 'employeeId')
+
+
+def _filtered_people(company_id: str, fiscal_year_start: int, qy: dict) -> list[str] | None:
+    """The employees a fiscal-year report keeps under the shared filters (None: no filter, everyone): those with a
+    locked payslip in the year that matches them, by the placement saved with it."""
+    from .report_scope import scoped
+    if not any(qy.get(k) for k in SHARED_FILTERS) and (qy.get('population') or 'all') == 'all':
+        return None
+    fy = fiscal_year(fiscal_year_start)
+    slips = locked_payslips().filter(run__company_id=company_id, run__period__start_ad__range=(fy.start_ad, fy.end_ad))
+    return sorted({str(i) for i in scoped(company_id, slips, qy, to_ad=fy.end_ad).values_list('employee_id', flat=True)})
+
+
+def _people_on(company_id: str, qy: dict, on) -> Q:
+    """The shared report filters for a report about people on a date (no payslip): their assignment that day."""
+    from empora.db.models import EmployeeAssignment
+
+    from .report_scope import population_q, subtree
+    q = Q()
+    if qy.get('employeeId'):
+        q &= Q(employee_id=qy['employeeId'])
+    a = EmployeeAssignment.objects.filter(employee_id=OuterRef('employee_id'), valid__contains=on)
+    placed = False
+    if qy.get('branchId'):
+        a, placed = a.filter(branch_id=qy['branchId']), True
+    if qy.get('orgUnitId'):
+        a, placed = a.filter(org_unit_id__in=subtree(company_id, qy['orgUnitId'])), True
+    if qy.get('workerCategoryId'):
+        a, placed = a.filter(worker_category_id=qy['workerCategoryId']), True
+    if placed:
+        q &= Q(Exists(a))
+    if qy.get('jobLevel'):
+        q &= Q(employee__job_level__iexact=qy['jobLevel'])
+    if qy.get('bank'):
+        q &= Q(employee__bank_code__iexact=qy['bank'])
+    if qy.get('businessUnit'):
+        q &= Q(employee__business_unit__iexact=qy['businessUnit'])
+    return q & population_q(qy.get('population') or 'all', on)

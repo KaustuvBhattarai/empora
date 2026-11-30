@@ -173,6 +173,9 @@ class Employee(models.Model):
     is_resident = models.BooleanField(db_default=True)
     remote_area_class = models.TextField(choices=RemoteAreaClass, blank=True, null=True)
     disability = models.BooleanField(db_default=False)
+    # Income tax (PS-6, Rigo's Accounts & Tax): on the slabs, a fixed flat rate of the month's taxable pay, or none.
+    tax_mode = models.TextField(choices=[('slab', 'Slabs'), ('flat', 'Flat rate'), ('none', 'Not calculated')], db_default='slab')
+    flat_tax_rate = models.DecimalField(max_digits=6, decimal_places=4, blank=True, null=True)
     festival_month = models.SmallIntegerField(blank=True, null=True)
     probation_end = models.DateField(blank=True, null=True)
     work_from_home = models.BooleanField(db_default=False)
