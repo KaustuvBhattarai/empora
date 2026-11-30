@@ -253,6 +253,15 @@ export const RIGO_MENU = [
                 ]
               },
               {
+                "label": "Mass Events",
+                "to": "/employees/events?state=drafts",
+                "desc": "One position change or transfer for many employees, approved once, with its drafts.",
+                "keywords": [
+                  "bulk transfer",
+                  "mass promotion"
+                ]
+              },
+              {
                 "label": "Assignment",
                 "to": "/employees/structure",
                 "desc": "Branch managers and department heads, set from the org structure.",

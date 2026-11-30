@@ -333,6 +333,9 @@ def _canceller(object_type: str):
         return lambda u, oid, note: cancel_exit(u, oid, {'reason': note})
     if object_type in CHANGE_TYPES:
         return _cancel_change_request
+    if object_type == 'career_batch':
+        from empora.people.mass_events import cancel as cancel_batch
+        return lambda u, oid, note: cancel_batch(u, oid, {'note': note} if note else {})
     return None
 
 

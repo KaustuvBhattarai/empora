@@ -85,6 +85,61 @@ class CareerEvent(models.Model):
         return f'CareerEvent {self.id}'
 
 
+class CareerBatch(models.Model):
+    """A mass event (EV-16, RigoHR's Mass Events): one kind of career event for many employees, approved once."""
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        PENDING = 'pending', 'Pending'
+        APPLIED = 'applied', 'Applied'
+        DECLINED = 'declined', 'Declined'
+        CANCELLED = 'cancelled', 'Cancelled'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('Company', models.DO_NOTHING, related_name='career_batches')
+    kind = models.TextField()
+    reason = models.TextField(blank=True, null=True)
+    effective_date = models.DateField()
+    status = models.TextField(choices=Status, db_default='draft')
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='career_batches_as_created_by', db_column='created_by', blank=True, null=True)
+    submitted_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='career_batches_as_submitted_by', db_column='submitted_by', blank=True, null=True)
+    submitted_at = models.DateTimeField(blank=True, null=True)
+    decided_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='career_batches_as_decided_by', db_column='decided_by', blank=True, null=True)
+    decided_at = models.DateTimeField(blank=True, null=True)
+    decision_reason = models.TextField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'career_batch'
+
+    def __str__(self):
+        return f'CareerBatch {self.id}'
+
+
+class CareerBatchRow(models.Model):
+    """One employee of a mass event: the event's details, a note and a document; the career event once applied."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    batch = models.ForeignKey(CareerBatch, models.DO_NOTHING, related_name='rows')
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='career_batch_rows')
+    details = models.JSONField(db_default={})
+    note = models.TextField(blank=True, null=True)
+    file = models.ForeignKey('StoredFile', models.DO_NOTHING, related_name='career_batch_rows', blank=True, null=True)
+    event = models.ForeignKey(CareerEvent, models.DO_NOTHING, related_name='career_batch_rows', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'batch__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'career_batch_row'
+
+    def __str__(self):
+        return f'CareerBatchRow {self.id}'
+
+
 class Designation(models.Model):
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='designations')

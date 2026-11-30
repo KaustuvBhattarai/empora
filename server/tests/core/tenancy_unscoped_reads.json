@@ -64,6 +64,7 @@
  "payroll/tax_savings.py": 3,
  "people/career.py": 16,
  "people/change_requests.py": 10,
+ "people/mass_events.py": 1,
  "people/profile.py": 6,
  "people/service.py": 8,
  "performance/common.py": 3,

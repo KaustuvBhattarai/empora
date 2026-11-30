@@ -48,6 +48,15 @@ export const people = {
   eventsCsv: (q = {}, filename = 'employee-events.csv') =>
     download(`/people/events.csv${qs({ ...q, page: undefined, pageSize: undefined })}`, filename),
   eventFileUrl: (id) => `/api/v1/people/events/${id}/file`,
+  // Mass events (EV-16): drafts and submitted batches, one batch, the CSV template and upload, submit and cancel.
+  careerBatches: (status) => get('/people/career-batches', status ? { status } : undefined),
+  careerBatch: (id) => get(`/people/career-batches/${id}`),
+  createCareerBatch: (b) => post('/people/career-batches', b),
+  saveCareerBatch: (id, b) => put(`/people/career-batches/${id}`, b),
+  submitCareerBatch: (id) => post(`/people/career-batches/${id}/submit`),
+  cancelCareerBatch: (id, note) => post(`/people/career-batches/${id}/cancel`, note ? { note } : {}),
+  uploadCareerBatchRows: (id, csv) => post(`/people/career-batches/${id}/rows.csv`, { csv }),
+  careerBatchTemplate: (kind) => download(`/people/career-batches/template.csv${qs({ kind })}`, `mass-event-${kind}.csv`),
 
   requestChange: (b) => post('/people/me/change-requests', b),
   myRequests: () => get('/people/me/change-requests'),
