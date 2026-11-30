@@ -6,7 +6,7 @@ One row per employee and adjusted head, as at Rigo: Employee name | EID | Adjust
 Deduction or Tax) | Calculated Amount | Adjustment | Final Amount | Adjusted by, then when and the note (Empora's).
 Final Amount is the payslip line; Adjustment is the inputs on that head (added up when there are several); Calculated
 Amount is the line without them, so Calculated + Adjustment = Final on every row. An edited input shows its latest
-amount; the audit log keeps what it was before.
+amount; the audit log keeps what it was before. No totals row, and paged, as at Rigo; the file has every row.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ from empora.core.validation import plain, validate
 from empora.db.models import PayrollInput, PayrollRun, PayslipLine, SalaryComponent
 
 from .numbers import iso_ms
-from .pay_lines import _require
+from .pay_lines import _require, paginate
 from .queries import locked_payslips
 from .report_scope import scoped, window
 
@@ -108,11 +108,14 @@ def adjustments(user, query: dict) -> dict:
                          'adjustment': to_fixed(g['amount'], 2), 'final': to_fixed(final, 2), 'adjustedBy': ', '.join(g['authors']),
                          'adjustedAt': iso_ms(g['at']), 'note': '; '.join(g['notes'])})
     rows.sort(key=lambda r: (collate_key(r['empCode'] or ''), collate_key(r['head'])))
+    total = len(rows)
+    page_rows, page, pages = paginate(rows, qy['page'], qy['pageSize'])
     if qy['format'] == 'csv':
         audit('export', 'payroll_adjustments', actor_id=user.id, after={'period': label, 'runId': str(qy['runId']) if qy.get('runId') else None,
-                                                                       'rows': len(rows)})
-    return {'format': qy['format'], 'filename': f'adjustments-{label}', 'title': 'Adjustment in Payroll', 'columns': COLUMNS, 'rows': rows,
-            'heads': head_options(company_id)}
+                                                                       'rows': total})
+        page_rows = rows
+    return {'format': qy['format'], 'filename': f'adjustments-{label}', 'title': 'Adjustment in Payroll', 'columns': COLUMNS,
+            'rows': page_rows, 'page': page, 'pageSize': qy['pageSize'], 'pages': pages, 'total': total, 'heads': head_options(company_id)}
 
 
 __all__ = ['adjustments', 'head_options']

@@ -69,6 +69,10 @@ def test_every_adjustment_with_its_calculated_and_final_amounts(adjusted):
     assert csv.text.lstrip('﻿').startswith('Employee name,EID,Adjusted,Type,Calculated Amount,Adjustment,Final Amount,Adjusted by')
     assert one("SELECT count(*)::int AS n FROM audit_log WHERE action = 'export' AND table_name = 'payroll_adjustments'")['n'] == 1
     assert get(hr, '/reports/adjustments', {}).status == 400
+    # Paged as at Rigo, with no totals row; a page past the end shows the last one.
+    assert (a['page'], a['pages'], a['total'], a['pageSize']) == (1, 1, 2, 20) and 'footer' not in a
+    p2 = get(hr, '/reports/adjustments', {**MONTH, 'pageSize': '10', 'page': '3'}).body
+    assert (p2['page'], p2['pages'], len(p2['rows'])) == (1, 1, 2)
 
 
 def test_the_run_inputs_name_who_added_them(adjusted):

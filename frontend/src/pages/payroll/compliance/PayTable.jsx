@@ -62,7 +62,7 @@ export function PayTable({ result, empty, paging, label }) {
         <Group justify="space-between" wrap="wrap">
           <Text size="sm" c="dimmed">
             {paging.total
-              ? `${(paging.page - 1) * paging.pageSize + 1}–${Math.min(paging.page * paging.pageSize, paging.total)} of ${paging.total}. The Grand Total covers all ${paging.total}.`
+              ? `${(paging.page - 1) * paging.pageSize + 1}–${Math.min(paging.page * paging.pageSize, paging.total)} of ${paging.total}.${result?.footer?.length ? ` The Grand Total covers all ${paging.total}.` : ''}`
               : ''}
           </Text>
           <Group gap="sm">

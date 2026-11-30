@@ -16,7 +16,17 @@ import { PayTable } from './PayTable';
 export function AdjustmentsReport({ ctx }) {
   const { month, q: shared } = ctx;
   const [component, setComponent] = useState(null);
-  const params = month ? { bsYear: month.year, bsMonth: month.month, ...shared, ...(component ? { component } : {}) } : null;
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const base = month ? { bsYear: month.year, bsMonth: month.month, ...shared, ...(component ? { component } : {}) } : null;
+  const baseKey = JSON.stringify(base);
+  // A new month, head or filter starts again at page 1.
+  const [seen, setSeen] = useState(baseKey);
+  if (seen !== baseKey) {
+    setSeen(baseKey);
+    setPage(1);
+  }
+  const params = base ? { ...base, page, pageSize } : null;
   const key = JSON.stringify(params);
   const r = useQuery(() => (params ? compliance.report('adjustments', params) : Promise.resolve(null)), [key]);
   const [heads, setHeads] = useState([]);
@@ -46,10 +56,8 @@ export function AdjustmentsReport({ ctx }) {
           />
         </PayrollReportFilters>
         <DownloadButton
-          disabled={!params || !r.data?.rows?.length}
-          onClick={() =>
-            compliance.reportCsv('adjustments', params, `adjustments-${month.year}-${String(month.month).padStart(2, '0')}.csv`)
-          }
+          disabled={!base || !r.data?.total}
+          onClick={() => compliance.reportCsv('adjustments', base, `adjustments-${month.year}-${String(month.month).padStart(2, '0')}.csv`)}
         />
       </Group>
       <Text size="sm" c="dimmed">
@@ -61,7 +69,26 @@ export function AdjustmentsReport({ ctx }) {
       ) : r.error ? (
         <Failed error={r.error} />
       ) : (
-        <PayTable result={result} empty="No adjustments in this month" label="Adjustments" />
+        <PayTable
+          result={result}
+          empty="No adjustments in this month"
+          label="Adjustments"
+          paging={
+            r.data
+              ? {
+                  page: r.data.page,
+                  pages: r.data.pages,
+                  total: r.data.total,
+                  pageSize: r.data.pageSize,
+                  onPage: setPage,
+                  onSize: (n) => {
+                    setPageSize(n);
+                    setPage(1);
+                  },
+                }
+              : null
+          }
+        />
       )}
     </Stack>
   );

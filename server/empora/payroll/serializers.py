@@ -516,9 +516,12 @@ class PayTrendQueryIn(_RangeQuery):
 
 
 class AdjustmentsQueryIn(PayrollReportQuery):
-    """Rigo's Adjustment in Payroll: one run (runId) or a pay month (bsYear, bsMonth), and an Adjustment head."""
+    """Rigo's Adjustment in Payroll: one run (runId) or a pay month (bsYear, bsMonth), an Adjustment head, and a page of
+    rows (paged as at Rigo; the file has every row)."""
     runId = serializers.UUIDField(required=False)
     component = text(required=False, regex=CODE_RE, regex_message='component must be a pay head code')
+    page = serializers.IntegerField(min_value=1, max_value=10_000, default=1)
+    pageSize = serializers.ChoiceField((10, 20, 30, 40, 50), default=20)
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
