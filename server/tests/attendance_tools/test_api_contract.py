@@ -26,14 +26,25 @@ def test_rules_and_penalty_shapes(demo, login_as):
     home = str(leave_type_by_code(demo['company_id'], 'HOME')['id'])
 
     p = hr.get('/attendance-tools/policy').body
+    # AT-3: a company that never saved the rule has Rigo's Direct Cut-Off policy with HKU's values (off), next to the
+    # earlier count rule's fields
+    rigo = {k: p['policy']['latePenalty'].pop(k) for k in ('style', 'progressive', 'cutoff')}
+    assert rigo['style'] == 'cutoff'
+    assert rigo['cutoff'] == {'checkIn': {'graceMin': 15, 'cutoffEnabled': True, 'cutoffMin': 120},
+                              'checkOut': {'enabled': True, 'graceMin': 15, 'regular': True, 'cutoffEnabled': True,
+                                           'cutoffMin': 120},
+                              'cutoffDays': 0.5, 'incompleteDays': 0,
+                              'slabs': [{'count': n, 'days': 0.5} for n in range(4, 11)], 'sameDay': 'highest'}
+    assert rigo['progressive']['checkIn'] == {'enabled': True, 'dailyGraceMin': 15, 'monthlyGraceMin': 45,
+                                              'excludeMonthlyGrace': False, 'slabs': [{'overMin': 45, 'days': 0.5}]}
     assert p == {'policy': {'blockLateClockIn': False, 'blockAfterMin': 0, 'whosOutScope': 'team',
                             'latePenalty': {'enabled': False, 'lateCount': 3, 'minLateMinutes': 1, 'penaltyDays': 0.5,
                                             'leaveTypeIds': [], 'exemptEmployeeIds': []},
                             # SEC-C-03: on, with the defaults, for a company that never saved them
                             'secondApproval': {'enabled': True, 'rows': 20, 'employees': 10, 'days': 5}}}
-    # the page sends the whole draft back
-    draft = {**p['policy'], 'latePenalty': {**p['policy']['latePenalty'], 'enabled': True, 'penaltyDays': 1,
-                                            'minLateMinutes': 5, 'leaveTypeIds': [home]}}
+    # the page sends the whole draft back (here a company on the count rule)
+    draft = {**p['policy'], 'latePenalty': {**p['policy']['latePenalty'], **rigo, 'style': 'count', 'enabled': True,
+                                            'penaltyDays': 1, 'minLateMinutes': 5, 'leaveTypeIds': [home]}}
     saved = hr.put('/attendance-tools/policy', draft)
     assert saved.status == 200 and saved.body == {'policy': draft}
     assert hr.get('/attendance-tools/policy').body == {'policy': draft}
@@ -58,7 +69,7 @@ def test_rules_and_penalty_shapes(demo, login_as):
     assert line['allocations'] == [{'leaveTypeId': home, 'code': 'HOME', 'days': 0.25}]
 
     me = ram.get('/attendance-tools/penalties/me', {'bsYear': Y, 'bsMonth': M}).body
-    assert me == {'bsYear': Y, 'bsMonth': M, 'enabled': True, 'rule': {'lateCount': 3, 'penaltyDays': 1, 'minLateMinutes': 5},
+    assert me == {'bsYear': Y, 'bsMonth': M, 'enabled': True, 'style': 'count', 'rule': {'lateCount': 3, 'penaltyDays': 1, 'minLateMinutes': 5},
                   'lateDays': 3, 'lateDates': [d.isoformat() for d in days], 'projectedDays': 1, 'applied': None, 'exempt': False}
     assert set(ram.get('/attendance-tools/penalties/me').body) == set(me)     # this month by default
 

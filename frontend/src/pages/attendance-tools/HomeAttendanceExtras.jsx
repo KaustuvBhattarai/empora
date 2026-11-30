@@ -113,10 +113,38 @@ export function LateClockInModal({ message, onClose }) {
   );
 }
 
+/** My attendance under the Direct Cut-Off or Progressive policy: the penalty days HR calculated, and whether they were
+ * sent to payroll. Nothing while the month is not calculated or there is no penalty. */
+function StoredPenaltyNote({ d, bsYear, bsMonth }) {
+  const line = d.line;
+  if (!d.enabled || d.exempt || !line || !(line.penaltyDays > 0)) return null;
+  const sent = line.status === 'sent';
+  return (
+    <Alert
+      variant="light"
+      color="orange"
+      icon={<IconClockExclamation size={16} stroke={1.6} />}
+      title={`${dayCount(line.penaltyDays)} late attendance penalty in ${bsMonthLabel(bsYear, bsMonth)}`}
+    >
+      <Text size="sm">
+        Calculated from your check-ins and check-outs up to {fmtDateShort(line.calculatedTill)}.{' '}
+        {sent
+          ? 'HR has sent it to payroll; it is deducted from this month’s pay.'
+          : 'HR reviews it before sending it to payroll, and it can still change.'}{' '}
+        <Anchor component={Link} to="/me/attendance?correct=1" size="sm">
+          Raise a time request
+        </Anchor>{' '}
+        if a day was recorded wrongly.
+      </Text>
+    </Alert>
+  );
+}
+
 /** My attendance: how many late days the month has under the company's late-arrival rule, and any penalty. */
 export function LatePenaltyNote({ bsYear, bsMonth }) {
   const q = useQuery(() => attendanceTools.myLate({ bsYear, bsMonth }), [bsYear, bsMonth]);
   const d = q.data;
+  if (d && d.style && d.style !== 'count') return <StoredPenaltyNote d={d} bsYear={bsYear} bsMonth={bsMonth} />;
   if (!d || !d.enabled || (!d.lateDays && !d.applied)) return null;
   const left = d.rule.lateCount - (d.lateDays % d.rule.lateCount);
   return (

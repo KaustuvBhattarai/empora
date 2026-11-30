@@ -517,7 +517,12 @@ def preflight(company_id: str, run: dict) -> dict:
         # Late-arrival penalties of this month that HR has not applied yet (Attendance, Late penalties).
         from empora.attendance_tools.services import extras_policy, penalty_preview
         rule = extras_policy(company_id)['latePenalty']
-        if rule.get('enabled'):
+        if rule.get('enabled') and rule.get('style') != 'count':
+            # The Progressive and Direct Cut-Off calculations reach payroll only when HR sends them (Rigo "Send to
+            # Payroll"): say when the month is not calculated or its penalty days are not sent.
+            from empora.attendance_tools.late_penalty import preflight_warnings
+            warnings.extend(preflight_warnings(company_id, p['bs_year'], p['bs_month']))
+        elif rule.get('enabled'):
             due = [ln for ln in penalty_preview(company_id, p['bs_year'], p['bs_month'], rule)
                    if ln['penaltyDays'] > 0 and not ln['applied']]
             if due:
@@ -823,6 +828,7 @@ def _festival_context(emp: dict, run_fy, settled_fy, run_id: str, settled_start:
 
 
 def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
+    from empora.attendance_tools.late_penalty import payroll_penalty_days
     from empora.attendance_tools.rules import ids_with
     from empora.attendance_tools.services import penalty_unpaid_days
     from empora.expenses.payroll import claim_payouts, release_run_payouts, with_payout_components
@@ -877,6 +883,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             att = _attendance(emp['id'], from_, to, str(emp['id']) in no_absent)
             # Unpaid days from an applied late-arrival penalty for this BS month count as loss of pay on the salary run.
             penalty = D(str(penalty_unpaid_days(emp['id'], pp['bs_year'], pp['bs_month']))) if carries_salary else D(0)
+            # Penalty days HR sent to payroll from a Progressive or Direct Cut-Off calculation: as in Rigo's pay
+            # calculation, every income head is reduced by them pro rata (engines/payroll/compute.py), apart from the
+            # loss of pay.
+            penalty_days = (D(str(payroll_penalty_days(company_id, emp['id'], pp['bs_year'], pp['bs_month'])))
+                            if carries_salary else D(0))
             # Working days nothing scheduled are unpaid only where the company decided so (SEC-C-05); 'paid', and an
             # 'undecided' that HR overrode at pre-flight, pay them as before.
             unscheduled = att['unscheduled'] if carries_salary else 0
@@ -998,7 +1009,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 # employedDays lets the engine prorate a joiner's or leaver's month correctly on the 26-day basis
                 # (docs/payroll-corrections.md §3.1); payslips locked before it was passed keep their recorded input.
                 attendance = {'paidDays': to_fixed(paid_days, 2), 'lopDays': to_fixed(lop, 2), 'otHours': ot_text,
-                              'employedDays': to_fixed(D(employed_days), 2), **ot_split(ot_slips)}
+                              'employedDays': to_fixed(D(employed_days), 2), **ot_split(ot_slips),
+                              **({'penaltyDays': to_fixed(penalty_days, 2)} if penalty_days > 0 else {})}
             elif is_final:
                 # Settlement items only: no salary days (the regular run paid them), late overtime still paid.
                 attendance = {'paidDays': '0', 'lopDays': '0', 'otHours': ot_text, **ot_split(ot_slips)}
@@ -1059,6 +1071,11 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 result['explain'].insert(0, {'code': 'UNSCHEDULED',
                                              'text': f'{completeness.plural(unscheduled, "working day")} with no shift, roster '
                                                      f'or shift assignment {how}'})
+            if carries_salary and penalty_days > 0:
+                result['explain'].insert(0, {'code': 'LATE_PENALTY',
+                                             'text': f'{to_fixed(penalty_days, 2)} penalty day(s) for late attendance in '
+                                                     f'{pp_label}, sent to payroll by HR: each income head is reduced pro '
+                                                     'rata'})
             if missing:
                 result['explain'].insert(0, {'code': 'MISSING_ATTENDANCE',
                                              'text': f'{completeness.plural(missing)} without an attendance record are paid as '

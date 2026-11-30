@@ -707,3 +707,81 @@ class EmployeeAttendanceRule(models.Model):
     def __str__(self):
         return f'EmployeeAttendanceRule {self.pk}'
 
+
+class LatePenaltyRun(models.Model):
+    """A stored late penalty calculation for a company's BS month under the Progressive or the Direct Cut-Off penalty
+    policy (AT-3): the policy it used, the last day it covers, who calculated it and when it was last sent to payroll."""
+    class Style(models.TextChoices):
+        PROGRESSIVE = 'progressive', 'Progressive Penalty Policy'
+        CUTOFF = 'cutoff', 'Direct Cut-Off Penalty Policy'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='late_penalty_runs')
+    bs_year = models.SmallIntegerField()
+    bs_month = models.SmallIntegerField()
+    style = models.TextField(choices=Style)
+    rule = models.JSONField(db_default={})
+    calculated_till = models.DateField()
+    calculated_at = models.DateTimeField(db_default=Now())
+    calculated_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='calculated_by', related_name='+',
+                                      blank=True, null=True)
+    sent_at = models.DateTimeField(blank=True, null=True)
+    sent_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='sent_by', related_name='+', blank=True,
+                                null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'late_penalty_run'
+        unique_together = (('company', 'bs_year', 'bs_month'),)
+
+    def __str__(self):
+        return f'LatePenaltyRun {self.id}'
+
+
+class LatePenaltyLine(models.Model):
+    """One employee's line of a stored late penalty calculation: the minutes of each day, the totals, the penalty days
+    calculated, HR's edited total with a note, and whether it was sent to payroll (then a late_penalty row)."""
+    class Status(models.TextChoices):
+        NOT_SENT = 'not_sent', 'Not sent'
+        SENT = 'sent', 'Sent'
+        REVERSED = 'reversed', 'Reversed'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    run = models.ForeignKey(LatePenaltyRun, models.DO_NOTHING, related_name='lines')
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='late_penalty_lines')
+    day_minutes = models.JSONField(db_default=[])
+    present_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    worked_min = models.IntegerField(db_default=0)
+    expected_min = models.IntegerField(db_default=0)
+    total_late = models.IntegerField(db_default=0)
+    total_early = models.IntegerField(db_default=0)
+    grace_in = models.IntegerField(db_default=0)
+    grace_out = models.IntegerField(db_default=0)
+    net_late = models.IntegerField(db_default=0)
+    net_early = models.IntegerField(db_default=0)
+    in_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    out_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    breakdown = models.JSONField(db_default={})
+    calculated_days = models.DecimalField(max_digits=5, decimal_places=2, db_default=0)
+    override_days = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
+    override_note = models.TextField(blank=True, null=True)
+    override_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='override_by', related_name='+',
+                                    blank=True, null=True)
+    override_at = models.DateTimeField(blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='not_sent')
+    late_penalty = models.ForeignKey(LatePenalty, models.DO_NOTHING, related_name='lines', blank=True, null=True)
+    sent_at = models.DateTimeField(blank=True, null=True)
+    sent_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, db_column='sent_by', related_name='+', blank=True,
+                                null=True)
+
+    company_scope = 'run__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'late_penalty_line'
+        unique_together = (('run', 'employee'),)
+
+    def __str__(self):
+        return f'LatePenaltyLine {self.id}'

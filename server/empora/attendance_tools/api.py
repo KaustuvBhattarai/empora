@@ -11,7 +11,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, SameOriginAuthentication
 from empora.files.parsers import json_parser
 
-from . import rules
+from . import late_penalty, rules
 from . import serializers as s
 from . import services
 
@@ -138,6 +138,32 @@ def uploads(request):
 @authentication_classes(AUTH)
 def whos_out(request):
     return Response(services.whos_out_for(request.user, request.query_params.dict()))
+
+
+# ---------------------------------------------------------------- late penalty calculation (AT-3)
+
+@extend_schema(request=late_penalty.MonthIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+def penalties_calculate(request):
+    return Response(late_penalty.calculate(request.user, request.data))
+
+
+@extend_schema(request=late_penalty.EditLineIn, responses=dict)
+@api_view(['PATCH'])
+@authentication_classes(AUTH)
+def penalty_line(request, id):
+    return Response(late_penalty.edit_line(request.user, id, request.data))
+
+
+@extend_schema(parameters=[late_penalty.ReportIn], responses={(200, 'text/csv'): str})
+@api_view(['GET'])
+@authentication_classes(AUTH)
+def penalties_export(request):
+    name, text = late_penalty.export_csv(request.user, request.query_params.dict())
+    res = HttpResponse('\ufeff' + text, content_type='text/csv; charset=utf-8')
+    res['Content-Disposition'] = f'attachment; filename="{name}"'
+    return res
 
 
 # ---------------------------------------------------------------- per-employee attendance rules (AT-10)

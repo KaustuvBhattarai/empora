@@ -1,4 +1,4 @@
-import { download, get, post, put } from './client';
+import { download, get, patch, post, put, qs } from './client';
 
 export const OUT_LABEL = { leave: 'On leave', travel: 'Travelling', wfh: 'From home', field: 'In the field' };
 export const OUT_COLOR = { leave: 'blue', travel: 'grape', wfh: 'teal', field: 'orange' };
@@ -14,6 +14,13 @@ export const attendanceTools = {
   applyPenalties: (bsYear, bsMonth, employeeIds) =>
     post('/attendance-tools/penalties/apply', { bsYear, bsMonth, ...(employeeIds ? { employeeIds } : {}) }),
   reversePenalty: (id, reason) => post(`/attendance-tools/penalties/${id}/reverse`, { reason }),
+  // The stored calculation of the Progressive and Direct Cut-Off policies (AT-3): Run calculation, Edit total penalty
+  // days, the CSV; Send to Payroll is applyPenalties.
+  penaltyReport: (q) => get('/attendance-tools/penalties', q),
+  calculatePenalties: (bsYear, bsMonth) => post('/attendance-tools/penalties/calculate', { bsYear, bsMonth }),
+  editPenaltyLine: (id, overrideDays, note) => patch(`/attendance-tools/penalties/lines/${id}`, { overrideDays, note }),
+  penaltyCsv: (q) =>
+    download(`/attendance-tools/penalties/export${qs(q)}`, `late-penalty-${q.bsYear}-${String(q.bsMonth).padStart(2, '0')}.csv`),
   // Each person's attendance rules (AT-10, Rigo's Attendance Permission and Rules).
   rules: (q) => get('/attendance-tools/rules', q),
   rule: (employeeId) => get(`/attendance-tools/rules/${employeeId}`),

@@ -10,7 +10,7 @@ from datetime import date
 from rest_framework import serializers
 
 from empora.core.errors import ValidationError
-from empora.core.validation import IsoDateField, validate
+from empora.core.validation import IsoDateField, plain, validate
 
 
 class NumberField(serializers.FloatField):
@@ -21,8 +21,95 @@ class NumberField(serializers.FloatField):
         return int(v) if float(v).is_integer() else v
 
 
+def _quarter_days(v):
+    if abs(v * 4 - round(v * 4)) >= 1e-9:
+        raise serializers.ValidationError('Invalid number: must be a multiple of 0.25')
+    return v
+
+
+def _days_field(default) -> NumberField:
+    return NumberField(min_value=0, max_value=31, default=default, validators=[_quarter_days])
+
+
+class MinuteSlabIn(serializers.Serializer):
+    """Progressive: late (or early) above `overMin` minutes in the month, after the monthly grace, costs `days`."""
+    overMin = serializers.IntegerField(min_value=0, max_value=10_000)
+    days = _days_field(0.5)
+
+
+class CountSlabIn(serializers.Serializer):
+    """Direct Cut-Off: `count` irregular days in the month deduct `days`."""
+    count = serializers.IntegerField(min_value=1, max_value=31)
+    days = _days_field(0.5)
+
+
+def _slabs(child, default):
+    return serializers.ListField(child=child, max_length=20, default=lambda: [dict(x) for x in default])
+
+
+class ProgressiveSideIn(serializers.Serializer):
+    enabled = serializers.BooleanField(default=True)
+    dailyGraceMin = serializers.IntegerField(min_value=0, max_value=240, default=15)
+    monthlyGraceMin = serializers.IntegerField(min_value=0, max_value=3000, default=45)
+    # Rigo "Exclude Month grace time from penalty": the monthly grace only forgives a month that stays within it.
+    excludeMonthlyGrace = serializers.BooleanField(default=False)
+    slabs = _slabs(MinuteSlabIn(), [{'overMin': 45, 'days': 0.5}])
+
+
+def _side(enabled: bool):
+    return lambda: plain(validate(ProgressiveSideIn, {'enabled': enabled}))
+
+
+class ProgressiveIn(serializers.Serializer):
+    """Rigo's Progressive Penalty Policy, with the values Rigo shows for it (check-in 15 min a day, 45 a month, late
+    above 45 min = 0.5 day; check-out off)."""
+    countFrom = serializers.ChoiceField(('afterGrace', 'shiftStart'), default='afterGrace')
+    checkIn = ProgressiveSideIn(default=_side(True))
+    checkOut = ProgressiveSideIn(default=_side(False))
+
+
+class CutoffCheckInIn(serializers.Serializer):
+    graceMin = serializers.IntegerField(min_value=0, max_value=240, default=15)
+    cutoffEnabled = serializers.BooleanField(default=True)
+    cutoffMin = serializers.IntegerField(min_value=1, max_value=720, default=120)
+
+
+class CutoffCheckOutIn(serializers.Serializer):
+    enabled = serializers.BooleanField(default=True)
+    graceMin = serializers.IntegerField(min_value=0, max_value=240, default=15)
+    # Early check-outs count toward the repeated-irregularity slabs, with late check-ins.
+    regular = serializers.BooleanField(default=True)
+    # Deduct leave when check-out is before the forced penalty start time.
+    cutoffEnabled = serializers.BooleanField(default=True)
+    cutoffMin = serializers.IntegerField(min_value=1, max_value=720, default=120)
+
+
+HKU_CUTOFF_SLABS = [{'count': n, 'days': 0.5} for n in range(4, 11)]
+
+
+class CutoffIn(serializers.Serializer):
+    """Rigo's Direct Cut-Off Penalty Policy with HKU's values in effect: grace 15 min for check-in and check-out, forced
+    penalty start 120 min after check-in time and before check-out time, 0.5 day after the cut-off, 4 to 10 irregular
+    days = 0.5 day, the highest penalty when two fall on one day, and nothing for a missing check-out."""
+    checkIn = CutoffCheckInIn(default=lambda: plain(validate(CutoffCheckInIn, {})))
+    checkOut = CutoffCheckOutIn(default=lambda: plain(validate(CutoffCheckOutIn, {})))
+    cutoffDays = _days_field(0.5)
+    incompleteDays = _days_field(0)
+    slabs = _slabs(CountSlabIn(), HKU_CUTOFF_SLABS)
+    sameDay = serializers.ChoiceField(('highest', 'both'), default='highest')
+
+
+COUNT_KEYS = ('lateCount', 'minLateMinutes', 'penaltyDays')
+
+
 class LatePenaltyIn(serializers.Serializer):
     enabled = serializers.BooleanField(default=False)
+    # Rigo's two policies, 'progressive' and 'cutoff' (Direct Cut-Off, what Rigo runs for HKU), or Empora's earlier
+    # 'count' rule (every N late days cost X days). A rule saved before the choice existed keeps 'count' when it is
+    # switched on; one that is off (as every company is seeded) takes Rigo's Direct Cut-Off.
+    style = serializers.ChoiceField(('cutoff', 'progressive', 'count'), default='cutoff')
+    progressive = ProgressiveIn(default=lambda: plain(validate(ProgressiveIn, {})))
+    cutoff = CutoffIn(default=lambda: plain(validate(CutoffIn, {})))
     lateCount = serializers.IntegerField(min_value=1, max_value=31, default=3)
     minLateMinutes = serializers.IntegerField(min_value=1, max_value=240, default=1)
     penaltyDays = NumberField(min_value=0.25, max_value=5, default=0.5)
@@ -31,13 +118,17 @@ class LatePenaltyIn(serializers.Serializer):
     # late days are still shown, with no penalty.
     exemptEmployeeIds = serializers.ListField(child=serializers.UUIDField(), max_length=2000, default=list)
 
+    def to_internal_value(self, data):
+        if isinstance(data, dict) and 'style' not in data:
+            counting = data.get('enabled') is True and any(k in data for k in COUNT_KEYS)
+            data = {**data, 'style': 'count' if counting else 'cutoff'}
+        return super().to_internal_value(data)
+
     def validate_exemptEmployeeIds(self, v):
         return list(dict.fromkeys(str(x) for x in v))
 
     def validate_penaltyDays(self, v):
-        if abs(v * 4 - round(v * 4)) >= 1e-9:
-            raise serializers.ValidationError('Invalid number: must be a multiple of 0.25')
-        return v
+        return _quarter_days(v)
 
 
 def default_late_penalty() -> dict:
