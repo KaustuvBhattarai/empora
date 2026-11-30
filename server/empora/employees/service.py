@@ -644,6 +644,9 @@ def apply_employee_patch(company_id: str, id_: str, b: dict, before: dict, *, ac
             return before
         if sets:
             Employee.objects.filter(pk=id_).update(**sets, updated_at=Now())
+            if 'weekly_off_days' in sets:
+                from empora.attendance.weekly_off_setup import column_edited
+                column_edited(company_id, id_, sets['weekly_off_days'], actor_id)
         if shift_changed:
             _move_shift(id_, b['shiftId'], today)
         after_row = _public(id_)

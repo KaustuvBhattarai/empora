@@ -175,3 +175,56 @@ class MovePunchView(_Api):
                    summary='Assign a punch to its day or the day before, as a check-in or a check-out')
     def post(self, request, punch_id):
         return Response(overnight.move(request.user, punch_id, request.data))
+
+
+class WeeklyOffCompanyView(_Api):
+    @_obj('attendance_weekly_off_company', "The company's weekly off rule and its history")
+    def get(self, request):
+        from .weekly_off_setup import company_rules
+        return Response(company_rules(request.user))
+
+    @_obj('attendance_weekly_off_company_set', "Set the company's weekly off from a date")
+    def post(self, request):
+        from .weekly_off_setup import set_company_rule
+        return Response(set_company_rule(request.user, request.data), status=201)
+
+
+class WeeklyOffCompanyRuleView(_Api):
+    @_obj('attendance_weekly_off_company_delete', 'Remove a company weekly off rule that has not started')
+    def delete(self, request, rule_id):
+        from .weekly_off_setup import delete_company_rule
+        return Response(delete_company_rule(request.user, rule_id))
+
+
+class WeeklyOffEmployeesView(_Api):
+    @_obj('attendance_weekly_off_employees', 'People with their own weekly off, or its CSV (format=csv)')
+    def get(self, request):
+        from django.http import HttpResponse
+
+        from .weekly_off_setup import employee_rules, employee_rules_csv
+        q = request.query_params.dict()
+        if q.get('format') == 'csv':
+            name, text = employee_rules_csv(request.user, q)
+            res = HttpResponse('\ufeff' + text, content_type='text/csv; charset=utf-8')
+            res['Content-Disposition'] = f'attachment; filename="{name}"'
+            return res
+        return Response(employee_rules(request.user, q))
+
+    @_obj('attendance_weekly_off_employee_set', "Change one person's weekly off from a date")
+    def post(self, request):
+        from .weekly_off_setup import set_employee_rule
+        return Response(set_employee_rule(request.user, request.data), status=201)
+
+
+class WeeklyOffEmployeeRuleView(_Api):
+    @_obj('attendance_weekly_off_employee_delete', "Remove one of a person's weekly off rules")
+    def delete(self, request, rule_id):
+        from .weekly_off_setup import delete_employee_rule
+        return Response(delete_employee_rule(request.user, rule_id))
+
+
+class WeeklyOffEmployeesImportView(_Api):
+    @_obj('attendance_weekly_off_employees_import', 'Import weekly off rules for many people')
+    def post(self, request):
+        from .weekly_off_setup import import_employee_rules
+        return Response(import_employee_rules(request.user, request.data))

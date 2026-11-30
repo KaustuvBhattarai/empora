@@ -540,6 +540,7 @@ export function EmployeeForm({
         <Select label="Shift" value={d.shiftId ?? null} error={fb.errors.shiftId} onChange={s('shiftId')} data={shifts} clearable />
         <MultiSelect
           label="Weekly off days"
+          description="A change applies from today. For another date, use Holidays, Weekly off."
           value={(d.weeklyOffDays ?? [6]).map(String)}
           onChange={(v) => s('weeklyOffDays')(offDays(v))}
           data={DOW.map(([v, l]) => ({ value: v, label: l }))}

@@ -41,7 +41,7 @@ from engines.bs_calendar import weekday_of
 
 from empora.attendance.repo import from_ms, live_punches, local_dates_window, to_ms
 from empora.attendance.service import date_range, enqueue_recompute, is_attendance_locked, recompute_for_punch
-from empora.attendance.weekly_off import is_weekly_off
+from empora.attendance.weekly_off import is_weekly_off, weekly_off_days_of
 from empora.core.audit import audit
 from empora.core.auth import MODULE_ROLES, AuthUser, assert_manages, company_id_of, has_module, has_role, manages
 from empora.core.bsdate import bs_label
@@ -186,8 +186,7 @@ def effective_shifts(employee_ids, dates) -> dict[tuple[str, str], dict]:
     out: dict[tuple[str, str], dict] = {}
     if not emps or not days:
         return out
-    off_days = {str(e['id']): e['weekly_off_days'] or []
-                for e in Employee.objects.filter(pk__in=emps).values('id', 'weekly_off_days')}
+    off_days = weekly_off_days_of(emps)
     rostered = {(str(r['employee_id']), r['local_date']): r['shift_id'] for r in Roster.objects.filter(
         employee_id__in=emps, local_date__range=(days[0], days[-1])).values('employee_id', 'local_date', 'shift_id')}
     defaults: dict[str, list] = {}

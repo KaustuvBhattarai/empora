@@ -81,7 +81,9 @@ export const punch = {
 };
 
 export const leave = {
-  types: () => get('/leave/types'),
+  types: (q) => get('/leave/types', q),
+  // The types a person can be given (apply and assign forms): active, for their gender and employment status.
+  eligibleTypes: (q) => get('/leave/eligible-types', q),
   createType: (b) => post('/leave/types', b),
   updateType: (id, b) => patch(`/leave/types/${id}`, b),
   balances: (employeeId) => get('/leave/balances', { employeeId }),
@@ -197,7 +199,11 @@ export const shifts = {
   createHoliday: (b) => post('/shifts/holidays', b),
   updateHoliday: (id, b) => patch(`/shifts/holidays/${id}`, b),
   /** Cancels the holiday (the row is kept with the reason); adding the same holiday again restores it. */
-  deleteHoliday: (id, reason) => del(`/shifts/holidays/${id}`, reason ? { reason } : undefined),
+  deleteHoliday: (id, reason, wholeSeries) =>
+    del(
+      `/shifts/holidays/${id}`,
+      reason || wholeSeries ? { ...(reason ? { reason } : {}), ...(wholeSeries ? { wholeSeries } : {}) } : undefined,
+    ),
   /**
    * Adds the year's official holidays. Holidays on days not fixed by official months yet come back in heldProjected;
    * pass projectedOverride {reason} to add them anyway (audited).
