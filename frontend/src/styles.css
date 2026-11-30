@@ -3099,12 +3099,13 @@ button.hj-chart-hit {
   line-height: 18px;
   text-align: center;
 }
-/* The page's foot and the toasts clear the bar. */
+/* The page's foot clears the bar. */
 .hj-frame:has(> .hj-tabbar) .hj-page {
   padding-bottom: calc(108px + env(safe-area-inset-bottom));
 }
-body:has(.hj-tabbar) .mantine-Notifications-root[data-position^='bottom'] {
-  bottom: calc(88px + env(safe-area-inset-bottom)) !important;
+/* Toasts sit at the top on phones (components/ToastHost), below the notch. */
+.mantine-Notifications-root[data-position^='top'] {
+  top: calc(var(--mantine-spacing-md) + env(safe-area-inset-top)) !important;
 }
 @media (prefers-reduced-motion: reduce) {
   .hj-tab,

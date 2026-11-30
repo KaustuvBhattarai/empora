@@ -616,6 +616,7 @@ function ExitsList() {
   const columns = [
     {
       key: 'name',
+      minWidth: 150,
       header: 'Employee',
       render: (r) => (
         <div>
@@ -630,6 +631,8 @@ function ExitsList() {
     },
     {
       key: 'place',
+      defaultHidden: true,
+      minWidth: 150,
       header: 'Place',
       render: (r) => (
         <div>
@@ -644,6 +647,8 @@ function ExitsList() {
     },
     {
       key: 'job',
+      defaultHidden: true,
+      minWidth: 150,
       header: 'Job title',
       render: (r) => (
         <div>
@@ -656,9 +661,10 @@ function ExitsList() {
         </div>
       ),
     },
-    { key: 'job_status', header: 'Job status', render: (r) => r.job_status ?? '—' },
+    { key: 'job_status', header: 'Job status', defaultHidden: true, minWidth: 120, render: (r) => r.job_status ?? '—' },
     {
       key: 'kind',
+      minWidth: 120,
       header: 'Type',
       render: (r) => (
         <div>
@@ -671,11 +677,14 @@ function ExitsList() {
     },
     {
       key: 'lwd',
+      minWidth: 130,
       header: 'Last working day',
       render: (r) => (
         <div>
           <Group gap={6} wrap="wrap">
-            <span className="num">{fmtAd(lwdOf(r))}</span>
+            <span className="num" style={{ whiteSpace: 'nowrap' }}>
+              {fmtAd(lwdOf(r))}
+            </span>
             {periodStatus(r.period) ? (
               <StatusPill tone={periodStatus(r.period).tone} size="sm">
                 {periodStatus(r.period).label}
@@ -690,9 +699,11 @@ function ExitsList() {
         </div>
       ),
     },
-    { key: 'pay_month', header: 'Pay month', render: (r) => r.pay_month ?? '—' },
+    { key: 'pay_month', header: 'Pay month', defaultHidden: true, nowrap: true, render: (r) => r.pay_month ?? '—' },
     {
       key: 'service',
+      defaultHidden: true,
+      nowrap: true,
       header: 'Service',
       render: (r) => (
         <div>
@@ -709,6 +720,8 @@ function ExitsList() {
     },
     {
       key: 'age',
+      defaultHidden: true,
+      nowrap: true,
       header: 'Age',
       render: (r) => (
         <div>
@@ -723,9 +736,16 @@ function ExitsList() {
         </div>
       ),
     },
-    { key: 'requested', header: 'Requested on', render: (r) => <span className="num">{fmtAd(r.submitted_on)}</span> },
+    {
+      key: 'requested',
+      header: 'Requested on',
+      defaultHidden: true,
+      nowrap: true,
+      render: (r) => <span className="num">{fmtAd(r.submitted_on)}</span>,
+    },
     {
       key: 'status',
+      minWidth: 150,
       header: 'Status',
       render: (r) => (
         <div>
@@ -741,12 +761,14 @@ function ExitsList() {
     },
     {
       key: 'settlement',
+      nowrap: true,
       header: 'Settlement',
       render: (r) => <StatusPill tone={settlementStatus(r).tone}>{settlementStatus(r).label}</StatusPill>,
     },
-    { key: 'pay', header: 'Pay', render: (r) => <StatusPill tone={payStatus(r).tone}>{payStatus(r).label}</StatusPill> },
+    { key: 'pay', header: 'Pay', nowrap: true, render: (r) => <StatusPill tone={payStatus(r).tone}>{payStatus(r).label}</StatusPill> },
     {
       key: 'clear',
+      minWidth: 110,
       header: 'Clearance',
       render: (r) =>
         r.tasks_total ? (
@@ -759,6 +781,8 @@ function ExitsList() {
     },
     {
       key: 'assets',
+      defaultHidden: true,
+      nowrap: true,
       header: 'Assets held',
       align: 'right',
       render: (r) => (

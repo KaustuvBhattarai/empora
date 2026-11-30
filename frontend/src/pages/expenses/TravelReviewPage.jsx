@@ -7,6 +7,7 @@ import { EmptyState } from '../../components/EmptyState';
 import { StatStrip } from '../../components/Kpi';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { StatusPill } from '../../components/StatusBadge';
+import { fmtAd } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -19,6 +20,7 @@ export default function TravelReviewPage() {
   const [f, setFilters] = useUrlFilters({ filter: 'pending', advances: false, open: '' });
   const q = useQuery(() => api.trips({ scope: hr ? 'all' : 'team', ...(f.filter === 'all' ? {} : { status: f.filter }) }), [f.filter]);
   const adv = useQuery(() => (hr ? api.advances() : Promise.resolve(null)), []);
+  const dash = useQuery(() => api.travelDashboard(), []);
   const setOpen = (id) => setFilters({ open: id ?? '' });
   const rows = q.data?.trips ?? [];
   const advRows = adv.data?.rows ?? [];
@@ -48,6 +50,7 @@ export default function TravelReviewPage() {
           />
         }
       />
+      <TravelDashboard data={dash.data} onShow={(filter) => setFilters({ filter, advances: false })} />
       {hr ? (
         <StatStrip
           label="Travel advances"
@@ -227,8 +230,106 @@ export default function TravelReviewPage() {
         onChanged={() => {
           void q.reload();
           void adv.reload();
+          void dash.reload();
         }}
       />
+    </Stack>
+  );
+}
+
+/** Trips waiting for a decision or a settlement, and the trips on now and coming up (national and international apart). */
+function TravelDashboard({ data, onShow }) {
+  if (!data) return null;
+  const { current, scheduled } = data;
+  const split = (g) => `${g.national} national · ${g.international} international`;
+  const list = (title, group, emptyTitle, ongoing) => (
+    <Stack gap="xs" style={{ flex: '1 1 340px', minWidth: 0 }}>
+      <SectionTitle hint={split(group)}>{title}</SectionTitle>
+      <DataTable
+        rows={group.trips}
+        rowKey={(t) => t.id}
+        emptyTitle={emptyTitle}
+        columns={[
+          {
+            key: 'e',
+            header: 'Employee',
+            minWidth: 150,
+            render: (t) => (
+              <>
+                <Text size="sm" fw={500}>
+                  {t.employeeName}
+                </Text>
+                <Text size="xs" c="dimmed">
+                  {t.empCode}
+                </Text>
+              </>
+            ),
+          },
+          {
+            key: 'd',
+            header: 'Destination',
+            minWidth: 140,
+            render: (t) => (
+              <>
+                <Text size="sm">{t.destination}</Text>
+                <Text size="xs" c="dimmed">
+                  {DEST_LABEL[t.destinationCategory]}
+                </Text>
+              </>
+            ),
+          },
+          {
+            key: 'w',
+            header: ongoing ? 'Dates' : 'Starts',
+            nowrap: true,
+            render: (t) => (ongoing ? span(t.fromDate, t.toDate) : fmtAd(t.fromDate)),
+          },
+          ...(ongoing
+            ? [
+                {
+                  key: 'v',
+                  header: 'Advance',
+                  align: 'right',
+                  nowrap: true,
+                  render: (t) => (
+                    <span className="num">{Number(t.advanceRequested) > 0 ? money(t.advanceApproved ?? t.advanceRequested) : '—'}</span>
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
+    </Stack>
+  );
+  return (
+    <Stack gap="lg">
+      <StatStrip
+        label="Travel at a glance"
+        stats={[
+          {
+            key: 'r',
+            label: 'Travel requests waiting',
+            value: data.requestsWaiting,
+            help: 'Trips waiting for an approver’s decision.',
+            onClick: () => onShow('pending'),
+          },
+          {
+            key: 's',
+            label: 'Settlements waiting',
+            value: data.settlementsWaiting,
+            help: 'Trips whose settlement, with bills, waits for an approver’s decision.',
+            onClick: () => onShow('settling'),
+          },
+          { key: 'n', label: 'On travel now', value: current.national + current.international, hint: split(current) },
+          { key: 'c', label: 'Coming up', value: scheduled.national + scheduled.international, hint: split(scheduled) },
+        ]}
+      />
+      {current.trips.length || scheduled.trips.length ? (
+        <Group align="flex-start" gap="lg" wrap="wrap">
+          {list('On travel now', current, 'Nobody is travelling', true)}
+          {list('Coming up', scheduled, 'No trips are scheduled', false)}
+        </Group>
+      ) : null}
     </Stack>
   );
 }

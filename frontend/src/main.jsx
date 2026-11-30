@@ -11,10 +11,10 @@ import '@mantine/spotlight/styles.css';
 import './styles.css';
 import { StrictMode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Notifications } from '@mantine/notifications';
 import { createBrowserRouter, RouterProvider, useRouteError } from 'react-router-dom';
 import { AppearanceProvider } from './components/AppearanceProvider';
 import { CrashPanel, ErrorBoundary } from './components/ErrorBoundary';
+import { ToastHost } from './components/ToastHost';
 import { AuthProvider } from './auth/AuthProvider';
 import { reportClientError } from './lib/clientErrors';
 import { installDialogFocus } from './lib/dialogFocus';
@@ -70,7 +70,7 @@ const router = createBrowserRouter([{ path: '*', element: <App />, errorElement:
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <AppearanceProvider>
-      <Notifications position="bottom-right" />
+      <ToastHost />
       <ErrorBoundary full>
         <AuthProvider>
           <RouterProvider router={router} />
