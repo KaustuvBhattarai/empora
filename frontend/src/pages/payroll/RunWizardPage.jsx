@@ -1,5 +1,20 @@
 import { PayrollAttendanceCheck } from '../attendance-tools/PayrollAttendanceCheck';
-import { Alert, Anchor, Button, Group, Modal, Paper, Select, SimpleGrid, Stack, Stepper, Text, TextInput, Textarea } from '@mantine/core';
+import {
+  Alert,
+  Anchor,
+  Button,
+  Group,
+  Modal,
+  Paper,
+  SegmentedControl,
+  Select,
+  SimpleGrid,
+  Stack,
+  Stepper,
+  Text,
+  TextInput,
+  Textarea,
+} from '@mantine/core';
 import {
   IconAlertCircle,
   IconAlertTriangle,
@@ -37,6 +52,7 @@ import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
 import { payslipsText, runStateText, runStateTone } from '../../lib/payRuns';
 import { PayChangesCard } from '../../components/pay/PayChangesCard';
 import { RunReview } from '../../components/pay/RunReview';
+import { RunInputsGrid } from '../../components/pay/RunInputsGrid';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { SalarySheet } from './SalarySheet';
@@ -242,6 +258,7 @@ export default function RunWizardPage() {
   const { hasRole } = useAuth();
   const q = useQuery(() => payApi.run(id), [id]);
   const inputs = useQuery(() => payApi.inputs(id), [id]);
+  const [inputsView, setInputsView] = useState('grid');
   const [step, setStep] = useState(0);
   // The salary sheet opens sorted by the total clicked; the payslip table can show only flagged rows (audit 03 §4.2 #22).
   const [sheetSort, setSheetSort] = useState('n');
@@ -553,69 +570,89 @@ export default function RunWizardPage() {
           >
             One-time inputs
           </SectionTitle>
-          <DataTable
-            rows={inputs.data?.inputs ?? []}
-            rowKey={(i) => i.id}
-            loading={inputs.loading}
-            emptyTitle="No one-time inputs"
-            emptyHint="Nothing extra this month. Add an earning or deduction if someone needs one, or continue."
-            columns={[
-              {
-                key: 'emp_code',
-                header: 'Employee code',
-                render: (i) => (
-                  <Text size="sm" fw={500}>
-                    {i.emp_code}
-                  </Text>
-                ),
-              },
-              { key: 'component_code', header: 'Component' },
-              { key: 'amount', header: 'Amount', align: 'right', render: (i) => <span className="num">{fmtMoney(i.amount)}</span> },
-              {
-                key: 'note',
-                header: 'Note',
-                render: (i) => (
-                  <Text size="sm" c="dimmed">
-                    {i.note ?? ''}
-                  </Text>
-                ),
-              },
-              ...(inputsOpen
-                ? [
-                    {
-                      key: 'act',
-                      header: '',
-                      align: 'right',
-                      render: (i) => (
-                        <Group gap={4} justify="flex-end" wrap="nowrap">
-                          <Button
-                            size="compact-xs"
-                            variant="subtle"
-                            leftSection={<IconPencil size={14} stroke={1.6} />}
-                            onClick={() => {
-                              setEditing(i);
-                              setEditAmt(String(i.amount));
-                              setEditNote(i.note ?? '');
-                            }}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            size="compact-xs"
-                            variant="subtle"
-                            color="red"
-                            leftSection={<IconTrash size={14} stroke={1.6} />}
-                            onClick={() => setRemoving(i)}
-                          >
-                            Remove
-                          </Button>
-                        </Group>
-                      ),
-                    },
-                  ]
-                : []),
+          <SegmentedControl
+            w="fit-content"
+            value={inputsView}
+            onChange={setInputsView}
+            data={[
+              { value: 'grid', label: 'By head' },
+              { value: 'list', label: 'One by one' },
             ]}
           />
+          {inputsView === 'grid' ? (
+            <RunInputsGrid
+              runId={id}
+              open={inputsOpen}
+              onChanged={() => {
+                inputs.reload();
+                q.reload();
+              }}
+            />
+          ) : (
+            <DataTable
+              rows={inputs.data?.inputs ?? []}
+              rowKey={(i) => i.id}
+              loading={inputs.loading}
+              emptyTitle="No one-time inputs"
+              emptyHint="Nothing extra this month. Add an earning or deduction if someone needs one, or continue."
+              columns={[
+                {
+                  key: 'emp_code',
+                  header: 'Employee code',
+                  render: (i) => (
+                    <Text size="sm" fw={500}>
+                      {i.emp_code}
+                    </Text>
+                  ),
+                },
+                { key: 'component_code', header: 'Component' },
+                { key: 'amount', header: 'Amount', align: 'right', render: (i) => <span className="num">{fmtMoney(i.amount)}</span> },
+                {
+                  key: 'note',
+                  header: 'Note',
+                  render: (i) => (
+                    <Text size="sm" c="dimmed">
+                      {i.note ?? ''}
+                    </Text>
+                  ),
+                },
+                ...(inputsOpen
+                  ? [
+                      {
+                        key: 'act',
+                        header: '',
+                        align: 'right',
+                        render: (i) => (
+                          <Group gap={4} justify="flex-end" wrap="nowrap">
+                            <Button
+                              size="compact-xs"
+                              variant="subtle"
+                              leftSection={<IconPencil size={14} stroke={1.6} />}
+                              onClick={() => {
+                                setEditing(i);
+                                setEditAmt(String(i.amount));
+                                setEditNote(i.note ?? '');
+                              }}
+                            >
+                              Edit
+                            </Button>
+                            <Button
+                              size="compact-xs"
+                              variant="subtle"
+                              color="red"
+                              leftSection={<IconTrash size={14} stroke={1.6} />}
+                              onClick={() => setRemoving(i)}
+                            >
+                              Remove
+                            </Button>
+                          </Group>
+                        ),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          )}
           <StepNav onBack={() => setStep(0)}>
             <Button onClick={() => setStep(2)}>Continue to review</Button>
           </StepNav>

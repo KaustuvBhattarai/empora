@@ -1,21 +1,24 @@
 """
 Pay run endpoints for the wizard's steps as Rigo shows them (docs/rigo-parity/07-payroll-processing.md): the review
-views and each payslip's calculation (PP-7). Rules live in the domain modules.
+views and each payslip's calculation (PP-7), and the inputs grid with its upload and template (PP-8). Rules live in the
+domain modules.
 """
 from __future__ import annotations
 
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
-from rest_framework.decorators import api_view, authentication_classes, permission_classes
+from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
+from rest_framework.parsers import MultiPartParser
 from rest_framework.response import Response
 
 from empora.core.auth import company_id_of
+from empora.core.errors import BadRequestError
 from empora.core.validation import parse_uuid, plain, validate
 from empora.reports.csv import csv_response
 
-from . import review
+from . import input_grid, review
 from . import runs as svc
-from .api import AUTH, PAYROLL, _query
+from .api import AUTH, JSON, PAYROLL, _body, _query
 from .services import require_payroll
 
 
@@ -61,3 +64,64 @@ def run_calculation(request, id, payslip_id):
     # GET /payroll/runs/:id/payslips/:payslipId/calculation: Rigo's Pay Calculation for one payslip.
     cid, run = _run(request, id)
     return Response(review.calculation(cid, run, parse_uuid(payslip_id)))
+
+
+# ---------------------------------------------------------------- inputs grid and upload (PP-8)
+
+class CellIn(serializers.Serializer):
+    employeeId = serializers.UUIDField()
+    code = serializers.RegexField(r'^[A-Z][A-Z0-9_]{0,31}$')
+    amount = serializers.CharField(max_length=20, allow_null=True, allow_blank=True)
+
+
+class CellsIn(serializers.Serializer):
+    cells = CellIn(many=True, allow_empty=False, max_length=5000)
+
+
+def _codes(request) -> list[str]:
+    raw = _query(request).get('codes') or ''
+    return [c.strip().upper() for c in str(raw).split(',') if c.strip()][:60]
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_inputs_grid(request, id):
+    # GET /payroll/runs/:id/inputs/grid?codes=: employees by heads, with each input and its amount before.
+    return Response(input_grid.grid(request.user, id, _codes(request)))
+
+
+@extend_schema(request=CellsIn, responses=dict)
+@api_view(['PUT'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_inputs_cells(request, id):
+    # PUT /payroll/runs/:id/inputs/cells {cells: [{employeeId, code, amount|null}]}: set or clear grid cells.
+    b = plain(validate(CellsIn, _body(request)))
+    return Response(input_grid.set_cells(request.user, id, b['cells']))
+
+
+@extend_schema(request={'multipart/form-data': dict}, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes([MultiPartParser])
+def run_inputs_import(request, id):
+    # POST /payroll/runs/:id/inputs/import (multipart: file, dryRun): an .xlsx or .csv grid, all rows or none.
+    f = request.FILES.get('file')
+    if f is None:
+        raise BadRequestError('attach the .xlsx or .csv file as "file"')
+    dry = str(request.data.get('dryRun') or '').lower() in ('1', 'true', 'yes')
+    return Response(input_grid.import_upload(request.user, id, f.name, f.read(), dry))
+
+
+@extend_schema(responses={(200, 'text/csv'): str})
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_inputs_template(request, id):
+    # GET /payroll/runs/:id/inputs/template?codes=: the upload template (CSV) for the chosen heads.
+    cols, rows = input_grid.template_rows(request.user, id, _codes(request))
+    return csv_response('pay-run-inputs', cols, rows)

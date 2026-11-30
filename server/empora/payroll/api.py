@@ -336,14 +336,17 @@ def run_missing_days(request, id):
 
 
 @extend_schema(methods=['POST'], request=s.InputsIn, responses={201: dict})
-@extend_schema(methods=['GET'], responses=dict)
-@api_view(['GET', 'POST'])
+@extend_schema(methods=['GET', 'DELETE'], responses=dict)
+@api_view(['GET', 'POST', 'DELETE'])
 @authentication_classes(AUTH)
 @permission_classes(PAYROLL)
 @parser_classes(JSON)
 def run_inputs(request, id):
     if request.method == 'POST':
         return _created(services.add_inputs(request.user, id, _body(request)))
+    if request.method == 'DELETE':       # ?code=: every input on one head (PP-8, Rigo's Delete Adjustments)
+        from .input_grid import clear_head
+        return Response(clear_head(request.user, id, str(_query(request).get('code') or '').upper()))
     return Response(services.list_inputs(request.user, id))
 
 

@@ -282,6 +282,16 @@ export const payroll = {
   runReview: (id, params) => get(`/payroll/runs/${id}/payslips`, params),
   runReviewCsv: (id, params, filename) => download(`/payroll/runs/${id}/payslips${qs({ ...params, format: 'csv' })}`, filename),
   runCalculation: (id, payslipId) => get(`/payroll/runs/${id}/payslips/${payslipId}/calculation`),
+  inputsGrid: (id, codes) => get(`/payroll/runs/${id}/inputs/grid`, codes ? { codes } : undefined),
+  setInputCells: (id, cells) => put(`/payroll/runs/${id}/inputs/cells`, { cells }),
+  importInputs: (id, file, dryRun) => {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('dryRun', dryRun ? 'true' : 'false');
+    return post(`/payroll/runs/${id}/inputs/import`, form);
+  },
+  inputsTemplate: (id, codes) => download(`/payroll/runs/${id}/inputs/template${qs({ codes })}`, 'pay-run-inputs.csv'),
+  clearInputHead: (id, code) => del(`/payroll/runs/${id}/inputs${qs({ code })}`),
   importSsfAdditional: (csv) => post('/payroll/ssf-additional/import', { csv }),
   /** The signed-in employee's additional SSF and requests; a request starts, changes or stops it (amount 0). */
   mySsfRequests: () => get('/me/ssf-requests'),
