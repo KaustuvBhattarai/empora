@@ -84,6 +84,9 @@ class PayrollPolicyIn(serializers.Serializer):
     # The employer's SSF share on payslips and the salary sheet (payroll/ssf_presentation.py, PS-12): inside gross with
     # a 31% SSF deduction, as Rigo shows it, or outside gross as an employer contribution. Only the presentation changes.
     ssfPresentation = serializers.ChoiceField(('in_gross', 'employer_outside'), default='employer_outside')
+    # Request types HR posts to a payroll month before they are paid (PP-17, Rigo's Post to Pay). Empty (the default):
+    # approved requests are paid by the next run.
+    postRequests = serializers.ListField(child=serializers.ChoiceField(('allowance_request',)), max_length=5, default=list)
 
 
 class PayslipPolicyIn(serializers.Serializer):

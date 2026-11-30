@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from empora.core.validation import parse_uuid, plain, validate
 
-from . import flow_admin, service
+from . import flow_admin, request_list, service
 from .serializers import (BulkApproveIn, BulkOut, DecisionIn, DefaultStepsIn, DelegateIn, FlowIn, FlowPatchIn, GroupIn,
                           GroupPatchIn, InboxOut, PreviewQueryIn, StateOut)
 
@@ -178,3 +178,40 @@ class DelegateView(APIView):
     @extend_schema(responses=dict)
     def delete(self, request, id):
         return Response(flow_admin.cancel_delegate(request.user, id))
+
+
+# ---------------------------------------------------------------- request lists (PP-17)
+
+class RequestListView(APIView):
+    """GET /api/v1/requests: every request of the company with its state, step and last decision (?format=csv)."""
+
+    @extend_schema(operation_id='requests_list', parameters=[request_list.ListIn], responses=dict)
+    def get(self, request):
+        q = request.query_params.dict()
+        out = request_list.request_list(request.user, q)
+        if q.get('format') == 'csv':
+            from empora.reports.csv import csv_response
+            return csv_response('requests', out['columns'], out['rows'])
+        return Response(out)
+
+
+class RequestAssignView(APIView):
+    """POST /api/v1/requests/<type>: raise the type's request for an employee (employeeId)."""
+
+    @extend_schema(operation_id='requests_assign', request=dict, responses={201: dict})
+    def post(self, request, object_type):
+        return Response(request_list.assign(request.user, object_type, request.data), status=201)
+
+
+class RequestPostView(APIView):
+    """POST /api/v1/requests/post {ids, bsYear, bsMonth}: post approved requests to a payroll month."""
+
+    @extend_schema(operation_id='requests_post', request=request_list.PostIn, responses=dict)
+    def post(self, request):
+        return Response(request_list.post(request.user, request.data))
+
+
+class RequestUnpostView(APIView):
+    @extend_schema(operation_id='requests_unpost', request=None, responses=dict)
+    def post(self, request, id):
+        return Response(request_list.unpost(request.user, id))

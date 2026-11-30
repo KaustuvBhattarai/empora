@@ -1524,8 +1524,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Allowance Requests",
-                "plan": "PS-23",
-                "desc": "Employees ask for allowances, approved through a flow.",
+                "to": "/approvals?view=all&type=allowance_request",
+                "desc": "Every allowance request with its state and step; assign one for an employee, post approved ones to a payroll month, export.",
                 "keywords": [
                   "allowance request"
                 ]

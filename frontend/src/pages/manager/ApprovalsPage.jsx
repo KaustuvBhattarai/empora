@@ -1,10 +1,11 @@
-import { Button, Chip, Group, List, Modal, Stack, Text, Textarea, Timeline } from '@mantine/core';
+import { Button, Chip, Group, List, Modal, SegmentedControl, Stack, Text, Textarea, Timeline } from '@mantine/core';
 import { IconCheck, IconChecks, IconX } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { leave as leaveApi, shifts as shiftsApi, workflow as wfApi } from '../../api';
 import { people as peopleApi } from '../../api/people';
 import { useAuth } from '../../auth/AuthProvider';
 import { AllDone } from '../../components/approvals/AllDone';
+import { AllRequests } from '../../components/approvals/AllRequests';
 import { ApprovalCard } from '../../components/approvals/ApprovalCard';
 import { CardSkeleton } from '../../components/approvals/CardSkeleton';
 import { clashSentence, teamClash, teamOf } from '../../components/approvals/clash';
@@ -31,7 +32,39 @@ import { useUrlFilters } from '../../lib/useUrlFilters';
 const LEAVE_MS = 300;
 const pause = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
+/**
+ * Approvals: what waits for the viewer's decision; HR and payroll staff can switch to every request of the company
+ * (Rigo's request lists, PP-17).
+ */
 export default function ApprovalsPage() {
+  const { user } = useAuth();
+  const roles = user?.roles ?? [];
+  const staff = ['owner', 'admin', 'hr', 'payroll_admin'].some((r) => roles.includes(r));
+  const [{ view }, setUrl] = useUrlFilters({ view: 'mine' });
+  const setView = (v) => setUrl({ view: v });
+  const toggle = staff ? (
+    <SegmentedControl
+      value={view}
+      onChange={setView}
+      aria-label="Show"
+      data={[
+        { value: 'mine', label: 'Waiting for me' },
+        { value: 'all', label: 'All requests' },
+      ]}
+    />
+  ) : null;
+  if (view === 'all')
+    return (
+      <Stack gap="md">
+        <PageHeader title="Approvals" subtitle="Every request in the company, with where it waits and who decided it." />
+        {toggle}
+        <AllRequests />
+      </Stack>
+    );
+  return <WaitingForMe toggle={toggle} />;
+}
+
+function WaitingForMe({ toggle }) {
   const q = useQuery(() => wfApi.inbox(), []);
   const canOpen = useCanOpen();
   const { user } = useAuth();
@@ -283,6 +316,7 @@ export default function ApprovalsPage() {
           </>
         }
       />
+      {toggle}
 
       {kinds.length > 1 || kind !== 'all' ? (
         <Chip.Group multiple={false} value={kind} onChange={(v) => setFilters({ kind: v })}>

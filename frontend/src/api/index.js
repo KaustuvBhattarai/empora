@@ -88,6 +88,15 @@ export const workflow = {
   bulkApprove: (ids) => post('/workflow/bulk-approve', { ids }).then(decided),
 };
 
+/** Every request of the company, with its state and step; HR assign and posting to a payroll month (PP-17). */
+export const requests = {
+  list: (q) => get('/requests', q),
+  csv: (q) => download(`/requests${qs({ ...q, format: 'csv' })}`, 'requests.csv'),
+  assign: (type, b) => post(`/requests/${type}`, b),
+  post: (b) => post('/requests/post', b),
+  unpost: (id) => post(`/requests/${id}/unpost`),
+};
+
 export const regularisation = {
   create: (b) => post('/regularisation', b),
   list: (q) => get('/regularisation', q),
