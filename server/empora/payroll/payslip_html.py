@@ -35,6 +35,9 @@ def render_payslip_html(v: dict) -> str:
         body = ''.join(f"<tr><td>{esc(ln['nameEn'])}</td><td class=\"amt\">{n(ln['amount'])}</td></tr>" for ln in rows)
         return (f'<table class="blk"><thead><tr><th>{title}</th><th class="amt">NPR</th></tr></thead><tbody>{body}'
                 f"{'' if rows else '<tr><td colspan=\"2\" class=\"muted\">None</td></tr>'}</tbody></table>")
+    # Deemed (non-cash) income (PS-20): taxable, never paid, so apart from the earnings.
+    noncash = (f"<div class=\"cols\">{block('Non-cash benefits (taxable, not paid)', 'deemed')}</div>\n"
+               if any(ln['type'] == 'deemed' for ln in v['lines']) else '')
     e = v['employee']
     held = ('<div class="held">Payment on hold: this net pay has not been paid yet. HR will release it in a later month.</div>'
             if v.get('held') else '')
@@ -52,7 +55,7 @@ def render_payslip_html(v: dict) -> str:
             f"<div><span>PAN</span>{esc(e['panMasked']) or '—'}</div><div><span>SSF</span>{esc(e['ssfMasked']) or '—'}</div><div><span>Bank account</span>{esc(e['bankMasked']) or '—'}</div>\n"
             f"<div><span>Paid days</span>{v['paidDays']}</div><div><span>Unpaid days</span>{v['lopDays']}</div><div><span>Overtime hours</span>{v['otHours']}</div>\n"
             '</div>\n'
-            f"<div class=\"cols\">{block('Earnings', 'earning')}{block('Deductions', 'deduction')}{block('Employer contributions', 'employer_contribution')}</div>\n"
+            f"<div class=\"cols\">{block('Earnings', 'earning')}{block('Deductions', 'deduction')}{block('Employer contributions', 'employer_contribution')}</div>\n{noncash}"
             f"<div class=\"totals\"><div class=\"amt\">Gross {n(v['gross'])}</div><div class=\"amt\">Total deductions {n(v['totalDeductions'])}</div><div class=\"amt\">{n(v['employerStatutory'])}</div></div>\n"
             f"{held}\n"
             f"<div class=\"net\"><div><div class=\"label\">Net pay</div><div class=\"words\">{esc(amount_in_words_en(v['net']))}</div></div><b>NPR {n(v['net'])}</b></div>\n"

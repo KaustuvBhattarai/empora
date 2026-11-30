@@ -37,10 +37,11 @@ describe('the lines of a statement', () => {
     expect(g.earnings.map((l) => l.code)).toEqual(['BASIC']);
     expect(g.deductions.map((l) => l.code)).toEqual(['SSF_EE', 'TDS']);
     expect(g.employer.map((l) => l.code)).toEqual(['SSF_ER']);
+    expect(g.noncash).toEqual([]);
   });
 
   it('copes with no lines at all', () => {
-    expect(groupLines(undefined)).toEqual({ earnings: [], deductions: [], employer: [] });
+    expect(groupLines(undefined)).toEqual({ earnings: [], deductions: [], employer: [], noncash: [] });
   });
 
   it('adds decimal strings without floating-point dust', () => {

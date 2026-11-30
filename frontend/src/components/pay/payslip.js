@@ -25,7 +25,7 @@ export function sumOf(rows, key = 'amount') {
  */
 export function groupLines(lines) {
   const of = (type) => (lines ?? []).filter((l) => l.type === type && num(l.amount) !== 0);
-  return { earnings: of('earning'), deductions: of('deduction'), employer: of('employer_contribution') };
+  return { earnings: of('earning'), deductions: of('deduction'), employer: of('employer_contribution'), noncash: of('deemed') };
 }
 
 /** "Arrears run" for an extra run; nothing for the regular monthly run. */

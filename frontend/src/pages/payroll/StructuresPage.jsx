@@ -27,6 +27,7 @@ const TYPES = [
   { value: 'deduction', label: 'Deduction' },
   { value: 'employer_contribution', label: 'Employer contribution' },
   { value: 'statistical', label: 'Statistical (not paid)' },
+  { value: 'deemed', label: 'Deemed income (non-cash, taxable)' },
 ];
 const typeLabel = (t) => TYPES.find((x) => x.value === t)?.label ?? t;
 // Rigo's Treatment and Tax Payment columns, in words: a taxable earning is Regular or One time, and may recover its tax
@@ -441,7 +442,12 @@ export default function StructuresPage() {
                 checked={!!edit.dependsOnPaymentDays}
                 onChange={(e) => set('dependsOnPaymentDays', e.currentTarget.checked)}
               />
-              <Switch label="Taxable" checked={!!edit.taxable} onChange={(e) => set('taxable', e.currentTarget.checked)} />
+              <Switch
+                label="Taxable"
+                checked={edit.type === 'deemed' || !!edit.taxable}
+                disabled={edit.type === 'deemed'}
+                onChange={(e) => set('taxable', e.currentTarget.checked)}
+              />
               <Switch label="Active" checked={!!edit.active} onChange={(e) => set('active', e.currentTarget.checked)} />
             </Group>
             {edit.type === 'earning' && edit.taxable && !edit.statutory ? (

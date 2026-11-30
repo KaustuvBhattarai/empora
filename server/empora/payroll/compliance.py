@@ -113,7 +113,7 @@ def annual_summaries(company_id: str, fiscal_year_start: int, employee_ids: list
     slips = list(slips_qs.order_by('run__period__start_ad', 'run__locked_at').values(
         'id', 'employee_id', 'gross', 'taxable', 'tds', bs_year=F('run__period__bs_year'), bs_month=F('run__period__bs_month'),
         tax=F('inputs_snapshot__result__tax'), start_ad=F('run__period__start_ad')))
-    lines = (PayslipLine.objects.filter(payslip_id__in=[sl['id'] for sl in slips], type__in=PAID_LINE_TYPES)
+    lines = (PayslipLine.objects.filter(payslip_id__in=[sl['id'] for sl in slips], type__in=(*PAID_LINE_TYPES, PayslipLine.Type.DEEMED))
              .values('payslip_id', 'component_code', 'type', 'name_en', 'amount', 'sort_order'))
     taxable_code = dict(SalaryComponent.objects.for_company(company_id).values_list('code', 'taxable'))
     byslip: dict[str, list[dict]] = {}
@@ -149,9 +149,12 @@ def annual_summaries(company_id: str, fiscal_year_start: int, employee_ids: list
                     k = _LINE_KEY.get(ln['component_code'])
                     if k:
                         add(k, ln['amount'])
-                    if ln['type'] == PayslipLine.Type.EARNING and ln['component_code'] != 'ROUNDING':
-                        h = heads.get(ln['component_code']) or {'code': ln['component_code'], 'name': ln['name_en'], 'amount': D(0),
-                                                                'taxable': taxable_code.get(ln['component_code'], True), 'order': ln['sort_order']}
+                    if ln['type'] in (PayslipLine.Type.EARNING, PayslipLine.Type.DEEMED) and ln['component_code'] != 'ROUNDING':
+                        deemed = ln['type'] == PayslipLine.Type.DEEMED
+                        h = heads.get(ln['component_code']) or {'code': ln['component_code'],
+                                                                'name': ln['name_en'] + (' (non-cash)' if deemed else ''), 'amount': D(0),
+                                                                'taxable': True if deemed else taxable_code.get(ln['component_code'], True),
+                                                                'order': ln['sort_order']}
                         h['amount'] = h['amount'] + D(ln['amount'])
                         heads[ln['component_code']] = h
                 months[key] = m

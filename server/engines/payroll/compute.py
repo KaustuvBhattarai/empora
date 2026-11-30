@@ -111,7 +111,7 @@ def payable_fraction(paid_days: Decimal, days_in_month: int, basis: ProrationBas
 
 
 def _phase_of(c: ComponentDef) -> int:
-    if c['type'] == 'earning':
+    if c['type'] in ('earning', 'deemed'):
         return 1
     # An other-fund deduction (PS-17) is withheld with the statutory shares, before the tax that it reduces.
     if c['code'] in STATUTORY_PHASE or c['type'] == 'employer_contribution' or (
@@ -361,7 +361,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         # stays prorated; the true-up in later months corrects any residual.
         recurring_earnings = dsum(max0(unprorated.get(k['code'], ZERO) - inputs_for(k['code']))
                                   for k in input['components']
-                                  if k['type'] == 'earning' and k['taxable'] and not is_one_time(k))
+                                  if k['type'] in ('earning', 'deemed') and k['taxable'] and not is_one_time(k))
         regime = employee['regime']
         if not policy['includeEmployerContributionInIncome']:
             employer_recurring = ZERO
@@ -448,7 +448,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
         add_on = bool(extras.get('addOnTaxRecovery'))
         rows = []
         for k in input['components']:
-            if not (k['type'] == 'earning' and k['taxable']):
+            if not (k['type'] in ('earning', 'deemed') and k['taxable']):
                 continue
             now = amounts.get(k['code'], ZERO)
             one_time = is_one_time(k)
@@ -589,6 +589,12 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             inc = policy['includeEmployerContributionInIncome']
             t = dsum(l['amount'] for l in lines
                      if (l['type'] == 'earning' and l['taxable']) or (inc and l['type'] == 'employer_contribution' and l['taxable']))
+            # Deemed (non-cash) income (PS-20) is taxable though never paid.
+            deemed = dsum(l['amount'] for l in lines if l['type'] == 'deemed')
+            if deemed > 0:
+                return (t + deemed, {'includesEmployerContribution': inc, 'deemed': _fx(deemed)},
+                        'taxable earnings' + (' + employer retirement contribution' if inc else '')
+                        + f' + non-cash benefits {_fx(deemed)}')
             return (t, {'includesEmployerContribution': inc},
                     'taxable earnings' + (' + employer retirement contribution' if inc else ''))
         if code in ('TDS', 'SST'):

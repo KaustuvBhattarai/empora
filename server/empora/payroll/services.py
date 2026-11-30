@@ -299,6 +299,8 @@ def create_component(user: AuthUser, body: dict) -> dict:
         raise BadRequestError(TAX_TIMING_EARNINGS)
     if b.get('retirementFund') and b['type'] != SalaryComponent.Type.DEDUCTION:
         raise BadRequestError(FUND_DEDUCTIONS)
+    if b['type'] == SalaryComponent.Type.DEEMED:
+        b['taxable'] = True  # deemed income is always taxable (PS-20)
     SalaryComponent.objects.create(
         company_id=cid, code=b['code'], name_en=b['nameEn'], name_ne=b.get('nameNe'), type=b['type'], formula=b.get('formula'),
         condition=b.get('condition'), depends_on_payment_days=b['dependsOnPaymentDays'], taxable=b['taxable'], rounding=b['rounding'],
@@ -335,6 +337,8 @@ def update_component(user: AuthUser, code: str, body: dict) -> dict:
         raise BadRequestError(TAX_TIMING_EARNINGS)
     if b.get('retirementFund') and not cur['retirement_fund'] and (cur['statutory'] or cur['type'] != SalaryComponent.Type.DEDUCTION):
         raise BadRequestError(FUND_DEDUCTIONS)
+    if (b.get('type') or cur['type']) == SalaryComponent.Type.DEEMED:
+        b['taxable'] = True  # deemed income is always taxable (PS-20)
     changes = {col: b[key] for key, col in (('nameEn', 'name_en'), ('nameNe', 'name_ne'), ('dependsOnPaymentDays', 'depends_on_payment_days'),
                                             ('taxable', 'taxable'), ('rounding', 'rounding'), ('sortOrder', 'sort_order'), ('active', 'active'),
                                             ('allowNegative', 'allow_negative'), ('taxTreatment', 'tax_treatment'),

@@ -295,6 +295,8 @@ class PayslipLine(models.Model):
         DEDUCTION = 'deduction', 'Deduction'
         EMPLOYER_CONTRIBUTION = 'employer_contribution', 'Employer contribution'
         STATISTICAL = 'statistical', 'Statistical'
+        # Non-cash income (PS-20): taxable, never paid, so not in gross or net pay.
+        DEEMED = 'deemed', 'Deemed (non-cash) income'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     payslip = models.ForeignKey(Payslip, models.DO_NOTHING, related_name='payslip_lines')
@@ -391,6 +393,8 @@ class SalaryComponent(models.Model):
         DEDUCTION = 'deduction', 'Deduction'
         EMPLOYER_CONTRIBUTION = 'employer_contribution', 'Employer contribution'
         STATISTICAL = 'statistical', 'Statistical'
+        # Non-cash income (PS-20): taxable, never paid, so not in gross or net pay.
+        DEEMED = 'deemed', 'Deemed (non-cash) income'
 
     pk = models.CompositePrimaryKey('company_id', 'code')
     code = models.TextField()

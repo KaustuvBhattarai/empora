@@ -44,7 +44,7 @@ export default function PayslipDetailPage() {
     );
 
   const { payslip: p, lines, tax } = q.data;
-  const { earnings, deductions, employer } = groupLines(lines);
+  const { earnings, deductions, employer, noncash } = groupLines(lines);
   const noteOf = (code) => (p.explain ?? []).find((e) => e.code === code)?.text;
   // The tax page works out this fiscal year's tax for the person signed in, so it explains their payslips of this year.
   const now = safeAdToBs(todayNpt());
@@ -108,6 +108,19 @@ export default function PayslipDetailPage() {
           noteOf={noteOf}
           totalLabel="Total paid on top"
           total={sumOf(employer)}
+        />
+      ) : null}
+
+      {noncash.length ? (
+        <LineCard
+          id="hj-pay-noncash"
+          quiet
+          title="Non-cash benefits"
+          caption="Benefits you receive in kind. Taxed with your pay, not paid in cash."
+          lines={noncash}
+          noteOf={noteOf}
+          totalLabel="Total non-cash benefits"
+          total={sumOf(noncash)}
         />
       ) : null}
 
