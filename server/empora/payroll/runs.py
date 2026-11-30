@@ -34,6 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
+from . import arrears as arrears_mod
 from . import calc_errors, completeness, pay_heads, pay_stops, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
@@ -861,6 +862,7 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     results: list[dict] = []
     errors: list[dict] = []
     paid_back: list[str] = []
+    arrears_rows: list[dict] = []
     cache: dict[str, list[dict]] = {}
     is_final = run['run_type'] == RunType.FINAL_SETTLEMENT
     # Heads given to one person alone for the month (PS-8).
@@ -1069,14 +1071,30 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 # contributions already deposited (that is settled with the fund).
                 if arrears['basic'] > 0:
                     extras['arrearsBasic'] = to_fixed(arrears['basic'], 2)
+                arrears_rows.extend(arrears_mod.rows_from_arrears_run(company_id, emp, arrears['detail']))
             back = None
             if run['run_type'] == RunType.REGULAR and carries_salary and policy['stoppedPay'] == 'paid_on_resume':
                 back = pay_stops.back_pay(company_id, emp, run, pp)
                 if back:
+                    input_['components'] = arrears_mod.with_arrears_head(company_id, input_['components'])
                     input_['inputs'] = [*input_['inputs'], *back['inputs']]
                     if back['basic'] > 0:
                         extras['arrearsBasic'] = to_fixed(D(extras.get('arrearsBasic') or 0) + back['basic'], 2)
                     paid_back.extend(back['stopIds'])
+            regular = None
+            if run['run_type'] == RunType.REGULAR and carries_salary:
+                # Arrears of approved backdated changes of pay, paid once (docs/rigo-parity/07-payroll-processing.md PP-21).
+                try:
+                    regular = arrears_mod.for_regular_run(company_id, run, emp, pp)
+                except (PayrollError, FormulaError) as e:
+                    errors.append(calc_errors.entry(emp, e))
+                    continue
+                if regular:
+                    input_['components'] = arrears_mod.with_arrears_head(company_id, input_['components'])
+                    input_['inputs'] = [*input_['inputs'], *regular['inputs']]
+                    if regular['basic'] > 0:
+                        extras['arrearsBasic'] = to_fixed(D(extras.get('arrearsBasic') or 0) + regular['basic'], 2)
+                    arrears_rows.extend(regular['rows'])
             if run['run_type'] == RunType.BONUS:
                 bonus = (run['params'].get('bonusByEmployee') or {}).get(emp['id'])
                 if not bonus or not D(bonus) > 0:
@@ -1101,6 +1119,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                     result['explain'].insert(i, {'code': 'ARREARS', 'text': d_['text']})
             if back:
                 result['explain'][:0] = [{'code': 'ARREARS', 'text': t} for t in back['explain']]
+            if regular:
+                result['explain'][:0] = [{'code': 'ARREARS', 'text': t} for t in regular['explain']]
             if unscheduled:
                 how = {'unpaid': 'are not paid (company setting, Settings > Payroll)',
                        'paid': 'are paid as worked (company setting, Settings > Payroll)'}.get(
@@ -1164,6 +1184,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 snapshot['encashment'] = balances
             if arrears:
                 snapshot['arrears'] = [{k: v for k, v in d_.items() if k != 'text'} for d_ in arrears['detail']]
+            if regular and regular['detail']:
+                snapshot['regularArrears'] = regular['detail']
             if unscheduled or missing:
                 snapshot['days'] = {'unscheduled': unscheduled, 'unscheduledPolicy': policy['unscheduledDays'],
                                     'unscheduledDeducted': to_fixed(unscheduled_lop, 2), 'missing': missing}
@@ -1183,6 +1205,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             raise calc_errors.CalculationErrors(errors)
         if run['run_type'] == RunType.REGULAR:
             pay_stops.mark_paid_back(company_id, run['id'], paid_back)
+        if run['run_type'] in (RunType.REGULAR, RunType.ARREARS):
+            arrears_mod.record(company_id, run['id'], arrears_rows)
 
         def total(k: str) -> str:
             t = D(0)
@@ -1321,13 +1345,23 @@ def arrears_for(company_id: str, run: dict, emp: dict) -> dict | None:
         diff = due - D(ref['gross'])
         if diff.is_zero():
             continue
-        label = f"{bs_month_name(rp['bs_year'], rp['bs_month'])} {rp['bs_year']}"
+        label = bs_month_name(rp['bs_year'], rp['bs_month'])
+        was = dict(PayslipLine.objects.for_company(company_id).filter(payslip__run_id=ref_id, payslip__employee_id=emp['id'],
+                                                                      type=PayslipLine.Type.EARNING)
+                   .exclude(component_code='ROUNDING').values('component_code').annotate(t=Sum('amount'))
+                   .values_list('component_code', 't'))
+        now_ = {}
+        for ln in as_if['lines']:
+            if ln['type'] == 'earning' and ln['code'] != 'ROUNDING':
+                now_[ln['code']] = now_.get(ln['code'], D(0)) + D(ln['amount'])
+        heads = {c: to_fixed(now_.get(c, D(0)) - D(was.get(c) or 0), 2) for c in sorted(set(now_) | set(was))
+                 if not (now_.get(c, D(0)) - D(was.get(c) or 0)).is_zero()}
         inputs.append({'code': 'ARREARS', 'amount': to_fixed(diff, 2), 'note': f'difference for {label} (run {ref_id})'})
         basic_diff = basic_diff + (due_basic - D(ref['basic']))
         parts = '; '.join(f"{', '.join(f'{c} {v}' for c, v in sg['base_amounts'].items())} for {sg['days']} days from {sg['from']}"
                           for sg in segs)
         detail.append({'runId': ref_id, 'periodId': rp['id'], 'paid': fx(ref['gross']), 'due': to_fixed(due, 2),
-                       'difference': to_fixed(diff, 2), 'basicDifference': to_fixed(due_basic - D(ref['basic']), 2),
+                       'difference': to_fixed(diff, 2), 'basicDifference': to_fixed(due_basic - D(ref['basic']), 2), 'heads': heads,
                        'text': f'{label}: paid {fx(ref["gross"])}, due {to_fixed(due, 2)} with the salary in force for that period '
                                f'({parts}); difference {to_fixed(diff, 2)}'})
     if not inputs:
@@ -1353,6 +1387,11 @@ def _arrears_checks(company_id: str, run: dict, blockers: list[dict], warnings: 
     if missing:
         warnings.append({'code': 'arrears_no_assignment', 'count': len(missing), 'employees': missing,
                          'message': 'No salary assignment covers these employees in a referenced period; no arrears are worked out for them'})
+    paid = arrears_mod.already_paid(company_id, run, referenced_run_ids(run))
+    if paid:
+        blockers.append({'code': 'arrears_already_paid', 'count': len(paid), 'employees': paid,
+                         'message': 'Another run already paid the arrears of these months: leave these employees out, or '
+                                    'correct the amount in the Arrear Review of the next regular run'})
 
 
 # ---------------------------------------------------------------- lifecycle (plan §9.5, §11.8)

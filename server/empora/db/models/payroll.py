@@ -801,3 +801,26 @@ class PayChangeBatchRow(models.Model):
     class Meta:
         db_table = 'pay_change_batch_row'
         unique_together = (('batch', 'employee'),)
+
+
+class ArrearsPaid(models.Model):
+    """Arrears a run paid for one employee's locked month (PP-21, migration 0116): each month's arrears are paid once."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='+')
+    source_run = models.ForeignKey(PayrollRun, models.DO_NOTHING, related_name='+')
+    bs_year = models.SmallIntegerField()
+    bs_month = models.SmallIntegerField()
+    paid_run = models.ForeignKey(PayrollRun, models.DO_NOTHING, related_name='+')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    basic_amount = models.DecimalField(max_digits=14, decimal_places=2, db_default=0)
+    paid_amount = models.DecimalField(max_digits=14, decimal_places=2)
+    overridden = models.BooleanField(db_default=False)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'arrears_paid'
+        unique_together = (('paid_run', 'employee', 'source_run'),)

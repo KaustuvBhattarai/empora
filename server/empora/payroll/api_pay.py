@@ -8,7 +8,7 @@ from drf_spectacular.utils import extend_schema
 from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
 from rest_framework.response import Response
 
-from . import overview, pay_batches, pay_changes, pay_heads, pay_stops
+from . import arrears, overview, pay_batches, pay_changes, pay_heads, pay_stops
 from .api import AUTH, JSON, PAYROLL, _body, _query, report_format, report_response
 
 
@@ -235,3 +235,44 @@ def pay_change_batch_submit(request, id):
 @permission_classes(PAYROLL)
 def pay_change_batch_cancel(request, id):
     return Response(pay_batches.cancel_batch(request.user, str(id)))
+
+
+# ---------------------------------------------------------------- arrear review (PP-21)
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def run_arrears(request, id):
+    """Rigo's Arrear Review of a regular run; format=csv downloads it."""
+    r = arrears.review(request.user, str(id), request.query_params.get('format'))
+    if r['format'] == 'csv':
+        return report_response(r)
+    return Response({k: v for k, v in r.items() if k != 'format'})
+
+
+@extend_schema(request=arrears.OverrideIn, responses=dict)
+@api_view(['PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_arrears_override(request, id, employee_id):
+    """HR's arrears for one employee ({amount, reason}), or {amount: null} to restore the calculated arrears."""
+    return Response(arrears.set_override(request.user, str(id), str(employee_id), _body(request)))
+
+
+@extend_schema(request={'text/csv': str, 'application/json': dict}, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_arrears_import(request, id):
+    """"Employee code, Amount, Reason" as a text/csv body, or JSON {"csv": "..."}."""
+    if (request.content_type or '').split(';')[0].strip() in ('text/csv', 'text/plain'):
+        text = request.body.decode('utf-8', errors='replace')
+    else:
+        b = _body(request)
+        text = b.get('csv') if isinstance(b, dict) and isinstance(b.get('csv'), str) else None
+    r = arrears.import_overrides(request.user, str(id), text)
+    return Response(r, status=200 if r['ok'] else 422)

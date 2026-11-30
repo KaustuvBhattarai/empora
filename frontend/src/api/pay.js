@@ -33,6 +33,11 @@ export const pay = {
     download(`/payroll/pay-change-batches/${id}?format=csv`, `mass-increment-${String(code).toLowerCase()}.csv`),
   submitMassIncrement: (id) => post(`/payroll/pay-change-batches/${id}/submit`),
   cancelMassIncrement: (id) => post(`/payroll/pay-change-batches/${id}/cancel`),
+  // Arrear Review of a regular run (PP-21).
+  arrears: (runId) => get(`/payroll/runs/${runId}/arrears`),
+  arrearsCsv: (runId) => download(`/payroll/runs/${runId}/arrears?format=csv`, 'arrears.csv'),
+  setArrears: (runId, employeeId, b) => patch(`/payroll/runs/${runId}/arrears/${employeeId}`, b),
+  importArrears: (runId, csv) => post(`/payroll/runs/${runId}/arrears/import`, { csv }),
   stops: (q) => get('/payroll/pay-stops', q),
   /** `b`: { employeeId, category, reason, from, deductService, note, careerEventId }. */
   stop: (b) => post('/payroll/pay-stops', b),

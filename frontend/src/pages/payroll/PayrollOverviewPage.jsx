@@ -93,9 +93,14 @@ export default function PayrollOverviewPage() {
           </Text>
           <Group gap="xs">
             {c.run ? (
-              <Button component={Link} to={`/payroll/runs/${c.run.id}`} size="sm">
-                Open pay run
-              </Button>
+              <>
+                <Button component={Link} to={`/payroll/runs/${c.run.id}`} size="sm">
+                  Open pay run
+                </Button>
+                <Button component={Link} to={`/payroll/runs/${c.run.id}/arrears`} size="sm" variant="default">
+                  Arrear review
+                </Button>
+              </>
             ) : (
               <Button component={Link} to="/payroll" size="sm">
                 Start pay run
