@@ -1,4 +1,17 @@
-import { Anchor, Button, Group, Modal, NumberInput, Paper, Select, SimpleGrid, Stack, Text, Textarea } from '@mantine/core';
+import {
+  Anchor,
+  Button,
+  Group,
+  Modal,
+  NumberInput,
+  Paper,
+  SegmentedControl,
+  Select,
+  SimpleGrid,
+  Stack,
+  Text,
+  Textarea,
+} from '@mantine/core';
 import { IconCheck, IconSend, IconUserSearch, IconX } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { payroll as payApi } from '../../api';
@@ -11,6 +24,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { MedicalExpenses } from './MedicalExpenses';
 
 /** Self-service tax declaration with HR verification. */
 export default function DeclarationsPage() {
@@ -97,6 +111,8 @@ export default function DeclarationsPage() {
   };
   // A rejection always carries a reason, which the employee sees with the rejected declaration.
   const [rejecting, setRejecting] = useState(null);
+  // HR's registers beside the declaration (Rigo's Medical Tax Credit; PR-21).
+  const [view, setView] = useState('declaration');
   const verify = async (result, reason) => {
     if (!employeeId) return;
     try {
@@ -127,7 +143,19 @@ export default function DeclarationsPage() {
           </>
         }
       />
-      {!employeeId ? (
+      {forSomeoneElse && employeeId ? (
+        <SegmentedControl
+          value={view}
+          onChange={setView}
+          data={[
+            { value: 'declaration', label: 'Declaration' },
+            { value: 'medical', label: 'Medical expenses' },
+          ]}
+        />
+      ) : null}
+      {forSomeoneElse && employeeId && view === 'medical' ? (
+        <MedicalExpenses employeeId={employeeId} fy={Number(fy)} />
+      ) : !employeeId ? (
         <EmptyState
           icon={<IconUserSearch size={20} stroke={1.6} />}
           title="Pick an employee"

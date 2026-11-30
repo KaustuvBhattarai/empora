@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import compliance, festival, services, tax_savings, tax_working
+from . import compliance, festival, medical, services, tax_savings, tax_working
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -694,6 +694,47 @@ def report_pay_variance(request):
     if r['format'] == 'json':
         return Response({'previous': r['previous'], 'rows': r['rows']})
     return report_csv(r)
+
+
+@extend_schema(methods=['GET'], parameters=[medical.MedicalQueryIn], responses=dict)
+@extend_schema(methods=['POST'], request=medical.MedicalExpenseIn, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def medical_expenses(request):
+    """Rigo's Medical Tax Credit register (PR-21): the year's expenses, or a new one."""
+    if request.method == 'POST':
+        return Response(medical.add_expense(request.user, request.data), status=201)
+    return Response(medical.list_expenses(request.user, _query(request)))
+
+
+@extend_schema(methods=['PATCH'], request=medical.MedicalExpensePatchIn, responses=dict)
+@extend_schema(methods=['DELETE'], responses=dict)
+@api_view(['PATCH', 'DELETE'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def medical_expense(request, id):
+    if request.method == 'DELETE':
+        return Response(medical.delete_expense(request.user, id))
+    return Response(medical.update_expense(request.user, id, request.data))
+
+
+@extend_schema(request=medical.MedicalOpeningIn, responses=dict)
+@api_view(['PUT'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def medical_credit_opening(request):
+    """The unused medical tax credit an employee brings into a fiscal year (PR-21)."""
+    return Response(medical.set_opening(request.user, request.data))
+
+
+@extend_schema(parameters=[medical.MedicalQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def report_medical_credit(request):
+    """Rigo's Medical Tax Credit Details (PR-21): opening, expenses, credit, usable and carry-forward."""
+    return Response(medical.report(request.user, _query(request)))
 
 
 @extend_schema(parameters=[tax_working.EmployeeTaxQueryIn], responses=dict)

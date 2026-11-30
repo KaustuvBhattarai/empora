@@ -24,6 +24,7 @@ from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import Employee, TaxDeclaration, TaxDeclarationRequest
 from empora.notifications.service import notify, user_id_for_employee
 
+from . import medical
 from .compliance_service import effective_cit, opening_balance
 from .numbers import column_row, fx, round_half_up
 from .rules import resolve_rules
@@ -238,7 +239,8 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
                 'retirementEmployee': plus(y['ee'], (ob or {}).get('retirement_employee')),
                 'retirementEmployer': plus(y['er'], (ob or {}).get('retirement_employer')),
                 'festivalPaid': bool(y['festival']) or bool((ob or {}).get('festival_paid'))},
-        'declaration': to_input(declared, month_index), 'loans': [], 'rules': rules, 'policy': policy,
+        'declaration': {**to_input(declared, month_index), **medical.engine_declaration(company_id, employee_id, fy.start_year)},
+        'loans': [], 'rules': rules, 'policy': policy,
         'extras': {'monthsOfServiceInFy': months},
     }
     return {'input': input_, 'bsYear': bs.year, 'bsMonth': bs.month}

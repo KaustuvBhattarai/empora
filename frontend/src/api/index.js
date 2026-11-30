@@ -255,6 +255,11 @@ export const payroll = {
   saveDeclaration: (b) => put('/payroll/declarations', b),
   verifyDeclaration: (employeeId, fiscalYearStart, decision, reason) =>
     post(`/payroll/declarations/${employeeId}/verify`, { fiscalYearStart, decision, ...(reason ? { reason } : {}) }),
+  medicalExpenses: (fy, employeeId) => get('/payroll/medical-expenses', { fy, employeeId }),
+  addMedicalExpense: (b) => post('/payroll/medical-expenses', b),
+  deleteMedicalExpense: (id) => del(`/payroll/medical-expenses/${id}`),
+  setMedicalCreditOpening: (b) => put('/payroll/medical-credit-opening', b),
+  medicalCreditReport: (fy) => get('/payroll/reports/medical-credit', { fy }),
   loans: (employeeId) => get('/payroll/loans', { employeeId }),
   createLoan: (b) => post('/payroll/loans', b),
   updateLoan: (id, b) => patch(`/payroll/loans/${id}`, b),

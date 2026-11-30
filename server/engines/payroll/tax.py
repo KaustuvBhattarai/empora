@@ -38,6 +38,9 @@ class TaxInput(TypedDict):
     lifePremium: Decimal
     healthPremium: Decimal
     medicalCost: Decimal
+    # Unused medical tax credit brought in from the year before (PR-21; a service input, absent in the recorded cases).
+    # With it the credit is the smallest of this year's credit plus that balance, the cap and the tax.
+    medicalCreditOpening: NotRequired[Decimal]
     # Donations to approved organisations this fiscal year (Sec 12).
     donation: NotRequired[Decimal]
     # The tax.sst_exemptions rule: {'regimes': [...], 'retirementContributors': bool}. A service input, absent in the
@@ -158,6 +161,9 @@ def _annual(t: TaxInput, month_taxable: Decimal, month_retirement: Decimal) -> d
                      and t['remunerationOnlyIncome'] else ZERO)
     # Non-residents pay the flat rate on gross remuneration without deductions or credits.
     medical_credit = dmin(t['medicalCost'] * D(d['medicalCreditRate']), D(d['medicalCreditCap'])) if t['isResident'] else ZERO
+    if t['isResident'] and 'medicalCreditOpening' in t:
+        medical_credit = dmin(t['medicalCost'] * D(d['medicalCreditRate']) + D(t['medicalCreditOpening']),
+                              D(d['medicalCreditCap']), max0(gross - female_rebate))
     annual_tax = max0(gross - female_rebate - medical_credit)
     return {'status': status, 'remaining': remaining_months, 'projected': projected, 'retirement': retirement_deduction,
             'retirementActual': annual_retirement, 'retirementLimit': D(d['retirementCap']),

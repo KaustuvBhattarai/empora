@@ -539,6 +539,51 @@ class TaxDeclarationRequest(models.Model):
         return f'TaxDeclarationRequest {self.id}'
 
 
+class MedicalExpense(models.Model):
+    """An approved medical expense of an employee (PR-21, Rigo's Medical Tax Credit register)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='medical_expenses')
+    fiscal_year_start = models.IntegerField()
+    expense_date = models.DateField()
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    note = models.TextField(blank=True, null=True)
+    file_id = models.UUIDField(blank=True, null=True)
+    created_by = models.UUIDField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'medical_expense'
+
+    def __str__(self):
+        return f'MedicalExpense {self.id}'
+
+
+class MedicalCreditOpening(models.Model):
+    """The unused medical tax credit an employee brings into a fiscal year (PR-21)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='medical_credit_openings')
+    fiscal_year_start = models.IntegerField()
+    balance = models.DecimalField(max_digits=12, decimal_places=2)
+    note = models.TextField(blank=True, null=True)
+    updated_by = models.UUIDField(blank=True, null=True)
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'medical_credit_opening'
+        unique_together = (('employee', 'fiscal_year_start'),)
+
+    def __str__(self):
+        return f'MedicalCreditOpening {self.employee_id} {self.fiscal_year_start}'
+
+
 class FestivalRule(models.Model):
     """A festival allowance rule (PS-4), as Rigo's Festival income form has it."""
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
