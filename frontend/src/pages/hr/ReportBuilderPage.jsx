@@ -37,6 +37,7 @@ import { PageHeader } from '../../components/PageHeader';
 import { ReportTable } from '../../components/ReportTable';
 import { todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
+import { groupedColumns } from './reportColumns';
 import { presetByKey } from './reportPresets';
 import { SCOPES, everyoneText, scopeHeader, scopeOf } from './reportScope';
 
@@ -98,7 +99,8 @@ export default function ReportBuilderPage() {
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ds = useMemo(() => datasets?.find((d) => d.key === def?.dataset) ?? null, [datasets, def?.dataset]);
-  const colOptions = ds?.columns.map((c) => ({ value: c.key, label: c.label })) ?? [];
+  // Grouped as RigoHR's customizer groups them (Who, Job, Placement, IDs on file, Contact, addresses, Personal).
+  const colOptions = useMemo(() => groupedColumns(ds?.columns), [ds]);
   const colType = (k) => ds?.columns.find((c) => c.key === k)?.type ?? 'text';
 
   const run = async (d = def) => {

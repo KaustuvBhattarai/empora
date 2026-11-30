@@ -8,6 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import date
+from functools import cached_property
 from decimal import Decimal
 from typing import Any, Callable
 
@@ -25,7 +26,7 @@ from empora.company_settings.fields import JsonBool, JsonString, StrictSerialize
 from empora.core.errors import BadRequestError
 from empora.core.validation import IsoDateField, validate
 from empora.db.models import (
-    CareerEvent, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience, EmployeeFamily, LeaveLedger,
+    CareerEvent, Employee, EmployeeAssignment, EmployeeEducation, EmployeeExperience, EmployeeFamily, LeaveLedger, OrgUnit,
 )
 
 from .csv import Column
@@ -35,10 +36,34 @@ Expr = Callable[['Ctx'], Any]
 
 @dataclass(frozen=True)
 class Ctx:
-    """What a column expression needs: the path from the dataset's rows to the employee ('' or 'employee__') and today
-    (Nepal date)."""
+    """What a column expression needs: the path from the dataset's rows to the employee ('' or 'employee__'), the report
+    date (today in Nepal without one) and the company, for what is looked up once per run (the department tree, the
+    retirement age)."""
     e: str
     today: date
+    company_id: str = ''
+
+    @cached_property
+    def units(self) -> dict[str, tuple[str, str | None]]:
+        """Each org unit's department and sub-department, as RigoHR shows them: the department is the topmost unit of
+        kind department above the unit (or the unit itself); the sub-department is the unit when it sits below that
+        department, else none. Without a department above it, the top of its tree is the department."""
+        tree = {str(u['id']): u for u in OrgUnit.objects.for_company(self.company_id).values('id', 'parent_id', 'kind', 'name_en')}
+        out = {}
+        for uid, u in tree.items():
+            chain, cur, seen = [], u, set()
+            while cur and str(cur['id']) not in seen:
+                seen.add(str(cur['id']))
+                chain.append(cur)
+                cur = tree.get(str(cur['parent_id'])) if cur['parent_id'] else None
+            top = next((x for x in reversed(chain) if x['kind'] == OrgUnit.Kind.DEPARTMENT), chain[-1])
+            out[uid] = (top['name_en'], None if top is u else u['name_en'])
+        return out
+
+    @cached_property
+    def retirement_age(self) -> int:
+        from empora.relations.services import relations_policy
+        return int(relations_policy(self.company_id)['retirementAge'])
 
     def f(self, name: str) -> F:
         return F(self.e + name)
@@ -56,6 +81,7 @@ class C:
     label: str
     expr: Expr
     type: str  # 'text' | 'number' | 'date' | 'bool'
+    group: str = ''  # where the builder lists the column (RigoHR's customizer groups); '' = the dataset's own
 
 
 @dataclass(frozen=True)
@@ -76,10 +102,50 @@ def emp(name: str) -> Expr:
     return lambda c: c.f(name)
 
 
+def _placement_of(c: Ctx):
+    """The placement of the row's employee on the report date (correlated to the outer, company-scoped rows)."""
+    return EmployeeAssignment.objects.filter(employee=c.employee_ref, valid__contains=c.today)
+
+
 def placed(path: str) -> Expr:
-    """The employee's placement today (branch, department, manager, employment type)."""
-    return lambda c: Subquery(EmployeeAssignment.objects.filter(employee=c.employee_ref, valid__contains=c.today)
-                              .values(path)[:1])
+    """The employee's placement on the report date (branch, department, manager, employment type)."""
+    return lambda c: Subquery(_placement_of(c).values(path)[:1])
+
+
+def unit_part(i: int) -> Expr:
+    """The department (0) or sub-department (1) of the unit the person is placed in on the report date."""
+    def build(c: Ctx):
+        whens = [When(org_unit_id=uid, then=Value(names[i])) for uid, names in c.units.items() if names[i]]
+        if not whens:
+            return Value(None, output_field=TextField())
+        return Subquery(_placement_of(c).annotate(v=Case(*whens, default=Value(None), output_field=TextField())).values('v')[:1])
+    return build
+
+
+def placed_label(path: str, labels: dict[str, str]) -> Expr:
+    """A code of the placement on the report date shown as its label ('contract_labour' as 'Contract labour')."""
+    return lambda c: Subquery(_placement_of(c).annotate(v=Case(*[When(**{path: k}, then=Value(v)) for k, v in labels.items()],
+                                                                default=Cast(F(path), TextField()), output_field=TextField()))
+                              .values('v')[:1])
+
+
+def on_probation(c: Ctx):
+    """On probation on the report date: the probation end (the placement's, else the employee's) is on or after it, and
+    the person was not confirmed by then (the coalesce of the HR milestones)."""
+    ends = Coalesce(Subquery(_placement_of(c).values('probation_end')[:1]), c.f('probation_end'))
+    unconfirmed = Q(**{c.e + 'confirmed_on__isnull': True}) | Q(**{c.e + 'confirmed_on__gt': c.today})
+    return Case(When(Q(GreaterThanOrEqual(ends, c.today_value())) & unconfirmed, then=Value(True)), default=Value(False),
+                output_field=BooleanField())
+
+
+def retirement_date(c: Ctx):
+    """Date of birth + the company's retirement age, as PostgreSQL adds years (the HR milestones' rule)."""
+    return Func(c.f('dob'), Value(c.retirement_age, output_field=IntegerField()),
+                template='(%(expressions)s::int))::date', arg_joiner=' + make_interval(years => ', output_field=models.DateField())
+
+
+def address(kind: str, part: str) -> Expr:
+    return lambda c: KT(f'{c.e}{kind}_address__{part}')
 
 
 def is_set(name: str) -> Expr:
@@ -105,12 +171,16 @@ def age_today(c: Ctx):
 
 
 WHO = {
-    'emp_code': C('Emp code', emp('emp_code'), 'text'),
-    'name': C('Name', emp('name_en'), 'text'),
-    'department': C('Department', placed('org_unit__name_en'), 'text'),
-    'branch': C('Branch', placed('branch__name_en'), 'text'),
-    'employee_status': C('Employee status', emp('status'), 'text'),
+    'emp_code': C('Emp code', emp('emp_code'), 'text', 'Who'),
+    'name': C('Name', emp('name_en'), 'text', 'Who'),
+    # RigoHR's Department and Sub-department: the department the unit rolls up to, and the unit below it.
+    'department': C('Department', unit_part(0), 'text', 'Placement'),
+    'sub_department': C('Sub-department', unit_part(1), 'text', 'Placement'),
+    'branch': C('Branch', placed('branch__name_en'), 'text', 'Placement'),
+    'employee_status': C('Employee status', emp('status'), 'text', 'Who'),
 }
+
+ENGAGEMENT = {k: str(v) for k, v in EmployeeAssignment.EngagementType.choices}
 
 
 def _ledger(c: Ctx, **filters):
@@ -135,40 +205,76 @@ ADHOC_DATASETS: dict[str, Dataset] = {
         default_columns=('emp_code', 'name', 'designation', 'department', 'branch', 'join_date'),
         columns={
             **WHO,
-            'designation': C('Designation', field('designation'), 'text'),
-            'grade': C('Grade', field('grade'), 'text'),
-            'job_level': C('Level', field('job_level'), 'text'),
-            'functional_title': C('Functional title', field('functional_title'), 'text'),
-            'business_unit': C('Business unit', field('business_unit'), 'text'),
-            'cluster': C('Cluster', field('cluster'), 'text'),
-            'work_location': C('Work location', field('work_location'), 'text'),
-            'alt_code': C('Second employee number', field('alt_code'), 'text'),
-            'employment_type': C('Employment type', placed('employment_type'), 'text'),
-            'manager': C('Manager', placed('manager__name_en'), 'text'),
-            'gender': C('Gender', field('gender'), 'text'),
-            'dob': C('Date of birth', field('dob'), 'date'),
-            'age': C('Age', age_today, 'number'),
+            'alt_code': C('Second employee number', field('alt_code'), 'text', 'Who'),
+            # Job
+            'designation': C('Designation', field('designation'), 'text', 'Job'),
+            'grade': C('Grade', field('grade'), 'text', 'Job'),
+            'job_level': C('Level', field('job_level'), 'text', 'Job'),
+            'job_level_since': C('Level since', field('job_level_since'), 'date', 'Job'),
+            'functional_title': C('Functional title', field('functional_title'), 'text', 'Job'),
+            'join_date': C('Join date', field('join_date'), 'date', 'Job'),
+            'service_years': C('Years of service', years_between(field('join_date')), 'number', 'Job'),
+            'confirmed_on': C('Confirmed on', field('confirmed_on'), 'date', 'Job'),
+            'probation_end': C('Probation ends', field('probation_end'), 'date', 'Job'),
+            'contract_end': C('Contract ends', field('contract_end'), 'date', 'Job'),
+            'retirement_date': C('Retirement date', retirement_date, 'date', 'Job'),
+            'exit_date': C('Exit date', field('exit_date'), 'date', 'Job'),
+            'regime': C('Retirement fund', lambda c: Upper('regime'), 'text', 'Job'),
+            'ot_eligible': C('Overtime eligible', field('ot_eligible'), 'bool', 'Job'),
+            # Placement (on the report date)
+            'job_status': C('Job status', placed('worker_category__name_en'), 'text', 'Placement'),
+            'on_probation': C('On probation', on_probation, 'bool', 'Placement'),
+            'employment_type': C('Employment type', placed('employment_type'), 'text', 'Placement'),
+            'engagement': C('Engagement', placed_label('engagement_type', ENGAGEMENT), 'text', 'Placement'),
+            'cost_centre': C('Cost centre', placed('cost_centre__name_en'), 'text', 'Placement'),
+            'manager': C('Manager', placed('manager__name_en'), 'text', 'Placement'),
+            'branch_province': C('Branch province', placed('branch__province'), 'text', 'Placement'),
+            'branch_district': C('Branch district', placed('branch__district'), 'text', 'Placement'),
+            'business_unit': C('Business unit', field('business_unit'), 'text', 'Placement'),
+            'cluster': C('Cluster', field('cluster'), 'text', 'Placement'),
+            'work_location': C('Work location', field('work_location'), 'text', 'Placement'),
+            # IDs on file: whether they are, never the numbers
+            'pan_on_file': C('PAN on file', is_set('pan_enc'), 'bool', 'IDs on file'),
+            'citizenship_on_file': C('Citizenship on file', is_set('citizenship_no_enc'), 'bool', 'IDs on file'),
+            'citizenship_district': C('Citizenship district', field('citizenship_district'), 'text', 'IDs on file'),
+            'citizenship_issued_on': C('Citizenship issued on', field('citizenship_issued_on'), 'date', 'IDs on file'),
+            'national_id_on_file': C('National ID on file', is_set('national_id_enc'), 'bool', 'IDs on file'),
+            'passport_on_file': C('Passport on file', is_set('passport_no_enc'), 'bool', 'IDs on file'),
+            'passport_expiry': C('Passport expiry', field('passport_expiry'), 'date', 'IDs on file'),
+            'licence_on_file': C('Driving licence on file', is_set('licence_no_enc'), 'bool', 'IDs on file'),
+            'licence_expiry': C('Driving licence expiry', field('licence_expiry'), 'date', 'IDs on file'),
+            'licence_category': C('Driving licence category', field('licence_category'), 'text', 'IDs on file'),
+            'bank_on_file': C('Bank account on file', is_set('bank_account_enc'), 'bool', 'IDs on file'),
+            'bank_code': C('Bank', field('bank_code'), 'text', 'IDs on file'),
+            # Contact
+            'work_email': C('Work email', field('email'), 'text', 'Contact'),
+            'work_phone': C('Work phone', lambda c: Coalesce('work_phone', 'phone'), 'text', 'Contact'),
+            'personal_email': C('Personal email', field('personal_email'), 'text', 'Contact'),
+            'personal_phone': C('Personal phone', field('personal_phone'), 'text', 'Contact'),
+            # Permanent address (the keys province and district predate the group: saved reports keep running)
+            'province': C('Permanent province', address('permanent', 'province'), 'text', 'Permanent address'),
+            'district': C('Permanent district', address('permanent', 'district'), 'text', 'Permanent address'),
+            'permanent_local_body': C('Permanent local body', address('permanent', 'municipality'), 'text', 'Permanent address'),
+            'permanent_ward': C('Permanent ward', address('permanent', 'ward'), 'text', 'Permanent address'),
+            'permanent_locality': C('Permanent house and locality', address('permanent', 'street'), 'text', 'Permanent address'),
+            # Temporary address
+            'temporary_province': C('Temporary province', address('temporary', 'province'), 'text', 'Temporary address'),
+            'temporary_district': C('Temporary district', address('temporary', 'district'), 'text', 'Temporary address'),
+            'temporary_local_body': C('Temporary local body', address('temporary', 'municipality'), 'text', 'Temporary address'),
+            'temporary_ward': C('Temporary ward', address('temporary', 'ward'), 'text', 'Temporary address'),
+            'temporary_locality': C('Temporary house and locality', address('temporary', 'street'), 'text', 'Temporary address'),
+            # Personal
+            'gender': C('Gender', field('gender'), 'text', 'Personal'),
+            'dob': C('Date of birth', field('dob'), 'date', 'Personal'),
+            'age': C('Age', age_today, 'number', 'Personal'),
             'marital_status': C('Marital status', lambda c: Case(When(marital_status='couple', then=Value('married')),
-                                                                 default=F('marital_status'), output_field=TextField()), 'text'),
-            'blood_group': C('Blood group', field('blood_group'), 'text'),
-            'nationality': C('Nationality', field('nationality'), 'text'),
-            'join_date': C('Join date', field('join_date'), 'date'),
-            'service_years': C('Years of service', years_between(field('join_date')), 'number'),
-            'confirmed_on': C('Confirmed on', field('confirmed_on'), 'date'),
-            'probation_end': C('Probation ends', field('probation_end'), 'date'),
-            'exit_date': C('Exit date', field('exit_date'), 'date'),
-            'work_email': C('Work email', field('email'), 'text'),
-            'work_phone': C('Work phone', lambda c: Coalesce('work_phone', 'phone'), 'text'),
-            'personal_email': C('Personal email', field('personal_email'), 'text'),
-            'province': C('Province', lambda c: KT('permanent_address__province'), 'text'),
-            'district': C('District', lambda c: KT('permanent_address__district'), 'text'),
-            'regime': C('Retirement fund', lambda c: Upper('regime'), 'text'),
-            'pan_on_file': C('PAN on file', is_set('pan_enc'), 'bool'),
-            'bank_on_file': C('Bank account on file', is_set('bank_account_enc'), 'bool'),
-            'bank_code': C('Bank', field('bank_code'), 'text'),
-            'ot_eligible': C('Overtime eligible', field('ot_eligible'), 'bool'),
+                                                                 default=F('marital_status'), output_field=TextField()),
+                                'text', 'Personal'),
+            'blood_group': C('Blood group', field('blood_group'), 'text', 'Personal'),
+            'nationality': C('Nationality', field('nationality'), 'text', 'Personal'),
+            'disability': C('Disability', field('disability'), 'bool', 'Personal'),
             'skills': C('Skills', lambda c: Func(F('skills'), Value(', '), function='array_to_string',
-                                                 output_field=TextField()), 'text'),
+                                                 output_field=TextField()), 'text', 'Personal'),
         },
     ),
     'education': Dataset(
@@ -379,7 +485,7 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
     if not ds:
         raise BadRequestError('unknown dataset')
     # Placement, age, years of service and balances on the report date (today without one).
-    ctx = Ctx(ds.employee, date.fromisoformat(d.get('asOf') or today))
+    ctx = Ctx(ds.employee, date.fromisoformat(d.get('asOf') or today), company_id)
 
     def col(k: str) -> C:
         c = ds.columns.get(k)
@@ -437,6 +543,7 @@ def build_adhoc_query(d: dict, company_id: str, today: str, limit: int) -> Built
 def datasets() -> dict:
     """What the builder can offer: datasets with their whitelisted columns, and the operators."""
     return {'datasets': [{'key': k, 'label': d.label, 'description': d.description,
-                          'columns': [{'key': ck, 'label': c.label, 'type': c.type} for ck, c in d.columns.items()],
+                          'columns': [{'key': ck, 'label': c.label, 'type': c.type, 'group': c.group or d.label}
+                                      for ck, c in d.columns.items()],
                           'defaultColumns': list(d.default_columns)} for k, d in ADHOC_DATASETS.items()],
             'operators': list(OPS)}
