@@ -8,11 +8,16 @@
  * items of the sidebar (components/nav/Sidebar, `nav-<module id>`) and the account menu sits at its foot.
  */
 
-/** Ask the tour to start again from its first step (the account menu, Ask HR). Layout's Tour listens. */
+/**
+ * Ask the tour to start again from its first step (the account menu, Ask HR). Layout's Tour listens. Called as a click
+ * handler, it passes on the control that was pressed, so focus can go back to it (or to its menu's button) afterwards.
+ */
 export const TOUR_START = 'hj:tour-start';
 
-export function startTour() {
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event(TOUR_START));
+export function startTour(event) {
+  if (typeof window === 'undefined') return;
+  const from = typeof Element !== 'undefined' && event?.currentTarget instanceof Element ? event.currentTarget : null;
+  window.dispatchEvent(new CustomEvent(TOUR_START, { detail: { from } }));
 }
 
 /** Set for this tab once the tour ended (or its record could not be saved), so it does not start again on its own. */

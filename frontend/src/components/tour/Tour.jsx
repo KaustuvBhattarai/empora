@@ -44,6 +44,16 @@ function radiusOf(el, rect) {
   return v.trim().endsWith('%') ? (n / 100) * Math.min(rect.width, rect.height) : n;
 }
 
+/**
+ * Where focus should go back to for an element that had it: an element inside a menu (it goes away as the menu closes)
+ * stands for the button that opened the menu (Mantine names it in the menu's aria-labelledby).
+ */
+function focusHomeOf(el) {
+  const menu = el?.closest?.('[data-menu-dropdown], [role="menu"]');
+  const id = menu?.getAttribute('aria-labelledby');
+  return (id && document.getElementById(id)) || el;
+}
+
 const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 function readDismissed(userId) {
@@ -91,6 +101,8 @@ export function Tour({ phone, noticesOpen }) {
   const cardRef = useRef(null);
   // Where focus goes back to afterwards: where it was when the tour opened, or where something tried to send it since.
   const returnRef = useRef(null);
+  // The control "Take the tour again" was pressed on (or its menu's button): the fallback when that place has gone.
+  const originRef = useRef(null);
   const titleId = useId();
   const bodyId = useId();
 
@@ -116,7 +128,9 @@ export function Tour({ phone, noticesOpen }) {
 
   // "Take the tour again": from the first step, on Home.
   useEffect(() => {
-    const onStart = () => {
+    const onStart = (e) => {
+      originRef.current = focusHomeOf(e.detail?.from ?? null);
+      returnRef.current = originRef.current;
       setRun(null);
       setGeom(null);
       setRequest('replay');
@@ -141,8 +155,12 @@ export function Tour({ phone, noticesOpen }) {
       const shownSteps = availableSteps(all, (sel) => !!findTarget(sel));
       setRequest(null);
       if (request === 'auto') ended.current = true;
-      if (!shownSteps.length) return;
-      returnRef.current = document.activeElement;
+      if (!shownSteps.length) {
+        returnRef.current = null;
+        return;
+      }
+      const a = document.activeElement;
+      if (a && a !== document.body && a.isConnected) returnRef.current = focusHomeOf(a);
       setRun({ ids: shownSteps.map((s) => s.id), index: 0, record: !!user?.mustSeeTour });
     };
     frame = window.requestAnimationFrame(look);
@@ -158,12 +176,13 @@ export function Tour({ phone, noticesOpen }) {
       ended.current = true;
       if (user?.id) writeDismissed(user.id);
       window.requestAnimationFrame(() => {
-        const back = returnRef.current;
+        const back = [returnRef.current, originRef.current].find(
+          (el) => el && el !== document.body && el.isConnected && typeof el.focus === 'function',
+        );
         returnRef.current = null;
-        if (back && back !== document.body && back.isConnected && typeof back.focus === 'function') {
-          back.focus({ preventScroll: true });
-          return;
-        }
+        originRef.current = null;
+        back?.focus({ preventScroll: true });
+        if (back && document.activeElement === back) return;
         const h = document.querySelector('#main h1');
         if (h) {
           if (!h.hasAttribute('tabindex')) h.setAttribute('tabindex', '-1');
@@ -196,19 +215,21 @@ export function Tour({ phone, noticesOpen }) {
     if (runRef.current && pathname !== '/') finish('skipped');
   }, [pathname, finish]);
 
-  // Focus stays in the card: a menu that just closed (the account menu's "Take the tour again") hands focus back to its
-  // button a moment later, behind the tour. That button is where focus returns when the tour ends.
+  // Focus stays in the card. A menu that just closed (the account menu's "Take the tour again") hands focus back to its
+  // button a few milliseconds later, maybe as the tour opens: from the moment a run is asked for, wherever focus goes is
+  // where it returns when the tour ends, and while the tour is open it is brought back to the card.
+  const active = !!(request || run);
   useEffect(() => {
-    if (!run) return undefined;
+    if (!active) return undefined;
     const onFocus = (e) => {
       const card = cardRef.current;
-      if (!card || card.contains(e.target) || e.target.closest?.('.mantine-Notifications-root')) return;
-      returnRef.current = e.target;
-      card.querySelector('[data-autofocus]')?.focus({ preventScroll: true });
+      if (card?.contains(e.target) || e.target.closest?.('.mantine-Notifications-root')) return;
+      returnRef.current = focusHomeOf(e.target);
+      if (runRef.current && card) card.querySelector('[data-autofocus]')?.focus({ preventScroll: true });
     };
     document.addEventListener('focusin', onFocus);
     return () => document.removeEventListener('focusin', onFocus);
-  }, [run]);
+  }, [active]);
 
   // Keys, before anything else on the page sees them: the app's own shortcuts (search) wait until the tour ends.
   useEffect(() => {
