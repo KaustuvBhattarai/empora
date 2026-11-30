@@ -3,6 +3,7 @@ import {
   IconArrowLeft,
   IconAdjustments,
   IconArrowRight,
+  IconCalendarMinus,
   IconBuildingBank,
   IconCalendarStats,
   IconChartBar,
@@ -43,6 +44,7 @@ import {
 import { useQuery } from '../../../lib/useQuery';
 import { useUrlFilters } from '../../../lib/useUrlFilters';
 import { AdjustmentsReport } from './AdjustmentsReport';
+import { AttendanceDeductionsReport } from './AttendanceDeductionsReport';
 import { RetirementStatementReport, TaxSummaryReport } from './AnnualSummaries';
 import { PayTrendReport, VarianceRangeReport } from './TrendReports';
 import { AbstractReport, ConsolidatedReport, DownloadButton, Failed, PaySummaryReport } from './PayLinesReports';
@@ -57,6 +59,7 @@ const ICONS = {
   'salary-abstract': IconListDetails,
   'salary-transfer': IconTransfer,
   'adjustment-in-payroll': IconAdjustments,
+  'attendance-deduction-amount': IconCalendarMinus,
   'pay-summary': IconReportAnalytics,
   'consolidated-salary-sheet': IconTableColumn,
   'annual-tax-summary': IconReceiptTax,
@@ -435,6 +438,7 @@ const BODIES = {
   'retirement-fund-statement': (ctx) => <RetirementStatementReport ctx={ctx} />,
   'salary-transfer': (ctx) => <TransferReport ctx={ctx} />,
   'adjustment-in-payroll': (ctx) => <AdjustmentsReport ctx={ctx} />,
+  'attendance-deduction-amount': (ctx) => <AttendanceDeductionsReport ctx={ctx} />,
   'tax-deposit': (ctx) => (
     <MonthReport
       name="tax-deposit"

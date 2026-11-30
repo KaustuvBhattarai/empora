@@ -1772,7 +1772,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Attendance Deduction Amount",
-                "to": "/payroll",
+                "to": "/payroll/reports#attendance-deduction-amount",
                 "desc": "Pay deducted for absent and unpaid leave days.",
                 "keywords": [
                   "loss of pay"

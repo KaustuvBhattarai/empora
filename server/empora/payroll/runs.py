@@ -37,6 +37,7 @@ from empora.notifications.service import notify, user_id_for_employee
 from . import completeness, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
+from .lop import lop_detail
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
 from .queries import MONEY, count_of, in_fiscal_window, latest_days, locked_payslips, sum_of, tuple_at_most, tuple_before
 from .rules import pending_in_force, resolve_rules
@@ -1107,6 +1108,9 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                 snapshot['encashment'] = balances
             if arrears:
                 snapshot['arrears'] = [{k: v for k, v in d_.items() if k != 'text'} for d_ in arrears['detail']]
+            if carries_salary and lop > 0:
+                # The loss of pay split as Rigo's Attendance Deduction Amount shows it (PR-18): each kind with its dates.
+                snapshot['lop'] = lop_detail(emp['id'], from_, to, penalty=penalty, unscheduled=unscheduled_lop)
             if unscheduled or missing:
                 snapshot['days'] = {'unscheduled': unscheduled, 'unscheduledPolicy': policy['unscheduledDays'],
                                     'unscheduledDeducted': to_fixed(unscheduled_lop, 2), 'missing': missing}

@@ -40,6 +40,14 @@ export const REPORTS = [
     uses: ['month', 'run', 'bankpick', 'placement', 'group', 'employee'],
   },
   {
+    key: 'attendance-deduction-amount',
+    group: 'Monthly Pay Reports',
+    title: 'Attendance Deduction Amount',
+    desc: 'Pay deducted for absence and leave without pay in the month, with the dates, the salary used and the amount.',
+    keywords: ['absent', 'unpaid leave', 'lwp', 'loss of pay', 'deduction'],
+    uses: ['month', 'placement', 'employee'],
+  },
+  {
     key: 'adjustment-in-payroll',
     group: 'Monthly Pay Reports',
     title: 'Adjustment in Payroll',

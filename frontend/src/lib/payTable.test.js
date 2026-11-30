@@ -1,9 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { arrow, isNumeric, payCell, scopeMissing } from './payTable';
+import { arrow, isNumeric, payCell, scopeMissing, sortRows } from './payTable';
 
 const money = { key: 'net', money: true };
 const count = { key: 'count' };
 const text = { key: 'group' };
+
+describe('sorting a pay table', () => {
+  const rows = [
+    { name: 'Sita', days: '2.5', deduction: '1200.00' },
+    { name: 'ram', days: '10', deduction: '900.00' },
+    { name: 'Hari', days: '1', deduction: '' },
+  ];
+  it('sorts numbers as numbers and text naturally, either way', () => {
+    expect(sortRows(rows, { key: 'days', days: true }, 'asc').map((r) => r.days)).toEqual(['1', '2.5', '10']);
+    expect(sortRows(rows, { key: 'deduction', money: true }, 'desc').map((r) => r.name)).toEqual(['Sita', 'ram', 'Hari']);
+    expect(sortRows(rows, { key: 'name' }, 'asc').map((r) => r.name)).toEqual(['Hari', 'ram', 'Sita']);
+    expect(rows[0].name).toBe('Sita');
+  });
+  it('shows days as they are', () => {
+    expect(payCell({ key: 'days', days: true }, { days: '0' })).toBe('0');
+    expect(isNumeric({ key: 'days', days: true })).toBe(true);
+  });
+});
 
 describe('report scopes', () => {
   it('name what a scope still needs from the filters', () => {
