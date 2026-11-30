@@ -116,6 +116,7 @@ describe('visibleNav per role', () => {
     // Overtime: a line manager decides their team's pre-approvals and overtime slips.
     expect(m.attendance).toEqual([
       '/attendance',
+      '/attendance/summary',
       '/attendance/from-home',
       '/attendance/visits',
       '/attendance/issues',

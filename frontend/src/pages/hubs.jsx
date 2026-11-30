@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { Hub } from '../components/Hub';
 
 const TeamTodayPage = lazy(() => import('./manager/TeamTodayPage'));
+const AttendanceSummaryPage = lazy(() => import('./manager/AttendanceSummaryPage'));
 const ContractorsOverviewPage = lazy(() => import('./contractors/OverviewPage'));
 const ContractorPaymentsPage = lazy(() => import('./contractors/PaymentsPage'));
 const ContractorDirectoryPage = lazy(() => import('./contractors/DirectoryPage'));
@@ -151,6 +152,7 @@ export function AttendanceHub() {
     <Hub
       pages={[
         { path: '/attendance', element: <TeamTodayPage /> },
+        { path: '/attendance/summary', element: <AttendanceSummaryPage /> },
         { path: '/attendance/from-home', element: <RemoteCheckinsPage /> },
         { path: '/attendance/exceptions', element: <ExceptionsPage /> },
         { path: '/attendance/time-requests', element: <TimeRequestsPage /> },

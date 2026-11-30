@@ -869,8 +869,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Attendance Summary",
-                "to": "/reports?report=register",
-                "desc": "Each employee's day codes across a month.",
+                "to": "/attendance/summary",
+                "desc": "Each employee's day codes or in and out times across a period, with head-count by day.",
                 "keywords": [
                   "calendar",
                   "register"
@@ -878,8 +878,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Periodic Attendance Summary",
-                "to": "/reports?report=late",
-                "desc": "Late, early, absent and half days per employee over a period.",
+                "to": "/attendance/summary?tab=periodic",
+                "desc": "Present, leave, absent, travel, late and early days, averages and short or excess hours per employee.",
                 "keywords": [
                   "period summary"
                 ]

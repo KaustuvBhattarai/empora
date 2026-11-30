@@ -586,6 +586,14 @@ export const SECTIONS = [
             keywords: ["who's in", 'today', 'present', 'absent', 'late', 'team'],
           },
           {
+            path: '/attendance/summary',
+            label: 'Summary',
+            title: 'Attendance summary',
+            description: "Each person's days as codes or in and out times, head-count by day, and the period's totals.",
+            rule: MANAGER_OR_HR,
+            keywords: ['attendance summary', 'periodic summary', 'day codes', 'time record', 'short', 'excess', 'head-count'],
+          },
+          {
             path: '/attendance/from-home',
             label: 'Work from home',
             description: 'Clock-ins made from home, with photo and location.',
