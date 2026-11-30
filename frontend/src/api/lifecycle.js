@@ -1,4 +1,4 @@
-import { get, patch, post, put } from './client';
+import { download, get, patch, post, put, qs } from './client';
 
 export const lifecycle = {
   policy: () => get('/lifecycle/settings'),
@@ -41,6 +41,9 @@ export const lifecycle = {
   assetHistory: (id) => get(`/lifecycle/assets/${id}/history`),
   assignAsset: (id, b) => post(`/lifecycle/assets/${id}/assign`, b),
   returnAsset: (id, b) => post(`/lifecycle/assets/${id}/return`, b),
+  assetsCsv: (q = {}) => download(`/lifecycle/assets.csv${qs(q)}`, 'assets.csv'),
+  importAssets: (csv, { dryRun = false, dates = 'ad' } = {}) =>
+    post(`/lifecycle/assets/import${qs({ ...(dryRun ? { dryRun: 'true' } : {}), dates })}`, { csv }),
 };
 
 export const EXIT_KIND_LABEL = {

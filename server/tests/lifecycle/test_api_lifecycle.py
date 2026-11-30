@@ -360,5 +360,5 @@ def test_asset_types_and_updates(w, a):
     assert [x['tag'] for x in assets] == ['D-1'] and assets[0]['notes'] == 'Spare battery'
     assert a['hr'].post(f'/lifecycle/assets/{aid}/assign', {'employeeId': w.sita_id}).status_code == 409
     assert a['hr'].post(f'/lifecycle/assets/{aid}/return', {'condition': 'good'}).status_code == 409
-    assert a['foreign_hr'].get('/lifecycle/assets').json() == {'assets': []}
+    assert a['foreign_hr'].get('/lifecycle/assets').json() == {'assets': [], 'levels': []}
     assert a['hr'].get('/lifecycle/assets', search='mav').json()['assets'][0]['id'] == aid

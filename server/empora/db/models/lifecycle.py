@@ -21,6 +21,8 @@ class Asset(models.Model):
         AVAILABLE = 'available', 'Available'
         ASSIGNED = 'assigned', 'Assigned'
         RETIRED = 'retired', 'Retired'
+        # Returned for personal use (EV-24): the person kept it.
+        GIVEN_AWAY = 'given_away', 'Given away'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('Company', models.DO_NOTHING, related_name='assets')
@@ -47,6 +49,11 @@ class Asset(models.Model):
 
 
 class AssetAssignment(models.Model):
+    class Treatment(models.TextChoices):
+        RETURNED = 'returned', 'Returned'
+        PERSONAL_USE = 'personal_use', 'Personal use'
+        DISPOSED = 'disposed', 'Disposed'
+
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     asset = models.ForeignKey(Asset, models.DO_NOTHING, related_name='asset_assignments')
     company = models.ForeignKey('Company', models.DO_NOTHING, related_name='asset_assignments')
@@ -55,6 +62,8 @@ class AssetAssignment(models.Model):
     returned_on = models.DateField(blank=True, null=True)
     condition_out = models.TextField(blank=True, null=True)
     condition_in = models.TextField(blank=True, null=True)
+    # What became of the asset at the return (set exactly when returned_on is).
+    return_treatment = models.TextField(choices=Treatment, blank=True, null=True)
     notes = models.TextField(blank=True, null=True)
     assigned_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='asset_assignments_as_assigned_by', db_column='assigned_by', blank=True, null=True)
     returned_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='asset_assignments_as_returned_by', db_column='returned_by', blank=True, null=True)

@@ -248,12 +248,35 @@ class AssetTypesView(LifecycleView):
 class AssetsView(LifecycleView):
     @extend_schema(operation_id='lifecycle_assets', parameters=[AssetQuery], responses=dict)
     def get(self, request):
+        from .assets import levels
         query = {k: v for k, v in request.query_params.dict().items() if v != ''}
-        return Response({'assets': lc.assets(request.user, query)})
+        return Response({'assets': lc.assets(request.user, query), 'levels': levels(lc.company_id_of(request.user))})
 
     @extend_schema(operation_id='lifecycle_asset_create', request=AssetIn, responses={201: dict})
     def post(self, request):
         return _created({'id': lc.create_asset(request.user, request.data)})
+
+
+class AssetsCsvView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_assets_csv', parameters=[AssetQuery], responses={(200, 'text/csv'): str})
+    def get(self, request):
+        return lc.assets_csv(request.user, {k: v for k, v in request.query_params.dict().items() if v != ''})
+
+
+class AssetImportView(LifecycleView):
+    @extend_schema(operation_id='lifecycle_assets_import', request=dict,
+                   parameters=[OpenApiParameter('dryRun', str, required=False), OpenApiParameter('dates', str, required=False)],
+                   responses=dict)
+    def post(self, request):
+        """CSV as text/csv or {"csv": "..."}; ?dryRun=true only checks; ?dates=bs reads BS dates (default AD)."""
+        from .assets import import_csv
+        if (request.content_type or '').startswith('text/'):
+            text = request.body.decode('utf-8-sig', errors='replace')
+        else:
+            text = request.data.get('csv') if hasattr(request.data, 'get') else None
+            text = text if isinstance(text, str) else None
+        return Response(import_csv(request.user, text, dry_run=request.query_params.get('dryRun') == 'true',
+                                   dates=request.query_params.get('dates') or 'ad'))
 
 
 class MyAssetsView(LifecycleView):

@@ -9,7 +9,7 @@ from drf_spectacular.utils import extend_schema_serializer
 from rest_framework import serializers
 
 from empora.core.validation import IsoDateField, MoneyField
-from empora.db.models import Asset, EmployeeExit, ExitInterviewQuestion, LifecycleCase, LifecycleTask, ProbationReview
+from empora.db.models import Asset, AssetAssignment, EmployeeExit, ExitInterviewQuestion, LifecycleCase, LifecycleTask, ProbationReview
 from empora.people.serializers import PatternField, nullish_text, raw_text, text
 
 ASSIGNEES = tuple(LifecycleTask.AssigneeType.values)
@@ -208,6 +208,10 @@ class AssetQuery(serializers.Serializer):
     status = serializers.ChoiceField(Asset.Status.values, required=False)
     employeeId = serializers.UUIDField(required=False)
     search = raw_text(80, required=False)
+    # The holder's branch, department (with the units below it) and level today (EV-24).
+    branchId = serializers.UUIDField(required=False)
+    orgUnitId = serializers.UUIDField(required=False)
+    jobLevel = raw_text(80, required=False)
 
 
 class AssetIn(serializers.Serializer):
@@ -235,5 +239,7 @@ class AssignAssetIn(serializers.Serializer):
 class ReturnAssetIn(serializers.Serializer):
     returnedOn = IsoDateField(required=False)
     condition = serializers.ChoiceField(CONDITIONS)
+    # Returned (the default), Personal use (the person keeps it) or Disposed (it leaves service), as Rigo's return.
+    treatment = serializers.ChoiceField(AssetAssignment.Treatment.values, default=AssetAssignment.Treatment.RETURNED)
     notes = _nullish_raw(500)
 
