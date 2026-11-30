@@ -217,6 +217,13 @@ class Employee(models.Model):
     cit_code = models.TextField(blank=True, null=True)
     cit_amount = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
     cit_rate = models.DecimalField(max_digits=5, decimal_places=2, blank=True, null=True)
+    # The list items of job_level, business_unit and work_location (CH-3); a trigger sets them from the texts.
+    job_level_ref = models.ForeignKey('empora.JobLevel', models.DO_NOTHING, related_name='employees', db_column='job_level_id',
+                                      blank=True, null=True)
+    business_unit_ref = models.ForeignKey('empora.BusinessUnit', models.DO_NOTHING, related_name='employees',
+                                          db_column='business_unit_id', blank=True, null=True)
+    work_location_ref = models.ForeignKey('empora.WorkLocation', models.DO_NOTHING, related_name='employees',
+                                          db_column='work_location_id', blank=True, null=True)
 
     company_scope = 'company'
     objects = CompanyQuerySet.as_manager()

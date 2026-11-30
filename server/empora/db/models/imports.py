@@ -26,6 +26,7 @@ class ImportJob(models.Model):
         BRANCH = 'branch', 'Branch'
         DEPARTMENT = 'department', 'Department'
         JOB_TITLE = 'job_title', 'Job title'
+        LEVEL = 'level', 'Level'
 
     class Status(models.TextChoices):
         UPLOADED = 'uploaded', 'Uploaded'

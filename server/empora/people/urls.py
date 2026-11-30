@@ -2,7 +2,7 @@ from django.urls import path
 
 # JSON API for the React app and Bearer-token clients (TS: /api/v1/people/...). Ids are <str:...> so the service
 # answers a malformed one with the TS 400 "Invalid UUID"; the fixed paths come before /people/<id>/... .
-from . import api
+from . import api, lists
 
 P = 'api/v1/people'
 urlpatterns = [
@@ -16,6 +16,13 @@ urlpatterns = [
     path(f'{P}/structure/units/<str:id>', api.UnitView.as_view(), name='api_unit'),
     path(f'{P}/structure/designations', api.DesignationsView.as_view(), name='api_designations'),
     path(f'{P}/structure/designations/<str:id>', api.DesignationView.as_view(), name='api_designation'),
+    # Levels, units and locations as managed lists (docs/rigo-parity CH-3).
+    path(f'{P}/structure/levels', lists.LevelsView.as_view(), name='api_levels'),
+    path(f'{P}/structure/levels/<str:id>', lists.LevelView.as_view(), name='api_level'),
+    path(f'{P}/structure/business-units', lists.BusinessUnitsView.as_view(), name='api_business_units'),
+    path(f'{P}/structure/business-units/<str:id>', lists.BusinessUnitView.as_view(), name='api_business_unit'),
+    path(f'{P}/structure/locations', lists.LocationsView.as_view(), name='api_locations'),
+    path(f'{P}/structure/locations/<str:id>', lists.LocationView.as_view(), name='api_location'),
     path(f'{P}/policy', api.PolicyView.as_view(), name='api_policy'),
     path(f'{P}/me/change-requests', api.MyChangeRequestsView.as_view(), name='api_my_requests'),
     path(f'{P}/me/change-requests/<str:id>/cancel', api.MyChangeRequestCancelView.as_view(), name='api_my_request_cancel'),

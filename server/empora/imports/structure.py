@@ -439,3 +439,83 @@ class JobTitleKind(StructureKind):
             else:
                 create_designation(user, r.value['body'])
 
+
+# ---------------------------------------------------------------- Level (CH-3)
+
+LEVEL_COLS = [
+    Col('code', 'Level Code', ('code', 'level code'), note='Blank: the name is the code (20 characters at most)', width=14),
+    Col('name', 'Level Name', ('name', 'level', 'level name', 'job level'), required=True, width=28),
+    Col('rank', 'Rank', ('level rank', 'order', 'sort order', 'level number'),
+        note='Orders the levels in lists and reports: 1 first, up to 999', width=10),
+    Col('active', 'Active', ('is active',), 'bool', note='Yes (the default) or No'),
+]
+_LEVEL_LABEL = {'code': 'Code', 'nameEn': 'Name', 'rank': 'Rank', 'active': 'Active'}
+
+
+class LevelKind(StructureKind):
+    key = 'level'
+    label = 'Level'
+    description = 'Levels in their rank order, from Rigo; people whose level has that name are linked to it.'
+    sheet = 'Levels'
+    lines = ['Rank orders the levels: 1 is listed first.']
+
+    def columns(self, company_id: str, options: dict) -> list[Col]:
+        return LEVEL_COLS
+
+    def check(self, user: AuthUser, rows: list[Checked], options: dict) -> list[Checked]:
+        from empora.db.models import JobLevel
+        from empora.people.lists import LevelIn
+        cid = company_id_of(user)
+        have = list(JobLevel.objects.for_company(cid).values('id', 'code', 'name_en', 'rank', 'active'))
+        by_code = {key_of(x['code']): x for x in have}
+        by_name = {key_of(x['name_en']): x for x in have}
+        seen: dict[str, int] = {}
+        for r in rows:
+            name, code = r.text('name').strip(), r.text('code').strip()
+            r.display = {'code': code, 'name': name}
+            if not name:
+                r.issue('Level Name', 'is required')
+                continue
+            match = by_code.get(key_of(code)) if code else by_name.get(key_of(name))
+            code = code or (match['code'] if match else _code_from(name))
+            if not code:
+                r.issue('Level Code', 'is required when the name is longer than 20 characters')
+                continue
+            for k, label in ((key_of(code), 'Level Code'), ('name:' + key_of(name), 'Level Name')):
+                if k in seen:
+                    r.issue(label, f'is in this sheet twice (row {seen[k]})')
+                seen.setdefault(k, r.row)
+            if r.issues:
+                continue
+            r.display['code'] = code
+            body: dict = {'code': code, 'nameEn': name}
+            if r.text('rank'):
+                body['rank'] = r.text('rank')
+            if r.text('active'):
+                try:
+                    body['active'] = parse_bool(r.text('active'))
+                except CellError as e:
+                    r.issue('Active', str(e))
+                    continue
+            try:
+                body = plain(validate(LevelIn, body, partial=match is not None))
+            except ValidationError as e:
+                _issues(r, e)
+                continue
+            old = ({'code': match['code'], 'nameEn': match['name_en'], 'rank': match['rank'], 'active': match['active']}
+                   if match else None)
+            r.changes = self.changed(old, body, _LEVEL_LABEL)
+            if match and not r.changes:
+                r.unchanged = True
+            r.value = {'id': str(match['id']) if match else None, 'body': body}
+        return rows
+
+    def apply(self, user: AuthUser, job: dict, rows: list[Checked], options: dict) -> None:
+        from empora.people.lists import create_item, update_item
+        for r in rows:
+            if r.status != 'ok':
+                continue
+            if r.value['id']:
+                update_item(user, 'levels', r.value['id'], r.value['body'])
+            else:
+                create_item(user, 'levels', r.value['body'])

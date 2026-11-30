@@ -11,6 +11,7 @@ import { DateField } from './BsDatePicker';
 import { EmployeePicker } from './EmployeePicker';
 import { Field } from './Kpi';
 import { FormError, FormShell, UnsavedChangesGuard, useFormFeedback } from './form';
+import { ListSelect } from './people/ManagedLists';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BANKS = ['NMB', 'NABIL', 'NIC_ASIA', 'EVEREST', 'PRABHU', 'GLOBAL_IME', 'OTHER'];
@@ -290,13 +291,7 @@ export function EmployeeForm({
       )}
       <Divider />
       <Section title="Level and group structure" hint="Optional. For groups that track people by business unit, cluster or location.">
-        <TextInput
-          label="Level"
-          value={str('jobLevel')}
-          error={fb.errors.jobLevel}
-          onChange={(e) => s('jobLevel')(e.currentTarget.value)}
-          maxLength={60}
-        />
+        <ListSelect list="levels" label="Level" value={d.jobLevel ?? null} error={fb.errors.jobLevel} onChange={s('jobLevel')} />
         <DateField label="Level since" value={d.jobLevelSince ?? null} error={fb.errors.jobLevelSince} onChange={s('jobLevelSince')} />
         <TextInput
           label="Functional title"
@@ -306,12 +301,12 @@ export function EmployeeForm({
           onChange={(e) => s('functionalTitle')(e.currentTarget.value)}
           maxLength={120}
         />
-        <TextInput
-          label="Business unit"
-          value={str('businessUnit')}
+        <ListSelect
+          list="business-units"
+          label="Unit"
+          value={d.businessUnit ?? null}
           error={fb.errors.businessUnit}
-          onChange={(e) => s('businessUnit')(e.currentTarget.value)}
-          maxLength={80}
+          onChange={s('businessUnit')}
         />
         <TextInput
           label="Cluster"
@@ -320,13 +315,13 @@ export function EmployeeForm({
           onChange={(e) => s('cluster')(e.currentTarget.value)}
           maxLength={80}
         />
-        <TextInput
-          label="Work location"
-          description="Where they work day to day, e.g. Head Office."
-          value={str('workLocation')}
+        <ListSelect
+          list="locations"
+          label="Location"
+          description="Where they work day to day."
+          value={d.workLocation ?? null}
           error={fb.errors.workLocation}
-          onChange={(e) => s('workLocation')(e.currentTarget.value)}
-          maxLength={120}
+          onChange={s('workLocation')}
         />
       </Section>
       <Divider />

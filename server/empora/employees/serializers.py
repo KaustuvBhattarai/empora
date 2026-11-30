@@ -55,10 +55,10 @@ class EmployeeIn(serializers.Serializer):
     probationEnd = IsoDateField(required=False, allow_null=True)
     # Group structure and the second employee number (plain fields with field history, not career events).
     altCode = _opt(32)
-    businessUnit = _opt(80)
+    businessUnit = _opt(120)
     cluster = _opt(80)
     workLocation = _opt(120)
-    jobLevel = _opt(60)
+    jobLevel = _opt(120)
     jobLevelSince = IsoDateField(required=False, allow_null=True)
     functionalTitle = _opt(120)
     # Rigo's Account & Codes fields: the payment mode (Bank Deposit or Cash) and the CIT code, amount and rate.

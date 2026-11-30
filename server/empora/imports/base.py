@@ -142,6 +142,22 @@ class Refs:
         self.categories = list(WorkerCategory.objects.for_company(company_id).filter(active=True)
                                .values('id', 'code', 'name_en'))
         self._unit_by_id = {str(u['id']): u for u in self.units}
+        self._lists: dict[str, set[str]] | None = None
+
+    # The managed lists (CH-3): a level, unit or location naming no item is kept as Rigo has it, with a warning.
+    LISTS = {'job_level': ('levels', 'Level'), 'business_unit': ('units', 'Unit'), 'work_location': ('locations', 'Location')}
+
+    def unlisted(self, col: str, text: str) -> str | None:
+        """A warning when `text` (a level, unit or location) names no item of a list that has items, else None."""
+        from empora.db.models import BusinessUnit, JobLevel, WorkLocation
+        if self._lists is None:
+            self._lists = {c: {key_of(n) for n in m.objects.for_company(self.company_id).values_list('name_en', flat=True)}
+                           for c, m in (('job_level', JobLevel), ('business_unit', BusinessUnit), ('work_location', WorkLocation))}
+        names = self._lists.get(col)
+        if not text or not names or key_of(text) in names:
+            return None
+        plural, label = self.LISTS[col]
+        return f'{label} "{text}" is not in the list of {plural} (Employees › Org structure); it is kept as given'
 
     @staticmethod
     def _one(rows, text: str, what: str, *, keys=('code', 'name_en')) -> dict:

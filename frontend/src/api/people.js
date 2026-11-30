@@ -24,6 +24,10 @@ export const people = {
   card: (id) => get(`/people/${id}/card`),
 
   structure: () => get('/people/structure'),
+  // Levels, units and locations as managed lists (CH-3): list = 'levels' | 'business-units' | 'locations'.
+  listItems: (list) => get(`/people/structure/${list}`),
+  createListItem: (list, b) => post(`/people/structure/${list}`, b),
+  updateListItem: (list, id, b) => patch(`/people/structure/${list}/${id}`, b),
   createBranch: (b) => post('/people/structure/branches', b),
   updateBranch: (id, b) => patch(`/people/structure/branches/${id}`, b),
   deleteBranch: (id) => del(`/people/structure/branches/${id}`),

@@ -274,6 +274,11 @@ class BasicKind(Kind):
             t = r.text(key)
             if t:
                 b[out] = t
+                if key == 'job_level' and (warn := refs.unlisted(key, t)):
+                    r.warnings.append(warn)
+        for key in ('business_unit', 'work_location'):
+            if warn := refs.unlisted(key, r.text(key)):
+                r.warnings.append(warn)
         for key, out in _DATES.items():
             if key in cols:
                 parse(key, lambda t, k=key: parse_date(t, typed_number=r.typed(k), date_system=ds, date1904=r.date1904), out)

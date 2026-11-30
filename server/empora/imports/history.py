@@ -497,6 +497,8 @@ class LevelHistoryKind(HistoryKind):
         det: dict = {}
         if r.text('level'):
             det['level'] = r.text('level')[:120]
+            if warn := refs.unlisted('job_level', det['level']):
+                r.warnings.append(warn)
         if r.text('designation'):
             det['designation'] = r.text('designation')[:120]
             if ctx['designations'] is None:

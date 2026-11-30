@@ -28,6 +28,7 @@ import { ConfirmDialog } from '../../components/ConfirmDialog';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
 import { EmptyState } from '../../components/EmptyState';
+import { ManagedLists } from '../../components/people/ManagedLists';
 import { PageHeader, SectionTitle } from '../../components/PageHeader';
 import { plural } from '../../lib/format';
 import { toast } from '../../lib/toast';
@@ -333,6 +334,8 @@ export default function OrgStructurePage() {
           ]}
         />
       </div>
+
+      <ManagedLists branches={q.data?.branches ?? []} />
 
       <div>
         <SectionTitle
