@@ -4,6 +4,7 @@ import { attendance as attApi, punch as punchApi } from '../../api';
 import { get } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { DayDrawer } from '../../components/attendance/DayDrawer';
+import { RemovePunch } from '../../components/attendance/RemovePunch';
 import { DateField } from '../../components/BsDatePicker';
 import { DataTable } from '../../components/DataTable';
 import { EmployeePicker } from '../../components/EmployeePicker';
@@ -11,7 +12,7 @@ import { StatStrip } from '../../components/Kpi';
 import { PageHeader } from '../../components/PageHeader';
 import { liveStatus, StatusBadge, statusLabel } from '../../components/StatusBadge';
 import { AREA } from '../../lib/access';
-import { applyView, dayTypeName, dayViews, SOURCE_OPTIONS, sourceName } from '../../lib/dailyAttendance';
+import { applyView, dayTypeName, dayViews, removable, SOURCE_OPTIONS, sourceName } from '../../lib/dailyAttendance';
 import { fmtDateLong, fmtTime, minutesToHm, todayNpt } from '../../lib/format';
 import { pollAllowed } from '../../lib/session';
 import { useQuery } from '../../lib/useQuery';
@@ -44,7 +45,7 @@ const HIDDEN_AT_FIRST = [
  */
 export default function TeamTodayPage() {
   const today = todayNpt();
-  const { hasRole } = useAuth();
+  const { hasRole, user } = useAuth();
   const [f, setF] = useUrlFilters({ date: today, filter: 'all', branchId: '', orgUnitId: '', employeeId: '', source: '' });
   const date = f.date || today;
   const isToday = date === today;
@@ -55,6 +56,8 @@ export default function TeamTodayPage() {
   const [open, setOpen] = useState(null);
   const [lookups, setLookups] = useState({ branches: [], units: [] });
   const company = hasRole(...AREA.attendance, 'executive');
+  // RigoHR's Delete attendance (AT-24): HR removes a wrong punch, never from their own attendance.
+  const canRemove = hasRole(...AREA.attendance);
   useEffect(() => {
     if (!company) return;
     get('/people/structure')
@@ -359,6 +362,20 @@ export default function TeamTodayPage() {
           person={{ id: open.employee_id, name: open.name_en, code: open.emp_code }}
           date={date}
           status={status(open)}
+          actions={
+            canRemove && open.employee_id !== user?.employeeId
+              ? (p, reload) =>
+                  removable(p) ? (
+                    <RemovePunch
+                      punch={p}
+                      onDone={() => {
+                        reload();
+                        q.reload();
+                      }}
+                    />
+                  ) : null
+              : undefined
+          }
         />
       ) : null}
     </Stack>

@@ -96,6 +96,8 @@ class AttendanceChangeRequest(models.Model):
     class Kind(models.TextChoices):
         MANUAL_PUNCH = 'manual_punch', 'Manual punch'
         UPLOAD = 'upload', 'Attendance upload'
+        # Removing a wrong punch (AT-24; RigoHR's Delete attendance).
+        VOID_PUNCH = 'void_punch', 'Remove punch'
 
     class Status(models.TextChoices):
         APPLIED = 'applied', 'Applied'

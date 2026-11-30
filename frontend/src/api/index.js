@@ -33,6 +33,8 @@ export const employees = {
 export const attendance = {
   days: (employeeId, from, to) => get('/attendance/days', { employeeId, from, to }),
   punches: (employeeId, from, to) => get('/attendance/punches', { employeeId, from, to }),
+  // RigoHR's Delete attendance (AT-24): 201 removed, or 202 {pending, message} when a second HR user must approve.
+  voidPunch: (punchId, reason) => post(`/attendance/punches/${punchId}/void`, { reason }),
   recompute: (employeeId, localDate) => post('/attendance/recompute', { employeeId, localDate }),
   recomputeRange: (employeeIds, from, to) => post('/attendance/recompute-range', { employeeIds, from, to }),
   exceptions: (from, to, status, filter) => get('/attendance/exceptions', { from, to, status, filter }),

@@ -108,6 +108,10 @@ def card(item: dict) -> dict:
         if s.get('kind') == 'manual_punch':
             d = 'clock-in' if str(s.get('direction') or '').lower() == 'in' else 'clock-out'
             main = f"Manual {d} for {s.get('employeeName') or 'an employee'} on {fmt_date_short(s.get('localDate'))} at {s.get('time') or ''}"
+        elif s.get('kind') == 'void_punch':
+            d = 'clock-in' if str(s.get('direction') or '').lower() == 'in' else 'clock-out'
+            main = (f"Remove a {d} for {s.get('employeeName') or 'an employee'} on {fmt_date_short(s.get('localDate'))} "
+                    f"at {s.get('time') or ''}")
         else:
             main = f"Attendance upload {s.get('filename') or ''}".strip()
         extra.append(f"{s.get('rows') or 0} rows, {s.get('employees') or 0} people, {s.get('days') or 0} dates")

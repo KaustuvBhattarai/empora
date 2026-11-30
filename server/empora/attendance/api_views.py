@@ -48,6 +48,15 @@ class PunchesView(_Api):
         return Response({'punches': api.punches(request.user, request.query_params.dict())})
 
 
+class PunchVoidView(_Api):
+    @extend_schema(operation_id='attendance_punch_void', request=OpenApiTypes.OBJECT, responses=OpenApiTypes.OBJECT,
+                   summary='Remove a wrong punch (RigoHR Delete attendance), with a reason')
+    def post(self, request, punch_id):
+        from .void import void_punch
+        status, body = void_punch(request.user, punch_id, request.data)
+        return Response(body, status=status)
+
+
 class ExceptionsView(_Api):
     @extend_schema(operation_id='attendance_exceptions', parameters=[api.ExceptionsIn], responses=OpenApiTypes.OBJECT)
     def get(self, request):

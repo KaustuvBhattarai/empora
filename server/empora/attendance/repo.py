@@ -63,14 +63,16 @@ def latest_days():
 
 
 def live_punches(lo_ms: int | None = None, hi_ms: int | None = None):
-    """Punches no correction has replaced (no punch_event supersedes them), punched in [lo_ms, hi_ms) when given.
+    """Punches no correction or removal has replaced (no punch_event supersedes them), punched in [lo_ms, hi_ms) when
+    given; removal rows themselves are left out.
 
     punch_event is partitioned by month on punched_at. Without a window the superseded check probes (and locks) every
     partition and its indexes, a number that grows each month; it ran PostgreSQL out of lock slots during an attendance
     import. A row that supersedes another keeps its time (re-attribution copies punched_at; a correction moves it by
     minutes), so the check looks a day either side of the window and PostgreSQL prunes to the months involved."""
     sup = PunchEvent.objects.filter(supersedes_id=OuterRef('id'))
-    qs = PunchEvent.objects.all()
+    # A removal (source 'void', AT-24) only supersedes the punch it removes; it is never a punch itself.
+    qs = PunchEvent.objects.exclude(source='void')
     if lo_ms is not None and hi_ms is not None:
         qs = qs.filter(punched_at__gte=from_ms(lo_ms), punched_at__lt=from_ms(hi_ms))
         sup = sup.filter(punched_at__gte=from_ms(lo_ms - DAY_MIN * MIN_MS), punched_at__lt=from_ms(hi_ms + DAY_MIN * MIN_MS))
