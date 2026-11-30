@@ -279,6 +279,9 @@ export const payroll = {
   updateSsfAdditional: (id, b) => patch(`/payroll/ssf-additional/${id}`, b),
   stopSsfAdditional: (id) => del(`/payroll/ssf-additional/${id}`),
   ssfAdditionalCsv: (params) => download(`/payroll/ssf-additional.csv${qs(params ?? {})}`, 'additional-ssf.csv'),
+  runReview: (id, params) => get(`/payroll/runs/${id}/payslips`, params),
+  runReviewCsv: (id, params, filename) => download(`/payroll/runs/${id}/payslips${qs({ ...params, format: 'csv' })}`, filename),
+  runCalculation: (id, payslipId) => get(`/payroll/runs/${id}/payslips/${payslipId}/calculation`),
   importSsfAdditional: (csv) => post('/payroll/ssf-additional/import', { csv }),
   /** The signed-in employee's additional SSF and requests; a request starts, changes or stops it (amount 0). */
   mySsfRequests: () => get('/me/ssf-requests'),

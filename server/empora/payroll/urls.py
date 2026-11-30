@@ -2,6 +2,7 @@ from django.urls import path
 
 from . import api as a
 from . import api_extras as x
+from . import api_run as r
 
 P = 'api/v1/payroll/'
 
@@ -45,6 +46,8 @@ urlpatterns = [
     path(P + 'runs/<str:id>/holds', a.run_holds, name='api_run_holds'),
     path(P + 'runs/<str:id>/ssf-sheet.csv', a.run_ssf_sheet, name='api_run_ssf_sheet'),
     path(P + 'runs/<str:id>/salary-sheet', a.run_salary_sheet, name='api_run_salary_sheet'),
+    path(P + 'runs/<str:id>/payslips', r.run_review, name='api_run_review'),
+    path(P + 'runs/<str:id>/payslips/<str:payslip_id>/calculation', r.run_calculation, name='api_run_calculation'),
     path(P + 'payslips', a.payslips, name='api_payslips'),
     path(P + 'payslips/<str:id>', a.payslip, name='api_payslip'),
     path(P + 'payslips/<str:id>/html', a.payslip_html, name='api_payslip_html'),

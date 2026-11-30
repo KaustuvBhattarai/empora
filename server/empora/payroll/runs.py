@@ -1154,6 +1154,9 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
             if unscheduled or missing:
                 snapshot['days'] = {'unscheduled': unscheduled, 'unscheduledPolicy': policy['unscheduledDays'],
                                     'unscheduledDeducted': to_fixed(unscheduled_lop, 2), 'missing': missing}
+            if penalty:
+                # The late-penalty part of the unpaid days, for the review's calculation (PP-7).
+                snapshot.setdefault('days', {})['penalty'] = to_fixed(penalty, 2)
             ytd = {'gross': fx(D(y['gross']) + D(result['gross'])), 'taxable': fx(D(y['taxable']) + D(result['taxable'])),
                    'tds': fx(D(y['tds']) + D(result['tds'])), 'statutory': fx(D(y['ee']) + D(result['employeeStatutory']))}
             ps = Payslip.objects.create(

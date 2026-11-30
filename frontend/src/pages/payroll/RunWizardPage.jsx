@@ -1,22 +1,5 @@
 import { PayrollAttendanceCheck } from '../attendance-tools/PayrollAttendanceCheck';
-import {
-  Alert,
-  Anchor,
-  Badge,
-  Button,
-  Group,
-  Modal,
-  Paper,
-  ScrollArea,
-  Select,
-  SimpleGrid,
-  Stack,
-  Stepper,
-  Table,
-  Text,
-  TextInput,
-  Textarea,
-} from '@mantine/core';
+import { Alert, Anchor, Button, Group, Modal, Paper, Select, SimpleGrid, Stack, Stepper, Text, TextInput, Textarea } from '@mantine/core';
 import {
   IconAlertCircle,
   IconAlertTriangle,
@@ -53,6 +36,7 @@ import { StatusBadge, StatusPill } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, fmtTime } from '../../lib/format';
 import { payslipsText, runStateText, runStateTone } from '../../lib/payRuns';
 import { PayChangesCard } from '../../components/pay/PayChangesCard';
+import { RunReview } from '../../components/pay/RunReview';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { SalarySheet } from './SalarySheet';
@@ -711,108 +695,7 @@ export default function RunWizardPage() {
               hint="Payslips appear here after you calculate."
             />
           ) : (
-            <Paper withBorder style={{ overflow: 'hidden' }}>
-              <ScrollArea.Autosize mah="70vh" type="auto">
-                <Table stickyHeader miw={820}>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th>Employee</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>Paid days</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>Unpaid days</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>Gross</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>TDS</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>Net</Table.Th>
-                      <Table.Th style={{ textAlign: 'right' }}>vs last run</Table.Th>
-                      <Table.Th>Flags</Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {slips
-                      .filter((x) => !flaggedOnly || (x.flags?.length ?? 0) > 0)
-                      .map((s) => {
-                        const flagged = (s.flags?.length ?? 0) > 0;
-                        const v = varianceRows.find((x) => x.employeeId === s.employee_id);
-                        let delta;
-                        if (!v || v.previousNet === null)
-                          delta = (
-                            <Text size="xs" c="dimmed">
-                              New
-                            </Text>
-                          );
-                        else {
-                          const d = Number(v.net) - Number(v.previousNet);
-                          const p = Number(v.previousNet) ? Math.round((d / Number(v.previousNet)) * 100) : 0;
-                          delta = (
-                            <Text size="xs" className="num" c={Math.abs(p) > 10 ? 'orange' : 'dimmed'}>
-                              {d >= 0 ? '+' : '−'}
-                              {Math.abs(p)}%
-                            </Text>
-                          );
-                        }
-                        return (
-                          <Table.Tr
-                            key={s.id}
-                            onClick={() => window.open(`/me/payslips/${s.id}`, '_blank')}
-                            style={{ cursor: 'pointer', background: flagged ? 'var(--mantine-color-yellow-light)' : undefined }}
-                          >
-                            <Table.Td>
-                              <Text size="sm" fw={500}>
-                                {s.name_en}
-                              </Text>
-                              <Text size="xs" c="dimmed">
-                                {s.emp_code}
-                              </Text>
-                            </Table.Td>
-                            <Table.Td ta="right" className="num">
-                              {s.paid_days}
-                            </Table.Td>
-                            <Table.Td ta="right" className="num">
-                              {s.lop_days}
-                            </Table.Td>
-                            <Table.Td ta="right" className="num">
-                              {fmtMoney(s.gross, { currency: false })}
-                            </Table.Td>
-                            <Table.Td ta="right" className="num">
-                              {fmtMoney(s.tds, { currency: false })}
-                            </Table.Td>
-                            <Table.Td ta="right" className="num" fw={600}>
-                              {fmtMoney(s.net, { currency: false })}
-                            </Table.Td>
-                            <Table.Td ta="right">{delta}</Table.Td>
-                            <Table.Td>
-                              <Group gap={4}>
-                                {(s.flags ?? []).map((f) => (
-                                  <Badge key={f} size="sm" variant="light" color="orange">
-                                    {f}
-                                  </Badge>
-                                ))}
-                              </Group>
-                            </Table.Td>
-                          </Table.Tr>
-                        );
-                      })}
-                  </Table.Tbody>
-                  <Table.Tfoot style={{ borderTop: '1px solid var(--hj-line)' }}>
-                    <Table.Tr>
-                      <Table.Th>Total ({headcount})</Table.Th>
-                      <Table.Th />
-                      <Table.Th />
-                      <Table.Th ta="right" className="num">
-                        {fmtMoney(totalGross, { currency: false })}
-                      </Table.Th>
-                      <Table.Th ta="right" className="num">
-                        {fmtMoney(totalTds, { currency: false })}
-                      </Table.Th>
-                      <Table.Th ta="right" className="num">
-                        {fmtMoney(totalNet, { currency: false })}
-                      </Table.Th>
-                      <Table.Th />
-                      <Table.Th />
-                    </Table.Tr>
-                  </Table.Tfoot>
-                </Table>
-              </ScrollArea.Autosize>
-            </Paper>
+            <RunReview runId={id} varianceRows={varianceRows} flaggedOnly={flaggedOnly} />
           )}
           {run.computed_at ? (
             <RunHolds runId={id} slips={slips} canHold={['computed', 'reviewed', 'approved', 'locked'].includes(run.status)} />
