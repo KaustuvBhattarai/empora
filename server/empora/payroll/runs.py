@@ -35,7 +35,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, medical, settlement
+from . import completeness, donations, medical, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -1071,7 +1071,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                                 'otherRetirementAnnual': fx(D((dcl or {}).get('other_retirement_annual') or 0)
                                                             + D((dcl or {}).get('external_cit') or 0)),
                                 'donation': (dcl or {}).get('donation') or '0',
-                                **medical.engine_declaration(company_id, emp['id'], fy.start_year)},
+                                **medical.engine_declaration(company_id, emp['id'], fy.start_year),
+                                **donations.engine_declaration(company_id, emp['id'], fy.start_year)},
                 'loans': loan_inputs if run['run_type'] == RunType.REGULAR or is_final else [], 'rules': rules, 'policy': dict(policy),
                 'extras': extras,
             }

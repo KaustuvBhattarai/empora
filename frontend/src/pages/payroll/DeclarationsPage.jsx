@@ -24,7 +24,9 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { DonationsRegister } from './DonationsRegister';
 import { MedicalExpenses } from './MedicalExpenses';
+import { donationHint, medicalHint } from '../../lib/taxHints';
 
 /** Self-service tax declaration with HR verification. */
 export default function DeclarationsPage() {
@@ -143,17 +145,20 @@ export default function DeclarationsPage() {
           </>
         }
       />
-      {forSomeoneElse && employeeId ? (
+      {isVerifier ? (
         <SegmentedControl
           value={view}
           onChange={setView}
           data={[
             { value: 'declaration', label: 'Declaration' },
-            { value: 'medical', label: 'Medical expenses' },
+            { value: 'medical', label: 'Medical expenses', disabled: !(forSomeoneElse && employeeId) },
+            { value: 'donations', label: 'Donations' },
           ]}
         />
       ) : null}
-      {forSomeoneElse && employeeId && view === 'medical' ? (
+      {isVerifier && view === 'donations' ? (
+        <DonationsRegister fy={Number(fy)} employeeId={forSomeoneElse ? employeeId : null} />
+      ) : forSomeoneElse && employeeId && view === 'medical' ? (
         <MedicalExpenses employeeId={employeeId} fy={Number(fy)} />
       ) : !employeeId ? (
         <EmptyState
@@ -189,12 +194,8 @@ export default function DeclarationsPage() {
             {forSomeoneElse
               ? n('externalCit', 'External CIT (yearly)', 'CIT paid outside payroll this year; shares the retirement limit')
               : null}
-            {n('medicalCost', 'Approved medical costs', '15% tax credit, up to NPR 1,500')}
-            {n(
-              'donation',
-              'Donations to approved organisations',
-              'Deductible up to NPR 1,00,000 or 5% of taxable income (Sec 12); confirm with your accountant',
-            )}
+            {n('medicalCost', 'Approved medical costs', medicalHint(q.data?.limits))}
+            {n('donation', 'Donations to approved organisations', `${donationHint(q.data?.limits)} (Sec 12); confirm with your accountant`)}
           </SimpleGrid>
           {pending ? (
             <Stack gap={4} mt="md">

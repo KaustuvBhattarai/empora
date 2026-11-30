@@ -11,6 +11,7 @@ import { StatusBadge } from '../../components/StatusBadge';
 import { bsMonthLabel, fmtAd, fmtMoney, NPT_OFFSET_MIN, safeAdToBs, todayNpt } from '../../lib/format';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
+import { donationHint, medicalHint } from '../../lib/taxHints';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { OptimumCitCard } from '../payroll/compliance/OptimumCitCard';
 
@@ -244,8 +245,8 @@ export default function MyTaxPage() {
           {n('healthPremium', 'Health insurance premium', 'Deductible up to NPR 20,000 a year')}
           {n('citMonthly', 'Extra CIT contribution (monthly)', 'Counts toward the retirement limit with SSF/PF')}
           {n('otherRetirementAnnual', 'Other approved retirement fund (yearly)', 'Shares the retirement limit')}
-          {n('medicalCost', 'Medical costs (yearly)', '15% tax credit, up to NPR 1,500')}
-          {n('donation', 'Donations (yearly)', 'To organisations approved by the tax office; up to NPR 1,00,000 or 5% of taxable income')}
+          {n('medicalCost', 'Medical costs (yearly)', medicalHint(q.data?.limits))}
+          {n('donation', 'Donations (yearly)', `To organisations approved by the tax office. ${donationHint(q.data?.limits)}`)}
         </SimpleGrid>
         {prop && changed ? (
           <Text size="sm" mt="md">

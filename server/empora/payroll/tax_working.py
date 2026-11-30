@@ -80,7 +80,8 @@ def working_rows(tds: str, tax: dict, ytd: dict | None) -> list[dict]:
             add('One third of income', tax['retirementOneThird'], 'Projected taxable income ÷ 3', 'rfThird')
         add('Retirement deduction', tax.get('retirementDeduction'), 'The smallest of the three', 'rfUsed')
         for k, label in (('insuranceDeduction', 'Insurance premiums'), ('remoteAreaDeduction', 'Remote area deduction'),
-                         ('disabilityDeduction', 'Disability deduction'), ('donationDeduction', 'Donations')):
+                         ('disabilityDeduction', 'Disability deduction'), ('donationDeduction', 'Donations'),
+                         ('pmReliefFundDeduction', 'PM Disaster Relief Fund')):
             if D(tax.get(k) or 0) > 0:
                 add(label, tax[k], '', k)
         add('Taxable income after deductions', tax.get('taxableAfterDeductions'), '', 'taxableAfter')

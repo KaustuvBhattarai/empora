@@ -579,7 +579,8 @@ def get_declaration(user: AuthUser, query: dict) -> dict:
     d = _decl_row(TaxDeclaration.objects.for_company(cid).filter(employee_id=employee_id, fiscal_year_start=qy['fiscalYearStart'])
                   .values(*DECL_ROW_FIELDS).first())
     pending = pending_tax_savings(employee_id, qy['fiscalYearStart']) if d or _employee_in(cid, employee_id) else None
-    return {'declaration': d, 'pending': pending}
+    from .donations import limits
+    return {'declaration': d, 'pending': pending, 'limits': limits(qy['fiscalYearStart'])}
 
 
 def put_declaration(user: AuthUser, body: dict) -> dict:

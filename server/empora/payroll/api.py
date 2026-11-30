@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import compliance, festival, medical, services, tax_savings, tax_working
+from . import compliance, donations, festival, medical, services, tax_savings, tax_working
 from . import serializers as s
 from .responses import csv_download, html_response, report_csv, sheet_response
 
@@ -735,6 +735,38 @@ def medical_credit_opening(request):
 def report_medical_credit(request):
     """Rigo's Medical Tax Credit Details (PR-21): opening, expenses, credit, usable and carry-forward."""
     return Response(medical.report(request.user, _query(request)))
+
+
+@extend_schema(methods=['GET'], parameters=[donations.DonationQueryIn], responses=dict)
+@extend_schema(methods=['POST'], request=donations.DonationIn, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def donation_list(request):
+    """Rigo's Charity and Donation (PP-20): the year's donations, or HR's Add Donation (approved at once)."""
+    if request.method == 'POST':
+        return Response(donations.add_donation(request.user, request.data), status=201)
+    return Response(donations.list_donations(request.user, _query(request)))
+
+
+@extend_schema(request=donations.DonationDecisionIn, responses=dict)
+@api_view(['PATCH'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def donation_decide(request, id):
+    return Response(donations.decide_donation(request.user, id, request.data))
+
+
+@extend_schema(methods=['GET'], parameters=[donations.DonationQueryIn], responses=dict)
+@extend_schema(methods=['POST'], request=donations.DonationIn, responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(SIGNED_IN)
+def my_donations(request):
+    """An employee's own donations; a new one waits for HR."""
+    if request.method == 'POST':
+        return Response(donations.request_donation(request.user, request.data), status=201)
+    return Response(donations.my_donations(request.user, _query(request)))
 
 
 @extend_schema(parameters=[tax_working.EmployeeTaxQueryIn], responses=dict)

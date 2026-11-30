@@ -24,7 +24,7 @@ from empora.core.validation import parse_uuid, plain, validate
 from empora.db.models import Employee, TaxDeclaration, TaxDeclarationRequest
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import medical
+from . import donations, medical
 from .compliance_service import effective_cit, opening_balance
 from .numbers import column_row, fx, round_half_up
 from .rules import resolve_rules
@@ -239,7 +239,8 @@ def estimate_input(company_id: str, employee_id: str, fiscal_year_start: int) ->
                 'retirementEmployee': plus(y['ee'], (ob or {}).get('retirement_employee')),
                 'retirementEmployer': plus(y['er'], (ob or {}).get('retirement_employer')),
                 'festivalPaid': bool(y['festival']) or bool((ob or {}).get('festival_paid'))},
-        'declaration': {**to_input(declared, month_index), **medical.engine_declaration(company_id, employee_id, fy.start_year)},
+        'declaration': {**to_input(declared, month_index), **medical.engine_declaration(company_id, employee_id, fy.start_year),
+                        **donations.engine_declaration(company_id, employee_id, fy.start_year)},
         'loans': [], 'rules': rules, 'policy': policy,
         'extras': {'monthsOfServiceInFy': months},
     }
@@ -300,7 +301,8 @@ def get_savings(user: AuthUser, query: dict) -> dict:
                 files[f] = {'id': str(m['id']), 'filename': m['filename'], 'mime': m['mime'], 'bytes': m['bytes']}
     return {'fiscalYearStart': fy, 'declaration': declaration,
             'pending': next((h for h in history if h['status'] == Request.Status.PENDING), None),
-            'history': [{**h, 'proofs': [files[f] for f in h['proof_file_ids'] if f in files]} for h in history]}
+            'history': [{**h, 'proofs': [files[f] for f in h['proof_file_ids'] if f in files]} for h in history],
+            'limits': donations.limits(fy)}
 
 
 def submit_savings(user: AuthUser, body: dict) -> dict:

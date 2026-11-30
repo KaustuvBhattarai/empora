@@ -431,6 +431,7 @@ def compute_payslip(input: PayrollInput) -> PayrollResult:  # noqa: A002 - mirro
             'healthPremium': D(declaration['healthPremium']), 'medicalCost': D(declaration['medicalCost']),
             **({'medicalCreditOpening': D(declaration['medicalCreditOpening'])} if 'medicalCreditOpening' in declaration else {}),
             'donation': D(nullish(declaration.get('donation'), 0)), 'monthIndexInFy': period['monthIndexInFy'],
+            **({'donationUncapped': D(declaration['donationUncapped'])} if 'donationUncapped' in declaration else {}),
             'deductFullTaxNow': js_truthy(extras.get('deductFullTaxNow')),
             'isFinalSettlement': js_truthy(extras.get('isFinalSettlement')),
             'sstExemption': rules.get('tax.sst_exemptions'), **service,

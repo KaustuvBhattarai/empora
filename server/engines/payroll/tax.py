@@ -43,6 +43,9 @@ class TaxInput(TypedDict):
     medicalCreditOpening: NotRequired[Decimal]
     # Donations to approved organisations this fiscal year (Sec 12).
     donation: NotRequired[Decimal]
+    # Donations to the Prime Minister's Disaster Relief Fund, deducted in full (PP-20, Rigo's rule; residents only). A
+    # service input, absent in the recorded cases.
+    donationUncapped: NotRequired[Decimal]
     # The tax.sst_exemptions rule: {'regimes': [...], 'retirementContributors': bool}. A service input, absent in the
     # recorded cases, which keep the waiver they were recorded with (docs/payroll-corrections.md §4.1).
     sstExemption: NotRequired[dict | None]
@@ -115,7 +118,9 @@ def _annual(t: TaxInput, month_taxable: Decimal, month_retirement: Decimal) -> d
     gift = t.get('donation')
     donation = (dmin(gift, D(nullish(d.get('donationCap'), '100000')), adjusted * D(nullish(d.get('donationFraction'), '0.05')))
                 if gift is not None and gift > 0 and t['isResident'] else ZERO)
-    taxable_after = max0(adjusted - donation)
+    relief = D(t['donationUncapped']) if 'donationUncapped' in t and t['isResident'] else ZERO
+    relief = dmin(relief, max0(adjusted - donation))
+    taxable_after = max0(adjusted - donation - relief)
 
     ex = t.get('sstExemption')
     if ex is None:
@@ -168,7 +173,7 @@ def _annual(t: TaxInput, month_taxable: Decimal, month_retirement: Decimal) -> d
     return {'status': status, 'remaining': remaining_months, 'projected': projected, 'retirement': retirement_deduction,
             'retirementActual': annual_retirement, 'retirementLimit': D(d['retirementCap']),
             'retirementOneThird': projected / D(d['retirementDivisor']),
-            'insurance': insurance, 'remote': remote, 'disability': disability, 'donation': donation,
+            'insurance': insurance, 'remote': remote, 'disability': disability, 'donation': donation, 'relief': relief,
             'taxableAfter': taxable_after, 'bands': applied, 'gross': gross, 'femaleRebate': female_rebate,
             'medicalCredit': medical_credit, 'annualTax': annual_tax,
             # The SST part of the year's tax (PR-2): the 1% band's share of the tax before the female rebate and the
@@ -213,6 +218,7 @@ def compute_tds(t: TaxInput) -> TaxDetail:
         'projectedAnnualTaxable': _fx(paisa(a['projected'])), 'retirementDeduction': _fx(paisa(a['retirement'])),
         'insuranceDeduction': _fx(paisa(a['insurance'])), 'remoteAreaDeduction': _fx(a['remote']),
         'disabilityDeduction': _fx(paisa(a['disability'])), 'donationDeduction': _fx(paisa(a['donation'])),
+        **({'pmReliefFundDeduction': _fx(paisa(a['relief']))} if 'donationUncapped' in t else {}),
         'taxableAfterDeductions': _fx(paisa(a['taxableAfter'])), 'bands': a['bands'], 'grossTax': _fx(paisa(a['gross'])),
         'femaleRebate': _fx(paisa(a['femaleRebate'])), 'medicalCredit': _fx(paisa(a['medicalCredit'])),
         'annualTax': _fx(paisa(a['annualTax'])), 'ytdTdsPaid': _fx(paisa(t['ytdTdsPaid'])),

@@ -584,6 +584,44 @@ class MedicalCreditOpening(models.Model):
         return f'MedicalCreditOpening {self.employee_id} {self.fiscal_year_start}'
 
 
+class DonationEntry(models.Model):
+    """A donation of an employee (PP-20, Rigo's Charity and Donation), with its review."""
+    class Kind(models.TextChoices):
+        EXEMPT_ENTITY = 'exempt_entity', 'Tax-exempt organisation'
+        PM_RELIEF_FUND = 'pm_relief_fund', 'PM Disaster Relief Fund'
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='donations')
+    fiscal_year_start = models.IntegerField()
+    donation_date = models.DateField()
+    kind = models.TextField(choices=Kind)
+    institution = models.TextField()
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    note = models.TextField(blank=True, null=True)
+    file_id = models.UUIDField(blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='pending')
+    requested_by = models.UUIDField(blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    reviewed_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='reviewed_by', blank=True, null=True)
+    reviewed_at = models.DateTimeField(blank=True, null=True)
+    review_note = models.TextField(blank=True, null=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'donation_entry'
+
+    def __str__(self):
+        return f'DonationEntry {self.id}'
+
+
 class FestivalRule(models.Model):
     """A festival allowance rule (PS-4), as Rigo's Festival income form has it."""
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))

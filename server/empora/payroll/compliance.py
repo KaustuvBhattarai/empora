@@ -173,6 +173,7 @@ def annual_summaries(company_id: str, fiscal_year_start: int, employee_ids: list
                        'projectedAnnualTaxable': g('projectedAnnualTaxable'), 'retirementDeduction': g('retirementDeduction'),
                        'insuranceDeduction': g('insuranceDeduction'), 'remoteAreaDeduction': g('remoteAreaDeduction'),
                        'disabilityDeduction': g('disabilityDeduction'), 'donationDeduction': g('donationDeduction', '0.00'),
+                       'pmReliefFundDeduction': g('pmReliefFundDeduction', '0.00'),
                        'taxableAfterDeductions': g('taxableAfterDeductions'), 'grossTax': g('grossTax'), 'femaleRebate': g('femaleRebate'),
                        'medicalCredit': g('medicalCredit'), 'annualTax': g('annualTax')}
             obv = lambda k: D(ob[k]) if ob else D(0)  # noqa: E731
@@ -279,6 +280,8 @@ def tax_certificate_html(co: dict, s: dict, issued_on: str) -> str:
                     + (row('Less remote area allowance', t['remoteAreaDeduction']) if D(t['remoteAreaDeduction']) > 0 else '') + '\n'
                     + (row('Less disability allowance', t['disabilityDeduction']) if D(t['disabilityDeduction']) > 0 else '') + '\n'
                     + (row('Less approved donations (Sec 12)', t['donationDeduction']) if D(t['donationDeduction']) > 0 else '') + '\n'
+                    + (row("Less Prime Minister's Disaster Relief Fund donations", t['pmReliefFundDeduction'])
+                       if D(t.get('pmReliefFundDeduction') or 0) > 0 else '') + '\n'
                     + row('Taxable income', t['taxableAfterDeductions'], True) + '\n'
                     + row('Tax on taxable income', t['grossTax']) + '\n'
                     + (row('Less female rebate', t['femaleRebate']) if D(t['femaleRebate']) > 0 else '') + '\n'
