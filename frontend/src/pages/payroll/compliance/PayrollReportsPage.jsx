@@ -8,6 +8,7 @@ import {
   IconCalendarStats,
   IconChartBar,
   IconChartLine,
+  IconClockPlus,
   IconFileCertificate,
   IconInfoCircle,
   IconListDetails,
@@ -45,6 +46,7 @@ import { useQuery } from '../../../lib/useQuery';
 import { useUrlFilters } from '../../../lib/useUrlFilters';
 import { AdjustmentsReport } from './AdjustmentsReport';
 import { AttendanceDeductionsReport } from './AttendanceDeductionsReport';
+import { ExtraHoursReport } from './ExtraHoursReport';
 import { CustomFundReport } from './CustomFundReport';
 import { RetirementStatementReport, TaxSummaryReport } from './AnnualSummaries';
 import { PayTrendReport, VarianceRangeReport } from './TrendReports';
@@ -61,6 +63,7 @@ const ICONS = {
   'salary-transfer': IconTransfer,
   'adjustment-in-payroll': IconAdjustments,
   'attendance-deduction-amount': IconCalendarMinus,
+  'extra-work-hours': IconClockPlus,
   'custom-retirement-fund': IconBuildingBank,
   'pay-summary': IconReportAnalytics,
   'consolidated-salary-sheet': IconTableColumn,
@@ -441,6 +444,7 @@ const BODIES = {
   'salary-transfer': (ctx) => <TransferReport ctx={ctx} />,
   'adjustment-in-payroll': (ctx) => <AdjustmentsReport ctx={ctx} />,
   'attendance-deduction-amount': (ctx) => <AttendanceDeductionsReport ctx={ctx} />,
+  'extra-work-hours': (ctx) => <ExtraHoursReport ctx={ctx} />,
   'custom-retirement-fund': (ctx) => <CustomFundReport ctx={ctx} />,
   'tax-deposit': (ctx) => (
     <MonthReport

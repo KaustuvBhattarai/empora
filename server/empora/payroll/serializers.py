@@ -543,6 +543,18 @@ class CustomFundQueryIn(_RangeQuery):
         return super().validate(attrs)
 
 
+class ExtraHoursQueryIn(PayrollReportQuery):
+    """Rigo's Extra Work Hours: a date range (from, to as YYYY-MM-DD), in AD or, with calendar=bs, in BS, and the
+    shared filters."""
+    calendar = serializers.ChoiceField(('ad', 'bs'), default='ad')
+
+    def get_fields(self):
+        fields = super().get_fields()
+        fields['from'] = text(regex=r'^\d{4}-\d{2}-\d{2}$', regex_message='from must be a date, YYYY-MM-DD')
+        fields['to'] = text(regex=r'^\d{4}-\d{2}-\d{2}$', regex_message='to must be a date, YYYY-MM-DD')
+        return fields
+
+
 class AbstractQueryIn(PayrollReportQuery):
     """Rigo's Salary Abstract for a pay month."""
     bsYear = fiscal_year()

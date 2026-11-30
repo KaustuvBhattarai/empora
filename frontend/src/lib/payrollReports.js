@@ -48,6 +48,14 @@ export const REPORTS = [
     uses: ['month', 'placement', 'employee'],
   },
   {
+    key: 'extra-work-hours',
+    group: 'Monthly Pay Reports',
+    title: 'Extra Work Hours',
+    desc: 'Paid overtime for a date range in BS or AD: the days, time and pay of each overtime type, per person.',
+    keywords: ['overtime', 'ot', 'extra hours', 'ot pay'],
+    uses: ['month', 'placement', 'group', 'employee'],
+  },
+  {
     key: 'adjustment-in-payroll',
     group: 'Monthly Pay Reports',
     title: 'Adjustment in Payroll',

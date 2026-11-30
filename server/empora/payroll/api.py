@@ -18,7 +18,7 @@ from rest_framework.response import Response
 from empora.core.api import HasModule, IsSignedIn, SameOriginAuthentication
 from empora.core.errors import BadRequestError
 
-from . import adjustments, attendance_deductions, backdated, bank_history, custom_fund, compliance, deposits, pay_lines, pay_trend, report_scope, services, tax_savings, tax_summary, transfer
+from . import adjustments, attendance_deductions, backdated, bank_history, custom_fund, compliance, deposits, extra_hours, pay_lines, pay_trend, report_scope, services, tax_savings, tax_summary, transfer
 from . import serializers as s
 from .responses import csv_download, html_response, month_sheet_response, report_csv, sheet_response
 
@@ -655,6 +655,15 @@ def report_attendance_deductions(request):
 @report_format
 def report_custom_fund(request):
     return report_response(custom_fund.custom_fund(request.user, _query(request)))
+
+
+@extend_schema(parameters=[s.ExtraHoursQueryIn], responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@report_format
+def report_extra_hours(request):
+    return report_response(extra_hours.extra_hours(request.user, _query(request)))
 
 
 @extend_schema(parameters=[s.AdjustmentsQueryIn], responses=dict)

@@ -1788,8 +1788,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Extra Work Hours",
-                "to": "/reports?report=ot",
-                "desc": "Overtime days, hours and pay per overtime type.",
+                "to": "/payroll/reports#extra-work-hours",
+                "desc": "Paid overtime days, time and pay per overtime type, for a date range.",
                 "keywords": [
                   "extra hours"
                 ]
