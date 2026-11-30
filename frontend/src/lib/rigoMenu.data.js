@@ -1915,7 +1915,7 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Project Pay Distribution",
-                "plan": "PR-26",
+                "to": "/payroll/project-pay",
                 "desc": "Pay cost split across projects.",
                 "keywords": [
                   "project cost"

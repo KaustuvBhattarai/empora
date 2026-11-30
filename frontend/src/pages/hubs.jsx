@@ -34,6 +34,7 @@ const AdditionalSsfPage = lazy(() => import('./payroll/AdditionalSsfPage'));
 const EducationFeesPage = lazy(() => import('./payroll/EducationFeesPage'));
 const ChildEducationPage = lazy(() => import('./payroll/ChildEducationPage'));
 const PayMatrixPage = lazy(() => import('./payroll/PayMatrixPage'));
+const ProjectPayPage = lazy(() => import('./payroll/ProjectPayPage'));
 const NoShiftReportPage = lazy(() => import('./payroll/NoShiftReportPage'));
 const SettingsPage = lazy(() => import('./hr/SettingsPage'));
 const ShiftsPage = lazy(() => import('./hr/ShiftsPage'));
@@ -209,6 +210,7 @@ export function PayrollHub() {
         { path: '/payroll/education-fees', element: <EducationFeesPage /> },
         { path: '/payroll/child-education', element: <ChildEducationPage /> },
         { path: '/payroll/pay-matrix', element: <PayMatrixPage /> },
+        { path: '/payroll/project-pay', element: <ProjectPayPage /> },
         { path: '/payroll/no-shift', element: <NoShiftReportPage /> },
         { path: '/payroll/opening-balances', element: <OpeningBalancesPage /> },
         { path: '/payroll/rules', element: <RulesPage /> },

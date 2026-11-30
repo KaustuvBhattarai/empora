@@ -606,3 +606,25 @@ class PayMatrixCell(models.Model):
 
     def __str__(self):
         return f'PayMatrixCell {self.component_code} {self.level}/{self.grade}'
+
+
+class ProjectAllocation(models.Model):
+    """Project pay distribution (PR-26): a share of an employee's pay to a project from a BS month. A row with no project
+    (share 0) leaves the pay unallocated from that month."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='project_allocations')
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='project_allocations')
+    from_bs_year = models.SmallIntegerField()
+    from_bs_month = models.SmallIntegerField()
+    project = models.ForeignKey('empora.TimeProject', models.DO_NOTHING, related_name='pay_allocations', blank=True, null=True)
+    share = models.DecimalField(max_digits=5, decimal_places=2)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'project_allocation'
+
+    def __str__(self):
+        return f'ProjectAllocation {self.id}'

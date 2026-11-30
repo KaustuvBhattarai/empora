@@ -159,7 +159,9 @@ describe('visibleNav per role', () => {
 
   it('shows each specialist only their own area', () => {
     const p = menu(ROLE.payroll);
-    expect(p.payroll).toHaveLength(11); // includes Employees without a shift (SEC-C-05), labour cost by cost centre, Additional SSF and Education fees
+    // includes Employees without a shift (SEC-C-05), labour cost by cost centre, Additional SSF, Education fees and
+    // Project pay distribution (PR-26)
+    expect(p.payroll).toHaveLength(12);
     expect(p['payroll-setup']).toEqual([
       '/payroll/structures',
       '/payroll/festival',

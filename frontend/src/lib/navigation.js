@@ -816,6 +816,12 @@ export const SECTIONS = [
             keywords: ['education fee', 'school fee', 'children', 'tuition', 'tax'],
           },
           {
+            path: '/payroll/project-pay',
+            label: 'Project pay distribution',
+            description: "Each person's pay shared between projects, and the pay by project.",
+            keywords: ['project pay', 'project allocation', 'donor', 'project cost'],
+          },
+          {
             path: '/payroll/loans',
             label: 'Loans & advances',
             description: 'Salary advances and loans, and their repayment.',
