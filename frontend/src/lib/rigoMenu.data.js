@@ -288,8 +288,8 @@ export const RIGO_MENU = [
               },
               {
                 "label": "Approver Update",
-                "plan": "EV-14",
-                "desc": "Replace an approver across flows and pending requests, with history.",
+                "to": "/settings/approvals?tab=review",
+                "desc": "Approvers to review, replace an approver across flows, groups and waiting requests, and the history.",
                 "keywords": [
                   "replace approver"
                 ]

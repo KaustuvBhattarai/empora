@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from empora.core.validation import parse_uuid, plain, validate
 
-from . import flow_admin, service, tracker
+from . import approver_update, flow_admin, service, tracker
 from .serializers import (BulkApproveIn, BulkOut, DecisionIn, DefaultStepsIn, DelegateIn, FlowIn, FlowPatchIn, GroupIn,
                           GroupPatchIn, InboxOut, PreviewQueryIn, StateOut)
 
@@ -62,6 +62,38 @@ class TrackerCancelView(APIView):
     @extend_schema(operation_id='workflow_cancel', request=tracker.NoteIn, responses=dict)
     def post(self, request, id):
         return Response(tracker.cancel(request.user, id, request.data))
+
+
+class ApproverReviewView(APIView):
+    """GET /api/v1/workflow/approver-review: named approvers who left, are leaving or changed designation (EV-14)."""
+
+    @extend_schema(operation_id='workflow_approver_review', responses=dict)
+    def get(self, request):
+        return Response(approver_update.review(request.user))
+
+
+class ApproverKeepView(APIView):
+    """POST /api/v1/workflow/approver-review/keep {userId, note}: reviewed, the approver stays."""
+
+    @extend_schema(operation_id='workflow_approver_keep', request=approver_update.KeepIn, responses=dict)
+    def post(self, request):
+        return Response(approver_update.keep_approver(request.user, request.data), status=201)
+
+
+class ReplaceApproverView(APIView):
+    """POST /api/v1/workflow/replace-approver {fromUserId, toUserId, note}: one person for another everywhere."""
+
+    @extend_schema(operation_id='workflow_replace_approver', request=approver_update.ReplaceIn, responses=dict)
+    def post(self, request):
+        return Response(approver_update.replace_approver(request.user, request.data))
+
+
+class ApproverChangesView(APIView):
+    """GET /api/v1/workflow/approver-changes: the approver update history."""
+
+    @extend_schema(operation_id='workflow_approver_changes', responses=dict)
+    def get(self, request):
+        return Response(approver_update.history(request.user))
 
 
 class InboxView(APIView):

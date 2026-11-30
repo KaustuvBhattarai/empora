@@ -82,6 +82,32 @@ class ApproverDelegate(models.Model):
         return f'ApproverDelegate {self.id}'
 
 
+class ApproverChange(models.Model):
+    """Approver update history (EV-14): an approver replaced by another, or kept after a review (migration 0135)."""
+    class Kind(models.TextChoices):
+        REPLACED = 'replaced', 'Replaced'
+        KEPT = 'kept', 'Kept'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('Company', models.DO_NOTHING, related_name='approver_changes')
+    kind = models.TextField(choices=Kind)
+    old_user = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='approver_changes_as_old')
+    new_user = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='approver_changes_as_new', blank=True, null=True)
+    note = models.TextField()
+    changes = models.JSONField(db_default={})
+    actor = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='approver_changes_as_actor', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'approver_change'
+
+    def __str__(self):
+        return f'ApproverChange {self.id}'
+
+
 class UserGroup(models.Model):
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='user_groups')

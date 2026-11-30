@@ -15,6 +15,11 @@ export const flows = {
   delegates: (all = false) => get('/workflow/delegates', all ? { all: 1 } : undefined),
   addDelegate: (b) => post('/workflow/delegates', b),
   cancelDelegate: (id) => del(`/workflow/delegates/${id}`),
+  // Approver update (EV-14): approvers to review, Replace approver, Keep, and the update history.
+  approverReview: () => get('/workflow/approver-review'),
+  replaceApprover: (b) => post('/workflow/replace-approver', b),
+  keepApprover: (b) => post('/workflow/approver-review/keep', b),
+  approverChanges: () => get('/workflow/approver-changes'),
 };
 
 /** Turn a stored step back into the form the editor uses. */
