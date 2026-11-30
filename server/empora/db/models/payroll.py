@@ -267,6 +267,9 @@ class Payslip(models.Model):
     flags = models.JSONField(db_default=[])
     published_at = models.DateTimeField(blank=True, null=True)
     created_at = models.DateTimeField(db_default=Now())
+    # PP-16: when HR's Send queued the payslip e-mail, and why it was not sent (migration 0104).
+    emailed_at = models.DateTimeField(blank=True, null=True)
+    email_error = models.TextField(blank=True, null=True)
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()

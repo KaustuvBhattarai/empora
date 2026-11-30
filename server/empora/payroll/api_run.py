@@ -1,10 +1,12 @@
 """
 Pay run endpoints for the wizard's steps as Rigo shows them (docs/rigo-parity/07-payroll-processing.md): the review
 views and each payslip's calculation (PP-7), the inputs grid with its upload and template (PP-8), the unpaid days and
-overtime lists (PP-9), the approver's month-on-month summary (PP-10) and per-step sign-off (PP-22). Rules live in the domain modules.
+overtime lists (PP-9), the approver's month-on-month summary (PP-10), per-step sign-off (PP-22), and unpublishing,
+e-mailing and downloading the payslips (PP-16). Rules live in the domain modules.
 """
 from __future__ import annotations
 
+from django.http import HttpResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import serializers
 from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
@@ -16,7 +18,7 @@ from empora.core.errors import BadRequestError
 from empora.core.validation import parse_uuid, plain, validate
 from empora.reports.csv import csv_response
 
-from . import input_grid, review, run_lists, run_steps, run_summary
+from . import input_grid, payslip_mail, review, run_lists, run_steps, run_summary
 from . import runs as svc
 from .api import AUTH, JSON, PAYROLL, _body, _query
 from .services import require_payroll
@@ -199,3 +201,62 @@ def run_step_done(request, id, step):
     cid, run = _run(request, id)
     act = run_steps.sign if request.method == 'POST' else run_steps.unsign
     return Response({'steps': act(cid, run['id'], step, request.user.id), 'required': svc.payroll_policy(cid)['stepSignOff']})
+
+
+# ---------------------------------------------------------------- payslips: unpublish, e-mail, bulk download (PP-16)
+
+class UnpublishIn(serializers.Serializer):
+    reason = serializers.CharField(min_length=5, max_length=500)
+
+
+class EmailIn(serializers.Serializer):
+    employeeIds = serializers.ListField(child=serializers.UUIDField(), required=False, max_length=5000)
+    all = serializers.BooleanField(required=False)
+
+
+class MailQueryIn(ReviewQueryIn):
+    state = serializers.ChoiceField(payslip_mail.STATES, required=False)
+
+
+@extend_schema(request=UnpublishIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_unpublish(request, id):
+    # POST /payroll/runs/:id/unpublish {reason}: employees no longer see the run's payslips.
+    cid, run = _run(request, id)
+    b = plain(validate(UnpublishIn, _body(request)))
+    return Response({'unpublished': payslip_mail.unpublish(cid, run['id'], request.user.id, b['reason'])})
+
+
+@extend_schema(methods=['POST'], request=EmailIn, responses=dict)
+@extend_schema(methods=['GET'], responses=dict)
+@api_view(['GET', 'POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def run_payslips_email(request, id):
+    # GET: the payslips with their e-mail state (Sent, Not sent, Failed), filtered. POST {employeeIds} or {all: true}:
+    # HR's Send; nothing is e-mailed otherwise.
+    cid, run = _run(request, id)
+    if request.method == 'GET':
+        return Response(payslip_mail.mail_list(cid, run, plain(validate(MailQueryIn, _query(request)))))
+    b = plain(validate(EmailIn, _body(request)))
+    if not b.get('all') and not b.get('employeeIds'):
+        raise BadRequestError('choose the employees, or all')
+    ids = None if b.get('all') else [str(e) for e in b['employeeIds']]
+    return Response(payslip_mail.send(cid, run, request.user.id, ids))
+
+
+@extend_schema(responses={(200, 'text/html'): str})
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def run_payslips_file(request, id):
+    # GET /payroll/runs/:id/payslips.html?branchId=&orgUnitId=&jobLevel=: every payslip of the filter, one per page.
+    cid, run = _run(request, id)
+    name, html = payslip_mail.bulk_html(request.user, cid, run, plain(validate(ReviewQueryIn, _query(request))))
+    res = HttpResponse(html, content_type='text/html; charset=utf-8')
+    res['Content-Disposition'] = f'attachment; filename="{name}.html"'
+    return res

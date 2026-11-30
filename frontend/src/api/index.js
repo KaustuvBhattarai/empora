@@ -299,6 +299,10 @@ export const payroll = {
   runSteps: (id) => get(`/payroll/runs/${id}/steps`),
   signRunStep: (id, step) => post(`/payroll/runs/${id}/steps/${step}/done`),
   reopenRunStep: (id, step) => del(`/payroll/runs/${id}/steps/${step}/done`),
+  unpublishRun: (id, reason) => post(`/payroll/runs/${id}/unpublish`, { reason }),
+  runPayslipsMail: (id, params) => get(`/payroll/runs/${id}/payslips/email`, params),
+  emailPayslips: (id, body) => post(`/payroll/runs/${id}/payslips/email`, body),
+  runPayslipsFile: (id, params) => download(`/payroll/runs/${id}/payslips.html${qs(params ?? {})}`, 'payslips.html'),
   importSsfAdditional: (csv) => post('/payroll/ssf-additional/import', { csv }),
   /** The signed-in employee's additional SSF and requests; a request starts, changes or stops it (amount 0). */
   mySsfRequests: () => get('/me/ssf-requests'),

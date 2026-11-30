@@ -56,6 +56,7 @@ import { RunInputsGrid } from '../../components/pay/RunInputsGrid';
 import { RunAttendanceLists } from '../../components/pay/RunAttendanceLists';
 import { RunSummary } from '../../components/pay/RunSummary';
 import { StepSignOff } from '../../components/pay/StepSignOff';
+import { RunPayslipsCard } from '../../components/pay/RunPayslipsCard';
 import { signOffText, stepsMissing } from '../../components/pay/stepSignOff';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
@@ -220,6 +221,16 @@ const ACTIONS = {
     color: 'orange',
     call: (id, t) => payApi.reopen(id, t),
     ok: 'Run reopened.',
+  },
+  unpublish: {
+    ...REASON,
+    title: 'Unpublish the payslips',
+    message:
+      'Employees stop seeing this run’s payslips at once. Publishing again notifies them once more. The payslips themselves do not change.',
+    confirm: 'Unpublish',
+    color: 'orange',
+    call: (id, t) => payApi.unpublishRun(id, t),
+    ok: 'Payslips unpublished.',
   },
   cancel: {
     ...REASON,
@@ -887,6 +898,11 @@ export default function RunWizardPage() {
                 >
                   SSF sheet
                 </Button>
+                {published ? (
+                  <Button variant="default" color="orange" onClick={() => setAction('unpublish')}>
+                    Unpublish
+                  </Button>
+                ) : null}
                 <Button
                   leftSection={<IconSend {...ICON} />}
                   disabled={!locked || published}
@@ -898,6 +914,7 @@ export default function RunWizardPage() {
               </Group>
             </Group>
           </Paper>
+          <RunPayslipsCard runId={id} locked={locked} published={published} />
           {locked ? (
             <Paper withBorder p="md">
               <Group justify="space-between" wrap="wrap" gap="sm">
