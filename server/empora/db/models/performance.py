@@ -188,10 +188,13 @@ class PerfCompetency(models.Model):
         KNOWLEDGE = 'knowledge', 'Knowledge'
         SKILL = 'skill', 'Skill'
         ATTITUDE = 'attitude', 'Attitude'
+        # Rigo's KSA statements are knowledge, skill or ability (CH-19).
+        ABILITY = 'ability', 'Ability'
 
     id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
     company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='perf_competencies')
     kind = models.TextField(choices=Kind)
+    group_name = models.TextField(blank=True, null=True)
     name = models.TextField()
     description = models.TextField(blank=True, null=True)
     indicators = models.JSONField(db_default=[])

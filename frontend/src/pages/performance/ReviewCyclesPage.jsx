@@ -697,12 +697,36 @@ const KIND = [
   { value: 'knowledge', label: 'Knowledge' },
   { value: 'skill', label: 'Skill' },
   { value: 'attitude', label: 'Attitude' },
+  { value: 'ability', label: 'Ability' },
 ];
+// Rigo's KSA library: knowledge, skill and ability statements (CH-19).
+const KSA_KINDS = KIND.filter((k) => k.value !== 'attitude');
 
 function Competencies() {
   const q = useQuery(() => perfApi.competencies({ all: '1' }), []);
   const [edit, setEdit] = useState(null);
+  const [bulk, setBulk] = useState(null);
+  const [kindFilter, setKindFilter] = useState('all');
   const [busy, setBusy] = useState(false);
+  const rows = (q.data?.competencies ?? []).filter((c) => kindFilter === 'all' || c.kind === kindFilter);
+  const saveBulk = async () => {
+    setBusy(true);
+    try {
+      const r = await perfApi.bulkCompetencies({
+        kind: bulk.kind,
+        group: bulk.group?.trim() || null,
+        designations: bulk.designations ?? [],
+        lines: bulk.lines,
+      });
+      toast.ok(`${r.added} added${r.skipped ? `, ${r.skipped} already in the library` : ''}.`);
+      setBulk(null);
+      await q.reload();
+    } catch (e) {
+      toast.err(e);
+    } finally {
+      setBusy(false);
+    }
+  };
   const save = async () => {
     if (!edit) return;
     setBusy(true);
@@ -710,6 +734,7 @@ function Competencies() {
       const body = {
         kind: edit.kind ?? 'skill',
         name: edit.name,
+        group: edit.group_name?.trim() || null,
         description: edit.description || null,
         indicators: (edit.indicators ?? []).filter((i) => i.text.trim()),
         designations: edit.designations ?? [],
@@ -739,21 +764,40 @@ function Competencies() {
   return (
     <Stack gap="md">
       <SectionTitle
-        hint="Knowledge, skills and attitudes expected in each role. Each review rates the competencies that apply to the person's designation and grade."
+        hint="Knowledge, skills, abilities and attitudes expected in each role. Each review rates the competencies that apply to the person's designation and grade; the knowledge, skill and ability statements are the KSAs on the record's job description."
         actions={
-          <Button
-            size="xs"
-            leftSection={<IconPlus {...ICON} />}
-            onClick={() => setEdit({ kind: 'skill', indicators: [], designations: [], grades: [], active: true })}
-          >
-            New competency
-          </Button>
+          <Group gap="xs">
+            <Select
+              size="xs"
+              w={130}
+              aria-label="Type"
+              value={kindFilter}
+              onChange={(v) => setKindFilter(v ?? 'all')}
+              data={[{ value: 'all', label: 'All types' }, ...KIND]}
+              allowDeselect={false}
+            />
+            <Button
+              size="xs"
+              variant="default"
+              leftSection={<IconPlus {...ICON} />}
+              onClick={() => setBulk({ kind: 'knowledge', group: '', designations: [], lines: '' })}
+            >
+              Add KSAs in bulk
+            </Button>
+            <Button
+              size="xs"
+              leftSection={<IconPlus {...ICON} />}
+              onClick={() => setEdit({ kind: 'skill', indicators: [], designations: [], grades: [], active: true })}
+            >
+              New competency
+            </Button>
+          </Group>
         }
       >
         Competency framework
       </SectionTitle>
       <DataTable
-        rows={q.data?.competencies ?? []}
+        rows={rows}
         rowKey={(c) => c.id}
         loading={q.loading}
         error={q.error}
@@ -786,6 +830,7 @@ function Competencies() {
               </Badge>
             ),
           },
+          { key: 'group', header: 'Group', render: (c) => <Text size="sm">{c.group_name ?? '—'}</Text> },
           {
             key: 'applies',
             header: 'Applies to',
@@ -830,6 +875,16 @@ function Competencies() {
                 allowDeselect={false}
               />
             </SimpleGrid>
+            <TextInput
+              label="Group"
+              description="Optional, for example Payroll or Customer care"
+              maxLength={120}
+              value={edit.group_name ?? ''}
+              onChange={(e) => {
+                const v = e.currentTarget.value;
+                setEdit((x) => x && { ...x, group_name: v });
+              }}
+            />
             <Textarea
               label="Description"
               autosize
@@ -869,6 +924,53 @@ function Competencies() {
             <Group justify="flex-end">
               <Button onClick={save} loading={busy} disabled={!edit.name?.trim()}>
                 Save
+              </Button>
+            </Group>
+          </Stack>
+        ) : null}
+      </Drawer>
+      <Drawer opened={!!bulk} onClose={() => setBulk(null)} size="lg" title="Add KSAs in bulk">
+        {bulk ? (
+          <Stack gap="sm">
+            <SimpleGrid cols={2}>
+              <Select
+                label="Type"
+                value={bulk.kind}
+                onChange={(v) => setBulk((x) => x && { ...x, kind: v ?? 'knowledge' })}
+                data={KSA_KINDS}
+                allowDeselect={false}
+              />
+              <TextInput
+                label="Group"
+                maxLength={120}
+                value={bulk.group}
+                onChange={(e) => {
+                  const v = e.currentTarget.value;
+                  setBulk((x) => x && { ...x, group: v });
+                }}
+              />
+            </SimpleGrid>
+            <Textarea
+              label="Statements"
+              description="One per line. A statement already in the library is skipped."
+              autosize
+              minRows={8}
+              maxRows={20}
+              value={bulk.lines}
+              onChange={(e) => {
+                const v = e.currentTarget.value;
+                setBulk((x) => x && { ...x, lines: v });
+              }}
+            />
+            <TagsField
+              label="Designations"
+              description="Empty means every designation"
+              value={bulk.designations}
+              onChange={(v) => setBulk((x) => x && { ...x, designations: v })}
+            />
+            <Group justify="flex-end">
+              <Button onClick={saveBulk} loading={busy} disabled={!bulk.lines.trim()}>
+                Add
               </Button>
             </Group>
           </Stack>

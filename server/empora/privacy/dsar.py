@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from django.db import models
 from psycopg.types.range import Range
 
-from empora.db.models import (AnnouncementAck, AppUser, AssetAssignment, BranchDeviceUser, CareerEvent, Company,
+from empora.db.models import (AdditionalResponsibility, AnnouncementAck, AppUser, AssetAssignment, BranchDeviceUser, CareerEvent, Company,
                               CompanyMembership, CrewMember, DeviceUserMap, DisciplinaryCase, Employee,
                               DonationEntry, EmployeeAssignment, EmployeeBadge, EmployeeConfirmation, EmployeeDocument,
                               EmployeeExit, EmployeeFieldHistory, EmployeeTempAssignment, EngageComment, EngagePref,
@@ -172,6 +172,8 @@ SECTIONS: tuple[Section, ...] = (
     S('travelSettlements', TravelSettlement, 'employee'),
     # Performance, learning, relations, engagement
     S('goals', PerfGoal, 'employee'),
+    # Additional responsibilities sent to the employee; a draft is HR's until it is sent.
+    S('additionalResponsibilities', AdditionalResponsibility, 'employee', where={'status': 'sent'}),
     S('oneOnOnes', PerfOneOnOne, 'employee', exclude=('manager_private_notes',)),
     S('oneOnOneItems', PerfOneOnOneItem, 'owner_employee'),
     S('reviews', PerfReview, 'employee', exclude=('calibration_reason',), post=_released_only),

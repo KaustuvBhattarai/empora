@@ -16,6 +16,7 @@ import { GlanceTiles } from '../../components/profile/GlanceTiles';
 import { LeaveRings } from '../../components/profile/LeaveRings';
 import { ProfileHero, ProfileHeroSkeleton } from '../../components/profile/ProfileHero';
 import { ProfilePhoto } from '../../components/profile/ProfilePhoto';
+import { EmployeeJobTab } from '../people/EmployeeJobTab';
 
 const ROLE = { admin: 'Admin', hr: 'HR', manager: 'Manager', employee: 'Employee' };
 const REGIME = { ssf: 'Social Security Fund (SSF)', pf: 'Provident Fund (PF)', none: 'None' };
@@ -134,6 +135,7 @@ export default function ProfilePage() {
 
       {empId ? (
         <>
+          <EmployeeJobTab employeeId={empId} compact />
           <div>
             <SectionTitle hint="Something wrong or out of date? Request a change and HR will review it.">My details</SectionTitle>
             <ProfileSections employeeId={empId} mode="self" onRequested={() => void requests.reload()} />

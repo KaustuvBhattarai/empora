@@ -22,6 +22,7 @@ export const performance = {
   applyKpi: (id, b) => post(`/performance/kpis/${id}/apply`, b),
   competencies: (q = {}) => get('/performance/competencies', q),
   createCompetency: (b) => post('/performance/competencies', b),
+  bulkCompetencies: (b) => post('/performance/competencies/bulk', b),
   updateCompetency: (id, b) => patch(`/performance/competencies/${id}`, b),
   cycles: () => get('/performance/cycles'),
   cycle: (id) => get(`/performance/cycles/${id}`),

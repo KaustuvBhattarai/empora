@@ -225,7 +225,9 @@ class IndicatorIn(serializers.Serializer):
 
 class CompetencyIn(serializers.Serializer):
     kind = serializers.ChoiceField(PerfCompetency.Kind.values)
-    name = _text(120)
+    # A KSA statement can be a sentence (CH-19); the competency names stay short in the forms.
+    name = _text(300)
+    group = serializers.CharField(max_length=120, required=False, allow_blank=True, allow_null=True)
     description = _text(2000, required=False)
     indicators = serializers.ListField(child=IndicatorIn(), max_length=5, default=list)
     designations = serializers.ListField(child=_text(120), max_length=100, default=list)
@@ -233,11 +235,22 @@ class CompetencyIn(serializers.Serializer):
     active = serializers.BooleanField(default=True)
 
 
+class CompetencyBulkIn(serializers.Serializer):
+    """Rigo's KSA library: statements added in bulk, one per line, of one kind and group (CH-19)."""
+    kind = serializers.ChoiceField(PerfCompetency.Kind.values)
+    group = serializers.CharField(max_length=120, required=False, allow_blank=True, allow_null=True)
+    lines = serializers.CharField(max_length=100000)
+    designations = serializers.ListField(child=_text(120), max_length=100, default=list)
+    grades = serializers.ListField(child=_text(40), max_length=50, default=list)
+
+
 class CompetencyQueryIn(serializers.Serializer):
-    """GET /competencies: the framework for a role (designation and grade), inactive ones too for HR with all=1."""
+    """GET /competencies: the framework for a role (designation and grade), inactive ones too for HR with all=1; `kind`
+    keeps one kind (knowledge, skill or ability for the KSAs)."""
     designation = serializers.CharField(max_length=120, required=False, allow_blank=True)
     grade = serializers.CharField(max_length=40, required=False, allow_blank=True)
     all = serializers.ChoiceField(('1',), required=False)
+    kind = serializers.ChoiceField(PerfCompetency.Kind.values, required=False)
 
 
 class CycleFilterIn(serializers.Serializer):

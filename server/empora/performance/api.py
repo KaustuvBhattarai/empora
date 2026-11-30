@@ -172,11 +172,17 @@ class CompetenciesView(_View):
     def get(self, request):
         q = validate(s.CompetencyQueryIn, _query(request))
         return Response({'competencies': services.list_competencies(
-            request.user, q.get('designation') or None, q.get('grade') or None, all_=q.get('all') == '1')})
+            request.user, q.get('designation') or None, q.get('grade') or None, all_=q.get('all') == '1', kind=q.get('kind') or None)})
 
     @extend_schema(operation_id='performance_competencies_create', request=s.CompetencyIn, responses={201: dict})
     def post(self, request):
         return _created({'id': services.create_competency(request.user, request.data)})
+
+
+class CompetenciesBulkView(_HrView):
+    @extend_schema(operation_id='performance_competencies_bulk', request=s.CompetencyBulkIn, responses={201: dict})
+    def post(self, request):
+        return _created(services.bulk_competencies(request.user, request.data))
 
 
 class CompetencyView(_HrView):

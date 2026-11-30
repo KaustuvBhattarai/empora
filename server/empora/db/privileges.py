@@ -105,6 +105,10 @@ FULL: frozenset[str] = frozenset({
     # Rigo parity (PS-4, PR-21, PP-20): festival allowance rules, medical expenses and the credit carried in, and
     # donations with their review.
     'festival_rule', 'medical_expense', 'medical_credit_opening', 'donation_entry',
+}) | frozenset({
+    # Job descriptions by version and additional responsibilities (CH-19). A published JD is kept as history by the
+    # service; drafts and draft responsibilities are deleted.
+    'job_description', 'additional_responsibility',
 })
 
 

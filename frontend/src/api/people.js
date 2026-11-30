@@ -35,6 +35,18 @@ export const people = {
   createDesignation: (b) => post('/people/structure/designations', b),
   updateDesignation: (id, b) => patch(`/people/structure/designations/${id}`, b),
   deleteDesignation: (id) => del(`/people/structure/designations/${id}`),
+  // Job descriptions by version (CH-19).
+  jds: (designationId) => get(`/people/structure/designations/${designationId}/jds`),
+  createJd: (designationId, b) => post(`/people/structure/designations/${designationId}/jds`, b),
+  updateJd: (designationId, id, b) => patch(`/people/structure/designations/${designationId}/jds/${id}`, b),
+  publishJd: (designationId, id, b = {}) => post(`/people/structure/designations/${designationId}/jds/${id}/publish`, b),
+  deleteJd: (designationId, id) => del(`/people/structure/designations/${designationId}/jds/${id}`),
+  // The record's job view and additional responsibilities (CH-19).
+  job: (employeeId) => get(`/people/${employeeId}/job`),
+  addResponsibility: (employeeId, b) => post(`/people/${employeeId}/responsibilities`, b),
+  updateResponsibility: (employeeId, id, b) => patch(`/people/${employeeId}/responsibilities/${id}`, b),
+  sendResponsibility: (employeeId, id) => post(`/people/${employeeId}/responsibilities/${id}/send`),
+  deleteResponsibility: (employeeId, id) => del(`/people/${employeeId}/responsibilities/${id}`),
 
   policy: () => get('/people/policy'),
   setPolicy: (p) => put('/people/policy', p),

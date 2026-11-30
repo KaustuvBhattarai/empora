@@ -103,19 +103,22 @@ def _department():
 
 # ---------------------------------------------------------------- competency framework
 
-COMPETENCY_VALUES = ('id', 'kind', 'name', 'description', 'indicators', 'designations', 'grades', 'active')
+COMPETENCY_VALUES = ('id', 'kind', 'group_name', 'name', 'description', 'indicators', 'designations', 'grades', 'active')
 KIND_ORDER = Case(*(When(kind=k, then=Value(i)) for i, k in enumerate(PerfCompetency.Kind.values)), output_field=IntegerField())
 
 
-def list_competencies(user: AuthUser, designation: str | None = None, grade: str | None = None, all_: bool = False) -> list[dict]:
+def list_competencies(user: AuthUser, designation: str | None = None, grade: str | None = None, all_: bool = False,
+                      kind: str | None = None) -> list[dict]:
     qs = PerfCompetency.objects.for_company(company_id_of(user))
     if not (all_ and has_role(user, 'hr')):
         qs = qs.filter(active=True)
+    if kind:
+        qs = qs.filter(kind=kind)
     if designation:
         qs = qs.filter(Q(designations=[]) | Q(designations__contains=[designation]))
     if grade:
         qs = qs.filter(Q(grades=[]) | Q(grades__contains=[grade]))
-    return plain_rows(qs.order_by(KIND_ORDER, 'name').values(*COMPETENCY_VALUES))
+    return plain_rows(qs.order_by(KIND_ORDER, 'group_name', 'name').values(*COMPETENCY_VALUES))
 
 
 def get_competency(user: AuthUser, comp_id: str) -> dict:
@@ -130,9 +133,34 @@ def create_competency(user: AuthUser, body: dict) -> str:
     _require_hr(user)
     b = validate(s.CompetencyIn, body)
     c = PerfCompetency.objects.create(company_id=company_id_of(user), kind=b['kind'], name=b['name'], description=b.get('description'),
+                                      group_name=(b.get('group') or '').strip() or None,
                                       indicators=[dict(i) for i in b['indicators']], designations=b['designations'], grades=b['grades'],
                                       active=b['active'])
     return str(c.id)
+
+
+def bulk_competencies(user: AuthUser, body: dict) -> dict:
+    """Rigo's KSA library (CH-19): one statement per line, of one kind and group; a line already in the library (or
+    twice in the text) is skipped, not an error."""
+    _require_hr(user)
+    b = validate(s.CompetencyBulkIn, body)
+    cid = company_id_of(user)
+    lines = list(dict.fromkeys(ln.strip() for ln in b['lines'].splitlines() if ln.strip()))
+    if not lines:
+        raise BadRequestError('write one statement per line')
+    if len(lines) > 500:
+        raise BadRequestError('add at most 500 statements at a time')
+    long = [n for n, ln in enumerate(lines, start=1) if len(ln) > 300]
+    if long:
+        raise BadRequestError(f'statement {long[0]} is longer than 300 characters')
+    have = set(PerfCompetency.objects.for_company(cid).filter(name__in=lines).values_list('name', flat=True))
+    new = [ln for ln in lines if ln not in have]
+    group = (b.get('group') or '').strip() or None
+    with transaction.atomic():
+        PerfCompetency.objects.bulk_create([PerfCompetency(company_id=cid, kind=b['kind'], name=ln, group_name=group,
+                                                           designations=b['designations'], grades=b['grades']) for ln in new])
+        audit('bulk_create', 'perf_competency', actor_id=user.id, after={'kind': b['kind'], 'group': group, 'added': len(new)})
+    return {'added': len(new), 'skipped': len(lines) - len(new)}
 
 
 def update_competency(user: AuthUser, comp_id: str, body: dict) -> None:
@@ -140,7 +168,10 @@ def update_competency(user: AuthUser, comp_id: str, body: dict) -> None:
     b = validate(s.CompetencyIn, body, partial=True)
     if 'indicators' in b:
         b['indicators'] = [dict(i) for i in b['indicators']]
-    changes = _changes(b, {k: k for k in ('kind', 'name', 'description', 'indicators', 'designations', 'grades', 'active')})
+    if 'group' in b:
+        b['group'] = (b['group'] or '').strip() or None
+    changes = _changes(b, {**{k: k for k in ('kind', 'name', 'description', 'indicators', 'designations', 'grades', 'active')},
+                           'group': 'group_name'})
     if changes and not PerfCompetency.objects.for_company(company_id_of(user)).filter(pk=parse_uuid(comp_id)).update(**changes):
         raise NotFoundError('competency not found')
 

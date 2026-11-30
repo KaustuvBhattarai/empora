@@ -16,6 +16,7 @@ urlpatterns = [
     path(f'{_API}kpis/<str:kpi_id>', api.KpiView.as_view(), name='api-kpi'),
     path(f'{_API}kpis/<str:kpi_id>/apply', api.KpiApplyView.as_view(), name='api-kpi-apply'),
     path(f'{_API}competencies', api.CompetenciesView.as_view(), name='api-competencies'),
+    path(f'{_API}competencies/bulk', api.CompetenciesBulkView.as_view(), name='api-competencies-bulk'),
     path(f'{_API}competencies/<str:comp_id>', api.CompetencyView.as_view(), name='api-competency'),
     path(f'{_API}cycles', api.CyclesView.as_view(), name='api-cycles'),
     path(f'{_API}cycles/<str:cycle_id>', api.CycleView.as_view(), name='api-cycle'),

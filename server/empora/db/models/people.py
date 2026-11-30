@@ -106,6 +106,59 @@ class Designation(models.Model):
         return str(self.name_en)
 
 
+class JobDescription(models.Model):
+    """A designation's job description, by version (CH-19): the latest published one is current, earlier ones are old
+    JDs; one without a publish date is a draft."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('Company', models.DO_NOTHING, related_name='+')
+    designation = models.ForeignKey('Designation', models.DO_NOTHING, related_name='job_descriptions')
+    version = models.IntegerField()
+    body = models.TextField()
+    published_on = models.DateField(blank=True, null=True)
+    created_by = models.ForeignKey('AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+    updated_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'job_description'
+        unique_together = (('designation', 'version'),)
+
+    def __str__(self):
+        return f'JobDescription {self.designation_id} v{self.version}'
+
+
+class AdditionalResponsibility(models.Model):
+    """A duty given to one employee for a time (CH-19, Rigo's Additional Responsibility): a draft until HR sends it."""
+    class Status(models.TextChoices):
+        DRAFT = 'draft', 'Draft'
+        SENT = 'sent', 'Sent'
+
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('Company', models.DO_NOTHING, related_name='+')
+    employee = models.ForeignKey('Employee', models.DO_NOTHING, related_name='additional_responsibilities')
+    job_description = models.ForeignKey('JobDescription', models.DO_NOTHING, related_name='+', blank=True, null=True)
+    title = models.TextField()
+    body = models.TextField(blank=True, null=True)
+    start_date = models.DateField()
+    end_date = models.DateField(blank=True, null=True)
+    status = models.TextField(choices=Status, db_default='draft')
+    sent_at = models.DateTimeField(blank=True, null=True)
+    created_by = models.ForeignKey('AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'additional_responsibility'
+
+    def __str__(self):
+        return f'AdditionalResponsibility {self.id}'
+
+
 class Employee(models.Model):
     class BloodGroup(models.TextChoices):
         A_POS = 'A+', 'A+'
