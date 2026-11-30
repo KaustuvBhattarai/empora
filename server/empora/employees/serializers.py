@@ -94,8 +94,24 @@ class EmployeeIn(serializers.Serializer):
 
 
 class EmployeeListQuery(serializers.Serializer):
-    status = serializers.ChoiceField(Employee.Status.values, required=False)
+    # 'retired': people who left by retirement (Rigo's State filter); they are among 'exited' too.
+    status = serializers.ChoiceField((*Employee.Status.values, 'retired'), required=False)
     search = _opt(100)
+    # Rigo's filters (CH-4). Text values match whole, ignoring case; the job status, outsourced company and region
+    # (the province of the branch) are today's placement, or the last one of someone who has left.
+    jobLevel = _opt(120)
+    designation = _opt(120)
+    workerCategoryId = serializers.UUIDField(required=False)
+    businessUnit = _opt(120)
+    workLocation = _opt(120)
+    province = _opt(40)
+    cluster = _opt(80)
+    contractorId = serializers.UUIDField(required=False)
+    functionalTitle = _opt(120)
+    gender = serializers.ChoiceField(Employee.Gender.values, required=False)
+    civilStatus = serializers.ChoiceField(Employee.CivilStatus.values, required=False)
+    # The download's columns, comma-separated keys of service.EXPORT_COLUMNS (all of them when not given).
+    columns = _opt(600)
     branchId = serializers.UUIDField(required=False)
     pan = _pan(required=False)
     # The people behind an Insights number (audit 03 §4): a department with the units below it, and join and exit

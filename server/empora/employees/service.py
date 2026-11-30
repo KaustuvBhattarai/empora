@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from django.db import IntegrityError, transaction
 from django.db.backends.postgresql.psycopg_any import DateRange
-from django.db.models import (BooleanField, Case, DateField, ExpressionWrapper, F, FilteredRelation, Func, OuterRef, Q,
+from django.db.models import (BooleanField, Case, DateField, Exists, ExpressionWrapper, F, FilteredRelation, Func, OuterRef, Q,
                               Subquery, When)
 from django.db.models.functions import Coalesce, Lower, Now, TruncDate
 
@@ -26,7 +26,7 @@ from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, N
 from empora.people import labour
 from empora.core.users import assert_may_close_account
 from empora.core.validation import parse_uuid, plain, validate
-from empora.db.models import (AppUser, AuditLog, Branch, Designation, Employee, EmployeeAssignment, EmployeeFamily, OrgUnit, Shift,
+from empora.db.models import (AppUser, AuditLog, Branch, CareerEvent, Designation, Employee, EmployeeAssignment, EmployeeExit, EmployeeFamily, OrgUnit, Shift,
                               ShiftAssignment, WorkerCategory)
 
 from .filters import EmployeeFilter
@@ -43,7 +43,7 @@ PUBLIC_FIELDS = ('id', 'company_id', 'emp_code', 'name_en', 'name_ne', 'gender',
                  'alt_code', 'business_unit', 'cluster', 'work_location', 'job_level', 'job_level_since', 'functional_title',
                  'contract_end', 'pay_mode', 'cit_code', 'cit_amount', 'cit_rate', 'hiring_method', 'hiring_reference',
                  'appointment_letter_no', 'appointment_letter_date', 'personal_email', 'personal_phone', 'work_phone',
-                 'work_extension', 'work_mobile')
+                 'work_extension', 'work_mobile', 'has_avatar')
 _IDS = ('id', 'company_id', 'branch_id', 'org_unit_id', 'manager_id', 'shift_id', 'worker_category_id', 'contractor_id')
 
 # Specialist admins need the employee list and cards (not PAN, bank or edits) to do payroll and attendance work.
@@ -84,6 +84,7 @@ def public_rows(qs=None, today: date | None = None):
     shift = ShiftAssignment.objects.filter(employee=OuterRef('pk'), valid__contains=today).values('shift_id')[:1]
     return (qs.annotate(a=FilteredRelation('employee_assignments', condition=Q(employee_assignments__valid__contains=today)))
             .annotate(has_pan=ExpressionWrapper(Q(pan_enc__isnull=False), output_field=BooleanField()),
+                      has_avatar=ExpressionWrapper(Q(avatar_file__isnull=False), output_field=BooleanField()),
                       branch_id=F('a__branch_id'), org_unit_id=F('a__org_unit_id'), manager_id=F('a__manager_id'),
                       employment_type=F('a__employment_type'), shift_id=Subquery(shift),
                       # Industrial baseline: contract labour and the worker category stay visible in lists.
@@ -203,7 +204,24 @@ def employees_queryset(user: AuthUser, query: dict | None = None):
         # A department of another company has no units here: the list is empty, never another company's people.
         qs = (qs.filter(placed_unit=q['orgUnitId']) if q.get('orgUnitOnly')
               else qs.filter(placed_unit__in=units_under(company_id, q['orgUnitId'])))
-    return EmployeeFilter(q, queryset=public_rows(qs)).qs.order_by(*_ordering(q.get('sort'), q.get('order')))
+    # Job status and outsourced company: today's placement, or the last one of someone who has left (like the branch).
+    placement = current_or_latest_placement(npt_today())
+    for key, col in (('workerCategoryId', 'worker_category_id'), ('contractorId', 'contractor_id')):
+        if q.get(key):
+            qs = qs.annotate(**{f'placed_{col}': Subquery(placement.values(col)[:1])}).filter(**{f'placed_{col}': q[key]})
+    if q.get('province'):
+        qs = qs.filter(placed_branch__in=Branch.objects.for_company(company_id).filter(province__iexact=q['province']).values('id'))
+    rows = public_rows(qs).annotate(retired=retired_expr(company_id))
+    return EmployeeFilter(q, queryset=rows).qs.order_by(*_ordering(q.get('sort'), q.get('order')))
+
+
+def retired_expr(company_id: str):
+    """Left by retirement (Rigo's Retired state): an exit of that kind, or a separation in the career history recorded
+    as one. Only counts for someone whose record is exited."""
+    exit_ = EmployeeExit.objects.for_company(company_id).filter(employee=OuterRef('pk'), kind='retirement').exclude(status='cancelled')
+    event = CareerEvent.objects.for_company(company_id).filter(employee=OuterRef('pk'), kind='separation', status='applied',
+                                       details__separationType='retirement')
+    return ExpressionWrapper(Q(status=Employee.Status.EXITED) & (Exists(exit_) | Exists(event)), output_field=BooleanField())
 
 
 # The employees page's sort columns (UX-008). Names sort without regard to case; empty dates go last either way.
@@ -243,9 +261,28 @@ def page_of_employees(user: AuthUser, query: dict | None = None) -> dict:
     size = q.get('pageSize') or DEFAULT_PAGE_SIZE
     total = qs.count()
     page = min(q.get('page') or 1, max(1, -(-total // size)))
-    rows = [shaped(user, _row(r)) for r in qs[(page - 1) * size:page * size]]
+    rows = with_names(company_id_of(user), [shaped(user, _row(r)) for r in qs[(page - 1) * size:page * size]])
     _audit_pan_lookup(user, query, total)
     return {'employees': rows, 'total': total, 'page': page, 'pageSize': size}
+
+
+def _names(company_id: str) -> dict[str, dict[str, str]]:
+    """Branch, department and job status names, and the branch's province, by id (each a small list)."""
+    out = {key: {str(k): v for k, v in model.objects.for_company(company_id).values_list('id', 'name_en')}
+           for key, model in (('branch', Branch), ('unit', OrgUnit), ('category', WorkerCategory))}
+    out['province'] = {str(k): v for k, v in Branch.objects.for_company(company_id).values_list('id', 'province')}
+    return out
+
+
+def with_names(company_id: str, rows: list[dict]) -> list[dict]:
+    """The list's rows with the names of their branch, department and job status and the branch's province (the
+    region), as Rigo's list shows them."""
+    n = _names(company_id)
+    for r in rows:
+        r.update(branch_name=n['branch'].get(r.get('branch_id') or ''), org_unit_name=n['unit'].get(r.get('org_unit_id') or ''),
+                 worker_category_name=n['category'].get(r.get('worker_category_id') or ''),
+                 province=n['province'].get(r.get('branch_id') or ''))
+    return rows
 
 
 # The CSV of the list: what the page shows and the placement, by name. Personal fields (PERSONAL_FIELDS) stay out
@@ -254,7 +291,26 @@ EXPORT_COLUMNS = [{'key': k, 'header': h} for k, h in (
     ('emp_code', 'Employee code'), ('name_en', 'Name'), ('name_ne', 'Name in Nepali'), ('designation', 'Designation'),
     ('branch', 'Branch'), ('department', 'Department'), ('employment_type', 'Employment type'), ('email', 'Email'),
     ('phone', 'Phone'), ('joined_bs', 'Joined (BS)'), ('join_date', 'Joined (AD)'), ('left_bs', 'Left (BS)'),
-    ('exit_date', 'Left (AD)'), ('status', 'Status'))]
+    ('exit_date', 'Left (AD)'), ('status', 'Status'),
+    # Rigo's list columns (CH-4), downloaded when shown.
+    ('job_level', 'Level'), ('worker_category', 'Job status'), ('alt_code', 'Second employee number'),
+    ('business_unit', 'Unit'), ('work_location', 'Location'), ('province', 'Region'), ('cluster', 'Cluster'),
+    ('functional_title', 'Functional title'))]
+# Without ?columns= the download keeps the columns it always had.
+_DEFAULT_EXPORT = [c for c in EXPORT_COLUMNS if c['key'] in (
+    'emp_code', 'name_en', 'name_ne', 'designation', 'branch', 'department', 'employment_type', 'email', 'phone', 'joined_bs',
+    'join_date', 'left_bs', 'exit_date', 'status')]
+
+
+def export_columns(query: dict | None) -> list[dict]:
+    """The download's columns: those named in ?columns= (the ones the page shows), in that order; unknown keys are
+    left out. The employee code always comes first, so every row can be told apart."""
+    asked = [k.strip() for k in str((query or {}).get('columns') or '').split(',') if k.strip()]
+    if not asked:
+        return _DEFAULT_EXPORT
+    by_key = {c['key']: c for c in EXPORT_COLUMNS}
+    keys = list(dict.fromkeys(['emp_code', *[k for k in asked if k in by_key]]))
+    return [by_key[k] for k in keys]
 
 
 def export_employees(user: AuthUser, query: dict | None = None):
@@ -264,16 +320,17 @@ def export_employees(user: AuthUser, query: dict | None = None):
     q = _list_query(query)
     qs = employees_queryset(user, query)
     company_id = company_id_of(user)
-    branches = {str(k): v for k, v in Branch.objects.for_company(company_id).values_list('id', 'name_en')}
-    units = {str(k): v for k, v in OrgUnit.objects.for_company(company_id).values_list('id', 'name_en')}
-    filters = {k: v for k, v in q.items() if k not in ('page', 'pageSize', 'format', 'pan')}
+    n = _names(company_id)
+    filters = {k: v for k, v in q.items() if k not in ('page', 'pageSize', 'format', 'pan', 'columns')}
     audit('export', 'employee', actor_id=user.id,
           after={'rows': qs.count(), 'filters': filters, **({'panLookup': True} if q.get('pan') else {})})
 
     def rows():
         for r in qs.iterator(chunk_size=500):
             r = _row(r)
-            yield {**r, 'branch': branches.get(r['branch_id'] or ''), 'department': units.get(r['org_unit_id'] or ''),
+            yield {**r, 'branch': n['branch'].get(r['branch_id'] or ''), 'department': n['unit'].get(r['org_unit_id'] or ''),
+                   'worker_category': n['category'].get(r['worker_category_id'] or ''),
+                   'province': n['province'].get(r['branch_id'] or ''), 'status': 'retired' if r.get('retired') else r['status'],
                    'joined_bs': bs_label(r['join_date']), 'left_bs': bs_label(r['exit_date'])}
     return rows()
 

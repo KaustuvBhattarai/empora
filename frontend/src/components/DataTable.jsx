@@ -50,16 +50,19 @@ function csvValue(c, r) {
   return plainValue(r[c.key]);
 }
 
-/** The columns someone hid on this table, kept in this browser (`columnsId` names the table). */
-function useHiddenColumns(id) {
+/** The columns someone hid on this table, kept in this browser (`columnsId` names the table); until they choose, the
+ *  columns marked `defaultHidden` are off. */
+function useHiddenColumns(id, defaults) {
   const key = id ? `hj-table-columns:${id}` : null;
   const [hidden, setHidden] = useState(() => {
     if (!key) return new Set();
     try {
-      const saved = JSON.parse(window.localStorage.getItem(key) ?? '[]');
-      return new Set(Array.isArray(saved) ? saved : []);
+      const raw = window.localStorage.getItem(key);
+      if (raw === null) return new Set(defaults);
+      const saved = JSON.parse(raw);
+      return new Set(Array.isArray(saved) ? saved : defaults);
     } catch {
-      return new Set();
+      return new Set(defaults);
     }
   });
   const update = (next) => {
@@ -79,6 +82,8 @@ function ColumnChooser({ columns, hidden, onChange }) {
   const choosable = columns.slice(1).filter((c) => nameOf(c) && c.hideable !== false);
   if (!choosable.length) return null;
   const off = choosable.filter((c) => hidden.has(c.key)).length;
+  const defaults = choosable.filter((c) => c.defaultHidden).map((c) => c.key);
+  const asDefault = defaults.length === hidden.size && defaults.every((k) => hidden.has(k));
   return (
     <Popover position="bottom-end" shadow="md" trapFocus returnFocus withinPortal>
       <Popover.Target>
@@ -108,6 +113,11 @@ function ColumnChooser({ columns, hidden, onChange }) {
           {off ? (
             <Button variant="subtle" size="compact-sm" onClick={() => onChange(new Set())}>
               Show all columns
+            </Button>
+          ) : null}
+          {defaults.length && !asDefault ? (
+            <Button variant="subtle" size="compact-sm" onClick={() => onChange(new Set(defaults))}>
+              Reset to default
             </Button>
           ) : null}
         </Stack>
@@ -162,7 +172,7 @@ function Pager({ page, size, total, sizes, onChange, label }) {
  * The data table (audit 03 TBL-1 to TBL-8; UX-008).
  *
  * Columns: `{ key, header, align?, width?, sticky?, render?, label?, hideOnMobile?, nowrap?, sortValue?, sortable?,
- * csv?, hideable? }`. A column without a header (an actions column) gets a hidden "Actions" header for screen readers.
+ * csv?, hideable?, defaultHidden? }`. A column without a header (an actions column) gets a hidden "Actions" header for screen readers.
  *
  * - Rows open with `rowHref(row)` (preferred: a real link, so it can open in a new tab) or `onRowClick(row)`.
  *   Either way they are reachable by keyboard (Tab, then Enter) and show a focus ring.
@@ -173,9 +183,9 @@ function Pager({ page, size, total, sizes, onChange, label }) {
  *   with `sort` and `onSortChange` the page sorts instead (on the server), and `sortable: true` marks its columns.
  *   The sorted header carries aria-sort; on a phone a "Sort by" menu does the same.
  * - Paging: `pageSize` pages the rows here; `pagination: { page, pageSize, total, onChange }` shows the server's pages.
- * - `columnsId` adds a "Columns" chooser, remembered in this browser. `exportCsv: { filename }` adds "Download CSV" of
- *   every row in the current order and the shown columns (`csv(row)` or the sort value); `exportCsv.onExport` lets
- *   the server write it instead.
+ * - `columnsId` adds a "Columns" chooser, remembered in this browser (`defaultHidden` columns start off).
+ *   `exportCsv: { filename }` adds "Download CSV" of every row in the current order and the shown columns (`csv(row)`
+ *   or the sort value); `exportCsv.onExport(shownKeys)` lets the server write it instead.
  */
 export function DataTable({
   columns: allColumns,
@@ -211,7 +221,10 @@ export function DataTable({
   const navigate = useNavigate();
   const scrollRef = useRef(null);
   const topRef = useRef(null);
-  const [hidden, setHidden] = useHiddenColumns(columnsId);
+  const [hidden, setHidden] = useHiddenColumns(
+    columnsId,
+    allColumns.filter((c) => c.defaultHidden).map((c) => c.key),
+  );
   const columns = columnsId ? allColumns.filter((c, i) => i === 0 || !hidden.has(c.key)) : allColumns;
 
   const controlled = typeof onSortChange === 'function';
@@ -279,7 +292,7 @@ export function DataTable({
     if (exportCsv.onExport) {
       setExporting(true);
       try {
-        await exportCsv.onExport();
+        await exportCsv.onExport(columns.map((c) => c.key));
       } catch (e) {
         toast.err(e, 'Not downloaded');
       } finally {

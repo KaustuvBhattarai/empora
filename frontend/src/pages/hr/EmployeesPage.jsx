@@ -1,16 +1,30 @@
-import { Button, Group, Input, Modal, Pill, SegmentedControl, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Group, Input, Modal, Pill, Popover, SegmentedControl, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { useDebouncedValue, useLocalStorage } from '@mantine/hooks';
-import { IconFilterOff, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react';
+import { IconAdjustmentsHorizontal, IconFilterOff, IconPlus, IconSearch, IconUpload } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { employees as empApi } from '../../api';
 import { people } from '../../api/people';
+import { workforce } from '../../api/workforce';
 import { DataTable } from '../../components/DataTable';
 import { EmployeeForm } from '../../components/EmployeeForm';
 import { NepaliName } from '../../components/NepaliName';
 import { PageHeader } from '../../components/PageHeader';
 import { StatusBadge } from '../../components/StatusBadge';
+import {
+  DEFAULTS,
+  EXTRA_FILTERS,
+  PROVINCES,
+  SORTS,
+  STATUSES,
+  exportColumns,
+  listParams,
+  moreInUse,
+  statusOf,
+} from '../../lib/employeeList';
 import { fmtAd, plural } from '../../lib/format';
+import { listOptions } from '../../lib/managedLists';
+import { CIVIL_STATUS } from '../../lib/personalInfo';
 import { toast } from '../../lib/toast';
 import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
@@ -18,49 +32,36 @@ import { dateRangeText } from '../people/drilldown';
 import { PersonAvatar } from '../../components/people/PersonAvatar';
 
 /*
- * Filters live in the URL (audit 03 §4), so a number elsewhere (Insights, the group overview) opens this list showing
- * exactly the people behind it. Names and values: search, status (active | exited | all), branchId, orgUnitId,
- * orgUnitOnly (true: not the units below), joinedFrom/joinedTo, exitedFrom/exitedTo and activeOn (YYYY-MM-DD).
+ * Filters live in the URL (audit 03 §4; lib/employeeList.js), so a number elsewhere (Insights, the group overview, a
+ * dashboard) opens this list showing exactly the people behind it. Names and values: search, status (active | retired
+ * | exited | all), branchId, orgUnitId, orgUnitOnly (true: not the units below), joinedFrom/joinedTo,
+ * exitedFrom/exitedTo and activeOn (YYYY-MM-DD), and Rigo's filters (CH-4): jobLevel, designation, workerCategoryId,
+ * businessUnit, province, workLocation, cluster, contractorId, functionalTitle, gender, civilStatus.
  */
-const DEFAULTS = {
-  search: '',
-  status: 'active',
-  branchId: '',
-  orgUnitId: '',
-  orgUnitOnly: false,
-  joinedFrom: '',
-  joinedTo: '',
-  exitedFrom: '',
-  exitedTo: '',
-  activeOn: '',
-  // One page at a time, sorted on the server (UX-008, PERF-004). The column keys are the table's.
-  sort: 'code',
-  order: 'asc',
-  page: 1,
-};
-const STATUSES = ['active', 'exited', 'all'];
-const SORTS = { name: 'name', code: 'code', join: 'joined', left: 'left', status: 'status' };
 const PAGE_SIZES = [25, 50, 100];
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const DATE_KEYS = ['joinedFrom', 'joinedTo', 'exitedFrom', 'exitedTo', 'activeOn'];
+const GENDERS = [
+  { value: 'female', label: 'Female' },
+  { value: 'male', label: 'Male' },
+  { value: 'other', label: 'Other' },
+];
+const EMPLOYMENT = { regular: 'Regular', work_based: 'Work-based', time_based: 'Time-based', casual: 'Casual', part_time: 'Part-time' };
 
-/** The list request for these filters: only well-formed values are sent, and status "all" sends no status. */
-function listParams(f, search, pageSize) {
-  const p = {
-    page: Math.max(1, Math.floor(f.page) || 1),
-    pageSize,
-    sort: SORTS[f.sort] ?? 'code',
-    order: f.order === 'desc' ? 'desc' : 'asc',
-  };
-  if (search) p.search = search;
-  if (f.status !== 'all') p.status = f.status;
-  if (f.branchId) p.branchId = f.branchId;
-  if (f.orgUnitId) {
-    p.orgUnitId = f.orgUnitId;
-    if (f.orgUnitOnly) p.orgUnitOnly = 'true';
-  }
-  for (const k of DATE_KEYS) if (ISO.test(f[k])) p[k] = f[k];
-  return p;
+/** Two lines in a cell: the first in the text colour, the second dimmed (Rigo's "Level and job title" and so on). */
+function TwoLines({ top, bottom }) {
+  if (!top && !bottom) return <Text size="sm">—</Text>;
+  return (
+    <div style={{ minWidth: 0 }}>
+      <Text size="sm" style={{ overflowWrap: 'anywhere' }}>
+        {top || '—'}
+      </Text>
+      {bottom ? (
+        <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
+          {bottom}
+        </Text>
+      ) : null}
+    </div>
+  );
 }
 
 export default function EmployeesPage() {
@@ -78,6 +79,53 @@ export default function EmployeesPage() {
   const structure = useQuery(() => people.structure(), []);
   const units = useMemo(() => structure.data?.units ?? [], [structure.data]);
   const branches = structure.data?.branches ?? [];
+  // The choices of Rigo's filters: the managed lists, job statuses and outsourced companies.
+  const levels = useQuery(() => people.listItems('levels'), []);
+  const bizUnits = useQuery(() => people.listItems('business-units'), []);
+  const locations = useQuery(() => people.listItems('locations'), []);
+  const categories = useQuery(() => workforce.categories(), []);
+  const suppliers = useQuery(() => workforce.contractors(), []);
+  const designations = [...new Set((structure.data?.designations ?? []).map((x) => x.name_en))].sort();
+  const options = {
+    jobLevel: listOptions(levels.data?.items, f.jobLevel),
+    businessUnit: listOptions(bizUnits.data?.items, f.businessUnit),
+    workLocation: listOptions(locations.data?.items, f.workLocation),
+    designation: [...(f.designation && !designations.includes(f.designation) ? [f.designation] : []), ...designations],
+    workerCategoryId: (categories.data?.categories ?? []).map((c) => ({ value: c.id, label: c.name_en })),
+    contractorId: (suppliers.data?.contractors ?? []).map((c) => ({ value: c.id, label: c.name })),
+    province: PROVINCES,
+    gender: GENDERS,
+    civilStatus: CIVIL_STATUS,
+  };
+  const optionLabel = (key, value) => {
+    const o = (options[key] ?? []).find((x) => (typeof x === 'string' ? x : x.value) === value);
+    return typeof o === 'string' ? o : (o?.label ?? value);
+  };
+  const filterSelect = (key, label, w = { base: 'calc(50% - 6px)', xs: 180 }) => (
+    <Select
+      key={key}
+      label={label}
+      placeholder="Any"
+      clearable
+      searchable
+      value={f[key] || null}
+      onChange={(v) => setF({ [key]: v ?? '' })}
+      w={w}
+      data={options[key]}
+      nothingFoundMessage="Nothing by that name"
+    />
+  );
+  const filterText = (key, label) => (
+    <TextInput
+      key={key}
+      label={label}
+      placeholder="Any"
+      description="The whole name"
+      value={f[key]}
+      onChange={(e) => setF({ [key]: e.currentTarget.value })}
+    />
+  );
+  const more = moreInUse(f);
   const [create, setCreate] = useState(false);
   const [busy, setBusy] = useState(false);
   const unitName = (id) => units.find((u) => u.id === id)?.name_en;
@@ -91,6 +139,9 @@ export default function EmployeesPage() {
     const scope = f.orgUnitOnly ? ' only' : hasChildren(f.orgUnitId) ? ' and the teams below it' : '';
     chips.push({ key: 'unit', label: `Department: ${name}${scope}`, clear: { orgUnitId: '', orgUnitOnly: false } });
   }
+  for (const x of EXTRA_FILTERS)
+    if (String(f[x.key] ?? '').trim())
+      chips.push({ key: x.key, label: `${x.label}: ${optionLabel(x.key, f[x.key])}`, clear: { [x.key]: '' } });
   if (ISO.test(f.activeOn)) chips.push({ key: 'on', label: `On the books on ${fmtAd(f.activeOn)}`, clear: { activeOn: '' } });
   if (ISO.test(f.joinedFrom) || ISO.test(f.joinedTo))
     chips.push({
@@ -105,7 +156,7 @@ export default function EmployeesPage() {
       clear: { exitedFrom: '', exitedTo: '' },
     });
   const filtered = chips.length > 0 || f.search.trim() !== '' || f.status !== 'active';
-  const onlyExited = f.status === 'exited' && !chips.length && !f.search.trim();
+  const onlyExited = (f.status === 'exited' || f.status === 'retired') && !chips.length && !f.search.trim();
   const clearAll = () => setF(DEFAULTS);
   const showLeft = f.status !== 'active' || chips.some((c) => c.key === 'left');
 
@@ -131,7 +182,7 @@ export default function EmployeesPage() {
       <Group gap="sm" wrap="wrap" align="flex-end">
         <TextInput
           label="Search"
-          placeholder="Name or code"
+          placeholder="Name, code or EIN"
           leftSection={<IconSearch size={16} stroke={1.6} />}
           value={f.search}
           onChange={(e) => setF({ search: e.currentTarget.value })}
@@ -147,6 +198,7 @@ export default function EmployeesPage() {
             display="flex"
             data={[
               { value: 'active', label: 'Active' },
+              { value: 'retired', label: 'Retired' },
               { value: 'exited', label: 'Exited' },
               { value: 'all', label: 'Everyone' },
             ]}
@@ -171,6 +223,28 @@ export default function EmployeesPage() {
           w={{ base: 'calc(50% - 6px)', xs: 220 }}
           data={units.map((u) => ({ value: u.id, label: u.name_en }))}
         />
+        {filterSelect('jobLevel', 'Level')}
+        {filterSelect('designation', 'Job title', { base: 'calc(50% - 6px)', xs: 220 })}
+        {filterSelect('workerCategoryId', 'Job status')}
+        <Popover position="bottom-start" shadow="md" trapFocus returnFocus withinPortal width={420}>
+          <Popover.Target>
+            <Button variant="default" leftSection={<IconAdjustmentsHorizontal size={16} stroke={1.6} />}>
+              {more ? `More filters (${more})` : 'More filters'}
+            </Button>
+          </Popover.Target>
+          <Popover.Dropdown role="dialog" aria-label="More filters">
+            <SimpleGrid cols={{ base: 1, xs: 2 }} spacing="sm" verticalSpacing="sm">
+              {filterSelect('businessUnit', 'Unit', '100%')}
+              {filterSelect('province', 'Region', '100%')}
+              {filterSelect('workLocation', 'Location', '100%')}
+              {filterSelect('contractorId', 'Outsourced company', '100%')}
+              {filterSelect('gender', 'Gender', '100%')}
+              {filterSelect('civilStatus', 'Marital status', '100%')}
+              {filterText('cluster', 'Cluster')}
+              {filterText('functionalTitle', 'Functional title')}
+            </SimpleGrid>
+          </Popover.Dropdown>
+        </Popover>
         {q.data ? (
           <Text size="sm" c="dimmed" ml="auto" className="num" aria-live="polite">
             {plural(total, 'person', 'people')}
@@ -216,11 +290,20 @@ export default function EmployeesPage() {
         }}
         pageSizes={PAGE_SIZES}
         columnsId="employees"
-        exportCsv={{ filename: 'employees', onExport: () => empApi.exportCsv(params) }}
+        // The download is the same filtered list, with the columns shown (CH-4).
+        exportCsv={{ filename: 'employees', onExport: (shown) => empApi.exportCsv({ ...params, columns: exportColumns(shown) }) }}
         loading={q.loading}
         error={q.error}
         onRetry={() => void q.reload()}
-        emptyTitle={onlyExited ? 'No exited employees' : filtered ? 'Nobody matches these filters' : 'No employees yet'}
+        emptyTitle={
+          onlyExited
+            ? f.status === 'retired'
+              ? 'No retired employees'
+              : 'No exited employees'
+            : filtered
+              ? 'Nobody matches these filters'
+              : 'No employees yet'
+        }
         emptyHint={
           onlyExited
             ? 'People appear here once an exit date is set on their profile.'
@@ -234,11 +317,11 @@ export default function EmployeesPage() {
         columns={[
           {
             key: 'name',
-            header: 'Name',
+            header: 'Employee name',
             sortable: true,
             render: (r) => (
               <Group gap="sm" wrap="nowrap">
-                <PersonAvatar name={r.name_en} size={32} />
+                <PersonAvatar id={r.id} hasAvatar={r.has_avatar} name={r.name_en} size={32} />
                 <div style={{ minWidth: 0 }}>
                   <Text size="sm" fw={500} style={{ overflowWrap: 'anywhere' }}>
                     {r.name_en}
@@ -257,11 +340,9 @@ export default function EmployeesPage() {
                       </>
                     ) : null}
                   </Text>
-                  {r.designation || r.email ? (
-                    <Text size="xs" c="dimmed" style={{ overflowWrap: 'anywhere' }}>
-                      {r.designation ?? r.email}
-                    </Text>
-                  ) : null}
+                  <Text size="xs" c="dimmed" className="num" style={{ overflowWrap: 'anywhere' }}>
+                    {[r.emp_code, r.alt_code].filter(Boolean).join(' · ')}
+                  </Text>
                 </div>
               </Group>
             ),
@@ -270,11 +351,39 @@ export default function EmployeesPage() {
             key: 'code',
             header: 'Code',
             sortable: true,
+            defaultHidden: true,
             render: (r) => (
               <Text size="sm" c="dimmed" className="num">
                 {r.emp_code}
               </Text>
             ),
+          },
+          { key: 'level', header: 'Level and job title', render: (r) => <TwoLines top={r.job_level} bottom={r.designation} /> },
+          { key: 'place', header: 'Branch and department', render: (r) => <TwoLines top={r.branch_name} bottom={r.org_unit_name} /> },
+          { key: 'category', header: 'Job status', render: (r) => <Text size="sm">{r.worker_category_name ?? '—'}</Text> },
+          {
+            key: 'unitLocation',
+            header: 'Unit and location',
+            defaultHidden: true,
+            render: (r) => <TwoLines top={r.business_unit} bottom={r.work_location} />,
+          },
+          {
+            key: 'regionCluster',
+            header: 'Region and cluster',
+            defaultHidden: true,
+            render: (r) => <TwoLines top={r.province} bottom={r.cluster} />,
+          },
+          {
+            key: 'functionalTitle',
+            header: 'Functional title',
+            defaultHidden: true,
+            render: (r) => <Text size="sm">{r.functional_title || '—'}</Text>,
+          },
+          {
+            key: 'employmentType',
+            header: 'Employee type',
+            defaultHidden: true,
+            render: (r) => <Text size="sm">{EMPLOYMENT[r.employment_type] ?? r.employment_type ?? '—'}</Text>,
           },
           { key: 'join', header: 'Joined', sortable: true, render: (r) => <span className="num">{fmtAd(r.join_date)}</span> },
           ...(showLeft
@@ -287,7 +396,7 @@ export default function EmployeesPage() {
                 },
               ]
             : []),
-          { key: 'status', header: 'Status', sortable: true, render: (r) => <StatusBadge status={r.status} /> },
+          { key: 'status', header: 'Status', sortable: true, render: (r) => <StatusBadge status={statusOf(r)} /> },
         ]}
       />
       <Modal

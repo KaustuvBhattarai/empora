@@ -33,7 +33,7 @@ class EmployeesView(ApiView):
         the total; with ?format=csv the filtered list as a streamed, audited CSV."""
         query = request.query_params.dict()
         if query.get('format') == 'csv':
-            return stream_csv_response('employees', svc.EXPORT_COLUMNS, svc.export_employees(request.user, query))
+            return stream_csv_response('employees', svc.export_columns(query), svc.export_employees(request.user, query))
         if query.get('page'):
             return Response(svc.page_of_employees(request.user, query))
         return Response({'employees': svc.list_employees(request.user, query)})

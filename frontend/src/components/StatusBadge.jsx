@@ -32,6 +32,7 @@ const MAP = {
   active: { tone: 'success', label: 'Active' },
   disabled: { tone: 'danger', label: 'Disabled' },
   exited: { tone: 'neutral', label: 'Exited' },
+  retired: { tone: 'neutral', label: 'Retired' },
   draft: { tone: 'neutral', label: 'Draft' },
   preflight_failed: { tone: 'danger', label: 'Blocked' },
   computed: { tone: 'warning', label: 'Calculated' },
