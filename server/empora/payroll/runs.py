@@ -34,7 +34,7 @@ from empora.db.models import (AttendanceChangeRequest, AttendanceDay, AuditLog, 
                               SalaryComponent, SalaryStructureVersion, TaxDeclaration, TaxDeclarationRequest)
 from empora.notifications.service import notify, user_id_for_employee
 
-from . import completeness, settlement
+from . import completeness, pay_heads, settlement
 from .compliance_service import (claim_releases, effective_cit, hold_preflight, opening_balance, release_run_claims,
                                  settle_run_releases, sync_run_holds, with_release_component)
 from .numbers import fx, iso, iso_ms, range_text, round_half_up
@@ -308,7 +308,11 @@ def components_for(company_id: str, structure_version_id: str) -> list[dict]:
          .values_list('components', flat=True).first())
     if v is None:
         raise BadRequestError('salary structure version not found')
-    codes = [c['code'] for c in v]
+    return component_rows(company_id, [c['code'] for c in v])
+
+
+def component_rows(company_id: str, codes: list[str]) -> list[dict]:
+    """The engine's rows of the company's active components with these codes."""
     r = SalaryComponent.objects.for_company(company_id).filter(code__in=codes, active=True).values()
     return [{'code': c['code'], 'type': c['type'], 'nameEn': c['name_en'], 'nameNe': c['name_ne'], 'formula': c['formula'],
              'condition': c['condition'], 'dependsOnPaymentDays': c['depends_on_payment_days'], 'taxable': c['taxable'],
@@ -835,6 +839,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
     results: list[dict] = []
     cache: dict[str, list[dict]] = {}
     is_final = run['run_type'] == RunType.FINAL_SETTLEMENT
+    # Heads given to one person alone for the month (PS-8).
+    own_heads = pay_heads.lines_for_month(company_id, pp['bs_year'], pp['bs_month'])
 
     PayslipLine.objects.filter(payslip__run_id=run_id).delete()
     Payslip.objects.filter(run_id=run_id).delete()
@@ -952,6 +958,8 @@ def _compute(company_id: str, run: dict, actor_id: str, pf: dict) -> dict:
                     segs.append({**sg, 'from': start, 'days': days})
             revised = carries_salary and len(segs) > 1
             base_amounts = {} if not carries_salary else blend_segments(segs) if revised else base
+            if carries_salary and own_heads.get(str(emp['id'])):
+                components, base_amounts = pay_heads.with_lines(company_id, components, base_amounts, own_heads[str(emp['id'])])
             if revised and base.get('BASIC') is not None:
                 extras['lastBasic'] = fx(base['BASIC'])
             # A daily or hourly wage: the days or hours paid (docs/industrial-baseline.md §6). A settlement carrying no
@@ -1242,6 +1250,9 @@ def arrears_for(company_id: str, run: dict, emp: dict) -> dict | None:
         wage = {'wage': {**recorded, 'rate': pick['wage_rate']}} if recorded else {}
         base = blend_segments(segs) if len(segs) > 1 else pick['base_amounts']
         comps = components_for(company_id, pick['structure_version_id'])
+        own = pay_heads.month_lines(company_id, emp['id'], rp['bs_year'], rp['bs_month'])
+        if own:
+            comps, base = pay_heads.with_lines(company_id, comps, base, own)
         have = {c['code'] for c in comps}
         comps = [*comps, *[c for c in ri.get('components') or [] if c['code'] not in have]]
         extras = {k: v for k, v in (ri.get('extras') or {}).items() if k not in ('recurringOverride', 'arrearsBasic', 'lastBasic')}

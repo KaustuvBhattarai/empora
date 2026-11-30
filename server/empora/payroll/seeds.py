@@ -146,3 +146,10 @@ def _seed_voucher(company_id):
     """Rigo's voucher setting: its accounts and associations (empora/payroll/voucher.py, PS-11)."""
     from .voucher import seed_rigo_voucher
     return seed_rigo_voucher(company_id)
+
+
+@company_seeder('pay_change_reasons', order=13)
+def _seed_pay_change_reasons(company_id):
+    """Rigo's event reasons of a pay change (empora/payroll/pay_heads.py, PS-8)."""
+    from .pay_heads import seed_pay_change_reasons
+    return seed_pay_change_reasons(company_id)

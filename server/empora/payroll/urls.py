@@ -2,11 +2,18 @@ from django.urls import path
 
 from . import api as a
 from . import api_ledger as g
+from . import api_pay as y
 
 P = 'api/v1/payroll/'
 
 urlpatterns = [
     # JSON (TS paths under /api/v1/payroll)
+    path(P + 'employees/<str:id>/pay', y.employee_pay, name='api_employee_pay'),
+    path(P + 'employees/<str:id>/pay/revise', y.employee_pay_revise, name='api_employee_pay_revise'),
+    path(P + 'employees/<str:id>/pay/assign', y.employee_pay_assign, name='api_employee_pay_assign'),
+    path(P + 'employees/<str:id>/pay/disable', y.employee_pay_disable, name='api_employee_pay_disable'),
+    path(P + 'employees/<str:id>/pay/remove', y.employee_pay_remove, name='api_employee_pay_remove'),
+    path(P + 'employees/<str:id>/pay/history', y.employee_pay_history, name='api_employee_pay_history'),
     path(P + 'rules', a.rules, name='api_rules'),
     path(P + 'rules/<str:id>/approve', a.rule_approve, name='api_rule_approve'),
     path(P + 'components', a.components, name='api_components'),

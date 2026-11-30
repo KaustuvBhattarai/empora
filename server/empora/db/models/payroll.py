@@ -381,6 +381,10 @@ class SalaryAssignment(models.Model):
     # A daily or hourly wage (docs/industrial-baseline.md §6): BASIC is wage_rate times the days or hours paid.
     wage_basis = models.TextField(choices=WAGE_BASIS, db_default='monthly')
     wage_rate = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    # The pay change that put it in force (PS-8): Rigo's event reason and note, and the heads disabled from its start.
+    reason_code = models.TextField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    disabled_codes = ArrayField(models.TextField(), db_default=[])
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -420,6 +424,9 @@ class SalaryAssignmentHistory(models.Model):
     request_id = models.UUIDField(blank=True, null=True)
     wage_basis = models.TextField(choices=WAGE_BASIS, db_default='monthly')
     wage_rate = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    reason_code = models.TextField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    disabled_codes = ArrayField(models.TextField(), db_default=[])
 
     company_scope = 'employee__company'
     objects = CompanyQuerySet.as_manager()
@@ -649,3 +656,49 @@ class EmployeeLedgerCode(models.Model):
 
     def __str__(self):
         return str(self.code)
+
+
+class PayChangeReason(models.Model):
+    """An event reason of a pay change (Rigo's Salary Change event reasons; PS-8, migration 0112)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    company = models.ForeignKey('empora.Company', models.DO_NOTHING, related_name='pay_change_reasons')
+    code = models.TextField()
+    name = models.TextField()
+    sort_order = models.IntegerField(db_default=0)
+    active = models.BooleanField(db_default=True)
+
+    company_scope = 'company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'pay_change_reason'
+        unique_together = (('company', 'code'),)
+
+    def __str__(self):
+        return str(self.name)
+
+
+class SalaryAssignmentLine(models.Model):
+    """A head given to one person outside their salary structure, from a BS month and optionally until one (PS-8)."""
+    id = models.UUIDField(primary_key=True, db_default=models.Func(function='uuidv7', output_field=models.UUIDField()))
+    employee = models.ForeignKey('empora.Employee', models.DO_NOTHING, related_name='pay_lines')
+    code = models.TextField()
+    amount = models.DecimalField(max_digits=14, decimal_places=2, blank=True, null=True)
+    from_bs_year = models.SmallIntegerField()
+    from_bs_month = models.SmallIntegerField()
+    to_bs_year = models.SmallIntegerField(blank=True, null=True)
+    to_bs_month = models.SmallIntegerField(blank=True, null=True)
+    reason_code = models.TextField(blank=True, null=True)
+    note = models.TextField(blank=True, null=True)
+    created_by = models.ForeignKey('empora.AppUser', models.DO_NOTHING, related_name='+', db_column='created_by', blank=True, null=True)
+    created_at = models.DateTimeField(db_default=Now())
+
+    company_scope = 'employee__company'
+    objects = CompanyQuerySet.as_manager()
+
+    class Meta:
+        db_table = 'salary_assignment_line'
+
+    def __str__(self):
+        return f'{self.code} {self.amount}'
+

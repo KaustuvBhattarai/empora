@@ -24,7 +24,7 @@ from empora.core.errors import BadRequestError, ConflictError, ForbiddenError, N
 from empora.core.scoping import as_uuid, exists_in_company
 from empora.core.settings_store import get_setting
 from empora.core.validation import parse_uuid, plain, validate
-from empora.db.models import (Employee, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
+from empora.db.models import (Employee, PayChangeReason, PayrollHold, PayrollInput, PayrollRun, Payslip, PayslipLine, RuleVersion,
                               SalaryAssignment, SalaryComponent, SalaryStructure, SalaryStructureVersion, TaxDeclaration)
 
 from . import completeness, salary_history, settlement
@@ -412,6 +412,12 @@ def _checked_assignment(cid: str, b: dict) -> list[dict]:
     unknown = [c for c in b['baseAmounts'] if c not in in_structure]
     if unknown:
         raise BadRequestError(f"not components of this salary structure: {', '.join(unknown)}")
+    # Heads disabled from this start (PS-8): heads of the structure, not paid, and never Basic.
+    off = [c for c in b.get('disabledCodes') or [] if c not in in_structure or c in b['baseAmounts'] or c == 'BASIC']
+    if off:
+        raise BadRequestError(f"these heads cannot be disabled here: {', '.join(off)}")
+    if b.get('reasonCode') and not PayChangeReason.objects.for_company(cid).filter(code=b['reasonCode']).exists():
+        raise BadRequestError(f"{b['reasonCode']} is not an event reason of this company")
     basis = b.get('wageBasis') or 'monthly'
     if basis == 'monthly':
         if b.get('wageRate') is not None:
@@ -457,6 +463,17 @@ def _assignment_changes(cid: str, b: dict, backdated_through=None) -> list[dict]
         frm, to = old_amounts.get(code), b['baseAmounts'].get(code)
         if frm != to:
             out.append({'field': code, 'label': code, 'from': None if frm is None else str(frm), 'to': None if to is None else str(to)})
+    return out + pay_change_notes(cid, b)
+
+
+def pay_change_notes(cid: str, b: dict) -> list[dict]:
+    """The heads a change disables, its event reason and its note, as rows the approver sees (PS-8)."""
+    out = [{'field': f'{code}:disabled', 'label': code, 'from': None, 'to': 'Disabled'} for code in b.get('disabledCodes') or []]
+    if b.get('reasonCode'):
+        name = PayChangeReason.objects.for_company(cid).filter(code=b['reasonCode']).values_list('name', flat=True).first()
+        out.append({'field': 'reason', 'label': 'Event reason', 'from': None, 'to': name or b['reasonCode']})
+    if (b.get('note') or '').strip():
+        out.append({'field': 'note', 'label': 'Note', 'from': None, 'to': b['note'].strip()})
     return out
 
 
@@ -495,7 +512,13 @@ def create_assignment(user: AuthUser, body: dict) -> dict:
 
 def apply_salary_request(*, company_id: str, employee_id: str, value: dict, actor_id: str, requested_by: str,
                          request_id: str) -> None:
-    """An approved maker-checker salary (people.change_requests): checked again and written as the approver."""
+    """An approved maker-checker salary (people.change_requests): checked again and written as the approver. A change
+    of one pay head (PS-8) is applied by pay_heads."""
+    if isinstance(value, dict) and value.get('op') in ('head', 'line'):
+        from .pay_heads import apply_change
+        apply_change(company_id=company_id, employee_id=str(employee_id), value=value, actor_id=actor_id,
+                     extra_audit={'requestedBy': requested_by, 'requestId': request_id})
+        return
     b = plain(validate(AssignmentIn, value))
     if b['employeeId'] != str(employee_id):
         raise ConflictError('this salary request does not match its employee')

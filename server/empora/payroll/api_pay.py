@@ -1,0 +1,78 @@
+"""
+JSON API for pay on the employee record (PS-8), under /api/v1/payroll. Same conventions as api.py: payroll roles
+only, JSON bodies, rules and validation in the services.
+"""
+from __future__ import annotations
+
+from drf_spectacular.utils import extend_schema
+from rest_framework.decorators import api_view, authentication_classes, parser_classes, permission_classes
+from rest_framework.response import Response
+
+from . import pay_heads
+from .api import AUTH, JSON, PAYROLL, _body, _query
+
+
+# ---------------------------------------------------------------- pay on the employee record (PS-8)
+
+def _done(r: dict) -> Response:
+    """202 while the change waits for another HR user (as POST /assignments)."""
+    return Response(r, status=202 if r.get('pending') else 200)
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def employee_pay(request, id):
+    """Rigo's Pay & Benefits: incomes and deductions with type, source, rate, amount and state."""
+    return Response(pay_heads.employee_pay(request.user, id))
+
+
+@extend_schema(request=pay_heads.ReviseIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def employee_pay_revise(request, id):
+    """Add Pay: one head's new amount from a date, with the event reason and a note."""
+    return _done(pay_heads.revise_head(request.user, id, _body(request)))
+
+
+@extend_schema(request=pay_heads.AssignIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def employee_pay_assign(request, id):
+    """Assign Income or Assign Deduction: heads given to this person alone, with no amount yet."""
+    return Response(pay_heads.assign_heads(request.user, id, _body(request)), status=201)
+
+
+@extend_schema(request=pay_heads.DisableIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def employee_pay_disable(request, id):
+    """Disable a head from a BS month (Basic cannot be disabled)."""
+    return _done(pay_heads.disable_head(request.user, id, _body(request)))
+
+
+@extend_schema(request=pay_heads.RemoveIn, responses=dict)
+@api_view(['POST'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+@parser_classes(JSON)
+def employee_pay_remove(request, id):
+    """Delete a head assigned to this person alone that was never given an amount."""
+    return Response(pay_heads.remove_head(request.user, id, _body(request)))
+
+
+@extend_schema(responses=dict)
+@api_view(['GET'])
+@authentication_classes(AUTH)
+@permission_classes(PAYROLL)
+def employee_pay_history(request, id):
+    """Income Change History of one head (?code=): date, event reason, before and after."""
+    return Response(pay_heads.head_history(request.user, id, _query(request)))
+

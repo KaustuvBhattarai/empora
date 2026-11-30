@@ -21,6 +21,7 @@ import { useQuery } from '../../lib/useQuery';
 import { useUrlFilters } from '../../lib/useUrlFilters';
 import { LeaveApplyForm } from '../employee/LeavePage';
 import { EmployeeDocumentsTab } from '../documents/EmployeeDocumentsTab';
+import { EmployeePay } from './pay/EmployeePay';
 import { LifecycleSection } from '../lifecycle/LifecycleSection';
 import { EmployeeRelationsSection } from '../../components/relations/EmployeeRelationsSection';
 import { EmployeeProfilePanel } from '../../components/people/EmployeeProfilePanel';
@@ -422,6 +423,8 @@ export default function EmployeeDetailPage() {
                 </Button>
               ) : null}
             </Group>
+            {canOpen('/payroll/assignments') ? <EmployeePay employeeId={id} /> : null}
+            <SectionTitle>Payslips</SectionTitle>
             <DataTable
               rows={payslips.data?.payslips ?? []}
               rowKey={(r) => r.id}

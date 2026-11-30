@@ -105,6 +105,10 @@ FULL: frozenset[str] = frozenset({
     # Loan and advance schemes and month-wise repayment plans (PS-10); the payroll voucher setting: accounts, the
     # head-to-account mapping and employee ledger codes (PS-11).
     'loan_scheme', 'loan_schedule', 'gl_account', 'gl_mapping', 'employee_ledger_code',
+}) | frozenset({
+    # Pay on the employee record (PS-8): event reasons of a pay change and heads given to one person alone (a head
+    # assigned by mistake and never paid is deleted, as in Rigo).
+    'pay_change_reason', 'salary_assignment_line',
 })
 
 

@@ -168,6 +168,10 @@ class AssignmentIn(serializers.Serializer):
     # A daily or hourly wage (docs/industrial-baseline.md §6): BASIC is wageRate times the days or hours paid.
     wageBasis = serializers.ChoiceField(['monthly', 'daily', 'hourly'], required=False)
     wageRate = amount(required=False, allow_null=True)
+    # The pay change (PS-8): Rigo's event reason, the note, and the structure heads disabled from this start.
+    reasonCode = text(max=60, required=False, null=True)
+    note = text(max=1000, required=False, null=True)
+    disabledCodes = serializers.ListField(child=text(min=1, max=60), required=False, max_length=200)
 
     def get_fields(self):
         fields = super().get_fields()
