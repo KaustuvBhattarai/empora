@@ -1,8 +1,24 @@
-import { Badge, Button, Group, Paper, Pill, Select, SimpleGrid, Skeleton, Stack, Text, TextInput, UnstyledButton } from '@mantine/core';
+import {
+  Anchor,
+  Badge,
+  Button,
+  Group,
+  Paper,
+  Pill,
+  SegmentedControl,
+  Select,
+  SimpleGrid,
+  Skeleton,
+  Stack,
+  Text,
+  TextInput,
+  UnstyledButton,
+} from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconSearch, IconUsers } from '@tabler/icons-react';
 import { useState } from 'react';
 import { people } from '../../api/people';
+import { DataTable } from '../../components/DataTable';
 import { EmptyState } from '../../components/EmptyState';
 import { ErrorState } from '../../components/feedback';
 import { StatStrip } from '../../components/Kpi';
@@ -52,7 +68,7 @@ function PersonTile({ p, onOpen }) {
  * Filters live in the URL (audit 03 §4): search, orgUnitId, branchId and joinedWithin (days; the "Joined in the last
  * 30 days" number sets 30), so a shared link or a number opens the directory already filtered.
  */
-const DEFAULTS = { search: '', orgUnitId: '', branchId: '', joinedWithin: 0 };
+const DEFAULTS = { search: '', orgUnitId: '', branchId: '', joinedWithin: 0, layout: 'cards' };
 // People per page: the server says how many match in all, so the count is true and "Show more" loads the rest
 // (audit 04 §13 E21: the list used to stop at 1,000 and count only those).
 const PAGE = 120;
@@ -92,7 +108,7 @@ export default function PeopleDirectoryPage() {
   };
   const s = summary.data;
   const filtered = !!(f.search.trim() || f.orgUnitId || f.branchId || joinedWithin);
-  const clearAll = () => setF(DEFAULTS);
+  const clearAll = () => setF({ ...DEFAULTS, layout: f.layout });
   const structurePage = canOpen('/employees/structure');
   return (
     <Stack gap="lg">
@@ -128,7 +144,7 @@ export default function PeopleDirectoryPage() {
               label: 'Joined in the last 30 days',
               value: s.joinedLast30Days,
               help: 'People whose join date is within the last 30 days. Lists them.',
-              onClick: () => setF(joinedWithin === 30 ? { joinedWithin: 0 } : { ...DEFAULTS, joinedWithin: 30 }),
+              onClick: () => setF(joinedWithin === 30 ? { joinedWithin: 0 } : { ...DEFAULTS, layout: f.layout, joinedWithin: 30 }),
               active: joinedWithin === 30,
             },
           ]}
@@ -168,6 +184,15 @@ export default function PeopleDirectoryPage() {
           w={{ base: '100%', xs: 180 }}
           data={(structure.data?.branches ?? []).map((b) => ({ value: b.id, label: b.name_en }))}
         />
+        <SegmentedControl
+          aria-label="Show as"
+          data={[
+            { value: 'cards', label: 'Cards' },
+            { value: 'table', label: 'Table' },
+          ]}
+          value={f.layout === 'table' ? 'table' : 'cards'}
+          onChange={(v) => setF({ layout: v })}
+        />
       </Group>
       {joinedWithin ? (
         <Group gap="xs">
@@ -203,11 +228,38 @@ export default function PeopleDirectoryPage() {
               ? `Showing ${shown.length.toLocaleString('en-US')} of ${plural(total, 'person', 'people')}`
               : plural(total, 'person', 'people')}
           </Text>
-          <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: 4 }} spacing="sm">
-            {shown.map((p) => (
-              <PersonTile key={p.id} p={p} onOpen={() => setOpen(p.id)} />
-            ))}
-          </SimpleGrid>
+          {f.layout === 'table' ? (
+            <DataTable
+              rows={shown}
+              rowKey={(p) => p.id}
+              columns={[
+                {
+                  key: 'name',
+                  header: 'Name',
+                  render: (p) => (
+                    <Group gap="sm" wrap="nowrap">
+                      <PersonAvatar id={p.id} name={p.name_en} hasAvatar={p.has_avatar} size={28} aria-hidden />
+                      <Anchor component="button" type="button" size="sm" fw={500} onClick={() => setOpen(p.id)}>
+                        {p.name_en}
+                      </Anchor>
+                    </Group>
+                  ),
+                },
+                { key: 'job', header: 'Job title', render: (p) => p.designation ?? '—' },
+                { key: 'unit', header: 'Department', render: (p) => p.unit_name ?? '—' },
+                { key: 'branch', header: 'Branch', render: (p) => p.branch_name ?? '—' },
+                { key: 'manager', header: 'Manager', render: (p) => p.manager_name ?? '—' },
+                { key: 'phone', header: 'Phone', render: (p) => p.work_phone ?? '—' },
+                { key: 'email', header: 'E-mail', render: (p) => p.work_email ?? '—' },
+              ]}
+            />
+          ) : (
+            <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: 4 }} spacing="sm">
+              {shown.map((p) => (
+                <PersonTile key={p.id} p={p} onOpen={() => setOpen(p.id)} />
+              ))}
+            </SimpleGrid>
+          )}
           {shown.length < total ? (
             <Group justify="center">
               <Button variant="default" loading={loadingMore} onClick={loadMore}>

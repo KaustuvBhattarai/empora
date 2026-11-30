@@ -7,6 +7,7 @@ from . import api
 P = 'api/v1/people'
 urlpatterns = [
     path(f'{P}/directory', api.DirectoryView.as_view(), name='api_directory'),
+    path(f'{P}/my-team', api.MyTeamView.as_view(), name='api_my_team'),
     path(f'{P}/summary', api.SummaryView.as_view(), name='api_summary'),
     path(f'{P}/org-chart', api.OrgChartView.as_view(), name='api_org_chart'),
     path(f'{P}/structure', api.StructureView.as_view(), name='api_structure'),

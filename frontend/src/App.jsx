@@ -42,6 +42,7 @@ const ChangePasswordPage = lazy(() => import('./pages/ChangePasswordPage'));
 const TwoStepSetupPage = lazy(() => import('./pages/employee/TwoStepSetupPage'));
 const HomePage = lazy(() => import('./pages/employee/HomePage'));
 const LeavePage = lazy(() => import('./pages/employee/LeavePage'));
+const MyTeamPage = lazy(() => import('./pages/people/MyTeamPage'));
 const PayslipDetailPage = lazy(() => import('./pages/employee/PayslipDetailPage'));
 const NotificationsPage = lazy(() => import('./pages/employee/NotificationsPage'));
 const ApprovalsPage = lazy(() => import('./pages/manager/ApprovalsPage'));
@@ -129,6 +130,7 @@ export function App() {
           <Route path="/me/claims/*" element={guard('/me/claims', <MyClaimsHub />)} />
           <Route path="/me/growth/*" element={guard('/me/growth', <GrowthHub />)} />
           <Route path="/me/leave" element={guard('/me/leave', <LeavePage />)} />
+          <Route path="/me/team" element={guard('/me/team', <MyTeamPage />)} />
           <Route path="/me/payslips" element={guard('/me/payslips', <MyPayHub />)} />
           <Route path="/me/payslips/tax" element={guard('/me/payslips/tax', <MyPayHub />)} />
           {/* Grievances are a statutory channel, not a help desk add-on (SEC-C-06): open whatever the switch says. */}

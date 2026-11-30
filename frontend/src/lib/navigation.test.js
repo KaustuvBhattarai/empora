@@ -113,6 +113,10 @@ describe('visibleNav per role', () => {
 
   it('adds the team pages for a manager, without the attendance-admin ones', () => {
     const m = menu(ROLE.manager);
+    // My team (CH-16): managers and heads with an employee record; HR without one and plain employees do not see it.
+    expect(m['my-team']).toEqual(['/me/team']);
+    expect(menu(ROLE.hr)['my-team']).toBeUndefined();
+    expect(guardFor('/me/team')).toEqual({ roles: ['manager'], employee: true });
     // Overtime: a line manager decides their team's pre-approvals and overtime slips.
     expect(m.attendance).toEqual([
       '/attendance',

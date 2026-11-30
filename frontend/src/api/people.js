@@ -19,6 +19,8 @@ export const proofUrl = (requestId) => `/api/v1/people/change-requests/${request
 
 export const people = {
   directory: (q = {}) => get('/people/directory', q),
+  // CH-16: ?view=direct|branch|department&q=
+  myTeam: (q = {}) => get('/people/my-team', q),
   summary: () => get('/people/summary'),
   orgChart: () => get('/people/org-chart'),
   card: (id) => get(`/people/${id}/card`),

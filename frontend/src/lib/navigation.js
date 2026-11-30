@@ -24,6 +24,8 @@ const EMPLOYEE = { employee: true };
 const ATTENDANCE_TEAM = { roles: ['manager', ...AREA.attendance] };
 const ATTENDANCE_ADMIN = { roles: AREA.attendance };
 const MANAGER_OR_HR = { roles: ['manager', 'hr'] };
+// My team (CH-16): managers and heads (a head holds the manager role) with an employee record.
+const TEAM = { roles: ['manager'], employee: true };
 const HIRING_TEAM = { roles: ['manager', ...AREA.hiring] };
 const INSIGHTS = { roles: AREA.insights };
 const HR = { roles: ['hr'] };
@@ -42,6 +44,7 @@ export const ROUTE_GUARDS = [
   { path: '/me/leave', rule: EMPLOYEE, exact: true },
   { path: '/me/payslips', rule: EMPLOYEE, exact: true },
   { path: '/me/payslips/tax', rule: EMPLOYEE, exact: true },
+  { path: '/me/team', rule: TEAM, exact: true },
   { path: '/me/help', rule: { features: ['helpdesk'] } },
   // Grievances are a statutory channel, not a help desk add-on (SEC-C-06): open to every employee whatever the Help desk
   // switch says.
@@ -197,6 +200,20 @@ export const SECTIONS = [
     id: 'me',
     label: 'My work',
     modules: [
+      {
+        id: 'my-team',
+        label: 'My team',
+        icon: 'myTeam',
+        pages: [
+          {
+            path: '/me/team',
+            label: 'My team',
+            description: 'The people you manage, how they are today, and leave, time and overtime requests you file for them.',
+            rule: TEAM,
+            keywords: ['team', 'my team', 'subordinates', 'direct reports', 'my branch', 'my department', 'assign request', 'request for'],
+          },
+        ],
+      },
       {
         id: 'my-attendance',
         label: 'My attendance',

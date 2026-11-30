@@ -17,7 +17,7 @@ from empora.core.api import SameOriginAuthentication
 from empora.files.store import stored_file_response
 
 from . import service as svc
-from .serializers import AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, PolicyIn, UnitIn
+from .serializers import AvatarIn, BranchIn, ChangeIn, DesignationIn, DirectoryQuery, MyTeamQuery, PolicyIn, UnitIn
 
 OK = {'ok': True}
 _REVEAL = OpenApiParameter('reveal', str, required=False, description="'1' shows encrypted numbers in full (HR, audited)")
@@ -40,6 +40,15 @@ class DirectoryView(ApiView):
         """Active people: ?search=&orgUnitId=&branchId=&joinedWithin=&limit=&offset=, with `total` (all that match)
         and `more` (another page follows)."""
         return Response(svc.directory_page(request.user, request.query_params.dict()))
+
+
+class MyTeamView(ApiView):
+    @extend_schema(operation_id='people_my_team', parameters=[MyTeamQuery], responses=dict)
+    def get(self, request):
+        """The people the signed-in manager manages: ?view=direct|branch|department&q=, with the count of each view
+        and their own manager's card (CH-16)."""
+        from .team import my_team
+        return Response(my_team(request.user, request.query_params.dict()))
 
 
 class SummaryView(ApiView):
